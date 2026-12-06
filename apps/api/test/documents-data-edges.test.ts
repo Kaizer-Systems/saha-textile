@@ -65,7 +65,7 @@ describe('purchase order print, edges', () => {
 				number: 'PO/1',
 				supplierName: 'Bishnupur Weavers',
 				expectedBy: '2026-12-05',
-				deliverTo: 'Main shop',
+				deliverTo: 'Main warehouse\n11/1A, K.B. Bose Road, Barasat, West Bengal 700124',
 				noteToSupplier: null,
 				createdAt: '2026-11-22T05:10:00.000Z',
 				orderedValueINR: 620,
@@ -90,6 +90,11 @@ describe('purchase order print, edges', () => {
 			'4 Temple Road, Bishnupur, West Bengal 722122',
 			'GSTIN 19AAACB1234F1Z5 (State 19)',
 			'9830000000 · orders@bishnupur.test',
+		]);
+		// §1: the location's name over its address.
+		expect(data.parties['deliverTo']?.lines).toEqual([
+			'Main warehouse',
+			'11/1A, K.B. Bose Road, Barasat, West Bengal 700124',
 		]);
 		expect(data.values).not.toHaveProperty('noteToSupplier');
 		expect(data.rows?.[0]?.cells).toMatchObject({ item: 'Mulmul', supplierCode: '', rate: '₹310 / m' });

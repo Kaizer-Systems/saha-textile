@@ -27,7 +27,10 @@ import {
 	entryDateWarnings,
 	entryDueOn,
 	formatQuantity,
+	purchaseTaxType,
 } from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
 
 import {
 	PURCHASE_ENTRY_REPOSITORY,
@@ -36,6 +39,7 @@ import {
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { blockedReason } from './purchase-items.service';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
 export interface BuiltEntry {
@@ -63,9 +67,17 @@ export class PurchaseEntryBuilder {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: PurchaseEntryRepository,
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
 		private readonly support: PurchasingSupport,
+		/** Received at (§1, 2026-12-07): where the goods came in, and the GST registration that receives them. */
+		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
 	) {}
 
-	async build(write: PurchaseEntryWrite, existing: PurchaseEntry | null, actor: string | null): Promise<BuiltEntry> {
+	/** `principal`: the person saving or posting it; Received at must be one of their locations. */
+	async build(
+		write: PurchaseEntryWrite,
+		existing: PurchaseEntry | null,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null | undefined = null,
+	): Promise<BuiltEntry> {
 		const [supplier, settings] = await Promise.all([
 			this.suppliers.findById(write.supplierId),
 			this.support.settings(),
@@ -100,6 +112,15 @@ export class PurchaseEntryBuilder {
 				throw refuse('order_not_open', `${order.number} is not waiting for goods.`, 'purchaseOrderId');
 			}
 		}
+
+		// §1 Received at: as chosen, else the order's Deliver to; one of the person's locations that hold stock.
+		const placeId = write.locationId ?? order?.deliverToLocationId ?? null;
+		if (!placeId) throw refuse('location_required', 'Pick where the goods came in.', 'locationId');
+		const place = await this.places.place(placeId, principal, 'locationId');
+		// The bill's GST follows the receiving location's own registration (Agartala: Tripura), else the company's.
+		const ownState = await this.places.ownState(place);
+		const taxType =
+			ownState === null ? supplier.taxType : purchaseTaxType(supplier.kind, supplier.stateCode, ownState);
 
 		const variantIds = [...new Set(write.lines.map((line) => line.variantId))];
 		const [facts, last] = await Promise.all([
@@ -143,10 +164,12 @@ export class PurchaseEntryBuilder {
 			return { write: line, lineId, orderLine };
 		});
 
-		// G2: a buyer under composition takes no input credit; the GST stays in the stock's cost.
-		const itcClaimable = supplier.kind === 'regular' && !(await this.support.buyerUnderComposition(write.billDate));
+		// G2: a buyer under composition takes no input credit; the GST stays in the stock's cost. The GSTIN that
+		// receives the goods decides (§1).
+		const itcClaimable =
+			supplier.kind === 'regular' && !(await this.places.underComposition(place, write.billDate));
 		const math = computePurchaseEntry({
-			taxType: supplier.taxType,
+			taxType,
 			pricesIncludeGst: write.pricesIncludeGst,
 			freightINR: write.freightINR,
 			freightGstRatePct: write.freightGstRatePct,
@@ -163,7 +186,7 @@ export class PurchaseEntryBuilder {
 					quantity: line.quantity,
 					unitPriceINR: line.unitPriceINR,
 					freeOnBill: line.freeOnBill,
-					gstRatePct: supplier.taxType === 'none' ? 0 : line.gstRatePct,
+					gstRatePct: taxType === 'none' ? 0 : line.gstRatePct,
 					sellingPriceINR: fact.sellingPriceINR,
 					lastPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? null,
 					hsnOnBill: line.hsnOnBill,
@@ -241,7 +264,7 @@ export class PurchaseEntryBuilder {
 				supplierItemCode: line.supplierItemCode,
 				hsnOnBill: line.hsnOnBill,
 				productHsn: fact.hsnCode,
-				gstRatePct: supplier.taxType === 'none' ? 0 : line.gstRatePct,
+				gstRatePct: taxType === 'none' ? 0 : line.gstRatePct,
 				// Brief 26 B12: the line as billed, our product's own rate, and why they differ.
 				descriptionOnBill: line.descriptionOnBill,
 				productRatePct: billRateFor(
@@ -297,15 +320,16 @@ export class PurchaseEntryBuilder {
 			supplierGstin: supplier.gstin,
 			supplierStateCode: supplier.stateCode,
 			supplierKind: supplier.kind,
-			taxType: supplier.taxType,
+			taxType,
 			purchaseOrderId: order?.id ?? null,
 			purchaseOrderNumber: order?.number ?? null,
 			billNumber: write.billNumber,
 			billDate: write.billDate,
 			goodsReceivedOn: write.goodsReceivedOn,
+			locationId: place.id,
 			pricesIncludeGst: write.pricesIncludeGst,
 			freightINR: write.freightINR,
-			freightGstRatePct: supplier.taxType === 'none' ? 0 : write.freightGstRatePct,
+			freightGstRatePct: taxType === 'none' ? 0 : write.freightGstRatePct,
 			roundOffINR: write.roundOffINR,
 			billAttachment: await this.support.attachment(write.billAttachmentAssetId),
 			lines,
@@ -341,6 +365,7 @@ export class PurchaseEntryBuilder {
 			billNumber: entry.billNumber,
 			billDate: entry.billDate,
 			goodsReceivedOn: entry.goodsReceivedOn,
+			locationId: entry.locationId ?? null,
 			pricesIncludeGst: entry.pricesIncludeGst,
 			freightINR: entry.freightINR,
 			freightGstRatePct: entry.freightGstRatePct,

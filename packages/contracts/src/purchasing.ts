@@ -332,6 +332,28 @@ export type VariantGridQuery = z.infer<typeof VariantGridQuery>;
 export const DraftProductDefaultsQuery = z.object({ categoryId: Id });
 export type DraftProductDefaultsQuery = z.infer<typeof DraftProductDefaultsQuery>;
 
+/* ------------------------------------------------------------------ purchase locations */
+
+/**
+ * A location a purchase may name (brief "Locations, refunds and money from abroad" §1, approved 2026-12-07): one of
+ * the reader's active locations that hold stock, as the purchase order's Deliver to, the entry's Received at and the
+ * return's Sent from list them. No stock value or settings: purchase staff see it without Settings rights.
+ */
+export const PurchasePlace = z.object({
+	id: Id,
+	name: z.string(),
+	shortCode: z.string(),
+	address: z.string(),
+	city: z.string(),
+	stateCode: GstStateCode,
+	pin: z.string(),
+	/** It bills under its own GST registration: a bill to it follows its State (Agartala, Tripura). */
+	ownGstin: z.boolean(),
+	/** The default stock location. */
+	isDefault: z.boolean(),
+});
+export type PurchasePlace = z.infer<typeof PurchasePlace>;
+
 /* ------------------------------------------------------------------ purchase orders */
 
 export const PurchaseOrderStatus = z.enum(['draft', 'sent', 'part_received', 'received', 'closed_short', 'cancelled']);
@@ -372,7 +394,14 @@ export const PurchaseOrder = z.object({
 	supplierId: Id,
 	supplierName: z.string(),
 	expectedBy: IsoDate,
+	/**
+	 * The address printed as Deliver to. Worked out from `deliverToLocationId` when the order is saved; an order made
+	 * before purchases were tied to a location keeps the text typed then (brief "Locations, refunds and money from
+	 * abroad" §1, approved 2026-12-07).
+	 */
 	deliverTo: z.string(),
+	/** Where the goods are to arrive: one of the business's locations (§1). Null only on orders made before it. */
+	deliverToLocationId: Id.nullable().default(null),
 	noteToSupplier: z.string().nullable(),
 	internalNote: z.string().nullable(),
 	lines: z.array(PurchaseOrderLine),
@@ -412,7 +441,8 @@ export type PurchaseOrderLineWrite = z.infer<typeof PurchaseOrderLineWrite>;
 export const PurchaseOrderWrite = z.object({
 	supplierId: Id,
 	expectedBy: IsoDate,
-	deliverTo: z.string().trim().min(1).max(300),
+	/** §1: the location the goods go to; the printed address comes from it. */
+	deliverToLocationId: Id,
 	noteToSupplier: OptionalText(1000),
 	internalNote: OptionalText(1000),
 	lines: z.array(PurchaseOrderLineWrite).max(500),
@@ -574,6 +604,12 @@ export const PurchaseEntry = z.object({
 	billNumber: z.string(),
 	billDate: IsoDate,
 	goodsReceivedOn: IsoDate,
+	/**
+	 * Received at (§1, approved 2026-12-07): the location the goods came in at. Posting puts the stock, its cost layers
+	 * and the journal lines there, and the tax follows that location's GST registration. Null only on entries made
+	 * before it.
+	 */
+	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean(),
 	freightINR: PriceINR,
 	freightGstRatePct: z.number().min(0).max(28),
@@ -657,6 +693,8 @@ export const PurchaseEntryWrite = z.object({
 	billNumber: z.string().trim().min(1).max(40),
 	billDate: IsoDate,
 	goodsReceivedOn: IsoDate,
+	/** §1 Received at: required to save; left out, the purchase order's Deliver to is taken. */
+	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean().default(false),
 	freightINR: PriceINR.default(0),
 	freightGstRatePct: z.number().min(0).max(28).default(0),
@@ -906,6 +944,8 @@ export const PurchaseReturn = z.object({
 	purchaseEntryNumber: z.string().nullable(),
 	supplierId: Id,
 	supplierName: z.string(),
+	/** Sent from (§1, approved 2026-12-07): the pieces leave this location. Null only on returns made before it. */
+	locationId: Id.nullable().default(null),
 	taxType: PurchaseTaxType,
 	reason: PurchaseReturnReason,
 	noteToSupplier: z.string().nullable(),
@@ -948,6 +988,8 @@ export type PurchaseReturn = z.infer<typeof PurchaseReturn>;
 
 export const PurchaseReturnWrite = z.object({
 	purchaseEntryId: Id,
+	/** §1 Sent from; left out, the entry's Received at. The pieces must be there. */
+	locationId: Id.nullable().default(null),
 	kind: PurchaseReturnKind.default('return_goods'),
 	reason: PurchaseReturnReason,
 	noteToSupplier: OptionalText(1000),
@@ -979,6 +1021,8 @@ export type PurchaseReturnSettle = z.infer<typeof PurchaseReturnSettle>;
 
 export const ReturnableQuery = z.object({
 	entryId: Id,
+	/** §1: what can go back from this location (the return's Sent from); left out, the entry's Received at. */
+	locationId: Id.optional(),
 	kind: PurchaseReturnKind.default('return_goods'),
 	holdId: Id.optional(),
 	excludeReturnId: Id.optional(),
@@ -1098,7 +1142,13 @@ export const InventorySettings = z.object({
 	booksClosedUpTo: IsoDate.nullable().default(null),
 	unpaidAlertDays: z.number().int().min(1).max(365).default(150),
 	defaultPaymentTermsDays: z.number().int().min(0).max(365).default(30),
+	/** Kept so settings saved before §1 still read; new orders take `defaultDeliverToLocationId`. */
 	defaultDeliverTo: z.string().default(''),
+	/**
+	 * §1 (approved 2026-12-07): the location a new purchase order delivers to, and where orders made from the reorder
+	 * list go. Null: the default stock location.
+	 */
+	defaultDeliverToLocationId: Id.nullable().default(null),
 	/**
 	 * The shop's own identity as printed on purchase orders (and later on GST documents). Empty
 	 * until set: the order PDF then prints the Brand Kit's shop name and leaves the GSTIN out.

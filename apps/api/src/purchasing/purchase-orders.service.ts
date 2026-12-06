@@ -11,12 +11,12 @@ import type {
 } from '@saha-textile/contracts';
 import { shopOnDocument } from '@saha-textile/contracts';
 import {
+	placeAddress,
 	type DocumentRendererPort,
 	type NumberAllocatorPort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockReadRepository,
-	type StoreLocationRepository,
 	type SupplierItemCodeRepository,
 	type SupplierRepository,
 	billedUnits,
@@ -37,14 +37,15 @@ import {
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	STOCK_READ_REPOSITORY,
-	STORE_LOCATION_REPOSITORY,
 	SUPPLIER_ITEM_CODE_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { purchaseOrderData } from '../documents/purchase-order';
 import { InboxService } from '../mailboxes/inbox.service';
 import { blockedReason } from './purchase-items.service';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchaseOrderDocument } from './purchase-order-document';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
@@ -64,10 +65,11 @@ export class PurchaseOrdersService {
 		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
 		private readonly document: PurchaseOrderDocument,
 		private readonly support: PurchasingSupport,
+		/** §1 (2026-12-07): Deliver to is one of the business's locations. */
+		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
 		// Named token: `InboxService | null` compiles to `Object`, which Nest can't resolve (found 22 Nov 2026).
 		@Optional() @Inject(InboxService) private readonly inbox: InboxService | null = null,
 		@Optional() @Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort | null = null,
-		@Optional() @Inject(STORE_LOCATION_REPOSITORY) private readonly stores: StoreLocationRepository | null = null,
 		@Optional() @Inject(DocumentFormatsService) private readonly formats: DocumentFormatsService | null = null,
 	) {}
 
@@ -81,14 +83,33 @@ export class PurchaseOrdersService {
 		return order;
 	}
 
-	async list(query: PurchaseOrderListQuery): Promise<PurchaseOrderListResponse> {
+	/** `reach`: the locations the reader works for, null for every location (V-19). */
+	async list(
+		query: PurchaseOrderListQuery,
+		reach: readonly string[] | null = null,
+	): Promise<PurchaseOrderListResponse> {
 		const today = this.support.today();
-		const page = await this.orders.list({ ...query, today });
+		const page = await this.orders.list({ ...query, today, reach });
 		return { ...page, items: page.items.map((order) => this.withLate(order, today)) };
 	}
 
 	async get(id: string): Promise<PurchaseOrder> {
 		return this.withLate(await this.load(id), this.support.today());
+	}
+
+	/**
+	 * §1 Deliver to: the location (active, holding stock, in the person's reach) and the address printed for it, its
+	 * name over its address.
+	 */
+	private async deliverTo(
+		id: string,
+		principal: AuthenticatedPrincipal | null,
+	): Promise<Pick<PurchaseOrder, 'deliverTo' | 'deliverToLocationId'>> {
+		const location = await this.places.place(id, principal, 'deliverToLocationId');
+		return {
+			deliverToLocationId: location.id,
+			deliverTo: [location.name, placeAddress(location)].filter(Boolean).join('\n'),
+		};
 	}
 
 	/** Lines from what the form sends: item facts, the last price paid, the supplier's own code. */
@@ -146,13 +167,19 @@ export class PurchaseOrdersService {
 		};
 	}
 
-	async create(write: PurchaseOrderWrite, actor: string | null): Promise<PurchaseOrder> {
+	/** `principal`: the person who chose the Deliver to, checked against their reach; none for a step the system takes. */
+	async create(
+		write: PurchaseOrderWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null = null,
+	): Promise<PurchaseOrder> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw missing('Supplier');
 		if (!supplier.active) throw refuse('supplier_inactive', `${supplier.legalName} is inactive.`, 'supplierId');
 		const today = this.support.today();
 		if (write.expectedBy < today)
 			throw refuse('expected_in_past', 'The expected day cannot be in the past.', 'expectedBy');
+		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(supplier.id, write, null);
 		const settings = await this.support.settings();
 		const fiscalYear = fiscalYearOf(today);
@@ -170,7 +197,7 @@ export class PurchaseOrdersService {
 			supplierId: supplier.id,
 			supplierName: supplier.legalName,
 			expectedBy: write.expectedBy,
-			deliverTo: write.deliverTo,
+			...place,
 			noteToSupplier: write.noteToSupplier,
 			internalNote: write.internalNote,
 			lines,
@@ -200,7 +227,12 @@ export class PurchaseOrdersService {
 		return order;
 	}
 
-	async update(id: string, write: PurchaseOrderWrite, actor: string | null): Promise<PurchaseOrder> {
+	async update(
+		id: string,
+		write: PurchaseOrderWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null = null,
+	): Promise<PurchaseOrder> {
 		const order = await this.load(id);
 		if (order.status !== 'draft')
 			throw refuse(
@@ -214,11 +246,12 @@ export class PurchaseOrdersService {
 				'supplierId',
 			);
 		const supplier = await this.suppliers.findById(order.supplierId);
+		const place = await this.deliverTo(write.deliverToLocationId, principal);
 		const lines = await this.lines(order.supplierId, write, order);
 		const next: PurchaseOrder = {
 			...order,
 			expectedBy: write.expectedBy,
-			deliverTo: write.deliverTo,
+			...place,
 			noteToSupplier: write.noteToSupplier,
 			internalNote: write.internalNote,
 			lines,
@@ -256,7 +289,8 @@ export class PurchaseOrdersService {
 			{
 				supplierId: order.supplierId,
 				expectedBy: expected,
-				deliverTo: order.deliverTo,
+				// An order made before §1 goes where its stock is counted: the default stock location.
+				deliverToLocationId: order.deliverToLocationId ?? (await this.defaultPlace()),
 				noteToSupplier: order.noteToSupplier,
 				internalNote: order.internalNote,
 				lines: order.lines.map((line) => ({
@@ -286,6 +320,8 @@ export class PurchaseOrdersService {
 			billNumber: '',
 			billDate: today,
 			goodsReceivedOn: today,
+			// §1: Received at starts from the order's Deliver to.
+			locationId: order.deliverToLocationId ?? null,
 			pricesIncludeGst: false,
 			freightINR: 0,
 			freightGstRatePct: 0,
@@ -472,16 +508,11 @@ export class PurchaseOrdersService {
 		return this.support.activity('purchase_order', [id]);
 	}
 
-	/** Where goods go when nothing else is set: the first active store in Settings › Stores. */
-	private async firstStore(): Promise<string> {
-		const stores = (await this.stores?.list().catch(() => [])) ?? [];
-		const store = stores.filter((row) => row.active).sort((a, b) => a.displayOrder - b.displayOrder)[0];
-		if (!store)
-			throw refuse(
-				'deliver_to_required',
-				'Set where goods are delivered (Settings › Purchases and stock) first.',
-			);
-		return [store.name['en'], store.address['en']].filter(Boolean).join(' · ');
+	/** Where goods go when nothing else is set: the default stock location (§1, as orders' text said before). */
+	private async defaultPlace(): Promise<string> {
+		const id = await this.places.defaultId();
+		if (!id) throw refuse('deliver_to_required', 'Add a location that holds stock (Settings › Locations) first.');
+		return id;
 	}
 
 	/** Draft orders from the reorder list, one per supplier (i07). */
@@ -499,7 +530,8 @@ export class PurchaseOrdersService {
 					{
 						supplierId: group.supplierId,
 						expectedBy: expected,
-						deliverTo: settings.defaultDeliverTo || (await this.firstStore()),
+						// §1: the default deliver-to location, else the default stock location.
+						deliverToLocationId: settings.defaultDeliverToLocationId ?? (await this.defaultPlace()),
 						noteToSupplier: null,
 						internalNote: 'Made from the reorder list.',
 						lines: group.lines,

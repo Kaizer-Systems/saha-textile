@@ -170,7 +170,7 @@ export class PurchaseEntriesService {
 		const actor = actorOf(principal);
 		await this.refuseStepRole(actor, 'draft');
 		// An empty draft is fine: the header is often typed before the parcel is opened.
-		const { entry } = await this.builder.build(write, null, actor);
+		const { entry } = await this.builder.build(write, null, actor, principal);
 		await this.refuseDuplicate(entry);
 		const saved = await this.saveVersioned({ ...entry, status: 'draft' }, null);
 		await this.support.record({
@@ -198,7 +198,7 @@ export class PurchaseEntriesService {
 		}
 		await this.stale(existing, write.version);
 		await this.refuseStepRole(actor, 'draft');
-		const { entry } = await this.builder.build(write, existing, actor);
+		const { entry } = await this.builder.build(write, existing, actor, principal);
 		// A changed item or quantity undoes the goods check: the parcel must be counted again.
 		const checkStands = entry.lines.every((line) => line.accepted !== null) && entry.lines.length > 0;
 		const next: PurchaseEntry =
@@ -327,7 +327,12 @@ export class PurchaseEntriesService {
 	/** p09: exactly what posting will change, before it does. */
 	async postPreview(id: string, principal: AuthenticatedPrincipal | undefined) {
 		const entry = await this.load(id);
-		const built = await this.builder.build(PurchaseEntryBuilder.writeOf(entry), entry, actorOf(principal));
+		const built = await this.builder.build(
+			PurchaseEntryBuilder.writeOf(entry),
+			entry,
+			actorOf(principal),
+			principal,
+		);
 		const settings = built.settings;
 		const fiscalYear = fiscalYearOf(this.support.today());
 		const next = await this.numbers.peek('PE', fiscalYear);
@@ -387,6 +392,8 @@ export class PurchaseEntriesService {
 				purchaseEntryNumber: number,
 				supplierId: entry.supplierId,
 				supplierName: entry.supplierName,
+				// §1: the pieces kept out at the goods check are where the entry was received.
+				locationId: entry.locationId,
 				taxType: entry.taxType,
 				reason,
 				noteToSupplier:
@@ -465,7 +472,7 @@ export class PurchaseEntriesService {
 			);
 		}
 		await this.stale(entry, body.version);
-		const built = await this.builder.build(PurchaseEntryBuilder.writeOf(entry), entry, actor);
+		const built = await this.builder.build(PurchaseEntryBuilder.writeOf(entry), entry, actor, principal);
 		const settings = built.settings;
 		await this.refuseStepRole(actor, 'post');
 		const person = samePersonProblem({
@@ -543,6 +550,8 @@ export class PurchaseEntriesService {
 								quantityReceived: units,
 								quantityRemaining: units,
 								receivedAt,
+								// §1: the pieces and their cost sit where the goods came in.
+								locationId: built.entry.locationId,
 								// Audit R-04: the rate the input tax was claimed at, so a loss takes back exactly that.
 								inputTaxRatePct: built.entry.itcClaimable ? line.gstRatePct : 0,
 							},
@@ -563,6 +572,7 @@ export class PurchaseEntriesService {
 								actorUserId: actor,
 								approverUserId: null,
 								at: now,
+								locationId: built.entry.locationId,
 							},
 							context,
 						);
@@ -616,7 +626,7 @@ export class PurchaseEntriesService {
 					);
 				}
 
-				const drafts = this.goodsCheckDrafts({ ...entry, lines: postedLines }, built.math, number, actor);
+				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, built.math, number, actor);
 				for (const draft of drafts) await this.returns.save(draft, null, context);
 
 				const next: PurchaseEntry = {
@@ -791,6 +801,8 @@ export class PurchaseEntriesService {
 							actorUserId: actor,
 							approverUserId: null,
 							at: now,
+							// §1: the pieces leave where they sit (where the entry received them).
+							locationId: layer.locationId ?? entry.locationId,
 						},
 						context,
 					);
@@ -1041,15 +1053,23 @@ export class PurchaseEntriesService {
 		);
 	}
 
-	async list(query: PurchaseEntryListQuery): Promise<PurchaseEntryListResponse> {
+	/**
+	 * `reach`: the locations the reader works for, null for every location (V-19). The list and its tiles keep the
+	 * entries received at those locations, and those with no location.
+	 */
+	async list(
+		query: PurchaseEntryListQuery,
+		reach: readonly string[] | null = null,
+	): Promise<PurchaseEntryListResponse> {
 		const today = this.support.today();
 		const monthStart = `${today.slice(0, 7)}-01`;
+		const reached = (entry: PurchaseEntry) => !reach || !entry.locationId || reach.includes(entry.locationId);
 		const [page, open, monthly, everything] = await Promise.all([
-			this.entries.list({ ...query, today }),
-			this.entries.openPayables(),
-			this.entries.postedBetween(monthStart, today),
-			// The tiles count the whole book, whatever the list is filtered to.
-			this.entries.list({ filter: 'all', page: 1, pageSize: 1, today }),
+			this.entries.list({ ...query, today, reach }),
+			this.entries.openPayables().then((rows) => rows.filter(reached)),
+			this.entries.postedBetween(monthStart, today).then((rows) => rows.filter(reached)),
+			// The tiles count the whole book in reach, whatever the list is filtered to.
+			this.entries.list({ filter: 'all', page: 1, pageSize: 1, today, reach }),
 		]);
 		const owed = open.map((entry) => ({ entry, left: entryOutstanding(entry) })).filter((row) => row.left > 0.005);
 		const soon = owed

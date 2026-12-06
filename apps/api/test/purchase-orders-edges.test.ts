@@ -2,6 +2,8 @@ import { StaleVersionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
+import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
 
 const TODAY = '2026-11-24';
 
@@ -44,6 +46,7 @@ const order = (over: Record<string, unknown> = {}) => ({
 	supplierName: 'Bishnupur Weavers',
 	expectedBy: '2026-12-01',
 	deliverTo: 'Main shop',
+	deliverToLocationId: 'loc_main',
 	noteToSupplier: null,
 	internalNote: null,
 	lines: [line()],
@@ -82,7 +85,7 @@ const supplier = (over: Record<string, unknown> = {}) => ({
 const write = (over: Record<string, unknown> = {}) => ({
 	supplierId: 'sup_1',
 	expectedBy: '2026-12-10',
-	deliverTo: 'Main shop',
+	deliverToLocationId: 'loc_main',
 	noteToSupplier: null,
 	internalNote: null,
 	lines: [{ variantId: 'v1', quantity: 2, agreedPriceINR: 1000, gstRatePct: 5 }],
@@ -95,7 +98,7 @@ interface Parts {
 	facts?: Map<string, unknown>;
 	inbox?: unknown;
 	renderer?: unknown;
-	stores?: unknown;
+	places?: PurchaseLocations;
 	formats?: unknown;
 	settings?: Record<string, unknown>;
 	saveError?: unknown;
@@ -137,9 +140,9 @@ function build(parts: Parts = {}) {
 		{ next: async () => 7 } as never,
 		document as never,
 		support as never,
+		parts.places ?? purchasePlaces(),
 		(parts.inbox ?? null) as never,
 		(parts.renderer ?? null) as never,
-		(parts.stores ?? null) as never,
 		(parts.formats ?? null) as never,
 	);
 	return { service, orders, support, document };
@@ -497,33 +500,73 @@ describe('purchase orders: drafts from the reorder list', () => {
 		{ supplierId: 'sup_1', lines: [{ variantId: 'v1', quantity: 2, agreedPriceINR: 1, gstRatePct: 5 }] },
 	];
 
-	it('delivers to the default place, two weeks out', async () => {
-		const [made] = await build({ settings: { defaultDeliverTo: 'Godown' } }).service.draftsFromReorder(
-			group as never,
-			null,
-		);
-		expect(made).toMatchObject({ deliverTo: 'Godown', expectedBy: '2026-12-08' });
+	const places = purchasePlaces({ locations: [MAIN, AGARTALA] });
+
+	it('delivers to the default deliver-to location, two weeks out', async () => {
+		const [made] = await build({
+			places,
+			settings: { defaultDeliverToLocationId: 'loc_aga' },
+		}).service.draftsFromReorder(group as never, null);
+		expect(made).toMatchObject({
+			deliverToLocationId: 'loc_aga',
+			deliverTo: 'Agartala store\nColonel Chowmuhani, Agartala, Tripura 799001',
+			expectedBy: '2026-12-08',
+		});
 	});
 
-	it('else to the first active store by its order in Settings › Stores', async () => {
-		const stores = {
-			list: async () => [
-				{ active: true, displayOrder: 2, name: { en: 'Second' }, address: { en: 'B Road' } },
-				{ active: false, displayOrder: 0, name: { en: 'Closed' }, address: { en: '' } },
-				{ active: true, displayOrder: 1, name: { en: 'Main shop' }, address: {} },
-			],
-		};
-		const [made] = await build({ stores }).service.draftsFromReorder(group as never, null);
-		expect(made?.deliverTo).toBe('Main shop');
+	it('else to the default stock location, as their text said before (§1)', async () => {
+		const [made] = await build({
+			places,
+			settings: { defaultDeliverToLocationId: null },
+		}).service.draftsFromReorder(group as never, null);
+		expect(made).toMatchObject({
+			deliverToLocationId: 'loc_main',
+			deliverTo: 'Main warehouse\n11/1A, K.B. Bose Road, Barasat, West Bengal 700124',
+		});
 	});
 
-	it('refuses when no place is set and no store answers', async () => {
-		await expect(build().service.draftsFromReorder(group as never, null)).rejects.toMatchObject({
-			response: { message: 'deliver_to_required' },
+	it('refuses when the business has no location that holds stock', async () => {
+		await expect(
+			build({ places: purchasePlaces({ locations: [] }) }).service.draftsFromReorder(group as never, null),
+		).rejects.toMatchObject({ response: { message: 'deliver_to_required' } });
+	});
+});
+
+describe('purchase orders: Deliver to is one of your locations (§1, 7 Dec 2026)', () => {
+	const manager = { userId: 'adm_mad', permissions: [] } as never;
+	const places = purchasePlaces({ locations: [MAIN, AGARTALA], scope: { all: false, ids: ['loc_aga'] } });
+
+	it('prints the chosen location’s name over its address, and checks the chooser’s reach', async () => {
+		const { service } = build({ places });
+		const made = await service.create(write({ deliverToLocationId: 'loc_aga' }) as never, 'adm_mad', manager);
+		expect([made.deliverToLocationId, made.deliverTo]).toEqual([
+			'loc_aga',
+			'Agartala store\nColonel Chowmuhani, Agartala, Tripura 799001',
+		]);
+		await expect(service.create(write() as never, 'adm_mad', manager)).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'location_out_of_reach', path: ['location_out_of_reach', 'deliverToLocationId'] }],
+			},
 		});
-		const failing = { list: async () => Promise.reject(new Error('down')) };
-		await expect(build({ stores: failing }).service.draftsFromReorder(group as never, null)).rejects.toMatchObject({
-			response: { message: 'deliver_to_required' },
+		await expect(service.update('po_1', write() as never, 'adm_mad', manager)).rejects.toMatchObject({
+			response: { message: 'location_out_of_reach' },
 		});
+		await expect(service.create(write({ deliverToLocationId: 'loc_gone' }) as never, null)).rejects.toMatchObject({
+			response: { message: 'location_unknown' },
+		});
+	});
+
+	it('copies an order made before §1 to the default stock location, and receives into its Deliver to', async () => {
+		const old = build({ found: order({ deliverToLocationId: undefined, status: 'sent' }) });
+		expect((await old.service.copy('po_1', 'adm_1')).deliverToLocationId).toBe('loc_main');
+		expect((await old.service.receiveDraft('po_1')).locationId).toBeNull();
+		const placed = build({ found: order({ deliverToLocationId: 'loc_aga', status: 'sent' }) });
+		expect((await placed.service.receiveDraft('po_1')).locationId).toBe('loc_aga');
+	});
+
+	it('hands the reader’s reach to the list', async () => {
+		const { service, orders } = build();
+		await service.list({ page: 1, pageSize: 20 } as never, ['loc_aga']);
+		expect(orders.list).toHaveBeenCalledWith(expect.objectContaining({ reach: ['loc_aga'] }));
 	});
 });

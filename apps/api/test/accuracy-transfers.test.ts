@@ -21,6 +21,7 @@ import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { TransfersService } from '../src/transfers/transfers.service';
@@ -265,6 +266,8 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 				billNumber: 'SPW/26-27/0101',
 				billDate: '2026-10-20',
 				goodsReceivedOn: '2026-10-20',
+				// §1 (7 Dec 2026): received where the stock was counted before, the default stock location.
+				locationId: await service(app, PurchaseLocations).defaultId(),
 				printedTotalINR: 46_200,
 				lines: [
 					{ variantId: CATALOGUE.tant.variantId, quantity: 20, unitPriceINR: 1_000, gstRatePct: 5 },

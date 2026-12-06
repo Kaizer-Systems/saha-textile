@@ -42,7 +42,9 @@ import {
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { BooksPostingService } from '../ledger/books-posting';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
 
 const REASON_WORDS: Record<PurchaseReturn['reason'], string> = {
@@ -65,6 +67,9 @@ const SETTLED_WORDS: Record<PurchaseReturnSettle['how'], string> = {
 const lineUnitCost = (line: PurchaseEntry['lines'][number]): number =>
 	line.soldBy === 'metre' ? (line.unitCostINR ?? 0) / 10 : (line.unitCostINR ?? 0);
 
+/** Nothing of a variant at a location. */
+const NONE = { onHand: 0, held: 0, reserved: 0 } as const;
+
 /** Whether sending moves stock: goods that were in stock, not pieces kept out at the goods check. */
 const movesStock = (doc: Pick<PurchaseReturn, 'kind' | 'origin'>): boolean =>
 	doc.kind === 'return_goods' && doc.origin !== 'goods_check';
@@ -85,6 +90,8 @@ export class PurchaseReturnsService {
 		@Inject(NUMBER_ALLOCATOR) private readonly numbers: NumberAllocatorPort,
 		private readonly support: PurchasingSupport,
 		private readonly books: BooksPostingService,
+		/** Sent from (§1, 2026-12-07): the pieces leave one of the business's locations. */
+		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 	) {}
 
@@ -102,8 +109,9 @@ export class PurchaseReturnsService {
 		return entry;
 	}
 
-	list(query: PurchaseReturnListQuery): Promise<PurchaseReturnListResponse> {
-		return this.returns.list({ ...query, today: this.support.today() });
+	/** `reach`: the locations the reader works for, null for every location (V-19). */
+	list(query: PurchaseReturnListQuery, reach: readonly string[] | null = null): Promise<PurchaseReturnListResponse> {
+		return this.returns.list({ ...query, today: this.support.today(), reach });
 	}
 
 	get(id: string): Promise<PurchaseReturn> {
@@ -112,23 +120,37 @@ export class PurchaseReturnsService {
 
 	/**
 	 * r02/r03: per entry line, what was received, already returned, on hand, held and in orders,
-	 * and the most that can go back now, with the reason when it is capped.
+	 * and the most that can go back now, with the reason when it is capped. §1: all of it at the
+	 * location the return is sent from (`locationId`, else where the entry was received): a return
+	 * can't send pieces that are elsewhere.
 	 */
 	async returnable(
 		entryId: string,
 		kind: PurchaseReturn['kind'],
 		holdId: string | null,
 		excludeReturnId: string | null,
+		locationId: string | null = null,
 	): Promise<Array<ReturnableLine & { capReason: string | null }>> {
 		const entry = await this.postedEntry(entryId);
-		const [others, layers, facts, hold] = await Promise.all([
+		const variantIds = entry.lines.map((line) => line.variantId);
+		const [others, layers, facts, hold, split, home] = await Promise.all([
 			this.returns.forEntry(entryId),
 			this.stock.layersForEntry(entryId),
-			this.stock.items(entry.lines.map((line) => line.variantId)),
+			this.stock.items(variantIds),
 			holdId ? this.holds.findById(holdId) : Promise.resolve(null),
+			this.movement.locationStock(variantIds),
+			// Layers placed before locations count as the default stock location's (F4).
+			this.places.defaultId(),
 		]);
 		if (holdId && (!hold || hold.status !== 'open'))
 			throw refuse('hold_closed', 'That hold is no longer open.', 'holdId');
+		const here = locationId ?? entry.locationId ?? home;
+		const placed = new Set(split.map((row) => row.variantId));
+		// A variant not yet split by location (stock from before locations) counts as one whole.
+		const atHere = (variantId: string) =>
+			placed.has(variantId)
+				? (split.find((row) => row.variantId === variantId && row.locationId === here) ?? NONE)
+				: (facts.get(variantId) ?? NONE);
 		return entry.lines
 			.filter((line) => !hold || line.variantId === hold.variantId)
 			.map((line) => {
@@ -139,8 +161,10 @@ export class PurchaseReturnsService {
 						.flatMap((doc) => doc.lines)
 						.filter((row) => row.entryLineId === line.lineId)
 						.reduce((total, row) => total + row.quantity, 0);
-				const fact = facts.get(line.variantId);
+				const stock = atHere(line.variantId);
 				const layer = layers.find((row) => row.sourceLineId === line.lineId);
+				const remaining = layer?.quantityRemaining ?? 0;
+				const inHere = (layer?.locationId ?? home) === here ? remaining : 0;
 				const verdict = freeToReturn(
 					{
 						entryLineId: line.lineId,
@@ -148,10 +172,11 @@ export class PurchaseReturnsService {
 						missing: line.missing,
 						returnedBefore: sum(fromStock),
 						claimedShortBefore: sum(shortClaims),
-						onHand: fact?.onHand ?? 0,
-						held: fact?.held ?? 0,
-						reserved: fact?.reserved ?? 0,
-						layerRemaining: layer?.quantityRemaining ?? 0,
+						onHand: stock.onHand,
+						held: stock.held,
+						reserved: stock.reserved,
+						layerRemaining: inHere,
+						layerElsewhere: remaining - inHere,
 						soldBy: line.soldBy,
 					},
 					kind,
@@ -167,9 +192,9 @@ export class PurchaseReturnsService {
 					imageUrl: line.imageUrl,
 					received: line.accepted ?? 0,
 					returnedBefore: kind === 'short_supply' ? sum(shortClaims) : sum(fromStock),
-					onHand: fact?.onHand ?? 0,
-					held: fact?.held ?? 0,
-					inOrders: fact?.reserved ?? 0,
+					onHand: stock.onHand,
+					held: stock.held,
+					inOrders: stock.reserved,
 					freeToReturn: verdict.max,
 					unitCostINR: lineUnitCost(line),
 					gstRatePct: line.gstRatePct,
@@ -182,6 +207,7 @@ export class PurchaseReturnsService {
 		write: PurchaseReturnWrite,
 		existing: PurchaseReturn | null,
 		actor: string | null,
+		principal: AuthenticatedPrincipal | null,
 	): Promise<PurchaseReturn> {
 		const entry = await this.postedEntry(write.purchaseEntryId);
 		if (write.kind === 'short_supply' && write.holdId) {
@@ -191,7 +217,11 @@ export class PurchaseReturnsService {
 				'holdId',
 			);
 		}
-		const capped = await this.returnable(entry.id, write.kind, write.holdId, existing?.id ?? null);
+		// §1 Sent from: as chosen, else the draft's, else where the entry was received (else the default location).
+		const placeId = write.locationId ?? existing?.locationId ?? entry.locationId ?? (await this.places.defaultId());
+		if (!placeId) throw refuse('location_required', 'Pick where the pieces leave from.', 'locationId');
+		const place = await this.places.place(placeId, principal, 'locationId');
+		const capped = await this.returnable(entry.id, write.kind, write.holdId, existing?.id ?? null, place.id);
 		const byLine = new Map(capped.map((row) => [row.entryLineId, row]));
 		const entryLines = new Map(entry.lines.map((line) => [line.lineId, line]));
 		const picked = write.lines.map((row) => {
@@ -228,6 +258,7 @@ export class PurchaseReturnsService {
 			purchaseEntryNumber: entry.number,
 			supplierId: entry.supplierId,
 			supplierName: entry.supplierName,
+			locationId: place.id,
 			taxType: entry.taxType,
 			reason: write.kind === 'short_supply' ? 'short_supplied' : write.reason,
 			noteToSupplier: write.noteToSupplier,
@@ -271,8 +302,13 @@ export class PurchaseReturnsService {
 		};
 	}
 
-	async create(write: PurchaseReturnWrite, actor: string | null): Promise<PurchaseReturn> {
-		const doc = await this.build(write, null, actor);
+	/** `principal`: the person choosing Sent from, checked against their reach; none for a step the system takes. */
+	async create(
+		write: PurchaseReturnWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null = null,
+	): Promise<PurchaseReturn> {
+		const doc = await this.build(write, null, actor, principal);
 		const version = await this.returns.save(doc, null);
 		await this.support.record({
 			actor,
@@ -284,13 +320,18 @@ export class PurchaseReturnsService {
 		return { ...doc, version };
 	}
 
-	async update(id: string, write: PurchaseReturnWrite, actor: string | null): Promise<PurchaseReturn> {
+	async update(
+		id: string,
+		write: PurchaseReturnWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null = null,
+	): Promise<PurchaseReturn> {
 		const existing = await this.load(id);
 		if (existing.status !== 'draft') throw refuse('wrong_status', 'Only a draft return can change.');
 		if (existing.purchaseEntryId !== write.purchaseEntryId) {
 			throw refuse('entry_fixed', 'A return stays on the entry it was made from.', 'purchaseEntryId');
 		}
-		const doc = await this.build(write, existing, actor);
+		const doc = await this.build(write, existing, actor, principal);
 		const version = await this.support.guardStale(() => this.returns.save(doc, write.version ?? existing.version));
 		return { ...doc, version };
 	}
@@ -313,7 +354,12 @@ export class PurchaseReturnsService {
 	 * takes the goods out of stock from the entry's own cost layer, and lowers what is owed on the
 	 * bill. Idempotent per request key.
 	 */
-	async send(id: string, body: PurchaseReturnSend, actor: string | null): Promise<PurchaseReturn> {
+	async send(
+		id: string,
+		body: PurchaseReturnSend,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null = null,
+	): Promise<PurchaseReturn> {
 		const doc = await this.load(id);
 		const claimed = (doc as PurchaseReturn & { sendRequestKey?: string | null }).sendRequestKey ?? null;
 		if (doc.status !== 'draft') {
@@ -329,6 +375,7 @@ export class PurchaseReturnsService {
 				: await this.build(
 						{
 							purchaseEntryId: doc.purchaseEntryId,
+							locationId: doc.locationId ?? null,
 							kind: doc.kind,
 							reason: doc.reason,
 							noteToSupplier: doc.noteToSupplier,
@@ -341,6 +388,7 @@ export class PurchaseReturnsService {
 						},
 						doc,
 						actor,
+						principal,
 					);
 		const settings = await this.support.settings();
 		const today = this.support.today();
@@ -392,6 +440,8 @@ export class PurchaseReturnsService {
 									actorUserId: actor,
 									approverUserId: null,
 									at: now,
+									// §1: the pieces leave the location the return is sent from.
+									locationId: fresh.locationId,
 								},
 								context,
 							);
@@ -549,7 +599,9 @@ export class PurchaseReturnsService {
 		return this.support.activity('purchase_return', [id]);
 	}
 
-	forEntry(entryId: string): Promise<PurchaseReturn[]> {
+	/** An entry's Returns tab; an entry that doesn't exist answers as one out of reach does (V-19). */
+	async forEntry(entryId: string): Promise<PurchaseReturn[]> {
+		if (!(await this.entries.findById(entryId))) throw missing('Purchase entry');
 		return this.returns.forEntry(entryId);
 	}
 }

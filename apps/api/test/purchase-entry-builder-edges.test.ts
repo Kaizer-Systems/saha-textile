@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
+import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { AGARTALA, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
 
 const TODAY = '2026-11-24';
 
@@ -56,6 +58,7 @@ const write = (over: Record<string, unknown> = {}) => ({
 	billNumber: 'BW/1',
 	billDate: '2026-11-20',
 	goodsReceivedOn: '2026-11-22',
+	locationId: 'loc_main',
 	pricesIncludeGst: false,
 	freightINR: 0,
 	freightGstRatePct: 0,
@@ -84,6 +87,7 @@ interface Parts {
 	last?: Map<string, unknown>;
 	lookalike?: unknown;
 	settings?: Record<string, unknown>;
+	places?: PurchaseLocations;
 }
 
 function build(parts: Parts = {}) {
@@ -108,9 +112,130 @@ function build(parts: Parts = {}) {
 			attachment: async () => null,
 			buyerUnderComposition: async () => false,
 		} as never,
+		parts.places ?? purchasePlaces(),
 	);
 	return { builder, entries };
 }
+
+describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
+	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>
+		purchasePlaces({ locations: [MAIN, AGARTALA], ...over });
+
+	it('takes the order’s Deliver to when none is chosen, and refuses an entry with neither', async () => {
+		const { builder } = build({ order: order({ deliverToLocationId: 'loc_aga' }), places: places() });
+		const { entry } = await builder.build(
+			write({ purchaseOrderId: 'po_1', locationId: null }) as never,
+			null,
+			null,
+		);
+		expect(entry.locationId).toBe('loc_aga');
+		await expect(build().builder.build(write({ locationId: null }) as never, null, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'location_required', path: ['location_required', 'locationId'] }] },
+		});
+		// An order made before §1 names no location either.
+		await expect(
+			build({ order: order() }).builder.build(
+				write({ purchaseOrderId: 'po_1', locationId: null }) as never,
+				null,
+				null,
+			),
+		).rejects.toMatchObject({ response: { message: 'location_required' } });
+	});
+
+	it('refuses a location that holds no stock, and one outside the person’s reach', async () => {
+		const office = { ...MAIN, id: 'loc_office', warehouse: false, office: true };
+		await expect(
+			build({ places: places({ locations: [MAIN, office] }) }).builder.build(
+				write({ locationId: 'loc_office' }) as never,
+				null,
+				null,
+			),
+		).rejects.toMatchObject({ response: { message: 'location_unknown' } });
+		const manager = { userId: 'adm_mad', permissions: [] } as never;
+		await expect(
+			build({ places: places({ scope: { all: false, ids: ['loc_main'] } }) }).builder.build(
+				write({ locationId: 'loc_aga' }) as never,
+				null,
+				null,
+				manager,
+			),
+		).rejects.toMatchObject({ response: { message: 'location_out_of_reach' } });
+	});
+
+	it('works the GST out on the receiving location’s own registration: Agartala is in Tripura', async () => {
+		// A West Bengal supplier: CGST and SGST into Barasat, IGST into Agartala.
+		const home = await build({ places: places() }).builder.build(write() as never, null, null);
+		expect([home.entry.taxType, home.entry.totals.igstINR, home.entry.totals.cgstINR]).toEqual([
+			'intra_state',
+			0,
+			50,
+		]);
+		const tripura = await build({ places: places() }).builder.build(
+			write({ locationId: 'loc_aga' }) as never,
+			null,
+			null,
+		);
+		expect([tripura.entry.taxType, tripura.entry.totals.igstINR, tripura.entry.totals.cgstINR]).toEqual([
+			'inter_state',
+			100,
+			0,
+		]);
+		// A registration that has gone missing leaves the supplier's own tax type.
+		const gone = await build({ places: places({ registrations: [] }) }).builder.build(
+			write({ locationId: 'loc_aga' }) as never,
+			null,
+			null,
+		);
+		expect(gone.entry.taxType).toBe('intra_state');
+	});
+
+	it('takes no input credit when the receiving GSTIN is under composition, whichever GSTIN that is', async () => {
+		const composition = { ...TRIPURA, terms: [{ kind: 'composition', from: '2017-07-01' }] } as typeof TRIPURA;
+		const aga = await build({ places: places({ registrations: [composition] }) }).builder.build(
+			write({ locationId: 'loc_aga' }) as never,
+			null,
+			null,
+		);
+		expect(aga.entry.itcClaimable).toBe(false);
+		const main = await build({ places: places({ companyComposition: true }) }).builder.build(
+			write() as never,
+			null,
+			null,
+		);
+		expect(main.entry.itcClaimable).toBe(false);
+		const missing = await build({ places: places({ registrations: [] }) }).builder.build(
+			write({ locationId: 'loc_aga' }) as never,
+			null,
+			null,
+		);
+		expect(missing.entry.itcClaimable).toBe(true);
+	});
+
+	it('writes an entry back with its Received at, and none for one made before', () => {
+		expect(PurchaseEntryBuilder.writeOf({ ...minimalEntry(), locationId: 'loc_aga' }).locationId).toBe('loc_aga');
+		expect(
+			PurchaseEntryBuilder.writeOf({ ...minimalEntry(), locationId: undefined } as never).locationId,
+		).toBeNull();
+	});
+});
+
+/** An entry with only what `writeOf` reads. */
+const minimalEntry = () =>
+	({
+		supplierId: 'sup_1',
+		purchaseOrderId: null,
+		billNumber: 'BW/1',
+		billDate: '2026-11-20',
+		goodsReceivedOn: '2026-11-22',
+		pricesIncludeGst: false,
+		freightINR: 0,
+		freightGstRatePct: 0,
+		roundOffINR: 0,
+		totals: { printedTotalINR: null },
+		billAttachment: null,
+		lines: [],
+		version: 1,
+	}) as never as Parameters<typeof PurchaseEntryBuilder.writeOf>[0];
 
 describe('purchase entry builder: refusals', () => {
 	it('refuses a missing or inactive supplier, closed books and goods received tomorrow', async () => {

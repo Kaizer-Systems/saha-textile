@@ -119,6 +119,16 @@ describe('purchase returns: how much is free to return', () => {
 		});
 		expect(freeToReturn(facts(), 'return_goods')).toEqual({ max: 10, capReason: null });
 	});
+
+	it('says when part of the entry sits at another location (Sent from, 7 Dec)', () => {
+		expect(freeToReturn(facts({ layerRemaining: 4, layerElsewhere: 6 }), 'return_goods')).toEqual({
+			max: 4,
+			capReason: 'Only 4 from this entry is at this location; 6 is at another.',
+		});
+		expect(freeToReturn(facts({ layerRemaining: 4, layerElsewhere: 0 }), 'return_goods').capReason).toBe(
+			'Only 4 from this entry is still in stock; the rest has sold.',
+		);
+	});
 });
 
 describe('purchase returns: totals and settlement', () => {

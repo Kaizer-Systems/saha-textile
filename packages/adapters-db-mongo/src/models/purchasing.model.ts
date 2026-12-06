@@ -92,7 +92,8 @@ const PurchaseOrderSchema = new Schema<AggregateDoc>(
 		version: { type: Number, required: true },
 		createdAt: { type: String, required: true },
 	},
-	{ ...loose, collection: COLLECTION_NAMES.PurchaseOrder },
+	// Filters name fields this loose schema doesn't declare (search, the deliver-to location): keep them.
+	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseOrder },
 );
 PurchaseOrderSchema.index({ number: 1 }, { unique: true });
 PurchaseOrderSchema.index({ status: 1, createdAt: -1 });
@@ -171,7 +172,8 @@ const PurchaseReturnSchema = new Schema<AggregateDoc>(
 		version: { type: Number, required: true },
 		createdAt: { type: String, required: true },
 	},
-	{ ...loose, collection: COLLECTION_NAMES.PurchaseReturn },
+	// Filters name fields this loose schema doesn't declare (search, the sent-from location): keep them.
+	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseReturn },
 );
 PurchaseReturnSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
 PurchaseReturnSchema.index(
@@ -237,7 +239,8 @@ const StockCountSchema = new Schema<AggregateDoc>(
 		startedAt: { type: String, required: true },
 		version: { type: Number, required: true },
 	},
-	{ ...loose, collection: COLLECTION_NAMES.StockCount },
+	// Filters name fields this loose schema doesn't declare (the location counted): keep them.
+	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.StockCount },
 );
 StockCountSchema.index({ number: 1 }, { unique: true });
 StockCountSchema.index({ status: 1, startedAt: -1 });

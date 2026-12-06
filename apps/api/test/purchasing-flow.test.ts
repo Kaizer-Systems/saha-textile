@@ -65,6 +65,7 @@ import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { StockService } from '../src/purchasing/stock.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { MAIN, purchasePlaces } from './purchase-places-memory';
 
 /**
  * Purchases and stock end to end, on a database of its own (dropped afterwards): the services
@@ -202,7 +203,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		purchaseReturnSent: async () => null,
 		purchaseReturnSettled: async () => null,
 	} as never;
-	const builder = new PurchaseEntryBuilder(repos.suppliers, repos.orders, repos.entries, repos.read, support);
+	// §1 (7 Dec 2026): purchases land at one warehouse, kept in memory; stock moves record it.
+	const places = purchasePlaces();
+	const builder = new PurchaseEntryBuilder(repos.suppliers, repos.orders, repos.entries, repos.read, support, places);
 	const entries = new PurchaseEntriesService(
 		repos.entries,
 		repos.orders,
@@ -228,6 +231,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.numbers,
 		new PurchaseOrderDocument(null),
 		support,
+		places,
 		null,
 		null,
 		null,
@@ -241,9 +245,12 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		repos.numbers,
 		support,
 		noBooks,
+		places,
 		outbox,
 	);
-	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, outbox);
+	const writer = new StockWriter(repos.read, repos.movement, repos.layers, repos.holds, outbox, null, {
+		list: async () => [MAIN],
+	});
 	const stock = new StockService(
 		repos.read,
 		repos.holds,
@@ -513,6 +520,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		billNumber: 'BSW/2026-27/0418',
 		billDate: today,
 		goodsReceivedOn: today,
+		locationId: MAIN.id,
 		pricesIncludeGst: false,
 		freightINR: 1_800,
 		freightGstRatePct: 5,
@@ -849,6 +857,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 					note: 'Catalogue shoot',
 					photoAssetIds: [],
 					requestKey: 'hold-key-0001',
+					locationId: null,
 				},
 				owner,
 			);
@@ -860,6 +869,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				photoAssetIds: [],
 				lines: [{ entryLineId: red.lineId, quantity: 3 }],
 				holdId: null,
+				locationId: null,
 			};
 			expect(await refusalCode(returns.create(write, OWNER))).toBe('return_capped');
 			const draft = await returns.create({ ...write, lines: [{ entryLineId: red.lineId, quantity: 2 }] }, OWNER);
@@ -1005,6 +1015,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			note: 'Water came through the godown roof',
 			photoAssetIds: [],
 			requestKey: key,
+			locationId: null,
 			...extra,
 		});
 
@@ -1501,7 +1512,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				{
 					supplierId: shantipur,
 					expectedBy: tomorrow,
-					deliverTo: 'Godown, Hazra Road',
+					deliverToLocationId: MAIN.id,
 					noteToSupplier: null,
 					internalNote: null,
 					lines: [
@@ -1667,7 +1678,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				{
 					supplierId: shantipur,
 					expectedBy: later,
-					deliverTo: 'Godown, Hazra Road',
+					deliverToLocationId: MAIN.id,
 					noteToSupplier: null,
 					internalNote: null,
 					lines: [

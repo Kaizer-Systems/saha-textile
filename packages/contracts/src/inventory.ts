@@ -352,6 +352,12 @@ export const StockAdjustmentWrite = z
 		requestKey: z.string().min(8).max(80),
 		/** Accounts brief E1 "What happens to it" for a removal; written off when left out. */
 		outcome: AdjustmentOutcome.optional(),
+		/**
+		 * Where the stock changes (brief "Locations, refunds and money from abroad" §1, 2026-12-07): a write-off draws the
+		 * oldest pieces there and is booked there. Left out: the location picked in the header, else the person's first
+		 * location, else the default stock location.
+		 */
+		locationId: Id.nullable().default(null),
 	})
 	.superRefine((value, ctx) => {
 		if (value.action === 'remove' || value.action === 'add') {
@@ -425,6 +431,8 @@ export const AdjustmentRequest = z.object({
 	decidedAt: IsoDateTime.nullable(),
 	rejectReason: z.string().nullable(),
 	selfApproved: z.boolean(),
+	/** Where the stock changed (§1); absent on adjustments made before it, which stay visible to everyone. */
+	locationId: Id.nullable().optional(),
 	/*
 	 * Accounts brief D5 (E1, E3), left out on adjustments made before it: the SA number taken when posted, what
 	 * happened to removed pieces, the input tax reversed and its journal voucher, and the reversal links.

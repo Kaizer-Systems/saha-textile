@@ -693,6 +693,21 @@ describe('posting', () => {
 		expect(outbox).toEqual([['p1', 'p2']]);
 	});
 
+	it('puts the stock, its cost layers and the goods check’s drafts at Received at (§1)', async () => {
+		const entry = checked({
+			locationId: 'loc_aga',
+			lines: [lineOf({ accepted: 9, missing: 1 })],
+			warnings: [],
+		});
+		const { service, layers, moves, returnSaves } = setupEntries({ entries: [entry], built: () => entry });
+		await service.post('pe_1', { requestKey: 'post-key-0009', acceptWarningCodes: [] } as never, owner);
+		expect([layers[0]?.['locationId'], moves[0]?.['locationId'], returnSaves[0]?.['locationId']]).toEqual([
+			'loc_aga',
+			'loc_aga',
+			'loc_aga',
+		]);
+	});
+
 	it('posts a plain bill in the State or without GST, one SKU, one warning, one draft, no order', async () => {
 		const entry = checked({
 			goodsReceivedOn: '2026-11-21',
@@ -864,6 +879,15 @@ describe('voiding', () => {
 		expect(audit[0]?.text).toContain('voided PE/26-27/000007 (Bose Textiles, B-77): stock −');
 		expect(audit[0]?.text).toContain('across 3 SKUs.');
 		expect(outbox).toHaveLength(1);
+	});
+
+	it('takes the pieces out where they sit: the layer’s location, else where the entry was received (§1)', async () => {
+		const { service, moves } = setupEntries({
+			entries: [posted({ locationId: 'loc_aga' })],
+			layers: [layer({ locationId: 'loc_main' }), layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2' })],
+		});
+		await service.void('pe_1', reason, 'adm_b');
+		expect(moves.filter((m) => 'quantityDelta' in m).map((m) => m['locationId'])).toEqual(['loc_main', 'loc_aga']);
 	});
 
 	it('voids with one layer and no number, an order gone or still open, and no search queue', async () => {
@@ -1071,6 +1095,18 @@ describe('the list and the story', () => {
 		const empty = setupEntries({ counts: {} });
 		const tiles = ((await empty.service.list({ filter: 'all' } as never)) as unknown as { tiles: Row }).tiles;
 		expect(tiles).toMatchObject({ dueIn7DaysNext: null, drafts: 0 });
+	});
+
+	it('keeps to the reader’s locations, the tiles too, and entries made before locations (V-19)', async () => {
+		const at = (id: string, locationId: string | null, o: Row = {}) =>
+			entryOf({ id, status: 'posted', locationId, ...o });
+		const { service } = setupEntries({
+			entries: [at('pe_mad', 'loc_mad')],
+			payables: [at('pe_mad', 'loc_mad'), at('pe_bar', 'loc_bar'), at('pe_old', null)],
+			monthly: [at('pe_mad', 'loc_mad'), at('pe_bar', 'loc_bar')],
+		});
+		const listed = (await service.list({ filter: 'all' } as never, ['loc_mad'])) as unknown as { tiles: Row };
+		expect(listed.tiles).toMatchObject({ owedBills: 2, postedThisMonth: 1 });
 	});
 
 	it('reads an entry’s story', async () => {

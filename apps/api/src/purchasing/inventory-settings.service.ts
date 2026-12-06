@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	InventorySettings,
 	type InventorySettingsView,
@@ -6,9 +6,9 @@ import {
 	type PurchaseStep,
 	gstinProblem,
 } from '@saha-textile/contracts';
-import type { InventorySettingsRepository } from '@saha-textile/core-domain';
+import type { InventorySettingsRepository, LocationRepository } from '@saha-textile/core-domain';
 
-import { INVENTORY_SETTINGS_REPOSITORY } from '../infra/tokens';
+import { INVENTORY_SETTINGS_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
 import { PurchasingSupport, STEP_PERMISSION, refuse } from './purchasing-support';
 
 const LABELS: Record<string, string> = {
@@ -44,6 +44,10 @@ export class InventorySettingsService {
 	constructor(
 		@Inject(INVENTORY_SETTINGS_REPOSITORY) private readonly settings: InventorySettingsRepository,
 		private readonly support: PurchasingSupport,
+		/** §1 (2026-12-07): the default deliver-to is one of the locations that hold stock. */
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
 	) {}
 
 	get(): Promise<InventorySettings> {
@@ -117,6 +121,15 @@ export class InventorySettingsService {
 				);
 			}
 		}
+		const places = (await this.locations?.list()) ?? [];
+		const placeName = (id: string | null) =>
+			places.find((place) => place.id === id)?.name ?? 'the default stock location';
+		const deliverTo = body.defaultDeliverToLocationId;
+		if (deliverTo && deliverTo !== before.defaultDeliverToLocationId) {
+			const place = places.find((row) => row.id === deliverTo);
+			if (!place?.active || !place.warehouse)
+				throw refuse('location_unknown', 'Pick a location that holds stock.', 'defaultDeliverToLocationId');
+		}
 		const next = InventorySettings.parse({
 			...before,
 			...body,
@@ -149,6 +162,10 @@ export class InventorySettingsService {
 			const to = next.stepRules[`${step}RoleId`];
 			if (from !== to) changes.push(`who may ${STEP_NAMES[step]} from ${who(from)} to ${who(to)}`);
 		}
+		if (before.defaultDeliverToLocationId !== next.defaultDeliverToLocationId)
+			changes.push(
+				`the default deliver-to from ${placeName(before.defaultDeliverToLocationId)} to ${placeName(next.defaultDeliverToLocationId)}`,
+			);
 		if (JSON.stringify(before.business) !== JSON.stringify(next.business))
 			changes.push("the shop's name, GSTIN or address on documents");
 		if (changes.length) {

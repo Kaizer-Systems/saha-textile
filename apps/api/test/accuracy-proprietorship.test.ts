@@ -49,6 +49,7 @@ import { LocationsService } from '../src/locations/locations.service';
 import { StatementsService } from '../src/reports/statements.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -308,6 +309,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				billNumber: 'SPW/26-27/0041',
 				billDate: '2026-04-15',
 				goodsReceivedOn: '2026-04-15',
+				// §1 (7 Dec 2026): received where the stock was counted before, the default stock location.
+				locationId: await service(app, PurchaseLocations).defaultId(),
 				printedTotalINR: 68_250,
 				lines: [line(CATALOGUE.tant.variantId, 20, 1_000), line(CATALOGUE.banarasi.variantId, 5, 9_000)],
 			}),
@@ -664,6 +667,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				billNumber: 'SPW/26-27/0077',
 				billDate: '2026-08-18',
 				goodsReceivedOn: '2026-08-18',
+				// §1 (7 Dec 2026): received where the stock was counted before, the default stock location.
+				locationId: await service(app, PurchaseLocations).defaultId(),
 				printedTotalINR: 10_500,
 				lines: [{ variantId: CATALOGUE.kurta.variantId, quantity: 5, unitPriceINR: 2_000, gstRatePct: 5 }],
 			}),

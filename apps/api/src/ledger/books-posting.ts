@@ -143,6 +143,14 @@ export class BooksPostingService {
 		return id;
 	}
 
+	/**
+	 * A document's own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07: a purchase entry's
+	 * Received at, a return's Sent from, a stock adjustment's place); one made before that sits with the stock location.
+	 */
+	private async placeOf(locationId: string | null | undefined): Promise<string> {
+		return locationId ?? (await this.stockLocation());
+	}
+
 	private post(
 		rows: readonly MoneyRow[],
 		at: Posting,
@@ -184,6 +192,8 @@ export class BooksPostingService {
 			/** The input tax on the pieces, at the rates they came in at (audit R-04). */
 			inputTaxINR: number;
 			at: string;
+			/** Where the stock changed (§1); left out, the stock location. */
+			locationId?: string | null;
 		},
 		context: TransactionContext,
 		by: string | null,
@@ -205,7 +215,7 @@ export class BooksPostingService {
 				source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
 				key: `stockAdjustment:${adjustment.id}`,
 			},
-			await this.stockLocation(),
+			await this.placeOf(adjustment.locationId),
 			context,
 			by,
 		);
@@ -270,7 +280,7 @@ export class BooksPostingService {
 				source: { type: 'purchaseEntry', id: entry.id, number: entry.number },
 				key: `purchaseEntry:${entry.id}`,
 			},
-			await this.stockLocation(),
+			await this.placeOf(entry.locationId),
 			context,
 			by,
 		);
@@ -358,7 +368,7 @@ export class BooksPostingService {
 				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
 				key: `purchaseReturn:${doc.id}`,
 			},
-			await this.stockLocation(),
+			await this.placeOf(doc.locationId),
 			context,
 			by,
 		);
@@ -369,7 +379,7 @@ export class BooksPostingService {
 	 * clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
 	 */
 	async purchaseReturnSettled(
-		doc: Pick<PurchaseReturn, 'id' | 'number' | 'supplierName'>,
+		doc: Pick<PurchaseReturn, 'id' | 'number' | 'supplierName'> & Partial<Pick<PurchaseReturn, 'locationId'>>,
 		settlement: PurchaseReturn['settlements'][number],
 		context: TransactionContext,
 		by: string | null,
@@ -385,7 +395,7 @@ export class BooksPostingService {
 				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
 				key: `purchaseReturn:${doc.id}:refund:${settlement.id}`,
 			},
-			await this.stockLocation(),
+			await this.placeOf(doc.locationId),
 			context,
 			by,
 		);

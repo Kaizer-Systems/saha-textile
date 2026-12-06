@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	PurchaseReturnListQuery,
@@ -15,6 +15,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { actorOf } from './purchasing-support';
 
@@ -23,7 +24,11 @@ import { actorOf } from './purchasing-support';
 @Audience('admin')
 @Controller('admin/purchase-returns')
 export class PurchaseReturnsController {
-	constructor(private readonly returns: PurchaseReturnsService) {}
+	constructor(
+		private readonly returns: PurchaseReturnsService,
+		// V-19: the list shows the returns sent from the reader's locations.
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -33,8 +38,11 @@ export class PurchaseReturnsController {
 		operationId: 'listPurchaseReturns',
 		summary: 'Returns and debit notes, drafts made by the goods check included',
 	})
-	list(@Query(new ZodValidationPipe(PurchaseReturnListQuery)) query: PurchaseReturnListQuery) {
-		return this.returns.list(query);
+	async list(
+		@Query(new ZodValidationPipe(PurchaseReturnListQuery)) query: PurchaseReturnListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.returns.list(query, await this.places.listReach(principal));
 	}
 
 	@Get('returnable')
@@ -45,7 +53,13 @@ export class PurchaseReturnsController {
 		summary: 'Per entry line: received, returned before, free to return and why',
 	})
 	returnable(@Query(new ZodValidationPipe(ReturnableQuery)) query: ReturnableQuery) {
-		return this.returns.returnable(query.entryId, query.kind, query.holdId ?? null, query.excludeReturnId ?? null);
+		return this.returns.returnable(
+			query.entryId,
+			query.kind,
+			query.holdId ?? null,
+			query.excludeReturnId ?? null,
+			query.locationId ?? null,
+		);
 	}
 
 	@Get('for-entry/:entryId')
@@ -85,7 +99,7 @@ export class PurchaseReturnsController {
 		@Body(new ZodValidationPipe(PurchaseReturnWrite)) body: PurchaseReturnWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.returns.create(body, actorOf(principal));
+		return this.returns.create(body, actorOf(principal), principal ?? null);
 	}
 
 	@Put(':id')
@@ -97,7 +111,7 @@ export class PurchaseReturnsController {
 		@Body(new ZodValidationPipe(PurchaseReturnWrite)) body: PurchaseReturnWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.returns.update(id, body, actorOf(principal));
+		return this.returns.update(id, body, actorOf(principal), principal ?? null);
 	}
 
 	@Delete(':id')
@@ -121,7 +135,7 @@ export class PurchaseReturnsController {
 		@Body(new ZodValidationPipe(PurchaseReturnSend)) body: PurchaseReturnSend,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.returns.send(id, body, actorOf(principal));
+		return this.returns.send(id, body, actorOf(principal), principal ?? null);
 	}
 
 	@Post(':id/settle')

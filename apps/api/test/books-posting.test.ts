@@ -272,6 +272,51 @@ describe('purchases in the books', () => {
 	});
 });
 
+describe('purchases and adjustments booked at their own location (§1, 7 Dec 2026)', () => {
+	it('books an entry at Received at, a debit note and its refund at Sent from, a write-off where it happened', async () => {
+		const { service, posted } = setup();
+		await service.purchaseEntryPosted({ ...(entry as object), locationId: 'loc_aga' } as never, ctx, null);
+		const doc = {
+			id: 'prt_2',
+			number: 'DN/26-27/000003',
+			supplierName: 'Bose Textiles',
+			taxableINR: 100,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: 5,
+			totalINR: 105,
+			sentAt: '2026-11-24T06:00:00.000Z',
+			locationId: 'loc_aga',
+		} as never;
+		await service.purchaseReturnSent(doc, true, ctx, null);
+		await service.purchaseReturnSettled(
+			doc,
+			{ id: 'prs_2', how: 'refund', amountINR: 105, date: '2026-11-28' } as never,
+			ctx,
+			null,
+		);
+		await service.stockAdjusted(
+			{
+				id: 'sa_2',
+				number: 'SA/26-27/0005',
+				action: 'remove',
+				outcome: 'writtenOff',
+				reasonCode: 'damage',
+				valueINR: 100,
+				inputTaxINR: 5,
+				at: '2026-11-22T06:00:00.000Z',
+				locationId: 'loc_aga',
+			},
+			ctx,
+			null,
+		);
+		const places = posted().map((request) => [
+			...new Set((request.lines as { locationId: string }[]).map((line) => line.locationId)),
+		]);
+		expect(places).toEqual([['loc_aga'], ['loc_aga'], ['loc_aga'], ['loc_aga']]);
+	});
+});
+
 describe('receipts in the books', () => {
 	const order = { id: 'ord_1', orderNumber: 'ST-2611-482190', shipsFromLocationId: 'loc_shop' };
 	const payment = {

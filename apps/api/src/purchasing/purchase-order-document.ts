@@ -174,7 +174,7 @@ export class PurchaseOrderDocument {
 <div class="invoice-body">
 <div class="top-sec"><div class="details-box"><div class="address-box"><ul>${ours}</ul></div><div class="address-box"><ul>${theirs}</ul></div></div></div>
 <div class="invoice-table"><table class="table"><thead><tr><th>Order no.</th><th>Ordered on</th><th>Needed by</th><th>Deliver to</th></tr></thead>
-<tbody><tr><td>${escapeHtml(order.number)}</td><td>${escapeHtml(longDate(order.createdAt.slice(0, 10)))}</td><td>${escapeHtml(longDate(order.expectedBy))}</td><td>${escapeHtml(order.deliverTo)}</td></tr></tbody></table></div>
+<tbody><tr><td>${escapeHtml(order.number)}</td><td>${escapeHtml(longDate(order.createdAt.slice(0, 10)))}</td><td>${escapeHtml(longDate(order.expectedBy))}</td><td>${escapeHtml(order.deliverTo).replace(/\n/g, '<br>')}</td></tr></tbody></table></div>
 <div class="invoice-table-2"><table class="table"><thead><tr><th>No.</th><th class="text-start">Item</th><th>Qty</th><th>Agreed price</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
 <div class="price-box"><ul><li>EXPECTED TOTAL (BEFORE GST)</li><li class="theme-color">${escapeHtml(formatRupees(order.orderedValueINR))}</li></ul></div>
 <p class="text-content mt-3 mb-0">${order.noteToSupplier ? `Note: ${escapeHtml(order.noteToSupplier)} ` : ''}Prices are before GST; GST as applicable on your bill.</p>

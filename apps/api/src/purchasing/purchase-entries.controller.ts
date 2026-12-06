@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	DraftProductDefaultsQuery,
@@ -18,6 +18,7 @@ import {
 	PurchaseImportResult,
 	PurchaseEntryListResponse,
 	PurchaseEntry,
+	PurchasePlace,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
@@ -27,6 +28,7 @@ import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseItemsService } from './purchase-items.service';
+import { PurchaseLocations } from './purchase-locations';
 import { actorOf } from './purchasing-support';
 
 /** Items for purchase lines: search, variant grid, spreadsheet import, draft products (p03–p05, p13). */
@@ -110,12 +112,47 @@ export class PurchaseItemsController {
 	}
 }
 
+/**
+ * The locations purchase forms offer (brief "Locations, refunds and money from abroad" §1, 2026-12-07): the reader's
+ * active locations that hold stock. Anyone who sees or makes purchases reads it, without Settings rights.
+ */
+@ApiTags(API_TAGS.purchases)
+@Audience('admin')
+@Controller('admin/purchases/places')
+export class PurchasePlacesController {
+	constructor(@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'forReader'>) {}
+
+	@Get()
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions([
+		'purchase.index',
+		'purchase.create',
+		'purchase_order.index',
+		'purchase_order.create',
+		'purchase_return.index',
+		'purchase_return.create',
+		'setting.index',
+	])
+	@Returns(PurchasePlace.array())
+	@ApiOperation({
+		operationId: 'purchasePlaces',
+		summary: 'Deliver to, Received at and Sent from: the reader’s locations that hold stock',
+	})
+	list(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.places.forReader(principal);
+	}
+}
+
 /** Purchase entries: a supplier's bill from draft to stock and payment (p01–p12). */
 @ApiTags(API_TAGS.purchases)
 @Audience('admin')
 @Controller('admin/purchases/entries')
 export class PurchaseEntriesController {
-	constructor(private readonly entries: PurchaseEntriesService) {}
+	constructor(
+		private readonly entries: PurchaseEntriesService,
+		// V-19: the list shows the entries received at the reader's locations.
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -125,8 +162,11 @@ export class PurchaseEntriesController {
 		operationId: 'listPurchaseEntries',
 		summary: 'Entries with stock and payment status, and the tiles',
 	})
-	list(@Query(new ZodValidationPipe(PurchaseEntryListQuery)) query: PurchaseEntryListQuery) {
-		return this.entries.list(query);
+	async list(
+		@Query(new ZodValidationPipe(PurchaseEntryListQuery)) query: PurchaseEntryListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.entries.list(query, await this.places.listReach(principal));
 	}
 
 	@Get('differences')

@@ -40,7 +40,8 @@ export function purchaseOrderData(
 		},
 		parties: {
 			supplier: { heading: 'To', lines: supplierLines },
-			deliverTo: { heading: 'Deliver to', lines: [order.deliverTo] },
+			// §1: the location's name over its address; an order made before keeps its one typed line.
+			deliverTo: { heading: 'Deliver to', lines: order.deliverTo.split('\n') },
 		},
 		rows: order.lines.map((line, at) => ({
 			kind: 'line',

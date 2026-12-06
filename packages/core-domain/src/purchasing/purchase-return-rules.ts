@@ -20,8 +20,13 @@ export interface ReturnableFacts {
 	onHand: number;
 	held: number;
 	reserved: number;
-	/** What is still in this entry line's own cost layer. */
+	/** What is still in this entry line's own cost layer, at the location the return is sent from. */
 	layerRemaining: number;
+	/**
+	 * What of the line's own cost layer sits at other locations (brief "Locations, refunds and money from abroad" §1,
+	 * 2026-12-07): a return can't send pieces that are elsewhere. Left out: none.
+	 */
+	layerElsewhere?: number;
 	soldBy: SoldBy;
 }
 
@@ -47,6 +52,7 @@ export function freeToReturn(
 	}
 	const free = Math.max(0, facts.onHand - facts.held - facts.reserved);
 	const max = Math.min(fromEntry, inLayer, free);
+	const elsewhere = facts.layerElsewhere ?? 0;
 	let capReason: string | null = null;
 	if (max < Math.min(fromEntry, inLayer)) {
 		const parts: string[] = [];
@@ -54,6 +60,8 @@ export function freeToReturn(
 		if (facts.reserved > 0)
 			parts.push(`${formatQuantity(facts.reserved, facts.soldBy)} in paid orders waiting to ship`);
 		capReason = `${formatQuantity(facts.onHand, facts.soldBy)} on hand, but ${parts.join(' and ')}: ${formatQuantity(max, facts.soldBy)} free to return.`;
+	} else if (inLayer < fromEntry && elsewhere > 0) {
+		capReason = `Only ${formatQuantity(inLayer, facts.soldBy)} from this entry is at this location; ${formatQuantity(elsewhere, facts.soldBy)} is at another.`;
 	} else if (inLayer < fromEntry) {
 		capReason = `Only ${formatQuantity(inLayer, facts.soldBy)} from this entry is still in stock; the rest has sold.`;
 	}

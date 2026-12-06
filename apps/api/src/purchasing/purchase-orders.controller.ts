@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	PurchaseItemSearchQuery,
@@ -18,6 +18,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseItemsService } from './purchase-items.service';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { actorOf } from './purchasing-support';
 
@@ -29,6 +30,8 @@ export class PurchaseOrdersController {
 	constructor(
 		private readonly orders: PurchaseOrdersService,
 		private readonly items: PurchaseItemsService,
+		// V-19: the list shows the orders delivering to the reader's locations.
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
 	@Get()
@@ -36,8 +39,11 @@ export class PurchaseOrdersController {
 	@RequirePermissions('purchase_order.index')
 	@Returns(PurchaseOrderListResponse)
 	@ApiOperation({ operationId: 'listPurchaseOrders', summary: 'Orders with late badges and filter counts' })
-	list(@Query(new ZodValidationPipe(PurchaseOrderListQuery)) query: PurchaseOrderListQuery) {
-		return this.orders.list(query);
+	async list(
+		@Query(new ZodValidationPipe(PurchaseOrderListQuery)) query: PurchaseOrderListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.list(query, await this.places.listReach(principal));
 	}
 
 	@Get('items/search')
@@ -101,7 +107,7 @@ export class PurchaseOrdersController {
 		@Body(new ZodValidationPipe(PurchaseOrderWrite)) body: PurchaseOrderWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.orders.create(body, actorOf(principal));
+		return this.orders.create(body, actorOf(principal), principal ?? null);
 	}
 
 	@Put(':id')
@@ -113,7 +119,7 @@ export class PurchaseOrdersController {
 		@Body(new ZodValidationPipe(PurchaseOrderWrite)) body: PurchaseOrderWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.orders.update(id, body, actorOf(principal));
+		return this.orders.update(id, body, actorOf(principal), principal ?? null);
 	}
 
 	@Delete(':id')

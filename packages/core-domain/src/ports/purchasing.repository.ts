@@ -84,6 +84,11 @@ export interface DocumentListFilter {
 	page: number;
 	pageSize: number;
 	today: string;
+	/**
+	 * V-19 (owner, 2026-12-06): the location ids the reader works for, or null (left out) for every location. Records
+	 * at another location are left out; records with no location stay in every list.
+	 */
+	reach?: readonly string[] | null;
 }
 
 export interface PurchaseOrderRepository {
@@ -186,6 +191,8 @@ export interface AdjustmentRequestRepository {
 		q?: string;
 		page: number;
 		pageSize: number;
+		/** V-19: the reader's location ids, or null for every location; adjustments with none stay in. */
+		reach?: readonly string[] | null;
 	}): Promise<ListPage<AdjustmentRequest>>;
 	pendingCount(): Promise<number>;
 	/** A change already made with this request key (a repeated press of the same button). */
@@ -202,6 +209,8 @@ export interface StockCountRepository {
 		filter: string;
 		page: number;
 		pageSize: number;
+		/** V-19: the reader's location ids, or null for every location; counts of every location stay in. */
+		reach?: readonly string[] | null;
 	}): Promise<ListPage<StockCount> & { counts: Record<string, number> }>;
 	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	/** Variants whose last posted count had a difference ("items that differed last time"). */
@@ -344,6 +353,8 @@ export interface StockLayerRow {
 	unitCostINR: number;
 	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
 	inputTaxRatePct: number | null;
+	/** Where the pieces sit (D15); null on layers placed before locations, which count as the default location's. */
+	locationId?: string | null;
 }
 
 export interface StockLedgerRow {

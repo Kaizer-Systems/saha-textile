@@ -224,5 +224,12 @@ describe('purchase order document: the page and the PDF request', () => {
 		// A snapshot without a legal name: the Brand Kit's name signs the PDF.
 		const unnamed = await new PurchaseOrderDocument().render(order({ shopSnapshot: shop }), null, {} as never);
 		expect(unnamed.author).toBe('Saha Textile');
+		// §1 (7 Dec 2026): Deliver to is the location's name over its address.
+		const placed = await new PurchaseOrderDocument().render(
+			order({ deliverTo: 'Main warehouse\nBarasat <700124>', shopSnapshot: shop }),
+			null,
+			{} as never,
+		);
+		expect(placed.html).toContain('<td>Main warehouse<br>Barasat &lt;700124&gt;</td>');
 	});
 });

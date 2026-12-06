@@ -246,10 +246,12 @@ test.describe('The whole business, end to end', () => {
 			notes: '',
 			active: true,
 		});
+		// §1 (7 Dec 2026): Deliver to is one of the business's locations that hold stock.
+		const [place] = await api.ok<Array<{ id: string; isDefault: boolean }>>('GET', '/admin/purchases/places');
 		const order = await api.ok('POST', '/admin/purchase-orders', {
 			supplierId: supplier.id,
 			expectedBy: today,
-			deliverTo: 'Saha Textile, Kolkata',
+			deliverToLocationId: place?.id,
 			noteToSupplier: '',
 			internalNote: '',
 			lines: [{ variantId: variant.id, quantity: 30, agreedPriceINR: 3000, gstRatePct: 5, supplierItemCode: '' }],

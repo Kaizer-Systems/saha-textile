@@ -33,6 +33,7 @@ import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -284,6 +285,8 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				billNumber: 'SPW/26-27/0101',
 				billDate: '2026-08-10',
 				goodsReceivedOn: '2026-08-10',
+				// §1 (7 Dec 2026): received where the stock was counted before, the default stock location.
+				locationId: await service(app, PurchaseLocations).defaultId(),
 				printedTotalINR: 525_000,
 				lines: [{ variantId: CATALOGUE.tant.variantId, quantity: 500, unitPriceINR: 1_000, gstRatePct: 5 }],
 			}),

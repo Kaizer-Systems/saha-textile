@@ -14,6 +14,10 @@ const ordersAt = (locations: Record<string, string | null | undefined>) => ({
 		id in locations ? ({ id, shipsFromLocationId: locations[id] } as never) : null,
 	),
 });
+/** No purchases, counts or adjustments: only the orders rule finds anything. */
+const none = { findById: vi.fn(async () => null) };
+const guardOf = (locations: ReturnType<typeof reachOf>, orders: { findById: (id: string) => Promise<unknown> }) =>
+	new LocationReachGuard(locations, orders as never, none, none, none, none, none);
 const context = (request: Record<string, unknown>) =>
 	({ switchToHttp: () => ({ getRequest: () => request }) }) as never;
 const orderRoute = (id: string, url = '/admin/orders/:id/comments') => ({
@@ -25,7 +29,7 @@ const orderRoute = (id: string, url = '/admin/orders/:id/comments') => ({
 describe('LocationReachGuard', () => {
 	it('lets through routes that are not under a record and requests without a route, id or person', async () => {
 		const locations = reachOf({ all: false, ids: [] });
-		const guard = new LocationReachGuard(locations, ordersAt({}));
+		const guard = guardOf(locations, ordersAt({}));
 		expect(await guard.canActivate(context({ principal, routeOptions: { url: '/admin/orders' } }))).toBe(true);
 		expect(await guard.canActivate(context({ principal }))).toBe(true);
 		expect(await guard.canActivate(context({ principal, routeOptions: { url: '/admin/orders/:id' } }))).toBe(true);
@@ -37,13 +41,13 @@ describe('LocationReachGuard', () => {
 
 	it('lets every store through for a reach of all, without reading the record', async () => {
 		const orders = ordersAt({ ord_1: 'loc_bar' });
-		const guard = new LocationReachGuard(reachOf({ all: true, ids: [] }), orders);
+		const guard = guardOf(reachOf({ all: true, ids: [] }), orders);
 		expect(await guard.canActivate(context(orderRoute('ord_1')))).toBe(true);
 		expect(orders.findById).not.toHaveBeenCalled();
 	});
 
 	it('lets a missing order, an unrouted order and an order of a reached store through', async () => {
-		const guard = new LocationReachGuard(
+		const guard = guardOf(
 			reachOf({ all: false, ids: ['loc_mad'] }),
 			ordersAt({ ord_none: null, ord_unset: undefined, ord_mad: 'loc_mad' }),
 		);
@@ -52,10 +56,7 @@ describe('LocationReachGuard', () => {
 	});
 
 	it('answers an order of another store exactly like a missing one, on every route under it', async () => {
-		const guard = new LocationReachGuard(
-			reachOf({ all: false, ids: ['loc_mad'] }),
-			ordersAt({ ord_bar: 'loc_bar' }),
-		);
+		const guard = guardOf(reachOf({ all: false, ids: ['loc_mad'] }), ordersAt({ ord_bar: 'loc_bar' }));
 		for (const url of [
 			'/admin/orders/:id',
 			'/admin/orders/:id/invoices/:invoiceId',
@@ -69,6 +70,72 @@ describe('LocationReachGuard', () => {
 				issues: [expect.objectContaining({ code: 'order_missing' })],
 			});
 		}
+	});
+});
+
+describe('LocationReachGuard: purchases, counts and adjustments (§1 and §3, 7 Dec 2026)', () => {
+	/** One record per store for each kind; `_none` has no location, `_old` lacks the field. */
+	const recordsAt = (field: string) =>
+		({
+			findById: vi.fn(async (id: string) => {
+				if (id.endsWith('_gone')) return null;
+				if (id.endsWith('_old')) return { id };
+				return { id, [field]: id.endsWith('_none') ? null : id.endsWith('_bar') ? 'loc_bar' : 'loc_mad' };
+			}),
+		}) as never;
+	const guard = new LocationReachGuard(
+		reachOf({ all: false, ids: ['loc_mad'] }),
+		ordersAt({}) as never,
+		recordsAt('deliverToLocationId'),
+		recordsAt('locationId'),
+		recordsAt('locationId'),
+		recordsAt('locationId'),
+		recordsAt('locationId'),
+	);
+	const routes: Array<[url: string, prefix: string, missing: string]> = [
+		['/admin/purchase-orders/:id', 'po', 'Purchase order not found'],
+		['/admin/purchase-orders/:id/receive-draft', 'po', 'Purchase order not found'],
+		['/admin/purchases/entries/:id', 'pe', 'Purchase entry not found'],
+		['/admin/purchases/entries/:id/receipt-pdf', 'pe', 'Purchase entry not found'],
+		['/admin/purchase-returns/for-entry/:entryId', 'pe', 'Purchase entry not found'],
+		['/admin/purchase-returns/:id', 'pr', 'Purchase return not found'],
+		['/admin/purchase-returns/:id/challan-pdf', 'pr', 'Purchase return not found'],
+		['/admin/stock-counts/:id', 'sc', 'Stock count not found'],
+		['/admin/stock-counts/:id/sheet-pdf', 'sc', 'Stock count not found'],
+		['/admin/stock/adjustments/:id/reverse', 'adj', 'Adjustment not found'],
+		['/admin/stock/approvals/:id/approve', 'adj', 'Request not found'],
+	];
+	const ask = (url: string, id: string) =>
+		guard.canActivate(
+			context({
+				principal,
+				routeOptions: { url },
+				params: url.includes(':entryId') ? { entryId: id } : { id },
+			}),
+		);
+
+	it('lets through a record at a reached location, with none, made before locations, or missing', async () => {
+		for (const [url, prefix] of routes)
+			for (const end of ['mad', 'none', 'old', 'gone']) expect(await ask(url, `${prefix}_${end}`)).toBe(true);
+	});
+
+	it('answers a record at another location exactly as its route answers a missing one', async () => {
+		for (const [url, prefix, missing] of routes) {
+			const refused = await ask(url, `${prefix}_bar`).catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(NotFoundException);
+			expect((refused as NotFoundException).message).toBe(missing);
+		}
+	});
+
+	it('leaves the lists and the routes without a record id alone', async () => {
+		for (const url of [
+			'/admin/purchase-orders',
+			'/admin/purchase-orders/items/search',
+			'/admin/purchase-returns/returnable',
+			'/admin/stock/approvals',
+			'/admin/stock/adjustments/preview',
+		])
+			expect(await guard.canActivate(context({ principal, routeOptions: { url }, params: {} }))).toBe(true);
 	});
 });
 

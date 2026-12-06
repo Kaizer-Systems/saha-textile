@@ -11,6 +11,7 @@ import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.servi
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
+import { purchasePlaces } from './purchase-places-memory';
 
 /**
  * Brief 26 B12: a supplier's bill line as billed (their own wording), the GST rate our product's HSN calls for at the
@@ -79,6 +80,7 @@ const write = (lines: WriteLine[]): PurchaseEntryWrite =>
 		billNumber: 'BW/77',
 		billDate: '2026-11-20',
 		goodsReceivedOn: '2026-11-22',
+		locationId: 'loc_main',
 		pricesIncludeGst: false,
 		freightINR: 0,
 		freightGstRatePct: 0,
@@ -127,6 +129,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		entries as never,
 		stock as never,
 		support as never,
+		purchasePlaces(),
 	);
 	const itemCodes = { remember: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new PurchaseEntriesService(
@@ -358,6 +361,7 @@ describe('receiving goods against a purchase order (B12)', () => {
 			{} as never,
 			{} as never,
 			{ today: () => TODAY } as never,
+			purchasePlaces(),
 		);
 		const draft = await orders.receiveDraft('po_1');
 		expect(draft.lines).toEqual([
@@ -560,7 +564,7 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 
 	it('is GET admin/purchases/entries/differences for those who see purchases, from one date to another', () => {
 		const entries = { differences: vi.fn(() => 'rows') };
-		const controller = new PurchaseEntriesController(entries as never);
+		const controller = new PurchaseEntriesController(entries as never, purchasePlaces());
 		const query = { from: '2026-10-01', to: '2026-11-30' };
 		expect(controller.differences(query)).toBe('rows');
 		expect(entries.differences).toHaveBeenCalledWith(query);

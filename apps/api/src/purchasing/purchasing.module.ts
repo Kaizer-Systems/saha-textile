@@ -6,12 +6,18 @@ import { MediaModule } from '../media/media.module';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
 import { OpeningStockService } from './opening-stock.service';
-import { PurchaseEntriesController, PurchaseItemsController } from './purchase-entries.controller';
+import {
+	PurchaseEntriesController,
+	PurchaseItemsController,
+	PurchasePlacesController,
+} from './purchase-entries.controller';
 import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseEntryBuilder } from './purchase-entry-builder';
 import { PurchaseItemsService } from './purchase-items.service';
+import { PurchaseLocations } from './purchase-locations';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
+import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockAdjustmentPages, StockAdjustmentPagesController } from './stock-adjustment-pages';
@@ -46,10 +52,19 @@ import { SuppliersService } from './suppliers.service';
  * opening stock, reorder and reports. Admin only.
  */
 @Module({
-	imports: [AuthModule, MailboxesModule, MediaModule, DocumentsModule, LedgerModule, OrdersSetupModule],
+	imports: [
+		AuthModule,
+		MailboxesModule,
+		MediaModule,
+		DocumentsModule,
+		LedgerModule,
+		LocationsModule,
+		OrdersSetupModule,
+	],
 	controllers: [
 		SuppliersController,
 		PurchaseItemsController,
+		PurchasePlacesController,
 		PurchaseEntriesController,
 		PurchaseOrdersController,
 		PurchaseReturnsController,
@@ -68,6 +83,7 @@ import { SuppliersService } from './suppliers.service';
 		PurchasingSupport,
 		SuppliersService,
 		PurchaseItemsService,
+		PurchaseLocations,
 		PurchaseEntryBuilder,
 		PurchaseEntriesService,
 		PurchaseOrderDocument,

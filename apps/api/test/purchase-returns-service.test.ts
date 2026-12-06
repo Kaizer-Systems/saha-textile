@@ -3,6 +3,8 @@ import { ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
+import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
 
 /**
  * Purchase returns and debit notes (r01–r04), with the debit note and a supplier's refund in the books (Postings and
@@ -106,6 +108,9 @@ interface Options {
 	saveFails?: unknown;
 	settings?: Row;
 	outbox?: 'none' | 'fails';
+	/** Each variant's stock split by location (§1); none: not split yet. */
+	split?: Row[];
+	places?: PurchaseLocations;
 }
 
 function setup(o: Options = {}) {
@@ -161,6 +166,7 @@ function setup(o: Options = {}) {
 				if (o.moveFails) throw o.moveFails;
 				moves.push(move);
 			},
+			locationStock: async () => o.split ?? [],
 		} as never,
 		{ next: async (series: string) => (series === 'DN' ? 3 : 9) } as never,
 		{
@@ -180,6 +186,7 @@ function setup(o: Options = {}) {
 			activity: async (type: string, ids: string[]) => [{ type, ids }],
 		} as never,
 		books as never,
+		o.places ?? purchasePlaces(),
 		o.outbox === 'none'
 			? null
 			: ({
@@ -219,11 +226,98 @@ describe('reading returns', () => {
 	it('lists with today, opens one, and lists an entry’s', async () => {
 		const { service, listed } = setup();
 		await service.list({ page: 1 } as never);
-		expect(listed).toEqual([{ page: 1, today: TODAY }]);
+		await service.list({ page: 1 } as never, ['loc_mad']);
+		expect(listed).toEqual([
+			{ page: 1, today: TODAY, reach: null },
+			{ page: 1, today: TODAY, reach: ['loc_mad'] },
+		]);
 		expect(await service.get('pr_1')).toMatchObject({ id: 'pr_1' });
 		expect(await refusal(service.get('pr_x'))).toEqual(['Purchase return not found']);
 		expect(await service.forEntry('pe_1')).toHaveLength(1);
+		// An entry that isn't there answers as one out of reach does (V-19).
+		expect(await refusal(service.forEntry('pe_x'))).toEqual(['Purchase entry not found']);
 		expect(await service.activity('pr_1')).toEqual([{ type: 'purchase_return', ids: ['pr_1'] }]);
+	});
+});
+
+describe('Sent from (§1, 7 Dec 2026)', () => {
+	const places = (over: Parameters<typeof purchasePlaces>[0] = {}) =>
+		purchasePlaces({ locations: [MAIN, AGARTALA], ...over });
+	const atMain = [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_main' }];
+
+	it('counts only what is at the location the return leaves from, and says where the rest is', async () => {
+		const { service } = setup({
+			layers: atMain,
+			places: places(),
+			split: [
+				{ variantId: 'v1', locationId: 'loc_main', onHand: 7, held: 1, reserved: 0 },
+				{ variantId: 'v1', locationId: 'loc_aga', onHand: 3, held: 0, reserved: 0 },
+			],
+		});
+		const [main] = await service.returnable('pe_1', 'return_goods', null, null, 'loc_main');
+		expect(main).toMatchObject({ onHand: 7, held: 1, freeToReturn: 6 });
+		const [aga] = await service.returnable('pe_1', 'return_goods', null, null, 'loc_aga');
+		expect(aga).toMatchObject({
+			onHand: 3,
+			freeToReturn: 0,
+			capReason: 'Only 0 from this entry is at this location; 10 is at another.',
+		});
+		// Where nothing of the item is kept, nothing can go back from there.
+		const [none] = await service.returnable('pe_1', 'return_goods', null, null, 'loc_other');
+		expect(none).toMatchObject({ onHand: 0, freeToReturn: 0 });
+	});
+
+	it('starts from where the entry was received, and refuses a place outside the person’s reach', async () => {
+		const { service, saves } = setup({
+			entries: [entryOf({ locationId: 'loc_aga' })],
+			layers: [{ id: 'lay_1', sourceLineId: 'l1', quantityRemaining: 10, locationId: 'loc_aga' }],
+			places: places(),
+		});
+		const draft = {
+			purchaseEntryId: 'pe_1',
+			kind: 'return_goods',
+			reason: 'damaged_on_arrival',
+			lines: [{ entryLineId: 'l1', quantity: 2 }],
+			holdId: null,
+		};
+		expect(((await service.create(draft as never, 'adm_a')) as unknown as Row)['locationId']).toBe('loc_aga');
+		const manager = { userId: 'adm_main', permissions: [] } as never;
+		const fenced = setup({ places: places({ scope: { all: false, ids: ['loc_main'] } }) });
+		expect(
+			await refusal(fenced.service.create({ ...draft, locationId: 'loc_aga' } as never, 'adm_main', manager)),
+		).toEqual(['location_out_of_reach']);
+		// A draft keeps its Sent from when the form sends none.
+		const kept = await service.update('pr_1', { ...draft, locationId: null } as never, 'adm_a');
+		expect((kept as unknown as Row)['locationId']).toBe('loc_aga');
+		expect(saves.length).toBe(2);
+	});
+
+	it('refuses a return when the business has no location that holds stock', async () => {
+		const { service } = setup({ places: purchasePlaces({ locations: [] }) });
+		expect(
+			await refusal(
+				service.create(
+					{
+						purchaseEntryId: 'pe_1',
+						kind: 'return_goods',
+						reason: 'other',
+						lines: [],
+						holdId: null,
+					} as never,
+					null,
+				),
+			),
+		).toEqual(['location_required']);
+	});
+
+	it('takes the pieces out of stock at the location it is sent from', async () => {
+		const { service, moves } = setup({
+			returns: [returnOf({ locationId: 'loc_main' })],
+			layers: atMain,
+			places: places(),
+		});
+		await service.send('pr_1', { courier: null, docket: null, requestKey: 'send-key-0002' } as never, 'adm_b');
+		expect(moves[1]).toMatchObject({ quantityDelta: -2, locationId: 'loc_main' });
 	});
 });
 
@@ -436,16 +530,18 @@ describe('sending a debit note', () => {
 		expect(await refusal(setup({ returns: [sent] }).service.send('pr_1', send('other-key'), null))).toEqual([
 			'wrong_status',
 		]);
-		expect(await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.send('pr_1', send(), null))).toEqual([
-			'wrong_status',
-		]);
+		expect(
+			await refusal(setup({ returns: [returnOf({ status: 'sent' })] }).service.send('pr_1', send(), null)),
+		).toEqual(['wrong_status']);
 	});
 
 	it('refuses closed books and a send already under way', async () => {
-		expect(await refusal(setup({ settings: { booksClosedUpTo: TODAY } }).service.send('pr_1', send(), null))).toEqual([
-			'books_closed',
+		expect(
+			await refusal(setup({ settings: { booksClosedUpTo: TODAY } }).service.send('pr_1', send(), null)),
+		).toEqual(['books_closed']);
+		expect(await refusal(setup({ claim: 'seen' }).service.send('pr_1', send(), null))).toEqual([
+			'send_in_progress',
 		]);
-		expect(await refusal(setup({ claim: 'seen' }).service.send('pr_1', send(), null))).toEqual(['send_in_progress']);
 	});
 
 	it('sends goods: numbers, stock out of the entry’s layer, the hold closed, the bill credited and the books', async () => {

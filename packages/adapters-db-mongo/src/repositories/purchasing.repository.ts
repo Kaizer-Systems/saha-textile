@@ -102,6 +102,19 @@ function pick(
 	return build ? build(today) : {};
 }
 
+/**
+ * V-19 (owner, 2026-12-06): a list keeps the records at the reader's locations and those with no location; no reach
+ * (null or left out) keeps every record. Added under `$and`, so a search's own `$or` stays as it is.
+ */
+function withinReach(
+	base: FilterQuery<AggregateDoc>,
+	field: string,
+	reach: readonly string[] | null | undefined,
+): FilterQuery<AggregateDoc> {
+	if (!reach) return base;
+	return { ...base, $and: [{ $or: [{ [field]: { $in: [...reach] } }, { [field]: null }] }] };
+}
+
 const page = (filter: { page: number; pageSize: number }) => ({
 	skip: (Math.max(filter.page, 1) - 1) * filter.pageSize,
 	limit: filter.pageSize,
@@ -268,12 +281,13 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 	}
 
 	async list(filter: DocumentListFilter): Promise<ListPage<PurchaseOrder> & { counts: Record<string, number> }> {
-		const base: FilterQuery<AggregateDoc> = {};
+		let base: FilterQuery<AggregateDoc> = {};
 		if (filter.supplierId) base.supplierId = filter.supplierId;
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			base.$or = [{ number: pattern }, { supplierName: pattern }, { 'lines.sku': pattern }];
 		}
+		base = withinReach(base, 'deliverToLocationId', filter.reach);
 		const query = { ...base, ...pick(ORDER_FILTERS, filter.filter, filter.today) };
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
@@ -341,7 +355,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 	}
 
 	async list(filter: DocumentListFilter): Promise<ListPage<PurchaseEntry> & { counts: Record<string, number> }> {
-		const base: FilterQuery<AggregateDoc> = {};
+		let base: FilterQuery<AggregateDoc> = {};
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			base.$or = [
@@ -357,6 +371,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 				...(filter.from ? { $gte: filter.from } : {}),
 				...(filter.to ? { $lte: filter.to } : {}),
 			};
+		base = withinReach(base, 'locationId', filter.reach);
 		const query = { ...base, ...pick(ENTRY_FILTERS, filter.filter, filter.today) };
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
@@ -555,7 +570,7 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 	}
 
 	async list(filter: DocumentListFilter): Promise<ListPage<PurchaseReturn> & { counts: Record<string, number> }> {
-		const base: FilterQuery<AggregateDoc> = {};
+		let base: FilterQuery<AggregateDoc> = {};
 		if (filter.supplierId) base.supplierId = filter.supplierId;
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
@@ -566,6 +581,7 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 				{ 'lines.sku': pattern },
 			];
 		}
+		base = withinReach(base, 'locationId', filter.reach);
 		const query = { ...base, ...pick(RETURN_FILTERS, filter.filter, filter.today) };
 		const { skip, limit } = page(filter);
 		const [docs, total, counts] = await Promise.all([
@@ -677,8 +693,8 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 		return doc ? stripRequestDoc(doc) : null;
 	}
 
-	async list(filter: { status: 'pending' | 'approved' | 'rejected'; q?: string; page: number; pageSize: number }) {
-		const query: FilterQuery<AggregateDoc> =
+	async list(filter: Parameters<AdjustmentRequestRepository['list']>[0]) {
+		let query: FilterQuery<AggregateDoc> =
 			filter.status === 'approved'
 				? { status: { $in: ['approved', 'applied'] }, decidedBy: { $ne: null } }
 				: { status: filter.status };
@@ -686,6 +702,7 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			query.$or = [{ sku: pattern }, { title: pattern }, { requestedByName: pattern }];
 		}
+		query = withinReach(query, 'locationId', filter.reach);
 		const { skip, limit } = page(filter);
 		const [docs, total] = await Promise.all([
 			StockAdjustmentModel.find(query)
@@ -768,14 +785,16 @@ export class MongoStockCountRepository implements StockCountRepository {
 		);
 	}
 
-	async list(filter: { filter: string; page: number; pageSize: number }) {
-		const filters: Record<string, FilterQuery<AggregateDoc>> = {
-			all: {},
-			counting: { status: 'counting' },
-			review: { status: { $in: ['review', 'awaiting_approval'] } },
-			posted: { status: 'posted' },
-		};
-		const query = filters[filter.filter] ?? {};
+	async list(filter: Parameters<StockCountRepository['list']>[0]) {
+		const filters: Record<string, FilterQuery<AggregateDoc>> = Object.fromEntries(
+			Object.entries({
+				all: {},
+				counting: { status: 'counting' },
+				review: { status: { $in: ['review', 'awaiting_approval'] } },
+				posted: { status: 'posted' },
+			}).map(([key, value]) => [key, withinReach(value, 'locationId', filter.reach)]),
+		);
+		const query = filters[filter.filter] ?? withinReach({}, 'locationId', filter.reach);
 		const { skip, limit } = page(filter);
 		const [docs, total, ...counts] = await Promise.all([
 			StockCountModel.find(query, { lines: 0 })
@@ -1407,6 +1426,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			quantityRemaining: doc.quantityRemaining,
 			unitCostINR: doc.unitCostINR,
 			inputTaxRatePct: doc.inputTaxRatePct ?? null,
+			locationId: doc.locationId ?? null,
 		}));
 	}
 

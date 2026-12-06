@@ -40,7 +40,7 @@ The Insights order globe places orders with the `postalPlaces` reference. A depl
 
 If the bucket has no map files, or the environment has no Spaces settings, the step says so and the release goes ahead with the reference unchanged. Upload the files with `scripts/geo/upload-order-atlas.mjs`, and the next deploy loads them. A load that starts and fails stops the release, and the next deploy tries again. Orders already in the sales summaries are placed by the nightly refresh for the last 35 days; for older orders, use **Rebuild the figures** in Settings › Insights.
 
-Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`, each with an id such as `0001-media-profiles-and-versions`, which is its key in the ledger. Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
+Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`, each with an id such as `0001-media-profiles-and-versions`, which is its key in the ledger. `0022-purchases-at-a-location` gives purchase orders, entries and returns that name no location the default stock location, and sets the purchase settings' default delivery place to it when none is set ([Purchases at a location](../admin/purchases-and-stock.md#purchases-at-a-location)). Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
 
 ## Running it
 

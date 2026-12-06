@@ -18,6 +18,7 @@ import {
 	seedProfilesAndNameVersions,
 	widenProfileTypes,
 } from '../migrations/media-versions';
+import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -185,5 +186,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Photo uploads (owner, 2 Dec 2026): the starting image profiles still on the 25 MB upload limit take 100 MB, so a full-size JPEG at quality 100 uploads as it is; a limit an admin changed, and profiles an admin made, stay',
 		half: 'expand',
 		up: () => raiseProfileUploadLimit(),
+	},
+	{
+		id: '0022-purchases-at-a-location',
+		description:
+			'Purchases at a location (brief "Locations, refunds and money from abroad" §1, decision 2, approved 7 Dec 2026): purchase orders, entries and returns made before it get the default stock location, where their stock is already counted, and so does the default deliver-to; an old order keeps its Deliver to text for the print',
+		half: 'expand',
+		up: () => placePurchasesAtDefaultLocation(),
 	},
 ];

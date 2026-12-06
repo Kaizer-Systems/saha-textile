@@ -39,6 +39,9 @@ vi.mock('../src/migrations/media-versions', () => ({
 	seedProfilesAndNameVersions: step('seedProfilesAndNameVersions'),
 	widenProfileTypes: step('widenProfileTypes'),
 }));
+vi.mock('../src/migrations/purchases-at-location', () => ({
+	placePurchasesAtDefaultLocation: step('placePurchasesAtDefaultLocation'),
+}));
 vi.mock('../src/migrations/shipping-premade', () => ({
 	seedPremadeShippingRuleSets: step('seedPremadeShippingRuleSets'),
 }));
@@ -75,6 +78,7 @@ describe('the release data migrations list', () => {
 			'updateWalletRefundPolicy',
 			'upgradeDocumentFormatsForSignatures',
 			'raiseProfileUploadLimit',
+			'placePurchasesAtDefaultLocation',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -58,17 +58,19 @@ test("no layout file: each environment's one server gets exactly today's first b
 	const template = readFileSync(join(ROOT, TEMPLATE), 'utf8');
 	for (const environment of ['production', 'staging', 'development']) {
 		const out = layoutFirstBoot({ environment, server: `saha-textile-${environment}` }, values);
-		assert.deepEqual(out.parts, ['mongo', 'edge']);
+		assert.deepEqual(out.parts, ['mongo', 'edge', 'backup']);
 		assert.equal(out.userData, renderFirstBoot(template, values));
+		// Today's first boot plus, since 7 Dec 2026, the nightly backup's timer (plan §11).
+		assert.match(out.userData, /\[systemctl, enable, --now, saha-textile-backup\.timer\]/);
 	}
 	// The same arrangement written in a file differs only by the line naming the server.
 	const written = made('one-server', 'saha-textile-production');
-	assert.deepEqual(written.parts, ['mongo', 'edge']);
+	assert.deepEqual(written.parts, ['mongo', 'edge', 'backup']);
 	assert.equal(
 		written.userData,
 		renderFirstBoot(template, values).replace(
 			'#cloud-config\n',
-			"#cloud-config\n# saha-textile-production, in production's layout: runs mongo, redis, search, api, worker, shop, admin and edge; first-boot parts: mongo and edge.\n",
+			"#cloud-config\n# saha-textile-production, in production's layout: runs mongo, redis, search, api, worker, shop, admin and edge; first-boot parts: mongo, edge and backup.\n",
 		),
 	);
 });
@@ -80,13 +82,14 @@ test('each layout server keeps only its parts: MongoDB where mongo runs, the edg
 	assert.match(web.userData, /saha-textile-renew-certs\.timer\]/);
 	assert.doesNotMatch(
 		web.userData,
-		/transparent_hugepage|vm\.swappiness = 1\n|read_ahead_kb|saha-textile-data-volume/,
+		/transparent_hugepage|vm\.swappiness = 1\n|read_ahead_kb|saha-textile-data-volume|saha-textile-backup/,
 	);
 	assert.match(web.userData, /Other servers reach shop \(4200\) for app-1 here/);
 	assert.match(web.userData, /for port in 4200; do/);
 
 	const db = made('grouped', 'db-1');
-	assert.deepEqual(db.parts, ['mongo', 'volume', 'private']);
+	assert.deepEqual(db.parts, ['mongo', 'backup', 'volume', 'private']);
+	assert.match(db.userData, /OnCalendar=\*-\*-\* 21:00:00 UTC\n/);
 	assert.match(db.userData, /^#cloud-config\n# db-1, in production's layout: runs mongo, redis, search and link;/);
 	assert.match(db.userData, /saha-textile-transparent-huge-pages\.service/);
 	assert.doesNotMatch(db.userData, /443\/tcp|renew-certs/);
@@ -107,12 +110,14 @@ test('each layout server keeps only its parts: MongoDB where mongo runs, the edg
 	assert.doesNotMatch(db.userData, /@@/);
 
 	// Redis alone: its volume and private firewall, no MongoDB settings; a worker alone: nothing extra.
-	assert.deepEqual(made('apart', 'cache-1').parts, ['volume', 'private']);
+	// Redis on its own server is backed up there; the API's server has nothing to back up.
+	assert.deepEqual(made('apart', 'cache-1').parts, ['backup', 'volume', 'private']);
+	assert.deepEqual(made('grouped', 'app-1').parts, ['edge', 'private']);
 	const worker = made('apart', 'app-2');
 	assert.deepEqual(worker.parts, []);
 	assert.match(worker.userData, /first-boot parts: none\.\n/);
 	// The API with the database: every part.
-	assert.deepEqual(made('api-with-database', 'core-1').parts, ['mongo', 'edge', 'volume', 'private']);
+	assert.deepEqual(made('api-with-database', 'core-1').parts, ['mongo', 'edge', 'backup', 'volume', 'private']);
 
 	for (const out of [web, db, worker]) {
 		assert.doesNotMatch(out.userData, /^\s*# (end of )?first-boot part /m);
@@ -129,7 +134,7 @@ test('the layout values: names and ports only, and a volume name DigitalOcean ac
 		dataVolume: null,
 		inbound: [],
 	});
-	assert.deepEqual(firstBootParts(server), ['mongo']);
+	assert.deepEqual(firstBootParts(server), ['mongo', 'backup']);
 	assert.deepEqual(layoutValues(server, 'production'), {});
 	const long = { ...server, name: 'd'.repeat(48), dataVolume: '/mnt/x' };
 	assert.ok(dataVolumeName('production', long.name).length > VOLUME_NAME_MAX);
@@ -180,7 +185,7 @@ test('the command: a preview with the secrets left out, or the filled file writt
 		assert.match(readFileSync(out, 'utf8'), new RegExp(TOKEN));
 		assert.deepEqual(lines, [
 			`Wrote db-1's first-boot file to ${out} (0600): paste it as the droplet's user data.`,
-			'First-boot parts: mongo, volume and private.',
+			'First-boot parts: mongo, backup, volume and private.',
 			'Attach its volume saha-textile-production-db-1-data when you create the droplet.',
 		]);
 		const worker = main(
@@ -227,7 +232,10 @@ test('as a command: what went wrong, never another error’s own words', () => {
 		},
 	};
 	assert.equal(
-		command(['production', 'saha-textile-production', '--out', join(tmpdir(), 'layout-first-boot-written.yaml')], broken),
+		command(
+			['production', 'saha-textile-production', '--out', join(tmpdir(), 'layout-first-boot-written.yaml')],
+			broken,
+		),
 		1,
 	);
 	assert.equal(said.at(-1), 'FAILED: unexpected failure (TypeError).');

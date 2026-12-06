@@ -109,6 +109,15 @@ CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
 Each deploy also brings `/opt/saha-textile/bin/receive-release.sh` and `observe.sh` up to date from
 its release, so a server made earlier learns new requests.
 
+**The nightly backup** (plan §11). Besides the backup before every production deploy, the first boot's timer
+`saha-textile-backup.timer` runs `/opt/saha-textile/bin/nightly-backup.sh` at 02:30 IST (21:00 UTC, up to 10 minutes
+later at random), before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live
+release's own `bin/backup.sh` on that release, as `deploy.sh` does, and only in production; before the first deploy it
+does nothing. `backup.sh` writes `/opt/saha-textile/status/last-backup` (the backup's time). A failure writes
+`status/last-backup-failed`: the time, then one line of why (backup.sh's `FAILED:` line, or the step it stopped in);
+the next backup that works removes it. The output goes to the journal (`journalctl -u saha-textile-backup`), step names
+only. With a layout, the timer is on every server that runs MongoDB or Redis, and each backs up what it runs.
+
 The `observer` user is the Release Console's read-only way in (Release Path brief Q8). Its key, made
 on the console's machine, is forced to `sudo -n /opt/saha-textile/bin/observe.sh`, which answers
 only `containers`, `logs <service> [--since <1-60>] [--errors]`, `releases` and `disk`, each as one
@@ -187,13 +196,14 @@ requests), and moves a data part with `bin/move-step.sh` (`move` requests), both
 ### A layout's servers
 
 `first-boot.yaml` marks its parts with `# first-boot part <name>` … `# end of first-boot part <name>`. Today's one
-server (`pnpm server:create`, the console's create job) keeps `mongo` and `edge`; with a layout,
+server (`pnpm server:create`, the console's create job) keeps `mongo`, `edge` and `backup`; with a layout,
 `scripts/server/layout-first-boot.mjs` keeps for each server what it runs:
 
 | Part      | Kept on a server that…                     | What it sets up                                                                                                                                                                                       |
 | --------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mongo`   | runs MongoDB                               | MongoDB's host settings (below)                                                                                                                                                                       |
 | `edge`    | runs the shop, the admin or the API        | UFW's 443 and the public certificate's timer                                                                                                                                                          |
+| `backup`  | runs MongoDB or Redis                      | the nightly backup's timer ("Commands" above)                                                                                                                                                         |
 | `volume`  | keeps data parts on an attached volume     | formats the volume XFS when empty, mounts it at the release's `DATA_VOLUME_PATH` with `noatime`, and keeps Docker stopped while it is missing, so a data part never starts on an empty folder instead |
 | `private` | holds parts other servers reach (its link) | the private firewall: those ports answer on the private address to the private network's own range only (`DOCKER-USER`, since Docker's published ports pass by UFW)                                   |
 

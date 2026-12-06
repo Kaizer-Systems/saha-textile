@@ -5,6 +5,7 @@
  *
  *   mongo     MongoDB's host settings (Transparent Huge Pages, swappiness, readahead), only where the layout puts mongo
  *   edge      the public port and the certificate timer, only where a public part runs (the server's edge)
+ *   backup    the nightly encrypted backup, where MongoDB or Redis runs (each server backs up what it runs)
  *   volume    its attached DigitalOcean volume, formatted when empty and mounted where its data parts keep their data
  *   private   the private firewall, only where other servers reach this one (the layout's firewall plan)
  *
@@ -46,6 +47,8 @@ export function firstBootParts(server) {
 	return [
 		...(server.parts.includes('mongo') ? ['mongo'] : []),
 		...(server.edge ? ['edge'] : []),
+		// backup.sh saves what its server runs: the database where MongoDB runs, Redis where Redis runs.
+		...(server.parts.includes('mongo') || server.parts.includes('redis') ? ['backup'] : []),
 		...(server.dataVolume ? ['volume'] : []),
 		...(server.inbound.length > 0 ? ['private'] : []),
 	];

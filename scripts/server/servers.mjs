@@ -58,11 +58,12 @@ export function serverOf(environment) {
 /**
  * The parts of first-boot.yaml: lines between `# first-boot part <name>` and `# end of first-boot part <name>` are
  * only for a server that runs that part (scripts/server/layout-first-boot.mjs). mongo: MongoDB's host settings;
- * edge: the public port and certificate timer; volume: the attached data volume; private: the private firewall.
+ * edge: the public port and certificate timer; backup: the nightly backup (where MongoDB or Redis runs); volume: the
+ * attached data volume; private: the private firewall.
  */
-export const FIRST_BOOT_PARTS = ['mongo', 'edge', 'volume', 'private'];
-/** Today's one server runs every part: MongoDB's settings and the edge; it has no volume and no other server. */
-export const SINGLE_SERVER_PARTS = ['mongo', 'edge'];
+export const FIRST_BOOT_PARTS = ['mongo', 'edge', 'backup', 'volume', 'private'];
+/** Today's one server runs every part: MongoDB's settings, the edge and the backup; no volume, no other server. */
+export const SINGLE_SERVER_PARTS = ['mongo', 'edge', 'backup'];
 
 const PART_START = /^\s*# first-boot part ([a-z]+)\b/;
 const PART_END = /^\s*# end of first-boot part ([a-z]+)\s*$/;
@@ -178,7 +179,7 @@ export function describePlan(environment) {
 	return [
 		`Server for ${environment}: droplet ${s.name}, ${s.size}, ${s.region}, ${s.image}, tags ${s.tags.join(', ')}, DigitalOcean metrics agent on.`,
 		`Cloud Firewall ${s.name}: inbound 443 from Cloudflare's address ranges only (read at create time), nothing else inbound; all outbound.`,
-		"First boot (docker/production/first-boot.yaml): admin user with sudo and the Recovery Console password, deploy user forced to receive-release.sh, SSH on 127.0.0.1 only behind the Cloudflare tunnel, Docker with local logs and live-restore, cloudflared service, UFW, 4 GiB swap, UTC, security patches with the 7-day reboot rule, MongoDB's host settings (Transparent Huge Pages on, swappiness 1, readahead 16 KiB), /opt/saha-textile.",
+		"First boot (docker/production/first-boot.yaml): admin user with sudo and the Recovery Console password, deploy user forced to receive-release.sh, SSH on 127.0.0.1 only behind the Cloudflare tunnel, Docker with local logs and live-restore, cloudflared service, UFW, 4 GiB swap, UTC, security patches with the 7-day reboot rule, MongoDB's host settings (Transparent Huge Pages on, swappiness 1, readahead 16 KiB), the nightly encrypted backup at 02:30 IST (production), /opt/saha-textile.",
 		'Not done here: the tunnel itself, Cloudflare Access, DNS, the Origin Certificate and Authenticated Origin Pulls (docker/production/README.md, "A new server").',
 		s.removable
 			? `Can be removed with: pnpm server:destroy -- ${environment} --yes`

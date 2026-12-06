@@ -10,6 +10,7 @@ source_of_truth:
     - docker/production/bin/deploy.sh
     - docker/production/bin/rollback.sh
     - docker/production/bin/backup.sh
+    - docker/production/first-boot.yaml
     - docker/production/bin/restore.sh
     - docker/production/bin/receive-release.sh
     - docker/production/bin/observe.sh
@@ -45,7 +46,7 @@ This page describes an environment on one server, the arrangement used when the 
 ├── certs/                 Origin Certificate, Origin CA root, origin pull certificate
 ├── data-secrets/          the six files the database, Redis and search containers read
 ├── edge/                  the files the running Nginx reads
-└── status/last-backup
+└── status/              last-backup, and last-backup-failed after a failed nightly backup
 ```
 
 Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
@@ -174,9 +175,10 @@ flowchart LR
     S -.->|"restore: private key<br/>brought by the operator"| X["mongorestore"]
 ```
 
-- **Nightly**, plus before every production deploy.
+- **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
+- **Where the result is written:** `/opt/saha-textile/status/last-backup` holds the time of the last backup. A failed nightly backup writes `status/last-backup-failed`, with its time and one line of why (the script's `FAILED:` line, or the step it stopped in); the next backup that works removes it. The run's own lines go to the server's journal (`journalctl -u saha-textile-backup`), step names only.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
-- **Each server backs up what it runs**: the database where MongoDB runs, Redis where Redis runs.
+- **Each server backs up what it runs**: the database where MongoDB runs, Redis where Redis runs. With a layout, the nightly timer is on every server that runs MongoDB or Redis.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
 - **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** already lives in Spaces.

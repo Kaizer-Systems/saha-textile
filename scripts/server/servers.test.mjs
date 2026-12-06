@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -180,8 +189,8 @@ test('first-boot parts: a block stays only for a server that runs its part, and 
 	);
 	assert.throws(() => shapeFirstBoot('# first-boot part edge\nx', ['edge']), /edge never ends/);
 	assert.equal(fillMarkers('@@A@@ @@B@@', { A: 'x' }), 'x @@B@@');
-	assert.deepEqual(SINGLE_SERVER_PARTS, ['mongo', 'edge']);
-	assert.deepEqual(FIRST_BOOT_PARTS, ['mongo', 'edge', 'volume', 'private']);
+	assert.deepEqual(SINGLE_SERVER_PARTS, ['mongo', 'edge', 'backup']);
+	assert.deepEqual(FIRST_BOOT_PARTS, ['mongo', 'edge', 'backup', 'volume', 'private']);
 });
 
 test("today's one server: MongoDB's host settings and the edge, no volume or private firewall", () => {
@@ -197,6 +206,10 @@ test("today's one server: MongoDB's host settings and the edge, no volume or pri
 	assert.match(out, /ATTR\{queue\/read_ahead_kb\}="16"/);
 	assert.match(out, /\[ufw, allow, 443\/tcp\]/);
 	assert.match(out, /saha-textile-renew-certs\.timer\]/);
+	// The nightly backup (plan §11): 02:30 IST, before the 04:00 IST reboot check; a missed night runs after boot.
+	assert.match(out, /OnCalendar=\*-\*-\* 21:00:00 UTC\n {6}RandomizedDelaySec=10min\n {6}Persistent=true\n/);
+	assert.match(out, /ExecStart=\/opt\/saha-textile\/bin\/nightly-backup\.sh\n/);
+	assert.match(out, /\[systemctl, enable, --now, saha-textile-backup\.timer\]/);
 	assert.doesNotMatch(out, /saha-textile-data-volume|saha-textile-private-firewall|DATA_VOLUME|PRIVATE_PORTS/);
 	// Docker's and Cloudflare's sources in deb822 form, as Docker's Ubuntu page writes Docker's.
 	assert.match(
@@ -324,4 +337,58 @@ test('destroy reads an answer that is not a list as no firewall', async () => {
 	const { calls, exec } = doctl({ 'compute firewall list': '{}' });
 	await destroyServer('staging', { exec });
 	assert.ok(!calls.some((c) => c.includes('firewall delete')));
+});
+
+test('the nightly backup runs the live production release’s backup.sh and records a failure in one line', () => {
+	const body = /\/opt\/saha-textile\/bin\/nightly-backup\.sh\n(?: {4}.*\n)*? {4}content: \|\n((?: {6}.*\n|\n)+)/
+		.exec(renderFirstBoot(template, values))?.[1]
+		.replace(/^ {6}/gm, '');
+	assert.ok(body?.startsWith('#!/bin/sh\n'));
+	const root = mkdtempSync(join(tmpdir(), 'nightly-backup-'));
+	const script = join(root, 'nightly-backup.sh');
+	writeFileSync(script, body ?? '', { mode: 0o755 });
+	const run = () =>
+		spawnSync('sh', [script], { encoding: 'utf8', env: { PATH: process.env.PATH, SAHA_TEXTILE_ROOT: root } });
+	/** A release whose backup.sh says `lines` and ends with `code`, as the live one. */
+	const release = (/** @type {string} */ environment, /** @type {string} */ lines, code = 0) => {
+		const dir = join(root, 'releases', environment);
+		mkdirSync(join(dir, 'bin'), { recursive: true });
+		writeFileSync(join(dir, 'release.env'), `DEPLOY_ENV=${environment}\n`);
+		writeFileSync(
+			join(dir, 'bin', 'backup.sh'),
+			`[ "$1" = "${realpathSync(dir)}" ] || exit 9\nprintf '${lines}'\nmkdir -p "$SAHA_TEXTILE_ROOT/status"\n[ ${code} -ne 0 ] || date > "$SAHA_TEXTILE_ROOT/status/last-backup"\nexit ${code}\n`,
+		);
+		rmSync(join(root, 'current'), { force: true });
+		symlinkSync(dir, join(root, 'current'));
+	};
+	const failed = join(root, 'status', 'last-backup-failed');
+	try {
+		// Before the first deploy: nothing to back up, nothing written.
+		assert.equal(run().status, 0);
+		assert.ok(!existsSync(join(root, 'status')));
+		// Staging takes no backups, as deploy.sh takes none there.
+		release('staging', 'Backing up MongoDB\\n');
+		assert.equal(run().stdout, '');
+		// Production: a failure names its FAILED line, or the step it stopped in; the next good night clears it.
+		release('production', 'Backing up MongoDB\\nFAILED: secrets/backup.env is missing.\\n', 1);
+		assert.equal(run().status, 1);
+		assert.match(
+			readFileSync(failed, 'utf8'),
+			/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ FAILED: secrets\/backup\.env is missing\.\n$/,
+		);
+		release('production', 'Backing up MongoDB\\nBacking up Redis\\n', 3);
+		assert.equal(run().status, 3);
+		assert.match(readFileSync(failed, 'utf8'), / backup\.sh stopped \(exit 3\) during: Backing up Redis\n$/);
+		release('production', '', 2);
+		assert.equal(run().status, 2);
+		assert.match(readFileSync(failed, 'utf8'), / backup\.sh stopped \(exit 2\)\n$/);
+		release('production', 'Backing up MongoDB\\nBackup finished\\n');
+		const good = run();
+		assert.equal(good.status, 0);
+		assert.match(good.stdout, /Backup finished/);
+		assert.ok(!existsSync(failed));
+		assert.ok(existsSync(join(root, 'status', 'last-backup')));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });

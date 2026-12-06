@@ -6,13 +6,15 @@
 # What it sets up: the admin and deploy users, SSH reachable only through the Cloudflare tunnel,
 # Docker with the `local` log driver and live-restore, cloudflared as a service, UFW as a second
 # layer behind the DigitalOcean Cloud Firewall, 4 GiB swap, UTC, automatic security patches with
-# the 7-day reboot rule, MongoDB's host settings, and /opt/saha-textile with the deploy user's one command.
+# the 7-day reboot rule, MongoDB's host settings, the nightly backup, and /opt/saha-textile with the deploy user's one
+# command.
 #
 # Parts: the lines between "# first-boot part <name>" and "# end of first-boot part <name>" are only for a server
-# that runs that part. Today's one server (pnpm server:create, the console's create job) keeps mongo and edge and
-# leaves out volume and private. With a layout, `pnpm layout:first-boot -- <environment> <server>`
+# that runs that part. Today's one server (pnpm server:create, the console's create job) keeps mongo, edge and backup
+# and leaves out volume and private. With a layout, `pnpm layout:first-boot -- <environment> <server>`
 # (scripts/server/layout-first-boot.mjs) keeps what that server runs: mongo where the layout puts MongoDB, edge where
-# a public part runs, volume where data parts sit on an attached volume, private where other servers reach it.
+# a public part runs, backup where MongoDB or Redis runs, volume where data parts sit on an attached volume, private
+# where other servers reach it.
 
 timezone: Etc/UTC
 package_update: true
@@ -235,6 +237,58 @@ write_files:
       [ -d "$release" ] || exit 0
       exec bash "$release/bin/renew-certs.sh" "$release"
   # end of first-boot part edge
+  # first-boot part backup: the nightly encrypted backup, on a server that runs MongoDB or Redis.
+  - path: /etc/systemd/system/saha-textile-backup.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Nightly encrypted backup of the database and Redis this server runs
+      Wants=docker.service
+      After=docker.service
+      [Service]
+      Type=oneshot
+      ExecStart=/opt/saha-textile/bin/nightly-backup.sh
+  - path: /etc/systemd/system/saha-textile-backup.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Nightly backup at 02:30 IST, before the 04:00 IST reboot check
+      [Timer]
+      OnCalendar=*-*-* 21:00:00 UTC
+      RandomizedDelaySec=10min
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+  - path: /opt/saha-textile/bin/nightly-backup.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/bin/sh
+      # The nightly backup (production-deployment-plan.mdx §11): the live release's own bin/backup.sh, run as deploy.sh
+      # runs it before a deploy: in production only, and nothing before the first deploy. Each server backs up what it
+      # runs. backup.sh writes status/last-backup; a failure writes status/last-backup-failed (when, and one line of
+      # why: its FAILED line, or the step it stopped in), which the next backup that works removes. backup.sh prints
+      # step names, never a value.
+      root="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
+      release="$(readlink -f "$root/current")" || exit 0
+      [ -d "$release" ] || exit 0
+      [ "$(sed -n 's/^DEPLOY_ENV=//p' "$release/release.env" | tail -n 1)" = production ] || exit 0
+      log="$(mktemp)"
+      bash "$release/bin/backup.sh" "$release" >"$log" 2>&1
+      code=$?
+      cat "$log"
+      mkdir -p "$root/status"
+      if [ "$code" -eq 0 ]; then
+        rm -f "$root/status/last-backup-failed" "$log"
+        exit 0
+      fi
+      why="$(grep '^FAILED: ' "$log" | tail -n 1 | cut -c 1-200)"
+      step="$(grep -E '^(Backing up|Keeping) ' "$log" | tail -n 1)"
+      [ -n "$why" ] || why="backup.sh stopped (exit $code)${step:+ during: $step}"
+      printf '%s %s\n' "$(date -u +%Y-%m-%dT%H-%M-%SZ)" "$why" >"$root/status/last-backup-failed"
+      rm -f "$log"
+      exit "$code"
+  # end of first-boot part backup
   - path: /opt/saha-textile/bin/receive-release.sh
     permissions: '0755'
     owner: root:root
@@ -320,6 +374,9 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  # first-boot part backup
+  - [systemctl, enable, --now, saha-textile-backup.timer]
+  # end of first-boot part backup
   # first-boot part edge: does nothing behind Cloudflare; renews a public certificate 30 days before it ends (M10).
   - [systemctl, enable, --now, saha-textile-renew-certs.timer]
   # end of first-boot part edge

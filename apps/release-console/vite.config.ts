@@ -5,12 +5,16 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import angular from '@analogjs/vite-plugin-angular';
-import { type Plugin, build, defineConfig } from 'vite';
+import { type Plugin, build, defaultClientConditions, defineConfig } from 'vite';
 
 /**
  * Builds `src/service-worker/sw.ts` to `/sw.js` once the app is built: one plain script (a service worker cannot load
  * modules everywhere), named by the build's fingerprint (the page names every built file, so it changes with them),
  * which is the same 12 characters the console's API reports as its build. Builds only: development has no worker.
+ *
+ * The worker reads the push contract from its source (`@saha-textile/source` in the contracts' package exports): the
+ * compiled contracts are CommonJS, which a bundle keeps whole, zod included; from the source it keeps only the zod/mini
+ * pieces that schema uses, so the worker stays a few tens of kilobytes.
  */
 function serviceWorker(): Plugin {
 	let root = '';
@@ -31,6 +35,7 @@ function serviceWorker(): Plugin {
 				logLevel: 'warn',
 				publicDir: false,
 				define: { __RC_BUILD__: JSON.stringify(fingerprint) },
+				resolve: { conditions: ['@saha-textile/source', ...defaultClientConditions] },
 				build: {
 					outDir,
 					emptyOutDir: false,

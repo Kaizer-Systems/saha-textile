@@ -1,11 +1,17 @@
-import { type PushAction, type PushMessage, pushMessageSchema } from '@saha-textile/release-console-contracts';
+// The push contract's own path, not the package index: the worker then carries this one schema and the few zod/mini
+// pieces it uses (vite.config.ts builds it from the contract's source), not every contract and the whole of zod.
+import {
+	type PushAction,
+	type PushMessage,
+	pushMessageSchema,
+} from '@saha-textile/release-console-contracts/push-message';
 
 /**
  * The service worker's push part (Servers Anywhere brief D5; phone P11, P14). The installable app's service worker
- * (its own file, H5) includes it with one line:
+ * includes it through `src/service-worker/push.ts`:
  *
  *     import { installPushHandlers } from '../app/push/push-handler';
- *     installPushHandlers(self as unknown as PushWorkerScope, CONSOLE_API);
+ *     installPushHandlers(self);
  *
  * One alert is one notification: its tag replaces an earlier one, a clear removes it, Acknowledge and Snooze act from
  * the notification itself where the system shows buttons (Android, Windows, Chrome on a Mac), and a tap opens that

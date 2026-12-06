@@ -9,6 +9,11 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./push-message": {
+      "types": "./dist/push-message.d.ts",
+      "@saha-textile/source": "./src/push-message.ts",
+      "default": "./dist/push-message.js"
     }
   },
   "files": [

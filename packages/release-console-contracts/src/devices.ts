@@ -20,10 +20,6 @@ export type DevicePlatform = z.infer<typeof devicePlatformSchema>;
 export const pushModeSchema = z.enum(['all', 'critical', 'none']);
 export type PushMode = z.infer<typeof pushModeSchema>;
 
-/** How loud an alert is: red alerts are critical, amber ones warnings; deploy news is info. */
-export const pushLevelSchema = z.enum(['critical', 'warning', 'info']);
-export type PushLevel = z.infer<typeof pushLevelSchema>;
-
 /** A device's name and the way it proves it is you, as the Devices and alerts table words them. */
 const deviceNameSchema = z.string().trim().min(1).max(80);
 const proofWordsSchema = z.string().trim().min(1).max(80);
@@ -230,29 +226,9 @@ export const pushActSchema = z.object({
 });
 export type PushAct = z.infer<typeof pushActSchema>;
 
-/** A button on a notification, where the system shows them (Android, Windows, Chrome on a Mac). */
-export const pushActionSchema = z.enum(['acknowledge', 'open', 'snooze']);
-export type PushAction = z.infer<typeof pushActionSchema>;
-
 /**
- * What one push carries to the device's service worker, encrypted for that device only. `show` draws or replaces the
- * notification with this tag (one alert, one notification); `clear` removes it everywhere when the alert ends.
+ * The push itself, its level and its buttons live in a file of their own, which the service worker imports alone
+ * (`@saha-textile/release-console-contracts/push-message`). Only their types pass through here, so the package index
+ * (and the console app, its API and the agent, which load it) never loads zod/mini for them.
  */
-export const pushMessageSchema = z.object({
-	v: z.literal(1),
-	kind: z.enum(['show', 'clear']),
-	tag: z.string().min(1).max(64),
-	title: z.string().max(120),
-	body: z.string().max(240),
-	level: pushLevelSchema,
-	/** The page a tap opens: the alert itself. */
-	url: z.string().startsWith('/').max(400),
-	actions: z.array(pushActionSchema).max(3),
-	/** Lets the notification's Acknowledge and Snooze buttons act on this one alert, without a session. */
-	token: z.string().max(400).nullable(),
-	/** Open alerts, for the app icon's count. */
-	badge: z.number().int().nonnegative(),
-	/** A quiet replacement (no sound or vibration), as a clear on a system that must always show something. */
-	quiet: z.boolean().default(false),
-});
-export type PushMessage = z.infer<typeof pushMessageSchema>;
+export type { PushAction, PushLevel, PushMessage } from './push-message.js';

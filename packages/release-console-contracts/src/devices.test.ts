@@ -5,10 +5,10 @@ import {
 	devicesViewSchema,
 	isPushService,
 	passkeyAssertionSchema,
-	pushMessageSchema,
 	pushSubscriptionSchema,
 	signInHintSchema,
 } from './index.js';
+import { pushMessageSchema } from './push-message.js';
 
 const P256DH = 'B'.repeat(87);
 const AUTH = 'a'.repeat(22);

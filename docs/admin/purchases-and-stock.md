@@ -18,6 +18,11 @@ source_of_truth:
     - apps/api/src/purchasing
     - apps/api/src/locations/location-reach.guard.ts
     - packages/adapters-db-mongo/src/migrations/purchases-at-location.ts
+    - packages/adapters-db-mongo/src/migrations/website-stock.ts
+    - packages/core-domain/src/locations/stock-location.ts
+    - apps/api/src/infra/location-stock-movement.ts
+    - apps/api/src/catalog/catalog-read-model.ts
+    - apps/admin/src/app/shared/components/location-chip
     - apps/api/src/infra/back-in-stock-movement.ts
     - apps/api/src/catalog/catalog.service.ts
     - apps/api/src/catalog/taxonomy.service.ts
@@ -106,6 +111,44 @@ A user sees and acts on the documents of the locations in their reach (`Location
 - **Lists.** Purchase orders (by `deliverToLocationId`), entries and their tiles, returns, stock counts and the Approvals queue keep the reader's locations (`DocumentListFilter.reach`).
 - **Records.** The global `LocationReachGuard` answers a record at another location exactly as a missing one (404 with the route's own "… not found"): `admin/purchase-orders/:id`, `admin/purchases/entries/:id` (receipt print included), `admin/purchase-returns/:id` (debit note and challan prints included), `admin/purchase-returns/for-entry/:entryId`, `admin/stock-counts/:id`, `admin/stock/adjustments/:id` and `admin/stock/approvals/:id`, with every route under them.
 
+## All Stock by location
+
+Stock › All stock has a **Location** choice first in its filter row: All locations (the company's totals) or one active location that holds stock. It starts on the location picked in the header (All locations when the header is on All locations or on a location that holds no stock), and changing it on the page leaves the header as it is. The choices come from `GET /admin/stock/places`: every active location that holds stock, each marked `inReach` when the reader works there. That route needs any of `stock.index`, `stock.adjust`, `stock.hold`, `stock.approve`, `stock_count.count`, `stock_count.create` or `setting.index`, so a Location manager without Settings rights gets the list too.
+
+With a location, `GET /admin/stock?locationId=` answers that location's figures: on hand, held and kept for orders come from its own stock rows (`locationStock`), and Low, Out, Held, Older than 180 days, the tiles, the export and value at cost follow. An item is listed at a location once it has had stock there. Older than 180 days and value at cost read the cost layers kept there; the default stock location also holds the layers placed before locations. The answer's `scope` says whose figures they are, whether the reader works there (`inReach`) and whether value at cost shows (`seesCost`).
+
+| The reader                             | Quantities | Value at cost (with `stock.cost`) | Changes                            |
+| -------------------------------------- | ---------- | --------------------------------- | ---------------------------------- |
+| At a location they work at             | Yes        | Yes                               | Adjust, hold, receive, count there |
+| At a location they don't work at       | Yes        | No                                | None: view only                    |
+| On All locations, working at every one | Yes        | Yes (the company's)               | Adjust asks which location first   |
+| On All locations, working at some      | Yes        | No                                | Adjust asks which of theirs first  |
+
+- **View only.** At a location outside the reader's reach the page shows the note "View only. You don't work at _location_: you see its quantities, not its cost, and can't change its stock. To get pieces from it, use **Request stock**." There is no value column or tile, no Export, and each row keeps only its stock history.
+- **Actions at the location.** Adjust opens at the chosen location with that location's figures, and sends it as `StockAdjustmentWrite.locationId`. On All locations the popup asks for one of the reader's locations first (filled in when they have one) and then shows its figures and holds. Receive opens a purchase entry with `?location=`; Start a stock count opens Count where on that location.
+- **Judged where it happens.** The API refuses or allows a write-off, addition, hold or release on its location's own on hand, held and kept for orders; an item never split by location counts as the default stock location's.
+- **Holds have a place.** A hold keeps its location (`StockHold.locationId`): an adjustment's, a transfer that arrives damaged at the receiver, a customer return where it came back. A release or a write-off of held pieces happens where its hold is (a hold made before locations: the default stock location), and `GET /admin/stock/items/:variantId/holds?locationId=` lists the holds at one location.
+- **One item's page.** Someone who doesn't work at every location sees the cost layers at their own locations only, and no company value or cost breakdown.
+
+## Who sees which location
+
+Quantities at every location are open to everyone who may see stock, read-only; a location's documents and every change stay with the people who work there.
+
+- **The header switch** lists every active location. The reader's own are theirs to pick; the rest show greyed with a lock and are never picked, with the hover "You don't have access to this location" (`LocationChip.elsewhere`). A fixed chip (staff who may not switch) stays as it was.
+- **Request stock** offers only the reader's own locations as "for" (the server already refused any other); "from" is any other location.
+- **Transfers › Stock by location** stays one column per location, with Request stock and Send stock.
+
+## Stock for the website
+
+The shop sells only free stock at the active locations that hold stock and ship online orders (Settings › Locations › **Ships online orders**, whose help line says so), the locations online orders are sent from. A saree held only at a store that doesn't ship shows Sold out on the shop.
+
+- **The figure.** Each variant keeps `stock.offWebsite`: its free pieces (on hand less held and kept for orders) at every other location. The shop's free to sell is `quantity − held − reserved − offWebsite` (`websiteFreeToSell` in core), used by cards, the product page, the cart, sets and free items, the late-payment check on a shop order, and the Notify Me email.
+- **Kept with every move.** Each stock move says whether its location's stock stays off the website (`LocationStockMovement`, which reads the locations on every move), and the variant's `offWebsite` moves in the same update as its totals.
+- **When a location's switches change.** Turning Ships online orders, Warehouse or Active on or off works every variant's figure out again from its split by location (`StockMovementPort.recountOffWebsite`) and refreshes the changed products' search entries and sets.
+- **Admin orders and counter sales** still count every location's free stock: they may be sent or sold from any location (`cartRead(…, 'everywhere')`). Order routing is unchanged.
+- **Back in stock** never starts for pieces freed at a location whose stock stays off the website.
+- **Release.** Migration `0023-website-stock-ships-online` places stock that has no location yet at the default stock location, works the figure out once, and queues the changed products for search. Moves also place that stock before their first move, named or not.
+
 ## Settings › Shop details
 
 `GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans use the same details. Names and addresses print as saved, never translated. When a field is left, the names start each word with a capital and the address and city do too, keeping linking words such as near, opposite and the small ([Capitals in names and addresses](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses)); a supplier's names, address and city get the same.
@@ -148,7 +191,10 @@ A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Appr
 
 A count names where it is taken (`StockCount.locationId`): its expected quantities are that location's
 stock, and only that location's movements while counting change them. "Every location" (`null`) counts every location's
-stock together. Accounts › Reports › CARO 3(ii)(a) filters and exports by location
+stock together. Count where offers the reader's own locations from `GET /admin/stock/places`, starting on the one
+All Stock came from, else (for someone who works at only some) the header's or their first; "Every location" only
+for someone who works at every one. The API refuses a location outside the starter's reach
+(`location_out_of_reach`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
 (`?locationId=`). The year-end check "stock counted this year" passes when every location that holds stock has a
 posted count this year, or a count of every location was posted.
 
@@ -163,7 +209,7 @@ A product that showed Sold out starts its 14-day Back in stock badge the moment 
 - an order's or a transfer's kept pieces let go
 - stock arriving by transfer
 
-"Sold out" and "buyable" use the shop's own figure: the free pieces (on hand less held and kept for orders) of the product's live variants.
+"Sold out" and "buyable" use the shop's own figure: the free pieces (on hand less held and kept for orders) of the product's live variants at the locations whose stock shows on the website ([Stock for the website](#stock-for-the-website)). Pieces freed at another location never start it.
 
 Two moves never start it, because the pieces never left the shop:
 

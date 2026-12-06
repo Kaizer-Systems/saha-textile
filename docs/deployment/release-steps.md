@@ -3,7 +3,7 @@ title: Release Steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - packages/core-domain/src/release/release-steps.ts
@@ -40,7 +40,7 @@ The Insights order globe places orders with the `postalPlaces` reference. A depl
 
 If the bucket has no map files, or the environment has no Spaces settings, the step says so and the release goes ahead with the reference unchanged. Upload the files with `scripts/geo/upload-order-atlas.mjs`, and the next deploy loads them. A load that starts and fails stops the release, and the next deploy tries again. Orders already in the sales summaries are placed by the nightly refresh for the last 35 days; for older orders, use **Rebuild the figures** in Settings › Insights.
 
-Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`, each with an id such as `0001-media-profiles-and-versions`, which is its key in the ledger. `0022-purchases-at-a-location` gives purchase orders, entries and returns that name no location the default stock location, and sets the purchase settings' default delivery place to it when none is set ([Purchases at a location](../admin/purchases-and-stock.md#purchases-at-a-location)). Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
+Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`, each with an id such as `0001-media-profiles-and-versions`, which is its key in the ledger. `0022-purchases-at-a-location` gives purchase orders, entries and returns that name no location the default stock location, and sets the purchase settings' default delivery place to it when none is set ([Purchases at a location](../admin/purchases-and-stock.md#purchases-at-a-location)). `0023-website-stock-ships-online` places stock that has no location at the default stock location and works out each variant's free stock kept off the website, queueing the changed products for search ([Stock for the website](../admin/purchases-and-stock.md#stock-for-the-website)). Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
 
 ## Running it
 

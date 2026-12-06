@@ -23,7 +23,7 @@ A location asks another for stock, or a location sends stock without being asked
 
 ## Stock by location
 
-Stock › Stock by location lists each item's stock on hand at every active location, the location the header chip is on first and marked "(you)", what is on the way in transfers, and the total. Low and Out are the stock list's own filters across the business. Request stock opens on a row, or from the header for any item on the page.
+Stock › Stock by location lists each item's stock on hand at every active location, the location the header chip is on first and marked "(you)", what is on the way in transfers, and the total. Low and Out are the stock list's own filters across the business. Request stock opens on a row, or from the header for any item on the page; its "for" offers only the reader's own locations, the header's first when it is one of them.
 
 **Send stock** (header, for people who work at a location and hold `transfer.manage`) is the same pop-up the other way: from their own location (a chooser when they work at several) to any other, with what is free there. It says which document the move goes on before anything is sent: a delivery challan within one GSTIN, a branch invoice with CGST and SGST to another GSTIN of the same State, or with IGST to another State, and the e-way bill limit. A move to or from another State with no GST registration at that end is refused in the pop-up as on the server. Sending is the approval, so the pieces are kept at once and the transfer opens at its stock-out checklist.
 

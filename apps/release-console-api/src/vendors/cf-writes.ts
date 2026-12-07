@@ -58,6 +58,27 @@ export function zoneFor(host: string, zones: string[]): string | null {
 	);
 }
 
+/** The agents' Access application: its name and the console's path the agents send to. */
+export const AGENTS_APP = 'Saha Textile Release Console agents';
+export const AGENTS_PATH = 'api/agent';
+/** The round Saha Textile seal at a pinned commit: the logo of every Access application of ours (owner, 7 Dec 2026). */
+export const SEAL_LOGO =
+	'https://raw.githubusercontent.com/Kaizer-Systems/saha-textile/b57e8a92222c7e3d7a23ea84e4c1371b871f768e/apps/developer-portal/static/img/saha-textile-seal-180.png';
+
+/** The agents' Access application as a change left it. */
+export interface AgentsApp {
+	id: string;
+	aud: string;
+	/** Made by this change (there was none for the path). */
+	made: boolean;
+	/** Other applications Cloudflare holds for the same path, left alone (the oldest is the one used). */
+	others: string[];
+	/** How many tokens its rule lets in now. */
+	tokens: number;
+}
+/** The agents' application's changes, one at a time in this process. */
+let agentsQueue: Promise<unknown> = Promise.resolve();
+
 export const cfWrites = {
 	async zone(key: string, name: string): Promise<ZoneRef> {
 		const z = rec(arr(await call('GET', `/zones?name=${encodeURIComponent(name)}`, key))[0]);
@@ -243,6 +264,24 @@ export const cfWrites = {
 				: await call('POST', `/accounts/${accountId}/access/apps`, key, body),
 		);
 		return str(app['id']);
+	},
+	/**
+	 * The agents' Access application (Servers Anywhere brief D1): the console's /api/agent path, letting in each
+	 * server's own service token only (one Service Auth rule), hidden from the App Launcher, refusing with 401 rather
+	 * than a sign-in page, with the round seal as its logo as every Access application of ours (owner, 7 Dec 2026).
+	 * Its rule gains `add` (when given) and loses the ids in `drop`; every other server's token stays. Made only when
+	 * there is none for the path; when Cloudflare holds several, the oldest is used and the others are named, never a
+	 * further one made. Changes run one at a time in this process (two creates never overwrite each other's token),
+	 * and the rule is read back to be sure it holds the token. Answers null when there is nothing to change.
+	 */
+	async agentsApp(
+		key: string,
+		accountId: string,
+		input: { host: string; add: string | null; drop: string[] },
+	): Promise<AgentsApp | null> {
+		const run = agentsQueue.then(() => agentsAppNow(key, accountId, input));
+		agentsQueue = run.catch(() => undefined);
+		return run;
 	},
 	/**
 	 * The staging login wall (Release Path brief 1.3, C4): one Access application over the shop and
@@ -565,3 +604,64 @@ export const cfWrites = {
 		return ours.length;
 	},
 };
+
+/** The service tokens an application's rules let in. */
+async function tokensOf(key: string, accountId: string, id: string): Promise<string[]> {
+	return arr(rec(await call('GET', `/accounts/${accountId}/access/apps/${id}`, key))['policies'])
+		.map(rec)
+		.flatMap((p) => arr(p['include']).map((i) => str(rec(rec(i)['service_token'])['token_id'])))
+		.filter((t) => t !== '');
+}
+
+/** One change to the agents' application (cfWrites.agentsApp runs these one at a time). */
+async function agentsAppNow(
+	key: string,
+	accountId: string,
+	input: { host: string; add: string | null; drop: string[] },
+): Promise<AgentsApp | null> {
+	const domain = `${input.host}/${AGENTS_PATH}`;
+	const apps = arr(await call('GET', `/accounts/${accountId}/access/apps?domain=${encodeURIComponent(domain)}`, key))
+		.map(rec)
+		.filter((a) => str(a['domain']) === domain)
+		.sort((a, b) => str(a['created_at']).localeCompare(str(b['created_at'])));
+	const [oldest, ...others] = apps;
+	const otherIds = others.map((a) => str(a['id']));
+	if (!oldest && input.add === null) return null;
+	const kept = oldest
+		? (await tokensOf(key, accountId, str(oldest['id']))).filter((t) => t !== input.add && !input.drop.includes(t))
+		: [];
+	const include = input.add === null ? kept : [...kept, input.add];
+	// Dropping its last token would leave a rule that lets nothing in, which Cloudflare refuses: it stays as it is.
+	if (oldest && include.length === 0)
+		return { id: str(oldest['id']), aud: str(oldest['aud']), made: false, others: otherIds, tokens: 0 };
+	const body = {
+		name: AGENTS_APP,
+		domain,
+		type: 'self_hosted',
+		session_duration: '24h',
+		app_launcher_visible: false,
+		service_auth_401_redirect: true,
+		logo_url: SEAL_LOGO,
+		policies: [
+			{
+				name: 'Server agents',
+				decision: 'non_identity',
+				include: include.map((t) => ({ service_token: { token_id: t } })),
+				precedence: 1,
+			},
+		],
+	};
+	const app = rec(
+		oldest
+			? await call('PUT', `/accounts/${accountId}/access/apps/${str(oldest['id'])}`, key, body)
+			: await call('POST', `/accounts/${accountId}/access/apps`, key, body),
+	);
+	const id = str(app['id']);
+	const now = await tokensOf(key, accountId, id);
+	if (!include.every((t) => now.includes(t)) || input.drop.some((t) => now.includes(t)))
+		throw new VendorError(
+			"Cloudflare did not keep the agents' Access application's rule as it was written. Run it again.",
+			409,
+		);
+	return { id, aud: str(app['aud']), made: !oldest, others: otherIds, tokens: include.length };
+}

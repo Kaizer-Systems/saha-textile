@@ -167,6 +167,11 @@ export class ProductsService {
 		};
 	}
 
+	/** One vendor's read context, with the same keys as its screens (the screen families' pictures read through it). */
+	readContext(p: string, r: string, vendor: 'digitalocean' | 'cloudflare'): Promise<VendorAnswer<ProductCtx>> {
+		return this.context(p, r, { vendor, tabs: {} }, null, '1h');
+	}
+
 	private async answer(run: () => Promise<ProductTab>): Promise<VendorAnswer<ProductTab>> {
 		try {
 			return { state: 'ok', readAt: new Date().toISOString(), data: await run() };

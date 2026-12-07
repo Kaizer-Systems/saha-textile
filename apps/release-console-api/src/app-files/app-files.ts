@@ -18,6 +18,45 @@ const TYPES: Record<string, string> = {
 	'.map': 'application/json; charset=utf-8',
 };
 
+/**
+ * The pictures GitHub draws into the HTML the console shows as GitHub rendered it (a pull request's or a comment's
+ * `body_html`, the README, the Markdown preview): pictures from other sites through its camo proxy, attachments
+ * (github.com/user-attachments, then private-user-images; older user-images), a repository's own files (github.com
+ * …/raw/…, then raw.githubusercontent.com) and its emoji. Pictures only: nothing here may be fetched or run.
+ */
+export const GITHUB_PICTURES = [
+	'https://github.com',
+	'https://camo.githubusercontent.com',
+	'https://raw.githubusercontent.com',
+	'https://user-images.githubusercontent.com',
+	'https://private-user-images.githubusercontent.com',
+	'https://github.githubassets.com',
+];
+
+/**
+ * The console page's Content Security Policy (Servers Anywhere brief, part F: "Strict CSP: the only outside fetch
+ * allowed is Iconify's icons, which carry no data"). Everything else is the console's own address: its scripts, its
+ * fonts, its API and live streams (fetch and server-sent events), its service worker and its manifest. Styles allow
+ * inline because Angular writes each component's styles and the kit's `style` attributes at run time; scripts never
+ * do. Pictures may also be `data:` and `blob:` (the QR code, a file shown from the code pages), and those GitHub draws
+ * into its rendered Markdown (GITHUB_PICTURES). Nothing may frame the console, and forms post only to it. A provider
+ * whose logo Iconify lacks falls back to its name.
+ */
+export const CONSOLE_CSP = [
+	"default-src 'self'",
+	"script-src 'self'",
+	"style-src 'self' 'unsafe-inline'",
+	`img-src 'self' data: blob: https://api.iconify.design ${GITHUB_PICTURES.join(' ')}`,
+	"font-src 'self'",
+	"connect-src 'self' https://api.iconify.design",
+	"worker-src 'self'",
+	"manifest-src 'self'",
+	"object-src 'none'",
+	"base-uri 'self'",
+	"form-action 'self'",
+	"frame-ancestors 'none'",
+].join('; ');
+
 export interface AppFile {
 	body: Buffer;
 	type: string;

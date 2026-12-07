@@ -1,6 +1,6 @@
 import { Controller, Get, NotFoundException, Req, Res } from '@nestjs/common';
 
-import { appFile } from './app-files.js';
+import { CONSOLE_CSP, appFile } from './app-files.js';
 import { Open } from '../lock/session.guard.js';
 
 interface FileRequest {
@@ -29,6 +29,7 @@ export class AppFilesController {
 			.header('x-content-type-options', 'nosniff')
 			.header('x-frame-options', 'DENY')
 			.header('referrer-policy', 'no-referrer')
+			.header('content-security-policy', CONSOLE_CSP)
 			.send(found.body);
 	}
 }

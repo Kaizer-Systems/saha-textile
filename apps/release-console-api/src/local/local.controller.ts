@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Optional, Param, Post, Query, Req } from '@nestjs/common';
 import {
 	type AlertsView,
 	type GithubCheck,
@@ -47,6 +47,7 @@ import { LocalAlerts } from './local-alerts.js';
 import { RequestLog } from './request-log.js';
 import { StatsCollector } from './stats-collector.js';
 import { parseBody } from '../common/parse.js';
+import { DevicesStore } from '../devices/devices-store.js';
 import { LockService } from '../lock/lock.service.js';
 import { sessionOf } from '../lock/session.guard.js';
 import { ProjectsService } from '../projects/projects.service.js';
@@ -92,6 +93,8 @@ export class LocalController {
 		private readonly alerts: LocalAlerts,
 		private readonly requests: RequestLog,
 		private readonly projects: ProjectsService,
+		// The devices, to name where an alert was acknowledged (optional: the console runs without them in tests).
+		@Optional() @Inject(DevicesStore) private readonly devices?: DevicesStore,
 	) {}
 
 	/**
@@ -256,12 +259,25 @@ export class LocalController {
 		return this.alerts.view();
 	}
 
-	/** D2.6 Acknowledge: quick, no PIN (it changes only the console's own list), and recorded. */
+	/**
+	 * D2.6 Acknowledge: quick, no PIN (it changes only the console's own list), and recorded, with the device it was
+	 * acknowledged on and that device's own check (the timeline's "acknowledged on iPhone · Face ID").
+	 */
 	@Post('alerts/:id/acknowledge')
 	@HttpCode(200)
-	acknowledge(@Param('id') id: string): Alert {
-		const a = this.alerts.acknowledge(alertId(id));
-		this.store.audit(null, 'alert-acknowledged', `${a.id} · ${a.title}`);
+	acknowledge(@Param('id') id: string, @Req() req: Parameters<typeof sessionOf>[0]): Alert {
+		const on = this.lock.deviceOf(sessionOf(req));
+		const device = on === null ? null : (this.devices?.get(on) ?? null);
+		const now = Date.now();
+		// No device check runs for Acknowledge (D2.6: quick), so none is named: "acknowledged on iPhone".
+		const a = this.alerts.acknowledge(
+			alertId(id),
+			now,
+			device ? { device: { id: device.id, name: device.name }, method: null } : null,
+		);
+		// Recorded only when this press acknowledged it.
+		if (a.acknowledgedAt === new Date(now).toISOString())
+			this.store.audit(null, 'alert-acknowledged', `${a.id} · ${a.title}`);
 		return a;
 	}
 
@@ -270,8 +286,11 @@ export class LocalController {
 	@HttpCode(200)
 	snooze(@Param('id') id: string, @Body() body: unknown): Alert {
 		const { minutes } = parseBody(snoozeAlertSchema, body ?? {});
-		const a = this.alerts.snooze(alertId(id), minutes);
-		this.store.audit(null, 'alert-snoozed', `${a.id} · ${a.title} · ${minutes} min`);
+		const now = Date.now();
+		const a = this.alerts.snooze(alertId(id), minutes, now);
+		// Recorded only when it snoozed it (an ended alert cannot be).
+		if (a.snoozedUntil === new Date(now + minutes * 60_000).toISOString())
+			this.store.audit(null, 'alert-snoozed', `${a.id} · ${a.title} · ${minutes} min`);
 		return a;
 	}
 

@@ -11,6 +11,7 @@ import {
 	type Project,
 } from '@saha-textile/release-console-contracts';
 
+import { Deliveries, type Told } from '../push/deliveries.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 /** One thing wrong right now. */
@@ -241,7 +242,7 @@ interface AlertRow {
 	snoozed_until?: string | null;
 }
 
-const toAlert = (r: AlertRow): Alert => ({
+const toAlert = (r: AlertRow, deliveries: Alert['deliveries'] = []): Alert => ({
 	id: r.id,
 	rule: r.rule as AlertRule,
 	subject: r.subject,
@@ -252,6 +253,7 @@ const toAlert = (r: AlertRow): Alert => ({
 	resolvedAt: r.resolved_at,
 	acknowledgedAt: r.acknowledged_at ?? null,
 	snoozedUntil: r.snoozed_until ?? null,
+	deliveries,
 });
 
 /**
@@ -264,8 +266,18 @@ export class LocalAlerts {
 	private readonly streak = new Map<string, number>();
 	private checkedAt: string | null = null;
 	private requestLog = false;
+	/** Which devices each alert was pushed to, and where it was acknowledged (D2.6 timeline). */
+	private readonly deliveries: Deliveries;
 
-	constructor(private readonly store: ConsoleStore) {}
+	constructor(private readonly store: ConsoleStore) {
+		this.deliveries = new Deliveries(store);
+	}
+
+	/** Rows as alerts, each with its deliveries. */
+	private told(rows: AlertRow[]): Alert[] {
+		const each = this.deliveries.of(rows.map((r) => r.id));
+		return rows.map((r) => toAlert(r, each.get(r.id)));
+	}
 
 	evaluate(r: Readings, now = Date.now()): void {
 		if (r.requests) this.requestLog = true;
@@ -304,14 +316,19 @@ export class LocalAlerts {
 		this.checkedAt = at;
 	}
 
-	/** Someone has seen an open alert (D2.6 Acknowledge): it is listed as seen from now on. */
-	acknowledge(id: number, now = Date.now()): Alert {
-		this.store
+	/**
+	 * Someone has seen an open alert (D2.6 Acknowledge): it is listed as seen from now on, and, when it is known, on
+	 * which device and how (the timeline's "acknowledged on iPhone · Face ID").
+	 */
+	acknowledge(id: number, now = Date.now(), by: { device: Told; method: string | null } | null = null): Alert {
+		const at = new Date(now).toISOString();
+		const done = this.store
 			.db()
 			.prepare(
 				'UPDATE alerts SET acknowledged_at = ? WHERE id = ? AND resolved_at IS NULL AND acknowledged_at IS NULL',
 			)
-			.run(new Date(now).toISOString(), id);
+			.run(at, id);
+		if (Number(done.changes) > 0 && by) this.deliveries.acknowledged(id, by.device, by.method, at);
 		return this.one(id);
 	}
 
@@ -328,7 +345,7 @@ export class LocalAlerts {
 		const row = this.store.db().prepare('SELECT * FROM alerts WHERE id = ?').get(id) as unknown as
 			AlertRow | undefined;
 		if (!row) throw new NotFoundException('No such alert.');
-		return toAlert(row);
+		return this.told([row])[0] as Alert;
 	}
 
 	firing(): Alert[] {
@@ -336,17 +353,17 @@ export class LocalAlerts {
 			.db()
 			.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY fired_at DESC')
 			.all() as unknown as AlertRow[];
-		return rows.map(toAlert);
+		return this.told(rows);
 	}
 
 	view(): AlertsView {
 		const firing = this.firing();
-		const recent = (
+		const recent = this.told(
 			this.store
 				.db()
 				.prepare('SELECT * FROM alerts WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 50')
-				.all() as unknown as AlertRow[]
-		).map(toAlert);
+				.all() as unknown as AlertRow[],
+		);
 		const agents = (this.store.db().prepare('SELECT COUNT(*) AS n FROM agents').get() as { n: number }).n > 0;
 		const rules = ALERT_RULES.map((rule): AlertRuleState => {
 			if (rule === 'errors-rising' && !this.requestLog)

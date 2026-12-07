@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { digitalOceanAdapter, readAll, toImage, toSize } from './digitalocean.adapter.js';
+import { ACCOUNT_REFUSAL, digitalOceanAdapter, readAll, toImage, toSize, whyMissing } from './digitalocean.adapter.js';
 
 const API = 'https://api.digitalocean.com/v2';
 
@@ -76,6 +76,58 @@ describe('DigitalOcean create-step lists', () => {
 		expect(c.regions.map((r) => r.slug)).toEqual(['blr1']);
 		expect(c.images.map((i) => i.slug)).toEqual(['ubuntu-26-04-x64']);
 		expect(c.missing).toEqual(['SSH keys']);
+		// The account's refusal, not the key's: the other lists read (owner, 7 Dec 2026).
+		expect(c.missingWhy).toBe(
+			'DigitalOcean refused to list SSH keys for this account, while the key read the rest, so the key itself is working. DigitalOcean refuses reads like these for the whole account, for example while a balance is overdue (Billing in DigitalOcean). Those choices stay empty until it does.',
+		);
+		expect(c.missingWhy).not.toMatch(/needs|scope|permission/);
+	});
+
+	it('names a list DigitalOcean did not answer at all, apart from one it refused', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string) => {
+				if (url.includes('/vpcs')) throw new TypeError('fetch failed');
+				if (url.includes('/volumes'))
+					return Response.json({ message: 'You are not allowed.' }, { status: 403 });
+				return Response.json({});
+			}),
+		);
+		const c = await digitalOceanAdapter.catalog('example-key');
+		expect(c.missing.sort()).toEqual(['VPCs', 'volumes']);
+		expect(c.missingWhy).toMatch(/refused to list volumes for this account.* did not answer for VPCs\./);
+	});
+
+	it('words what stays empty: refused with nothing else read, a list that did not answer, or nothing missing', () => {
+		expect(whyMissing([], [], 3)).toBeNull();
+		expect(whyMissing(['volumes'], ['volumes'], 0)).toBe(
+			'DigitalOcean refused to list volumes. Those choices stay empty until it does.',
+		);
+		expect(whyMissing(['volumes', 'VPCs'], ['volumes'], 8)).toMatch(
+			/^DigitalOcean refused to list volumes for this account, while the key read the rest.* DigitalOcean did not answer for VPCs\. Those choices stay empty until it does\.$/,
+		);
+	});
+
+	it('says a single read DigitalOcean refused is refused for the account, in its own words', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json(
+					{ id: 'forbidden', message: 'You are not allowed to perform this operation.' },
+					{ status: 403 },
+				),
+			),
+		);
+		await expect(digitalOceanAdapter.servers('example-key')).rejects.toThrow(
+			`DigitalOcean refused this read for the account (403: You are not allowed to perform this operation.). ${ACCOUNT_REFUSAL}`,
+		);
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => new Response('{}', { status: 403 })),
+		);
+		await expect(readAll('/volumes', 'volumes', 'example-key')).rejects.toThrow(
+			'DigitalOcean refused this read for the account (403). DigitalOcean refuses some reads',
+		);
 	});
 
 	it('fails the whole read when the key itself is refused', async () => {

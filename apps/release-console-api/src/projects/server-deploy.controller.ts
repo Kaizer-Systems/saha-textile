@@ -21,7 +21,29 @@ import { VendorError } from '../vendors/http.js';
 type Req = Parameters<typeof sessionOf>[0];
 
 /** Why an environment's server deploy cannot be read or started, in words the screen shows. */
-class NotReady extends Error {}
+export class NotReady extends Error {}
+
+/**
+ * A repository environment that runs on a server, with its deploy.yml target and the GitHub key: what a server deploy,
+ * and a restart on a server (ServerRestartController), need. NotReady says why there is none.
+ */
+export async function serverEnvironment(projects: ProjectsService, p: string, r: string, env: string) {
+	const { project, repo } = projects.repository(p, r);
+	const e = repo.environments.find((x) => x.name === env);
+	if (!e) throw new NotReady(`${repo.name} has no environment ${env}.`);
+	if (e.cloudId === null) throw new NotReady(`${e.label} runs on this computer, so it runs the local pipeline.`);
+	if (repo.sourceCode.vendor !== 'github')
+		throw new NotReady('Server deploys run through GitHub Actions today; this repository is on another vendor.');
+	const target: ServerTarget | null = serverTargetOf(e.name);
+	if (!target)
+		throw new NotReady(
+			`${e.label} runs on a server, but its name says neither development, staging nor production, so deploy.yml has no GitHub environment for it.`,
+		);
+	const ref = project.keys.find((k) => k.id === repo.sourceCode.keyId);
+	const key = ref ? await projects.valueOf(ref) : null;
+	if (!key) throw new NotReady('GitHub is not connected for this repository. Add its key on the Connections screen.');
+	return { project, repo, env: e, target, key };
+}
 
 /**
  * Ship › Live deploy for an environment that runs on a server (owner, 20 Nov): the console starts
@@ -37,25 +59,8 @@ export class ServerDeployController {
 		private readonly store: ConsoleStore,
 	) {}
 
-	private async context(p: string, r: string, env: string) {
-		const { project, repo } = this.projects.repository(p, r);
-		const e = repo.environments.find((x) => x.name === env);
-		if (!e) throw new NotReady(`${repo.name} has no environment ${env}.`);
-		if (e.cloudId === null) throw new NotReady(`${e.label} runs on this computer, so it runs the local pipeline.`);
-		if (repo.sourceCode.vendor !== 'github')
-			throw new NotReady(
-				'Server deploys run through GitHub Actions today; this repository is on another vendor.',
-			);
-		const target: ServerTarget | null = serverTargetOf(e.name);
-		if (!target)
-			throw new NotReady(
-				`${e.label} runs on a server, but its name says neither development, staging nor production, so deploy.yml has no GitHub environment for it.`,
-			);
-		const ref = project.keys.find((k) => k.id === repo.sourceCode.keyId);
-		const key = ref ? await this.projects.valueOf(ref) : null;
-		if (!key)
-			throw new NotReady('GitHub is not connected for this repository. Add its key on the Connections screen.');
-		return { project, repo, env: e, target, key };
+	private context(p: string, r: string, env: string) {
+		return serverEnvironment(this.projects, p, r, env);
 	}
 
 	@Get()

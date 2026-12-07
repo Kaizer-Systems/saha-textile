@@ -1,19 +1,22 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import {
 	BadRequestException,
 	ForbiddenException,
+	Inject,
 	Injectable,
 	type OnModuleDestroy,
 	type OnModuleInit,
 } from '@nestjs/common';
 import { type Alert, type PushMessage } from '@saha-textile/release-console-contracts';
 
+import { Deliveries } from './deliveries.js';
 import { pushKind } from './push-kinds.js';
 import { type Delivery, type VapidKeys, deliver, vapidKeys } from './web-push.js';
 import { type AlertFacts, alertMessage, clearMessage, inQuietHours, levelOf, wants } from './wording.js';
 import { type DeviceRow, DevicesStore } from '../devices/devices-store.js';
 import { KeySourceService } from '../keys/key-source.js';
+import { AttentionService } from '../projects/attention.service.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -45,6 +48,12 @@ interface AlertRow {
 	snoozed_until: string | null;
 }
 
+/**
+ * The Web Push Topic for a notification's tag (RFC 8030: at most 32 base64url characters). It travels unencrypted to
+ * Apple, Google or Mozilla, so it is a hash of the tag: no name in it, and short enough for every push service.
+ */
+export const topicOf = (tag: string): string => createHash('sha256').update(tag).digest('base64url').slice(0, 32);
+
 /** Safari's push (iPhone, iPad, Mac) must show something for every push, so a clear is a quiet replacement there. */
 const mustShow = (endpoint: string): boolean => new URL(endpoint).hostname.endsWith('.push.apple.com');
 
@@ -61,13 +70,22 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 	private running = false;
 	/** Signs the notification buttons' tokens; a restart of the console makes earlier buttons open the app instead. */
 	private readonly secret = randomBytes(32);
+	/** Which devices each alert reached, and where it was acknowledged (D2.6 timeline). */
+	private readonly deliveries: Deliveries;
+	/** What a notification's button does to a push that is not an alert (PushEvents: "server not answering"). */
+	private eventAct:
+		((event: string, action: 'acknowledge' | 'snooze', device: DeviceRow, now: number) => void) | null = null;
 
 	constructor(
 		private readonly store: ConsoleStore,
 		private readonly devices: DevicesStore,
 		private readonly keySource: KeySourceService,
 		private readonly alerts: LocalAlerts,
-	) {}
+		// The page's own count for the app icon, so every push carries the same number.
+		@Inject(AttentionService) private readonly attention: Pick<AttentionService, 'total'>,
+	) {
+		this.deliveries = new Deliveries(store);
+	}
 
 	onModuleInit(): void {
 		this.timer = setInterval(() => void this.tick(), TICK_MS);
@@ -126,6 +144,14 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			.get(tag, device) as { version: string; cleared: number } | undefined;
 	}
 
+	/**
+	 * The app icon's number (P7, P12): the same count the page sets on it (AttentionService.total), so a deploy's or a
+	 * test's push never sets the icon to anything else. Read once a push is really going out.
+	 */
+	badge(): Promise<number> {
+		return this.attention.total();
+	}
+
 	private markSent(tag: string, device: string, version: string, now: number): void {
 		this.db()
 			.prepare(
@@ -152,7 +178,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		urgency: 'normal' | 'high',
 	): Promise<Delivery> {
 		const push = d.push as NonNullable<DeviceRow['push']>;
-		const result = await deliver(keys, push, message, { topic: message.tag, urgency, ttl: TTL_SECONDS });
+		const result = await deliver(keys, push, message, { topic: topicOf(message.tag), urgency, ttl: TTL_SECONDS });
 		if (result === 'gone') this.devices.setPush(d.id, null, d.pushMode);
 		return result;
 	}
@@ -166,7 +192,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			const devices = this.devices.all().filter((d) => d.push !== null);
 			if (!keys || devices.length === 0) return;
 			const rows = this.alertRows(now);
-			const badge = rows.filter((a) => !a.resolvedAt && !a.acknowledgedAt).length;
+			// Read once, and only if something goes out this time.
+			let counted: Promise<number> | null = null;
+			const badge = () => (counted ??= this.badge());
 			const quiet = inQuietHours(this.devices.quiet(), now);
 			const showNames = this.devices.showNames();
 			for (const d of devices) {
@@ -187,7 +215,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		keys: VapidKeys,
 		d: DeviceRow,
 		a: AlertFacts,
-		at: { now: number; quiet: boolean; showNames: boolean; badge: number },
+		at: { now: number; quiet: boolean; showNames: boolean; badge: () => Promise<number> },
 	): Promise<Delivery | null> {
 		const tag = `alert-${a.id}`;
 		const sent = this.sent(tag, d.id);
@@ -198,10 +226,13 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			const result = await this.push(
 				keys,
 				d,
-				clearMessage(a, { url, badge: at.badge }, mustShow(endpoint)),
+				clearMessage(a, { url, badge: await at.badge() }, mustShow(endpoint)),
 				'normal',
 			);
-			if (result === 'sent') this.markCleared(tag, d.id);
+			if (result === 'sent') {
+				this.markCleared(tag, d.id);
+				this.deliveries.cleared(a.id, d, new Date(at.now).toISOString());
+			}
 			return result;
 		}
 		const level = levelOf(a);
@@ -218,41 +249,50 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		const message = alertMessage(a, {
 			url,
 			token: this.actToken(a.id, d.id, at.now),
-			badge: at.badge,
+			badge: await at.badge(),
 			showNames: at.showNames,
 		});
 		const result = await this.push(keys, d, message, level === 'critical' ? 'high' : 'normal');
-		if (result === 'sent') this.markSent(tag, d.id, version, at.now);
+		if (result === 'sent') {
+			this.markSent(tag, d.id, version, at.now);
+			this.deliveries.sent(a.id, d, new Date(at.now).toISOString());
+		}
 		return result;
 	}
 
 	/** A one-off push to every device with push on (but those set to none), whatever the hour. */
 	private async toAll(message: PushMessage, but: string | null): Promise<number> {
-		const keys = this.keys();
-		if (!keys) return 0;
-		let delivered = 0;
-		for (const d of this.devices.all()) {
-			if (!d.push || d.id === but || d.pushMode === 'none') continue;
-			if ((await this.push(keys, d, message, message.level === 'critical' ? 'high' : 'normal')) === 'sent')
-				delivered++;
-		}
-		return delivered;
+		return this.send(message, (d) => d.id !== but && d.pushMode !== 'none', null);
 	}
 
 	/**
 	 * A push that is not an alert (a deploy, a certificate, the weekly list; PushEvents): every device with push on whose
-	 * choice takes its level. Answers how many it reached.
+	 * choice takes its level. With `actsOn` (an event's own name for its buttons), each device gets its own token for
+	 * Acknowledge and Snooze 1 h (P14). Answers how many it reached.
 	 */
-	async broadcast(message: PushMessage): Promise<number> {
+	async broadcast(message: PushMessage, actsOn: string | null = null): Promise<number> {
+		return this.send(message, (d) => wants(d.pushMode, message.level), actsOn);
+	}
+
+	/** Sends one message to the devices `to` picks, each with the icon's count and, for buttons, its own token. */
+	private async send(message: PushMessage, to: (d: DeviceRow) => boolean, actsOn: string | null): Promise<number> {
 		const keys = this.keys();
 		if (!keys) return 0;
+		const now = Date.now();
+		const badge = await this.badge();
 		let delivered = 0;
 		for (const d of this.devices.all()) {
-			if (!d.push || !wants(d.pushMode, message.level)) continue;
-			if ((await this.push(keys, d, message, message.level === 'critical' ? 'high' : 'normal')) === 'sent')
-				delivered++;
+			if (!d.push || !to(d)) continue;
+			const token = actsOn === null ? message.token : this.actToken(actsOn, d.id, now);
+			const urgency = message.level === 'critical' ? 'high' : 'normal';
+			if ((await this.push(keys, d, { ...message, badge, token }, urgency)) === 'sent') delivered++;
 		}
 		return delivered;
+	}
+
+	/** How a push that is not an alert answers its buttons (PushEvents registers it at start). */
+	onEventAct(act: (event: string, action: 'acknowledge' | 'snooze', device: DeviceRow, now: number) => void): void {
+		this.eventAct = act;
 	}
 
 	/** D2.8 "Send a test alert to all devices": every device with push on, set to all or critical only. */
@@ -297,9 +337,13 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		);
 	}
 
-	/** A token for one alert's buttons on one device: `<alert>.<device>.<expiry>.<signature>`. */
-	actToken(alert: number, device: string, now = Date.now()): string {
-		const body = `${alert}.${device}.${Math.floor(now / 1000) + ACT_HOURS * 3600}`;
+	/**
+	 * A token for one alert's buttons on one device: `<alert>.<device>.<expiry>.<signature>`; for a push that is not an
+	 * alert, `e<its id in base64url>` takes the alert's place.
+	 */
+	actToken(subject: number | string, device: string, now = Date.now()): string {
+		const what = typeof subject === 'number' ? String(subject) : `e${Buffer.from(subject).toString('base64url')}`;
+		const body = `${what}.${device}.${Math.floor(now / 1000) + ACT_HOURS * 3600}`;
 		return `${body}.${createHmac('sha256', this.secret).update(body).digest('base64url')}`;
 	}
 
@@ -307,7 +351,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 	 * A notification's Acknowledge or Snooze 1 h (D5, P14): no device check, and no session, because the token in
 	 * that one encrypted push allows only these two acts on that one alert, from a device still listed.
 	 */
-	act(token: string, action: 'acknowledge' | 'snooze', now = Date.now()): Alert {
+	act(token: string, action: 'acknowledge' | 'snooze', now = Date.now()): Alert | null {
 		const parts = token.split('.');
 		const [alert, device, until, signature] = parts;
 		const expected = createHmac('sha256', this.secret).update(parts.slice(0, 3).join('.')).digest();
@@ -317,14 +361,30 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 			throw new ForbiddenException('This button has expired. Open the console.');
 		const d = this.devices.get(device as string);
 		if (!d) throw new ForbiddenException('This device was removed from the console.');
+		// A push that is not an alert ("server not answering"): its own keeper acts on it (P14).
+		if ((alert as string).startsWith('e')) {
+			this.eventAct?.(Buffer.from((alert as string).slice(1), 'base64url').toString(), action, d, now);
+			this.devices.touch(
+				d.id,
+				`${action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h'} a push`,
+				new Date(now).toISOString(),
+			);
+			return null;
+		}
 		const id = Number(alert);
-		const done = action === 'acknowledge' ? this.alerts.acknowledge(id, now) : this.alerts.snooze(id, 60, now);
+		const done =
+			action === 'acknowledge'
+				? this.alerts.acknowledge(id, now, { device: d, method: 'notification' })
+				: this.alerts.snooze(id, 60, now);
 		const words = action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h';
-		this.store.audit(
-			null,
-			`alert-${action === 'acknowledge' ? 'acknowledged' : 'snoozed'}`,
-			`${id} · ${done.title} · ${words} from a notification on ${d.name}`,
-		);
+		// Recorded only when this press changed the alert (pressed again, or the alert has ended: nothing to record).
+		const at = action === 'acknowledge' ? done.acknowledgedAt : done.snoozedUntil;
+		if (at === new Date(action === 'acknowledge' ? now : now + 3_600_000).toISOString())
+			this.store.audit(
+				null,
+				`alert-${action === 'acknowledge' ? 'acknowledged' : 'snoozed'}`,
+				`${id} · ${done.title} · ${words} from a notification on ${d.name}`,
+			);
 		this.devices.touch(d.id, `${words} A-${id}`, new Date(now).toISOString());
 		return done;
 	}

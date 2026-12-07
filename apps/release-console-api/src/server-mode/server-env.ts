@@ -30,6 +30,12 @@ export interface InfisicalSettings {
 	site: string;
 	/** The folder of the console's own keys. */
 	path: string;
+	/**
+	 * The identity may also write each server's /servers/<server> (an agent's AGENT_KEY, a layout server's names):
+	 * `CONSOLE_INFISICAL_WRITES=servers`. Off by default: on Infisical's Free plan the console's identity, when it has
+	 * one at all, is Viewer only, so those writes stay on the Mac (owner, 7 Dec 2026).
+	 */
+	writesServers: boolean;
 }
 
 /** `CONSOLE_FLEET_*`: the Mac reads Fleet from the console on the server, with an Access service token. */
@@ -68,6 +74,7 @@ const serverEnvSchema = z.object({
 	CONSOLE_INFISICAL_PATH: optional(
 		z.string().regex(/^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)?$/, 'a folder path such as /release-console'),
 	),
+	CONSOLE_INFISICAL_WRITES: optional(z.literal('servers', { error: 'servers, or blank' })),
 	CONSOLE_FLEET_URL: optional(httpsAddress),
 	CONSOLE_FLEET_ACCESS_ID: optional(z.string().min(1)),
 	CONSOLE_FLEET_ACCESS_SECRET: optional(z.string().min(1)),
@@ -88,7 +95,7 @@ const GROUPS: readonly { needs: readonly SettingName[]; extra: readonly SettingN
 			'CONSOLE_INFISICAL_PROJECT_ID',
 			'CONSOLE_INFISICAL_ENV',
 		],
-		extra: ['CONSOLE_INFISICAL_SITE', 'CONSOLE_INFISICAL_PATH'],
+		extra: ['CONSOLE_INFISICAL_SITE', 'CONSOLE_INFISICAL_PATH', 'CONSOLE_INFISICAL_WRITES'],
 	},
 	{ needs: ['CONSOLE_FLEET_URL', 'CONSOLE_FLEET_ACCESS_ID', 'CONSOLE_FLEET_ACCESS_SECRET'], extra: [] },
 ];
@@ -163,6 +170,7 @@ export function readServerEnv(source: Readonly<Record<string, string | undefined
 						environment,
 						site: env.CONSOLE_INFISICAL_SITE ?? 'https://app.infisical.com',
 						path: env.CONSOLE_INFISICAL_PATH ?? '/release-console',
+						writesServers: env.CONSOLE_INFISICAL_WRITES === 'servers',
 					}
 				: null,
 		fleet: url && accessId && accessSecret ? { url, accessId, accessSecret } : null,
@@ -174,4 +182,29 @@ export function consoleMode(source: Readonly<Record<string, string | undefined>>
 	const parsed = serverEnvSchema.shape.CONSOLE_MODE.safeParse(source['CONSOLE_MODE']);
 	if (!parsed.success) throw new Error('Release Console settings: CONSOLE_MODE must be mac or server.');
 	return parsed.data;
+}
+
+/** The three names that make the Mac read Fleet from the console on its server. */
+const FLEET_NAMES = ['CONSOLE_FLEET_URL', 'CONSOLE_FLEET_ACCESS_ID', 'CONSOLE_FLEET_ACCESS_SECRET'] as const;
+
+/**
+ * The settings with the Mac's Fleet reader from its key file added (owner, 7 Dec 2026: CONSOLE_FLEET_* live in
+ * Infisical /release-console, which `pnpm console:env` copies into the key file). All three filled with an https
+ * address, or nothing: the owner may store the service token before the server exists, and Fleet then stays on this
+ * Mac. Never on the console's own server (it would read Fleet from itself), and never over a setting given to the
+ * process. Read once at start, as the other settings are.
+ */
+export function withFleetKeys(
+	source: Readonly<Record<string, string | undefined>>,
+	keys: ReadonlyMap<string, string> | null,
+): Record<string, string | undefined> {
+	const given = FLEET_NAMES.map((name) => keys?.get(name) ?? '');
+	const usable =
+		consoleMode(source) === 'mac' &&
+		FLEET_NAMES.every((name) => !source[name]) &&
+		given.every((value) => value !== '') &&
+		httpsAddress.safeParse(given[0]).success;
+	return usable
+		? { ...source, ...Object.fromEntries(FLEET_NAMES.map((name, i) => [name, given[i]])) }
+		: { ...source };
 }

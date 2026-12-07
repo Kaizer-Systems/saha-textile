@@ -559,7 +559,8 @@ describe('droplet jobs: finish setup, renew and destroy', () => {
 			(await gone.jobs.startDestroy('acme', 'shop', 'do1', { confirm: 'acme-staging', dropletId: 42 })).id,
 		);
 		expect(step(job, 'tunnel')?.detail).toBe('none by that name');
-		expect(step(job, 'access')?.detail).toBe('no application · 2 tokens');
+		// Its agent's own token goes too (no console address here, so no application to change).
+		expect(step(job, 'access')?.detail).toBe("no application · 2 tokens · its agent's token deleted");
 		expect(step(job, 'firewall')?.detail).toBe('acme-staging deleted');
 		const failing = setup();
 		failing.jobs.deps.do = {

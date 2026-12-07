@@ -1,4 +1,6 @@
-import { Injectable, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+
+import { Injectable, NotFoundException, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 import {
 	DEPLOY_WORKFLOW,
 	type Project,
@@ -21,6 +23,13 @@ import { type JsonAnswer, arr, getJson, num, rec, str } from '../vendors/http.js
 
 import type { DatabaseSync } from 'node:sqlite';
 
+/**
+ * A push's notification tag: a short hash of its event's id, so no server or domain name rides in it whatever the
+ * lock-screen setting (the names stay inside the encrypted words, and only while names are on).
+ */
+export const eventTag = (id: string): string =>
+	`event-${createHash('sha256').update(id).digest('base64url').slice(0, 22)}`;
+
 /** How often the console looks for deploy runs and the weekly list. */
 export const EVENTS_MS = 60_000;
 /** Deploy runs older than this are history, never news (a first start sends nothing old). */
@@ -37,11 +46,21 @@ export const HOST_MS = 10 * 60_000;
 export const HOLD_MS = 12 * 3_600_000;
 const DAY_MS = 86_400_000;
 
-/** Events seen, so each is pushed once, across restarts (and moves: the table travels with the copy). */
+/**
+ * Events seen, so each is pushed once, across restarts (and moves: the table travels with the copy). `body` is the
+ * generic sentence a lock screen shows; `named` the same with the server, container or domain named, sent only while
+ * names are on (D5, Q4 A). `acked_at` and `snoozed_until`: a notification's Acknowledge and Snooze 1 h (P14).
+ */
 const TABLE = `CREATE TABLE IF NOT EXISTS push_events (
 	id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL,
-	at TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0
+	at TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0, named TEXT, acked_at TEXT, snoozed_until TEXT
 );`;
+/** Columns added since the table was first made: a table from an older console gains each one it lacks. */
+const ADDED: Record<string, string> = { named: 'TEXT', acked_at: 'TEXT', snoozed_until: 'TEXT' };
+/** The pushes whose notification carries Acknowledge and Snooze 1 h (P14: "server not answering"). */
+const ACTED: ReadonlySet<PushKindId> = new Set(['server-down']);
+/** Snooze 1 h: a server still not answering an hour later is pushed again. */
+const SNOOZE_MS = 3_600_000;
 
 const GH = 'https://api.github.com';
 const CF = 'https://api.cloudflare.com/client/v4';
@@ -75,7 +94,10 @@ export interface PushEvent {
 	kind: PushKindId;
 	/** "Production", "Layouts", "Certificates": the first half of the title. */
 	where: string;
+	/** What a lock screen may show: generic, never a server, container or domain. */
 	body: string;
+	/** The same sentence with names, sent instead while names on lock screens are on. */
+	named?: string;
 	url: string;
 }
 
@@ -151,7 +173,9 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		private readonly layouts: LayoutsService,
 		// The agents' frames carry each server's nightly backup state; optional so the events run without agents.
 		@Optional() private readonly agents?: AgentRegistry,
-	) {}
+	) {
+		push.onEventAct((id, action, device, now) => this.act(id, action, device, now));
+	}
 
 	onModuleInit(): void {
 		this.timer = setInterval(() => void this.tick(), EVENTS_MS);
@@ -167,6 +191,11 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		const db = this.store.db();
 		if (this.ready !== db) {
 			db.exec(TABLE);
+			const have = new Set(
+				(db.prepare('PRAGMA table_info(push_events)').all() as { name: string }[]).map((c) => c.name),
+			);
+			for (const [name, type] of Object.entries(ADDED))
+				if (!have.has(name)) db.exec(`ALTER TABLE push_events ADD COLUMN ${name} ${type}`);
 			this.ready = db;
 		}
 		return db;
@@ -179,11 +208,46 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 			Number(
 				this.db()
 					.prepare(
-						'INSERT OR IGNORE INTO push_events (id, kind, title, body, url, at) VALUES (?, ?, ?, ?, ?, ?)',
+						'INSERT OR IGNORE INTO push_events (id, kind, title, body, named, url, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
 					)
-					.run(e.id, e.kind, title, e.body, e.url, new Date(now).toISOString()).changes,
+					.run(e.id, e.kind, title, e.body, e.named ?? null, e.url, new Date(now).toISOString()).changes,
 			) > 0
 		);
+	}
+
+	/**
+	 * A notification's Acknowledge or Snooze 1 h on a push that is not an alert (P14), from a device still listed:
+	 * acknowledged, it is not pushed again; snoozed, it is pushed again in an hour if it still holds. Recorded.
+	 */
+	act(id: string, action: 'acknowledge' | 'snooze', device: { id: string; name: string }, now = Date.now()): void {
+		const row = this.db().prepare('SELECT title, body FROM push_events WHERE id = ?').get(id) as
+			{ title: string; body: string } | undefined;
+		if (!row) throw new NotFoundException('This push is no longer kept. Open the console.');
+		const done =
+			action === 'acknowledge'
+				? this.db()
+						.prepare('UPDATE push_events SET acked_at = ? WHERE id = ? AND acked_at IS NULL')
+						.run(new Date(now).toISOString(), id)
+				: this.db()
+						.prepare('UPDATE push_events SET snoozed_until = ? WHERE id = ? AND acked_at IS NULL')
+						.run(new Date(now + SNOOZE_MS).toISOString(), id);
+		// Recorded only when it changed something (a press again, or a snooze after an acknowledgement, does not).
+		if (Number(done.changes) === 0) return;
+		this.store.audit(
+			null,
+			action === 'acknowledge' ? 'push-acknowledged' : 'push-snoozed',
+			`${row.title} · ${row.body} · ${action === 'acknowledge' ? 'acknowledged' : 'snoozed 1 h'} from a notification on ${device.name}`,
+		);
+	}
+
+	/** A snoozed push whose hour is up, still holding and not acknowledged, goes out again. */
+	private remind(id: string, now: number): void {
+		this.db()
+			.prepare(
+				`UPDATE push_events SET sent = 0, snoozed_until = NULL, at = ?
+				 WHERE id = ? AND acked_at IS NULL AND snoozed_until IS NOT NULL AND snoozed_until <= ?`,
+			)
+			.run(new Date(now).toISOString(), id, new Date(now).toISOString());
 	}
 
 	/** Looks for new events, then sends what may go now. One run at a time. */
@@ -301,16 +365,19 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 			state.count += 1;
 			this.down.set(where, state);
 			if (state.count < DOWN_AFTER) continue;
-			this.note(
+			const id = `down-${repo.id}-${target}-${new Date(state.since).toISOString().slice(0, 16)}`;
+			const fresh = this.note(
 				{
-					id: `down-${repo.id}-${target}-${new Date(state.since).toISOString().slice(0, 16)}`,
+					id,
 					kind: 'server-down',
 					where: capital(label),
 					body: 'A server is not answering health checks.',
+					named: `${known.host} is not answering health checks.`,
 					url: `/p/${project.id}/r/${repo.id}/fleet`,
 				},
 				now,
 			);
+			if (!fresh) this.remind(id, now);
 		}
 	}
 
@@ -356,7 +423,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 						id: `cert-${certId}-${(end as string).slice(0, 10)}`,
 						kind: 'certificate',
 						where: 'Certificates',
-						body: `A certificate of ${name} expires within ${CERT_DAYS} days.`,
+						body: `A certificate expires within ${CERT_DAYS} days.`,
+						named: `A certificate of ${name} expires within ${CERT_DAYS} days.`,
 						url: `/p/${project.id}/r/${repo.id}/cfssl`,
 					},
 					now,
@@ -381,7 +449,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 					id: `backup-${frame.environment}-${frame.server}-${backup.failedAt}`,
 					kind: 'backup-failed',
 					where: capital(place?.env.label ?? frame.environment),
-					body: `The nightly backup on ${frame.server} failed${backup.reason ? `: ${backup.reason}` : '.'}`.slice(
+					body: 'A server’s nightly backup failed.',
+					named: `The nightly backup on ${frame.server} failed${backup.reason ? `: ${backup.reason}` : '.'}`.slice(
 						0,
 						240,
 					),
@@ -428,16 +497,18 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 	/** Sends every kept event not sent yet: critical at once, the rest once quiet hours end, nothing older than 12 h. */
 	async flush(now = Date.now()): Promise<void> {
 		const rows = this.db()
-			.prepare('SELECT id, kind, title, body, url, at FROM push_events WHERE sent = 0 ORDER BY at')
+			.prepare('SELECT id, kind, title, body, named, url, at FROM push_events WHERE sent = 0 ORDER BY at')
 			.all() as unknown as {
 			id: string;
 			kind: PushKindId;
 			title: string;
 			body: string;
+			named: string | null;
 			url: string;
 			at: string;
 		}[];
 		const quiet = inQuietHours(this.devices.quiet(), now);
+		const showNames = this.devices.showNames();
 		for (const e of rows) {
 			const { level } = pushKind(e.kind);
 			if (now - Date.parse(e.at) > HOLD_MS) {
@@ -445,20 +516,22 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 				continue;
 			}
 			if (level !== 'critical' && quiet) continue;
+			const acted = ACTED.has(e.kind);
 			const message: PushMessage = {
 				v: 1,
 				kind: 'show',
-				tag: `event-${e.id}`.slice(0, 64),
+				tag: eventTag(e.id),
 				title: e.title,
-				body: e.body,
+				body: showNames && e.named ? e.named : e.body,
 				level,
 				url: e.url,
-				actions: ['open'],
+				actions: acted ? ['acknowledge', 'open', 'snooze'] : ['open'],
 				token: null,
+				// The push service puts the open-alert count here, and each device's own token for the buttons.
 				badge: 0,
 				quiet: false,
 			};
-			await this.push.broadcast(message);
+			await this.push.broadcast(message, acted ? e.id : null);
 			this.db().prepare('UPDATE push_events SET sent = 1 WHERE id = ?').run(e.id);
 		}
 		this.db()

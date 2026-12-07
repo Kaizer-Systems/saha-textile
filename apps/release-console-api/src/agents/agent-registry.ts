@@ -17,13 +17,25 @@ import {
 	type AgentPace,
 	type AgentsView,
 	type AlertRule,
+	LATENCY_BUCKETS_MS,
+	type RequestsView,
 	type Series,
 	agentFrameSchema,
 } from '@saha-textile/release-console-contracts';
 
-import { AGENT_RULES, SILENT_MS, frameFindings, frameRows, freshMemory, silentFinding } from './fleet-rules.js';
+import {
+	AGENT_RULES,
+	REQUESTS_SOURCE,
+	SILENT_MS,
+	frameFindings,
+	frameRows,
+	freshMemory,
+	latencyName,
+	silentFinding,
+} from './fleet-rules.js';
 import type { RuleMemory } from './fleet-rules.js';
 import type { Finding } from '../local/local-alerts.js';
+import { apdex, percentile } from '../local/request-log.js';
 import { thinned } from '../local/stats-collector.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -76,6 +88,14 @@ interface Live {
 }
 
 const keyOf = (environment: string, server: string) => `${environment}/${server}`;
+/** The edge's figures in the history (fleet-rules.ts), in this order: requests, 5xx and 4xx a second, then each latency bucket. */
+const REQUEST_NAMES = [
+	'req_rate',
+	'e5_rate',
+	'e4_rate',
+	...Array.from({ length: LATENCY_BUCKETS_MS.length + 1 }, (_, i) => latencyName(i)),
+];
+const REQUEST_AT = new Map(REQUEST_NAMES.map((name, i) => [name, i]));
 /** The stored tier a span reads: 30-second points up to a day, 5-minute points up to 30 days, hourly beyond. */
 const tierOf = (span: number) => (span <= TIERS[0].keepMs ? 30 : span <= TIERS[1].keepMs ? 300 : 3600);
 
@@ -361,15 +381,146 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 							)
 							.all(key, tierOf(span), now - span) as { source: string }[]
 					).map((r) => r.source);
-		return [...new Set(seen)]
-			.filter((source) => source !== 'server')
-			.sort()
-			.flatMap((name) =>
-				this.history(environment, server, name, names, minutes, now).map((s) => ({
-					...s,
-					points: thinned(s.points, points),
-				})),
+		return (
+			[...new Set(seen)]
+				// The machine's own lines and the edge's requests are not containers.
+				.filter((source) => source !== 'server' && !source.startsWith('@'))
+				.sort()
+				.flatMap((name) =>
+					this.history(environment, server, name, names, minutes, now).map((s) => ({
+						...s,
+						points: thinned(s.points, points),
+					})),
+				)
+		);
+	}
+
+	/**
+	 * An environment's requests (or one server's) over the last `minutes`, from its edges' figures (owner, 7 Dec 2026,
+	 * msg 53 decision 7), in the shape this Mac's request log answers: up to 10 minutes a point a minute from the live
+	 * frames, then the stored 30-second, 5-minute or hourly points. Servers' figures add up. Each series point's
+	 * requests are a minute's worth (requests a second × 60), as this Mac's are.
+	 */
+	requests(environment: string, server: string | undefined, minutes: number, now = Date.now()): RequestsView {
+		const keys = (
+			this.store
+				.db()
+				.prepare('SELECT server FROM agents WHERE environment = ? ORDER BY server')
+				.all(environment) as unknown as { server: string }[]
+		)
+			.filter((r) => server === undefined || r.server === server)
+			.map((r) => keyOf(environment, r.server));
+		const span = minutes * MINUTE;
+		/** Per point time: each source's figures (REQUEST_NAMES' order), summed over the servers. */
+		const points = new Map<number, Map<string, number[]>>();
+		const zero = () => REQUEST_NAMES.map(() => 0);
+		const into = (sums: Map<string, number[]>, source: string, name: string, value: number) => {
+			const figures = sums.get(source) ?? zero();
+			const i = REQUEST_AT.get(name) as number;
+			figures[i] = (figures[i] as number) + value;
+			sums.set(source, figures);
+		};
+		const pointAt = (ts: number) => {
+			const point = points.get(ts) ?? new Map<string, number[]>();
+			points.set(ts, point);
+			return point;
+		};
+		const ours = (source: string) => source === REQUESTS_SOURCE || source.startsWith(`${REQUESTS_SOURCE}:`);
+		/**
+		 * The seconds each point stands for inside the window: a stored point its whole length; a live minute only the
+		 * part of it inside the window, so the first and the current minute are never counted as whole (review R2 #2).
+		 */
+		const lens = new Map<number, number>();
+		if (span <= LIVE_MS) {
+			for (const key of keys) {
+				// A minute's frames averaged (they are rates), counting only frames that carried requests.
+				const minutesOf = new Map<number, { n: number; sums: Map<string, number[]> }>();
+				for (const { ts, rows } of this.live.get(key)?.recent ?? []) {
+					const mine = rows.filter((r) => ours(r[0]));
+					if (ts < now - span || !mine.length) continue;
+					const m = Math.floor(ts / MINUTE) * MINUTE;
+					const at = minutesOf.get(m) ?? { n: 0, sums: new Map<string, number[]>() };
+					at.n += 1;
+					for (const [source, name, v] of mine) into(at.sums, source, name, v);
+					minutesOf.set(m, at);
+				}
+				for (const [m, { n, sums }] of minutesOf) {
+					lens.set(m, Math.max(0, Math.min(m + MINUTE, now) - Math.max(m, now - span)) / 1000);
+					for (const [source, figures] of sums)
+						figures.forEach((v, i) => into(pointAt(m), source, REQUEST_NAMES[i] as string, v / n));
+				}
+			}
+		} else {
+			const len = tierOf(span);
+			// `@requests` and `@requests:<service>` as a range of the index's own columns, never a scan (review R2 #12).
+			const stmt = this.store.db().prepare(
+				`SELECT ts, source, name, value FROM fleet_samples WHERE agent = ? AND tier = ? AND source >= ?
+					 AND source < ? AND ts >= ?`,
 			);
+			for (const key of keys)
+				for (const r of stmt.all(key, len, REQUESTS_SOURCE, `${REQUESTS_SOURCE};`, now - span) as {
+					ts: number;
+					source: string;
+					name: string;
+					value: number;
+				}[]) {
+					lens.set(r.ts, len);
+					into(pointAt(r.ts), r.source, r.name, r.value);
+				}
+		}
+		const times = [...points.keys()].sort((a, b) => a - b);
+		// Every point holds the whole edge's figures: a frame's requests always carry them.
+		const series: RequestsView['series'] = times.map((ts) => {
+			const all = (points.get(ts) as Map<string, number[]>).get(REQUESTS_SOURCE) as number[];
+			const perSecond = all[0] as number;
+			return [
+				ts,
+				percentile(all.slice(3), 0.95),
+				perSecond > 0 ? (all[1] as number) / perSecond : 0,
+				perSecond * 60,
+			];
+		});
+		const totals = new Map<string, number[]>();
+		for (const [ts, point] of points)
+			for (const [source, figures] of point) {
+				if (source === REQUESTS_SOURCE) continue;
+				const service = source.slice(REQUESTS_SOURCE.length + 1);
+				const sum = totals.get(service) ?? zero();
+				const seconds = lens.get(ts) as number;
+				totals.set(
+					service,
+					sum.map((v, i) => v + (figures[i] as number) * seconds),
+				);
+			}
+		// A service that served nothing in the window (every frame gives each a row) is not listed, and its shares are
+		// never a division by nothing (review R2 #11).
+		const services = [...totals.entries()]
+			.filter(([, [count]]) => (count as number) > 0)
+			.map(([service, [count, e5, e4, ...b]]) => ({
+				service,
+				count: Math.round(count as number),
+				perMinute: Math.round(((count as number) / minutes) * 10) / 10,
+				p50: percentile(b, 0.5),
+				p95: percentile(b, 0.95),
+				p99: percentile(b, 0.99),
+				errorRate: (e5 as number) / (count as number),
+				clientErrorRate: (e4 as number) / (count as number),
+				apdex: apdex(b),
+			}))
+			.sort((a, b) => b.count - a.count);
+		const last = times.at(-1);
+		return {
+			source: series.length ? 'edge' : 'none',
+			note: series.length
+				? null
+				: 'No request figures yet: no server of this environment runs the edge, or its agent has not sent them.',
+			minutes,
+			readAt: last === undefined ? null : new Date(last).toISOString(),
+			services,
+			// The agent sends no paths (nothing of an address leaves the server).
+			routes: [],
+			series,
+		};
 	}
 
 	/** How often agents send: every 2 s while someone has Fleet open, every 30 s otherwise. */

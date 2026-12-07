@@ -522,6 +522,39 @@ export const logsScreen: ProductScreen = {
 
 /* ===== Approvals ===== */
 
+/**
+ * An environment's last release: its newest release tag's commit. deploy.yml tags each healthy deploy and nothing else,
+ * so a restart's or a plan's GitHub deployment record never counts as a release (review R1 #10).
+ */
+async function lastRelease(ctx: ProductCtx, env: string): Promise<string | null> {
+	const newest = (await ghSoft(ctx, '/tags?per_page=100'))
+		.filter((t) => RELEASE_TAG.exec(str(t['name']))?.[1] === env)
+		.sort((a, b) => str(b['name']).localeCompare(str(a['name'])))[0];
+	return newest ? str(rec(newest['commit'])['sha']) : null;
+}
+
+/** Whether a GitHub deployment record was made by a restart run's environment approval (deploy.yml `restart`). */
+export function madeByRestart(d: Record<string, unknown>, run: Record<string, unknown>): boolean {
+	const at = Date.parse(str(d['created_at']));
+	return (
+		str(d['sha']) === str(run['head_sha']) &&
+		str(run['display_title']).startsWith(`Restart ${str(d['environment'])} · `) &&
+		at >= Date.parse(str(run['created_at'])) &&
+		at <= Date.parse(str(run['updated_at'])) + 60_000
+	);
+}
+
+/** Deployment records without the ones restarts made: what the release lists show (review R1 #10). */
+async function releaseDeployments(
+	ctx: ProductCtx,
+	deps: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+	const restarts = (
+		await ghSoft(ctx, `/actions/workflows/${DEPLOY_WORKFLOW}/runs?per_page=50`, 'workflow_runs')
+	).filter((r) => str(r['display_title']).startsWith('Restart '));
+	return deps.filter((d) => !restarts.some((r) => madeByRestart(d, r)));
+}
+
 async function waiting(ctx: ProductCtx) {
 	const runs = await ghList(ctx, '/actions/runs?status=waiting&per_page=20', 'workflow_runs', 5000);
 	const pending = await Promise.all(
@@ -548,14 +581,9 @@ const approvalCard = async (ctx: ProductCtx) => {
 	const c = list.find((x) => String(num(x.r['id'])) === p.value);
 	if (!c) return view({ notes: [note('Nothing is waiting for approval.', 'ok')] });
 	const env = str(rec(c.envs[0]?.['environment'])['name']);
-	const last = (await ghSoft(ctx, `/deployments?environment=${env}&per_page=1`))[0];
+	const last = await lastRelease(ctx, env);
 	const cmp = last
-		? rec(
-				await gh(
-					`/repos/${ctx.repository}/compare/${str(last['sha'])}...${str(c.r['head_sha'])}`,
-					ctx.key,
-				).catch(() => ({})),
-			)
+		? rec(await gh(`/repos/${ctx.repository}/compare/${last}...${str(c.r['head_sha'])}`, ctx.key).catch(() => ({})))
 		: {};
 	return view(
 		{
@@ -637,7 +665,7 @@ export const approvalsScreen: ProductScreen = {
 		card: approvalCard,
 		pin: approvalForm,
 		history: async (ctx) => {
-			const deps = await ghList(ctx, '/deployments?per_page=20');
+			const deps = await releaseDeployments(ctx, await ghList(ctx, '/deployments?per_page=20'));
 			const statuses = await Promise.all(
 				deps.map(async (d) => rec((await ghSoft(ctx, `/deployments/${num(d['id'])}/statuses?per_page=1`))[0])),
 			);
@@ -933,10 +961,8 @@ export const impactScreen: ProductScreen = {
 /* ===== Rollback (Release Path brief F16, approved 23 Nov: both rollbacks) ===== */
 
 async function releases(ctx: ProductCtx) {
-	const [tags, deps] = await Promise.all([
-		ghSoft(ctx, '/tags?per_page=100'),
-		ghSoft(ctx, '/deployments?per_page=30'),
-	]);
+	const [tags, all] = await Promise.all([ghSoft(ctx, '/tags?per_page=100'), ghSoft(ctx, '/deployments?per_page=30')]);
+	const deps = await releaseDeployments(ctx, all);
 	// Release tags deploy.yml pushes after each healthy deploy: <environment>-<yyyymmdd-hhmmss>-<sha8>.
 	const releaseTags = tags
 		.map((t) => ({ name: str(t['name']), sha: str(rec(t['commit'])['sha']).slice(0, 7) }))
@@ -1118,7 +1144,7 @@ export const calendarScreen: ProductScreen = {
 			);
 			// The three months are always there, so one is always picked.
 			const month = p.value as string;
-			const deps = await ghSoft(ctx, '/deployments?per_page=100');
+			const deps = await releaseDeployments(ctx, await ghSoft(ctx, '/deployments?per_page=100'));
 			const freezes = freezesOf(ctx);
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			const first = new Date(Date.UTC(y, m - 1, 1));

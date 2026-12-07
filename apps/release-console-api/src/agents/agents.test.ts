@@ -511,6 +511,73 @@ describe('the agents’ routes', () => {
 		await expect(file.c.enrol(req, body)).rejects.toThrow('can only be shown once');
 	});
 
+	it('on its server saves the key with its own identity only when it may write /servers, else says On the Mac only', async () => {
+		const body = { environment: 'staging', server: 'app-1', pin: '135790', projectId: 'p1', repositoryId: 'shop' };
+		const server = { mode: 'server' };
+		const writes = (may: boolean) => ({
+			writesServers: () => may,
+			writeServerSecret: vi.fn(async () => ({ folder: '/servers/app-1' })),
+		});
+		const planner = {
+			infisicalPlace: vi.fn(async (env: string) =>
+				env === 'staging'
+					? { project: 'Saha Textile Staging', projectId: 'example-staging', environment: 'staging' }
+					: null,
+			),
+		};
+		const onServer = (identity: unknown, plan: unknown = planner) => {
+			const m = make();
+			const c = new AgentsController(
+				m.agents as never,
+				m.lock as never,
+				m.store as never,
+				m.runner as never,
+				m.projects as never,
+				m.remote as never,
+				server as never,
+				identity as never,
+				plan as never,
+			);
+			return { ...m, c };
+		};
+		// Infisical Free: Viewer only, or no identity at all, or no name list here.
+		for (const [identity, plan] of [[writes(false)], [undefined], [writes(true), null]] as const) {
+			const m = onServer(identity, plan);
+			await expect(m.c.enrol(req, body)).rejects.toMatchObject({
+				status: 409,
+				message: expect.stringMatching(/^On the Mac only: /),
+			});
+			expect(m.runner.call).not.toHaveBeenCalled();
+			expect(m.agents.pin).not.toHaveBeenCalled();
+		}
+		const identity = writes(true);
+		const m = onServer(identity);
+		const linked = await m.c.enrol(req, body);
+		expect(linked).toMatchObject({ privateKey: null, savedIn: '/servers/app-1/AGENT_KEY' });
+		const [place, name, key, value] = identity.writeServerSecret.mock.calls[0] as unknown as [
+			unknown,
+			string,
+			string,
+			string,
+		];
+		expect([place, name, key]).toEqual([
+			{ projectId: 'example-staging', environment: 'staging' },
+			'app-1',
+			'AGENT_KEY',
+		]);
+		// The private half went to Infisical alone; the public half is pinned and answered.
+		expect(value).not.toBe(linked.publicKey);
+		expect(m.agents.pin).toHaveBeenCalledWith('staging', 'app-1', linked.publicKey);
+		expect(m.runner.call).not.toHaveBeenCalled();
+		// The name list must name the repository's own place for the environment.
+		const elsewhere = onServer(writes(true), { infisicalPlace: async () => null });
+		await expect(elsewhere.c.enrol(req, body)).rejects.toThrow('has no project Saha Textile Staging · staging');
+		const other = onServer(writes(true), {
+			infisicalPlace: async () => ({ project: 'Saha Textile Staging', projectId: 'x', environment: 'prod' }),
+		});
+		await expect(other.c.enrol(req, body)).rejects.toMatchObject({ status: 409 });
+	});
+
 	it('reads agents and history here, or from the console on its server, which also links and revokes them', async () => {
 		const { c, agents } = make();
 		expect(c.frames({ frame: '{}', sig: 'x' })).toEqual({ everyMs: 2000 });

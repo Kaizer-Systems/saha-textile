@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LocalStackController } from './local-stack/local-stack.controller.js';
-import { TracesController, TracingController } from './local/traces.controller.js';
+import { TracesController, TracingController, carriesRequest } from './local/traces.controller.js';
 import { HelperErrorFilter } from './runner/helper-error.filter.js';
 import { HelperError, RunnerClient } from './runner/runner-client.js';
 
@@ -194,6 +194,57 @@ describe('traces on this Mac', () => {
 			'/traces/search': new HelperError('search down', 503),
 		});
 		expect((await new TracesController().one('aaaaaaaa')).id).toBe('aaaaaaaa');
+	});
+
+	it('finds a log line’s request by its id among the shop’s own traces of the last day', async () => {
+		const tagged = (id: string, request: string) => {
+			const t = trace(id, 'saha-textile-api');
+			const root = t.spans[0] as { tags: { key: string; value: string | number }[] };
+			root.tags = [...root.tags, { key: 'saha_textile.request_id', value: request }];
+			return t;
+		};
+		const calls = helper({
+			'/traces/search?service=saha-textile-storefront': new HelperError('down', 503),
+			'/traces/search?service=saha-textile-api': {
+				data: [trace('11111111', 'saha-textile-api'), tagged('22222222', 'req-7f3a')],
+			},
+			'/traces/search?service=saha-textile-worker': { data: 'nothing' },
+		});
+		const c = new TracesController();
+		expect(await c.ofRequest('req-7f3a')).toEqual({ id: '22222222' });
+		expect(calls.mock.calls.map((x) => x[1])).toContain(
+			'/traces/search?service=saha-textile-api&limit=5&lookback=24h&request=req-7f3a',
+		);
+		expect(await c.ofRequest('req-none')).toEqual({ id: null });
+		await expect(c.ofRequest('"}')).rejects.toThrow('Not a request id.');
+	});
+
+	it('finds a page the storefront served by the request id on its child API span', async () => {
+		// The storefront's span is the root; the API's server span under it carries the id (request-context.ts).
+		const ssr = trace('33333333', 'saha-textile-storefront');
+		const child = ssr.spans[1] as { tags: { key: string; value: string | number }[] };
+		child.tags = [{ key: 'http.route', value: '/products' }, { key: 'saha_textile.request_id', value: 'req-ssr1' }];
+		// Another storefront trace whose API span carries a different request's id.
+		const other = trace('44444444', 'saha-textile-storefront');
+		(other.spans[1] as { tags: { key: string; value: string | number }[] }).tags = [
+			{ key: 'saha_textile.request_id', value: 'req-else' },
+		];
+		helper({
+			'/traces/search?service=saha-textile-storefront': { data: [null, { spans: 'none' }, other, ssr] },
+		});
+		expect(await new TracesController().ofRequest('req-ssr1')).toEqual({ id: '33333333' });
+	});
+
+	it('reads a request id only from a span’s own tag, whatever the store sends', () => {
+		const span = (tags: unknown) => ({ spans: [{ tags }] });
+		expect(carriesRequest(span([{ key: 'saha_textile.request_id', value: 'req-1' }]), 'req-1')).toBe(true);
+		expect(carriesRequest(span([{ key: 'saha_textile.request_id', value: 7 }]), '7')).toBe(true);
+		expect(carriesRequest(span([{ key: 'http.route', value: 'req-1' }]), 'req-1')).toBe(false);
+		expect(carriesRequest(span([{ key: 'saha_textile.request_id', value: 'req-2' }]), 'req-1')).toBe(false);
+		expect(carriesRequest(span([null, 'tag']), 'req-1')).toBe(false);
+		expect(carriesRequest(span('none'), 'req-1')).toBe(false);
+		expect(carriesRequest({ spans: [null] }, 'req-1')).toBe(false);
+		expect(carriesRequest(null, 'req-1')).toBe(false);
 	});
 
 	it('reads the tracing switch, counting each app’s traces when the store runs', async () => {

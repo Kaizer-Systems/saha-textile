@@ -109,6 +109,20 @@ export function silentFinding(environment: string, server: string, lastAt: strin
 
 type Row = [source: string, name: string, value: number];
 
+/**
+ * The history's own source for the edge's requests (all of them, and `@requests:<service>`): never a container's
+ * name, which cannot start with `@`. Every figure is a rate a second, so the tiers' averages stay true: requests,
+ * server and client errors, and requests per latency bucket (p95 is worked out from those when read).
+ */
+export const REQUESTS_SOURCE = '@requests';
+export const latencyName = (i: number): string => `lat_${i}`;
+/**
+ * The services the edge sends to (the agent names them from the host asked for). Every frame that carries requests
+ * gives each of them a row, 0 when it had none, so a quiet service's rate is averaged over every frame of a point,
+ * not only over the frames it had a request in (review R2 #1).
+ */
+export const EDGE_SERVICES = ['admin', 'api', 'storefront'] as const;
+
 /** Rate per second between two counter readings; none without an earlier one, or when it went back. */
 function rate(prev: number | null | undefined, now: number | null, seconds: number): number | null {
 	if (prev === null || prev === undefined || now === null || seconds <= 0 || now < prev) return null;
@@ -134,6 +148,24 @@ export function frameRows(frame: AgentFrame, prev: AgentFrame | null): Row[] {
 	add('server', 'load1', h.load1);
 	add('server', 'net_rx_rate', rate(prev?.host.netRx, h.netRx, seconds));
 	add('server', 'net_tx_rate', rate(prev?.host.netTx, h.netTx, seconds));
+	const r = frame.requests;
+	if (r) {
+		const none = { count: 0, e5: 0, e4: 0, buckets: r.buckets.map(() => 0) };
+		const names = [...new Set([...EDGE_SERVICES, ...r.services.map((s) => s.service)])];
+		const groups: [string, { count: number; e5: number; e4: number; buckets: number[] }][] = [
+			[REQUESTS_SOURCE, r],
+			...names.map((name): [string, typeof none] => [
+				`${REQUESTS_SOURCE}:${name}`,
+				r.services.find((s) => s.service === name) ?? none,
+			]),
+		];
+		for (const [source, g] of groups) {
+			add(source, 'req_rate', g.count / r.seconds);
+			add(source, 'e5_rate', g.e5 / r.seconds);
+			add(source, 'e4_rate', g.e4 / r.seconds);
+			g.buckets.forEach((n, i) => add(source, latencyName(i), n / r.seconds));
+		}
+	}
 	for (const c of frame.containers) {
 		const p = prev?.containers.find((x) => x.name === c.name);
 		add(c.name, 'cpu', c.cpu);

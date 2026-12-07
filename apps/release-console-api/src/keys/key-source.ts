@@ -17,22 +17,31 @@ export function keysFile(): string {
 	return process.env['CONSOLE_KEYS_FILE'] ?? resolve(process.cwd(), '../../docker/release-console/env/console.env');
 }
 
+const withValue = (entries: [string, string | undefined][]): Map<string, string> =>
+	new Map(entries.filter(([, v]) => typeof v === 'string' && v.length > 0) as [string, string][]);
+
+const readValues = (file: string): Map<string, string> =>
+	withValue(Object.entries(parseEnv(readFileSync(file, 'utf8'))));
+
+/** The key file's filled values, read once (the start's settings use it), or null when there is no file. */
+export function keyFileValues(file = keysFile()): Map<string, string> | null {
+	return existsSync(file) ? readValues(file) : null;
+}
+
 /** Key values and when they were read. */
 interface ReadKeys {
 	values: Map<string, string>;
 	readAt: string;
 }
 
-const withValue = (entries: [string, string | undefined][]): Map<string, string> =>
-	new Map(entries.filter(([, v]) => typeof v === 'string' && v.length > 0) as [string, string][]);
-
 /**
  * Reads key values from the key file that `pnpm console:env` writes from Infisical with the owner's
  * login. The file is read again whenever it changes, so a refresh needs no restart. Values stay in
  * this process; only names ever leave it.
  *
- * On its server, when the console has its own Infisical machine identity (`CONSOLE_INFISICAL_*`), the keys are read
- * from Infisical once at start instead, and the key file is not used.
+ * On its server the same file is written by Deploy tools from Infisical (saha-textile-tools · /release-console), as
+ * Infisical's Free plan allows the console no identity of its own (owner, 7 Dec 2026). Should it ever have one
+ * (`CONSOLE_INFISICAL_*`), the keys are read from Infisical once at start instead, and the key file is not used.
  */
 @Injectable()
 export class KeySourceService implements OnModuleInit {
@@ -58,7 +67,7 @@ export class KeySourceService implements OnModuleInit {
 		}
 		const mtimeMs = statSync(file).mtimeMs;
 		if (this.cache?.mtimeMs !== mtimeMs) {
-			const values = withValue(Object.entries(parseEnv(readFileSync(file, 'utf8'))));
+			const values = readValues(file);
 			this.cache = { mtimeMs, values, readAt: new Date(mtimeMs).toISOString() };
 		}
 		return this.cache;

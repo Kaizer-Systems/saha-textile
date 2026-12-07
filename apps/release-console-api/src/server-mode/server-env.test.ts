@@ -1,8 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsoleModeController } from './console-mode.controller.js';
-import { ServerSettings, consoleMode, readServerEnv } from './server-env.js';
+import { ServerSettings, consoleMode, readServerEnv, withFleetKeys } from './server-env.js';
 import { AppModule } from '../app.module.js';
+import { keyFileValues } from '../keys/key-source.js';
 
 import type { RunnerClient } from '../runner/runner-client.js';
 
@@ -54,6 +59,7 @@ describe('the server-only settings', () => {
 			environment: 'prod',
 			site: 'https://eu.infisical.example',
 			path: '/release-console/keys',
+			writesServers: false,
 		});
 		expect(s.fleet).toEqual({
 			url: 'https://console.example.test',
@@ -140,6 +146,52 @@ describe('the server-only settings', () => {
 		const made = providers.find((p) => p.provide === ServerSettings)?.useFactory?.();
 		expect(made).toMatchObject({ mode: 'server', access: null });
 	});
+
+	it('take the Mac’s Fleet reader from its key file when all three are there with an https address', () => {
+		const FLEET = new Map([
+			['CONSOLE_FLEET_URL', 'https://console.example.test/'],
+			['CONSOLE_FLEET_ACCESS_ID', 'example-access-id.access'],
+			['CONSOLE_FLEET_ACCESS_SECRET', 'example-access-secret'],
+			['CONSOLE_GITHUB_TOKEN', 'example-other-key'],
+		]);
+		expect(readServerEnv(withFleetKeys({}, FLEET)).fleet).toEqual({
+			url: 'https://console.example.test',
+			accessId: 'example-access-id.access',
+			accessSecret: 'example-access-secret',
+		});
+		// Nothing else of the key file becomes a setting.
+		expect(withFleetKeys({}, FLEET)).not.toHaveProperty('CONSOLE_GITHUB_TOKEN');
+		const without = (name: string, value?: string) =>
+			new Map([...FLEET].filter(([n]) => n !== name).concat(value === undefined ? [] : [[name, value]]));
+		// The owner may store the token before the server exists: two of three leave Fleet on this Mac, no error.
+		expect(readServerEnv(withFleetKeys({}, without('CONSOLE_FLEET_URL'))).fleet).toBeNull();
+		expect(
+			readServerEnv(withFleetKeys({}, without('CONSOLE_FLEET_URL', 'http://console.example.test'))).fleet,
+		).toBeNull();
+		expect(readServerEnv(withFleetKeys({}, null)).fleet).toBeNull();
+		// Never on the console's own server, and never over a setting given to the process.
+		expect(readServerEnv(withFleetKeys({ CONSOLE_MODE: 'server' }, FLEET)).fleet).toBeNull();
+		const own = { ...ALL, CONSOLE_MODE: 'mac', CONSOLE_FLEET_URL: 'https://own.example.test' };
+		expect(readServerEnv(withFleetKeys(own, FLEET)).fleet?.url).toBe('https://own.example.test');
+	});
+
+	it('read the key file for it when the module starts', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'console-keys-'));
+		const file = join(dir, 'console.env');
+		writeFileSync(
+			file,
+			'CONSOLE_FLEET_URL=https://console.example.test\nCONSOLE_FLEET_ACCESS_ID=example-id\nCONSOLE_FLEET_ACCESS_SECRET=example-secret\n',
+		);
+		vi.stubEnv('CONSOLE_KEYS_FILE', file);
+		const providers = Reflect.getMetadata('providers', AppModule) as Array<{
+			provide?: unknown;
+			useFactory?: () => ServerSettings;
+		}>;
+		const made = providers.find((p) => p.provide === ServerSettings)?.useFactory?.();
+		expect(made?.fleet?.accessId).toBe('example-id');
+		expect(keyFileValues(join(dir, 'none.env'))).toBeNull();
+		rmSync(dir, { recursive: true, force: true });
+	});
 });
 
 describe('GET /api/console/mode', () => {
@@ -149,14 +201,19 @@ describe('GET /api/console/mode', () => {
 			mode: 'server',
 			helper: false,
 			infisical: true,
+			infisicalWrites: false,
 			access: true,
 			fleetFromServer: true,
 		});
+		expect(
+			new ConsoleModeController(readServerEnv({ ...ALL, CONSOLE_INFISICAL_WRITES: 'servers' }), runner).mode(),
+		).toMatchObject({ infisical: true, infisicalWrites: true });
 		const mac = { usable: vi.fn(() => true) } as unknown as RunnerClient;
 		expect(new ConsoleModeController(readServerEnv({}), mac).mode()).toEqual({
 			mode: 'mac',
 			helper: true,
 			infisical: false,
+			infisicalWrites: false,
 			access: false,
 			fleetFromServer: false,
 		});

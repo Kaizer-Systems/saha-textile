@@ -12,6 +12,7 @@ export const FLEET_REMOTE_PATHS: readonly string[] = [
 	'/api/agents',
 	'/api/agents/history',
 	'/api/agents/history/containers',
+	'/api/agents/requests',
 ];
 
 /**

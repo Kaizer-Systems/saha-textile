@@ -1,3 +1,5 @@
+import { getHeapStatistics } from 'node:v8';
+
 import { Inject, Injectable } from '@nestjs/common';
 import {
 	type CoverageFileAnswer,
@@ -57,6 +59,13 @@ interface MacMeta {
 
 /** How many runs stay read at once (a run is about 25 MB of reports, about 130 MB once parsed). */
 const KEEP = 3;
+/** Below this heap a run is read alone and kept alone (the $6 server's 384 MB heap; brief Q5). */
+export const SMALL_HEAP_BYTES = 640 * 1024 ** 2;
+/**
+ * How many runs stay read for this process's heap limit: three where there is room (the Mac, the $12 server's 768
+ * MB heap), one on the $6 server (brief Q5: "on 1 GB the console must read one run at a time").
+ */
+export const keepFor = (heapBytes: number): number => (heapBytes < SMALL_HEAP_BYTES ? 1 : KEEP);
 const ok = <T>(data: T): VendorAnswer<T> => ({ state: 'ok', readAt: new Date().toISOString(), data });
 const failed = (err: unknown): VendorAnswer<never> => ({
 	state: 'error',
@@ -77,6 +86,10 @@ export class CoverageService {
 	http: CoverageHttp = coverageHttp;
 	helper: Pick<RunnerClient, 'call'> = new RunnerClient();
 	private readonly runs = new Map<string, Promise<LoadedRun>>();
+	/** How many runs stay read; on a small heap one, read one at a time. Tests set it. */
+	keep = keepFor(getHeapStatistics().heap_size_limit);
+	/** The last read started, which the next waits for on a small heap. */
+	private reading: Promise<unknown> = Promise.resolve();
 
 	// Injected by token with narrow types: only what Coverage uses.
 	constructor(
@@ -135,6 +148,7 @@ export class CoverageService {
 				ref: loaded.meta.ref,
 				finishedAt: loaded.meta.finishedAt,
 				uncommitted: loaded.meta.uncommitted,
+				floor: loaded.meta.floor,
 				tree: coverageTree(loaded.paths, loaded.counts, repo.name),
 				workspaces: Object.entries(loaded.meta.workspaces).map(([name, w]) => ({
 					name,
@@ -211,12 +225,15 @@ export class CoverageService {
 		const key = `${p}/${r}/${source}/${run}`;
 		const hit = this.runs.get(key);
 		if (hit) return hit;
-		const loading = (source === 'ci' ? this.loadCi(p, r, run) : this.loadMac()).catch((err: unknown) => {
+		const start = () => (source === 'ci' ? this.loadCi(p, r, run) : this.loadMac());
+		// On a small heap a read waits for the one before it, so two runs are never parsed at once.
+		const loading = (this.keep === 1 ? this.reading.then(start) : start()).catch((err: unknown) => {
 			this.runs.delete(key);
 			throw err;
 		});
+		this.reading = loading.catch(() => undefined);
 		this.runs.set(key, loading);
-		while (this.runs.size > KEEP) this.runs.delete(this.runs.keys().next().value as string);
+		while (this.runs.size > this.keep) this.runs.delete(this.runs.keys().next().value as string);
 		return loading;
 	}
 

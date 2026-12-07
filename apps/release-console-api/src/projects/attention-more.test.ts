@@ -158,6 +158,8 @@ describe('what needs the owner', () => {
 		expect(items.find((i) => i.kind === 'local-alert')?.detail).toBe('92% used. This Mac · since 04:05.');
 		expect(items.filter((i) => i.kind === 'local-alert').map((i) => i.title)).toEqual(['Disk nearly full', 'Woke']);
 		expect(await service.counts()).toEqual([{ projectId: 'acme', name: 'Acme', count: items.length }]);
+		// The app icon's number, as the page sets it and every push carries it.
+		expect(await service.total()).toBe(items.length);
 		service.forget('acme');
 		expect((await service.forProject('acme')).some((i) => i.kind === 'deploy-token-expiring')).toBe(false);
 		const cloudOnly = {

@@ -9,7 +9,7 @@ import { HelperError } from '../runner/runner-client.js';
 
 const CHECKOUT = resolve(process.cwd(), '../../scripts/release-console/layout-screen.mjs');
 
-function planner(server = false) {
+function planner(server = false, writes = true) {
 	const helper = {
 		call: vi.fn(async (_m: string, path: string) =>
 			path.startsWith('/secrets?') ? { folders: [], errors: [] } : { ok: path },
@@ -17,6 +17,7 @@ function planner(server = false) {
 	};
 	const identity = {
 		available: () => server,
+		writesServers: () => writes,
 		serverFolders: vi.fn(async () => ({ folders: [], errors: [] })),
 		writeLayoutName: vi.fn(async () => ({ folder: 'servers/web-1' })),
 	};
@@ -123,6 +124,16 @@ describe('the /servers names, where the console runs', () => {
 			['web-1', 'SSH_HOST', 'ssh-x'],
 		]);
 		await expect(p.saveNames('tools', 'web-1', { PRIVATE_IP: 'x' })).rejects.toMatchObject({ status: 409 });
+		// The name list's place for an environment (the agents' link on the server reads it).
+		expect(await p.infisicalPlace('production')).toMatchObject({ project: 'saha-textile-production' });
+		expect(await p.infisicalPlace('qa')).toBeNull();
+		// Infisical Free: the console's identity reads only, so /servers is written from the Mac.
+		const viewer = planner(true, false);
+		await expect(viewer.p.saveNames('production', 'web-1', { PRIVATE_IP: 'x' })).rejects.toMatchObject({
+			status: 409,
+			message: expect.stringMatching(/^On the Mac only: /),
+		});
+		expect(viewer.identity.writeLayoutName).not.toHaveBeenCalled();
 		// A server's keys are made only on the owner's Mac.
 		await expect(
 			p.serverKeys({ project: 'p', environment: 'production', server: 'db-3', zone: 'example.test' }),

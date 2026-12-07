@@ -18,6 +18,7 @@ export class ConsoleModeController {
 			mode: this.settings.mode,
 			helper: this.runner.usable(),
 			infisical: this.settings.infisical !== null,
+			infisicalWrites: this.settings.infisical?.writesServers === true,
 			access: this.settings.access !== null,
 			fleetFromServer: this.settings.fleet !== null,
 		};

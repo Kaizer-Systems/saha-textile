@@ -13,6 +13,7 @@ import {
 	HOLD_MS,
 	PushEvents,
 	backupFailed,
+	eventTag,
 	deployState,
 	weekOf,
 } from './push-events.js';
@@ -111,7 +112,7 @@ function world(
 	vi.spyOn(store, 'read').mockReturnValue({ projects: [PROJECT] } as never);
 	const devices = new DevicesStore(store);
 	const sent: PushMessage[] = [];
-	const push = { broadcast: vi.fn(async (m: PushMessage) => (sent.push(m), 1)) };
+	const push = { broadcast: vi.fn(async (m: PushMessage) => (sent.push(m), 1)), onEventAct: vi.fn() };
 	const projects = {
 		valueOf: vi.fn(async (ref: { id: string }) => (ref.id === 'gh' || ref.id === 'cf' ? `key-${ref.id}` : null)),
 	};
@@ -213,7 +214,7 @@ describe('a job’s log, as GitHub hands it over', () => {
 		const live = new PushEvents(
 			new ConsoleStore(),
 			{} as ProjectsService,
-			{} as PushService,
+			{ onEventAct: () => undefined } as unknown as PushService,
 			{} as DevicesStore,
 			{} as LayoutsService,
 		).http;
@@ -258,6 +259,76 @@ describe('a server not answering (deploy.yml’s own health check)', () => {
 		expect(reads()).toBe(3);
 	});
 
+	it('carries Acknowledge and Snooze 1 h (P14): acknowledged it rests, snoozed it comes back in an hour', async () => {
+		const t = world({ runs: [] });
+		t.health.mockResolvedValue(false);
+		for (let i = 0; i < DOWN_AFTER; i++) await t.events.tick(MONDAY + i * EVENTS_MS);
+		const id = 'down-shop-production-2026-12-07T04:30';
+		const first = t.sent.find((m) => m.tag === eventTag(id));
+		expect(first).toMatchObject({
+			body: 'A server is not answering health checks.',
+			actions: ['acknowledge', 'open', 'snooze'],
+		});
+		// Each device gets its own token for the buttons, made by the push service from the event's id.
+		expect(t.push.broadcast).toHaveBeenLastCalledWith(first, id);
+		const device = { id: 'd1', name: 'Pixel' };
+		// Its acts, registered with the push service at start.
+		const [registered] = t.push.onEventAct.mock.calls[0] as [(...a: unknown[]) => void];
+		registered(id, 'snooze', device, MONDAY + 2 * EVENTS_MS);
+		expect(t.store.auditEntries(null)[0]).toMatchObject({
+			action: 'push-snoozed',
+			detail: 'Production · critical · A server is not answering health checks. · snoozed 1 h from a notification on Pixel',
+		});
+		// Still down within the hour: nothing more. Past it: pushed again.
+		await t.events.tick(MONDAY + 30 * EVENTS_MS);
+		expect(t.sent.filter((m) => m.tag === eventTag(id))).toHaveLength(1);
+		await t.events.tick(MONDAY + 2 * EVENTS_MS + HOUR + 1);
+		expect(t.sent.filter((m) => m.tag === eventTag(id))).toHaveLength(2);
+		// Acknowledged: never again for this outage; a snooze after it, or a second press, changes nothing and is not
+		// recorded (before 7 Dec's fix each press wrote an audit line).
+		t.events.act(id, 'acknowledge', device, MONDAY + 2 * HOUR);
+		const lines = t.store.auditEntries(null).length;
+		t.events.act(id, 'snooze', device, MONDAY + 2 * HOUR);
+		t.events.act(id, 'acknowledge', device, MONDAY + 2 * HOUR);
+		expect(t.store.auditEntries(null)).toHaveLength(lines);
+		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'push-acknowledged' });
+		await t.events.tick(MONDAY + 4 * HOUR);
+		expect(t.sent.filter((m) => m.tag === eventTag(id))).toHaveLength(2);
+		expect(() => t.events.act('down-gone', 'acknowledge', device, MONDAY)).toThrow(/no longer kept/);
+		// With names on, the address that is not answering.
+		t.devices.setShowNames(true);
+		t.health.mockResolvedValueOnce(true).mockResolvedValue(false);
+		for (let i = 0; i < DOWN_AFTER + 1; i++) await t.events.tick(MONDAY + 5 * HOUR + i * EVENTS_MS);
+		expect(t.sent.at(-1)?.body).toBe('api.sahatextile.com is not answering health checks.');
+	});
+
+	it('brings an older table up to its columns', () => {
+		process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-events-old-'));
+		const store = new ConsoleStore();
+		store
+			.db()
+			.exec(
+				'CREATE TABLE push_events (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, at TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0)',
+			);
+		const events = new PushEvents(
+			store,
+			{} as ProjectsService,
+			{ onEventAct: () => undefined } as unknown as PushService,
+			new DevicesStore(store),
+			{} as LayoutsService,
+		);
+		expect(
+			events.note(
+				{ id: 'x', kind: 'certificate', where: 'Certificates', body: 'b', named: 'n', url: '/' },
+				MONDAY,
+			),
+		).toBe(true);
+		const columns = (store.db().prepare('PRAGMA table_info(push_events)').all() as { name: string }[]).map(
+			(c) => c.name,
+		);
+		expect(columns).toEqual(expect.arrayContaining(['named', 'acked_at', 'snoozed_until']));
+	});
+
 	it('checks nothing where the environment names no usable address', async () => {
 		const t = world({ runs: [], host: 'not a host!' });
 		await t.events.tick(MONDAY);
@@ -269,7 +340,7 @@ describe('a server not answering (deploy.yml’s own health check)', () => {
 		const live = new PushEvents(
 			new ConsoleStore(),
 			{} as ProjectsService,
-			{} as PushService,
+			{ onEventAct: () => undefined } as unknown as PushService,
 			{} as DevicesStore,
 			{} as LayoutsService,
 		).http;
@@ -323,11 +394,22 @@ describe('the events the console pushes', () => {
 		});
 		expect(byId['deploy-3-finished']?.body).toBe('A rollback is done.');
 		expect(byId['deploy-2-finished']?.body).toBe('A deploy finished.');
+		// Generic on lock screens; the domain only while names are on (D5, Q4 A).
 		expect(byId['cert-edge-1-2026-12-17']).toMatchObject({
 			title: 'Certificates · warning',
-			body: 'A certificate of sahatextile.com expires within 14 days.',
+			body: 'A certificate expires within 14 days.',
 			url: '/p/saha-textile/r/shop/cfssl',
 		});
+		expect(t.sent.find((m) => m.tag === eventTag('cert-edge-1-2026-12-17'))?.body).toBe(
+			'A certificate expires within 14 days.',
+		);
+		expect(
+			(
+				t.store.db().prepare("SELECT named FROM push_events WHERE id = 'cert-edge-1-2026-12-17'").get() as {
+					named: string;
+				}
+			).named,
+		).toBe('A certificate of sahatextile.com expires within 14 days.');
 		expect(byId['accepted-2026-12-07']).toMatchObject({
 			title: 'Layouts · info',
 			body: '2 accepted layout warnings are still open (Production 2).',
@@ -335,7 +417,7 @@ describe('the events the console pushes', () => {
 		});
 		// All sent at once (10:00 is outside quiet hours), each as its own notification with its level.
 		expect(t.sent).toHaveLength(11);
-		expect(t.sent.find((m) => m.tag === 'event-deploy-5-failed')).toMatchObject({
+		expect(t.sent.find((m) => m.tag === eventTag('deploy-5-failed'))).toMatchObject({
 			level: 'critical',
 			actions: ['open'],
 		});
@@ -362,11 +444,14 @@ describe('the events the console pushes', () => {
 			),
 		).toBe(false);
 		await t.events.tick(NIGHT);
-		const deploys = () => t.sent.map((m) => m.tag).filter((tag) => tag.startsWith('event-deploy'));
-		expect(deploys()).toEqual(['event-deploy-9-failed']);
+		const deploys = () =>
+			t.sent
+				.map((m) => m.tag)
+				.filter((tag) => [eventTag('deploy-9-failed'), eventTag('deploy-1-waiting')].includes(tag));
+		expect(deploys()).toEqual([eventTag('deploy-9-failed')]);
 		// 07:00 in Kolkata: the waiting deploy goes out.
 		await t.events.flush(NIGHT + 7 * HOUR);
-		expect(deploys()).toEqual(['event-deploy-9-failed', 'event-deploy-1-waiting']);
+		expect(deploys()).toEqual([eventTag('deploy-9-failed'), eventTag('deploy-1-waiting')]);
 		// One held past 12 hours is dropped, never sent; rows older than 60 days go.
 		t.events.note({ id: 'old', kind: 'deploy-finished', where: 'Production', body: 'b', url: '/' }, NIGHT);
 		await t.events.flush(NIGHT + HOLD_MS + 1);

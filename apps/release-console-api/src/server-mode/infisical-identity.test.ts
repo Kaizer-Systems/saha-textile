@@ -7,6 +7,8 @@ import { readServerEnv } from './server-env.js';
 /** The console's machine identity against a stubbed Infisical: every request is answered here, offline. */
 
 const SITE = 'https://infisical.example.test';
+/** The project a server's secret is saved in (its environment's own). */
+const HERE = { projectId: 'example-project', environment: 'prod' };
 const settings = (extra: Record<string, string> = {}) =>
 	readServerEnv({
 		CONSOLE_INFISICAL_CLIENT_ID: 'example-client-id',
@@ -69,8 +71,11 @@ describe('the console’s Infisical machine identity', () => {
 		const { fetch } = infisical({});
 		const identity = new InfisicalIdentity(readServerEnv({}));
 		expect(identity.available()).toBe(false);
+		expect(identity.writesServers()).toBe(false);
 		await expect(identity.readKeys()).rejects.toMatchObject({ status: 409 });
-		await expect(identity.writeServerSecret('web-1', 'AGENT_KEY', 'v')).rejects.toBeInstanceOf(InfisicalError);
+		await expect(identity.writeServerSecret(HERE, 'web-1', 'AGENT_KEY', 'v')).rejects.toBeInstanceOf(
+			InfisicalError,
+		);
 		expect(() => identity.where()).toThrow('no Infisical machine identity');
 		expect(fetch).not.toHaveBeenCalled();
 	});
@@ -176,7 +181,7 @@ describe('the console’s Infisical machine identity', () => {
 			'POST /api/v4/secrets/AGENT_KEY': json({ secret: { secretKey: 'AGENT_KEY' } }),
 		});
 		const identity = new InfisicalIdentity(settings());
-		expect(await identity.writeServerSecret('web-1', 'AGENT_KEY', 'example-agent-key')).toEqual({
+		expect(await identity.writeServerSecret(HERE, 'web-1', 'AGENT_KEY', 'example-agent-key')).toEqual({
 			folder: '/servers/web-1',
 		});
 		expect(seen.map((s) => `${s.method} ${s.url.pathname}${s.url.search}`)).toEqual([
@@ -209,6 +214,11 @@ describe('the console’s Infisical machine identity', () => {
 		});
 	});
 
+	it('may write /servers only when told it may (Infisical Free makes it Viewer only)', () => {
+		expect(new InfisicalIdentity(settings()).writesServers()).toBe(false);
+		expect(new InfisicalIdentity(settings({ CONSOLE_INFISICAL_WRITES: 'servers' })).writesServers()).toBe(true);
+	});
+
 	it('changes the secret when the folders and the secret are already there', async () => {
 		const { seen } = infisical({
 			'POST /api/v1/auth/universal-auth/login': login,
@@ -216,9 +226,15 @@ describe('the console’s Infisical machine identity', () => {
 			'GET /api/v4/secrets': json({ secrets: [{ secretKey: 'AGENT_KEY' }] }),
 			'PATCH /api/v4/secrets/AGENT_KEY': json({ secret: { secretKey: 'AGENT_KEY' } }),
 		});
-		await new InfisicalIdentity(settings()).writeServerSecret('web-1', 'AGENT_KEY', 'example-new-key');
+		const staging = { projectId: 'example-staging', environment: 'staging' };
+		await new InfisicalIdentity(settings()).writeServerSecret(staging, 'web-1', 'AGENT_KEY', 'example-new-key');
 		expect(seen.map((s) => s.method)).toEqual(['POST', 'GET', 'GET', 'GET', 'PATCH']);
-		expect(seen[4]?.body).toMatchObject({ secretPath: '/servers/web-1', secretValue: 'example-new-key' });
+		// The environment's own project, not the console's.
+		expect(seen[4]?.body).toMatchObject({
+			...staging,
+			secretPath: '/servers/web-1',
+			secretValue: 'example-new-key',
+		});
 	});
 
 	it('says when Infisical holds the change for approval, and refuses a bad server, name or blank value', async () => {
@@ -229,16 +245,18 @@ describe('the console’s Infisical machine identity', () => {
 			'POST /api/v4/secrets/AGENT_KEY': json({ approval: { id: 'example-approval', policyId: 'p' } }),
 		});
 		const identity = new InfisicalIdentity(settings());
-		await expect(identity.writeServerSecret('web-1', 'AGENT_KEY', 'example-agent-key')).rejects.toMatchObject({
-			status: 409,
-			message: expect.stringContaining('holds the change to AGENT_KEY in /servers/web-1 for approval'),
-		});
+		await expect(identity.writeServerSecret(HERE, 'web-1', 'AGENT_KEY', 'example-agent-key')).rejects.toMatchObject(
+			{
+				status: 409,
+				message: expect.stringContaining('holds the change to AGENT_KEY in /servers/web-1 for approval'),
+			},
+		);
 		for (const [server, name, value] of [
 			['../web-1', 'AGENT_KEY', 'v'],
 			['web-1', 'agent key', 'v'],
 			['web-1', 'AGENT_KEY', ''],
 		] as const) {
-			const refusal = identity.writeServerSecret(server, name, value);
+			const refusal = identity.writeServerSecret(HERE, server, name, value);
 			await expect(refusal).rejects.toBeInstanceOf(HttpException);
 			await expect(refusal).rejects.toMatchObject({ status: 400 });
 		}

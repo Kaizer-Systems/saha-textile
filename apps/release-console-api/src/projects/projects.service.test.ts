@@ -272,6 +272,10 @@ describe('projects and key links', () => {
 				'CONSOLE_CF_USER_TOKEN',
 				'CONSOLE_CF_WRITE_TOKEN',
 				'CONSOLE_DO_WRITE_TOKEN',
+				// The Mac's Fleet reader (all three or none), optional.
+				'CONSOLE_FLEET_ACCESS_ID',
+				'CONSOLE_FLEET_ACCESS_SECRET',
+				'CONSOLE_FLEET_URL',
 				'CONSOLE_OPS_TOKEN_DEV',
 				'CONSOLE_OPS_TOKEN_LOCAL',
 				'CONSOLE_OPS_TOKEN_PRODUCTION',

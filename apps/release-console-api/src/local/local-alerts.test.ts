@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { LocalAlerts, type Readings, findings } from './local-alerts.js';
+import { Deliveries } from '../push/deliveries.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 import type { DockerSnapshot, Job, MacSnapshot, Project } from '@saha-textile/release-console-contracts';
@@ -143,6 +144,49 @@ describe('local alerts over time', () => {
 		alerts.evaluate(read({ mac: mac(50) }), 4_000);
 		expect(alerts.snooze(id, 60, 5_000).snoozedUntil).toBe(new Date(3_000 + 3_600_000).toISOString());
 		expect(() => alerts.acknowledge(999)).toThrow('No such alert.');
+	});
+
+	it('names which devices were told and where it was acknowledged, in its timeline (D2.6)', () => {
+		const alerts = new LocalAlerts(store);
+		alerts.evaluate(read({ mac: mac(90) }), 1_000);
+		const id = alerts.firing()[0]?.id as number;
+		expect(alerts.firing()[0]?.deliveries).toEqual([]);
+		const told = new Deliveries(store);
+		told.sent(id, { id: 'd2', name: 'MacBook' }, '2026-12-07T09:58:02.000Z');
+		told.sent(id, { id: 'd1', name: 'iPhone' }, '2026-12-07T09:58:01.000Z');
+		// A repeat with new words replaces the notification: the first push counts.
+		told.sent(id, { id: 'd1', name: 'iPhone' }, '2026-12-07T09:59:00.000Z');
+		const iphone = { id: 'd1', name: 'iPhone' };
+		expect(alerts.acknowledge(id, 2_000, { device: iphone, method: 'Face ID' }).deliveries).toEqual([
+			{
+				device: 'iPhone',
+				sentAt: '2026-12-07T09:58:01.000Z',
+				clearedAt: null,
+				acknowledgedAt: new Date(2_000).toISOString(),
+				method: 'Face ID',
+			},
+			{
+				device: 'MacBook',
+				sentAt: '2026-12-07T09:58:02.000Z',
+				clearedAt: null,
+				acknowledgedAt: null,
+				method: null,
+			},
+		]);
+		// Already acknowledged: a second device's press records nothing new.
+		alerts.acknowledge(id, 3_000, { device: { id: 'd2', name: 'MacBook' }, method: 'Touch ID' });
+		told.acknowledged(id, iphone, 'notification', new Date(4_000).toISOString());
+		expect(alerts.view().firing[0]?.deliveries?.map((d) => [d.device, d.method])).toEqual([
+			['iPhone', 'Face ID'],
+			['MacBook', null],
+		]);
+		told.cleared(id, iphone, '2026-12-07T10:30:00.000Z');
+		alerts.evaluate(read({ mac: mac(50) }), 5_000);
+		expect(alerts.view().recent[0]?.deliveries?.[0]).toMatchObject({ clearedAt: '2026-12-07T10:30:00.000Z' });
+		// Rows of alerts that are gone go with them.
+		store.db().prepare('DELETE FROM alerts WHERE id = ?').run(id);
+		expect(told.of([id]).size).toBe(0);
+		expect(told.of([]).size).toBe(0);
 	});
 
 	it('fires the disk alert at once and updates it as the disk fills', () => {

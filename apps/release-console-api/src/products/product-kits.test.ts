@@ -70,6 +70,17 @@ describe('the product kit: reading and writing', () => {
 		await expect(read('DigitalOcean', 'https://api.digitalocean.com/v2/droplets?x=1', key())).rejects.toThrow(
 			'The key needs that permission.',
 		);
+		// DigitalOcean's 403 is the account's refusal, never "the key needs that permission" (owner, 7 Dec 2026).
+		vendor([[/volumes/, 403, { message: 'You are not allowed to perform this operation.' }]]);
+		const refusal = read('DigitalOcean', 'https://api.digitalocean.com/v2/volumes', key());
+		await expect(refusal).rejects.toThrow(
+			'DigitalOcean refused /v2/volumes for the account (403: You are not allowed to perform this operation.). DigitalOcean refuses some reads for the whole account, for example while a balance is overdue',
+		);
+		await expect(refusal).rejects.not.toThrow('needs that permission');
+		vendor([[/volumes/, 403, {}]]);
+		await expect(read('DigitalOcean', 'https://api.digitalocean.com/v2/volumes?page=2', key())).rejects.toThrow(
+			'DigitalOcean refused /v2/volumes for the account (403). DigitalOcean refuses',
+		);
 		vendor([[/droplets/, 500, { message: 'Boom' }]]);
 		await expect(read('DigitalOcean', 'https://api.digitalocean.com/v2/droplets', key())).rejects.toThrow(
 			'DigitalOcean answered 500 to /v2/droplets: Boom.',

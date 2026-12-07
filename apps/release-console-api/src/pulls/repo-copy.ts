@@ -1,11 +1,15 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { PullFile } from '@saha-textile/release-console-contracts';
 
 import { diffLines, filesFromGit } from './diff-text.js';
 import { dataDir } from '../store/console-store.js';
+
+/** A first clone's temporary folder beside the copies, renamed into place once whole. */
+const CLONE_PREFIX = '.clone-';
+const CLONE_LEFT = /^\.clone-[A-Za-z0-9]{6}$/;
 
 /** Git's empty folder: what a repository's first commit is compared with. */
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -26,6 +30,7 @@ export interface CopyDiff {
  */
 export class RepoCopy {
 	private readonly queue = new Map<string, Promise<unknown>>();
+	private swept = false;
 
 	constructor(
 		private readonly root = join(dataDir(), 'repositories'),
@@ -57,10 +62,7 @@ export class RepoCopy {
 		const next = before
 			.catch(() => undefined)
 			.then(async () => {
-				if (!existsSync(join(dir, 'HEAD'))) {
-					mkdirSync(this.root, { recursive: true });
-					await this.git(key, this.root, ['clone', '--bare', '--quiet', this.origin(repository), dir]);
-				}
+				if (!existsSync(join(dir, 'HEAD'))) await this.cloneInto(dir, repository, key);
 				const missing: string[] = [];
 				for (const sha of shas) if (!(await this.has(dir, sha))) missing.push(sha);
 				if (missing.length) await this.git(key, dir, ['fetch', '--quiet', 'origin', ...refspecs]);
@@ -71,6 +73,36 @@ export class RepoCopy {
 			});
 		this.queue.set(dir, next);
 		return next;
+	}
+
+	/**
+	 * The first clone, made in a folder of its own beside the copy and renamed into place once whole, so a clone that
+	 * stops halfway (the console restarted, the network dropped) never leaves a copy without its HEAD behind. A
+	 * half-made copy from before this is removed first, and the clone made again.
+	 */
+	private async cloneInto(dir: string, repository: string, key: string): Promise<void> {
+		mkdirSync(this.root, { recursive: true });
+		this.sweep();
+		rmSync(dir, { recursive: true, force: true });
+		const temp = mkdtempSync(join(this.root, CLONE_PREFIX));
+		try {
+			await this.git(key, this.root, ['clone', '--bare', '--quiet', this.origin(repository), temp]);
+			renameSync(temp, dir);
+		} finally {
+			rmSync(temp, { recursive: true, force: true });
+		}
+	}
+
+	/**
+	 * Once per start, before its first clone: the temporary folders a clone cut off by a restart left in this copy's own
+	 * root (`.clone-` and six letters, as mkdtemp makes them; nothing else is touched), which would otherwise fill the
+	 * console's volume. Later clones in flight are this start's own, so it runs only once.
+	 */
+	private sweep(): void {
+		if (this.swept) return;
+		this.swept = true;
+		for (const name of readdirSync(this.root))
+			if (CLONE_LEFT.test(name)) rmSync(join(this.root, name), { recursive: true, force: true });
 	}
 
 	/** Every file changed between two commits; `from...to` (three dots) compares `to` with where it left `from`. */

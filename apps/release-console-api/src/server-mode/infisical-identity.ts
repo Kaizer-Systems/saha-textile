@@ -30,7 +30,8 @@ const serverNameSchema = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?
 /**
  * The console's own Infisical machine identity (Universal Auth), on only when `CONSOLE_INFISICAL_CLIENT_ID`,
  * `_CLIENT_SECRET`, `_PROJECT_ID` and `_ENV` are set: on its server the console reads its keys with it instead of a
- * key file, and saves a server's own secrets (an agent's key) under /servers/<server>. Values and the access token
+ * key file, and, when allowed (`CONSOLE_INFISICAL_WRITES=servers`), saves a server's own secrets (an agent's key, a
+ * layout server's names) under /servers/<server> of its environment's project. Values and the access token
  * stay in this process's memory; they are never written to disk, logged or put in a message.
  *
  * Infisical's REST API as documented at infisical.com/docs/api-reference, read 6 Dec 2026 (OpenAPI document 0.0.1):
@@ -78,11 +79,24 @@ export class InfisicalIdentity {
 	}
 
 	/**
-	 * Saves one secret of a server in /servers/<server>, making /servers and /servers/<server> first when they are
-	 * missing, and changing the secret when it is already there.
+	 * Whether the identity may write each server's /servers/<server> (`CONSOLE_INFISICAL_WRITES=servers`). Off unless
+	 * set: on Infisical's Free plan the console's identity is Viewer only, so those writes stay on the Mac.
 	 */
-	async writeServerSecret(server: string, name: string, value: string): Promise<{ folder: string }> {
-		return this.writeIn(this.config(), server, name, value);
+	writesServers(): boolean {
+		return this.settings.infisical?.writesServers === true;
+	}
+
+	/**
+	 * Saves one secret of a server in its environment's own project at /servers/<server> (an agent's AGENT_KEY), making
+	 * /servers and /servers/<server> first when they are missing, and changing the secret when it is already there.
+	 */
+	async writeServerSecret(
+		place: { projectId: string; environment: string },
+		server: string,
+		name: string,
+		value: string,
+	): Promise<{ folder: string }> {
+		return this.writeIn({ ...this.config(), ...place }, server, name, value);
 	}
 
 	/**

@@ -205,7 +205,8 @@ describe('Create droplet › the console’s own server (tools brief)', () => {
 			secrets: { CF_ACCESS_CLIENT_ID: 'example-id', CF_ACCESS_CLIENT_SECRET: 'example-secret' },
 			deployKeyOf: { project: 'saha-textile', environment: 'tools' },
 		});
-		expect(calls.helper[2]?.[1]).toMatchObject({ project: 'example-local', environment: 'dev' });
+		// The tools deploy's identity is the tools project's (saha-textile-tools), not this computer's place.
+		expect(calls.helper[2]?.[1]).toEqual({ project: 'saha-textile-tools', environment: 'prod' });
 		expect(calls.helper[3]?.[1]).toMatchObject({ variables: { INFISICAL_IDENTITY_ID: 'example-tools-identity' } });
 		expect(calls.helper[4]?.[1]).toEqual({ repository: 'example/shop', environment: 'tools', branch: 'main' });
 		expect(calls.helper[5]?.[1]).toEqual({
@@ -297,8 +298,12 @@ describe('Create droplet › the console’s own server (tools brief)', () => {
 		expect(calls.deleted).toEqual(['st-old']);
 		expect(detail(job, 'access')).toContain('2 people on the list · sign-in by email code added');
 		expect(detail(job, 'github')).toBe('example/shop · environment tools · set SERVER_SSH_HOST');
-		// No local Infisical place: no identity lookup, the reason on the card.
-		expect(calls.helper.map(([p]) => p)).not.toContain('/server/deploy-identity');
+		// The tools project (saha-textile-tools) is asked for its deploy identity whatever the repository's places;
+		// the name list has none here, so the reason is on the card.
+		expect(calls.helper.find(([p]) => p === '/server/deploy-identity')?.[1]).toEqual({
+			project: 'saha-textile-tools',
+			environment: 'prod',
+		});
 		expect(job.left).toEqual([
 			{
 				text: 'tools has no deploy identity in docker/infisical/variable-names.json yet, so INFISICAL_IDENTITY_ID is not set: the deploy cannot sign in to Infisical.',

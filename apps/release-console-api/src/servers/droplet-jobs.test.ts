@@ -204,6 +204,8 @@ describe('creating and destroying a server', () => {
 			'tunnel:done',
 			'ssh-host:done',
 			'access:done',
+			// No public address for the console here: its agents have nowhere to send yet.
+			'agent-access:skipped',
 			'certificates:done',
 			'first-boot:done',
 			'volume:skipped',

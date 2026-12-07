@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import {
+	type TraceOfRequest,
 	type TraceView,
 	type TracesList,
 	type TracingView,
@@ -18,6 +19,24 @@ import { HelperError, RunnerClient } from '../runner/runner-client.js';
 const OURS = ['saha-textile-storefront', 'saha-textile-api', 'saha-textile-worker'];
 
 type Answer = { off?: boolean; message?: string; data?: unknown };
+
+/** One field of a value as the store sends it, or nothing when it is not an object. */
+const field = (v: unknown, key: string): unknown =>
+	v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/**
+ * Whether a trace as the store keeps it (Jaeger's shape) has a span tagged with this request id. The shop's API tags
+ * its own server span (`saha_textile.request_id`), which is the trace's root for a call straight to the API, and a
+ * child of the storefront's span for a page the storefront served.
+ */
+export function carriesRequest(raw: unknown, id: string): boolean {
+	return list(field(raw, 'spans')).some((s) =>
+		list(field(s, 'tags')).some(
+			(t) => field(t, 'key') === 'saha_textile.request_id' && String(field(t, 'value')) === id,
+		),
+	);
+}
 
 /**
  * Watch › Traces on this computer (Release Path brief Part 6, Q7 approved 23 Nov: local now, servers
@@ -67,6 +86,26 @@ export class TracesController {
 			traces: list.map(({ spans, diagnose: _d, ...t }) => ({ ...t, spans: spans.length })),
 			edges: edgesOf(traces),
 		};
+	}
+
+	/**
+	 * A log line's request id → its trace's id (D2.5 "click a request id to open its trace"): the shop's own services'
+	 * traces of the last day tagged with it, or none. Only a trace that carries that very id counts (a helper from
+	 * before this search would answer the service's latest traces instead).
+	 */
+	@Get('request/:id')
+	async ofRequest(@Param('id') id: string): Promise<TraceOfRequest> {
+		if (!/^[A-Za-z0-9._:-]{1,100}$/.test(id)) throw new HelperError('Not a request id.', 400);
+		// At most 5 traces of the last day a service, for the shop's three services.
+		for (const service of OURS) {
+			const a = await this.read('search', { service, limit: '5', lookback: '24h', request: id }).catch(
+				() => ({}) as Answer,
+			);
+			const raw = (Array.isArray(a.data) ? a.data : []).find((r) => carriesRequest(r, id));
+			// A trace with a tagged span has spans, so it always reads.
+			if (raw !== undefined) return { id: (traceOf(raw) as TraceView).id };
+		}
+		return { id: null };
 	}
 
 	@Get(':id')

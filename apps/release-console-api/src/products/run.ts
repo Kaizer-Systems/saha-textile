@@ -114,8 +114,9 @@ export const processesScreen: ProductScreen = {
 						fact('Settings by name', arr(facts['envNames']).length),
 					],
 					tables: [
-						table(
-							'Processes inside',
+						{
+							...table(
+								'Processes inside',
 							[
 								col('pid', 'PID', true),
 								col('cmd', 'Command'),
@@ -123,17 +124,20 @@ export const processesScreen: ProductScreen = {
 								col('mem', 'Memory', true),
 								col('up', 'Running for', true),
 							],
-							top.map((p) =>
-								row(String(num(p['pid'])), str(p['command']), {
-									pid: num(p['pid']),
-									cmd: `${str(p['command'])} ${str(p['args'])}`.slice(0, 160),
-									cpu: num(p['cpu']),
-									mem: bytes(num(p['rssKb']) * 1024),
-									up: str(p['elapsed']),
-								}),
+								top.map((p) =>
+									row(String(num(p['pid'])), str(p['command']), {
+										pid: num(p['pid']),
+										cmd: `${str(p['command'])} ${str(p['args'])}`.slice(0, 160),
+										cpu: num(p['cpu']),
+										mem: bytes(num(p['rssKb']) * 1024),
+										up: str(p['elapsed']),
+									}),
+								),
+								'No processes.',
 							),
-							'No processes.',
-						),
+							// d-74: the processes as a honeycomb, coloured by their CPU now.
+							hex: { group: 'this computer', label: 'pid', value: 'cpu' },
+						},
 					],
 					actions: [action('Restart this container', 'restart', 'danger')],
 				},
@@ -145,19 +149,23 @@ export const processesScreen: ProductScreen = {
 			const rows = [...d.stats].sort((a, b) => (b.cpuPercent ?? 0) - (a.cpuPercent ?? 0));
 			return view({
 				tables: [
-					table(
-						'Where the CPU goes now',
-						[col('name', 'Container', true), col('cpu', 'CPU %', true), col('pids', 'Processes', true)],
-						rows.map((s) =>
-							row(
-								s.name,
-								s.name,
-								{ name: s.name, cpu: s.cpuPercent ?? '—', pids: s.pids },
-								(s.cpuPercent ?? 0) > 80 ? 'amber' : null,
+					{
+						...table(
+							'Where the CPU goes now',
+							[col('name', 'Container', true), col('cpu', 'CPU %', true), col('pids', 'Processes', true)],
+							rows.map((s) =>
+								row(
+									s.name,
+									s.name,
+									{ name: s.name, cpu: s.cpuPercent ?? '—', pids: s.pids },
+									(s.cpuPercent ?? 0) > 80 ? 'amber' : null,
+								),
 							),
+							d.containers.length ? 'No stats.' : 'The Mac helper is not answering.',
 						),
-						d.containers.length ? 'No stats.' : 'The Mac helper is not answering.',
-					),
+						// d-75: the containers as a honeycomb, coloured by their CPU now.
+						hex: { group: 'this computer', label: 'name', value: 'cpu' },
+					},
 				],
 				notes: [
 					note(

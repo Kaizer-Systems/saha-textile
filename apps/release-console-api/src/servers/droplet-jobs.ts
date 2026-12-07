@@ -4,6 +4,7 @@ import { Socket } from 'node:net';
 
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	AGENT_ACCESS_STEP,
 	CLOSED_PORTS,
 	CREATE_STEPS,
 	type DeployToken,
@@ -14,6 +15,7 @@ import {
 	RENEW_STEPS,
 	SERVER_TARGETS,
 	TOOLS_ENVIRONMENT,
+	TOOLS_INFISICAL,
 	TOOLS_VOLUME,
 	type LeftItem,
 	type DoCatalog,
@@ -32,13 +34,15 @@ import {
 	layoutSshHostOf,
 } from '@saha-textile/release-console-contracts';
 
+import { agentDepsOf } from './agent-access.js';
 import { type LayoutDeps, layoutDepsOf, type LayoutTarget } from './layout-server.js';
 import { LayoutPlanner } from '../layouts/layout-planner.js';
 import { LayoutsService } from '../layouts/layouts.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { RunnerClient } from '../runner/runner-client.js';
+import { PublicAddress } from '../server-mode/public-address.js';
 import { ConsoleStore } from '../store/console-store.js';
-import { cfWrites, zoneFor } from '../vendors/cf-writes.js';
+import { AGENTS_APP, AGENTS_PATH, type AgentsApp, cfWrites, zoneFor } from '../vendors/cf-writes.js';
 import { digitalOceanAdapter } from '../vendors/digitalocean.adapter.js';
 import { cloudflareRanges, doWrites, firewallBody } from '../vendors/do-writes.js';
 import { VendorError } from '../vendors/http.js';
@@ -77,6 +81,7 @@ export const LAYOUT_STEPS: readonly (readonly [string, string])[] = [
 	['tunnel', 'Cloudflare tunnel for the server'],
 	['ssh-host', 'SSH host name through the tunnel'],
 	['access', 'Cloudflare Access: the deploy job and the people on the list'],
+	['agent-access', AGENT_ACCESS_STEP],
 	['first-boot', 'First-boot file filled in on this machine, from the layout'],
 	['volume', 'Block storage volume'],
 	['droplet', 'Request accepted by DigitalOcean'],
@@ -117,6 +122,24 @@ export interface JobDeps {
 	health: (url: string) => Promise<number>;
 	/** A layout server's create: Run › Layout's reading of the layout, its keys and its /servers names. */
 	layout?: LayoutDeps;
+	/** Each server's agent Access token: the console's public host, and where the agents' AUD tag is saved. */
+	agents?: AgentDeps;
+}
+
+/**
+ * A server agent's Access service token's name: its project, its environment and its droplet, so two environments'
+ * `db-1`, or a second droplet of an environment, never share one (`saha-textile · staging · saha-textile-staging-db-1
+ * agent`). Every match is on this whole name.
+ */
+export const agentTokenName = (projectId: string, environment: string, droplet: string): string =>
+	`${projectId} · ${environment} · ${droplet} agent`;
+
+/** What the agent-access step needs beside Cloudflare: where the agents send, and the /tools write. */
+export interface AgentDeps {
+	/** The console's public host (console.sahatextile.com), or null while it has none. */
+	host: () => string | null;
+	/** Saves the agents' Access application's AUD tag in the tools project's /tools; false when it could not. */
+	saveAud: (aud: string) => Promise<boolean>;
 }
 
 /** A TCP connect with a short wait: true when the port answers. */
@@ -188,6 +211,7 @@ export class DropletJobs {
 		runner: RunnerClient,
 		@Optional() @Inject(LayoutsService) layouts?: LayoutsService,
 		@Optional() @Inject(LayoutPlanner) planner?: LayoutPlanner,
+		@Optional() @Inject(PublicAddress) address?: PublicAddress,
 	) {
 		this.deps = {
 			catalog: (key) => digitalOceanAdapter.catalog(key),
@@ -220,6 +244,9 @@ export class DropletJobs {
 					.then((r) => r.status)
 					.catch(() => 0),
 			...(layouts && planner ? { layout: layoutDepsOf(layouts, planner) } : {}),
+			...(address
+				? { agents: agentDepsOf(address, (path, body) => runner.call('POST', path, body, 240_000)) }
+				: {}),
 		};
 	}
 
@@ -426,8 +453,7 @@ export class DropletJobs {
 			'droplet-create',
 			`${name}: the console's own server, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
 		);
-		// The tools deploy identity reads /tools in the local project (deploy-tools.yml), so its place is local's.
-		const source = secretsSourceOf(repo, 'local');
+		// The tools deploy identity reads /tools in the console's own project, saha-textile-tools (deploy-tools.yml).
 		void this.runTools(job, {
 			d,
 			keys,
@@ -436,7 +462,7 @@ export class DropletJobs {
 			projectId,
 			emails: input.sshEmails,
 			repository: repo.sourceCode.repository,
-			place: source.kind === 'infisical' ? source.place : null,
+			place: { ...TOOLS_INFISICAL },
 		});
 		return this.view(job);
 	}
@@ -686,6 +712,7 @@ export class DropletJobs {
 		const cost = dropletCost(d, size);
 		this.projects.setSshEmails(projectId, input.sshEmails);
 		const job = this.newJob(projectId, repoId, 'create', d.environment, name, LAYOUT_STEPS);
+		job.layoutServer = server;
 		job.monthly = cost.total;
 		job.hourly = cost.hourly;
 		this.store.audit(
@@ -773,10 +800,24 @@ export class DropletJobs {
 					emails: o.emails,
 				});
 				const people = `${o.emails.length} ${o.emails.length === 1 ? 'person' : 'people'} on the list`;
+				if (!tokenId)
+					job.left.push({
+						text: `No ${o.envName} deploy token was found, so ${server}'s Access application lets in only the people on the list. Finish setup on ${o.envName}'s server makes the token; until ${server}'s Access application has it, the deploy cannot reach ${server}.`,
+						blocking: true,
+					});
 				const deploy = tokenId
 					? `${o.envName}'s deploy token`
 					: `no ${o.envName} deploy token yet (Finish setup on ${o.envName}'s server makes it)`;
 				return `${sshHost}: ${deploy} and ${people}${codeAdded ? ' · sign-in by email code added' : ''}`;
+			});
+			await this.agentAccess(job, {
+				cfKey: keys.cfKey,
+				accountId: zone.accountId,
+				projectId: o.projectId,
+				environment: o.envName,
+				target,
+				server,
+				left: job.left,
 			});
 			await this.step(job, 'first-boot', async () => {
 				// startLayout refused a draft without an SSH key.
@@ -872,6 +913,11 @@ export class DropletJobs {
 				'known-hosts',
 				`set in advance: its host key is in the first boot and SSH_KNOWN_HOSTS in /servers/${server}`,
 			);
+			// Layout-server brief LS3 A: Create stops here; the layout's deploy brings the rest.
+			job.left.push({
+				text: `Run the layout's deploy on Ship › Live: ${server}'s parts, its Cloud Firewall and its public names come with it.`,
+				blocking: false,
+			});
 			this.finish(job, null);
 			this.store.audit(
 				o.projectId,
@@ -971,6 +1017,15 @@ export class DropletJobs {
 			});
 			const people = `${o.emails.length} ${o.emails.length === 1 ? 'person' : 'people'} on the list`;
 			return `${c.sshHost}: the deploy job's new service token, the console's observer token and ${people}${codeAdded ? ' · sign-in by email code added' : ''}`;
+		});
+		await this.agentAccess(job, {
+			cfKey: keys.cfKey,
+			accountId: zone.accountId,
+			projectId: o.projectId,
+			environment: d.environment,
+			target: o.target,
+			server: `saha-textile-${d.environment}`,
+			left: c.left,
 		});
 		await this.step(job, 'certificates', async () => {
 			if (!o.place)
@@ -1264,6 +1319,116 @@ export class DropletJobs {
 			if (ns.length && ns.every((n) => /\.digitalocean\.com\.?$/i.test(n))) found.set(host, domain);
 		}
 		return found;
+	}
+
+	/**
+	 * The server's agent's own Access service token, named for exactly this server (agentTokenName: project, environment
+	 * and droplet), so no other environment's, server's or project's token is ever touched. In order: the new token is
+	 * made; it is saved in its environment's Infisical at /servers/<server> as AGENT_ACCESS_CLIENT_ID and _SECRET (never
+	 * shown; the deploy hands them to the agent), and taken back if that fails, leaving the old one working; the agents'
+	 * Access application lets it in (made when missing, its AUD tag saved in saha-textile-tools · /tools as
+	 * CONSOLE_ACCESS_AGENT_AUD) and drops this same server's older tokens; only then are those deleted. Each token made
+	 * or deleted, and each change to the application, has its own audit line. Skipped while the console has no public
+	 * address.
+	 */
+	private async agentAccess(
+		job: DropletJob,
+		o: {
+			cfKey: string;
+			accountId: string;
+			projectId: string;
+			environment: string;
+			target: string;
+			server: string;
+			left: LeftItem[];
+		},
+	): Promise<void> {
+		const { cf, agents, layout } = this.deps;
+		const host = agents?.host() ?? null;
+		if (!agents || !host) {
+			this.skip(
+				job,
+				'agent-access',
+				'the console has no public address yet, so a server agent has nowhere to send',
+			);
+			return;
+		}
+		if (!layout) {
+			this.skip(job, 'agent-access', 'the console cannot save in Infisical /servers here');
+			return;
+		}
+		await this.step(job, 'agent-access', async () => {
+			const name = agentTokenName(o.projectId, o.environment, job.name);
+			const old = await cf.serviceTokensNamed(o.cfKey, o.accountId, name);
+			const t = await cf.serviceToken(o.cfKey, o.accountId, name);
+			this.store.audit(o.projectId, 'agent-token-made', `${name} (${t.id})`);
+			try {
+				await layout.names(o.target, o.server, {
+					AGENT_ACCESS_CLIENT_ID: t.clientId,
+					AGENT_ACCESS_CLIENT_SECRET: t.clientSecret,
+				});
+			} catch (err) {
+				await cf.deleteServiceToken(o.cfKey, o.accountId, t.id);
+				this.store.audit(
+					o.projectId,
+					'agent-token-deleted',
+					`${name} (${t.id}): not saved in Infisical, so taken back`,
+				);
+				throw err;
+			}
+			const app = (await cf.agentsApp(o.cfKey, o.accountId, { host, add: t.id, drop: old })) as AgentsApp;
+			this.store.audit(
+				o.projectId,
+				'agents-access-changed',
+				`${AGENTS_APP}${app.made ? ' made' : ''}: ${name} (${t.id}) let in${old.length ? `, ${old.join(', ')} dropped` : ''}`,
+			);
+			for (const id of old) {
+				await cf.deleteServiceToken(o.cfKey, o.accountId, id);
+				this.store.audit(o.projectId, 'agent-token-deleted', `${name} (${id}): replaced by ${t.id}`);
+			}
+			const saved = await agents.saveAud(app.aud);
+			if (!saved)
+				o.left.push({
+					text: `Save the agents' Access application's AUD tag ${app.aud} in Infisical saha-textile-tools · /tools as CONSOLE_ACCESS_AGENT_AUD, then run Deploy tools, so the console lets its agents in.`,
+					blocking: false,
+				});
+			else if (app.made)
+				o.left.push({
+					text: 'Run Deploy tools once, so the console on its server checks the agents’ new Access application.',
+					blocking: false,
+				});
+			if (app.others.length)
+				o.left.push({
+					text: `Cloudflare holds more than one Access application for ${host}/${AGENTS_PATH}: the console used the oldest. Delete ${app.others.join(', ')} in Zero Trust › Access › Applications.`,
+					blocking: false,
+				});
+			return `${name}: saved as AGENT_ACCESS_CLIENT_ID and AGENT_ACCESS_CLIENT_SECRET in /servers/${o.server} · ${app.made ? 'the agents’ Access application made' : 'added to the agents’ Access application'}${saved ? ' · its AUD tag saved in /tools' : ''}`;
+		});
+	}
+
+	/**
+	 * A destroyed server's own agent token (agentTokenName): dropped from the agents' Access application, then deleted,
+	 * each with its audit line. Only that server's: no other environment's, server's or project's token is touched.
+	 */
+	private async dropAgentTokens(
+		cfKey: string,
+		accountId: string,
+		projectId: string,
+		environment: string,
+		droplet: string,
+	): Promise<string> {
+		const name = agentTokenName(projectId, environment, droplet);
+		const ids = await this.deps.cf.serviceTokensNamed(cfKey, accountId, name);
+		if (!ids.length) return '';
+		const host = this.deps.agents?.host() ?? null;
+		const app = host ? await this.deps.cf.agentsApp(cfKey, accountId, { host, add: null, drop: ids }) : null;
+		if (app)
+			this.store.audit(projectId, 'agents-access-changed', `${AGENTS_APP}: ${name} (${ids.join(', ')}) dropped`);
+		for (const id of ids) {
+			await this.deps.cf.deleteServiceToken(cfKey, accountId, id);
+			this.store.audit(projectId, 'agent-token-deleted', `${name} (${id}): its server was destroyed`);
+		}
+		return ` · its agent's token deleted${app ? ' and dropped from the agents’ Access application' : ''}`;
 	}
 
 	/**
@@ -1674,7 +1839,8 @@ export class DropletJobs {
 					...(await deps.cf.serviceTokensNamed(keys.cfKey, zone.accountId, `${target.name} observer`)),
 				];
 				for (const t of tokens) await deps.cf.deleteServiceToken(keys.cfKey, zone.accountId, t);
-				return `${app ? 'application' : 'no application'} · ${tokens.length} token${tokens.length === 1 ? '' : 's'}`;
+				const agent = await this.dropAgentTokens(keys.cfKey, zone.accountId, projectId, envName, target.name);
+				return `${app ? 'application' : 'no application'} · ${tokens.length} token${tokens.length === 1 ? '' : 's'}${agent}`;
 			});
 			await this.step(job, 'tunnel', async () => {
 				if (!zone) return 'no Cloudflare zone, so no tunnel';
@@ -1722,6 +1888,7 @@ export class DropletJobs {
 			hourly: 0,
 			error: null,
 			left: [] as LeftItem[],
+			layoutServer: null as string | null,
 			projectId,
 			repoId,
 		};

@@ -139,6 +139,15 @@ interface ScheduledMove {
 const list = (words: string[]) =>
 	words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 
+/**
+ * The saved layout's accepted warnings for the audit line (brief A10: who, when, why, and the warning's exact
+ * words), in the deploy log's words: ` · accepted copies-one: “…”, accepted by owner on 2026-12-07: <reason>`.
+ */
+export const acceptedWords = (accepted: LayoutFile['accepted']): string =>
+	(accepted ?? [])
+		.map((a) => ` · accepted ${a.check}: “${a.warning}”, accepted by ${a.by} on ${a.date}: ${a.reason}`)
+		.join('');
+
 /** A droplet's private address (DigitalOcean's VPC) or its public one, or none. */
 function ipOf(d: unknown, type: 'private' | 'public'): string | null {
 	const net = arr(rec(rec(d)['networks'])['v4'])
@@ -309,7 +318,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		this.store.audit(
 			c.project.id,
 			'layout-saved',
-			`${c.label} · ${Object.keys(answer.layout.servers).length} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}`,
+			`${c.label} · ${Object.keys(answer.layout.servers).length} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}${acceptedWords(answer.layout.accepted)}`,
 		);
 		return {
 			message: `${done.message}${saved.length ? `; the private address of ${list(saved)} saved in Infisical` : ''}; ${edges}.`,

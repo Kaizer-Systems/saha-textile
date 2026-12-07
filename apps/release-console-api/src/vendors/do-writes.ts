@@ -20,8 +20,13 @@ async function call(
 				? await remove(`${API}${path}`, key)
 				: await sendJson(method, `${API}${path}`, key, body);
 	if (a.status === 401) throw new VendorError('DigitalOcean refused the key (401).', 401);
-	if (a.status === 403)
-		throw new VendorError('The DigitalOcean key may not do this (403): it needs write scope.', 403);
+	if (a.status === 403) {
+		const said = str(rec(a.body)['message']);
+		throw new VendorError(
+			`DigitalOcean refused this for the account (403${said ? `: ${said}` : ''}). With the full-access key that is DigitalOcean refusing the account itself, for example while a balance is overdue (Billing in DigitalOcean); a key without write access is refused the same way.`,
+			403,
+		);
+	}
 	if (a.status >= 400) {
 		const message = str(rec(a.body)['message']);
 		throw new VendorError(`DigitalOcean answered ${a.status}${message ? `: ${message}` : ''}.`, a.status);
@@ -205,6 +210,29 @@ export const doWrites = {
 				region: str(rec(v['region'])['slug']),
 				dropletIds: arr(v['droplet_ids']).map(num),
 			}));
+	},
+	/** A volume's snapshots: id, name, when each was made and its tags (the console's daily snapshots). */
+	async volumeSnapshots(
+		key: string,
+		volumeId: string,
+	): Promise<{ id: string; name: string; createdAt: string; tags: string[] }[]> {
+		return arr(rec(await call('GET', `/volumes/${volumeId}/snapshots?per_page=200`, key))['snapshots'])
+			.map(rec)
+			.map((x) => ({
+				id: str(x['id']),
+				name: str(x['name']),
+				createdAt: str(x['created_at']),
+				tags: arr(x['tags']).map((t) => str(t)),
+			}));
+	},
+	/** Takes a snapshot of a volume now; answers its id. */
+	async snapshotVolume(key: string, volumeId: string, name: string, tags: string[]): Promise<string> {
+		return str(
+			rec(rec(await call('POST', `/volumes/${volumeId}/snapshots`, key, { name, tags }))['snapshot'])['id'],
+		);
+	},
+	async deleteSnapshot(key: string, id: string): Promise<void> {
+		await call('DELETE', `/snapshots/${id}`, key);
 	},
 	/** Droplets with this exact name (a second console server is never made). */
 	async dropletsNamed(key: string, name: string): Promise<number[]> {

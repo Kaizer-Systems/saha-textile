@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetDeployed, forgetLogs } from './layout-github.js';
 import { LayoutPlanner } from './layout-planner.js';
 import { LayoutsController } from './layouts.controller.js';
-import { LayoutsService, keptOf } from './layouts.service.js';
+import { LayoutsService, acceptedWords, keptOf } from './layouts.service.js';
 import { HelperError } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
 import { VendorError } from '../vendors/http.js';
@@ -611,6 +611,12 @@ describe('Run › Layout', () => {
 		expect(text).toContain('by: owner');
 		expect(text).toContain('date: 2026-12-07');
 		expect(store.auditEntries('saha-textile')[0]?.action).toBe('layout-saved');
+		// The audit line records the acceptance: the check, its exact words, who, when and why (brief A10); a file
+		// that accepts nothing adds nothing.
+		expect([acceptedWords(undefined), acceptedWords([])]).toEqual(['', '']);
+		expect(store.auditEntries('saha-textile')[0]?.detail).toMatch(
+			/ · accepted copies-one: “One copy of the API instead of two\.”, accepted by owner on 2026-12-07: One copy for a test day\.$/,
+		);
 		// Saving again with that acceptance in the file keeps it as it was.
 		const kept = service({
 			...LIVE,

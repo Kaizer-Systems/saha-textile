@@ -128,6 +128,14 @@ export class AttentionService {
 		);
 	}
 
+	/**
+	 * The app icon's number: what needs the owner in every project, the same sum the page sets on the icon (shell.ts
+	 * attentionEverywhere), so a push never sets it to anything else.
+	 */
+	async total(): Promise<number> {
+		return (await this.counts()).reduce((n, c) => n + c.count, 0);
+	}
+
 	forget(projectId: string): void {
 		this.cache.delete(projectId);
 	}

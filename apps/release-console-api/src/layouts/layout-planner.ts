@@ -120,12 +120,23 @@ export class LayoutPlanner {
 		return this.helper.call('POST', '/layout/server-keys', body, 190_000);
 	}
 
+	/** An environment's place in Infisical from the name list (docker/infisical/variable-names.json), or null. */
+	async infisicalPlace(environment: string): Promise<InfisicalPlace | null> {
+		return (await this.loaded()).infisicalPlace(environment);
+	}
+
 	/** Writes a layout server's names into its environment's /servers/<server>; never answers a value. */
 	async saveNames(environment: string, server: string, names: Record<string, string>): Promise<void> {
 		if (!this.identity.available()) {
 			await this.helper.call('POST', '/layout/server-names', { environment, server, names });
 			return;
 		}
+		// Infisical's Free plan lets the console's identity read only (owner, 7 Dec 2026): /servers is written on the Mac.
+		if (!this.identity.writesServers())
+			throw new HelperError(
+				"On the Mac only: the console on its server may only read Infisical, so a server's names are saved from the console on the Mac.",
+				409,
+			);
 		const place = (await this.loaded()).infisicalPlace(environment);
 		if (!place) throw new HelperError(`The name list names no Infisical project for ${environment}.`, 409);
 		for (const [name, value] of Object.entries(names))

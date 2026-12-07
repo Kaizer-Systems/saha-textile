@@ -215,25 +215,61 @@ describe('Fleet’s routes on this Mac (brief D2.2–D2.4)', () => {
 });
 
 describe('acknowledging and snoozing an alert (brief D2.6)', () => {
-	it('acknowledges and snoozes by number, records both, and refuses a bad number', () => {
+	it('acknowledges and snoozes by number, records only what changed, names no check, and refuses a bad number', () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-07T10:00:00.000Z'));
+		const now = Date.now();
 		const { c, store } = make();
 		const alerts = (c as unknown as { alerts: Record<string, ReturnType<typeof vi.fn>> }).alerts;
-		alerts['acknowledge'] = vi.fn(() => ({ id: 4, title: 'Disk' }));
-		alerts['snooze'] = vi.fn(() => ({ id: 4, title: 'Disk' }));
-		expect(c.acknowledge('4')).toEqual({ id: 4, title: 'Disk' });
+		// Acknowledged by this press (its moment is now), or already before (an earlier moment).
+		let acknowledgedAt = new Date(now).toISOString();
+		alerts['acknowledge'] = vi.fn(() => ({ id: 4, title: 'Disk', acknowledgedAt }));
+		alerts['snooze'] = vi.fn((_id: number, minutes: number) => ({
+			id: 4,
+			title: 'Disk',
+			snoozedUntil: minutes === 60 ? null : new Date(now + minutes * 60_000).toISOString(),
+		}));
+		const session = { headers: { 'x-console-session': 's' } } as never;
+		const lock = (c as unknown as { lock: Record<string, ReturnType<typeof vi.fn>> }).lock;
+		// A session on no device: acknowledged, but no device to name.
+		lock['deviceOf'] = vi.fn(() => null);
+		expect(c.acknowledge('4', session)).toMatchObject({ id: 4, title: 'Disk' });
+		expect(alerts['acknowledge']?.mock.calls[0]?.[2]).toBeNull();
+		// A device the console has no devices store for (tests), then one it knows: its name, and no check, since
+		// Acknowledge runs none (before 7 Dec's fix it was recorded as the device's "Face ID").
+		lock['deviceOf'] = vi.fn(() => 'dev-1');
+		c.acknowledge('4', session);
+		expect(alerts['acknowledge']?.mock.calls[1]?.[2]).toBeNull();
+		const devices = {
+			get: vi.fn((id: string) => (id === 'dev-1' ? { id, name: 'iPhone', proof: 'Face ID' } : null)),
+		};
+		(c as unknown as { devices: unknown }).devices = devices;
+		c.acknowledge('4', session);
+		expect(alerts['acknowledge']?.mock.calls[2]?.[2]).toEqual({
+			device: { id: 'dev-1', name: 'iPhone' },
+			method: null,
+		});
+		lock['deviceOf'] = vi.fn(() => 'gone');
+		// Pressed again on an alert acknowledged earlier: nothing changes, nothing is recorded.
+		acknowledgedAt = '2026-12-07T09:00:00.000Z';
+		c.acknowledge('4', session);
+		expect(alerts['acknowledge']?.mock.calls[3]?.[2]).toBeNull();
 		c.snooze('4', { minutes: 120 });
+		// An alert that has ended cannot be snoozed: not recorded.
 		c.snooze('4', undefined);
 		expect(alerts['snooze']?.mock.calls).toEqual([
-			[4, 120],
-			[4, 60],
+			[4, 120, now],
+			[4, 60, now],
 		]);
 		expect(store.audit.mock.calls.map((x) => x[1])).toEqual([
 			'alert-acknowledged',
-			'alert-snoozed',
+			'alert-acknowledged',
+			'alert-acknowledged',
 			'alert-snoozed',
 		]);
-		expect(() => c.acknowledge('x')).toThrow('No such alert.');
+		expect(() => c.acknowledge('x', session)).toThrow('No such alert.');
 		expect(() => c.snooze('0', {})).toThrow('No such alert.');
 		expect(() => c.snooze('4', { minutes: 5 })).toThrow();
+		vi.useRealTimers();
 	});
 });

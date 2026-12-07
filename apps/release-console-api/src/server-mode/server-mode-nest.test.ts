@@ -121,6 +121,7 @@ describe('the server-only parts in a Nest app', () => {
 				mode: 'server',
 				helper: false,
 				infisical: true,
+				infisicalWrites: false,
 				access: true,
 				fleetFromServer: false,
 			});

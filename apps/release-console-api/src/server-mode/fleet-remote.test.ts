@@ -52,7 +52,7 @@ describe('Fleet read from the server console', () => {
 			redirect: 'manual',
 		});
 		expect(fetch.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
-		expect(FLEET_REMOTE_PATHS).toHaveLength(3);
+		expect(FLEET_REMOTE_PATHS).toHaveLength(4);
 	});
 
 	it('refuses any other address, so the token never changes anything there', async () => {

@@ -49,17 +49,18 @@ function events(frames: AgentFrame[] | null) {
 	const store = new ConsoleStore();
 	vi.spyOn(store, 'read').mockReturnValue({ projects: [PROJECT] } as never);
 	const sent: PushMessage[] = [];
-	const push = { broadcast: vi.fn(async (m: PushMessage) => (sent.push(m), 1)) };
+	const push = { broadcast: vi.fn(async (m: PushMessage) => (sent.push(m), 1)), onEventAct: vi.fn() };
 	const agents = frames === null ? undefined : ({ frames: () => frames } as unknown as AgentRegistry);
+	const devices = new DevicesStore(store);
 	const e = new PushEvents(
 		store,
 		{} as ProjectsService,
 		push as unknown as PushService,
-		new DevicesStore(store),
+		devices,
 		{ view: vi.fn() } as unknown as LayoutsService,
 		agents,
 	);
-	return { e, sent };
+	return { e, sent, devices };
 }
 
 afterEach(() => {
@@ -83,17 +84,24 @@ describe('a failed nightly backup, from the agents', () => {
 			frame('production', 'db-3', { lastAt: iso(NOW - 3 * HOUR), failedAt: null, reason: null }),
 			frame('production', 'db-4', { lastAt: null, failedAt: iso(NOW - 25 * HOUR), reason: 'old' }),
 		];
-		const { e, sent } = events(frames);
+		const { e, sent, devices } = events(frames);
+		// Lock screens use generic words until names are turned on (D5, Q4 A).
 		await e.tick(NOW);
 		expect(sent.map((m) => [m.title, m.body, m.url, m.level])).toEqual([
-			[
-				'Production · critical',
-				'The nightly backup on db-1 failed: FAILED: Spaces refused',
-				'/p/saha-textile/r/shop/fleet',
-				'critical',
-			],
-			['Staging · critical', 'The nightly backup on db-2 failed.', '/', 'critical'],
+			['Production · critical', 'A server’s nightly backup failed.', '/p/saha-textile/r/shop/fleet', 'critical'],
+			['Staging · critical', 'A server’s nightly backup failed.', '/', 'critical'],
 		]);
+		// Before 7 Dec's fix the tag (and so the unencrypted Topic) named the server even with names off.
+		expect(sent.every((m) => !m.tag.includes('db-1') && !m.tag.includes('db-2') && m.tag.length <= 32)).toBe(true);
+		// With names on, the server and its line of why.
+		e['db']().prepare('UPDATE push_events SET sent = 0').run();
+		devices.setShowNames(true);
+		await e.flush(NOW);
+		expect(sent.slice(2).map((m) => m.body)).toEqual([
+			'The nightly backup on db-1 failed: FAILED: Spaces refused',
+			'The nightly backup on db-2 failed.',
+		]);
+		sent.splice(2);
 		// The agent keeps sending the same failure until a backup works: it is pushed once.
 		await e.tick(NOW + 60_000);
 		expect(sent).toHaveLength(2);

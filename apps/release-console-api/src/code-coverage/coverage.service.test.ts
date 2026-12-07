@@ -5,7 +5,7 @@ import type { ProjectsService } from '../projects/projects.service.js';
 import type { VendorReadsService } from '../projects/vendor-reads.service.js';
 import { HelperError } from '../runner/runner-client.js';
 import type { CoverageHttp } from './coverage-github.js';
-import { CoverageService, assemble } from './coverage.service.js';
+import { CoverageService, SMALL_HEAP_BYTES, assemble, keepFor } from './coverage.service.js';
 
 const REPO = 'Kaizer-Systems/saha-textile';
 const ROOT = '/home/runner/work/saha-textile/saha-textile';
@@ -257,6 +257,8 @@ describe('one run as a tree', () => {
 		expect(a.state).toBe('ok');
 		if (a.state !== 'ok') return;
 		expect(a.data.tree).toMatchObject({ n: 'saha-textile', c: [1, 2, 0, 0, 0, 0, 1, 2] });
+		// The run's floor, for R2's "FLOOR · OWN FILES 100" pill.
+		expect(a.data.floor).toBe(10);
 		expect(a.data.tree.k?.map((k) => k.n)).toEqual(['apps', 'README.md']);
 		expect(a.data.workspaces).toEqual([
 			{ name: 'admin', dir: 'apps/admin', passed: false, failed: 1, measuredAt: '2026-11-24T01:59:00Z' },
@@ -306,6 +308,37 @@ describe('one run as a tree', () => {
 			message: 'GitHub could not show this run’s reports (status 500).',
 		});
 		expect((await service.tree('p', 'r', 'ci', '11')).state).toBe('ok');
+	});
+
+	it('on a small heap keeps one run and reads one at a time (the $6 server, brief Q5)', async () => {
+		expect(keepFor(384 * 1024 ** 2)).toBe(1);
+		expect(keepFor(SMALL_HEAP_BYTES)).toBe(3);
+		expect(keepFor(768 * 1024 ** 2)).toBe(3);
+		const { service, http } = stand();
+		service.keep = 1;
+		// Two runs asked at once: the second is read only once the first is done.
+		let open = 0;
+		let most = 0;
+		const read = vi.mocked(http.bytes).getMockImplementation() as typeof http.bytes;
+		vi.mocked(http.bytes).mockImplementation(async (...args) => {
+			open++;
+			most = Math.max(most, open);
+			await new Promise((r) => setTimeout(r, 5));
+			open--;
+			return read(...args);
+		});
+		const [a, b] = await Promise.all([service.tree('p', 'r', 'ci', '7'), service.tree('p', 'r', 'ci', '8')]);
+		expect([a.state, b.state]).toEqual(['ok', 'ok']);
+		expect(most).toBe(1);
+		// Only the last stays read.
+		await service.tree('p', 'r', 'ci', '8');
+		expect(http.bytes).toHaveBeenCalledTimes(2);
+		await service.tree('p', 'r', 'ci', '7');
+		expect(http.bytes).toHaveBeenCalledTimes(3);
+		// A failed read does not hold up the next.
+		vi.mocked(http.bytes).mockResolvedValueOnce({ status: 500, body: null });
+		expect((await service.tree('p', 'r', 'ci', '9')).state).toBe('error');
+		expect((await service.tree('p', 'r', 'ci', '8')).state).toBe('ok');
 	});
 
 	it('says why a run cannot be read', async () => {

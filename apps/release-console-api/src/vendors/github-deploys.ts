@@ -4,12 +4,15 @@ import {
 	DEPLOY_WORKFLOW,
 	type DeployJob,
 	type DeployRun,
+	type DeployWave,
 	RELEASE_TAG,
 	type ReleaseTag,
 	SERVER_TARGETS,
 	type ServerDeployView,
 	type ServerTarget,
 	deployFailureOf,
+	deployWavesFromSteps,
+	deployWavesOf,
 	releaseTagTime,
 } from '@saha-textile/release-console-contracts';
 
@@ -33,7 +36,8 @@ async function jobLog(url: string, key: string): Promise<string | null> {
 	}).catch(() => null);
 	return res?.ok ? res.text() : null;
 }
-const live: GithubHttp = { get: getJson, send: sendJson, log: jobLog };
+/** GitHub itself (github-restarts.ts follows restarts with it too). */
+export const live: GithubHttp = { get: getJson, send: sendJson, log: jobLog };
 
 const nul = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const step = (s: unknown) => {
@@ -110,6 +114,33 @@ async function tagsOf(http: GithubHttp, repository: string, target: ServerTarget
 		.slice(0, 30);
 }
 
+/** A finished attempt's waves, by run id and attempt ("Re-run failed jobs" keeps the id, so each attempt is its own). */
+const WAVES = new Map<string, DeployWave[]>();
+const WAVES_KEPT = 20;
+
+/**
+ * A layout deploy's waves (Servers Anywhere brief A7, phone P9). While the deploy job ("Deploy to …") runs: live, from
+ * its steps, one per wave (deploy.yml). Once it has ended: each server's too, from deploy-layout.sh's markers in its
+ * log, which GitHub gives only then. None for one server.
+ */
+async function wavesOf(http: GithubHttp, base: string, run: DeployRun, key: string): Promise<DeployWave[]> {
+	const attempt = `${run.id}:${run.attempt}`;
+	const known = WAVES.get(attempt);
+	if (known) return known;
+	const job = run.jobs.find((j) => j.name.startsWith('Deploy to'));
+	if (job?.status !== 'completed') return deployWavesFromSteps(job);
+	const raw = arr(rec((await http.get(`${base}/actions/runs/${run.id}/jobs?per_page=100`, key, GH)).body)['jobs'])
+		.map(rec)
+		.find((j) => str(j['name']).startsWith('Deploy to'));
+	const text = raw ? await http.log(`${base}/actions/jobs/${num(raw['id'])}/logs`, key) : null;
+	if (text === null) return deployWavesFromSteps(job);
+	// The job has ended: a server that started and never ended (a cancel, a killed step) is not under way any more.
+	const waves = deployWavesOf(text.split('\n'), true);
+	WAVES.set(attempt, waves);
+	if (WAVES.size > WAVES_KEPT) WAVES.delete(WAVES.keys().next().value as string);
+	return waves;
+}
+
 /**
  * Everything Ship › Live deploy shows for a server environment: whether its GitHub environment is
  * set up for deploy.yml, the newest run with its jobs and steps, and the runs before it.
@@ -144,6 +175,7 @@ export async function serverDeployView(
 		status: str(r['status']),
 		conclusion: nul(r['conclusion']),
 		createdAt: str(r['created_at']),
+		attempt: num(r['run_attempt']) || 1,
 	});
 	let run: DeployRun | null = null;
 	const newest = runs[0];
@@ -168,6 +200,7 @@ export async function serverDeployView(
 		const text = raw ? await http.log(`${base}/actions/jobs/${num(raw['id'])}/logs`, key) : null;
 		failure = text ? deployFailureOf(text.split('\n').slice(-600)) : null;
 	}
+	const waves = run ? await wavesOf(http, base, run, key) : [];
 	return {
 		environment,
 		target,
@@ -181,6 +214,7 @@ export async function serverDeployView(
 		run,
 		recent: runs.slice(1).map(summary),
 		failure,
+		waves,
 		tags,
 	};
 }

@@ -181,6 +181,7 @@ describe('Create droplet › one of a layout’s servers', () => {
 		const started = await go(jobs);
 		expect(started.steps.map((s) => s.key)).toEqual(LAYOUT_STEPS.map(([k]) => k));
 		expect(started.name).toBe('saha-textile-production-db-1');
+		expect(started.layoutServer).toBe('db-1');
 		expect(started.monthly).toBe(28);
 		const job = await done(jobs, started.id);
 		expect(job.error).toBeNull();
@@ -189,6 +190,7 @@ describe('Create droplet › one of a layout’s servers', () => {
 			['tunnel', 'done'],
 			['ssh-host', 'done'],
 			['access', 'done'],
+			['agent-access', 'skipped'],
 			['first-boot', 'done'],
 			['volume', 'done'],
 			['droplet', 'done'],
@@ -264,6 +266,12 @@ describe('Create droplet › one of a layout’s servers', () => {
 			'10.104.0.7 saved as PRIVATE_IP in /servers/db-1: the deploy reaches it inside the VPC',
 		);
 		expect(job.sshHost).toBe('ssh-production-db-1.example.com');
+		expect(job.left).toEqual([
+			{
+				text: "Run the layout's deploy on Ship › Live: db-1's parts, its Cloud Firewall and its public names come with it.",
+				blocking: false,
+			},
+		]);
 		expect(audit).toHaveBeenLastCalledWith(
 			'saha-textile',
 			'droplet-created',
@@ -294,6 +302,11 @@ describe('Create droplet › one of a layout’s servers', () => {
 			"ssh-production-db-1.example.com: no production deploy token yet (Finish setup on production's server makes it) and 2 people on the list · sign-in by email code added",
 		);
 		expect(calls.apps[0]).toMatchObject({ tokenId: null, observerTokenId: null });
+		expect(job.left.map((x) => [x.blocking, x.text.slice(0, 40)])).toEqual([
+			[true, 'No production deploy token was found, so'],
+			[false, "Run the layout's deploy on Ship › Live: "],
+		]);
+		expect(job.left[0]?.text).toContain("until db-1's Access application has it");
 		expect(detail(job, 'volume')).toBe('the layout gives this server no volume');
 		expect(calls.created[0]?.['volumes']).toBeUndefined();
 		expect(detail(job, 'project')).toBe('the account default');

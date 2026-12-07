@@ -127,16 +127,29 @@ export function toProject(v: unknown): DoProject {
 	return { id: str(r['id']), name: str(r['name']), isDefault: r['is_default'] === true };
 }
 
-function refuse(status: number): never {
+/**
+ * DigitalOcean's 403 is its own refusal, in its own words: with a full-access key it refuses some reads for the whole
+ * account (seen 7 Dec 2026: volumes refused, every other list read, while the organisation's balance was overdue), so
+ * the words never blame the key (owner, 7 Dec 2026).
+ */
+export const ACCOUNT_REFUSAL =
+	'DigitalOcean refuses some reads for the whole account, for example while a balance is overdue (Billing in DigitalOcean); the key is not the cause when its other reads work.';
+
+function refuse(status: number, body: unknown = null): never {
 	if (status === 401)
 		throw new VendorError('DigitalOcean refused the key (401). Check it on the Connections screen.', 401);
-	if (status === 403) throw new VendorError('The DigitalOcean key lacks the scope for this read (403).', 403);
+	const said = str(rec(body)['message']);
+	if (status === 403)
+		throw new VendorError(
+			`DigitalOcean refused this read for the account (403${said ? `: ${said}` : ''}). ${ACCOUNT_REFUSAL}`,
+			403,
+		);
 	throw new VendorError(`DigitalOcean answered ${status}.`, status);
 }
 
 async function read(path: string, key: string): Promise<unknown> {
 	const a = await getJson(`${API}${path}`, key);
-	if (a.status >= 400) refuse(a.status);
+	if (a.status >= 400) refuse(a.status, a.body);
 	return a.body;
 }
 
@@ -146,13 +159,28 @@ export async function readAll(path: string, field: string, key: string, maxPages
 	let url: string | null = `${API}${path}${path.includes('?') ? '&' : '?'}per_page=200`;
 	for (let page = 0; url && page < maxPages; page++) {
 		const a = await getJson(url, key);
-		if (a.status >= 400) refuse(a.status);
+		if (a.status >= 400) refuse(a.status, a.body);
 		const body = rec(a.body);
 		out.push(...arr(body[field]));
 		const next = str(rec(rec(body['links'])['pages'])['next']);
 		url = next.startsWith(`${API}/`) ? next : null;
 	}
 	return out;
+}
+
+/** The create steps' words for lists that stay empty: the account's refusal, then any list that did not answer. */
+export function whyMissing(missing: string[], refused: string[], answered: number): string | null {
+	if (missing.length === 0) return null;
+	const other = missing.filter((m) => !refused.includes(m));
+	const words: string[] = [];
+	if (refused.length)
+		words.push(
+			answered > 0
+				? `DigitalOcean refused to list ${refused.join(', ')} for this account, while the key read the rest, so the key itself is working. DigitalOcean refuses reads like these for the whole account, for example while a balance is overdue (Billing in DigitalOcean).`
+				: `DigitalOcean refused to list ${refused.join(', ')}.`,
+		);
+	if (other.length) words.push(`DigitalOcean did not answer for ${other.join(', ')}.`);
+	return `${words.join(' ')} Those choices stay empty until it does.`;
 }
 
 export const digitalOceanAdapter: CloudAdapter = {
@@ -171,17 +199,23 @@ export const digitalOceanAdapter: CloudAdapter = {
 		};
 	},
 	/**
-	 * Everything the create steps choose from. A list the key may not read is named in `missing`
-	 * so its step can say so; a refused key (401) still fails the whole read.
+	 * Everything the create steps choose from. A list DigitalOcean refuses or does not answer is named in `missing`, and
+	 * `missingWhy` says why in words: refused (403) while other lists read is the account, not the key. A refused key
+	 * (401) still fails the whole read.
 	 */
 	async catalog(key) {
 		const missing: string[] = [];
+		const refused: string[] = [];
+		let answered = 0;
 		const soft = async <T>(name: string, work: Promise<T[]>): Promise<T[]> => {
 			try {
-				return await work;
+				const got = await work;
+				answered++;
+				return got;
 			} catch (err) {
 				if (err instanceof VendorError && err.status === 401) throw err;
 				missing.push(name);
+				if (err instanceof VendorError && err.status === 403) refused.push(name);
 				return [];
 			}
 		};
@@ -241,6 +275,16 @@ export const digitalOceanAdapter: CloudAdapter = {
 			)
 		).flat();
 		const images = [...os, ...apps, ...own, ...backups].filter((i) => i.id > 0);
-		return { regions, sizes, images, sshKeys, vpcs, projects, volumes, missing };
+		return {
+			regions,
+			sizes,
+			images,
+			sshKeys,
+			vpcs,
+			projects,
+			volumes,
+			missing,
+			missingWhy: whyMissing(missing, refused, answered),
+		};
 	},
 };

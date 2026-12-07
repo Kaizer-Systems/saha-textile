@@ -215,8 +215,15 @@ describe('DigitalOcean writes', () => {
 	it('words each refusal, and refuses a droplet answer without an id', async () => {
 		vendor([['GET /account/keys', 401, {}]]);
 		await expect(doWrites.publicKey('k', 1)).rejects.toThrow('refused the key (401)');
+		// DigitalOcean's own refusal of the account, never "the key needs that permission" (owner, 7 Dec 2026).
 		vendor([['GET /account/keys', 403, {}]]);
-		await expect(doWrites.publicKey('k', 1)).rejects.toThrow('needs write scope');
+		await expect(doWrites.publicKey('k', 1)).rejects.toThrow(
+			'DigitalOcean refused this for the account (403). With the full-access key that is DigitalOcean refusing the account itself, for example while a balance is overdue',
+		);
+		vendor([['GET /account/keys', 403, { message: 'You are not allowed to perform this operation.' }]]);
+		await expect(doWrites.publicKey('k', 1)).rejects.toThrow(
+			'refused this for the account (403: You are not allowed to perform this operation.)',
+		);
 		vendor([['GET /account/keys', 422, { message: 'Bad id' }]]);
 		await expect(doWrites.publicKey('k', 1)).rejects.toThrow('DigitalOcean answered 422: Bad id.');
 		vendor([['GET /account/keys', 500, {}]]);

@@ -22,6 +22,7 @@ import type {
 	Tone,
 } from '@saha-textile/release-console-contracts';
 
+import { ACCOUNT_REFUSAL } from '../vendors/digitalocean.adapter.js';
 import { VendorError, getJson, sendJson } from '../vendors/http.js';
 
 /** What every product tab and form gets: the keys, the repository, and the product it is about. */
@@ -133,6 +134,9 @@ function vendorMessage(vendor: string, url: string, status: number, body: unknow
 	const path = url.replace(/^https:\/\/[^/]+/, '').split('?')[0] as string;
 	if (status === 403 || status === 401) {
 		const hint = vendor === 'Cloudflare' ? CF_HINTS.find(([re]) => re.test(path))?.[1] : undefined;
+		// DigitalOcean's 403 is its own refusal of the account (an overdue balance), never the key's (owner, 7 Dec 2026).
+		if (vendor === 'DigitalOcean' && status === 403)
+			return `DigitalOcean refused ${path} for the account (403${said ? `: ${said}` : ''}). ${ACCOUNT_REFUSAL}`;
 		return `${vendor} refused ${path} with this key (${status})${said ? `: ${said}` : ''}. ${hint ? `Add the permission ${hint} to the console’s Cloudflare token.` : 'The key needs that permission.'}`;
 	}
 	return `${vendor} answered ${status} to ${path}${said ? `: ${said}` : ''}.`;

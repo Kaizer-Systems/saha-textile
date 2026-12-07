@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PushController } from './push.controller.js';
-import { ACT_HOURS, PushService, TICK_MS } from './push.service.js';
+import { ACT_HOURS, PushService, TICK_MS, topicOf } from './push.service.js';
 import { makeVapidKeys } from './web-push.js';
 import { DevicesStore } from '../devices/devices-store.js';
 import { LockService } from '../lock/lock.service.js';
@@ -65,7 +65,9 @@ function setUp(keys: Record<string, string> | null = KEYS) {
 	const devices = new DevicesStore(store);
 	const alerts = new LocalAlerts(store);
 	const keySource = { get: vi.fn((name: string) => keys?.[name] ?? null) };
-	const push = new PushService(store, devices, keySource as unknown as KeySourceService, alerts);
+	// The page's own count for the app icon (AttentionService.total): seven things need the owner here.
+	const attention = { total: vi.fn(async () => 7) };
+	const push = new PushService(store, devices, keySource as unknown as KeySourceService, alerts, attention);
 	const sent: { url: string; init: RequestInit }[] = [];
 	let status = 201;
 	vi.stubGlobal(
@@ -138,6 +140,7 @@ function setUp(keys: Record<string, string> | null = KEYS) {
 		store,
 		devices,
 		alerts,
+		attention,
 		push,
 		sent,
 		said,
@@ -172,10 +175,12 @@ describe('pushing alerts (D5)', () => {
 				body: 'A container is near its memory limit.',
 				actions: ['acknowledge', 'open', 'snooze'],
 				url: '/',
-				badge: 1,
-				headers: expect.objectContaining({ Topic: `alert-${id}`, Urgency: 'normal', TTL: '86400' }),
+				badge: 7,
+				headers: expect.objectContaining({ Topic: topicOf(`alert-${id}`), Urgency: 'normal', TTL: '86400' }),
 			}),
 		]);
+		// The Topic goes to the push service unencrypted: a hash, 32 base64url characters at most (RFC 8030).
+		expect(t.said()[0]?.headers['Topic']).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
 	});
 
 	it('replaces the notification when a repeat changes it, and clears it everywhere when it ends', async () => {
@@ -255,7 +260,7 @@ describe('pushing alerts (D5)', () => {
 		await t.push.tick(NOON);
 		expect(t.sent).toEqual([]);
 		await t.push.tick(NOON + 61 * 60_000);
-		expect(t.said().map((m) => [m.tag, m.badge])).toEqual([[`alert-${snoozed}`, 2]]);
+		expect(t.said().map((m) => [m.tag, m.badge])).toEqual([[`alert-${snoozed}`, 7]]);
 	});
 
 	it('drops an address its push service says is gone, and tries again after a failure', async () => {
@@ -354,6 +359,77 @@ describe('one-off pushes', () => {
 		expect(await setUp(null).push.broadcast(message('info'))).toBe(0);
 	});
 
+	it('carries the page’s own icon count on every push, so a deploy’s or a test’s push never changes the icon', async () => {
+		const t = setUp();
+		const a = t.addPhone();
+		const b = t.addPhone();
+		// Before 7 Dec's fix pushes counted open alerts only: with none open but 3 things needing the owner, a deploy's
+		// push set the icon to 0 while the page showed 3.
+		t.attention.total.mockResolvedValue(3);
+		await t.push.broadcast({
+			v: 1,
+			kind: 'show',
+			tag: 'event-deploy',
+			title: 'Production · info',
+			body: 'A deploy finished.',
+			level: 'info',
+			url: '/',
+			actions: ['open'],
+			token: null,
+			badge: 0,
+			quiet: false,
+		});
+		await t.push.test();
+		await t.push.deviceAdded(a);
+		expect(t.said().map((m) => m.badge)).toEqual([3, 3, 3, 3, 3]);
+		expect(await t.push.badge()).toBe(3);
+		// A push with buttons: each device its own token for that one push.
+		await t.push.broadcast(
+			{
+				v: 1,
+				kind: 'show',
+				tag: 'event-down',
+				title: 'Production · critical',
+				body: 'A server is not answering health checks.',
+				level: 'critical',
+				url: '/',
+				actions: ['acknowledge', 'open', 'snooze'],
+				token: null,
+				badge: 0,
+				quiet: false,
+			},
+			'down-shop-production',
+		);
+		const tokens = t
+			.said()
+			.slice(-2)
+			.map((m) => m.token);
+		expect(new Set(tokens).size).toBe(2);
+		expect(tokens.every((x) => x?.startsWith('e'))).toBe(true);
+		expect(
+			t.push.act(tokens.find((x, i) => t.said().slice(-2)[i]?.to === b.id) as string, 'acknowledge'),
+		).toBeNull();
+		// The count is read only when a push really goes out.
+		const nothing = setUp();
+		nothing.addPhone();
+		await nothing.push.tick(NOON);
+		expect(nothing.attention.total).not.toHaveBeenCalled();
+	});
+
+	it('records each delivery and its clearing for the alert’s timeline (D2.6)', async () => {
+		const t = setUp();
+		t.addPhone();
+		t.addPhone();
+		const id = t.raise();
+		await t.push.tick(NOON);
+		t.store.db().prepare('UPDATE alerts SET resolved_at = ? WHERE id = ?').run(new Date(NOON).toISOString(), id);
+		await t.push.tick(NOON + 10_000);
+		expect(t.alerts.view().recent[0]?.deliveries?.map((d) => [d.device, d.sentAt, d.clearedAt])).toEqual([
+			['Phone 1', new Date(NOON).toISOString(), new Date(NOON + 10_000).toISOString()],
+			['Phone 2', new Date(NOON).toISOString(), new Date(NOON + 10_000).toISOString()],
+		]);
+	});
+
 	it('tells every other device that a device was added; none without a key pair', async () => {
 		const t = setUp();
 		const a = t.addPhone();
@@ -373,18 +449,48 @@ describe('a notification’s buttons (P14)', () => {
 		const phone = t.addPhone();
 		const id = t.raise();
 		const token = t.push.actToken(id, phone.id, NOON);
-		expect(t.push.act(token, 'acknowledge', NOON).acknowledgedAt).not.toBeNull();
+		expect(t.push.act(token, 'acknowledge', NOON)?.acknowledgedAt).not.toBeNull();
 		expect(t.devices.get(phone.id)).toMatchObject({ lastWhat: `acknowledged A-${id}` });
 		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'alert-acknowledged' });
+		// The timeline names the device it was acknowledged on, and how (D2.6).
+		expect(t.alerts.view().firing.find((a) => a.id === id)?.deliveries).toEqual([
+			{
+				device: 'Phone 1',
+				sentAt: null,
+				clearedAt: null,
+				acknowledgedAt: new Date(NOON).toISOString(),
+				method: 'notification',
+			},
+		]);
 		const other = t.raise();
-		expect(t.push.act(t.push.actToken(other, phone.id, NOON), 'snooze', NOON).snoozedUntil).toBe(
+		expect(t.push.act(t.push.actToken(other, phone.id, NOON), 'snooze', NOON)?.snoozedUntil).toBe(
 			new Date(NOON + 3_600_000).toISOString(),
 		);
 		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'alert-snoozed' });
+		// Pressed again, or on an alert that has ended: nothing changes, nothing more is recorded.
+		const lines = t.store.auditEntries(null).length;
+		t.push.act(token, 'acknowledge', NOON + 1000);
+		t.store.db().prepare('UPDATE alerts SET resolved_at = ? WHERE id = ?').run(new Date(NOON).toISOString(), other);
+		t.push.act(t.push.actToken(other, phone.id, NOON), 'snooze', NOON + 2000);
+		expect(t.store.auditEntries(null)).toHaveLength(lines);
 		expect(() => t.push.act(token, 'acknowledge', NOON + (ACT_HOURS * 3600 + 1) * 1000)).toThrow(/expired/);
 		expect(() => t.push.act(`${token}x`, 'acknowledge', NOON)).toThrow(/expired/);
 		expect(() => t.push.act('1.2.3', 'acknowledge', NOON)).toThrow(/expired/);
 		expect(() => t.push.act(t.push.actToken(id, 'gone-device-id-xyz', NOON), 'snooze', NOON)).toThrow(/removed/);
+	});
+
+	it('hand a push that is not an alert to its keeper, with the device that pressed', () => {
+		const t = setUp();
+		const phone = t.addPhone();
+		const token = t.push.actToken('down-shop-production-2026-12-06T06:30', phone.id, NOON);
+		expect(token.startsWith('e')).toBe(true);
+		// No keeper yet: nothing to act on, but the press is still the device's last use.
+		expect(t.push.act(token, 'acknowledge', NOON)).toBeNull();
+		const kept: unknown[] = [];
+		t.push.onEventAct((event, action, device, now) => kept.push([event, action, device.name, now]));
+		expect(t.push.act(token, 'snooze', NOON)).toBeNull();
+		expect(kept).toEqual([['down-shop-production-2026-12-06T06:30', 'snooze', 'Phone 1', NOON]]);
+		expect(t.devices.get(phone.id)).toMatchObject({ lastWhat: 'snoozed 1 h a push' });
 	});
 });
 

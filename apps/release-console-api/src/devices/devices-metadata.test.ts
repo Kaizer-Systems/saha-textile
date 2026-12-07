@@ -31,6 +31,6 @@ describe('the devices’ and push’s metadata without what they are given', () 
 		expect(types(PushController)).toEqual([Object, Object, Object, Object]);
 		expect(types(DevicesService)).toEqual([Object, Object, Object, Object, Object]);
 		expect(types(DevicesStore)).toEqual([Object]);
-		expect(types(PushService)).toEqual([Object, Object, Object, Object]);
+		expect(types(PushService)).toEqual([Object, Object, Object, Object, Object]);
 	}, 20_000);
 });

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -124,10 +124,38 @@ describe('the console API’s own copy of a repository', () => {
 		await expect(copy.ready('o/r', 'test-key', [later], [])).resolves.toBe(dir);
 	});
 
-	it('names git’s own complaint when a clone fails', async () => {
+	it('names git’s own complaint when a clone fails, and leaves nothing half-made behind', async () => {
 		const broken = new RepoCopy(join(root, 'broken'), () => join(root, 'no-such-repository'));
 		await expect(broken.ready('o/x', 'test-key', [head], [])).rejects.toThrow(
 			/git clone failed: .*no-such-repository/,
 		);
+		expect(readdirSync(join(root, 'broken'))).toEqual([]);
+	});
+
+	it('clears the temporary folders a cut-off clone left in its own root, once, and nothing else there', async () => {
+		const swept = new RepoCopy(join(root, 'swept'), () => origin);
+		const left = join(root, 'swept', '.clone-Ab12Cd');
+		mkdirSync(join(left, 'objects'), { recursive: true });
+		writeFileSync(join(left, 'objects', 'pack'), 'half a repository');
+		mkdirSync(join(root, 'swept', '.clone-kept-by-someone'));
+		writeFileSync(join(root, 'swept', 'notes.txt'), 'not a clone');
+		await swept.ready('o/r', 'test-key', [head], refspecs(1, 'main'));
+		// Before 7 Dec's fix such a folder stayed for good, up to a repository's full size.
+		expect(readdirSync(join(root, 'swept')).sort()).toEqual(['.clone-kept-by-someone', 'notes.txt', 'o__r.git']);
+		mkdirSync(join(root, 'swept', '.clone-Zz99Yy'));
+		await swept.ready('o/x', 'test-key', [head], refspecs(1, 'main'));
+		expect(readdirSync(join(root, 'swept'))).toContain('.clone-Zz99Yy');
+	});
+
+	it('removes a half-made copy (no HEAD) and clones it again, renamed into place once whole', async () => {
+		const mended = new RepoCopy(join(root, 'mended'), () => origin);
+		const dir = mended.folder('o/r');
+		mkdirSync(join(dir, 'objects'), { recursive: true });
+		writeFileSync(join(dir, 'objects', 'partial'), 'cut off');
+		const ready = await mended.ready('o/r', 'test-key', [head], refspecs(1, 'main'));
+		expect(ready).toBe(dir);
+		expect(existsSync(join(dir, 'HEAD'))).toBe(true);
+		expect(existsSync(join(dir, 'objects', 'partial'))).toBe(false);
+		expect(readdirSync(join(root, 'mended'))).toEqual(['o__r.git']);
 	});
 });

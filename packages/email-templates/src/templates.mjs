@@ -1,5 +1,5 @@
-// The 25 Saha Textile email templates (22 from the message-templates document + 3 new: order_payment_link,
-// payment_receipt and order_extra_delivery). Each has: name (registered as <name>_v1), subject, preheader, group, the
+// The 28 Saha Textile email templates (22 from the message-templates document + 6 new: order_payment_link,
+// payment_receipt, order_extra_delivery and the gift card's three). Each has: name (registered as <name>_v1), subject, preheader, group, the
 // variables our server sends, the body, and sample values used only for the brief's previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C } from './layout.mjs';
 
@@ -610,6 +610,120 @@ export const TEMPLATES = [
 			button('{{product_url}}', 'See it') +
 			small('We only tell you once for each request.'),
 		sample: { product_name: 'Red Banarasi Katan Silk Saree', image: IMG(1), product_url: '#' },
+	},
+	// Gift cards (brief "What the recipient gets", approved 7 Dec 2026): the card, one big button that adds it (it signs a
+	// newcomer in with a code), the code as text too, three facts, and a note to keep the code private until it is added.
+	{
+		name: 'gift_card_received',
+		group: 'Shop',
+		isNew: true,
+		subject: '{{from_name}} sent you a Saha Textile gift card',
+		preheader: 'A {{amount}} gift card for anything on sahatextile.com.',
+		variables: {
+			recipient_name: 'who it is for',
+			from_name: 'who sent it',
+			has_message: 'true when the sender wrote a message',
+			message: 'the sender’s message',
+			amount: 'formatted ₹ amount',
+			card_image_url: 'the card put together (PNG, behind the card’s own link)',
+			add_url: 'the card’s own page: Add to my account',
+			code: 'the code, in four groups',
+			valid_until: 'its last usable day',
+		},
+		body:
+			h1('{{recipient_name}}, {{from_name}} sent you a gift card') +
+			'{{#if has_message}}' +
+			p('“{{message}}”', { color: C.muted }) +
+			'{{/if}}' +
+			`<img src="{{card_image_url}}" width="520" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:520px;height:auto;border-radius:16px;margin:8px 0 6px">` +
+			button('{{add_url}}', 'Add {{amount}} to my account') +
+			p(
+				'Or type the code at checkout: <b style="font-family:\'SFMono-Regular\', Menlo, Consolas, monospace;letter-spacing:1px">{{code}}</b>',
+				{ size: 14 },
+			) +
+			panel(
+				'✓ For anything on sahatextile.com &nbsp;&nbsp; ✓ Use it in parts &nbsp;&nbsp; ✓ Valid until <b>{{valid_until}}</b>',
+			) +
+			small(
+				'This code works once. Keep it private until you add it. New to Saha Textile? The button signs you in with a code sent to this email; no password needed.',
+			) +
+			small(`Can’t see the card? ${A('{{add_url}}', 'Open it in your browser')}.`),
+		sample: {
+			recipient_name: 'Riya',
+			from_name: 'Ananya',
+			has_message: true,
+			message: 'Shubho Bijoya! Pick the saree you have been eyeing all year. With love',
+			amount: '₹5,000',
+			card_image_url: IMG(1),
+			add_url: '#',
+			code: 'K9TM-4WQ2-HX7B-3PRS',
+			valid_until: '21 Oct 2027',
+		},
+	},
+	{
+		name: 'gift_card_to_give',
+		group: 'Shop',
+		isNew: true,
+		subject: 'Your Saha Textile gift card to give, {{amount}}',
+		preheader: 'Print it or forward it: the card and its code are inside.',
+		variables: {
+			recipient_name: 'who it is for (may be empty)',
+			amount: 'formatted ₹ amount',
+			card_image_url: 'the card put together (PNG, behind the card’s own link)',
+			pdf_url: 'the printable A5 card (PDF, behind the card’s own link)',
+			add_url: 'the card’s own page: Add to my account',
+			code: 'the code, in four groups',
+			valid_until: 'its last usable day',
+		},
+		body:
+			h1('Your gift card to give') +
+			p(
+				'Here is the {{amount}} card you bought, ready to print or forward. Whoever has the code can add it once.',
+			) +
+			`<img src="{{card_image_url}}" width="520" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:520px;height:auto;border-radius:16px;margin:8px 0 6px">` +
+			button('{{pdf_url}}', 'Print the card (PDF)') +
+			p(
+				'Code: <b style="font-family:\'SFMono-Regular\', Menlo, Consolas, monospace;letter-spacing:1px">{{code}}</b>',
+				{ size: 14 },
+			) +
+			panel(
+				'✓ For anything on sahatextile.com &nbsp;&nbsp; ✓ Use it in parts &nbsp;&nbsp; ✓ Valid until <b>{{valid_until}}</b>',
+			) +
+			small(
+				'Keep the code private until it is handed over. You can have the money back within 7 days, while nobody has added it.',
+			),
+		sample: {
+			recipient_name: 'Riya',
+			amount: '₹5,000',
+			card_image_url: IMG(1),
+			pdf_url: '#',
+			add_url: '#',
+			code: 'K9TM-4WQ2-HX7B-3PRS',
+			valid_until: '21 Oct 2027',
+		},
+	},
+	{
+		name: 'gift_card_reminder',
+		group: 'Shop',
+		isNew: true,
+		subject: '{{amount}} on your Saha Textile gift card ends on {{until}}',
+		preheader: 'Use it before it lapses: it pays at checkout first.',
+		variables: {
+			name: 'the holder’s name',
+			amount: 'formatted ₹ amount left on the lot',
+			last4: 'the card’s last four',
+			until: 'its last usable day',
+			days: '30 or 7',
+			account_url: 'Account › Gift cards and wallet',
+		},
+		body:
+			h1('Your gift card balance ends soon') +
+			p(
+				'Hello {{name}}, <b>{{amount}}</b> on your gift card ending {{last4}} can be used until <b>{{until}}</b>, {{days}} days from now.',
+			) +
+			p('It pays first at checkout; whatever is left after that day lapses.') +
+			button('{{account_url}}', 'See my gift cards'),
+		sample: { name: 'Priya', amount: '₹2,000', last4: '7Q4R', until: '10 Jan 2027', days: 30, account_url: '#' },
 	},
 	{
 		name: 'shop_event_announcement',

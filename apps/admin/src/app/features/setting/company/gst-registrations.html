@@ -218,6 +218,46 @@
 						<span class="input-group-text">%</span>
 					</div>
 				</div>
+				} @if (exportOn()) {
+				<!-- Decision 7: the LUT for exports, only while export is on. -->
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="gst_lut_arn"
+					>
+						{{ 'gst_lut_arn' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="gst_lut_arn"
+						maxlength="15"
+						autocomplete="off"
+						[class.is-invalid]="lutProblem() === 'arn'"
+						[ngModel]="current.lutArn"
+						(ngModelChange)="patch({ lutArn: $event })"
+					/>
+					@if (lutProblem() === 'arn') {
+					<div class="invalid-feedback d-block">{{ 'gst_lut_arn_problem' | transloco }}</div>
+					} @else {
+					<small class="help-text d-block">{{ 'gst_lut_help' | transloco }}</small>
+					}
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="gst_lut_till"
+					>
+						{{ 'gst_lut_valid_till' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="gst_lut_till"
+						type="date"
+						[class.is-invalid]="lutProblem() === 'till'"
+						[ngModel]="current.lutValidTill"
+						(ngModelChange)="patch({ lutValidTill: $event })"
+					/>
+				</div>
 				}
 			</div>
 			@if (checks(); as c) {
@@ -265,7 +305,7 @@
 					type="button"
 					class="btn btn-theme"
 					id="gst_save"
-					[disabled]="saving() || !!gstinCheck() || problems().length > 0"
+					[disabled]="saving() || !!gstinCheck() || problems().length > 0 || !!lutProblem()"
 					(click)="save()"
 				>
 					{{ 'save' | transloco }}

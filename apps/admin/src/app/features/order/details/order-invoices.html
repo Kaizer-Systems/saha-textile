@@ -56,6 +56,17 @@
 					}
 				</div>
 			</div>
+			} @if (invoice.export) {
+			<!-- Decision 7: only on an invoice made while export was on. -->
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				[id]="'inv_export_' + invoice.id"
+				(click)="openExport(invoice)"
+			>
+				<i class="ri-global-line"></i>
+				{{ 'inv_export' | transloco }}
+			</button>
 			}
 			<button
 				type="button"

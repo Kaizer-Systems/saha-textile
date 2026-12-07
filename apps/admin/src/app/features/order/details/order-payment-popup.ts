@@ -3,9 +3,11 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { rupeesCredited } from '@saha-textile/core-domain/shipping';
 import { firstValueFrom } from 'rxjs';
 
 import { booksWords } from '@core/accounts/books-refusal';
+import { currencyDisplayName } from '@core/fx/fx.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -14,10 +16,33 @@ import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-
 
 import { indiaToday } from './order-status-popup';
 
-import type { ManualPaymentMethod, Order, PaymentMethodChoice } from '@saha-textile/contracts';
+import type { ManualPaymentMethod, ManualPaymentWrite, Order, PaymentMethodChoice } from '@saha-textile/contracts';
 
 /** The kinds Record payment takes (cash is taken at the counter or by a business receipt). */
 export const RECORD_KINDS: readonly string[] = ['upi', 'bankTransfer', 'cashOnDelivery', 'card'];
+
+/**
+ * Decision 7: the currencies money from abroad comes in, the launch currencies PayPal takes (FX6), US dollars first.
+ * Each sets the sign on every foreign-money box; rupee boxes keep ₹. The brief draws US dollars as a plain $.
+ */
+export const ABROAD_CURRENCIES: Readonly<Record<string, string>> = {
+	USD: '$',
+	GBP: '£',
+	EUR: '€',
+	CAD: 'C$',
+	AUD: 'A$',
+	SGD: 'S$',
+	NZD: 'NZ$',
+};
+
+/** A typed amount with up to `places` decimals ("1,200.00", "84.6125"); null when it isn't one. */
+export function typedNumber(text: string, places: number): number | null {
+	const cleaned = text.replace(/[,\s]/g, '');
+	return new RegExp(`^\\d+(\\.\\d{1,${places}})?$`).test(cleaned) ? Number(cleaned) : null;
+}
+
+/** A foreign amount as the help line writes it: "1,200", "1,100.50". */
+const foreign = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 /**
  * Record payment (brief ck03–ck05, oo03–oo05, od08; concern K3): UPI, bank transfer or cash on
@@ -49,6 +74,69 @@ export class OrderPaymentPopup {
 	readonly today = indiaToday();
 	readonly methods: readonly ManualPaymentMethod[] = ['upi', 'bankTransfer', 'cashOnDelivery'];
 	readonly recordKinds = RECORD_KINDS;
+
+	/**
+	 * Money from abroad (locations and money brief §5, decision 7): a From abroad tab beside rupees, only while export
+	 * is on. The same payment record, receipt number and proof; it settles the amount due, the books putting any gap to
+	 * Exchange gain or loss.
+	 */
+	readonly exportOn = signal(false);
+	readonly tab = signal<'india' | 'abroad'>('india');
+	readonly currencies = Object.keys(ABROAD_CURRENCIES);
+	readonly currency = signal('USD');
+	readonly amountSent = signal('');
+	readonly bankRate = signal('');
+	readonly foreignCharges = signal('');
+	readonly ourCharges = signal('');
+	readonly firaNumber = signal('');
+	readonly firaDate = signal(indiaToday());
+	readonly bankReference = signal('');
+	readonly sign = computed(() => ABROAD_CURRENCIES[this.currency()] ?? this.currency());
+	/** "USD · US Dollar", in the admin's language. */
+	currencyLabel(code: string): string {
+		const t = (key: string) => this.transloco.translate(key);
+		return `${code} · ${currencyDisplayName(code, this.transloco.getActiveLang(), t)}`;
+	}
+	/** The bank's figures as typed; charges left empty are none. Null while one isn't a number. */
+	readonly figures = computed(() => {
+		const amountSent = typedNumber(this.amountSent(), 2);
+		const bankRate = typedNumber(this.bankRate(), 4);
+		const foreignCharges = this.foreignCharges().trim() ? typedNumber(this.foreignCharges(), 2) : 0;
+		const ourChargesINR = this.ourCharges().trim() ? typedNumber(this.ourCharges(), 2) : 0;
+		if (!amountSent || !bankRate || foreignCharges === null || ourChargesINR === null) return null;
+		return { amountSent, bankRate, foreignCharges, ourChargesINR };
+	});
+	/** Worked out as the bank does: (amount sent − foreign charges) × rate − our charge. */
+	readonly credited = computed(() => {
+		const figures = this.figures();
+		return figures ? rupeesCredited(figures) : null;
+	});
+	readonly creditedText = computed(() => {
+		const credited = this.credited();
+		return credited === null
+			? ''
+			: credited.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	});
+	/** "($1,200 − $15) × 84.6125 − ₹590." under Rupees credited. */
+	readonly creditedWorking = computed(() => {
+		const figures = this.figures();
+		if (!figures) return '';
+		const sign = this.sign();
+		return `(${sign}${foreign(figures.amountSent)} − ${sign}${foreign(figures.foreignCharges)}) × ${figures.bankRate} − ${rupees(figures.ourChargesINR)}.`;
+	});
+
+	canSaveAbroad(): boolean {
+		const credited = this.credited();
+		return (
+			!this.busy() &&
+			this.dueINR() > 0 &&
+			credited !== null &&
+			credited > 0 &&
+			!!this.firaNumber().trim() &&
+			!!this.firaDate() &&
+			!!this.bankReference().trim()
+		);
+	}
 
 	/**
 	 * Brief 26 revision 9 (F4) and revision 11 (K3): the shared picker lists the methods taken in Record payment where
@@ -98,8 +186,11 @@ export class OrderPaymentPopup {
 		};
 	});
 
-	async start(order: Order): Promise<void> {
+	async start(order: Order, exportOn = false): Promise<void> {
 		this.order.set(order);
+		this.exportOn.set(exportOn);
+		// An order priced in a currency money can come from abroad in opens on it.
+		if (order.currency in ABROAD_CURRENCIES) this.currency.set(order.currency);
 		try {
 			const prefill = await firstValueFrom(this.gateway.paymentPrefill(order.id));
 			this.dueINR.set(prefill.amountINR);
@@ -127,28 +218,56 @@ export class OrderPaymentPopup {
 	}
 
 	async save(): Promise<void> {
+		if (this.tab() === 'abroad') return this.saveAbroad();
 		const order = this.order();
 		const value = this.amountValue();
 		if (!order || value === null || !this.canSave()) return;
+		await this.send(order, {
+			method: this.method(),
+			amountINR: value,
+			reference: this.reference().trim(),
+			receivedOn: this.receivedOn(),
+			received: this.method() === 'bankTransfer' ? this.received() : true,
+			note: this.note().trim() || null,
+			proofMediaId: null,
+			collector: this.method() === 'cashOnDelivery' ? 'staff' : null,
+			collectedBy: this.method() === 'cashOnDelivery' ? this.collectedBy().trim() || null : null,
+			advance: this.overBalance() && this.advance(),
+			...this.pick(),
+			revision: order.revision,
+		});
+	}
+
+	/** From abroad: a bank transfer already in, settling what is due; the server works the rupees out again. */
+	private async saveAbroad(): Promise<void> {
+		const order = this.order();
+		const figures = this.figures();
+		if (!order || !figures || !this.canSaveAbroad()) return;
+		await this.send(order, {
+			method: 'bankTransfer',
+			amountINR: this.dueINR(),
+			reference: this.bankReference().trim(),
+			receivedOn: this.firaDate(),
+			received: true,
+			note: null,
+			proofMediaId: null,
+			collector: null,
+			collectedBy: null,
+			abroad: {
+				currency: this.currency(),
+				...figures,
+				firaNumber: this.firaNumber().trim(),
+				firaDate: this.firaDate(),
+			},
+			revision: order.revision,
+		});
+	}
+
+	private async send(order: Order, body: ManualPaymentWrite): Promise<void> {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			const saved = await firstValueFrom(
-				this.gateway.recordPayment(order.id, {
-					method: this.method(),
-					amountINR: value,
-					reference: this.reference().trim(),
-					receivedOn: this.receivedOn(),
-					received: this.method() === 'bankTransfer' ? this.received() : true,
-					note: this.note().trim() || null,
-					proofMediaId: null,
-					collector: this.method() === 'cashOnDelivery' ? 'staff' : null,
-					collectedBy: this.method() === 'cashOnDelivery' ? this.collectedBy().trim() || null : null,
-					advance: this.overBalance() && this.advance(),
-					...this.pick(),
-					revision: order.revision,
-				}),
-			);
+			const saved = await firstValueFrom(this.gateway.recordPayment(order.id, body));
 			this.modal.close(saved);
 		} catch (error) {
 			// A step the books refused says why in words (Postings and Convert brief AP2).

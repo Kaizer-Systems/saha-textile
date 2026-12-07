@@ -157,6 +157,14 @@ export class OrderStatusPopup {
 	readonly shipping = computed(
 		() => this.mode() === 'parcel' || (this.mode() === 'status' && this.chosen()?.to === 'shipped'),
 	);
+	/**
+	 * Decision 7 (locations and money brief §6): a parcel going abroad while export is on leaves with its shipping bill
+	 * and the port it left from (the Export block); never shown while export is off.
+	 */
+	readonly exporting = computed(() => this.shipping() && !!this.detail()?.exportShipment);
+	readonly billNumber = signal('');
+	readonly billDate = signal(indiaToday());
+	readonly portCode = signal('');
 	/** The pieces table: shipping a parcel, or cancelling pieces still at the shop (Q2). */
 	readonly choosingPieces = computed(() => this.shipping() || this.mode() === 'cancelPieces');
 	/** The cancel reason and note: cancelling the order, or pieces still at the shop. */
@@ -536,6 +544,14 @@ export class OrderStatusPopup {
 		return !!this.courierName().trim() && !!this.trackingNumber().trim();
 	}
 
+	/** The Export block, when shown: the shipping bill's number and date, and a six-character port code. */
+	private exportReady(): boolean {
+		return (
+			!this.exporting() ||
+			(!!this.billNumber().trim() && !!this.billDate() && /^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
+		);
+	}
+
 	canSave(): boolean {
 		if (this.busy()) return false;
 		if (this.mode() === 'parcel')
@@ -543,6 +559,7 @@ export class OrderStatusPopup {
 				this.courierReady() &&
 				!!this.shippedOn() &&
 				this.piecesReady() &&
+				this.exportReady() &&
 				(!this.unpaidExtra() || this.sendAnyway())
 			);
 		if (this.mode() === 'updateParcel')
@@ -550,7 +567,8 @@ export class OrderStatusPopup {
 		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
 		const chosen = this.chosen();
 		if (!chosen?.allowed) return false;
-		if (chosen.to === 'shipped') return this.courierReady() && !!this.shippedOn() && this.piecesReady();
+		if (chosen.to === 'shipped')
+			return this.courierReady() && !!this.shippedOn() && this.piecesReady() && this.exportReady();
 		if (chosen.to === 'delivered') return !!this.deliveredOn();
 		return this.refundReady();
 	}
@@ -566,6 +584,15 @@ export class OrderStatusPopup {
 			shippedOn: this.shippedOn(),
 			...(split || this.mode() === 'parcel' ? { pieces: this.pieces() } : {}),
 			extraDeliveryINR: split ? Math.max(0, Number(this.extraINR()) || 0) : 0,
+			...(this.exporting()
+				? {
+						export: {
+							shippingBillNumber: this.billNumber().trim(),
+							shippingBillDate: this.billDate(),
+							portCode: this.portCode().trim().toUpperCase(),
+						},
+					}
+				: {}),
 		};
 	}
 

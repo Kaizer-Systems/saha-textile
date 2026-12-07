@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, Injector, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -13,6 +13,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -29,6 +30,9 @@ interface Draft {
 	compositionRatePercent: number | null;
 	lastYearTurnoverINR: number;
 	active: boolean;
+	/** Decision 7: the LUT for exports, typed only while export is on. */
+	lutArn: string;
+	lutValidTill: string;
 }
 
 const today = (): string => new Date().toISOString().slice(0, 10);
@@ -50,6 +54,8 @@ export class GstRegistrationsSettings {
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
+	/** The shipping settings are read only by those who may see them, so the gateway is asked for then. */
+	private readonly injector = inject(Injector);
 
 	readonly canEdit = computed(() => this.auth.permissions().includes('company.edit'));
 	readonly query = injectQuery(() => ({
@@ -62,6 +68,16 @@ export class GstRegistrationsSettings {
 			terms: termsOn(registration, today()) ?? registration.terms[0] ?? null,
 		})),
 	);
+	/**
+	 * Decision 7 (locations and money brief §6): the LUT for exports shows only while Settings › Shipping › Orders abroad
+	 * is set to export, read by those who may see the shipping settings.
+	 */
+	readonly shippingOverview = injectQuery(() => ({
+		queryKey: [...SHIPPING_KEY, 'overview'],
+		queryFn: () => firstValueFrom(this.injector.get(ShippingGateway).overview()),
+		enabled: this.auth.permissions().includes('shipping.index'),
+	}));
+	readonly exportOn = computed(() => this.shippingOverview.data()?.settings?.abroadPolicy === 'standardExport');
 	readonly draft = signal<Draft | null>(null);
 	readonly saving = signal(false);
 	readonly gstinCheck = computed(() => {
@@ -80,6 +96,13 @@ export class GstRegistrationsSettings {
 		const draft = this.draft();
 		return draft ? termsProblems(this.termsOf(draft), draft.gstin.slice(0, 2)) : [];
 	});
+	/** A LUT is its ARN (AD, then 13 letters and digits) and the last day it covers; both, or neither. */
+	readonly lutProblem = computed(() => {
+		const draft = this.draft();
+		if (!draft || !this.exportOn() || (!draft.lutArn.trim() && !draft.lutValidTill)) return null;
+		if (!/^AD[0-9A-Z]{13}$/.test(draft.lutArn.trim().toUpperCase())) return 'arn';
+		return draft.lutValidTill ? null : 'till';
+	});
 	readonly stateLabel = gstStateName;
 
 	add(): void {
@@ -94,6 +117,8 @@ export class GstRegistrationsSettings {
 			compositionRatePercent: null,
 			lastYearTurnoverINR: 0,
 			active: true,
+			lutArn: '',
+			lutValidTill: '',
 		});
 	}
 
@@ -111,6 +136,8 @@ export class GstRegistrationsSettings {
 			compositionRatePercent: terms.compositionRatePercent,
 			lastYearTurnoverINR: terms.lastYearTurnoverINR,
 			active: registration.active,
+			lutArn: registration.lut?.arn ?? '',
+			lutValidTill: registration.lut?.validTill ?? '',
 		});
 	}
 
@@ -140,7 +167,7 @@ export class GstRegistrationsSettings {
 
 	async save(): Promise<void> {
 		const draft = this.draft();
-		if (!draft || !this.canEdit() || this.gstinCheck() || this.problems().length) return;
+		if (!draft || !this.canEdit() || this.gstinCheck() || this.problems().length || this.lutProblem()) return;
 		this.saving.set(true);
 		const body = {
 			gstin: draft.gstin.replace(/\s+/g, '').toUpperCase(),
@@ -148,6 +175,14 @@ export class GstRegistrationsSettings {
 			tradeName: draft.tradeName,
 			terms: this.termsOf(draft),
 			active: draft.active,
+			// Sent only while export is on; left out, the registration keeps its LUT.
+			...(this.exportOn()
+				? {
+						lut: draft.lutArn.trim()
+							? { arn: draft.lutArn.trim().toUpperCase(), validTill: draft.lutValidTill }
+							: null,
+					}
+				: {}),
 		};
 		try {
 			await firstValueFrom(

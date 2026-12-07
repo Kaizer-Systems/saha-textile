@@ -12,6 +12,215 @@
 	</button>
 </div>
 <div class="modal-body theme-form theme-form-2">
+	@if (exportOn()) {
+	<!-- Decision 7: a tab beside rupees, only while export is on (brief pictures new-payment-abroad, -eur). -->
+	<ul
+		class="nav nav-tabs mb-3"
+		id="pay_tabs"
+	>
+		@for (t of ['india', 'abroad']; track t) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				href="javascript:void(0)"
+				[id]="'pay_tab_' + t"
+				[class.active]="tab() === t"
+				(click)="tab.set($any(t))"
+			>
+				{{ 'ord_pay_tab_' + t | transloco }}
+			</a>
+		</li>
+		}
+	</ul>
+	} @if (tab() === 'abroad') {
+	<div id="pay_abroad">
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_currency"
+			>
+				{{ 'ord_abroad_currency' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<select
+					class="form-select"
+					id="pay_currency"
+					[ngModel]="currency()"
+					(ngModelChange)="currency.set($event)"
+				>
+					@for (code of currencies; track code) {
+					<option [value]="code">{{ currencyLabel(code) }}</option>
+					}
+				</select>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_sent"
+			>
+				{{ 'ord_abroad_sent' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<div class="input-group">
+					<span class="input-group-text">{{ sign() }}</span>
+					<input
+						class="form-control"
+						id="pay_sent"
+						inputmode="decimal"
+						autocomplete="off"
+						[ngModel]="amountSent()"
+						(ngModelChange)="amountSent.set($event)"
+					/>
+				</div>
+				<p class="help-text">{{ 'ord_abroad_sent_help' | transloco }}</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_rate"
+			>
+				{{ 'ord_abroad_rate' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<div class="input-group">
+					<span class="input-group-text">₹</span>
+					<input
+						class="form-control"
+						id="pay_rate"
+						inputmode="decimal"
+						autocomplete="off"
+						[ngModel]="bankRate()"
+						(ngModelChange)="bankRate.set($event)"
+					/>
+				</div>
+				<p class="help-text">{{ 'ord_abroad_rate_help' | transloco: { code: currency() } }}</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_foreign_charges"
+			>
+				{{ 'ord_abroad_charges' | transloco }}
+			</label>
+			<div class="col-sm-8">
+				<div class="row g-2">
+					<div class="col">
+						<div class="input-group">
+							<span class="input-group-text">
+								{{ 'ord_abroad_foreign_bank' | transloco }} {{ sign() }}
+							</span>
+							<input
+								class="form-control"
+								id="pay_foreign_charges"
+								inputmode="decimal"
+								autocomplete="off"
+								[ngModel]="foreignCharges()"
+								(ngModelChange)="foreignCharges.set($event)"
+							/>
+						</div>
+					</div>
+					<div class="col">
+						<div class="input-group">
+							<span class="input-group-text">{{ 'ord_abroad_our_bank' | transloco }} ₹</span>
+							<input
+								class="form-control"
+								id="pay_our_charges"
+								inputmode="decimal"
+								autocomplete="off"
+								[ngModel]="ourCharges()"
+								(ngModelChange)="ourCharges.set($event)"
+							/>
+						</div>
+					</div>
+				</div>
+				<p class="help-text">
+					{{ 'ord_abroad_charges_help' | transloco: { unit: ('ord_abroad_unit_' + currency() | transloco) } }}
+				</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_credited"
+			>
+				{{ 'ord_abroad_credited' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<div class="input-group">
+					<span class="input-group-text">₹</span>
+					<input
+						class="form-control"
+						id="pay_credited"
+						readonly
+						[value]="creditedText()"
+					/>
+				</div>
+				<p class="help-text">{{ creditedWorking() }} {{ 'ord_abroad_credited_help' | transloco }}</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_fira"
+			>
+				{{ 'ord_abroad_fira' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<div class="row g-2">
+					<div class="col">
+						<input
+							class="form-control"
+							id="pay_fira"
+							maxlength="40"
+							autocomplete="off"
+							[ngModel]="firaNumber()"
+							(ngModelChange)="firaNumber.set($event)"
+						/>
+					</div>
+					<div class="col">
+						<input
+							class="form-control"
+							id="pay_fira_date"
+							type="date"
+							[max]="today"
+							[title]="'ord_abroad_fira_date' | transloco"
+							[ngModel]="firaDate()"
+							(ngModelChange)="firaDate.set($event)"
+						/>
+					</div>
+				</div>
+				<p class="help-text">{{ 'ord_abroad_fira_help' | transloco }}</p>
+			</div>
+		</div>
+		<div class="row align-items-center mb-3">
+			<label
+				class="form-label-title col-sm-4 mb-0"
+				for="pay_bank_reference"
+			>
+				{{ 'ord_abroad_reference' | transloco }}
+				<span class="theme-color required-dot ms-2">*</span>
+			</label>
+			<div class="col-sm-8">
+				<input
+					class="form-control"
+					id="pay_bank_reference"
+					maxlength="120"
+					autocomplete="off"
+					[ngModel]="bankReference()"
+					(ngModelChange)="bankReference.set($event)"
+				/>
+			</div>
+		</div>
+	</div>
+	} @else {
 	<div class="row g-3">
 		<!-- Revision 11 (K3): where it was taken, then the shared method cards and instrument list for that place. -->
 		<app-payment-place
@@ -206,7 +415,7 @@
 	<p class="small text-muted mt-3 mb-0">
 		{{ (method() === 'cashOnDelivery' ? 'ord_manual_rupees_short' : 'ord_manual_rupees_only') | transloco }}
 	</p>
-	@if (error(); as problem) {
+	} @if (error(); as problem) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
 		role="alert"
@@ -226,6 +435,17 @@
 		>
 			{{ 'cancel' | transloco }}
 		</button>
+		@if (tab() === 'abroad') {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="pay_abroad_save"
+			[disabled]="!canSaveAbroad()"
+			(click)="save()"
+		>
+			{{ 'ord_record_payment' | transloco }}
+		</button>
+		} @else {
 		<button
 			type="button"
 			class="btn btn-theme"
@@ -234,5 +454,6 @@
 		>
 			{{ 'ord_record_amount' | transloco: { amount: (amountValue() ?? 0 | rupees) } }}
 		</button>
+		}
 	</div>
 </div>

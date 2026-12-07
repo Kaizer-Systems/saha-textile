@@ -811,7 +811,7 @@ export class Details {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_payment_popup_title',
 		});
-		await (popup.componentInstance as OrderPaymentPopup).start(order);
+		await (popup.componentInstance as OrderPaymentPopup).start(order, this.detail()?.exportOn === true);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_payment_saved');
 	}
 

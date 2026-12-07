@@ -811,6 +811,17 @@ describe('the order page: actions', () => {
 		expect(line(null as never, {}).lead).toBeNull();
 	});
 
+	it('Record payment shows its From abroad tab only while export is on (decision 7)', async () => {
+		data.set({ ...detail(), exportOn: true });
+		const on = render({ popups: [null] });
+		await on.page.recordPayment();
+		expect(on.instance.start).toHaveBeenLastCalledWith(expect.anything(), true);
+		data.set(detail());
+		const off = render({ popups: [null] });
+		await off.page.recordPayment();
+		expect(off.instance.start).toHaveBeenLastCalledWith(expect.anything(), false);
+	});
+
 	it('status, comment, payment, request and invoice address popups: closed changes nothing, an answer refreshes', async () => {
 		data.set(detail());
 		const closed = render({ popups: [new Error('closed')] });

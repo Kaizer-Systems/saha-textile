@@ -2,7 +2,7 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDropdownModule, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -11,6 +11,8 @@ import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+
+import { InvoiceExportPopup } from './invoice-export-popup';
 
 import type { TaxInvoice } from '@saha-textile/contracts';
 
@@ -29,6 +31,7 @@ export class OrderInvoicesCard {
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
+	private readonly modals = inject(NgbModal);
 
 	readonly orderId = input.required<string>();
 	readonly prints = INVOICE_PRINTS;
@@ -49,6 +52,17 @@ export class OrderInvoicesCard {
 				year: 'numeric',
 			}),
 		);
+	}
+
+	/** Decision 7: an export invoice's details (under the LUT or paying IGST, the LUT, the currency and its rate). */
+	openExport(invoice: TaxInvoice): void {
+		const popup = this.modals.open(InvoiceExportPopup, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'invoice_export_popup_title',
+		});
+		(popup.componentInstance as InvoiceExportPopup).invoice.set(invoice);
 	}
 
 	async print(invoice: TaxInvoice, copy: InvoicePrint, save: boolean): Promise<void> {

@@ -263,6 +263,11 @@ Replaced, still in place until the end-of-project pass:
   It can go once every environment deploys from its generated file.
 - `docker/production/nginx/sandbox-api.conf`: the portal image passes Scalar's sandbox calls to staging itself
   (`docker/developer-portal/nginx/sandbox-proxy.conf`).
+- The console's per-server observer reads for figures (brief G): `observe.sh containers` through the observer login
+  (`apps/release-console-api/src/servers/server-state.controller.ts` `containers()`); each server's agent sends the
+  same figures every 30 s (Fleet). Logs, releases and the database report stay on the observer.
+- `MAC_ONLY` in `apps/release-console/src/app/screens/fleet-source.ts` ("read on this Mac only"): no screen uses it
+  since server agents send request figures and processes (7 Dec 2026); only its own spec still reads it.
 
 ## Rupee refunds to the wallet at the buyer's request (2026-12-07)
 

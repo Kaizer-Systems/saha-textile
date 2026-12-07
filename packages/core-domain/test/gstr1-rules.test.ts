@@ -123,6 +123,7 @@ function creditNote(spec: Spec & { invoiceId: string }, undoneBy: string | null 
 	return {
 		...place,
 		...m,
+		buyerAsked: null,
 		lines: noteLines(m.lines),
 		id: spec.id,
 		number: spec.number,

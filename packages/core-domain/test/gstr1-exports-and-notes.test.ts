@@ -98,6 +98,7 @@ const creditNote = (
 	const { noteLine, totals } = money(pos, m);
 	return {
 		...base,
+		buyerAsked: null,
 		...totals,
 		id,
 		number,

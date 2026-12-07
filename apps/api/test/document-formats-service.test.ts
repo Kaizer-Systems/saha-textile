@@ -191,3 +191,35 @@ describe('previews and PDFs', () => {
 		expect(rendered[2]?.html).toContain('dz-paper-roll80');
 	});
 });
+
+describe('a page drawn by its own code, printed the way documents print (statements brief v2)', () => {
+	it('renders it on A4 with the documents’ fonts and stylesheet, and its footer band on every page', async () => {
+		const { service, rendered } = setup();
+		const page = await service.renderPage({
+			html: (fontFaces) => `<style>${fontFaces}</style><p>Balance sheet</p>`,
+			title: 'BALANCE SHEET',
+			author: 'K.R. Marketing',
+			landscape: true,
+			footerHtml: '<span>Page</span>',
+		});
+		expect(page).toEqual(new Uint8Array([37, 80]));
+		expect(rendered[0]).toMatchObject({
+			title: 'BALANCE SHEET',
+			assets: [],
+			footerHtml: '<span>Page</span>',
+			page: { size: 'A4', landscape: true, marginMm: { top: 16, right: 16, bottom: 18, left: 16 } },
+		});
+		expect(rendered[0]?.html).toContain("font-family:'Public Sans'");
+	});
+
+	it('says documents are unavailable without a renderer', async () => {
+		const page = setup({ renderer: false }).service.renderPage({
+			html: () => '',
+			title: '',
+			author: '',
+			landscape: false,
+			footerHtml: '',
+		});
+		await expect(page).rejects.toBeInstanceOf(ServiceUnavailableException);
+	});
+});

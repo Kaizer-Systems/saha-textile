@@ -1,16 +1,22 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import type {
-	CapitalAccount,
-	CashFlow,
-	ChartOfAccounts,
-	FinancialStatement,
-	PeriodQuery,
-	Ratios,
-	PlByLocation,
-	PlByLocationQuery,
-	ReportTemplateContent,
-	StatementKind,
-	StatementQuery,
+import {
+	gstStateName,
+	panFromGstin,
+	type CapitalAccount,
+	type CashFlow,
+	type ChartOfAccounts,
+	type CompanyProfile,
+	type FinancialStatement,
+	type PeriodQuery,
+	type PlByLocation,
+	type PlByLocationQuery,
+	type Ratios,
+	type ReportTemplateContent,
+	type ShopDetails,
+	type StatementCompany,
+	type StatementKind,
+	type StatementPerson,
+	type StatementQuery,
 } from '@saha-textile/contracts';
 import {
 	capitalAccountColumns,
@@ -20,17 +26,21 @@ import {
 	istDay,
 	ratios,
 	reportRows,
+	statementView,
 	type CapitalEntry,
+	type CompanyRepository,
 	type ReportColumn,
+	type ShopDetailsRepository,
 	type YearCloseRepository,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
+import { COMPANY_REPOSITORY, SHOP_DETAILS_REPOSITORY, YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
+import { wholeYear } from './statement-documents';
 
 const dayBefore = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
@@ -38,6 +48,44 @@ const yearStart = (day: string): string => {
 	const year = Number(day.slice(0, 4));
 	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
 };
+/** The same day a year before (29 February reads 28 February). */
+export const yearBefore = (day: string): string => {
+	const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+	const back = new Date(Date.UTC(y - 1, m - 1, d));
+	if (back.getUTCMonth() !== m - 1) back.setUTCDate(0);
+	return back.toISOString().slice(0, 10);
+};
+
+/** Who signs for the business: the proprietor, the partners (an LLP's designated ones), or the directors. */
+function signers(profile: CompanyProfile | null, legalName: string): StatementPerson[] {
+	const kind = profile?.kind ?? 'proprietorship';
+	if (kind === 'proprietorship') {
+		const name = profile?.proprietor?.name || legalName;
+		return name ? [{ name, role: 'proprietor' }] : [];
+	}
+	if (kind === 'partnership') return (profile?.partners ?? []).map((p) => ({ name: p.name, role: 'partner' }));
+	if (kind === 'llp') {
+		const partners = profile?.partners ?? [];
+		const designated = partners.filter((p) => p.designated);
+		return designated.length
+			? designated.map((p) => ({ name: p.name, role: 'designatedPartner' }))
+			: partners.map((p) => ({ name: p.name, role: 'partner' }));
+	}
+	return (profile?.directors ?? []).map((d) => ({ name: d.name, role: 'director' }));
+}
+
+/** The principal place's address on one line: its lines, the city unless already in them, the State and PIN. */
+function addressLine(shop: ShopDetails | null): string {
+	if (!shop) return '';
+	const lines = shop.address
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join(', ');
+	const city = shop.city && !lines.toLowerCase().includes(shop.city.toLowerCase()) ? shop.city : '';
+	const state = shop.gstin ? gstStateName(shop.gstin.slice(0, 2)) : null;
+	return [lines, city, [state, shop.pin].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+}
 
 /** Which installed layout a statement uses: balance sheets end in -BS (or -BS-<kind>), statements of profit in -PL. */
 export function isLayoutFor(kind: StatementKind, code: string): boolean {
@@ -61,7 +109,41 @@ export class StatementsService {
 		>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'list'>,
 		@Inject(YEAR_CLOSE_REPOSITORY) private readonly years: Pick<YearCloseRepository, 'get'>,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile' | 'listRegistrations'>,
+		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
 	) {}
+
+	/**
+	 * Statements brief v2: the business as a statement's header prints it. The names, PAN, CIN or LLPIN and who signs
+	 * from Settings › Company (Shop details until it is saved); the address and place from Shop details; every active
+	 * GSTIN with its State, the principal place's first.
+	 */
+	async header(profile: CompanyProfile | null): Promise<StatementCompany> {
+		const [shop, registrations] = await Promise.all([this.shop.get(), this.company.listRegistrations()]);
+		const legalName = profile?.legalName || shop?.legalName || '';
+		const principalGstin = shop?.gstin ?? null;
+		const active = registrations
+			.filter((r) => r.active)
+			.sort((a, b) => Number(b.gstin === principalGstin) - Number(a.gstin === principalGstin));
+		const gstins = active.length
+			? active.map((r) => ({ gstin: r.gstin, state: gstStateName(r.stateCode) ?? r.stateCode }))
+			: principalGstin
+				? [{ gstin: principalGstin, state: gstStateName(principalGstin.slice(0, 2)) ?? '' }]
+				: [];
+		return {
+			tradeName: profile?.tradeName || shop?.tradeName || legalName,
+			legalName,
+			kind: profile?.kind ?? 'proprietorship',
+			pan: profile?.pan ?? profile?.proprietor?.pan ?? (principalGstin ? panFromGstin(principalGstin) : null),
+			cin: profile?.cin ?? null,
+			llpin: profile?.llpin ?? null,
+			people: signers(profile, legalName),
+			address: addressLine(shop),
+			place: shop?.city ?? '',
+			gstins,
+		};
+	}
 
 	/**
 	 * Revision 6, C3: a balance sheet's owners' funds as a capital account, for a proprietor (rows under the owner's
@@ -130,6 +212,13 @@ export class StatementsService {
 		return found;
 	}
 
+	/**
+	 * U2, statements brief v2 (owner, 7 Dec 2026): a balance sheet as at a day, or profit and loss for a period, from the
+	 * installed layout, compared with the year before (a balance sheet with last year-end) or not, for the whole
+	 * business or one location. The compared column is blank when it lies before the books start. The lines, notes and
+	 * checks are worked out once here (`statementView`), for the screen, the PDF and the Excel file alike; a balance
+	 * sheet's notes are numbered after those of the profit and loss account for its year.
+	 */
 	async statement(
 		kind: StatementKind,
 		query: StatementQuery,
@@ -137,33 +226,94 @@ export class StatementsService {
 		today = istDay(new Date()),
 	): Promise<FinancialStatement> {
 		const layout = await this.layout(kind, principal?.userId ?? null);
-		const at = query.asAt ?? today;
+		const sheet = kind === 'balanceSheet';
+		const to = (sheet ? (query.asAt ?? query.to) : (query.to ?? query.asAt)) ?? today;
+		const from = sheet ? to : (query.from ?? yearStart(to));
+		if (from > to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
+		const profile = await this.company.getProfile();
+		const booksStartOn = profile?.booksStartOn ?? null;
 		const only = query.locationId ? [query.locationId] : [];
-		const start = yearStart(at);
+		const reads = new Map<string, Promise<Record<string, number>>>();
+		const balances = (day: string) => {
+			if (!reads.has(day)) reads.set(day, this.ledger.balancesAtLocations(day, principal, only));
+			return reads.get(day) as Promise<Record<string, number>>;
+		};
+		// A balance sheet's own column counts from its year's start (the profit carried); the compared one is last year-end.
+		const start = yearStart(to);
 		const lastEnd = dayBefore(start);
-		const balances = (day: string) => this.ledger.balancesAtLocations(day, principal, only);
-		const [chart, closing, opening] = await Promise.all([this.ledger.chart(), balances(at), balances(lastEnd)]);
+		const own = sheet ? { from: start, to } : { from, to };
+		const before = sheet
+			? { from: yearStart(lastEnd), to: lastEnd }
+			: { from: yearBefore(from), to: yearBefore(to) };
+		const compared = (query.compare ?? 'yearBefore') === 'yearBefore' && layout.content.columns === 'thisAndLast';
+		// Nothing to compare with before the books: a balance sheet's opening balances sit on the day before they start.
+		const blank = Boolean(booksStartOn && before.to < (sheet ? dayBefore(booksStartOn) : booksStartOn));
+		const compare = compared ? { from: sheet ? lastEnd : before.from, to: before.to, blank } : null;
+		const [chart, closing, opening] = await Promise.all([
+			this.ledger.chart(),
+			balances(to),
+			balances(dayBefore(own.from)),
+		]);
 		const last: ReportColumn | null =
-			layout.content.columns === 'thisAndLast'
-				? { closing: opening, opening: await balances(dayBefore(`${Number(start.slice(0, 4)) - 1}-04-01`)) }
+			compare && !blank
+				? { closing: await balances(before.to), opening: await balances(dayBefore(before.from)) }
 				: null;
 		const { rows, problems } = reportRows(layout.content, chart, { closing, opening }, last);
-		const capitalAccount =
-			kind === 'balanceSheet'
-				? await this.capitalAccount(layout.content, chart, { at, start }, { closing, opening }, (id) =>
-						this.ledger.entries(id, start, at, principal, only),
-					)
-				: null;
+		const capitalAccount = sheet
+			? await this.capitalAccount(layout.content, chart, { at: to, start }, { closing, opening }, (id) =>
+					this.ledger.entries(id, start, to, principal, only),
+				)
+			: null;
+		const company = await this.header(profile);
+		const firstNote = sheet ? 1 + (await this.profitNotes(chart, { closing, opening })) : 1;
+		const view = statementView({
+			kind,
+			rows,
+			books: chart,
+			compared: Boolean(compare),
+			capitalAccount,
+			firstNote,
+			span: wholeYear(from, to) ? 'year' : 'period',
+			toCapital: company.kind === 'proprietorship',
+		});
+		const location = query.locationId
+			? ((await this.locations.list(principal)).find((l) => l.id === query.locationId) ?? null)
+			: null;
 		return {
-			asAt: at,
-			lastAsAt: last ? lastEnd : null,
+			asAt: to,
+			lastAsAt: compare?.to ?? null,
 			rows,
 			problems,
 			code: layout.code,
 			name: layout.name,
 			version: layout.version,
 			capitalAccount,
+			kind,
+			from,
+			to,
+			compare,
+			booksStartOn,
+			location: location && { id: location.id, name: location.name },
+			company,
+			...view,
 		};
+	}
+
+	/** How many notes the profit and loss account for the year to a balance sheet's day has (0 with no layout yet). */
+	private async profitNotes(chart: ChartOfAccounts, column: ReportColumn): Promise<number> {
+		const pl = (await this.templates.installedReports()).find((r) => isLayoutFor('profitLoss', r.code));
+		if (!pl) return 0;
+		const { rows } = reportRows(pl.content, chart, column, null);
+		return statementView({
+			kind: 'profitLoss',
+			rows,
+			books: chart,
+			compared: false,
+			capitalAccount: null,
+			firstNote: 1,
+			span: 'year',
+			toCapital: false,
+		}).notes.length;
 	}
 
 	/** The balances on the day before the period and on its last day, at the locations the person may see. */
@@ -212,7 +362,8 @@ export class StatementsService {
 			to: query.to,
 			code: layout.code,
 			name: layout.name,
-			locations: locations.map((l) => ({ id: l.id, name: l.name })),
+			// Statements brief v2: the short code heads each column, the name under it.
+			locations: locations.map((l) => ({ id: l.id, name: l.name, shortCode: l.shortCode })),
 			rows: all.rows.map((row) => ({
 				key: row.key,
 				label: row.label,
@@ -222,6 +373,7 @@ export class StatementsService {
 				totalPaise: row.thisYearPaise,
 			})),
 			problems: all.problems,
+			company: await this.header(await this.company.getProfile()),
 		};
 	}
 }

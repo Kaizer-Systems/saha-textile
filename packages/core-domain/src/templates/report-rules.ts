@@ -92,30 +92,39 @@ const CREDIT = new Set(['liability', 'equity', 'income']);
 /** What a balance sheet holds: every ledger of these natures belongs on one of its lines. */
 const BALANCE_SHEET = new Set(['asset', 'liability', 'equity']);
 
+/** The groups given and every group under them, by id. */
+function groupsUnder(roots: readonly AccountGroup[], books: ReportBooks): Set<string> {
+	const ids = new Set(roots.map((group) => group.id));
+	for (let grown = true; grown;) {
+		grown = false;
+		for (const group of books.groups)
+			if (group.parentId !== null && ids.has(group.parentId) && !ids.has(group.id)) {
+				ids.add(group.id);
+				grown = true;
+			}
+	}
+	return ids;
+}
+
+/** The groups a source names: a group by its key, or every group playing a role. */
+function sourceGroups(source: ReportSource, books: ReportBooks): AccountGroup[] {
+	if (source.kind === 'group') return books.groups.filter((group) => group.systemKey === source.key);
+	return source.kind === 'role' ? books.groups.filter((group) => rolesOf(group).includes(source.key)) : [];
+}
+
 /** The ledgers a source adds up in this company's books, or null when the books have nothing by that key. */
 function ledgersOf(source: ReportSource, books: ReportBooks): Ledger[] | null {
 	const under = (roots: readonly AccountGroup[]): Ledger[] => {
-		const ids = new Set(roots.map((group) => group.id));
-		for (let grown = true; grown;) {
-			grown = false;
-			for (const group of books.groups)
-				if (group.parentId !== null && ids.has(group.parentId) && !ids.has(group.id)) {
-					ids.add(group.id);
-					grown = true;
-				}
-		}
+		const ids = groupsUnder(roots, books);
 		return books.ledgers.filter((ledger) => ids.has(ledger.groupId));
 	};
 	if (source.kind === 'ledger') {
 		const found = books.ledgers.filter((ledger) => ledger.systemKey === source.key);
 		return found.length ? found : null;
 	}
-	if (source.kind === 'group') {
-		const found = books.groups.filter((group) => group.systemKey === source.key);
-		return found.length ? under(found) : null;
-	}
+	const groups = sourceGroups(source, books);
+	if (source.kind === 'group') return groups.length ? under(groups) : null;
 	const direct = books.ledgers.filter((ledger) => rolesOf(ledger).includes(source.key));
-	const groups = books.groups.filter((group) => rolesOf(group).includes(source.key));
 	return direct.length || groups.length ? [...direct, ...under(groups)] : null;
 }
 
@@ -169,11 +178,32 @@ function notItemised(own: Map<string, Map<string, Ledger>>, books: ReportBooks, 
 		.map((ledger) => `report_ledger_not_itemised:${ledger.name}`);
 }
 
+/** Money ledgers: cash in hand and bank accounts, by the roles their groups (or they) play. */
+const MONEY_ROLES = ['cash_in_hand', 'bank_accounts'] as const;
+
+/**
+ * Statements brief v2 (owner, 7 Dec 2026): a cash or bank ledger with a credit balance on a column's day is money
+ * owed to the bank, never negative money. It leaves the line that reads it and is counted on the first line that reads
+ * the bank overdraft group (Borrowings, Short-term borrowings), as a bank overdraft; in a layout with no such line it
+ * stays where it is. The layout itself is untouched: this is how any layout's lines are added up.
+ */
+function overdraftLine(order: readonly { line: ReportLine }[], books: ReportBooks): ReportLine | null {
+	const overdraft = groupsUnder(
+		books.groups.filter((group) => rolesOf(group).includes('bank_od')),
+		books,
+	);
+	if (!overdraft.size) return null;
+	const reaches = (source: ReportSource) =>
+		[...groupsUnder(sourceGroups(source, books), books)].some((id) => overdraft.has(id));
+	return order.find(({ line }) => line.sources.some(reaches))?.line ?? null;
+}
+
 /**
  * AT6 "Preview with this company": every line in tree order with its figure for this year and, when the report shows
  * it, the year before. A line adds up its own sources and the lines under it (each ledger once) and reads credit
  * balances as positive when it holds any liability, equity or income. With a note per line, each line lists its own
- * ledgers. Sources the books don't have are named, never guessed.
+ * ledgers. Sources the books don't have are named, never guessed. An overdrawn cash or bank ledger is counted on the
+ * bank overdraft line for that column (see `overdraftLine`).
  */
 export function reportRows(
 	content: ReportTemplateContent,
@@ -210,29 +240,75 @@ export function reportRows(
 				problems.add(`report_ledger_left_out:${ledger.name}`);
 	for (const problem of notItemised(own, books, thisYear)) problems.add(problem);
 	const order = reportOrder(content.lines);
-	const all = (key: string): Map<string, Ledger> => {
-		const ledgers = new Map(own.get(key));
+	const target = overdraftLine(order, books);
+	const money = new Set(
+		MONEY_ROLES.flatMap((role) => (ledgersOf({ kind: 'role', key: role }, books) ?? []).map((ledger) => ledger.id)),
+	);
+	// The money ledgers overdrawn on a column's day that some other line reads: counted on the overdraft line instead.
+	const overdrawn = (column: ReportColumn): Set<string> =>
+		target
+			? new Set(
+					books.ledgers
+						.filter(
+							(ledger) =>
+								money.has(ledger.id) &&
+								read.has(ledger.id) &&
+								!(own.get(target.key) as Map<string, Ledger>).has(ledger.id) &&
+								figure(ledger, column) < 0,
+						)
+						.map((ledger) => ledger.id),
+				)
+			: new Set();
+	const away = { thisYear: overdrawn(thisYear), lastYear: lastYear ? overdrawn(lastYear) : new Set<string>() };
+	const byId = new Map(books.ledgers.map((ledger) => [ledger.id, ledger]));
+	/** A line's own ledgers in a column: less what is overdrawn elsewhere, plus, on the overdraft line, what is. */
+	const ownIn = (key: string, moved: ReadonlySet<string>): Map<string, Ledger> => {
+		const found = new Map([...(own.get(key) as Map<string, Ledger>)].filter(([id]) => !moved.has(id)));
+		if (key === target?.key) for (const id of moved) found.set(id, byId.get(id) as Ledger);
+		return found;
+	};
+	const all = (key: string, moved: ReadonlySet<string>): Map<string, Ledger> => {
+		const ledgers = ownIn(key, moved);
 		for (const row of order)
-			if (row.line.parentKey === key) for (const [id, l] of all(row.line.key)) ledgers.set(id, l);
+			if (row.line.parentKey === key) for (const [id, l] of all(row.line.key, moved)) ledgers.set(id, l);
 		return ledgers;
 	};
+	// The overdraft line and the lines above it read credit as positive, whatever their ledgers are today.
+	const holdsOverdraft = new Set<string>();
+	for (let at: ReportLine | undefined = target ?? undefined; at;) {
+		holdsOverdraft.add(at.key);
+		const parentKey: string | null = at.parentKey;
+		at = content.lines.find((l) => l.key === parentKey && !holdsOverdraft.has(l.key));
+	}
 	const rows = order.map(({ line, depth }) => {
-		const ledgers = [...all(line.key).values()];
-		const side: 'debit' | 'credit' = ledgers.some((ledger) => CREDIT.has(ledger.nature)) ? 'credit' : 'debit';
+		const ledgers = [...all(line.key, new Set()).values()];
+		const side: 'debit' | 'credit' =
+			holdsOverdraft.has(line.key) || ledgers.some((ledger) => CREDIT.has(ledger.nature)) ? 'credit' : 'debit';
 		const shown = (paise: number): number => (side === 'credit' ? 0 - paise : paise);
-		const sum = (column: ReportColumn) => ledgers.reduce((total, ledger) => total + figure(ledger, column), 0);
+		const sum = (column: ReportColumn, moved: ReadonlySet<string>) =>
+			[...all(line.key, moved).values()].reduce((total, ledger) => total + figure(ledger, column), 0);
+		const listed = new Map(own.get(line.key));
+		const overdrafts = line.key === target?.key ? [...away.thisYear, ...away.lastYear] : [];
+		const noted = [
+			...overdrafts.filter((id, at) => overdrafts.indexOf(id) === at).map((id) => byId.get(id) as Ledger),
+			...listed.values(),
+		];
+		const inLine = (ledger: Ledger, column: ReportColumn, moved: ReadonlySet<string>) =>
+			ownIn(line.key, moved).has(ledger.id) ? shown(figure(ledger, column)) : 0;
 		return {
 			key: line.key,
 			label: line.label,
 			depth,
 			side,
-			thisYearPaise: shown(sum(thisYear)),
-			lastYearPaise: lastYear ? shown(sum(lastYear)) : null,
+			thisYearPaise: shown(sum(thisYear, away.thisYear)),
+			lastYearPaise: lastYear ? shown(sum(lastYear, away.lastYear)) : null,
 			ledgers: content.notes
-				? [...(own.get(line.key) as Map<string, Ledger>).values()].map((ledger) => ({
+				? noted.map((ledger) => ({
+						id: ledger.id,
 						name: ledger.name,
-						thisYearPaise: shown(figure(ledger, thisYear)),
-						lastYearPaise: lastYear ? shown(figure(ledger, lastYear)) : null,
+						overdraft: overdrafts.includes(ledger.id),
+						thisYearPaise: inLine(ledger, thisYear, away.thisYear),
+						lastYearPaise: lastYear ? inLine(ledger, lastYear, away.lastYear) : null,
 					}))
 				: [],
 		};

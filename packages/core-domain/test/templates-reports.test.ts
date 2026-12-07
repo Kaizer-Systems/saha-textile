@@ -205,11 +205,13 @@ describe('Preview with this company', () => {
 			ledgers: [],
 		});
 		expect(rows[1]?.ledgers).toEqual([
-			{ name: 'Ledger capital', thisYearPaise: 100_000, lastYearPaise: null },
-			{ name: 'Ledger drawings', thisYearPaise: -20_000, lastYearPaise: null },
+			{ id: 'capital', name: 'Ledger capital', overdraft: false, thisYearPaise: 100_000, lastYearPaise: null },
+			{ id: 'drawings', name: 'Ledger drawings', overdraft: false, thisYearPaise: -20_000, lastYearPaise: null },
 		]);
 		expect(reportRows(content, books, thisYear, lastYear).rows[1]?.ledgers[1]).toEqual({
+			id: 'drawings',
 			name: 'Ledger drawings',
+			overdraft: false,
 			thisYearPaise: -20_000,
 			lastYearPaise: 0,
 		});

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
 	FinancialStatement,
 	PlByLocation,
+	PlByLocationFileQuery,
 	PlByLocationQuery,
+	StatementCompare,
+	StatementFileFormat,
+	StatementFileQuery,
+	StatementWords,
 	ReportCatalogue,
 	ReportDataset,
 	ReportDefinition,
@@ -26,18 +31,32 @@ const refused = (input: unknown) => expect(input).toBe(false);
 const keys = (count: number) => Array.from({ length: count }, (_, at) => `field${at}`);
 
 describe('the financial statements', () => {
-	it('shows a balance sheet or a profit and loss, as at a day and at a location, or today everywhere', () => {
+	it('shows a balance sheet as at a day or a profit and loss for a period, compared or not, at a location or all', () => {
 		expect(StatementKind.options).toEqual(['balanceSheet', 'profitLoss']);
+		expect(StatementCompare.options).toEqual(['yearBefore', 'none']);
 		expect(StatementQuery.parse({})).toEqual({});
 		expect(StatementQuery.parse({ asAt: '2027-03-31', locationId: 'loc_kolkata' })).toEqual({
 			asAt: '2027-03-31',
 			locationId: 'loc_kolkata',
 		});
+		expect(StatementQuery.parse({ from: '2026-04-01', to: '2027-03-31', compare: 'none' })).toEqual({
+			from: '2026-04-01',
+			to: '2027-03-31',
+			compare: 'none',
+		});
 		refused(StatementQuery.safeParse({ asAt: '31-03-2027' }).success);
 		refused(StatementQuery.safeParse({ locationId: '' }).success);
+		refused(StatementQuery.safeParse({ compare: 'twoYears' }).success);
+		// As a file: the PDF or the workbook, with its notes or without.
+		expect(StatementFileFormat.options).toEqual(['pdf', 'xlsx']);
+		expect(StatementFileQuery.parse({ asAt: '2027-03-31', notes: 'no' })).toEqual({
+			asAt: '2027-03-31',
+			notes: 'no',
+		});
+		refused(StatementFileQuery.safeParse({ notes: 'true' }).success);
 	});
 
-	it('names the layout a statement came from', () => {
+	it('names the layout a statement came from, and carries its lines, notes and checks as they read', () => {
 		const statement = {
 			asAt: '2027-03-31',
 			lastAsAt: null,
@@ -49,15 +68,82 @@ describe('the financial statements', () => {
 					side: 'credit',
 					thisYearPaise: 10_000_000,
 					lastYearPaise: null,
-					ledgers: [],
+					ledgers: [{ id: 'led_sales', name: 'Sales', thisYearPaise: 10_000_000, lastYearPaise: null }],
 				},
 			],
 			problems: [],
 			code: 'RP-NCE-PL',
 			name: 'Profit and loss',
 			version: 1,
+			kind: 'profitLoss',
+			from: '2026-04-01',
+			to: '2027-03-31',
+			compare: { from: '2025-04-01', to: '2026-03-31', blank: true },
+			booksStartOn: '2026-04-01',
+			location: null,
+			company: {
+				tradeName: 'K.R. Marketing',
+				legalName: 'Ananya Sen',
+				kind: 'proprietorship',
+				pan: 'DBYPS6736R',
+				cin: null,
+				llpin: null,
+				people: [{ name: 'Ananya Sen', role: 'proprietor' }],
+				address: '11/1A, K.B. Bose Road, Barasat, West Bengal 700124',
+				place: 'Barasat',
+				gstins: [{ gstin: '19DBYPS6736R1ZZ', state: 'West Bengal' }],
+			},
+			lines: [
+				{
+					key: 'sales',
+					kind: 'line',
+					label: 'Sales',
+					words: null,
+					depth: 0,
+					note: 1,
+					thisPaise: 10_000_000,
+					lastPaise: null,
+					warn: [],
+				},
+			],
+			notes: [
+				{
+					number: 1,
+					key: 'sales',
+					title: 'Sales',
+					kind: 'ledgers',
+					rows: [{ ledgerId: 'led_sales', label: 'Sales', words: null, paise: 10_000_000 }],
+					paise: 10_000_000,
+					openingOn: null,
+				},
+			],
+			checks: [{ kind: 'balanced', column: 'this', paise: 1, line: null, cleared: null }],
 		};
-		expect(FinancialStatement.parse(statement)).toEqual({ ...statement, capitalAccount: null });
+		const parsed = FinancialStatement.parse(statement);
+		expect(parsed).toEqual({
+			...statement,
+			capitalAccount: null,
+			rows: [{ ...statement.rows[0], ledgers: [{ ...statement.rows[0]?.ledgers[0], overdraft: false }] }],
+		});
+		expect(StatementWords.options).toContain('lossYearCapital');
+		refused(
+			FinancialStatement.safeParse({ ...statement, lines: [{ ...statement.lines[0], kind: 'note' }] }).success,
+		);
+		refused(
+			FinancialStatement.safeParse({ ...statement, lines: [{ ...statement.lines[0], warn: ['both'] }] }).success,
+		);
+		refused(
+			FinancialStatement.safeParse({ ...statement, company: { ...statement.company, kind: 'trust' } }).success,
+		);
+		refused(
+			FinancialStatement.safeParse({
+				...statement,
+				notes: [{ ...statement.notes[0], rows: [{ ledgerId: null, label: '', words: 'cash', paise: 1 }] }],
+			}).success,
+		);
+		refused(
+			FinancialStatement.safeParse({ ...statement, checks: [{ ...statement.checks[0], kind: 'fine' }] }).success,
+		);
 		refused(FinancialStatement.safeParse({ ...statement, version: 1.5 }).success);
 		// Revision 6, C3: a balance sheet's owners' funds as a capital account, a column per owner or partner account.
 		const capitalAccount = {
@@ -97,6 +183,7 @@ describe('the financial statements', () => {
 			to: '2027-03-31',
 		});
 		refused(PlByLocationQuery.safeParse({ from: '2026-04-01' }).success);
+		expect(PlByLocationFileQuery.parse({ from: '2026-04-01', to: '2027-03-31', notes: 'yes' }).notes).toBe('yes');
 		const pl = {
 			from: '2026-04-01',
 			to: '2027-03-31',
@@ -118,7 +205,11 @@ describe('the financial statements', () => {
 			],
 			problems: ['report_source_unknown:role:freight_in'],
 		};
-		expect(PlByLocation.parse(pl)).toEqual(pl);
+		// A location with no short code reads an empty one; the business comes with the report.
+		expect(PlByLocation.parse(pl)).toEqual({
+			...pl,
+			locations: pl.locations.map((l) => ({ ...l, shortCode: '' })),
+		});
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], depth: -1 }] }).success);
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], side: 'both' }] }).success);
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], byLocation: { loc_kolkata: 0.5 } }] }).success);

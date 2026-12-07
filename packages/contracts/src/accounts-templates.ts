@@ -292,8 +292,12 @@ export const ReportPreviewRow = PreviewFigure.extend({
 	label: z.string(),
 	depth: z.number().int().nonnegative(),
 	side: z.enum(['debit', 'credit']),
-	/** The ledgers behind the line, when the report has a note per line. */
-	ledgers: z.array(PreviewFigure.extend({ name: z.string() })),
+	/**
+	 * The ledgers behind the line, when the report has a note per line. Statements brief v2 (7 Dec 2026): each names
+	 * its ledger, and a cash or bank ledger overdrawn on a column's day is counted on the bank overdraft line instead
+	 * (`overdraft`), with nothing on its own line for that column.
+	 */
+	ledgers: z.array(PreviewFigure.extend({ id: Id, name: z.string(), overdraft: z.boolean().default(false) })),
 });
 export type ReportPreviewRow = z.infer<typeof ReportPreviewRow>;
 

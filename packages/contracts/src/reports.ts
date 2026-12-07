@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ReportPreview } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
+import { BusinessKind } from './company';
 import { IsoDate } from './purchasing';
 
 /**
@@ -12,9 +13,30 @@ import { IsoDate } from './purchasing';
 export const StatementKind = z.enum(['balanceSheet', 'profitLoss']);
 export type StatementKind = z.infer<typeof StatementKind>;
 
-/** U2: a statement as at a day, at one location or every one the person may see. */
-export const StatementQuery = z.object({ asAt: IsoDate.optional(), locationId: Id.optional() });
+/** Compare with (statements brief v2): the year before (a balance sheet's last year-end), or nothing. */
+export const StatementCompare = z.enum(['yearBefore', 'none']);
+export type StatementCompare = z.infer<typeof StatementCompare>;
+
+/**
+ * U2, statements brief v2 (7 Dec 2026): a balance sheet as at a day (`asAt`, or `to`); profit and loss for a period
+ * (`from`–`to`; `asAt` alone reads the financial year to that day). The whole business, or one location.
+ */
+export const StatementQuery = z.object({
+	asAt: IsoDate.optional(),
+	from: IsoDate.optional(),
+	to: IsoDate.optional(),
+	compare: StatementCompare.optional(),
+	locationId: Id.optional(),
+});
 export type StatementQuery = z.infer<typeof StatementQuery>;
+
+/** A statement as a PDF or an Excel file: the screen's choices, and whether its notes go with it. */
+export const StatementFileQuery = StatementQuery.extend({ notes: z.enum(['yes', 'no']).optional() });
+export type StatementFileQuery = z.infer<typeof StatementFileQuery>;
+
+/** A statement as a file: the document the PDF button opens, or the workbook Excel saves. */
+export const StatementFileFormat = z.enum(['pdf', 'xlsx']);
+export type StatementFileFormat = z.infer<typeof StatementFileFormat>;
 
 /** A statement from the installed layout for the kind of business, with the layout it came from. */
 /**
@@ -45,11 +67,147 @@ export const CapitalAccount = z.object({
 });
 export type CapitalAccount = z.infer<typeof CapitalAccount>;
 
+/** Who signs a statement for the business: the proprietor, the partners, the designated partners or the directors. */
+export const StatementPerson = z.object({
+	name: z.string(),
+	role: z.enum(['proprietor', 'partner', 'designatedPartner', 'director']),
+});
+export type StatementPerson = z.infer<typeof StatementPerson>;
+
+/**
+ * Statements brief v2: the business a statement is of, as its header prints it: the trade name; the proprietor and PAN
+ * (a company's CIN, an LLP's LLPIN); the address; every GSTIN with its State; the place it is signed at.
+ */
+export const StatementCompany = z.object({
+	tradeName: z.string(),
+	legalName: z.string(),
+	kind: BusinessKind,
+	pan: z.string().nullable(),
+	cin: z.string().nullable(),
+	llpin: z.string().nullable(),
+	people: z.array(StatementPerson),
+	address: z.string(),
+	place: z.string(),
+	gstins: z.array(z.object({ gstin: z.string(), state: z.string() })),
+});
+export type StatementCompany = z.infer<typeof StatementCompany>;
+
+/**
+ * Words a statement writes itself, in the reader's language: a balance sheet's side total ("Total"), a section's
+ * total ("Total income", `totalOf` its label), and the profit and loss account's last line by its sign, for the year
+ * or a shorter period, taken to the capital account for a proprietor.
+ */
+export const StatementWords = z.enum([
+	'total',
+	'totalOf',
+	'profitYear',
+	'lossYear',
+	'profitPeriod',
+	'lossPeriod',
+	'profitYearCapital',
+	'lossYearCapital',
+	'profitPeriodCapital',
+	'lossPeriodCapital',
+]);
+export type StatementWords = z.infer<typeof StatementWords>;
+
+/** A figure's column: the statement's own, or the one compared with it. */
+export const StatementColumn = z.enum(['this', 'last']);
+export type StatementColumn = z.infer<typeof StatementColumn>;
+
+/**
+ * One line of a statement as it reads: a section's heading (no figures), a line (with its note's number), a section's
+ * total (ruled above), or the final line of a side or of the account (ruled above, double below). Paise, as the layout
+ * signs them (credit-side lines read credit as positive); null where a column has no figure.
+ */
+export const StatementViewLine = z.object({
+	key: z.string(),
+	kind: z.enum(['heading', 'line', 'total', 'grand']),
+	label: z.string(),
+	words: StatementWords.nullable(),
+	depth: z.number().int().nonnegative(),
+	note: z.number().int().positive().nullable(),
+	thisPaise: z.number().int().nullable(),
+	lastPaise: z.number().int().nullable(),
+	/** The columns whose figure here a check warns about (an opening difference sits in it). */
+	warn: z.array(StatementColumn),
+});
+export type StatementViewLine = z.infer<typeof StatementViewLine>;
+
+/**
+ * One row of a note: a ledger (its statement one click away), a bank or cash ledger overdrawn and counted as a bank
+ * overdraft, the year's result on a balance sheet, or a row of a proprietor's capital account.
+ */
+export const StatementNoteRow = z.object({
+	ledgerId: Id.nullable(),
+	label: z.string(),
+	words: z
+		.enum([
+			'overdraft',
+			'yearProfit',
+			'yearLoss',
+			'capitalOpening',
+			'capitalBroughtIn',
+			'capitalProfit',
+			'capitalLoss',
+			'capitalDrawings',
+			'capitalOther',
+		])
+		.nullable(),
+	paise: z.number().int(),
+});
+export type StatementNoteRow = z.infer<typeof StatementNoteRow>;
+
+/**
+ * A note: a line's ledgers with their figures for the statement's own column (the profit and loss account for the
+ * period, the balance sheet as at its day), or a proprietor's capital account from `openingOn` to the statement's day.
+ * Numbered in the order the lines read; a balance sheet's follow the profit and loss account's.
+ */
+export const StatementNote = z.object({
+	number: z.number().int().positive(),
+	key: z.string(),
+	title: z.string(),
+	kind: z.enum(['ledgers', 'capital']),
+	rows: z.array(StatementNoteRow),
+	paise: z.number().int(),
+	openingOn: IsoDate.nullable(),
+});
+export type StatementNote = z.infer<typeof StatementNote>;
+
+/**
+ * A balance sheet's checks in words: both sides agree (on the statement's own column), the sides are apart in a
+ * column, or the opening balances were apart in a column (in the line the difference sits in; for the compared
+ * column, whether it is cleared by the statement's day).
+ */
+export const StatementCheck = z.object({
+	kind: z.enum(['balanced', 'unbalanced', 'openingDifference']),
+	column: StatementColumn,
+	paise: z.number().int(),
+	line: z.string().nullable(),
+	cleared: z.boolean().nullable(),
+});
+export type StatementCheck = z.infer<typeof StatementCheck>;
+
 export const FinancialStatement = ReportPreview.extend({
 	code: z.string(),
 	name: z.string(),
 	version: z.number().int(),
 	capitalAccount: CapitalAccount.nullable().default(null),
+	/**
+	 * Statements brief v2. The statement's period (a balance sheet's is its one day), the compared column's (blank when
+	 * it lies before the books start), the location it is of (null: the whole business), the business, and the lines,
+	 * notes and checks as they read on screen, in the PDF and in Excel.
+	 */
+	kind: StatementKind,
+	from: IsoDate,
+	to: IsoDate,
+	compare: z.object({ from: IsoDate, to: IsoDate, blank: z.boolean() }).nullable(),
+	booksStartOn: IsoDate.nullable(),
+	location: z.object({ id: Id, name: z.string() }).nullable(),
+	company: StatementCompany,
+	lines: z.array(StatementViewLine),
+	notes: z.array(StatementNote),
+	checks: z.array(StatementCheck),
 });
 export type FinancialStatement = z.infer<typeof FinancialStatement>;
 
@@ -57,12 +215,17 @@ export type FinancialStatement = z.infer<typeof FinancialStatement>;
 export const PlByLocationQuery = z.object({ from: IsoDate, to: IsoDate });
 export type PlByLocationQuery = z.infer<typeof PlByLocationQuery>;
 
+/** P&L by location as a file; `notes: 'yes'` adds the lines under each section, as Show notes does on screen. */
+export const PlByLocationFileQuery = PlByLocationQuery.extend({ notes: z.enum(['yes', 'no']).optional() });
+export type PlByLocationFileQuery = z.infer<typeof PlByLocationFileQuery>;
+
 export const PlByLocation = z.object({
 	from: IsoDate,
 	to: IsoDate,
 	code: z.string(),
 	name: z.string(),
-	locations: z.array(z.object({ id: Id, name: z.string() })),
+	/** Statements brief v2: each location's short code heads its column, with the name under it. */
+	locations: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string().default('') })),
 	rows: z.array(
 		z.object({
 			key: z.string(),
@@ -75,6 +238,8 @@ export const PlByLocation = z.object({
 		}),
 	),
 	problems: z.array(z.string()),
+	/** Statements brief v2: the business, for the page's line and the files' header. */
+	company: StatementCompany.optional(),
 });
 export type PlByLocation = z.infer<typeof PlByLocation>;
 

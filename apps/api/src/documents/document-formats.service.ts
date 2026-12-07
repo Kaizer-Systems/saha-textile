@@ -342,6 +342,29 @@ export class DocumentFormatsService {
 		return this.renderer.renderPdf(request);
 	}
 
+	/**
+	 * Statements brief v2 (7 Dec 2026): a page whose layout is drawn by its own code (a financial statement) printed
+	 * the way documents print: through the renderer, with the documents' stylesheet and fonts. `html` is given the
+	 * fonts' `@font-face` rules; `footerHtml` is the band on every page.
+	 */
+	async renderPage(page: {
+		html: (fontFaces: string) => string;
+		title: string;
+		author: string;
+		landscape: boolean;
+		footerHtml: string;
+	}): Promise<Uint8Array> {
+		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		return this.renderer.renderPdf({
+			html: page.html(FONT_FACES),
+			assets: await this.paperwork.loadStatic(),
+			title: page.title,
+			author: page.author,
+			page: { size: 'A4', landscape: page.landscape, marginMm: { top: 16, right: 16, bottom: 18, left: 16 } },
+			footerHtml: page.footerHtml,
+		});
+	}
+
 	private async draftOf(
 		id: string,
 		draft: DocumentFormatPreview | null,

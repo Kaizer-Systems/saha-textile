@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { DocumentsModule } from '../src/documents/documents.module';
 import { InsightsModule } from '../src/insights/insights.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LocationsModule } from '../src/locations/locations.module';
@@ -14,6 +15,7 @@ import { BooksReportsService } from '../src/reports/books-reports.service';
 import { ReportBuilderController } from '../src/reports/report-builder.controller';
 import { PREVIEW_LIMIT, RUN_LIMIT, ReportBuilderService } from '../src/reports/report-builder.service';
 import { ReportsModule } from '../src/reports/reports.module';
+import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
 import { StatementsService } from '../src/reports/statements.service';
 
@@ -647,13 +649,20 @@ describe('the report routes and module', () => {
 			LocationsModule,
 			// Business Insights B3: the sales, stock, purchase and shipment sources.
 			InsightsModule,
+			// Statements brief v2: the statements print through the documents' renderer.
+			DocumentsModule,
 		]);
 		// The reports module keeps growing; these are the ones this file is about.
 		expect(Reflect.getMetadata('controllers', ReportsModule)).toEqual(
 			expect.arrayContaining([StatementsController, ReportBuilderController]),
 		);
 		expect(Reflect.getMetadata('providers', ReportsModule)).toEqual(
-			expect.arrayContaining([StatementsService, ReportBuilderService, BooksReportsService]),
+			expect.arrayContaining([
+				StatementsService,
+				StatementFilesService,
+				ReportBuilderService,
+				BooksReportsService,
+			]),
 		);
 		expect(AppModule.forRoot({} as never).imports).toContain(ReportsModule);
 	});

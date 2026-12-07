@@ -1,20 +1,34 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AgeingSide,
 	AuditReportQuery,
 	PeriodQuery,
+	PlByLocationFileQuery,
 	PlByLocationQuery,
+	StatementFileFormat,
+	StatementFileQuery,
 	StatementKind,
 	StatementQuery,
 } from '@saha-textile/contracts';
+import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { BooksReportsService } from './books-reports.service';
+import { StatementFilesService, type StatementFile } from './statement-files.service';
 import { StatementsService } from './statements.service';
+
+/** A statement's file to the browser: the PDF opens in a tab, the workbook downloads (the admin decides). */
+function send(reply: FastifyReply, file: StatementFile): void {
+	void reply
+		.header('Content-Type', file.contentType)
+		.header('Content-Disposition', `attachment; filename="${file.fileName}"`)
+		.header('Cache-Control', 'no-store')
+		.send(Buffer.from(file.data));
+}
 
 /** The financial statements (U2, U3), outstanding with ageing (U5) and the audit report (U8). */
 @ApiTags(API_TAGS.accounts)
@@ -24,6 +38,7 @@ export class StatementsController {
 	constructor(
 		private readonly statements: StatementsService,
 		private readonly books: BooksReportsService,
+		private readonly files: StatementFilesService,
 	) {}
 
 	@Get('ageing/:side')
@@ -75,10 +90,44 @@ export class StatementsController {
 		return this.statements.plByLocation(query, principal);
 	}
 
+	@Get('pl-by-location/:format')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'reportPlByLocationFile',
+		summary: 'Profit and loss by location as a PDF or an Excel file (statements brief v2)',
+	})
+	async plByLocationFile(
+		@Param('format', new ZodValidationPipe(StatementFileFormat)) format: StatementFileFormat,
+		@Query(new ZodValidationPipe(PlByLocationFileQuery)) query: PlByLocationFileQuery,
+		@Res() reply: FastifyReply,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		send(reply, await this.files.byLocation(format, query, principal));
+	}
+
+	@Get('statements/:kind/:format')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'reportStatementFile',
+		summary: 'A balance sheet or profit and loss as a PDF or an Excel file (statements brief v2)',
+	})
+	async statementFile(
+		@Param('kind', new ZodValidationPipe(StatementKind)) kind: StatementKind,
+		@Param('format', new ZodValidationPipe(StatementFileFormat)) format: StatementFileFormat,
+		@Query(new ZodValidationPipe(StatementFileQuery)) query: StatementFileQuery,
+		@Res() reply: FastifyReply,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		send(reply, await this.files.statement(kind, format, query, principal));
+	}
+
 	@Get('statements/:kind')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
-	@ApiOperation({ operationId: 'reportStatement', summary: 'Balance sheet or profit and loss as at a day (U2)' })
+	@ApiOperation({
+		operationId: 'reportStatement',
+		summary: 'Balance sheet as at a day or profit and loss for a period (U2, statements brief v2)',
+	})
 	statement(
 		@Param('kind', new ZodValidationPipe(StatementKind)) kind: StatementKind,
 		@Query(new ZodValidationPipe(StatementQuery)) query: StatementQuery,

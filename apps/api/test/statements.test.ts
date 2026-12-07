@@ -43,6 +43,7 @@ const BALANCES: Record<string, Record<string, number>> = {
 	'2026-11-30|': { led_sales: -500_000, led_rent: 120_000, led_cash: 380_000 },
 	'2026-03-31|': { led_sales: -200_000, led_rent: 50_000, led_cash: 150_000 },
 	'2025-03-31|': { led_sales: -20_000, led_rent: 5_000, led_cash: 15_000 },
+	'2025-11-30|': { led_sales: -150_000, led_rent: 40_000, led_cash: 110_000 },
 	'2026-11-30|loc_bar': { led_sales: -300_000, led_rent: 100_000, led_cash: 200_000 },
 	'2026-03-31|loc_bar': { led_sales: -100_000, led_rent: 40_000 },
 	'2026-11-30|loc_shop': { led_sales: -200_000, led_rent: 20_000 },
@@ -59,6 +60,9 @@ function build(
 		year?: unknown;
 		entries?: Record<string, unknown[]>;
 		balances?: Record<string, Record<string, number>>;
+		profile?: unknown;
+		registrations?: unknown[];
+		shop?: unknown;
 	} = {},
 ) {
 	const balances = options.balances ?? BALANCES;
@@ -76,9 +80,9 @@ function build(
 	const years = { get: vi.fn(async (_year: string) => options.year ?? null) };
 	const locations = {
 		list: vi.fn(async () => [
-			{ id: 'loc_bar', name: 'Barasat', active: true },
-			{ id: 'loc_shop', name: 'Shop', active: true },
-			{ id: 'loc_old', name: 'Old godown', active: false },
+			{ id: 'loc_bar', name: 'Barasat', shortCode: 'BAR', active: true },
+			{ id: 'loc_shop', name: 'Shop', shortCode: 'SHP', active: true },
+			{ id: 'loc_old', name: 'Old godown', shortCode: 'OLD', active: false },
 		]),
 	};
 	let layouts = options.layouts ?? LAYOUTS;
@@ -89,8 +93,20 @@ function build(
 		}),
 		kind: async () => options.kind ?? 'private_limited',
 	};
-	const service = new StatementsService(ledger as never, templates as never, locations as never, years as never);
-	return { service, ledger, locations, years, templates };
+	const company = {
+		getProfile: vi.fn(async () => options.profile ?? null),
+		listRegistrations: vi.fn(async () => options.registrations ?? []),
+	};
+	const shop = { get: vi.fn(async () => options.shop ?? null) };
+	const service = new StatementsService(
+		ledger as never,
+		templates as never,
+		locations as never,
+		years as never,
+		company as never,
+		shop as never,
+	);
+	return { service, ledger, locations, years, templates, company, shop };
 }
 
 describe('which installed layout a statement uses', () => {
@@ -107,26 +123,35 @@ describe('which installed layout a statement uses', () => {
 });
 
 describe('a statement as at a day (U2)', () => {
-	it('works the installed layout out on the books, with last year-end beside it', async () => {
+	it('works the installed layout out on the books: the year to a day beside the same days a year before', async () => {
 		const { service, ledger } = build();
 		const pl = await service.statement('profitLoss', { asAt: '2026-11-30' }, owner, '2026-12-01');
 		expect(pl).toMatchObject({
 			asAt: '2026-11-30',
-			lastAsAt: '2026-03-31',
+			from: '2026-04-01',
+			to: '2026-11-30',
+			lastAsAt: '2025-11-30',
+			compare: { from: '2025-04-01', to: '2025-11-30', blank: false },
 			code: 'RP-SCH3-PL',
 			name: 'Layout RP-SCH3-PL',
 			version: 2,
 			problems: [],
 		});
-		// The year's movement for income and expenses, the balance for cash; last year from its own opening.
+		// The period's movement for income and expenses, the balance for cash; the same months a year before.
 		expect(pl.rows.map((r) => [r.key, r.thisYearPaise, r.lastYearPaise])).toEqual([
-			['income', 300_000, 180_000],
-			['expenses', 70_000, 45_000],
-			['cash', 380_000, 150_000],
+			['income', 300_000, 130_000],
+			['expenses', 70_000, 35_000],
+			['cash', 380_000, 110_000],
 		]);
 		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2025-03-31', owner, []);
 		const bs = await service.statement('balanceSheet', { asAt: '2026-11-30' }, owner, '2026-12-01');
 		expect(bs.code).toBe('RP-SCH3-BS');
+		// A balance sheet beside last year-end, as before.
+		expect(bs.rows.map((r) => [r.key, r.thisYearPaise, r.lastYearPaise])).toEqual([
+			['income', 300_000, 180_000],
+			['expenses', 70_000, 45_000],
+			['cash', 380_000, 150_000],
+		]);
 		// A company shows its share capital as it is: no capital account, and profit and loss never has one.
 		expect([bs.capitalAccount, pl.capitalAccount]).toEqual([null, null]);
 		expect(ledger.entries).not.toHaveBeenCalled();
@@ -135,7 +160,12 @@ describe('a statement as at a day (U2)', () => {
 	it('reads today when no day is given, one location when asked, and only this year for a one-column layout', async () => {
 		const { service, ledger } = build({ layouts: [layout('RP-NCE-PL', 'thisYear')] });
 		const today = await service.statement('profitLoss', { locationId: 'loc_bar' }, owner, '2027-02-10');
-		expect(today).toMatchObject({ asAt: '2027-02-10', lastAsAt: null });
+		expect(today).toMatchObject({
+			asAt: '2027-02-10',
+			lastAsAt: null,
+			compare: null,
+			location: { id: 'loc_bar', name: 'Barasat' },
+		});
 		// February falls in the year from April before it.
 		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2027-02-10', owner, ['loc_bar']);
 		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2026-03-31', owner, ['loc_bar']);
@@ -313,10 +343,11 @@ describe('profit and loss by location (U3)', () => {
 			code: 'RP-SCH3-PL',
 			name: 'Layout RP-SCH3-PL',
 			locations: [
-				{ id: 'loc_bar', name: 'Barasat' },
-				{ id: 'loc_shop', name: 'Shop' },
+				{ id: 'loc_bar', name: 'Barasat', shortCode: 'BAR' },
+				{ id: 'loc_shop', name: 'Shop', shortCode: 'SHP' },
 			],
 			problems: [],
+			company: { tradeName: '', kind: 'proprietorship', people: [] },
 		});
 		expect(report.rows.map((r) => [r.key, r.depth, r.side, r.byLocation, r.totalPaise])).toEqual([
 			['income', 0, 'credit', { loc_bar: 200_000, loc_shop: 100_000 }, 300_000],
@@ -360,7 +391,17 @@ describe('cash flow and ratios for a period', () => {
 				async (day: string, _principal: unknown, _only: readonly string[]) => balances[day] ?? {},
 			),
 		};
-		return { service: new StatementsService(ledger as never, {} as never, {} as never, {} as never), ledger };
+		return {
+			service: new StatementsService(
+				ledger as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+				{} as never,
+			),
+			ledger,
+		};
 	};
 
 	it('works the cash flow out from the balances the day before the period and on its last day, at every location', async () => {
@@ -409,7 +450,7 @@ describe('the statement routes', () => {
 			ageing: vi.fn((...args: unknown[]) => ['ageing', ...args]),
 			auditReport: vi.fn((...args: unknown[]) => ['auditReport', ...args]),
 		};
-		const c = new StatementsController(statements as never, books as never);
+		const c = new StatementsController(statements as never, books as never, {} as never);
 		const period = { from: '2026-04-01', to: '2026-11-30' };
 		const audit = { ...period, chip: 'all', page: 1, pageSize: 50 } as const;
 		expect([

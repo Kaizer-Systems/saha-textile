@@ -1,8 +1,12 @@
 # Release Console server agent: one per server (Servers Anywhere brief D1). It only reads and sends.
-#   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table);
+#   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table and its
+#     busiest processes, its main process and that one's children: name, command line with every value that may be
+#     a secret hidden, CPU, memory). No `pid: host`, on purpose: it would also list every `docker exec` command;
 #   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
 #   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
-#   - Docker's socket, read only, for four GET calls built into the agent (containers, facts, figures, volume sizes);
+#   - Docker's socket, read only, for five GET calls built into the agent (containers, facts, figures, volume sizes,
+#     and the edge's request log: its standard output only, from where the last read ended; the agent keeps each
+#     request's service, status and time, and sends counts, p95 and error share, never an address or a path);
 #   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure.
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
 # place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console

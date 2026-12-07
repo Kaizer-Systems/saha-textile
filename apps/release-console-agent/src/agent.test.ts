@@ -278,6 +278,7 @@ describe('signing and one frame', () => {
 				if (path.includes('d'.repeat(12))) return {};
 				throw new Error('no stats');
 			},
+			dockerLogs: async () => 0,
 			now: () => Date.parse('2026-12-05T10:00:00.000Z'),
 		};
 		const cfg = { server: 'app-1', environment: 'staging', hostProc: '/p', cgroupRoot: '/cg' };
@@ -318,6 +319,72 @@ describe('signing and one frame', () => {
 		expect((await noArray.frame()).containers).toEqual([]);
 		// A frame that cannot be dated is not built.
 		await expect(new Agent(cfg, { ...io, now: () => Number.NaN }, signer(KEY)).next()).rejects.toThrow();
+	});
+});
+
+describe('the edge’s requests and the processes in a frame (owner msg 53, decision 7)', () => {
+	it('reads the edge’s log only from the edge, sends its figures from the second frame, and keeps no processes', async () => {
+		const EDGE = 'e'.repeat(64);
+		const API = 'f'.repeat(64);
+		let now = Date.parse('2026-12-07T05:00:00.000Z');
+		const files: Record<string, string> = {
+			'/p/uptime': '1000',
+			'/p/7/stat': `7 (node) S 1 1 1 0 -1 0 0 0 0 0 50 50 0 0 20 0 9 0 1000 0 300 0`,
+			'/p/7/status': 'VmRSS:\t1200 kB\n',
+			'/p/7/cmdline': 'node\0dist/main.js\0',
+		};
+		const logs: string[] = [];
+		const io: AgentIo = {
+			readFile: async (p) => {
+				if (p in files) return files[p] as string;
+				throw new Error('no file');
+			},
+			disk: async () => null,
+			docker: async (path) => {
+				if (path === '/containers/json?all=1')
+					return [
+						{
+							Id: EDGE,
+							Names: ['/saha-textile-edge-1'],
+							State: 'running',
+							Labels: { 'com.docker.compose.service': 'edge' },
+						},
+						{ Id: API, Names: ['/saha-textile-api-1'], Labels: { 'com.docker.compose.service': 'api' } },
+					];
+				if (path === `/containers/${EDGE}/json`) return { State: { Status: 'running' } };
+				if (path === `/containers/${API}/json`) return { State: { Status: 'running', Pid: 7 } };
+				return {};
+			},
+			dockerLogs: async (path, each) => {
+				logs.push(path);
+				const line = `2026-12-07T05:00:01.000000000Z {"kind":"edge","host":"api.sahatextile.com","status":200,"seconds":0.02}`;
+				each(line);
+				return 1;
+			},
+			now: () => now,
+		};
+		const agent = new Agent(
+			{ server: 'web-1', environment: 'production', hostProc: '/p', cgroupRoot: '/cg' },
+			io,
+			signer(KEY),
+		);
+		const first = await agent.next();
+		const frame = JSON.parse(first.live.envelope.frame);
+		// The first frame only marks where the edge's log is read from; the API's main process is listed.
+		expect(frame.requests).toBeUndefined();
+		expect(logs).toEqual([]);
+		expect(frame.containers[1].processes).toEqual([
+			{ pid: 7, command: 'node', args: 'node dist/main.js', cpu: null, rssKb: 1200, threads: 9, elapsedS: 990 },
+		]);
+		// Its backlog copy fills history only: no processes in it.
+		expect(JSON.parse(first.kept.envelope.frame).containers[1].processes).toBeUndefined();
+		now += 2000;
+		const second = JSON.parse((await agent.next()).live.envelope.frame);
+		expect(logs).toHaveLength(1);
+		expect(logs[0]).toMatch(new RegExp(`^/containers/${EDGE}/logs\\?`));
+		expect(second.requests).toMatchObject({ seconds: 2, count: 1, services: [{ service: 'api', count: 1 }] });
+		// The API's process spent 0 ticks in 2 s.
+		expect(second.containers[1].processes[0].cpu).toBe(0);
 	});
 });
 
@@ -398,6 +465,12 @@ describe('starting the agent', () => {
 		expect((await io.disk())?.total).toBeGreaterThan(0);
 		expect(await io.readFile(join(tmpdir(), 'none-such-file')).catch(() => 'missing')).toBe('missing');
 		await expect(io.docker('/containers/json?all=1')).rejects.toThrow();
+		await expect(
+			io.dockerLogs(
+				`/containers/${ID}/logs?stdout=1&stderr=0&timestamps=1&since=1.000000000&tail=256`,
+				() => undefined,
+			),
+		).rejects.toThrow();
 		expect(io.now()).toBeGreaterThan(0);
 		expect(startIfMain(undefined, 'file:///x', {})).toBe(false);
 		expect(startIfMain('/a/main.js', 'file:///b/main.js', {})).toBe(false);

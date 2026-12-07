@@ -103,14 +103,17 @@ describe('a container’s figures from its cgroup v2 files', () => {
 		});
 		const place = (id: string, pid: number) => ({ cgroupRoot: h.cg, hostProc: h.proc, id, pid });
 		expect(await readCgroup(read, place(A, 42), () => 123)).toEqual({
+			dir: `${h.cg}/system.slice/docker-${A}.scope`,
 			usage: [1000, 123],
 			figures: { mem: 4000, memLimit: null, netRx: 1005, netTx: 2007, blkRead: 7, blkWrite: 9 },
 		});
 		expect(await readCgroup(read, place(B, 43), () => 124)).toEqual({
+			dir: `${h.cg}/kubepods/pod1/c1`,
 			usage: [70, 124],
 			figures: { mem: 100, memLimit: 2048, netRx: null, netTx: null, blkRead: null, blkWrite: null },
 		});
 		expect(await readCgroup(read, place(C, 44), () => 125)).toEqual({
+			dir: `${h.cg}/docker/${C}`,
 			usage: [3, 125],
 			figures: { mem: 0, memLimit: null, netRx: null, netTx: null, blkRead: 0, blkWrite: 0 },
 		});
@@ -145,6 +148,7 @@ describe('a container’s figures from its cgroup v2 files', () => {
 				stats.push(path);
 				return { memory_stats: { usage: 300, limit: 900 } };
 			},
+			dockerLogs: async () => 0,
 			now: () => t,
 		};
 		const agent = new Agent(

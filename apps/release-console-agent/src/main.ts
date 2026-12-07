@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { Agent, type AgentIo } from './agent.js';
 import { DiskBacklog } from './backlog.js';
-import { dockerGet } from './docker.js';
+import { dockerGet, dockerLogLines } from './docker.js';
 import { ConsoleLink, type LinkIo, type PostAnswer } from './link.js';
 import { type Clock, Pace, systemClock } from './pace.js';
 import { signer } from './sign.js';
@@ -68,6 +68,7 @@ export function realIo(env: AgentEnv, fetcher: typeof fetch = fetch): AgentIo & 
 			return { total, used: total - s.bavail * s.bsize };
 		},
 		docker: (path) => dockerGet(env.DOCKER_SOCKET, path),
+		dockerLogs: (path, each) => dockerLogLines(env.DOCKER_SOCKET, path, each),
 		now: () => Date.now(),
 		// The console's answers are a few dozen bytes; an upgrade that hangs counts as a failed attempt.
 		open: (url, headers) => new WebSocket(url, { headers, handshakeTimeout: 15_000, maxPayload: 64 * 1024 }),

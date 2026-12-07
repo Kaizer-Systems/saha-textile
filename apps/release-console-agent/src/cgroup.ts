@@ -11,8 +11,10 @@ import type { ContainerFigures } from './docker.js';
 /** A container's CPU time (µs) and when it was read (ms), kept between frames for its CPU share. */
 export type CpuUsage = [usageUsec: number, atMs: number];
 
-/** One container's reading: its CPU time, and every other figure as the frame carries it. */
+/** One container's reading: its cgroup's folder, its CPU time, and every other figure as the frame carries it. */
 export interface CgroupReading {
+	/** The folder the files were read in (its `cgroup.procs` lists the container's processes). */
+	dir: string;
 	usage: CpuUsage;
 	figures: Omit<ContainerFigures, 'cpu'>;
 }
@@ -82,6 +84,7 @@ export async function readCgroup(
 		const disk = io === null ? null : ioBytes(io);
 		const net = dev === null ? null : network(dev, CONTAINER_SKIPS);
 		return {
+			dir: at,
 			usage: [usage, atMs],
 			figures: {
 				mem: Math.max(0, mem - (keyed(stat, 'inactive_file') ?? 0)),

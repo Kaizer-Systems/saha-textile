@@ -288,6 +288,8 @@ const startWrite = (lines: { lineId: string; quantity: number }[]) => ({
 	reason: 'damaged_on_arrival' as const,
 	how: 'pickup' as const,
 	refundTo: 'original_payment' as const,
+	// Owner, 7 Dec 2026: only a refund to the wallet carries the buyer's request.
+	buyerAsked: null,
 	note: '',
 	shipmentId: null as string | null,
 });
@@ -315,6 +317,7 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 			currency: 'GBP',
 			amount: 94.34,
 			wallet: null,
+			buyerAsked: null,
 		};
 		const saved = await made.service.paidElsewhere(draft, refund, 'adm_1', NOW, {} as never);
 		expect(saved.refund).toMatchObject({ method: 'paypal', reference: '8AB12345CD678901E' });
@@ -1107,7 +1110,7 @@ describe('Refund now (B5)', () => {
 		await expect(made.service.refund(note.id, byHand, null, NOW)).rejects.toThrow(
 			'credit_note_refund_paypal_to_wallet',
 		);
-		const refunded = await made.service.refund(note.id, { how: 'wallet' }, 'adm_1', NOW);
+		const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
 		expect(refundCalls).toEqual([]);
 		expect(refunded.refund).toMatchObject({
 			status: 'paid',
@@ -1132,7 +1135,12 @@ describe('Refund now (B5)', () => {
 		// A refunded PayPal payment no longer binds; a rupee order can't ask for the wallet unless the buyer asked.
 		const rupeeOrder = setup({ customerId: 'cus_1', wallet: true });
 		await expect(
-			rupeeOrder.service.refund((await issuedFrom(rupeeOrder)).note.id, { how: 'wallet' }, null, NOW),
+			rupeeOrder.service.refund(
+				(await issuedFrom(rupeeOrder)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
 		).rejects.toThrow('refund_wallet_needs_buyer_request');
 		const refundedBefore = setup({
 			payments: [{ ...dollars, state: 'refunded' }],
@@ -1140,20 +1148,30 @@ describe('Refund now (B5)', () => {
 			wallet: true,
 		});
 		await expect(
-			refundedBefore.service.refund((await issuedFrom(refundedBefore)).note.id, { how: 'wallet' }, null, NOW),
+			refundedBefore.service.refund(
+				(await issuedFrom(refundedBefore)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
 		).rejects.toThrow('refund_wallet_needs_buyer_request');
 		const guest = setup({ payments: [dollars], wallet: true });
 		await expect(
-			guest.service.refund((await issuedFrom(guest)).note.id, { how: 'wallet' }, null, NOW),
+			guest.service.refund((await issuedFrom(guest)).note.id, { how: 'wallet', buyerAsked: null }, null, NOW),
 		).rejects.toThrow('refund_wallet_needs_customer');
 		const noWallet = setup({ payments: [dollars], customerId: 'cus_1' });
 		await expect(
-			noWallet.service.refund((await issuedFrom(noWallet)).note.id, { how: 'wallet' }, null, NOW),
+			noWallet.service.refund(
+				(await issuedFrom(noWallet)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
 		).rejects.toThrow('refund_wallet_needs_customer');
 		for (const state of ['failed', 'void']) {
 			const gone = setup({ payments: [{ ...dollars, state }], customerId: 'cus_1', wallet: true });
 			await expect(
-				gone.service.refund((await issuedFrom(gone)).note.id, { how: 'wallet' }, null, NOW),
+				gone.service.refund((await issuedFrom(gone)).note.id, { how: 'wallet', buyerAsked: null }, null, NOW),
 			).rejects.toThrow('refund_wallet_needs_buyer_request');
 		}
 	});
@@ -1183,7 +1201,7 @@ describe('Refund now (B5)', () => {
 			paidFrom: [],
 			walletAskable: true,
 		});
-		const refunded = await made.service.refund(note.id, { how: 'wallet' }, 'adm_1', NOW);
+		const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
 		expect(refunded.refund).toMatchObject({ method: 'wallet', amount: total / 100, markupINR: markup / 100 });
 		expect(made.posted.at(-1)?.lines).toEqual([
 			expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: total }),
@@ -1205,7 +1223,7 @@ describe('Refund now (B5)', () => {
 			markupPercent: 6,
 			markupWhy: 'changed_mind',
 		});
-		const back = await mind.service.refund(kept.id, { how: 'wallet' }, 'adm_1', NOW);
+		const back = await mind.service.refund(kept.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
 		expect(back.refund?.markupINR).toBeUndefined();
 		expect(mind.posted.at(-1)?.lines).toHaveLength(2);
 		expect(mind.walletMoves).toEqual([expect.not.objectContaining({ note: expect.anything() })]);
@@ -1519,7 +1537,7 @@ describe('Refund now (B5)', () => {
 			walletAskable: true,
 		});
 		// Owner, 7 Dec 2026: the card's share goes to the wallet too only when the buyer asked.
-		await expect(made.service.refund(note.id, { how: 'wallet' }, null, NOW)).rejects.toThrow(
+		await expect(made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, null, NOW)).rejects.toThrow(
 			'refund_wallet_needs_buyer_request',
 		);
 		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);

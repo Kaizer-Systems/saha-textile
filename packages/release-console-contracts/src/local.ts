@@ -228,6 +228,20 @@ export const ALERT_RULES = [
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;
 
+/**
+ * One device an alert was pushed to, and what happened there (D2.6, P8 timelines): the device as it was named then,
+ * when it was pushed (null when it was acknowledged there without a push), when its notification was cleared, and when
+ * and how it was acknowledged there ("notification", or the device's own check such as Face ID or PIN).
+ */
+export const alertDeliverySchema = z.object({
+	device: z.string(),
+	sentAt: z.string().nullable(),
+	clearedAt: z.string().nullable(),
+	acknowledgedAt: z.string().nullable(),
+	method: z.string().nullable(),
+});
+export type AlertDelivery = z.infer<typeof alertDeliverySchema>;
+
 export const alertSchema = z.object({
 	id: z.number().int(),
 	rule: alertRuleSchema,
@@ -241,6 +255,8 @@ export const alertSchema = z.object({
 	/** When someone said they have seen it (D2.6 Acknowledge), and until when it stays quiet (Snooze). */
 	acknowledgedAt: z.string().nullable().default(null),
 	snoozedUntil: z.string().nullable().default(null),
+	/** Which devices were told and who acknowledged where (D2.6); absent from an older console. */
+	deliveries: z.array(alertDeliverySchema).optional(),
 });
 export type Alert = z.infer<typeof alertSchema>;
 /** Snoozing an alert: how long it stays out of Attention and the badges (D2.6 "Snooze 1 h"). */

@@ -102,16 +102,25 @@ export const dropletJobSchema = z.object({
 	error: z.string().nullable(),
 	/** The ready card: what is left for the owner (Release Path brief 1.3). */
 	left: z.array(leftItemSchema).default([]),
+	/** One of a layout's servers (layout-server brief, 7 Dec): its name in the layout, so Creating ends as one. */
+	layoutServer: z.string().nullable().default(null),
 });
 export type DropletJob = z.infer<typeof dropletJobSchema>;
 export const dropletJobAnswerSchema = vendorAnswer(dropletJobSchema);
 export const dropletJobsSchema = z.array(dropletJobSchema);
 
 /** The create steps in order, as the Creating tab lists them before they run. */
+/**
+ * Each server's agent gets its own Access service token ("<server> agent"), saved in its environment's Infisical at
+ * /servers/<server> (AGENT_ACCESS_CLIENT_ID and _SECRET, never shown) and let in by the agents' Access application.
+ */
+export const AGENT_ACCESS_STEP = 'Agent access: its own service token, saved in Infisical /servers';
+
 export const CREATE_STEPS: readonly (readonly [string, string])[] = [
 	['tunnel', 'Cloudflare tunnel for the server'],
 	['ssh-host', 'SSH host name through the tunnel'],
 	['access', 'Cloudflare Access: the deploy job and the people on the list'],
+	['agent-access', AGENT_ACCESS_STEP],
 	['certificates', 'Origin Certificate and origin-pulls certificate, kept in Infisical'],
 	['first-boot', 'First-boot file filled in on this machine'],
 	['volume', 'Block storage volume'],

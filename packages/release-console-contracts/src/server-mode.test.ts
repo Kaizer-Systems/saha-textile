@@ -11,7 +11,9 @@ describe('the console’s mode', () => {
 
 	it('says which server-only parts are on with yes or no only', () => {
 		const mode = { mode: 'server', helper: false, infisical: true, access: true, fleetFromServer: false };
-		expect(consoleModeSchema.parse(mode)).toEqual(mode);
+		// An older console API says nothing of the identity's /servers writes: off (Infisical Free, 7 Dec 2026).
+		expect(consoleModeSchema.parse(mode)).toEqual({ ...mode, infisicalWrites: false });
+		expect(consoleModeSchema.parse({ ...mode, infisicalWrites: true }).infisicalWrites).toBe(true);
 		expect(consoleModeSchema.safeParse({ ...mode, access: 'yes' }).success).toBe(false);
 	});
 });

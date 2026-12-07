@@ -561,6 +561,8 @@ export const coverageTreeAnswerSchema = z.object({
 	),
 	tests: totalsSchema,
 	changed: z.object({ label: z.string(), files: z.array(patchFileSchema) }).nullable(),
+	/** The run's coverage floor (scripts/coverage.mjs COVERAGE_FLOOR), as R2's "FLOOR 100 · OWN FILES 100" pill says. */
+	floor: z.number().nullable().default(null),
 });
 export type CoverageTreeAnswer = z.infer<typeof coverageTreeAnswerSchema>;
 /** One file: its text and lines, its gaps, its tests and failures, and its changed lines if asked. */

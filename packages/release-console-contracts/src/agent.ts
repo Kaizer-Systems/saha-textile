@@ -6,6 +6,8 @@
  */
 import { z } from 'zod';
 
+import { LATENCY_BUCKETS_MS } from './local.js';
+
 const n = z.number().nullable();
 
 /** A name for a server, an environment or a container: plain words, never a path or markup. */
@@ -18,6 +20,29 @@ export const agentNameSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
 export const AGENT_BACKLOG_MS = 7 * 24 * 60 * 60_000;
 /** The console takes a backlog frame this much older still, for clocks and a slow drain. */
 export const AGENT_BACKLOG_SLACK_MS = 60 * 60_000;
+
+/**
+ * One process inside a container on a server, read by the agent from the host's /proc (read only): the container's
+ * own process list (its cgroup's `cgroup.procs`, else its main process and that one's children), as Fleet's
+ * "Inside the container" lists this Mac's.
+ */
+export const agentProcessSchema = z.object({
+	pid: z.number().int().positive(),
+	/** The program's short name (`/proc/<pid>/stat`). */
+	command: z.string().max(64),
+	/** Its command line, with any value after a secret-looking name hidden, cut to 240 characters. */
+	args: z.string().max(240),
+	/** CPU in percent of one core since the frame before (none on its first frame). */
+	cpu: n,
+	/** Resident memory in kB. */
+	rssKb: n,
+	threads: n,
+	/** Seconds since it started. */
+	elapsedS: n,
+});
+export type AgentProcess = z.infer<typeof agentProcessSchema>;
+/** The busiest processes the agent sends of one container. */
+export const AGENT_PROCESSES_PER_CONTAINER = 5;
 
 export const agentContainerSchema = z.object({
 	name: agentNameSchema,
@@ -41,6 +66,8 @@ export const agentContainerSchema = z.object({
 	netTx: n,
 	blkRead: n,
 	blkWrite: n,
+	/** Its busiest processes, CPU first (older agents send none; none when /proc could not be read). */
+	processes: z.array(agentProcessSchema).max(AGENT_PROCESSES_PER_CONTAINER).optional(),
 });
 export type AgentContainer = z.infer<typeof agentContainerSchema>;
 
@@ -64,6 +91,66 @@ export const agentBackupSchema = z.object({
 	reason: z.string().max(240).nullable(),
 });
 export type AgentBackup = z.infer<typeof agentBackupSchema>;
+
+/** Which latency bucket (LATENCY_BUCKETS_MS, milliseconds) a request's duration falls in; the last one has no end. */
+export function latencyBucketOf(ms: number): number {
+	const i = LATENCY_BUCKETS_MS.findIndex((b) => ms <= b);
+	return i < 0 ? LATENCY_BUCKETS_MS.length : i;
+}
+
+/**
+ * A percentile in milliseconds from per-bucket counts (or per-bucket rates), interpolated inside its bucket; null
+ * when there were no requests. The open-ended last bucket counts as twice the one before.
+ */
+export function bucketPercentile(buckets: readonly number[], q: number): number | null {
+	const total = buckets.reduce((a, b) => a + b, 0);
+	if (!(total > 0)) return null;
+	const target = q * total;
+	let before = 0;
+	for (let i = 0; i < buckets.length; i++) {
+		const count = buckets[i] as number;
+		if (count > 0 && before + count >= target) {
+			const lower = i === 0 ? 0 : (LATENCY_BUCKETS_MS[i - 1] as number);
+			const upper = LATENCY_BUCKETS_MS[i] ?? lower * 2;
+			return Math.round(lower + (upper - lower) * ((target - before) / count));
+		}
+		before += count;
+	}
+	// Only a share past the whole (q over 1) gets here: the slowest bucket's start, as this Mac's request log says.
+	return LATENCY_BUCKETS_MS.at(-1) as number;
+}
+
+/** A service the edge sends to, named from the host a request asked for (`api`, `admin`, `storefront`). */
+export const agentRequestServiceSchema = z.string().regex(/^[a-z0-9-]{1,20}$/);
+
+const requestCounts = {
+	/** Requests answered, server errors (5xx) and client errors (4xx) among them. */
+	count: z.number().int().min(0),
+	e5: z.number().int().min(0),
+	e4: z.number().int().min(0),
+	/** p95 response time in ms (the edge's own `$request_time`), and the server-error share, 0 to 1. */
+	p95: n,
+	errorShare: z.number().min(0).max(1),
+	/** Requests per latency bucket (LATENCY_BUCKETS_MS; the last open-ended), so the console can merge spans. */
+	buckets: z.array(z.number().int().min(0)).length(LATENCY_BUCKETS_MS.length + 1),
+};
+
+/**
+ * The shop's requests since the frame before (owner, 7 Dec 2026, msg 53 decision 7): the agent reads the edge's
+ * (Nginx) JSON request log through Docker's read-only logs call, only for the edge container, from where its last
+ * read ended, and sends the counts, p95 and error share, in all and per service the edge sends to (the Live map's
+ * edge → shop, admin and API lines). No address, visitor or path ever leaves the server.
+ */
+export const agentRequestsSchema = z.object({
+	/** The seconds these figures cover (from the last read to this one; shorter when one read could not take all). */
+	seconds: z
+		.number()
+		.positive()
+		.max(AGENT_BACKLOG_MS / 1000),
+	...requestCounts,
+	services: z.array(z.object({ service: agentRequestServiceSchema, ...requestCounts })).max(8),
+});
+export type AgentRequests = z.infer<typeof agentRequestsSchema>;
 
 export const agentFrameSchema = z.object({
 	v: z.literal(1),
@@ -115,6 +202,11 @@ export const agentFrameSchema = z.object({
 	volumes: z.array(agentVolumeSchema).max(64).optional(),
 	/** The nightly backup's state, where the server keeps one (a server running MongoDB or Redis); none elsewhere. */
 	backup: agentBackupSchema.optional(),
+	/**
+	 * The edge's requests since the frame before, on a server that runs the edge; none elsewhere, on an agent's first
+	 * frame, and from older agents.
+	 */
+	requests: agentRequestsSchema.optional(),
 });
 export type AgentFrame = z.infer<typeof agentFrameSchema>;
 
@@ -207,6 +299,20 @@ export const agentHistoryQuerySchema = z.object({
 		.int()
 		.min(1)
 		.max(366 * 24 * 60),
+});
+
+/**
+ * An environment's requests from its servers' edges (or one server's), in the shape this Mac's request log answers
+ * (requestsViewSchema): Fleet's Requests/s, p95 and Errors, and the Live map's edge labels on a server environment.
+ */
+export const agentRequestsQuerySchema = agentHistoryQuerySchema.pick({ environment: true }).extend({
+	server: agentNameSchema.optional(),
+	/** Up to 7 days (Fleet's longest range): each answer reads the stored points of that span (review R2 #12). */
+	minutes: z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(7 * 24 * 60),
 });
 
 /** Every container of one server at once, each line thinned to `points` (Fleet's Server page, D2.3). */

@@ -56,6 +56,10 @@ export const tracesListSchema = z.object({
 });
 export type TracesList = z.infer<typeof tracesListSchema>;
 
+/** A log line's request id → its trace (D2.5: "click a request id to open its trace"), or none in the last day. */
+export const traceOfRequestSchema = z.object({ id: z.string().nullable() });
+export type TraceOfRequest = z.infer<typeof traceOfRequestSchema>;
+
 /* ----- reading a Jaeger-format trace ----- */
 
 const rec = (v: unknown): Record<string, unknown> =>

@@ -146,6 +146,11 @@ export const doCatalogSchema = z.object({
 	volumes: z.array(doVolumeSchema).optional(),
 	/** Lists DigitalOcean refused or could not answer, named so the step can say why it is empty. */
 	missing: z.array(z.string()),
+	/**
+	 * Why, in words the step shows: a 403 while other lists read is DigitalOcean refusing the account (for example an
+	 * overdue balance), not the key (owner, 7 Dec 2026). Absent from an older console API.
+	 */
+	missingWhy: z.string().nullable().optional(),
 });
 export type DoCatalog = z.infer<typeof doCatalogSchema>;
 export const doCatalogAnswerSchema = vendorAnswer(doCatalogSchema);
@@ -189,6 +194,11 @@ export const dropletDraftSchema = z.object({
 	backupWeekday: z.enum(BACKUP_WEEKDAYS),
 	backupHour: z.union(BACKUP_HOURS.map((h) => z.literal(h)) as [z.ZodLiteral<0>, ...z.ZodLiteral<number>[]]),
 	sshKeyIds: z.array(z.number().int()).max(20),
+	/**
+	 * A public IPv4 address (DigitalOcean's `public_networking`; owner, 7 Dec 2026: optional, as its own page has it).
+	 * Without it the droplet has no public address at all, IPv6 included, and none can be added later.
+	 */
+	ipv4: z.boolean().default(true),
 	ipv6: z.boolean(),
 	monitoring: z.boolean(),
 	agent: z.boolean(),
@@ -210,6 +220,11 @@ export const SERVER_IMAGE = 'ubuntu-26-04-x64';
  */
 export const TOOLS_ENVIRONMENT = 'tools';
 export const TOOLS_VOLUME = 'saha-textile-release-console-data';
+/**
+ * The Release Console's own Infisical project (owner, 7 Dec 2026): /tools and /release-console, read by the tools
+ * deploy's identity (docker/infisical/variable-names.json, tier `tools`). Not secret.
+ */
+export const TOOLS_INFISICAL = { project: 'saha-textile-tools', environment: 'prod' } as const;
 /** The console's volume, made this big only when DigitalOcean has none ($1.00 a month). */
 export const TOOLS_VOLUME_GB = 10;
 /** Staging's size, which any other environment not listed below starts from too. */
@@ -241,6 +256,7 @@ export function serverDraftOf(projectId: string, environment: string): DropletDr
 		backupWeekday: 'SUN',
 		backupHour: 20,
 		sshKeyIds: [],
+		ipv4: true,
 		ipv6: true,
 		monitoring: true,
 		agent: true,
@@ -299,7 +315,7 @@ export function dropletRequestOf(d: DropletDraft): Record<string, unknown> {
 		image: d.image,
 		ssh_keys: d.sshKeyIds,
 		backups: d.backups !== 'off',
-		ipv6: d.ipv6,
+		ipv6: d.ipv4 && d.ipv6,
 		monitoring: d.monitoring,
 		with_droplet_agent: d.agent,
 		tags: d.tags,
@@ -309,6 +325,7 @@ export function dropletRequestOf(d: DropletDraft): Record<string, unknown> {
 			d.backups === 'weekly'
 				? { plan: 'weekly', weekday: d.backupWeekday, hour: d.backupHour }
 				: { plan: 'daily', hour: d.backupHour };
+	if (!d.ipv4) body['public_networking'] = false;
 	if (d.vpcId) body['vpc_uuid'] = d.vpcId;
 	if (d.volumeName) body['volumes'] = [`(the volume ${d.volumeName}, found or made just before)`];
 	else if (d.volumeGb > 0) body['volumes'] = ['(the volume created just before)'];
@@ -369,6 +386,9 @@ export function draftProblems(d: DropletDraft, c: DoCatalog): string[] {
 		);
 	else if (named && named.dropletIds.length) out.push(`Volume: ${named.name} is attached to another droplet.`);
 	if (d.sshKeyIds.length === 0) out.push('Sign-in: pick at least one SSH key.');
+	// An environment's own server points the shop's names at its public IPv4 address (the create job's DNS step).
+	if (!d.ipv4 && !d.layoutServer && d.environment !== TOOLS_ENVIRONMENT)
+		out.push("Network: the shop's server needs its public IPv4 address: Cloudflare reaches the shop through it.");
 	if (d.names.length !== d.quantity) out.push('Name: one name per droplet.');
 	const parsed = dropletDraftSchema.safeParse(d);
 	if (!parsed.success) for (const issue of parsed.error.issues) out.push(`${issue.path.join('.')}: ${issue.message}`);

@@ -9,8 +9,11 @@ import {
 	agentHistoryQuerySchema,
 	agentNameSchema,
 	agentPaceSchema,
+	agentRequestsQuerySchema,
 	agentsViewSchema,
+	bucketPercentile,
 	enrolAgentSchema,
+	latencyBucketOf,
 } from './index.js';
 
 const frame = {
@@ -112,6 +115,64 @@ describe('the server agent’s shapes (brief D1)', () => {
 				minutes: '5',
 			}).success,
 		).toBe(false);
+	});
+
+	it('reads the edge’s requests and a container’s processes (owner msg 53, decision 7)', () => {
+		const counts = { count: 4, e5: 1, e4: 1, p95: 230, errorShare: 0.25, buckets: [1, 1, 0, 2, 0, 0, 0, 0, 0, 0] };
+		const requests = { seconds: 2, ...counts, services: [{ service: 'api', ...counts }] };
+		expect(agentFrameSchema.parse({ ...frame, requests }).requests).toEqual(requests);
+		expect(agentFrameSchema.parse(frame).requests).toBeUndefined();
+		// Ten buckets exactly, a share up to 1, a plain service name, and some time read.
+		for (const bad of [
+			{ ...requests, buckets: [1] },
+			{ ...requests, errorShare: 2 },
+			{ ...requests, seconds: 0 },
+			{ ...requests, services: [{ ...counts, service: 'API!' }] },
+		])
+			expect(agentFrameSchema.safeParse({ ...frame, requests: bad }).success).toBe(false);
+		const process = {
+			pid: 7,
+			command: 'node',
+			args: 'node dist/main.js',
+			cpu: 3.5,
+			rssKb: 9000,
+			threads: 11,
+			elapsedS: 60,
+		};
+		const box = { ...frame.containers[0], processes: [process] };
+		expect(agentFrameSchema.parse({ ...frame, containers: [box] }).containers[0]?.processes).toEqual([process]);
+		expect(
+			agentFrameSchema.safeParse({ ...frame, containers: [{ ...box, processes: Array(6).fill(process) }] })
+				.success,
+		).toBe(false);
+		expect(agentRequestsQuerySchema.parse({ environment: 'staging', minutes: '15' })).toEqual({
+			environment: 'staging',
+			minutes: 15,
+		});
+		expect(
+			agentRequestsQuerySchema.safeParse({ environment: 'staging', server: '../x', minutes: '5' }).success,
+		).toBe(false);
+		// At most 7 days a question, so each answer's work stays small (review R2 #12).
+		expect(
+			agentRequestsQuerySchema.safeParse({ environment: 'staging', minutes: String(7 * 24 * 60) }).success,
+		).toBe(true);
+		expect(
+			agentRequestsQuerySchema.safeParse({ environment: 'staging', minutes: String(7 * 24 * 60 + 1) }).success,
+		).toBe(false);
+	});
+
+	it('works out latency buckets and percentiles as this Mac’s request log does', () => {
+		expect([latencyBucketOf(0), latencyBucketOf(25), latencyBucketOf(26), latencyBucketOf(9000)]).toEqual([
+			0, 0, 1, 9,
+		]);
+		expect(bucketPercentile([0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0.95)).toBeNull();
+		// 20 requests under 25 ms: the 19th sits at 95% of the way up the first bucket.
+		expect(bucketPercentile([20, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0.95)).toBe(24);
+		// Rates merge as counts do; the open-ended bucket counts as twice the one before.
+		expect(bucketPercentile([0.5, 0.5, 0, 0, 0, 0, 0, 0, 0, 0], 0.5)).toBe(25);
+		expect(bucketPercentile([0, 0, 0, 0, 0, 0, 0, 0, 0, 4], 1)).toBe(16000);
+		// A share past the whole: the slowest bucket's start.
+		expect(bucketPercentile([1, 0, 0, 0, 0, 0, 0, 0, 0, 0], 2)).toBe(8000);
 	});
 
 	it('reads what the console says on the agent’s WebSocket', () => {

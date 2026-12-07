@@ -78,7 +78,16 @@ export const SERVER_LANE = [
 		label: 'Pull, release steps, switch, health',
 		jobs: ['Deploy to', 'Roll back'],
 		// A rollback swaps the previous release back in instead (Release Path brief F16).
-		steps: ['Ship the release and deploy it on the server', 'Roll back on the server'],
+		// A layout's waves run as their own steps (deploy.yml, DEPLOY_WAVE_STEPS), then every server goes live.
+		steps: [
+			'Ship the release and deploy it on the server',
+			'Wave 1 · data servers',
+			'Wave 2 · release steps',
+			'Wave 3 · apps',
+			'Wave 4 · edges',
+			'Every server goes live',
+			'Roll back on the server',
+		],
 	},
 	{
 		key: 'health',
@@ -109,6 +118,8 @@ export const deployRunSchema = z.object({
 	/** Waiting for the owner's approval of the deploy job; the ids of the environments it waits on. */
 	waiting: z.array(z.number()),
 	jobs: z.array(deployJobSchema),
+	/** GitHub's attempt of this run: "Re-run failed jobs" keeps the run's id and counts up from 1. */
+	attempt: z.number().int().min(1).default(1),
 });
 export type DeployRun = z.infer<typeof deployRunSchema>;
 
@@ -180,6 +191,109 @@ export function deployFailureOf(lines: readonly string[]): DeployFailure | null 
 	return stop ? { kind: 'stopped', step: null, message: stop.slice('FAILED: '.length), names: [] } : null;
 }
 
+/**
+ * A layout deploy's waves (Servers Anywhere brief A5, A7: "watch each server's wave tick through"; phone P9), as
+ * scripts/deploy/deploy-layout.sh marks them in the deploy job's log: the waves to come ("Waves: 1 · data servers:
+ * db-1 | 3 · apps: app-1, web-1"), then each server's start and end ("Wave 3 · apps · web-1: starting|done|failed").
+ * A deploy to one server has none.
+ */
+export const DEPLOY_WAVE_STATES = ['done', 'now', 'failed', 'todo'] as const;
+const waveStateSchema = z.enum(DEPLOY_WAVE_STATES);
+export const deployWaveSchema = z.object({
+	/** 1 data servers, 2 release steps, 3 apps, 4 edges. */
+	number: z.number().int().min(1).max(4),
+	/** P9's words: "data servers", "release steps", "apps", "edges". */
+	words: z.string(),
+	state: waveStateSchema,
+	servers: z.array(z.object({ name: z.string(), state: waveStateSchema })),
+});
+export type DeployWave = z.infer<typeof deployWaveSchema>;
+
+const WAVE_LIST = /^Waves: (.+)$/;
+const WAVE_MARK = /^Wave ([1-4]) · ([a-z ]+) · ([a-z][a-z0-9-]*): (starting|done|failed)$/;
+
+/**
+ * The waves from the deploy job's steps while it runs (deploy.yml runs each wave as a step "Wave 3 · apps", skipped
+ * when the layout has no server in it): each wave's state from its step, its servers not known until the log. A
+ * failed step is a failed wave; a cancelled one stopped there too.
+ */
+export function deployWavesFromSteps(job: DeployJob | undefined): DeployWave[] {
+	const ended = job?.status === 'completed';
+	const steps = (job?.steps ?? []).flatMap((s) => {
+		const m = /^Wave ([1-4]) · ([a-z ]+)$/.exec(s.name);
+		return m && s.conclusion !== 'skipped' ? [{ s, number: Number(m[1]), words: String(m[2]) }] : [];
+	});
+	// None until a wave has run: while the release ships, and for a deploy to one server, GitHub lists the wave steps
+	// as queued until the runner skips them.
+	if (!steps.some(({ s }) => s.status === 'in_progress' || s.status === 'completed')) return [];
+	return steps.flatMap(({ s, number, words }) => {
+		const failed = s.conclusion === 'failure' || s.conclusion === 'cancelled';
+		// An ended job has no wave under way: one it was running stopped there; one it never reached is left out.
+		if (ended && !failed && s.status !== 'completed')
+			return s.status === 'in_progress' ? [{ number, words, state: 'failed' as const, servers: [] }] : [];
+		const state = failed
+			? ('failed' as const)
+			: s.status === 'completed'
+				? ('done' as const)
+				: s.status === 'in_progress'
+					? ('now' as const)
+					: ('todo' as const);
+		return [{ number, words, state, servers: [] }];
+	});
+}
+
+/**
+ * The waves from a deploy job's log lines, in order, each server's state; `[]` when it marks none. `ended`: the job
+ * has ended, so nothing is under way any more: a server that started and never ended stopped there (cancelled, or
+ * its step killed), and so did its wave.
+ */
+export function deployWavesOf(lines: readonly string[], ended = false): DeployWave[] {
+	const waves = new Map<number, DeployWave>();
+	const wave = (number: number, words: string) => {
+		const known = waves.get(number) ?? { number, words, state: 'todo' as const, servers: [] };
+		waves.set(number, known);
+		return known;
+	};
+	const server = (w: DeployWave, name: string) => {
+		const known = w.servers.find((s) => s.name === name) ?? { name, state: 'todo' as const };
+		if (!w.servers.includes(known)) w.servers.push(known);
+		return known;
+	};
+	for (const line of lines.map(bareLine)) {
+		const list = WAVE_LIST.exec(line);
+		if (list) {
+			for (const part of String(list[1]).split(' | ')) {
+				const m = /^([1-4]) · ([a-z ]+): (.+)$/.exec(part);
+				if (!m) continue;
+				const w = wave(Number(m[1]), String(m[2]));
+				for (const name of String(m[3]).split(', ')) server(w, name);
+			}
+			continue;
+		}
+		const mark = WAVE_MARK.exec(line);
+		if (!mark) continue;
+		const s = server(wave(Number(mark[1]), String(mark[2])), String(mark[3]));
+		s.state = mark[4] === 'starting' ? 'now' : mark[4] === 'done' ? 'done' : 'failed';
+	}
+	return [...waves.values()]
+		.sort((a, b) => a.number - b.number)
+		.map((w) => {
+			const servers = ended
+				? w.servers.map((s) => (s.state === 'now' ? { ...s, state: 'failed' as const } : s))
+				: w.servers;
+			const state = servers.some((s) => s.state === 'failed')
+				? ('failed' as const)
+				: servers.every((s) => s.state === 'done')
+					? ('done' as const)
+					: servers.some((s) => s.state !== 'todo')
+						? ended
+							? ('failed' as const)
+							: ('now' as const)
+						: ('todo' as const);
+			return { ...w, servers, state };
+		});
+}
+
 /** A release tag deploy.yml pushes after a healthy deploy: `<environment>-<yyyymmdd-hhmmss>-<sha8>`. */
 export const RELEASE_TAG = /^(staging|production|development)-(\d{8})-(\d{6})-([0-9a-f]{8})$/;
 export const releaseTagSchema = z.object({ name: z.string(), commit: z.string(), at: z.string() });
@@ -210,6 +324,8 @@ export const serverDeployViewSchema = z.object({
 	recent: z.array(deployRunSchema.omit({ jobs: true, waiting: true })),
 	/** Why the newest run did not go live, when it failed (read from its deploy job's log). */
 	failure: deployFailureSchema.nullable().default(null),
+	/** The newest run's waves on a layout's servers (deployWavesOf), once GitHub gives its deploy job's log. */
+	waves: z.array(deployWaveSchema).default([]),
 	/** This environment's release tags, newest first (Deploy an older version). */
 	tags: z.array(releaseTagSchema).default([]),
 });

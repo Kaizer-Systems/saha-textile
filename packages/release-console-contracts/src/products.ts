@@ -38,6 +38,11 @@ export const productTableSchema = z.object({
 	empty: z.string(),
 	/** True when the rows open a product (Use tab). */
 	opens: z.boolean().default(false),
+	/**
+	 * Draw the rows as a honeycomb above the table too (the approved Processes frames d-74, d-75): a hexagon a row, named
+	 * by its `label` cell, coloured by its `value` cell (a percent), under the group's name.
+	 */
+	hex: z.object({ group: z.string(), label: z.string(), value: z.string() }).optional(),
 });
 export type ProductTable = z.infer<typeof productTableSchema>;
 

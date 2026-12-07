@@ -15,6 +15,11 @@ export const consoleModeSchema = z.object({
 	helper: z.boolean(),
 	/** The console reads its keys from Infisical with its own machine identity. */
 	infisical: z.boolean(),
+	/**
+	 * That identity may also write each server's /servers/<server> (an agent's key). Off on Infisical's Free plan,
+	 * where the console has no identity or a Viewer one: those writes are made from the console on the Mac.
+	 */
+	infisicalWrites: z.boolean().default(false),
 	/** Every request but the health check must carry a valid Cloudflare Access sign-in. */
 	access: z.boolean(),
 	/** The Mac reads Fleet from the console on the server, through Access. */

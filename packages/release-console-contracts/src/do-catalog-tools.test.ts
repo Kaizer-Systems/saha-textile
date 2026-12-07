@@ -16,6 +16,7 @@ import {
 	namedVolume,
 	serverDraftOf,
 } from './do-catalog.js';
+import { dropletJobSchema } from './droplet-job.js';
 
 /** A made-up account: no real key or volume. */
 const catalog = (volumes?: DoVolume[]): DoCatalog => ({
@@ -138,5 +139,27 @@ describe('one of a layout’s servers', () => {
 		).toBe(0);
 		expect(dropletDraftSchema.safeParse({ ...d, layoutServer: 'Not A Name' }).success).toBe(false);
 		expect(dropletRequestOf(d)['volumes']).toEqual(['(the volume created just before)']);
+	});
+
+	it('marks its create job with the server’s name; other jobs carry none', () => {
+		const job = {
+			id: 'j1',
+			kind: 'create',
+			environment: 'production',
+			name: 'saha-textile-production-db-1',
+			state: 'running',
+			startedAt: '2026-12-07T00:00:00Z',
+			finishedAt: null,
+			steps: [],
+			dropletId: null,
+			ipv4: null,
+			ipv6: null,
+			privateIp: null,
+			monthly: 14,
+			hourly: 0.02,
+			error: null,
+		};
+		expect(dropletJobSchema.parse(job).layoutServer).toBeNull();
+		expect(dropletJobSchema.parse({ ...job, layoutServer: 'db-1' }).layoutServer).toBe('db-1');
 	});
 });

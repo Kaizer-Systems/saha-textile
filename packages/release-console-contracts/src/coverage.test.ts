@@ -509,7 +509,9 @@ describe('the answers', () => {
 			tests: { passed: 1, failed: 0, skipped: 0, slowest: [] },
 			changed: { label: 'commit 03ae04a6', files: [{ path: 'a.ts', run: [1], missed: [] }] },
 		};
-		expect(coverageTreeAnswerSchema.parse(tree)).toEqual(tree);
+		// A run with no floor said (an older report) reads as none; the API sends the run's own (R2's pill).
+		expect(coverageTreeAnswerSchema.parse(tree)).toEqual({ ...tree, floor: null });
+		expect(coverageTreeAnswerSchema.parse({ ...tree, floor: 100 }).floor).toBe(100);
 		const file = {
 			path: 'a.ts',
 			sha: 's',

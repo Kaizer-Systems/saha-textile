@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { FreePick } from './free-with';
+import { CartGiftCard, GiftCardChoice } from './gift-cards';
 import { ResolvedImage } from './media';
 import { BundleChoice } from './product-bundle';
 
@@ -29,6 +30,8 @@ export const CartLine = z.object({
 	bundle: BundleChoice.nullable().default(null),
 	/** A product's own free items picked (P8); given ones are filled in by the server. */
 	free: z.array(FreePick).max(10).default([]),
+	/** A gift card (product `gift-card`, its design as the variation): what the buyer chose on the gift card page. */
+	giftCard: GiftCardChoice.nullable().optional(),
 });
 export type CartLine = z.infer<typeof CartLine>;
 
@@ -69,6 +72,8 @@ export const AddCartLineRequest = z.object({
 	addons: z.array(CartAddonValue).max(40).optional(),
 	bundle: BundleChoice.optional(),
 	free: z.array(FreePick).max(10).optional(),
+	/** A gift card's choices; the product is `gift-card` and the variation its design. */
+	giftCard: GiftCardChoice.optional(),
 });
 export type AddCartLineRequest = z.infer<typeof AddCartLineRequest>;
 
@@ -154,6 +159,8 @@ export const CartViewLine = z.object({
 	setHeading: z.enum(['components', 'choose']).nullable().default(null),
 	/** A set lowered by a running sale event: coupons treat it as a piece already on sale. */
 	setOnSale: z.boolean().default(false),
+	/** A gift card line: who it is for, when it goes, the design; null for goods. */
+	giftCard: CartGiftCard.nullable().optional(),
 });
 export type CartViewLine = z.infer<typeof CartViewLine>;
 

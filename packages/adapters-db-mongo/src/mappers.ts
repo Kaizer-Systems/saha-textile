@@ -214,6 +214,8 @@ export function toOrder(doc: OrderDoc): Order {
 		currencyRecord: row.currencyRecord as Order['currencyRecord'],
 		zone: (row.zone ?? null) as Order['zone'],
 		coupons: (row.coupons ?? []) as Order['coupons'],
+		// Gift cards bought on the order (brief "Gift cards", 7 Dec 2026); older orders have none.
+		giftCards: (row.giftCards ?? []) as Order['giftCards'],
 		balance: row.balance as Order['balance'],
 		paymentStatus: (row.paymentStatus ?? 'unpaid') as Order['paymentStatus'],
 		placedWith: (row.placedWith ?? null) as Order['placedWith'],

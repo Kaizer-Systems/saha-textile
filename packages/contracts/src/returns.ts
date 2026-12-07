@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Id, IsoDateTime } from './common';
 import { PaymentGateway } from './order';
 import { ParcelPiece, PaymentMethod } from './order-payment';
+import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
@@ -174,6 +175,19 @@ export const CreditNoteRefund = z.object({
 	 * Null when nothing went to the wallet at their request.
 	 */
 	buyerAsked: BuyerAsked.nullable().default(null),
+	/**
+	 * Brief "Gift cards" (7 Dec 2026): the gift card share, back to the gift card balance as new lots with its own
+	 * voucher; null when the order wasn't paid by gift card.
+	 */
+	giftCard: z
+		.object({
+			amountINR: z.number().positive(),
+			voucherId: Id,
+			reference: z.string().min(1),
+			lots: z.array(GiftCardRefundLot),
+		})
+		.nullable()
+		.optional(),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 
@@ -334,6 +348,20 @@ export const CreditNoteRefundSplit = z.object({
 	paidFrom: z.array(RefundPaidFrom).default([]),
 	/** The order has a customer account whose wallet can take the rupee share when the buyer asks (owner, 7 Dec 2026). */
 	walletAskable: z.boolean().default(false),
+	/**
+	 * Brief "Gift cards" (7 Dec 2026): the gift card share, split by how the order was paid, coming back as new lots
+	 * (each with its date and why); 0 and none when no gift card paid. `walletINR` and `restINR` are the other shares.
+	 */
+	giftCardINR: z.number().nonnegative().optional(),
+	giftCardLots: z.array(GiftCardRefundLot).optional(),
+	/** What each way of paying paid, for the popup's "Paid by · Paid · Back · Goes to" table. */
+	paidINR: z
+		.object({
+			giftCard: z.number().nonnegative(),
+			wallet: z.number().nonnegative(),
+			rest: z.number().nonnegative(),
+		})
+		.optional(),
 });
 export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 

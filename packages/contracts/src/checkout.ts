@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PostalAddressInput } from './address-book';
 import { Id, PriceINR } from './common';
 import { AppliedCoupon, CouponRefusal } from './coupon';
+import { CartGiftCard, CheckoutGiftCards } from './gift-cards';
 import { Gstin } from './gst';
 import { WalletHold } from './wallet';
 
@@ -65,10 +66,22 @@ export const CheckoutRequest = z.object({
 	/** Owner, 29 Nov: take the wallet's balance off this order (the step starts ticked; the shopper may untick). */
 	useWallet: z.boolean().default(false),
 	/**
+	 * Gift cards brief (7 Dec 2026): take the gift card balance off first, the lots that expire soonest first (ticked
+	 * by default). Refused with a gift card in the bag: gift card balance never pays for a gift card.
+	 */
+	useGiftCards: z.boolean().optional(),
+	/**
 	 * What the screen showed when Pay was pressed (wallet brief Q7): when the server's figures differ (our rate moved),
 	 * nothing is charged and Pay answers `checkout_amount_changed` with the new figures. Null skips the check.
 	 */
-	expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
+	expected: z
+		.object({
+			total: z.number(),
+			walletTakes: z.number().nonnegative(),
+			giftCardTakes: z.number().nonnegative().optional(),
+		})
+		.nullable()
+		.default(null),
 });
 export type CheckoutRequest = z.infer<typeof CheckoutRequest>;
 
@@ -110,6 +123,8 @@ export const CheckoutQuote = z.object({
 			couponAmount: z.number().nonnegative(),
 			/** Shown under the line with a Remove button when the piece can't go to the delivery country. */
 			cannotShipReason: z.string().nullable(),
+			/** A gift card line: "Gift card · ₹5,000 for Riya, sends 21 Oct" and its design. */
+			giftCard: CartGiftCard.nullable().optional(),
 		}),
 	),
 	shipping: z.object({
@@ -137,12 +152,14 @@ export const CheckoutQuote = z.object({
 	payBlocked: PayBlockedReason.nullable(),
 	/** The shopper's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
 	wallet: CheckoutWallet.nullable().default(null),
+	/** The shopper's gift card balance, when they have one (brief "Gift cards", 7 Dec 2026); null otherwise. */
+	giftCards: CheckoutGiftCards.nullable().optional(),
 });
 export type CheckoutQuote = z.infer<typeof CheckoutQuote>;
 
 /** Paying with the wallet needs the figures the screen showed, so Pay can check them again (review B11). */
 export const CheckoutPlace = CheckoutRequest.extend({ idempotencyKey: z.string().min(16).max(80) }).refine(
-	(place) => !place.useWallet || place.expected !== null,
+	(place) => !(place.useWallet || place.useGiftCards) || place.expected !== null,
 	{ message: 'checkout_expected_needed', path: ['expected'] },
 );
 export type CheckoutPlace = z.infer<typeof CheckoutPlace>;

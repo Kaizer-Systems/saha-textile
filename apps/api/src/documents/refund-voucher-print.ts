@@ -12,6 +12,7 @@ export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
 	line_cancelled: 'One line cancelled',
 	sold_out_before_payment: 'Sold out before payment',
 	paid_after_cancel: 'Paid after the order was cancelled',
+	gift_card_refunded: 'Gift card refunded to its buyer',
 };
 
 /**
@@ -21,6 +22,7 @@ export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
 export function refundMethodWords(voucher: Pick<RefundVoucher, 'how' | 'buyerAsked'>): string {
 	if (voucher.how === 'wallet') return voucher.buyerAsked ? WALLET_AT_REQUEST_WORDS : 'To your shop wallet';
 	if (voucher.how === 'set_off') return 'Set off against your unpaid invoices';
+	if (voucher.how === 'gift_card') return 'To your gift card balance';
 	return voucher.how === 'gateway' ? 'Gateway refund' : 'Bank transfer';
 }
 

@@ -73,6 +73,16 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	featureSwitches: 'The accounts feature switches, kept as one document.',
 	feeInvoices: 'One monthly fee invoice from a payment method.',
 	fixedAssets: 'One fixed asset, with its tag.',
+	giftCardDesigns:
+		'One design under a gift card occasion (a variation): its own name, text colour and every art version.',
+	giftCardOccasions:
+		'One gift card occasion or theme: names, kind, season window, order and whether the shop shows it.',
+	giftCardEntries:
+		'One move of a gift card (sold, added, spent, given back, lapsed, blocked), with the balances after it.',
+	giftCardLots: 'One dated lot of a gift card’s money, spent soonest expiry first.',
+	giftCards: 'One gift card: its masked code, buyer, holder, design version, expiry and money left.',
+	giftCardSettings: 'The gift card rules in Settings › Gift cards (one document).',
+	giftCardWrongCodes: 'One wrong gift card code an account tried; removed by itself after two hours.',
 	gstAnnualNotes: 'One note kept for the annual GST return.',
 	gstr2bImports: 'One GSTR-2B import for a registration and month.',
 	gstRegistrations: 'One GST registration, with its GSTIN.',

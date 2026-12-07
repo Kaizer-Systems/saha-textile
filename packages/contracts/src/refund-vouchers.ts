@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Id, IsoDateTime } from './common';
 import { StatusChangeWrite } from './order-admin';
 import { ParcelPiece } from './order-payment';
+import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
@@ -16,6 +17,8 @@ export const RefundVoucherReason = z.enum([
 	'line_cancelled',
 	'sold_out_before_payment',
 	'paid_after_cancel',
+	// A bought gift card given back to its buyer within 7 days, nobody having added it (gift cards decision 3).
+	'gift_card_refunded',
 ]);
 export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
 
@@ -24,7 +27,8 @@ export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
  * a rupee payment only when the buyer asked (owner, 7 Dec 2026), with the request kept in `buyerAsked`.
  */
 /** `set_off` (wallet brief W24): the money stays on the business account and settles its unpaid tax invoices. */
-export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet', 'set_off']);
+/** `gift_card` (brief "Gift cards", 7 Dec 2026): a gift card payment's share comes back to the gift card balance as a lot. */
+export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet', 'set_off', 'gift_card']);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
 /** `kept`: set off against the buyer's unpaid invoices (W24), nothing paid out or printed as paid. */
@@ -68,6 +72,8 @@ export const RefundVoucher = z.object({
 	 * as staff recorded them. Null for every other refund (PayPal money goes to the wallet without asking).
 	 */
 	buyerAsked: BuyerAsked.nullable().default(null),
+	/** A gift card payment's refund: the lots it came back as, each with its date and why. */
+	giftCardLots: z.array(GiftCardRefundLot).optional(),
 	locationId: Id,
 	voucherId: Id.nullable().default(null),
 	createdAt: IsoDateTime,

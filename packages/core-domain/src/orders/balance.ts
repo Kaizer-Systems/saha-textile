@@ -14,6 +14,8 @@ export interface BalanceInput {
 	shippingINR: number;
 	/** Delivery money taken off by a free-delivery coupon. */
 	deliveryCouponINR?: number;
+	/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026): in the total, never goods or coupons. */
+	giftCardsINR?: number;
 	payments: ReadonlyArray<{ amountINR: number; state: PaymentRecordState; refundedINR?: number }>;
 }
 
@@ -22,7 +24,8 @@ export function orderBalance(input: BalanceInput): OrderBalance {
 	const goodsINR = round2(input.lineTotalsINR.reduce((sum, amount) => sum + amount, 0));
 	const couponINR = round2(Math.min(input.couponINR, goodsINR));
 	const shippingINR = round2(Math.max(0, input.shippingINR - (input.deliveryCouponINR ?? 0)));
-	const totalINR = round2(goodsINR - couponINR + shippingINR);
+	const giftCardsINR = round2(Math.max(0, input.giftCardsINR ?? 0));
+	const totalINR = round2(goodsINR - couponINR + shippingINR + giftCardsINR);
 	let paidINR = 0;
 	let refundedINR = 0;
 	for (const payment of input.payments) {
@@ -43,6 +46,7 @@ export function orderBalance(input: BalanceInput): OrderBalance {
 		dueINR: round2(Math.max(0, totalINR - net)),
 		paidAheadINR: round2(Math.max(0, net - totalINR)),
 		refundedINR,
+		giftCardsINR,
 	};
 }
 

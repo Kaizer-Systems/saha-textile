@@ -86,3 +86,4 @@ export * from './wallet.model';
 export * from './insights.model';
 export * from './postal-place.model';
 export * from './bill-parcels.model';
+export * from './gift-card.model';

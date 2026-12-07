@@ -111,5 +111,6 @@ export * from './leave-requests';
 export * from './worklist';
 export * from './tds';
 export * from './wallet';
+export * from './gift-cards';
 export * from './payment-methods';
 export * from './sandbox';

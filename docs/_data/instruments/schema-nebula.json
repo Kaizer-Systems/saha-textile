@@ -31,11 +31,11 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 197,
-		"existingModelCount": 180,
+		"nodeCount": 203,
+		"existingModelCount": 186,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
-		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations and mailboxOutbox are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
+		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
 	},
 	"clusters": [
 		{
@@ -2696,6 +2696,84 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["employees", "payrollRuns"]
+		},
+		{
+			"id": "giftCards",
+			"label": "giftCards",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "A gift card: its code only as a keyed hash and a sealed copy, its buyer, holder, design version, expiry and money left in paise.",
+			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": ["customers", "orders", "giftCardDesigns"]
+		},
+		{
+			"id": "giftCardLots",
+			"label": "giftCardLots",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "A dated lot of a card’s money (loaded, refund or promotional) in paise, spent soonest expiry first; lapses into income on its last day.",
+			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": ["giftCards", "customers", "orders"]
+		},
+		{
+			"id": "giftCardEntries",
+			"label": "giftCardEntries",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Every move of a card (sold, added, spent, given back, refunded as a new lot, lapsed, blocked), one per document and kind: the statements and the books’ check.",
+			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": ["giftCards", "giftCardLots", "customers", "orders"]
+		},
+		{
+			"id": "giftCardOccasions",
+			"label": "giftCardOccasions",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "The gift card product’s occasions or themes: names, kind (festival, life event, any time), the season window, order and live.",
+			"source": "decisions § gift cards (owner, 7 Dec 2026: several designs per occasion)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": []
+		},
+		{
+			"id": "giftCardDesigns",
+			"label": "giftCardDesigns",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "The designs under each gift card occasion (the product’s variations): own name, text colour, live, order and every art version.",
+			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": ["giftCardOccasions", "mediaAssets"]
+		},
+		{
+			"id": "giftCardSettings",
+			"label": "giftCardSettings",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Settings › Gift cards: selling on the website, validity, amounts, the other amount’s range.",
+			"source": "decisions § gift cards (brief \"Gift cards\", 7 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/gift-card.model.ts",
+			"references": []
 		}
 	]
 }

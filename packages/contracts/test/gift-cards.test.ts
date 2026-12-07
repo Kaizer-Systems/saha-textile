@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+	CheckoutPlace,
+	CheckoutRequest,
+	GiftCardChoice,
+	GiftCardDesignWrite,
+	GiftCardOccasionWrite,
+	GiftCardSeason,
+	GiftCardSettings,
+	GiftCardSettingsWrite,
+	OrderBalance,
+	PaymentMethod,
+	PromotionalGiftCardWrite,
+	RefundVoucherHow,
+	StatementCheck,
+	isEmailContact,
+} from '../src/index';
+
+/** Gift cards brief (approved 7 Dec 2026): the shapes the shop, admin and API share. */
+
+const issueOf = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
+	result.success ? null : (result.error?.issues[0]?.message ?? null);
+
+describe('gift card settings', () => {
+	it('defaults to the approved rules: on sale, 12 months, ₹1,000–₹10,000 chips, ₹500–₹50,000 typed', () => {
+		expect(GiftCardSettings.parse({})).toEqual({
+			sellOnWebsite: true,
+			validityMonths: 12,
+			amountsINR: [1_000, 2_500, 5_000, 10_000],
+			minINR: 500,
+			maxINR: 50_000,
+			updatedAt: null,
+			updatedBy: null,
+		});
+	});
+
+	it('takes whole hundreds, a from below the to, and chips between them', () => {
+		const write = { sellOnWebsite: true, validityMonths: 24, amountsINR: [1_000], minINR: 500, maxINR: 50_000 };
+		expect(GiftCardSettingsWrite.safeParse(write).success).toBe(true);
+		expect(GiftCardSettingsWrite.safeParse({ ...write, validityMonths: 18 }).success).toBe(false);
+		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, amountsINR: [1_050] }))).toBe('gift_card_hundreds');
+		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, minINR: 550 }))).toBe('gift_card_hundreds');
+		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, maxINR: 50_050 }))).toBe('gift_card_hundreds');
+		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, minINR: 60_000 }))).toBe('gift_card_min_below_max');
+		expect(issueOf(GiftCardSettingsWrite.safeParse({ ...write, amountsINR: [100] }))).toBe(
+			'gift_card_chip_outside_range',
+		);
+	});
+});
+
+describe('gift card occasions and their designs (owner, 7 Dec 2026)', () => {
+	it('needs an occasion’s English name; a season runs forwards unless it comes back every year', () => {
+		const write = { name: { en: 'Durga Puja', bn: 'দুর্গাপূজা' }, kind: 'festival' };
+		expect(GiftCardOccasionWrite.parse(write)).toMatchObject({ live: false, season: null });
+		expect(issueOf(GiftCardOccasionWrite.safeParse({ ...write, name: { bn: 'x' } }))).toBe(
+			'gift_card_occasion_name_needed',
+		);
+		expect(GiftCardSeason.safeParse({ from: '2026-12-20', to: '2027-01-05', everyYear: false }).success).toBe(true);
+		expect(issueOf(GiftCardSeason.safeParse({ from: '2027-01-05', to: '2026-12-20', everyYear: false }))).toBe(
+			'gift_card_season_order',
+		);
+		expect(GiftCardSeason.safeParse({ from: '2027-12-20', to: '2026-01-05', everyYear: true }).success).toBe(true);
+	});
+
+	it('puts a design under an occasion, its own name optional', () => {
+		expect(GiftCardDesignWrite.parse({ occasionId: 'go_puja', textTone: 'light' })).toEqual({
+			occasionId: 'go_puja',
+			name: {},
+			textTone: 'light',
+			live: false,
+		});
+		expect(GiftCardDesignWrite.safeParse({ textTone: 'light' }).success).toBe(false);
+	});
+});
+
+describe('a gift card in the bag', () => {
+	const send = {
+		designId: 'gd_puja',
+		amount: 5_000,
+		delivery: 'send',
+		recipientName: 'Riya',
+		recipientContact: 'riya.sen@example.com',
+	};
+
+	it('sends to someone by email or mobile number, or is given by the buyer themselves', () => {
+		expect(GiftCardChoice.parse(send)).toMatchObject({ currency: 'INR', message: '', fromName: '', sendOn: null });
+		expect(GiftCardChoice.safeParse({ ...send, recipientContact: '+91 90000 00001' }).success).toBe(true);
+		expect(GiftCardChoice.safeParse({ designId: 'gd', amount: 500, delivery: 'self' }).success).toBe(true);
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, amount: 2_550 }))).toBe('gift_card_hundreds');
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientName: '' }))).toBe(
+			'gift_card_recipient_name_needed',
+		);
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientContact: 'riya' }))).toBe(
+			'gift_card_recipient_contact_needed',
+		);
+		expect(isEmailContact(' riya@example.com ')).toBe(true);
+		expect(isEmailContact('+919000000001')).toBe(false);
+	});
+
+	it('is paid for like anything else, and its balance pays the rest of an order first', () => {
+		expect(PaymentMethod.parse('giftCard')).toBe('giftCard');
+		expect(RefundVoucherHow.parse('gift_card')).toBe('gift_card');
+		const request = CheckoutRequest.parse({
+			delivery: { kind: 'saved', savedAddressId: 'a' },
+			billing: null,
+			currency: 'INR',
+			expected: { total: 10, walletTakes: 0 },
+		});
+		expect(request.useGiftCards).toBeUndefined();
+		expect(request.expected?.giftCardTakes).toBeUndefined();
+		const place = { ...request, useGiftCards: true, expected: null, idempotencyKey: 'k'.repeat(20) };
+		expect(issueOf(CheckoutPlace.safeParse(place))).toBe('checkout_expected_needed');
+		expect(
+			OrderBalance.parse({
+				goodsINR: 1,
+				couponINR: 0,
+				shippingINR: 0,
+				totalINR: 1,
+				paidINR: 0,
+				dueINR: 1,
+				paidAheadINR: 0,
+			}).giftCardsINR,
+		).toBeUndefined();
+	});
+});
+
+describe('promotional cards and the books', () => {
+	it('issues whole hundreds with a reason', () => {
+		const write = { amountINR: 500, reason: 'Puja offer to regulars', expiresOn: '2026-12-31' };
+		expect(PromotionalGiftCardWrite.parse(write)).toMatchObject({ customerId: null, recipientName: '' });
+		expect(issueOf(PromotionalGiftCardWrite.safeParse({ ...write, amountINR: 550 }))).toBe('gift_card_hundreds');
+	});
+
+	it('says on the balance sheet whether the open lots agree with the ledger', () => {
+		const check = { kind: 'giftCardsApart', column: 'this', paise: 100, line: null, cleared: null, lotsPaise: 90 };
+		expect(StatementCheck.parse(check).lotsPaise).toBe(90);
+		expect(
+			StatementCheck.parse({ ...check, kind: 'giftCardsAgree', lotsPaise: undefined }).lotsPaise,
+		).toBeUndefined();
+	});
+});

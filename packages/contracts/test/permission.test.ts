@@ -52,7 +52,8 @@ describe('permission registry', () => {
 		// 171 → 174 with `transfer.{create,index,manage}` (accounts brief N).
 		// 178 → 182 on 2026-11-29 with `insights.{create,export,index,manage}` (Business Insights brief).
 		// 182 → 183 on 2026-12-05 with `attendance.export` (AC A: attendance read only and exported, for payroll).
-		expect(PERMISSION_CODES).toHaveLength(183);
+		// 183 → 184 on 2026-12-07 with `gift_card.promo` (gift cards decision 5: Issue promotional gift cards).
+		expect(PERMISSION_CODES).toHaveLength(184);
 		expect([...PERMISSION_CODES]).toEqual([...PERMISSION_CODES].sort((a, b) => a.localeCompare(b)));
 	});
 

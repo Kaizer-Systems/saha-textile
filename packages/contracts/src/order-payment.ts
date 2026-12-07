@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime, PriceINR } from './common';
+import { GiftCardDraw } from './gift-cards';
 import { PaymentGateway } from './order';
 import { PaymentMethodName, PaymentPlaceWrite } from './payment-methods';
 import { IsoDate } from './purchasing';
@@ -33,6 +34,8 @@ export const PaymentMethod = z.enum([
 	'cash',
 	'card',
 	'wallet',
+	// The gift card balance's share of an order (brief "Gift cards", 7 Dec 2026): a payment, drawn from dated lots.
+	'giftCard',
 ]);
 export type PaymentMethod = z.infer<typeof PaymentMethod>;
 
@@ -183,6 +186,8 @@ export const OrderPayment = z.object({
 	placeName: z.string().max(120).nullable().optional(),
 	/** Money from abroad: the bank's figures for a transfer from a buyer abroad. Absent on every other payment. */
 	abroad: ForeignRemittance.nullable().optional(),
+	/** A gift card payment: the lots it drew from, soonest expiry first. Absent on every other payment. */
+	giftCardDraws: z.array(GiftCardDraw).optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });

@@ -1,0 +1,444 @@
+import type {
+	AdminGiftCardFilter,
+	ChartTemplateLedger,
+	GiftCard,
+	GiftCardDraw,
+	GiftCardLot,
+	GiftCardLotWhy,
+	GiftCardStatus,
+	OrderGiftCard,
+	OrderPayment,
+	ReportPreviewRow,
+	StatementCheck,
+} from '@saha-textile/contracts';
+
+import { rolesOf } from '../ledger/roles';
+import type { ReportBooks } from '../templates/report-rules';
+import { daysApart, plusDays } from './gift-card-basics';
+
+/**
+ * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
+ * which lots a payment draws, what date a refund's lot gets, what lapses and who is reminded, and what the books post.
+ */
+
+const paise = (rupees: number): number => Math.round(rupees * 100);
+const rupees = (p: number): number => p / 100;
+
+/** The refund grace: 90 days, given once per amount (owner, message 11). */
+export const REFUND_GRACE_DAYS = 90;
+/** Reminders go out 30 and 7 days before a lot lapses. */
+export const REMINDER_DAYS: readonly number[] = [30, 7];
+/** "Expiring soon" on the admin list and the account: within 30 days. */
+export const EXPIRING_SOON_DAYS = 30;
+/** Decision 3 (a): a buyer's money back within 7 days, only while nobody has added the card. */
+export const BUYER_REFUND_DAYS = 7;
+
+/* ------------------------------------------------------------------ spending */
+
+/** A lot can be spent on a day: money left, not past its last day, and its card not blocked. */
+export function spendable(lot: Pick<GiftCardLot, 'leftINR' | 'expiresOn'>, today: string): boolean {
+	return paise(lot.leftINR) > 0 && lot.expiresOn >= today;
+}
+
+/** Soonest expiry first, then the oldest (added first, then made first). */
+export function drawOrder<T extends Pick<GiftCardLot, 'expiresOn' | 'addedOn' | 'createdAt'>>(lots: readonly T[]): T[] {
+	return [...lots].sort(
+		(a, b) =>
+			a.expiresOn.localeCompare(b.expiresOn) ||
+			a.addedOn.localeCompare(b.addedOn) ||
+			a.createdAt.localeCompare(b.createdAt),
+	);
+}
+
+/** What can be spent today, in rupees. */
+export function spendableINR(lots: readonly Pick<GiftCardLot, 'leftINR' | 'expiresOn'>[], today: string): number {
+	return rupees(lots.filter((lot) => spendable(lot, today)).reduce((sum, lot) => sum + paise(lot.leftINR), 0));
+}
+
+export interface LotDraw {
+	lot: GiftCardLot;
+	paise: number;
+}
+
+/**
+ * The lots a payment of up to `duePaise` draws, soonest expiry first, then the oldest. Promotional lots are a discount
+ * on the goods (never on delivery or a gift card), so together they draw no more than `promoCapPaise`.
+ */
+export function drawLots(
+	lots: readonly GiftCardLot[],
+	duePaise: number,
+	today: string,
+	promoCapPaise = duePaise,
+): LotDraw[] {
+	const draws: LotDraw[] = [];
+	let due = Math.max(0, duePaise);
+	let promo = Math.max(0, promoCapPaise);
+	for (const lot of drawOrder(lots.filter((candidate) => spendable(candidate, today)))) {
+		if (due <= 0) break;
+		const cap = lot.kind === 'promotional' ? Math.min(due, promo) : due;
+		const take = Math.min(cap, paise(lot.leftINR));
+		if (take <= 0) continue;
+		draws.push({ lot, paise: take });
+		due -= take;
+		if (lot.kind === 'promotional') promo -= take;
+	}
+	return draws;
+}
+
+/** The draws as a payment keeps them. */
+export function paymentDraws(draws: readonly LotDraw[], last4Of: (cardId: string) => string): GiftCardDraw[] {
+	return draws.map(({ lot, paise: amount }) => ({
+		lotId: lot.id,
+		cardId: lot.cardId,
+		last4: last4Of(lot.cardId),
+		lotKind: lot.kind,
+		amountINR: rupees(amount),
+		expiresOn: lot.expiresOn,
+		refundedINR: 0,
+	}));
+}
+
+/**
+ * A promotional share is a discount on the goods: spread over the lines in proportion to what each still costs after
+ * coupons, to the paisa (largest remainder), so the invoice shows it line by line.
+ */
+export function spreadDiscount(
+	lines: readonly { lineId: string; netPaise: number }[],
+	totalPaise: number,
+): Map<string, number> {
+	const out = new Map<string, number>();
+	const base = lines.reduce((sum, line) => sum + Math.max(0, line.netPaise), 0);
+	if (base <= 0 || totalPaise <= 0) return out;
+	const share = Math.min(totalPaise, base);
+	const rows = lines.map((line) => {
+		const exact = (share * Math.max(0, line.netPaise)) / base;
+		return { lineId: line.lineId, floor: Math.floor(exact), rest: exact - Math.floor(exact) };
+	});
+	let left = share - rows.reduce((sum, row) => sum + row.floor, 0);
+	for (const row of [...rows].sort((a, b) => b.rest - a.rest)) {
+		if (left <= 0) break;
+		row.floor += 1;
+		left -= 1;
+	}
+	for (const row of rows) if (row.floor > 0) out.set(row.lineId, row.floor);
+	return out;
+}
+
+/* ------------------------------------------------------------------ refunds */
+
+/**
+ * The date of a refund's lot, given back from one draw: a loaded card's money gets max(the lot's own date, the refund day +
+ * 90 days); money that came from a refund lot keeps that lot's date (the grace is given once per amount). Promotional
+ * money is a discount and never comes back here.
+ */
+export function refundLotDate(
+	draw: Pick<GiftCardDraw, 'lotKind' | 'expiresOn'>,
+	refundDay: string,
+): { until: string; why: GiftCardLotWhy } {
+	if (draw.lotKind === 'refund')
+		return { until: draw.expiresOn, why: { rule: 'once', lotExpiresOn: draw.expiresOn } };
+	const grace = plusDays(refundDay, REFUND_GRACE_DAYS);
+	return grace > draw.expiresOn
+		? { until: grace, why: { rule: 'grace', cardExpiresOn: draw.expiresOn, days: REFUND_GRACE_DAYS } }
+		: { until: draw.expiresOn, why: { rule: 'card_date', cardExpiresOn: draw.expiresOn } };
+}
+
+export interface RefundShare {
+	draw: GiftCardDraw;
+	paise: number;
+}
+
+/**
+ * How a gift card refund of `refundPaise` spreads over the payment's draws: the latest expiry first (the kindest to the
+ * shopper), each up to what it paid less what came back before. Promotional draws never come back as money.
+ */
+export function refundShares(draws: readonly GiftCardDraw[], refundPaise: number): RefundShare[] {
+	let left = Math.max(0, refundPaise);
+	const shares: RefundShare[] = [];
+	const order = [...draws]
+		.filter((draw) => draw.lotKind !== 'promotional')
+		.sort((a, b) => b.expiresOn.localeCompare(a.expiresOn));
+	for (const draw of order) {
+		if (left <= 0) break;
+		const room = paise(draw.amountINR) - paise(draw.refundedINR);
+		const take = Math.min(room, left);
+		if (take <= 0) continue;
+		shares.push({ draw, paise: take });
+		left -= take;
+	}
+	return shares;
+}
+
+/** What a gift card payment can still give back. */
+export function refundableINR(payment: Pick<OrderPayment, 'giftCardDraws'>): number {
+	return rupees(
+		(payment.giftCardDraws ?? [])
+			.filter((draw) => draw.lotKind !== 'promotional')
+			.reduce((sum, draw) => sum + paise(draw.amountINR) - paise(draw.refundedINR), 0),
+	);
+}
+
+/* ------------------------------------------------------------------ lapses and reminders */
+
+/** Lots whose last day has passed with money left: they lapse into income, booked on their last day. */
+export function lapsing(lots: readonly GiftCardLot[], today: string): GiftCardLot[] {
+	return lots.filter((lot) => paise(lot.leftINR) > 0 && lot.expiresOn < today);
+}
+
+/** The lapses grouped by their last day: one journal a day. */
+export function lapsesByDay(lots: readonly GiftCardLot[]): { day: string; lots: GiftCardLot[]; paise: number }[] {
+	const days = new Map<string, GiftCardLot[]>();
+	for (const lot of lots) days.set(lot.expiresOn, [...(days.get(lot.expiresOn) ?? []), lot]);
+	return [...days.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([day, group]) => ({
+			day,
+			lots: group,
+			paise: group.filter((lot) => lot.kind !== 'promotional').reduce((sum, lot) => sum + paise(lot.leftINR), 0),
+		}));
+}
+
+/** The reminder a lot is due today (30 or 7 days before it lapses), once each; null when none. */
+export function reminderDue(lot: GiftCardLot, today: string): number | null {
+	if (!lot.customerId || paise(lot.leftINR) <= 0) return null;
+	const days = daysApart(today, lot.expiresOn);
+	return REMINDER_DAYS.includes(days) && !lot.reminded.includes(days) ? days : null;
+}
+
+/** The days the reminders go out for a lot. */
+export function reminderDays(expiresOn: string): string[] {
+	return REMINDER_DAYS.map((days) => plusDays(expiresOn, -days));
+}
+
+/* ------------------------------------------------------------------ a card's state */
+
+export interface CardFacts {
+	card: Pick<GiftCard, 'kind' | 'blocked' | 'refundedAt' | 'heldBy' | 'sentAt' | 'sendOn' | 'delivery'>;
+	lots: readonly Pick<GiftCardLot, 'leftINR' | 'expiresOn' | 'lapsedOn' | 'amountINR'>[];
+}
+
+/** What a card's chip says, worked out from the card and its lots on a day. */
+export function cardStatus({ card, lots }: CardFacts, today: string): GiftCardStatus {
+	if (card.refundedAt) return 'refunded';
+	if (card.blocked) return 'blocked';
+	const open = lots.some((lot) => spendable(lot, today));
+	if (!card.heldBy) {
+		if (!open) return 'expired';
+		return card.kind === 'sold' && card.delivery === 'send' && !card.sentAt && card.sendOn && card.sendOn > today
+			? 'scheduled'
+			: 'not_added';
+	}
+	if (open) return 'active';
+	return lots.some((lot) => lot.lapsedOn || paise(lot.leftINR) > 0) ? 'expired' : 'used_up';
+}
+
+/** The money left on a card's lots. */
+export function cardLeftINR(lots: readonly Pick<GiftCardLot, 'leftINR'>[]): number {
+	return rupees(lots.reduce((sum, lot) => sum + paise(lot.leftINR), 0));
+}
+
+/** The soonest last day among the lots still open, else the card's own. */
+export function cardExpiresOn(card: Pick<GiftCard, 'expiresOn'>, lots: readonly GiftCardLot[], today: string): string {
+	return drawOrder(lots.filter((lot) => spendable(lot, today)))[0]?.expiresOn ?? card.expiresOn;
+}
+
+/** Whether a card with money left lapses within 30 days. */
+export function expiringSoon(lots: readonly GiftCardLot[], today: string): boolean {
+	return lots.some((lot) => spendable(lot, today) && daysApart(today, lot.expiresOn) <= EXPIRING_SOON_DAYS);
+}
+
+/** Whether a card falls under an admin list's filter. */
+export function matchesFilter(status: GiftCardStatus, soon: boolean, filter: AdminGiftCardFilter): boolean {
+	if (filter === 'all') return true;
+	if (filter === 'expiring_soon') return soon && status === 'active';
+	if (filter === 'not_added') return status === 'not_added' || status === 'scheduled';
+	if (filter === 'expired') return status === 'expired';
+	return status === filter;
+}
+
+/** Decision 3 (a): a sold card's buyer may have the money back within 7 days, while nobody has added it. */
+export function buyerRefundAllowed(
+	card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'>,
+	now: Date,
+): boolean {
+	if (card.kind !== 'sold' || card.heldBy || card.blocked || card.refundedAt || !card.orderId) return false;
+	return now.getTime() - Date.parse(card.createdAt) <= BUYER_REFUND_DAYS * 86_400_000;
+}
+
+/* ------------------------------------------------------------------ adding a code */
+
+/** 5 wrong codes in an hour make adding wait 15 minutes from the fifth. */
+export function addingPausedUntil(
+	wrongAt: readonly string[],
+	now: Date,
+	rule = { allowed: 5, windowMinutes: 60, pauseMinutes: 15 },
+): Date | null {
+	const since = now.getTime() - rule.windowMinutes * 60_000;
+	const recent = wrongAt
+		.map((at) => Date.parse(at))
+		.filter((at) => at > since)
+		.sort((a, b) => a - b);
+	if (recent.length < rule.allowed) return null;
+	const until = (recent[recent.length - 1] as number) + rule.pauseMinutes * 60_000;
+	return until > now.getTime() ? new Date(until) : null;
+}
+
+/* ------------------------------------------------------------------ the order */
+
+/** What an order's gift cards come to, less any given back to the buyer. */
+export function orderGiftCardsINR(
+	cards: readonly Pick<OrderGiftCard, 'amountINR' | 'refundedAt'>[] | undefined,
+): number {
+	return rupees(
+		(cards ?? []).filter((card) => !card.refundedAt).reduce((sum, card) => sum + paise(card.amountINR), 0),
+	);
+}
+
+/* ------------------------------------------------------------------ books */
+
+/** CH-COMMON v12 (brief "Gift cards", 7 Dec 2026): money owed on cards, and what lapsed into income. */
+export const GIFT_CARDS_OUTSTANDING_LEDGER_NAME = 'Gift cards outstanding';
+export const GIFT_CARDS_LAPSED_LEDGER_NAME = 'Gift cards lapsed';
+
+export const GIFT_CARD_LEDGERS: ChartTemplateLedger[] = [
+	{
+		key: 'gift_cards_outstanding',
+		name: GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+		groupKey: 'current_liabilities',
+		handPosting: false,
+		roles: ['gift_cards_outstanding'],
+		ruleSetCode: null,
+		source: '',
+	},
+	{
+		key: 'gift_cards_lapsed',
+		name: GIFT_CARDS_LAPSED_LEDGER_NAME,
+		groupKey: 'indirect_incomes',
+		handPosting: false,
+		roles: ['gift_cards_lapsed'],
+		ruleSetCode: null,
+		source: '',
+	},
+];
+
+type Ref = { role: string } | { id: string };
+export interface GiftCardPostingRow {
+	ledger: Ref;
+	debitPaise?: number;
+	creditPaise?: number;
+}
+
+/**
+ * Selling a card: its money moves from the order's customer advance (where the receipt put it) to Gift cards outstanding,
+ * with no GST (a voucher is no supply until it is used).
+ */
+export function giftCardSalePosting(amountINR: number, outstanding: Ref): GiftCardPostingRow[] {
+	return [
+		{ ledger: { role: 'customer_advances' }, debitPaise: paise(amountINR) },
+		{ ledger: outstanding, creditPaise: paise(amountINR) },
+	];
+}
+
+/** A sold card given back to its buyer within 7 days: the sale undone, the money back to the customer advance. */
+export function giftCardSaleUndonePosting(amountINR: number, outstanding: Ref): GiftCardPostingRow[] {
+	return [
+		{ ledger: outstanding, debitPaise: paise(amountINR) },
+		{ ledger: { role: 'customer_advances' }, creditPaise: paise(amountINR) },
+	];
+}
+
+/** Unused lots on their last day: Gift cards outstanding to Gift cards lapsed (other income), one journal a day. */
+export function giftCardLapsePosting(amountPaise: number, outstanding: Ref, lapsed: Ref): GiftCardPostingRow[] {
+	return [
+		{ ledger: outstanding, debitPaise: amountPaise },
+		{ ledger: lapsed, creditPaise: amountPaise },
+	];
+}
+
+/**
+ * The gift card balance's share of an order as a payment of its own: received at once, with its receipt and the
+ * Gift cards outstanding ledger it came from. A tender, never a discount: the invoice keeps its full value.
+ */
+export function giftCardPayment(input: {
+	id: string;
+	order: { id: string; currency: string };
+	share: { takesINR: number; takes: number };
+	draws: GiftCardDraw[];
+	receiptNumber: string;
+	ledgerId: string;
+	receivedOn: string;
+	recordedBy: string | null;
+	at: string;
+}): OrderPayment {
+	return {
+		id: input.id,
+		orderId: input.order.id,
+		method: 'giftCard',
+		state: 'received',
+		amountINR: input.share.takesINR,
+		currency: input.order.currency,
+		amount: input.share.takes,
+		reference: input.draws.map((draw) => draw.last4).join(', '),
+		gateway: null,
+		paypal: null,
+		collector: null,
+		collectedBy: null,
+		receivedOn: input.receivedOn,
+		receiptNumber: input.receiptNumber,
+		ledgerId: input.ledgerId,
+		note: null,
+		proofMediaId: null,
+		giftCardDraws: input.draws,
+		recordedBy: input.recordedBy,
+		recordedAt: input.at,
+	};
+}
+
+/** Whether a payment is the gift card balance's: its refunds come back to the gift card balance as lots. */
+export function refundsToGiftCard(payment: Pick<OrderPayment, 'method'>): boolean {
+	return payment.method === 'giftCard';
+}
+
+/** One entry per document and kind (and lot), so a retry never moves money twice. */
+export function giftCardEntryKey(...parts: readonly string[]): string {
+	return parts.join(':');
+}
+
+/**
+ * The balance sheet's check (brief "In the books"): the open lots at a date must equal the Gift cards outstanding
+ * ledger. Promotional lots are not money owed and stay out.
+ */
+export function giftCardsCheck(ledgerPaise: number, lotsPaise: number): { agrees: boolean; apartPaise: number } {
+	return { agrees: ledgerPaise === lotsPaise, apartPaise: ledgerPaise - lotsPaise };
+}
+
+/**
+ * The balance sheet's gift card check, for its own column: the Gift cards outstanding ledger (found by its role) against
+ * the open lots on the statement's day. Null when the books have no such ledger and no lot is open.
+ */
+export function giftCardsStatementCheck(
+	rows: readonly ReportPreviewRow[],
+	books: ReportBooks,
+	lotsPaise: number,
+): StatementCheck | null {
+	const ids = new Set(
+		books.ledgers.filter((ledger) => rolesOf(ledger).includes('gift_cards_outstanding')).map((ledger) => ledger.id),
+	);
+	let ledgerPaise = 0;
+	let line: string | null = null;
+	for (const row of rows)
+		for (const ledger of row.ledgers.filter((candidate) => ids.has(candidate.id))) {
+			ledgerPaise += Math.abs(ledger.thisYearPaise);
+			line ??= row.label;
+		}
+	if (!ids.size && lotsPaise === 0) return null;
+	const { agrees } = giftCardsCheck(ledgerPaise, lotsPaise);
+	return {
+		kind: agrees ? 'giftCardsAgree' : 'giftCardsApart',
+		column: 'this',
+		paise: ledgerPaise,
+		line,
+		cleared: null,
+		lotsPaise,
+	};
+}

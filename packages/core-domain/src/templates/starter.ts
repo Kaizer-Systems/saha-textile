@@ -22,6 +22,7 @@ import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
 import { CUSTOMER_WALLET_LEDGERS, WALLET_LEDGERS } from '../wallet/wallet-rules';
+import { GIFT_CARD_LEDGERS } from '../gift-cards/gift-card-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 import { MONEY_ON_ITS_WAY_GROUP } from '../payments/payment-methods';
 
@@ -207,6 +208,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances: recharges paid before a supplier bills, recharges billed at once and used up monthly, and TDS customers deduct from what they pay us (brief 26 revision 10, 30 Nov 2026); to be confirmed by the CA.';
 	const markupRefunded =
 		'Adds PayPal mark-up refunded under indirect expenses: the mark-up given back with a refund into the wallet when a cancel is our fault or the courier’s (30 Nov 2026, CA question A2.10); to be confirmed by the CA.';
+	const giftCards =
+		'Adds Gift cards outstanding under current liabilities (money owed on gift cards sold, with no GST until a card is used) and Gift cards lapsed under indirect incomes (an unused lot on its last day), brief "Gift cards", 7 Dec 2026; to be confirmed by the CA (round 2 B4.1–B4.2, A1.8, A2.1–A2.2).';
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -364,6 +367,25 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				},
 				markupRefunded,
 				'2026-12-01',
+			),
+			version(
+				12,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+						...MARKUP_REFUND_LEDGERS,
+						...GIFT_CARD_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
+				},
+				giftCards,
+				'2026-12-07',
 			),
 		]),
 		...charts.map(({ kind, chart }) => {

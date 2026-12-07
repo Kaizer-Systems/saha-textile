@@ -93,13 +93,18 @@
       "types": "./dist/payroll/payroll-rules-entry.d.ts",
       "import": "./dist/esm/payroll-rules/payroll/payroll-rules-entry.js",
       "default": "./dist/payroll/payroll-rules-entry.js"
+    },
+    "./gift-cards": {
+      "types": "./dist/gift-cards/gift-card-basics.d.ts",
+      "import": "./dist/esm/gift-cards/gift-card-basics.js",
+      "default": "./dist/gift-cards/gift-card-basics.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint .",
     "test": "vitest run"

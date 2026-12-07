@@ -49,6 +49,7 @@ const METHOD_WORDS: Readonly<Record<OrderPayment['method'], string>> = {
 	cash: 'Cash',
 	card: 'Card',
 	wallet: 'Wallet',
+	giftCard: 'Gift card balance',
 };
 
 /** ₹23,050 · £280.97: whole rupees, two decimals for other currencies. */

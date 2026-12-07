@@ -146,6 +146,18 @@ export const COLLECTION_NAMES = {
 	/** The customer wallet (owner, 29 Nov 2026): a balance per customer and every entry that moved it. */
 	CustomerWallet: 'customerWallets',
 	WalletEntry: 'walletEntries',
+	/**
+	 * Gift cards (brief "Gift cards", 7 Dec 2026): cards, their dated lots, every move (the statement), the gift card
+	 * product's occasions and their designs, Settings › Gift cards, and wrong codes tried (adding pauses after 5 in an
+	 * hour).
+	 */
+	GiftCard: 'giftCards',
+	GiftCardLot: 'giftCardLots',
+	GiftCardEntry: 'giftCardEntries',
+	GiftCardOccasion: 'giftCardOccasions',
+	GiftCardDesign: 'giftCardDesigns',
+	GiftCardSetting: 'giftCardSettings',
+	GiftCardWrongCode: 'giftCardWrongCodes',
 	/** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
 	PaypalRefund: 'paypalRefunds',
 	/** Payment disputes and chargebacks (30 Nov 2026). */
@@ -338,6 +350,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'releaseMarkers',
 	'storageReservations',
 	'mailboxOutbox',
+	'giftCardWrongCodes',
 ] as const;
 
 /**

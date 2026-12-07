@@ -88,3 +88,4 @@ export * from './paypal-refund.repository';
 export * from './wallet.repository';
 export * from './bill-parcels.repository';
 export * from './sandbox.port';
+export * from './gift-card.repository';

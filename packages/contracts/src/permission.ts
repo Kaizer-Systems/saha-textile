@@ -120,6 +120,7 @@ export const PermissionCode = z.enum([
 	'faq.destroy',
 	'faq.edit',
 	'faq.index',
+	'gift_card.promo',
 	'insights.create',
 	'insights.export',
 	'insights.index',
@@ -345,6 +346,8 @@ export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCod
 	'faq.create': 'Add-FAQ button on the FAQ page. No FAQ navigation entry exists.',
 	'faq.destroy': 'FAQ table row Delete action (faq.ts).',
 	'faq.edit': 'FAQ table row Edit action (faq.ts).',
+	'gift_card.promo':
+		'Issue a promotional card on Customers › Gift cards (gift cards brief, decision 5, approved 7 Dec 2026: only people with "Issue promotional gift cards", each card logged with a reason); POST /admin/gift-cards/promotional. Seeing cards stays customer.index.',
 	'order.edit':
 		"Order table row Edit action on both the Orders page and the dashboard's recent-orders table (order.ts, dashboard.ts). Navigation gates order.index and order.create only.",
 	'order.update':
@@ -489,6 +492,7 @@ export const PermissionResource = z.enum([
 	'event',
 	'expense_claim',
 	'faq',
+	'gift_card',
 	'insights',
 	'language',
 	'location',
@@ -566,6 +570,7 @@ export const PermissionAction = z.enum([
 	'orders',
 	'payment',
 	'post',
+	'promo',
 	'publish',
 	'restore',
 	'revenue',

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PhoneNumber, PostalAddressFields } from './address-book';
 import { AppliedCoupon } from './coupon';
 import { I18nString, Id, IsoDateTime, LocaleCode, PriceINR } from './common';
+import { OrderGiftCard } from './gift-cards';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
 
 /**
@@ -330,6 +331,8 @@ export const OrderBalance = z.object({
 	/** Paid beyond the total; used first by pieces added later or by shipping at close. */
 	paidAheadINR: PriceINR,
 	refundedINR: PriceINR.default(0),
+	/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026): counted in the total, never goods. */
+	giftCardsINR: PriceINR.optional(),
 });
 export type OrderBalance = z.infer<typeof OrderBalance>;
 
@@ -389,6 +392,11 @@ export const Order = z.object({
 	currencyRecord: OrderCurrencyRecord.optional(),
 	zone: OrderZoneSnapshot.nullable().optional(),
 	coupons: z.array(AppliedCoupon).default([]),
+	/**
+	 * Gift cards bought on the order (brief "Gift cards", approved 7 Dec 2026): kept apart from the lines, so no stock,
+	 * parcel, tax invoice or return ever touches them; the order's total counts them.
+	 */
+	giftCards: z.array(OrderGiftCard).optional(),
 	balance: OrderBalance.optional(),
 	paymentStatus: OrderPaymentStatus.default('unpaid'),
 	/** How the admin checkout chose to take the money (ck01–ck08); null for shop orders and older rows. */

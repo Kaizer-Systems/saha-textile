@@ -180,11 +180,16 @@ export type StatementNote = z.infer<typeof StatementNote>;
  * column, whether it is cleared by the statement's day).
  */
 export const StatementCheck = z.object({
-	kind: z.enum(['balanced', 'unbalanced', 'openingDifference']),
+	/**
+	 * Gift cards brief (7 Dec 2026): at a balance sheet's date the open gift card lots must equal the Gift cards
+	 * outstanding ledger: `giftCardsAgree` (both `paise`) or `giftCardsApart` (`paise` the ledger, `lotsPaise` the lots).
+	 */
+	kind: z.enum(['balanced', 'unbalanced', 'openingDifference', 'giftCardsAgree', 'giftCardsApart']),
 	column: StatementColumn,
 	paise: z.number().int(),
 	line: z.string().nullable(),
 	cleared: z.boolean().nullable(),
+	lotsPaise: z.number().int().nullable().optional(),
 });
 export type StatementCheck = z.infer<typeof StatementCheck>;
 

@@ -1,0 +1,403 @@
+import type { GiftCard, GiftCardDraw, GiftCardLot } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import {
+	addingPausedUntil,
+	buyerRefundAllowed,
+	cardExpiresOn,
+	cardLeftINR,
+	cardStatus,
+	drawLots,
+	drawOrder,
+	expiringSoon,
+	giftCardEntryKey,
+	giftCardLapsePosting,
+	giftCardPayment,
+	giftCardSalePosting,
+	giftCardSaleUndonePosting,
+	giftCardsCheck,
+	giftCardsStatementCheck,
+	GIFT_CARD_LEDGERS,
+	lapsesByDay,
+	lapsing,
+	matchesFilter,
+	orderGiftCardsINR,
+	paymentDraws,
+	refundableINR,
+	refundLotDate,
+	refundShares,
+	refundsToGiftCard,
+	reminderDays,
+	reminderDue,
+	spendable,
+	spendableINR,
+	spreadDiscount,
+} from '../src/gift-cards/gift-card-rules';
+import { orderBalance } from '../src/orders/balance';
+
+/** Gift card lots, refunds, lapses and books (brief "Gift cards", approved 7 Dec 2026; owner messages 9–11). */
+
+const lot = (over: Partial<GiftCardLot> = {}): GiftCardLot => ({
+	id: 'lot_1',
+	cardId: 'gc_1',
+	customerId: 'cus_1',
+	kind: 'loaded',
+	amountINR: 5_000,
+	leftINR: 2_000,
+	expiresOn: '2027-01-10',
+	addedOn: '2026-01-12',
+	why: { rule: 'validity', months: 12 },
+	source: { orderId: null, orderNumber: null, document: null },
+	lapsedOn: null,
+	reminded: [],
+	createdAt: '2026-01-12T05:00:00.000Z',
+	...over,
+});
+
+const draw = (over: Partial<GiftCardDraw> = {}): GiftCardDraw => ({
+	lotId: 'lot_1',
+	cardId: 'gc_1',
+	last4: '7Q4R',
+	lotKind: 'loaded',
+	amountINR: 2_000,
+	expiresOn: '2027-01-10',
+	refundedINR: 0,
+	...over,
+});
+
+describe('spending: soonest expiry first, then the oldest', () => {
+	const today = '2026-12-07';
+	const soon = lot({ id: 'soon', expiresOn: '2027-01-10', leftINR: 2_000 });
+	const refund = lot({
+		id: 'refund',
+		kind: 'refund',
+		expiresOn: '2027-04-05',
+		leftINR: 1_200,
+		addedOn: '2027-01-05',
+	});
+	const older = lot({ id: 'older', expiresOn: '2027-04-05', leftINR: 500, addedOn: '2026-01-01' });
+	const gone = lot({ id: 'gone', expiresOn: '2026-12-06', leftINR: 300 });
+	const empty = lot({ id: 'empty', leftINR: 0 });
+
+	it('spends only lots with money left and still in date', () => {
+		expect(spendable(soon, today)).toBe(true);
+		expect(spendable(gone, today)).toBe(false);
+		expect(spendable(empty, today)).toBe(false);
+		expect(spendable(lot({ expiresOn: today }), today)).toBe(true);
+		expect(spendableINR([soon, refund, gone, empty], today)).toBe(3_200);
+	});
+
+	it('orders by expiry, then the day added, then when it was made', () => {
+		const twin = lot({
+			id: 'twin',
+			expiresOn: '2027-04-05',
+			addedOn: '2026-01-01',
+			createdAt: '2026-01-01T09:00:00Z',
+		});
+		const first = { ...older, createdAt: '2026-01-01T08:00:00Z' };
+		expect(drawOrder([refund, twin, soon, first]).map((l) => l.id)).toEqual(['soon', 'older', 'twin', 'refund']);
+	});
+
+	it('draws what is due across lots, and never more than the promotional cap from promotional lots', () => {
+		const draws = drawLots([refund, soon, gone, empty, older], 300_000, today);
+		expect(draws.map((d) => [d.lot.id, d.paise])).toEqual([
+			['soon', 200_000],
+			['older', 50_000],
+			['refund', 50_000],
+		]);
+		expect(drawLots([soon], 0, today)).toEqual([]);
+		expect(drawLots([soon], -5, today)).toEqual([]);
+		const promo = lot({ id: 'promo', kind: 'promotional', expiresOn: '2026-12-31', leftINR: 500 });
+		expect(drawLots([promo, soon], 100_000, today, 20_000).map((d) => [d.lot.id, d.paise])).toEqual([
+			['promo', 20_000],
+			['soon', 80_000],
+		]);
+		const promoTwo = lot({ id: 'promo2', kind: 'promotional', expiresOn: '2026-12-30', leftINR: 100 });
+		expect(drawLots([promo, promoTwo], 100_000, today, 10_000).map((d) => [d.lot.id, d.paise])).toEqual([
+			['promo2', 10_000],
+		]);
+	});
+
+	it('keeps the draws on the payment with each card’s last four', () => {
+		const made = paymentDraws([{ lot: soon, paise: 150_050 }], () => '7Q4R');
+		expect(made).toEqual([
+			{
+				lotId: 'soon',
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				lotKind: 'loaded',
+				amountINR: 1_500.5,
+				expiresOn: '2027-01-10',
+				refundedINR: 0,
+			},
+		]);
+	});
+
+	it('spreads a promotional share over the goods to the paisa', () => {
+		const spread = spreadDiscount(
+			[
+				{ lineId: 'a', netPaise: 100_000 },
+				{ lineId: 'b', netPaise: 200_000 },
+				{ lineId: 'c', netPaise: 0 },
+			],
+			10_001,
+		);
+		expect([...spread.entries()]).toEqual([
+			['a', 3_334],
+			['b', 6_667],
+		]);
+		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 1_000).get('a')).toBe(500);
+		expect(spreadDiscount([], 100).size).toBe(0);
+		expect(spreadDiscount([{ lineId: 'a', netPaise: 500 }], 0).size).toBe(0);
+	});
+});
+
+describe('refunds: a new lot, max(card date, refund + 90 days), once per amount', () => {
+	it('gives 90 days when the card’s own date is sooner (picture gc-a3-refund)', () => {
+		expect(refundLotDate(draw(), '2027-01-05')).toEqual({
+			until: '2027-04-05',
+			why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+		});
+	});
+
+	it('keeps the card’s own date when it is later, and a refund lot’s date once given', () => {
+		expect(refundLotDate(draw({ expiresOn: '2027-12-07' }), '2027-01-05')).toEqual({
+			until: '2027-12-07',
+			why: { rule: 'card_date', cardExpiresOn: '2027-12-07' },
+		});
+		expect(refundLotDate(draw({ lotKind: 'refund', expiresOn: '2027-04-05' }), '2027-03-30')).toEqual({
+			until: '2027-04-05',
+			why: { rule: 'once', lotExpiresOn: '2027-04-05' },
+		});
+	});
+
+	it('spreads a refund over the draws, latest expiry first, never past what each paid less earlier refunds', () => {
+		const a = draw({ lotId: 'a', expiresOn: '2027-01-10', amountINR: 2_000 });
+		const b = draw({ lotId: 'b', expiresOn: '2027-04-05', amountINR: 1_000, refundedINR: 400 });
+		const promo = draw({ lotId: 'p', lotKind: 'promotional', expiresOn: '2027-12-31', amountINR: 500 });
+		const shares = refundShares([a, b, promo], 120_000);
+		expect(shares.map((s) => [s.draw.lotId, s.paise])).toEqual([
+			['b', 60_000],
+			['a', 60_000],
+		]);
+		expect(refundShares([a], 0)).toEqual([]);
+		expect(refundShares([b, a], 10_000).map((s) => s.draw.lotId)).toEqual(['b']);
+		expect(refundShares([draw({ amountINR: 100, refundedINR: 100 })], 5_000)).toEqual([]);
+		expect(refundableINR({ giftCardDraws: [a, b, promo] })).toBe(2_600);
+		expect(refundableINR({})).toBe(0);
+	});
+});
+
+describe('lapses and reminders', () => {
+	const today = '2027-01-11';
+
+	it('lapses lots past their last day with money left, one journal a day, promotional money left out', () => {
+		const a = lot({ id: 'a', expiresOn: '2027-01-10', leftINR: 2_000 });
+		const b = lot({ id: 'b', expiresOn: '2027-01-09', leftINR: 100 });
+		const c = lot({ id: 'c', expiresOn: '2027-01-10', leftINR: 50, kind: 'promotional' });
+		const d = lot({ id: 'd', expiresOn: '2027-01-11', leftINR: 50 });
+		const e = lot({ id: 'e', expiresOn: '2027-01-01', leftINR: 0 });
+		const due = lapsing([a, b, c, d, e], today);
+		expect(due.map((l) => l.id)).toEqual(['a', 'b', 'c']);
+		expect(lapsesByDay(due).map((g) => [g.day, g.lots.length, g.paise])).toEqual([
+			['2027-01-09', 1, 10_000],
+			['2027-01-10', 2, 200_000],
+		]);
+	});
+
+	it('reminds a holder 30 and 7 days before, once each (picture gc-a2: 11 Dec and 3 Jan for 10 Jan)', () => {
+		expect(reminderDays('2027-01-10')).toEqual(['2026-12-11', '2027-01-03']);
+		expect(reminderDue(lot(), '2026-12-11')).toBe(30);
+		expect(reminderDue(lot({ reminded: [30] }), '2026-12-11')).toBeNull();
+		expect(reminderDue(lot(), '2027-01-03')).toBe(7);
+		expect(reminderDue(lot(), '2027-01-04')).toBeNull();
+		expect(reminderDue(lot({ customerId: null }), '2026-12-11')).toBeNull();
+		expect(reminderDue(lot({ leftINR: 0 }), '2026-12-11')).toBeNull();
+	});
+});
+
+describe('a card’s chip and the admin filters', () => {
+	const base = {
+		kind: 'sold' as const,
+		blocked: null,
+		refundedAt: null,
+		heldBy: { customerId: 'cus_1', name: 'Priya Sharma' },
+		sentAt: '2026-01-10T05:00:00Z',
+		sendOn: null,
+		delivery: 'send' as const,
+	};
+	const open = [lot()];
+	const today = '2026-12-07';
+
+	it('reads refunded, blocked, scheduled, not added, active, expired and used up', () => {
+		expect(cardStatus({ card: { ...base, refundedAt: 'x' }, lots: open }, today)).toBe('refunded');
+		expect(
+			cardStatus({ card: { ...base, blocked: { at: 'x', by: null, reason: 'lost' } }, lots: open }, today),
+		).toBe('blocked');
+		const unsent = { ...base, heldBy: null, sentAt: null, sendOn: '2026-12-20' };
+		expect(cardStatus({ card: unsent, lots: open }, today)).toBe('scheduled');
+		expect(cardStatus({ card: { ...unsent, sendOn: '2026-12-07' }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: { ...unsent, sendOn: null }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: { ...unsent, sentAt: 'x' }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: { ...unsent, delivery: 'self' }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: { ...unsent, kind: 'promotional' }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: unsent, lots: [lot({ expiresOn: '2026-12-01' })] }, today)).toBe('expired');
+		expect(cardStatus({ card: base, lots: open }, today)).toBe('active');
+		expect(cardStatus({ card: base, lots: [lot({ leftINR: 0 })] }, today)).toBe('used_up');
+		expect(cardStatus({ card: base, lots: [lot({ leftINR: 0, lapsedOn: '2026-11-01' })] }, today)).toBe('expired');
+		expect(cardStatus({ card: base, lots: [lot({ expiresOn: '2026-12-01' })] }, today)).toBe('expired');
+	});
+
+	it('adds up what is left and finds the soonest open date', () => {
+		expect(cardLeftINR([lot({ leftINR: 0.1 }), lot({ leftINR: 0.2 })])).toBe(0.3);
+		const card = { expiresOn: '2027-01-10' };
+		expect(cardExpiresOn(card, [lot({ expiresOn: '2027-04-05' }), lot({ leftINR: 0 })], today)).toBe('2027-04-05');
+		expect(cardExpiresOn(card, [lot({ leftINR: 0 })], today)).toBe('2027-01-10');
+		expect(expiringSoon([lot({ expiresOn: '2027-01-06' })], today)).toBe(true);
+		expect(expiringSoon([lot({ expiresOn: '2027-01-07' })], today)).toBe(false);
+	});
+
+	it('filters by chip, with expiring soon only among active cards', () => {
+		expect(matchesFilter('used_up', false, 'all')).toBe(true);
+		expect(matchesFilter('active', true, 'expiring_soon')).toBe(true);
+		expect(matchesFilter('active', false, 'expiring_soon')).toBe(false);
+		expect(matchesFilter('not_added', true, 'expiring_soon')).toBe(false);
+		expect(matchesFilter('scheduled', false, 'not_added')).toBe(true);
+		expect(matchesFilter('not_added', false, 'not_added')).toBe(true);
+		expect(matchesFilter('expired', false, 'expired')).toBe(true);
+		expect(matchesFilter('blocked', false, 'blocked')).toBe(true);
+		expect(matchesFilter('active', false, 'blocked')).toBe(false);
+	});
+
+	it('gives a buyer’s money back within 7 days of the sale, only while nobody has added it', () => {
+		const card: Pick<GiftCard, 'kind' | 'heldBy' | 'blocked' | 'refundedAt' | 'createdAt' | 'orderId'> = {
+			kind: 'sold',
+			heldBy: null,
+			blocked: null,
+			refundedAt: null,
+			createdAt: '2026-12-01T05:00:00.000Z',
+			orderId: 'ord_1',
+		};
+		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:00.000Z'))).toBe(true);
+		expect(buyerRefundAllowed(card, new Date('2026-12-08T05:00:01.000Z'))).toBe(false);
+		expect(buyerRefundAllowed({ ...card, heldBy: { customerId: 'c', name: 'x' } }, new Date('2026-12-02'))).toBe(
+			false,
+		);
+		expect(buyerRefundAllowed({ ...card, kind: 'promotional' }, new Date('2026-12-02'))).toBe(false);
+		expect(
+			buyerRefundAllowed({ ...card, blocked: { at: 'x', by: null, reason: 'r' } }, new Date('2026-12-02')),
+		).toBe(false);
+		expect(buyerRefundAllowed({ ...card, refundedAt: 'x' }, new Date('2026-12-02'))).toBe(false);
+		expect(buyerRefundAllowed({ ...card, orderId: null }, new Date('2026-12-02'))).toBe(false);
+	});
+});
+
+describe('adding a code: 5 wrong in an hour → wait 15 minutes', () => {
+	const now = new Date('2026-12-07T10:00:00.000Z');
+	const at = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+
+	it('pauses for 15 minutes from the fifth wrong code in the last hour', () => {
+		expect(addingPausedUntil([at(1), at(2), at(3), at(4)], now)).toBeNull();
+		expect(addingPausedUntil([at(1), at(2), at(3), at(4), at(5)], now)?.toISOString()).toBe(
+			'2026-12-07T10:14:00.000Z',
+		);
+		expect(addingPausedUntil([at(20), at(21), at(22), at(23), at(24)], now)).toBeNull();
+		expect(addingPausedUntil([at(1), at(2), at(3), at(4), at(70)], now)).toBeNull();
+	});
+});
+
+describe('the order’s money and the books', () => {
+	it('counts bought gift cards in the order’s total, less any given back to the buyer', () => {
+		expect(orderGiftCardsINR(undefined)).toBe(0);
+		expect(
+			orderGiftCardsINR([
+				{ amountINR: 5_000, refundedAt: null },
+				{ amountINR: 100, refundedAt: 'x' },
+			]),
+		).toBe(5_000);
+		const balance = orderBalance({
+			lineTotalsINR: [5_900],
+			couponINR: 0,
+			shippingINR: 45,
+			giftCardsINR: 5_000,
+			payments: [],
+		});
+		expect(balance).toMatchObject({ goodsINR: 5_900, totalINR: 10_945, giftCardsINR: 5_000, dueINR: 10_945 });
+		expect(orderBalance({ lineTotalsINR: [10], couponINR: 0, shippingINR: 0, payments: [] }).giftCardsINR).toBe(0);
+	});
+
+	it('posts a sale to Gift cards outstanding with no GST, its undoing, and lapses to income', () => {
+		const out = { id: 'led_gc' };
+		expect(giftCardSalePosting(5_000, out)).toEqual([
+			{ ledger: { role: 'customer_advances' }, debitPaise: 500_000 },
+			{ ledger: out, creditPaise: 500_000 },
+		]);
+		expect(giftCardSaleUndonePosting(5_000, out)).toEqual([
+			{ ledger: out, debitPaise: 500_000 },
+			{ ledger: { role: 'customer_advances' }, creditPaise: 500_000 },
+		]);
+		expect(giftCardLapsePosting(12_400, out, { id: 'led_lapsed' })).toEqual([
+			{ ledger: out, debitPaise: 12_400 },
+			{ ledger: { id: 'led_lapsed' }, creditPaise: 12_400 },
+		]);
+		expect(GIFT_CARD_LEDGERS.map((l) => [l.key, l.groupKey])).toEqual([
+			['gift_cards_outstanding', 'current_liabilities'],
+			['gift_cards_lapsed', 'indirect_incomes'],
+		]);
+	});
+
+	it('makes the gift card share a payment of its own with its draws', () => {
+		const payment = giftCardPayment({
+			id: 'pay_1',
+			order: { id: 'ord_1', currency: 'INR' },
+			share: { takesINR: 3_200, takes: 3_200 },
+			draws: [draw(), draw({ last4: '9ZZZ' })],
+			receiptNumber: 'RC/26-27/000001',
+			ledgerId: 'led_gc',
+			receivedOn: '2026-12-07',
+			recordedBy: null,
+			at: '2026-12-07T05:00:00Z',
+		});
+		expect(payment).toMatchObject({
+			method: 'giftCard',
+			state: 'received',
+			amountINR: 3_200,
+			reference: '7Q4R, 9ZZZ',
+		});
+		expect(refundsToGiftCard(payment)).toBe(true);
+		expect(refundsToGiftCard({ method: 'wallet' })).toBe(false);
+		expect(giftCardEntryKey('payment', 'pay_1', 'spent')).toBe('payment:pay_1:spent');
+	});
+
+	it('checks the open lots against the ledger on the balance sheet', () => {
+		expect(giftCardsCheck(100, 100)).toEqual({ agrees: true, apartPaise: 0 });
+		expect(giftCardsCheck(100, 40)).toEqual({ agrees: false, apartPaise: 60 });
+		const books = {
+			ledgers: [
+				{ id: 'gc', name: 'Gift cards outstanding', roles: ['gift_cards_outstanding'] },
+				{ id: 'x', name: 'Other', roles: [] },
+			],
+		} as unknown as Parameters<typeof giftCardsStatementCheck>[1];
+		const rows = [
+			{
+				label: 'Other current liabilities',
+				ledgers: [
+					{ id: 'gc', thisYearPaise: -500_000 },
+					{ id: 'x', thisYearPaise: 1 },
+				],
+			},
+		] as unknown as Parameters<typeof giftCardsStatementCheck>[0];
+		expect(giftCardsStatementCheck(rows, books, 500_000)).toEqual({
+			kind: 'giftCardsAgree',
+			column: 'this',
+			paise: 500_000,
+			line: 'Other current liabilities',
+			cleared: null,
+			lotsPaise: 500_000,
+		});
+		expect(giftCardsStatementCheck(rows, books, 400_000)?.kind).toBe('giftCardsApart');
+		const none = { ledgers: [] } as unknown as Parameters<typeof giftCardsStatementCheck>[1];
+		expect(giftCardsStatementCheck([], none, 0)).toBeNull();
+		expect(giftCardsStatementCheck([], none, 100)).toMatchObject({ kind: 'giftCardsApart', paise: 0, line: null });
+	});
+});

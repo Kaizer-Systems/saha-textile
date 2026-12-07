@@ -953,6 +953,11 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 			expect(method({})).toBe('Refunded to your shop wallet at your request');
 			expect(method({ buyerAsked: null })).toBe('To your shop wallet');
 			expect(method({ how: 'set_off', buyerAsked: null })).toBe('Set off against your unpaid invoices');
+			// Brief "Gift cards" (7 Dec 2026): a gift card payment's share comes back to the gift card balance.
+			expect(method({ how: 'gift_card', buyerAsked: null })).toBe('To your gift card balance');
+			expect(
+				refundVoucherData({ ...base, reason: 'gift_card_refunded' }, { name: 'K', lines: [] }).values['reason'],
+			).toBe('Gift card refunded to its buyer');
 		});
 	});
 

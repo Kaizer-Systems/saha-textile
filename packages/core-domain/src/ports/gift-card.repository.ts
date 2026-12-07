@@ -1,0 +1,113 @@
+import type {
+	AdminGiftCardFilter,
+	GiftCard,
+	GiftCardDesign,
+	GiftCardEntry,
+	GiftCardLot,
+	GiftCardOccasion,
+	GiftCardSettings,
+} from '@saha-textile/contracts';
+
+import type { TransactionContext } from './transaction-manager.port';
+
+/** A card's code as kept: its keyed hash (for adding) and a sealed copy (for Resend and the composed card). */
+export interface GiftCardSecret {
+	codeHash: string;
+	codeSealed: string;
+}
+
+export interface GiftCardListQuery {
+	filter: AdminGiftCardFilter;
+	search: string;
+	/** Today, and the last day that still counts as "expiring soon" (today + 30). */
+	today: string;
+	soonUntil: string;
+	page: number;
+	pageSize: number;
+}
+
+/** Sums for the admin's tiles, from the statement entries since each instant. */
+export interface GiftCardTileSums {
+	lapsedPaise: number;
+	soldPaise: number;
+	soldCards: number;
+	promotionalCards: number;
+}
+
+/**
+ * Gift cards, their dated lots and their statement (brief "Gift cards", 7 Dec 2026). A lot's money only moves by the
+ * conditional steps below, inside the transaction of the document that causes it, so two orders can never spend the same
+ * rupee. Money is kept in paise inside the store.
+ */
+export interface GiftCardRepository {
+	insertCard(card: GiftCard, secret: GiftCardSecret, context?: TransactionContext): Promise<GiftCard>;
+	getCard(id: string, context?: TransactionContext): Promise<GiftCard | null>;
+	findByCodeHash(hash: string, context?: TransactionContext): Promise<GiftCard | null>;
+	saveCard(card: GiftCard, context?: TransactionContext): Promise<GiftCard>;
+	/** The sealed code, for Resend and the composed card; never listed or logged. */
+	sealedCode(id: string): Promise<string | null>;
+	listCards(query: GiftCardListQuery): Promise<{ items: GiftCard[]; total: number }>;
+	countCards(query: Pick<GiftCardListQuery, 'today' | 'soonUntil'>): Promise<Record<AdminGiftCardFilter, number>>;
+	cardsForOrder(orderId: string, context?: TransactionContext): Promise<GiftCard[]>;
+	cardsHeldBy(customerId: string, context?: TransactionContext): Promise<GiftCard[]>;
+	/** Sold cards to send now: scheduled for a day on or before `today`, or not yet sent. */
+	dueToSend(today: string, limit: number): Promise<GiftCard[]>;
+	/** Cards whose soonest open lot ended before `today` and whose chip still says it is open. */
+	staleStatuses(today: string, limit: number): Promise<GiftCard[]>;
+
+	insertLot(lot: GiftCardLot, context?: TransactionContext): Promise<GiftCardLot>;
+	getLot(id: string, context?: TransactionContext): Promise<GiftCardLot | null>;
+	lotsOfCard(cardId: string, context?: TransactionContext): Promise<GiftCardLot[]>;
+	lotsOfCustomer(customerId: string, context?: TransactionContext): Promise<GiftCardLot[]>;
+	/** Takes `paise` off a lot only when it holds that much; false when it doesn't (spent meanwhile). */
+	takeFromLot(lotId: string, paise: number, context?: TransactionContext): Promise<boolean>;
+	/** Gives `paise` back to a lot (an order never paid). */
+	giveToLot(lotId: string, paise: number, context?: TransactionContext): Promise<void>;
+	/** A card added to an account: its lots become the account's. */
+	assignLots(cardId: string, customerId: string, context?: TransactionContext): Promise<void>;
+	/** Empties a lot into income on its last day and says how many paise it held (0 when already empty). */
+	lapseLot(lotId: string, day: string, context?: TransactionContext): Promise<number>;
+	markReminded(lotId: string, days: number): Promise<void>;
+	/** Lots whose last day is before `today` with money left. */
+	lapseDue(today: string, limit: number): Promise<GiftCardLot[]>;
+	/** Lots on an account with money left whose last day falls between the two days. */
+	remindable(fromDay: string, toDay: string, limit: number): Promise<GiftCardLot[]>;
+
+	findEntryByKey(key: string, context?: TransactionContext): Promise<GiftCardEntry | null>;
+	insertEntry(entry: GiftCardEntry, context?: TransactionContext): Promise<GiftCardEntry>;
+	entriesOfCard(cardId: string): Promise<GiftCardEntry[]>;
+	/** An account's statement, newest first, optionally one card's only. */
+	entriesOfCustomer(
+		customerId: string,
+		query: { cardId?: string; page: number; pageSize: number },
+	): Promise<{ items: GiftCardEntry[]; total: number }>;
+	/** Money owed on cards just before an instant: every non-promotional move up to then. */
+	outstandingPaiseBefore(instant: string): Promise<number>;
+	tileSums(since: { lapsed: string; sold: string }): Promise<GiftCardTileSums>;
+
+	/** Wrong codes tried by an account since an instant (adding is paused after 5 in an hour). */
+	wrongCodesSince(customerId: string, since: string): Promise<string[]>;
+	addWrongCode(customerId: string, at: string): Promise<void>;
+}
+
+/**
+ * The gift card product's two levels (owner, 7 Dec 2026): occasions, and the designs under each (its variations); and
+ * Settings › Gift cards.
+ */
+export interface GiftCardDesignRepository {
+	listOccasions(): Promise<GiftCardOccasion[]>;
+	getOccasion(id: string): Promise<GiftCardOccasion | null>;
+	insertOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion>;
+	saveOccasion(occasion: GiftCardOccasion): Promise<GiftCardOccasion>;
+	/** Sets each occasion's position to its place in `ids`. */
+	reorderOccasions(ids: readonly string[]): Promise<void>;
+	/** Every design, or one occasion's, in order. */
+	list(occasionId?: string): Promise<GiftCardDesign[]>;
+	get(id: string): Promise<GiftCardDesign | null>;
+	insert(design: GiftCardDesign): Promise<GiftCardDesign>;
+	save(design: GiftCardDesign): Promise<GiftCardDesign>;
+	/** Sets each design's position to its place in `ids`. */
+	reorder(ids: readonly string[]): Promise<void>;
+	settings(): Promise<GiftCardSettings | null>;
+	saveSettings(settings: GiftCardSettings): Promise<GiftCardSettings>;
+}

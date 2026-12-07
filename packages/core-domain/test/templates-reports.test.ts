@@ -460,10 +460,10 @@ describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)'
 
 	it('adds PayPal mark-up refunded under indirect expenses in version 11, keeping version 10’s ledgers (CA A2.10)', () => {
 		const versions = byCode('CH-COMMON').versions;
-		const latest = versions.at(-1);
+		const latest = versions.find((v) => v.version === 11);
 		expect(latest?.version).toBe(11);
 		const keys = (v: typeof latest) => (v?.content as { ledgers: { key: string }[] }).ledgers.map((l) => l.key);
-		expect(keys(latest)).toEqual([...keys(versions.at(-2)), 'paypal_markup_refunded']);
+		expect(keys(latest)).toEqual([...keys(versions.find((v) => v.version === 10)), 'paypal_markup_refunded']);
 		const ledger = (
 			latest?.content as { ledgers: { key: string; groupKey: string; name: string; roles: string[] }[] }
 		).ledgers.at(-1);
@@ -474,5 +474,15 @@ describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)'
 			roles: ['paypal_markup_refunded'],
 		});
 		expect(latest?.source).toContain('A2.10');
+	});
+
+	it('adds Gift cards outstanding and Gift cards lapsed in version 12, keeping version 11’s ledgers (gift cards brief)', () => {
+		const versions = byCode('CH-COMMON').versions;
+		const latest = versions.at(-1);
+		expect(latest?.version).toBe(12);
+		expect(latest?.validFrom).toBe('2026-12-07');
+		const keys = (v: typeof latest) => (v?.content as { ledgers: { key: string }[] }).ledgers.map((l) => l.key);
+		expect(keys(latest)).toEqual([...keys(versions.at(-2)), 'gift_cards_outstanding', 'gift_cards_lapsed']);
+		expect(latest?.source).toContain('Gift cards outstanding');
 	});
 });

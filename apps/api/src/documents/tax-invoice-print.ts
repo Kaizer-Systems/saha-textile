@@ -1,5 +1,11 @@
 import { INVOICE_COPY_LABELS, type InvoiceCopy, type TaxInvoice } from '@saha-textile/contracts';
-import { documentQuantityText, documentUnitPrice, gstStateName, rupeesInWords } from '@saha-textile/core-domain';
+import {
+	documentQuantityText,
+	documentUnitPrice,
+	exportEndorsement,
+	gstStateName,
+	rupeesInWords,
+} from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
@@ -123,9 +129,12 @@ export function taxInvoiceData(
 			roundOff: [{ label: 'Round off', value: money(invoice.roundOffINR) }],
 		},
 		signatures: {
-			declaration: invoice.billOfSupply
-				? 'Composition taxable person, not eligible to collect tax on supplies. We declare that this document shows the actual price of the goods described and that all particulars are true and correct.'
-				: 'We declare that this document shows the actual price of the goods described and that all particulars are true and correct.',
+			// Decision 7: an export invoice opens its declaration with the Rule 46 endorsement (and its LUT).
+			declaration: `${invoice.export ? `${exportEndorsement(invoice.export)} ` : ''}${
+				invoice.billOfSupply
+					? 'Composition taxable person, not eligible to collect tax on supplies. We declare that this document shows the actual price of the goods described and that all particulars are true and correct.'
+					: 'We declare that this document shows the actual price of the goods described and that all particulars are true and correct.'
+			}`,
 		},
 	};
 }

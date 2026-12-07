@@ -123,6 +123,12 @@ export class CompanyService {
 			tradeName: write.tradeName,
 			terms: terms.sort((a, b) => (a.from < b.from ? 1 : -1)),
 			active: write.active,
+			// Decision 7: the LUT is sent only while export is on; left out, the registration keeps the one it has.
+			...(write.lut !== undefined
+				? { lut: write.lut }
+				: existing?.lut !== undefined
+					? { lut: existing.lut }
+					: {}),
 			createdAt: existing?.createdAt ?? now,
 			updatedAt: now,
 		};

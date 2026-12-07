@@ -18,6 +18,7 @@ import {
 	bankLanding,
 	billTotals,
 	defaultStockLocation,
+	foreignReceiptPosting,
 	inputTaxReversalPosting,
 	istDay,
 	purchaseEntryPosting,
@@ -25,6 +26,7 @@ import {
 	receiptLanding,
 	receiptPosting,
 	resolveRole,
+	remittanceFigures,
 	reversesInputTax,
 	stockAdjustmentPosting,
 	supplierPaymentFrom,
@@ -435,12 +437,20 @@ export class BooksPostingService {
 				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));
 			if (!landed) return null;
 			const locationId = order.shipsFromLocationId ?? (await this.stockLocation());
+			const toAdvanceINR = (await this.invoiced(order.id))
+				? await this.advanceOwedINR(order.id)
+				: payment.amountINR;
+			// Money from abroad (decision 7): the bank takes what was credited, the charges and their GST, and the gap to
+			// the invoice's rupee value is Exchange gain or loss.
 			return this.post(
-				receiptPosting(
-					payment.amountINR,
-					landed,
-					(await this.invoiced(order.id)) ? await this.advanceOwedINR(order.id) : payment.amountINR,
-				),
+				payment.abroad
+					? foreignReceiptPosting({
+							figures: remittanceFigures(payment.abroad),
+							countsForINR: payment.amountINR,
+							toAdvanceINR,
+							landed,
+						})
+					: receiptPosting(payment.amountINR, landed, toAdvanceINR),
 				{
 					date: payment.receivedOn ?? istDay(payment.recordedAt),
 					narration: `Payment received on order ${order.orderNumber}`,

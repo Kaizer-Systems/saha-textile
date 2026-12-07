@@ -78,6 +78,54 @@ export const PaymentExpected = z.object({
 });
 export type PaymentExpected = z.infer<typeof PaymentExpected>;
 
+/**
+ * Money from abroad (locations and money brief §5, decision 7, approved 7 Dec 2026): a transfer from a buyer abroad,
+ * typed from the bank's credit advice on Record payment's From abroad tab. That tab shows only while Settings ›
+ * Shipping › Orders abroad is set to export; while export is off PayPal stays the only way money comes from abroad.
+ * The payment keeps its usual record, receipt number and proof: `currency` and `amount` are the buyer's, `amountINR`
+ * the invoice's rupee value it settles, `reference` the bank reference, `receivedOn` the FIRA date, and these the
+ * bank's own figures.
+ */
+export const ForeignRemittance = z.object({
+	currency: z.string().length(3),
+	/** What the buyer sent, as on their bank's advice. */
+	amountSent: z.number().positive(),
+	/** Rupees per 1 unit, as on our bank's credit advice. */
+	bankRate: z.number().positive(),
+	/** Kept by the banks abroad, in the buyer's currency. */
+	foreignCharges: z.number().nonnegative(),
+	/** Our bank's charge in rupees, GST included (the GST on it is input tax). */
+	ourChargesINR: z.number().nonnegative(),
+	/** (amount sent − foreign charges) × rate − our charge: what reached the bank, as on its statement. */
+	rupeesCreditedINR: z.number().positive(),
+	/** The bank's inward remittance certificate (FIRA or FIRC): its number and date. */
+	firaNumber: z.string().max(40),
+	firaDate: IsoDate,
+});
+export type ForeignRemittance = z.infer<typeof ForeignRemittance>;
+
+/** What Record payment › From abroad sends; the server works out the rupees credited itself. */
+export const ForeignRemittanceWrite = z
+	.object({
+		currency: z
+			.string()
+			.trim()
+			.toUpperCase()
+			.regex(/^[A-Z]{3}$/, 'abroad_currency_unknown')
+			.refine((code) => code !== 'INR', 'abroad_currency_rupees'),
+		amountSent: z.number().positive().max(10_000_000),
+		bankRate: z.number().positive().max(900),
+		foreignCharges: z.number().nonnegative().default(0),
+		ourChargesINR: z.number().nonnegative().max(1_000_000).default(0),
+		firaNumber: z.string().trim().min(1).max(40),
+		firaDate: IsoDate,
+	})
+	.refine((write) => write.foreignCharges < write.amountSent, {
+		message: 'abroad_charges_too_high',
+		path: ['foreignCharges'],
+	});
+export type ForeignRemittanceWrite = z.infer<typeof ForeignRemittanceWrite>;
+
 export const OrderPayment = z.object({
 	id: Id,
 	orderId: Id,
@@ -133,6 +181,8 @@ export const OrderPayment = z.object({
 	 */
 	placeLocationId: Id.nullable().optional(),
 	placeName: z.string().max(120).nullable().optional(),
+	/** Money from abroad: the bank's figures for a transfer from a buyer abroad. Absent on every other payment. */
+	abroad: ForeignRemittance.nullable().optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });
@@ -158,6 +208,11 @@ export const ManualPaymentWrite = z.object({
 	instrumentId: Id.nullable().optional(),
 	/** Revision 11 (K3): where it was taken; the list it was picked from followed it. */
 	placeLocationId: PaymentPlaceWrite,
+	/**
+	 * Money from abroad (decision 7): a bank transfer from a buyer abroad, received, refused while export is off. Its
+	 * `amountINR` is the amount due it settles, `reference` the bank reference and `receivedOn` the FIRA date.
+	 */
+	abroad: ForeignRemittanceWrite.nullable().optional(),
 	revision: z.number().int().nonnegative(),
 });
 export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;
@@ -429,6 +484,23 @@ export type ShipmentStatus = z.infer<typeof ShipmentStatus>;
 export const ParcelPiece = z.object({ lineId: Id, quantity: z.number().int().positive() });
 export type ParcelPiece = z.infer<typeof ParcelPiece>;
 
+/**
+ * Export details on a parcel (locations and money brief §6, decision 7): the shipping bill (the courier's bill for a
+ * courier export) and the port it left India from, typed at Shipped once customs has it. Asked only while Settings ›
+ * Shipping › Orders abroad is set to export, for a parcel going abroad; GSTR-1 table 6A reports them with the invoice.
+ */
+export const ShipmentExport = z.object({
+	shippingBillNumber: z.string().trim().min(1).max(20),
+	shippingBillDate: IsoDate,
+	/** The customs port code, six letters and digits (INCCU4 is Kolkata air cargo). */
+	portCode: z
+		.string()
+		.trim()
+		.toUpperCase()
+		.regex(/^[A-Z0-9]{6}$/, 'export_port_code_shape'),
+});
+export type ShipmentExport = z.infer<typeof ShipmentExport>;
+
 export const Shipment = z.object({
 	id: Id,
 	orderId: Id,
@@ -460,6 +532,8 @@ export const Shipment = z.object({
 		.object({ kind: z.enum(['taxInvoice', 'debitNote']), id: z.string() })
 		.nullable()
 		.default(null),
+	/** Export details (decision 7): only on a parcel sent abroad while export is on; absent on every other one. */
+	export: ShipmentExport.nullable().optional(),
 	createdBy: z.string().nullable(),
 	createdAt: IsoDateTime,
 });

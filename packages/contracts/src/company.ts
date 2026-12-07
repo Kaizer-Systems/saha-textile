@@ -186,6 +186,20 @@ export const GstRegistrationTerms = z.object({
 });
 export type GstRegistrationTerms = z.infer<typeof GstRegistrationTerms>;
 
+/**
+ * A letter of undertaking for exports (decision 7, locations and money brief §6): its ARN and the last day it covers,
+ * furnished once a financial year per GSTIN. While one is in force an export invoice goes out under it, without IGST.
+ */
+export const GstLut = z.object({
+	arn: z
+		.string()
+		.trim()
+		.toUpperCase()
+		.regex(/^AD[0-9A-Z]{13}$/, 'lut_arn_shape'),
+	validTill: IsoDate,
+});
+export type GstLut = z.infer<typeof GstLut>;
+
 export const GstRegistration = z.object({
 	id: Id,
 	gstin: Gstin,
@@ -195,6 +209,8 @@ export const GstRegistration = z.object({
 	/** Newest first; never edited once a period under them is filed (a change adds a version). */
 	terms: z.array(GstRegistrationTerms).min(1),
 	active: z.boolean().default(true),
+	/** Decision 7: the LUT for exports, kept while export is on; absent on registrations that never had one. */
+	lut: GstLut.nullable().optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });
@@ -206,6 +222,8 @@ export const GstRegistrationWrite = z.object({
 	tradeName: z.string().trim().max(200).default(''),
 	terms: GstRegistrationTerms,
 	active: z.boolean().default(true),
+	/** Sent only while export is on: a LUT, or null to clear it; left out, the registration keeps the one it has. */
+	lut: GstLut.nullable().optional(),
 });
 export type GstRegistrationWrite = z.infer<typeof GstRegistrationWrite>;
 

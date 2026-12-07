@@ -233,12 +233,16 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 			},
 		});
 		expect(await exportOff().ship(giftToIndia)).toMatchObject({ placeOfSupply: '19', interState: false });
-		// standardExport (designed, not built) keeps the export's place of supply.
+		// Standard export (decision 7, not selectable yet): goods going abroad are an export, paying IGST without a LUT.
 		const standard = setup();
 		(standard.service as unknown as { shippingRules: unknown }).shippingRules = {
 			getSettings: async () => ({ abroadPolicy: 'standardExport', homeCountry: 'IN' }),
 		};
-		expect(await standard.ship(abroad)).toMatchObject({ placeOfSupply: '96', interState: true });
+		expect(await standard.ship({ ...abroad, currency: 'INR' })).toMatchObject({
+			placeOfSupply: '96',
+			interState: true,
+			export: { basis: 'igst', lut: null, currency: 'INR', rateINR: null },
+		});
 		const unknownState = orderOf({
 			addresses: { delivery: { fullName: 'A', line1: 'X', city: 'Y', country: 'IN' } },
 		});

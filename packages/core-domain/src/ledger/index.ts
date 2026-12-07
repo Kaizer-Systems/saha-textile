@@ -12,3 +12,4 @@ export * from './tds';
 export * from './tds-statement';
 export * from './capital-account';
 export * from './gateway-clearing';
+export * from './foreign-receipt';

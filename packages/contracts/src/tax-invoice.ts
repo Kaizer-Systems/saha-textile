@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { GstLut } from './company';
 import { IsoDate } from './purchasing';
 
 /**
@@ -40,6 +41,25 @@ export type TaxInvoiceParty = z.infer<typeof TaxInvoiceParty>;
 export const TaxInvoiceStatus = z.enum(['issued', 'cancelled']);
 export type TaxInvoiceStatus = z.infer<typeof TaxInvoiceStatus>;
 
+/** How an export invoice goes out (decision 7): under the LUT without IGST, or paying IGST and claiming it back. */
+export const InvoiceExportBasis = z.enum(['lut', 'igst']);
+export type InvoiceExportBasis = z.infer<typeof InvoiceExportBasis>;
+
+/**
+ * An export invoice's details (locations and money brief §6): made only while Settings › Shipping › Orders abroad is
+ * set to export, for goods going abroad. Under the GSTIN's LUT in force on the invoice day it carries no IGST; without
+ * one it pays IGST. The currency and the rate are the order's; the rupee value is what goes to the returns.
+ */
+export const InvoiceExport = z.object({
+	basis: InvoiceExportBasis,
+	/** The LUT it went out under, as it was that day; null when it paid IGST. */
+	lut: GstLut.nullable(),
+	currency: z.string().length(3),
+	/** Rupees per 1 unit of `currency`; null for an invoice in rupees. */
+	rateINR: z.number().positive().nullable(),
+});
+export type InvoiceExport = z.infer<typeof InvoiceExport>;
+
 export const TaxInvoice = z.object({
 	id: Id,
 	number: z.string().min(1),
@@ -73,6 +93,8 @@ export const TaxInvoice = z.object({
 	 * composition tax on turnover itself, with CMP-08).
 	 */
 	billOfSupply: z.boolean().default(false),
+	/** Decision 7: an export invoice's details; absent on every other invoice. */
+	export: InvoiceExport.nullable().optional(),
 	status: TaxInvoiceStatus.default('issued'),
 	cancellation: z.object({ at: IsoDateTime, by: Id.nullable(), reason: z.string() }).nullable().default(null),
 	/** The voucher that posted it to the books. */

@@ -46,8 +46,10 @@ import {
 	canMoveTo,
 	derivePaymentStatus,
 	eDocumentsRequired,
+	exportOn,
 	type EInvoicePort,
 	type EWayBillPort,
+	isExport,
 	isPlaceable,
 	isRequestActive,
 	istDay,
@@ -69,10 +71,12 @@ import {
 	type PaymentRequestRepository,
 	type PaypalRefundRepository,
 	piecesOf,
+	remittanceFigures,
 	type SettlementRepository,
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
+	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
 	type StatusMachineOrder,
@@ -108,11 +112,13 @@ import {
 	PAYPAL_REFUND_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 	WALLET_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
 import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
@@ -363,7 +369,28 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(PAYMENT_DISPUTE_REPOSITORY)
 		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
+		/** Decision 7: Settings › Shipping › Orders abroad, which switches export (and its screens) on. */
+		@Optional()
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
+
+	/**
+	 * Decision 7 (locations and money brief §5–6): whether export is on, and whether this order's goods go abroad under
+	 * it. Export off (Saha Textile's setting) answers no to both, so nothing below changes for today's orders.
+	 */
+	private async exportFacts(order: Order): Promise<{ on: boolean; shipment: boolean }> {
+		const settings = (await this.shippingRules?.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+		const delivery = order.addresses?.delivery as { country?: string; countryCode?: string | null } | undefined;
+		return {
+			on: exportOn(settings.abroadPolicy),
+			shipment: isExport(
+				settings.abroadPolicy,
+				settings.homeCountry,
+				delivery?.countryCode || delivery?.country || settings.homeCountry,
+			),
+		};
+	}
 
 	/**
 	 * Brief 26 revision 8 (E3): which payout paid each of an order's gateway payments, into which bank, and the day of
@@ -614,6 +641,7 @@ export class AdminOrdersService implements OnModuleInit {
 		]);
 		const machine = machineOrder(order, shipments);
 		const rules = machineSettings(settings, await this.eInvoiceEnabled());
+		const exporting = await this.exportFacts(order);
 		return {
 			order,
 			payments,
@@ -646,6 +674,9 @@ export class AdminOrdersService implements OnModuleInit {
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
 			]),
+			// Decision 7: only while export is on, so the page reads exactly as before while it is off.
+			...(exporting.on ? { exportOn: true } : {}),
+			...(exporting.shipment ? { exportShipment: true } : {}),
 		};
 	}
 
@@ -1069,6 +1100,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (order.status === 'cancelled') {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
+		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
 		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
 		// Payments recorded but not yet arrived count against it too, so two waiting transfers can't both take it all.
 		const recorded = await this.payments.listByOrder(id);
@@ -1098,11 +1130,13 @@ export class AdminOrdersService implements OnModuleInit {
 				method: input.method,
 				state: input.received ? 'received' : 'pending',
 				amountINR: input.amountINR,
-				currency: 'INR',
-				amount: input.amountINR,
+				// Money from abroad (decision 7) is in the buyer's currency, with the bank's figures beside it.
+				currency: abroad?.currency ?? 'INR',
+				amount: abroad?.amountSent ?? input.amountINR,
 				reference: input.reference,
 				gateway: null,
 				paypal: null,
+				...(abroad ? { abroad } : {}),
 				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
 				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
 				receivedOn: input.received ? input.receivedOn : null,
@@ -1135,6 +1169,7 @@ export class AdminOrdersService implements OnModuleInit {
 					amountINR: input.amountINR,
 					reference: input.reference,
 					received: input.received,
+					...(abroad ? { currency: abroad.currency, amount: abroad.amountSent } : {}),
 				},
 			});
 			return { saved, payment };
@@ -1142,6 +1177,31 @@ export class AdminOrdersService implements OnModuleInit {
 		await this.tell(order, saved);
 		if (receipt.length) await this.notices?.send(saved, receipt, { payment }, payment.id);
 		return this.detail(id, now);
+	}
+
+	/**
+	 * Money from abroad (decision 7): taken only while export is on, as a bank transfer already in the bank; what reached
+	 * the bank is worked out here from the bank's figures, never taken from the screen.
+	 */
+	private async abroadOf(order: Order, input: ManualPaymentWrite): Promise<OrderPayment['abroad']> {
+		const abroad = input.abroad as NonNullable<ManualPaymentWrite['abroad']>;
+		if (!(await this.exportFacts(order)).on) {
+			throw new ConflictException(
+				codedRefusal('abroad_export_off', 'Money from abroad is taken only while export is on', 'abroad'),
+			);
+		}
+		if (input.method !== 'bankTransfer' || !input.received) {
+			throw new BadRequestException(
+				codedRefusal('abroad_bank_transfer_only', 'Money from abroad is a bank transfer already in', 'method'),
+			);
+		}
+		const credited = remittanceFigures(abroad).creditedPaise;
+		if (credited <= 0) {
+			throw new BadRequestException(
+				codedRefusal('abroad_nothing_credited', 'The charges take everything that was sent', 'abroad'),
+			);
+		}
+		return { ...abroad, rupeesCreditedINR: credited / 100 };
 	}
 
 	/** A bank transfer recorded as not yet arrived, now in the bank. */
@@ -1248,6 +1308,13 @@ export class AdminOrdersService implements OnModuleInit {
 		at: string,
 		context: TransactionContext,
 	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
+		// Decision 7: a parcel going abroad while export is on leaves with its shipping bill and port; otherwise none.
+		const exporting = (await this.exportFacts(order)).shipment;
+		if (exporting && !shipped.export) {
+			throw new BadRequestException(
+				codedRefusal('export_details_needed', 'Type the shipping bill and port code', 'export'),
+			);
+		}
 		const left = new Map(Object.entries(shipmentProgress(order.lines, existing).leftByLine));
 		const taking = new Map<string, number>();
 		for (const piece of pieces) taking.set(piece.lineId, (taking.get(piece.lineId) ?? 0) + piece.quantity);
@@ -1289,6 +1356,7 @@ export class AdminOrdersService implements OnModuleInit {
 			status: 'shipped',
 			extraDeliveryINR: shipped.extraDeliveryINR,
 			extraBilledBy: null,
+			...(exporting ? { export: shipped.export } : {}),
 			createdBy: actor.id,
 			createdAt: at,
 		};

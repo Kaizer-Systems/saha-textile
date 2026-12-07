@@ -16,6 +16,7 @@ import {
 	PaymentMethod,
 	PaymentRequest,
 	Shipment,
+	ShipmentExport,
 } from './order-payment';
 import { ZoneLinePrice } from './price-zone';
 import { IsoDate } from './purchasing';
@@ -506,6 +507,8 @@ export const ShippedWrite = z.object({
 	pieces: z.array(ParcelPiece).optional(),
 	/** OD11: an extra delivery charge for splitting the order, prefilled ₹0 and changeable by staff. */
 	extraDeliveryINR: PriceINR.max(100_000).default(0),
+	/** Decision 7: the shipping bill and port, required for a parcel sent abroad while export is on; ignored otherwise. */
+	export: ShipmentExport.nullable().optional(),
 });
 export type ShippedWrite = z.infer<typeof ShippedWrite>;
 
@@ -746,6 +749,13 @@ export const AdminOrderDetail = z.object({
 	courierNames: z.array(z.string()).default([]),
 	/** Staff names by id, for "by Moulik", "Recorded by" and "Created by" (pl01, od05). */
 	staff: z.record(z.string(), z.string()).default({}),
+	/**
+	 * Decision 7: true only while Settings › Shipping › Orders abroad is set to export, which shows Record payment's From
+	 * abroad tab and the Shipped popup's Export block; absent while export is off.
+	 */
+	exportOn: z.boolean().optional(),
+	/** Decision 7: true while export is on and the order goes abroad, so Shipped asks for the shipping bill and port. */
+	exportShipment: z.boolean().optional(),
 });
 export type AdminOrderDetail = z.infer<typeof AdminOrderDetail>;
 

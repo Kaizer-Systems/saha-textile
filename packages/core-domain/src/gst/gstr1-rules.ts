@@ -1,4 +1,4 @@
-import type { CreditNote, DebitNote, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
+import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
 
 import { gstinProblem } from '../company/gst-identity';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
@@ -166,6 +166,11 @@ export interface Gstr1Input {
 	 * GSTR-1; the HSN summary and table 13 still count them, since IFF has neither.
 	 */
 	reportedInIff?: ReadonlySet<string>;
+	/**
+	 * Decision 7: an export invoice's shipping bill and port, from the parcel it went with, by invoice id. 6A reports
+	 * them invoice by invoice; an export without one is reported without them.
+	 */
+	shippingBills?: ReadonlyMap<string, ShipmentExport>;
 }
 
 export interface Gstr1Problem {
@@ -370,6 +375,13 @@ const itms = (doc: Document) =>
 		},
 	}));
 
+/** 6A's port code, shipping bill number and date for an export, when its parcel has them. */
+function shippingBill(bill: ShipmentExport | undefined) {
+	return bill
+		? { sbpcode: bill.portCode, sbnum: bill.shippingBillNumber, sbdt: portalDay(bill.shippingBillDate) }
+		: {};
+}
+
 function portalJson(
 	input: Gstr1Input,
 	t: {
@@ -428,6 +440,7 @@ function portalJson(
 				inum: i.number,
 				idt: portalDay(i.date),
 				val: i.totalINR,
+				...shippingBill(input.shippingBills?.get(i.id)),
 				itms: rateItems(i).map((item) => ({
 					txval: rupees(item.taxable),
 					rt: item.rate,

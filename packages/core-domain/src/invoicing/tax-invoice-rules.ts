@@ -54,8 +54,11 @@ export type InvoiceProblem = 'hsn_missing' | 'hsn_rate_missing' | 'no_lines';
  */
 export function buildInvoiceLines(
 	lines: readonly InvoiceLineInput[],
-	/** `on`: the day of supply, which picks the rates in force (audit F-08); today's when absent. */
-	options: { interState: boolean; shippingINR: number; composition?: boolean; on?: string },
+	/**
+	 * `on`: the day of supply, which picks the rates in force (audit F-08); today's when absent. `zeroRated`: an export
+	 * under a LUT (decision 7): each line keeps its rate but charges no tax, the whole price its value.
+	 */
+	options: { interState: boolean; shippingINR: number; composition?: boolean; on?: string; zeroRated?: boolean },
 ): { problems: { lineId: string; problem: InvoiceProblem }[]; lines: TaxInvoiceLine[]; totals: InvoiceTotals } {
 	const problems: { lineId: string; problem: InvoiceProblem }[] = [];
 	const out: TaxInvoiceLine[] = [];
@@ -75,12 +78,12 @@ export function buildInvoiceLines(
 			continue;
 		}
 		out.push({
-			...splitTax(line.lineTotalINR, rate, options.interState),
+			...splitTax(line.lineTotalINR, options.zeroRated ? 0 : rate, options.interState),
 			...lineFacts(line, line.hsn, unitPriceINR, rate),
 		});
 	}
 	if (!lines.length) problems.push({ lineId: '', problem: 'no_lines' });
-	const shippingRate = Math.max(0, ...out.map((l) => l.ratePercent));
+	const shippingRate = options.zeroRated ? 0 : Math.max(0, ...out.map((l) => l.ratePercent));
 	const shipping = options.shippingINR > 0 ? splitTax(options.shippingINR, shippingRate, options.interState) : null;
 	return { problems, lines: out, totals: invoiceTotals(out, shipping) };
 }

@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	GstRegistration,
 	GstCalendar,
@@ -9,6 +16,7 @@ import type {
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
+	ShipmentExport,
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
@@ -25,6 +33,7 @@ import {
 	type DebitNoteRepository,
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
+	type ShipmentRepository,
 	type TaxInvoiceRepository,
 	type TransferRepository,
 } from '@saha-textile/core-domain';
@@ -37,6 +46,7 @@ import {
 	DEBIT_NOTE_REPOSITORY,
 	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	SHIPMENT_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
@@ -89,7 +99,24 @@ export class GstReturnsService {
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
 		/** Audit V-01: the credit brought into the books, for the first 3B worked out here. */
 		@Inject(OpeningGstCredit) private readonly opening: Pick<OpeningGstCredit, 'forMonth'>,
+		/** Decision 7: the parcels export invoices went with, for 6A's shipping bill and port; last, as it is optional. */
+		@Optional()
+		@Inject(SHIPMENT_REPOSITORY)
+		private readonly shipments: Pick<ShipmentRepository, 'findByIds'> | null = null,
 	) {}
+
+	/** Decision 7: each export invoice's shipping bill and port, from its parcel; none while export is off. */
+	private async shippingBills(invoices: readonly TaxInvoice[]): Promise<Map<string, ShipmentExport>> {
+		const exported = invoices.filter((invoice) => invoice.export && invoice.shipmentId);
+		const bills = new Map<string, ShipmentExport>();
+		if (!exported.length || !this.shipments) return bills;
+		const parcels = await this.shipments.findByIds(exported.map((invoice) => invoice.shipmentId as string));
+		for (const invoice of exported) {
+			const bill = parcels.find((parcel) => parcel.id === invoice.shipmentId)?.export;
+			if (bill) bills.set(invoice.id, bill);
+		}
+		return bills;
+	}
 
 	/** Who took a step, by name; the user id when the account has no name, '' with no one signed in. */
 	private async nameOf(principal: AuthenticatedPrincipal | undefined): Promise<string> {
@@ -160,6 +187,7 @@ export class GstReturnsService {
 			const invoice = await this.invoices.get(id);
 			if (invoice) originals.set(id, invoice);
 		}
+		const shippingBills = await this.shippingBills(sales);
 		return gstr1({
 			gstin: registration.gstin,
 			month,
@@ -169,6 +197,7 @@ export class GstReturnsService {
 			originals,
 			hsnDigits: termsOn(registration, from)?.hsnDigits ?? 4,
 			reportedInIff,
+			...(shippingBills.size ? { shippingBills } : {}),
 		});
 	}
 

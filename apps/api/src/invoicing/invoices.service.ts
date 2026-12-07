@@ -14,9 +14,12 @@ import {
 	type CompanyRepository,
 	decideInvoiceAddress,
 	defaultStockLocation,
+	exportDetails,
+	exportOn,
 	gstStateCodeOf,
 	gstStateName,
 	type InvoiceLineInput,
+	isExport,
 	invoicePosting,
 	istDay,
 	termsOn,
@@ -83,11 +86,14 @@ export class InvoicesService {
 	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
 	 * (decideInvoiceAddress). Under export off: the billing address in India, else the delivery address in India, else the
 	 * Indian address staff added or the one given at checkout; none of those refuses the invoice. Place of supply 96 is
-	 * only for standardExport, which isn't built. An order saved before addresses were kept takes the seller's State.
+	 * only for standard export, for goods going abroad (decision 7); goods staying at home under it are billed as any
+	 * sale. An order saved before addresses were kept takes the seller's State.
 	 */
 	private async billTo(order: Order): Promise<{
 		address: Partial<Record<'fullName' | 'line1' | 'city' | 'postalCode', string>>;
 		stateCode: string | null;
+		/** Decision 7: goods going abroad while export is on; their invoice goes out as an export. */
+		exporting?: true;
 	}> {
 		const addresses = order.addresses;
 		if (!addresses?.delivery) return { address: {}, stateCode: null };
@@ -100,8 +106,13 @@ export class InvoicesService {
 			...a,
 			country: a.countryCode || a.country || settings.homeCountry,
 		});
+		const exporting = isExport(
+			settings.abroadPolicy,
+			settings.homeCountry,
+			withCountry(addresses.delivery).country,
+		);
 		const decision = decideInvoiceAddress({
-			policy: settings.abroadPolicy,
+			policy: exportOn(settings.abroadPolicy) && !exporting ? 'indiaOnly' : settings.abroadPolicy,
 			homeCountry: settings.homeCountry,
 			billing: withCountry(billing) as never,
 			delivery: withCountry(addresses.delivery) as never,
@@ -113,7 +124,8 @@ export class InvoicesService {
 		if (decision.status === 'notAllowed') {
 			if (decision.reason === 'deliveryAbroadRefused')
 				throw new BadRequestException(accountsRefusal('invoice_problem:delivery_abroad'));
-			return { address: addresses.delivery, stateCode: '96' };
+			// Only standard export with the goods going abroad comes here (goods at home were decided as India only).
+			return { address: addresses.delivery, stateCode: '96', exporting: true };
 		}
 		const address = decision.address as typeof decision.address & { gstStateCode?: string };
 		return { address, stateCode: address.gstStateCode ?? gstStateCodeOf(address.state) };
@@ -357,6 +369,16 @@ export class InvoicesService {
 		const placeOfSupply = billTo.stateCode ?? sellerState;
 		const interState = placeOfSupply !== sellerState;
 		const date = istDay(at);
+		// Decision 7: goods going abroad while export is on go out under the GSTIN's LUT in force, without IGST, or
+		// paying IGST without one; nothing changes while export is off.
+		const exported = billTo.exporting
+			? exportDetails({
+					lut: registration.lut,
+					day: date,
+					currency: order.currency,
+					currencyRecord: order.currencyRecord,
+				})
+			: null;
 		// G2: under composition the GSTIN issues bills of supply, and only inside its State.
 		const composition = termsOn(registration, date)?.kind === 'composition';
 		if (composition && interState)
@@ -365,7 +387,13 @@ export class InvoicesService {
 		// The delivery charge goes on the order's first invoice; a split's extra charge on the parcel sent separately
 		// (Q1, 30 Nov), taxed with it at its goods' rate until the CA answers D20.1.
 		const shippingINR = (earlier.length ? 0 : (order.shipping?.chargeINR ?? 0)) + extraDeliveryINR;
-		const built = buildInvoiceLines(inputs, { interState, shippingINR, composition, on: date });
+		const built = buildInvoiceLines(inputs, {
+			interState,
+			shippingINR,
+			composition,
+			on: date,
+			...(exported?.basis === 'lut' ? { zeroRated: true } : {}),
+		});
 		const problem = built.problems[0];
 		if (problem) {
 			const sku = inputs.find((l) => l.lineId === problem.lineId)?.sku;
@@ -426,6 +454,7 @@ export class InvoicesService {
 			extraDeliveryINR,
 			ratesPendingCa: true,
 			billOfSupply: composition,
+			...(exported ? { export: exported } : {}),
 			voucherId: voucher.id,
 			createdBy: actorId,
 			createdAt: at,

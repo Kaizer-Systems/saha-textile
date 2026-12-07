@@ -9,16 +9,51 @@
  *
  *   node scripts/release-console/secret-names.mjs --project saha-textile-local --environment dev [--folder /api]
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { describeError, folderNames, loadInventory, SecretsError, TIERS } from '../secrets/inventory.mjs';
+import {
+	describeError,
+	folderNames,
+	loadInventory,
+	projectOf,
+	ROOT,
+	SecretsError,
+	TIERS,
+	TOOLS_TIER,
+} from '../secrets/inventory.mjs';
 import { listFolderNames, secretsScreenPlan } from '../secrets/listing.mjs';
 import { writableNames } from '../secrets/write.mjs';
 import { findProject, subfolders } from './infisical-places.mjs';
+import { loadLayout } from '../deploy/layout/layout.mjs';
 
 /**
  * @typedef {'set' | 'empty' | 'missing' | 'unknown'} State
  */
+
+/**
+ * A tier's plan on the Secrets screen: one of the shop's four tiers (listing.mjs), or the Release Console's own project
+ * saha-textile-tools (owner, 7 Dec 2026) with only its own folders, /tools and /release-console, once its id is in the
+ * name list; undefined for anything else.
+ * @param {ReturnType<typeof loadInventory>} inventory
+ * @param {string} tier
+ */
+export function planOf(inventory, tier) {
+	if (tier !== TOOLS_TIER) return secretsScreenPlan(inventory).find((p) => p.tier === tier);
+	const project = projectOf(inventory, TOOLS_TIER);
+	return project
+		? {
+				tier,
+				project: project.name,
+				projectId: project.projectId,
+				environment: project.environment,
+				folders: inventory.otherFolders
+					.filter((group) => group.tiers.has(TOOLS_TIER))
+					.map((group) => group.folder),
+			}
+		: undefined;
+}
 
 /**
  * @param {ReturnType<typeof loadInventory>} inventory
@@ -27,7 +62,7 @@ import { findProject, subfolders } from './infisical-places.mjs';
  * @param {(folder: string) => boolean} [keep]  which of the tier's folders to read; all by default
  */
 export function tierSecrets(inventory, tier, list = listFolderNames, keep = () => true) {
-	const plan = secretsScreenPlan(inventory).find((p) => p.tier === tier);
+	const plan = planOf(inventory, tier);
 	if (!plan) throw new SecretsError(`Unknown tier: ${tier}. Use one of ${TIERS.join(', ')}.`);
 	const expectedOf = { ...folderNames(inventory) };
 	/** Names that may stay empty: optional, or one of an either-one set. */
@@ -56,11 +91,13 @@ export function tierSecrets(inventory, tier, list = listFolderNames, keep = () =
 			} catch (error) {
 				errors.push({ folder, message: describeError(error) });
 			}
-			const expected = [...(expectedOf[folder] ?? [])].filter(
+			// Every folder of a plan is a shop folder or one of the other folders, so each has its list.
+			const expected = [.../** @type {Set<string>} */ (expectedOf[folder])].filter(
 				(name) => tier === 'local' || !inventory.developmentOnly.has(name),
 			);
 			const names = new Set([...expected, ...(values?.keys() ?? [])]);
-			const writable = writableNames(inventory, tier, folder) ?? new Set();
+			// A plan lists only the folders its tier holds, so each has its writable names.
+			const writable = /** @type {Set<string>} */ (writableNames(inventory, tier, folder));
 			return {
 				folder,
 				rows: [...names].sort().map((name) => {
@@ -106,13 +143,96 @@ export function inside(place, folder) {
  */
 export function tierOfPlace(inventory, place) {
 	return (
-		TIERS.find((t) => {
-			const p = inventory.projects[t];
+		// The tools project too (saha-textile-tools: /tools, /release-console), once its id is in the name list.
+		[...TIERS, TOOLS_TIER].find((t) => {
+			const p = projectOf(inventory, t);
 			return (
 				p && (p.name === place.project || p.projectId === place.project) && p.environment === place.environment
 			);
 		}) ?? null
 	);
+}
+
+/**
+ * The names each server's own folder holds (variable-names.json `serverFolder`; brief A8: every new name joins the
+ * Secrets screen's expected list), the four a layout server needs, and the server projects that hold such folders.
+ * @param {string} [root]
+ */
+export function serverFolderNames(root = ROOT) {
+	const group = JSON.parse(readFileSync(join(root, 'docker/infisical/variable-names.json'), 'utf8')).serverFolder;
+	return {
+		tiers: new Set(/** @type {string[]} */ (group.projects)),
+		names: /** @type {string[]} */ (group.names),
+		layoutNames: new Set(/** @type {string[]} */ (group.layoutNames)),
+	};
+}
+
+/** The servers of an environment's layout file when it has more than one: each needs its /servers names. */
+export function layoutServersOf(environment, root = ROOT) {
+	const { layout } = loadLayout({ root, environment });
+	return layout && layout.source === 'file' && layout.servers.length > 1 ? layout.servers.map((s) => s.name) : [];
+}
+
+/**
+ * Each server's own folder, /servers/<server>, as the Secrets screen lists it for a server project: one per server
+ * found under /servers in Infisical, and one per server of the environment's layout file (with more than one server).
+ * A layout server needs SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP and DEPLOY_SSH_KEY, because the deploy's plan stops
+ * without them; every other name may stay (the agent's only once the console enrolled it). A layout server with no
+ * folder yet shows each name missing. Names only, as for every folder.
+ * @param {ReturnType<typeof loadInventory>} inventory
+ * @param {string} tier
+ * @param {{ list: typeof listFolderNames, folders: typeof subfolders, layout?: (environment: string) => string[], group?: ReturnType<typeof serverFolderNames> }} io
+ */
+export function serverFolders(
+	inventory,
+	tier,
+	{ list, folders, layout = layoutServersOf, group = serverFolderNames() },
+) {
+	/** @type {{ folder: string, message: string }[]} */
+	const errors = [];
+	if (!group.tiers.has(tier)) return { folders: [], errors };
+	const project = inventory.projects[tier];
+	const where = { projectId: project.projectId, environment: project.environment };
+	const needed = layout(tier);
+	/** @type {string[] | null} */
+	let found = null;
+	try {
+		found = folders({ ...where, folder: '/servers' });
+	} catch (error) {
+		// With no layout server, nothing is expected: a project with no /servers folder yet is not a problem.
+		if (needed.length) errors.push({ folder: 'servers', message: describeError(error) });
+	}
+	const out = [...new Set([...(found ?? []), ...needed])].sort().map((server) => {
+		const folder = `servers/${server}`;
+		// Unknown while /servers or the folder could not be read; nothing in it while it is not there yet.
+		/** @type {Map<string, boolean> | null} */
+		let values = null;
+		if (found && !found.includes(server)) values = new Map();
+		else if (found) {
+			try {
+				values = new Map(list({ ...where, folder }).map((r) => [r.name, r.empty]));
+			} catch (error) {
+				errors.push({ folder, message: describeError(error) });
+			}
+		}
+		const required = needed.includes(server) ? group.layoutNames : new Set();
+		const names = new Set([...group.names, ...(values?.keys() ?? [])]);
+		return {
+			folder,
+			rows: [...names].sort().map((name) => ({
+				name,
+				expected: group.names.includes(name),
+				devOnly: false,
+				optional: group.names.includes(name) && !required.has(name),
+				writable: false,
+				requiredForRelease: false,
+				mayDeployBlank: false,
+				/** @type {'set' | 'empty' | 'missing' | 'unknown'} */
+				state: values === null ? 'unknown' : !values.has(name) ? 'missing' : values.get(name) ? 'empty' : 'set',
+			})),
+		};
+	});
+	return { folders: out, errors };
 }
 
 /**
@@ -128,15 +248,26 @@ export function placeSecrets(
 ) {
 	const tier = tierOfPlace(inventory, place);
 	if (tier) {
-		const plan = secretsScreenPlan(inventory).find((p) => p.tier === tier);
-		if (plan?.folders.some((f) => inside(place, f)))
-			return { ...tierSecrets(inventory, tier, list, (f) => inside(place, f)), folder: place.folder };
+		const plan = planOf(inventory, tier);
+		if (plan?.folders.some((f) => inside(place, f))) {
+			const view = tierSecrets(inventory, tier, list, (f) => inside(place, f));
+			// The whole environment also lists each server's own folder (brief A8); /servers alone stays as found,
+			// which Run › Layout reads.
+			if (place.folder === '/') {
+				const servers = serverFolders(inventory, tier, { list, folders });
+				view.folders.push(...servers.folders);
+				view.errors.push(...servers.errors);
+			}
+			return { ...view, folder: place.folder };
+		}
 	}
 	// Not one of the name list's places (or a folder the name list does not cover): names as found.
-	const found = tier
+	// The tier's own project, the tools project included (tierOfPlace found it, so it is there).
+	const own = tier ? /** @type {import('../secrets/inventory.mjs').Project} */ (projectOf(inventory, tier)) : null;
+	const found = own
 		? {
-				id: inventory.projects[tier].projectId,
-				name: inventory.projects[tier].name,
+				id: own.projectId,
+				name: own.name,
 				environments: [place.environment],
 			}
 		: project(place.project);
@@ -202,11 +333,22 @@ export function placeFromArgs(argv) {
 	return place;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * The program the Mac helper runs: the place from the arguments, its names (never a value) as JSON on stdout, or the
+ * reason it could not be read.
+ * @param {string[]} argv
+ * @param {{ write: (text: string) => unknown }} out
+ * @param {{ inventory?: typeof loadInventory, read?: typeof placeSecrets }} [io]
+ */
+export function main(argv, out, { inventory = loadInventory, read = placeSecrets } = {}) {
 	try {
-		process.stdout.write(JSON.stringify(placeSecrets(loadInventory(), placeFromArgs(process.argv))));
+		out.write(JSON.stringify(read(inventory(), placeFromArgs(argv))));
+		return 0;
 	} catch (error) {
-		process.stdout.write(JSON.stringify({ error: describeError(error) }));
-		process.exitCode = 1;
+		out.write(JSON.stringify({ error: describeError(error) }));
+		return 1;
 	}
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+	process.exitCode = main(process.argv, process.stdout);

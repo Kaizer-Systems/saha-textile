@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+/**
+ * The portal's deploy to its server (.github/workflows/deploy-tools.yml, part portal; Servers Anywhere brief B: "each
+ * merge to dev can deploy the portal through the tools environment"). Two commands, run as the tools environment's
+ * deploy identity github-deploy-tools (INFISICAL_TOKEN, scripts/secrets/github-login.mjs), reading the tools project,
+ * saha-textile-tools · prod · /tools (serve.mjs readFromInfisical):
+ *
+ *   node scripts/portal/portal-release.mjs files --image ghcr.io/<owner>/saha-textile-developer-portal@sha256:… --out <dir>
+ *       The folder the job ships over SSH to the tools server's receive-console.sh (`portal start`):
+ *         compose.yaml       docker/developer-portal/compose.yaml, as it is
+ *         compose.env        PORTAL_IMAGE, pinned by digest
+ *         env/tunnel-token   the portal tunnel's token, one line (0600; the server makes it cloudflared's own, 0400)
+ *
+ *   node scripts/portal/portal-release.mjs gate
+ *       The release check: `pnpm portal:gate` (access-gate.mjs) with only its four names from /tools
+ *       (PORTAL_LINK_CHECK_CLIENT_ID, PORTAL_LINK_CHECK_CLIENT_SECRET, PORTAL_ORIGIN_ADDRESS, PORTAL_ACCESS_TEAM).
+ *       Exits 1 unless every check passes.
+ *
+ * Values never reach the log: it prints file and check names, and pass or fail.
+ */
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { ORIGIN_HEADER, read as readUrl, main as runGate } from './access-gate.mjs';
+import { loadAccessConfig } from './access-config.mjs';
+import { readFromInfisical } from './serve.mjs';
+import { ROOT, SecretsError, describeError } from '../secrets/inventory.mjs';
+
+/** The names the release gate reads (access-gate.mjs), and no other. */
+export const GATE_NAMES = [
+	'PORTAL_LINK_CHECK_CLIENT_ID',
+	'PORTAL_LINK_CHECK_CLIENT_SECRET',
+	'PORTAL_ORIGIN_ADDRESS',
+	'PORTAL_ACCESS_TEAM',
+];
+const IMAGE = /^ghcr\.io\/[a-z0-9-]+\/saha-textile-developer-portal@sha256:[0-9a-f]{64}$/;
+const TOKEN = /^[A-Za-z0-9+/=_-]{40,}$/;
+const USAGE =
+	'Use: portal-release.mjs files --image <ghcr.io/…/saha-textile-developer-portal@sha256:…> --out <dir> | gate';
+
+export class PortalReleaseError extends Error {}
+
+/**
+ * The folder's two written files, checked: the image pinned by digest and a tunnel token on one line.
+ * @param {Map<string, string>} values  /tools
+ * @param {string} image
+ * @param {{ folder: string, name: string }} token  where access.json says the tunnel's token is
+ */
+export function portalFiles(values, image, token) {
+	if (!IMAGE.test(image)) throw new PortalReleaseError('The image must be the portal image pinned by digest.');
+	const value = values.get(token.name)?.trim() ?? '';
+	if (!value) throw new PortalReleaseError(`Infisical ${token.folder} is missing ${token.name}.`);
+	if (!TOKEN.test(value)) throw new PortalReleaseError(`${token.name} is not a tunnel token.`);
+	return { composeEnv: `PORTAL_IMAGE=${image}\n`, tunnelToken: `${value}\n` };
+}
+
+/**
+ * Writes the folder.
+ * @param {{ image: string, out: string, root?: string, config?: ReturnType<typeof loadAccessConfig>, read?: (folder: string) => Map<string, string> }} options
+ */
+export function writePortalRelease({ image, out, root = ROOT, config = loadAccessConfig(), read = readFromInfisical }) {
+	const token = config.tunnel.token;
+	const files = portalFiles(read(token.folder.slice(1)), image, token);
+	mkdirSync(join(out, 'env'), { recursive: true, mode: 0o700 });
+	copyFileSync(join(root, 'docker/developer-portal/compose.yaml'), join(out, 'compose.yaml'));
+	writeFileSync(join(out, 'compose.env'), files.composeEnv, { mode: 0o600 });
+	writeFileSync(join(out, 'env/tunnel-token'), files.tunnelToken, { mode: 0o600 });
+	return ['compose.yaml', 'compose.env', 'env/tunnel-token'];
+}
+
+/** How long the release check waits for the portal's tunnel connector to register: 18 tries, 5 s apart. */
+export const TUNNEL_TRIES = 18;
+export const TUNNEL_DELAY_MS = 5000;
+
+/**
+ * Waits until the portal answers through its tunnel and Access with the link checker's token, which it does once the
+ * server's connector has registered with Cloudflare (until then Cloudflare answers for the tunnel itself, with no
+ * X-Saha-Textile-Portal header). True as soon as it does; false after the last try.
+ * @param {string} host
+ * @param {Record<string, string>} headers  the service token's two headers
+ * @param {{ tries?: number, delayMs?: number, get?: typeof readUrl, sleep?: (ms: number) => Promise<void> }} [io]
+ */
+export async function waitForTunnel(
+	host,
+	headers,
+	{
+		tries = TUNNEL_TRIES,
+		delayMs = TUNNEL_DELAY_MS,
+		get = readUrl,
+		sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+	} = {},
+) {
+	for (let attempt = 1; attempt <= tries; attempt += 1) {
+		const answer = await get(`https://${host}/`, headers);
+		if (!answer.error && answer.headers.get(ORIGIN_HEADER)) return true;
+		if (attempt < tries) await sleep(delayMs);
+	}
+	return false;
+}
+
+/**
+ * The release gate with its four names from /tools as its whole environment: nothing else from Infisical or the job.
+ * First it waits, bounded, for the portal's tunnel connector to register, so a check never runs against a portal
+ * Cloudflare cannot reach yet; when it never registers the check fails.
+ * @param {{ read?: (folder: string) => Map<string, string>, gate?: typeof runGate, print?: (line: string) => void, wait?: typeof waitForTunnel, config?: ReturnType<typeof loadAccessConfig> }} [io]
+ */
+export async function releaseCheck({
+	read = readFromInfisical,
+	gate = runGate,
+	print = console.log,
+	wait = waitForTunnel,
+	config = loadAccessConfig(),
+} = {}) {
+	const values = read('tools');
+	const missing = GATE_NAMES.filter((name) => !values.get(name)?.trim());
+	if (missing.length) throw new PortalReleaseError(`Infisical /tools is missing ${missing.join(', ')}.`);
+	const env = Object.fromEntries(GATE_NAMES.map((name) => [name, /** @type {string} */ (values.get(name)).trim()]));
+	const token = {
+		'CF-Access-Client-Id': env.PORTAL_LINK_CHECK_CLIENT_ID,
+		'CF-Access-Client-Secret': env.PORTAL_LINK_CHECK_CLIENT_SECRET,
+	};
+	print(`Waiting for ${config.host} to answer through its tunnel…`);
+	if (!(await wait(config.host, token))) {
+		print(
+			`FAIL  tunnel · ${config.host}: the portal did not answer through its tunnel within ${(TUNNEL_TRIES * TUNNEL_DELAY_MS) / 1000} s`,
+		);
+		return false;
+	}
+	return gate([], { env, print });
+}
+
+/** `files --image <ref> --out <dir>` or `gate`. */
+export function parseArgs(argv) {
+	const [command, ...rest] = argv.filter((arg) => arg !== '--');
+	if (command === 'gate' && rest.length === 0) return { command };
+	const at = (flag) => {
+		const i = rest.indexOf(flag);
+		return i >= 0 ? rest[i + 1] : undefined;
+	};
+	const image = at('--image');
+	const out = at('--out');
+	if (command !== 'files' || !image || !out) throw new PortalReleaseError(USAGE);
+	return { command, image, out: resolve(out) };
+}
+
+/** Runs one command; resolves to the exit code. */
+export async function cli(argv, { write = writePortalRelease, check = releaseCheck, print = console.error } = {}) {
+	try {
+		const args = parseArgs(argv);
+		if (args.command === 'gate') return (await check()) ? 0 : 1;
+		print(`Portal release written: ${write(args).join(', ')}.`);
+		return 0;
+	} catch (error) {
+		print(
+			error instanceof PortalReleaseError || error instanceof SecretsError ? error.message : describeError(error),
+		);
+		return 1;
+	}
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	process.exitCode = await cli(process.argv.slice(2));
+}

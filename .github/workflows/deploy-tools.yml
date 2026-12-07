@@ -6,12 +6,25 @@ name: Deploy tools
 # reviewer (the owner) approves the job.
 #
 #   start   this commit's console image (built and published here when GHCR has none for its code), the console's
-#           server settings and the console tunnel's token from Infisical (saha-textile-local · dev ·
-#           /tools) as the tools environment's deploy identity, and
+#           server settings and the console tunnel's token from Infisical (saha-textile-tools · prod ·
+#           /tools, the console's and the portal's own project) as the tools environment's deploy identity
+#           github-deploy-tools, and
 #           docker/release-console/server.compose.yaml, shipped over the server's own SSH tunnel to the deploy user's
 #           one command (docker/release-console/bin/receive-console.sh): the console and the console tunnel's
 #           connector start there, and console.sahatextile.com (the agents' address) reaches that server.
 #   stop    both stop on the server; the data stays on its volume. The console moved to the Mac.
+#
+# With part: portal, the developer portal instead (brief B: "each merge to dev can deploy the portal through the tools
+# environment"; publish-images.yml publishes its image on every merge to dev):
+#   start   this commit's portal image (built here when GHCR has none for its code), docker/developer-portal/
+#           compose.yaml and the portal tunnel's token from /tools, shipped the same way (scripts/portal/
+#           portal-release.mjs, receive-console.sh `portal start`); then the release check, `pnpm portal:gate`
+#           (scripts/portal/access-gate.mjs) with its four /tools names: anonymous reads get Access's sign-in, a
+#           made-up token nothing, the link checker's token the portal and nothing else, and no port answers on the
+#           server's own address. A release counts only when every check passes; when one fails, the portal is
+#           stopped (it never stays up unchecked) and the job fails.
+#   stop    the portal and its connector stop; the guides stay on their volume. The portal moved to the Mac
+#           (`pnpm portal:serve -- up --tunnel`).
 #
 # Move the data first, with each console's PIN (pnpm console:move, docker/release-console/README.md "Server or Mac"):
 # the console that hands it over stops taking the agents' frames, the agents keep theirs on their own disks (7 days),
@@ -25,18 +38,25 @@ name: Deploy tools
 # as secrets: DEPLOY_SSH_KEY (`pnpm console:first-boot` made the pair), CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET
 # (the Access service token for that SSH host).
 
-run-name: ${{ inputs.action == 'stop' && 'Stop' || 'Start' }} the Release Console on its server · ${{ github.ref_name }}
+run-name: ${{ inputs.action == 'stop' && 'Stop' || 'Start' }} the ${{ inputs.part == 'portal' && 'developer portal' || 'Release Console' }} on its server · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: start (this commit's console on its server) or stop (the console moved to the Mac)
+        description: start (this commit's console or portal on its server) or stop (it moved to the Mac)
         type: choice
         options: [start, stop]
         default: start
         required: true
+      part:
+        description: console (the Release Console) or portal (the developer portal, with its release check)
+        type: choice
+        options: [console, portal]
+        default: console
+        required: true
 
+# One at a time for both parts: they share the server's GHCR sign-in while they pull.
 concurrency:
   group: deploy-tools
   cancel-in-progress: false
@@ -46,7 +66,7 @@ permissions:
 
 jobs:
   image:
-    name: Console image
+    name: ${{ inputs.part == 'portal' && 'Portal' || 'Console' }} image
     if: inputs.action == 'start'
     runs-on: ubuntu-latest
     permissions:
@@ -54,14 +74,27 @@ jobs:
       packages: write
     outputs:
       ref: ${{ steps.pinned.outputs.ref }}
+      # The tools server's own agent image, pinned; empty when there is none (the agent is then left out).
+      agent: ${{ steps.agent.outputs.ref }}
+    env:
+      # The part's image, as publish-images.yml names and builds it.
+      IMAGE_NAME: ${{ inputs.part == 'portal' && 'saha-textile-developer-portal' || 'saha-textile-release-console' }}
+      IMAGE_FILE: ${{ inputs.part == 'portal' && 'docker/developer-portal/Dockerfile' || 'docker/release-console/Dockerfile' }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The portal's build reads the git history and release tags (as in publish-images.yml); no token stays
+          # in .git/config, because the history goes into its build stage.
+          fetch-depth: ${{ inputs.part == 'portal' && '0' || '1' }}
+          persist-credentials: false
 
       - name: Read the code fingerprint
         id: tree
         run: |
-          echo "hash=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          hash="$(git rev-parse 'HEAD^{tree}')"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "build=${hash::12}" >> "$GITHUB_OUTPUT"
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
       - name: Sign in to GHCR
@@ -71,10 +104,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Look for this code's console image
+      - name: Look for this code's image
         id: find
         env:
-          REF: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-release-console:tree-${{ steps.tree.outputs.hash }}
+          REF: ghcr.io/${{ steps.tree.outputs.owner }}/${{ env.IMAGE_NAME }}:tree-${{ steps.tree.outputs.hash }}
         run: |
           digest="$(docker buildx imagetools inspect "$REF" --format '{{ .Manifest.Digest }}' 2>/dev/null || true)"
           if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo 'found=true' >> "$GITHUB_OUTPUT"; else echo 'found=false' >> "$GITHUB_OUTPUT"; fi
@@ -83,36 +116,61 @@ jobs:
         if: steps.find.outputs.found != 'true'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      # The same tags publish-images.yml pushes, so either workflow finds the other's image.
-      - name: Build and push the console image
+      # The same tags (and, for the portal, the same build number) publish-images.yml pushes, so either workflow
+      # finds the other's image.
+      - name: Build and push the image
         if: steps.find.outputs.found != 'true'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          file: docker/release-console/Dockerfile
-          target: console
+          file: ${{ env.IMAGE_FILE }}
+          target: ${{ inputs.part }}
+          build-args: |
+            BUILD_ID=${{ steps.tree.outputs.build }}
           push: true
           tags: |
-            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-release-console:sha-${{ github.sha }}
-            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-release-console:tree-${{ steps.tree.outputs.hash }}
+            ghcr.io/${{ steps.tree.outputs.owner }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
+            ghcr.io/${{ steps.tree.outputs.owner }}/${{ env.IMAGE_NAME }}:tree-${{ steps.tree.outputs.hash }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=console
-          cache-to: type=gha,mode=max,scope=console
+          cache-from: type=gha,scope=${{ inputs.part }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.part }}
 
       - name: Pin it by digest
         id: pinned
         env:
-          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-release-console
+          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/${{ env.IMAGE_NAME }}
           TREE: ${{ steps.tree.outputs.hash }}
         run: |
           digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}')"
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'FAILED: the console image is not in GHCR.' >&2; exit 1; }
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "FAILED: the $IMAGE_NAME image is not in GHCR." >&2; exit 1; }
+          echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
+      # The tools server's own agent (owner, 7 Dec 2026, msg 53 decision 8): this commit's agent image, found in GHCR or
+      # built here from the Dockerfile publish-images.yml builds it from, with the same tags. It never holds the console
+      # back: without it, tools-agent.mjs leaves the agent out with a warning.
+      - name: The tools server's agent image
+        id: agent
+        if: inputs.part == 'console'
+        continue-on-error: true
+        env:
+          IMAGE: ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-release-console-agent
+          TREE: ${{ steps.tree.outputs.hash }}
+        run: |
+          digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}' 2>/dev/null || true)"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            docker buildx build --file docker/release-console-agent/Dockerfile --target agent --push --quiet \
+              --tag "$IMAGE:sha-$GITHUB_SHA" --tag "$IMAGE:tree-$TREE" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" . >/dev/null
+            digest="$(docker buildx imagetools inspect "$IMAGE:tree-$TREE" --format '{{ .Manifest.Digest }}')"
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'WARNING: no agent image, so the tools server runs no agent.' >&2; exit 1; }
           echo "ref=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
 
   deploy:
-    name: ${{ inputs.action == 'stop' && 'Stop' || 'Start' }} the console on its server
+    name: ${{ inputs.action == 'stop' && 'Stop' || 'Start' }} the ${{ inputs.part }} on its server
     needs: image
     if: ${{ !cancelled() && (inputs.action == 'stop' || needs.image.result == 'success') }}
     runs-on: ubuntu-latest
@@ -123,11 +181,12 @@ jobs:
       packages: read
     env:
       ACTION: ${{ inputs.action }}
+      PART: ${{ inputs.part }}
     steps:
       # A job's env cannot read the runner context, so the two folders are set here for every later step.
       - name: Folders on this runner
         run: |
-          echo "RELEASE_DIR=$RUNNER_TEMP/console" >> "$GITHUB_ENV"
+          echo "RELEASE_DIR=$RUNNER_TEMP/$PART" >> "$GITHUB_ENV"
           echo "SSH_DIR=$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
 
       - name: Checkout
@@ -162,13 +221,33 @@ jobs:
         run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
 
       - name: Write the console's files
-        if: env.ACTION == 'start'
+        if: env.ACTION == 'start' && env.PART == 'console'
         env:
           IMAGE: ${{ needs.image.outputs.ref }}
         run: |
           umask 077
           # It names what it wrote (or what is missing), never a value; the values go straight into the folder.
           node scripts/release-console/tools-release.mjs --image "$IMAGE" --out "$RELEASE_DIR"
+
+      # The tools server's own agent (msg 53 decision 8), only when Infisical holds /servers/saha-textile-tools/AGENT_KEY
+      # (saha-textile-tools · prod, which this identity must be able to read): agent/ beside the console's files, which
+      # receive-console.sh starts once the console runs. It prints names only and never fails the job.
+      - name: Write the tools server's agent
+        if: env.ACTION == 'start' && env.PART == 'console'
+        env:
+          AGENT_IMAGE: ${{ needs.image.outputs.agent }}
+        run: |
+          umask 077
+          node scripts/release-console/tools-agent.mjs --out "$RELEASE_DIR" --image "$AGENT_IMAGE"
+
+      - name: Write the portal's files
+        if: env.ACTION == 'start' && env.PART == 'portal'
+        env:
+          IMAGE: ${{ needs.image.outputs.ref }}
+        run: |
+          umask 077
+          # It names the files it wrote (or what is missing), never a value.
+          node scripts/portal/portal-release.mjs files --image "$IMAGE" --out "$RELEASE_DIR"
 
       - name: Install cloudflared
         run: |
@@ -202,20 +281,44 @@ jobs:
             echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
           } > "$SSH_DIR/config"
 
-      - name: Ship the files and start the console on its server
+      # receive-console.sh's header: `start` / `stop` for the console, `portal start` / `portal stop` for the portal.
+      - name: Ship the files and start the ${{ inputs.part }} on its server
+        id: ship
         if: env.ACTION == 'start'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: |
+          header='start'
+          [[ "$PART" == portal ]] && header='portal start'
           {
-            printf 'start\n%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN"
+            printf '%s\n%s\n%s\n' "$header" "$GHCR_USER" "$GHCR_TOKEN"
             tar -C "$RELEASE_DIR" -czf - .
           } | ssh -F "$SSH_DIR/config" server
 
-      - name: Stop the console on its server
+      # The portal's release check (brief B, DEC-PORTAL-PRIVATE-ACCESS: origin-bypass tests in every portal release):
+      # pnpm portal:gate with its four /tools names only. It prints check names and pass or fail, never a value.
+      # It first waits, at most 90 s, for the portal's tunnel connector to register, then runs every check. Only a
+      # full pass records `passed`, which is what keeps the portal up.
+      - name: Release check (pnpm portal:gate)
+        id: gate
+        if: env.ACTION == 'start' && env.PART == 'portal'
+        run: node scripts/portal/portal-release.mjs gate && echo 'passed=true' >> "$GITHUB_OUTPUT"
+
+      # Fail closed: once the ship step began, a portal whose check did not record a pass is stopped, whether the check
+      # failed, was cancelled, timed out, or never ran because the ship step failed after the portal had started.
+      - name: Stop the portal unless its release check passed
+        if: >-
+          (failure() || cancelled()) && env.ACTION == 'start' && env.PART == 'portal' &&
+          steps.ship.outcome != '' && steps.ship.outcome != 'skipped' && steps.gate.outputs.passed != 'true'
+        run: printf 'portal stop\n' | ssh -F "$SSH_DIR/config" server
+
+      - name: Stop the ${{ inputs.part }} on its server
         if: env.ACTION == 'stop'
-        run: printf 'stop\n' | ssh -F "$SSH_DIR/config" server
+        run: |
+          header='stop'
+          [[ "$PART" == portal ]] && header='portal stop'
+          printf '%s\n' "$header" | ssh -F "$SSH_DIR/config" server
 
       - name: Remove the files and keys from the runner
         if: always()

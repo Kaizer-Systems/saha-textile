@@ -7,7 +7,7 @@ tunnel plus Cloudflare Access over the whole host. The portal can run in three w
 | ----------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | This Mac, live rebuilds | `pnpm portal:persistent` (unchanged)                                        | This Mac only, `127.0.0.1:3457`, behind the local sign-in (Identity Loom)       |
 | This Mac, the release   | `pnpm portal:serve -- build`, then `pnpm portal:serve`                      | This Mac only, `http://127.0.0.1:8081`: the image exactly as a server serves it |
-| A server, or this Mac   | `compose.yaml` on the server; `pnpm portal:serve -- up --tunnel` on the Mac | `https://portal.sahatextile.com`, through the tunnel and Access only            |
+| A server, or this Mac   | `compose.yaml` on the server; `pnpm portal:serve -- up --tunnel` on the Mac | `https://docs.sahatextile.com`, through the tunnel and Access only              |
 
 The tunnel follows the portal: its connector runs beside the portal, wherever the portal should answer. Run it in
 one place at a time (stop it on the server before `--tunnel` on the Mac, and the other way round): two running
@@ -16,7 +16,9 @@ connectors would share the address between them.
 ## The image
 
 `Dockerfile`, target `portal`, published as `saha-textile-developer-portal` to private GHCR by
-`.github/workflows/publish-images.yml` (marked optional: a broken portal image never holds back the shop's).
+`.github/workflows/publish-images.yml` on every merge into staging (marked optional: a broken portal image never holds
+back the shop's) and, alone, on every merge into dev (its own job, which fails nothing else): the portal's content
+follows dev.
 
 - One composite build (`scripts/portal/build-site.mjs`): Docusaurus, Storybook, TypeDoc, the Scalar API reference
   and the MongoDB catalogue, the same steps `pnpm portal:persistent` runs on every rebuild, source validation
@@ -67,7 +69,20 @@ Files beside it, never in git:
 | `env/tunnel-token`    | The portal tunnel's token, one line                                 | owned by `65532` (cloudflared's user), `0400` |
 | `tls/internal-ca.pem` | Staging's internal certificate authority, only for an https sandbox | readable                                      |
 
-On a server:
+On its server, the tools environment's deploy does it: **Actions → Deploy tools → Run workflow**, part `portal`,
+action `start` (or the same with `stop`). It finds this commit's image by its tree tag (building it when GHCR has
+none), writes `compose.yaml`, `compose.env` (the image pinned by digest) and `env/tunnel-token` from `/tools`
+(`scripts/portal/portal-release.mjs files`), ships them over the tools server's SSH tunnel to its deploy user's one
+command (`docker/release-console/bin/receive-console.sh`, header `portal start`), which installs them in
+`/opt/saha-textile-developer-portal` and starts both services. Then the release gate below runs
+(`scripts/portal/portal-release.mjs gate`, `pnpm portal:gate` with its four `/tools` names). A release counts only
+when every check passes; when one fails, the job stops the portal again and fails, so an unchecked portal never
+stays up.
+
+`docker/production/parts/portal.yaml` gives a layout server the same two services with the same settings and the
+same guides volume; `scripts/portal/portal-part.test.mjs` keeps the two files in step.
+
+By hand, on a server:
 
 ```
 install -d -m 0700 /opt/saha-textile-developer-portal/env
@@ -77,7 +92,7 @@ PORTAL_IMAGE=ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
 ```
 
 On this Mac, `pnpm portal:serve -- up --tunnel` reads the token once from Infisical with your own login
-(saha-textile-local · dev, the folder `cloudflare/access.json` names) into `env/tunnel-token` (`0400`), then starts
+(saha-textile-tools · prod, the folder `cloudflare/access.json` names) into `env/tunnel-token` (`0400`), then starts
 both services from the same file.
 
 Sized for the tools server: the portal is capped at 64 MB, the connector at 128 MB.
@@ -88,7 +103,7 @@ Sized for the tools server: the portal is capped at 64 MB, the connector at 128 
 public). Nothing here changes a Cloudflare account: `pnpm portal:access` checks the file against the decision's
 baseline and prints the steps to take in Zero Trust:
 
-- a tunnel `saha-textile-developer-portal` whose only public hostname is `portal.sahatextile.com` → `http://portal:8081`;
+- a tunnel `saha-textile-developer-portal` whose only public hostname is `docs.sahatextile.com` → `http://portal:8081`;
 - a self-hosted Access application over the whole host (no path), 12-hour sessions, hidden from the App Launcher,
   HttpOnly cookies;
 - people: the Access group `saha-textile-developers` (the owner's e-mail and each developer the owner names, added

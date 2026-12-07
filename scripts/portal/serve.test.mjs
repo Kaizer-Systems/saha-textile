@@ -119,7 +119,7 @@ test('up --tunnel: only with a token; an image given is used as it is', () => {
 	assert.equal(serve(['up', '--tunnel', '--image', 'img'], { ...there, tokenCheck: () => null }), 0);
 	assert.equal(calls.length, 1, 'no image check for a given image');
 	assert.ok(calls[0].args.includes('up') && !calls[0].args.includes('portal'));
-	assert.match(printed.at(-1), /https:\/\/portal\.sahatextile\.com from this Mac/);
+	assert.match(printed.at(-1), /https:\/\/docs\.sahatextile\.com from this Mac/);
 
 	// No token file yet: read once from Infisical, then checked like any other.
 	const missing = { run, print, exists: () => false, tokenCheck: () => null };
@@ -156,11 +156,15 @@ test("the token comes from the local project's folder that access.json names, wr
 		);
 
 		const exported = [];
+		// The tools project (saha-textile-tools · prod) holds the portal's values, not the shop's local project.
 		const values = readFromInfisical('tools', {
-			inventory: () => ({ projects: { local: { projectId: 'project-1', environment: 'dev' } } }),
+			inventory: () => ({
+				projects: { local: { projectId: 'project-1', environment: 'dev' } },
+				tools: { name: 'saha-textile-tools', projectId: 'tools-1', environment: 'prod' },
+			}),
 			exportImpl: (where) => (exported.push(where), new Map([['A', 'b']])),
 		});
-		assert.deepEqual(exported, [{ projectId: 'project-1', environment: 'dev', folder: 'tools' }]);
+		assert.deepEqual(exported, [{ projectId: 'tools-1', environment: 'prod', folder: 'tools' }]);
 		assert.equal(values.get('A'), 'b');
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

@@ -10,8 +10,11 @@ const VALUE = 'zz-made-up-value';
 
 test('only names the inventory lists for that tier and folder may be written', () => {
 	assert.ok(writableNames(inventory, 'staging', 'api').has('MSG91_AUTH_KEY'));
-	assert.ok(writableNames(inventory, 'local', 'release-console').has('CONSOLE_GITHUB_TOKEN'));
-	assert.equal(writableNames(inventory, 'production', 'release-console'), null);
+	assert.ok(writableNames(inventory, 'local', 'github-actions').has('DATA_GOV_IN_API_KEY'));
+	assert.equal(writableNames(inventory, 'production', 'github-actions'), null);
+	// The console's own keys live in the tools project (owner, 7 Dec 2026), not this computer's.
+	assert.equal(writableNames(inventory, 'local', 'release-console'), null);
+	assert.ok(writableNames(inventory, 'tools', 'release-console')?.has('CONSOLE_GITHUB_TOKEN'));
 	const problems = checkChanges(
 		[
 			{ tier: 'local', folder: 'api', name: 'NOT_A_NAME', value: VALUE },
@@ -41,7 +44,7 @@ test('a batch is saved with one CLI call per tier and folder, values only in pri
 	const results = applySecretChanges(
 		[
 			{ tier: 'local', folder: 'api', name: 'CSRF_SECRET', value: `${VALUE}-1` },
-			{ tier: 'local', folder: 'release-console', name: 'CONSOLE_GITHUB_TOKEN', value: `${VALUE}-2` },
+			{ tier: 'local', folder: 'github-actions', name: 'DATA_GOV_IN_API_KEY', value: `${VALUE}-2` },
 			{ tier: 'local', folder: 'api', name: 'JWT_ACCESS_SECRET', value: `${VALUE}-3\nsecond line` },
 		],
 		{
@@ -75,14 +78,14 @@ test('a batch is saved with one CLI call per tier and folder, values only in pri
 	assert.deepEqual(api.contents, [`${VALUE}-1`, `${VALUE}-3\nsecond line`]);
 	assert.deepEqual(api.modes, [0o600, 0o600]);
 	assert.deepEqual(api.stdio, ['ignore', 'ignore', 'pipe']);
-	assert.ok(consoleKeys.args.includes('/release-console'));
+	assert.ok(consoleKeys.args.includes('/github-actions'));
 	for (const call of calls) {
 		assert.ok(!call.args.some((arg) => arg.includes(VALUE)), 'no value on the command line');
 		for (const file of call.files) assert.equal(existsSync(file), false, 'value files deleted');
 	}
 	assert.deepEqual(results, [
 		{ tier: 'local', folder: 'api', names: ['CSRF_SECRET', 'JWT_ACCESS_SECRET'], saved: true },
-		{ tier: 'local', folder: 'release-console', names: ['CONSOLE_GITHUB_TOKEN'], saved: true },
+		{ tier: 'local', folder: 'github-actions', names: ['DATA_GOV_IN_API_KEY'], saved: true },
 	]);
 });
 

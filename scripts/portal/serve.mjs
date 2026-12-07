@@ -6,10 +6,10 @@
  *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`)
  *   pnpm portal:serve -- build              build the image here: saha-textile-developer-portal:local
  *   pnpm portal:serve -- up [--tunnel] [--image <ref>]
- *                                           --tunnel: portal.sahatextile.com answers from this Mac through the
+ *                                           --tunnel: docs.sahatextile.com answers from this Mac through the
  *                                           portal's tunnel and Access; no port is published then. The token is
  *                                           docker/developer-portal/env/tunnel-token, read once from Infisical
- *                                           (saha-textile-local · dev, the folder access.json names) with your own
+ *                                           (saha-textile-tools · prod, the folder access.json names) with your own
  *                                           login when it is not there yet. Stop the server's copy first: two
  *                                           connectors share the address.
  *   pnpm portal:serve -- down               stop it (the guides volume stays)
@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { replaceFile } from '../secrets/files.mjs';
 import { exportFolder } from '../secrets/infisical.mjs';
-import { loadInventory } from '../secrets/inventory.mjs';
+import { loadInventory, toolsProject } from '../secrets/inventory.mjs';
 import { loadAccessConfig } from './access-config.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -55,9 +55,12 @@ export function tokenProblem(file = TOKEN_FILE, { stat = statSync, read = readFi
 	return null;
 }
 
-/** One Infisical folder of the local project (saha-textile-local · dev), as names → values. */
+/**
+ * One Infisical folder of the tools project (saha-textile-tools · prod: the console's and the portal's own values,
+ * owner 7 Dec 2026), as names → values: with the owner's login on this Mac, the tools deploy identity in Deploy tools.
+ */
 export function readFromInfisical(folder, { inventory = loadInventory, exportImpl = exportFolder } = {}) {
-	const project = inventory().projects.local;
+	const project = toolsProject(inventory());
 	return exportImpl({ projectId: project.projectId, environment: project.environment, folder });
 }
 
@@ -150,7 +153,7 @@ export function serve(
 	if (args.command === 'up') {
 		print(
 			args.tunnel
-				? 'The portal answers at https://portal.sahatextile.com from this Mac, through its tunnel and Access.'
+				? 'The portal answers at https://docs.sahatextile.com from this Mac, through its tunnel and Access.'
 				: 'The portal answers at http://127.0.0.1:8081 (this Mac only).',
 		);
 	}

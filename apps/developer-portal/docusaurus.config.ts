@@ -6,7 +6,7 @@ const config: Config = {
 	tagline: 'Private operating manual for the Saha Textile platform.',
 	favicon: 'img/saha-textile-seal-180.png',
 	// The hosted portal's address (Servers Anywhere brief B), behind Cloudflare Access over the whole host.
-	url: 'https://portal.sahatextile.com',
+	url: 'https://docs.sahatextile.com',
 	baseUrl: '/',
 	// Every page carries <meta name="robots" content="noindex, nofollow">, beside the server's X-Robots-Tag header.
 	// Defence in depth only: Access keeps the portal private.

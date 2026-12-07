@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { CACHE_NOTE, exportFolder, exportProject, parseExport } from './infisical.mjs';
-import { TIERS, SecretsError, loadInventory } from './inventory.mjs';
+import { TIERS, SecretsError, loadInventory, projectOf, toolsProject } from './inventory.mjs';
 
 const MARK = 'zz-made-up-';
 
@@ -144,7 +144,10 @@ test('loadInventory refuses an inventory without a project for every tier, and t
 		mkdirSync(join(root, 'docker/production'), { recursive: true });
 		writeFileSync(join(root, 'docker/production/required-secrets.txt'), '# comment\nPORT\n\n');
 		const json = {
-			projects: TIERS.map((tier) => ({ tier, name: `project-${tier}`, environment: tier, projectId: tier })),
+			projects: [
+				...TIERS.map((tier) => ({ tier, name: `project-${tier}`, environment: tier, projectId: tier })),
+				{ tier: 'tools', name: 'project-tools', environment: 'prod', projectId: null, deployIdentityId: null },
+			],
 			apiVariables: ['PORT'],
 			developmentOnlyApiVariables: [],
 			backupVariables: [],
@@ -173,6 +176,64 @@ test('loadInventory refuses an inventory without a project for every tier, and t
 		);
 		writeFileSync(join(root, 'docker/production/required-secrets.txt'), 'PORT\n');
 
+		// The tools project's ids are null until it is made; then they must be ids, and it is written like a tier.
+		assert.equal(inventory.tools.projectId, null);
+		assert.equal(inventory.projects.tools, undefined);
+		assert.match(
+			messageOf(() => toolsProject(inventory)),
+			/project-tools has no projectId in docker\/infisical/,
+		);
+		const made = '0f0e0d0c-0b0a-4909-8807-060504030201';
+		const tools = /** @type {Record<string, unknown>} */ (json.projects.at(-1));
+		Object.assign(tools, { projectId: made, deployIdentityId: made });
+		writeFileSync(join(root, 'docker/infisical/variable-names.json'), JSON.stringify(json));
+		assert.deepEqual(toolsProject(loadInventory(root)), {
+			name: 'project-tools',
+			environment: 'prod',
+			projectId: made,
+			deployIdentityId: made,
+		});
+		// Written like a tier once made (projectOf), but never among the shop's projects.
+		assert.equal(projectOf(loadInventory(root), 'tools')?.projectId, made);
+		assert.equal(loadInventory(root).projects.tools, undefined);
+		assert.equal(projectOf(inventory, 'tools'), undefined);
+		assert.equal(projectOf(inventory, 'local')?.name, 'project-local');
+		assert.equal(projectOf(inventory, 'constructor'), undefined);
+		assert.equal(projectOf({ projects: {} }, 'tools'), undefined);
+		for (const [field, value, said] of [
+			['projectId', 'not-an-id', /the tools projectId is an id/],
+			['deployIdentityId', 'not-an-id', /tools's deployIdentityId is not an id/],
+		]) {
+			writeFileSync(
+				join(root, 'docker/infisical/variable-names.json'),
+				JSON.stringify({ ...json, projects: [...json.projects.slice(0, -1), { ...tools, [field]: value }] }),
+			);
+			assert.match(
+				messageOf(() => loadInventory(root)),
+				said,
+			);
+		}
+		writeFileSync(
+			join(root, 'docker/infisical/variable-names.json'),
+			JSON.stringify({ ...json, projects: json.projects.slice(0, -1) }),
+		);
+		assert.match(
+			messageOf(() => loadInventory(root)),
+			/has no project for tools/,
+		);
+		// Only the tools project may wait for its deploy identity.
+		writeFileSync(
+			join(root, 'docker/infisical/variable-names.json'),
+			JSON.stringify({
+				...json,
+				projects: [{ ...json.projects[0], deployIdentityId: null }, ...json.projects.slice(1)],
+			}),
+		);
+		assert.match(
+			messageOf(() => loadInventory(root)),
+			/local's deployIdentityId is not an id/,
+		);
+
 		json.projects = json.projects.filter((project) => project.tier !== 'production');
 		json.projects.push({ name: 'another-project', environment: 'x', projectId: 'x' });
 		writeFileSync(join(root, 'docker/infisical/variable-names.json'), JSON.stringify(json));
@@ -187,7 +248,12 @@ test('loadInventory refuses an inventory without a project for every tier, and t
 
 test('the inventory names a project for each tier', () => {
 	const inventory = loadInventory();
-	assert.deepEqual(Object.keys(inventory.projects).sort(), [...TIERS].sort());
+	assert.deepEqual(
+		Object.keys(inventory.projects)
+			.filter((tier) => tier !== 'tools')
+			.sort(),
+		[...TIERS].sort(),
+	);
 	// This computer and the development server are separate projects (owner, 2026-11-21).
 	assert.equal(inventory.projects.local.name, 'saha-textile-local');
 	assert.equal(inventory.projects.development.name, 'saha-textile-development');
@@ -195,6 +261,14 @@ test('the inventory names a project for each tier', () => {
 	// The old key `dev` (renamed 2026-11-21) could mean either; nothing answers to it any more.
 	assert.equal(inventory.projects.dev, undefined);
 	assert.equal(inventory.projects.production.environment, 'prod');
+	// The Release Console's own project (owner, 7 Dec 2026) is not a shop tier.
+	assert.deepEqual(
+		{ name: inventory.tools.name, environment: inventory.tools.environment },
+		{
+			name: 'saha-textile-tools',
+			environment: 'prod',
+		},
+	);
 	for (const name of inventory.requiredForRelease) assert.ok(inventory.api.has(name), name);
 	for (const name of Object.values(inventory.derivedFiles)) assert.ok(inventory.api.has(name), name);
 	// Only provider keys whose absence the API turns into refused work, never a start-up secret.

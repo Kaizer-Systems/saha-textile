@@ -6,7 +6,15 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ToolsReleaseError, parseArgs, toolsFiles, writeToolsRelease } from './tools-release.mjs';
+import {
+	NO_KEYS_WARNING,
+	ToolsReleaseError,
+	main,
+	parseArgs,
+	serverKeyFile,
+	toolsFiles,
+	writeToolsRelease,
+} from './tools-release.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RECEIVE = join(ROOT, 'docker/release-console/bin/receive-console.sh');
@@ -14,10 +22,7 @@ const IMAGE = `ghcr.io/kaizer-systems/saha-textile-release-console@sha256:${'a'.
 const TOKEN = 'eyJh'.padEnd(80, 'Q');
 const VALUES = new Map([
 	['CONSOLE_ORIGIN', 'https://console.example.com'],
-	['CONSOLE_INFISICAL_CLIENT_ID', 'client'],
-	['CONSOLE_INFISICAL_CLIENT_SECRET', 'secret'],
-	['CONSOLE_INFISICAL_PROJECT_ID', 'project'],
-	['CONSOLE_INFISICAL_ENV', 'dev'],
+	['CONSOLE_INFISICAL_ENV', 'prod'],
 	['CONSOLE_ACCESS_TEAM', 'example-team'],
 	['CONSOLE_ACCESS_AUD', 'a'.repeat(32)],
 	['CONSOLE_ACCESS_AGENT_AUD', ''],
@@ -25,6 +30,25 @@ const VALUES = new Map([
 	['CONSOLE_TUNNEL_TOKEN', TOKEN],
 	['CONSOLE_PUSH_SUBJECT', 'mailto:owner@example.com'],
 ]);
+
+/** The console's own keys, as /release-console holds them. */
+const KEYS = new Map([
+	['CONSOLE_GITHUB_TOKEN', 'ghp_test'],
+	['GOOGLE_SEARCH_CONSOLE_KEY', '{"type":"service_account",\n"key":"x"}'],
+	['CONSOLE_FLEET_URL', 'https://console.example.com'],
+	['CONSOLE_FLEET_ACCESS_ID', 'id.access'],
+	['CONSOLE_TUNNEL_TOKEN', TOKEN],
+	['CONSOLE_DO_WRITE_TOKEN', ''],
+]);
+
+test('the console’s key file carries its own keys only: never the Mac’s Fleet reader, the tunnel token or a blank', () => {
+	const file = serverKeyFile(KEYS);
+	assert.deepEqual(file.names, ['CONSOLE_GITHUB_TOKEN', 'GOOGLE_SEARCH_CONSOLE_KEY']);
+	assert.doesNotMatch(file.text, /FLEET|TUNNEL|DO_WRITE/);
+	// A key on several lines is quoted, as the Mac's key file quotes it (node's parseEnv reads it back).
+	assert.match(file.text, /^GOOGLE_SEARCH_CONSOLE_KEY='\{"type":"service_account",\n"key":"x"\}'$/m);
+	assert.match(file.text, /From Infisical saha-textile-tools, folder \/release-console\./);
+});
 
 test('writes each value in its place: settings in server.env, the image and sizes in compose.env, the token alone', () => {
 	const files = toolsFiles(VALUES, IMAGE);
@@ -38,6 +62,12 @@ test('writes each value in its place: settings in server.env, the image and size
 	assert.throws(() => toolsFiles(VALUES, 'ghcr.io/x/saha-textile-release-console:latest'), /pinned by digest/);
 	assert.throws(() => toolsFiles(without('CONSOLE_ACCESS_AUD', ''), IMAGE), /missing CONSOLE_ACCESS_AUD/);
 	assert.throws(() => toolsFiles(without('CONSOLE_INFISICAL_ENV', 'dev\nX=1'), IMAGE), /line break/);
+	// No machine identity of the console's own (Infisical Free allows none): its settings are optional now.
+	assert.match(files.serverEnv, /^CONSOLE_INFISICAL_ENV=prod$/m);
+	assert.doesNotMatch(files.serverEnv, /CONSOLE_INFISICAL_CLIENT/);
+	// Without /release-console's keys the key file holds its header alone.
+	assert.match(files.consoleEnv, /^# Release Console keys\. Written by Deploy tools \(tools-release\.mjs\);/);
+	assert.deepEqual(files.keyNames, []);
 	assert.throws(() => toolsFiles(without('CONSOLE_ORIGIN', 'http://x'), IMAGE), /https address/);
 	assert.throws(() => toolsFiles(without('CONSOLE_TUNNEL_TOKEN', 'short'), IMAGE), ToolsReleaseError);
 });
@@ -45,15 +75,63 @@ test('writes each value in its place: settings in server.env, the image and size
 test('writes the folder the deploy ships, private files 0600', () => {
 	const out = mkdtempSync(join(tmpdir(), 'tools-release-'));
 	try {
-		const names = writeToolsRelease({ image: IMAGE, out, read: () => VALUES });
-		assert.ok(names.includes('CONSOLE_ORIGIN'));
+		const folders = [];
+		const names = writeToolsRelease({
+			image: IMAGE,
+			out,
+			read: (folder) => {
+				folders.push(folder);
+				return folder === 'tools' ? VALUES : KEYS;
+			},
+		});
+		assert.deepEqual(folders, ['tools', 'release-console']);
+		assert.ok(names.includes('CONSOLE_ORIGIN') && names.includes('CONSOLE_GITHUB_TOKEN'));
+		assert.match(readFileSync(join(out, 'env/console.env'), 'utf8'), /^CONSOLE_GITHUB_TOKEN=ghp_test$/m);
 		assert.equal(
 			readFileSync(join(out, 'server.compose.yaml'), 'utf8'),
 			readFileSync(join(ROOT, 'docker/release-console/server.compose.yaml'), 'utf8'),
 		);
-		for (const file of ['compose.env', 'env/server.env', 'env/tunnel-token'])
+		for (const file of ['compose.env', 'env/server.env', 'env/console.env', 'env/tunnel-token'])
 			assert.equal(statSync(join(out, file)).mode & 0o777, 0o600, file);
 		assert.deepEqual(parseArgs(['--image', IMAGE, '--out', out]), { image: IMAGE, out });
+		// By default both folders come from the console's own project, saha-textile-tools · prod.
+		const asked = [];
+		const warned = [];
+		writeToolsRelease({
+			image: IMAGE,
+			out,
+			exportImpl: (where) => {
+				asked.push(where);
+				return where.folder === 'tools' ? VALUES : KEYS;
+			},
+			warn: (line) => warned.push(line),
+		});
+		assert.deepEqual(warned, [], 'a key file with keys needs no warning');
+		// An empty /release-console still starts the console, with a warning in the run, never in silence.
+		writeToolsRelease({
+			image: IMAGE,
+			out,
+			read: (folder) => (folder === 'tools' ? VALUES : new Map()),
+			warn: (line) => warned.push(line),
+		});
+		assert.deepEqual(warned, [NO_KEYS_WARNING]);
+		assert.match(NO_KEYS_WARNING, /^::warning::Infisical saha-textile-tools \/release-console holds no keys/);
+		const logged = [];
+		const log = console.log;
+		console.log = (line) => logged.push(line);
+		try {
+			writeToolsRelease({ image: IMAGE, out, read: (folder) => (folder === 'tools' ? VALUES : new Map()) });
+		} finally {
+			console.log = log;
+		}
+		assert.deepEqual(logged, [NO_KEYS_WARNING]);
+		assert.deepEqual(
+			asked.map((w) => `${w.projectId} ${w.environment} ${w.folder}`),
+			[
+				'099fe041-075f-4ea3-9e93-7e994fc5e4b3 prod tools',
+				'099fe041-075f-4ea3-9e93-7e994fc5e4b3 prod release-console',
+			],
+		);
 		assert.throws(() => parseArgs(['--image', IMAGE]), /Use: tools-release/);
 	} finally {
 		rmSync(out, { recursive: true, force: true });
@@ -90,6 +168,7 @@ function receive(dir, header, { files = {}, mounted = true, dataFolder = true, f
 		'server.compose.yaml': 'services: {}\n',
 		'compose.env': `CONSOLE_IMAGE=${IMAGE}\n`,
 		'env/server.env': 'CONSOLE_ORIGIN=https://console.example.com\n',
+		'env/console.env': '# Release Console keys. Written by Deploy tools.\nCONSOLE_GITHUB_TOKEN=ghp_test\n',
 		'env/tunnel-token': `${TOKEN}\n`,
 		...files,
 	};
@@ -107,6 +186,7 @@ function receive(dir, header, { files = {}, mounted = true, dataFolder = true, f
 			CONSOLE_SERVER_ROOT: root,
 			CONSOLE_DATA_MOUNT: data,
 			CONSOLE_TUNNEL_UID: String(process.getuid?.() ?? 0),
+			CONSOLE_APP_UID: String(process.getuid?.() ?? 0),
 		},
 	});
 	const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
@@ -131,6 +211,8 @@ test('the tools server receives the files, installs them root-only, pulls the pi
 		assert.match(r.stdout, /The console runs on its server/);
 		assert.equal(r.mode('env/server.env'), 0o600);
 		assert.equal(r.mode('env/tunnel-token'), 0o400);
+		// The console's key file: read only by the console's own user.
+		assert.equal(r.mode('env/console.env'), 0o400);
 		assert.equal(r.mode('compose.env'), 0o600);
 		assert.ok(r.calls[0]?.startsWith('login ghcr.io --username kaizer-bot --password-stdin'));
 		assert.ok(r.calls.some((c) => c.endsWith('pull --quiet')));
@@ -176,6 +258,17 @@ test('the tools server refuses anything that is not the console’s files, and s
 		);
 		refused('start\nuser\nt\n', { files: { 'compose.env': 'CONSOLE_HEAP_MB=768\n' } }, /names no console image/);
 		refused('start\nuser\nt\n', { files: { 'env/tunnel-token': 'a\nb\n' } }, /one line/);
+		refused('start\nuser\nt\n', { files: { 'env/console.env': null } }, /have no env\/console\.env/);
+		refused(
+			'start\nuser\nt\n',
+			{ files: { 'env/console.env': 'NODE_OPTIONS=--inspect\n' } },
+			/not the console’s key file/,
+		);
+		refused(
+			'start\nuser\nt\n',
+			{ files: { 'env/console.env': `# Release Console keys.\nCONSOLE_TUNNEL_TOKEN=${TOKEN}\n` } },
+			/must not be in env\/console\.env/,
+		);
 		refused('start\nuser\nt\n', { failOn: 'login' }, /GHCR refused/);
 		refused('start\nuser\nt\n', { failOn: 'pull' }, /could not be pulled/);
 		refused('start\nuser\nt\n', { failOn: 'up --detach' }, /did not start healthy/);
@@ -188,3 +281,25 @@ test('the tools server refuses anything that is not the console’s files, and s
 		});
 		assert.equal(notRoot.status === 0, process.getuid?.() === 0);
 	}));
+
+test('Deploy tools’ program names what it wrote, or why it could not, and never a value', () => {
+	const said = [];
+	const error = (line) => said.push(line);
+	assert.equal(main(['--image', IMAGE, '--out', '/tmp/x'], { write: () => ['CONSOLE_ORIGIN'], error }), 0);
+	assert.equal(
+		main(['--image', IMAGE, '--out', '/tmp/x'], {
+			write: () => {
+				throw new TypeError('raw words that might hold a value');
+			},
+			error,
+		}),
+		1,
+	);
+	assert.deepEqual(said, ['Tools release written: CONSOLE_ORIGIN.', 'Unexpected failure (TypeError).']);
+	// Run as the workflow runs it: arguments missing, it says how to run it and ends 1, reading nothing.
+	const run = spawnSync(process.execPath, [join(ROOT, 'scripts/release-console/tools-release.mjs')], {
+		encoding: 'utf8',
+	});
+	assert.equal(run.status, 1);
+	assert.match(run.stderr, /Use: tools-release\.mjs --image/);
+});

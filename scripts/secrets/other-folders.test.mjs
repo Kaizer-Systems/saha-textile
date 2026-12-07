@@ -35,16 +35,20 @@ const group = (extra = {}) => ({
 	...extra,
 });
 
-test('the release-console group is in the inventory: this computer only, read by the console API, six optional names', () => {
+test('the release-console group is in the inventory: the tools project only, read by the console API, nine optional names', () => {
 	const console = loadInventory().otherFolders.find((candidate) => candidate.folder === 'release-console');
 	assert.ok(console);
-	assert.deepEqual([...console.tiers], ['local']);
+	assert.deepEqual([...console.tiers], ['tools']);
 	assert.equal(console.readBy, 'apps/release-console-api/src');
-	assert.equal(console.names.length, 13);
+	assert.equal(console.names.length, 16);
 	// The API operations keys (Release Console, 21 Nov): optional until each environment's OPS_TOKEN exists.
 	// CONSOLE_CF_USER_TOKEN (22 Nov): a personal token, only for Cloudflare's Page Rules API.
+	// CONSOLE_FLEET_* (7 Dec): the Mac reading Fleet from the console on its server, all three or none.
 	assert.deepEqual([...console.optional].sort(), [
 		'CONSOLE_CF_USER_TOKEN',
+		'CONSOLE_FLEET_ACCESS_ID',
+		'CONSOLE_FLEET_ACCESS_SECRET',
+		'CONSOLE_FLEET_URL',
 		'CONSOLE_OPS_TOKEN_DEV',
 		'CONSOLE_OPS_TOKEN_LOCAL',
 		'CONSOLE_OPS_TOKEN_PRODUCTION',

@@ -72,7 +72,7 @@ test('finds the production hosts in text, but not staging, the portal or an e-ma
 	);
 	assert.deepEqual(
 		productionHostsIn(
-			'https://api-staging.sahatextile.com https://staging.sahatextile.com https://portal.sahatextile.com wecare@sahatextile.com sahatextile.community',
+			'https://api-staging.sahatextile.com https://staging.sahatextile.com https://docs.sahatextile.com wecare@sahatextile.com sahatextile.community',
 		),
 		[],
 	);

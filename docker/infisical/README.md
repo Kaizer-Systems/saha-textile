@@ -121,11 +121,25 @@ After this, `/deployment` holds ten entries per project.
   `pnpm secrets:status` reports each one (filled, not in Infisical yet, blank, optional and blank,
   misspelt), and `pnpm check:infisical-names` fails when a listed name is read nowhere in its
   `readBy` folder.
-- **`/release-console`, dev project only** (owner, 2026-11-20: "Yes, all recommended"): the Release
-  Console's own keys, read by `apps/release-console-api/src`. Create the folder in
-  `saha-textile-dev` and add the names listed there. Each DigitalOcean and Cloudflare pair
-  (`*_READ_TOKEN`, `*_WRITE_TOKEN`) needs either key: the console reads with the change key when
-  there is no read key. Not in staging or production.
+- **The Release Console's own project, `saha-textile-tools`** (one environment, `prod`; owner, 7 Dec 2026):
+  Infisical stays on the Free plan, which has no custom roles and no folder-level access, so the console's values
+  live in a project of their own instead of `saha-textile-local`. It is not a shop tier (`tools` in
+  `variable-names.json`, beside the four; nothing that walks the shop's tiers sees it). Its one machine identity,
+  `github-deploy-tools` (OIDC, subject `repo:Kaizer-Systems/saha-textile:environment:tools`), is Viewer on this
+  project only and is its `deployIdentityId`; the Free plan allows no identity for the console itself.
+    - **`/release-console`** (owner, 2026-11-20: "Yes, all recommended"): the console's own keys, read by
+      `apps/release-console-api/src`. On the Mac, `pnpm console:env` copies them into the console's key file with your
+      own login; on its server, Deploy tools writes the same key file. Changing a key: save it here, then
+      `pnpm console:env` (the Mac) or Deploy tools · start (its server). Each DigitalOcean and Cloudflare pair
+      (`*_READ_TOKEN`, `*_WRITE_TOKEN`) needs either key: the console reads with the change key when there is no read
+      key. `CONSOLE_FLEET_URL`, `CONSOLE_FLEET_ACCESS_ID` and `CONSOLE_FLEET_ACCESS_SECRET` (all three or none) make the
+      Mac read Fleet from the console on its server; two of three leave Fleet on the Mac.
+    - **`/tools`**: the console's server settings, its tunnel token, the push key pair and the portal's names, read by
+      Deploy tools (`scripts/release-console/tools-release.mjs`), `pnpm console:tunnel` and `pnpm console:env`, and the
+      portal's scripts. `CONSOLE_ACCESS_AGENT_AUD` is saved by the console's Create when it makes the agents' Access
+      application; `PORTAL_ACCESS_AUD` by `pnpm portal:access`. The console's `CONSOLE_INFISICAL_*` are optional.
+    - The old copies in `saha-textile-local · dev` (`/release-console`, `/tools`) are no longer read; delete them once
+      the console and Deploy tools have run from the new place.
 - **`/github-actions`, dev project only** (owner, 2026-11-20): the master copy of keys that only
   GitHub Actions workflows use, kept for safe keeping. Today it holds `DATA_GOV_IN_API_KEY`, which
   `.github/workflows/geo-refresh.yml` reads from the repository secret of the same name. Move it
@@ -150,6 +164,7 @@ for local env and which are not needed at all for dev server kind of deployment.
 | `saha-textile-development` | `development` | a development server (none exists yet)                               | `dev`       |
 | `saha-textile-staging`     | `staging`     | the staging server                                                   | `staging`   |
 | `saha-textile-production`  | `production`  | the production server                                                | `prod`      |
+| `saha-textile-tools`       | `tools`       | the Release Console's own values (7 Dec 2026); not a shop tier       | `prod`      |
 
 - **Renamed by the owner:** `saha-textile-dev` is now `saha-textile-local` (slug
   `saha-textile-local-s77l`); its ID and contents are unchanged, so nothing that reads it by ID

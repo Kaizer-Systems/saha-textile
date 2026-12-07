@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { folderNames, SecretsError } from './inventory.mjs';
+import { folderNames, projectOf, SecretsError } from './inventory.mjs';
 
 /** @typedef {{ tier: 'local' | 'development' | 'staging' | 'production', folder: string, name: string, value: string }} SecretChange */
 
@@ -43,7 +43,7 @@ export function checkChanges(changes, inventory) {
 	if (!Array.isArray(changes) || changes.length === 0) return ['There is nothing to save.'];
 	for (const change of changes) {
 		const where = `${change?.tier}/${change?.folder}/${change?.name}`;
-		if (!inventory.projects[change?.tier]) {
+		if (!projectOf(inventory, change?.tier)) {
 			problems.push(`${where}: unknown project.`);
 			continue;
 		}
@@ -80,7 +80,7 @@ export function applySecretChanges(changes, { inventory, run = spawnSync, env = 
 	const results = [];
 	for (const group of groups.values()) {
 		const { tier, folder } = group[0];
-		const project = inventory.projects[tier];
+		const project = /** @type {import('./inventory.mjs').Project} */ (projectOf(inventory, tier));
 		const names = group.map((change) => change.name);
 		const dir = mkdtempSync(join(tmpdir(), 'secrets-write-'));
 		try {

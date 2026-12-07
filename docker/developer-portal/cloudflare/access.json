@@ -1,17 +1,17 @@
 {
 	"$comment": "The developer portal's Cloudflare Tunnel and Access settings (Servers Anywhere brief B; DEC-PORTAL-PRIVATE-ACCESS answered Q6 A, 3 Dec 2026). Names only: no address, e-mail, token or tag is in this public repository. The owner applies them in Cloudflare Zero Trust (`pnpm portal:access` prints the steps); the release gate (`pnpm portal:gate`) reads the same file.",
 	"version": 1,
-	"host": "portal.sahatextile.com",
+	"host": "docs.sahatextile.com",
 	"tunnel": {
 		"name": "saha-textile-developer-portal",
-		"publicHostname": "portal.sahatextile.com",
+		"publicHostname": "docs.sahatextile.com",
 		"service": "http://portal:8081",
 		"token": { "folder": "/tools", "name": "PORTAL_TUNNEL_TOKEN" }
 	},
 	"application": {
 		"name": "Saha Textile developer portal",
 		"type": "self-hosted",
-		"domain": "portal.sahatextile.com",
+		"domain": "docs.sahatextile.com",
 		"path": "",
 		"sessionDuration": "12h",
 		"appLauncherVisible": false,
@@ -41,7 +41,7 @@
 	"serviceTokens": [
 		{
 			"name": "saha-textile-portal-link-check",
-			"duration": "8760h",
+			"duration": "non-expiring",
 			"usedBy": "The portal's release gate and link check, in the job that deploys the portal; no other job reads it.",
 			"clientId": { "folder": "/tools", "name": "PORTAL_LINK_CHECK_CLIENT_ID" },
 			"clientSecret": { "folder": "/tools", "name": "PORTAL_LINK_CHECK_CLIENT_SECRET" }

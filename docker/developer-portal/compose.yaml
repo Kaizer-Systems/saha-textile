@@ -1,12 +1,14 @@
 # The developer portal as a part (Servers Anywhere brief B and A: the layout part named `portal`). The same file runs
-# on its server (the tools server, at first) and on this Mac (`pnpm portal:serve -- up --tunnel`). Dormant: nothing
-# starts it until the owner makes the tunnel and the Access application (README.md beside it).
+# on its server (the tools server, at first: `.github/workflows/deploy-tools.yml`, part portal) and on this Mac
+# (`pnpm portal:serve -- up --tunnel`). Dormant: nothing starts it until the owner makes the tunnel and the Access
+# application (README.md beside it). docker/production/parts/portal.yaml gives a layout server the same two services
+# with the same settings (scripts/portal/portal-part.test.mjs keeps them in step).
 #
 #   PORTAL_IMAGE=ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
 #     docker compose -f compose.yaml up --detach --wait
 #
 # No published port. The tunnel's connector below is the only way in: it dials out to Cloudflare, and its public
-# hostname (portal.sahatextile.com, set on the tunnel in Cloudflare) sends to http://portal:8081 behind an Access
+# hostname (docs.sahatextile.com, set on the tunnel in Cloudflare) sends to http://portal:8081 behind an Access
 # application over the whole host. The tunnel follows the portal: run this file where the portal should answer,
 # and stop it everywhere else (two running connectors would share the address between them).
 #
@@ -24,7 +26,7 @@ services:
     networks: [portal]
     volumes:
       # Guides for admin staff (brief part E): written by their own job, read-only here.
-      - guides:/srv/guides:ro
+      - portal_guides:/srv/guides:ro
       - ./tls:/etc/portal/tls:ro
     read_only: true
     tmpfs:
@@ -47,8 +49,7 @@ services:
     restart: unless-stopped
     command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/portal-tunnel-token]
     depends_on:
-      portal:
-        condition: service_healthy
+      portal: { condition: service_healthy }
     networks: [portal]
     secrets:
       - portal-tunnel-token
@@ -73,5 +74,5 @@ secrets:
     file: ./env/tunnel-token
 
 volumes:
-  guides:
+  portal_guides:
     name: saha_textile_developer_portal_guides

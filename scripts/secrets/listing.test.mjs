@@ -37,8 +37,9 @@ test('the screen lists every tier with its four shop folders, plus the other fol
 	const dev = plan[0];
 	assert.equal(dev.project, 'saha-textile-local');
 	assert.deepEqual(dev.folders.slice(0, 4), ['api', 'backup', 'infrastructure', 'deployment']);
-	assert.ok(dev.folders.includes('release-console') && dev.folders.includes('github-actions'));
-	assert.ok(dev.folders.includes('tools'), "the tools server's settings live in this computer's project");
+	assert.ok(dev.folders.includes('github-actions'));
+	// The console's own keys and the tools server's settings moved to saha-textile-tools (owner, 7 Dec 2026).
+	assert.ok(!dev.folders.includes('release-console') && !dev.folders.includes('tools'));
 	// A server's project holds the shop's four folders, the address its server agents send to and the internal
 	// authority for links between its servers, like staging and production (each server's own folder,
 	// /servers/<server>, is per server and not listed).

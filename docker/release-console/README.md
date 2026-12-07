@@ -30,13 +30,13 @@ with the token in `env/runner-token`, which the helper writes on first start.
 
 ## Files in `env/` (git-ignored, never in an image)
 
-| File           | Written by                                                                                              | Read by                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `console.env`  | `pnpm console:env`, from Infisical `saha-textile-dev · dev · /release-console`, with your own CLI login | The console, mounted read-only at `/run/secrets/console.env`  |
-| `runner-token` | The Mac helper, on its first start                                                                      | The helper and the console (read-only mount)                  |
-| `runner.pid`   | `pnpm console:up`                                                                                       | `pnpm console:down`                                           |
-| `tunnel.env`   | `pnpm console:tunnel start`, from Infisical `/tools`                                                    | Compose, as the console's Access settings (no file: no check) |
-| `tunnel-token` | `pnpm console:tunnel start`                                                                             | The `tunnel` service (cloudflared), mounted read-only         |
+| File           | Written by                                                                                                 | Read by                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `console.env`  | `pnpm console:env`, from Infisical `saha-textile-tools · prod · /release-console`, with your own CLI login | The console, mounted read-only at `/run/secrets/console.env`  |
+| `runner-token` | The Mac helper, on its first start                                                                         | The helper and the console (read-only mount)                  |
+| `runner.pid`   | `pnpm console:up`                                                                                          | `pnpm console:down`                                           |
+| `tunnel.env`   | `pnpm console:tunnel start`, from Infisical `/tools`                                                       | Compose, as the console's Access settings (no file: no check) |
+| `tunnel-token` | `pnpm console:tunnel start`                                                                                | The `tunnel` service (cloudflared), mounted read-only         |
 
 When Infisical cannot be read, `pnpm console:env` keeps the last `console.env` and says so. The
 console reads the file again whenever it changes; no restart is needed.
@@ -68,29 +68,37 @@ the Mac helper's place (`docker/release-console-agent`).
 | Tunnel container `saha-textile-release-console-tunnel`     | `cloudflare/cloudflared:2026.11.1` (pinned), `tunnel run --token-file`: dials out to Cloudflare; its public hostname sends to `http://console:4400`. It joins only the console's network                                                      |
 | Database volume `saha_textile_release_console_server_data` | Bound to `CONSOLE_DATA_PATH` (default `/mnt/saha_textile_release_console_data/console`) on a DigitalOcean volume of its own, with a daily snapshot, so the droplet can be rebuilt and the console's database, audit trail and history survive |
 
+**Snapshots.** On its server the console snapshots its own volume once a day with its full-access DigitalOcean key
+(`CONSOLE_DO_WRITE_TOKEN`), named `saha-textile-release-console-data-<yyyymmdd-hhmm>` and tagged
+`saha-textile-release-console`, and keeps the newest seven of its own, deleting older ones. Only a snapshot with both
+that name format and that tag counts as its own: one made by hand (such as `…-before-move`) or named by DigitalOcean
+is never counted or deleted. Each snapshot and each deletion is in the audit log. A failure, the key missing
+included, is in the audit log and pushed as "backup failed", at most once a day. The Mac's console takes none.
+
 ### Size
 
-| Droplet    | Settings                                                   | Notes                                                                                                                                 |
-| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| $6 (1 GB)  | the defaults: `CONSOLE_MEMORY=512m`, `CONSOLE_HEAP_MB=384` | Enough for the screens and the agents' frames. Coverage reads up to three CI runs of about 130 MB each and can run out of memory here |
-| $12 (2 GB) | `CONSOLE_MEMORY=1g`, `CONSOLE_HEAP_MB=768`                 | As on this Mac; Coverage works in full                                                                                                |
+| Droplet    | Settings                                                   | Notes                                                                                                                                               |
+| ---------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| $6 (1 GB)  | the defaults: `CONSOLE_MEMORY=512m`, `CONSOLE_HEAP_MB=384` | Enough for the screens and the agents' frames. With a heap under 640 MB, Coverage reads one CI run at a time and keeps only that one (about 130 MB) |
+| $12 (2 GB) | `CONSOLE_MEMORY=1g`, `CONSOLE_HEAP_MB=768`                 | As on this Mac; Coverage works in full                                                                                                              |
 
 ### Files in `env/` on that server (never in git)
 
-| File           | Holds                                                                                                                                                                                                                  | Mode                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `server.env`   | `CONSOLE_ORIGIN` (the console's https address), `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV`, `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD` | root, `0600`. Compose reads it and hands the names to the console as settings |
-| `tunnel-token` | The tunnel's token, one line                                                                                                                                                                                           | owned by `65532` (cloudflared's own user), `0400`                             |
+| File           | Holds                                                                                                                                                                                 | Mode                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `server.env`   | `CONSOLE_ORIGIN` (the console's https address), `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`, and the optional settings (the agents' and the Fleet reader's Access, the push key pair) | root, `0600`. Compose reads it and hands the names to the console as settings                                                            |
+| `console.env`  | The console's own keys, from `/release-console`: its key file, the same file the Mac's console reads                                                                                  | owned by `1000` (the image's `node` user), `0400`; mounted read-only at `/run/secrets/console.env`, never in the container's environment |
+| `tunnel-token` | The tunnel's token, one line                                                                                                                                                          | owned by `65532` (cloudflared's own user), `0400`                                                                                        |
 
-- **Keys.** There is no `console.env` on that server. The console signs in to Infisical as its own
-  machine identity (the client ID and secret above) and reads its keys from the project and environment
-  that `CONSOLE_INFISICAL_PROJECT_ID` and `CONSOLE_INFISICAL_ENV` name. Give that identity read access
-  to the console's keys and nothing else.
-- **Layouts.** Run › Layout on the server reads which `/servers/<name>` folders exist (names only) and saves a
-  layout server's `PRIVATE_IP` there, in each environment's own project (the name list's staging and production
-  projects). For that, give the identity read and write on `/servers/**` in those projects, and nothing else in
-  them. Without it the layout's folder checks say they did not look, and Save says the address could not be
-  written. A new server's keys are made only on the Mac (Run › Layout says so on the server).
+- **Keys.** Infisical's Free plan allows the console no machine identity of its own (owner, 7 Dec 2026). Deploy
+  tools, signed in as `github-deploy-tools`, reads `/release-console` of `saha-textile-tools` and writes
+  `env/console.env` on the server, the same key file as on the Mac. **To change a console key: save it in
+  Infisical, then run Deploy tools · start.** `CONSOLE_INFISICAL_CLIENT_ID`, `_CLIENT_SECRET`, `_PROJECT_ID`, `_ENV`
+  (and `_SITE`, `_PATH`) stay optional: with them the console reads its keys from Infisical at start instead.
+- **Layouts and agents' keys.** The console on its server only reads. A layout server's `/servers/<name>` names, a
+  new server's keys and an agent's `AGENT_KEY` are saved from the console on the Mac; on the server those buttons say
+  "On the Mac only" (an agent's key can still be shown once there). Should an identity of the console's own ever
+  be allowed to write `/servers/**` in the server projects, `CONSOLE_INFISICAL_WRITES=servers` turns those writes on.
 - **Access.** `CONSOLE_ACCESS_TEAM` (the Zero Trust team name) and `CONSOLE_ACCESS_AUD` (the Access
   application's audience tag) let the console check every request's Access token itself, so a request that
   did not come through Access is refused even inside the server.
@@ -99,8 +107,8 @@ the Mac helper's place (`docker/release-console-agent`).
   `AGENT_KEY`: the address from the project's `/release-console-agent/AGENT_CONSOLE_URL`, the key and
   token from `/servers/<server>` (docker/infisical/README.md).
 - **What `docker inspect` shows.** `server.env` becomes the container's environment, so anyone with root
-  or Docker on that server can read the identity's secret with `docker inspect`. Keep both to the owner.
-  The tunnel's token stays in its file.
+  or Docker on that server can read its settings with `docker inspect`. Keep both to the owner. The console's
+  keys and the tunnel's token stay in their files.
 
 ### Start it
 
@@ -108,7 +116,8 @@ the Mac helper's place (`docker/release-console-agent`).
 # once: the volume mounted at /mnt/saha_textile_release_console_data, then
 install -d -o 1000 -g 1000 -m 0700 /mnt/saha_textile_release_console_data/console
 install -d -m 0700 /opt/saha-textile-release-console/env
-# server.compose.yaml in /opt/saha-textile-release-console, env/server.env and env/tunnel-token as above, then
+# server.compose.yaml in /opt/saha-textile-release-console, env/server.env, env/console.env and env/tunnel-token
+# as above, then
 CONSOLE_IMAGE=ghcr.io/<owner>/saha-textile-release-console@sha256:… \
   docker compose -f server.compose.yaml up --detach --wait
 ```
@@ -121,17 +130,16 @@ way; the tools deploy below does all of it.
 | Piece                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `first-boot.yaml`                    | The tools server's user data, filled by `pnpm console:first-boot -- --out <file>` (`scripts/release-console/tools-first-boot.mjs`): admin and deploy users, SSH only through that server's own tunnel (not the console's), Docker, 2 GiB swap, UFW, security patches, and the DigitalOcean volume `saha-textile-release-console-data` mounted at `/mnt/saha_textile_release_console_data` (formatted only when empty) with `console/` owned by uid 1000. Its deploy key pair is made once in `~/.release-console/servers/saha-textile-tools/`. |
-| `bin/receive-console.sh`             | The deploy user's only command (forced by its SSH key). `start`: checks and installs `server.compose.yaml`, `compose.env` (the image pinned by digest, sizes), `env/server.env` (0600) and `env/tunnel-token` (0400, cloudflared's uid), pulls, starts and waits until healthy. `stop`: stops both containers; the data stays on the volume. Refuses to start when the volume is not mounted.                                                                                                                                                  |
-| `.github/workflows/deploy-tools.yml` | By hand, in the `tools` GitHub environment. `start` finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` from Infisical as the tools deploy identity (`scripts/release-console/tools-release.mjs`), and ships the folder over the SSH tunnel. `stop` stops the console there.                                                                                                                                                                                                                                   |
+| `bin/receive-console.sh`             | The deploy user's only command (forced by its SSH key). `start`: checks and installs `server.compose.yaml`, `compose.env` (the image pinned by digest, sizes), `env/server.env` (0600), `env/console.env` (0400, the console's uid) and `env/tunnel-token` (0400, cloudflared's uid), pulls, starts and waits until healthy. `stop`: stops both containers; the data stays on the volume. Refuses to start when the volume is not mounted.                                                                                                     |
+| `.github/workflows/deploy-tools.yml` | By hand, in the `tools` GitHub environment. `start` finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` and `/release-console` of `saha-textile-tools` as the tools deploy identity (`scripts/release-console/tools-release.mjs`), and ships the folder over the SSH tunnel. `stop` stops the console there.                                                                                                                                                                                                   |
 | `publish-images.yml`                 | Publishes the console image (`saha-textile-release-console`, optional, like the agent and the portal) with every staging merge.                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-Infisical, `saha-textile-local · dev · /tools` (the console's own keys stay in
-`/release-console`): `CONSOLE_ORIGIN` (https), `CONSOLE_INFISICAL_CLIENT_ID`,
-`CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV`,
-`CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`, `CONSOLE_TUNNEL_TOKEN`; optional
-`CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`, `CONSOLE_INFISICAL_SITE`,
-`CONSOLE_INFISICAL_PATH`, `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`. The tunnel token is written to its own
-file only, never into `server.env`.
+Infisical, the console's own project `saha-textile-tools · prod` (owner, 7 Dec 2026; Viewer for the
+`github-deploy-tools` identity only): `/tools` holds `CONSOLE_ORIGIN` (https), `CONSOLE_ACCESS_TEAM`,
+`CONSOLE_ACCESS_AUD`, `CONSOLE_TUNNEL_TOKEN`; optional `CONSOLE_ACCESS_AGENT_AUD` (the agents' Access application,
+saved by Create), `CONSOLE_ACCESS_READER_ID`, `CONSOLE_INFISICAL_*`, `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB` and the
+push key pair `CONSOLE_PUSH_*`. `/release-console` holds the console's own keys, written into `env/console.env`. The
+tunnel token is written to its own file only, never into `server.env` or the key file.
 
 The `tools` GitHub environment: variables `INFISICAL_IDENTITY_ID` (may read that folder only),
 `SERVER_SSH_HOST`, `SERVER_SSH_KNOWN_HOSTS`; secrets `DEPLOY_SSH_KEY`, `CF_ACCESS_CLIENT_ID`,

@@ -5,8 +5,8 @@
  * service of docker/release-console/compose.yaml on this Mac. The agents always send to that address, so whichever
  * console holds the connector gets their frames.
  *
- * `start` reads the tunnel's token and the Access settings from Infisical with your own login (saha-textile-local ·
- * dev · /tools, the folder the tools deploy reads), and refuses unless this Mac's console holds the
+ * `start` reads the tunnel's token and the Access settings from Infisical with your own login (saha-textile-tools ·
+ * prod · /tools, the folder the tools deploy reads), and refuses unless this Mac's console holds the
  * data (it never handed it over, or it brought the last copy in) and the console on the server does not (moved out,
  * or not answering). It then writes env/tunnel.env (the Access settings: whatever comes through the tunnel must carry
  * an Access sign-in; this Mac's own requests go on as before) and env/tunnel-token (both 0600, git-ignored), brings
@@ -21,7 +21,7 @@ import { pathToFileURL } from 'node:url';
 
 import { replaceFile } from '../secrets/files.mjs';
 import { exportFolder } from '../secrets/infisical.mjs';
-import { ROOT, SecretsError, describeError, loadInventory } from '../secrets/inventory.mjs';
+import { ROOT, SecretsError, describeError, loadInventory, toolsProject } from '../secrets/inventory.mjs';
 
 /** The folder of the console's server settings (the tools deploy writes env/server.env from it). */
 export const SERVER_FOLDER = 'tools';
@@ -124,10 +124,12 @@ export function tunnelEnvText(values) {
  * @param {NodeJS.ProcessEnv} [options.env]
  * @param {boolean} [options.skipServerCheck]
  * @param {(line: string) => void} [options.say]
+ * @param {typeof exportFolder} [options.exportImpl]  the Infisical read behind the default `read`
  */
 export async function start({
 	root = ROOT,
 	read,
+	exportImpl = exportFolder,
 	run = spawnSync,
 	fetchImpl = fetch,
 	env = process.env,
@@ -137,8 +139,8 @@ export async function start({
 	const values = (
 		read ??
 		(() => {
-			const project = loadInventory().projects.local;
-			return exportFolder({
+			const project = toolsProject(loadInventory());
+			return exportImpl({
 				projectId: project.projectId,
 				environment: project.environment,
 				folder: SERVER_FOLDER,

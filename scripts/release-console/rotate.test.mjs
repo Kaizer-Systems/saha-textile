@@ -80,6 +80,11 @@ test('finds the deploy identity of the tier an Infisical place belongs to', asyn
 		tier: null,
 		identityId: null,
 	});
+	// The tools project: the tools deploy's own identity (github-deploy-tools).
+	assert.deepEqual(deployIdentityOf({ project: 'saha-textile-tools', environment: 'prod' }), {
+		tier: 'tools',
+		identityId: 'cd87c7c4-7d0b-4888-991f-5a0ce15f0579',
+	});
 });
 
 test('reads only the three traces paths, and says when VictoriaTraces is off', async () => {
@@ -95,6 +100,10 @@ test('reads only the three traces paths, and says when VictoriaTraces is off', a
 	assert.match(asked[1], /\/traces\/abcdef0123456789$/);
 	await assert.rejects(tracesRead('trace', { id: '../x' }, get), /Not a trace id/);
 	await assert.rejects(tracesRead('search', { service: 'a b' }, get), /Not a service/);
+	// One request's trace: by the request id the shop's API tags it with; nothing else gets into the tags.
+	await tracesRead('search', { service: 'saha-textile-api', lookback: '24h', request: 'req-7f3a.1' }, get);
+	assert.match(asked[2], /&tags=%7B%22saha_textile.request_id%22%3A%22req-7f3a.1%22%7D$/);
+	await assert.rejects(tracesRead('search', { service: 'saha-textile-api', request: '"}' }, get), /Not a request id/);
 	await assert.rejects(tracesRead('delete', {}, get), /Unknown/);
 	const off = await tracesRead('services', {}, async () => {
 		throw new Error('ECONNREFUSED');

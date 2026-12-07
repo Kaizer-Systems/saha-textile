@@ -2,8 +2,8 @@
  * Save layout · device check (layouts brief, approved 7 Dec 2026): a new server's names in its environment's
  * Infisical project at /servers/<server>, which the deploy reads for a layout (scripts/deploy/plan-layout.mjs gather,
  * brief A8). Run by the Mac helper in its own process (the Infisical CLI blocks); the request arrives on stdin as
- * `{ environment, server, names: { PRIVATE_IP: "…" } }` and only the names the deploy reads are taken. /servers and
- * /servers/<server> are made when missing. Each value reaches the CLI through a file only this user can read,
+ * `{ environment, server, names: { PRIVATE_IP: "…" } }` and only the names the deploy reads are taken (a layout
+ * server's four, and any server agent's own Access token). /servers and /servers/<server> are made when missing. Each value reaches the CLI through a file only this user can read,
  * deleted at once, and is never printed: the answer names what was saved.
  */
 import { spawnSync } from 'node:child_process';
@@ -17,6 +17,11 @@ import { subfolders } from './infisical-places.mjs';
 
 /** The names a layout server's folder holds for the deploy (plan-layout.mjs SERVER_NAMES). */
 export const SERVER_NAMES = ['SSH_HOST', 'SSH_KNOWN_HOSTS', 'PRIVATE_IP', 'DEPLOY_SSH_KEY'];
+/**
+ * A server agent's own Access service token, made by the console's create for every server (a single environment
+ * server too), which the deploy hands to the agent (scripts/secrets/agent.mjs).
+ */
+export const AGENT_NAMES = ['AGENT_ACCESS_CLIENT_ID', 'AGENT_ACCESS_CLIENT_SECRET'];
 /** A layout's server name (layout.mjs SERVER_NAME). */
 const SERVER = /^[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
@@ -43,7 +48,8 @@ export function saveServerNames(input, { inventory = loadInventory(), run = spaw
 	const server = String(body.server ?? '');
 	if (!SERVER.test(server)) throw new SecretsError('That is not a server of a layout.');
 	const given = Object.entries(body.names && typeof body.names === 'object' ? body.names : {}).filter(
-		([name, value]) => SERVER_NAMES.includes(name) && typeof value === 'string' && value.trim() !== '',
+		([name, value]) =>
+			[...SERVER_NAMES, ...AGENT_NAMES].includes(name) && typeof value === 'string' && value.trim() !== '',
 	);
 	if (given.length === 0) throw new SecretsError(`Nothing to save for ${server}.`);
 	const where = { projectId: project.projectId, environment: project.environment };

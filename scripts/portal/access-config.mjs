@@ -78,6 +78,7 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 	if (app.appLauncherVisible !== false) problems.push('application.appLauncherVisible must be false.');
 	const cookies = isObject(app.cookies) ? app.cookies : {};
 	if (cookies.httpOnly !== true) problems.push('application.cookies.httpOnly must be true.');
+	// The AUD tag is kept in the tools project's /tools as PORTAL_ACCESS_AUD (access.json names the place).
 	checkSecretRef(app.audienceTag, 'application.audienceTag', problems);
 
 	const tokens = Array.isArray(config.serviceTokens) ? config.serviceTokens : [];
@@ -96,6 +97,10 @@ export function problemsOf(config, text = JSON.stringify(config)) {
 		}
 		checkSecretRef(token.clientId, `${where}.clientId`, problems);
 		checkSecretRef(token.clientSecret, `${where}.clientSecret`, problems);
+		// The owner's rule (7 Dec 2026): service tokens never expire; one is revoked by deleting it in Zero Trust.
+		if (token.duration !== undefined && token.duration !== 'non-expiring') {
+			problems.push(`${where}.duration must be non-expiring (the owner's rule for service tokens).`);
+		}
 	}
 
 	const policies = Array.isArray(config.policies) ? config.policies : [];
@@ -149,7 +154,8 @@ export function loadAccessConfig(file = ACCESS_FILE, read = readFileSync) {
 	return config;
 }
 
-const place = (ref) => `Infisical ${ref.folder}/${ref.name}`;
+/** Where a value is kept: the portal's values live in the tools project (owner, 7 Dec 2026). */
+const place = (ref) => `Infisical saha-textile-tools ${ref.folder}/${ref.name}`;
 
 /** The owner's steps in Cloudflare Zero Trust, in order, from a checked file. */
 export function stepsOf(config) {

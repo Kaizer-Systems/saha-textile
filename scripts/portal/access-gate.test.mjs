@@ -28,7 +28,7 @@ const script = join(dirname(fileURLToPath(import.meta.url)), 'access-gate.mjs');
 const ID = 'link-check.access';
 const SECRET = 'link-check-secret';
 const TOKEN_ENV = { PORTAL_LINK_CHECK_CLIENT_ID: ID, PORTAL_LINK_CHECK_CLIENT_SECRET: SECRET };
-const LOGIN = 'https://saha-textile.cloudflareaccess.com/cdn-cgi/access/login/portal.sahatextile.com?kid=aud';
+const LOGIN = 'https://saha-textile.cloudflareaccess.com/cdn-cgi/access/login/docs.sahatextile.com?kid=aud';
 
 const PAGE =
 	'<html><head><meta name="robots" content="noindex, nofollow"></head><body>The Saha Textile developer portal home, with a long enough body to fingerprint.</body></html>';
@@ -317,7 +317,7 @@ test('the team comes from the environment when not given, and the host is the de
 			fetchImpl,
 		});
 		assert.equal(wrongTeam.results[0].pass, false);
-		assert.equal(asked[0], 'https://portal.sahatextile.com/');
+		assert.equal(asked[0], 'https://docs.sahatextile.com/');
 		const anyTeam = await runGate({ config: configWith(), env: {}, site, fetchImpl });
 		assert.equal(anyTeam.results[0].pass, true);
 	} finally {
@@ -489,7 +489,7 @@ test('prints one line per check and the verdict', async () => {
 			connectImpl: closed,
 		});
 		assert.equal(passed, true);
-		assert.equal(printed[0], 'Developer portal release gate for portal.sahatextile.com:');
+		assert.equal(printed[0], 'Developer portal release gate for docs.sahatextile.com:');
 		assert.ok(printed.includes('PASS  anonymous · home page: Cloudflare Access sign-in'));
 		assert.ok(printed.includes('PASS  token scope · console.sahatextile.com: 403'));
 		assert.match(printed.at(-1), /^Passed: \d+ checks\.$/);

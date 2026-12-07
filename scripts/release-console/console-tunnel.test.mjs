@@ -162,6 +162,22 @@ test('start: refuses missing names, a wrong address, a server console still acti
 			/https address/,
 		);
 		await assert.rejects(start(s.deps), /still takes the agents/);
+		// By default /tools is read from the console's own project, saha-textile-tools · prod.
+		const asked = [];
+		const { read: _read, ...deps } = s.deps;
+		await assert.rejects(
+			start({
+				...deps,
+				exportImpl: (where) => {
+					asked.push(where);
+					return new Map();
+				},
+			}),
+			/missing CONSOLE_ORIGIN/,
+		);
+		assert.deepEqual(asked, [
+			{ projectId: '099fe041-075f-4ea3-9e93-7e994fc5e4b3', environment: 'prod', folder: 'tools' },
+		]);
 		assert.deepEqual(s.calls, []);
 		const failing = stage({ dockerStatus: 1 });
 		try {

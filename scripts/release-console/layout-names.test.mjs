@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
-import { SERVER_NAMES, main, saveServerNames } from './layout-names.mjs';
+import { AGENT_NAMES, SERVER_NAMES, main, saveServerNames } from './layout-names.mjs';
 import { saveLayoutNames } from './runner.mjs';
 import { loadInventory } from '../secrets/inventory.mjs';
 
@@ -44,6 +44,25 @@ test('makes the folders it lacks and saves only the names the deploy reads, neve
 	assert.deepEqual(saved, { PRIVATE_IP: '10.0.0.22' });
 	assert.deepEqual(answer, { folder: '/servers/db-2', saved: ['PRIVATE_IP'] });
 	assert.deepEqual(SERVER_NAMES, ['SSH_HOST', 'SSH_KNOWN_HOSTS', 'PRIVATE_IP', 'DEPLOY_SSH_KEY']);
+});
+
+test('saves a server agent’s own Access token too, for a single environment server as well', () => {
+	const calls = [];
+	const run = (cmd, args) => (calls.push(args.join(' ')), { status: 0, stderr: '' });
+	const answer = saveServerNames(
+		{
+			environment: 'production',
+			server: 'saha-textile-production',
+			names: { AGENT_ACCESS_CLIENT_ID: 'example-id', AGENT_ACCESS_CLIENT_SECRET: 'example-secret', OTHER: 'x' },
+		},
+		{ inventory, run, folders: () => ['servers', 'saha-textile-production'] },
+	);
+	assert.deepEqual(answer, {
+		folder: '/servers/saha-textile-production',
+		saved: AGENT_NAMES,
+	});
+	// Values only in private files, never on the command line.
+	assert.ok(calls.every((c) => !c.includes('example-secret')));
 });
 
 test('leaves folders that are there, deletes the value file when Infisical refuses, and refuses bad requests', () => {

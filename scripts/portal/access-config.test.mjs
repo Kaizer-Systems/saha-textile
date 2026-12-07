@@ -13,7 +13,7 @@ const good = () => JSON.parse(readFileSync(ACCESS_FILE, 'utf8'));
 
 test("the repository's own file holds the locked baseline", () => {
 	const config = loadAccessConfig();
-	assert.equal(config.host, 'portal.sahatextile.com');
+	assert.equal(config.host, 'docs.sahatextile.com');
 	assert.equal(config.tunnel.service, PORTAL_SERVICE);
 	assert.equal(config.application.path, '');
 	assert.deepEqual(problemsOf(config), []);
@@ -50,6 +50,7 @@ test('names every way a file breaks the baseline', () => {
 		[(c) => (c.serviceTokens[0].usedBy = ' '), /usedBy/],
 		[(c) => delete c.serviceTokens[0].usedBy, /usedBy/],
 		[(c) => delete c.serviceTokens[0].clientSecret, /clientSecret/],
+		[(c) => (c.serviceTokens[0].duration = '8760h'), /duration must be non-expiring/],
 		[(c) => (c.policies[0].include = { everyone: true }), /everyone/],
 		[(c) => (c.policies[0].include = { emailDomain: 'gmail.com' }), /whole e-mail domain/],
 		[(c) => (c.policies[1].include = { anyValidServiceToken: true }), /any service token/],
@@ -61,7 +62,7 @@ test('names every way a file breaks the baseline', () => {
 		[(c) => (c.policies[1] = null), /no bypass/],
 		[(c) => (c.policies = [c.policies[1]]), /one allow policy/],
 		[(c) => delete c.policies, /one allow policy/],
-		[(c) => (c.releaseGate.otherHosts = ['portal.sahatextile.com']), /otherHosts/],
+		[(c) => (c.releaseGate.otherHosts = ['docs.sahatextile.com']), /otherHosts/],
 		[(c) => (c.releaseGate.otherHosts = [7]), /otherHosts/],
 		[(c) => (c.releaseGate.originPorts = [80, 443]), /8081/],
 		[(c) => (c.releaseGate.originPorts = [8081, 70000]), /8081/],
@@ -96,13 +97,13 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 	const steps = stepsOf(good()).join('\n');
 	for (const words of [
 		'create a Cloudflare tunnel "saha-textile-developer-portal"',
-		'Infisical /tools/PORTAL_TUNNEL_TOKEN',
-		'public hostname portal.sahatextile.com with the service http://portal:8081',
+		'Infisical saha-textile-tools /tools/PORTAL_TUNNEL_TOKEN',
+		'public hostname docs.sahatextile.com with the service http://portal:8081',
 		'Access groups: create "saha-textile-developers"',
-		'service token "saha-textile-portal-link-check" (8760h)',
-		'Infisical /tools/PORTAL_LINK_CHECK_CLIENT_ID',
+		'service token "saha-textile-portal-link-check" (non-expiring)',
+		'Infisical saha-textile-tools /tools/PORTAL_LINK_CHECK_CLIENT_ID',
 		'no path (the whole host), session 12h, hidden in the App Launcher, cookies HttpOnly, SameSite lax, binding cookie on',
-		'Infisical /tools/PORTAL_ACCESS_AUD',
+		'Infisical saha-textile-tools /tools/PORTAL_ACCESS_AUD',
 		'Allow; include the Access group saha-textile-developers; require WARP',
 		'; session 12h.',
 		'Service Auth; include the service token saha-textile-portal-link-check.',
@@ -127,7 +128,7 @@ test("the owner's steps name every setting and every Infisical place, and nothin
 test('prints numbered steps with the policies under the application', () => {
 	const printed = [];
 	main([], { print: (line) => printed.push(line) });
-	assert.match(printed[0], /for portal\.sahatextile\.com \(nothing is changed in Cloudflare\)/);
+	assert.match(printed[0], /for docs\.sahatextile\.com \(nothing is changed in Cloudflare\)/);
 	assert.match(printed[1], /^1\. Networks › Tunnels/);
 	assert.ok(printed.some((line) => line.startsWith('  Policy "Developers on an enrolled device"')));
 	assert.match(printed.at(-1), /^\d+\. Then run the release gate/);

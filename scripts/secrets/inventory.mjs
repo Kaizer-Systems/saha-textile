@@ -22,6 +22,14 @@ export const TIERS = ['local', 'development', 'staging', 'production'];
 /** The tier that is this computer, never a server. */
 export const LOCAL_TIER = 'local';
 
+/**
+ * The Release Console's own project, saha-textile-tools (owner, 7 Dec 2026: Infisical stays on the Free plan, which has
+ * no folder-level access, so the console's values live in a project of their own): /tools (Deploy tools and the
+ * console's server settings) and /release-console (the console's own keys, one copy). It is not a shop tier: nothing
+ * that walks TIERS sees it. Its ids stay null until the project is made in Infisical.
+ */
+export const TOOLS_TIER = 'tools';
+
 /** The tiers a server deploy releases: every project but this computer's. */
 export const SERVER_TIERS = ['development', 'staging', 'production'];
 
@@ -62,8 +70,15 @@ export function describeError(error) {
  * @property {string | null} deployIdentityId  the GitHub deploy job's machine identity (not a secret;
  *   the Release Console's create job sets it as the environment's INFISICAL_IDENTITY_ID)
  *
+ * @typedef {object} ToolsProject
+ * @property {string} name
+ * @property {string} environment
+ * @property {string | null} projectId         null until the project is made in Infisical
+ * @property {string | null} deployIdentityId  the tools deploy job's machine identity (Deploy tools), or null
+ *
  * @typedef {object} Inventory
- * @property {Record<string, Project>} projects       keyed by tier
+ * @property {Record<string, Project>} projects       keyed by tier (the shop's four; projectOf adds the tools one)
+ * @property {ToolsProject} tools                     the Release Console's own project (TOOLS_TIER)
  * @property {Set<string>} api                       every API setting name, development-only ones included
  * @property {Set<string>} developmentOnly           never sent to a release
  * @property {Set<string>} composeProvided           set by Compose in a release, so left out of `api.env`
@@ -117,24 +132,42 @@ export function loadInventory(root = ROOT) {
 
 	/** @type {Record<string, Project>} */
 	const projects = {};
+	/** @type {ToolsProject | null} */
+	let tools = null;
 	for (const project of json.projects) {
-		if (TIERS.includes(project.tier))
+		const identity = project.deployIdentityId;
+		// The tools project's ids are null until it is made in Infisical; every other id must look like one.
+		if (!(
+			identity === undefined ||
+			(identity === null && project.tier === TOOLS_TIER) ||
+			/^[0-9a-f-]{36}$/.test(identity)
+		))
+			throw new SecretsError(`variable-names.json: ${project.tier}'s deployIdentityId is not an id.`);
+		if (project.tier === TOOLS_TIER) {
+			if (project.projectId !== null && !/^[0-9a-f-]{36}$/.test(project.projectId))
+				throw new SecretsError('variable-names.json: the tools projectId is an id, or null until it is made.');
+			tools = {
+				name: project.name,
+				environment: project.environment,
+				projectId: project.projectId,
+				deployIdentityId: identity,
+			};
+		} else if (TIERS.includes(project.tier))
 			projects[project.tier] = {
 				name: project.name,
 				environment: project.environment,
 				projectId: project.projectId,
-				deployIdentityId: project.deployIdentityId ?? null,
+				deployIdentityId: identity ?? null,
 			};
-		if (project.deployIdentityId !== undefined && !/^[0-9a-f-]{36}$/.test(project.deployIdentityId)) {
-			throw new SecretsError(`variable-names.json: ${project.tier}'s deployIdentityId is not an id.`);
-		}
 	}
+	if (!tools) throw new SecretsError(`variable-names.json has no project for ${TOOLS_TIER}.`);
 	for (const tier of TIERS) {
 		if (!projects[tier]) throw new SecretsError(`variable-names.json has no project for ${tier}.`);
 	}
 
 	return {
 		projects,
+		tools,
 		api: new Set([...json.apiVariables, ...json.developmentOnlyApiVariables]),
 		developmentOnly: new Set(json.developmentOnlyApiVariables),
 		composeProvided: new Set(json.composeProvidedApiVariables ?? []),
@@ -168,7 +201,7 @@ function otherFolders(json, apiNames) {
 			throw new SecretsError(`otherFolders may not reuse the shop's folder /${folder}.`);
 		const tiers = new Set(group.projects ?? []);
 		for (const tier of tiers) {
-			if (!TIERS.includes(tier))
+			if (!TIERS.includes(tier) && tier !== TOOLS_TIER)
 				throw new SecretsError(`otherFolders.${folder} names an unknown project: ${tier}.`);
 		}
 		if (typeof group.readBy !== 'string' || group.readBy === '') {
@@ -204,6 +237,35 @@ function otherFolders(json, apiNames) {
 		}
 		return { folder, tiers, readBy: group.readBy, names, optional, oneOf };
 	});
+}
+
+/**
+ * A tier's project, the tools project too once it has an id (the console's create saves names in its /tools, and the
+ * Secrets screen may name it); undefined for anything else. The shop's own code keeps to `projects`, which never holds
+ * the tools project, so no shop path can reach it.
+ * @param {Inventory} inventory
+ * @param {string} tier
+ * @returns {Project | undefined}
+ */
+export function projectOf(inventory, tier) {
+	if (tier !== TOOLS_TIER) return Object.hasOwn(inventory.projects, tier) ? inventory.projects[tier] : undefined;
+	const id = inventory.tools?.projectId;
+	return id ? { ...inventory.tools, projectId: id } : undefined;
+}
+
+/**
+ * The Release Console's own project (saha-textile-tools) with its id, for the scripts that read /tools or
+ * /release-console with the owner's login; refused while the project has no id in variable-names.json yet.
+ * @param {Inventory} inventory
+ * @returns {Project}
+ */
+export function toolsProject(inventory) {
+	const { tools } = inventory;
+	if (!tools.projectId)
+		throw new SecretsError(
+			`${tools.name} has no projectId in docker/infisical/variable-names.json yet: make the project in Infisical and add its id there.`,
+		);
+	return { ...tools, projectId: tools.projectId };
 }
 
 /**

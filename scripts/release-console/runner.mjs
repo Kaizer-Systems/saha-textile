@@ -49,7 +49,7 @@ import {
 import { toolsGh } from './gh-tools.mjs';
 import { BRANCH_NAME, checkoutBranches, menusFileAt } from './git-branches.mjs';
 import { repositoryOf } from './infisical-places.mjs';
-import { loadInventory, ROOT, SERVER_TIERS, TIERS } from '../secrets/inventory.mjs';
+import { loadInventory, projectOf, ROOT, SERVER_TIERS, TIERS, TOOLS_TIER } from '../secrets/inventory.mjs';
 import { FirstBootError, firstBootTemplate, prepareFirstBoot } from './first-boot.mjs';
 import { prepareToolsFirstBoot } from './tools-server.mjs';
 import { layoutServerFirstBoot, layoutServerKeys } from './layout-keys.mjs';
@@ -392,11 +392,13 @@ export function saveLayoutNames(body, run = spawn) {
  * brief C5); a tier without one answers null.
  */
 export function deployIdentityOf(place, inventory = loadInventory()) {
-	const tier = TIERS.find(
+	// The tools project (saha-textile-tools) has the tools deploy's identity, github-deploy-tools.
+	const tier = [...TIERS, TOOLS_TIER].find(
 		(t) =>
-			inventory.projects[t]?.name === place?.project && inventory.projects[t]?.environment === place?.environment,
+			projectOf(inventory, t)?.name === place?.project &&
+			projectOf(inventory, t)?.environment === place?.environment,
 	);
-	const id = tier ? inventory.projects[tier].deployIdentityId : null;
+	const id = tier ? projectOf(inventory, tier)?.deployIdentityId : null;
 	return { tier: tier ?? null, identityId: typeof id === 'string' && id ? id : null };
 }
 
@@ -427,6 +429,12 @@ export async function tracesRead(kind, q, get = fetch) {
 			end: String(end),
 		});
 		if (q.errors === '1') params.set('tags', JSON.stringify({ error: 'true' }));
+		// One request's trace, by the request id the shop's API tags it with (a log line's request id, D2.5).
+		if (q.request !== undefined) {
+			if (!/^[A-Za-z0-9._:-]{1,100}$/.test(String(q.request)))
+				throw Object.assign(new Error('Not a request id.'), { status: 400 });
+			params.set('tags', JSON.stringify({ 'saha_textile.request_id': String(q.request) }));
+		}
 		path = `/select/jaeger/api/traces?${params.toString()}`;
 	} else throw Object.assign(new Error('Unknown traces read.'), { status: 400 });
 	const res = await get(`${TRACES_URL}${path}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);

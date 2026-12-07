@@ -276,6 +276,36 @@ describe('profit and loss for a period, a balance sheet as at a day (U2)', () =>
 		]);
 	});
 
+	it('checks the open gift card lots against Gift cards outstanding on the whole business’s balance sheet', async () => {
+		const made = build();
+		const lots = vi.fn(async () => 500_000);
+		Object.assign(made.service, { giftCards: { outstandingPaiseBefore: lots } });
+		const bs = await made.service.statement('balanceSheet', { asAt: '2026-03-31' }, owner);
+		expect(lots).toHaveBeenCalledWith('2026-03-31T18:30:00.000Z');
+		expect(bs.checks.at(-1)).toEqual({
+			kind: 'giftCardsApart',
+			column: 'this',
+			paise: 0,
+			line: null,
+			cleared: null,
+			lotsPaise: 500_000,
+		});
+		// No gift card ledger and no lots: nothing to say; a location's balance sheet never checks.
+		lots.mockResolvedValueOnce(0);
+		expect(
+			(await made.service.statement('balanceSheet', { asAt: '2026-03-31' }, owner)).checks.some((c) =>
+				c.kind.startsWith('giftCards'),
+			),
+		).toBe(false);
+		const there = await made.service.statement(
+			'balanceSheet',
+			{ asAt: '2026-03-31', locationId: 'loc_bar' },
+			owner,
+		);
+		expect(there.checks.some((c) => c.kind.startsWith('giftCards'))).toBe(false);
+		expect(lots).toHaveBeenCalledTimes(2);
+	});
+
 	it('moves the overdrawn bank to borrowings, checks both sides and numbers its notes after the profit and loss', async () => {
 		const bs = await build().service.statement('balanceSheet', { asAt: '2026-03-31' }, owner);
 		expect(bs.compare).toEqual({ from: '2025-03-31', to: '2025-03-31', blank: false });

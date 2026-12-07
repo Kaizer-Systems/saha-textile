@@ -11,6 +11,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type CurrencyRepository,
+	type GiftCardRepository,
 	type OrderRepository,
 	type PageQuery,
 	type Paginated,
@@ -27,9 +28,10 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CartService } from '../cart/cart.service';
-import { type OpenPayRequest, shopOrderSummary, shopOrderView } from './shop-order-view';
+import { type OpenPayRequest, type OrderGiftCardMoney, shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	CURRENCY_REPOSITORY,
+	GIFT_CARD_REPOSITORY,
 	ORDER_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	PRODUCT_REPOSITORY,
@@ -66,6 +68,10 @@ export class OrdersService {
 		@Optional()
 		@Inject(PAYMENT_REQUEST_REPOSITORY)
 		private readonly paymentRequests: Pick<PaymentRequestRepository, 'listByOrder'> | null = null,
+		/** Gift cards (7 Dec 2026): what the gift card balance paid on the order and what refunds gave back to it. */
+		@Optional()
+		@Inject(GIFT_CARD_REPOSITORY)
+		private readonly giftCards: Pick<GiftCardRepository, 'entriesOfOrder'> | null = null,
 	) {}
 
 	/**
@@ -177,7 +183,29 @@ export class OrdersService {
 		const order =
 			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
 		const own = ownOrder(order, userId);
-		return shopOrderView(own, (await this.shipments?.listByOrder(own.id)) ?? [], await this.openRequest(own));
+		return shopOrderView(
+			own,
+			(await this.shipments?.listByOrder(own.id)) ?? [],
+			await this.openRequest(own),
+			await this.giftCardMoney(own.id),
+		);
+	}
+
+	/** The order's gift card spends (one line per payment, with its cards) and the refunds back to the balance. */
+	private async giftCardMoney(orderId: string): Promise<OrderGiftCardMoney> {
+		const entries = (await this.giftCards?.entriesOfOrder(orderId)) ?? [];
+		const paid = new Map<string, { amountINR: number; last4s: string[] }>();
+		for (const entry of entries.filter((e) => e.kind === 'spent')) {
+			const key = entry.document?.id ?? orderId;
+			const row = paid.get(key) ?? { amountINR: 0, last4s: [] };
+			row.amountINR = Math.round((row.amountINR + Math.abs(entry.amountINR)) * 100) / 100;
+			if (!row.last4s.includes(entry.last4)) row.last4s.push(entry.last4);
+			paid.set(key, row);
+		}
+		const back = entries
+			.filter((e) => e.kind === 'refund' && e.until)
+			.map((e) => ({ amountINR: e.amountINR, until: e.until as string }));
+		return { paid: [...paid.values()], back };
 	}
 
 	/**

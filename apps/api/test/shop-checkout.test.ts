@@ -271,7 +271,7 @@ describe('a set at checkout (bundle builder brief E05–E08)', () => {
 		mrpINR: null,
 		...over,
 	});
-	const built = (setHeading: 'components' | null) => ({
+	const plain = (setHeading: 'components' | null) => ({
 		quote: { currency: 'INR' },
 		conversion: { rateFromINR: 1, markupPercent: 0 },
 		facts: [],
@@ -333,6 +333,12 @@ describe('a set at checkout (bundle builder brief E05–E08)', () => {
 			],
 		},
 	});
+
+	// The goods are the bag's lines (no gift card among them, brief "Gift cards", 7 Dec 2026).
+	const built = (setHeading: 'components' | null) => {
+		const shape = plain(setHeading);
+		return { ...shape, goods: shape.view.lines };
+	};
 
 	it('keeps the set as a line with no money, its pieces and free item beneath carrying it', () => {
 		const lines = svc.orderLines(built('components'), '2026-11-22T00:00:00.000Z');

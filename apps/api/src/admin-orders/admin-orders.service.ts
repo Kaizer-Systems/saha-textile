@@ -58,6 +58,7 @@ import {
 	manualPaymentPrefill,
 	openTooLong,
 	orderBalance,
+	orderGiftCardsINR,
 	type OrderNotice,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
@@ -1111,6 +1112,7 @@ export class AdminOrdersService implements OnModuleInit {
 					lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
 					couponINR: order.balance?.couponINR ?? 0,
 					shippingINR: order.balance?.shippingINR ?? 0,
+					giftCardsINR: orderGiftCardsINR(order.giftCards),
 					payments: recorded,
 				}),
 			) - waitingINR;
@@ -1855,6 +1857,8 @@ export class AdminOrdersService implements OnModuleInit {
 			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
 			couponINR: order.balance?.couponINR ?? 0,
 			shippingINR: order.balance?.shippingINR ?? 0,
+			// Gift cards bought on the order count in its total, less any given back to the buyer (7 Dec 2026).
+			giftCardsINR: orderGiftCardsINR(order.giftCards),
 			payments,
 		});
 		const paymentStatus = derivePaymentStatus({

@@ -353,6 +353,8 @@ export class DocumentFormatsService {
 		author: string;
 		landscape: boolean;
 		footerHtml: string;
+		/** A gift card's printable card is A5 (brief "Gift cards", 7 Dec 2026); everything else A4. */
+		size?: 'A4' | 'A5';
 	}): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
 		return this.renderer.renderPdf({
@@ -360,7 +362,11 @@ export class DocumentFormatsService {
 			assets: await this.paperwork.loadStatic(),
 			title: page.title,
 			author: page.author,
-			page: { size: 'A4', landscape: page.landscape, marginMm: { top: 16, right: 16, bottom: 18, left: 16 } },
+			page: {
+				size: page.size ?? 'A4',
+				landscape: page.landscape,
+				marginMm: { top: 16, right: 16, bottom: 18, left: 16 },
+			},
 			footerHtml: page.footerHtml,
 		});
 	}

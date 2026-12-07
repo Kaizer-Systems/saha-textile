@@ -1,0 +1,1075 @@
+import type { GiftCard, GiftCardLot, Order, OrderPayment } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { giftCardHarness, giftOrder, orderCard } from './gift-card-store';
+
+/** Gift cards (brief "Gift cards", approved 7 Dec 2026): issuing, adding, checkout, refunds, lapses, reminders. */
+
+const NOW = new Date('2026-12-07T05:00:00.000Z');
+const LATER = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+const tx = { session: 'tx' } as never;
+/** A coded refusal, as the shop and the admin read it. */
+const refusal = (code: string) => ({ response: { issues: [expect.objectContaining({ code })] } });
+
+/** Issues the order's cards and returns the first, with its code read back from the sealed copy. */
+async function issued(made: ReturnType<typeof giftCardHarness>, orderId = 'ord_1') {
+	const cards = await made.service.issueForOrder(orderId, NOW);
+	const card = cards[0] as GiftCard;
+	const code = made.codes.unseal((await made.store.sealedCode(card.id)) as string) as string;
+	return { cards, card, code };
+}
+
+const lot = (over: Partial<GiftCardLot>): GiftCardLot => ({
+	id: 'lot_x',
+	cardId: 'gc_x',
+	customerId: 'cus_1',
+	kind: 'loaded',
+	amountINR: 1_000,
+	leftINR: 1_000,
+	expiresOn: '2027-12-07',
+	addedOn: '2026-12-07',
+	why: { rule: 'validity', months: 12 },
+	source: { orderId: null, orderNumber: null, document: null },
+	lapsedOn: null,
+	reminded: [],
+	createdAt: NOW.toISOString(),
+	...over,
+});
+
+describe('issuing the cards a paid order bought', () => {
+	it('makes nothing for a missing, unpaid or already issued order', async () => {
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({ id: 'ord_wait', status: 'awaiting_payment' }),
+				giftOrder({ id: 'ord_done', giftCards: [orderCard({ cardId: 'gc_1' })] }),
+				giftOrder({ id: 'ord_none', giftCards: undefined }),
+			],
+		});
+		expect(await made.service.issueForOrder('missing', NOW)).toEqual([]);
+		expect(await made.service.issueForOrder('ord_wait', NOW)).toEqual([]);
+		expect(await made.service.issueForOrder('ord_done', NOW)).toEqual([]);
+		expect(await made.service.issueForOrder('ord_none', NOW)).toEqual([]);
+	});
+
+	it('issues each card once, books the sale, sends it now, and delivers an order of gift cards alone', async () => {
+		const made = giftCardHarness();
+		const { card, code } = await issued(made);
+		expect(code).toMatch(/^[2-9A-HJKMNP-TV-Z]{16}$/);
+		expect(card).toMatchObject({
+			kind: 'sold',
+			last4: code.slice(-4),
+			expiresOn: '2027-12-07',
+			status: 'not_added',
+		});
+		expect(made.books.giftCardSold).toHaveBeenCalledWith(
+			expect.objectContaining({ amountINR: 5_000, orderNumber: 'ST-2612-000001' }),
+			null,
+			{ id: 'led_gc' },
+			tx,
+		);
+		expect(made.store.entries[0]).toMatchObject({
+			kind: 'sold',
+			amountINR: 5_000,
+			voucherNumber: 'JV/26-27/000001',
+		});
+		const order = made.orders.get('ord_1') as Order;
+		expect(order.status).toBe('delivered');
+		expect(order.giftCards?.[0]).toMatchObject({ cardId: card.id, issuedAt: NOW.toISOString() });
+		expect(made.notices.sendCard).toHaveBeenCalledWith(
+			expect.objectContaining({ id: card.id }),
+			expect.objectContaining({ code, email: 'riya@example.com', mobile: '+919000000001', self: false }),
+		);
+		expect((await made.store.getCard(card.id))?.sentAt).toBe(NOW.toISOString());
+		// Again: nothing new.
+		expect(await made.service.issueForOrder('ord_1', NOW)).toEqual([]);
+	});
+
+	it('reuses a card already made for a line, keeps an order with goods as it was, and books with no voucher', async () => {
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({ lines: [{} as never], shipsFromLocationId: 'loc_bar', buyer: undefined, userId: null }),
+			],
+		});
+		made.books.giftCardSold.mockResolvedValueOnce(null as never);
+		const first = await made.service.issueForOrder('ord_1', NOW);
+		expect(made.store.entries[0]).toMatchObject({ document: null, voucherNumber: null, party: '' });
+		expect(made.orders.get('ord_1')?.status).toBe('placed');
+		// The order lost its mark (a save that failed after the card was made): the same card is used again.
+		made.orders.set('ord_1', { ...(made.orders.get('ord_1') as Order), giftCards: [orderCard()] });
+		const again = await made.service.issueForOrder('ord_1', NOW);
+		expect(again[0]?.id).toBe(first[0]?.id);
+		expect(made.store.cards.size).toBe(1);
+	});
+
+	it('issues only the lines still waiting, keeping a line already issued as it is', async () => {
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({
+					giftCards: [orderCard({ lineId: 'done', cardId: 'gc_old' }), orderCard({ lineId: 'new' })],
+				}),
+			],
+		});
+		const cards = await made.service.issueForOrder('ord_1', NOW);
+		expect(cards.map((c) => c.lineId)).toEqual(['new']);
+		expect(made.orders.get('ord_1')?.giftCards?.map((l) => l.cardId)).toEqual(['gc_old', cards[0]?.id]);
+	});
+
+	it('sends a sold card whose buyer is no longer named, and names nobody on the sale', async () => {
+		const made = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ sendAt: LATER(60).toISOString() })] })],
+		});
+		const { card } = await issued(made);
+		await made.store.saveCard({ ...card, boughtBy: null, fromName: '' });
+		expect(await made.service.sendScheduled(card.id, LATER(61))).toBe(true);
+		await made.service.add(
+			'cus_1',
+			{ code: made.codes.unseal((await made.store.sealedCode(card.id)) as string) as string },
+			NOW,
+		);
+		expect(made.store.entries.at(-1)).toMatchObject({ kind: 'added', party: null });
+	});
+
+	it('marks the order again after someone saved it meanwhile, and gives up after three tries', async () => {
+		const made = giftCardHarness();
+		made.orderRepo.update.mockRejectedValueOnce(new Error('order_changed'));
+		await made.service.issueForOrder('ord_1', NOW);
+		expect(made.orderRepo.update).toHaveBeenCalledTimes(2);
+		const stuck = giftCardHarness();
+		stuck.orderRepo.update.mockRejectedValue(new Error('order_changed'));
+		await expect(stuck.service.issueForOrder('ord_1', NOW)).rejects.toThrow('order_changed');
+	});
+
+	it('waits for a chosen moment with a delayed job; a printable card goes to the buyer at once', async () => {
+		const sendAt = LATER(120).toISOString();
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({
+					giftCards: [
+						orderCard({ lineId: 'later', sendAt }),
+						orderCard({ lineId: 'self', delivery: 'self', recipientEmail: null, recipientMobile: null }),
+					],
+				}),
+			],
+		});
+		const cards = await made.service.issueForOrder('ord_1', NOW);
+		const later = cards.find((c) => c.lineId === 'later') as GiftCard;
+		expect(later.status).toBe('scheduled');
+		expect(made.queue.schedule).toHaveBeenCalledWith(later.id, new Date(sendAt));
+		expect(made.notices.sendCard).toHaveBeenCalledWith(
+			expect.objectContaining({ delivery: 'self' }),
+			expect.objectContaining({ email: 'ananya@example.com', mobile: null, self: true }),
+		);
+		// The job comes too early, then on time, then a second time: one send.
+		expect(await made.service.sendScheduled(later.id, NOW)).toBe(false);
+		expect(await made.service.sendScheduled(later.id, LATER(121))).toBe(true);
+		expect(await made.service.sendScheduled(later.id, LATER(122))).toBe(false);
+		expect(await made.service.sendScheduled('missing', NOW)).toBe(false);
+		// A buyer with no email address: nowhere to send the printable card.
+		const noEmail = giftCardHarness({
+			orders: [
+				giftOrder({
+					buyer: {
+						kind: 'person',
+						customerId: 'cus_2',
+						businessId: null,
+						name: 'Meera',
+						email: null,
+						mobile: null,
+					} as never,
+					giftCards: [orderCard({ delivery: 'self', recipientEmail: null, recipientMobile: null })],
+				}),
+			],
+		});
+		await noEmail.service.issueForOrder('ord_1', NOW);
+		expect(noEmail.notices.sendCard).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ email: null }),
+		);
+		// A scheduled card with no queue: the round sends it when its moment comes.
+		const noQueue = giftCardHarness({ queue: false, orders: [giftOrder({ giftCards: [orderCard({ sendAt })] })] });
+		await noQueue.service.issueForOrder('ord_1', NOW);
+		expect(noQueue.notices.sendCard).not.toHaveBeenCalled();
+		expect((await noQueue.service.sweep(LATER(121))).sent).toBe(1);
+	});
+
+	it('leaves a card unsent when nothing can send it, or its code cannot be opened', async () => {
+		const quiet = giftCardHarness({ notices: false });
+		const { card } = await issued(quiet);
+		expect(card.sentAt).toBeNull();
+		expect(await quiet.service.sendScheduled(card.id, NOW)).toBe(false);
+		const broken = giftCardHarness();
+		broken.notices.sendCard.mockResolvedValueOnce(false);
+		const { card: unsent } = await issued(broken);
+		expect((await broken.store.getCard(unsent.id))?.sentAt).toBeNull();
+		(broken.store.cards.get(unsent.id) as { secret: { codeSealed: string } }).secret.codeSealed = 'v1.bad';
+		expect(await broken.service.sendScheduled(unsent.id, NOW)).toBe(false);
+		(broken.store.cards.get(unsent.id) as { secret: { codeSealed: string | null } }).secret.codeSealed = null;
+		expect(await broken.service.sendScheduled(unsent.id, NOW)).toBe(false);
+	});
+});
+
+describe('adding a card by its code or its link', () => {
+	it('adds once, to one account, with its balance and date', async () => {
+		const made = giftCardHarness();
+		const { card, code } = await issued(made);
+		const added = await made.service.add('cus_1', { code: code.toLowerCase().replace(/(.{4})/g, '$1-') }, NOW);
+		expect(added).toEqual({
+			cardId: card.id,
+			last4: card.last4,
+			amountINR: 5_000,
+			expiresOn: '2027-12-07',
+			balanceINR: 5_000,
+		});
+		expect((await made.store.getCard(card.id))?.status).toBe('active');
+		expect(made.store.entries.at(-1)).toMatchObject({ kind: 'added', party: 'Ananya', customerId: 'cus_1' });
+		await expect(made.service.add('cus_1', { code }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_already_added'),
+		);
+		await expect(made.service.add('cus_2', { code }, NOW)).rejects.toMatchObject(refusal('gift_card_code_wrong'));
+		expect(made.store.wrong).toHaveLength(1);
+	});
+
+	it('adds by the card’s own link, and names the buyer when the card has no from', async () => {
+		const made = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ fromName: '' })] })] });
+		const { card } = await issued(made);
+		await made.service.add('cus_unknown', { link: made.codes.link(card.id) }, NOW);
+		expect(made.store.entries.at(-1)).toMatchObject({ party: 'Ananya Das' });
+		expect((await made.store.getCard(card.id))?.heldBy).toEqual({ customerId: 'cus_unknown', name: '' });
+		await expect(made.service.add('cus_1', { link: `${card.id}.forged` }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_code_wrong'),
+		);
+		await expect(made.service.add('cus_1', {}, NOW)).rejects.toMatchObject(refusal('gift_card_code_wrong'));
+		await expect(made.service.add('cus_1', { code: 'K9TM-4WQ2-HX7B-3PRS' }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_code_wrong'),
+		);
+	});
+
+	it('refuses a card given back to its buyer, stopped, or past its date', async () => {
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({
+					giftCards: [orderCard({ lineId: 'a' }), orderCard({ lineId: 'b' }), orderCard({ lineId: 'c' })],
+				}),
+			],
+		});
+		const cards = await made.service.issueForOrder('ord_1', NOW);
+		const codeOf = async (card: GiftCard) =>
+			made.codes.unseal((await made.store.sealedCode(card.id)) as string) as string;
+		const [refunded, blocked, old] = cards as [GiftCard, GiftCard, GiftCard];
+		await made.store.saveCard({ ...refunded, refundedAt: NOW.toISOString() });
+		await made.store.saveCard({ ...blocked, blocked: { at: 'x', by: null, reason: 'lost' } });
+		for (const row of await made.store.lotsOfCard(old.id))
+			made.store.lots.set(row.id, { ...row, expiresOn: '2026-12-01' });
+		await expect(made.service.add('cus_1', { code: await codeOf(refunded) }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_code_wrong'),
+		);
+		await expect(made.service.add('cus_1', { code: await codeOf(blocked) }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_blocked'),
+		);
+		await expect(made.service.add('cus_1', { code: await codeOf(old) }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_expired'),
+		);
+	});
+
+	it('adds a promotional code handed out, as promotional money with nobody named', async () => {
+		const made = giftCardHarness();
+		const promo = await made.service.issuePromotional(
+			{ amountINR: 300, reason: 'Stall prize', customerId: null, recipientName: '', expiresOn: '2027-01-31' },
+			{ id: null, name: 'Desk' },
+			NOW,
+		);
+		const added = await made.service.add('cus_1', { code: promo.code }, NOW);
+		expect(added).toMatchObject({ amountINR: 300, expiresOn: '2027-01-31' });
+		expect(made.store.entries.at(-1)).toMatchObject({ kind: 'added', promotional: true, party: null });
+	});
+
+	it('pauses adding for 15 minutes after 5 wrong codes in an hour', async () => {
+		const made = giftCardHarness();
+		for (let i = 0; i < 5; i += 1)
+			await expect(made.service.add('cus_1', { code: 'nope' }, LATER(i))).rejects.toMatchObject(
+				refusal('gift_card_code_wrong'),
+			);
+		await expect(made.service.add('cus_1', { code: 'nope' }, LATER(6))).rejects.toMatchObject({
+			status: 429,
+			response: { issues: [expect.objectContaining({ code: 'gift_card_adding_paused' })] },
+		});
+	});
+
+	it('opens a card by its link for the add page, never with its code', async () => {
+		const made = giftCardHarness();
+		const { card } = await issued(made);
+		const link = made.codes.link(card.id);
+		expect(await made.service.linkView(link, 'bn', NOW)).toEqual({
+			amountINR: 5_000,
+			recipientName: 'Riya',
+			fromName: 'Ananya',
+			message: 'Shubho Bijoya!',
+			designName: 'দুর্গাপূজা',
+			textTone: 'light',
+			sizes: [{ width: 512, format: 'webp', url: 'https://cdn/1.webp', key: 'k1' }],
+			expiresOn: '2027-12-07',
+			added: false,
+			usable: true,
+		});
+		expect((await made.service.linkView(link, 'hi', NOW)).designName).toBe('Durga Puja');
+		await expect(made.service.linkView('', 'en', NOW)).rejects.toMatchObject(refusal('gift_card_not_found'));
+		await made.store.saveCard({ ...card, refundedAt: 'x' });
+		await expect(made.service.linkView(link, 'en', NOW)).rejects.toMatchObject(refusal('gift_card_not_found'));
+		const promo = await made.service.issuePromotional(
+			{ amountINR: 500, reason: 'Puja offer', customerId: null, recipientName: '', expiresOn: '2026-12-31' },
+			{ id: null, name: null },
+			NOW,
+		);
+		const view = await made.service.linkView(made.codes.link(promo.card.id), 'en', NOW);
+		expect(view).toMatchObject({ designName: '', sizes: [], usable: true });
+		// A card with nothing open: its own date, and not usable.
+		for (const row of await made.store.lotsOfCard(promo.card.id))
+			made.store.lots.set(row.id, { ...row, leftINR: 0 });
+		expect(await made.service.linkView(made.codes.link(promo.card.id), 'en', NOW)).toMatchObject({
+			expiresOn: '2026-12-31',
+			usable: false,
+		});
+		made.designs.length = 0;
+		const other = await made.service.issueForOrder('ord_1', NOW);
+		expect(other).toEqual([]);
+	});
+});
+
+/** A customer holding a loaded card (₹2,000 to 10 Jan), a refund lot (₹1,200 to 5 Apr) and a promotional ₹500. */
+async function holding() {
+	const buyer = {
+		kind: 'person',
+		customerId: 'cus_1',
+		businessId: null,
+		name: 'Priya Sharma',
+		email: null,
+		mobile: null,
+	} as never;
+	const made = giftCardHarness({
+		orders: [
+			giftOrder(),
+			giftOrder({ id: 'ord_buy', giftCards: [], lines: [{} as never], buyer, userId: 'cus_1' }),
+		],
+	});
+	const { card, code } = await issued(made);
+	await made.service.add('cus_1', { code }, NOW);
+	const [own] = await made.store.lotsOfCard(card.id);
+	made.store.lots.set((own as GiftCardLot).id, { ...(own as GiftCardLot), leftINR: 2_000, expiresOn: '2027-01-10' });
+	await made.store.saveCard({ ...((await made.store.getCard(card.id)) as GiftCard), nextExpiresOn: '2027-01-10' });
+	await made.store.insertLot(
+		lot({
+			id: 'lot_refund',
+			cardId: card.id,
+			kind: 'refund',
+			amountINR: 1_200,
+			leftINR: 1_200,
+			expiresOn: '2027-04-05',
+			why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+			source: { orderId: 'ord_0', orderNumber: 'SO/26-27/000142', document: null },
+		}),
+	);
+	const promo = await made.service.issuePromotional(
+		{ amountINR: 500, reason: 'Loyal customer', customerId: 'cus_1', recipientName: '', expiresOn: '2027-03-31' },
+		{ id: 'adm_1', name: null },
+		NOW,
+	);
+	return { made, card, promo };
+}
+
+describe('the gift card balance at checkout', () => {
+	it('offers nothing without a balance, and switches off with a gift card in the bag', async () => {
+		const made = giftCardHarness();
+		const plan = { duePaise: 500_000, goodsPaise: 500_000, giftCardInBag: false, use: true, inrPerUnit: null };
+		expect(await made.service.plan('cus_9', plan, (n) => n, NOW)).toEqual({ view: null, draws: [], promoPaise: 0 });
+		const { made: held } = await holding();
+		const off = await held.service.plan('cus_1', { ...plan, giftCardInBag: true }, (n) => n, NOW);
+		expect(off.view).toMatchObject({ balanceINR: 3_700, takesINR: 0, blocked: 'giftCardInBag', draws: [] });
+		const unticked = await held.service.plan('cus_1', { ...plan, use: false }, (n) => n, NOW);
+		expect(unticked.draws).toEqual([]);
+	});
+
+	it('draws the soonest expiry first, promotional money only up to the goods, and names refund lots', async () => {
+		const { made, card } = await holding();
+		const plan = await made.service.plan(
+			'cus_1',
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: 0.0118 },
+			(n) => n * 0.0118,
+			NOW,
+		);
+		expect(plan.promoPaise).toBe(20_000);
+		expect(plan.view?.draws).toEqual([
+			{
+				lotId: expect.any(String),
+				last4: card.last4,
+				kind: 'loaded',
+				orderNumber: null,
+				amountINR: 2_000,
+				expiresOn: '2027-01-10',
+			},
+			{
+				lotId: expect.any(String),
+				last4: expect.any(String),
+				kind: 'promotional',
+				orderNumber: null,
+				amountINR: 200,
+				expiresOn: '2027-03-31',
+			},
+			{
+				lotId: 'lot_refund',
+				last4: card.last4,
+				kind: 'refund',
+				orderNumber: 'SO/26-27/000142',
+				amountINR: 800,
+				expiresOn: '2027-04-05',
+			},
+		]);
+		expect(plan.view?.takes).toBeCloseTo(35.4, 5);
+		// A stopped card's lots are left out.
+		await made.store.saveCard({
+			...((await made.store.getCard(card.id)) as GiftCard),
+			blocked: { at: 'x', by: null, reason: 'r' },
+		});
+		expect(
+			(
+				await made.service.plan(
+					'cus_1',
+					{ duePaise: 1, goodsPaise: 1, giftCardInBag: false, use: true, inrPerUnit: null },
+					(n) => n,
+					NOW,
+				)
+			).view?.balanceINR,
+		).toBe(500);
+		// A lot whose card the account no longer holds shows no last four.
+		const drift = await holding();
+		drift.made.store.lots.set(
+			'lot_orphan',
+			lot({ id: 'lot_orphan', cardId: 'gc_gone', expiresOn: '2026-12-31', leftINR: 10 }),
+		);
+		const orphan = await drift.made.service.plan(
+			'cus_1',
+			{ duePaise: 1_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			NOW,
+		);
+		expect(orphan.view?.draws[0]).toMatchObject({ lotId: 'lot_orphan', last4: '' });
+	});
+
+	it('takes the draws in the order’s step: a payment for the sold money, a discount for the promotional', async () => {
+		const { made } = await holding();
+		const plan = await made.service.plan(
+			'cus_1',
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			NOW,
+		);
+		const order = made.orders.get('ord_buy') as Order;
+		const taken = await made.service.take(order, plan.draws, { soldTakes: 2_800 }, tx, NOW);
+		expect(taken.payment).toMatchObject({
+			method: 'giftCard',
+			amountINR: 2_800,
+			amount: 2_800,
+			receiptNumber: 'RC/26-27/000009',
+			ledgerId: 'led_gc',
+		});
+		expect(taken.discounts).toEqual([expect.objectContaining({ lotKind: 'promotional', amountINR: 200 })]);
+		expect(made.books.paymentReceived).toHaveBeenCalledWith(taken.payment, order, tx, null);
+		const spent = made.store.entries.filter((e) => e.kind === 'spent');
+		expect(spent.map((e) => [e.amountINR, e.balanceINR, e.promotional, e.document?.type])).toEqual([
+			[-2_000, 1_700, false, 'orderPayment'],
+			[-200, 1_500, true, 'order'],
+			[-800, 700, false, 'orderPayment'],
+		]);
+		// The same lots again: their money went.
+		await expect(made.service.take(order, plan.draws, { soldTakes: 0 }, tx, NOW)).rejects.toMatchObject(
+			refusal('gift_card_balance_changed'),
+		);
+	});
+
+	it('takes nothing without draws or a customer, and makes no payment for promotional money alone', async () => {
+		const { made } = await holding();
+		const order = made.orders.get('ord_buy') as Order;
+		expect(await made.service.take(order, [], { soldTakes: 0 }, tx, NOW)).toEqual({ payment: null, discounts: [] });
+		expect(
+			await made.service.take(
+				{ ...order, buyer: undefined, userId: null },
+				[{} as never],
+				{ soldTakes: 0 },
+				tx,
+				NOW,
+			),
+		).toEqual({ payment: null, discounts: [] });
+		const promoOnly = await made.service.plan(
+			'cus_1',
+			{ duePaise: 10_000, goodsPaise: 10_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			new Date('2027-01-11T05:00:00.000Z'),
+		);
+		// 11 Jan: the loaded lot is past its date, so the promotional lot (31 Mar) goes before the refund lot (5 Apr).
+		const taken = await made.service.take(order, promoOnly.draws, { soldTakes: 0 }, tx, NOW);
+		expect(taken.payment).toBeNull();
+		expect(made.store.entries.at(-1)).toMatchObject({ voucherNumber: null, document: { type: 'order' } });
+	});
+
+	it('gives an unpaid order’s gift card money back to the same lots, voiding its payment', async () => {
+		const { made } = await holding();
+		const plan = await made.service.plan(
+			'cus_1',
+			{ duePaise: 300_000, goodsPaise: 20_000, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			NOW,
+		);
+		const order = made.orders.get('ord_buy') as Order;
+		const taken = await made.service.take(order, plan.draws, { soldTakes: 2_800 }, tx, NOW);
+		await made.service.returnSpend({ ...order, giftCardDiscounts: taken.discounts }, tx, LATER(60 * 24));
+		expect(made.payments[0]?.state).toBe('void');
+		expect(made.books.paymentUndone).toHaveBeenCalledTimes(1);
+		const back = made.store.entries.filter((e) => e.kind === 'spend_returned');
+		expect(back.map((e) => [e.amountINR, e.until])).toEqual([
+			[2_000, '2027-01-10'],
+			[800, '2027-04-05'],
+			[200, '2027-03-31'],
+		]);
+		expect(back.at(-1)?.balanceINR).toBe(3_700);
+		// An older gift card payment kept no draws: nothing of it to give back.
+		made.payments.push({
+			id: 'pay_old',
+			orderId: 'ord_old',
+			method: 'giftCard',
+			state: 'received',
+		} as OrderPayment);
+		await made.service.returnSpend({ ...order, id: 'ord_old' }, tx, NOW);
+		expect(made.payments.find((p) => p.id === 'pay_old')?.state).toBe('received');
+		// Nothing to give back: nothing happens; an order with no customer gives the lots back all the same.
+		await made.service.returnSpend({ ...order, id: 'ord_none' }, tx, NOW);
+		const anonymous = await holding();
+		const plan2 = await anonymous.made.service.plan(
+			'cus_1',
+			{ duePaise: 100, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			NOW,
+		);
+		const order2 = anonymous.made.orders.get('ord_buy') as Order;
+		await anonymous.made.service.take(order2, plan2.draws, { soldTakes: 1 }, tx, NOW);
+		await anonymous.made.service.returnSpend({ ...order2, buyer: undefined, userId: null }, tx, NOW);
+		expect(anonymous.made.store.entries.at(-1)).toMatchObject({
+			kind: 'spend_returned',
+			customerId: null,
+			balanceINR: 1,
+		});
+	});
+});
+
+describe('refunds back to the gift card balance', () => {
+	const draws = (cardId: string): OrderPayment['giftCardDraws'] => [
+		{
+			lotId: 'a',
+			cardId,
+			last4: '7Q4R',
+			lotKind: 'loaded',
+			amountINR: 2_000,
+			expiresOn: '2027-01-10',
+			refundedINR: 0,
+		},
+		{
+			lotId: 'b',
+			cardId,
+			last4: '7Q4R',
+			lotKind: 'refund',
+			amountINR: 1_000,
+			expiresOn: '2027-04-05',
+			refundedINR: 0,
+		},
+	];
+
+	it('previews the new lots, latest expiry first, with the 90-day grace once per amount', async () => {
+		const made = giftCardHarness();
+		expect(made.service.refundPreview({ giftCardDraws: draws('gc_1') }, 1_200, '2027-01-05')).toEqual([
+			{
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				paidINR: 1_000,
+				backINR: 1_000,
+				until: '2027-04-05',
+				why: { rule: 'once', lotExpiresOn: '2027-04-05' },
+			},
+			{
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				paidINR: 2_000,
+				backINR: 200,
+				until: '2027-04-05',
+				why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+			},
+		]);
+		expect(made.service.refundPreview({}, 100, '2027-01-05')).toEqual([]);
+	});
+
+	it('puts the share back as new lots on the holder’s account, and on a card nobody holds', async () => {
+		const { made, card } = await holding();
+		const payment = { id: 'pay_1', giftCardDraws: draws(card.id) } as OrderPayment;
+		const back = await made.service.refundToCards(
+			payment,
+			1_100,
+			{
+				orderId: 'ord_buy',
+				orderNumber: 'SO/26-27/000142',
+				document: { type: 'creditNote', id: 'cn_1', number: 'CN/1' },
+				by: 'adm_1',
+			},
+			tx,
+			new Date('2027-01-05T05:00:00.000Z'),
+		);
+		expect(back.lots.map((l) => [l.backINR, l.until])).toEqual([
+			[1_000, '2027-04-05'],
+			[100, '2027-04-05'],
+		]);
+		expect(back.payment.giftCardDraws?.map((d) => d.refundedINR)).toEqual([100, 1_000]);
+		const refunds = made.store.entries.filter((e) => e.kind === 'refund');
+		expect(refunds[0]).toMatchObject({
+			customerId: 'cus_1',
+			until: '2027-04-05',
+			voucherNumber: 'CN/1',
+			by: 'adm_1',
+		});
+		const unheld = giftCardHarness();
+		const { card: loose } = await issued(unheld);
+		const free = await unheld.service.refundToCards(
+			{ id: 'pay_2', giftCardDraws: draws(loose.id) } as OrderPayment,
+			50,
+			{
+				orderId: 'ord_1',
+				orderNumber: 'X',
+				document: { type: 'refundVoucher', id: 'rf_1', number: null },
+				by: null,
+			},
+			tx,
+			NOW,
+		);
+		expect(free.lots).toHaveLength(1);
+		expect(unheld.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0 });
+		const none = await unheld.service.refundToCards(
+			{ id: 'pay_3' } as OrderPayment,
+			0,
+			{ orderId: 'o', orderNumber: 'o', document: { type: 't', id: 'i', number: null }, by: null },
+			tx,
+			NOW,
+		);
+		expect(none).toEqual({ lots: [], payment: { id: 'pay_3', giftCardDraws: [] } });
+	});
+});
+
+describe('the shopper’s account', () => {
+	it('lists the balance, the next lapse, every lot with its state, the cards and the statement', async () => {
+		const { made, card, promo } = await holding();
+		const plan = await made.service.plan(
+			'cus_1',
+			{ duePaise: 270_000, goodsPaise: 0, giftCardInBag: false, use: true, inrPerUnit: null },
+			(n) => n,
+			NOW,
+		);
+		await made.service.take(made.orders.get('ord_buy') as Order, plan.draws, { soldTakes: 2_700 }, tx, NOW);
+		made.store.lots.set(
+			'lot_old',
+			lot({
+				id: 'lot_old',
+				cardId: card.id,
+				kind: 'refund',
+				leftINR: 0,
+				expiresOn: '2026-11-01',
+				lapsedOn: '2026-11-01',
+			}),
+		);
+		made.store.lots.set(
+			'lot_late',
+			lot({ id: 'lot_late', cardId: card.id, kind: 'refund', leftINR: 300, expiresOn: '2026-11-02' }),
+		);
+		made.store.lots.set(
+			'lot_stop',
+			lot({ id: 'lot_stop', cardId: promo.card.id, kind: 'refund', leftINR: 10, expiresOn: '2028-01-01' }),
+		);
+		made.store.lots.set(
+			'lot_zero',
+			lot({ id: 'lot_zero', cardId: card.id, kind: 'refund', leftINR: 0, expiresOn: '2028-01-01' }),
+		);
+		made.designs.push({
+			...(made.designs[0] as (typeof made.designs)[number]),
+			id: 'gcd_bare',
+			art: null as never,
+			history: [],
+		});
+		await made.store.saveCard({
+			...((await made.store.getCard(promo.card.id)) as GiftCard),
+			blocked: { at: 'x', by: null, reason: 'r' },
+		});
+		const mine = await made.service.mine('cus_1', 'bn', 500, NOW);
+		expect(mine).toMatchObject({
+			balanceINR: 500,
+			nextExpiry: { amountINR: 500, on: '2027-04-05' },
+			walletINR: 500,
+		});
+		expect(mine.cards.map((c) => c.fromName)).toEqual(['Ananya', '']);
+		const state = Object.fromEntries(mine.lots.map((l) => [l.lotId, [l.state, l.usedUpOn, l.graceDays]]));
+		expect(state['lot_refund']).toEqual(['active', null, 90]);
+		expect(state['lot_old']).toEqual(['expired', null, null]);
+		expect(state['lot_late']).toEqual(['expired', null, null]);
+		expect(state['lot_stop']).toEqual(['blocked', null, null]);
+		expect(state['lot_zero']).toEqual(['used_up', null, null]);
+		const used = mine.lots.find((l) => l.kind === 'loaded');
+		expect(used).toMatchObject({
+			state: 'used_up',
+			usedUpOn: '2026-12-07',
+			designName: 'দুর্গাপূজা',
+			sizes: [{ url: 'https://cdn/1.webp' }],
+		});
+		const promoLot = mine.lots.find((l) => l.kind === 'promotional');
+		expect(promoLot).toMatchObject({ state: 'blocked', designName: '', sizes: [] });
+		const empty = giftCardHarness();
+		expect(await empty.service.mine('cus_9', 'en', 0, NOW)).toMatchObject({
+			balanceINR: 0,
+			nextExpiry: null,
+			lots: [],
+		});
+		// A buyer with no from: their name.
+		const unnamed = giftCardHarness({ orders: [giftOrder({ giftCards: [orderCard({ fromName: '' })] })] });
+		const { code } = await issued(unnamed);
+		await unnamed.service.add('cus_1', { code }, NOW);
+		const lots = (await unnamed.service.mine('cus_1', 'xx', 0, NOW)).lots;
+		expect(lots[0]).toMatchObject({ fromName: 'Ananya Das', designName: 'Durga Puja' });
+		// The statement, all of it or one card's.
+		expect((await made.service.statement('cus_1', { page: 1, pageSize: 25 })).total).toBeGreaterThan(3);
+		expect(
+			(await made.service.statement('cus_1', { cardId: promo.card.id, page: 1, pageSize: 25 })).entries.every(
+				(e) => e.cardId === promo.card.id,
+			),
+		).toBe(true);
+	});
+});
+
+describe('the admin', () => {
+	it('lists cards with their tiles, the ledger beside the lots', async () => {
+		const { made } = await holding();
+		const listed = await made.service.list(
+			{ filter: 'all', search: '', page: 1, pageSize: 25 },
+			new Date('2026-12-15T05:00:00.000Z'),
+		);
+		expect(listed.tiles).toMatchObject({
+			outstandingINR: 5_000,
+			ledgerINR: 5_000,
+			expiringINR: 2_000,
+			expiringCards: 1,
+			soldThisMonthINR: 5_000,
+			soldThisMonthCards: 1,
+			promotionalThisMonth: 1,
+			outstandingCards: 2,
+		});
+		expect(listed.rows.find((r) => r.kind === 'sold')).toMatchObject({ expiringSoon: true });
+		const before = await made.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, LATER(1));
+		expect(before.rows.find((r) => r.kind === 'sold')?.expiringSoon).toBe(false);
+		// In February the year's lapses count from the April before.
+		const february = await made.service.list(
+			{ filter: 'all', search: '', page: 1, pageSize: 25 },
+			new Date('2027-02-01T05:00:00.000Z'),
+		);
+		expect(february.tiles.lapsedThisYearINR).toBe(0);
+		made.journal.balancesAt.mockResolvedValueOnce({});
+		expect(
+			(await made.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, NOW)).tiles.ledgerINR,
+		).toBe(0);
+		const none = giftCardHarness({ chart: 'none' });
+		expect(
+			(await none.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, NOW)).tiles.ledgerINR,
+		).toBeNull();
+		const fails = giftCardHarness({ chart: 'fails' });
+		expect(
+			(await fails.service.list({ filter: 'all', search: '', page: 1, pageSize: 25 }, NOW)).tiles.ledgerINR,
+		).toBeNull();
+	});
+
+	it('shows one card with its lots, statement, art at its version, reminder days and what may be done', async () => {
+		const { made, card, promo } = await holding();
+		const detail = await made.service.detail(card.id, NOW);
+		expect(detail).toMatchObject({
+			sizes: [{ url: 'https://cdn/1.webp' }],
+			remindOn: ['2026-12-11', '2027-01-03'],
+			can: { resend: true, block: true, refundToBuyer: false },
+		});
+		expect(detail.entries[0]?.kind).toBe('added');
+		const promoDetail = await made.service.detail(promo.card.id, NOW);
+		expect(promoDetail).toMatchObject({ sizes: [], can: { resend: false } });
+		made.store.lots.set('only', lot({ id: 'only', cardId: 'gc_refundonly', kind: 'refund' }));
+		await made.store.insertCard(
+			{ ...card, id: 'gc_refundonly', designVersion: 9 },
+			{ codeHash: 'h', codeSealed: 's' },
+		);
+		expect((await made.service.detail('gc_refundonly', NOW)).remindOn).toEqual([]);
+		await expect(made.service.detail('missing', NOW)).rejects.toMatchObject(refusal('gift_card_not_found'));
+	});
+
+	it('resends to the recipient while nobody added it, else to the holder, and refuses a stopped card', async () => {
+		const made = giftCardHarness();
+		const { card, code } = await issued(made);
+		await made.service.resend(card.id, { id: 'adm_1', name: null }, NOW);
+		expect(made.notices.sendCard).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ email: 'riya@example.com' }),
+		);
+		await made.service.add('cus_1', { code }, NOW);
+		await made.service.resend(card.id, { id: 'adm_1', name: null }, NOW);
+		expect(made.notices.sendCard).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({ email: 'priya@example.com', mobile: null, self: false }),
+		);
+		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'giftCard.resend', 'giftCard', card.id, [], {
+			last4: card.last4,
+		});
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_not_sent'),
+		);
+		// A holder the shop no longer knows: no address, nothing sent.
+		made.customers.delete('cus_1');
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_not_sent'),
+		);
+		await made.service.block(card.id, 'Lost', { id: 'adm_1', name: null }, NOW);
+		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_cannot_resend'),
+		);
+	});
+
+	it('blocks a card at once, holder or not, once', async () => {
+		const made = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), orderCard({ lineId: 'b' })] })],
+		});
+		const [held, loose] = (await made.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		await made.service.add(
+			'cus_1',
+			{ code: made.codes.unseal((await made.store.sealedCode(held.id)) as string) as string },
+			NOW,
+		);
+		const blocked = await made.service.block(held.id, 'Lost phone', { id: 'adm_1', name: null }, NOW);
+		expect(blocked.status).toBe('blocked');
+		expect(made.queue.cancel).toHaveBeenCalledWith(held.id);
+		expect(made.store.entries.at(-1)).toMatchObject({ kind: 'blocked', customerId: 'cus_1', note: 'Lost phone' });
+		await made.service.block(loose.id, 'Misused', { id: 'adm_1', name: null }, NOW);
+		expect(made.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0 });
+		await expect(made.service.block(held.id, 'Again', { id: null, name: null }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_already_stopped'),
+		);
+		const noQueue = giftCardHarness({ queue: false });
+		const { card } = await issued(noQueue);
+		await noQueue.service.block(card.id, 'Lost', { id: null, name: null }, NOW);
+		await noQueue.store.saveCard({
+			...((await noQueue.store.getCard(card.id)) as GiftCard),
+			blocked: null,
+			refundedAt: 'x',
+		});
+		await expect(noQueue.service.block(card.id, 'Again', { id: null, name: null }, NOW)).rejects.toMatchObject(
+			refusal('gift_card_already_stopped'),
+		);
+	});
+
+	it('undoes a sale within 7 days while nobody added the card', async () => {
+		const made = giftCardHarness();
+		const { card } = await issued(made);
+		const done = await made.service.undoSale(card.id, { id: 'adm_1', name: null }, tx, LATER(60));
+		expect(done).toMatchObject({ status: 'refunded', leftINR: 0 });
+		expect(made.books.giftCardSaleUndone).toHaveBeenCalled();
+		expect(made.store.entries.at(-1)).toMatchObject({
+			kind: 'refunded_to_buyer',
+			amountINR: -5_000,
+			voucherNumber: 'JV/26-27/000002',
+		});
+		expect(made.orders.get('ord_1')?.giftCards?.[0]?.refundedAt).toBe(LATER(60).toISOString());
+		expect(made.queue.cancel).toHaveBeenCalledWith(card.id);
+		await expect(made.service.undoSale(card.id, { id: null, name: null }, tx, LATER(60))).rejects.toMatchObject(
+			refusal('gift_card_refund_not_allowed'),
+		);
+		const noVoucher = giftCardHarness({
+			queue: false,
+			orders: [giftOrder({ giftCards: [orderCard({ lineId: 'x' })], buyer: undefined })],
+		});
+		const { card: second } = await issued(noVoucher);
+		noVoucher.books.giftCardSaleUndone.mockResolvedValueOnce(null as never);
+		await noVoucher.store.saveCard({
+			...((await noVoucher.store.getCard(second.id)) as GiftCard),
+			orderNumber: null,
+			boughtBy: null,
+			orderId: 'ord_1',
+		});
+		await noVoucher.service.undoSale(second.id, { id: null, name: null }, tx, NOW);
+		expect(noVoucher.store.entries.at(-1)).toMatchObject({ document: null, voucherNumber: null, party: null });
+		// Another card on the same order stays as it is.
+		const pair = giftCardHarness({
+			orders: [giftOrder({ giftCards: [orderCard({ lineId: 'a' }), orderCard({ lineId: 'b' })] })],
+		});
+		const [one] = (await pair.service.issueForOrder('ord_1', NOW)) as [GiftCard];
+		await pair.service.undoSale(one.id, { id: null, name: null }, tx, NOW);
+		expect(pair.orders.get('ord_1')?.giftCards?.map((l) => !!l.refundedAt)).toEqual([true, false]);
+		// An order whose cards list went missing still records the undo.
+		const bare = giftCardHarness({ queue: false });
+		const { card: third } = await issued(bare);
+		bare.orders.set('ord_1', { ...(bare.orders.get('ord_1') as Order), giftCards: undefined });
+		await bare.service.undoSale(third.id, { id: null, name: null }, tx, NOW);
+		expect(bare.orders.get('ord_1')?.giftCards).toEqual([]);
+	});
+
+	it('issues a promotional card with its reason, to an account or as a code to hand out', async () => {
+		const made = giftCardHarness();
+		await expect(
+			made.service.issuePromotional(
+				{ amountINR: 500, reason: 'Old date', customerId: null, recipientName: '', expiresOn: '2026-12-01' },
+				{ id: null, name: null },
+				NOW,
+			),
+		).rejects.toMatchObject(refusal('gift_card_expiry_past'));
+		await expect(
+			made.service.issuePromotional(
+				{ amountINR: 500, reason: 'Nobody', customerId: 'cus_9', recipientName: '', expiresOn: '2027-01-01' },
+				{ id: null, name: null },
+				NOW,
+			),
+		).rejects.toMatchObject(refusal('customer_not_found'));
+		const toHolder = await made.service.issuePromotional(
+			{
+				amountINR: 500,
+				reason: 'Loyal customer',
+				customerId: 'cus_2',
+				recipientName: '',
+				expiresOn: '2027-01-01',
+			},
+			{ id: 'adm_1', name: null },
+			NOW,
+		);
+		expect(toHolder.card).toMatchObject({
+			kind: 'promotional',
+			status: 'active',
+			heldBy: { customerId: 'cus_2', name: 'Meera Sharma' },
+			recipientName: 'Meera Sharma',
+			promo: { reason: 'Loyal customer', issuedByName: 'Owner Name' },
+		});
+		expect(made.books.giftCardSold).not.toHaveBeenCalled();
+		const handOut = await made.service.issuePromotional(
+			{
+				amountINR: 1_000,
+				reason: 'Stall prize',
+				customerId: null,
+				recipientName: 'Winner',
+				expiresOn: '2027-01-01',
+			},
+			{ id: null, name: 'Desk' },
+			NOW,
+		);
+		expect(handOut.code).toHaveLength(16);
+		expect(handOut.card).toMatchObject({
+			status: 'not_added',
+			recipientName: 'Winner',
+			promo: { issuedByName: 'Desk' },
+		});
+		const anonymous = await made.service.issuePromotional(
+			{ amountINR: 100, reason: 'Desk test', customerId: null, recipientName: '', expiresOn: '2027-01-01' },
+			{ id: null, name: null },
+			NOW,
+		);
+		expect(anonymous.card.promo?.issuedByName).toBe('');
+		made.customers.set('cus_3', { id: 'cus_3', displayName: null });
+		const noName = await made.service.issuePromotional(
+			{ amountINR: 100, reason: 'No name yet', customerId: 'cus_3', recipientName: '', expiresOn: '2027-01-01' },
+			{ id: null, name: null },
+			NOW,
+		);
+		expect(noName.card).toMatchObject({ recipientName: '', heldBy: { name: '' } });
+	});
+});
+
+describe('the round: issue, send, lapse, remind, bring chips up to date', () => {
+	it('lapses lots past their day into income, one journal per day, promotional money left out', async () => {
+		const { made, card, promo } = await holding();
+		await made.store.insertLot(lot({ id: 'lot_empty', cardId: card.id, leftINR: 0, expiresOn: '2027-01-10' }));
+		// The round of 11 Jan: the loaded lot (10 Jan) lapses; the promotional one is still open.
+		const round = await made.service.sweep(new Date('2027-01-11T00:00:00.000Z'));
+		expect(round.lapsed).toBe(1);
+		expect(made.books.giftCardsLapsed).toHaveBeenCalledWith('2027-01-10', 200_000, { id: 'led_gc' }, tx);
+		const lapsed = made.store.entries.find((e) => e.kind === 'expired');
+		expect(lapsed).toMatchObject({ amountINR: -2_000, at: '2027-01-10T18:29:59.999Z', customerId: 'cus_1' });
+		// The promotional lot past its day: no journal (no money owed); a lot nobody holds lapses too.
+		made.books.giftCardsLapsed.mockClear();
+		made.store.lots.set(
+			'lot_loose',
+			lot({
+				id: 'lot_loose',
+				cardId: promo.card.id,
+				customerId: null,
+				kind: 'promotional',
+				expiresOn: '2027-03-31',
+			}),
+		);
+		const late = await made.service.sweep(new Date('2027-04-01T00:00:00.000Z'));
+		expect(late.lapsed).toBe(2);
+		expect(made.books.giftCardsLapsed).not.toHaveBeenCalled();
+		expect(made.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0, promotional: true });
+		// A lot another round emptied meanwhile is passed over.
+		const raced = await holding();
+		const due = await raced.made.store.lapseDue('2027-01-11');
+		raced.made.store.lapseDue = async () => due.map((l) => ({ ...l }));
+		for (const row of due) raced.made.store.lots.set(row.id, { ...row, leftINR: 0 });
+		expect((await raced.made.service.sweep(new Date('2027-01-11T00:00:00.000Z'))).lapsed).toBe(0);
+	});
+
+	it('reminds a holder 30 and 7 days before, once, and only with someone to tell', async () => {
+		const { made, card } = await holding();
+		const first = await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'));
+		expect(first.reminded).toBe(1);
+		expect(made.notices.remind).toHaveBeenCalledWith(
+			expect.objectContaining({ id: card.id }),
+			expect.objectContaining({ expiresOn: '2027-01-10' }),
+			expect.objectContaining({ id: 'cus_1' }),
+			30,
+		);
+		expect((await made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		// Not today's day; a stopped card; a holder the shop no longer knows; a lot of a card gone; no one to send.
+		const quiet = await holding();
+		expect((await quiet.made.service.sweep(new Date('2026-12-12T00:00:00.000Z'))).reminded).toBe(0);
+		await quiet.made.store.saveCard({
+			...((await quiet.made.store.getCard(quiet.card.id)) as GiftCard),
+			blocked: { at: 'x', by: null, reason: 'r' },
+		});
+		expect((await quiet.made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		const unknown = await holding();
+		unknown.made.customers.delete('cus_1');
+		expect((await unknown.made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		const orphan = await holding();
+		orphan.made.store.lots.set('lot_orphan', lot({ id: 'lot_orphan', cardId: 'gc_gone', expiresOn: '2027-01-10' }));
+		orphan.made.store.cards.delete(orphan.card.id);
+		expect((await orphan.made.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+		const mute = giftCardHarness({ notices: false });
+		await mute.store.insertCard({ ...(card as GiftCard), id: 'gc_m' }, { codeHash: 'hm', codeSealed: 's' });
+		await mute.store.insertLot(lot({ id: 'lot_m', cardId: 'gc_m', expiresOn: '2027-01-10' }));
+		expect((await mute.service.sweep(new Date('2026-12-11T00:00:00.000Z'))).reminded).toBe(0);
+	});
+
+	it('issues cards for orders paid elsewhere and brings stale chips up to date; works without the issue query', async () => {
+		const made = giftCardHarness({ orders: [giftOrder({ status: 'processing', lines: [{} as never] })] });
+		const round = await made.service.sweep(NOW);
+		expect(round.issued).toBe(1);
+		const [card] = await made.store.cardsForOrder('ord_1');
+		await made.store.saveCard({ ...(card as GiftCard), status: 'active', nextExpiresOn: '2026-01-01' });
+		await made.service.sweep(NOW);
+		expect((await made.store.getCard((card as GiftCard).id))?.nextExpiresOn).toBe('2027-12-07');
+		const older = giftCardHarness({ issueSweep: false });
+		expect((await older.service.sweep(NOW)).issued).toBe(0);
+	});
+});
+
+describe('a card a code finds under the previous key', () => {
+	it('tries every hash the code may be stored under', async () => {
+		const made = giftCardHarness();
+		const { card, code } = await issued(made);
+		const row = made.store.cards.get(card.id) as { secret: { codeHash: string } };
+		row.secret.codeHash = 'stored-under-an-older-key';
+		const candidates = vi.spyOn(made.codes, 'candidates').mockReturnValue(['nothing', 'stored-under-an-older-key']);
+		await made.service.add('cus_1', { code }, NOW);
+		expect(candidates).toHaveBeenCalled();
+	});
+});

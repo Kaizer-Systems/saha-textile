@@ -5,6 +5,8 @@ import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { WalletModule } from '../wallet/wallet.module';
+import { GiftCardsModule } from '../gift-cards/gift-cards.module';
+import { GiftCardBuyerRefundController, GiftCardBuyerRefundService } from './gift-card-buyer-refund';
 import { PaypalRefundsController } from './paypal-refunds.controller';
 import { PaypalRefundsService } from './paypal-refunds.service';
 import { CancelAndRefundController, RefundVouchersController } from './refund-vouchers.controller';
@@ -15,15 +17,16 @@ import { ReturnsService } from './returns.service';
 
 /** Returns, credit notes and debit notes (accounts brief B), refund vouchers (C), and refunds made in PayPal (W11). */
 @Module({
-	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, AdminOrdersModule, WalletModule],
+	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, AdminOrdersModule, WalletModule, GiftCardsModule],
 	controllers: [
 		ReturnsController,
 		CreditNotesController,
 		CancelAndRefundController,
 		RefundVouchersController,
 		PaypalRefundsController,
+		GiftCardBuyerRefundController,
 	],
-	providers: [ReturnsService, RefundVouchersService, PaypalRefundsService, SetOffService],
+	providers: [ReturnsService, RefundVouchersService, PaypalRefundsService, SetOffService, GiftCardBuyerRefundService],
 	exports: [ReturnsService, RefundVouchersService, SetOffService],
 })
 export class ReturnsModule {}

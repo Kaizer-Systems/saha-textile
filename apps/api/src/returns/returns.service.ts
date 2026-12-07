@@ -71,7 +71,9 @@ import {
 	priceAdjustmentLines,
 	type ProductVariantRepository,
 	refundInPaymentCurrency,
+	refundsToGiftCard,
 	refundsToWallet,
+	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	rupeeShareToWallet,
 	buyerAskedRecord,
 	markupBackOnCreditNote,
@@ -121,6 +123,7 @@ import { REASON_WORDS } from '../documents/credit-note-print';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { SetOffService } from './set-off.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
@@ -178,7 +181,8 @@ export class ReturnsService {
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly numbers: DocumentNumbersService,
 		private readonly ledger: LedgerService,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'save'>,
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'append'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
 		@Optional()
@@ -188,6 +192,10 @@ export class ReturnsService {
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 		// Wallet brief W24: Refund now set off against the business account's unpaid tax invoices.
 		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
+		// Gift cards (7 Dec 2026): a gift card payment's share of a refund comes back to the gift card balance as new lots.
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'refundToCards' | 'refundPreview'> | null = null,
 	) {}
 
 	async returnSettings(): Promise<ReturnSettings> {
@@ -1222,7 +1230,9 @@ export class ReturnsService {
 	private async walletShare(note: CreditNote): Promise<{
 		walletPays: OrderPayment[];
 		otherPays: OrderPayment[];
+		giftPays: OrderPayment[];
 		walletPaise: number;
+		giftPaise: number;
 		restPaise: number;
 		keptPaise: number;
 	}> {
@@ -1233,18 +1243,28 @@ export class ReturnsService {
 		// the business account.
 		const setOffPays = live.filter((p) => p.method === 'setOff');
 		const paidOut = live.filter((p) => p.method !== 'setOff');
-		const walletPays = paidOut.filter((p) => refundsToWallet(p));
-		const otherPays = paidOut.filter((p) => !refundsToWallet(p));
+		// Gift cards (7 Dec 2026): a gift card payment's share comes back to the gift card balance, never elsewhere.
+		const giftPays = paidOut.filter((p) => refundsToGiftCard(p));
+		const walletPays = paidOut.filter((p) => !refundsToGiftCard(p) && refundsToWallet(p));
+		const otherPays = paidOut.filter((p) => !refundsToGiftCard(p) && !refundsToWallet(p));
 		const sum = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
 		// W24: a part already set off against the business account's unpaid invoices is not paid out again.
 		const afterSetOff = Math.round((note.totalINR - (note.refund?.setOffINR ?? 0)) * 100);
 		const keptPaise = setOffPays.length ? Math.round((afterSetOff * sum(setOffPays)) / sum(live)) : 0;
 		const totalPaise = afterSetOff - keptPaise;
-		const walletPaise = walletPays.length
-			? Math.round((totalPaise * sum(walletPays)) / (sum(walletPays) + sum(otherPays)))
-			: 0;
-		return { walletPays, otherPays, walletPaise, restPaise: totalPaise - walletPaise, keptPaise };
+		const all = sum(walletPays) + sum(otherPays) + sum(giftPays);
+		const walletPaise = walletPays.length ? Math.round((totalPaise * sum(walletPays)) / all) : 0;
+		const giftPaise = giftPays.length ? Math.round((totalPaise * sum(giftPays)) / all) : 0;
+		return {
+			walletPays,
+			otherPays,
+			giftPays,
+			walletPaise,
+			giftPaise,
+			restPaise: totalPaise - walletPaise - giftPaise,
+			keptPaise,
+		};
 	}
 
 	/**
@@ -1269,9 +1289,11 @@ export class ReturnsService {
 	}
 
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
-	async refundSplit(id: string): Promise<CreditNoteRefundSplit> {
+	async refundSplit(id: string, now = new Date()): Promise<CreditNoteRefundSplit> {
 		const note = await this.creditNote(id);
-		const { walletPays, otherPays, walletPaise, restPaise } = await this.walletShare(note);
+		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise } = await this.walletShare(note);
+		const sumOf = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0) / 100;
 		const order = await this.order(note.orderId);
 		const markup = walletPaise > 0 ? await this.markupBack(note, order, walletPays, walletPaise) : null;
 		return {
@@ -1287,7 +1309,81 @@ export class ReturnsService {
 				reference: p.gateway?.reference ?? p.reference ?? p.receiptNumber,
 			})),
 			walletAskable: !!walletOwner(order.buyer) && !!this.wallet,
+			// Gift cards (7 Dec 2026): the gift card share, back as new lots, each with its date and why.
+			giftCardINR: giftPaise / 100,
+			giftCardLots: this.giftCardShares(giftPays, giftPaise).flatMap(
+				([payment, share]) => this.giftCards?.refundPreview(payment, share / 100, istDay(now)) ?? [],
+			),
+			paidINR: { giftCard: sumOf(giftPays), wallet: sumOf(walletPays), rest: sumOf(otherPays) },
 		};
+	}
+
+	/** A gift card share spread over the order's gift card payments (usually one), to the paisa. */
+	private giftCardShares(pays: readonly OrderPayment[], giftPaise: number): [OrderPayment, number][] {
+		const total = pays.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		let left = giftPaise;
+		return pays.map((payment, index) => {
+			const share =
+				index === pays.length - 1
+					? left
+					: Math.round((giftPaise * Math.round(payment.amountINR * 100)) / total);
+			left -= share;
+			return [payment, share];
+		});
+	}
+
+	/**
+	 * The gift card share of a credit note's refund (7 Dec 2026): its own voucher (Sundry debtors to Gift cards
+	 * outstanding), and the money back on the cards it came from as new lots, in the refund's transaction.
+	 */
+	private async giftCardShare(
+		note: CreditNote,
+		pays: readonly OrderPayment[],
+		giftPaise: number,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<NonNullable<CreditNoteRefund['giftCard']>> {
+		const giftCards = this.giftCards as Pick<GiftCardsService, 'refundToCards'>;
+		const ledgerId = await this.ledger.ensureRoleLedger(
+			'gift_cards_outstanding',
+			GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+			'current_liabilities',
+			actorId,
+		);
+		const reference = `GCN-${note.number}`;
+		const voucher = await this.ledger.post(
+			{
+				date: istDay(now),
+				narration: `Refund for credit note ${note.number} · to the gift card balance`,
+				lines: [
+					{ ledger: { role: 'debtors_control' }, locationId: note.locationId, debitPaise: giftPaise },
+					{ ledger: { id: ledgerId }, locationId: note.locationId, creditPaise: giftPaise },
+				],
+				source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+				idempotencyKey: `creditNoteRefund:${note.id}:giftCard`,
+			},
+			context,
+			actorId,
+		);
+		const lots: NonNullable<CreditNoteRefund['giftCard']>['lots'] = [];
+		for (const [payment, share] of this.giftCardShares(pays, giftPaise)) {
+			const back = await giftCards.refundToCards(
+				payment,
+				share / 100,
+				{
+					orderId: note.orderId,
+					orderNumber: note.orderNumber,
+					document: { type: 'creditNote', id: note.id, number: note.number },
+					by: actorId,
+				},
+				context,
+				now,
+			);
+			await this.payments.save(back.payment, context);
+			lots.push(...back.lots);
+		}
+		return { amountINR: giftPaise / 100, voucherId: voucher.id, reference, lots };
 	}
 
 	/**
@@ -1359,8 +1455,12 @@ export class ReturnsService {
 		if (note.status !== 'issued' || note.debitNoteId || note.refund?.status !== 'due')
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
 		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
-		const { walletPays, otherPays, walletPaise, restPaise, keptPaise } = await this.walletShare(note);
+		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =
+			await this.walletShare(note);
+		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
 		const totalPaise = walletPaise + restPaise;
+		if (totalPaise === 0 && giftPaise > 0)
+			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, actorId, now);
 		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
 		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
 		if (keptPaise > 0 && totalPaise === 0)
@@ -1378,7 +1478,7 @@ export class ReturnsService {
 				}),
 				note.version,
 			);
-		if (restPaise === 0 && write.how !== 'wallet')
+		if (restPaise === 0 && walletPaise > 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
 		// Owner, 7 Dec 2026: the rupee share goes to the wallet only when the buyer asked, recorded with their words; then
 		// all of the note goes there (the PayPal share always does).
@@ -1508,8 +1608,10 @@ export class ReturnsService {
 						actorId,
 					)
 				: null;
+			const giftCard =
+				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
 			const order = await this.order(note.orderId);
-			await this.account(order, note, 'refund', totalPaise / 100, actorId, at, context);
+			await this.account(order, note, 'refund', (totalPaise + giftPaise) / 100, actorId, at, context);
 			if (customerId && this.wallet)
 				await this.wallet.move(
 					{
@@ -1547,6 +1649,7 @@ export class ReturnsService {
 						// W24: the part set off (or kept for a set-off payment's share) stays on the record.
 						...(setOffINR ? { setOffINR } : {}),
 						buyerAsked,
+						...(giftCard ? { giftCard } : {}),
 					},
 				}),
 				note.version,
@@ -1567,6 +1670,50 @@ export class ReturnsService {
 					{ how: buyerAsked.how, words: buyerAsked.words },
 					context,
 				);
+			return next;
+		});
+	}
+
+	/** An order paid wholly by gift card: all of the note comes back to the gift card balance as new lots. */
+	private async refundToGiftCardsOnly(
+		note: CreditNote,
+		pays: readonly OrderPayment[],
+		giftPaise: number,
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
+			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						...note.refund,
+						status: 'paid',
+						paidAt: at,
+						paidBy: actorId,
+						method: 'gift_card',
+						reference: giftCard.reference,
+						voucherId: giftCard.voucherId,
+						// Gift card money on the note means a gift card payment behind it: the first is named.
+						paymentId: (pays[0] as OrderPayment).id,
+						currency: 'INR',
+						amount: giftPaise / 100,
+						wallet: null,
+						buyerAsked: null,
+						giftCard,
+					},
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+			}
+			await this.log(actorId, 'creditNote.refund', 'creditNote', note.id, { how: 'gift_card' }, context);
 			return next;
 		});
 	}

@@ -19,6 +19,9 @@ import {
 	billTotals,
 	defaultStockLocation,
 	foreignReceiptPosting,
+	giftCardLapsePosting,
+	giftCardSalePosting,
+	giftCardSaleUndonePosting,
 	inputTaxReversalPosting,
 	istDay,
 	purchaseEntryPosting,
@@ -40,6 +43,7 @@ import {
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
 	type DebitNoteRepository,
+	type GiftCardRepository,
 	type RefundVoucherRepository,
 	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
@@ -52,6 +56,7 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	DEBIT_NOTE_REPOSITORY,
+	GIFT_CARD_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
@@ -109,6 +114,10 @@ export class BooksPostingService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
+		/** Brief "Gift cards" (7 Dec 2026): a card sold on an order takes its money out of the order's advance. */
+		@Optional()
+		@Inject(GIFT_CARD_REPOSITORY)
+		private readonly giftCards: Pick<GiftCardRepository, 'cardsForOrder'> | null = null,
 	) {}
 
 	/**
@@ -474,6 +483,74 @@ export class BooksPostingService {
 		});
 	}
 
+	/**
+	 * Brief "Gift cards" (7 Dec 2026): a card sold on an order. Its money moves from the order's customer advance (where
+	 * the receipt put it) to Gift cards outstanding, with no GST: a voucher is not a supply until it is used. Nothing before
+	 * the books are set up.
+	 */
+	async giftCardSold(
+		card: { id: string; last4: string; amountINR: number; orderNumber: string },
+		locationId: string | null,
+		outstanding: LedgerRef,
+		context: TransactionContext,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			giftCardSalePosting(card.amountINR, outstanding),
+			{
+				date: istDay(new Date()),
+				narration: `Gift card ••••${card.last4} sold on order ${card.orderNumber}`,
+				source: { type: 'giftCard', id: card.id, number: card.last4 },
+				key: `giftCardSale:${card.id}`,
+			},
+			await this.placeOf(locationId),
+			context,
+			null,
+		);
+	}
+
+	/** A sold card given back to its buyer within 7 days: the sale undone, the money back to the order's advance. */
+	async giftCardSaleUndone(
+		card: { id: string; last4: string; amountINR: number; orderNumber: string },
+		locationId: string | null,
+		outstanding: LedgerRef,
+		context: TransactionContext,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			giftCardSaleUndonePosting(card.amountINR, outstanding),
+			{
+				date: istDay(new Date()),
+				narration: `Gift card ••••${card.last4} refunded to its buyer, order ${card.orderNumber}`,
+				source: { type: 'giftCard', id: card.id, number: card.last4 },
+				key: `giftCardSale:${card.id}:undone`,
+			},
+			await this.placeOf(locationId),
+			context,
+			null,
+		);
+	}
+
+	/** The unused lots whose last day was `day`: Gift cards outstanding to Gift cards lapsed, one journal for the day. */
+	async giftCardsLapsed(day: string, paise: number, outstanding: LedgerRef, context: TransactionContext) {
+		if (!(await this.templates.booksSetUp())) return null;
+		const lapsed = {
+			id: await this.ledger.ensureRoleLedger('gift_cards_lapsed', 'Gift cards lapsed', 'indirect_incomes', null),
+		};
+		return this.post(
+			giftCardLapsePosting(paise, outstanding, lapsed),
+			{
+				date: day,
+				narration: `Gift cards lapsed on ${day}`,
+				source: { type: 'giftCardLapse', id: day, number: day },
+				key: `giftCardLapse:${day}`,
+			},
+			await this.stockLocation(),
+			context,
+			null,
+		);
+	}
+
 	/** A received payment voided or failed afterwards: its posting reversed on that day. */
 	async paymentUndone(payment: OrderPayment, day: string, context: TransactionContext, by: string | null) {
 		if (!(await this.templates.booksSetUp())) return null;
@@ -549,12 +626,13 @@ export class BooksPostingService {
 	private async advanceBalancePaise(orderId: string): Promise<number> {
 		const advances = await this.advancesLedger();
 		if (!advances) return 0;
-		const [payments, invoices, refunds, disputes, debitNotes] = await Promise.all([
+		const [payments, invoices, refunds, disputes, debitNotes, cards] = await Promise.all([
 			this.payments.listByOrder(orderId),
 			this.invoices.listForOrder(orderId),
 			this.refunds.listForOrder(orderId),
 			this.disputes?.listForOrder(orderId) ?? [],
 			this.debitNotes?.listForOrder(orderId) ?? [],
+			this.giftCards?.cardsForOrder(orderId) ?? [],
 		]);
 		const keys = [
 			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
@@ -566,6 +644,8 @@ export class BooksPostingService {
 			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
 			// An extra charge's debit note takes the advance as an invoice does (orders Q1 case B, 30 Nov).
 			...debitNotes.map((d) => `debitNote:${d.id}`),
+			// A gift card sold on the order moves its money to Gift cards outstanding, and back if its buyer has it refunded.
+			...cards.flatMap((card) => [`giftCardSale:${card.id}`, `giftCardSale:${card.id}:undone`]),
 		];
 		const vouchers = await Promise.all(keys.map((key) => this.ledger.voucherByKey(key)));
 		return vouchers

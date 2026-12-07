@@ -9,7 +9,10 @@ import {
 	UnauthorizedException,
 } from '@nestjs/common';
 import type {
+	CartGiftCard,
+	CheckoutGiftCards,
 	CartView,
+	CartViewLine,
 	CheckoutAddressChoice,
 	CheckoutHandoff,
 	CheckoutPlace,
@@ -17,7 +20,9 @@ import type {
 	CheckoutRequest,
 	Customer,
 	Order,
+	OrderGiftCard,
 	OrderLine,
+	OrderPayment,
 	PayBlockedReason,
 	ShippingCartTryResult,
 } from '@saha-textile/contracts';
@@ -46,6 +51,7 @@ import {
 	type ShippingRuleRepository,
 	type TransactionManagerPort,
 	walletTake,
+	spreadDiscount,
 } from '@saha-textile/core-domain';
 
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
@@ -72,6 +78,8 @@ import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
+import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
+import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
 import { ShopPaymentsService } from './shop-payments.service';
 
 const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -91,6 +99,12 @@ interface Built {
 	couponByLine: Map<string, number>;
 	/** Personal or Business (OD7): what the invoice bills. */
 	business: BusinessBuyerDetails;
+	/** The goods in the bag (gift cards left out): what ships, is invoiced and takes coupons. */
+	goods: CartViewLine[];
+	/** Gift cards in the bag (brief "Gift cards", 7 Dec 2026): never shipped or invoiced, counted in the total. */
+	cards: CartViewLine[];
+	/** What the gift card balance takes, lot by lot. */
+	giftPlan: GiftCardPlan;
 }
 
 /**
@@ -133,6 +147,13 @@ export class ShopCheckoutService {
 		@Optional()
 		@Inject(PaymentRoutingService)
 		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		/** Gift cards (7 Dec 2026): the gift card balance spent first, and gift cards bought; last, like the above. */
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'plan' | 'take'> | null = null,
+		@Optional()
+		@Inject(GiftCardCatalogueService)
+		private readonly giftCardCatalogue: Pick<GiftCardCatalogueService, 'orderCard'> | null = null,
 	) {}
 
 	async quote(
@@ -171,11 +192,11 @@ export class ShopCheckoutService {
 		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
 	}
 
-	/** Whether the wallet's share already pays the whole order. */
+	/** Whether the wallet's and the gift card balance's shares already pay the whole order. */
 	private async walletCovers(order: Order): Promise<boolean> {
 		if (!this.walletPayments) return false;
 		const paid = (await this.walletPayments.listByOrder(order.id))
-			.filter((p) => p.method === 'wallet' && p.state === 'received')
+			.filter((p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received')
 			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
 		return paid > 0 && paid >= Math.round(order.totalINR * 100);
 	}
@@ -223,10 +244,13 @@ export class ShopCheckoutService {
 		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded. The
 		// refusal is the page's own (path `request`): its rate popup explains it, so the shop's error toast stays out.
 		const walletTakes = quote.wallet?.takes ?? 0;
+		const giftCardTakes = quote.giftCards?.takes ?? 0;
 		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
 		if (
 			input.expected &&
-			(moved(input.expected.total, quote.totals.total) || moved(input.expected.walletTakes, walletTakes))
+			(moved(input.expected.total, quote.totals.total) ||
+				moved(input.expected.walletTakes, walletTakes) ||
+				moved(input.expected.giftCardTakes ?? 0, giftCardTakes))
 		)
 			throw new ConflictException(
 				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'request', {
@@ -250,22 +274,57 @@ export class ShopCheckoutService {
 		}
 		const at = now.toISOString();
 		const actor = { id: built.customer.id, name: built.customer.displayName ?? built.billing.fullName };
+		// Promotional gift card money is a discount on the goods (brief "In the books"): spread over the lines as their
+		// coupon share, so the invoice shows it line by line.
+		const promo = spreadDiscount(
+			built.goods.map((line) => ({
+				lineId: line.id,
+				netPaise: Math.round((line.lineTotalINR - (built.couponByLine.get(line.id) ?? 0)) * 100),
+			})),
+			built.giftPlan.promoPaise,
+		);
+		for (const [lineId, paise] of promo)
+			built.couponByLine.set(lineId, round2((built.couponByLine.get(lineId) ?? 0) + paise / 100));
+		const promoINR = built.giftPlan.promoPaise / 100;
 		const lines = this.orderLines(built, at);
+		const giftCards: OrderGiftCard[] = [];
+		for (const line of built.cards) {
+			const card = line.giftCard as CartGiftCard;
+			giftCards.push(
+				await (this.giftCardCatalogue as GiftCardCatalogueService).orderCard(line.id, {
+					designId: card.designId,
+					amount: card.amount,
+					currency: card.currency,
+					delivery: card.delivery,
+					recipientName: card.recipientName,
+					recipientContact: card.recipientContact,
+					message: card.message,
+					fromName: card.fromName,
+					sendAt: card.sendAt,
+				}),
+			);
+		}
 		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
 		// Pay is off for an empty cart, the one checkout without a shipping quote, so the quote is here.
 		const shipped = built.shipping as ShippingCartTryResult;
 		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
 		const money = {
 			lineTotalsINR: lines.map((line) => line.lineTotalINR),
-			couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0)),
+			couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0) + promoINR),
 			shippingINR: quote.shipping.chargeINR,
+			giftCardsINR: round2(giftCards.reduce((sum, card) => sum + card.amountINR, 0)),
 		};
+		const convertINR = (amountINR: number) =>
+			quote.currency === 'INR'
+				? round2(amountINR)
+				: round2(amountINR * built.conversion.rateFromINR * (1 + built.conversion.markupPercent / 100));
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: built.customer.id,
 			currency: quote.currency,
 			locale,
 			lines,
-			subtotalINR: round2(built.view.lines.reduce((sum, line) => sum + line.lineTotalINR, 0)),
+			...(giftCards.length ? { giftCards } : {}),
+			subtotalINR: round2(built.goods.reduce((sum, line) => sum + line.lineTotalINR, 0)),
 			subtotalPaid: quote.totals.goods,
 			shipping: {
 				value: quote.shipping.charge,
@@ -287,8 +346,8 @@ export class ShopCheckoutService {
 				})),
 			},
 			promotionsApplied: [],
-			totalINR: quote.totals.totalINR,
-			totalPaid: quote.totals.total,
+			totalINR: round2(quote.totals.totalINR - promoINR),
+			totalPaid: round2(quote.totals.total - convertINR(promoINR)),
 			gateway: quote.currency === 'INR' ? 'ccavenue' : 'paypal',
 			status: 'awaiting_payment',
 			statusTimeline: [{ status: 'awaiting_payment', at }],
@@ -352,13 +411,32 @@ export class ShopCheckoutService {
 					order.shipsFromLocationId = await this.stock.route(order);
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
 					const created = await this.orders.create(order, key, context, metaOf(order));
-					// The wallet's share is paid with the order, in the same step (a tender, never a discount), and the
-					// order's money reads it at once: lists, payment links and Pay all see what is still due.
-					if (!quote.wallet || quote.wallet.takesINR <= 0) return created;
-					const share = await this.payments.spendWallet(created, quote.wallet, context, now);
-					const balance = orderBalance({ ...money, payments: [share] });
+					// The gift card balance first (soonest expiry first), then the wallet: each paid with the order, in the
+					// same step (tenders, never discounts; promotional money is the discount above), so the order's money
+					// reads them at once: lists, payment links and Pay all see what is still due.
+					const tenders: OrderPayment[] = [];
+					let discounts: Order['giftCardDiscounts'] = [];
+					// Draws are planned only by the gift card service, so it is here whenever there are any.
+					if (built.giftPlan.draws.length) {
+						const soldINR = round2((quote.giftCards as CheckoutGiftCards).takesINR - promoINR);
+						const taken = await (this.giftCards as Pick<GiftCardsService, 'take'>).take(
+							created,
+							built.giftPlan.draws,
+							{ soldTakes: convertINR(soldINR) },
+							context,
+							now,
+						);
+						if (taken.payment) tenders.push(taken.payment);
+						discounts = taken.discounts;
+					}
+					if (quote.wallet && quote.wallet.takesINR > 0)
+						tenders.push(await this.payments.spendWallet(created, quote.wallet, context, now));
+					// Promotional money alone is no payment, but the order keeps its draws to give back if never paid.
+					if (!tenders.length && !discounts.length) return created;
+					const balance = orderBalance({ ...money, payments: tenders });
 					const withShare: Order = {
 						...created,
+						...(discounts.length ? { giftCardDiscounts: discounts } : {}),
 						balance,
 						paymentStatus: derivePaymentStatus({
 							balance,
@@ -386,7 +464,7 @@ export class ShopCheckoutService {
 		const { rateFromINR, markupPercent } = built.conversion;
 		const convert = (amountINR: number) =>
 			built.quote.currency === 'INR' ? amountINR : round2(amountINR * rateFromINR * (1 + markupPercent / 100));
-		return built.view.lines.flatMap((line, index) => {
+		return built.goods.flatMap((line, index) => {
 			const fact = built.facts[index]?.facts;
 			const own: OrderLine = {
 				lineId: line.id,
@@ -473,6 +551,9 @@ export class ShopCheckoutService {
 			);
 		}
 
+		// Gift cards in the bag (7 Dec 2026) never ship, take coupons or go on a tax invoice: the goods do.
+		const goods = view.lines.filter((line) => !line.giftCard);
+		const cards = view.lines.filter((line) => !!line.giftCard);
 		let payBlocked: PayBlockedReason | null = view.lines.length ? null : 'cartEmpty';
 		if (!payBlocked && view.lines.some((line) => line.problem && line.problem !== 'limited'))
 			payBlocked = 'lineProblem';
@@ -518,8 +599,8 @@ export class ShopCheckoutService {
 
 		// Shipping from the live rule sets; a length of fabric is one unit. A set is weighed by its pieces, extras and
 		// free items, and a product with free items by itself and them (bundle builder brief: "the pieces added up").
-		const parcel = parcelUnits(view.lines);
-		const shippingResult = view.lines.length
+		const parcel = parcelUnits(goods);
+		const shippingResult = goods.length
 			? await this.shipping.tryCart({
 					lines: parcel.map(({ productId, variationId, quantity }) => ({ productId, variationId, quantity })),
 					delivery: {
@@ -556,13 +637,13 @@ export class ShopCheckoutService {
 				: round2(amountINR * conversion.rateFromINR * (1 + conversion.markupPercent / 100));
 
 		// Coupons (OD4): sale pieces left out unless the coupon includes them; never delivery.
-		const facts = view.lines.length
+		const facts = goods.length
 			? await this.zones.factsFor(
-					view.lines.map((line) => ({ productId: line.productId, variantId: line.variationId, quantity: 1 })),
+					goods.map((line) => ({ productId: line.productId, variantId: line.variationId, quantity: 1 })),
 					now,
 				)
 			: [];
-		const couponLines = view.lines.map((line, index) => ({
+		const couponLines = goods.map((line, index) => ({
 			lineId: line.id,
 			productId: line.productId,
 			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
@@ -598,7 +679,8 @@ export class ShopCheckoutService {
 			for (const row of applied.lines)
 				couponByLine.set(row.lineId, round2((couponByLine.get(row.lineId) ?? 0) + row.amountINR));
 		}
-		const goodsINR = round2(view.lines.reduce((sum, line) => sum + line.lineTotalINR, 0));
+		const goodsINR = round2(goods.reduce((sum, line) => sum + line.lineTotalINR, 0));
+		const cardsINR = round2(cards.reduce((sum, line) => sum + line.lineTotalINR, 0));
 		const couponINR = round2(run.applied.reduce((sum, row) => sum + row.amountINR, 0));
 		// The engine gives every applied coupon its delivery share (0 unless it is free delivery).
 		const shippingINR = round2(
@@ -607,7 +689,7 @@ export class ShopCheckoutService {
 				(shippingResult?.amountINR ?? 0) - run.applied.reduce((sum, row) => sum + row.deliveryAmountINR, 0),
 			),
 		);
-		const totalINR = round2(goodsINR - couponINR + shippingINR);
+		const totalINR = round2(goodsINR - couponINR + shippingINR + cardsINR);
 
 		const notes: CheckoutQuote['notes'] = [];
 		if (settings.warnIndiaBillingForeignCurrency && warnIndiaBillingForeignCurrency(billingCountry, code)) {
@@ -637,36 +719,68 @@ export class ShopCheckoutService {
 					this.wallet.holds(customer.id),
 				])
 			: [0, 0, []];
-		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
-		if (gatewayMissing && !(takesINR > 0 && takesINR >= totalINR)) payBlocked ??= 'noGateway';
+		// The gift card balance goes first, soonest expiry first; never with a gift card in the bag (owner, 7 Dec 2026).
+		const inrPerUnit =
+			code === 'INR' ? null : round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100)));
+		const giftPlan: GiftCardPlan = this.giftCards
+			? await this.giftCards.plan(
+					customer.id,
+					{
+						duePaise: Math.round(totalINR * 100),
+						goodsPaise: Math.round((goodsINR - couponINR) * 100),
+						giftCardInBag: cards.length > 0,
+						use: input.useGiftCards ?? false,
+						inrPerUnit,
+					},
+					convert,
+					now,
+				)
+			: { view: null, draws: [], promoPaise: 0 };
+		const giftINR = giftPlan.view?.takesINR ?? 0;
+		const takesINR = input.useWallet ? walletTake(balanceINR, round2(totalINR - giftINR)) : 0;
+		const tendersINR = round2(giftINR + takesINR);
+		if (gatewayMissing && !(tendersINR > 0 && tendersINR >= totalINR)) payBlocked ??= 'noGateway';
 		const wallet: CheckoutQuote['wallet'] =
 			wholeINR > 0
 				? {
 						balanceINR,
 						takesINR,
 						takes: convert(takesINR),
-						inrPerUnit:
-							code === 'INR'
-								? null
-								: round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100))),
-						toPay: round2(convert(totalINR) - convert(takesINR)),
+						inrPerUnit,
+						toPay: round2(convert(totalINR) - convert(giftINR) - convert(takesINR)),
 						heldINR: round2(Math.max(0, wholeINR - balanceINR)),
 						holds,
 					}
 				: null;
 
+		// A gift card bought in the shop's currency costs exactly what was typed (its rupees were chosen to convert back).
+		const cardPrice = (line: CartViewLine) =>
+			line.giftCard?.currency === code ? line.giftCard.amount : convert(line.lineTotalINR);
 		const quote: CheckoutQuote = {
 			wallet,
+			giftCards: giftPlan.view,
 			currency: code,
-			lines: view.lines.map((line, index) => ({
-				lineId: line.id,
-				title: line.title,
-				quantity: line.quantity,
-				unitPrice: convert(line.unitPriceINR),
-				lineTotal: convert(line.lineTotalINR),
-				couponAmount: convert(couponByLine.get(line.id) ?? 0),
-				cannotShipReason: cannotShip.get(index) ?? null,
-			})),
+			lines: [
+				...goods.map((line, index) => ({
+					lineId: line.id,
+					title: line.title,
+					quantity: line.quantity,
+					unitPrice: convert(line.unitPriceINR),
+					lineTotal: convert(line.lineTotalINR),
+					couponAmount: convert(couponByLine.get(line.id) ?? 0),
+					cannotShipReason: cannotShip.get(index) ?? null,
+				})),
+				...cards.map((line) => ({
+					lineId: line.id,
+					title: line.title,
+					quantity: 1,
+					unitPrice: cardPrice(line),
+					lineTotal: cardPrice(line),
+					couponAmount: 0,
+					cannotShipReason: null,
+					giftCard: line.giftCard,
+				})),
+			],
 			shipping: {
 				charge: convert(shippingINR),
 				chargeINR: shippingINR,
@@ -704,6 +818,9 @@ export class ShopCheckoutService {
 			conversion: { rateFromINR: conversion.rateFromINR, markupPercent: conversion.markupPercent },
 			couponByLine,
 			business: business.details,
+			goods,
+			cards,
+			giftPlan,
 		};
 	}
 

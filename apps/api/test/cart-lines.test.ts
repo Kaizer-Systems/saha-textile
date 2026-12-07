@@ -70,7 +70,14 @@ const harness = () => {
 	const catalog = {
 		cartRead: vi.fn(async (): Promise<unknown> => ({ slug: 'silk', title: 'Silk', page: page() })),
 	};
-	return { carts, catalog, ownership, service: new CartLinesService(carts as never, ownership, catalog as never) };
+	const giftCards = { price: vi.fn() };
+	return {
+		carts,
+		catalog,
+		ownership,
+		giftCards,
+		service: new CartLinesService(carts as never, ownership, catalog as never, giftCards as never),
+	};
 };
 
 const owned = (lines: CartLine[] = [stored()]): Cart => ({

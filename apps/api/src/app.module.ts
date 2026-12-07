@@ -36,6 +36,7 @@ import { StoreLocationsModule } from './stores/store-locations.module';
 import { CommunicationsModule } from './communications/communications.module';
 import { LanguagesModule } from './languages/languages.module';
 import { WalletModule } from './wallet/wallet.module';
+import { GiftCardsModule } from './gift-cards/gift-cards.module';
 import { DeliveryBillsModule } from './delivery-bills/delivery-bills.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { WishlistModule } from './wishlist/wishlist.module';
@@ -130,6 +131,7 @@ export class AppModule {
 				DocumentsModule,
 				WishlistModule,
 				WalletModule,
+				GiftCardsModule,
 				DisputesModule,
 				DeliveryBillsModule,
 				LanguagesModule,

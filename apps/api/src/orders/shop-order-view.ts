@@ -134,23 +134,32 @@ function extraDeliveryOf(
 export type OpenPayRequest = NonNullable<ShopOrderView['payRequest']> & { amountINR?: number };
 
 /** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
+/** What the gift card balance paid on an order and what refunds gave back to it (brief "Gift cards", 7 Dec 2026). */
+export interface OrderGiftCardMoney {
+	paid: { amountINR: number; last4s: string[] }[];
+	back: { amountINR: number; until: string }[];
+}
+
 export function shopOrderView(
 	order: Order,
 	shipments: readonly Shipment[] = [],
 	payRequest: OpenPayRequest | null = null,
+	giftCardMoney: OrderGiftCardMoney = { paid: [], back: [] },
 ): ShopOrderView {
 	const progress = shipmentProgress(order.lines, shipments);
 	const delivery = order.addresses?.delivery ?? null;
 	const phone = delivery?.mobile ? `+${delivery.mobile.countryCallingCode} ${delivery.mobile.number}` : null;
 	const goods = round2(order.lines.reduce((sum, row) => sum + row.lineTotalPaid, 0));
 	const shipping = order.shipping?.value ?? 0;
+	// Gift cards bought on the order: in its total, never goods (in the currency paid, as bought).
+	const cards = round2((order.giftCards ?? []).reduce((sum, card) => sum + card.amount, 0));
 	const money = inCurrencyPaid(order);
 	return {
 		...shopOrderSummary(order, shipments),
 		lines: order.lines.map((row) => line(order, row)),
 		goods,
 		// Coupons are kept in rupees; in the currency paid they are what the goods and delivery came to less the total.
-		coupon: round2(Math.max(0, goods + shipping - order.totalPaid)),
+		coupon: round2(Math.max(0, goods + shipping + cards - order.totalPaid)),
 		shipping,
 		steps: order.statusTimeline.map((event) => ({ status: event.status, at: event.at })),
 		delivery: delivery
@@ -188,5 +197,19 @@ export function shopOrderView(
 		payRequest: payRequest
 			? { url: payRequest.url, amount: payRequest.amount, currency: payRequest.currency }
 			: null,
+		...(order.giftCards?.length
+			? {
+					giftCards: order.giftCards.map((card) => ({
+						designName: card.designName[order.locale ?? 'en'] || card.designName['en'] || '',
+						amount: card.amount,
+						recipientName: card.recipientName,
+						delivery: card.delivery,
+						sendAt: card.sendAt,
+						refunded: !!card.refundedAt,
+					})),
+				}
+			: {}),
+		...(giftCardMoney.paid.length ? { giftCardPaid: giftCardMoney.paid } : {}),
+		...(giftCardMoney.back.length ? { giftCardBack: giftCardMoney.back } : {}),
 	};
 }

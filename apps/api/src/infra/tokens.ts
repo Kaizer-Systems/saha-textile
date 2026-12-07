@@ -145,6 +145,9 @@ export const DEBIT_NOTE_REPOSITORY = Symbol('DebitNoteRepository');
 export const REFUND_VOUCHER_REPOSITORY = Symbol('RefundVoucherRepository');
 /** The customer wallet (owner, 29 Nov 2026). */
 export const WALLET_REPOSITORY = Symbol('WalletRepository');
+/** Gift cards, their lots and statement; the gift card product's occasions, designs and settings (7 Dec 2026). */
+export const GIFT_CARD_REPOSITORY = Symbol('GiftCardRepository');
+export const GIFT_CARD_DESIGN_REPOSITORY = Symbol('GiftCardDesignRepository');
 /** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
 export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
 /** Payment disputes and chargebacks (30 Nov 2026). */

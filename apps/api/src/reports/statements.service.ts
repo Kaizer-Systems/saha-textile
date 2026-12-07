@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	gstStateName,
 	panFromGstin,
@@ -32,11 +32,18 @@ import {
 	type ReportColumn,
 	type ShopDetailsRepository,
 	type YearCloseRepository,
+	type GiftCardRepository,
+	giftCardsStatementCheck,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { COMPANY_REPOSITORY, SHOP_DETAILS_REPOSITORY, YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
+import {
+	COMPANY_REPOSITORY,
+	GIFT_CARD_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+	YEAR_CLOSE_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
@@ -112,6 +119,10 @@ export class StatementsService {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile' | 'listRegistrations'>,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
+		/** Gift cards (7 Dec 2026): the open lots a balance sheet checks Gift cards outstanding against. */
+		@Optional()
+		@Inject(GIFT_CARD_REPOSITORY)
+		private readonly giftCards: Pick<GiftCardRepository, 'outstandingPaiseBefore'> | null = null,
 	) {}
 
 	/**
@@ -279,6 +290,15 @@ export class StatementsService {
 		const location = query.locationId
 			? ((await this.locations.list(principal)).find((l) => l.id === query.locationId) ?? null)
 			: null;
+		// Brief "In the books": the whole business's balance sheet says whether the open gift card lots on its day agree
+		// with Gift cards outstanding (promotional cards are no money owed and stay out).
+		if (sheet && !location && this.giftCards) {
+			const lots = await this.giftCards.outstandingPaiseBefore(
+				new Date(Date.parse(`${to}T00:00:00+05:30`) + 86_400_000).toISOString(),
+			);
+			const check = giftCardsStatementCheck(rows, chart, lots);
+			if (check) view.checks.push(check);
+		}
 		return {
 			asAt: to,
 			lastAsAt: compare?.to ?? null,

@@ -10,6 +10,8 @@ import {
 	type CartViewLine,
 	type CatalogPageBundleItem,
 	type CatalogProductPage,
+	GIFT_CARD_PRODUCT_ID,
+	type GiftCardChoice,
 	type UpdateCartLineRequest,
 } from '@saha-textile/contracts';
 import {
@@ -22,6 +24,8 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
+import { catalogLocale } from '../catalog/catalog-locale';
+import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { CART_REPOSITORY } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
 
@@ -49,6 +53,8 @@ export class CartLinesService {
 		@Inject(CART_REPOSITORY) private readonly carts: CartRepository,
 		private readonly ownership: CartService,
 		private readonly catalog: CatalogPublicService,
+		/** Gift cards (brief "Gift cards", 7 Dec 2026): a card in the bag is priced by its own rules, not the catalogue. */
+		private readonly giftCards: GiftCardCatalogueService,
 	) {}
 
 	async current(owner: CartOwner): Promise<CartView> {
@@ -56,6 +62,7 @@ export class CartLinesService {
 	}
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
+		if (input.productId === GIFT_CARD_PRODUCT_ID || input.giftCard) return this.addGiftCard(input, owner);
 		const { cart, guestTokenRaw } = await this.findOrStart(owner);
 		const line: CartLine = {
 			id: `line_${randomUUID()}`,
@@ -77,11 +84,51 @@ export class CartLinesService {
 		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
 	}
 
+	/**
+	 * A gift card: its own line every time (each card goes to its own person), one card a line, checked and priced by the
+	 * gift card rules (on sale, a live design, hundreds within the range) before it is kept.
+	 */
+	private async addGiftCard(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
+		const choice = input.giftCard;
+		if (
+			input.productId !== GIFT_CARD_PRODUCT_ID ||
+			!choice ||
+			choice.designId !== input.variationId ||
+			input.quantity !== 1
+		)
+			throw new BadRequestException({
+				issues: [
+					{ path: 'giftCard', message: 'That gift card is not complete', code: 'gift_card_line_invalid' },
+				],
+			});
+		await this.giftCards.price(choice, catalogLocale());
+		const { cart, guestTokenRaw } = await this.findOrStart(owner);
+		cart.lines.push({
+			id: `line_${randomUUID()}`,
+			productId: GIFT_CARD_PRODUCT_ID,
+			variationId: choice.designId,
+			quantity: 1,
+			addons: [],
+			bundle: null,
+			free: [],
+			giftCard: choice,
+		});
+		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+	}
+
 	/** Sets a line's quantity, and its choices when an edit sends them. Equal lines become one. */
 	async update(lineId: string, input: UpdateCartLineRequest, owner: CartOwner): Promise<CartView> {
 		const cart = await this.find(owner);
 		const line = cart?.lines.find((row) => row.id === lineId);
 		if (!cart || !line) throw new NotFoundException('Cart not found');
+		// A gift card line holds one card; it is changed by removing it and choosing again.
+		if (line.giftCard) {
+			if (input.quantity !== 1)
+				throw new BadRequestException({
+					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
+				});
+			return this.view(cart);
+		}
 		const next: CartLine = {
 			...line,
 			quantity: input.quantity,
@@ -156,7 +203,42 @@ export class CartLinesService {
 		});
 	}
 
+	/** A gift card line: its design and amount, the rupees it holds; unavailable once its design or the sale stops. */
+	private async giftCardView(line: CartLine, choice: GiftCardChoice): Promise<CartViewLine> {
+		const priced = await this.giftCards.price(choice, catalogLocale()).catch(() => null);
+		const amountINR = priced?.amountINR ?? 0;
+		return {
+			id: line.id,
+			productId: line.productId,
+			slug: 'gift-cards',
+			title: 'Gift card',
+			image: null,
+			sku: 'GIFT-CARD',
+			variationId: line.variationId,
+			variantLabel: priced?.view.designName ?? null,
+			quantity: 1,
+			soldBy: 'piece',
+			shortestCutTenths: null,
+			available: null,
+			basePriceINR: amountINR,
+			unitPriceINR: amountINR,
+			mrpINR: null,
+			lineTotalINR: amountINR,
+			options: [],
+			measurements: [],
+			addons: [],
+			problem: priced ? null : 'unavailable',
+			bundle: null,
+			free: [],
+			children: [],
+			setHeading: null,
+			setOnSale: false,
+			giftCard: priced?.view ?? null,
+		};
+	}
+
 	private async lineView(line: CartLine): Promise<CartViewLine> {
+		if (line.giftCard) return this.giftCardView(line, line.giftCard);
 		const read = await this.catalog.cartRead(line.productId);
 		const page = read?.page;
 		const priced = page ? priceCartLine(page, line) : null;

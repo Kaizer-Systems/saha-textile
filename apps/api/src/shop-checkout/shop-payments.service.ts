@@ -48,6 +48,7 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
 import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
@@ -161,6 +162,10 @@ export class ShopPaymentsService {
 		@Optional()
 		@Inject(PaymentDisputesService)
 		private readonly disputes: Pick<PaymentDisputesService, 'draft'> | null = null,
+		// Gift cards (7 Dec 2026): issued once their order is paid; an order never paid gives its gift card money back.
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'issueForOrder' | 'returnSpend'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ the customer's wallet */
@@ -242,10 +247,10 @@ export class ShopPaymentsService {
 		return after;
 	}
 
-	/** What the gateway still has to take: the order less the wallet's share (in rupees and in its currency). */
+	/** What the gateway still has to take: the order less the wallet's and gift cards' shares (in rupees and its currency). */
 	private async stillDue(order: Order): Promise<{ inr: number; amount: number }> {
 		const wallet = (await this.payments.listByOrder(order.id)).filter(
-			(p) => p.method === 'wallet' && p.state === 'received',
+			(p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received',
 		);
 		const inr = wallet.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
 		const own = wallet.reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
@@ -544,7 +549,9 @@ export class ShopPaymentsService {
 			// Its wallet share already went back to the wallet: the order can't be paid again as it was, so this money
 			// goes back too (reopening would leave the order short of the share and cancel it again).
 			const shareBack = (await this.payments.listByOrder(order.id)).some(
-				(p) => p.method === 'wallet' && p.state === 'refunded',
+				(p) =>
+					(p.method === 'wallet' && p.state === 'refunded') ||
+					(p.method === 'giftCard' && p.state === 'void'),
 			);
 			if (cancelledAsUnpaid(order) && !shareBack)
 				return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
@@ -691,7 +698,10 @@ export class ShopPaymentsService {
 			const cart = await this.carts.findByUserId(customerId);
 			if (cart) {
 				const ordered = new Set(order.lines.map((line) => `${line.productId}:${line.variationId ?? ''}`));
-				const kept = cart.lines.filter((line) => !ordered.has(`${line.productId}:${line.variationId ?? ''}`));
+				const cards = new Set((order.giftCards ?? []).map((card) => card.lineId));
+				const kept = cart.lines.filter(
+					(line) => !ordered.has(`${line.productId}:${line.variationId ?? ''}`) && !cards.has(line.id),
+				);
 				if (kept.length !== cart.lines.length) await this.carts.save({ ...cart, lines: kept });
 			}
 		}
@@ -704,6 +714,11 @@ export class ShopPaymentsService {
 				this.logger.warn(`Coupon ${coupon.code} passed its limit on ${order.orderNumber}`);
 			}
 		}
+		// Its gift cards are issued now (and sent, unless they wait for their day); a failure is left for the round.
+		if (order.giftCards?.length)
+			await this.giftCards?.issueForOrder(order.id).catch((error: unknown) => {
+				this.logger.warn(`Gift cards on ${order.orderNumber} not issued yet: ${reasonOf(error)}`);
+			});
 	}
 
 	/**
@@ -1027,6 +1042,8 @@ export class ShopPaymentsService {
 	 * the caller's transaction (a share is never left spent on a cancelled order).
 	 */
 	private async sharesBack(order: Order, now: Date, context: TransactionContext): Promise<void> {
+		// Its gift card money goes back to the same lots, with their own dates: it was never a sale (7 Dec 2026).
+		await this.giftCards?.returnSpend(order, context, now);
 		const shares = (await this.payments.listByOrder(order.id)).filter(
 			(p) => p.method === 'wallet' && p.state === 'received',
 		);

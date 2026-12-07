@@ -35,8 +35,10 @@ import {
 	refundInPaymentCurrency,
 	refundLeft,
 	refundStatusOf,
+	refundsToGiftCard,
 	refundsToWallet,
 	refundVoucherPosting,
+	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	type RefundVoucherRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
@@ -63,6 +65,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { ReturnsService } from './returns.service';
 import { SetOffService } from './set-off.service';
 
@@ -87,7 +90,9 @@ type Refunding =
 	// Owner, 7 Dec 2026: a rupee payment goes to the wallet only with the buyer's request, kept here; PayPal money has none.
 	| { how: 'wallet'; buyerAsked: BuyerAsked | null }
 	// Wallet brief W24: set off against the business account's unpaid tax invoices.
-	| { how: 'set_off' };
+	| { how: 'set_off' }
+	// Brief "Gift cards" (7 Dec 2026): a gift card payment comes back to the gift card balance as new lots.
+	| { how: 'gift_card' };
 
 /** How a write asked the money back, the buyer's request (if any) stamped with who recorded it and when. */
 function refundingOf(write: Exclude<RefundHowWrite, { how: 'set_off' }>, actor: Actor, now: Date): Refunding {
@@ -131,6 +136,10 @@ export class RefundVouchersService {
 		private readonly requests: Pick<PaymentRequestsService, 'cancelBeyondDue'> | null = null,
 		// Wallet brief W24: a cancel's money set off against the business account's unpaid tax invoices.
 		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
+		// Gift cards (7 Dec 2026): a gift card payment's refund comes back as new lots; last, like the above.
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'refundToCards'> | null = null,
 	) {}
 
 	/**
@@ -138,6 +147,8 @@ export class RefundVouchersService {
 	 * otherwise as asked. The wallet for a rupee payment needs the buyer's request (owner, 7 Dec 2026), else refused.
 	 */
 	private howFor(payment: OrderPayment, asked: Refunding): Refunding {
+		// A gift card payment always comes back to the gift card balance, whatever was asked (7 Dec 2026).
+		if (refundsToGiftCard(payment)) return { how: 'gift_card' };
 		if (refundsToWallet(payment)) return { how: 'wallet', buyerAsked: null };
 		if (asked.how === 'wallet' && !walletRefundAllowed(payment, asked.buyerAsked))
 			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
@@ -468,7 +479,10 @@ export class RefundVouchersService {
 		const reference =
 			how.how === 'bank_transfer'
 				? how.reference
-				: gatewayRefundReference(how.how === 'wallet' ? `W${prefix}` : prefix, payment.id);
+				: gatewayRefundReference(
+						how.how === 'wallet' ? `W${prefix}` : how.how === 'gift_card' ? `G${prefix}` : prefix,
+						payment.id,
+					);
 		const answer =
 			how.how === 'gateway'
 				? await this.askGateway(payment, reference, amount.minor)
@@ -508,6 +522,59 @@ export class RefundVouchersService {
 	}
 
 	/**
+	 * Gift cards decision 3 (a): a bought card's money back to its buyer, within 7 days while nobody has added it. The
+	 * card's amount goes back from the order's payments, through the gateway that took it (PayPal money to the wallet),
+	 * each with its RF voucher; checked first, so nothing moves when a payment can't take it back that way.
+	 */
+	async giftCardRefundPlan(
+		orderId: string,
+		amountINR: number,
+	): Promise<{ order: Order; parts: [OrderPayment, number][] }> {
+		const order = await this.order(orderId);
+		const earlier = await this.vouchers.listForOrder(orderId);
+		let left = Math.round(amountINR * 100);
+		const parts: [OrderPayment, number][] = [];
+		const paid = refundablePayments(await this.payments.listByOrder(orderId)).sort(
+			(a, b) => Number(b.method === 'gateway') - Number(a.method === 'gateway'),
+		);
+		for (const payment of paid) {
+			if (left <= 0) break;
+			const take = Math.min(left, refundLeft(payment, earlier).inrPaise);
+			if (take <= 0) continue;
+			const how = this.howFor(payment, { how: 'gateway' });
+			if (how.how === 'gateway' && (payment.method !== 'gateway' || !payment.gateway?.reference))
+				throw new ConflictException(accountsRefusal('gift_card_refund_needs_gateway'));
+			parts.push([payment, take / 100]);
+			left -= take;
+		}
+		if (left > 0) throw new ConflictException(accountsRefusal('gift_card_refund_more_than_paid'));
+		return { order, parts };
+	}
+
+	/** Pays a planned gift card refund back, payment by payment, each with its voucher. */
+	async giftCardRefund(
+		plan: { order: Order; parts: [OrderPayment, number][] },
+		actor: Actor,
+		now = new Date(),
+	): Promise<RefundVoucher[]> {
+		const made: RefundVoucher[] = [];
+		for (const [payment, amountINR] of plan.parts)
+			made.push(
+				await this.refund(
+					plan.order,
+					payment,
+					this.howFor(payment, { how: 'gateway' }),
+					'gift_card_refunded',
+					actor,
+					now,
+					amountINR,
+					true,
+				),
+			);
+		return made;
+	}
+
+	/**
 	 * The shop's own refunds (OD1): money paid for pieces that sold out first, or paid after the order was cancelled.
 	 * The shop has asked the gateway already; this gives that refund its RF voucher, numbered and posted once the money
 	 * has gone. A payment that has its voucher keeps it; with no location to keep one at, none is made.
@@ -535,7 +602,11 @@ export class RefundVouchersService {
 		const answer = { outcome: refund.outcome === 'unknown' ? null : refund.outcome, refusal: null };
 		// Sold out first, or paid after the shop cancelled it: our side, so PayPal money goes to the wallet in full,
 		// its mark-up too (owner, 30 Nov; CA A2.10).
-		const how: Refunding = refundsToWallet(payment) ? { how: 'wallet', buyerAsked: null } : { how: 'gateway' };
+		const how: Refunding = refundsToGiftCard(payment)
+			? { how: 'gift_card' }
+			: refundsToWallet(payment)
+				? { how: 'wallet', buyerAsked: null }
+				: { how: 'gateway' };
 		const run = (context: TransactionContext) =>
 			this.issue(
 				{
@@ -629,13 +700,32 @@ export class RefundVouchersService {
 	/** Once refunded: the payment reads Refunded and the voucher posts (Customer advance against where it went). */
 	private async settle(
 		voucher: RefundVoucher,
-		payment: OrderPayment,
+		paid: OrderPayment,
 		actorId: string | null,
 		context: TransactionContext,
 		order?: Order,
 	): Promise<RefundVoucher> {
 		if (voucher.status !== 'refunded' && voucher.status !== 'kept') return voucher;
+		let payment = paid;
 		if (voucher.how === 'wallet') await this.toWallet(voucher, order, actorId, context);
+		// A gift card payment: back to the cards it was drawn from, as new lots (dated, once per amount).
+		let giftCardLots: RefundVoucher['giftCardLots'];
+		if (voucher.how === 'gift_card') {
+			const back = await (this.giftCards as Pick<GiftCardsService, 'refundToCards'>).refundToCards(
+				payment,
+				voucher.amountINR,
+				{
+					orderId: voucher.orderId,
+					orderNumber: voucher.orderNumber,
+					document: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
+					by: actorId,
+				},
+				context,
+				new Date(voucher.createdAt),
+			);
+			payment = back.payment;
+			giftCardLots = back.lots;
+		}
 		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
 		// A part refund records what has gone back on the payment, so the order's balance stops counting it and a later
 		// cancel gives back only the rest (review A1, 30 Nov).
@@ -655,12 +745,14 @@ export class RefundVouchersService {
 					voucher.amountINR,
 					voucher.how === 'wallet'
 						? { id: await this.walletLedger(actorId) }
-						: voucher.how === 'set_off'
-							? // W24 (accounts chat): the advance moves onto what the business owes, Cr Sundry debtors.
-								{ role: 'debtors_control' }
-							: voucher.ledgerId
-								? { id: voucher.ledgerId }
-								: { role: 'gateway_clearing' },
+						: voucher.how === 'gift_card'
+							? { id: await this.giftCardsLedger(actorId) }
+							: voucher.how === 'set_off'
+								? // W24 (accounts chat): the advance moves onto what the business owes, Cr Sundry debtors.
+									{ role: 'debtors_control' }
+								: voucher.ledgerId
+									? { id: voucher.ledgerId }
+									: { role: 'gateway_clearing' },
 					voucher.chargeINR,
 					voucher.markupINR > 0
 						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }
@@ -672,7 +764,17 @@ export class RefundVouchersService {
 			context,
 			actorId,
 		);
-		return { ...voucher, voucherId: posted.id };
+		return { ...voucher, voucherId: posted.id, ...(giftCardLots ? { giftCardLots } : {}) };
+	}
+
+	/** Gift cards outstanding; books set up before CH-COMMON v12 get it at first use (no migration). */
+	private giftCardsLedger(by: string | null): Promise<string> {
+		return this.ledger.ensureRoleLedger(
+			'gift_cards_outstanding',
+			GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+			'current_liabilities',
+			by,
+		);
 	}
 
 	/** CA A2.10 (a): "PayPal mark-up refunded", an expense made at first use. */

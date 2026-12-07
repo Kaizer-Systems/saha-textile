@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
 
@@ -990,6 +990,144 @@ describe('Refund now (B5)', () => {
 		return { asked, note: await made.service.issue(draft.id, 0, null, NOW) };
 	};
 
+	/** Brief "Gift cards" (7 Dec 2026): a gift card payment's share comes back to the gift card balance as new lots. */
+	const giftCardsFake = () => {
+		const lot = {
+			cardId: 'gc_1',
+			last4: '7Q4R',
+			paidINR: 3_000,
+			backINR: 0,
+			until: '2027-03-08',
+			why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+		};
+		return {
+			refundPreview: vi.fn((_payment: unknown, amountINR: number) => [{ ...lot, backINR: amountINR }]),
+			refundToCards: vi.fn(async (payment: unknown, amountINR: number) => ({
+				lots: [{ ...lot, backINR: amountINR }],
+				payment: { ...(payment as object), giftCardDraws: [] },
+			})),
+		};
+	};
+	const giftPayment = (amountINR: number, id = 'pm_gc') => ({
+		id,
+		method: 'giftCard',
+		gateway: null,
+		state: 'received',
+		currency: 'INR',
+		amount: amountINR,
+		amountINR,
+		giftCardDraws: [
+			{
+				lotId: 'l',
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				lotKind: 'loaded',
+				amountINR,
+				expiresOn: '2027-01-10',
+				refundedINR: 0,
+			},
+		],
+	});
+	const withGiftCards = (made: ReturnType<typeof setup>, payments: unknown[]) => {
+		const giftCards = giftCardsFake();
+		const saved: unknown[] = [];
+		Object.assign(made.service, {
+			giftCards,
+			payments: { listByOrder: async () => payments, save: async (p: unknown) => (saved.push(p), p) },
+		});
+		return { giftCards, saved };
+	};
+
+	it('splits a refund by how the order was paid, the gift card share back as new lots on its own voucher', async () => {
+		const rupees = {
+			id: 'pm_inr',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'INR',
+			amount: 1_680,
+			amountINR: 1_680,
+		};
+		const paid = [giftPayment(3_000), rupees];
+		const made = setup({ payments: paid as never });
+		const { giftCards, saved } = withGiftCards(made, paid);
+		const { note } = await issuedFrom(made);
+		const total = Math.round(note.totalINR * 100);
+		const giftPaise = Math.round((total * 300_000) / 468_000);
+		const split = await made.service.refundSplit(note.id, NOW);
+		expect(split).toMatchObject({
+			giftCardINR: giftPaise / 100,
+			restINR: (total - giftPaise) / 100,
+			walletINR: 0,
+			paidINR: { giftCard: 3_000, wallet: 0, rest: 1_680 },
+			giftCardLots: [expect.objectContaining({ backINR: giftPaise / 100, until: '2027-03-08' })],
+		});
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(refunded.refund).toMatchObject({
+			method: 'gateway',
+			giftCard: {
+				amountINR: giftPaise / 100,
+				reference: `GCN-${note.number}`,
+				lots: [expect.objectContaining({ until: '2027-03-08' })],
+			},
+		});
+		expect(giftCards.refundToCards).toHaveBeenCalledWith(
+			paid[0],
+			giftPaise / 100,
+			{
+				orderId: 'ord_1',
+				orderNumber: note.orderNumber,
+				document: { type: 'creditNote', id: note.id, number: note.number },
+				by: 'adm_1',
+			},
+			{},
+			NOW,
+		);
+		expect(saved).toHaveLength(1);
+		const giftVoucher = made.posted.find((p) =>
+			p.lines.some((l) => (l.ledger as { id?: string }).id === 'led_wallet' && l.ledger),
+		);
+		expect(giftVoucher?.source.type).toBe('creditNoteRefund');
+		// No gift card service to preview with: the split names no lots.
+		Object.assign(made.service, { giftCards: null });
+		expect((await made.service.refundSplit(note.id, NOW)).giftCardLots).toEqual([]);
+	});
+
+	it('gives all of a note back to the gift card balance when gift cards paid the whole order, two cards spread', async () => {
+		const paid = [giftPayment(2_000, 'pm_a'), giftPayment(2_680, 'pm_b')];
+		const made = setup({ payments: paid as never });
+		const { giftCards } = withGiftCards(made, paid);
+		const { note } = await issuedFrom(made);
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		const total = Math.round(note.totalINR * 100);
+		const first = Math.round((total * 200_000) / 468_000);
+		expect(refunded.refund).toMatchObject({
+			status: 'paid',
+			method: 'gift_card',
+			amount: total / 100,
+			paymentId: 'pm_a',
+		});
+		expect(giftCards.refundToCards.mock.calls.map((call) => call[1])).toEqual([first / 100, (total - first) / 100]);
+		expect(made.returns[0]?.status).toBe('refunded');
+		expect(made.logged.some((row) => row.action === 'creditNote.refund')).toBe(true);
+		// A note with no return behind it (a parcel lost) is refunded all the same.
+		const lost = setup({ payments: paid as never });
+		withGiftCards(lost, paid);
+		const lostNote = (await issuedFrom(lost)).note;
+		lost.notes[0] = { ...(lost.notes[0] as CreditNote), kind: 'lost_in_transit', returnId: null };
+		expect(
+			(await lost.service.refund(lostNote.id, { how: 'wallet', buyerAsked: null }, null, NOW)).refund?.method,
+		).toBe('gift_card');
+		// A return that is no longer on file leaves nothing to mark.
+		const gone = setup({ payments: paid as never });
+		withGiftCards(gone, paid);
+		const goneNote = (await issuedFrom(gone)).note;
+		gone.notes[0] = { ...(gone.notes[0] as CreditNote), returnId: 'ret_gone' };
+		expect((await gone.service.refund(goneNote.id, { how: 'gateway' }, null, NOW)).refund?.method).toBe(
+			'gift_card',
+		);
+	});
+
 	it('records a refund paid by hand from a cash or bank ledger, and the return as refunded', async () => {
 		const made = setup();
 		const { asked, note } = await issuedFrom(made);
@@ -1200,6 +1338,9 @@ describe('Refund now (B5)', () => {
 			markupWhy: 'damaged_on_arrival',
 			paidFrom: [],
 			walletAskable: true,
+			giftCardINR: 0,
+			giftCardLots: [],
+			paidINR: { giftCard: 0, wallet: total / 100, rest: 0 },
 		});
 		const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
 		expect(refunded.refund).toMatchObject({ method: 'wallet', amount: total / 100, markupINR: markup / 100 });
@@ -1535,6 +1676,9 @@ describe('Refund now (B5)', () => {
 			markupWhy: 'damaged_on_arrival',
 			paidFrom: [{ method: 'gateway', gateway: 'ccavenue', reference: 'CCA-1' }],
 			walletAskable: true,
+			giftCardINR: 0,
+			giftCardLots: [],
+			paidINR: { giftCard: 0, wallet: 1_404, rest: 3_276 },
 		});
 		// Owner, 7 Dec 2026: the card's share goes to the wallet too only when the buyer asked.
 		await expect(made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, null, NOW)).rejects.toThrow(

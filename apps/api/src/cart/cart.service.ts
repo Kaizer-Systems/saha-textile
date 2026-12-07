@@ -148,6 +148,8 @@ export class CartService {
 
 /** Two lines with this key are the same choice, so they hold one quantity. */
 export function lineKey(line: CartLine): string {
+	// A gift card is its own line always: each card goes to its own person (brief "Gift cards", 7 Dec 2026).
+	if (line.giftCard) return `giftCard\0${line.id}`;
 	const addons = [...(line.addons ?? [])]
 		.map((addon) => `${addon.code}=${String(addon.value)}`)
 		.sort()

@@ -1,0 +1,132 @@
+---
+title: Financial statements
+description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-07'
+search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
+source_of_truth:
+    - packages/contracts/src/reports.ts
+    - packages/core-domain/src/templates/report-rules.ts
+    - packages/core-domain/src/reports/statement-view.ts
+    - apps/api/src/reports/statements.service.ts
+    - apps/api/src/reports/statement-documents.ts
+    - apps/api/src/reports/statement-files.service.ts
+    - apps/admin/src/app/features/accounts/reports/statement-page.ts
+    - apps/admin/src/app/features/accounts/reports/pl-by-location-page.ts
+---
+
+# Financial statements
+
+Accounts › Reports opens three statements: **Profit and loss account** (`/accounts/reports/statement/profitLoss`),
+**Balance sheet** (`/accounts/reports/statement/balanceSheet`) and **Profit and loss by location**
+(`/accounts/reports/pl-by-location`). They need `accounts.index`. Each reads the report layout installed for the kind
+of business (see [Accounts templates](./accounts-templates.md)); the layout stays data, and the rules below apply to
+any layout.
+
+## The screens
+
+Each page is titled with the statement's name (a company's or an LLP's profit and loss is the **Statement of profit
+and loss**), with a line under it: the trade name, the location when one is chosen, the period or the day, and
+"amounts in ₹". **PDF** and **Excel** sit top right.
+
+The tool row holds:
+
+- **Period** (profit and loss) or **As at** (balance sheet): the theme's period picker. Profit and loss takes a period
+  (the presets or a custom range); the balance sheet picks one day. Profit and loss opens on this financial year to
+  today, the balance sheet on today. A whole financial year reads "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026".
+- **Compare with**: the year before (for a balance sheet, last year-end by its date), or nothing.
+- **Location**: **Whole business** is the statutory statement; a location gives that location's own figures.
+- **Show notes**: the Note column and the notes.
+
+Figures have Indian grouping and two decimals, without ₹; a loss is in brackets, and a column with no figure reads a
+dash. A section's heading has no figures; its total follows its lines, ruled above. The final line of each side of a
+balance sheet ("Total"), and the profit and loss account's result, are ruled above and twice below. The result is
+named by its sign and span ("Loss for the year", "Profit for the period") and, for a proprietor, "taken to the capital
+account"; a loss is red.
+
+A line with a note shows its number and opens, under it, to its ledgers, each a link to its ledger statement
+(`/accounts/ledgers/:id`). When the compared period lies before the books start (`booksStartOn` in Settings ›
+Company), the compared column is blank and an info line says so ("The first year of these books (they start on 1 Apr
+2025), so the year before is blank.").
+
+The balance sheet states its checks in words above the table: "Balanced: … on both sides.", or how far apart the sides
+are in a column, and any difference in the opening balances in a column, with the line it sits in, marked in that
+column, and whether it was cleared by the statement's day.
+
+Profit and loss by location heads each location's column with its short code and its name under it, keeps the label
+column fixed while the figures scroll sideways (`.table-sticky-first`), writes a dash where a location has nothing,
+and adds a Total column, which is the company's profit and loss. **Show notes** there adds the lines under each
+section.
+
+## How the lines are worked out
+
+`reportRows` adds each layout line up (each ledger once): income and expense ledgers count their movement over the
+period (the balance on its last day less the balance on the day before it starts); every other ledger counts its
+balance on the day. A balance sheet's own column counts from the start of its financial year, so earlier years'
+profit sits in the profit and loss account.
+
+**Bank overdraft rule.** A ledger under the cash in hand or bank accounts groups with a credit balance on a column's
+day is a bank overdraft, never negative money. For that column it leaves the line that reads it and is counted on
+the first line that reads the bank overdraft group (Borrowings; Short-term borrowings in a company's layout), and
+that line and the lines above it read credit as positive. In the note it reads "Bank overdraft: HDFC CA (overdrawn)"
+and comes first. A layout with no line for the overdraft group leaves the ledger where it is. The rule applies
+wherever a layout is worked out, including the template preview.
+
+`statementView` turns the rows into what every view shows:
+
+- A top-level line with lines under it is a heading, its lines, then its total: "Total" (ruled twice) for a balance
+  sheet's side, "Total income" (ruled once) for a profit and loss account's section.
+- The profit and loss account's last top-level line, when it has nothing under it, is its result.
+- A line with nothing in any column shown is left out.
+- A proprietor's capital account takes the place of the year's profit line under the owner's funds, as a note.
+
+## Notes
+
+Every line left with ledgers gets a note, numbered in the order the lines read. A balance sheet's notes are numbered
+after those of the profit and loss account for its year. A note lists the line's ledgers with a figure for the
+statement's own column (the period for profit and loss, the day for the balance sheet), overdrafts first, then the
+largest figure first. On a balance sheet a line holding the year's income and expense (a firm's profit after
+appropriation) lists them as one row, "Profit for the year" or "Loss for the year".
+
+A proprietor's owner's funds note is the capital account: As on the first day of the year, Add: capital brought in,
+Add: profit or Less: loss for the year, Less: drawings, Other entries when something else touched the capital, and As
+on the statement's day.
+
+A firm's or an LLP's partners' capital and current accounts stay a table of their own, a column per account, below
+the balance sheet on screen and after the notes in the PDF; the Excel file has them on a Partners accounts sheet.
+
+## PDF and Excel
+
+Both come from the API with the screen's choices; with **Show notes** off, they have no Note column and no notes.
+
+The PDF prints through the documents' renderer with their fonts, on A4: a centred header with the trade name, then
+the proprietor and PAN (partners for a firm, the LLPIN for an LLP, the CIN for a company), the address, and every active
+GSTIN with its State (the principal place's first); the title with the period; the table; signature blocks for the
+CA ("As per our report of even date", firm, FRN, partner, membership number, UDIN) and for the business ("For <trade
+name>" over each person who signs); the place from Shop details; the notes on the pages after; and a footer with the
+statement and "Page x of y". Profit and loss by location prints without signatures, across the page when it has more
+than four locations.
+
+The Excel file has the statement's sheet (Profit and loss, Balance sheet, or Profit and loss by location) and its notes
+sheet (P&L notes, BS notes). Rows 1 to 7 hold the header block, each merged across the data's columns and centred: the
+trade name (16 pt bold), the owner and PAN, the address, the GSTINs, a blank row, the title (12 pt bold) and the unit
+(italic). Row 9 holds the column headings with the filters, the sheet is frozen below it, and data starts on row 10.
+Figures are numbers in the format `#,##0.00;(#,##0.00);"–"`, sub-lines are indented, totals are bold and ruled above,
+and the final line has a double rule below. On a notes sheet every row carries its note number, so filtering Note
+shows one note. Each sheet prints on A4, one page wide, with row 9 repeated.
+
+Each file goes to the edit log as an accounts export (`accounts.export`).
+
+## API
+
+| Method | Path                                               | Does                                                                          |
+| ------ | -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| GET    | `/admin/accounts/reports/statements/:kind`         | The statement: `asAt` (balance sheet) or `from`–`to`, `compare`, `locationId` |
+| GET    | `/admin/accounts/reports/statements/:kind/:format` | The same as `pdf` or `xlsx`; `notes=no` leaves the notes out                  |
+| GET    | `/admin/accounts/reports/pl-by-location`           | Profit and loss for `from`–`to` by location                                   |
+| GET    | `/admin/accounts/reports/pl-by-location/:format`   | The same as `pdf` or `xlsx`; `notes=yes` adds every line                      |
+
+The statement carries the layout's `rows` as before and, for the screens and files, `kind`, `from`, `to`, `compare`
+(`{ from, to, blank }` or null), `booksStartOn`, `location`, `company` (the header), `lines`, `notes` and `checks`.
+A period that ends before it starts is refused with `report_period_backwards`.

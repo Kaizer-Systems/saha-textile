@@ -112,6 +112,7 @@ const sidebars: SidebarsConfig = {
 				'accounts/gst-returns',
 				'accounts/payroll-rules',
 				'accounts/year-close',
+				'accounts/financial-statements',
 			],
 		},
 		{

@@ -14,8 +14,8 @@ source_of_truth:
 # Exports
 
 Every admin list and report that downloads data has one Export menu (`<app-export-menu>`) with CSV, Excel and PDF.
-A statement with its own printed layout, such as the balance sheet, offers CSV and Excel only, through the `formats`
-input. Where a toolbar is short of room the menu shows its download icon alone, named Export on hover (`iconOnly`,
+A list that only needs some of them passes the `formats` input. The financial statements have their own PDF and Excel
+buttons instead (see [Financial statements](../accounts/financial-statements.md)). Where a toolbar is short of room the menu shows its download icon alone, named Export on hover (`iconOnly`,
 Payroll › Attendance), and a toolbar that folds it into More lists its formats there, run by the menu's own `run()`.
 Import templates are not exports.
 

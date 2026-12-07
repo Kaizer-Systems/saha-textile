@@ -78,7 +78,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1134 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1136 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1245,23 +1245,25 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 ## Admin accounts: reports routes
 
-| Method   | Route                                      | Access           | Purpose                                        |
-| -------- | ------------------------------------------ | ---------------- | ---------------------------------------------- |
-| `GET`    | `/admin/accounts/export`                   | `accounts.index` | Export the books for the CA or another program |
-| `GET`    | `/admin/accounts/reports/caro-stock`       | `accounts.index` | Stock counts against CARO 3(ii)(a)’s 10% line  |
-| `GET`    | `/admin/accounts/reports/catalogue`        | `accounts.index` | The kinds of data and their fields             |
-| `POST`   | `/admin/accounts/reports/run`              | `accounts.index` | A report’s table for a period                  |
-| `GET`    | `/admin/accounts/reports/saved`            | `accounts.index` | Saved reports this person may open             |
-| `GET`    | `/admin/accounts/reports/saved/:id`        | `accounts.index` | A saved report                                 |
-| `POST`   | `/admin/accounts/reports/saved`            | `accounts.index` | Save a report as a template                    |
-| `PUT`    | `/admin/accounts/reports/saved/:id`        | `accounts.index` | Change a saved report (its maker only)         |
-| `DELETE` | `/admin/accounts/reports/saved/:id`        | `accounts.index` | Delete a saved report (its maker only)         |
-| `GET`    | `/admin/accounts/reports/ageing/:side`     | `accounts.index` | Customer or supplier outstanding with ageing   |
-| `GET`    | `/admin/accounts/reports/audit`            | `accounts.lock`  | Every change across the books in a period      |
-| `GET`    | `/admin/accounts/reports/cash-flow`        | `accounts.index` | Cash flow for a period, indirect method        |
-| `GET`    | `/admin/accounts/reports/ratios`           | `accounts.index` | The usual ratios for a period                  |
-| `GET`    | `/admin/accounts/reports/pl-by-location`   | `accounts.index` | Profit and loss for a period by location       |
-| `GET`    | `/admin/accounts/reports/statements/:kind` | `accounts.index` | Balance sheet or profit and loss as at a day   |
+| Method   | Route                                              | Access           | Purpose                                                      |
+| -------- | -------------------------------------------------- | ---------------- | ------------------------------------------------------------ |
+| `GET`    | `/admin/accounts/export`                           | `accounts.index` | Export the books for the CA or another program               |
+| `GET`    | `/admin/accounts/reports/caro-stock`               | `accounts.index` | Stock counts against CARO 3(ii)(a)’s 10% line                |
+| `GET`    | `/admin/accounts/reports/catalogue`                | `accounts.index` | The kinds of data and their fields                           |
+| `POST`   | `/admin/accounts/reports/run`                      | `accounts.index` | A report’s table for a period                                |
+| `GET`    | `/admin/accounts/reports/saved`                    | `accounts.index` | Saved reports this person may open                           |
+| `GET`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | A saved report                                               |
+| `POST`   | `/admin/accounts/reports/saved`                    | `accounts.index` | Save a report as a template                                  |
+| `PUT`    | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Change a saved report (its maker only)                       |
+| `DELETE` | `/admin/accounts/reports/saved/:id`                | `accounts.index` | Delete a saved report (its maker only)                       |
+| `GET`    | `/admin/accounts/reports/ageing/:side`             | `accounts.index` | Customer or supplier outstanding with ageing                 |
+| `GET`    | `/admin/accounts/reports/audit`                    | `accounts.lock`  | Every change across the books in a period                    |
+| `GET`    | `/admin/accounts/reports/cash-flow`                | `accounts.index` | Cash flow for a period, indirect method                      |
+| `GET`    | `/admin/accounts/reports/ratios`                   | `accounts.index` | The usual ratios for a period                                |
+| `GET`    | `/admin/accounts/reports/pl-by-location`           | `accounts.index` | Profit and loss for a period by location                     |
+| `GET`    | `/admin/accounts/reports/pl-by-location/:format`   | `accounts.index` | Profit and loss by location as a PDF or an Excel file        |
+| `GET`    | `/admin/accounts/reports/statements/:kind/:format` | `accounts.index` | A balance sheet or profit and loss as a PDF or an Excel file |
+| `GET`    | `/admin/accounts/reports/statements/:kind`         | `accounts.index` | Balance sheet as at a day or profit and loss for a period    |
 
 ## Admin FX and payment method routes
 

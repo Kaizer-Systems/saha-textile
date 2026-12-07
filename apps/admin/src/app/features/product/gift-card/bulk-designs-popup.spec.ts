@@ -1,0 +1,145 @@
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';
+import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
+
+import { BulkDesignsPopup } from './bulk-designs-popup';
+
+import type { GiftCardOccasion } from '@saha-textile/contracts';
+
+/** Add designs in bulk: each file filed by its name, checked, and added in order; the rest listed with the reason. */
+
+const good: ArtReading = {
+	facts: { width: 2048, height: 1292, bytes: 1_000_000, type: 'image/png' },
+	url: 'blob:art',
+	pixels: new Uint8ClampedArray([250, 240, 220, 255]),
+};
+const small: ArtReading = { ...good, facts: { ...good.facts, width: 1600, height: 1200 } };
+
+const occasions = [
+	{ id: 'o1', name: { en: 'Durga Puja', bn: 'দুর্গাপুজো' } },
+	{ id: 'o2', name: { en: 'Birthday' } },
+	{ id: 'o3', name: { bn: 'শুধু বাংলা' } },
+] as unknown as GiftCardOccasion[];
+
+const file = (name: string) => new File(['png'], name, { type: 'image/png' });
+
+/** A FileList as the input gives it. */
+const files = (...names: string[]) => names.map(file) as unknown as FileList;
+
+function render() {
+	TestBed.resetTestingModule();
+	const modal = { close: vi.fn(), dismiss: vi.fn() };
+	const gateway = {
+		addDesign: vi.fn(() => of({ id: 'd9' })),
+		artUpload: vi.fn(() => of({ url: 'https://storage.test/k', key: 'k', headers: {} })),
+		putFile: vi.fn(async () => undefined),
+		artSave: vi.fn(() => of({ id: 'd9' })),
+	};
+	const reader = {
+		read: vi.fn(async (chosen: File) => (chosen.name.includes('birthday-9') ? small : good)),
+	};
+	TestBed.configureTestingModule({
+		imports: [
+			BulkDesignsPopup,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {}, bn: {} },
+				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			{ provide: NgbActiveModal, useValue: modal },
+			{ provide: GiftCardsGateway, useValue: gateway },
+			{ provide: ArtReader, useValue: reader },
+		],
+	});
+	const fixture = TestBed.createComponent(BulkDesignsPopup);
+	fixture.componentInstance.occasions.set(occasions);
+	fixture.detectChanges();
+	return {
+		fixture,
+		popup: fixture.componentInstance,
+		el: fixture.nativeElement as HTMLElement,
+		modal,
+		gateway,
+		reader,
+	};
+}
+
+describe('Add designs in bulk', () => {
+	it('files each picture by its name, in occasion and design order, with the reasons for the rest', async () => {
+		const { popup, fixture, el } = render();
+		await popup.choose(null);
+		expect(popup.rows()).toEqual([]);
+		expect(popup.ready()).toBe(false);
+		await popup.choose(
+			files(
+				'saha-textile-gift-card-01-durga-puja-2.png',
+				'saha-textile-gift-card-02-durga-puja-1.png',
+				'saha-textile-gift-card-03-birthday-1.jpg',
+				'saha-textile-gift-card-04-birthday-9.png',
+				'saha-textile-gift-card-05-diwali-1.png',
+				'durga.png',
+			),
+		);
+		expect(popup.rows().map((row) => [row.file.name, row.order, row.problem])).toEqual([
+			['durga.png', 0, 'gd_bulk_bad_name'],
+			['saha-textile-gift-card-05-diwali-1.png', 1, 'gd_bulk_no_occasion'],
+			['saha-textile-gift-card-03-birthday-1.jpg', 1, null],
+			['saha-textile-gift-card-04-birthday-9.png', 9, 'gd_bulk_failed_checks'],
+			['saha-textile-gift-card-02-durga-puja-1.png', 1, null],
+			['saha-textile-gift-card-01-durga-puja-2.png', 2, null],
+		]);
+		expect(popup.addable()).toBe(3);
+		expect(popup.ready()).toBe(true);
+		fixture.detectChanges();
+		expect(el.textContent).toContain('gd_bulk_no_occasion');
+	});
+
+	it('names occasions in the admin’s language, else in English', async () => {
+		const { popup } = render();
+		TestBed.inject(TranslocoService).setActiveLang('bn');
+		await popup.choose(
+			files('saha-textile-gift-card-01-durga-puja-1.png', 'saha-textile-gift-card-02-birthday-1.png'),
+		);
+		expect(popup.rows().map((row) => popup.occasionName(row))).toEqual(['Birthday', 'দুর্গাপুজো']);
+	});
+
+	it('turns a picture that cannot be read into a failed check', async () => {
+		const { popup, reader } = render();
+		reader.read.mockRejectedValueOnce(new Error('gift_card_art_unreadable'));
+		await popup.choose(files('saha-textile-gift-card-01-durga-puja-1.png'));
+		expect(popup.rows()[0]?.problem).toBe('gd_bulk_failed_checks');
+	});
+
+	it('adds each in turn with its suggested text colour; a failure stays on its row and the rest go on', async () => {
+		const { popup, gateway, modal } = render();
+		await popup.choose(
+			files('saha-textile-gift-card-01-durga-puja-1.png', 'saha-textile-gift-card-02-durga-puja-2.png', 'x.png'),
+		);
+		gateway.addDesign.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.add();
+		expect(gateway.addDesign).toHaveBeenCalledWith({ occasionId: 'o1', name: {}, textTone: 'dark', live: true });
+		expect(popup.rows().map((row) => [row.state, row.problem])).toEqual([
+			['waiting', 'gd_bulk_bad_name'],
+			['failed', 'gd_save_failed'],
+			['added', null],
+		]);
+		expect(popup.done()).toBe(true);
+		expect(popup.ready()).toBe(false);
+		popup.close();
+		expect(modal.close).toHaveBeenCalledWith(true);
+	});
+
+	it('closes saying nothing was added', () => {
+		const { popup, modal } = render();
+		popup.close();
+		expect(modal.close).toHaveBeenCalledWith(false);
+	});
+});

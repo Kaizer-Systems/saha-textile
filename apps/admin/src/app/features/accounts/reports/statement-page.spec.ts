@@ -487,6 +487,20 @@ describe('the balance sheet (statements brief v2)', () => {
 		expect(saveBlob).toHaveBeenLastCalledWith('balance-sheet-2026-03-31.xlsx', expect.any(Blob));
 	});
 
+	it('says whether the open gift card lots agree with their ledger (brief "Gift cards", 7 Dec 2026)', async () => {
+		const { fixture, page } = open();
+		await settle(fixture);
+		const sheet = BALANCE_SHEET as FinancialStatement;
+		const check = { column: 'this', line: null, cleared: null } as const;
+		expect(page.checkText({ ...check, kind: 'giftCardsAgree', paise: 48_250_000 }, sheet)).toBe(
+			'stmt_gift_cards_agree',
+		);
+		expect(
+			page.checkText({ ...check, kind: 'giftCardsApart', paise: 48_250_000, lotsPaise: 48_000_000 }, sheet),
+		).toBe('stmt_gift_cards_apart');
+		expect(page.checkText({ ...check, kind: 'giftCardsApart', paise: -100 }, sheet)).toBe('stmt_gift_cards_apart');
+	});
+
 	it('keeps a firm’s partners’ capital and current accounts below, a column each', async () => {
 		const column = (name: string, otherPaise: number) => ({
 			name,

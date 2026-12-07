@@ -1,0 +1,163 @@
+@if (view(); as v) {
+<section class="dashboard-tiles">
+	<div class="container-fluid">
+		<div
+			class="row g-3 mb-3"
+			id="gc_tiles"
+		>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'gc_tile_outstanding' | transloco }}</h6>
+						<h3>{{ tile(v.tiles.outstandingINR) }}</h3>
+						<p class="small text-muted mb-0">{{ ledgerLine() }}</p>
+					</div>
+					<div class="icon-box">
+						<i class="ri-gift-line"></i>
+					</div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'gc_tile_expiring' | transloco }}</h6>
+						<h3>{{ tile(v.tiles.expiringINR) }}</h3>
+						<p class="small text-muted mb-0">
+							{{ 'gc_tile_expiring_sub' | transloco: { cards: v.tiles.expiringCards } }}
+						</p>
+					</div>
+					<div class="icon-box">
+						<i class="ri-time-line"></i>
+					</div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'gc_tile_lapsed' | transloco }}</h6>
+						<h3>{{ tile(v.tiles.lapsedThisYearINR) }}</h3>
+						<p class="small text-muted mb-0">{{ 'gc_tile_lapsed_sub' | transloco }}</p>
+					</div>
+					<div class="icon-box">
+						<i class="ri-calendar-close-line"></i>
+					</div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'gc_tile_sold' | transloco }}</h6>
+						<h3>{{ tile(v.tiles.soldThisMonthINR) }}</h3>
+						<p class="small text-muted mb-0">
+							{{ 'gc_tile_sold_sub' | transloco: { cards: v.tiles.soldThisMonthCards, promo:
+							v.tiles.promotionalThisMonth } }}
+						</p>
+					</div>
+					<div class="icon-box">
+						<i class="ri-shopping-bag-3-line"></i>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</section>
+}
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'gift_cards'"
+>
+	<div button>
+		<app-export-menu
+			id="gc_export"
+			[source]="exportSource"
+		/>
+	</div>
+	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+		@for (item of filters; track item) {
+		<button
+			type="button"
+			class="align-items-center btn btn-sm d-flex"
+			[id]="'gc_filter_' + item"
+			[class.btn-theme]="filter() === item"
+			[class.btn-outline]="filter() !== item"
+			[attr.aria-pressed]="filter() === item"
+			(click)="setFilter(item)"
+		>
+			{{ 'gc_filter_' + item | transloco }} {{ view()?.counts?.[item] ?? '' }}
+		</button>
+		}
+	</div>
+	@if (canIssue()) {
+	<div class="d-flex justify-content-end mb-3">
+		<button
+			type="button"
+			class="btn btn-theme d-flex align-items-center"
+			id="gc_issue_promo"
+			(click)="issue()"
+		>
+			<i class="ri-gift-line me-2"></i>
+			{{ 'gc_issue_promo' | transloco }}
+		</button>
+	</div>
+	} @if (view(); as v) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="gc_table"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'gc_col_card' | transloco }}</th>
+					<th>{{ 'gc_col_kind' | transloco }}</th>
+					<th>{{ 'gc_col_bought_by' | transloco }}</th>
+					<th>{{ 'gc_col_held_by' | transloco }}</th>
+					<th class="text-end">{{ 'gc_col_loaded' | transloco }}</th>
+					<th class="text-end">{{ 'gc_col_left' | transloco }}</th>
+					<th>{{ 'gc_col_expires' | transloco }}</th>
+					<th>{{ 'gc_col_status' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of v.rows; track row.id) {
+				<tr
+					class="cursor-pointer"
+					tabindex="0"
+					(click)="open(row)"
+					(keydown.enter)="open(row)"
+				>
+					<td>
+						<b class="font-monospace">•••• {{ row.last4 }}</b>
+					</td>
+					<td>{{ 'gc_kind_' + row.kind | transloco }}</td>
+					<td>{{ boughtBy(row) }}</td>
+					<td>{{ row.heldBy?.name ?? ('gc_not_added_yet' | transloco) }}</td>
+					<td class="text-end">{{ money(row.amountINR) }}</td>
+					<td class="text-end">{{ money(row.leftINR) }}</td>
+					<td>{{ day(row.nextExpiresOn ?? row.expiresOn) }}</td>
+					<td>
+						<div [class]="status(row).css">
+							<span>{{ status(row).key | transloco }}</span>
+						</div>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="8"
+						class="text-muted text-center"
+					>
+						{{ 'gc_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<app-pagination
+		[total]="v.total"
+		[currentPage]="page()"
+		[pageSize]="v.pageSize"
+		(setPage)="page.set($event)"
+	/>
+	}
+</app-page-wrapper>

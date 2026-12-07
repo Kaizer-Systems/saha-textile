@@ -86,6 +86,8 @@ export interface GiftCardRepository {
 	/** Money owed on cards just before an instant: every non-promotional move up to then. */
 	outstandingPaiseBefore(instant: string): Promise<number>;
 	tileSums(since: { lapsed: string; sold: string }): Promise<GiftCardTileSums>;
+	/** How many cards were sold per occasion, by its id. */
+	soldByOccasion(): Promise<Record<string, number>>;
 	/** Money owed on lots (not promotional) whose last day falls between the two days, and on how many cards. */
 	expiringBetween(fromDay: string, toDay: string): Promise<{ paise: number; cards: number }>;
 

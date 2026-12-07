@@ -1010,6 +1010,11 @@ export class GiftCardsService {
 		};
 	}
 
+	/** Products › Gift card: cards sold per occasion. */
+	soldByOccasion(): Promise<Record<string, number>> {
+		return this.cards.soldByOccasion();
+	}
+
 	async card(id: string, context?: TransactionContext): Promise<GiftCard> {
 		const card = await this.cards.getCard(id, context);
 		if (!card) throw new NotFoundException(codedRefusal('gift_card_not_found', 'No such gift card', 'id'));

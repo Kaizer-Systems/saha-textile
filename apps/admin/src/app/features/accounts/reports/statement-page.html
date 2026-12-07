@@ -135,11 +135,13 @@
 		@for (c of s.checks; track $index) {
 		<div
 			class="alert mb-0 py-2"
-			[class.alert-success]="c.kind === 'balanced'"
-			[class.alert-danger]="c.kind === 'unbalanced'"
+			[class.alert-success]="c.kind === 'balanced' || c.kind === 'giftCardsAgree'"
+			[class.alert-danger]="c.kind === 'unbalanced' || c.kind === 'giftCardsApart'"
 			[class.alert-warning]="c.kind === 'openingDifference'"
 		>
-			<i [class]="c.kind === 'balanced' ? 'ri-check-line' : 'ri-error-warning-line'"></i>
+			<i
+				[class]="c.kind === 'balanced' || c.kind === 'giftCardsAgree' ? 'ri-check-line' : 'ri-error-warning-line'"
+			></i>
 			{{ checkText(c, s) }}
 		</div>
 		}

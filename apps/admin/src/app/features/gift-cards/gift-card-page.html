@@ -1,0 +1,228 @@
+@if (view(); as v) {
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="title()"
+>
+	<div class="row g-4">
+		<div class="col-xl-5">
+			<app-gift-card-preview
+				[sizes]="v.sizes"
+				[textTone]="v.card.textTone"
+				[amountINR]="v.card.amountINR"
+				[occasion]="occasion()"
+				[recipient]="v.card.recipientName"
+				[from]="v.card.fromName"
+			/>
+			<div
+				class="small mt-3"
+				id="gc_card_facts"
+			>
+				@if (v.card.promo; as promo) {
+				<p class="mb-1">
+					{{ 'gc_fact_issued' | transloco: { name: promo.issuedByName, date: day(v.card.soldOn) } }} · {{
+					promo.reason }}
+				</p>
+				} @else {
+				<p class="mb-1">
+					{{ 'gc_fact_bought_by' | transloco }}
+					<b>{{ v.card.boughtBy?.name }}</b>
+					{{ 'gc_fact_on' | transloco: { date: day(v.card.soldOn) } }} @if (v.card.orderNumber) { · {{
+					'gc_fact_order' | transloco: { number: v.card.orderNumber } }} }
+				</p>
+				} @if (v.card.heldBy) {
+				<p class="mb-1">
+					{{ 'gc_fact_added_by' | transloco }}
+					<b>{{ v.card.heldBy.name }}</b>
+					{{ 'gc_fact_on' | transloco: { date: day(v.card.addedAt) } }}
+				</p>
+				}
+				<p class="mb-1">
+					{{ 'gc_fact_expires' | transloco }}
+					<b>{{ day(v.card.expiresOn) }}</b>
+					@if (reminders(); as r) { · {{ r }} }
+				</p>
+				@if (v.card.blocked) {
+				<p class="text-danger mb-1">{{ 'gc_fact_blocked' | transloco: { reason: v.card.blocked.reason } }}</p>
+				}
+			</div>
+			<div class="d-flex mt-2 flex-wrap gap-2">
+				@if (v.can.resend) {
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="gc_resend"
+					[disabled]="busy()"
+					(click)="resend()"
+				>
+					<i class="ri-mail-send-line me-1"></i>
+					{{ 'gc_resend' | transloco }}
+				</button>
+				} @if (v.can.block) {
+				<button
+					type="button"
+					class="btn btn-outline text-danger"
+					id="gc_block"
+					[disabled]="busy()"
+					(click)="openBlock(blockModal)"
+				>
+					<i class="ri-forbid-line me-1"></i>
+					{{ 'gc_block' | transloco }}
+				</button>
+				} @if (v.can.refundToBuyer) {
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="gc_refund_buyer"
+					[disabled]="busy()"
+					(click)="openRefund(refundModal)"
+				>
+					<i class="ri-refund-2-line me-1"></i>
+					{{ 'gc_refund_buyer' | transloco }}
+				</button>
+				}
+			</div>
+		</div>
+		<div class="col-xl-7">
+			<div class="table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="gc_lots"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'gc_col_lot' | transloco }}</th>
+							<th class="text-end">{{ 'gc_col_amount' | transloco }}</th>
+							<th class="text-end">{{ 'gc_col_left' | transloco }}</th>
+							<th>{{ 'gc_col_expires' | transloco }}</th>
+							<th>{{ 'gc_col_why' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (lot of v.lots; track lot.id) {
+						<tr>
+							<td>{{ lotName(lot) }}</td>
+							<td class="text-end">{{ money(lot.amountINR) }}</td>
+							<td class="text-end">{{ money(lot.leftINR) }}</td>
+							<td>{{ day(lot.expiresOn) }}</td>
+							<td>{{ why(lot) }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<h6 class="form-label-title mt-3 mb-2">{{ 'gc_statement' | transloco }}</h6>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="gc_statement"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'gc_col_date' | transloco }}</th>
+							<th>{{ 'gc_col_what' | transloco }}</th>
+							<th class="text-end">{{ 'gc_col_amount' | transloco }}</th>
+							<th class="text-end">{{ 'gc_col_balance' | transloco }}</th>
+							<th>{{ 'gc_col_voucher' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (e of v.entries; track e.id) {
+						<tr>
+							<td>{{ day(e.at) }}</td>
+							<td>{{ what(e) }}</td>
+							<td class="text-end">{{ amount(e) }}</td>
+							<td class="text-end">{{ money(e.cardBalanceINR) }}</td>
+							<td>{{ e.voucherNumber ?? '' }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+</app-page-wrapper>
+}
+<ng-template
+	#blockModal
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">{{ 'gc_block_title' | transloco }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body theme-form">
+		<label
+			class="form-label-title"
+			for="gc_block_reason"
+		>
+			{{ 'gc_block_reason' | transloco }}
+		</label>
+		<textarea
+			class="form-control"
+			id="gc_block_reason"
+			rows="3"
+			maxlength="300"
+			[ngModel]="reason()"
+			(ngModelChange)="reason.set($event)"
+		></textarea>
+		<p class="help-text mb-0">{{ 'gc_block_help' | transloco }}</p>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="gc_block_confirm"
+			[disabled]="reason().trim().length < 3 || busy()"
+			(click)="block()"
+		>
+			{{ 'gc_block' | transloco }}
+		</button>
+	</div>
+</ng-template>
+<ng-template
+	#refundModal
+	let-modal
+>
+	<div class="modal-header">
+		<h5 class="mb-0">{{ 'gc_refund_buyer' | transloco }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body">
+		<p class="mb-0">{{ 'gc_refund_buyer_help' | transloco: { amount: money(view()?.card?.amountINR ?? 0) } }}</p>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="gc_refund_confirm"
+			[disabled]="busy()"
+			(click)="refund()"
+		>
+			{{ 'gc_refund_buyer' | transloco }}
+		</button>
+	</div>
+</ng-template>

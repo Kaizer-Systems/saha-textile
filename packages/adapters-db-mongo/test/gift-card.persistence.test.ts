@@ -235,6 +235,7 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 			blocked: 0,
 		});
 		expect((await repo.cardsForOrder('ord_1')).length).toBe(2);
+		expect(await repo.soldByOccasion()).toEqual({ go_puja: 2 });
 		expect((await repo.cardsHeldBy('cus_1')).map((c) => c.id)).toEqual(['gc_1']);
 		expect((await repo.staleStatuses('2027-01-03', 10)).map((c) => c.id)).toEqual(['gc_1']);
 	});

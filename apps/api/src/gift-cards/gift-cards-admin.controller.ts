@@ -133,6 +133,7 @@ export class AdminGiftCardDesignsController {
 	constructor(
 		private readonly catalogue: GiftCardCatalogueService,
 		private readonly pictures: GiftCardPicturesService,
+		private readonly giftCards: GiftCardsService,
 	) {}
 
 	@Get()
@@ -140,8 +141,12 @@ export class AdminGiftCardDesignsController {
 	@RequirePermissions('product.index')
 	@ApiOperation({ operationId: 'listGiftCardDesigns', summary: 'The gift card occasions and their designs' })
 	async list(): Promise<AdminGiftCardDesigns> {
-		const [occasions, designs] = await Promise.all([this.catalogue.listOccasions(), this.catalogue.listDesigns()]);
-		return { occasions, designs };
+		const [occasions, designs, sold] = await Promise.all([
+			this.catalogue.listOccasions(),
+			this.catalogue.listDesigns(),
+			this.giftCards.soldByOccasion(),
+		]);
+		return { occasions, designs, sold };
 	}
 
 	@Post('occasions')

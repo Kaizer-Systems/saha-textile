@@ -52,6 +52,10 @@ export default [
 		loadComponent: () => import('./communications/communications').then((m) => m.CommunicationsSettings),
 	},
 	{
+		path: 'gift-cards',
+		loadComponent: () => import('./gift-cards/gift-card-settings').then((m) => m.GiftCardSettingsPage),
+	},
+	{
 		path: 'purchases',
 		loadComponent: () => import('./purchases/purchase-settings').then((m) => m.PurchaseSettings),
 	},

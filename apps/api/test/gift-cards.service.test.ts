@@ -61,6 +61,8 @@ describe('issuing the cards a paid order bought', () => {
 			expiresOn: '2027-12-07',
 			status: 'not_added',
 		});
+		// Products › Gift card's Sold column counts it under its occasion.
+		expect(await made.service.soldByOccasion()).toEqual({ [card.occasionId as string]: 1 });
 		expect(made.books.giftCardSold).toHaveBeenCalledWith(
 			expect.objectContaining({ amountINR: 5_000, orderNumber: 'ST-2612-000001' }),
 			null,

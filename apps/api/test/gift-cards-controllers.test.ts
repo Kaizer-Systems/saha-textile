@@ -157,8 +157,10 @@ describe('the admin’s gift card routes', () => {
 			updateDesign: vi.fn(async () => 'd~'),
 		};
 		const pictures = { artUpload: vi.fn(async () => 'upload'), artSave: vi.fn(async () => 'art') };
-		const admin = new AdminGiftCardDesignsController(catalogue as never, pictures as never);
-		expect(await admin.list()).toEqual({ occasions: ['o'], designs: ['d'] });
+		const admin = new AdminGiftCardDesignsController(catalogue as never, pictures as never, {
+			soldByOccasion: vi.fn(async () => ({ o: 3 })),
+		} as never);
+		expect(await admin.list()).toEqual({ occasions: ['o'], designs: ['d'], sold: { o: 3 } });
 		expect(await admin.addOccasion({} as never)).toBe('o+');
 		await admin.orderOccasions({ ids: ['a'] });
 		expect(catalogue.reorderOccasions).toHaveBeenCalledWith(['a']);

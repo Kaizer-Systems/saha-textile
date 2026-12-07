@@ -1,0 +1,68 @@
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'gd_bulk_title' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="close()"
+	></button>
+</div>
+<div class="modal-body theme-form">
+	<p class="help-text fst-italic">{{ 'gd_bulk_help' | transloco }}</p>
+	<p class="help-text fst-italic">{{ 'gd_hint' | transloco }}</p>
+	<input
+		type="file"
+		class="form-control mb-3"
+		id="gd_bulk_files"
+		multiple
+		accept="image/png,image/jpeg"
+		[attr.aria-label]="'gd_bulk_choose' | transloco"
+		[disabled]="busy()"
+		(change)="choose($any($event.target).files)"
+	/>
+	@if (rows().length) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="gd_bulk_rows"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'gd_bulk_file' | transloco }}</th>
+					<th>{{ 'gd_occasion' | transloco }}</th>
+					<th>{{ 'gd_bulk_state' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.file.name) {
+				<tr>
+					<td class="small">{{ row.file.name }}</td>
+					<td>{{ occasionName(row) || '—' }}@if (row.occasion) { · {{ row.order }} }</td>
+					<td [class.text-danger]="!!row.problem">
+						{{ row.problem ? (row.problem | transloco) : ('gd_bulk_' + row.state | transloco) }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="close()"
+	>
+		{{ (done() ? 'done' : 'cancel') | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="gd_bulk_add"
+		[disabled]="!ready()"
+		(click)="add()"
+	>
+		{{ 'gd_bulk_add' | transloco: { count: addable() } }}
+	</button>
+</div>

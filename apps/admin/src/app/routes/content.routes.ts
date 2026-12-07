@@ -96,6 +96,11 @@ export const content: Routes = [
 		path: 'currency',
 		loadChildren: () => import('@features/currency/currency.routes'),
 	},
+	// Customers › Gift cards (gift cards brief, approved 7 Dec 2026).
+	{
+		path: 'gift-cards',
+		loadChildren: () => import('@features/gift-cards/gift-cards.routes'),
+	},
 	{
 		path: 'customer-ledger',
 		loadChildren: () => import('@features/customer-ledger/customer-ledger.routes'),

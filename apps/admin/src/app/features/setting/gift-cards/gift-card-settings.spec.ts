@@ -1,0 +1,127 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { GiftCardSettingsPage, amountsOf, amountsText } from './gift-card-settings';
+
+import type { AdminGiftCardDesigns, GiftCardSettings } from '@saha-textile/contracts';
+
+/** Settings › Gift cards (brief A4): every rule the cards follow, in one place. */
+
+const saved = {
+	sellOnWebsite: false,
+	validityMonths: 24,
+	amountsINR: [1000, 2500, 5000, 10000],
+	minINR: 500,
+	maxINR: 50000,
+} as GiftCardSettings;
+
+const designs = {
+	occasions: [
+		{ id: 'o1', name: { en: 'Durga Puja', bn: 'দুর্গাপুজো' } },
+		{ id: 'o2', name: { en: 'Birthday' } },
+		{ id: 'o3', name: {} },
+	],
+	designs: [],
+	sold: {},
+} as unknown as AdminGiftCardDesigns;
+
+async function render(granted = ['setting.index', 'setting.edit'], withData = true) {
+	TestBed.resetTestingModule();
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+	if (withData) {
+		queries.setQueryData(GIFT_CARD_KEYS.settings, saved);
+		queries.setQueryData(GIFT_CARD_KEYS.designs, designs);
+	}
+	vi.spyOn(queries, 'invalidateQueries').mockResolvedValue(undefined);
+	const gateway = { saveSettings: vi.fn(() => of(saved)) };
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	TestBed.configureTestingModule({
+		imports: [
+			GiftCardSettingsPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {}, bn: {} },
+				translocoConfig: { availableLangs: ['en', 'bn'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			provideHttpClient(),
+			provideHttpClientTesting(),
+			provideTanStackQuery(queries),
+			provideRouter([]),
+			{ provide: AuthStore, useValue: { permissions: signal(granted) } },
+			{ provide: GiftCardsGateway, useValue: gateway },
+			{ provide: NotificationService, useValue: notifier },
+		],
+	});
+	const fixture = TestBed.createComponent(GiftCardSettingsPage);
+	fixture.detectChanges();
+	await fixture.whenStable();
+	fixture.detectChanges();
+	return {
+		fixture,
+		page: fixture.componentInstance,
+		el: fixture.nativeElement as HTMLElement,
+		gateway,
+		notifier,
+		queries,
+	};
+}
+
+describe('Settings › Gift cards', () => {
+	it('reads the chips as typed, in any separators, and writes them back', () => {
+		expect(amountsOf('1,000 · 2,500 · 5,000 · 10,000')).toEqual([1000, 2500, 5000, 10000]);
+		expect(amountsOf('1000, 2500;5000  10000')).toEqual([1000, 2500, 5000, 10000]);
+		expect(amountsOf('1,00,000 · abc')).toEqual([100000]);
+		expect(amountsText([1000, 100000])).toBe('1,000 · 1,00,000');
+	});
+
+	it('fills the form from the saved settings, with the occasions’ names', async () => {
+		const { page, el } = await render();
+		expect(page.sell()).toBe(false);
+		expect(page.months()).toBe(24);
+		expect(page.amounts()).toBe('1,000 · 2,500 · 5,000 · 10,000');
+		expect(page.occasions()).toEqual(['Durga Puja', 'Birthday', '']);
+		TestBed.inject(TranslocoService).setActiveLang('bn');
+		expect(page.occasions()).toEqual(['দুর্গাপুজো', 'Birthday', '']);
+		expect(el.querySelector('#gc_settings_save')).not.toBeNull();
+	});
+
+	it('keeps its defaults until the settings are read, and hides Save from someone who may not change them', async () => {
+		const { page, el } = await render(['setting.index'], false);
+		expect(page.sell()).toBe(true);
+		expect(page.occasions()).toEqual([]);
+		expect(el.querySelector('#gc_settings_save')).toBeNull();
+	});
+
+	it('saves the rules and reads them again, or says why not', async () => {
+		const { page, gateway, notifier, queries } = await render();
+		page.amounts.set('500 · 1,000');
+		await page.save();
+		expect(gateway.saveSettings).toHaveBeenCalledWith({
+			sellOnWebsite: false,
+			validityMonths: 24,
+			amountsINR: [500, 1000],
+			minINR: 500,
+			maxINR: 50000,
+		});
+		expect(notifier.showSuccess).toHaveBeenCalledWith('gc_settings_saved');
+		expect(queries.invalidateQueries).toHaveBeenCalledWith({ queryKey: GIFT_CARD_KEYS.settings });
+		gateway.saveSettings.mockReturnValueOnce(throwError(() => new Error('refused')));
+		await page.save();
+		expect(page.problem()).not.toBe('');
+		expect(page.busy()).toBe(false);
+	});
+});

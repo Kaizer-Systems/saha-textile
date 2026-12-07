@@ -1,0 +1,198 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'gift_card'"
+>
+	<ul
+		class="nav nav-tabs mb-3"
+		id="gh_tabs"
+	>
+		<li class="nav-item">
+			<a
+				class="nav-link active"
+				href="javascript:void(0)"
+				id="gh_tab_occasions"
+			>
+				{{ 'gh_tab_occasions' | transloco: { occasions: occasionCount(), designs: designCount() } }}
+			</a>
+		</li>
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				routerLink="/setting/gift-cards"
+				id="gh_tab_rules"
+			>
+				{{ 'gh_tab_rules' | transloco }}
+			</a>
+		</li>
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				routerLink="/gift-cards"
+				id="gh_tab_sold"
+			>
+				{{ 'gh_tab_sold' | transloco }}
+			</a>
+		</li>
+	</ul>
+	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+		<select
+			class="form-select w-auto"
+			id="gh_kind"
+			[attr.aria-label]="'gh_all_kinds' | transloco"
+			[ngModel]="kind()"
+			(ngModelChange)="kind.set($event)"
+		>
+			<option value="">{{ 'gh_all_kinds' | transloco }}</option>
+			@for (k of kinds; track k) {
+			<option [value]="k">{{ 'gh_kind_' + k | transloco }}</option>
+			}
+		</select>
+		@if (canEdit()) {
+		<div class="d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline d-flex align-items-center"
+				id="gh_bulk"
+				(click)="bulk()"
+			>
+				<i class="ri-image-add-line me-2"></i>
+				{{ 'gd_bulk_title' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme d-flex align-items-center"
+				id="gh_add_occasion"
+				(click)="editOccasion(null)"
+			>
+				<i class="ri-add-line me-2"></i>
+				{{ 'gh_add_occasion' | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="gh_occasions"
+		>
+			<thead>
+				<tr>
+					<th></th>
+					<th>{{ 'gh_col_occasion' | transloco }}</th>
+					<th>{{ 'gh_first_in_shop' | transloco }}</th>
+					<th>{{ 'gh_col_designs' | transloco }}</th>
+					<th>{{ 'gh_col_sold' | transloco }}</th>
+					<th>{{ 'gh_col_live' | transloco }}</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody
+				cdkDropList
+				[cdkDropListDisabled]="!!kind() || !canEdit()"
+				(cdkDropListDropped)="dropOccasion($event)"
+			>
+				@for (o of occasions(); track o.id) {
+				<tr cdkDrag>
+					<td>
+						<a
+							href="javascript:void(0)"
+							cdkDragHandle
+							[title]="'drag_to_reorder' | transloco"
+							[attr.aria-label]="'drag_to_reorder' | transloco"
+						>
+							<i class="ri-draggable"></i>
+						</a>
+					</td>
+					<td>
+						<button
+							type="button"
+							class="btn btn-link text-reset text-decoration-none fw-semibold p-0"
+							[attr.aria-expanded]="isOpen(o)"
+							(click)="toggle(o)"
+						>
+							<i [class]="isOpen(o) ? 'ri-arrow-down-s-line' : 'ri-arrow-right-s-line'"></i>
+							{{ name(o, 'en') }}
+						</button>
+						<span class="d-block small text-muted">
+							{{ name(o, 'bn') }} · {{ 'gh_kind_' + o.kind | transloco }}
+						</span>
+					</td>
+					<td>{{ season(o) }}</td>
+					<td>{{ 'gh_designs_count' | transloco: { count: designsOf(o).length } }}</td>
+					<td>{{ sold(o) }}</td>
+					<td>
+						<div class="form-check form-switch ps-0">
+							<label class="switch mb-0">
+								<input
+									type="checkbox"
+									[id]="'gh_live_' + o.id"
+									[attr.aria-label]="'gh_live_in_shop' | transloco"
+									[checked]="o.live"
+									[disabled]="!canEdit()"
+									(change)="setLive(o, $any($event.target).checked)"
+								/>
+								<span class="switch-state"></span>
+							</label>
+						</div>
+					</td>
+					<td>
+						@if (canEdit()) {
+						<a
+							href="javascript:void(0)"
+							[id]="'gh_edit_' + o.id"
+							[title]="'edit' | transloco"
+							[attr.aria-label]="'edit' | transloco"
+							(click)="editOccasion(o)"
+						>
+							<i class="ri-pencil-line"></i>
+						</a>
+						}
+					</td>
+				</tr>
+				@if (isOpen(o)) {
+				<tr>
+					<td></td>
+					<td colspan="6">
+						<div
+							class="gh-designs"
+							cdkDropList
+							cdkDropListOrientation="horizontal"
+							[cdkDropListDisabled]="!canEdit()"
+							(cdkDropListDropped)="dropDesign(o, $event)"
+						>
+							@for (d of designsOf(o); track d.id) {
+							<div
+								class="gh-thumb"
+								cdkDrag
+								role="button"
+								tabindex="0"
+								[title]="'gh_edit_design' | transloco"
+								(click)="canEdit() && editDesign(o, d)"
+								(keydown.enter)="canEdit() && editDesign(o, d)"
+							>
+								<app-gift-card-preview
+									[sizes]="d.art?.sizes ?? []"
+									[textTone]="d.textTone"
+									[amountINR]="5000"
+								/>
+							</div>
+							} @if (canEdit()) {
+							<button
+								type="button"
+								class="gh-add-tile"
+								[id]="'gh_add_design_' + o.id"
+								[title]="'gd_add_design' | transloco"
+								(click)="editDesign(o, null)"
+							>
+								<i class="ri-add-line"></i>
+							</button>
+							}
+						</div>
+						<p class="help-text mt-2 mb-0 text-center">{{ 'gh_designs_help' | transloco }}</p>
+					</td>
+				</tr>
+				} }
+			</tbody>
+		</table>
+	</div>
+</app-page-wrapper>

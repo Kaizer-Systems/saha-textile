@@ -25,6 +25,11 @@ export default [
 		path: 'drafts',
 		component: ProductDrafts,
 	},
+	// Products › Gift card: occasions and their designs (gift cards brief, approved 7 Dec 2026).
+	{
+		path: 'gift-card',
+		loadComponent: () => import('./gift-card/gift-card-product').then((m) => m.GiftCardProduct),
+	},
 	// The bundle builder (bundle builder brief, approved 2026-11-22).
 	{
 		path: 'bundles',

@@ -92,6 +92,10 @@ function setup(
 					markupWhy?: string | null;
 					paidFrom?: { method: string; gateway: string | null; reference: string | null }[];
 					walletAskable?: boolean;
+					/** Brief "Gift cards" A3: the gift card share, its lots and what each way paid. */
+					giftCardINR?: number;
+					giftCardLots?: unknown[];
+					paidINR?: { giftCard: number; wallet: number; rest: number };
 			  }
 			| 'down';
 		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
@@ -397,6 +401,64 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const none = setup({ current: note({ status: 'issued', buyerAsked: request as never }) });
 		await vi.waitFor(() => expect(none.page.note.data()).toBeTruthy());
 		expect(none.page.asked()).toBeNull();
+	});
+
+	it('splits a refund by how the order was paid when a gift card paid some of it (brief "Gift cards" A3)', async () => {
+		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const lots = [
+			{
+				cardId: 'gc1',
+				last4: '7Q4R',
+				paidINR: 3000,
+				backINR: 1200,
+				until: '2027-04-05',
+				why: { rule: 'grace', days: 90, cardExpiresOn: '2027-01-10' },
+			},
+		];
+		const mixed = setup({
+			current: due,
+			split: {
+				walletINR: 600,
+				restINR: 1800,
+				paidFrom: [{ method: 'upi', gateway: null, reference: 'UTR1' }],
+				walletAskable: true,
+				giftCardINR: 1200,
+				giftCardLots: lots,
+				paidINR: { giftCard: 3000, wallet: 1500, rest: 4500 },
+			},
+		});
+		expect(mixed.page.giftSplit()).toBeNull();
+		await mixed.page.openRefund('refund' as never, due);
+		const rows = () => mixed.page.giftSplit()?.rows.map((row) => [row.by, row.paidINR, row.backINR, row.to]);
+		expect(rows()).toEqual([
+			['gc_split_by_card', 3000, 1200, 'gc_split_to_card'],
+			['ord_method_upi', 4500, 1800, 'cn_refund_how_by_hand'],
+			['ord_method_wallet', 1500, 600, 'rf_how_wallet'],
+		]);
+		expect(mixed.page.giftSplit()?.share).toBe('gc_split_share');
+		expect(mixed.page.giftOnly()).toBe(false);
+		mixed.page.refundHow.set('wallet');
+		expect(rows()?.[1]?.[3]).toBe('rf_how_wallet');
+		mixed.page.refundHow.set('gateway');
+		expect(rows()?.[1]?.[3]).toBe('rf_choose_original');
+
+		// Paid wholly by gift card: all of it comes back as lots, with no way back to choose.
+		const only = setup({
+			current: due,
+			split: {
+				walletINR: 0,
+				restINR: 0,
+				walletAskable: true,
+				giftCardINR: 6680,
+				giftCardLots: [{ ...lots[0], paidINR: 6680, backINR: 6680 }],
+				paidINR: { giftCard: 6680, wallet: 0, rest: 0 },
+			},
+		});
+		await only.page.openRefund('refund' as never, due);
+		expect([only.page.giftOnly(), only.page.refundHow(), only.page.canConfirm()]).toEqual([true, 'gateway', true]);
+		expect(only.page.giftSplit()?.rows).toHaveLength(1);
+		await only.page.refund(due);
+		expect(only.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
 	});
 
 	it('refunds a PayPal order’s note only to the customer’s wallet, and says where the rest of a mixed one goes (W10)', async () => {

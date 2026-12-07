@@ -1,0 +1,175 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'gift_cards'"
+>
+	<div
+		class="theme-form theme-form-2 mega-form"
+		id="gc_settings"
+	>
+		<div class="form-check form-switch mb-4 ps-0">
+			<label class="switch mb-0 align-middle">
+				<input
+					type="checkbox"
+					id="gc_sell"
+					[attr.aria-label]="'gc_set_sell' | transloco"
+					[disabled]="!canEdit()"
+					[checked]="sell()"
+					(change)="sell.set($any($event.target).checked)"
+				/>
+				<span class="switch-state"></span>
+			</label>
+			<span class="ms-2">{{ 'gc_set_sell' | transloco }}</span>
+			<p class="help-text ms-0 mb-0">{{ 'gc_set_sell_help' | transloco }}</p>
+		</div>
+		<app-form-fields
+			[label]="'gc_set_valid_for'"
+			[for]="'gc_valid_for'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<select
+				class="form-select w-auto"
+				id="gc_valid_for"
+				[disabled]="!canEdit()"
+				[ngModel]="months()"
+				(ngModelChange)="months.set($event)"
+			>
+				@for (m of validities; track m) {
+				<option [ngValue]="m">{{ 'gc_months' | transloco: { months: m } }}</option>
+				}
+			</select>
+			<p class="help-text">{{ 'gc_set_valid_for_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_amounts'"
+			[for]="'gc_amounts'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<input
+				class="form-control"
+				id="gc_amounts"
+				[disabled]="!canEdit()"
+				[ngModel]="amounts()"
+				(ngModelChange)="amounts.set($event)"
+			/>
+			<p class="help-text">{{ 'gc_set_amounts_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_other'"
+			[for]="'gc_min'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<div class="row g-2">
+				<div class="col-sm-6">
+					<div class="input-group">
+						<span class="input-group-text">{{ 'gc_set_from' | transloco }}</span>
+						<input
+							type="number"
+							class="form-control"
+							id="gc_min"
+							step="100"
+							[disabled]="!canEdit()"
+							[ngModel]="minINR()"
+							(ngModelChange)="minINR.set(+$event)"
+						/>
+					</div>
+				</div>
+				<div class="col-sm-6">
+					<div class="input-group">
+						<span class="input-group-text">{{ 'gc_set_to' | transloco }}</span>
+						<input
+							type="number"
+							class="form-control"
+							id="gc_max"
+							step="100"
+							[attr.aria-label]="'gc_set_to' | transloco"
+							[disabled]="!canEdit()"
+							[ngModel]="maxINR()"
+							(ngModelChange)="maxINR.set(+$event)"
+						/>
+					</div>
+				</div>
+			</div>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_designs'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<div class="d-flex align-items-center flex-wrap gap-2">
+				@for (name of occasions(); track $index) {
+				<span class="badge bg-light text-dark border">{{ name }}</span>
+				}
+				<a
+					class="btn btn-outline btn-sm d-flex align-items-center"
+					id="gc_add_design"
+					routerLink="/product/gift-card"
+				>
+					<i class="ri-add-line me-1"></i>
+					{{ 'gd_add_design' | transloco }}
+				</a>
+			</div>
+			<p class="help-text">{{ 'gc_set_designs_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_reminders'"
+			[for]="'gc_reminders'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<input
+				class="form-control w-auto"
+				id="gc_reminders"
+				readonly
+				[value]="'gc_set_reminders_value' | transloco"
+			/>
+			<p class="help-text">{{ 'gc_set_reminders_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_grace'"
+			[for]="'gc_grace'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<input
+				class="form-control w-auto"
+				id="gc_grace"
+				readonly
+				[value]="'gc_set_grace_value' | transloco"
+			/>
+			<p class="help-text">{{ 'gc_set_grace_help' | transloco }}</p>
+		</app-form-fields>
+		<app-form-fields
+			[label]="'gc_set_promo'"
+			[for]="'gc_promo_who'"
+			[labelClass]="'form-label-title col-sm-3 mb-0'"
+			[gridClass]="'col-sm-9'"
+		>
+			<select
+				class="form-select w-auto"
+				id="gc_promo_who"
+				disabled
+			>
+				<option>{{ 'gc_set_promo_value' | transloco }}</option>
+			</select>
+			<p class="help-text">{{ 'gc_set_promo_help' | transloco }}</p>
+		</app-form-fields>
+		@if (problem()) {
+		<div class="alert alert-danger py-2">{{ problem() }}</div>
+		} @if (canEdit()) {
+		<div class="d-flex justify-content-end">
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="gc_settings_save"
+				[disabled]="busy()"
+				(click)="save()"
+			>
+				{{ 'save' | transloco }}
+			</button>
+		</div>
+		}
+	</div>
+</app-page-wrapper>

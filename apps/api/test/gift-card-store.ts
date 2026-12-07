@@ -183,6 +183,12 @@ export class MemoryGiftCards implements GiftCardRepository {
 			promotionalCards: this.entries.filter((e) => e.kind === 'promo_issued').length,
 		};
 	}
+	async soldByOccasion(): Promise<Record<string, number>> {
+		const sold: Record<string, number> = {};
+		for (const { card } of this.cards.values())
+			if (card.kind === 'sold' && card.occasionId) sold[card.occasionId] = (sold[card.occasionId] ?? 0) + 1;
+		return sold;
+	}
 	async expiringBetween(): Promise<{ paise: number; cards: number }> {
 		return { paise: 200_000, cards: 1 };
 	}

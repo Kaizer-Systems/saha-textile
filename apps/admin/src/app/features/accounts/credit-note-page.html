@@ -640,7 +640,41 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			@if (setOffView(); as v) { @if (v.rows.length) {
+			@if (giftSplit(); as g) {
+			<!-- Brief "Gift cards" A3: split by how it was paid; the gift card share comes back as a dated lot. -->
+			<div class="table-responsive datatable-wrapper border-table mb-2">
+				<table
+					class="theme-table mb-0 table"
+					id="cn_refund_split"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'gc_split_paid_by' | transloco }}</th>
+							<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
+							<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
+							<th>{{ 'gc_split_goes_to' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (r of g.rows; track $index) {
+						<tr>
+							<td>{{ r.by }}</td>
+							<td class="text-end">{{ inr(r.paidINR) }}</td>
+							<td class="text-end">{{ inr(r.backINR) }}</td>
+							<td>
+								{{ r.to }} @if (r.until) {
+								<b>{{ r.until }}</b>
+								} @if (r.why) {
+								<small class="d-block text-muted">{{ r.why }}</small>
+								}
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<p class="small text-muted mb-3">{{ g.share }}</p>
+			} @if (setOffView(); as v) { @if (v.rows.length) {
 			<!-- Wallet brief W24: what the business still owes, and where the money goes. -->
 			<app-set-off-choice
 				[view]="v"
@@ -654,7 +688,7 @@
 			<p class="form-label mt-3 mb-1">
 				{{ (walletOnly() ? 'so_rest_wallet' : 'so_rest_how') | transloco: { rest: inr(setOffPlan().restINR) } }}
 			</p>
-			} } } @if (payoutShown()) { @if (walletOnly()) { @if (!setOffShown()) {
+			} } } @if (payoutShown() && !giftOnly()) { @if (walletOnly()) { @if (!setOffShown()) {
 			<!-- Wallet brief W10: a PayPal order's credit note goes back to the customer's wallet, in full. -->
 			<label class="form-check d-block">
 				<input

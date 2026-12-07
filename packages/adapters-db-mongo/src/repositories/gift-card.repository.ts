@@ -394,6 +394,14 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		};
 	}
 
+	async soldByOccasion(): Promise<Record<string, number>> {
+		const rows = await GiftCardModel.aggregate<{ _id: string; cards: number }>([
+			{ $match: { kind: 'sold', occasionId: { $type: 'string' } } },
+			{ $group: { _id: '$occasionId', cards: { $sum: 1 } } },
+		]).exec();
+		return Object.fromEntries(rows.map((row) => [row._id, row.cards]));
+	}
+
 	async expiringBetween(fromDay: string, toDay: string): Promise<{ paise: number; cards: number }> {
 		const [row] = await GiftCardLotModel.aggregate<{ paise: number; cards: string[] }>([
 			{

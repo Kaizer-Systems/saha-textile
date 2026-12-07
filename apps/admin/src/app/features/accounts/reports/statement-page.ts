@@ -285,6 +285,13 @@ export class StatementPage {
 		const amount = statementAmount(Math.abs(check.paise)).replace(/\.00$/, '');
 		const date = shortDate(check.column === 'this' ? s.to : s.compare?.to);
 		if (check.kind === 'balanced') return this.transloco.translate('stmt_balanced', { amount });
+		// Brief "Gift cards" (7 Dec 2026): the open gift card lots against the Gift cards outstanding ledger.
+		if (check.kind === 'giftCardsAgree') return this.transloco.translate('stmt_gift_cards_agree', { amount });
+		if (check.kind === 'giftCardsApart')
+			return this.transloco.translate('stmt_gift_cards_apart', {
+				ledger: amount,
+				lots: statementAmount(Math.abs(check.lotsPaise ?? 0)).replace(/\.00$/, ''),
+			});
 		if (check.kind === 'unbalanced')
 			return this.transloco.translate(check.column === 'this' ? 'stmt_unbalanced' : 'stmt_unbalanced_last', {
 				amount,

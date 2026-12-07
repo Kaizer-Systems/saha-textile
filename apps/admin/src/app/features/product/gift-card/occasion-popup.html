@@ -1,0 +1,102 @@
+<div class="modal-header">
+	<h5 class="mb-0">{{ (occasion() ? 'gh_edit_occasion' : 'gh_add_occasion') | transloco }}</h5>
+	<div
+		class="btn-group"
+		role="group"
+		[attr.aria-label]="'language' | transloco"
+	>
+		@for (code of locales; track code) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[id]="'gh_lang_' + code"
+			[class.btn-theme]="code === language()"
+			[class.btn-outline]="code !== language()"
+			[attr.aria-pressed]="code === language()"
+			(click)="language.set(code)"
+		>
+			{{ languageName(code) }}
+		</button>
+		}
+	</div>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<div class="mb-3">
+		<label
+			class="form-label-title"
+			for="gh_occasion_name"
+		>
+			{{ 'gh_name' | transloco }}
+			<span class="theme-color required-dot ms-1">*</span>
+		</label>
+		<input
+			class="form-control"
+			id="gh_occasion_name"
+			maxlength="60"
+			[attr.lang]="language()"
+			[ngModel]="name()"
+			(ngModelChange)="setName($event)"
+		/>
+	</div>
+	<div class="mb-3">
+		<label
+			class="form-label-title"
+			for="gh_occasion_kind"
+		>
+			{{ 'gh_kind' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="gh_occasion_kind"
+			[ngModel]="kind()"
+			(ngModelChange)="kind.set($event)"
+		>
+			@for (k of kinds; track k) {
+			<option [value]="k">{{ 'gh_kind_' + k | transloco }}</option>
+			}
+		</select>
+	</div>
+	<div class="mb-3">
+		<span class="form-label-title d-block">{{ 'gh_first_in_shop' | transloco }}</span>
+		<app-season-picker
+			[value]="season()"
+			(changed)="season.set($event)"
+		/>
+		<p class="help-text mb-0">{{ 'gh_season_help' | transloco }}</p>
+	</div>
+	<div class="form-check form-switch mb-3 ps-0">
+		<label class="switch mb-0 align-middle">
+			<input
+				type="checkbox"
+				id="gh_occasion_live"
+				[attr.aria-label]="'gh_live_in_shop' | transloco"
+				[checked]="live()"
+				(change)="live.set($any($event.target).checked)"
+			/>
+			<span class="switch-state"></span>
+		</label>
+		<span class="ms-2">{{ 'gh_live_in_shop' | transloco }}</span>
+	</div>
+	<p class="help-text mb-0">{{ 'gh_occasion_after' | transloco }}</p>
+	@if (problem()) {
+	<div class="alert alert-danger mt-3 mb-0 py-2">{{ problem() }}</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="gh_occasion_save"
+		[disabled]="!ready()"
+		(click)="save()"
+	>
+		{{ 'gh_save_occasion' | transloco }}
+	</button>
+</div>

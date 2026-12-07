@@ -141,6 +141,15 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 20,
+				// Sold and promotional gift cards (gift cards brief A1, approved 7 Dec 2026).
+				title: 'gift_cards',
+				path: '/gift-cards',
+				type: 'link',
+				level: 2,
+				permission: ['customer.index'],
+			},
+			{
+				parent_id: 20,
 				title: 'biz_businesses',
 				path: '/businesses',
 				type: 'link',
@@ -198,6 +207,15 @@ export const menu: IMenu[] = [
 				// The "Set price is" list, made in the method builder (owner, 22 Nov 2026).
 				title: 'bundle_price_methods',
 				path: '/product/bundle-price-methods',
+				type: 'link',
+				level: 2,
+				permission: ['product.index'],
+			},
+			{
+				parent_id: 3,
+				// The gift card product's occasions and designs (gift cards brief, approved 7 Dec 2026).
+				title: 'gift_card',
+				path: '/product/gift-card',
 				type: 'link',
 				level: 2,
 				permission: ['product.index'],
@@ -1102,6 +1120,14 @@ export const menu: IMenu[] = [
 				parent_id: 19,
 				title: 'communications',
 				path: '/setting/communications',
+				type: 'link',
+				level: 2,
+				permission: ['setting.index'],
+			},
+			{
+				parent_id: 19,
+				title: 'gift_cards',
+				path: '/setting/gift-cards',
 				type: 'link',
 				level: 2,
 				permission: ['setting.index'],

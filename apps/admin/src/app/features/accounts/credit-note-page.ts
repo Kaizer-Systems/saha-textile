@@ -15,6 +15,7 @@ import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { giftCardOnly, refundSplitView } from '@core/gift-cards/refund-split-rows';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -146,6 +147,18 @@ export class CreditNotePage {
 		const paid = this.split()?.paidFrom ?? [];
 		return !paid.length || paid.some((p) => p.method === 'gateway' && !!p.gateway && !!p.reference);
 	});
+	/** Where the rest goes, as the choice below says it, for the gift card table's "Goes to". */
+	private readonly restTo = computed(() => {
+		const how = this.refundHow();
+		if (how === 'wallet') return this.transloco.translate('rf_how_wallet');
+		return how === 'by_hand' ? this.transloco.translate('cn_refund_how_by_hand') : this.originalLabel();
+	});
+	/** Brief "Gift cards" A3 (7 Dec 2026): the refund split by how the order was paid, when a gift card paid some of it. */
+	readonly giftSplit = computed(() =>
+		refundSplitView(this.split(), this.restTo(), (key, params) => this.transloco.translate(key, params), this.inr),
+	);
+	/** All of it goes back to gift cards: no way back to choose. */
+	readonly giftOnly = computed(() => giftCardOnly(this.split()));
 	/** The rest goes to the wallet too, because the buyer asked. */
 	readonly toWalletAsked = computed(() => !this.walletOnly() && this.refundHow() === 'wallet');
 	/** What reaches the wallet then: the whole note, and the PayPal share's mark-up when it goes back. */

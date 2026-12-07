@@ -216,6 +216,8 @@ export type GiftCardArtSaveWrite = z.infer<typeof GiftCardArtSaveWrite>;
 export const AdminGiftCardDesigns = z.object({
 	occasions: z.array(GiftCardOccasion),
 	designs: z.array(GiftCardDesign),
+	/** Cards sold per occasion, by its id (Products › Gift card's Sold column). */
+	sold: z.record(z.string(), z.number().int().nonnegative()).default({}),
 });
 export type AdminGiftCardDesigns = z.infer<typeof AdminGiftCardDesigns>;
 

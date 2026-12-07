@@ -115,6 +115,8 @@ describe('export invoices', () => {
 			currency: 'USD',
 			rateINR: 84.23,
 		});
+		expect(invoiceCurrency('USD', { code: 'USD', rateFromINR: 0.01074, inrPerUnit: 93.11 }).rateINR).toBe(93.11);
+		expect(invoiceCurrency('USD', { code: 'USD', rateFromINR: 0.01074, inrPerUnit: null }).rateINR).toBe(93.1099);
 		expect(invoiceCurrency('INR', { code: 'INR', rateFromINR: 1 })).toEqual({ currency: 'INR', rateINR: null });
 		expect(invoiceCurrency('EUR', undefined)).toEqual({ currency: 'EUR', rateINR: null });
 	});

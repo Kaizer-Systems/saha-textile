@@ -14,14 +14,20 @@ export function lutInForce(lut: GstLut | null | undefined, day: string): GstLut 
 	return lut && lut.validTill >= day ? lut : null;
 }
 
-/** The order's currency on the invoice, with rupees per unit; rupees carry no rate. */
+/**
+ * The order's currency on the invoice, with rupees per unit: as the order kept it, else worked out from its multiplier;
+ * rupees carry no rate.
+ */
 export function invoiceCurrency(
 	currency: string,
-	record: Pick<OrderCurrencyRecord, 'code' | 'rateFromINR'> | null | undefined,
+	record:
+		| (Pick<OrderCurrencyRecord, 'code' | 'rateFromINR'> & Partial<Pick<OrderCurrencyRecord, 'inrPerUnit'>>)
+		| null
+		| undefined,
 ): { currency: string; rateINR: number | null } {
 	const code = record?.code ?? currency;
 	if (code === 'INR' || !record) return { currency: code, rateINR: null };
-	return { currency: code, rateINR: Math.round(10_000 / record.rateFromINR) / 10_000 };
+	return { currency: code, rateINR: record.inrPerUnit ?? Math.round(10_000 / record.rateFromINR) / 10_000 };
 }
 
 /** An export invoice's details on the day it is issued. */
@@ -29,7 +35,7 @@ export function exportDetails(input: {
 	lut: GstLut | null | undefined;
 	day: string;
 	currency: string;
-	currencyRecord?: Pick<OrderCurrencyRecord, 'code' | 'rateFromINR'> | null;
+	currencyRecord?: Parameters<typeof invoiceCurrency>[1];
 }): InvoiceExport {
 	const lut = lutInForce(input.lut, input.day);
 	return {

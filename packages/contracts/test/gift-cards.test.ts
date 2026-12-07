@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	CheckoutPlace,
 	CheckoutRequest,
+	GiftCardAddWrite,
 	GiftCardChoice,
 	GiftCardDesignWrite,
 	GiftCardOccasionWrite,
@@ -21,6 +22,14 @@ import {
 
 const issueOf = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
 	result.success ? null : (result.error?.issues[0]?.message ?? null);
+
+describe('adding a card', () => {
+	it('takes a typed code or the card’s own link, and refuses neither', () => {
+		expect(GiftCardAddWrite.safeParse({ code: 'K9TM-4WQ2' }).success).toBe(true);
+		expect(GiftCardAddWrite.safeParse({ link: 'gc_1.abc' }).success).toBe(true);
+		expect(issueOf(GiftCardAddWrite.safeParse({ code: ' ' }))).toBe('gift_card_code_needed');
+	});
+});
 
 describe('gift card settings', () => {
 	it('defaults to the approved rules: on sale, 12 months, ₹1,000–₹10,000 chips, ₹500–₹50,000 typed', () => {
@@ -84,7 +93,7 @@ describe('a gift card in the bag', () => {
 	};
 
 	it('sends to someone by email or mobile number, or is given by the buyer themselves', () => {
-		expect(GiftCardChoice.parse(send)).toMatchObject({ currency: 'INR', message: '', fromName: '', sendOn: null });
+		expect(GiftCardChoice.parse(send)).toMatchObject({ currency: 'INR', message: '', fromName: '', sendAt: null });
 		expect(GiftCardChoice.safeParse({ ...send, recipientContact: '+91 90000 00001' }).success).toBe(true);
 		expect(GiftCardChoice.safeParse({ designId: 'gd', amount: 500, delivery: 'self' }).success).toBe(true);
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, amount: 2_550 }))).toBe('gift_card_hundreds');

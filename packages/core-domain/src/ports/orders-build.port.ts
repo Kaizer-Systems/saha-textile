@@ -111,6 +111,8 @@ export interface AdminOrderRepository {
 	 * `after`: only orders made after it, so the sweep can page past orders it has to leave for now.
 	 */
 	listUnpaidShopOrders(cutoff: Date, limit: number, after?: string | null): Promise<Order[]>;
+	/** Paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026), oldest first. */
+	listGiftCardsToIssue?(limit: number): Promise<Order[]>;
 }
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */

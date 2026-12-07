@@ -223,7 +223,7 @@ describe('a card’s chip and the admin filters', () => {
 		refundedAt: null,
 		heldBy: { customerId: 'cus_1', name: 'Priya Sharma' },
 		sentAt: '2026-01-10T05:00:00Z',
-		sendOn: null,
+		sendAt: null,
 		delivery: 'send' as const,
 	};
 	const open = [lot()];
@@ -234,10 +234,10 @@ describe('a card’s chip and the admin filters', () => {
 		expect(
 			cardStatus({ card: { ...base, blocked: { at: 'x', by: null, reason: 'lost' } }, lots: open }, today),
 		).toBe('blocked');
-		const unsent = { ...base, heldBy: null, sentAt: null, sendOn: '2026-12-20' };
+		const unsent = { ...base, heldBy: null, sentAt: null, sendAt: '2026-12-20T02:30:00.000Z' };
 		expect(cardStatus({ card: unsent, lots: open }, today)).toBe('scheduled');
-		expect(cardStatus({ card: { ...unsent, sendOn: '2026-12-07' }, lots: open }, today)).toBe('not_added');
-		expect(cardStatus({ card: { ...unsent, sendOn: null }, lots: open }, today)).toBe('not_added');
+		expect(cardStatus({ card: unsent, lots: open }, today, '2026-12-20T02:30:00.000Z')).toBe('not_added');
+		expect(cardStatus({ card: { ...unsent, sendAt: null }, lots: open }, today)).toBe('not_added');
 		expect(cardStatus({ card: { ...unsent, sentAt: 'x' }, lots: open }, today)).toBe('not_added');
 		expect(cardStatus({ card: { ...unsent, delivery: 'self' }, lots: open }, today)).toBe('not_added');
 		expect(cardStatus({ card: { ...unsent, kind: 'promotional' }, lots: open }, today)).toBe('not_added');

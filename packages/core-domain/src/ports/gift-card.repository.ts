@@ -50,8 +50,8 @@ export interface GiftCardRepository {
 	countCards(query: Pick<GiftCardListQuery, 'today' | 'soonUntil'>): Promise<Record<AdminGiftCardFilter, number>>;
 	cardsForOrder(orderId: string, context?: TransactionContext): Promise<GiftCard[]>;
 	cardsHeldBy(customerId: string, context?: TransactionContext): Promise<GiftCard[]>;
-	/** Sold cards to send now: scheduled for a day on or before `today`, or not yet sent. */
-	dueToSend(today: string, limit: number): Promise<GiftCard[]>;
+	/** Sold cards to send now: set for a moment at or before `now`, or sent now and not yet gone (the fallback round). */
+	dueToSend(now: string, limit: number): Promise<GiftCard[]>;
 	/** Cards whose soonest open lot ended before `today` and whose chip still says it is open. */
 	staleStatuses(today: string, limit: number): Promise<GiftCard[]>;
 
@@ -76,6 +76,8 @@ export interface GiftCardRepository {
 	findEntryByKey(key: string, context?: TransactionContext): Promise<GiftCardEntry | null>;
 	insertEntry(entry: GiftCardEntry, context?: TransactionContext): Promise<GiftCardEntry>;
 	entriesOfCard(cardId: string): Promise<GiftCardEntry[]>;
+	/** An order's moves (its spends and the refunds it gave back), oldest first. */
+	entriesOfOrder(orderId: string): Promise<GiftCardEntry[]>;
 	/** An account's statement, newest first, optionally one card's only. */
 	entriesOfCustomer(
 		customerId: string,
@@ -84,6 +86,8 @@ export interface GiftCardRepository {
 	/** Money owed on cards just before an instant: every non-promotional move up to then. */
 	outstandingPaiseBefore(instant: string): Promise<number>;
 	tileSums(since: { lapsed: string; sold: string }): Promise<GiftCardTileSums>;
+	/** Money owed on lots (not promotional) whose last day falls between the two days, and on how many cards. */
+	expiringBetween(fromDay: string, toDay: string): Promise<{ paise: number; cards: number }>;
 
 	/** Wrong codes tried by an account since an instant (adding is paused after 5 in an hour). */
 	wrongCodesSince(customerId: string, since: string): Promise<string[]>;

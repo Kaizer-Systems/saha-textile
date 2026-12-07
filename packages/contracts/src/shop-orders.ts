@@ -106,6 +106,25 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	paid: z.number().nonnegative().nullable().default(null),
 	/** What is still to pay (0 when paid up), in the currency paid. */
 	stillToPay: z.number().nonnegative().default(0),
+	/**
+	 * Gift cards (brief "Gift cards", 7 Dec 2026): the cards bought on the order (in the currency paid), what the gift card
+	 * balance paid ("Gift card balance ₹3,000 · cards ending 7Q4R") and what refunds gave back to it, each with its
+	 * last usable day ("₹1,200 back to your gift card balance, usable until 5 Apr 2027").
+	 */
+	giftCards: z
+		.array(
+			z.object({
+				designName: z.string(),
+				amount: z.number().positive(),
+				recipientName: z.string(),
+				delivery: z.enum(['send', 'self']),
+				sendAt: IsoDateTime.nullable(),
+				refunded: z.boolean(),
+			}),
+		)
+		.optional(),
+	giftCardPaid: z.array(z.object({ amountINR: z.number().positive(), last4s: z.array(z.string()) })).optional(),
+	giftCardBack: z.array(z.object({ amountINR: z.number().positive(), until: z.string() })).optional(),
 	/** Q2: the payment request open now: the pay page its email and SMS link to, and what it asks for. */
 	payRequest: z
 		.object({ url: z.string(), amount: z.number().positive(), currency: z.string().length(3) })

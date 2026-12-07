@@ -125,6 +125,39 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(next).not.toContain(`${P}legacyOld`);
 	});
 
+	it('finds paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026)', async () => {
+		const card = (over: Record<string, unknown> = {}) => ({
+			lineId: 'line_gc',
+			designId: 'gcd_1',
+			occasionId: 'gco_1',
+			designVersion: 1,
+			designName: { en: 'Durga Puja' },
+			textTone: 'light',
+			amountINR: 5_000,
+			currency: 'INR',
+			amount: 5_000,
+			delivery: 'self',
+			recipientName: '',
+			recipientEmail: null,
+			recipientMobile: null,
+			message: '',
+			fromName: '',
+			sendAt: null,
+			cardId: null,
+			issuedAt: null,
+			refundedAt: null,
+			...over,
+		});
+		await orders.create(order('gcPaid', { status: 'placed', giftCards: [card()] }), null);
+		await orders.create(order('gcWaiting', { status: 'awaiting_payment', giftCards: [card()] }), null);
+		await orders.create(order('gcIssued', { status: 'placed', giftCards: [card({ cardId: 'gc_1' })] }), null);
+		await orders.create(order('gcRefunded', { status: 'delivered', giftCards: [card({ refundedAt: now })] }), null);
+		const found = (await orders.listGiftCardsToIssue(500)).map((row) => row.id);
+		expect(found).toContain(`${P}gcPaid`);
+		for (const key of ['gcWaiting', 'gcIssued', 'gcRefunded']) expect(found).not.toContain(`${P}${key}`);
+		expect((await orders.findById(`${P}gcPaid`))?.giftCards?.[0]?.amountINR).toBe(5_000);
+	});
+
 	it('lists a business’s open orders on account, with and without a due date', async () => {
 		await OrderModel.collection.insertMany([
 			{

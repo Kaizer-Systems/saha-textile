@@ -213,18 +213,18 @@ export function reminderDays(expiresOn: string): string[] {
 /* ------------------------------------------------------------------ a card's state */
 
 export interface CardFacts {
-	card: Pick<GiftCard, 'kind' | 'blocked' | 'refundedAt' | 'heldBy' | 'sentAt' | 'sendOn' | 'delivery'>;
+	card: Pick<GiftCard, 'kind' | 'blocked' | 'refundedAt' | 'heldBy' | 'sentAt' | 'sendAt' | 'delivery'>;
 	lots: readonly Pick<GiftCardLot, 'leftINR' | 'expiresOn' | 'lapsedOn' | 'amountINR'>[];
 }
 
-/** What a card's chip says, worked out from the card and its lots on a day. */
-export function cardStatus({ card, lots }: CardFacts, today: string): GiftCardStatus {
+/** What a card's chip says, worked out from the card and its lots on a day (and, for a card to send, the instant). */
+export function cardStatus({ card, lots }: CardFacts, today: string, at = `${today}T00:00:00.000Z`): GiftCardStatus {
 	if (card.refundedAt) return 'refunded';
 	if (card.blocked) return 'blocked';
 	const open = lots.some((lot) => spendable(lot, today));
 	if (!card.heldBy) {
 		if (!open) return 'expired';
-		return card.kind === 'sold' && card.delivery === 'send' && !card.sentAt && card.sendOn && card.sendOn > today
+		return card.kind === 'sold' && card.delivery === 'send' && !card.sentAt && card.sendAt && card.sendAt > at
 			? 'scheduled'
 			: 'not_added';
 	}

@@ -22,9 +22,14 @@ export const GIFT_CARD_PRODUCT_ID = 'gift-card';
 export const GIFT_CARD_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const GIFT_CARD_CODE_LENGTH = 16;
 
-/** What a shopper types: anything up to 40 characters; the server strips dashes and spaces before it reads it. */
-export const GiftCardCodeInput = z.object({ code: z.string().trim().min(1).max(40) });
-export type GiftCardCodeInput = z.infer<typeof GiftCardCodeInput>;
+/**
+ * Adding a card: the code as typed (up to 40 characters; the server strips dashes and spaces), or the card's own link
+ * from its email or text message.
+ */
+export const GiftCardAddWrite = z
+	.object({ code: z.string().trim().max(40).optional(), link: z.string().trim().max(120).optional() })
+	.refine((write) => !!(write.code || write.link), { message: 'gift_card_code_needed', path: ['code'] });
+export type GiftCardAddWrite = z.infer<typeof GiftCardAddWrite>;
 
 /* ------------------------------------------------------------------ settings */
 
@@ -195,6 +200,25 @@ export const GIFT_CARD_ART_MAX_BYTES = 10 * 1024 * 1024;
 export const GiftCardArtProblem = z.enum(['not_png_or_jpg', 'too_large', 'too_small', 'wrong_shape']);
 export type GiftCardArtProblem = z.infer<typeof GiftCardArtProblem>;
 
+/** Adding a design's picture: step 1 asks where to put it, step 2 has it checked and made into the design's new art. */
+export const GiftCardArtUploadWrite = z.object({ contentType: z.enum(['image/png', 'image/jpeg']) });
+export type GiftCardArtUploadWrite = z.infer<typeof GiftCardArtUploadWrite>;
+export const GiftCardArtUpload = z.object({
+	key: z.string(),
+	url: z.string(),
+	headers: z.record(z.string(), z.string()),
+});
+export type GiftCardArtUpload = z.infer<typeof GiftCardArtUpload>;
+export const GiftCardArtSaveWrite = z.object({ key: z.string().min(1).max(300) });
+export type GiftCardArtSaveWrite = z.infer<typeof GiftCardArtSaveWrite>;
+
+/** The gift card product's two levels, for the admin (screens to come). */
+export const AdminGiftCardDesigns = z.object({
+	occasions: z.array(GiftCardOccasion),
+	designs: z.array(GiftCardDesign),
+});
+export type AdminGiftCardDesigns = z.infer<typeof AdminGiftCardDesigns>;
+
 /** A design as the shop's gift card page shows it: its own name in the page's language, its sizes, its text colour. */
 export const ShopGiftCardDesign = z.object({
 	id: Id,
@@ -253,8 +277,8 @@ export const GiftCardChoice = z
 		recipientContact: z.string().trim().max(120).default(''),
 		message: z.string().trim().max(200).default(''),
 		fromName: PersonName.default(''),
-		/** Send it on this day (8 am); null sends it now. */
-		sendOn: IsoDate.nullable().default(null),
+		/** Send it at this moment (a day and time, India time, chosen in the shop); null sends it now. */
+		sendAt: IsoDateTime.nullable().default(null),
 	})
 	.refine((choice) => choice.amount % 100 === 0, { message: 'gift_card_hundreds', path: ['amount'] })
 	.refine((choice) => choice.delivery === 'self' || choice.recipientName.length > 0, {
@@ -285,9 +309,11 @@ export const CartGiftCard = z.object({
 	amountINR: z.number().nonnegative(),
 	delivery: GiftCardDelivery,
 	recipientName: z.string(),
+	/** The email address or mobile number the buyer typed, shown back to them. */
+	recipientContact: z.string().default(''),
 	fromName: z.string(),
 	message: z.string(),
-	sendOn: IsoDate.nullable(),
+	sendAt: IsoDateTime.nullable(),
 });
 export type CartGiftCard = z.infer<typeof CartGiftCard>;
 
@@ -314,7 +340,7 @@ export const OrderGiftCard = z.object({
 	recipientMobile: z.string().nullable(),
 	message: z.string(),
 	fromName: z.string(),
-	sendOn: IsoDate.nullable(),
+	sendAt: IsoDateTime.nullable(),
 	cardId: Id.nullable().default(null),
 	issuedAt: IsoDateTime.nullable().default(null),
 	/** The buyer had their money back (within 7 days, not added yet). */
@@ -364,7 +390,7 @@ export const GiftCard = z.object({
 	recipientMobile: z.string().nullable().default(null),
 	message: z.string().default(''),
 	fromName: z.string().default(''),
-	sendOn: IsoDate.nullable().default(null),
+	sendAt: IsoDateTime.nullable().default(null),
 	sentAt: IsoDateTime.nullable().default(null),
 	heldBy: GiftCardPerson.nullable().default(null),
 	addedAt: IsoDateTime.nullable().default(null),
@@ -550,6 +576,22 @@ export const GiftCardStatement = z.object({
 	pageSize: z.number().int().min(1),
 });
 export type GiftCardStatement = z.infer<typeof GiftCardStatement>;
+
+/** The page a card's link opens: the card, who it is for and from, until when; never its code. */
+export const ShopGiftCardLink = z.object({
+	amountINR: z.number(),
+	recipientName: z.string(),
+	fromName: z.string(),
+	message: z.string(),
+	designName: z.string(),
+	textTone: GiftCardTextTone,
+	sizes: z.array(GiftCardArtSize),
+	expiresOn: IsoDate,
+	/** Already on an account: the page says so instead of offering Add. */
+	added: z.boolean(),
+	usable: z.boolean(),
+});
+export type ShopGiftCardLink = z.infer<typeof ShopGiftCardLink>;
 
 /** Adding a code: what was added and until when ("₹5,000 added, usable until 7 Dec 2027"). */
 export const GiftCardAdded = z.object({

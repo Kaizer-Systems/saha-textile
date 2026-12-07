@@ -19,7 +19,7 @@ export interface DocumentRenderRequest {
 	title: string;
 	author: string;
 	page: {
-		size: 'A4';
+		size: 'A4' | 'A5';
 		landscape: boolean;
 		/** Millimetres; the HTML's own `@page` rules win when it sets them. */
 		marginMm: { top: number; right: number; bottom: number; left: number };

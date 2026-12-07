@@ -147,7 +147,10 @@ export const CreditNoteRefund = z.object({
 	 * How it was paid: the gateway's refund, a bank transfer or UPI typed by hand, cash from a till (P3), or the shop
 	 * wallet (an order paid through PayPal, owner 29 Nov), or by staff inside PayPal itself (W11, a PayPal refund record).
 	 */
-	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal', 'set_off']).nullable().default(null),
+	method: z
+		.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal', 'set_off', 'gift_card'])
+		.nullable()
+		.default(null),
 	/** Wallet brief W24: the part set off against the business account's unpaid tax invoices; left out when none. */
 	setOffINR: z.number().positive().optional(),
 	reference: z.string().nullable().default(null),

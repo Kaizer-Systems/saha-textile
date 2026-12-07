@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PhoneNumber, PostalAddressFields } from './address-book';
 import { AppliedCoupon } from './coupon';
 import { I18nString, Id, IsoDateTime, LocaleCode, PriceINR } from './common';
-import { OrderGiftCard } from './gift-cards';
+import { GiftCardDraw, OrderGiftCard } from './gift-cards';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
 
 /**
@@ -397,6 +397,11 @@ export const Order = z.object({
 	 * parcel, tax invoice or return ever touches them; the order's total counts them.
 	 */
 	giftCards: z.array(OrderGiftCard).optional(),
+	/**
+	 * Promotional gift card money spent on the order: a discount on its goods (spread over the lines' coupon share), never
+	 * a payment; kept so an order never paid gives it back to the same lots.
+	 */
+	giftCardDiscounts: z.array(GiftCardDraw).optional(),
 	balance: OrderBalance.optional(),
 	paymentStatus: OrderPaymentStatus.default('unpaid'),
 	/** How the admin checkout chose to take the money (ck01–ck08); null for shop orders and older rows. */

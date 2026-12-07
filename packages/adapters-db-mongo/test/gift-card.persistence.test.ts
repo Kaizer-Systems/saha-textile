@@ -59,7 +59,7 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 		recipientMobile: null,
 		message: 'Shubho Bijoya!',
 		fromName: 'Ananya',
-		sendOn: null,
+		sendAt: null,
 		sentAt: null,
 		heldBy: null,
 		addedAt: null,
@@ -240,16 +240,23 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 	});
 
 	it('finds sold cards to send now or on their day', async () => {
-		await repo.insertCard(card({ id: 'gc_3', last4: 'PJ7D', status: 'scheduled', sendOn: '2026-12-20' }), {
-			codeHash: 'hash_3',
-			codeSealed: 's3',
-		});
-		await repo.insertCard(card({ id: 'gc_4', last4: '8HNC', sendOn: null }), {
+		await repo.insertCard(
+			card({ id: 'gc_3', last4: 'PJ7D', status: 'scheduled', sendAt: '2026-12-20T02:30:00.000Z' }),
+			{
+				codeHash: 'hash_3',
+				codeSealed: 's3',
+			},
+		);
+		await repo.insertCard(card({ id: 'gc_4', last4: '8HNC', sendAt: null }), {
 			codeHash: 'hash_4',
 			codeSealed: 's4',
 		});
-		expect((await repo.dueToSend('2026-12-07', 10)).map((c) => c.id)).toEqual(['gc_1', 'gc_2', 'gc_4']);
-		expect((await repo.dueToSend('2026-12-20', 10)).map((c) => c.id)).toContain('gc_3');
+		expect((await repo.dueToSend('2026-12-07T05:00:00.000Z', 10)).map((c) => c.id)).toEqual([
+			'gc_1',
+			'gc_2',
+			'gc_4',
+		]);
+		expect((await repo.dueToSend('2026-12-20T02:30:00.000Z', 10)).map((c) => c.id)).toContain('gc_3');
 	});
 
 	it('keeps one entry per key, lists an account’s statement and sums the money owed', async () => {
@@ -301,6 +308,13 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 		expect((await repo.findEntryByKey('card:gc_1:sold'))?.kind).toBe('sold');
 		expect(await repo.findEntryByKey('nope')).toBeNull();
 		expect((await repo.entriesOfCard('gc_1')).map((e) => e.kind)).toEqual(['sold', 'added', 'spent']);
+		expect((await repo.entriesOfOrder('ord_1')).map((e) => e.kind)).toEqual([
+			'sold',
+			'added',
+			'expired',
+			'promo_issued',
+			'spent',
+		]);
 		const statement = await repo.entriesOfCustomer('cus_1', { page: 1, pageSize: 10 });
 		expect(statement.items.map((e) => e.kind)).toEqual(['spent', 'added']);
 		expect((await repo.entriesOfCustomer('cus_1', { cardId: 'gc_9', page: 1, pageSize: 10 })).total).toBe(0);
@@ -318,6 +332,15 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 			soldCards: 0,
 			promotionalCards: 0,
 		});
+	});
+
+	it('sums the money owed on lots that end soon, promotional ones left out', async () => {
+		await repo.insertLot(lot({ id: 'lot_soon', cardId: 'gc_3', expiresOn: '2026-12-20', leftINR: 700 }));
+		await repo.insertLot(
+			lot({ id: 'lot_promo', cardId: 'gc_4', kind: 'promotional', expiresOn: '2026-12-20', leftINR: 100 }),
+		);
+		expect(await repo.expiringBetween('2026-12-07', '2027-01-06')).toEqual({ paise: 70_000, cards: 1 });
+		expect(await repo.expiringBetween('2030-01-01', '2030-01-02')).toEqual({ paise: 0, cards: 0 });
 	});
 
 	it('counts wrong codes tried in the last hour', async () => {

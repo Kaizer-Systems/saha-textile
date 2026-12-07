@@ -30,6 +30,8 @@ export interface OrderDoc {
 	balance?: Record<string, unknown>;
 	addresses?: Record<string, unknown>;
 	parcelState?: { waiting: number; delivered: number } | null;
+	/** Gift cards bought on the order (7 Dec 2026). */
+	giftCards?: unknown[];
 	shipsFromLocationId?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
@@ -83,6 +85,8 @@ const OrderSchema = new Schema<OrderDoc>(
 		lastPayAt: { type: String, default: null },
 		/** OD11 version 5: pieces waiting for a parcel and pieces delivered; declared so the list's filters on it stay. */
 		parcelState: { type: Schema.Types.Mixed, default: null },
+		/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026); declared so the issuing sweep's filter stays. */
+		giftCards: { type: [Schema.Types.Mixed], default: undefined },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );

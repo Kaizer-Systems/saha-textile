@@ -177,14 +177,14 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return docs.map(cardOf);
 	}
 
-	async dueToSend(today: string, limit: number): Promise<GiftCard[]> {
+	async dueToSend(now: string, limit: number): Promise<GiftCard[]> {
 		const docs = await GiftCardModel.find({
 			kind: 'sold',
 			delivery: 'send',
 			sentAt: null,
 			refundedAt: null,
 			blocked: null,
-			$or: [{ sendOn: null }, { sendOn: { $lte: today } }],
+			$or: [{ sendAt: null }, { sendAt: { $lte: now } }],
 		})
 			.sort({ createdAt: 1, _id: 1 })
 			.limit(limit)
@@ -344,6 +344,11 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 		return docs.map(entryOf);
 	}
 
+	async entriesOfOrder(orderId: string): Promise<GiftCardEntry[]> {
+		const docs = await GiftCardEntryModel.find({ orderId }).sort({ at: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(entryOf);
+	}
+
 	async entriesOfCustomer(
 		customerId: string,
 		query: { cardId?: string; page: number; pageSize: number },
@@ -387,6 +392,20 @@ export class MongoGiftCardRepository implements GiftCardRepository {
 			soldCards: sold[0]?.cards ?? 0,
 			promotionalCards: promotional,
 		};
+	}
+
+	async expiringBetween(fromDay: string, toDay: string): Promise<{ paise: number; cards: number }> {
+		const [row] = await GiftCardLotModel.aggregate<{ paise: number; cards: string[] }>([
+			{
+				$match: {
+					kind: { $ne: 'promotional' },
+					leftPaise: { $gt: 0 },
+					expiresOn: { $gte: fromDay, $lte: toDay },
+				},
+			},
+			{ $group: { _id: null, paise: { $sum: '$leftPaise' }, cards: { $addToSet: '$cardId' } } },
+		]).exec();
+		return { paise: row?.paise ?? 0, cards: row?.cards.length ?? 0 };
 	}
 
 	async wrongCodesSince(customerId: string, since: string): Promise<string[]> {

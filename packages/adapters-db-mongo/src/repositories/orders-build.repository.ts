@@ -8,6 +8,7 @@ import {
 	OrderSettings,
 	PaymentAttempt,
 	PaymentRequest,
+	PURCHASED_ORDER_STATUSES,
 	PriceZone,
 	Shipment,
 	type BusinessListQuery,
@@ -395,6 +396,18 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 				// Made before Pay was timed: counted from when the order was made.
 				{ lastPayAt: null, createdAt: { $lte: cutoff } },
 			],
+		})
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	async listGiftCardsToIssue(limit: number): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			status: { $in: [...PURCHASED_ORDER_STATUSES] },
+			giftCards: { $elemMatch: { cardId: null, refundedAt: null } },
 		})
 			.sort({ createdAt: 1 })
 			.limit(limit)

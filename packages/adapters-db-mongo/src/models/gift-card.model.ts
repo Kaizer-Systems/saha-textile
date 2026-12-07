@@ -41,6 +41,7 @@ GiftCardEntrySchema.index({ key: 1 }, { unique: true });
 GiftCardEntrySchema.index({ cardId: 1, at: 1 });
 GiftCardEntrySchema.index({ customerId: 1, at: -1 });
 GiftCardEntrySchema.index({ kind: 1, at: 1 });
+GiftCardEntrySchema.index({ orderId: 1, at: 1 });
 export const GiftCardEntryModel: Model<AggregateDoc> =
 	(models.GiftCardEntry as Model<AggregateDoc>) ?? model<AggregateDoc>('GiftCardEntry', GiftCardEntrySchema);
 

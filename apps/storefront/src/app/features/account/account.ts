@@ -24,6 +24,7 @@ const ACCOUNT_PAGE_TITLES: ReadonlyArray<readonly [string, string]> = [
 	['/account/point', 'earning_points'],
 	['/account/order', 'my_orders'],
 	['/account/refund', 'refund_history'],
+	['/account/gift-cards', 'gc_account_title'],
 	['/account/addresses', 'saved_address'],
 ];
 

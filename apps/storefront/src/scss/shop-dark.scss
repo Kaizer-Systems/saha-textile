@@ -34,6 +34,25 @@ html.dark {
 	// Amber words: unchanged in dark mode, where they already passed (5.65 : 1; contrast brief 2A).
 	--st-warning-text: color-mix(in srgb, var(--st-warning) 72%, var(--st-text-body));
 	--st-accent-text: var(--theme-text-on-dark);
+	// The gift card's surroundings (the card itself keeps its printed colours). Chip words reach 4.5 : 1 on their tints.
+	--st-gift-shadow: rgba(0, 0, 0, 0.7);
+	--st-gift-line: rgba(255, 255, 255, 0.18);
+	--st-gift-pick-tint: rgba(255, 255, 255, 0.06);
+	--st-gift-pick-tint-soft: rgba(255, 255, 255, 0.05);
+	--st-gift-panel: #1d1d22;
+	--st-gift-muted: #b8b8b8;
+	--st-gift-soon-bg: #3a2a10;
+	--st-gift-soon-text: #ffcf70;
+	--st-gift-ok-bg: #12342a;
+	--st-gift-ok-text: #6ee7b7;
+	--st-gift-gone-bg: #33373a;
+	--st-gift-gone-text: #c4c4c4;
+	--st-gift-plus: #51cf66;
+	--st-gift-minus: #ff8a80;
+	--st-gift-bar: rgba(255, 255, 255, 0.12);
+	--st-gift-row-line: rgba(255, 255, 255, 0.14);
+	--st-gift-cell-line: rgba(255, 255, 255, 0.1);
+	--st-gift-tab-line: rgba(255, 255, 255, 0.2);
 }
 
 // D2: empty-list headings ("No Items Added") keep the theme's dark title colour otherwise.

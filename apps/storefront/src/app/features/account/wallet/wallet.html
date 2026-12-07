@@ -1,9 +1,10 @@
+@if (!embedded()) {
 <div class="title-header">
 	<div class="d-flex align-items-center">
 		<h5>{{ 'my_wallet' | transloco }}</h5>
 	</div>
 </div>
-@if (view()) { @if (hasAnything()) {
+} @if (view()) { @if (hasAnything()) {
 <div class="total-box mt-0">
 	<div class="row">
 		<div class="col-12">

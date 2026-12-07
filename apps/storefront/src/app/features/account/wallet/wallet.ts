@@ -1,5 +1,5 @@
 import { AsyncPipe } from '@angular/common';
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -104,6 +104,9 @@ export function walletRows(view: ShopWalletView, page: number, pageSize: number)
 	imports: [Pagination, NoData, AsyncPipe, ShopDatePipe, TranslocoModule],
 })
 export class Wallet {
+	/** Inside Gift cards and wallet's Wallet tab: that page names itself, so this one drops its own heading. */
+	readonly embedded = input(false);
+
 	public filter = signal<Params>({
 		page: 1, // Current page number
 		paginate: 10, // Display per page,

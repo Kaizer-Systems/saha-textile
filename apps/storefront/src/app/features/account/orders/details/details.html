@@ -297,7 +297,20 @@
 								<span>{{ money(total(), o.currency) }}</span>
 							</li>
 						</ul>
-						@if (balance(); as b) {
+						@if (gift().paid.length) {
+						<!-- Gift cards: what the gift card balance paid, and from which cards. -->
+						<ul
+							class="mt-2"
+							id="my_order_gift_paid"
+						>
+							@for (row of gift().paid; track $index) {
+							<li>
+								{{ 'my_order_gc_paid' | transloco: { cards: row.cards } }}
+								<span>{{ row.amount }}</span>
+							</li>
+							}
+						</ul>
+						} @if (balance(); as b) {
 						<ul class="mt-2">
 							<li>
 								{{ 'my_order_paid' | transloco }}
@@ -310,7 +323,32 @@
 						</ul>
 						}
 					</div>
-					@if (dueNote().length) {
+					@for (row of gift().back; track $index) {
+					<p class="st-order-note mt-1">
+						<i
+							class="ri-gift-2-line"
+							aria-hidden="true"
+						></i>
+						{{ 'my_order_gc_back' | transloco: row }}
+					</p>
+					} @if (gift().bought.length) {
+					<h4 class="h6 mt-3 mb-2">{{ 'my_order_gc_bought' | transloco }}</h4>
+					<ul
+						class="list-unstyled mb-2"
+						id="my_order_gift_cards"
+					>
+						@for (card of gift().bought; track $index) {
+						<li class="text-content">
+							{{ card.key | transloco: card.params }}
+							<br />
+							<small>{{ 'gc_bag_design' | transloco: card.params }}</small>
+							@if (card.refunded) {
+							<small class="d-block">{{ 'my_order_gc_refunded' | transloco }}</small>
+							}
+						</li>
+						}
+					</ul>
+					} @if (dueNote().length) {
 					<p class="st-order-note mt-1">
 						@for (sentence of dueNote(); track sentence.key) { {{ sentence.key | transloco: sentence.params
 						}} }

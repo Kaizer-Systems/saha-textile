@@ -1,5 +1,7 @@
 import { IProduct, IVariation } from './product.interface';
 
+import type { CartGiftCard } from '@saha-textile/contracts';
+
 export interface ICartModel {
 	items: ICart[];
 	total?: number;
@@ -106,6 +108,8 @@ export interface ICart {
 	sold_by?: 'piece' | 'metre';
 	/** The least this line may be cut to, in tenths; null for pieces. */
 	shortest_cut_tenths?: number | null;
+	/** A gift card's line (quantity always 1): who it is for, when it goes, its design. */
+	gift_card?: CartGiftCard | null;
 	created_by_id?: number;
 	created_at?: string;
 	updated_at?: string;

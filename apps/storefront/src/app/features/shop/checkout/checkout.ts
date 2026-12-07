@@ -22,22 +22,27 @@ import { refusalCode } from '@core/auth/refusal-code';
 import { lengthText } from '@core/catalog/metre-length';
 import { CheckoutGateway, followHandoff, type CheckoutCartLine } from '@core/checkout/checkout.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
+import { rupees2 } from '@core/gift-cards/gift-card-words';
 import { AccountStore } from '@core/state/account.store';
 import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
 import { IUserAddress } from '@data-access/interfaces/user.interface';
 import { toShopCurrency } from '@data-access/services/currency.service';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
+import { GiftCardBagLine } from '@shared/ui/gift-card-bag-line/gift-card-bag-line';
+import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 
+import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';
 
 import type { ReturnedPayment } from './payment-return/payment-return';
 import type {
 	AddressInIndiaInput,
 	CheckoutAddressChoice,
+	CheckoutGiftCards as CheckoutGiftCardsView,
 	CheckoutQuote,
 	PostalAddressInput,
 } from '@saha-textile/contracts';
@@ -102,7 +107,17 @@ export function shopMoney(amount: number, currency: string): string {
 @Component({
 	selector: 'app-checkout',
 	templateUrl: './checkout.html',
-	imports: [Breadcrumb, NgTemplateOutlet, NoData, RouterLink, ShopAddressForm, TranslocoModule],
+	imports: [
+		Breadcrumb,
+		CheckoutGiftCards,
+		GiftCardBagLine,
+		GiftCardPreview,
+		NgTemplateOutlet,
+		NoData,
+		RouterLink,
+		ShopAddressForm,
+		TranslocoModule,
+	],
 })
 export class Checkout {
 	private readonly gateway = inject(CheckoutGateway);
@@ -211,12 +226,29 @@ export class Checkout {
 	readonly wallet = computed(() => this.q()?.wallet ?? null);
 	/** The wallet takes something off this order. */
 	readonly walletUsed = computed(() => this.useWallet() && (this.wallet()?.takesINR ?? 0) > 0);
-	/** What is left to pay: after the wallet when it is used, otherwise the whole total. */
+	/*
+	 * Gift cards (brief "Gift cards" S3, approved 7 Dec 2026): the balance goes first, ticked, from the cards that expire
+	 * first; never with a gift card in the bag. The wallet comes after it, then UPI or card for the rest.
+	 */
+	readonly useGiftCards = signal(true);
+	readonly gift = computed(() => this.q()?.giftCards ?? null);
+	/** The gift card balance takes something off this order. */
+	readonly giftUsed = computed(() => {
+		const gift = this.gift();
+		return this.useGiftCards() && !!gift && !gift.blocked && gift.takesINR > 0;
+	});
+	/** Either balance takes something off, so the total becomes "To pay". */
+	readonly balancesUsed = computed(() => this.walletUsed() || this.giftUsed());
+	/** What is left to pay: after the gift cards and the wallet when they are used, otherwise the whole total. */
 	readonly toPay = computed(() => {
 		const q = this.q();
 		const wallet = this.wallet();
 		if (!q) return 0;
-		return this.walletUsed() && wallet ? wallet.toPay : q.totals.total;
+		// The wallet's own figure already takes the gift cards off first.
+		if (this.walletUsed() && wallet) return wallet.toPay;
+		const gift = this.gift();
+		const takes = gift && this.giftUsed() ? gift.takes : 0;
+		return Math.max(0, Math.round((q.totals.total - takes) * 100) / 100);
 	});
 	/** The wallet's rupees left after this order, when it is used. */
 	readonly walletLeftINR = computed(() => {
@@ -293,6 +325,7 @@ export class Checkout {
 			couponCodes: this.couponCodes(),
 			// Wallet brief W1–W5: the quote prices the wallet in; what the screen showed goes with Pay only (W5).
 			useWallet: this.useWallet(),
+			useGiftCards: this.useGiftCards(),
 			expected: null,
 		};
 	});
@@ -337,6 +370,9 @@ export class Checkout {
 	rupees(amount: number): string {
 		return shopMoney(amount, 'INR');
 	}
+
+	/** "₹500.00": a balance with paise, as the gift cards and wallet step writes it (brief S3). */
+	readonly rupees2 = rupees2;
 
 	imageOf(lineId: string): string {
 		const line: CheckoutCartLine | undefined = this.cartLines().get(lineId);
@@ -421,8 +457,8 @@ export class Checkout {
 		if (q.payBlocked === 'pieceCannotShip') return t('chk_remove_cannot_ship');
 		// Revision 6, C5: with no gateway the Payment box says why; Pay keeps its amount and stays off.
 		if (q.payBlocked && q.payBlocked !== 'noGateway') return t(`chk_pay_off_${q.payBlocked}`);
-		// W2: when the wallet covers the whole order there is nothing to pay at a gateway.
-		if (this.walletUsed() && this.toPay() === 0) return t('chk_place_order');
+		// W2: when the balances cover the whole order there is nothing to pay at a gateway.
+		if (this.balancesUsed() && this.toPay() === 0) return t('chk_place_order');
 		const total = this.money(this.toPay());
 		return q.currency === 'INR' ? t('chk_pay_amount', { amount: total }) : t('chk_pay_paypal', { amount: total });
 	}
@@ -519,13 +555,15 @@ export class Checkout {
 		const fresh = (await this.quote.refetch())?.data ?? before;
 		const wallet = fresh.wallet;
 		const walletUsed = this.useWallet() && !!wallet && wallet.takesINR > 0;
+		const freshGift = fresh.giftCards;
+		const gift = this.useGiftCards() && freshGift && !freshGift.blocked ? freshGift.takes : 0;
 		this.rateChange.set({
 			rateBefore: before.wallet?.inrPerUnit ?? 0,
 			rateAfter: params['inrPerUnitAfter'] ?? 0,
 			takesBefore: params['walletTakesBefore'] ?? 0,
 			takesAfter: params['walletTakesAfter'] ?? 0,
 			takesINR: wallet?.takesINR ?? 0,
-			toPay: walletUsed ? wallet.toPay : fresh.totals.total,
+			toPay: walletUsed ? wallet.toPay : Math.max(0, Math.round((fresh.totals.total - gift) * 100) / 100),
 		});
 		const popup = this.rateChangedPopup();
 		if (popup)
@@ -550,15 +588,23 @@ export class Checkout {
 		// W5 / Q7: with the wallet, or in a currency other than ₹, Pay sends what the screen showed; the server charges
 		// nothing when our rate has moved since.
 		const withWallet = this.useWallet() && !!q.wallet;
+		// The gift cards too: the screen's figure goes with Pay, and a balance spent elsewhere meanwhile stops it.
+		const withGift = this.giftUsed();
+		const giftCardTakes = withGift ? (q.giftCards as CheckoutGiftCardsView).takes : null;
 		const expected =
-			withWallet || (q.currency ?? 'INR') !== 'INR'
-				? { total: q.totals.total, walletTakes: q.wallet?.takes ?? 0 }
+			withWallet || withGift || (q.currency ?? 'INR') !== 'INR'
+				? {
+						total: q.totals.total,
+						walletTakes: q.wallet?.takes ?? 0,
+						...(giftCardTakes !== null ? { giftCardTakes } : {}),
+					}
 				: null;
 		try {
 			const handoff = await firstValueFrom(
 				this.gateway.place({
 					...request,
 					useWallet: withWallet,
+					useGiftCards: withGift,
 					expected,
 					buyer: this.buyer(),
 					idempotencyKey: `shop-${crypto.randomUUID()}`,
@@ -579,6 +625,12 @@ export class Checkout {
 			const code = refusalCode(error, '');
 			if (code === 'checkout_amount_changed') {
 				await this.showRateChange(refusalParams(error), q);
+				return;
+			}
+			if (code === 'gift_card_balance_changed') {
+				// Spent elsewhere meanwhile: nothing was charged; the step shows the balance as it is now.
+				this.error.set(this.transloco.translate('chk_gc_balance_changed'));
+				await this.quote.refetch();
 				return;
 			}
 			this.error.set(

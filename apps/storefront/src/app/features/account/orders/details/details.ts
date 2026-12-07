@@ -6,6 +6,8 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
 import { map } from 'rxjs';
 
+import { orderGiftWords } from '@core/gift-cards/gift-card-words';
+import { ACTIVE_LOCALE } from '@core/i18n/active-locale';
 import { injectMyOrderQuery } from '@data-access/queries/order.queries';
 import { ORDER_STEPS, orderStepRank } from '@shared/ui/order-progress/order-steps';
 
@@ -78,6 +80,13 @@ export class OrderDetails {
 	private readonly query = injectMyOrderQuery(() => this.orderNumber());
 	readonly order = computed(() => this.query.data());
 	readonly missing = computed(() => this.query.isError());
+
+	private readonly locale = inject(ACTIVE_LOCALE);
+	/** Gift cards on the order: what the balance paid, what refunds gave back, the cards bought (brief "Gift cards"). */
+	readonly gift = computed(() => {
+		const order = this.order();
+		return order ? orderGiftWords(order, this.locale) : { paid: [], back: [], bought: [] };
+	});
 
 	readonly steps = ORDER_STEPS;
 	readonly money = orderMoney;

@@ -19,6 +19,8 @@ import { ISiteConfig } from '@data-access/interfaces/site-config.interface';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { Button } from '@shared/ui/button/button';
 import { CartLineConfig } from '@shared/ui/cart-line-config/cart-line-config';
+import { GiftCardBagLine } from '@shared/ui/gift-card-bag-line/gift-card-bag-line';
+import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 import { ProductConfigModal } from '@shared/ui/modal/product-config-modal/product-config-modal';
 
 @Component({
@@ -27,6 +29,8 @@ import { ProductConfigModal } from '@shared/ui/modal/product-config-modal/produc
 	styleUrls: ['./cart.scss'],
 	providers: [CurrencySymbolPipe],
 	imports: [
+		GiftCardBagLine,
+		GiftCardPreview,
 		Button,
 		RouterLink,
 		CartLineConfig,

@@ -8,6 +8,8 @@ import {
 } from '@data-access/interfaces/cart.interface';
 import { IProduct, IVariation } from '@data-access/interfaces/product.interface';
 
+import type { CartGiftCard } from '@saha-textile/contracts';
+
 interface ApiCartOption {
 	code: string;
 	termCode: string;
@@ -40,6 +42,8 @@ export interface ApiCartLine {
 	free?: { productId: string; variantId: string | null }[];
 	children?: ApiCartChild[];
 	setHeading?: 'components' | 'choose' | null;
+	/** A gift card's own line: who it is for, when it goes, its design (brief S2). */
+	giftCard?: CartGiftCard | null;
 }
 
 type SetChoiceRaw = NonNullable<NonNullable<ICartLineConfig['raw']>['set_choice']>;
@@ -157,6 +161,7 @@ export function cartItem(line: ApiCartLine): ICart {
 		available: line.available,
 		sold_by: line.soldBy ?? 'piece',
 		shortest_cut_tenths: line.shortestCutTenths ?? null,
+		gift_card: line.giftCard ?? null,
 	};
 }
 

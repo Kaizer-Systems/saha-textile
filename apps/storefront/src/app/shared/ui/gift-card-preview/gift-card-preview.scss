@@ -1,0 +1,112 @@
+// The gift card (brief S1): the art fills the card, the words sit on its calm left side. Sizes follow the card's width
+// (a container), so the same card reads at 560 px on the gift card page and 110 px in the account list.
+.gc-card {
+	container-type: inline-size;
+	position: relative;
+	width: 100%;
+	aspect-ratio: 2048 / 1292;
+	border-radius: 4cqw;
+	overflow: hidden;
+	color: var(--st-gift-ink-light);
+	background: var(--st-gift-plain-ground);
+	box-shadow: 0 18px 40px -18px var(--st-gift-shadow);
+}
+
+.gc-card-dark-text {
+	color: var(--st-gift-ink-dark);
+}
+
+.gc-card-art {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.gc-card-border {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 0.9cqw;
+	background: repeating-linear-gradient(90deg, var(--st-gift-gold) 0 1.1cqw, transparent 1.1cqw 2.2cqw);
+	opacity: 0.9;
+}
+
+.gc-card-border-top {
+	top: 4.4cqw;
+}
+
+.gc-card-border-bottom {
+	bottom: 4.4cqw;
+}
+
+.gc-card-words {
+	position: absolute;
+	inset: 0;
+}
+
+.gc-card-mark {
+	position: absolute;
+	left: 7cqw;
+	top: 10.7cqw;
+	letter-spacing: 0.18em;
+	font-weight: 700;
+	font-size: 3.3cqw;
+	color: var(--st-gift-gold);
+}
+
+.gc-card-dark-text .gc-card-mark {
+	color: var(--st-gift-gold-dark);
+}
+
+.gc-card-occasion {
+	position: absolute;
+	right: 7cqw;
+	top: 10cqw;
+	font-size: 2.9cqw;
+	opacity: 0.85;
+}
+
+.gc-card-amount {
+	position: absolute;
+	left: 7cqw;
+	top: 20.8cqw;
+	font-weight: 700;
+	font-size: 11.8cqw;
+	letter-spacing: -0.01em;
+	line-height: 1.1;
+}
+
+.gc-card-names {
+	position: absolute;
+	left: 7cqw;
+	bottom: 12.6cqw;
+	font-size: 4.2cqw;
+	line-height: 1.35;
+}
+
+.gc-card-from {
+	opacity: 0.85;
+}
+
+.gc-card-code {
+	position: absolute;
+	right: 7cqw;
+	bottom: 12.6cqw;
+	font:
+		600 3.3cqw/1 ui-monospace,
+		Menlo,
+		monospace;
+	letter-spacing: 0.08em;
+	opacity: 0.9;
+}
+
+// A small card keeps the amount and names readable at 110 px.
+.gc-card-mini .gc-card-mark {
+	font-size: 4cqw;
+}
+
+.gc-card-mini .gc-card-names {
+	font-size: 5cqw;
+}

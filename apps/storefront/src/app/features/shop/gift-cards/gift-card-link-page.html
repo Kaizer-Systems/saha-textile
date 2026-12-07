@@ -1,0 +1,123 @@
+<app-breadcrumb [breadcrumb]="breadcrumb()" />
+<section
+	class="product-section section-b-space"
+	id="gc_link_page"
+>
+	<div class="container-fluid-lg">
+		@if (card(); as data) {
+		<div class="row g-4">
+			<div class="col-xl-6">
+				<div class="gc-preview-box">
+					<app-gift-card-preview
+						[sizes]="data.sizes"
+						[textTone]="data.textTone"
+						[amount]="amount()"
+						[to]="data.recipientName"
+						[forWord]="'gc_card_for' | transloco"
+						[fromLine]="fromLine()"
+						[occasion]="data.designName"
+						[label]="'gc_link_card_label' | transloco: { amount: amount(), occasion: data.designName }"
+						[width]="560"
+					/>
+				</div>
+			</div>
+			<div class="col-xl-6">
+				<div class="right-box-contain">
+					<h1 class="name">
+						{{ data.fromName ? ('gc_link_title' | transloco: { name: data.fromName }) :
+						('gc_link_title_plain' | transloco) }}
+					</h1>
+					@if (data.message) {
+					<div class="product-contain">
+						<p>“{{ data.message }}”</p>
+					</div>
+					}
+					<div class="pickup-box mt-3">
+						<ul class="gc-facts">
+							<li>
+								<i
+									class="ri-shopping-bag-3-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_pays' | transloco }}</span>
+							</li>
+							<li>
+								<i
+									class="ri-pie-chart-2-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_parts' | transloco }}</span>
+							</li>
+							<li>
+								<i
+									class="ri-calendar-check-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_link_valid' | transloco: { day: until() } }}</span>
+							</li>
+						</ul>
+					</div>
+					<div
+						class="mt-3"
+						aria-live="polite"
+					>
+						@if (done(); as words) {
+						<div
+							class="alert alert-success mb-3"
+							role="status"
+						>
+							<i
+								class="ri-checkbox-circle-line me-1"
+								aria-hidden="true"
+							></i>
+							{{ words }}
+						</div>
+						<a
+							class="bg-theme btn btn-md"
+							[routerLink]="['/account/gift-cards']"
+						>
+							{{ 'gc_see_my_cards' | transloco }}
+						</a>
+						} @else if (data.added) {
+						<p class="mb-0">{{ 'gc_link_added_already' | transloco }}</p>
+						} @else if (!data.usable) {
+						<p class="mb-0">{{ 'gc_link_unusable' | transloco }}</p>
+						} @else { @if (error(); as words) {
+						<div
+							class="alert alert-danger mb-3"
+							role="alert"
+						>
+							{{ words }}
+						</div>
+						}
+						<div class="st-cta-row">
+							<button
+								class="bg-theme btn btn-md"
+								type="button"
+								id="gc_link_add"
+								[disabled]="busy()"
+								(click)="add()"
+							>
+								<i
+									class="ri-gift-2-line me-1"
+									aria-hidden="true"
+								></i>
+								{{ 'gc_link_add' | transloco: { amount: amount() } }}
+							</button>
+						</div>
+						<p class="small text-content mt-2 mb-0">{{ 'gc_link_sign_in' | transloco }}</p>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+		} @else if (query.isError()) {
+		<p
+			class="text-content"
+			role="alert"
+		>
+			{{ 'gc_link_not_found' | transloco }}
+		</p>
+		}
+	</div>
+</section>

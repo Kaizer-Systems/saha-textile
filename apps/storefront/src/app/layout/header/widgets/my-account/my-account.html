@@ -43,7 +43,15 @@
 					{{ 'my_account' | transloco }}
 				</a>
 			</li>
-			} @if ((isAuthenticated$ | async)) {
+			}
+			<!-- Gift cards brief: the gift card page, for everyone. -->
+			<li class="product-box-contain">
+				<a [routerLink]="['/gift-cards']">
+					<i class="ri-gift-2-line me-2"></i>
+					{{ 'gift_cards' | transloco }}
+				</a>
+			</li>
+			@if ((isAuthenticated$ | async)) {
 			<li class="product-box-contain">
 				<a
 					href="javascript:void(0)"

@@ -441,53 +441,60 @@
 									}
 								</div>
 							</li>
-							} @if (wallet(); as w) {
-							<!-- Wallet brief W1–W4: the customer's wallet, above Payment, whenever it holds a balance; it starts ticked. -->
-							<li>
+							}
+							<!-- Gift cards brief S3 (7 Dec 2026): "Your gift cards and wallet" replaces the wallet's own step. The
+								 gift card balance goes first (ticked, the cards that expire first), then the wallet (W1–W4,
+								 W23), then a code can be added right here. -->
+							<li id="gc_balances">
 								<div class="checkout-icon">
-									<i class="ri-wallet-3-line"></i>
+									<i class="ri-gift-2-line"></i>
 								</div>
 								<div class="checkout-box">
 									<div class="checkout-title">
-										<h4>{{ 'chk_wallet' | transloco }}</h4>
+										<h4>{{ 'chk_gc_title' | transloco }}</h4>
 									</div>
 									<div class="checkout-detail">
-										<div class="form-check">
-											<input
-												class="form-check-input"
-												type="checkbox"
-												id="chk_use_wallet"
-												[checked]="useWallet() && !walletHold()?.all"
-												[disabled]="!!walletHold()?.all"
-												(change)="useWallet.set($any($event.target).checked)"
-											/>
-											<label
-												class="form-check-label"
-												for="chk_use_wallet"
+										<app-checkout-gift-cards
+											[gift]="gift()"
+											[(use)]="useGiftCards"
+											(added)="quote.refetch()"
+										>
+											@if (wallet(); as w) {
+											<div
+												class="form-check"
+												[class.mt-3]="gift()"
 											>
-												{{ 'chk_wallet_use' | transloco }}
-												<b>{{ rupees(walletHold()?.all ? w.heldINR : w.balanceINR) }}</b>
-											</label>
-										</div>
-										@if (walletHold(); as hold) {
-										<!-- W23: what an open PayPal dispute holds, and which order. -->
-										<p class="text-content mt-2 mb-0">{{ hold.key | transloco: hold.params }}</p>
-										} @if (walletUsed()) {
-										<p class="text-content mt-2 mb-0">
-											<b>{{ money(w.takes) }}</b>
-											{{ 'chk_wallet_comes_off' | transloco }} @if (walletLeftINR() > 0) { {{
-											'chk_wallet_stays' | transloco: { amount: rupees(walletLeftINR()) } }} }
-										</p>
-										@if (w.inrPerUnit) {
-										<p class="small text-content mt-1 mb-0">
-											{{ 'chk_wallet_rate' | transloco: { rupees: rupees(w.takesINR), one:
-											oneUnit(), rate: rateWords(w.inrPerUnit) } }}
-										</p>
-										} }
+												<input
+													class="form-check-input"
+													type="checkbox"
+													id="chk_use_wallet"
+													[checked]="useWallet() && !walletHold()?.all"
+													[disabled]="!!walletHold()?.all"
+													(change)="useWallet.set($any($event.target).checked)"
+												/>
+												<label
+													class="form-check-label"
+													for="chk_use_wallet"
+												>
+													{{ 'chk_gc_wallet_use' | transloco }}
+													<b>{{ rupees2(walletHold()?.all ? w.heldINR : w.balanceINR) }}</b>
+												</label>
+											</div>
+											@if (walletHold(); as hold) {
+											<!-- W23: what an open PayPal dispute holds, and which order. -->
+											<p class="text-content mt-2 mb-0">
+												{{ hold.key | transloco: hold.params }}
+											</p>
+											} @if (walletUsed() && w.inrPerUnit) {
+											<p class="small text-content mt-1 mb-0">
+												{{ 'chk_wallet_rate' | transloco: { rupees: rupees(w.takesINR), one:
+												oneUnit(), rate: rateWords(w.inrPerUnit) } }}
+											</p>
+											} }
+										</app-checkout-gift-cards>
 									</div>
 								</div>
 							</li>
-							}
 							<!-- Payment: the currency picks the gateway; shoppers never see a gateway name. -->
 							<li>
 								<div class="checkout-icon">
@@ -508,10 +515,10 @@
 											<i class="ri-error-warning-line"></i>
 											<span>{{ 'chk_online_payment_not_open' | transloco }}</span>
 										</div>
-										} @else { @if (walletUsed() && toPay() === 0) {
-										<!-- W2: the wallet covers the whole order, so there is no gateway step. -->
-										<p class="text-content mb-0">{{ 'chk_pay_wallet_covers' | transloco }}</p>
-										} @else { @if (walletUsed()) {
+										} @else { @if (balancesUsed() && toPay() === 0) {
+										<!-- W2, gift cards S3: the balances cover the whole order, so there is no gateway step. -->
+										<p class="text-content mb-0">{{ 'chk_gc_nothing_more' | transloco }}</p>
+										} @else { @if (balancesUsed()) {
 										<p class="text-content mb-0">
 											{{ 'chk_pay_rest_lead' | transloco }}
 											<b>{{ money(toPay()) }}</b>
@@ -602,13 +609,27 @@
 							<ul class="cart-listing">
 								@for (line of quote.lines; track line.lineId) {
 								<li>
+									@if (line.giftCard) {
+									<span class="gc-bag-image">
+										<app-gift-card-preview
+											[amount]="''"
+											[mini]="true"
+											[width]="80"
+										/>
+									</span>
+									} @else {
 									<img
 										[src]="imageOf(line.lineId)"
 										class="img-fluid"
 										alt=""
 									/>
+									}
 									<div class="cart-content">
-										<h4>{{ line.title }}</h4>
+										<h4>
+											@if (line.giftCard) {
+											<app-gift-card-bag-line [card]="line.giftCard" />
+											} @else { {{ line.title }} }
+										</h4>
 										<h5 class="text-theme">{{ money(line.unitPrice) }} X {{ line.quantity }}</h5>
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (lineSub(line); as sub) {
@@ -681,6 +702,12 @@
 								<h4>{{ 'chk_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'chk_included' | transloco }}</h4>
 							</li>
+							} @if (giftUsed() && gift(); as g) {
+							<!-- Gift cards S3: the gift card balance comes off first. -->
+							<li>
+								<h4>{{ 'chk_gc_balance_line' | transloco }}</h4>
+								<h4 class="price">−{{ money(g.takes) }}</h4>
+							</li>
 							} @if (walletUsed() && wallet(); as w) {
 							<!-- W1, W4: the wallet comes off the total, which becomes "To pay". -->
 							<li>
@@ -689,7 +716,7 @@
 							</li>
 							}
 							<li class="list-total">
-								<h4>{{ (walletUsed() ? 'chk_to_pay' : 'chk_total') | transloco }}</h4>
+								<h4>{{ (balancesUsed() ? 'chk_to_pay' : 'chk_total') | transloco }}</h4>
 								<h4 class="price">
 									{{ quote.payBlocked === 'pieceCannotShip' ? '—' : money(toPay()) }}
 								</h4>

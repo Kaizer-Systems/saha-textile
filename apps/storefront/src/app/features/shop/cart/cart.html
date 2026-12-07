@@ -42,6 +42,18 @@
 								>
 									<td class="product-detail">
 										<div class="product border-0">
+											@if (item.gift_card) {
+											<a
+												[routerLink]="['/gift-cards']"
+												class="product-image gc-bag-image"
+											>
+												<app-gift-card-preview
+													[amount]="''"
+													[mini]="true"
+													[width]="80"
+												/>
+											</a>
+											} @else {
 											<a
 												[routerLink]="['/product/', item.product.slug]"
 												class="product-image"
@@ -56,12 +68,19 @@
 													alt="product"
 												/>
 											</a>
+											}
 											<div class="product-detail">
 												<ul>
 													<li class="name">
+														@if (item.gift_card) {
+														<a [routerLink]="['/gift-cards']">
+															<app-gift-card-bag-line [card]="item.gift_card" />
+														</a>
+														} @else {
 														<a [routerLink]="['/product/', item.product.slug]">
 															{{ item.product.name }}
 														</a>
+														}
 														<!-- A set's kind and count, and its saving; a product's free items with Change (E02). -->
 														@if (item.set_heading) {
 														<span class="st-cart-sub text-content">
@@ -129,6 +148,7 @@
 													<!-- Phones and tablets only: from 992px the Quantity column shows this stepper.
 														 The theme hides these rows by position (li:nth-child(n + 4)), which missed it
 														 on items without a discount (owner, 2026-11-15). -->
+													@if (!item.gift_card) {
 													<li class="cart-line-qty d-lg-none">
 														<!-- theme off-canvas cart qty stepper, reused verbatim (.qty-box) -->
 														<div class="cart_qty qty-box product-qty">
@@ -180,6 +200,7 @@
 															</div>
 														</div>
 													</li>
+													}
 													<li>
 														<h5>
 															{{ 'total' | transloco }}: {{ item.sub_total |
@@ -198,7 +219,7 @@
 													>
 														{{ 'edit' | transloco }}
 													</a>
-													}
+													} @if (!item.gift_card) {
 													<a
 														href="javascript:void(0)"
 														role="button"
@@ -206,6 +227,7 @@
 													>
 														{{ 'add_to_wishlist' | transloco }}
 													</a>
+													}
 													<a
 														class="st-line-remove"
 														href="javascript:void(0)"
@@ -241,6 +263,9 @@
 									</td>
 									<td class="quantity">
 										<h4 class="table-title text-content">{{ 'quantity' | transloco }}</h4>
+										@if (item.gift_card) {
+										<h5 class="text-content">1</h5>
+										} @else {
 										<div class="quantity-price">
 											<div class="cart_qty">
 												<div class="input-group">
@@ -289,6 +314,7 @@
 												</div>
 											</div>
 										</div>
+										}
 									</td>
 									<td class="subtotal">
 										<h4 class="table-title text-content">{{ 'total' | transloco }}</h4>
@@ -309,7 +335,7 @@
 										>
 											{{ 'edit' | transloco }}
 										</a>
-										}
+										} @if (!item.gift_card) {
 										<a
 											class="save notifi-wishlist"
 											href="javascript:void(0)"
@@ -318,6 +344,7 @@
 										>
 											{{ 'add_to_wishlist' | transloco }}
 										</a>
+										}
 										<a
 											class="remove close_button"
 											href="javascript:void(0)"

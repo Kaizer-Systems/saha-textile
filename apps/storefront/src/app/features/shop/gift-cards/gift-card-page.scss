@@ -1,0 +1,242 @@
+// The gift card page (brief S1 and "Occasions and their designs", approved 7 Dec 2026): the product page's own layout
+// with the gift card's choices. Every choice is a real radio inside its label, so the label carries the look and the
+// keyboard ring (:has(:focus-visible)). Colours are the shop's named colours, so dark mode follows.
+:host {
+	display: block;
+}
+
+#gc_page .right-box-contain .name {
+	font-size: 30px;
+}
+
+.gc-sticky {
+	position: sticky;
+	top: 110px;
+}
+
+.gc-preview-box {
+	max-width: 560px;
+}
+
+.gc-note {
+	font-size: 13px;
+	color: var(--st-gift-muted);
+	margin-top: 10px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+// The pickable boxes: occasion chips, design tiles, amount chips and the two-choice cards.
+.gc-occ-chip,
+.gc-tile,
+.gc-amounts label,
+.gc-who label {
+	cursor: pointer;
+	border: 2px solid var(--st-gift-line);
+
+	&:has(input:focus-visible) {
+		outline: 2px solid var(--theme-color);
+		outline-offset: 2px;
+	}
+}
+
+.gc-occ {
+	display: flex;
+	gap: 8px;
+	overflow-x: auto;
+	padding: 2px 2px 4px;
+	flex-wrap: nowrap;
+}
+
+.gc-occ-chip {
+	flex: 0 0 auto;
+	border-radius: 999px;
+	padding: 6px 14px;
+	font-weight: 600;
+	color: var(--st-text);
+	white-space: nowrap;
+	min-height: 44px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+
+	&.on {
+		border-color: var(--theme-color);
+		color: var(--st-accent-text);
+		background: var(--st-gift-pick-tint);
+	}
+
+	small {
+		font-size: 11px;
+		background: var(--st-gift-soon-bg);
+		color: var(--st-gift-soon-text);
+		border-radius: 999px;
+		padding: 1px 6px;
+	}
+}
+
+.gc-tiles {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 10px;
+	padding-top: 8px;
+}
+
+.gc-tile {
+	border-radius: 10px;
+	padding: 6px;
+	text-align: center;
+	font-size: 13px;
+	position: relative;
+	background: var(--st-surface);
+	color: var(--st-text);
+	margin: 0;
+
+	app-gift-card-preview {
+		display: block;
+		margin-bottom: 4px;
+	}
+
+	&.on {
+		border-color: var(--theme-color);
+	}
+
+	.ri-checkbox-circle-fill {
+		position: absolute;
+		top: -8px;
+		right: -8px;
+		z-index: 1;
+		color: var(--theme-color);
+		font-size: 20px;
+		line-height: 1;
+		background: var(--st-surface);
+		border-radius: 50%;
+	}
+}
+
+.gc-amounts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 0;
+	margin: 0;
+
+	label {
+		display: inline-block;
+		min-width: 92px;
+		min-height: 44px;
+		line-height: 40px;
+		text-align: center;
+		border-radius: 8px;
+		font-weight: 600;
+		color: var(--st-text);
+		padding: 0 14px;
+		margin: 0;
+
+		&.active {
+			border-color: var(--theme-color);
+			color: var(--st-accent-text);
+			background: var(--st-gift-pick-tint);
+		}
+	}
+}
+
+.gc-who {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+
+	label {
+		border-radius: 10px;
+		padding: 12px 14px;
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+		margin: 0;
+
+		&.on {
+			border-color: var(--theme-color);
+			background: var(--st-gift-pick-tint-soft);
+		}
+	}
+
+	.form-check-input {
+		flex: 0 0 auto;
+		margin-top: 3px;
+	}
+
+	b {
+		display: block;
+		color: var(--st-text);
+	}
+
+	small {
+		color: var(--st-gift-muted);
+	}
+}
+
+.gc-message {
+	height: 96px;
+}
+
+.gc-facts {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+	display: grid;
+	gap: 8px;
+
+	li {
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+	}
+
+	i {
+		color: var(--theme-color);
+		font-size: 18px;
+		line-height: 1.3;
+	}
+}
+
+.gc-steps {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 16px;
+	margin-top: 28px;
+}
+
+.gc-step {
+	background: var(--st-gift-panel);
+	border-radius: 12px;
+	padding: 16px;
+
+	i {
+		font-size: 26px;
+		color: var(--theme-color);
+	}
+}
+
+@media (max-width: 600px) {
+	.gc-tiles {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.gc-who,
+	.gc-steps {
+		grid-template-columns: 1fr;
+	}
+}
+
+// The column stacks below 1200 px (col-xl-6), so the card stops following the scroll there.
+@media (max-width: 1199.98px) {
+	.gc-sticky {
+		position: static;
+	}
+
+	.gc-preview-box {
+		margin-inline: auto;
+	}
+}

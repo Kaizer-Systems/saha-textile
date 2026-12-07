@@ -9,6 +9,16 @@
 		</a>
 	</li>
 	} @if (customerService()) {
+	<!-- Gift cards brief: the gift card page's own link (the page says so when cards aren't on sale). -->
+	<li>
+		<a
+			routerLink="/gift-cards"
+			class="text-content"
+			id="gift_cards_footer_link"
+		>
+			{{ 'gift_cards' | transloco }}
+		</a>
+	</li>
 	<li>
 		<a
 			href="javascript:void(0)"

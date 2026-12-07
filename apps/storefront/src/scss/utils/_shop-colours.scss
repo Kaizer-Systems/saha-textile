@@ -35,6 +35,35 @@
 	--st-warning-text: #b54708;
 	// The shop colour as text: the real colour in light mode, a lighter tint in dark mode.
 	--st-accent-text: var(--theme-color);
+	// The gift card (brief "Gift cards", 7 Dec 2026). The card's own words are printed on its art, so they keep these
+	// values in both modes: cream or dark ink and gold, as the emailed card prints them.
+	--st-gift-ink-light: #fff8ee;
+	--st-gift-ink-dark: #2b2b2b;
+	--st-gift-gold: #f2c14e;
+	--st-gift-gold-dark: #7a4b00;
+	--st-gift-plain-ground: linear-gradient(135deg, #7d1418, #c44d1f);
+	--st-gift-shadow: rgba(0, 0, 0, 0.45);
+	// Around the card: the pickable boxes' line and tints, the panels, quiet words, and the day chips (amber "expires",
+	// green "usable until", grey "used up"), each over 4.5 : 1 on its tint.
+	--st-gift-line: #e3e8ec;
+	--st-gift-pick-tint: rgba(65, 115, 148, 0.06);
+	--st-gift-pick-tint-soft: rgba(65, 115, 148, 0.05);
+	--st-gift-panel: #f6f8fa;
+	--st-gift-muted: #6b7280;
+	--st-gift-soon-bg: #fff4e0;
+	--st-gift-soon-text: #8a5300;
+	--st-gift-ok-bg: #e7f5ee;
+	--st-gift-ok-text: #0f6b46;
+	--st-gift-gone-bg: #f1f1f1;
+	--st-gift-gone-text: #5f6672;
+	--st-gift-plus: #0f6b46;
+	--st-gift-minus: #b42318;
+	--st-gift-bar: #eef1f4;
+	--st-gift-row-line: #e6eaee;
+	--st-gift-cell-line: #f0f2f4;
+	--st-gift-tab-line: #dfe5ea;
+	--st-gift-balance: linear-gradient(135deg, #417394, #2c5672);
+	--st-gift-wallet: linear-gradient(135deg, #0f6b5b, #14806a);
 	// The sort and filter pickers read this; their own default (#999) was 2.7 : 1.
 	--select2-placeholder-color: #6b6b6b;
 }

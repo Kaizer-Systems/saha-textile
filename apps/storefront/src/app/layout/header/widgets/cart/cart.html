@@ -88,6 +88,15 @@
 		@for (item of cartItem$ | async; track item.id) { @let rows = childRows(item); @let counts = childCounts(item);
 		<li class="product-box-contain">
 			<div class="drop-cart">
+				@if (item.gift_card) {
+				<span class="drop-image gc-bag-image">
+					<app-gift-card-preview
+						[amount]="''"
+						[mini]="true"
+						[width]="80"
+					/>
+				</span>
+				} @else {
 				<a
 					href="javascript:void(0)"
 					role="button"
@@ -103,6 +112,7 @@
 						[alt]="item?.product?.name"
 					/>
 				</a>
+				}
 				<div class="drop-contain">
 					<a
 						href="javascript:void(0)"
@@ -116,6 +126,8 @@
 								{{ 'cart_set_chip' | transloco }}
 							</span>
 						</h5>
+						} @else if (item.gift_card) {
+						<h5><app-gift-card-bag-line [card]="item.gift_card" /></h5>
 						} @else {
 						<h5>{{ item?.product?.name }}</h5>
 						}
@@ -127,9 +139,9 @@
 					<h6>{{ unitPrice(item) | currencySymbol }}</h6>
 					} @if (item.line_config) {
 					<app-cart-line-config [config]="item.line_config" />
-					} @else if (item?.variation) {
+					} @else if (item?.variation && !item.gift_card) {
 					<h5 class="gram">{{ item?.variation?.selected_variation }}</h5>
-					}
+					} @if (!item.gift_card) {
 					<div class="cart_qty qty-box product-qty">
 						<div class="input-group h-100">
 							<app-button
@@ -177,6 +189,7 @@
 							</app-button>
 						</div>
 					</div>
+					}
 					<div>
 						<div class="header-button-group">
 							@if (item.line_config) {

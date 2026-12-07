@@ -32,8 +32,11 @@ export const MAX_SERVERS = 20;
 export const MAX_COPIES = 4;
 export const MAX_VOLUME_GB = 16_384;
 
-/** The tools environment's one server when it has no layout file: a 2 GB droplet (brief Q5 A). */
-export const TOOLS_SERVER = { size: 's-1vcpu-2gb' };
+/**
+ * The tools environment's one server when it has no layout file: the $6 droplet, 1 GB with 2 GB of swap (owner, 6 Dec
+ * 2026, msg 43: the console starts there and is resized to $12 later), as Create droplet's tools chip picks it.
+ */
+export const TOOLS_SERVER = { size: 's-1vcpu-1gb' };
 
 /**
  * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null }} LayoutServer

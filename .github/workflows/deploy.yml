@@ -39,8 +39,10 @@ name: Deploy
 
 run-name: >-
   ${{ inputs.plan_only && 'Plan' || inputs.action == 'rollback' && 'Roll back' || startsWith(inputs.action, 'move') && 'Move' ||
-  inputs.action == 'undo-move' && 'Undo a move' || inputs.action == 'remove-old-copy' && 'Remove an old copy' || 'Deploy' }}
-  ${{ inputs.environment }}${{ inputs.part && format(' · {0}', inputs.part) || '' }} · ${{ github.ref_name }}
+  inputs.action == 'undo-move' && 'Undo a move' || inputs.action == 'remove-old-copy' && 'Remove an old copy' ||
+  inputs.action == 'restart' && 'Restart' || 'Deploy' }}
+  ${{ inputs.environment }}${{ inputs.part && format(' · {0}', inputs.part) || '' }}${{ inputs.action == 'restart' &&
+  format(' · {0} on {1} · {2}', inputs.container, inputs.server, inputs.request) || '' }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -62,10 +64,28 @@ on:
         description: >-
           deploy (this commit), rollback (each server puts its previous release back, from images on disk, and the
           layout with it), move (the part named below to where this commit's layout puts it, before deploying that
-          layout), undo-move (start the part's kept old copy and point its name back), remove-old-copy (after 7 days)
+          layout), undo-move (start the part's kept old copy and point its name back), remove-old-copy (after 7 days),
+          restart (the container named below, on the server named below)
         type: choice
-        options: [deploy, rollback, move, undo-move, remove-old-copy]
+        options: [deploy, rollback, move, undo-move, remove-old-copy, restart]
         default: deploy
+        required: false
+      server:
+        description: For restart, the server, as the layout names it (one server without a layout is saha-textile-<environment>).
+        type: string
+        default: ''
+        required: false
+      container:
+        description: For restart, a service of the server's live release (worker), or one copy of it (api-2).
+        type: string
+        default: ''
+        required: false
+      request:
+        description: >-
+          For restart, the Release Console's own id for it (12 hexadecimal characters), in the run name, so the console
+          follows and approves only this run.
+        type: string
+        default: ''
         required: false
       part:
         description: For move, undo-move and remove-old-copy, the data part.
@@ -91,8 +111,11 @@ on:
         default: false
         required: false
 
+# A restart has its own group (review R1 #6): one waiting for its approval never holds a deploy back, and a newer run
+# never cancels a deploy still pending. The server itself refuses a restart while a release is being received or
+# switched there (docker/production/bin/receive-release.sh).
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: ${{ inputs.action == 'restart' && 'restart' || 'deploy' }}-${{ inputs.environment }}
   cancel-in-progress: false
 
 permissions:
@@ -176,8 +199,8 @@ jobs:
     needs: resolve
     # A release folder (and so the images) only for deploy, move and undo-move; the rest act on what the servers hold.
     if: >-
-      ${{ !cancelled() && (inputs.plan_only || inputs.action == 'rollback' || inputs.action == 'remove-old-copy' ||
-      needs.resolve.result == 'success') }}
+      ${{ !cancelled() && inputs.action != 'restart' && (inputs.plan_only || inputs.action == 'rollback' ||
+      inputs.action == 'remove-old-copy' || needs.resolve.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -193,6 +216,7 @@ jobs:
       ALLOW_BLANK: ${{ inputs.allow_blank }}
       ROTATE: ${{ inputs.rotate }}
       RESTART_DATABASE: ${{ inputs.restart_database }}
+      RESTART_TARGET: ${{ inputs.server }}${{ inputs.container }}${{ inputs.request }}
       # Kept in step with NEVER_BLANK_PATTERN in packages/release-console-contracts (a test checks it).
       NEVER_BLANK: '^(MONGODB_|REDIS_|MEILISEARCH_)|^(NODE_ENV|DEPLOY_ENV|PORT|JWT_ACCESS_SECRET|JWT_REFRESH_SECRET|CSRF_SECRET|COOKIE_SECURE|CORS_ALLOWED_ORIGINS|TRUST_PROXY)$'
     steps:
@@ -234,6 +258,7 @@ jobs:
             move|undo-move|remove-old-copy) [ -n "$PART" ] || { echo "FAILED: $ACTION needs the part." >&2; exit 1; } ;;
             *) [ -z "$PART" ] || { echo 'FAILED: the part goes only with move, undo-move or remove-old-copy.' >&2; exit 1; } ;;
           esac
+          [ -z "$RESTART_TARGET" ] || { echo 'FAILED: the server, container and request go only with restart.' >&2; exit 1; }
           if [ "$ACTION" != deploy ] && { [ "$ROTATE" = true ] || [ -n "$ALLOW_BLANK" ]; }; then
             echo 'FAILED: rotate and allow_blank go only with deploy.' >&2; exit 1
           fi
@@ -333,9 +358,12 @@ jobs:
           ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh plan "$TIER"
 
-      # One server: the release as before, shipped once. Several: each server its own release, then the waves, and
-      # every server that changed is put back if one fails.
+      # One server: the release as before, shipped once. Several: each server its own release here, then one step per
+      # wave (brief A5), each skipped when the layout has no server in it, so the Release Console's Live deploy follows
+      # the waves live from this job's steps (brief A7, phone P9). A failed wave puts back every server that changed,
+      # in reverse order, and the steps after it do not run.
       - name: Ship the release and deploy it on the server
+        id: ship
         if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -346,7 +374,53 @@ jobs:
           id="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}"
           echo "RELEASE_ID=$id" >> "$GITHUB_ENV"
           WORK="$RUNNER_TEMP/layout" IMAGES_FILE="$RUNNER_TEMP/images.env" \
-            bash scripts/deploy/deploy-layout.sh deploy "$TIER" "$RELEASE_DIR" "$id"
+            bash scripts/deploy/deploy-layout.sh ship "$TIER" "$RELEASE_DIR" "$id"
+
+      - name: Wave 1 · data servers
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && contains(steps.ship.outputs.waves, 'data')
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh wave "$TIER" "$RELEASE_ID" data
+
+      - name: Wave 2 · release steps
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && contains(steps.ship.outputs.waves, 'steps')
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh wave "$TIER" "$RELEASE_ID" steps
+
+      - name: Wave 3 · apps
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && contains(steps.ship.outputs.waves, 'apps')
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh wave "$TIER" "$RELEASE_ID" apps
+
+      - name: Wave 4 · edges
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && contains(steps.ship.outputs.waves, 'edges')
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh wave "$TIER" "$RELEASE_ID" edges
+
+      - name: Every server goes live
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && steps.ship.outputs.waves != ''
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh live "$TIER" "$RELEASE_ID"
+
+      # Fail closed: a wave step that failed outside its own requests, hung (each request ends after 30 minutes) or
+      # was cancelled puts back every server the release changed so far, in reverse order (deploy-layout.sh records
+      # each server before its request). A wave's own failure has already put them back, so this finds nothing; once
+      # the servers were going live it puts nothing back and names them for SSH.
+      - name: Put back the servers this release changed
+        if: (failure() || cancelled()) && env.ACTION == 'deploy' && env.PLAN_ONLY != 'true' && steps.ship.outputs.waves != ''
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh put-back "$TIER" "$RELEASE_ID"
 
       - name: Roll back on the server
         if: env.ACTION == 'rollback' && env.PLAN_ONLY != 'true'
@@ -402,3 +476,105 @@ jobs:
       - name: Remove the release folder and keys from the runner
         if: always()
         run: rm -rf "$RELEASE_DIR" "$SSH_DIR" "$RUNNER_TEMP/images.env" "$RUNNER_TEMP/layout"
+
+  # The Release Console's Restart on a server (Servers Anywhere brief D2.4, D2.7, P4, P10; owner, 7 Dec 2026): one
+  # container on one server, reached as a deploy reaches it (the server's Access tunnel and deploy key), whose deploy
+  # user restarts only a service of its live release (docker/production/bin/receive-release.sh, `restart`). No images,
+  # no release folder. The environment's required reviewer approves it like a deploy (production waits for the owner).
+  restart:
+    # The Release Console finds this job by its name (server-restart.ts in its contracts).
+    name: Restart on ${{ inputs.environment }}
+    if: inputs.action == 'restart'
+    runs-on: ubuntu-latest
+    # Once approved: a restart takes a few minutes at most (each copy waits up to 3 minutes to be ready).
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TIER: ${{ inputs.environment }}
+      SERVER: ${{ inputs.server }}
+      CONTAINER: ${{ inputs.container }}
+      REQUEST: ${{ inputs.request }}
+      PLAN_ONLY: ${{ inputs.plan_only }}
+      CHANGES: >-
+        ${{ inputs.part }}${{ inputs.allow_blank }}${{ inputs.rotate && 'rotate' || '' }}${{ inputs.restart_database &&
+        'restart_database' || '' }}
+    steps:
+      - name: Folders on this runner
+        run: echo "SSH_DIR=$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the restart
+        env:
+          IDENTITY: ${{ vars.INFISICAL_IDENTITY_ID }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          missing=''
+          for name in IDENTITY ACCESS_ID ACCESS_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
+          [ "$PLAN_ONLY" != true ] && [ -z "$CHANGES" ] ||
+            { echo 'FAILED: a restart takes only the server and the container.' >&2; exit 1; }
+          [[ "$SERVER" =~ ^[a-z0-9][a-z0-9._-]{0,62}$ ]] || { echo 'FAILED: name the server as the layout names it.' >&2; exit 1; }
+          [[ "$CONTAINER" =~ ^[a-z][a-z0-9-]{0,62}$ ]] || { echo 'FAILED: name the container: a service, or one copy of it.' >&2; exit 1; }
+          [[ "$REQUEST" =~ ^[0-9a-f]{12}$ ]] || { echo "FAILED: the request is the Release Console's own 12-character id." >&2; exit 1; }
+
+      - name: Install the Infisical CLI
+        run: bash scripts/deploy/install-infisical.sh
+
+      - name: Sign in to Infisical as this environment's deploy identity
+        run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          printf 'Types: deb\nURIs: https://pkg.cloudflare.com/cloudflared\nSuites: any\nComponents: main\nSigned-By: /usr/share/keyrings/cloudflare-main.gpg\n' |
+            sudo tee /etc/apt/sources.list.d/cloudflared.sources >/dev/null
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
+
+      # The one-server settings, as the deploy job writes them (a server made before /servers/<name> held them).
+      - name: Open the way to the server
+        if: vars.SERVER_SSH_HOST != ''
+        env:
+          SSH_HOST: ${{ vars.SERVER_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          mkdir -p "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_KEY" > "$SSH_DIR/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          {
+            echo 'Host server'
+            echo "  HostName $SSH_HOST"
+            echo '  User deploy'
+            echo "  IdentityFile $SSH_DIR/deploy_key"
+            echo '  IdentitiesOnly yes'
+            echo "  UserKnownHostsFile $SSH_DIR/known_hosts"
+            echo '  StrictHostKeyChecking yes'
+            echo '  LogLevel ERROR'
+            echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
+          } > "$SSH_DIR/config"
+
+      - name: Restart the container on the server
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/restart-part.sh "$TIER" "$SERVER" "$CONTAINER"
+
+      - name: Remove the keys from the runner
+        if: always()
+        run: rm -rf "$SSH_DIR" "$RUNNER_TEMP/layout"

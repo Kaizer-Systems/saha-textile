@@ -1,32 +1,45 @@
 #: Layout part "portal" (README.md in this folder): the developer portal (Servers Anywhere brief B). Its image and
-#: tunnel come from docker/developer-portal; keep the two in step.
+#: tunnel come from docker/developer-portal. Its two services hold the settings docker/developer-portal/compose.yaml
+#: gives them, and the guides volume (brief B: "parts/portal.yaml plus a volume guides for Part E"); only what depends
+#: on where it runs differs: the network, the token file, and the names Compose gives. A test keeps the two in step
+#: (scripts/portal/portal-part.test.mjs).
 services:
   # The developer portal: static files from unprivileged Nginx, no secrets. No open port: its own Cloudflare tunnel
-  # sends portal.<domain> to portal:8081, and Cloudflare Access covers the whole host.
+  # sends docs.<domain> to portal:8081, and Cloudflare Access covers the whole host. Guides for admin staff (brief
+  # part E) are written by their own job and read here from their own volume.
   portal:
     <<: *hardened
     image: ${PORTAL_IMAGE}
+    volumes:
+      - portal_guides:/srv/guides:ro
+      - ./tls:/etc/portal/tls:ro
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=8m,uid=101,gid=101,mode=0700
     cap_drop:
       - ALL
     mem_limit: 64m
+    cpus: 0.5
     networks: [private]
 
   portal-tunnel:
     <<: *hardened
     image: cloudflare/cloudflared:2026.11.1
     command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/portal-tunnel-token]
-    depends_on: [portal]
+    depends_on:
+      portal: { condition: service_healthy }
     secrets:
       - portal-tunnel-token
     read_only: true
     cap_drop:
       - ALL
     mem_limit: 128m
+    cpus: 0.5
     networks: [private]
 
 secrets:
   portal-tunnel-token:
     file: ./secrets/portal-tunnel-token
+
+volumes:
+  portal_guides:

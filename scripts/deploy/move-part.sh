@@ -11,6 +11,8 @@
 #   move-part.sh <environment> <part> --remove-old
 #       Removes the old copy and its data, once it has been kept for 7 days.
 #
+# By hand, on a runner signed in to Infisical, the same three as `pnpm layout:move -- <environment> <part> …`.
+#
 # Every move, every time: check (both servers answer, room for 1.5 × the data, the same version), back up (the
 # nightly backup, now), copy while the shop runs, verify (counts on both sides), switch (the part's name points at
 # the new server and the apps reconnect), watch (30 minutes of the API's readiness; a failure puts it back on its
@@ -23,6 +25,11 @@
 #
 # Settings from the environment as for deploy-layout.sh (GHCR_USER, GHCR_TOKEN, ACCESS_ID, ACCESS_SECRET, WORK),
 # and MOVE_WATCH_SECONDS (1800). Prints server names, steps and counts only.
+#
+# Each request to a server has the bound that fits it (layout-lib.sh's ask_within): the backup and the search rebuild,
+# which run on the server while the request waits, MOVE_LONG_SECONDS (6 hours) each; the copy's progress and the
+# watch's readiness, quick questions, MOVE_LOOK_SECONDS (5 minutes) each, the copy itself bounded by
+# MOVE_COPY_SECONDS; every other step the deploy's 30 minutes (ASK_TIMEOUT_SECONDS).
 #
 # Stopped (the Release Console's Stop and put back cancels the run: SIGINT, then SIGTERM), it leaves nothing behind:
 # before the switch it removes the new copy (mongo's new member, Redis's follower, the new search server) and the
@@ -41,6 +48,8 @@ search) PORT=7700 ;;
 esac
 WATCH="${MOVE_WATCH_SECONDS:-1800}"
 POLL="${MOVE_POLL_SECONDS:-10}"
+LONG="${MOVE_LONG_SECONDS:-21600}"
+LOOK="${MOVE_LOOK_SECONDS:-300}"
 # How far the move has come, for a stop: none, joined (a new copy follows the old one), switching, switched, kept.
 STAGE=none
 
@@ -65,7 +74,8 @@ rest() {
 until_yes() {
 	local seconds="$1" server="$2" step="$3" deadline
 	deadline=$((SECONDS + seconds))
-	until ask "$server" "move $PART $step" >/dev/null; do
+	# Each look is a quick question; the copy itself runs on the servers, bounded by <seconds> (MOVE_COPY_SECONDS).
+	until ask_within "$LOOK" "$server" "move $PART $step" >/dev/null; do
 		((SECONDS < deadline)) || return 1
 		rest "$POLL"
 	done
@@ -182,7 +192,7 @@ switch() {
 		;;
 	search)
 		phase switch "$FROM" "$TO" link || return 1
-		ask "$(api_server)" 'move search rebuild' || return 1
+		ask_within "$LONG" "$(api_server)" 'move search rebuild' || return 1
 		;;
 	esac
 }
@@ -194,7 +204,7 @@ watch() {
 	local failures=0 deadline=$((SECONDS + WATCH))
 	say "Watch: $((WATCH / 60)) minutes"
 	while ((SECONDS < deadline)); do
-		if ask "$(api_server)" "move $PART health" >/dev/null 2>&1; then failures=0; else failures=$((failures + 1)); fi
+		if ask_within "$LOOK" "$(api_server)" "move $PART health" >/dev/null 2>&1; then failures=0; else failures=$((failures + 1)); fi
 		((failures < 3)) || return 1
 		rest "${MOVE_WATCH_POLL_SECONDS:-30}"
 	done
@@ -260,7 +270,7 @@ move() {
 	gather_facts
 	check
 	say "Back up: $FROM"
-	ask "$FROM" "move $PART backup" || die 'The backup did not finish: nothing was moved.'
+	ask_within "$LONG" "$FROM" "move $PART backup" || die 'The backup did not finish: nothing was moved.'
 	# From here a stop removes the new copy: the join may have started it on the new server already.
 	STAGE=joined
 	phase join "$FROM" "$TO" join || {
@@ -298,7 +308,7 @@ undo() {
 	ask "$FROM" "move $PART start-old$([[ "$PART" == mongo ]] && printf '=%s' "$(member "$FROM")")" || die 'The old copy did not start.'
 	phase back "$TO" "$FROM" link || die 'The name could not be pointed back: use SSH.'
 	ask "$TO" "move $PART stop" >/dev/null 2>&1 || true
-	[[ "$PART" != search ]] || ask "$(api_server)" 'move search rebuild' || true
+	[[ "$PART" != search ]] || ask_within "$LONG" "$(api_server)" 'move search rebuild' || true
 	say "Undone: $PART runs on $FROM again. Change the layout back and deploy."
 }
 

@@ -80,6 +80,7 @@
     "layout:plan": "node scripts/deploy/plan-layout.mjs plan",
     "layout:check": "node scripts/deploy/layout-check.mjs",
     "layout:first-boot": "node scripts/server/layout-first-boot.mjs",
+    "layout:move": "bash scripts/deploy/move-part.sh",
     "console:env": "node scripts/release-console/env.mjs",
     "console:up": "node scripts/release-console/up.mjs up",
     "console:down": "node scripts/release-console/up.mjs down",

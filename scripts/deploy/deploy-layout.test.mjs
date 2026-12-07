@@ -55,6 +55,8 @@ IFS= read -r line
 printf '%s|%s\\n' "$host" "$line" >>"${answers}/../calls.log"
 if [[ "$line" == release* ]]; then cat >/dev/null; fi
 if [[ -f "${answers}/fail" ]] && grep -qxF "$host|$line" "${answers}/fail"; then echo "stand-in: $line failed" >&2; exit 1; fi
+if [[ -f "${answers}/hang" ]] && grep -qxF "$host|$line" "${answers}/hang"; then exec sleep 30; fi
+if [[ -f "${answers}/slow" ]] && grep -qxF "$host|$line" "${answers}/slow"; then sleep 2; fi
 case "$line" in
 status) [[ -f "${answers}/$host.status" ]] || exit 255; cat "${answers}/$host.status" ;;
 layout) [[ -f "${answers}/$host.layout" ]] || exit 1; cat "${answers}/$host.layout" ;;
@@ -171,8 +173,142 @@ test('several servers: facts, a release each, the waves in order, then live', ()
 		`db-1|wave ${ID} live`,
 	]);
 	assert.match(deployed.stdout, /Release is live on every server\./);
+	// The wave markers the console's Live deploy reads (brief A7, P9): the waves to come, then each server's.
+	assert.match(
+		deployed.stdout,
+		/^Waves: 1 · data servers: db-1 \| 2 · release steps: app-1 \| 3 · apps: app-1, web-1 \| 4 · edges: web-1, app-1$/m,
+	);
+	const marks = deployed.stdout.split('\n').filter((line) => line.startsWith('Wave '));
+	assert.deepEqual(marks.slice(0, 4), [
+		'Wave 1 · data servers · db-1: starting',
+		'Wave 1 · data servers · db-1: done',
+		'Wave 2 · release steps · app-1: starting',
+		'Wave 2 · release steps · app-1: done',
+	]);
+	assert.equal(marks.at(-1), 'Wave 4 · edges · app-1: done');
 	assert.ok(!`${deployed.stdout}${deployed.stderr}`.includes(MARK));
 	assert.ok(!`${deployed.stdout}${deployed.stderr}`.includes('10.0.0.'));
+});
+
+test('in steps, as deploy.yml runs it: ship, one wave kind at a time, then live (brief A7, P9)', () => {
+	const b = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'app-1', 'db-1'])
+		b.status(host, ['reachable', 'current none', 'previous none', 'disk-free-gb 90']);
+	const work = { WORK: join(b.dir, 'steps'), GITHUB_OUTPUT: join(b.dir, 'github-output') };
+	writeFileSync(work.GITHUB_OUTPUT, '');
+	const shipped = b.run(['ship', 'production', b.release, ID], work);
+	assert.equal(shipped.status, 0, shipped.stderr);
+	assert.equal(readFileSync(work.GITHUB_OUTPUT, 'utf8'), 'waves=data,steps,apps,edges\n');
+	assert.ok(!b.calls().some((call) => call.includes('wave')), 'ship runs no wave');
+	for (const kind of ['data', 'steps', 'apps', 'edges']) {
+		const wave = b.run(['wave', 'production', ID, kind], work);
+		assert.equal(wave.status, 0, wave.stderr);
+	}
+	const live = b.run(['live', 'production', ID], work);
+	assert.equal(live.status, 0, live.stderr);
+	assert.match(live.stdout, /Release is live on every server\./);
+	assert.deepEqual(b.calls().slice(-9), [
+		`db-1|wave ${ID} data`,
+		`app-1|wave ${ID} steps`,
+		`app-1|wave ${ID} apps`,
+		`web-1|wave ${ID} apps`,
+		`web-1|wave ${ID} edges`,
+		`app-1|wave ${ID} edges`,
+		`web-1|wave ${ID} live`,
+		`app-1|wave ${ID} live`,
+		`db-1|wave ${ID} live`,
+	]);
+	// A later wave that fails puts back every server an earlier step changed, in reverse order.
+	const again = { ...work, WORK: join(b.dir, 'steps-2') };
+	assert.equal(b.run(['ship', 'production', b.release, ID], again).status, 0);
+	for (const kind of ['data', 'steps', 'apps'])
+		assert.equal(b.run(['wave', 'production', ID, kind], again).status, 0);
+	writeFileSync(join(b.answers, 'fail'), `app-1|wave ${ID} edges\n`);
+	const failed = b.run(['wave', 'production', ID, 'edges'], again);
+	assert.equal(failed.status, 1);
+	assert.match(failed.stdout, /^Wave 4 · edges · app-1: failed$/m);
+	assert.deepEqual(b.calls().slice(-3), [`web-1|undo ${ID}`, `app-1|undo ${ID}`, `db-1|undo ${ID}`]);
+	// deploy.yml's last step then finds nothing left to put back.
+	const after = b.run(['put-back', 'production', ID], again);
+	assert.equal(after.status, 0, after.stderr);
+	assert.match(after.stdout, /No server had changed: nothing to put back\./);
+	// Refusals: an unknown wave, a wave or live with nothing shipped, one server's ship names no waves.
+	assert.match(b.run(['wave', 'production', ID, 'retire'], work).stderr, /Name the wave: data, steps, apps or edges/);
+	const fresh = { WORK: join(b.dir, 'nothing') };
+	assert.match(b.run(['wave', 'production', ID, 'data'], fresh).stderr, /run ship first/);
+	assert.match(b.run(['live', 'production', ID], fresh).stderr, /run ship first/);
+	const one = bench();
+	const out = join(one.dir, 'github-output');
+	writeFileSync(out, '');
+	const single = one.run(['ship', 'production', one.release, ID], { SSH_DIR: one.sshDir, GITHUB_OUTPUT: out });
+	assert.equal(single.status, 0, single.stderr);
+	assert.equal(readFileSync(out, 'utf8'), 'waves=\n');
+	assert.deepEqual(one.calls(), [`server|release ${ID}`]);
+	// Without GitHub's output file (by hand), ship still writes the kinds for the steps that follow.
+	const byHand = one.run(['ship', 'production', one.release, ID], {
+		SSH_DIR: one.sshDir,
+		GITHUB_OUTPUT: '',
+		WORK: join(one.dir, 'by-hand'),
+	});
+	assert.equal(byHand.status, 0, byHand.stderr);
+});
+
+test('put-back: a hung, crashed or cancelled wave step puts back what changed; who could not be put back is named', () => {
+	const b = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'app-1', 'db-1'])
+		b.status(host, ['reachable', 'current none', 'previous none', 'disk-free-gb 90']);
+	const work = { WORK: join(b.dir, 'put-back'), GITHUB_OUTPUT: '' };
+	assert.equal(b.run(['ship', 'production', b.release, ID], work).status, 0);
+	assert.equal(b.run(['wave', 'production', ID, 'data'], work).status, 0);
+	// A request that hangs ends at ASK_TIMEOUT_SECONDS, as a failed wave: the servers are put back at once.
+	writeFileSync(join(b.answers, 'hang'), `app-1|wave ${ID} steps\n`);
+	const hung = b.run(['wave', 'production', ID, 'steps'], { ...work, ASK_TIMEOUT_SECONDS: '1' });
+	assert.equal(hung.status, 1);
+	assert.match(hung.stdout, /^Wave 2 · release steps · app-1: failed$/m);
+	assert.deepEqual(b.calls().slice(-2), [`app-1|undo ${ID}`, `db-1|undo ${ID}`]);
+	rmSync(join(b.answers, 'hang'));
+	// A step that crashed or was cancelled mid-wave leaves its servers listed: put-back takes them back.
+	const crashed = { ...work, WORK: join(b.dir, 'put-back-2') };
+	assert.equal(b.run(['ship', 'production', b.release, ID], crashed).status, 0);
+	assert.equal(b.run(['wave', 'production', ID, 'data'], crashed).status, 0);
+	writeFileSync(join(b.answers, 'fail'), `db-1|undo ${ID}\n`);
+	const refused = b.run(['put-back', 'production', ID], crashed);
+	assert.equal(refused.status, 1);
+	// The last line names the server that was not put back, never "every server was put back".
+	assert.match(refused.stderr, /^FAILED: The release did not go live, and db-1 could not be put back: use SSH\.$/m);
+	assert.doesNotMatch(refused.stderr, /Every server/);
+	rmSync(join(b.answers, 'fail'));
+	const retried = b.run(['put-back', 'production', ID], crashed);
+	assert.equal(retried.status, 0, retried.stderr);
+	assert.match(retried.stdout, /Every server that changed was put back\./);
+	assert.equal(b.calls().at(-1), `db-1|undo ${ID}`);
+	// A failed wave whose put-back fails too names every server left, in the order they changed.
+	const both = { ...work, WORK: join(b.dir, 'put-back-3') };
+	assert.equal(b.run(['ship', 'production', b.release, ID], both).status, 0);
+	for (const kind of ['data', 'steps']) assert.equal(b.run(['wave', 'production', ID, kind], both).status, 0);
+	writeFileSync(
+		join(b.answers, 'fail'),
+		`app-1|wave ${ID} apps\napp-1|undo ${ID}\ndb-1|undo ${ID}\nweb-1|undo ${ID}\n`,
+	);
+	const worst = b.run(['wave', 'production', ID, 'apps'], both);
+	assert.match(
+		worst.stderr,
+		/^FAILED: The release did not go live, and db-1 and app-1 could not be put back: use SSH\.$/m,
+	);
+	assert.equal(readFileSync(join(both.WORK, 'touched.txt'), 'utf8'), 'db-1\napp-1\n', 'kept for another try');
+	rmSync(join(b.answers, 'fail'));
+	// Once the servers were going live nothing is put back: some may already run the release.
+	const live = { ...work, WORK: join(b.dir, 'put-back-4') };
+	assert.equal(b.run(['ship', 'production', b.release, ID], live).status, 0);
+	for (const kind of ['data', 'steps', 'apps', 'edges'])
+		assert.equal(b.run(['wave', 'production', ID, kind], live).status, 0);
+	writeFileSync(join(b.answers, 'fail'), `web-1|wave ${ID} live\n`);
+	assert.equal(b.run(['live', 'production', ID], live).status, 1);
+	const going = b.run(['put-back', 'production', ID], live);
+	assert.match(
+		going.stderr,
+		/stopped while the servers were going live, so nothing was put back: check db-1, app-1 and web-1 with SSH/,
+	);
 });
 
 test('several servers: a failed wave puts back every server that changed, in reverse order', () => {
@@ -187,6 +323,8 @@ test('several servers: a failed wave puts back every server that changed, in rev
 	const failed = b.run(['deploy', 'production', b.release, ID]);
 	assert.equal(failed.status, 1);
 	assert.match(failed.stderr, /did not go live\. Every server that changed was put back\./);
+	assert.match(failed.stdout, /^Wave 3 · apps · web-1: failed$/m);
+	assert.doesNotMatch(failed.stdout, /Wave 4 · edges/);
 	assert.deepEqual(b.calls().slice(-4), [
 		`web-1|wave ${ID} apps`,
 		`web-1|undo ${ID}`,
@@ -342,6 +480,21 @@ test('move-part: mongo, every step in order, on the server each belongs to', () 
 	);
 	assert.match(moved.stdout, /Moved: mongo runs on db-2\. Now deploy this commit/);
 	assert.ok(!`${moved.stdout}${moved.stderr}`.includes(MARK));
+});
+
+test('move-part: each request has the bound that fits it; a long backup or copy is not cut at the deploy’s', () => {
+	const b = moveBench('mongo');
+	const member = 'db-2.mongo.production.internal:27017';
+	// The backup and each look at the copy take longer than the deploy's bound (here 1 s, in production 30 minutes):
+	// the backup has MOVE_LONG_SECONDS and each look MOVE_LOOK_SECONDS, so the move goes on.
+	writeFileSync(join(b.answers, 'slow'), `db-1|move mongo backup\ndb-1|move mongo caught-up=${member}\n`);
+	const moved = b.move([b.release, ID], { ASK_TIMEOUT_SECONDS: '1' });
+	assert.equal(moved.status, 0, moved.stderr);
+	assert.match(moved.stdout, /Moved: mongo runs on db-2\./);
+	// Each bound is the request's own: a backup longer than MOVE_LONG_SECONDS fails the move before anything moved.
+	const cut = b.move([b.release, ID], { MOVE_LONG_SECONDS: '1' });
+	assert.equal(cut.status, 1);
+	assert.match(cut.stderr, /The backup did not finish: nothing was moved\./);
 });
 
 test('move-part: redis follows, pauses the jobs, and is promoted; search is rebuilt after the switch', () => {

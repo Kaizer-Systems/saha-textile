@@ -42,8 +42,17 @@ host_of() {
 	if ((${#SERVERS[@]} == 1)) && [[ -s "${SSH_DIR:-}/config" ]]; then printf 'server'; else printf '%s' "$1"; fi
 }
 # One request line to one server; its answer on standard output.
+# Every request to a server ends: a dead connection within about three minutes (keepalives), a hung one after its
+# own bound, so a stuck wave fails instead of waiting for the run to be cancelled. `ask` gives a request
+# ASK_TIMEOUT_SECONDS (30 minutes unless set), the bound of a deploy's wave; `ask_within <seconds>` gives one the bound
+# that fits it: far longer for what runs long by design (a data move's backup, a search rebuild), shorter for what
+# should end sooner (a restart, a readiness check).
+SSH_ALIVE=(-o ConnectTimeout=60 -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+ask_within() {
+	printf '%s\n' "$3" | timeout "$1" ssh "${SSH_ALIVE[@]}" -F "$(ssh_config)" "$(host_of "$2")"
+}
 ask() {
-	printf '%s\n' "$2" | ssh -F "$(ssh_config)" "$(host_of "$1")"
+	ask_within "${ASK_TIMEOUT_SECONDS:-1800}" "$1" "$2"
 }
 # One release folder to one server, with the job's GHCR sign-in for its pulls.
 ship() {
@@ -51,7 +60,7 @@ ship() {
 	{
 		printf 'release %s\n%s\n%s\n' "$id" "${GHCR_USER:?}" "${GHCR_TOKEN:?}"
 		tar -C "$folder" -czf - .
-	} | ssh -F "$(ssh_config)" "$(host_of "$server")"
+	} | timeout "${ASK_TIMEOUT_SECONDS:-1800}" ssh "${SSH_ALIVE[@]}" -F "$(ssh_config)" "$(host_of "$server")"
 }
 
 # Facts for several servers: Infisical's folders (gather), then each server's own answer, and the layout the

@@ -99,6 +99,7 @@ rollback past a rotation reaches its data; after a leak, deploy a fix instead.
 
 ```bash
 sudo -n bin/receive-release.sh            # the deploy user's only command: a release, or `rollback`
+bin/restart.sh <service>[-<n>] <live-release-folder>   # one part of the live release, each copy in turn
 bin/deploy.sh /opt/saha-textile/releases/<id>
 bin/deploy.sh --check-only <release-folder>
 bin/rollback.sh
@@ -108,6 +109,19 @@ CONFIRM_REPLACE_DATA=yes bin/restore.sh <backup-stamp> <age-identity-file>
 
 Each deploy also brings `/opt/saha-textile/bin/receive-release.sh` and `observe.sh` up to date from
 its release, so a server made earlier learns new requests.
+
+**Restarting a container from the Release Console** (owner, 7 Dec 2026). The console's Restart on a server starts the
+Deploy workflow's `restart` action (`environment`, `server`, `container`, and `request`, the console's own id for it,
+in the run's name) on the environment's own branch, after the device check. Restarts have their own concurrency group,
+so one waiting for approval never holds a deploy back. Its job `Restart on <environment>` waits for the environment's
+reviewer like a deploy (production for the owner), then reaches the server as a deploy does and sends
+`restart <part>` (`scripts/deploy/restart-part.sh`). `receive-release.sh` takes only a part name, and `bin/restart.sh`
+restarts only a service of the live release's compose file on that server: `worker` restarts (or, when stopped,
+starts) each copy in turn, the next once the last is ready, so a part with two copies keeps serving; `api-2` does
+that one copy. The server refuses a restart while another change holds it (`change.lock`: a release received or
+deployed, a wave, an undo, a retire, a move step, a rollback, another restart) and while a release received for a
+layout is still being deployed in waves (`deploying`, removed when it goes live or is undone, ignored after 6 hours).
+A server whose live release predates `bin/restart.sh` says so until its next deploy.
 
 **The nightly backup** (plan §11). Besides the backup before every production deploy, the first boot's timer
 `saha-textile-backup.timer` runs `/opt/saha-textile/bin/nightly-backup.sh` at 02:30 IST (21:00 UTC, up to 10 minutes
@@ -192,6 +206,8 @@ requests), and moves a data part with `bin/move-step.sh` (`move` requests), both
   refused a client with no certificate or another environment's.
 - **Each server's first boot:** `pnpm layout:first-boot -- <environment> <server> --out <file>` writes that server's
   user data from `first-boot.yaml` with only the parts it needs (below, "A layout's servers").
+- **A data move by hand:** `pnpm layout:move -- <environment> <part> <release folder> <release id>` (or `--undo …`
+  / `--remove-old`) runs `move-part.sh` by hand.
 
 ### A layout's servers
 

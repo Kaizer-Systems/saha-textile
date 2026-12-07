@@ -14,12 +14,15 @@ import type {
 	PeriodQuery,
 	Ratios,
 	PlByLocation,
+	PlByLocationFileQuery,
 	PlByLocationQuery,
 	ReportCatalogue,
 	ReportDefinition,
 	ReportDefinitionWriteInput,
 	ReportRunInput,
 	ReportTable,
+	StatementFileFormat,
+	StatementFileQuery,
 	StatementKind,
 	StatementQuery,
 } from '@saha-textile/contracts';
@@ -52,6 +55,15 @@ export class ReportsGateway {
 
 	plByLocation(query: PlByLocationQuery): Observable<PlByLocation> {
 		return this.http.get<PlByLocation>(this.api('pl-by-location'), { params: { ...query } });
+	}
+
+	/** Statements brief v2: the statement as a real PDF or Excel file, made by the API. */
+	statementFile(kind: StatementKind, format: StatementFileFormat, query: StatementFileQuery): Observable<Blob> {
+		return this.http.get(this.api(`statements/${kind}/${format}`), { params: { ...query }, responseType: 'blob' });
+	}
+
+	plByLocationFile(format: StatementFileFormat, query: PlByLocationFileQuery): Observable<Blob> {
+		return this.http.get(this.api(`pl-by-location/${format}`), { params: { ...query }, responseType: 'blob' });
 	}
 
 	caroStock(query: PeriodQuery & { locationId?: string }): Observable<CaroStockReport> {

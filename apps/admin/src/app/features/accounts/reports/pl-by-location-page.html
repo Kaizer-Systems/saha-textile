@@ -1,53 +1,107 @@
-<app-page-wrapper
-	[gridClass]="'col-sm-12'"
-	[title]="'reports_title'"
->
-	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+<app-page-wrapper [gridClass]="'col-sm-12'">
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-3">
 		<div>
-			<h5 class="mb-1">{{ 'report_pl_by_location' | transloco }}</h5>
-			<small class="text-muted">{{ report.data()?.name ?? '' }}</small>
+			<h4
+				class="mb-1"
+				id="plloc_title"
+			>
+				{{ 'report_pl_by_location' | transloco }}
+			</h4>
+			@if (report.data(); as r) {
+			<div
+				class="text-muted"
+				id="plloc_sub"
+			>
+				{{ subLine(r) }}
+			</div>
+			}
 		</div>
-		<div class="d-flex align-items-center flex-wrap gap-2">
+		<div class="d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="plloc_pdf"
+				[disabled]="!report.data() || busy()"
+				(click)="file('pdf')"
+			>
+				<i class="ri-file-pdf-2-line"></i>
+				PDF
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="plloc_excel"
+				[disabled]="!report.data() || busy()"
+				(click)="file('xlsx')"
+			>
+				<i class="ri-file-excel-2-line"></i>
+				Excel
+			</button>
+		</div>
+	</div>
+	<div
+		class="d-flex align-items-end mb-3 flex-wrap gap-4 rounded border p-3"
+		id="plloc_tools"
+	>
+		<div class="d-flex flex-column">
+			<small class="text-muted">{{ 'stmt_period' | transloco }}</small>
+			<!-- Drawn afresh for each period, so it always reads the period's days. -->
+			@for (r of [range()]; track r.from + r.to) {
 			<app-period-picker
+				id="plloc_period"
 				[choices]="presets"
-				[start]="'this_fy'"
+				[start]="'custom'"
 				[labelPrefix]="'period_'"
+				[range]="r"
+				[display]="periodText"
+				[anchorClass]="'dropdown-toggle d-inline-block small txt-primary fw-semibold'"
 				(picked)="setPeriod($event)"
 			/>
-			@if (report.data(); as r) {
-			<app-export-menu
-				id="plloc_export"
-				[source]="exportSource(r)"
-			/>
 			}
+		</div>
+		<div class="d-flex align-items-center gap-2 pb-1">
+			<label class="switch mb-0">
+				<input
+					type="checkbox"
+					id="plloc_notes"
+					[attr.aria-label]="'stmt_show_notes' | transloco"
+					[ngModel]="showNotes()"
+					(ngModelChange)="showNotes.set($event)"
+				/>
+				<span class="switch-state"></span>
+			</label>
+			<span>{{ 'stmt_show_notes' | transloco }}</span>
 		</div>
 	</div>
 	@if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
 	} @if (report.data(); as r) {
+	<!-- The label column stays put while the locations scroll sideways (.table-sticky-first). -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-sticky-first statement-table table">
 			<thead>
 				<tr>
-					<th>{{ 'statement_particulars' | transloco }}</th>
+					<th class="text-start">{{ 'statement_particulars' | transloco }}</th>
 					@for (l of r.locations; track l.id) {
-					<th>{{ l.name }}</th>
+					<th class="text-end">
+						{{ l.shortCode || l.name }}
+						<small class="d-block text-muted fw-normal">{{ l.name }}</small>
+					</th>
 					}
-					<th>{{ 'total' | transloco }}</th>
+					<th class="text-end">{{ 'total' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
-				@for (row of r.rows; track row.key) {
-				<tr>
-					<td [class]="'text-start ' + indent(row.depth)">
-						@if (row.depth === 0) {
-						<b>{{ row.label }}</b>
-						} @else { {{ row.label }} }
-					</td>
+				@for (row of rows(r); track row.key) {
+				<tr
+					[class.statement-grand]="isResult(r, row.key)"
+					[class.fw-bold]="row.depth === 0"
+				>
+					<td [class]="'text-start text-nowrap ' + indent(row.depth)">{{ row.label }}</td>
 					@for (l of r.locations; track l.id) {
-					<td class="text-nowrap">{{ figure(row.byLocation[l.id] ?? 0) }}</td>
+					<td class="text-end text-nowrap">{{ amount(row.byLocation[l.id] ?? 0, true) }}</td>
 					}
-					<td class="fw-bold text-nowrap">{{ figure(row.totalPaise) }}</td>
+					<td class="fw-bold text-end text-nowrap">{{ amount(row.totalPaise, true) }}</td>
 				</tr>
 				}
 			</tbody>

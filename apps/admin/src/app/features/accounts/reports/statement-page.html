@@ -1,24 +1,95 @@
-<app-page-wrapper
-	[gridClass]="'col-sm-12'"
-	[title]="'reports_title'"
->
-	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+<app-page-wrapper [gridClass]="'col-sm-12'">
+	<!-- Statements brief v2: the page says what the statement is; PDF and Excel make the real documents. -->
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-3">
 		<div>
-			<h5 class="mb-1">
-				{{ (kind() === 'balanceSheet' ? 'statement_bs_as_at' : 'statement_pl_to') | transloco: { date:
-				day(asAt()) } }}
-			</h5>
-			<small class="text-muted">{{ statement.data()?.name ?? '' }}</small>
+			<h4
+				class="mb-1"
+				id="statement_title"
+			>
+				{{ title(statement.data()?.company) | transloco }}
+			</h4>
+			@if (statement.data(); as s) {
+			<div
+				class="text-muted"
+				id="statement_sub"
+			>
+				{{ subLine(s) }}
+			</div>
+			}
 		</div>
-		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
+		<div class="d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="statement_pdf"
+				[disabled]="!statement.data() || busy()"
+				(click)="file('pdf')"
+			>
+				<i class="ri-file-pdf-2-line"></i>
+				PDF
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="statement_excel"
+				[disabled]="!statement.data() || busy()"
+				(click)="file('xlsx')"
+			>
+				<i class="ri-file-excel-2-line"></i>
+				Excel
+			</button>
+		</div>
+	</div>
+	<div
+		class="d-flex align-items-end mb-3 flex-wrap gap-4 rounded border p-3"
+		id="statement_tools"
+	>
+		<div class="d-flex flex-column">
+			@if (sheet()) {
+			<small class="text-muted">{{ 'statement_as_at' | transloco }}</small>
+			<app-period-picker
 				id="statement_as_at"
-				type="date"
-				[attr.aria-label]="'statement_as_at' | transloco"
-				[ngModel]="asAt()"
-				(ngModelChange)="asAt.set($event)"
+				[choices]="[]"
+				[start]="'custom'"
+				[single]="true"
+				[range]="{ from: asAt(), to: asAt() }"
+				[display]="dayText"
+				[anchorClass]="'dropdown-toggle d-inline-block small txt-primary fw-semibold'"
+				(picked)="setDay($event)"
 			/>
+			} @else {
+			<small class="text-muted">{{ 'stmt_period' | transloco }}</small>
+			<!-- Drawn afresh for each period, so it always reads the period's days. -->
+			@for (r of [range()]; track r.from + r.to) {
+			<app-period-picker
+				id="statement_period"
+				[choices]="presets"
+				[start]="'custom'"
+				[labelPrefix]="'period_'"
+				[range]="r"
+				[display]="periodText"
+				[anchorClass]="'dropdown-toggle d-inline-block small txt-primary fw-semibold'"
+				(picked)="setPeriod($event)"
+			/>
+			} }
+		</div>
+		<div class="d-flex flex-column">
+			<small class="text-muted">{{ 'stmt_compare_with' | transloco }}</small>
+			<select
+				class="form-select w-auto"
+				id="statement_compare"
+				[attr.aria-label]="'stmt_compare_with' | transloco"
+				[ngModel]="compare()"
+				(ngModelChange)="compare.set($event)"
+			>
+				<option value="yearBefore">
+					{{ sheet() ? dayText(lastYearEnd()) : ('stmt_year_before' | transloco) }}
+				</option>
+				<option value="none">{{ 'stmt_compare_nothing' | transloco }}</option>
+			</select>
+		</div>
+		<div class="d-flex flex-column">
+			<small class="text-muted">{{ 'statement_location' | transloco }}</small>
 			<select
 				class="form-select w-auto"
 				id="statement_location"
@@ -26,74 +97,153 @@
 				[ngModel]="locationId()"
 				(ngModelChange)="locationId.set($event)"
 			>
-				<option value="">{{ 'statement_every_location' | transloco }}</option>
+				<option value="">{{ 'stmt_whole_business' | transloco }}</option>
 				@for (l of active(); track l.id) {
 				<option [value]="l.id">{{ l.name }}</option>
 				}
 			</select>
-			@if (statement.data(); as s) {
-			<button
-				type="button"
-				class="btn btn-outline"
-				id="statement_pdf"
-				(click)="print()"
-			>
-				<i class="ri-file-pdf-2-line"></i>
-				PDF
-			</button>
-			<app-export-menu
-				id="statement_export"
-				[formats]="['csv', 'xlsx']"
-				[source]="exportSource(s)"
-			/>
-			}
+		</div>
+		<div class="d-flex align-items-center gap-2 pb-1">
+			<label class="switch mb-0">
+				<input
+					type="checkbox"
+					id="statement_notes"
+					[attr.aria-label]="'stmt_show_notes' | transloco"
+					[ngModel]="showNotes()"
+					(ngModelChange)="showNotes.set($event)"
+				/>
+				<span class="switch-state"></span>
+			</label>
+			<span>{{ 'stmt_show_notes' | transloco }}</span>
 		</div>
 	</div>
 	@if (statement.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
-	} @if (statement.data(); as s) { @if (s.lastAsAt) {
-	<small class="text-muted d-block mb-2">{{ 'statement_compared' | transloco: { date: day(s.lastAsAt) } }}</small>
+	} @if (statement.data(); as s) { @if (s.compare?.blank && s.booksStartOn) {
+	<div
+		class="alert alert-info small py-2"
+		id="statement_first_year"
+	>
+		{{ blankText(s) }}
+	</div>
+	} @if (s.checks.length) {
+	<!-- Statements brief v2: whether it balances, and anything off in a column, in words. -->
+	<div
+		class="d-flex mb-3 flex-wrap gap-2"
+		id="statement_checks"
+	>
+		@for (c of s.checks; track $index) {
+		<div
+			class="alert mb-0 py-2"
+			[class.alert-success]="c.kind === 'balanced'"
+			[class.alert-danger]="c.kind === 'unbalanced'"
+			[class.alert-warning]="c.kind === 'openingDifference'"
+		>
+			<i [class]="c.kind === 'balanced' ? 'ri-check-line' : 'ri-error-warning-line'"></i>
+			{{ checkText(c, s) }}
+		</div>
+		}
+	</div>
 	} @for (p of s.problems; track p) {
 	<div class="alert alert-warning py-2">{{ problemText(p) }}</div>
 	}
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer statement-table table">
 			<thead>
 				<tr>
-					<th>{{ 'statement_particulars' | transloco }}</th>
-					<th>{{ day(s.asAt) }}</th>
-					@if (s.lastAsAt) {
-					<th>{{ day(s.lastAsAt) }}</th>
+					<th class="text-start">{{ 'statement_particulars' | transloco }}</th>
+					@if (showNotes()) {
+					<th class="text-center">{{ 'stmt_note' | transloco }}</th>
+					}
+					<th class="text-end">{{ columnHead(s.from, s.to) }}</th>
+					@if (s.compare; as c) {
+					<th class="text-end">{{ columnHead(c.from, c.to) }}</th>
 					}
 				</tr>
 			</thead>
 			<tbody>
-				@for (r of s.rows; track r.key) { @if (!s.capitalAccount?.replaces?.includes(r.key)) {
+				@for (line of s.lines; track line.key) { @if (line.kind === 'heading') {
 				<tr>
-					<td [class]="'text-start ' + indent(r.depth)">
-						@if (r.depth === 0) {
-						<b>{{ r.label }}</b>
-						} @else { {{ r.label }} }
+					<td
+						class="fw-bold text-start"
+						[attr.colspan]="(showNotes() ? 2 : 1) + (s.compare ? 2 : 1)"
+					>
+						{{ line.label }}
 					</td>
-					<td class="text-nowrap">{{ figure(r.thisYearPaise) }}</td>
-					@if (s.lastAsAt) {
-					<td class="text-nowrap">{{ figure(r.lastYearPaise) }}</td>
+				</tr>
+				} @else {
+				<tr
+					[class.statement-grand]="line.kind === 'grand'"
+					[class.fw-bold]="line.kind !== 'line'"
+				>
+					<td
+						class="text-start"
+						[class]="line.kind === 'line' ? indent(line.depth) : 'ps-2'"
+						[class.border-top]="line.kind === 'total'"
+					>
+						@if (showNotes() && line.note) {
+						<a
+							role="button"
+							class="text-reset"
+							[attr.aria-expanded]="opened().has(line.key)"
+							(click)="toggle(line.key)"
+						>
+							<i
+								[class]="opened().has(line.key) ? 'ri-arrow-down-s-line me-1' : 'ri-arrow-right-s-line me-1'"
+							></i>
+							{{ lineLabel(line) }}
+						</a>
+						} @else { {{ lineLabel(line) }} }
+					</td>
+					@if (showNotes()) {
+					<td
+						class="text-center"
+						[class.border-top]="line.kind === 'total'"
+					>
+						{{ line.note ?? '' }}
+					</td>
+					}
+					<td
+						class="text-end text-nowrap"
+						[class.border-top]="line.kind === 'total'"
+						[class.text-danger]="line.kind === 'grand' && (line.thisPaise ?? 0) < 0"
+						[class.text-warning]="line.warn.includes('this')"
+					>
+						{{ amount(line.thisPaise) }}
+					</td>
+					@if (s.compare) {
+					<td
+						class="text-end text-nowrap"
+						[class.border-top]="line.kind === 'total'"
+						[class.text-warning]="line.warn.includes('last')"
+					>
+						{{ amount(line.lastPaise) }}
+					</td>
 					}
 				</tr>
-				}
-				<!-- Revision 6, C3: a proprietor's capital account, under the owner's funds it adds up to. -->
-				@if (s.capitalAccount; as ca) { @if (ca.style === 'rows' && ca.underKey === r.key) { @for (c of
-				capitalRows(ca, s.asAt); track c.key) {
+				<!-- A note opens under its line: its ledgers, each a link to its ledger statement. -->
+				@if (showNotes() && opened().has(line.key)) { @if (noteOf(s, line.note); as note) { @for (row of
+				note.rows; track $index) {
 				<tr>
-					<td [class]="'text-start text-muted ' + indent(r.depth + 1)">
-						{{ c.label | transloco: c.params }}
+					<td class="ps-5 text-start">
+						@if (row.ledgerId) {
+						<a
+							class="txt-primary small"
+							[routerLink]="['/accounts/ledgers', row.ledgerId]"
+						>
+							{{ noteLabel(note, row) }}
+						</a>
+						} @else {
+						<span class="small">{{ noteLabel(note, row) }}</span>
+						}
 					</td>
-					<td class="text-muted text-nowrap">{{ ownerFigure(ca, c) }}</td>
-					@if (s.lastAsAt) {
+					<td></td>
+					<td class="small text-muted text-end text-nowrap">{{ amount(row.paise) }}</td>
+					@if (s.compare) {
 					<td></td>
 					}
 				</tr>
-				} } } }
+				} } } } }
 			</tbody>
 		</table>
 	</div>
@@ -103,25 +253,21 @@
 		class="table-responsive datatable-wrapper border-table mt-3"
 		id="statement_capital_accounts"
 	>
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer statement-table table">
 			<thead>
 				<tr>
-					<th>{{ 'cap_partners_title' | transloco }}</th>
+					<th class="text-start">{{ 'cap_partners_title' | transloco }}</th>
 					@for (c of ca.columns; track c.name) {
-					<th>{{ c.name }}</th>
+					<th class="text-end">{{ c.name }}</th>
 					}
 				</tr>
 			</thead>
 			<tbody>
 				@for (row of capitalRows(ca, s.asAt); track row.key) {
-				<tr>
-					<td class="text-start">
-						@if (row.key === 'closing') {
-						<b>{{ row.label | transloco: row.params }}</b>
-						} @else { {{ row.label | transloco: row.params }} }
-					</td>
+				<tr [class.fw-bold]="row.key === 'closing'">
+					<td class="text-start">{{ row.label | transloco: row.params }}</td>
 					@for (c of ca.columns; track c.name) {
-					<td class="text-nowrap">{{ capitalFigure(row.paise(c)) }}</td>
+					<td class="text-end text-nowrap">{{ amount(row.paise(c)) }}</td>
 					}
 				</tr>
 				}

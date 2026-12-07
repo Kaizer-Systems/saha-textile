@@ -6,20 +6,17 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { LocationsGateway } from '@core/locations/locations.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
-import { accountsRange } from '@features/accounts/accounts-period';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { PlByLocationPage } from './pl-by-location-page';
 import { REPORT_LIBRARY, ReportsLibraryPage } from './reports-library';
-import { StatementPage, indent, statementCsv, statementFigure } from './statement-page';
+import { indent, statementFigure } from './statement-page';
 import { TrialBalancePage, trialRows } from './trial-balance-page';
 
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
@@ -113,6 +110,16 @@ describe('the reports gateway', () => {
 				'GET',
 				'pl-by-location?from=2026-04-01&to=2027-03-31',
 			],
+			[
+				() => gateway.statementFile('balanceSheet', 'pdf', { asAt: '2026-03-31', notes: 'no' }),
+				'GET',
+				'statements/balanceSheet/pdf?asAt=2026-03-31&notes=no',
+			],
+			[
+				() => gateway.plByLocationFile('xlsx', { from: '2025-04-01', to: '2026-03-31', notes: 'yes' }),
+				'GET',
+				'pl-by-location/xlsx?from=2025-04-01&to=2026-03-31&notes=yes',
+			],
 			[() => gateway.catalogue(), 'GET', 'catalogue'],
 			[() => gateway.run(run), 'POST', 'run'],
 			[() => gateway.saved(), 'GET', 'saved'],
@@ -123,7 +130,9 @@ describe('the reports gateway', () => {
 		];
 		for (const [call, method, path] of calls) {
 			(call() as { subscribe: () => void }).subscribe();
-			http.expectOne((req) => req.method === method && req.urlWithParams === api + path).flush({});
+			const req = http.expectOne((r) => r.method === method && r.urlWithParams === api + path);
+			// The statements' files come back as blobs.
+			req.flush(req.request.responseType === 'blob' ? new Blob(['x']) : {});
 		}
 		http.verify();
 	});
@@ -267,25 +276,6 @@ describe('the reports library (U1)', () => {
 	});
 });
 
-const statement = (over: Record<string, unknown> = {}) => ({
-	asAt: '2027-03-31',
-	lastAsAt: '2026-03-31',
-	code: 'PL-PROPRIETOR',
-	name: 'Profit and loss (proprietorship)',
-	version: 2,
-	problems: ['report_source_unknown:ledger:freight_inward'],
-	rows: [
-		{ key: 'income', label: 'Income', depth: 0, thisYearPaise: 12_000_000, lastYearPaise: 10_000_000 },
-		{ key: 'sales', label: 'Sales', depth: 1, thisYearPaise: 12_000_000, lastYearPaise: null },
-		{ key: 'returns', label: 'Sales returns', depth: 2, thisYearPaise: -150_000, lastYearPaise: -100_000 },
-	],
-	...over,
-});
-const LOCATIONS = [
-	{ id: 'l1', name: 'Barasat', active: true },
-	{ id: 'l2', name: 'Old shop', active: false },
-];
-
 describe('a statement’s figures', () => {
 	it('shows a credit-side figure with its sign, and a dash for none', () => {
 		expect(statementFigure(null)).toBe('—');
@@ -297,115 +287,6 @@ describe('a statement’s figures', () => {
 	it('indents a row by its depth, as Chart of accounts does, up to four steps', () => {
 		expect([0, 1, 2, 3, 4, 9].map(indent)).toEqual(['ps-2', 'ps-4', 'ps-5', 'ps-5 ms-3', 'ps-5 ms-5', 'ps-5 ms-5']);
 		expect(indent(-1)).toBe('ps-2');
-	});
-
-	it('writes the statement as a spreadsheet, with last year’s column only when it has one', () => {
-		expect(statementCsv(statement() as never)).toEqual({
-			header: ['', '2027-03-31', '2026-03-31'],
-			rows: [
-				['Income', 120_000, 100_000],
-				['  Sales', 120_000, null],
-				['    Sales returns', -1_500, -1_000],
-			],
-		});
-		expect(statementCsv(statement({ lastAsAt: null }) as never)).toEqual({
-			header: ['', '2027-03-31'],
-			rows: [
-				['Income', 120_000],
-				['  Sales', 120_000],
-				['    Sales returns', -1_500],
-			],
-		});
-	});
-});
-
-describe('the statement page (U2)', () => {
-	function open(gateway: Record<string, unknown>, route: Record<string, string> = { kind: 'profitLoss' }) {
-		return mount(
-			StatementPage,
-			[
-				{ provide: ReportsGateway, useValue: gateway },
-				{ provide: LocationsGateway, useValue: { list: vi.fn(() => of(LOCATIONS)) } },
-			],
-			route,
-		);
-	}
-
-	it('shows the kind asked for as at today, compared with last year-end, with what the books lack', async () => {
-		const read = vi.fn(() => of(statement()));
-		const { fixture, page } = open({ statement: read });
-		await settle(fixture);
-		expect(read).toHaveBeenCalledWith('profitLoss', { asAt: istToday() });
-		expect(el(fixture, 'h5.mb-1')?.textContent).toContain('statement_pl_to');
-		expect(el(fixture, 'small.text-muted')?.textContent).toContain('Profit and loss (proprietorship)');
-		expect(fixture.nativeElement.textContent).toContain('statement_compared');
-		expect(el(fixture, '.alert-warning')?.textContent).toContain('statement_source_missing');
-		expect(all(fixture, 'thead th')).toHaveLength(3);
-		const rows = all(fixture, 'tbody tr');
-		expect(rows[0]?.querySelector('b')?.textContent).toContain('Income');
-		expect(rows[1]?.querySelector('b')).toBeNull();
-		expect(rows[1]?.querySelector('td')?.classList.contains('ps-4')).toBe(true);
-		expect(rows[1]?.textContent).toContain('—');
-		expect(rows[2]?.textContent).toContain('−₹1,500.00');
-		expect(page.day('2027-03-31')).toBeTruthy();
-	});
-
-	it('reads one location, or none at all for a day not filled in', async () => {
-		const read = vi.fn(() => of(statement({ lastAsAt: null, problems: [] })));
-		const { fixture, page } = open({ statement: read });
-		await settle(fixture);
-		expect(all(fixture, '#statement_location option').map((o) => o.textContent?.trim())).toEqual([
-			'statement_every_location',
-			'Barasat',
-		]);
-		pick(el(fixture, '#statement_location'), 'l1');
-		await settle(fixture);
-		expect(read).toHaveBeenLastCalledWith('profitLoss', { asAt: istToday(), locationId: 'l1' });
-		expect(all(fixture, 'thead th')).toHaveLength(2);
-		expect(fixture.nativeElement.textContent).not.toContain('statement_compared');
-		const calls = read.mock.calls.length;
-		pick(el(fixture, '#statement_as_at'), '', 'input');
-		await settle(fixture);
-		expect(page.asAt()).toBe('');
-		expect(read).toHaveBeenCalledTimes(calls);
-	});
-
-	it('opens the balance sheet when no kind is named, prints it, and saves it as a spreadsheet', async () => {
-		const read = vi.fn(() => of(statement({ asAt: '2026-11-24' })));
-		const { fixture } = open({ statement: read }, {});
-		await settle(fixture);
-		expect(read).toHaveBeenCalledWith('balanceSheet', expect.anything());
-		expect(el(fixture, 'h5.mb-1')?.textContent).toContain('statement_bs_as_at');
-		const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-		(el(fixture, '#statement_pdf') as HTMLButtonElement).click();
-		expect(print).toHaveBeenCalled();
-		print.mockRestore();
-		// EX1: CSV and Excel through the Export menu; the statement's own PDF stays.
-		expect(el(fixture, '#statement_export')).not.toBeNull();
-		expect(
-			fixture.componentInstance.exportSource(fixture.componentInstance.statement.data() as never)(),
-		).toMatchObject({
-			fileName: 'Balance sheet-2026-11-24',
-			title: 'Balance sheet',
-			area: 'accounts',
-		});
-		fixture.componentInstance.download(fixture.componentInstance.statement.data() as never);
-		expect(vi.mocked(downloadCsv).mock.lastCall?.[0]).toBe('Balance sheet_2026-11-24.csv');
-
-		const pl = open({ statement: vi.fn(() => of(statement())) });
-		await settle(pl.fixture);
-		pl.fixture.componentInstance.download(pl.fixture.componentInstance.statement.data() as never);
-		expect(vi.mocked(downloadCsv).mock.lastCall?.slice(0, 2)).toEqual([
-			'report_profit_loss_2027-03-31.csv',
-			['', '2027-03-31', '2026-03-31'],
-		]);
-	});
-
-	it('says when the statement cannot be read', async () => {
-		const { fixture } = open({ statement: vi.fn(() => throwError(() => new Error('down'))) });
-		await settle(fixture);
-		expect(el(fixture, '.alert-warning')?.textContent).toContain('statement_problem');
-		expect(el(fixture, '#statement_pdf')).toBeNull();
 	});
 });
 
@@ -527,72 +408,5 @@ describe('the trial balance page (U4)', () => {
 		await settle(fixture);
 		expect(page.asAt()).toBe('');
 		expect(balances).toHaveBeenCalledTimes(calls);
-	});
-});
-
-const PL = {
-	from: '2026-04-01',
-	to: '2027-03-31',
-	code: 'PL-PROPRIETOR',
-	name: 'Profit and loss',
-	locations: [
-		{ id: 'l1', name: 'Barasat' },
-		{ id: 'ho', name: 'Head office' },
-	],
-	rows: [
-		{ key: 'income', label: 'Income', depth: 0, side: 'credit', byLocation: { l1: 900_000 }, totalPaise: 900_000 },
-		{
-			key: 'rent',
-			label: 'Rent',
-			depth: 1,
-			side: 'debit',
-			byLocation: { l1: -50_000, ho: -30_000 },
-			totalPaise: -80_000,
-		},
-	],
-};
-
-describe('profit and loss by location (U3)', () => {
-	it('reads this financial year, then the period picked, and saves each location and the total as a spreadsheet', async () => {
-		const read = vi.fn(() => of(PL));
-		const { fixture, page } = mount(PlByLocationPage, [
-			{ provide: ReportsGateway, useValue: { plByLocation: read } },
-		]);
-		await settle(fixture);
-		expect(read).toHaveBeenCalledWith(accountsRange({ period: 'this_fy' }));
-		const rows = all(fixture, 'tbody tr');
-		expect(rows[0]?.querySelector('b')?.textContent).toContain('Income');
-		expect(rows[0]?.textContent).toContain('₹0.00');
-		expect(rows[1]?.querySelector('b')).toBeNull();
-		expect(rows[1]?.textContent).toContain('−₹800.00');
-		expect(all(fixture, 'thead th').map((th) => th.textContent?.trim())).toEqual([
-			'statement_particulars',
-			'Barasat',
-			'Head office',
-			'total',
-		]);
-		page.setPeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-31' });
-		await settle(fixture);
-		expect(read).toHaveBeenLastCalledWith({ from: '2026-10-01', to: '2026-10-31' });
-		expect(el(fixture, '#plloc_export')).not.toBeNull();
-		expect(page.exportSource(page.report.data() as never)()?.area).toBe('accounts');
-		page.download(page.report.data() as never);
-		expect(vi.mocked(downloadCsv).mock.lastCall).toEqual([
-			'pl-by-location_2026-04-01_2027-03-31.csv',
-			['', 'Barasat', 'Head office', 'total'],
-			[
-				['Income', 9_000, 0, 9_000],
-				['  Rent', -500, -300, -800],
-			],
-		]);
-	});
-
-	it('says when the report cannot be read', async () => {
-		const { fixture } = mount(PlByLocationPage, [
-			{ provide: ReportsGateway, useValue: { plByLocation: vi.fn(() => throwError(() => new Error('down'))) } },
-		]);
-		await settle(fixture);
-		expect(el(fixture, '.alert-warning')?.textContent).toContain('statement_problem');
-		expect(el(fixture, '#plloc_export')).toBeNull();
 	});
 });

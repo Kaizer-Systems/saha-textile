@@ -32,9 +32,10 @@ export function keyPath(server: string): string {
 }
 
 /**
- * Why the key cannot go straight into Infisical from here, or none when it can: the Mac helper writes it,
- * so it needs this console in Mac mode with the helper set up and answering, and an environment that
- * reads its secrets from Infisical.
+ * Why the key cannot go straight into Infisical from here, or none when it can: on the Mac the helper writes it, so
+ * it needs the helper set up and answering; on its server only an Infisical identity that may write /servers can,
+ * which Infisical's Free plan does not allow (owner, 7 Dec 2026), so there it is On the Mac only. Either way the
+ * environment must read its secrets from Infisical.
  */
 export function infisicalReason(
 	mode: ConsoleMode | undefined,
@@ -42,9 +43,10 @@ export function infisicalReason(
 	helperFailed: boolean,
 	source: SecretsSource,
 ): string | null {
-	if (mode?.mode === 'server') return 'needs the Mac helper, on the Mac only';
-	if (mode && !mode.helper) return 'the Mac helper is not set up';
-	if (helperFailed || helper?.reachable === false) return 'the Mac helper is not answering';
+	if (mode?.mode === 'server' && !mode.infisicalWrites) return 'On the Mac only';
+	if (mode?.mode === 'mac' && !mode.helper) return 'the Mac helper is not set up';
+	if (mode?.mode !== 'server' && (helperFailed || helper?.reachable === false))
+		return 'the Mac helper is not answering';
 	if (source.kind !== 'infisical') return 'this environment does not read its secrets from Infisical';
 	return null;
 }

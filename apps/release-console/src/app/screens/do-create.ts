@@ -12,8 +12,10 @@ import {
 	input,
 	linkedSignal,
 	signal,
+	untracked,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import {
 	BACKUP_HOURS,
@@ -39,9 +41,25 @@ import {
 	type ImageKind,
 	type SizeFamily,
 } from '@saha-textile/release-console-contracts';
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { map, of } from 'rxjs';
 
 import { DoCard } from './do-create-card';
+import {
+	type LayoutChoice,
+	draftChoice,
+	layoutBoot,
+	layoutChip,
+	layoutChoices,
+	layoutDraft,
+	layoutFrom,
+	layoutKey,
+	layoutLead,
+	layoutNote,
+	layoutReadFailure,
+	layoutStop,
+	layoutVolume,
+} from './do-create-layout';
 import { CHIP_ON, DoPlanPhone, dollars } from './do-create-phone';
 import { DoPlanCard } from './do-create-plan';
 import {
@@ -184,7 +202,11 @@ export class DropletDrafts {
 				@let d = draft();
 				<ng-template #envBanner>
 					<rc-k-banner [hasAct]="envs().length > 1">
-						@if (isTools()) {
+						@if (layoutChoice(); as lc) {
+							{{ layoutLead(lc) }} · DigitalOcean's own Create Droplet page, in the same order, read live
+							{{ when(readAt()) }}. The console starts from {{ layoutFrom(lc) }}; change anything before
+							you create.
+						} @else if (isTools()) {
 							New droplet for the Release Console's own server (tools) · DigitalOcean's own Create Droplet
 							page, in the same order, read live {{ when(readAt()) }}. The console starts from the agreed
 							tools server ({{ toolsAgreed() }}, its volume, its own first-boot file); change anything
@@ -199,21 +221,52 @@ export class DropletDrafts {
 								k-act
 								role="radio"
 								tabindex="0"
-								[class]="e === d.environment ? 'chipg c' : 'chipg m'"
-								[attr.aria-checked]="e === d.environment"
+								[class]="e === d.environment && !d.layoutServer ? 'chipg c' : 'chipg m'"
+								[attr.aria-checked]="e === d.environment && !d.layoutServer"
 								(click)="useEnvironment(e)"
 								(keydown.enter)="useEnvironment(e)"
 							>
 								{{ e }}
 							</span>
 						}
+						<!-- Layout-server brief L1, P1: one of a layout's servers with no droplet yet. -->
+						@for (lc of layoutServers(); track layoutKey(lc)) {
+							<span
+								k-act
+								role="radio"
+								tabindex="0"
+								[class]="layoutChosen(lc) ? 'chipg c' : 'chipg m'"
+								[attr.aria-checked]="layoutChosen(lc)"
+								(click)="useLayout(lc)"
+								(keydown.enter)="useLayout(lc)"
+							>
+								{{ layoutChip(lc) }}
+							</span>
+						}
 					</rc-k-banner>
+				</ng-template>
+				<!-- Layout-server brief LS2 A: another region stops Create; another plan or volume size is said. -->
+				<ng-template #layoutBanners>
+					@if (layoutReadWhy(); as why) {
+						<rc-k-banner tone="a">{{ why }}</rc-k-banner>
+					}
+					@if (layoutStopWhy(); as why) {
+						<rc-k-banner tone="a">{{ why }}</rc-k-banner>
+					}
+					@if (layoutNoteWhy(); as why) {
+						<rc-k-banner tone="a">{{ why }}</rc-k-banner>
+					}
 				</ng-template>
 				<ng-template #missingBanner>
 					@if (c.missing.length) {
+						<!-- The API's own words (a 403 while the rest reads is the account, not the key: owner, 7 Dec 2026). -->
 						<rc-k-banner tone="a">
-							DigitalOcean did not let this key read: {{ c.missing.join(', ') }}. Those choices stay empty
-							until the key may read them.
+							{{
+								c.missingWhy ??
+									'DigitalOcean did not answer for ' +
+										c.missing.join(', ') +
+										'. Those choices stay empty until it does.'
+							}}
 						</rc-k-banner>
 					}
 				</ng-template>
@@ -464,6 +517,23 @@ export class DropletDrafts {
 									</span>
 								}
 							</button>
+						} @else if (layoutVol(); as lv) {
+							<!-- Layout-server brief L1, P2: the volume the layout gives this server. -->
+							<button
+								type="button"
+								role="checkbox"
+								[rcPick]="d.volumeGb > 0"
+								[attr.aria-checked]="d.volumeGb > 0"
+								(click)="patch({ volumeGb: d.volumeGb > 0 ? 0 : lv.gb })"
+							>
+								<b style="font: 600 13.5px var(--f-body)">{{ tick(d.volumeGb > 0) }} {{ lv.title }}</b>
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									{{ lv.words }}
+								</span>
+							</button>
 						} @else {
 							<button
 								type="button"
@@ -706,26 +776,31 @@ export class DropletDrafts {
 							class="t m"
 							style="font-size: 13px"
 						>
-							A private IPv4 address inside the VPC is always given.
+							Public addresses are optional. A private IPv4 address inside the VPC is always given.
 						</div>
 						<div style="display: grid; gap: 10px">
+							<!-- Owner, 7 Dec 2026: optional, as the approved laptop and phone briefs draw it (DigitalOcean's
+							     public_networking). Without it the droplet has no IPv6 either, so that tick goes with it. -->
 							<button
 								type="button"
 								role="checkbox"
-								aria-checked="true"
-								aria-disabled="true"
-								[rcPick]="true"
+								[rcPick]="d.ipv4"
+								[attr.aria-checked]="d.ipv4"
+								(click)="patch(d.ipv4 ? { ipv4: false, ipv6: false } : { ipv4: true })"
 							>
-								<b style="font: 600 13.5px var(--f-body)">{{ tick(true) }} Public IPv4 address</b>
+								<b style="font: 600 13.5px var(--f-body)">{{ tick(d.ipv4) }} Public IPv4 address</b>
 								<span
 									class="mono m"
 									style="font-size: 11px"
 								>
-									Sends and receives traffic from the internet. Always on:
+									Sends and receives traffic from the internet. Untick to keep the droplet inside its
+									VPC. On by default here:
 									{{
-										isTools()
-											? 'its tunnel and its updates go out through it.'
-											: 'Cloudflare reaches the shop through it.'
+										d.layoutServer
+											? 'its tunnel and its updates go out through it; the other servers reach it on the private address.'
+											: isTools()
+												? 'its tunnel and its updates go out through it.'
+												: 'Cloudflare reaches the shop through it.'
 									}}
 								</span>
 							</button>
@@ -733,8 +808,10 @@ export class DropletDrafts {
 								type="button"
 								role="checkbox"
 								[rcPick]="d.ipv6"
+								[off]="!d.ipv4"
 								[attr.aria-checked]="d.ipv6"
-								(click)="patch({ ipv6: !d.ipv6 })"
+								[attr.aria-disabled]="!d.ipv4"
+								(click)="d.ipv4 && patch({ ipv6: !d.ipv6 })"
 							>
 								<b style="font: 600 13.5px var(--f-body)">{{ tick(d.ipv6) }} Public IPv6 address</b>
 								<span
@@ -814,8 +891,8 @@ export class DropletDrafts {
 							role="checkbox"
 							[rcPick]="d.firstBoot"
 							[attr.aria-checked]="d.firstBoot"
-							[attr.aria-disabled]="isTools()"
-							(click)="isTools() || patch({ firstBoot: !d.firstBoot })"
+							[attr.aria-disabled]="isTools() || !!d.layoutServer"
+							(click)="isTools() || !!d.layoutServer || patch({ firstBoot: !d.firstBoot })"
 						>
 							<b style="font: 600 13.5px var(--f-body)">{{ tick(d.firstBoot) }} Startup scripts (free)</b>
 							<span
@@ -823,9 +900,10 @@ export class DropletDrafts {
 								style="font-size: 11px"
 							>
 								{{
-									isTools()
-										? 'docker/release-console/first-boot.yaml (scripts/release-console/tools-first-boot.mjs)'
-										: 'docker/production/first-boot.yaml'
+									layoutBootWords() ??
+										(isTools()
+											? 'docker/release-console/first-boot.yaml (scripts/release-console/tools-first-boot.mjs)'
+											: 'docker/production/first-boot.yaml')
 								}}, filled in on this Mac when you create.
 							</span>
 							@if (!d.firstBoot) {
@@ -980,6 +1058,7 @@ export class DropletDrafts {
 							}
 						</div>
 						<ng-container [ngTemplateOutlet]="missingBanner" />
+						<ng-container [ngTemplateOutlet]="layoutBanners" />
 						@switch (phoneStep()) {
 							@case (0) {
 								<ng-container [ngTemplateOutlet]="envBanner" />
@@ -1031,7 +1110,9 @@ export class DropletDrafts {
 								"
 							>
 								<span class="xk">
-									<span class="l">{{ d.environment }} · {{ d.region.toUpperCase() }}</span>
+									<span class="l">
+										{{ d.layoutServer ?? d.environment }} · {{ d.region.toUpperCase() }}
+									</span>
 									<span
 										class="n"
 										style="font-size: 24px"
@@ -1062,7 +1143,7 @@ export class DropletDrafts {
 								<button
 									type="button"
 									class="btn p"
-									[disabled]="lastStep() && problems().length > 0"
+									[disabled]="lastStep() && (problems().length > 0 || !!stop())"
 									(click)="phoneNext()"
 								>
 									{{ lastStep() ? 'Create Droplet' : 'Next ›' }}
@@ -1086,6 +1167,7 @@ export class DropletDrafts {
 								<rc-do-plan
 									[view]="v"
 									[environment]="d.environment"
+									[chip]="d.layoutServer ? 'layout plan · ' + d.layoutServer : null"
 									[all]="allPlans()"
 									(tab)="pickTab($event)"
 									(option)="pickOption($event)"
@@ -1104,6 +1186,7 @@ export class DropletDrafts {
 							@if (toolsVolume()?.stop; as why) {
 								<rc-k-banner tone="a">{{ why }}</rc-k-banner>
 							}
+							<ng-container [ngTemplateOutlet]="layoutBanners" />
 							<div
 								class="card"
 								style="position: sticky; top: 16px"
@@ -1168,7 +1251,7 @@ export class DropletDrafts {
 									type="button"
 									class="btn p"
 									style="justify-content: center"
-									[disabled]="!!toolsVolume()?.stop"
+									[disabled]="!!stop()"
 									(click)="go('confirm')"
 								>
 									Create Droplet
@@ -1466,6 +1549,14 @@ export class DoCreateScreen {
 	private readonly ctx = inject(ConsoleContext);
 	private readonly router = inject(Router);
 	private readonly drafts = inject(DropletDrafts);
+	private readonly queries = inject(QueryClient);
+	/** Run › Layout's Create this server opens the page with `layout=<environment>:<server>` (none outside a route). */
+	private readonly asked = toSignal(
+		(inject(ActivatedRoute, { optional: true })?.queryParamMap ?? of(convertToParamMap({}))).pipe(
+			map((m) => m.get('layout')),
+		),
+		{ initialValue: null },
+	);
 	/** The Droplets tab: `region` (the page), `image` (the image list open), `confirm` (Create), `v5` (sliders). */
 	readonly step = input('region');
 
@@ -1478,6 +1569,11 @@ export class DoCreateScreen {
 	protected readonly hourly = hourly;
 	protected readonly ist = ist;
 	protected readonly tick = tick;
+	protected readonly layoutKey = layoutKey;
+	protected readonly layoutChip = layoutChip;
+	protected readonly layoutLead = layoutLead;
+	protected readonly layoutFrom = layoutFrom;
+
 	protected readonly regionWords = regionWords;
 	protected readonly chipOn = CHIP_ON;
 	protected readonly weekdays = BACKUP_WEEKDAYS;
@@ -1541,6 +1637,70 @@ export class DoCreateScreen {
 		return serverDraftOf(this.ctx.projectId() ?? 'project', first);
 	});
 
+	/**
+	 * Each environment's layout, as Run › Layout reads it (the same cached answer), for its servers with no droplet
+	 * (layout-server brief LS1 A). The page never waits for it: the chips come when the layouts are read.
+	 */
+	/** The environments whose layouts are read, in the order of layoutQ's answers. */
+	private readonly layoutEnvs = computed(() => this.envs().filter((e) => e !== TOOLS_ENVIRONMENT));
+	protected readonly layoutQ = injectQuery(() => {
+		const p = this.ctx.projectId() ?? '';
+		const r = this.ctx.repoId() ?? '';
+		const envs = this.layoutEnvs();
+		return {
+			queryKey: ['layout-servers', p, r, ...envs],
+			queryFn: () =>
+				Promise.all(
+					envs.map((e) =>
+						this.queries
+							.fetchQuery({
+								queryKey: ['layout', p, r, e],
+								queryFn: () => this.api.layout(p, r, e),
+								staleTime: 30_000,
+							})
+							.catch(() => null),
+					),
+				),
+			enabled: !!p && !!r,
+			placeholderData: [],
+		};
+	});
+	protected readonly layoutServers = computed<LayoutChoice[]>(() => layoutChoices(this.layoutQ.data()));
+	/** The layouts are read (not the page's placeholder). */
+	private readonly layoutsRead = computed(() => this.layoutQ.isSuccess() && !this.layoutQ.isPlaceholderData());
+	/**
+	 * When the draft's layout server's environment could not be read (any refetch, such as on window focus): the
+	 * read's own words for its banner, and the draft stays as it is (review R3 #5). '' when it was read.
+	 */
+	protected readonly layoutReadWhy = computed(() => {
+		const d = this.draft();
+		if (!d.layoutServer || !this.layoutsRead()) return '';
+		const why = layoutReadFailure(this.layoutEnvs(), this.layoutQ.data(), d.environment);
+		return why
+			? `${d.environment}'s layout could not be read (${why}), so the draft for ${d.layoutServer} stays as it is.`
+			: '';
+	});
+	/** The draft's layout server, from its layout once read, else from the draft itself. */
+	protected readonly layoutChoice = computed<LayoutChoice | null>(() => {
+		const d = this.draft();
+		const found = this.layoutServers().find((c) => c.environment === d.environment && c.server === d.layoutServer);
+		return found ?? draftChoice(d);
+	});
+	/** Volumes (L1, P2): the volume the layout gives the server, when it gives one. */
+	protected readonly layoutVol = computed(() => {
+		const c = this.layoutChoice();
+		return c?.volume ? { ...layoutVolume(c), gb: c.volume } : null;
+	});
+	/** Additional options (L1): the layout server's own first-boot file. */
+	protected readonly layoutBootWords = computed(() => {
+		const c = this.layoutChoice();
+		return c ? layoutBoot(c) : null;
+	});
+	protected readonly layoutStopWhy = computed(() => layoutStop(this.draft(), this.layoutChoice()));
+	protected readonly layoutNoteWhy = computed(() => layoutNote(this.draft(), this.layoutChoice()));
+	/** What keeps Create dimmed: the console's volume (tools) or a layout server's region (LS2 A). */
+	protected readonly stop = computed(() => this.toolsVolume()?.stop || this.layoutStopWhy());
+
 	protected readonly imageTab = signal<ImageKind>('os');
 	protected readonly appSearch = signal('');
 	protected readonly authTab = signal<'keys' | 'password'>('keys');
@@ -1565,6 +1725,28 @@ export class DoCreateScreen {
 			const match = c.projects.find((p) => bare(p.name) === name) ?? c.projects.find((p) => p.isDefault);
 			if (match) this.patch({ projectId: match.id });
 		});
+		// Opened from Run › Layout: that server's chip, chosen once the layouts are read; the address then drops it.
+		effect(() => {
+			const want = this.asked();
+			if (!want || !this.layoutsRead()) return;
+			const c = this.layoutServers().find((x) => layoutKey(x) === want);
+			untracked(() => {
+				if (c) this.useLayout(c);
+				void this.router.navigate([], {
+					queryParams: { layout: null },
+					queryParamsHandling: 'merge',
+					replaceUrl: true,
+				});
+			});
+		});
+		// A layout server that has a droplet now (or left its layout) goes back to its environment's own server: only
+		// when its layout was read; a failed read keeps the draft (and says why).
+		effect(() => {
+			const d = this.draft();
+			if (!d.layoutServer || !this.layoutsRead() || this.asked() || this.layoutReadWhy()) return;
+			if (!this.layoutServers().some((c) => c.environment === d.environment && c.server === d.layoutServer))
+				untracked(() => this.useEnvironment(d.environment));
+		});
 	}
 
 	protected patch(p: Partial<DropletDraft>): void {
@@ -1572,6 +1754,20 @@ export class DoCreateScreen {
 	}
 	protected go(tab: string): void {
 		void this.router.navigate([], { queryParams: { tab }, queryParamsHandling: 'merge' });
+	}
+	/** Layout-server brief L1: the page set from the layout's own region, plan, volume and first-boot file. */
+	protected useLayout(c: LayoutChoice): void {
+		const d = this.draft();
+		this.drafts.set(this.key(), {
+			...layoutDraft(this.ctx.projectId() ?? 'project', c),
+			sshKeyIds: d.sshKeyIds,
+			projectId: d.projectId,
+		});
+		this.viewAt.set(null);
+	}
+	protected layoutChosen(c: LayoutChoice): boolean {
+		const d = this.draft();
+		return d.environment === c.environment && d.layoutServer === c.server;
 	}
 	protected useEnvironment(environment: string): void {
 		const fresh = serverDraftOf(this.ctx.projectId() ?? 'project', environment);
@@ -1714,7 +1910,12 @@ export class DoCreateScreen {
 		const pc = this.plans();
 		const at = this.at();
 		const d = this.draft();
-		return pc && at ? planView(pc, d.region, d.size, at, d.environment) : null;
+		if (!pc || !at) return null;
+		// A layout server's own plan is the one its layout names (L1: "layout plan · db-2").
+		const lc = d.layoutServer ? this.layoutChoice() : null;
+		return lc
+			? planView(pc, d.region, d.size, at, d.environment, lc.size)
+			: planView(pc, d.region, d.size, at, d.environment);
 	});
 	protected readonly chosen = computed<Plan | undefined>(() =>
 		this.plans()?.plans.find((p) => p.slug === this.draft().size),

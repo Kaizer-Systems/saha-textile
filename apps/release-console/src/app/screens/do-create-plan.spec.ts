@@ -149,6 +149,16 @@ describe('Create droplet › Choose a Droplet Plan (laptop)', () => {
 		expect(chip(card(view('s-2vcpu-4gb', BASIC_AT, 'blr1', 'staging'), true).el)).toBe('staging plan');
 	});
 
+	it('marks a layout server’s own plan, from its layout, in its own words (layout-server brief L1)', () => {
+		const chip = (el: HTMLElement) => el.querySelector('.chipg.v')?.textContent?.trim();
+		const v = planView(pc, 'blr1', 's-1vcpu-2gb', BASIC_AT, 'production', 's-1vcpu-2gb');
+		expect(v.rows.filter((r) => r.envPlan).map((r) => r.plan.slug)).toEqual(['s-1vcpu-2gb']);
+		const { fixture, el } = card(v, true, 'production');
+		fixture.componentRef.setInput('chip', 'layout plan · db-2');
+		fixture.detectChanges();
+		expect(chip(el)).toBe('layout plan · db-2');
+	});
+
 	it('says plainly when no plan of a tab can be made with this account here (D4)', () => {
 		const { el } = card(view('s-2vcpu-4gb', openAt(pc, 'sgp1', 'Storage-Optimized').at), true);
 		expect(el.querySelector('.card.hot')?.textContent?.replace(/\s+/g, ' ')).toContain(

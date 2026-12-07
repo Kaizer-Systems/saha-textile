@@ -3,9 +3,10 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, ou
 
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
+import { CalendarTiles, isCalendar } from './calendar-tiles';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { type KitBlock, KitBlocks, type KitButton, type Tone as KitTone } from '../kit/blocks';
+import { type KitBlock, KitBlocks, type KitButton, type KitItem, type Tone as KitTone } from '../kit/blocks';
 import { KitDialog } from '../kit/dialog';
 import { usePageActions, usePageNote } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
@@ -29,15 +30,58 @@ export function productTone(t: Tone | null | undefined): KitTone {
 	return t === 'ok' ? 'g' : t === 'red' ? 'r' : t === 'amber' ? 'a' : 'c';
 }
 
+/**
+ * A table's rows as the honeycomb its read asks for (Processes, frames d-74 and d-75): a hexagon a row, named by its
+ * label cell without the stack's prefix (14 characters), coloured by its value cell as a percent; none when it asks for
+ * none or has no rows.
+ */
+export function productHex(t: ProductTable): Extract<KitItem, { k: 'hex' }>[] {
+	const h = t.hex;
+	if (!h || !t.rows.length) return [];
+	const value = t.columns.find((c) => c.key === h.value)?.label ?? h.value;
+	return [
+		{
+			k: 'hex',
+			groups: [
+				{
+					name: h.group,
+					cells: t.rows.map((r) => {
+						const label = String(r.cells[h.label] ?? r.name);
+						const cell = r.cells[h.value];
+						// A cell with no figure ("—") is drawn as nothing read, never as 0.
+						const v = typeof cell === 'number' ? cell : Number.NaN;
+						const pct = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : null;
+						return {
+							label: label.replace(/^saha-textile-/, '').slice(0, 14),
+							value: pct,
+							title: `${label} · ${value} ${String(r.cells[h.value] ?? '—')}`,
+						};
+					}),
+				},
+			],
+		},
+	];
+}
+
 /** Tiles, notes, facts, tables, links and buttons: every read tab of a product screen. */
 @Component({
 	selector: 'rc-product-view',
-	imports: [KitBlocks],
+	imports: [KitBlocks, CalendarTiles],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
-	template: '<rc-k-blocks [blocks]="blocks()" />',
+	template: `
+		@let p = parts();
+		<rc-k-blocks [blocks]="p.lead" />
+		@if (p.calendar; as c) {
+			<rc-calendar-tiles [table]="c" />
+		}
+		@if (p.rest.length) {
+			<rc-k-blocks [blocks]="p.rest" />
+		}
+	`,
 })
 export class ProductViewPart {
+	private readonly vp = inject(Viewport);
 	readonly view = input.required<ProductView>();
 	readonly noun = input('');
 	readonly selected = input<string | null>(null);
@@ -70,11 +114,32 @@ export class ProductViewPart {
 		return out;
 	});
 
+	/**
+	 * Ship › Plan › Release calendar on a desktop: the approved frame's day tiles (d-36) in its month card's place, the
+	 * cards before and after it as the kit draws them; the month card's buttons go to the next card. The phone keeps
+	 * the kit's list, as its own frame draws it.
+	 */
+	protected readonly parts = computed(() => {
+		const all = this.blocks();
+		const calendar = this.vp.phone() ? undefined : this.view().tables.find(isCalendar);
+		if (!calendar) return { lead: all, calendar: null, rest: [] as KitBlock[] };
+		const at = all.findIndex((b) => b.k === 'card' && b.title === `${calendar.title} · ${calendar.rows.length}`);
+		const moved = (all[at] as Extract<KitBlock, { k: 'card' }>).buttons ?? [];
+		// Copies, not the blocks themselves: blocks() keeps its answer while only the screen size changes.
+		const rest = all.slice(at + 1);
+		const next = rest.findIndex((b) => b.k === 'card');
+		const card = rest[next] as Extract<KitBlock, { k: 'card' }> | undefined;
+		if (card && moved.length) rest[next] = { ...card, buttons: [...(card.buttons ?? []), ...moved] };
+		else if (moved.length) rest.push({ k: 'card', title: this.noun(), buttons: moved });
+		return { lead: all.slice(0, at), calendar, rest };
+	});
+
 	private tableCard(t: ProductTable): Extract<KitBlock, { k: 'card' }> {
 		return {
 			k: 'card',
 			title: `${t.title} · ${t.rows.length}`,
 			items: [
+				...productHex(t),
 				{
 					k: 'table',
 					head: t.columns.map((c) => c.label),

@@ -5,7 +5,16 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DevicesPage, lastUsed, nextMode, pushWords, pushedLines, quietWords, timeZones } from './devices-page';
+import {
+	DevicesPage,
+	ZERO_TRUST_URL,
+	lastUsed,
+	nextMode,
+	pushWords,
+	pushedLines,
+	quietWords,
+	timeZones,
+} from './devices-page';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock } from '../kit/blocks';
 import { Viewport } from '../kit/viewport';
@@ -222,6 +231,11 @@ describe('Settings › Devices and alerts on a desktop (D2.8)', () => {
 		expect(t.el.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
 			'Remove iPhone 16 Pro · installed app',
 		);
+		// Removing here, then in Zero Trust too, which the dialog links to (brief D4 "Losing a device").
+		const zeroTrust = t.el.querySelector('[role="dialog"] a.tc') as HTMLAnchorElement;
+		expect(zeroTrust.href).toBe(ZERO_TRUST_URL);
+		expect(zeroTrust.target).toBe('_blank');
+		expect(zeroTrust.closest('.t')?.textContent).toContain('Team & Resources › Devices');
 		t.c.removing.set(null);
 		(t.el.querySelector('[role="checkbox"]') as HTMLElement).click();
 		t.render();

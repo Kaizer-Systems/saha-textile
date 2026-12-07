@@ -29,7 +29,9 @@ import {
 	devicesViewSchema,
 	passkeyCheckAnswerSchema,
 	passkeySignInAnswerSchema,
+	type PushInbox,
 	pushTestAnswerSchema,
+	pushInboxSchema,
 	requestTicketSchema,
 	signInHintSchema,
 	type AlertsView,
@@ -45,6 +47,11 @@ import {
 	type ReviewServerDeploy,
 	type ServerDeployView,
 	serverDeployAnswerSchema,
+	type ServerRestartView,
+	serverRestartViewSchema,
+	type ServerRestartStarted,
+	serverRestartStartedSchema,
+	type ReviewServerRestart,
 	type LayoutDone,
 	type LayoutFile,
 	type LayoutMove,
@@ -94,6 +101,8 @@ import {
 	dbReportSchema,
 	type TracesList,
 	tracesListSchema,
+	traceOfRequestSchema,
+	type TraceOfRequest,
 	type TraceView,
 	type TracingView,
 	traceViewSchema,
@@ -103,6 +112,14 @@ import {
 	type ConsoleView,
 	type DnsRecord,
 	type Droplet,
+	type DropletFigure,
+	dropletFiguresAnswerSchema,
+	type EdgeHours,
+	edgeHoursAnswerSchema,
+	type NetworkMap,
+	networkMapAnswerSchema,
+	type PipelinesView,
+	pipelinesViewAnswerSchema,
 	type EdgeZone,
 	type KeyRef,
 	type LockStatus,
@@ -612,6 +629,31 @@ export class ConsoleApi {
 	cloudAccount(p: string, r: string, slot: string): Promise<VendorAnswer<CloudAccount>> {
 		return this.call('GET', `/api/projects/${p}/repos/${r}/cloud/${slot}/account`, cloudAccountAnswerSchema);
 	}
+	/* The screen families' live pictures (Servers Anywhere brief R2): reads only. */
+	dropletFigures(p: string, r: string): Promise<VendorAnswer<DropletFigure[]>> {
+		return this.call(
+			'GET',
+			`/api/projects/${p}/repos/${r}/families/droplets`,
+			dropletFiguresAnswerSchema,
+			undefined,
+			60_000,
+		);
+	}
+	networkMap(p: string, r: string): Promise<VendorAnswer<NetworkMap>> {
+		return this.call(
+			'GET',
+			`/api/projects/${p}/repos/${r}/families/network`,
+			networkMapAnswerSchema,
+			undefined,
+			60_000,
+		);
+	}
+	edgeHours(p: string, r: string): Promise<VendorAnswer<EdgeHours>> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/analytics`, edgeHoursAnswerSchema);
+	}
+	pipelinesView(p: string, r: string): Promise<VendorAnswer<PipelinesView>> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/pipelines`, pipelinesViewAnswerSchema);
+	}
 	/* product screens (DigitalOcean and Cloudflare lifecycle, brief v7) */
 	productScreens(): Promise<z.infer<typeof productScreensSchema>> {
 		return this.call('GET', '/api/product-screens', productScreensSchema);
@@ -765,6 +807,10 @@ export class ConsoleApi {
 	/** This computer's traces: the slowest or the failed of the last hour (Release Path brief Part 6). */
 	traces(view: 'slowest' | 'errors'): Promise<TracesList> {
 		return this.call('GET', `/api/local/traces?view=${view}`, tracesListSchema, undefined, 60_000);
+	}
+	/** A log line's request id → its trace's id, or none in the last day (D2.5). */
+	traceOfRequest(requestId: string): Promise<TraceOfRequest> {
+		return this.call('GET', `/api/local/traces/request/${encodeURIComponent(requestId)}`, traceOfRequestSchema);
 	}
 	/** One trace's waterfall with its rule-based Diagnose. */
 	trace(id: string): Promise<TraceView> {
@@ -952,6 +998,15 @@ export class ConsoleApi {
 		});
 		return this.call('GET', `/api/agents/history/containers?${q}`, seriesListSchema);
 	}
+	/**
+	 * An environment's requests from its servers' edges (or one server's), read by their agents (owner msg 53,
+	 * decision 7), in the shape this Mac's request log answers.
+	 */
+	agentRequests(environment: string, minutes: number, server: string | null = null): Promise<RequestsView> {
+		const q = new URLSearchParams({ environment, minutes: String(minutes) });
+		if (server) q.set('server', server);
+		return this.call('GET', `/api/agents/requests?${q}`, requestsViewSchema);
+	}
 	/** Restarts one stack container after the console PIN (the device check until passkeys, brief D4). */
 	restartContainer(container: string, pin: string): Promise<{ restarted: string }> {
 		return this.call('POST', '/api/local/container/restart', z.object({ restarted: z.string() }), {
@@ -1063,6 +1118,54 @@ export class ConsoleApi {
 		return this.call(
 			'POST',
 			`/api/projects/${projectId}/repos/${repoId}/server-deploy/${environment}/review`,
+			okAnswerSchema,
+			body,
+			60_000,
+		);
+	}
+	/**
+	 * Restarts one container on a server after the device check (owner, 7 Dec 2026): the Deploy workflow's restart
+	 * action. The answer's request id finds its run.
+	 */
+	restartOnServer(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		body: { pin: string; server: string; part: string },
+	): Promise<ServerRestartStarted> {
+		return this.call(
+			'POST',
+			`/api/projects/${projectId}/repos/${repoId}/server-restart/${environment}`,
+			serverRestartStartedSchema,
+			body,
+			60_000,
+		);
+	}
+	/** The restart with this request id, once GitHub lists it. */
+	serverRestart(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		q: { server: string; part: string; request: string },
+	): Promise<ServerRestartView> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/server-restart/${environment}?${new URLSearchParams(q)}`,
+			serverRestartViewSchema,
+			undefined,
+			60_000,
+		);
+	}
+	/** Approves or rejects a restart waiting on its GitHub environment, after the device check. */
+	reviewServerRestart(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		body: ReviewServerRestart,
+	): Promise<unknown> {
+		return this.call(
+			'POST',
+			`/api/projects/${projectId}/repos/${repoId}/server-restart/${environment}/review`,
 			okAnswerSchema,
 			body,
 			60_000,
@@ -1205,6 +1308,10 @@ export class ConsoleApi {
 	}
 	pushWording(showNames: boolean, pin: string): Promise<{ ok: true }> {
 		return this.call('POST', '/api/push/wording', okAnswerSchema, { showNames, pin });
+	}
+	/** The console's news that is not an alert, newest first (phone P7's INFO rows). */
+	pushInbox(): Promise<PushInbox> {
+		return this.call('GET', '/api/push/inbox', pushInboxSchema);
 	}
 	async pushTest(): Promise<number> {
 		return (await this.call('POST', '/api/push/test', pushTestAnswerSchema, {})).sent;

@@ -13,8 +13,10 @@ import {
 	alertBeats,
 	alertFigure,
 	containerFigure,
+	dockerEvents,
 	type FleetCell,
 	fleetEvents,
+	markAt,
 	hexCells,
 	macCard,
 	orbSvg,
@@ -23,18 +25,21 @@ import {
 } from './fleet-figures';
 import {
 	type AgentServer,
-	MAC_ONLY,
 	WITH_AGENT,
 	agentCard,
+	agentEvents,
 	alertsHere,
 	dockerOfAgent,
 	dockersOf,
 	injectServerSource,
+	livePill,
+	releaseTag,
+	silentSince,
 } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { KitArea } from '../kit/area';
+import { type AreaMark, KitArea } from '../kit/area';
 import { type Beat, KitBeats } from '../kit/beats';
 import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS, KitRing } from '../kit/ring';
@@ -108,7 +113,17 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						>
 							Fleet
 						</h1>
-						<span class="xlive">LIVE</span>
+						@switch (live()) {
+							@case ('live') {
+								<span class="xlive">LIVE</span>
+							}
+							@case ('silent') {
+								<span class="xpill tr">SILENT</span>
+							}
+							@default {
+								<span class="xpill tm">—</span>
+							}
+						}
 					</div>
 					@if (envs().length > 1) {
 						<div
@@ -246,7 +261,17 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							</span>
 						}
 					</span>
-					<span class="xlive">LIVE · {{ pace().every }}</span>
+					@switch (live()) {
+						@case ('live') {
+							<span class="xlive">LIVE · {{ pace().every }}</span>
+						}
+						@case ('silent') {
+							<span class="xpill tr">SILENT</span>
+						}
+						@default {
+							<span class="xpill tm">—</span>
+						}
+					}
 				</div>
 				<div class="xrow c5">
 					@for (f of figures(); track f.label) {
@@ -422,12 +447,13 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							[series]="cpuSeries()"
 							[height]="150"
 							[max]="100"
+							[marks]="marks()"
 						/>
 					</div>
 					<div class="xp">
 						<div class="xh">
 							Events
-							<small>alerts and runs</small>
+							<small>Docker and releases</small>
 						</div>
 						@for (e of events(); track $index) {
 							<div class="xev">
@@ -482,11 +508,20 @@ export class FleetHome {
 	protected readonly onServer = this.source.server;
 	/** The servers whose agents send, by name (an environment may run on several, D2.1). */
 	private readonly servers = this.source.servers;
+	/**
+	 * Requests, p95 and errors: this Mac's edge log, or on a server's environment its edges' figures, read by their
+	 * agents (owner, 7 Dec 2026, msg 53 decision 7), once an agent is linked there.
+	 */
 	private readonly requests = injectQuery(() => ({
-		queryKey: ['local-requests', this.span().minutes],
-		queryFn: () => this.api.requests(this.span().minutes),
+		queryKey: ['fleet-requests', this.onServer(), this.span().minutes],
+		queryFn: () => {
+			const env = this.onServer();
+			return env === null
+				? this.api.requests(this.span().minutes)
+				: this.api.agentRequests(env, this.span().minutes);
+		},
 		refetchInterval: EVERY_MS,
-		enabled: this.onServer() === null,
+		enabled: this.onServer() === null || this.source.seen().length > 0,
 	}));
 	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
@@ -561,13 +596,16 @@ export class FleetHome {
 			alertFigure(this.alertList().filter((a) => a.resolvedAt === null)),
 		];
 		if (this.onServer() === null) return figures;
-		// On a server the edge's request log is not read; its alerts come with its agent (brief D1).
-		const agent = this.servers().length > 0;
-		return figures.map((f, i) =>
-			i === 3 || (i === 4 && agent)
-				? f
-				: { ...f, value: '—', unit: '', sub: agent ? MAC_ONLY : WITH_AGENT, tone: 'm', subTone: 'm' },
-		);
+		// On a server its requests (its edges' log, read by their agents) and its alerts come once an agent is linked
+		// (brief D1), and stay while it is silent (its silence is one). Containers drawn from silent agents' last frames
+		// say so.
+		const linked = this.source.seen().length > 0;
+		const silent = this.quiet() ? silentSince(this.source.seen()) : null;
+		return figures.map((f, i) => {
+			if (i === 3) return silent ? { ...f, sub: silent, subTone: 'a' as const } : f;
+			if (linked) return f;
+			return { ...f, value: '—', unit: '', sub: WITH_AGENT, tone: 'm', subTone: 'm' };
+		});
 	});
 	/** The phone's three small figures (P1): requests a second, p95 and errors. */
 	protected readonly phoneFigures = computed(() =>
@@ -666,10 +704,10 @@ export class FleetHome {
 			pill,
 		};
 	}
-	/** A server drawn from its agent's latest frame. */
+	/** A server drawn from its agent's latest frame; trouble on it (P1's "worker near limit") makes it hot. */
 	private agentView(s: AgentServer, i: number): ServerCardView {
 		const c = agentCard(s.frame);
-		const hot = c.ram >= 85;
+		const hot = c.ram >= 85 || c.trouble !== null;
 		const alerts = alertsHere(this.alerts.data(), this.onServer(), s.name);
 		return {
 			key: s.name,
@@ -679,7 +717,7 @@ export class FleetHome {
 			hot,
 			dot: s.silent ? ' r' : hot ? ' a' : '',
 			sub: c.sub,
-			phoneSub: phoneWords(dockerOfAgent(s.frame), c.cpu),
+			phoneSub: c.trouble ?? phoneWords(dockerOfAgent(s.frame), c.cpu),
 			cpu: this.cpuOf(i),
 			beats: this.beatsFor(undefined, alerts, this.lines()[i] ?? []),
 			pill: s.silent ? { t: 'SILENT', tone: 'tr' } : null,
@@ -709,18 +747,68 @@ export class FleetHome {
 		};
 	}
 
-	/** Alerts and, on this computer's environment, its local runs (never a reading kept from before a switch). */
-	protected readonly events = computed(() =>
-		fleetEvents(this.alertList(), this.onServer() === null ? (this.jobs.data() ?? []) : []),
-	);
+	/**
+	 * Alerts, Docker's events (each container's last start), and on a server its releases and backups (its agents), or
+	 * on this computer's environment its local runs (never a reading kept from before a switch).
+	 */
+	private readonly releaseEvents = computed(() => agentEvents(this.servers().map((s) => s.frame)));
+	protected readonly events = computed(() => {
+		const local = this.onServer() === null;
+		const more = [...dockerEvents(this.docker.data()), ...(local ? [] : this.releaseEvents())];
+		return fleetEvents(this.alertList(), local ? (this.jobs.data() ?? []) : [], 6, more);
+	});
+	/**
+	 * D2.1's violet flags on CPU: each release that went live inside the range, at its reading: a server's (its
+	 * containers' release, "release 0912"), or on this computer a local pipeline that passed (when it finished).
+	 */
+	protected readonly marks = computed<AreaMark[]>(() => {
+		const times = thin(this.points().map((p) => p[0]));
+		const releases =
+			this.onServer() === null
+				? (this.jobs.data() ?? [])
+						.filter((j) => j.kind === 'pipeline' && j.status === 'passed' && j.finishedAt)
+						.map((j) => ({
+							at: j.finishedAt as string,
+							name: this.clock(j.finishedAt as string).replace(':', ''),
+						}))
+				: this.releaseEvents()
+						.filter((e) => e.tone === 'v')
+						.map((e) => ({ at: e.at, name: releaseTag(e.text.split(' ')[1] as string) }));
+		return releases.flatMap((r) => {
+			const at = markAt(times, Date.parse(r.at));
+			return at === null ? [] : [{ at, label: `release ${r.name}` }];
+		});
+	});
 	protected readonly orb = computed(() => {
 		const d = this.docker.data();
 		const all = d?.containers ?? [];
 		const up = all.filter((c) => c.state === 'running').length;
 		const warn = all.filter((c) => c.state !== 'running' || /unhealthy/i.test(c.status)).length;
+		// A server whose linked agents went silent says so: its last reading, or none at all.
+		const silent = this.quiet();
+		const unread = d ? !d.reachable : silent;
 		// Drawn from three counts only.
-		return this.sanitizer.bypassSecurityTrustHtml(orbSvg(up, all.length, warn, !!d && !d.reachable));
+		return this.sanitizer.bypassSecurityTrustHtml(
+			orbSvg(up, all.length, warn, unread, silent ? 'agent silent' : null),
+		);
 	});
+	/**
+	 * The containers on screen are silent agents' last reading, or nothing read while every linked agent is silent (an
+	 * observer that answers reads them live instead).
+	 */
+	private readonly quiet = computed(() => {
+		const d = this.docker.data();
+		return this.source.stale() || (this.source.standing() === 'silent' && (!d || !d.reachable));
+	});
+	/** The title row's pill: LIVE, SILENT (every linked agent stopped sending) or — (nothing answers). */
+	protected readonly live = computed(() =>
+		livePill(
+			this.onServer() !== null,
+			this.localDocker.isError(),
+			this.source.standing(),
+			this.source.read.data()?.containers.state === 'ok',
+		),
+	);
 	private cells(d: DockerSnapshot) {
 		return hexCells(d, this.mode()).map((c) => ({ label: c.label, value: c.value, title: c.title }));
 	}

@@ -14,7 +14,9 @@ import { Router, RouterOutlet } from '@angular/router';
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { ShipCards } from './ship-cards';
 import { TabletList } from './tablet-list';
+import { injectAgents } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -28,6 +30,7 @@ import { Pwa } from '../pwa/pwa';
 import { serviceName } from '../screens/fleet-pages';
 import { FleetRestart } from '../screens/fleet-restart';
 import { injectPlanFeatures } from '../screens/product-screen';
+import { type Restartable, restartHost } from '../screens/server-restart';
 import { ConfirmHost } from '../shared/confirm-dialog';
 import { CONSOLE_PAGE_ICONS, PROJECT_PAGE_ICONS, SETTINGS_TAB_ICONS, screenIcon } from '../shared/icons';
 import { LoadOverlay } from '../shared/loaders/load-overlay';
@@ -131,6 +134,8 @@ export const PHONE_TABS = [
 	{ key: 'run', label: 'Run', icon: 'tabler/player-play' },
 	{ key: 'more', label: 'More', icon: 'tabler/apps' },
 ] as const;
+/** The page a phone tab opens (P7 Alerts, P1 Fleet); the others open their list. */
+export const PHONE_TAB_HOME: Readonly<Record<string, string>> = { watch: 'alerts', run: 'fleet' };
 /** The rail cells that live under More on the phone, in the approved More frame's order. */
 export const MORE_GROUPS = ['cloud', 'edge', 'govern', 'shop'];
 
@@ -143,9 +148,11 @@ export interface PaletteRow {
 	link: string[];
 	query: Record<string, string>;
 	/** Runs instead of opening a link: Lock now, or restart a container (D2.7, behind the device check). */
-	act?: 'lock' | 'restart';
+	act?: 'lock' | 'restart' | 'off';
 	/** The container a restart row names. */
 	target?: string;
+	/** The server a restart row's container runs on (an environment on a server). */
+	server?: string;
 	/** Words drawn in bold inside the label (D2.7: "Restart <b>worker</b> on app-1"). */
 	bold?: string;
 }
@@ -202,6 +209,7 @@ const PAGE_WORDS: Record<string, string[]> = {
 		LoadOverlay,
 		VersionBanner,
 		FleetRestart,
+		ShipCards,
 		InstallCard,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
@@ -475,8 +483,8 @@ export class Shell {
 
 	/** The command palette (D2.7): ⌘K search, a rail group's opened menu, the pickers and the owner menu. */
 	protected readonly palette = signal<PaletteKind | null>(null);
-	/** The container a ⌘K restart is asking the device check for. */
-	protected readonly restarting = signal<string | null>(null);
+	/** The container a ⌘K restart is asking the device check for, with its machine and, on a server, its host. */
+	protected readonly restarting = signal<Restartable | null>(null);
 	protected readonly query = signal('');
 	protected readonly active = signal(0);
 	protected readonly scope = computed(() => {
@@ -484,18 +492,35 @@ export class Shell {
 		if (this.ctx.level() === 'project') return this.ctx.project()?.name ?? 'this project';
 		return 'the console';
 	});
-	/** ⌘K searches a repository on this computer's environment: its containers can be acted on (D2.7). */
-	private readonly actsHere = computed(
-		() =>
-			this.palette() === 'search' &&
-			this.ctx.level() === 'repository' &&
-			(this.ctx.environments().find((e) => e.name === this.state.environment())?.cloudId ?? null) === null,
-	);
+	/** ⌘K searches a repository: its environment's containers can be acted on (D2.7), on this Mac or its servers. */
+	private readonly actsHere = computed(() => this.palette() === 'search' && this.ctx.level() === 'repository');
+	/** The environment on a server whose agents ⌘K reads while it searches (owner, 7 Dec 2026); null on this Mac. */
+	private readonly paletteServerEnv = computed(() => {
+		const env = this.state.environment();
+		const onServer = (this.ctx.environments().find((e) => e.name === env)?.cloudId ?? null) !== null;
+		return this.actsHere() && onServer ? env : null;
+	});
 	private readonly paletteDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
-		enabled: this.actsHere(),
+		enabled: this.actsHere() && this.paletteServerEnv() === null,
 	}));
+	private readonly paletteAgents = injectAgents(() => this.paletteServerEnv());
+	/** The running containers ⌘K can act on: this Mac's, or each server's from its agent, with the server's name. */
+	private readonly paletteContainers = computed<{ name: string; server: string | null; silent: boolean }[]>(() => {
+		const env = this.paletteServerEnv();
+		if (env === null)
+			return (this.paletteDocker.data()?.containers ?? [])
+				.filter((c) => c.state === 'running')
+				.map((c) => ({ name: c.name, server: null, silent: false }));
+		return (this.paletteAgents.data()?.agents ?? [])
+			.filter((a) => a.environment === env)
+			.flatMap((a) =>
+				(a.frame?.containers ?? [])
+					.filter((c) => c.state === 'running')
+					.map((c) => ({ name: c.name, server: a.server, silent: a.silent })),
+			);
+	});
 	/**
 	 * D2.7's actions for the words typed: restart a container (it always asks for the device check),
 	 * its log's errors, or its page, for every container running on this Mac.
@@ -507,20 +532,21 @@ export class Shell {
 		if (!this.actsHere() || q.length < 2 || !project || !repo) return [];
 		const env = this.ctx.environments().find((e) => e.name === this.state.environment())?.label ?? '';
 		const at = ['/p', project.id, 'r', repo.id];
-		const rows = (this.paletteDocker.data()?.containers ?? [])
-			.filter((c) => c.state === 'running')
+		const rows = this.paletteContainers()
 			.flatMap((c): (PaletteRow & { words: string })[] => {
 				const short = serviceName(c.name);
 				return [
 					{
-						label: `Restart ${short} on this Mac`,
+						label: `Restart ${short} on ${c.server ?? 'this Mac'}`,
 						path: env,
 						icon: 'tabler/refresh',
-						kbd: 'device check',
+						// A silent agent's last reading may be old: its row shows, dimmed, and runs nothing (review R3 #11).
+						kbd: c.silent ? 'agent silent' : 'device check',
 						link: [],
 						query: {},
-						act: 'restart',
+						act: c.silent ? 'off' : 'restart',
 						target: c.name,
+						...(c.server ? { server: c.server } : {}),
 						bold: short,
 						words: `restart ${short}`,
 					},
@@ -540,7 +566,7 @@ export class Shell {
 						icon: 'tabler/hexagons',
 						kbd: '↵',
 						link: [...at, 'fleet'],
-						query: { server: 'mac', container: c.name },
+						query: { server: c.server ?? 'mac', container: c.name },
 						bold: short,
 						words: `open ${short} container`,
 					},
@@ -650,7 +676,7 @@ export class Shell {
 								? [
 										{
 											...row(r.key, r.full, r.icon, () =>
-												r.menu ? this.phoneList.set(r.key) : this.goScreen(r.key),
+												r.menu ? this.phoneList.set(r.key) : this.openRail(r),
 											),
 											logo: !!r.logo,
 											on: !r.menu && r.key === page,
@@ -859,6 +885,8 @@ export class Shell {
 		const p = this.ctx.projectId();
 		if (level === 'console') return this.go(['/console', item.key === 'settings' ? 'settings' : 'projects']);
 		if (level === 'project' && p) return this.go(['/p', p, item.key]);
+		// A repository has no settings screen of its own: Settings there is Console settings (owner, 7 Dec 2026).
+		if (item.key === 'settings') return this.go(['/console', 'settings']);
 		this.goScreen(item.key);
 	}
 	protected openEnv(name: string): void {
@@ -875,6 +903,11 @@ export class Shell {
 			else this.openRail(RAIL[0] as RailItem);
 			return;
 		}
+		// Watch opens Alerts (P7) and Run opens Fleet (P1), as the approved phone frames draw (owner, 7 Dec 2026); the
+		// tab tapped again on that page opens its list. Ship opens its list, with P9's cards above it (shell.html).
+		const home = PHONE_TAB_HOME[key];
+		const there = this.ctx.level() === 'repository' && this.ctx.page() === home && !this.phoneList();
+		if (home && this.railRepo() && !there) return this.goScreen(home);
 		this.phoneList.set(key);
 	}
 	protected openBack(): void {
@@ -901,10 +934,12 @@ export class Shell {
 			this.closePalette();
 			return this.lockNow();
 		}
+		if (row.act === 'off') return;
 		if (row.act === 'restart') {
+			// Every restart row names its container; a server's names its server too.
+			const host = restartHost(this.paletteServerEnv(), row.server ?? null);
 			this.closePalette();
-			// Every restart row names its container.
-			this.restarting.set(row.target as string);
+			this.restarting.set({ name: row.target as string, server: row.server ?? 'this Mac', host });
 			return;
 		}
 		this.go(row.link, row.query);

@@ -17,6 +17,7 @@ import {
 } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { DeployWaves } from './deploy-waves';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, type Tone, chipText } from '../kit/blocks';
@@ -147,6 +148,7 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 		KitPanel,
 		KitPickDirective,
 		KitDialog,
+		DeployWaves,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
@@ -362,6 +364,11 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 						</rc-k-panel>
 					}
 				</div>
+				<!-- A layout deploy's waves, each server's (brief A7; P9's wave card), from the deploy job's markers. -->
+				<rc-deploy-waves
+					[waves]="d.waves"
+					[heading]="wavesHeading()"
+				/>
 
 				<div
 					[class]="vp.phone() ? '' : 'g2'"
@@ -1077,6 +1084,17 @@ export class ServerDeployScreen {
 		return !!r && r.status !== 'completed';
 	});
 	protected readonly title = computed(() => runTitle(this.run()));
+	/**
+	 * P9's wave heading, "Staging · live now", while the run goes on; after it, "Staging · live" or "Staging · put back"
+	 * (deploy-layout.sh's own word for a failed wave).
+	 */
+	protected readonly wavesHeading = computed(() => {
+		const label =
+			this.ctx.repo()?.environments.find((e) => e.name === this.environment())?.label ?? this.environment();
+		const run = this.run();
+		const state = run?.status !== 'completed' ? 'live now' : run.conclusion === 'success' ? 'live' : 'put back';
+		return `${label} · ${state}`;
+	});
 	protected readonly progress = computed(() => {
 		const rows = this.lane().filter((r) => r.cls !== 'skip');
 		return rows.length ? Math.round((100 * rows.filter((r) => r.cls === 'ok').length) / rows.length) : 0;

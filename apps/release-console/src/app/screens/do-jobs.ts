@@ -152,8 +152,9 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 							Tag environment
 						</button>
 					}
-					<!-- The console's own server stops at Server ready; Deploy tools is its own step (tools brief, T3 A). -->
-					@if (!ownServer(j)) {
+					<!-- The console's own server stops at Server ready; Deploy tools is its own step (tools brief, T3 A).
+					     A layout's server stops at PRIVATE_IP: the layout's deploy brings the rest (layout-server brief LS3 A). -->
+					@if (!noDeploy(j)) {
 						<button
 							k-act
 							type="button"
@@ -223,7 +224,7 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 							</div>
 						}
 					</div>
-					@if (j.state === 'failed' && j.kind !== 'destroy' && j.kind !== 'renew' && !ownServer(j)) {
+					@if (j.state === 'failed' && j.kind !== 'destroy' && j.kind !== 'renew' && !noDeploy(j)) {
 						<div
 							class="t m"
 							style="font-size: 13px"
@@ -449,6 +450,10 @@ export class DoJobsScreen {
 	/** The Release Console's own server (tools brief): no environment to tag, deploy or finish setting up. */
 	protected ownServer(j: DropletJob): boolean {
 		return j.environment === TOOLS_ENVIRONMENT;
+	}
+	/** No First deploy or Finish setup: the console's own server, or one of a layout's servers. */
+	protected noDeploy(j: DropletJob): boolean {
+		return this.ownServer(j) || !!j.layoutServer;
 	}
 	protected askTag(j: DropletJob): boolean {
 		return (

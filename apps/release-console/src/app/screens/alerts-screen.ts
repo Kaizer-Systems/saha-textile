@@ -78,7 +78,7 @@ export function rulesBlock(v: AlertsView): KitBlock {
 			},
 			{
 				k: 'note',
-				t: `The console checks these every 5 seconds while it runs on this Mac; last checked ${at(v.checkedAt)}. Email and phone delivery come with the server agent, which keeps checking while this Mac is off.`,
+				t: `The console checks these every 5 seconds wherever it runs, on this Mac or on its own server; last checked ${at(v.checkedAt)}. Each alert shows in Attention and is pushed to every device with push on in Devices and alerts (warnings wait for the end of quiet hours); none is emailed.`,
 			},
 		],
 	};

@@ -640,7 +640,14 @@ describe('Run › Data › Queues and Shop › Messages', () => {
 		TestBed.tick();
 		s.page.actions()[0]?.run();
 		const refused = open(JobsScreen, { opsJobs: once({ state: 'error', message: 'No address.' }) });
-		await vi.waitFor(() => expect(refused.blocks()[0]).toMatchObject({ k: 'banner', t: 'No address.' }));
+		// View 103: the Queues card keeps the API's words and Check again, so the phone can read again too.
+		await vi.waitFor(() =>
+			expect(refused.blocks()[0]).toMatchObject({
+				k: 'card',
+				items: [{ k: 'note', t: 'No address.' }],
+				buttons: [{ t: 'Check again', primary: true }],
+			}),
+		);
 		expect(open(JobsScreen, { opsJobs: vi.fn(() => new Promise(() => undefined)) }).blocks()).toEqual([]);
 	});
 

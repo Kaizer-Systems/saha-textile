@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { servedBy } from './agent-figures';
 import { type HexMode, hexCells, thin } from './fleet-figures';
 import { HEX_MODES } from './fleet-home';
 import {
@@ -12,12 +13,12 @@ import {
 	liveMap,
 	liveMapOfServers,
 	megabytes,
+	memoryShare,
 	serviceName,
-	share,
 	tracedAs,
 	valuesOf,
 } from './fleet-pages';
-import { type AgentServer, WITH_AGENT, dockerOfAgent, injectServerSource } from './fleet-source';
+import { type AgentServer, WITH_AGENT, dockerOfAgent, injectServerSource, livePill, silentSince } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -98,7 +99,7 @@ const MODES: [MapMode, string][] = [
 									(click)="openContainer(c.name, c.server)"
 									(keydown.enter)="openContainer(c.name, c.server)"
 								>
-									{{ c.label }}
+									{{ c.full }}
 								</b>
 								· CPU {{ c.cpu }}% · RAM {{ c.ram }}% · {{ c.restarts }} restart{{
 									c.restarts === 1 ? '' : 's'
@@ -142,7 +143,17 @@ const MODES: [MapMode, string][] = [
 							</span>
 						}
 					</span>
-					<span class="xlive">LIVE</span>
+					@switch (live()) {
+						@case ('live') {
+							<span class="xlive">LIVE</span>
+						}
+						@case ('silent') {
+							<span class="xpill tr">SILENT</span>
+						}
+						@default {
+							<span class="xpill tm">—</span>
+						}
+					}
 				</div>
 				@let m = map();
 				<div
@@ -391,19 +402,44 @@ export class FleetMap {
 	private readonly links = {
 		data: computed(() => (this.local() ? this.localLinks.data() : { links: this.source.agent()?.links ?? [] })),
 	};
-	/** The line under the map: why it is empty, or that a server's connections need its agent. */
+	/**
+	 * The line under the map: why it is empty, that a server's connections need its agent (linked or not yet), or that
+	 * its linked agents went silent, so the map is their last reading or nothing.
+	 */
 	protected readonly note = computed(() => {
 		if (this.local())
 			return this.map().nodes.length
 				? ''
 				: 'No container is running on this Mac, so nothing talks to anything yet.';
-		return this.source.agent() ? '' : `Who calls whom on a server ${WITH_AGENT}.`;
+		const state = this.source.standing();
+		const since = silentSince(this.source.seen());
+		if (this.source.stale()) return `Its agent is ${since}: the map is its last reading.`;
+		if (this.source.agent()) return '';
+		if (state === 'silent') return `Its agent is ${since}: who calls whom shows again once it sends.`;
+		if (state === 'waiting') return 'Its agent is linked: who calls whom shows once it sends.';
+		return `Who calls whom on a server ${WITH_AGENT}.`;
 	});
+	/** The title row's pill: LIVE, SILENT (every linked agent stopped sending) or — (nothing answers). */
+	protected readonly live = computed(() =>
+		livePill(
+			!this.local(),
+			this.localDocker.isError(),
+			this.source.standing(),
+			this.source.read.data()?.containers.state === 'ok',
+		),
+	);
+	/**
+	 * The edge's last minutes: this Mac's request log, or on a server's environment its edges' figures, read by their
+	 * agents (owner, 7 Dec 2026, msg 53 decision 7), once an agent is linked there.
+	 */
 	private readonly requests = injectQuery(() => ({
-		queryKey: ['local-requests', 5],
-		queryFn: () => this.api.requests(5),
+		queryKey: ['map-requests', this.onServer(), 5],
+		queryFn: () => {
+			const env = this.onServer();
+			return env === null ? this.api.requests(5) : this.api.agentRequests(env, 5);
+		},
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone() && this.local(),
+		enabled: !this.vp.phone() && (this.local() || this.source.seen().length > 0),
 	}));
 	/** The traces' time per call, only while Latency is shown; tracing that is off says so and draws none. */
 	private readonly traces = injectQuery(() => ({
@@ -430,12 +466,23 @@ export class FleetMap {
 		const t = this.local() ? this.traces.data() : undefined;
 		return t?.state === 'ok' ? t.edges : [];
 	});
-	private readonly edge = computed(() => edgeNow(this.local() ? this.requests.data()?.series : undefined));
+	private readonly edge = computed(() => edgeNow(this.requests.data()?.series));
+	/** On a server: the containers behind the edge, with their requests' p95 and errors. */
+	private readonly served = computed(() =>
+		this.local()
+			? []
+			: servedBy(
+					this.servers().map((s) => s.frame),
+					this.requests.data(),
+				),
+	);
 	protected readonly map = computed(() =>
 		this.several()
 			? liveMapOfServers(
 					this.servers().map((s) => ({ name: s.name, docker: dockerOfAgent(s.frame), links: s.frame.links })),
 					this.mode(),
+					this.edge(),
+					this.served(),
 				)
 			: liveMap(
 					this.docker.data(),
@@ -445,6 +492,7 @@ export class FleetMap {
 					this.traced(),
 					this.machine().toUpperCase(),
 					this.source.agent()?.server ?? null,
+					this.served(),
 				),
 	);
 	/** The box shown at the right: the one clicked, else the API (or the first box). */
@@ -497,8 +545,8 @@ export class FleetMap {
 				['CPU', `${Math.round(s?.cpuPercent ?? 0)}%`, ''],
 				[
 					'memory',
-					`${megabytes(s?.memoryBytes)} MB · ${share(s?.memoryBytes, s?.memoryLimitBytes)}%`,
-					share(s?.memoryBytes, s?.memoryLimitBytes) >= 85 ? 'ta' : '',
+					`${megabytes(s?.memoryBytes)} MB · ${memoryShare(s, d.memoryTotal)}%`,
+					memoryShare(s, d.memoryTotal) >= 85 ? 'ta' : '',
 				],
 				...(edge
 					? [

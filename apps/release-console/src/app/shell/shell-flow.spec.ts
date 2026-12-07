@@ -470,6 +470,18 @@ describe('the phone app', () => {
 		expect(c.phoneTab()).toBe('ship');
 		ctx.page.set('droplets');
 		expect(c.phoneTab()).toBe('more');
+		// Watch opens Alerts (P7) and Run opens Fleet (P1); tapped again there, their lists (owner, 7 Dec 2026).
+		c.openPhoneTab('run');
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'fleet'], { queryParams: {} });
+		c.openPhoneTab('watch');
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'alerts'], {
+			queryParams: {},
+		});
+		expect(c.phoneList()).toBeNull();
+		ctx.page.set('alerts');
+		expect(c.phoneTab()).toBe('watch');
+		// Alerts draws its own top on the phone (D3), as the Fleet pages do.
+		expect((c as unknown as { ownTop: () => boolean }).ownTop()).toBe(true);
 		c.openPhoneTab('watch');
 		expect(c.phoneList()).toBe('watch');
 		expect(c.phoneTab()).toBe('watch');
@@ -513,10 +525,9 @@ describe('the phone app', () => {
 		expect(more[2]?.small).toBe('who has access, audit, privacy requests, costs and quotas');
 		c.openMore('cloud');
 		expect(c.listTitle()).toBe('DigitalOcean');
+		// Inside a repository, More › Settings is Console settings (owner, 7 Dec 2026).
 		c.openMore('settings');
-		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'settings'], {
-			queryParams: {},
-		});
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'settings'], { queryParams: {} });
 		c.openMore('lock');
 		expect(api['lockNow']).toHaveBeenCalled();
 		c.phoneList.set('nothing');
@@ -640,7 +651,7 @@ describe('⌘K actions (brief D2.7)', () => {
 		expect(a.labelParts({ ...restart, bold: undefined })).toEqual(['Restart api on this Mac', '', '']);
 		expect(a.labelParts({ ...restart, bold: 'nope' })).toEqual(['Restart api on this Mac', '', '']);
 		c.run(restart);
-		expect(a.restarting()).toBe('saha-textile-api');
+		expect(a.restarting()).toEqual({ name: 'saha-textile-api', server: 'this Mac', host: null });
 		expect(c.palette()).toBeNull();
 		c.openPalette('search');
 		c.query.set('logs');
@@ -657,6 +668,59 @@ describe('⌘K actions (brief D2.7)', () => {
 		c.query.set('rest');
 		state.setEnvironment('staging');
 		expect(a.actionRows()).toEqual([]);
+		// A server's environment: each server's running containers, from its agent (owner, 7 Dec 2026).
+		api['agents'] = vi.fn(async () => ({
+			everyMs: 30_000,
+			agents: [
+				{
+					environment: 'staging',
+					server: 'app-1',
+					silent: false,
+					frame: {
+						containers: [
+							{ name: 'saha-textile-worker-1', state: 'running' },
+							{ name: 'saha-textile-old-1', state: 'exited' },
+						],
+					},
+				},
+				{ environment: 'staging', server: 'db-1', silent: false, frame: null },
+				{
+					environment: 'staging',
+					server: 'app-2',
+					silent: true,
+					frame: { containers: [{ name: 'saha-textile-api-1', state: 'running' }] },
+				},
+				{
+					environment: 'production',
+					server: 'web-1',
+					frame: { containers: [{ name: 'x', state: 'running' }] },
+				},
+			],
+		}));
+		c.closePalette();
+		c.openPalette('search');
+		c.query.set('rest');
+		await vi.waitFor(() =>
+			expect(a.actionRows().map((r) => r.label)).toEqual(['Restart worker-1 on app-1', 'Restart api-1 on app-2']),
+		);
+		expect(a.labelParts(a.actionRows()[0] as PaletteRow)).toEqual(['Restart ', 'worker-1', ' on app-1']);
+		// R3 #11: a silent agent's last reading may be old: its row says so, dimmed, and runs nothing.
+		const silent = a.actionRows()[1] as PaletteRow;
+		expect([silent.kbd, silent.act]).toEqual(['agent silent', 'off']);
+		c.run(silent);
+		expect(c.palette()).toBe('search');
+		// Still the restart asked for before: the silent row asked nothing.
+		expect(a.restarting()?.server).toBe('this Mac');
+		c.run(a.actionRows()[0]);
+		expect(a.restarting()).toEqual({
+			name: 'saha-textile-worker-1',
+			server: 'app-1',
+			host: { environment: 'staging', server: 'app-1' },
+		});
+		c.openPalette('search');
+		c.query.set('open');
+		expect(a.actionRows()[0]?.query).toEqual({ server: 'app-1', container: 'saha-textile-worker-1' });
+		c.query.set('rest');
 		// An environment the repository does not name counts as this Mac's, with no label.
 		state.setEnvironment('elsewhere');
 		expect(a.actionRows()[0]?.path).toBe('');

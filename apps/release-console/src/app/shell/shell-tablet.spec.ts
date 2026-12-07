@@ -192,7 +192,7 @@ describe('the tablet split view’s list (D3b)', () => {
 		row(home, 'Watch')?.open();
 		expect(c.phoneList()).toBe('watch');
 		row(home, 'Settings')?.open();
-		expect(went(router)).toEqual([['/p', 'proj_1', 'r', 'shop', 'settings'], { queryParams: {} }]);
+		expect(went(router)).toEqual([['/console', 'settings'], { queryParams: {} }]);
 		ctx.page.set('settings');
 		expect(
 			rows(c.side())

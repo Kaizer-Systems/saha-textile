@@ -19,12 +19,15 @@ import {
 	openWarnings,
 	placements,
 	serverCards,
+	createLine,
+	createSub,
 	serverChips,
 	movingLine,
 	sizeWords,
 	stepParts,
 	stepWords,
 	stopsOf,
+	targetOff,
 	understand,
 } from './layout-model';
 
@@ -261,6 +264,50 @@ describe('Run › Layout’s words and figures', () => {
 			],
 		});
 		expect(serverCards(v, answer({ layout: null, plan: null }))).toEqual([]);
+	});
+
+	it('offers Create this server for a server of the branch’s layout with no droplet (layout-server brief L2, P3)', () => {
+		const facts = (name: string, droplet: boolean) => ({
+			name,
+			droplet,
+			privateIp: null,
+			cpu: null,
+			ram: null,
+			diskFreeGb: null,
+			running: [],
+		});
+		const v = view({ servers: [facts('db-1', false), facts('db-2', false), facts('web-1', true)] });
+		const cards = serverCards(v, answer());
+		const db2 = cards.find((c) => c.name === 'db-2');
+		expect(db2?.create).toEqual({ region: 'BLR1', size: 's-1vcpu-1gb', volume: null });
+		expect(db2?.tags.map((t) => `${t.t}:${t.tone}`)).toEqual(['blr1:m', '1 GB:m', 'no droplet:a', 'new:v']);
+		expect(db2?.summary).toBe('no droplet yet · 1 GB');
+		expect(cards.find((c) => c.name === 'db-1')?.create).toEqual({
+			region: 'BLR1',
+			size: 's-2vcpu-4gb',
+			volume: 100,
+		});
+		// A droplet answers, or the console has no word on it: no Create.
+		expect(cards.find((c) => c.name === 'web-1')?.create).toBeNull();
+		expect(cards.find((c) => c.name === 'app-1')?.create).toBeNull();
+		// Only in the draft, not the branch's file: Create would refuse it, so none is offered.
+		const unsaved = serverCards(view({ plan: answer({ committed: null }), servers: v.servers }), answer());
+		expect(unsaved.find((c) => c.name === 'db-2')?.create).toBeNull();
+		// No layout file on the branch: `committed` is today's arrangement, which Create would refuse (A4 audit).
+		const today = serverCards(view({ plan: answer({ source: 'default' }), servers: v.servers }), answer());
+		expect(today.map((c) => c.create)).toEqual([null, null, null, null]);
+		expect(createLine({ region: 'BLR1', size: 's-1vcpu-2gb', volume: 20 })).toBe(
+			'No droplet yet. Create this server makes it from the layout: BLR1, s-1vcpu-2gb, its 20 GB volume, its keys and its first-boot file. Its figures start once its agent sends.',
+		);
+		expect(createLine({ region: 'BLR1', size: 's-1vcpu-1gb', volume: null })).toBe(
+			'No droplet yet. Create this server makes it from the layout: BLR1, s-1vcpu-1gb, its keys and its first-boot file. Its figures start once its agent sends.',
+		);
+		expect(createSub({ region: 'BLR1', size: 's-1vcpu-2gb', volume: 20 })).toBe(
+			'from the layout · BLR1 · s-1vcpu-2gb · 20 GB volume',
+		);
+		expect(createSub({ region: 'BLR1', size: 's-1vcpu-1gb', volume: null })).toBe(
+			'from the layout · BLR1 · s-1vcpu-1gb',
+		);
 	});
 
 	it('counts servers, parts, moves and checks', () => {
@@ -555,6 +602,43 @@ describe('Run › Layout’s words and figures', () => {
 		expect(moveRefusal(view(), 'search', 'db-2')).toBeNull();
 	});
 
+	it('greys a Move… target without room or on another version, with the reason (brief #10)', () => {
+		const facts = (diskFreeGb: number | null, running: { part: 'search' | 'redis'; version: string }[] = []) => ({
+			name: 'db-2',
+			droplet: true,
+			privateIp: null,
+			cpu: null,
+			ram: null,
+			diskFreeGb,
+			running,
+		});
+		expect(targetOff(facts(1), 'search', 1.14, 'meilisearch v1.16.0')).toBe('no room for 1.5 × 1.1 GB');
+		expect(
+			targetOff(
+				facts(18, [{ part: 'search', version: 'meilisearch v1.15.2' }]),
+				'search',
+				1.1,
+				'meilisearch v1.16.0',
+			),
+		).toBe('runs meilisearch v1.15.2, this branch meilisearch v1.16.0');
+		// The same version, another part on another version, no figures, or no version known: it can be chosen.
+		expect(
+			targetOff(
+				facts(18, [{ part: 'search', version: 'meilisearch v1.16.0' }]),
+				'search',
+				1.1,
+				'meilisearch v1.16.0',
+			),
+		).toBeNull();
+		expect(
+			targetOff(facts(18, [{ part: 'redis', version: 'redis 8.8.4' }]), 'search', 1.1, 'meilisearch v1.16.0'),
+		).toBeNull();
+		expect(targetOff(undefined, 'search', undefined, 'meilisearch v1.16.0')).toBeNull();
+		expect(
+			targetOff(facts(null, [{ part: 'search', version: 'meilisearch v1.15.2' }]), 'search', 1.1, undefined),
+		).toBeNull();
+	});
+
 	it('words a data part’s size and the line under a move (D6, D7, P3)', () => {
 		expect([sizeWords(1.14), sizeWords(0.0566), sizeWords(12)]).toEqual(['1.1 GB', '58 MB', '12 GB']);
 		const during = 'Background jobs run until the switch';
@@ -562,10 +646,17 @@ describe('Run › Layout’s words and figures', () => {
 			text: 'Shop up · checkout up · background jobs run until the switch',
 			down: false,
 		});
+		// U9: with the shop down, "Shop down" alone.
 		expect(movingLine({ shop: false, checkout: true }, during, true)).toEqual({
-			text: 'Shop down · checkout up · safe until step 5',
+			text: 'Shop down · safe until step 5',
 			down: true,
 		});
+		expect(movingLine({ shop: false, checkout: false }, during).text).toBe(
+			'Shop down · background jobs run until the switch',
+		);
+		expect(movingLine({ shop: true, checkout: false }, during, true).text).toBe(
+			'Shop up · checkout down · safe until step 5',
+		);
 		expect(movingLine({ shop: true, checkout: true }, during, false).text).toBe('Shop up · checkout up');
 		expect(movingLine(null, during, true)).toEqual({ text: `${during} · safe until step 5`, down: false });
 		expect(movingLine(null, during)).toEqual({ text: during, down: false });

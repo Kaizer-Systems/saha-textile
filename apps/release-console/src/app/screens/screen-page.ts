@@ -15,6 +15,8 @@ import { DepsScreen } from './deps-screen';
 import { CREATE_TABS, DoCreateScreen } from './do-create';
 import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
+import { AnalyticsFamily } from './families/analytics-family';
+import { NetworkFamily } from './families/network-family';
 import { FleetAlerts } from './fleet-alerts';
 import { FleetLogs } from './fleet-logs';
 import { FleetMap } from './fleet-map';
@@ -45,7 +47,7 @@ import { Viewport } from '../kit/viewport';
 import { placeOf } from '../menu/menu-search';
 import { screenIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
-import { VENDOR_LOGOS, iconUrl, siteIconUrl } from '../shared/vendor-logo';
+import { VENDOR_LOGOS, iconUrl } from '../shared/vendor-logo';
 
 import type { PlanLock } from '../menu/menu.types';
 import type { Vendor } from '@saha-textile/release-console-contracts';
@@ -157,6 +159,8 @@ const TITLE_VERB =
 		DbMonitorScreen,
 		TracesScreen,
 		CoverageScreen,
+		AnalyticsFamily,
+		NetworkFamily,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [PageAction, PhoneTop],
@@ -571,6 +575,15 @@ const TITLE_VERB =
 				<!-- Database monitor on a server tab: observe.sh db-report (Release Path brief Q9). -->
 				<rc-db-monitor />
 			} @else if (product()) {
+				<!-- The live pictures of these screen families (Servers Anywhere brief R2, frames 10 and 13); desktop only. -->
+				@if (!vp.phone()) {
+					@if (screen() === 'cfanalytics') {
+						<rc-analytics-family />
+					}
+					@if (screen() === 'cloudnet' && (tabKey() === 'firewalls' || tabKey() === 'vpc')) {
+						<rc-network-family />
+					}
+				}
 				<rc-product
 					[screen]="screen()"
 					[tab]="tabKey()"
@@ -730,7 +743,9 @@ export class ScreenPage {
 	protected readonly ownTop = computed(
 		() =>
 			!!this.info() &&
-			(drawsOwnTop(this.screen()) ||
+			// Live logs' Scrolled back and Past hour, yesterday (Docker's kept log) keep the page's title and tabs, as the
+			// approved frames d-86 and d-88 draw them; its live tabs are D2.5's own page.
+			((drawsOwnTop(this.screen()) && (this.screen() !== 'tail' || this.live())) ||
 				// The phone's Create droplet draws its own title and step chips (DO plans brief, phone frames).
 				(this.vp.phone() && this.screen() === 'droplets' && CREATE_TABS.includes(this.tabKey()))),
 	);
@@ -757,7 +772,7 @@ export class ScreenPage {
 	/** A provider's logo for a "screens later" title. */
 	protected vendorLogo(v: Vendor): string {
 		const l = VENDOR_LOGOS[v];
-		return l.icon ? iconUrl(l.icon, 22, l.color) : siteIconUrl(l.domain);
+		return iconUrl(l.icon, 22, l.color);
 	}
 
 	/**

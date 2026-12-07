@@ -1,8 +1,9 @@
 import { type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CREATE_TABS, DoCreateScreen, PHONE_STEPS, cheapestAtLeast, gb, money, versionsPhrase } from './do-create';
@@ -10,6 +11,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { Viewport } from '../kit/viewport';
 
+import type { LayoutChoice } from './do-create-layout';
 import type { Plan, PlanAt, PlanView } from './do-create-plans';
 import type { DoCatalog, DoImage, DoRegion, DoSize, DropletDraft } from '@saha-textile/release-console-contracts';
 
@@ -264,9 +266,17 @@ function make(
 		render?: boolean;
 		repo?: boolean;
 		inPage?: HTMLElement;
+		/** Run › Layout's answer per environment (layout-server brief); none answers an error. */
+		layouts?: Record<string, unknown>;
+		/** The page opened from Run › Layout with `layout=<environment>:<server>`. */
+		asked?: string;
 	} = {},
 ) {
 	const api = {
+		layout: vi.fn(
+			async (_p: string, _r: string, env: string) =>
+				options.layouts?.[env] ?? { state: 'error', message: 'No layout read here.' },
+		),
 		doCatalog: vi.fn(async () => options.answer ?? ok()),
 		createDroplet: vi.fn(async () => ({ id: 'job-1' })),
 		phonePasskey: vi.fn(async () => null),
@@ -295,6 +305,14 @@ function make(
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: Router, useValue: router },
 			{ provide: ConsoleContext, useValue: ctx },
+			...(options.asked
+				? [
+						{
+							provide: ActivatedRoute,
+							useValue: { queryParamMap: of(convertToParamMap({ layout: options.asked })) },
+						},
+					]
+				: []),
 		],
 	});
 	if (!options.render) TestBed.overrideComponent(DoCreateScreen, { set: { imports: [], template: '' } });
@@ -397,6 +415,23 @@ describe('Create droplet: the page', () => {
 		c.pickOption('amd');
 		expect(c.sliderSizes()).toEqual([]);
 		expect(c.sliderPick()).toBeUndefined();
+	});
+
+	it('says why a list stays empty in the API’s words, never blaming the key for the account’s refusal', async () => {
+		const why =
+			'DigitalOcean refused to list volumes for this account, while the key read the rest, so the key itself is working. DigitalOcean refuses reads like these for the whole account, for example while a balance is overdue (Billing in DigitalOcean). Those choices stay empty until it does.';
+		const said = async (answer: unknown) => {
+			const r = make({ answer: answer as never, render: true });
+			await r.loaded();
+			return (r.fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ') ?? '';
+		};
+		const refused = await said(ok({ ...CATALOG, missing: ['volumes'], missingWhy: why }));
+		expect(refused).toContain(why);
+		expect(refused).not.toMatch(/the key may read|did not let this key/);
+		// An older console API sends no words: the lists are named, and the key is not blamed.
+		expect(await said(ok({ ...CATALOG, missing: ['VPCs', 'volumes'] }))).toContain(
+			'DigitalOcean did not answer for VPCs, volumes. Those choices stay empty until it does.',
+		);
 	});
 
 	it('works without the repository, and opens on an empty tab when DigitalOcean lists no plan at all', async () => {
@@ -835,6 +870,262 @@ describe('Create droplet: the console’s own server (tools brief)', () => {
 		const { c, loaded } = make({ answer: ok({ ...CATALOG, sizes: [] }) });
 		await loaded();
 		expect((c as unknown as Tools).toolsAgreed()).toBe('BLR1');
+	});
+});
+
+describe('Create droplet: one of a layout’s servers (layout-server brief)', () => {
+	interface Layouts {
+		layoutServers: () => LayoutChoice[];
+		layoutChoice: () => LayoutChoice | null;
+		layoutStopWhy: () => string;
+		layoutNoteWhy: () => string;
+		layoutVol: () => { title: string; words: string; gb: number } | null;
+		layoutBootWords: () => string | null;
+		stop: () => string;
+		useLayout(c: LayoutChoice): void;
+		layoutChosen(c: LayoutChoice): boolean;
+	}
+	const L = (c: Screen) => c as unknown as Screen & Layouts;
+	/** Run › Layout's answer for production: its branch's file names db-2, which has no droplet yet. */
+	const layoutView = (dbDroplet = false) => ({
+		state: 'ok',
+		readAt: '2026-12-07T10:00:00Z',
+		data: {
+			environment: 'production',
+			target: 'production',
+			branch: 'main',
+			plan: {
+				source: 'file',
+				committed: {
+					servers: {
+						'web-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['shop'] },
+						'db-2': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['search'], volume: 20 },
+					},
+				},
+			},
+			servers: [
+				{ name: 'web-1', droplet: true },
+				{ name: 'db-2', droplet: dbDroplet },
+			],
+		},
+	});
+	/** GitHub failing for staging's layout: the read fails, and staging offers nothing. */
+	const failing = { then: (_: unknown, no: (e: Error) => void) => no(new Error('GitHub answered 500.')) };
+	const read = async (c: Screen) => vi.waitFor(() => expect(L(c).layoutServers()).toHaveLength(1));
+
+	it('offers a layout server with no droplet as a chip, and sets the page from its layout', async () => {
+		const { c, api, loaded } = make({ layouts: { production: layoutView(), staging: failing } });
+		await loaded();
+		await read(c);
+		const t = L(c);
+		expect(api.layout).toHaveBeenCalledWith('proj-1', 'shop', 'production');
+		expect(api.layout).toHaveBeenCalledWith('proj-1', 'shop', 'staging');
+		expect(t.layoutChoice()).toBeNull();
+		const db2 = t.layoutServers()[0] as LayoutChoice;
+		expect(t.layoutChosen(db2)).toBe(false);
+		c.patch({ sshKeyIds: [1] });
+		t.useLayout(db2);
+		expect(c.draft()).toMatchObject({
+			environment: 'production',
+			layoutServer: 'db-2',
+			region: 'blr1',
+			size: 's-1vcpu-2gb',
+			volumeGb: 20,
+			names: ['proj-1-production-db-2'],
+			tags: ['proj-1', 'proj-1-production', 'proj-1-production-db-2'],
+			sshKeyIds: [1],
+			projectId: 'do-proj-1',
+		});
+		expect(t.layoutChosen(db2)).toBe(true);
+		expect(t.layoutChoice()).toEqual(db2);
+		expect(
+			c
+				.view()
+				?.rows.filter((r) => r.envPlan)
+				.map((r) => r.plan.slug),
+		).toEqual(['s-1vcpu-2gb']);
+		expect(t.layoutVol()).toEqual({
+			title: "Attach db-2's volume from the layout",
+			words: 'Made with the droplet, in its region: the layout gives db-2 a 20 GB volume. Its first boot mounts it.',
+			gb: 20,
+		});
+		expect(t.layoutBootWords()).toBe(
+			"db-2's first-boot file: the layout file production.yaml at main, its parts (search), its own keys and tunnel",
+		);
+		expect(c.cost().total).toBe(14);
+		expect(t.stop()).toBe('');
+		// LS2 A: another plan is said; another region keeps Create dimmed.
+		c.patch({ size: 's-2vcpu-4gb' });
+		expect(t.layoutNoteWhy()).toBe(
+			'The layout still names s-1vcpu-2gb and a 20 GB volume for db-2 until you change it on Run › Layout.',
+		);
+		expect(t.stop()).toBe('');
+		c.patch({ region: 'sgp1' });
+		expect(t.layoutStopWhy()).toContain("db-2's layout puts it in BLR1");
+		expect(t.stop()).toBe(t.layoutStopWhy());
+		// The environment's own server again.
+		c.useEnvironment('production');
+		expect(c.draft().layoutServer).toBeUndefined();
+		expect(t.layoutChoice()).toBeNull();
+		expect(t.layoutVol()).toBeNull();
+		expect(t.layoutBootWords()).toBeNull();
+		expect(
+			c
+				.view()
+				?.rows.filter((r) => r.envPlan)
+				.map((r) => r.plan.slug),
+		).toEqual(['s-4vcpu-8gb']);
+	});
+
+	it('names a layout server after the project even before the console knows which project is open', () => {
+		const { c } = make({ ids: false });
+		L(c).useLayout({
+			environment: 'production',
+			server: 'db-2',
+			target: 'production',
+			branch: 'main',
+			region: 'blr1',
+			size: 's-1vcpu-2gb',
+			volume: 0,
+			parts: ['search'],
+		});
+		expect(c.draft().names).toEqual(['project-production-db-2']);
+	});
+
+	it('opens with the server Run › Layout asked for, then drops it from the address', async () => {
+		const { c, router, loaded } = make({ layouts: { production: layoutView() }, asked: 'production:db-2' });
+		await loaded();
+		await vi.waitFor(() => expect(c.draft().layoutServer).toBe('db-2'));
+		expect(router.navigate).toHaveBeenCalledWith([], {
+			queryParams: { layout: null },
+			queryParamsHandling: 'merge',
+			replaceUrl: true,
+		});
+		// A server that has a droplet by now: the page stays as it opens.
+		const other = make({ layouts: { production: layoutView(true) }, asked: 'production:db-2' });
+		await other.loaded();
+		await vi.waitFor(() =>
+			expect(other.router.navigate).toHaveBeenCalledWith(
+				[],
+				expect.objectContaining({ queryParams: { layout: null } }),
+			),
+		);
+		expect(other.c.draft().layoutServer).toBeUndefined();
+	});
+
+	it('goes back to the environment’s own server once its layout server has a droplet, and keeps its words meanwhile', async () => {
+		const { c, loaded } = make({ layouts: { production: layoutView() } });
+		await loaded();
+		await read(c);
+		c.patch({ environment: 'production', layoutServer: 'web-1' });
+		await vi.waitFor(() => expect(c.draft().layoutServer).toBeUndefined());
+		expect(c.draft().environment).toBe('production');
+		// While the layouts are still being read: the draft's own words, and nothing is reset.
+		const slow = make({ layouts: { production: new Promise(() => undefined) } });
+		await slow.loaded();
+		slow.c.patch({ environment: 'production', layoutServer: 'db-2', region: 'blr1', volumeGb: 20 });
+		expect(L(slow.c).layoutChoice()).toMatchObject({ server: 'db-2', branch: null, volume: 20 });
+		expect(slow.c.draft().layoutServer).toBe('db-2');
+	});
+
+	it('keeps a layout server’s draft when a refetch fails, says why, and resets it only on a read (review R3 #5)', async () => {
+		const layouts: Record<string, unknown> = { production: layoutView() };
+		const { c, loaded } = make({ layouts });
+		await loaded();
+		await read(c);
+		const t = L(c);
+		t.useLayout(t.layoutServers()[0] as LayoutChoice);
+		// The owner's own choices on that server's draft.
+		c.patch({ size: 's-2vcpu-4gb', volumeGb: 40 });
+		const kept = c.draft();
+		const why = () => (c as unknown as { layoutReadWhy: () => string }).layoutReadWhy();
+		const queries = TestBed.inject(QueryClient);
+		const refetch = async () => {
+			await queries.invalidateQueries({ queryKey: ['layout'] });
+			await queries.invalidateQueries({ queryKey: ['layout-servers'] });
+		};
+		expect(why()).toBe('');
+		// A refetch (window focus) whose read GitHub refuses: the draft stays, and the banner says why.
+		layouts['production'] = { state: 'error', message: 'GitHub answered 500.' };
+		await refetch();
+		await vi.waitFor(() =>
+			expect(why()).toBe(
+				"production's layout could not be read (GitHub answered 500.), so the draft for db-2 stays as it is.",
+			),
+		);
+		expect(c.draft()).toEqual(kept);
+		// Then no answer at all: the same.
+		layouts['production'] = failing;
+		await refetch();
+		await vi.waitFor(() => expect(why()).toContain('(it did not answer)'));
+		expect(c.draft()).toEqual(kept);
+		// A read that says db-2 has a droplet now: then, and only then, the environment's own server.
+		layouts['production'] = layoutView(true);
+		await refetch();
+		await vi.waitFor(() => expect(c.draft().layoutServer).toBeUndefined());
+		expect(c.draft().environment).toBe('production');
+		expect(why()).toBe('');
+	});
+
+	it('draws the chip, the banner, the plan, the volume, the first-boot file and the phone’s bar (L1, P1, P2)', async () => {
+		// Ubuntu in both regions here, so only the layout's region keeps Create dimmed.
+		const both = CATALOG.images.map((i) => (i.id === 1 ? { ...i, regions: ['blr1', 'sgp1'] } : i));
+		const { c, fixture, loaded } = make({
+			render: true,
+			answer: ok({ ...CATALOG, images: both }),
+			layouts: { production: layoutView() },
+		});
+		await loaded();
+		await read(c);
+		fixture.detectChanges();
+		const el = fixture.nativeElement as HTMLElement;
+		const text = () => el.textContent?.replace(/\s+/g, ' ') ?? '';
+		const button = (sel: string, has: string) =>
+			[...el.querySelectorAll<HTMLButtonElement>(sel)].find((b) =>
+				b.textContent?.includes(has),
+			) as HTMLButtonElement;
+		const chip = () => button('[role=radio]', 'layout · production · db-2');
+		expect(chip().getAttribute('aria-checked')).toBe('false');
+		chip().click();
+		fixture.detectChanges();
+		expect(chip().getAttribute('aria-checked')).toBe('true');
+		expect(button('[role=radio]', 'production').getAttribute('aria-checked')).toBe('false');
+		expect(text()).toContain("New droplet for db-2, a server of production's layout (main) with no droplet yet");
+		expect(text()).toContain(
+			"The console starts from the layout's db-2: BLR1, s-1vcpu-2gb, its 20 GB volume and its own first-boot file; change anything before you create.",
+		);
+		expect(text()).toContain('layout plan · db-2');
+		expect(text()).toContain('the other servers reach it on the private address.');
+		expect(text()).toContain(
+			"db-2's first-boot file: the layout file production.yaml at main, its parts (search), its own keys and tunnel, filled in on this Mac when you create.",
+		);
+		// The layout's volume: unticked, then back to its 20 GB.
+		button('button[role=checkbox]', "Attach db-2's volume from the layout").click();
+		fixture.detectChanges();
+		expect(c.draft().volumeGb).toBe(0);
+		expect(text()).toContain('The layout still names s-1vcpu-2gb and a 20 GB volume for db-2');
+		button('button[role=checkbox]', "Attach db-2's volume from the layout").click();
+		fixture.detectChanges();
+		expect(c.draft().volumeGb).toBe(20);
+		// The first-boot file stays on.
+		button('button[role=checkbox]', 'Startup scripts').click();
+		expect(c.draft().firstBoot).toBe(true);
+		// Another region: the amber banner, and Create dimmed on the laptop and on the phone's last step.
+		c.patch({ region: 'sgp1', sshKeyIds: [1] });
+		fixture.detectChanges();
+		expect(text()).toContain("db-2's layout puts it in BLR1");
+		expect(button('button', 'Create Droplet').disabled).toBe(true);
+		TestBed.inject(Viewport).phone.set(true);
+		fixture.detectChanges();
+		expect(text()).toContain('db-2 · SGP1');
+		c.phoneStep.set(PHONE_STEPS.length - 1);
+		fixture.detectChanges();
+		expect(c.problems()).toEqual([]);
+		expect(button('button', 'Create Droplet').disabled).toBe(true);
+		c.patch({ region: 'blr1' });
+		fixture.detectChanges();
+		expect(button('button', 'Create Droplet').disabled).toBe(false);
+		TestBed.inject(Viewport).phone.set(false);
 	});
 });
 

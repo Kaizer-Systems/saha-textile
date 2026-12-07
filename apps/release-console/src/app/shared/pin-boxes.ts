@@ -1,6 +1,7 @@
 import {
 	ChangeDetectionStrategy,
 	Component,
+	DestroyRef,
 	ElementRef,
 	Injector,
 	afterNextRender,
@@ -242,7 +243,11 @@ export class PinBoxes {
 	protected readonly digits = signal<string[]>(Array<string>(PIN_LENGTH).fill(''));
 	readonly value = computed(() => this.digits().join(''));
 
+	/** Set once the boxes are gone (their dialog closed): nothing is emptied or focused after that. */
+	private destroyed = false;
+
 	constructor() {
+		inject(DestroyRef).onDestroy(() => (this.destroyed = true));
 		// The first box takes the keyboard as soon as the boxes appear, unless the page asks otherwise.
 		let focused = false;
 		effect(() => {
@@ -362,9 +367,13 @@ export class PinBoxes {
 	 * checked, and a disabled box cannot take the focus, so this waits for the render that enables them.
 	 */
 	clear(): void {
+		// A check answered after its dialog closed has no boxes left to empty (a render after destroy throws NG0911).
+		if (this.destroyed) return;
 		this.digits.set(Array<string>(PIN_LENGTH).fill(''));
-		// A used check is spent: the next try asks the passkey again.
+		// A used check is spent: the next try asks the passkey again, with its request fetched now, before the tap
+		// (a second check, such as a restart's approval, review R3 #7: Safari asks for Face ID only straight from a tap).
 		this.checked.set(false);
+		if (this.usesPasskey()) void this.prefetch();
 		this.changed.emit('');
 		afterNextRender(() => this.boxes()[0]?.nativeElement.focus(), { injector: this.injector });
 	}

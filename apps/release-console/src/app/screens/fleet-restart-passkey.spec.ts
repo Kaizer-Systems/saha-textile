@@ -4,8 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FleetRestart } from './fleet-restart';
+import { FleetRestart, checkWord } from './fleet-restart';
 import { ConsoleApi } from '../data/console-api';
+import { ThisDevice } from '../devices/this-device';
 import { Viewport } from '../kit/viewport';
 
 const ID = 'd'.repeat(22);
@@ -66,7 +67,7 @@ describe('restarting a container with Face ID (P10)', () => {
 		const sheet = el.querySelector('form.xsheet') as HTMLElement;
 		expect(sheet.style.zoom).toBe('1.41305');
 		expect(sheet.querySelector('.xgrab')).not.toBeNull();
-		expect(sheet.querySelector('b')?.textContent?.trim()).toBe('Restart worker?');
+		expect(sheet.querySelector('b')?.textContent?.trim()).toBe('Restart worker on this Mac?');
 		expect(sheet.querySelector('.xm.tm')?.textContent).toContain('Recorded in the audit trail.');
 		expect(sheet.querySelector('.xauth')?.textContent).toContain('Face ID');
 		expect(sheet.querySelector('span.xbtn')?.textContent?.trim()).toBe('Cancel');
@@ -114,7 +115,8 @@ describe('restarting a container with Face ID (P10)', () => {
 
 	it('keeps the PIN dialog on a device without a passkey and on a desktop, where the kit closes on Escape', async () => {
 		const pin = draw(false);
-		expect(pin.el.querySelector('.ch')?.textContent?.trim()).toBe('Restart worker');
+		// The dialog names the machine, as the phone sheet does (review R3 #3).
+		expect(pin.el.querySelector('.ch')?.textContent?.trim()).toBe('Restart worker on this Mac');
 		expect(pin.el.querySelector('.btn.d')?.textContent?.trim()).toBe('Restart');
 		escape();
 		expect(pin.closed).toHaveBeenCalledTimes(1);
@@ -124,5 +126,15 @@ describe('restarting a container with Face ID (P10)', () => {
 		await vi.waitFor(() => expect(desk.api.passkeyCheck).toHaveBeenCalled());
 		desk.render();
 		await vi.waitFor(() => expect(desk.api.restartContainer).toHaveBeenCalledWith('worker', '482913'));
+	});
+
+	it('names the server it runs on, and this device’s own check for the Restart buttons', () => {
+		const t = draw(true);
+		t.f.componentRef.setInput('server', 'app-1');
+		t.render();
+		expect(t.el.querySelector('form.xsheet b')?.textContent?.trim()).toBe('Restart worker on app-1?');
+		expect(checkWord(TestBed.inject(ThisDevice))).toBe('Face ID');
+		draw(false);
+		expect(checkWord(TestBed.inject(ThisDevice))).toBe('PIN');
 	});
 });

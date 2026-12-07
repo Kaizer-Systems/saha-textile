@@ -262,6 +262,22 @@ describe('the live map (D2.2)', () => {
 		expect(liveMap(docker, [], 'traffic', null, []).nodes[0]?.key).toBe('saha-textile-edge');
 	});
 
+	it('gives a server’s containers behind the edge their requests’ p95 and errors (owner msg 53, decision 7)', () => {
+		const served = [
+			{ container: 'saha-textile-storefront', p95: 120, errors: 0 },
+			{ container: 'saha-textile-api', p95: null, errors: 2.5 },
+		];
+		const latency = liveMap(docker, links, 'latency', edge, [], 'APP-1', 'app-1', served);
+		// The shop's p95 at its box and on the edge's line into it; the API (no p95) and the rest say nothing.
+		expect(latency.nodes.map((n) => n.right)).toEqual(['● 40 ms', '120 ms', '', '', '', '']);
+		expect(latency.paths.map((p) => p.label)).toEqual(['p95 40 ms', '120 ms', '', '', '', '']);
+		const errors = liveMap(docker, links, 'errors', edge, [], 'APP-1', 'app-1', served);
+		expect(errors.nodes.map((n) => n.right)).toEqual(['0.50%', '0.00%', '2.50%', '', '', '']);
+		expect(errors.paths.map((p) => p.label)).toEqual(['0.50% errors', '0.00%', '', '', '', '']);
+		// The traces' time wins over the edge's figures where tracing is on.
+		expect(liveMap(docker, links, 'latency', edge, traced, 'APP-1', 'app-1', served).nodes[2]?.right).toBe('30 ms');
+	});
+
 	it('names what a server mostly runs, its tools aside', () => {
 		expect(mainPart(['saha-textile-edge', 'saha-textile-api-1', 'saha-textile-api-2'])).toBe('app');
 		expect(mainPart(['saha-textile-mongo', 'saha-textile-release-console-agent'])).toBe('data');
@@ -323,6 +339,21 @@ describe('the live map (D2.2)', () => {
 			'traffic',
 		);
 		expect(twin.boxes.map((b) => b.label)).toEqual(['WEB-1', 'WEB-2']);
+		// The edge's figures on several servers: the visitors' line and the edge's line into the shop.
+		const read = liveMapOfServers(
+			[
+				{
+					name: 'web-1',
+					docker: of(['edge', 'storefront']),
+					links: [{ from: 'saha-textile-edge', to: 'saha-textile-storefront', connections: 3 }],
+				},
+			],
+			'latency',
+			edge,
+			[{ container: 'saha-textile-storefront', p95: 90, errors: 0 }],
+		);
+		expect(read.paths.map((p) => p.label)).toEqual(['p95 40 ms', '90 ms']);
+		expect(read.nodes.map((n) => n.right)).toEqual(['● 40 ms', '90 ms']);
 	});
 });
 

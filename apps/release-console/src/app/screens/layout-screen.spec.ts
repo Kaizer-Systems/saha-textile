@@ -640,6 +640,57 @@ describe('Run › Layout', () => {
 		expect(stuck.text()).not.toContain('Stop and put back');
 	});
 
+	it('offers Create this server for a server with no droplet yet, on its card and in the phone’s list (layout-server brief L2, P3)', async () => {
+		const bare = view();
+		const answer = {
+			state: 'ok',
+			readAt: '2026-12-07T10:00:00Z',
+			data: {
+				...bare,
+				servers: [
+					...bare.servers.map((s) => (s.name === 'db-2' ? { ...s, droplet: false, privateIp: null } : s)),
+					// db-1 holds a data part (Move a part…) and has no droplet either.
+					{
+						name: 'db-1',
+						droplet: false,
+						privateIp: null,
+						cpu: null,
+						ram: null,
+						diskFreeGb: null,
+						running: [],
+					},
+				],
+			},
+		};
+		const to = { tab: 'region', layout: 'production:db-1' };
+		const droplets = ['/p', 'saha-textile', 'r', 'saha-textile', 'droplets'];
+		const { c, router, fixture, text } = await make({ answer });
+		expect(text()).toContain('No droplet yet. Create this server makes it from the layout: BLR1,');
+		expect(text()).toContain('no droplet');
+		// L2: Create this server takes Move a part…'s place on a card with no droplet.
+		const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
+		expect(buttons.filter((b) => b.textContent?.includes('Create this server'))).toHaveLength(2);
+		expect(buttons.filter((b) => b.textContent?.includes('Move a part'))).toHaveLength(0);
+		const create = buttons.find((b) => b.textContent?.includes('Create this server')) as HTMLButtonElement;
+		create.click();
+		expect(router.navigate).toHaveBeenLastCalledWith(droplets, { queryParams: to });
+		// Create a server opens on the first of the layout's servers with no droplet.
+		c.createServer();
+		expect(router.navigate).toHaveBeenLastCalledWith(droplets, { queryParams: to });
+		// The phone: one more row at the end of db-2's list.
+		const phone = await make({ phone: true, answer });
+		expect(phone.text()).toContain('no droplet yet');
+		const row = [...(phone.fixture.nativeElement as HTMLElement).querySelectorAll('.plist .li[role=button]')].find(
+			(r) => r.textContent?.includes('Create this server'),
+		) as HTMLElement;
+		expect(row.textContent).toContain('from the layout · BLR1 ·');
+		row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		expect(phone.router.navigate).toHaveBeenLastCalledWith(droplets, { queryParams: to });
+		phone.router.navigate.mockClear();
+		row.click();
+		expect(phone.router.navigate).toHaveBeenLastCalledWith(droplets, { queryParams: to });
+	});
+
 	it('closes its dialogs, and starts again from the branch for another environment', async () => {
 		const { c, render, fixture } = await make();
 		c.accepting.set(true);

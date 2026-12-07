@@ -76,9 +76,12 @@ describe('icons and logos', () => {
 		expect(String(told['src']?.())).toContain('ff0000');
 	});
 
-	it('draws a vendor with no logo icon from its site icon', () => {
+	it('draws every vendor from Iconify, the one image host the policy allows, and falls back to the name', () => {
 		const logo = make(VendorLogo, { vendor: 'infisical' });
-		expect(String(logo['src']?.())).toContain('infisical.com');
+		expect(String(logo['src']?.())).toContain('api.iconify.design/selfhst/infisical.svg');
+		expect(String(make(VendorLogo, { vendor: 'doppler' })['src']?.())).toContain('selfhst/doppler');
+		(logo['next'] as () => void)();
+		expect(logo['src']?.()).toBeNull();
 	});
 });
 

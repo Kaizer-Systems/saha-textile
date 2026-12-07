@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
@@ -197,8 +197,8 @@ function writeViews(views: LogView[]): void {
 											class="tc"
 											role="link"
 											tabindex="0"
-											(click)="$event.stopPropagation(); only(l.requestId)"
-											(keydown.enter)="only(l.requestId)"
+											(click)="$event.stopPropagation(); openRequest(l.requestId)"
+											(keydown.enter)="openRequest(l.requestId)"
 										>
 											req {{ l.requestId.slice(0, 4) }}…
 										</span>
@@ -374,9 +374,9 @@ function writeViews(views: LogView[]): void {
 											role="link"
 											tabindex="0"
 											style="cursor: pointer"
-											[attr.aria-label]="'Only the lines of request ' + l.requestId"
-											(click)="only(l.requestId)"
-											(keydown.enter)="only(l.requestId)"
+											[attr.aria-label]="'Open the trace of request ' + l.requestId"
+											(click)="openRequest(l.requestId)"
+											(keydown.enter)="openRequest(l.requestId)"
 										>
 											req {{ l.requestId.slice(0, 4) }}…
 										</span>
@@ -397,6 +397,7 @@ export class FleetLogs {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly state = inject(ConsoleState);
+	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
 	/** The screen's tab: follow (everything), errors (errors and warnings) or request (one request's lines). */
 	readonly mode = input('follow');
@@ -544,7 +545,7 @@ export class FleetLogs {
 	);
 	protected readonly note = computed(() =>
 		this.server() === null
-			? 'Payment links and request queries are masked before a line leaves the Mac helper; click a request id to see only its lines.'
+			? 'Payment links and request queries are masked before a line leaves the Mac helper; click a request id to open its trace.'
 			: 'Lines are masked on the server by its read-only observer; click a request id to see only its lines.',
 	);
 	protected readonly emptyWords = computed(() =>
@@ -578,6 +579,17 @@ export class FleetLogs {
 	/** A request id shows only that request's lines (clicked again, everything). */
 	protected only(id: string): void {
 		this.find.set(this.find() === id ? '' : id);
+	}
+	/**
+	 * A request id opens its trace (D2.5) where this computer keeps traces; a server's, or one no trace carries (tracing
+	 * off, or older than a day), shows only that request's lines instead.
+	 */
+	protected async openRequest(id: string): Promise<void> {
+		const trace = this.server() === null ? await this.api.traceOfRequest(id).catch(() => null) : null;
+		if (!trace?.id) return this.only(id);
+		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'traces'], {
+			queryParams: { tab: 'waterfall', trace: trace.id },
+		});
 	}
 	protected isView(v: LogView): boolean {
 		return (

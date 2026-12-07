@@ -437,7 +437,15 @@ export interface PlanView {
 	/** Some plan or disk size here is above the account's limit (D1's note). */
 	limited: boolean;
 }
-export function planView(pc: PlanCatalog, region: string, chosen: string, at: PlanAt, environment: string): PlanView {
+/** `envSize`: the plan marked as the environment's (a layout server's own plan, from its layout). */
+export function planView(
+	pc: PlanCatalog,
+	region: string,
+	chosen: string,
+	at: PlanAt,
+	environment: string,
+	envSize = SERVER_SIZES[environment],
+): PlanView {
 	const up = region.toUpperCase();
 	const tab = pc.tabs.find((t) => t.name === at.tab);
 	const shared = !!tab?.shared;
@@ -460,7 +468,7 @@ export function planView(pc: PlanCatalog, region: string, chosen: string, at: Pl
 			price: w.price,
 			title: w.title,
 			sub: w.sub,
-			envPlan: plan.slug === SERVER_SIZES[environment],
+			envPlan: plan.slug === envSize,
 			fit: PLAN_FITS[plan.slug],
 		};
 	});

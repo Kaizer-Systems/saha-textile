@@ -243,7 +243,12 @@
 	</div>
 	<div class="pbody rc-main">
 		@if (phoneList(); as list) {
+		<!-- Ship is the P9 page (owner, 7 Dec 2026): its cards, then the list of Ship screens. -->
+		@if (list === 'ship') {
+		<rc-ship-cards [place]="railRepo()" />
+		} @else {
 		<h1 class="plt">{{ listTitle() }}</h1>
+		}
 		<button
 			type="button"
 			class="srch"
@@ -559,6 +564,8 @@
 				role="option"
 				[class.on]="rowIndex(r) === active()"
 				[attr.aria-selected]="rowIndex(r) === active()"
+				[attr.aria-disabled]="r.act === 'off' || null"
+				[style.opacity]="r.act === 'off' ? 0.45 : null"
 				(click)="run(r)"
 				(mouseenter)="active.set(rowIndex(r))"
 			>
@@ -594,9 +601,11 @@
 			</div>
 		</div>
 	</div>
-	} @if (restarting(); as name) {
+	} @if (restarting(); as r) {
 	<rc-fleet-restart
-		[name]="name"
+		[name]="r.name"
+		[server]="r.server"
+		[host]="r.host"
 		(closed)="restarting.set(null)"
 	/>
 	}

@@ -193,6 +193,8 @@ export function foldRows(rows: PlanRow[], all: boolean): PlanRow[] {
 export class DoPlanCard {
 	readonly view = input.required<PlanView>();
 	readonly environment = input.required<string>();
+	/** The chip's own words, when the plan is a layout server's ("layout plan · db-2"). */
+	readonly chip = input<string | null>(null);
 	/** Show all plans was pressed. */
 	readonly all = input(false);
 	readonly tab = output<string>();
@@ -207,6 +209,8 @@ export class DoPlanCard {
 
 	/** "staging plan"; the console's own server names what its plan fits too ("tools plan · console · minimum"). */
 	protected envChip(r: PlanRow): string {
+		const own = this.chip();
+		if (own) return own;
 		const env = this.environment();
 		return `${env} plan${env === TOOLS_ENVIRONMENT && r.fit ? ` · ${r.fit.chip}` : ''}`;
 	}

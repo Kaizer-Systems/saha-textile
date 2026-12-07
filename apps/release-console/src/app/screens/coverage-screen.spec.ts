@@ -70,8 +70,10 @@ const tree = (
 		finishedAt: AT,
 		uncommitted: false,
 		tree: root,
+		// Run 900 passed everywhere and says its floor (R2's pill); the newest has an admin failure and no floor.
+		floor: q.run === '900' ? 100 : null,
 		workspaces: [
-			{ name: 'admin', dir: 'apps/admin', passed: false, failed: 2, measuredAt: null },
+			{ name: 'admin', dir: 'apps/admin', passed: q.run === '900', failed: 2, measuredAt: null },
 			{ name: 'shop', dir: 'apps/shop', passed: true, failed: 0, measuredAt: null },
 		],
 		tests: {
@@ -718,8 +720,12 @@ describe('the coverage screen in the approved layouts', () => {
 		const { fixture, el, c, settle } = await render();
 		fixture.componentRef.setInput('tab', 'map');
 		await settle();
-		expect(el.querySelector('rc-coverage-map .xpill')?.textContent?.trim()).toBe('2 FAILED · 5 PASSED');
-		expect(el.querySelector('rc-coverage-map .xpill')?.classList).toContain('tr');
+		// R2's pill: the floor and the owner's rule for changed files, red while a workspace failed; then the failures.
+		const pills = () =>
+			[...el.querySelectorAll('rc-coverage-map .xpill')].map(
+				(p) => `${p.classList.contains('tg') ? 'tg' : 'tr'}: ${p.textContent?.trim()}`,
+			);
+		expect(pills()).toEqual(['tr: OWN FILES 100', 'tr: 2 FAILED · 5 PASSED']);
 		c.openFile('apps/shop/c.ts');
 		await settle();
 		const column = el.querySelector('rc-coverage-map')?.parentElement as HTMLElement;
@@ -728,8 +734,23 @@ describe('the coverage screen in the approved layouts', () => {
 		c.close();
 		el.querySelector<HTMLButtonElement>('[data-run="900"]')?.click();
 		await settle();
-		expect(el.querySelector('rc-coverage-map .xpill')?.classList).toContain('tg');
+		expect(pills()).toEqual(['tg: FLOOR 100 · OWN FILES 100']);
 		vi.unstubAllGlobals();
+	});
+
+	it('shows the honeycomb with its floor pill on the default tab too, on a desktop (R2 “Ship › Coverage”)', async () => {
+		const { el, c, settle } = await render();
+		expect(el.querySelectorAll('rc-coverage-map')).toHaveLength(1);
+		expect(el.querySelector('rc-coverage-map .xpill')?.textContent?.trim()).toBe('OWN FILES 100');
+		// A folder cell narrows it; a file cell opens the file at the side, as on the Map tab.
+		(c as unknown as { mapFocus: { set: (v: string) => void } }).mapFocus.set('apps');
+		await settle();
+		expect(el.querySelector('rc-coverage-map')).toBeTruthy();
+	});
+
+	it('leaves the phone’s tree as its own frame draws it, with no honeycomb', async () => {
+		const phone = await render({ phone: true });
+		expect(phone.el.querySelector('rc-coverage-map')).toBeNull();
 	});
 });
 

@@ -14,7 +14,14 @@ import { PinBoxes } from '../shared/pin-boxes';
 
 import type { ConsoleMode, Repository } from '@saha-textile/release-console-contracts';
 
-const MODE: ConsoleMode = { mode: 'mac', helper: true, infisical: false, access: false, fleetFromServer: false };
+const MODE: ConsoleMode = {
+	mode: 'mac',
+	helper: true,
+	infisical: false,
+	infisicalWrites: false,
+	access: false,
+	fleetFromServer: false,
+};
 const REPO = {
 	id: 'r1',
 	name: 'saha-textile',
@@ -137,8 +144,13 @@ describe('where an agent’s key goes (E1 A)', () => {
 		const helper = { reachable: true, root: null, message: '', devServers: null };
 		expect(infisicalReason(MODE, helper, false, infisical)).toBeNull();
 		expect(infisicalReason(undefined, undefined, false, infisical)).toBeNull();
-		expect(infisicalReason({ ...MODE, mode: 'server' }, helper, false, infisical)).toBe(
-			'needs the Mac helper, on the Mac only',
+		// Infisical Free: the console on its server reads only, so the key is saved from the Mac.
+		expect(infisicalReason({ ...MODE, mode: 'server' }, helper, false, infisical)).toBe('On the Mac only');
+		// An identity that may write /servers saves it there, with no Mac helper at all.
+		const writer = { ...MODE, mode: 'server' as const, helper: false, infisicalWrites: true };
+		expect(infisicalReason(writer, undefined, true, infisical)).toBeNull();
+		expect(infisicalReason(writer, undefined, true, { kind: 'none' })).toBe(
+			'this environment does not read its secrets from Infisical',
 		);
 		expect(infisicalReason({ ...MODE, helper: false }, helper, false, infisical)).toBe(
 			'the Mac helper is not set up',

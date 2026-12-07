@@ -201,6 +201,20 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 			>
 				@if (tree(); as t) {
 					<rc-k-blocks [blocks]="changedBlocks()" />
+					<!-- R2 "Ship › Coverage": the honeycomb with the floor pill on the default tab too (desktop). -->
+					@if (tab() !== 'map' && !vp.phone()) {
+						<rc-coverage-map
+							[root]="t.tree"
+							[focusPath]="mapFocus()"
+							(focus)="mapFocus.set($event)"
+							(open)="openFile($event)"
+						>
+							<ng-container
+								[ngTemplateOutlet]="floorPills"
+								[ngTemplateOutletContext]="{ $implicit: t }"
+							/>
+						</rc-coverage-map>
+					}
 					<!-- A file opens at the side (two columns); on the phone it takes the tree's place. -->
 					<div
 						[class]="split() ? 'g2' : ''"
@@ -220,9 +234,10 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 									(focus)="mapFocus.set($event)"
 									(open)="openFile($event)"
 								>
-									<span [class]="t.tests.failed ? 'xpill tr' : 'xpill tg'">
-										{{ t.tests.failed }} FAILED · {{ t.tests.passed }} PASSED
-									</span>
+									<ng-container
+										[ngTemplateOutlet]="floorPills"
+										[ngTemplateOutletContext]="{ $implicit: t }"
+									/>
 								</rc-coverage-map>
 							</div>
 						} @else if (vp.phone()) {
@@ -440,6 +455,22 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 			}
 		</ng-template>
 
+		<!--
+			The honeycomb's pill, as R2 draws it: the floor every workspace must reach and the owner's rule for changed files
+			(green while every workspace passed), then the failed tests in red when there are any.
+		-->
+		<ng-template
+			#floorPills
+			let-t
+		>
+			<span [class]="t.workspaces.every(passed) ? 'xpill tg' : 'xpill tr'">
+				{{ t.floor === null ? '' : 'FLOOR ' + t.floor + ' · ' }}OWN FILES 100
+			</span>
+			@if (t.tests.failed) {
+				<span class="xpill tr">{{ t.tests.failed }} FAILED · {{ t.tests.passed }} PASSED</span>
+			}
+		</ng-template>
+
 		<!-- The run's tests, at the right of the tree's heading. -->
 		<ng-template
 			#testChips
@@ -617,6 +648,8 @@ export class CoverageScreen {
 	protected readonly low = signal(false);
 	protected readonly query = signal('');
 	protected readonly mapFocus = signal('');
+	/** A workspace that reached the floor and passed its tests. */
+	protected readonly passed = (w: { passed: boolean }): boolean => w.passed;
 	private readonly findBox = viewChild<ElementRef<HTMLInputElement>>('find');
 	private readonly fileView = viewChild(CoverageFile);
 	/** The project and repository this screen reads. */

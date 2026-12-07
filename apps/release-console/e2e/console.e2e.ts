@@ -363,6 +363,105 @@ test('a server deploy reads blank values on opening and can allow them (screen 1
 	for (const n of ['SPACES_BUCKET', 'SPACES_KEY', 'SPACES_SECRET']) await expect(chip(n)).toBeVisible();
 });
 
+test('Settings in a repository is Console settings; on the phone Ship is P9, Watch opens Alerts, Run opens Fleet', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	const deployView = (environment: string, run: unknown, tags: unknown[] = []) => ({
+		state: 'ok',
+		readAt: at,
+		data: {
+			environment,
+			target: environment,
+			branch: environment === 'production' ? 'main' : 'staging',
+			setup: { environmentExists: true, missingVariables: [], missingSecrets: [], workflowOnBranch: true },
+			run,
+			recent: [],
+			tags,
+		},
+	});
+	const run = (status: string, waiting: number[], jobs: unknown[] = []) => ({
+		id: 7,
+		url: 'https://github.com/o/r/actions/runs/7',
+		branch: 'main',
+		commit: 'c71d03a',
+		status,
+		conclusion: null,
+		createdAt: at,
+		waiting,
+		jobs,
+	});
+	const tag = (name: string, commit: string) => ({ name, commit, at });
+	await answerWith(
+		page,
+		'**/server-deploy/production',
+		deployView('production', run('waiting', [41]), [
+			tag('production-20261206-120000-4b1c9e2a', '4b1c9e2'),
+			tag('production-20261201-120000-0123abcd', '0123abc'),
+		]),
+	);
+	const images = { name: 'Images for this commit', status: 'completed', conclusion: 'success', steps: [] };
+	const live = run('in_progress', [], [{ ...images, startedAt: at, completedAt: at }]);
+	await answerWith(page, '**/server-deploy/staging', {
+		...deployView('staging', live),
+		// The deploy's waves (deploy-layout.sh's markers, read by the API).
+		data: {
+			...deployView('staging', live).data,
+			waves: [
+				{ number: 1, words: 'data servers', state: 'done', servers: [{ name: 'db-1', state: 'done' }] },
+				{ number: 3, words: 'apps', state: 'now', servers: [{ name: 'app-1', state: 'now' }] },
+			],
+		},
+	});
+	await answerWith(page, '**/github/code/compare?**', {
+		state: 'ok',
+		readAt: at,
+		data: {
+			base: '4b1c9e2',
+			head: 'c71d03a',
+			status: 'ahead',
+			ahead: 6,
+			behind: 0,
+			commits: [],
+			files: { total: 1, source: 'github', note: '', files: [] },
+			pull: null,
+		},
+	});
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/overview`);
+	if (!isPhone(page)) {
+		// The rail's Settings inside a repository opens Console settings (owner, 7 Dec 2026).
+		await page.getByRole('navigation', { name: 'Console menus' }).getByRole('button', { name: 'Settings' }).click();
+		await expect(page).toHaveURL(/\/console\/settings$/);
+		return;
+	}
+	const tabs = page.getByRole('tablist', { name: 'App sections' });
+	await tabs.getByRole('tab', { name: 'Ship' }).click();
+	const ship = page.locator('rc-ship-cards');
+	await expect(ship.getByRole('heading', { name: 'Ship' })).toBeVisible();
+	await expect(ship.getByText('Waiting for you')).toBeVisible();
+	await expect(ship).toContainText('production · 4b1c9e2 → c71d03a · 6 changes · layout unchanged');
+	await expect(ship.getByRole('button', { name: /^Approve with / })).toBeVisible();
+	await expect(ship.getByText('Staging · live now')).toBeVisible();
+	await expect(ship.getByRole('button', { name: /^Roll back production · / })).toBeVisible();
+	// The list of Ship screens follows the cards.
+	await expect(page.getByRole('link', { name: 'Approvals' })).toBeVisible();
+	await ship.getByRole('button', { name: /^Approve with / }).click();
+	await expect(page.getByRole('dialog', { name: 'Approve the deploy' })).toBeVisible();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	await tabs.getByRole('tab', { name: /Watch/ }).click();
+	await expect(page).toHaveURL(/\/r\/saha-textile\/alerts$/);
+	await tabs.getByRole('tab', { name: 'Run' }).click();
+	await expect(page).toHaveURL(/\/r\/saha-textile\/fleet$/);
+	// Tapped again on its own page, a tab opens its list.
+	await tabs.getByRole('tab', { name: 'Run' }).click();
+	await expect(page.getByRole('heading', { name: 'Run' })).toBeVisible();
+	// More › Settings is Console settings.
+	await tabs.getByRole('tab', { name: 'More' }).click();
+	await page.getByRole('link', { name: /^Settings/ }).click();
+	await expect(page).toHaveURL(/\/console\/settings$/);
+});
+
 test('Search engines shows the sitemap check and the shop’s missing pages (screen 5)', async ({ page }, info) => {
 	const at = new Date().toISOString();
 	const result = {
@@ -687,6 +786,19 @@ test('Create droplet is DigitalOcean’s page in its order: live plans and price
 	await expect(summary).not.toContainText('Select an SSH key');
 	await expect(request).toContainText(`"name": "browser-test-${info.project.name}-staging"`);
 	await expect(request).toContainText('"user_data": "(docker/production/first-boot.yaml');
+	await expect(summary.getByRole('button', { name: 'Create Droplet' })).toBeEnabled();
+
+	// Networking: a public IPv4 address is optional (owner, 7 Dec 2026); untick it and IPv6 goes with it, and the
+	// shop's own server says why it keeps one.
+	const ipv4 = page.getByRole('checkbox', { name: /Public IPv4 address/ });
+	await expect(ipv4).toContainText('Untick to keep the droplet inside its VPC.');
+	await ipv4.click();
+	await expect(request).toContainText('"public_networking": false');
+	await expect(request).toContainText('"ipv6": false');
+	await expect(page.getByRole('checkbox', { name: /Public IPv6 address/ })).toHaveAttribute('aria-disabled', 'true');
+	await expect(summary).toContainText("the shop's server needs its public IPv4 address");
+	await ipv4.click();
+	await expect(request).not.toContainText('public_networking');
 	await expect(summary.getByRole('button', { name: 'Create Droplet' })).toBeEnabled();
 });
 
@@ -2374,11 +2486,147 @@ test('Live logs merges the streams; an alert is acknowledged; ⌘K restarts a co
 	}
 });
 
+test('Restart on a server: the device check starts the Deploy workflow’s restart; “Waiting for you”, then a second check approves it', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	const worker = {
+		name: 'saha-textile-worker-1',
+		service: 'worker',
+		image: 'ghcr.io/example/api',
+		digest: 'sha256:a',
+		state: 'running',
+		health: 'healthy',
+		restarts: 0,
+		startedAt: at,
+		release: null,
+		oomKilled: false,
+		cpu: 1,
+		mem: 100_000_000,
+		memLimit: null,
+		netRx: 0,
+		netTx: 0,
+		blkRead: 0,
+		blkWrite: 0,
+	};
+	const host = { cores: [10], cpu: 10, memTotal: 4e9, memUsed: 1e9, diskTotal: 8e10, diskUsed: 2e10 };
+	const frame = {
+		v: 1,
+		server: 'app-1',
+		environment: 'staging',
+		at,
+		seq: 1,
+		host: { ...host, netRx: 0, netTx: 0, load1: 0.1, uptimeS: 3600 },
+		containers: [worker],
+		links: [],
+	};
+	// The agents' live stream stays shut (this test's API has none): the console then reads them every 2 s instead.
+	await page.route('**/api/agents/stream**', (route) => route.abort());
+	await answerWith(page, '**/api/agents?**', {
+		everyMs: 30_000,
+		agents: [{ environment: 'staging', server: 'app-1', enrolledAt: at, lastAt: at, silent: false, frame }],
+	});
+	await answerWith(page, '**/api/local/alerts', {
+		checkedAt: at,
+		rules: [],
+		firing: [
+			{
+				id: 7,
+				rule: 'container-memory',
+				subject: 'staging/app-1/saha-textile-worker-1',
+				level: 'amber',
+				title: 'Memory near limit',
+				detail: '91% of its limit.',
+				firedAt: at,
+				resolvedAt: null,
+				acknowledgedAt: null,
+				snoozedUntil: null,
+			},
+		],
+		recent: [],
+	});
+	// The console API's restart routes: the start, the run (waiting for you until approved), the approval.
+	const asked: string[] = [];
+	await page.route('**/server-restart/staging**', (route) => {
+		const request = route.request();
+		const headers = {
+			'access-control-allow-origin': request.headers()['origin'] ?? '*',
+			'access-control-allow-credentials': 'true',
+			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-methods': 'GET, POST, OPTIONS',
+		};
+		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+		const body = (request.postDataJSON() ?? {}) as {
+			server?: string;
+			part?: string;
+			runId?: number;
+			request?: string;
+		};
+		let answer: unknown;
+		if (request.method() === 'POST' && request.url().includes('/review')) {
+			// The approval names the restart the check showed (review R1 #9).
+			asked.push(`approve run ${body.runId}: ${body.part} on ${body.server} · ${body.request}`);
+			answer = { ok: true };
+		} else if (request.method() === 'POST') {
+			asked.push(`restart ${body.part} on ${body.server}`);
+			answer = { request: '0123456789ab' };
+		} else {
+			// The run is found by the restart's own request id (review R1 #2).
+			if (new URL(request.url()).searchParams.get('request') !== '0123456789ab')
+				return route.fulfill({ status: 400, headers });
+			const approved = asked.some((a) => a.startsWith('approve'));
+			answer = {
+				run: {
+					id: 9,
+					url: 'https://github.com/o/r/actions/runs/9',
+					status: approved ? 'completed' : 'waiting',
+					conclusion: approved ? 'success' : null,
+					createdAt: at,
+					waiting: approved ? [] : [41],
+					job: null,
+					failure: null,
+				},
+			};
+		}
+		return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(answer) });
+	});
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/fleet`);
+	await pickEnvironment(page, 'Staging');
+	if (isPhone(page)) {
+		// P8: the alert's container, restarted on its server (Watch opens Alerts).
+		await page.getByRole('tablist', { name: 'App sections' }).getByRole('tab', { name: /Watch/ }).click();
+		await page.getByText('Memory near limit').first().click();
+		await page.getByRole('button', { name: '↻ Restart worker-1 · PIN' }).click();
+	} else {
+		// D2.7: ⌘K names the server.
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByRole('searchbox', { name: 'Search' }).fill('rest');
+		await page.getByRole('option', { name: /Restart worker-1 on app-1/ }).click();
+	}
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText(/Requests to it fail for a few seconds/)).toBeVisible();
+	await page.keyboard.type(PIN);
+	await dialog.getByRole('button', { name: 'Restart' }).click();
+	// Staging's GitHub environment waits for its reviewer: P9's words, and a second check approves it.
+	await expect(dialog.getByText('Waiting for you')).toBeVisible();
+	await expect(dialog.getByText('APPROVAL')).toBeVisible();
+	await expect(dialog.getByText('staging · worker-1 on app-1')).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Approve' })).toBeDisabled();
+	await page.screenshot({ path: info.outputPath('restart-on-server-waiting.png') });
+	await page.keyboard.type(PIN);
+	await dialog.getByRole('button', { name: 'Approve' }).click();
+	await expect
+		.poll(() => asked)
+		.toEqual(['restart worker-1 on app-1', 'approve run 9: worker-1 on app-1 · 0123456789ab']);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 /**
  * Run › Layout's answers (layouts brief D1–D5, P1–P2): the brief's four servers, search moving from db-1 to the new
  * db-2, one warning; a save sends the layout with its acceptance. No GitHub, helper or server is reached.
  */
-async function sampleLayout(page: Page): Promise<unknown[]> {
+async function sampleLayout(page: Page, db2Droplet = true): Promise<unknown[]> {
 	const server = (name: string, parts: string[], more: Record<string, unknown> = {}) => ({
 		name,
 		region: 'blr1',
@@ -2474,7 +2722,15 @@ async function sampleLayout(page: Page): Promise<unknown[]> {
 		plan,
 		servers: [
 			{ name: 'web-1', droplet: true, privateIp: '10.0.0.11', cpu: 22, ram: 41, diskFreeGb: 40, running: [] },
-			{ name: 'db-2', droplet: true, privateIp: '10.0.0.22', cpu: null, ram: null, diskFreeGb: 18, running: [] },
+			{
+				name: 'db-2',
+				droplet: db2Droplet,
+				privateIp: '10.0.0.22',
+				cpu: null,
+				ram: null,
+				diskFreeGb: 18,
+				running: [],
+			},
 		],
 		dataGb: { search: 1.1 },
 		versions: { search: 'meilisearch v1.16.0' },
@@ -2564,6 +2820,98 @@ test('Run › Layout: the servers and their parts, a warning accepted in writing
 	await page.getByRole('tab', { name: 'Firewall', exact: true }).click();
 	await expect(page.getByText(/SSH stays closed/)).toBeVisible();
 	await expect(cellWith(page, 'db-2')).toBeVisible();
+});
+
+test('Run › Layout’s Create this server opens Create droplet set for that server; its Creating ends without First deploy', async ({
+	page,
+}, info) => {
+	// Layout-server brief (approved 7 Dec): db-2 is in the branch's layout with no droplet yet. No GitHub,
+	// DigitalOcean or Cloudflare is reached: the layouts, the catalog and the job are this test's own.
+	const base = `browser-test-${info.project.name}`;
+	await sampleLayout(page, false);
+	await page.route(/\/layout\/(?!production)[^/?]+$/, (route) =>
+		route.fulfill({ json: { state: 'error', message: 'No layout in this test.' } }),
+	);
+	const cors = (origin: string) => ({
+		'access-control-allow-origin': origin,
+		'access-control-allow-credentials': 'true',
+		'access-control-allow-headers': 'content-type, x-console-session',
+	});
+	await page.route('**/cloud/*/catalog', (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			headers: cors(route.request().headers()['origin'] ?? '*'),
+			body: JSON.stringify({ state: 'ok', readAt: new Date().toISOString(), data: sampleCatalog }),
+		}),
+	);
+	const at = new Date().toISOString();
+	const job = {
+		id: 'job-layout',
+		kind: 'create',
+		environment: 'production',
+		name: `${base}-production-db-2`,
+		state: 'done',
+		startedAt: at,
+		finishedAt: at,
+		steps: [
+			{
+				key: 'private-ip',
+				label: 'PRIVATE_IP saved in Infisical /servers',
+				detail: 'sample',
+				state: 'done',
+				ms: 5,
+			},
+		],
+		dropletId: 61,
+		ipv4: '203.0.113.30',
+		ipv6: null,
+		privateIp: '10.104.0.7',
+		sshHost: null,
+		monthly: 6,
+		hourly: 0.009,
+		error: null,
+		left: [
+			{
+				text: "Run the layout's deploy on Ship › Live: db-2's parts, its Cloud Firewall and its public names come with it.",
+				blocking: false,
+			},
+		],
+		layoutServer: 'db-2',
+	};
+	await page.route('**/droplet-jobs/job-layout', (route) =>
+		route.request().method() === 'OPTIONS'
+			? route.fulfill({ status: 204, headers: cors(route.request().headers()['origin'] ?? '*') })
+			: route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					headers: cors(route.request().headers()['origin'] ?? '*'),
+					body: JSON.stringify(job),
+				}),
+	);
+	await unlock(page);
+	await page.goto(`/p/${base}/r/saha-textile/layout`);
+	await pickEnvironment(page, 'Production');
+	if (isPhone(page)) await page.locator('.plist .li', { hasText: 'Create this server' }).click();
+	else await page.getByRole('button', { name: 'Create this server' }).click();
+	await expect(
+		page.getByText("New droplet for db-2, a server of production's layout (main) with no droplet yet"),
+	).toBeVisible();
+	await expect(page.getByRole('radio', { name: 'layout · production · db-2' })).toHaveAttribute(
+		'aria-checked',
+		'true',
+	);
+	await expect(page).not.toHaveURL(/layout=/);
+	if (isPhone(page)) await expect(page.locator('.pcard').filter({ hasText: 'Next ›' })).toContainText('db-2 · BLR1');
+	else {
+		await expect(page.getByText('layout plan · db-2')).toBeVisible();
+		await expect(page.getByLabel('Droplet name')).toHaveValue(`${base}-production-db-2`);
+	}
+	// LS3 A: the job stops when PRIVATE_IP is saved; Left for you names the layout's deploy, with no First deploy.
+	await page.goto(`/p/${base}/r/saha-textile/droplets?tab=creating&job=job-layout`);
+	await expect(page.getByText(`${base}-production-db-2 is ready`)).toBeVisible();
+	await expect(page.getByText("Run the layout's deploy on Ship › Live")).toBeVisible();
+	await expect(page.getByRole('button', { name: 'First deploy ›' })).toHaveCount(0);
 });
 
 test('Console settings › Where the console runs: hand the data over, save the copy, bring it in again', async ({

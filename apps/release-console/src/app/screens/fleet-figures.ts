@@ -1,3 +1,5 @@
+import { mapLabel, ownLimit, serviceName } from './fleet-pages';
+
 import type { Alert, DockerSnapshot, MacSnapshot, RequestsView } from '@saha-textile/release-console-contracts';
 
 /**
@@ -57,7 +59,9 @@ export function versusHour(values: number[], span = 'hour'): { text: string; up:
 export function requestFigures(view: RequestsView | null | undefined, span = 'hour'): FleetFigure[] {
 	const series = view?.series ?? [];
 	const requests = series.map((m) => m[3] / 60);
-	const p95 = series.map((m) => m[1] ?? 0);
+	// A minute with no requests has no p95: it is left out of the line, and the figure says — rather than 0.
+	const p95 = series.flatMap((m) => (m[1] === null ? [] : [m[1]]));
+	const p95Now = series.at(-1)?.[1] ?? null;
 	const errors = series.map((m) => m[2] * 100);
 	const last = <T>(xs: T[]) => xs[xs.length - 1];
 	const rate = versusHour(requests, span);
@@ -75,8 +79,8 @@ export function requestFigures(view: RequestsView | null | undefined, span = 'ho
 		},
 		{
 			label: 'p95 response',
-			value: series.length ? String(Math.round(last(p95) as number)) : '—',
-			unit: series.length ? 'ms' : '',
+			value: p95Now === null ? '—' : String(Math.round(p95Now)),
+			unit: p95Now === null ? '' : 'ms',
 			sub: latency?.text ?? 'no requests read yet',
 			tone: 'v',
 			subTone: latency ? (latency.up ? 'a' : 'g') : 'm',
@@ -159,6 +163,8 @@ export function containerLoad(
 export interface FleetCell {
 	name: string;
 	label: string;
+	/** Its name where there is room for more than a hexagon holds (P2's "Tap a cell" line). */
+	full: string;
 	cpu: number;
 	ram: number;
 	restarts: number;
@@ -168,15 +174,20 @@ export interface FleetCell {
 }
 /** Every container Docker measures, as honeycomb cells coloured by the chosen view (D2.1, P2). */
 export function hexCells(docker: DockerSnapshot, mode: HexMode): FleetCell[] {
-	return docker.stats.map((stat) => {
+	const labels = hexLabels(docker.stats.map((s) => s.name));
+	return docker.stats.map((stat, i) => {
 		// A container with no limit of its own can use the whole machine's memory: its share is of that.
-		const s = { ...stat, memoryLimitBytes: stat.memoryLimitBytes ?? docker.memoryTotal ?? null };
+		const s = {
+			...stat,
+			memoryLimitBytes: ownLimit(stat.memoryLimitBytes, docker.memoryTotal) ?? docker.memoryTotal,
+		};
 		const restarts = docker.containers.find((c) => c.name === s.name)?.restarts ?? 0;
 		const cpu = containerLoad(s, 'cpu', docker.cpus);
 		const ram = containerLoad(s, 'memory', docker.cpus);
 		return {
 			name: s.name,
-			label: hexLabel(s.name),
+			label: labels[i] as string,
+			full: mapLabel(s.name),
 			cpu,
 			ram,
 			restarts,
@@ -232,18 +243,23 @@ export function alertBeats(
  * The phone's health orb (P1): containers up as the outer gradient arc, warnings as the inner amber
  * arc, "13/14" and the warnings under it.
  */
-export function orbSvg(up: number, total: number, warnings: number, unread = false): string {
+export function orbSvg(
+	up: number,
+	total: number,
+	warnings: number,
+	unread = false,
+	note: string | null = null,
+): string {
 	const outer = 2 * Math.PI * 66;
 	const inner = 2 * Math.PI * 48;
 	const share = (n: number) => (total > 0 ? Math.max(0, Math.min(1, n / total)) : 0);
 	// Containers that could not be read are not "all healthy".
-	const words = unread
-		? 'not answering'
-		: warnings
-			? `${warnings} warning${warnings === 1 ? '' : 's'}`
-			: 'all healthy';
+	// A note (a server's agent gone silent) says what the counts are; else what they show.
+	const words =
+		note ??
+		(unread ? 'not answering' : warnings ? `${warnings} warning${warnings === 1 ? '' : 's'}` : 'all healthy');
 	const count = unread ? '—' : `${up}/${total}`;
-	return `<svg viewBox="0 0 160 160" width="150" height="150"><defs><linearGradient id="orbg" x1="0" x2="1"><stop offset="0" stop-color="#5ed6ff"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs><circle cx="80" cy="80" r="66" fill="none" stroke="rgba(94,214,255,.12)" stroke-width="12"/><circle cx="80" cy="80" r="66" fill="none" stroke="url(#orbg)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(outer * share(up)).toFixed(0)} ${outer.toFixed(0)}" transform="rotate(-90 80 80)" style="filter:drop-shadow(0 0 8px #5ed6ff)"/><circle cx="80" cy="80" r="48" fill="none" stroke="rgba(255,181,71,.15)" stroke-width="8"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffb547" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(inner * share(warnings)).toFixed(0)} ${inner.toFixed(0)}" transform="rotate(-90 80 80)"/><g class="xorb"><circle cx="80" cy="14" r="3" fill="#ff4fd8"/></g><text x="80" y="78" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="30" font-weight="600" fill="#e2f6ff">${count}</text><text x="80" y="98" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${warnings ? '#ffb547' : '#86a7bb'}">${words}</text></svg>`;
+	return `<svg viewBox="0 0 160 160" width="150" height="150"><defs><linearGradient id="orbg" x1="0" x2="1"><stop offset="0" stop-color="#5ed6ff"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs><circle cx="80" cy="80" r="66" fill="none" stroke="rgba(94,214,255,.12)" stroke-width="12"/><circle cx="80" cy="80" r="66" fill="none" stroke="url(#orbg)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(outer * share(up)).toFixed(0)} ${outer.toFixed(0)}" transform="rotate(-90 80 80)" style="filter:drop-shadow(0 0 8px #5ed6ff)"/><circle cx="80" cy="80" r="48" fill="none" stroke="rgba(255,181,71,.15)" stroke-width="8"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffb547" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(inner * share(warnings)).toFixed(0)} ${inner.toFixed(0)}" transform="rotate(-90 80 80)"/><g class="xorb"><circle cx="80" cy="14" r="3" fill="#ff4fd8"/></g><text x="80" y="78" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="30" font-weight="600" fill="#e2f6ff">${count}</text><text x="80" y="98" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${warnings || note ? '#ffb547' : '#86a7bb'}">${words}</text></svg>`;
 }
 
 /** A container's name on its hexagon: the service after the stack's prefix, short enough to fit. */
@@ -256,19 +272,69 @@ export function hexLabel(name: string): string {
 	return (/^\d+$/.test(last) ? `${parts.pop() as string}-${last}` : last).slice(0, 8);
 }
 
+/**
+ * Each container's hexagon name in one group: its short name, unless another in the group would read the same
+ * ("mongo" for both saha-textile-mongo and saha-textile-fy2526-audit-mongo), when each says what it belongs to in the
+ * eight characters a hexagon holds ("mongo", "au-mongo"); the whole name shows where there is room (P2's line, hover).
+ */
+export function hexLabels(names: string[]): string[] {
+	const short = names.map(hexLabel);
+	return short.map((l, i) => {
+		if (short.indexOf(l) === short.lastIndexOf(l)) return l;
+		const word = ownerWord(names[i] as string);
+		return word ? `${word.slice(0, 2)}-${l}`.slice(0, 8) : l;
+	});
+}
+/** The word before a container's service in its name ("audit" in fy2526-audit-mongo), or none when it has none. */
+function ownerWord(name: string): string {
+	const parts = serviceName(name).split('-');
+	if (parts.join('-').length <= 8) return '';
+	const tail = /^\d+$/.test(parts.at(-1) as string) ? 2 : 1;
+	return parts.at(-1 - tail) ?? '';
+}
+
 /** One line of the Events feed: when, its dot's tone and what happened. */
 export interface FleetEvent {
 	at: string;
 	tone: 'r' | 'a' | 'g' | 'c' | 'v';
 	text: string;
 }
-/** Alerts raised and ended, and local runs, newest first (D2.1's Events). */
+/**
+ * Docker's events as D2.1 lists them, from each container's last start: restarted (by running out of memory, when it
+ * did), else healthy or started, with its image ("api-1 healthy · image api:4b1c9e2a"). A container whose start
+ * Docker did not give (an observer's reading) has none.
+ */
+export function dockerEvents(docker: DockerSnapshot | null | undefined): FleetEvent[] {
+	return (docker?.containers ?? []).flatMap((c): FleetEvent[] => {
+		if (!c.startedAt) return [];
+		const name = mapLabel(c.name);
+		if (c.restarts)
+			return [{ at: c.startedAt, tone: 'a', text: `${name} restarted${c.oomKilled ? ' · out of memory' : ''}` }];
+		// The image as D2.1 writes it: without its registry path, digest or the stack's prefix ("api:4b1c9e2a").
+		const image = ((c.image.split('@')[0] as string).split('/').pop() as string).replace(/^saha-textile-/, '');
+		const what = c.health === 'healthy' ? 'healthy' : 'started';
+		return [{ at: c.startedAt, tone: 'g', text: `${name} ${what}${image ? ` · image ${image}` : ''}` }];
+	});
+}
+
+/** Where a moment sits on a line read at `times` (the nearest reading), or none outside it: a release's flag. */
+export function markAt(times: number[], at: number): number | null {
+	if (times.length < 2 || at < (times[0] as number) || at > (times.at(-1) as number)) return null;
+	let best = 0;
+	times.forEach((t, i) => {
+		if (Math.abs(t - at) < Math.abs((times[best] as number) - at)) best = i;
+	});
+	return best;
+}
+
+/** Alerts raised and ended, local runs, and other events (Docker's, releases, backups), newest first (D2.1's Events). */
 export function fleetEvents(
 	alerts: Alert[],
 	jobs: { label: string; status: string; startedAt: string; finishedAt: string | null }[],
 	limit = 6,
+	more: FleetEvent[] = [],
 ): FleetEvent[] {
-	const out: FleetEvent[] = [];
+	const out: FleetEvent[] = [...more];
 	for (const a of alerts) {
 		out.push({ at: a.firedAt, tone: a.level === 'red' ? 'r' : 'a', text: `${a.title} · alert raised` });
 		if (a.resolvedAt) out.push({ at: a.resolvedAt, tone: 'g', text: `${a.title} · ended` });

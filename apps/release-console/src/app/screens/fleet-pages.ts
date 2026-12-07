@@ -1,3 +1,4 @@
+import type { Served } from './agent-figures';
 import type { AreaSeries } from '../kit/area';
 import type { DonutPart } from '../kit/donut';
 import type {
@@ -67,6 +68,24 @@ export function perSecond(bytes: number | null | undefined): string {
 /** A share in whole percent; 0 when the whole is unknown. */
 export function share(part: number | null | undefined, whole: number | null | undefined): number {
 	return part && whole ? Math.round((part / whole) * 100) : 0;
+}
+
+/**
+ * A container's own memory limit, or null when it has none. Docker's figures give a container without a limit the
+ * whole machine's memory as its "limit" (on this Mac, Docker's virtual machine's), a little under it once rounded,
+ * so a limit that reaches the machine's memory is no limit at all. Without the machine's memory it stays as read.
+ */
+export function ownLimit(limit: number | null | undefined, machine: number | null | undefined): number | null {
+	if (!limit) return null;
+	return machine && limit >= machine * 0.99 ? null : limit;
+}
+
+/** A container's memory as a share of its own limit, else of the whole machine's memory (D2.4's "machine"). */
+export function memoryShare(
+	stat: { memoryBytes: number | null; memoryLimitBytes: number | null } | undefined,
+	machine: number | null | undefined,
+): number {
+	return share(stat?.memoryBytes, ownLimit(stat?.memoryLimitBytes, machine) ?? machine);
 }
 
 /** How long since a moment, as D2's tables write it: "53 min", "5 h", "12 d". */
@@ -247,6 +266,18 @@ export interface MapLink {
 	connections: number;
 }
 
+/**
+ * What a container behind the edge (or the edge's line into it) says on a server's map, from the edge's figures read
+ * by its agent (owner msg 53, decision 7): its requests' p95 (Latency) or server-error share (Errors); nothing for one
+ * the edge did not serve. Only those two modes ask.
+ */
+function servedWords(served: Served[], name: string, mode: MapMode): string {
+	const s = served.find((x) => x.container === name);
+	if (!s) return '';
+	if (mode === 'errors') return `${s.errors.toFixed(2)}%`;
+	return s.p95 === null ? '' : `${s.p95} ms`;
+}
+
 /** A container's box on the map: its colours and the figure at its right, in the mode's words. */
 function mapNode(
 	c: { name: string },
@@ -258,8 +289,10 @@ function mapNode(
 	edge: EdgeNow | null,
 	traced: TracesList['edges'],
 	server: string | null,
+	machine: number | null,
+	served: Served[],
 ): MapNode {
-	const ram = share(stat?.memoryBytes, stat?.memoryLimitBytes);
+	const ram = memoryShare(stat, machine);
 	const isHot = ram >= 85;
 	const into = traced.filter((e) => e.to === tracedAs(c.name));
 	const ms = into.length ? Math.round(into.reduce((a, e) => a + e.ms, 0) / into.length) : null;
@@ -274,10 +307,10 @@ function mapNode(
 					? `● ${edge.p95} ms`
 					: ms !== null
 						? `${ms} ms`
-						: ''
+						: servedWords(served, c.name, mode)
 				: isEdge && edge
 					? `${edge.errors.toFixed(2)}%`
-					: '';
+					: servedWords(served, c.name, mode);
 	return {
 		key: server ? `${server}/${c.name}` : c.name,
 		name: c.name,
@@ -312,9 +345,10 @@ function mapBox(part: Part, x: number, height: number, label: string, hotRam: nu
 function hotRamOf(
 	inside: { name: string }[],
 	stat: Map<string, { memoryBytes: number | null; memoryLimitBytes: number | null }>,
+	machine: number | null,
 ): number | null {
 	for (const c of inside) {
-		const ram = share(stat.get(c.name)?.memoryBytes, stat.get(c.name)?.memoryLimitBytes);
+		const ram = memoryShare(stat.get(c.name), machine);
 		if (ram >= 85) return ram;
 	}
 	return null;
@@ -334,6 +368,7 @@ function finishMap(
 	edge: EdgeNow | null,
 	traced: TracesList['edges'],
 	room = 0,
+	served: Served[] = [],
 ): LiveMap {
 	const at = new Map(nodes.map((n) => [n.key, n]));
 	const cy = (n: MapNode) => n.y + NODE_H / 2;
@@ -375,7 +410,9 @@ function finishMap(
 					? `${l.connections} open`
 					: mode === 'latency' && edgeMs !== null
 						? `${Math.round(edgeMs)} ms`
-						: '',
+						: /edge|nginx/.test(l.from)
+							? servedWords(served, l.to, mode)
+							: '',
 			lx,
 			ly: cy(b) - 8,
 			anchor,
@@ -419,7 +456,8 @@ function finishMap(
  * D2.2's live map, drawn from what is true now: every running container in its group's box, a line for
  * each open connection between two of them, and the visitors' line into the edge. The mode picks the
  * words: open connections and CPU, the traces' time per call, or the edge's errors. `server` names the
- * one server it all runs on, when it is a server.
+ * one server it all runs on, when it is a server; there `served` gives the containers behind the edge their requests'
+ * p95 and errors (the edge's log, read by its agent).
  */
 export function liveMap(
 	docker: DockerSnapshot | null | undefined,
@@ -429,20 +467,24 @@ export function liveMap(
 	traced: TracesList['edges'],
 	where = 'THIS MAC',
 	server: string | null = null,
+	served: Served[] = [],
 ): LiveMap {
 	const running = byPart((docker?.containers ?? []).filter((c) => c.state === 'running'));
 	const parts = PART_ORDER.filter((p) => running.some((c) => partOf(c.name) === p));
 	const rows = Math.max(1, ...parts.map((p) => running.filter((c) => partOf(c.name) === p).length));
 	const boxH = rows * ROW + 40;
 	const stat = new Map((docker?.stats ?? []).map((s) => [s.name, s]));
+	const machine = docker?.memoryTotal ?? null;
 	const nodes: MapNode[] = [];
 	const boxes = parts.map((part, col) => {
 		const x = 150 + col * COL_W;
 		const inside = running.filter((c) => partOf(c.name) === part);
 		inside.forEach((c, i) =>
-			nodes.push(mapNode(c, part, x + 20, 80 + i * ROW, stat.get(c.name), mode, edge, traced, server)),
+			nodes.push(
+				mapNode(c, part, x + 20, 80 + i * ROW, stat.get(c.name), mode, edge, traced, server, machine, served),
+			),
 		);
-		return mapBox(part, x, boxH, `${part.toUpperCase()} · ${where}`, hotRamOf(inside, stat));
+		return mapBox(part, x, boxH, `${part.toUpperCase()} · ${where}`, hotRamOf(inside, stat, machine));
 	});
 	const keyOf = (name: string) => (server ? `${server}/${name}` : name);
 	return finishMap(
@@ -454,6 +496,8 @@ export function liveMap(
 		mode,
 		edge,
 		traced,
+		0,
+		served,
 	);
 }
 
@@ -467,11 +511,14 @@ export function mainPart(names: string[]): Part {
 /**
  * D2.2 for an environment on several servers: a box a server (named by it, amber when a container in it
  * runs hot), placed as traffic flows (front ends, then the API, then data, as D2.2's WEB-1, APP-1, DB-1),
- * its running containers inside in the layout's order, and each server's own connections.
+ * its running containers inside in the layout's order, and each server's own connections. The edge's figures, read by
+ * its agent, give the visitors' line and, with `served`, the edge → shop, admin and API lines their words.
  */
 export function liveMapOfServers(
 	servers: { name: string; docker: DockerSnapshot; links: MapLink[] }[],
 	mode: MapMode,
+	edge: EdgeNow | null = null,
+	served: Served[] = [],
 ): LiveMap {
 	const columns = servers
 		.map((s) => {
@@ -489,10 +536,25 @@ export function liveMapOfServers(
 	const nodes: MapNode[] = [];
 	const boxes = columns.map((s, col) => {
 		const x = 150 + col * COL_W;
+		const machine = s.docker.memoryTotal;
 		s.running.forEach((c, i) =>
-			nodes.push(mapNode(c, partOf(c.name), x + 20, 80 + i * ROW, s.stat.get(c.name), mode, null, [], s.name)),
+			nodes.push(
+				mapNode(
+					c,
+					partOf(c.name),
+					x + 20,
+					80 + i * ROW,
+					s.stat.get(c.name),
+					mode,
+					edge,
+					[],
+					s.name,
+					machine,
+					served,
+				),
+			),
 		);
-		return mapBox(s.part, x, boxH, s.name.toUpperCase(), hotRamOf(s.running, s.stat));
+		return mapBox(s.part, x, boxH, s.name.toUpperCase(), hotRamOf(s.running, s.stat, machine));
 	});
 	return finishMap(
 		nodes,
@@ -501,9 +563,10 @@ export function liveMapOfServers(
 		columns.length,
 		columns.flatMap((s) => s.links.map((l) => ({ link: l, from: `${s.name}/${l.from}`, to: `${s.name}/${l.to}` }))),
 		mode,
-		null,
+		edge,
 		[],
 		// Room for the words of the last box's own lines, which leave it at the right.
 		50,
+		served,
 	);
 }

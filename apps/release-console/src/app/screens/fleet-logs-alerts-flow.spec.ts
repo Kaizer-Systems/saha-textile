@@ -210,6 +210,8 @@ function makeApi() {
 			],
 		})),
 		logs: vi.fn(async (name: string) => logs(name)),
+		// No trace carries a request (tracing off): a request id shows only its lines.
+		traceOfRequest: vi.fn(async () => ({ id: null as string | null })),
 		serverState: vi.fn(async () => ({
 			containers: {
 				items: [
@@ -274,6 +276,33 @@ function makeApi() {
 		acknowledgeAlert: vi.fn(async () => alert()),
 		snoozeAlert: vi.fn(async () => alert()),
 		restartContainer: vi.fn(async () => ({ restarted: 'x' })),
+		// The chosen container alert's container: killed by its memory limit 5 minutes ago, back 3 seconds later.
+		container: vi.fn(async () => ({
+			facts: { started: iso(297_000), finished: iso(300_000), oomKilled: true, restarts: 1 },
+		})),
+		agents: vi.fn(async () => ({ agents: [], everyMs: 30_000 })),
+		pushInbox: vi.fn(async () => ({
+			items: [
+				{
+					id: 'deploy-1-finished',
+					kind: 'deploy-finished',
+					where: 'Staging',
+					what: 'deploy finished',
+					body: 'A deploy finished.',
+					url: '/p/p1/r/r1/deploy',
+					at: iso(120_000),
+				},
+				{
+					id: 'weekly-2026-12-07',
+					kind: 'accepted-warnings',
+					where: 'Layouts',
+					what: 'weekly accepted-warnings list',
+					body: 'This week’s accepted warnings.',
+					url: '/p/p1/r/r1/layout',
+					at: iso(60_000),
+				},
+			],
+		})),
 	};
 }
 let api = makeApi();
@@ -302,7 +331,7 @@ function draw<T>(
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ConsoleApi, useValue: api },
-			{ provide: Router, useValue: { navigate } },
+			{ provide: Router, useValue: { navigate, navigateByUrl: navigate } },
 			{
 				provide: ActivatedRoute,
 				useValue: { queryParamMap: new BehaviorSubject(map), snapshot: { queryParamMap: map } },
@@ -380,9 +409,9 @@ describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 		input.dispatchEvent(new Event('input'));
 		f.detectChanges();
 		click(f, el(f).querySelector('.xlog span[role="link"]'));
-		expect(el(f).querySelectorAll('.xlog > div').length).toBe(2);
+		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(2));
 		enter(f, el(f).querySelector('.xlog span[role="link"]'));
-		expect(el(f).querySelectorAll('.xlog > div').length).toBe(6);
+		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(6));
 		click(
 			f,
 			[...el(f).querySelectorAll('.xp .xm')].find((s) => s.textContent?.includes('Errors and warnings')),
@@ -424,6 +453,29 @@ describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 		await settle(g, () => expect(el(g).querySelectorAll('.xlog > div').length).toBe(2));
 	});
 
+	it('opens a request’s trace from its id, where this computer keeps one; a server’s shows its lines', async () => {
+		api.traceOfRequest.mockResolvedValue({ id: 'abcdef0123456789' });
+		const f = draw(FleetLogs, false);
+		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(6));
+		expect(el(f).textContent).toContain('click a request id to open its trace');
+		click(f, el(f).querySelector('.xlog span[role="link"]'));
+		await settle(f, () =>
+			expect(went()).toEqual([
+				['/p', 'p1', 'r', 'r1', 'traces'],
+				{ queryParams: { tab: 'waterfall', trace: 'abcdef0123456789' } },
+			]),
+		);
+		// A failed read shows only the request's lines.
+		api.traceOfRequest.mockRejectedValue(new Error('helper down'));
+		click(f, el(f).querySelector('.xlog span[role="link"]'));
+		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(2));
+		const server = draw(FleetLogs, false, {}, {}, 'staging');
+		await settle(server, () => expect(el(server).querySelectorAll('.xlog > div').length).toBe(3));
+		api.traceOfRequest.mockClear();
+		click(server, el(server).querySelector('.xlog span[role="link"]'));
+		expect(api.traceOfRequest).not.toHaveBeenCalled();
+	});
+
 	it('reads a server’s streams through its observer', async () => {
 		const f = draw(FleetLogs, false, {}, {}, 'staging');
 		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(3));
@@ -453,7 +505,7 @@ describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 		expect(line.style.whiteSpace).toBe('normal');
 		const req = line.querySelector('span[role="link"]') as HTMLElement;
 		click(f, req);
-		expect(el(f).querySelectorAll('.xlog > div').length).toBe(2);
+		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(2));
 		enter(f, el(f).querySelector('.xlog span[role="link"]'));
 		enter(f, el(f).querySelector('.xlog > div'));
 		click(f, el(f).querySelector('.xpb > .xbtn'));
@@ -499,7 +551,8 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		await settle(f, () => expect(el(f).querySelectorAll('.xrow.c12 .xcard').length).toBe(4));
 		expect(texts(f, '.xcard .xpill')).toEqual(['OPEN', 'SEEN', 'SEEN', 'CLOSED']);
 		expect(el(f).querySelector('.xp.hot .xh')?.textContent).toContain('A-1 · Start-up disk 88% full');
-		expect(el(f).querySelector('.xh small')?.textContent).toBe('Local · this Mac');
+		// D2.6's heading names the environment the top switch picks.
+		expect(el(f).querySelector('.xh small')?.textContent).toBe('local');
 		const [snooze, ack] = [...el(f).querySelectorAll('.xp.hot .xh .xbtn')] as HTMLElement[];
 		click(f, ack);
 		await settle(f, () => expect(api.acknowledgeAlert).toHaveBeenCalledWith(1));
@@ -558,13 +611,14 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		envs = [];
 		const down = draw(FleetAlerts, false);
 		await settle(down, () => expect(el(down).textContent).toContain('The console API is not answering.'));
-		expect(el(down).querySelector('.xh small')?.textContent).toBe('this Mac');
+		expect(el(down).querySelector('.xh small')?.textContent).toBe('local');
 	});
 
 	it('on the phone: the filters, a card opens its page, Restart for a container, and back', async () => {
 		const f = draw(FleetAlerts, true);
 		await settle(f, () => expect(texts(f, '.xseg span')).toEqual(['Open 1', 'Seen', 'Closed']));
-		expect(texts(f, '.xcard .nm')).toEqual(['Start-up disk 88% full']);
+		// The open alert first; the console's news (P7) follows it.
+		expect(texts(f, '.xcard .nm')[0]).toBe('Start-up disk 88% full');
 		await settle(f, () => expect(el(f).querySelector('.xcard rc-alert-line rc-k-area')).not.toBeNull());
 		click(f, [...el(f).querySelectorAll('.xseg span')][1]);
 		expect(texts(f, '.xcard .nm')).toEqual(['api is exited', 'helper silent']);
@@ -574,7 +628,8 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		expect(went()?.[1]).toEqual({ queryParams: { alert: 4 }, queryParamsHandling: 'merge' });
 		const p8 = draw(FleetAlerts, true, { alert: '2' });
 		await settle(p8, () => expect(el(p8).querySelector('.xlt')?.textContent?.trim()).toBe('api is exited'));
-		expect(texts(p8, '.xpb .xbtn')).toEqual(['Snooze 1 h', 'Seen', '↻ Restart api · device check']);
+		// P8's Restart names this device's own check: the PIN on a device without a passkey.
+		expect(texts(p8, '.xpb .xbtn')).toEqual(['Snooze 1 h', 'Seen', '↻ Restart api · PIN']);
 		click(p8, [...el(p8).querySelectorAll('.xpb .xbtn')][1]);
 		expect(api.acknowledgeAlert).not.toHaveBeenCalled();
 		click(p8, [...el(p8).querySelectorAll('.xpb .xbtn')][2]);
@@ -672,6 +727,80 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		await settle(blank, () => expect(a['agentHistory']).toHaveBeenCalled());
 	});
 
+	it('writes the container’s own life on its alert’s timeline, from this Mac or the server’s agent', async () => {
+		const f = draw(FleetAlerts, false, { alert: '2' });
+		await settle(f, () =>
+			expect(texts(f, '.xev span:last-child')).toContain('container killed · out of memory · back in 3 s'),
+		);
+		expect(api.container).toHaveBeenCalledWith('saha-textile-api');
+		const p8 = draw(FleetAlerts, true, { alert: '2' });
+		await settle(p8, () => expect(texts(p8, '.xev span:last-child')).toContain('killed · back in 3 s'));
+		api.alerts.mockResolvedValue({
+			checkedAt: null,
+			rules: [],
+			firing: [
+				alert({
+					id: 30,
+					rule: 'container-restarting',
+					subject: 'staging/app-1/saha-textile-worker-1',
+					firedAt: iso(300_000),
+				}),
+				alert({ id: 31, rule: 'container-unhealthy', subject: 'staging/app-2/saha-textile-api-1' }),
+			],
+			recent: [],
+		} as never);
+		(api as unknown as Record<string, unknown>)['agentHistory'] = vi.fn(async () => []);
+		api.agents.mockResolvedValue({
+			agents: [
+				{
+					server: 'app-1',
+					frame: {
+						containers: [
+							{ name: 'saha-textile-worker-1', startedAt: iso(120_000), oomKilled: false, restarts: 3 },
+						],
+					},
+				},
+			],
+			everyMs: 30_000,
+		} as never);
+		const server = draw(FleetAlerts, false, { alert: '30' }, {}, 'staging');
+		await settle(server, () => expect(texts(server, '.xev span:last-child')).toContain('container started again'));
+		expect(api.agents).toHaveBeenCalledWith('staging');
+		// A server that sent no frame, or a container its frame does not list: nothing of its life.
+		const none = draw(FleetAlerts, false, { alert: '31' }, {}, 'staging');
+		await settle(none, () => expect(api.agents).toHaveBeenCalledTimes(2));
+		expect(texts(none, '.xev span:last-child').join(' ')).not.toContain('started again');
+		api.agents.mockResolvedValue({
+			agents: [{ server: 'app-1', frame: { containers: [] } }],
+			everyMs: 30_000,
+		} as never);
+		const gone = draw(FleetAlerts, false, { alert: '30' }, {}, 'staging');
+		await settle(gone, () => expect(api.agents).toHaveBeenCalledTimes(3));
+	});
+
+	it('lists the console’s news on the phone’s Open tab (P7), opens one, and says DONE for a closed alert', async () => {
+		const f = draw(FleetAlerts, true);
+		await settle(f, () => expect(texts(f, '.xcard .nm')).toContain('Layouts weekly accepted-warnings list'));
+		// Staging's news is not this environment's (Local): only news about no one environment joins it.
+		expect(texts(f, '.xcard .nm')).not.toContain('Staging deploy finished');
+		expect(texts(f, '.xcard .xpill').at(-1)).toBe('INFO');
+		const at = new Date(now - 60_000).toTimeString().slice(0, 5);
+		expect(texts(f, '.xcard .sub').at(-1)).toBe(`${at} · This week’s accepted warnings`);
+		const news = [...el(f).querySelectorAll('.xcard')].at(-1);
+		click(f, news);
+		expect(navigate).toHaveBeenCalledWith('/p/p1/r/r1/layout');
+		enter(f, news);
+		click(f, [...el(f).querySelectorAll('.xseg span')][2]);
+		expect(texts(f, '.xcard .xpill')).toEqual(['DONE']);
+		const staging = draw(FleetAlerts, true, {}, {}, 'staging');
+		await settle(staging, () => expect(texts(staging, '.xcard .nm')).toContain('Staging deploy finished'));
+		// No alert and no news: it says so.
+		api.alerts.mockResolvedValue({ checkedAt: null, rules: [], firing: [], recent: [] } as never);
+		api.pushInbox.mockResolvedValue({ items: [] } as never);
+		const quiet = draw(FleetAlerts, true);
+		await settle(quiet, () => expect(el(quiet).textContent).toContain('Nothing here.'));
+	});
+
 	it('opens a server’s alert where it is, only on that server’s environment', async () => {
 		api.alerts.mockResolvedValue({
 			checkedAt: null,
@@ -694,10 +823,43 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		await settle(server, () => expect(texts(server, '.xrow.c11 .xbtn')).toEqual(['Open app-1']));
 		click(server, el(server).querySelector('.xrow.c11 .xbtn'));
 		expect(went()).toEqual([['/p', 'p1', 'r', 'r1', 'fleet'], { queryParams: { server: 'app-1' } }]);
+		expect(el(server).querySelector('.xh small')?.textContent).toBe('staging');
+		// A tapped push names no environment (review R3 #2): its alert opens whatever the switch says, and the switch
+		// moves to the alert's own environment, once.
 		const elsewhere = draw(FleetAlerts, false, { alert: '20' }, {}, 'local');
-		await settle(elsewhere, () =>
-			expect(el(elsewhere).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-20'),
+		await settle(elsewhere, () => expect(el(elsewhere).querySelector('.xh small')?.textContent).toBe('staging'));
+		expect(el(elsewhere).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-20');
+		expect(el(elsewhere).querySelectorAll('.xrow.c12 .xcard').length).toBe(2);
+		// The owner's own choice afterwards stands, though the alerts are read again.
+		TestBed.inject(ConsoleState).setEnvironment('local');
+		await TestBed.inject(QueryClient).invalidateQueries({ queryKey: ['local-alerts'] });
+		await settle(elsewhere, () => expect(el(elsewhere).querySelector('.xh small')?.textContent).toBe('local'));
+		expect(el(elsewhere).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-20');
+		// On the phone the tapped alert's page opens too.
+		const p8 = draw(FleetAlerts, true, { alert: '21' }, {}, 'local');
+		await settle(p8, () => expect(el(p8).querySelector('.xlt')?.textContent?.trim()).toBe(alert().title));
+		expect(TestBed.inject(ConsoleState).environment()).toBe('staging');
+		// Alerts about no server show under every environment; the console's own say so.
+		api.alerts.mockResolvedValue({
+			checkedAt: null,
+			rules: [],
+			firing: [
+				alert({ id: 22 }),
+				alert({ id: 24, rule: 'key-expiring', subject: 'GitHub key', title: 'GitHub key expires in 5 days' }),
+			],
+			recent: [alert({ id: 23, rule: 'agent-silent', subject: 'production/app-9' })],
+		} as never);
+		const other = draw(FleetAlerts, false, {}, {}, 'staging');
+		await settle(other, () => expect(el(other).querySelectorAll('.xrow.c12 .xcard').length).toBe(2));
+		expect(texts(other, '.xrow.c12 .xcard .sub')).toEqual([
+			expect.stringContaining('start-up disk · this Mac'),
+			expect.stringContaining('GitHub key · console-wide'),
+		]);
+		// An alert of an environment this repository does not have still opens, the switch left as it is.
+		const foreign = draw(FleetAlerts, false, { alert: '23' }, {}, 'staging');
+		await settle(foreign, () =>
+			expect(el(foreign).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-23'),
 		);
-		expect(texts(elsewhere, '.xrow.c11 .xbtn')).toEqual([]);
+		expect(TestBed.inject(ConsoleState).environment()).toBe('staging');
 	});
 });

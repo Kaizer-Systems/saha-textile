@@ -251,7 +251,13 @@ afterEach(() => {
 describe('Fleet Command on this computer (D2.1, P1)', { timeout: 20_000 }, () => {
 	it('draws its own title row and ranges, the figures, the honeycomb with Restarts, and opens this Mac and a container', async () => {
 		const f = draw(FleetScreen, false);
-		await settle(f, () => expect(el(f).querySelectorAll('.xev').length).toBe(3));
+		// The alerts and run, and Docker's events: each container's last start (D2.1 "Docker and releases").
+		await settle(f, () => expect(el(f).querySelectorAll('.xev').length).toBe(5));
+		expect(texts(f, '.xev span:last-child')).toContain('api restarted · out of memory');
+		expect(texts(f, '.xev span:last-child')).toContain('edge started · image nginx:1.30');
+		expect(el(f).querySelector('.xrow.c2:last-child .xp:last-child .xh small')?.textContent).toBe(
+			'Docker and releases',
+		);
 		expect(el(f).querySelector('.xtitle')?.textContent).toContain('Saha Textile · Local · this Mac');
 		expect(texts(f, '.xrow.c5 .xk .l')).toEqual([
 			'Requests / s',
@@ -420,6 +426,9 @@ describe('Fleet › this Mac (D2.3, P3) and its containers (P4)', { timeout: 20_
 		p4.detectChanges();
 		expect(row.style.gridTemplateColumns).toContain('62px 70px');
 		expect(card.style.borderRadius).toMatch(/^0(px)?$/);
+		// P4's opened row: no line, and its memory with its share in place of its image.
+		expect(card.querySelector('rc-k-area')).toBeNull();
+		expect(card.querySelector('.sub')?.textContent).toMatch(/^\d+ MB · \d+%$/);
 		// The tap that ends a swipe does not open the page; the next tap closes the actions.
 		click(p4, card);
 		expect(navigate).not.toHaveBeenCalled();
@@ -820,7 +829,23 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 			uptimeS: 9,
 		},
 		containers: [
-			box('saha-textile-api-1', {}),
+			// Its busiest processes, read by its agent from the host's /proc (owner msg 53, decision 7).
+			box('saha-textile-api-1', {
+				processes: [
+					{
+						pid: 7,
+						command: 'node',
+						args: 'node dist/main.js',
+						cpu: 12.4,
+						rssKb: 409_600,
+						threads: 11,
+						elapsedS: 60,
+					},
+					// Two started since the last frame: no CPU figure yet (and one no memory figure), listed after it.
+					{ pid: 8, command: 'sh', args: 'sh', cpu: null, rssKb: 2048, threads: 1, elapsedS: 1 },
+					{ pid: 9, command: 'tail', args: 'tail -f x', cpu: null, rssKb: null, threads: 1, elapsedS: 1 },
+				],
+			}),
 			box('saha-textile-edge-1', {
 				image: 'nginx',
 				digest: '',
@@ -850,6 +875,13 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 				points: pair(name === 'mem' ? 230 * MIB : 2 * MIB),
 			})),
 		);
+		// The edge's requests, read by the server's agent (owner msg 53, decision 7).
+		a['agentRequests'] = vi.fn(async () => ({
+			series: [
+				[0, 212, 0.001, 600],
+				[1, 220, 0.002, 720],
+			],
+		}));
 		a['agentContainersHistory'] = vi.fn(async (_e: string, _s: string, names: string[]) =>
 			['saha-textile-api-1', 'saha-textile-edge-1'].flatMap((c) =>
 				names.map((name) => ({
@@ -882,7 +914,15 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		const f = draw(FleetScreen, false, {}, 'staging');
 		await settle(f, () => expect(el(f).querySelector('.xtitle small')?.textContent).toContain('app-1'));
 		await settle(f, () => expect(texts(f, '.xhex text').sort()).toEqual(['api-1', 'edge-1']));
-		expect(texts(f, '.xrow.c5 .xk .d').slice(0, 3)).toEqual(Array(3).fill('read on this Mac only'));
+		// Requests, p95 and errors from the edge's log, read by its agent.
+		await settle(f, () =>
+			expect(texts(f, '.xrow.c5 .xk .d').slice(0, 3)).toEqual([
+				'▲ 20% vs last hour',
+				'▲ 4% vs last hour',
+				'budget 1%',
+			]),
+		);
+		expect(a['agentRequests']).toHaveBeenCalledWith('staging', 60);
 		expect(texts(f, '.xrow.c5 .xk .d')[4]).not.toBe('comes with the server agent');
 		expect(el(f).querySelector('.xcard .sub')?.textContent).toContain('RAM 75% · disk 40% · CPU 20%');
 		expect(said(f)).toContain('its agent · every 2 s');
@@ -890,7 +930,8 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		await settle(f, () => expect(a['agentHistory']).toHaveBeenCalledWith('staging', 'app-1', null, ['cpu'], 60));
 		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');
 		await settle(p, () => expect(el(p).querySelectorAll('.xtbl tbody tr').length).toBe(2));
-		expect(texts(p, '.xtop .xtag')).toEqual(['DigitalOcean', '2 cores · 4.0 GB', '2 of 2 running', 'load 0.40']);
+		// D2.3's tags from the agent: the release its containers run and how long the server has been up.
+		expect(texts(p, '.xtop .xtag')).toEqual(['DigitalOcean', '2 cores · 4.0 GB', 'release 4b1c9e2a', 'up 0 min']);
 		expect(texts(p, '.xh small')).not.toContain('comes with the server agent');
 		expect(a['agentContainersHistory']).toHaveBeenCalledWith(
 			'staging',
@@ -908,7 +949,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		);
 		expect(api.cores).not.toHaveBeenCalled();
 		const p3 = draw(FleetScreen, true, { server: 'mac' }, 'staging');
-		await settle(p3, () => expect(texts(p3, '.xtag')).toEqual(['DigitalOcean', '4.0 GB', '2 running']));
+		await settle(p3, () => expect(texts(p3, '.xtag')).toEqual(['DigitalOcean', '4.0 GB', 'up 0 min']));
 		const p4 = draw(FleetScreen, true, { server: 'mac', list: 'containers' }, 'staging');
 		await settle(p4, () => expect(texts(p4, '.xcard .nm').sort()).toEqual(['api-1', 'edge-1']));
 		expect(el(p4).querySelector('.xback')?.textContent).toContain('app-1');
@@ -924,7 +965,18 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 			expect.stringMatching(/^\d\d:\d\d:\d\d \(/),
 			'768 MB memory',
 		]);
-		expect(said(f)).toContain('Processes: read on this Mac only.');
+		// Its processes come in its agent's frame.
+		expect(texts(f, '.xtbl tbody tr td')).toEqual([
+			'node dist/main.js',
+			'12%',
+			'400 MB',
+			'sh',
+			'—',
+			'2 MB',
+			'tail -f x',
+			'—',
+			'—',
+		]);
 		expect(said(f)).toContain('started again · restart 1');
 		expect(said(f)).toContain('api at 92%');
 		expect(a['agentHistory']).toHaveBeenCalledWith(
@@ -934,11 +986,19 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 			['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'block_write_rate'],
 			60,
 		);
-		expect(said(f)).not.toContain('Restart · device check');
+		// Restart on a server too, through the Deploy workflow (owner, 7 Dec 2026).
+		expect(said(f)).toContain('Restart · device check');
+		// R3 #3: a server named in the address with no reading of its own shows another's: then no Restart.
+		const other = draw(FleetScreen, false, { server: 'app-9', container: 'saha-textile-api-1' }, 'staging');
+		await settle(other, () => expect(texts(other, '.xkv dd')[0]).toBe('ghcr.io/x/api:1'));
+		expect(said(other)).not.toContain('Restart · device check');
 		const edge = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-edge-1' }, 'staging');
 		await settle(edge, () => expect(texts(edge, '.xkv dd')).toEqual(['nginx', '—', '—', 'no memory cap']));
+		// Running, but its agent sent no processes for it (an agent from before they were read).
+		expect(said(edge)).toContain('Processes: comes with the server agent.');
 		const gone = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-gone' }, 'staging');
-		await settle(gone, () => expect(said(gone)).toContain('Processes: read on this Mac only.'));
+		// Not in its agent's frame: nothing runs, so nothing to list.
+		await settle(gone, () => expect(said(gone)).toContain('No processes: it is not running.'));
 		expect(texts(gone, '.xkv dd')).toEqual([]);
 	});
 
@@ -995,7 +1055,9 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		const f = draw(FleetScreen, false, {}, 'staging');
 		await settle(f, () => expect(texts(f, '.xhex text')).toEqual(['api-1', 'worker-1']));
 		expect(el(f).querySelector('.xtitle small')?.textContent).toContain('Staging server');
+		// The edge's request figures and the alerts come once an agent is linked.
 		expect(texts(f, '.xrow.c5 .xk .d')[0]).toBe('comes with the server agent');
+		expect(texts(f, '.xrow.c5 .xk .d')[4]).toBe('comes with the server agent');
 		expect(el(f).querySelector('.xcard .sub')?.textContent).toContain('RAM 87% · disk 45% · CPU 31%');
 		expect(said(f)).toContain('its observer · every 15 s');
 		expect(api.docker).not.toHaveBeenCalled();
@@ -1035,7 +1097,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		expect(said(phone)).not.toContain('all healthy');
 	});
 
-	it('opens a server’s container with its logs through the observer and no restart', async () => {
+	it('opens a server’s container with its logs through the observer, and no restart until its agent reads it', async () => {
 		server();
 		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api-1' }, 'staging');
 		await settle(f, () =>
@@ -1048,6 +1110,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		);
 		await settle(f, () => expect(el(f).querySelector('.xlog')?.textContent).toContain('slow'));
 		expect(el(f).querySelector('.xtitle small')?.textContent).toContain('‹ Staging server');
+		// R3 #3: no server's own reading, no Restart (never a guessed server name).
 		expect(said(f)).not.toContain('Restart · device check');
 		expect(said(f)).toContain('comes with the server agent');
 		expect(api.container).not.toHaveBeenCalled();
@@ -1069,6 +1132,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		const p4 = draw(FleetScreen, true, { server: 'mac', list: 'containers' }, 'staging');
 		await settle(p4, () => expect(texts(p4, '.xcard .nm')).toEqual(['api-1']));
 		expect(el(p4).querySelector('.xback')?.textContent).toContain('Staging server');
+		// R3 #3: an observer-only server has no reading of its own: no swipe Restart.
 		expect(said(p4)).not.toContain('Restart');
 	});
 });

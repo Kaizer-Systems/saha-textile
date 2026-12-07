@@ -20,6 +20,8 @@ import {
 	PART_WORDS,
 	changeRows,
 	checkRows,
+	createLine,
+	createSub,
 	dataPartsOn,
 	draftNote,
 	firewallRows,
@@ -38,6 +40,7 @@ import {
 	stepParts,
 	stepWords,
 	stopsOf,
+	targetOff,
 	type PartChip,
 } from './layout-model';
 import { PhoneTop } from './layout-phone-top';
@@ -552,6 +555,23 @@ interface Check {
 											}
 										</div>
 									}
+									<!-- Layout-server brief P3: a server of the branch's layout with no droplet yet. -->
+									@if (c.create; as cr) {
+										<div
+											class="li"
+											style="grid-template-columns: minmax(0px, 1fr) auto"
+											role="button"
+											tabindex="0"
+											(click)="createServer(c.name)"
+											(keydown.enter)="createServer(c.name)"
+										>
+											<span>
+												<span class="clamp">Create this server</span>
+												<small class="clamp">{{ createSub(cr) }}</small>
+											</span>
+											<span class="m">›</span>
+										</div>
+									}
 								</div>
 							}
 							<button
@@ -643,13 +663,16 @@ interface Check {
 											style="font-size: 13px"
 										>
 											{{
-												c.isNew
-													? 'New: its first part arrives with this release. Its figures start once its agent sends.'
-													: 'Its figures start once its agent sends.'
+												c.create
+													? createLine(c.create)
+													: c.isNew
+														? 'New: its first part arrives with this release. Its figures start once its agent sends.'
+														: 'Its figures start once its agent sends.'
 											}}
 										</div>
 									}
-									@if (c.canMove) {
+									<!-- Layout-server brief L2: Create this server takes Move a part…'s place. -->
+									@if (c.canMove && !c.create) {
 										<div
 											class="row"
 											style="justify-content: flex-end"
@@ -664,6 +687,25 @@ interface Check {
 													rcIc="tabler/arrows-exchange"
 												></i>
 												Move a part…
+											</button>
+										</div>
+									}
+									<!-- Layout-server brief L2: Create droplet opens with this server's chip chosen. -->
+									@if (c.create) {
+										<div
+											class="row"
+											style="justify-content: flex-end"
+										>
+											<button
+												type="button"
+												class="btn"
+												(click)="createServer(c.name)"
+											>
+												<i
+													class="ic s"
+													rcIc="tabler/plus"
+												></i>
+												Create this server
 											</button>
 										</div>
 									}
@@ -1009,6 +1051,8 @@ export class LayoutScreen {
 		const a = this.answer();
 		return a ? layoutStats(a) : [];
 	});
+	protected readonly createLine = createLine;
+	protected readonly createSub = createSub;
 	protected readonly cards = computed(() => {
 		const v = this.data();
 		const a = this.answer();
@@ -1106,8 +1150,15 @@ export class LayoutScreen {
 	protected openLink(url: string): void {
 		window.open(url, '_blank', 'noopener');
 	}
-	protected createServer(): void {
-		void this.router.navigate(['/p', this.p(), 'r', this.r(), 'droplets'], { queryParams: { tab: 'region' } });
+	/**
+	 * Create droplet, with a layout server's chip chosen (layout-server brief LS1 A): the one asked for, or for
+	 * Create a server the first of the layout's servers with no droplet, else the page as it opens.
+	 */
+	protected createServer(server?: string): void {
+		const one = server ?? this.cards().find((c) => c.create)?.name;
+		void this.router.navigate(['/p', this.p(), 'r', this.r(), 'droplets'], {
+			queryParams: { tab: 'region', ...(one ? { layout: `${this.env()}:${one}` } : {}) },
+		});
 	}
 
 	/** The data parts Move… offers on a server. */
@@ -1132,10 +1183,8 @@ export class LayoutScreen {
 				return {
 					name,
 					sub: [free === null ? null : `${free} GB free`, s.region, version].filter(Boolean).join(' · '),
-					off:
-						free !== null && size !== undefined && free < size * 1.5
-							? `no room for 1.5 × ${sizeWords(size)}`
-							: null,
+					// Greyed without room, or running the part on another version (brief #10), with the reason.
+					off: targetOff(facts, part, size, v?.versions[part]),
 				};
 			});
 	};

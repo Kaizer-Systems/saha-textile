@@ -140,6 +140,7 @@ function makeApi(agents: AgentSeen[] | null = THREE) {
 			recent: [],
 		})),
 		requests: vi.fn(async () => ({ series: [] })),
+		agentRequests: vi.fn(async () => ({ series: [] })),
 		docker: vi.fn(async () => null),
 		mac: vi.fn(async () => null),
 		jobs: vi.fn(async () => []),
@@ -252,11 +253,13 @@ describe('Fleet Command on several servers (D2.1, P1)', { timeout: 20_000 }, () 
 	it('on the phone draws a card a server, with its containers and CPU', async () => {
 		const f = draw(FleetScreen, true);
 		await settle(f, () => expect(texts(f, '.xcard .nm')).toEqual(['app-1', 'db-1', 'web-1 SILENT']));
+		// P1: a server in trouble names it ("worker near limit"); the others their containers and CPU.
 		expect(texts(f, '.xcard .sub')).toEqual([
-			'2 containers · CPU 15%',
+			'worker near limit',
 			'2 containers · CPU 15%',
 			'3 containers · CPU 15%',
 		]);
+		expect(el(f).querySelector('.xcard')?.classList.contains('hot')).toBe(true);
 		enter(f, el(f).querySelectorAll('.xcard')[0]);
 		expect(went()?.[1]).toMatchObject({ queryParams: { server: 'app-1' } });
 	});
@@ -416,6 +419,39 @@ describe('Run › Servers › Live map on several servers (D2.2, P2)', { timeout
 		]);
 	});
 
+	it('labels the edge and its lines from the edge’s figures, read by the agents (owner msg 53, decision 7)', async () => {
+		const read = vi.fn(async () => ({
+			source: 'edge',
+			note: null,
+			minutes: 5,
+			readAt: null,
+			routes: [],
+			series: [[now, 180, 0.004, 720]],
+			services: [
+				{
+					service: 'shop-1',
+					count: 30,
+					perMinute: 6,
+					p50: 20,
+					p95: 95,
+					p99: 150,
+					errorRate: 0.02,
+					clientErrorRate: 0,
+					apdex: 1,
+				},
+			],
+		}));
+		(api as unknown as Record<string, unknown>)['agentRequests'] = read;
+		const m = draw(FleetMap, false);
+		await settle(m, () => expect(texts(m, 'svg text')).toContain('12 req/s'));
+		expect(read).toHaveBeenCalledWith('production', 5);
+		const [, latency, errors] = [...el(m).querySelectorAll('.xtop .xseg span')] as HTMLElement[];
+		click(m, latency);
+		await settle(m, () => expect(texts(m, 'svg text')).toEqual(expect.arrayContaining(['p95 180 ms', '95 ms'])));
+		click(m, errors);
+		expect(texts(m, 'svg text')).toEqual(expect.arrayContaining(['0.40% errors', '2.00%']));
+	});
+
 	it('keys one server’s boxes by its name, and opens its containers there', async () => {
 		api = makeApi([THREE[0] as AgentSeen]);
 		const m = draw(FleetMap, false);
@@ -426,5 +462,175 @@ describe('Run › Servers › Live map on several servers (D2.2, P2)', { timeout
 			[...el(m).querySelectorAll('.xbtn')].find((b) => b.textContent?.includes('Open container')),
 		);
 		expect(went()?.[1]).toEqual({ queryParams: { server: 'web-1', container: 'saha-textile-edge' } });
+	});
+});
+
+// Each test draws a whole screen: a busy machine needs more than Vitest's 5 s.
+describe('a linked agent gone silent, the live pill and release flags (P1, D2.1, D2.2)', { timeout: 20_000 }, () => {
+	const since = new Date(now - 600_000).toTimeString().slice(0, 5);
+
+	it('says a silent server’s figures, orb, map and pill are its last reading', async () => {
+		api = makeApi([agent('app-1', frame('app-1', 50, ['api-1']), { silent: true, lastAt: iso(600_000) })]);
+		const f = draw(FleetScreen, false);
+		await settle(f, () => expect(texts(f, '.xtop .xpill')).toEqual(['SILENT']));
+		expect(texts(f, '.xrow.c5 .xk .d')[3]).toBe(`silent since ${since}`);
+		// Its alerts stay: the agent is linked.
+		expect(texts(f, '.xrow.c5 .xk .d')[4]).toBe('worker at 97%');
+		const p = draw(FleetScreen, true);
+		await settle(p, () => expect(el(p).querySelector('.xpill.tr')?.textContent?.trim()).toBe('SILENT'));
+		expect(said(p)).toContain('agent silent');
+		const m = draw(FleetMap, false);
+		await settle(m, () =>
+			expect(said(m)).toContain(`Its agent is silent since ${since}: the map is its last reading.`),
+		);
+		expect(texts(m, '.xtop .xpill')).toEqual(['SILENT']);
+	});
+
+	it('says a silent agent with no frame left, or one not sending yet, without claiming no agent', async () => {
+		api = makeApi([agent('app-1', null, { silent: true, lastAt: iso(600_000) })]);
+		const f = draw(FleetScreen, false);
+		await settle(f, () => expect(texts(f, '.xtop .xpill')).toEqual(['SILENT']));
+		// Linked: its requests are its agent's to send, and none came yet.
+		expect(texts(f, '.xrow.c5 .xk .d')[0]).toBe('no requests read yet');
+		// Its containers are not read either (no observer answers): that is its agent's silence too.
+		expect(texts(f, '.xrow.c5 .xk .d')[3]).toBe(`silent since ${since}`);
+		const p = draw(FleetScreen, true);
+		await settle(p, () => expect(said(p)).toContain('agent silent'));
+		expect(el(p).querySelector('svg text')?.textContent).toBe('—');
+		// An observer that answers reads them live: no silence said there.
+		api.serverState.mockResolvedValue({
+			environment: 'production',
+			machine: { state: 'ok', message: '', cpuPercent: 1, memoryPercent: 2, diskPercent: 3 },
+			shop: { state: 'ok', message: '', queues: [] },
+			containers: { state: 'ok', message: '', items: [] },
+			readAt: iso(0),
+		} as never);
+		const live = draw(FleetScreen, true);
+		await settle(live, () => expect(said(live)).toContain('all healthy'));
+		const m = draw(FleetMap, false);
+		await settle(m, () =>
+			expect(said(m)).toContain(`Its agent is silent since ${since}: who calls whom shows again once it sends.`),
+		);
+		api = makeApi([agent('new', null)]);
+		const w = draw(FleetMap, false);
+		await settle(w, () => expect(said(w)).toContain('Its agent is linked: who calls whom shows once it sends.'));
+		expect(texts(w, '.xtop .xpill')).toEqual(['—']);
+		const wf = draw(FleetScreen, true);
+		await settle(wf, () => expect(el(wf).querySelector('.xpill.tm')?.textContent?.trim()).toBe('—'));
+		// No agent and nothing read: the orb says nothing healthy.
+		api = makeApi([]);
+		api.serverState.mockResolvedValue(undefined as never);
+		const none = draw(FleetScreen, true);
+		await settle(none, () => expect(said(none)).toContain('Link its agent'));
+	});
+
+	it('flags a server’s release on CPU by server, and lists it and its backup among the events', async () => {
+		// A deploy's release folder made 2 s ago (deploy.yml: UTC time, then the commit).
+		const made = new Date(now - 2000);
+		const stamp = made.toISOString().replace(/[-:]/g, '').slice(0, 15).replace('T', '-');
+		const release = `${stamp}-4b1c9e2a`;
+		const flag = `release ${made.toTimeString().slice(0, 5).replace(':', '')}`;
+		const f1 = frame('app-1', 50, ['api-1']);
+		// Its containers started again a day later than it went live (a reboot): the flag stays at the release.
+		f1.containers = f1.containers.map((c) => ({ ...c, release, startedAt: iso(0) }));
+		const withBackup = { ...f1, backup: { lastAt: iso(1000), failedAt: null, reason: null } };
+		api = makeApi([agent('app-1', withBackup as ReturnType<typeof frame>)]);
+		const f = draw(FleetScreen, false);
+		await settle(f, () => expect(el(f).querySelector('.xrow.c2:last-child rc-k-area')?.innerHTML).toContain(flag));
+		expect(texts(f, '.xev span:last-child')).toEqual(
+			expect.arrayContaining([`release ${release} live`, 'backup done', 'api-1 healthy · image api-1:1']),
+		);
+		// A release made outside the chart's range draws no flag, however recently its containers started.
+		const older = '20261202-091200-4b1c9e2a';
+		f1.containers = f1.containers.map((c) => ({ ...c, release: older, startedAt: iso(2000) }));
+		api = makeApi([agent('app-1', f1)]);
+		const old = draw(FleetScreen, false);
+		await settle(old, () => expect(texts(old, '.xev span:last-child')).toContain(`release ${older} live`));
+		expect(el(old).querySelector('.xrow.c2:last-child rc-k-area')?.innerHTML).not.toContain('release ');
+	});
+
+	it('on this computer flags a passed local pipeline, and shows — while Docker cannot be read', async () => {
+		const LOCAL = { name: 'local', label: 'Local', cloudId: null };
+		api = makeApi([]);
+		api.history.mockResolvedValue([{ source: 'mac', name: 'cpu', points: pair(30) }] as never);
+		api.jobs.mockResolvedValue([
+			{ kind: 'pipeline', label: 'Release', status: 'passed', startedAt: iso(9000), finishedAt: iso(2000) },
+			{ kind: 'pipeline', label: 'Release', status: 'failed', startedAt: iso(9000), finishedAt: iso(1000) },
+			{ kind: 'stack', label: 'Stack up', status: 'passed', startedAt: iso(9000), finishedAt: iso(3000) },
+			{ kind: 'pipeline', label: 'Release', status: 'running', startedAt: iso(500), finishedAt: null },
+		] as never);
+		const f = draw(FleetScreen, false, {}, [LOCAL], 'local');
+		const hhmm = new Date(now - 2000).toTimeString().slice(0, 5).replace(':', '');
+		await settle(f, () =>
+			expect(el(f).querySelector('.xrow.c2:last-child rc-k-area')?.innerHTML).toContain(`release ${hhmm}`),
+		);
+		expect(texts(f, '.xtop .xlive')).toEqual(['LIVE · 5 s']);
+		api.docker.mockRejectedValue(new Error('Docker is not answering'));
+		const off = draw(FleetScreen, false, {}, [LOCAL], 'local');
+		await settle(off, () => expect(texts(off, '.xtop .xpill')).toEqual(['—']));
+		const map = draw(FleetMap, false, {}, [LOCAL], 'local');
+		await settle(map, () => expect(texts(map, '.xtop .xpill')).toEqual(['—']));
+	});
+});
+
+describe('Restart on a phone’s Containers list on a server (review R3 #3)', { timeout: 20_000 }, () => {
+	it('offers Restart on the named server’s own reading only, never on another server’s', async () => {
+		api = makeApi([THREE[1] as AgentSeen]);
+		const own = draw(FleetScreen, true, { server: 'app-1', list: 'containers' });
+		await settle(own, () => expect(texts(own, '.xcard .nm')).toEqual(['api-1', 'worker']));
+		expect(texts(own, 'span[role="button"]')).toContain('↻ Restart');
+		// The address names a server with no reading of its own: its rows are another's, so no Restart.
+		const ghost = draw(FleetScreen, true, { server: 'ghost', list: 'containers' });
+		await settle(ghost, () => expect(texts(ghost, '.xcard .nm')).toEqual(['api-1', 'worker']));
+		expect(texts(ghost, 'span[role="button"]').join(' ')).not.toContain('Restart');
+	});
+});
+
+describe('a server container’s processes and its stopped old copy (review R3 #6, #10)', { timeout: 20_000 }, () => {
+	it('says — for a process’s CPU and memory not read yet, and lists the kept copy without trouble', async () => {
+		const f1 = frame('app-1', 50, ['api-1', 'mongo']);
+		f1.containers = f1.containers.map((c) =>
+			c.service === 'mongo'
+				? { ...c, state: 'exited' }
+				: {
+						...c,
+						processes: [
+							{
+								pid: 7,
+								command: 'node',
+								args: 'node dist/main.js',
+								cpu: 91,
+								rssKb: 2048,
+								threads: 9,
+								elapsedS: 65,
+							},
+							{
+								pid: 9,
+								command: 'sh',
+								args: 'sh',
+								cpu: null,
+								rssKb: null,
+								threads: null,
+								elapsedS: null,
+							},
+							{ pid: 11, command: 'tini', args: 'tini', cpu: 5, rssKb: 1024, threads: 1, elapsedS: 65 },
+						],
+					},
+		);
+		api = makeApi([agent('app-1', f1 as ReturnType<typeof frame>)]);
+		const c = draw(FleetScreen, false, { server: 'app-1', container: 'saha-textile-api-1' });
+		await settle(c, () => expect(el(c).querySelectorAll('.xtbl tr').length).toBe(3));
+		// Busiest first; one not read yet last, with — for both figures.
+		expect(texts(c, '.xtbl tr').map((t) => t?.replace(/\s+/g, ' '))).toEqual([
+			'node dist/main.js 91% 2 MB',
+			'tini 5% 1 MB',
+			'sh — —',
+		]);
+		expect(el(c).querySelector('.xtbl tr td.ta')?.textContent?.trim()).toBe('91%');
+		// The old copy a data move keeps stopped is no trouble on the card, and kept stopped in the list.
+		const p1 = draw(FleetScreen, true);
+		await settle(p1, () => expect(texts(p1, '.xcard .sub')).toEqual(['1 container · CPU 15%']));
+		const p = draw(FleetScreen, false, { server: 'app-1' });
+		await settle(p, () => expect(texts(p, '.xtbl tbody tr td:last-child')).toContain('kept stopped (old copy)'));
 	});
 });

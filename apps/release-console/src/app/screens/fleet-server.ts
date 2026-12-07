@@ -11,6 +11,7 @@ import {
 	mapLabel,
 	megabytes,
 	memoryStack,
+	ownLimit,
 	partOf,
 	perSecond,
 	serviceName,
@@ -20,7 +21,17 @@ import {
 	valuesOf,
 } from './fleet-pages';
 import { FleetRestart } from './fleet-restart';
-import { WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
+import {
+	WITH_AGENT,
+	alertsHere,
+	diskLineOf,
+	injectServerSource,
+	keptStopped,
+	releaseOf,
+	releaseTag,
+	upWords,
+} from './fleet-source';
+import { namedHost } from './server-restart';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -50,6 +61,8 @@ export interface FleetRow {
 	mem: string;
 	memPct: number;
 	sub: string;
+	/** Its words while its Logs and Restart show (P4's opened row: "1.4 GB · 91%"). */
+	openSub: string;
 	net: string;
 	restarts: number;
 	beats: Beat[];
@@ -62,13 +75,16 @@ export function fleetRows(
 	lines: Series[],
 	alerts: Alert[],
 	now: number,
+	onServer = false,
 ): FleetRow[] {
 	// A container with no limit of its own can use the whole machine's memory: its share is of that.
 	const machine = docker?.memoryTotal ?? null;
 	return byPart(docker?.containers ?? []).map((c) => {
 		const s = docker?.stats.find((x) => x.name === c.name);
+		const kept = onServer && keptStopped(c);
 		const source = `container:${c.name}`;
-		const memPct = share(s?.memoryBytes, s?.memoryLimitBytes ?? machine);
+		const own = ownLimit(s?.memoryLimitBytes, machine);
+		const memPct = share(s?.memoryBytes, own ?? machine);
 		const readings = (lines.find((l) => l.source === source && l.name === 'cpu')?.points ?? []).map((p) => p[0]);
 		const rx = valuesOf(lines, source, 'net_rx_rate').at(-1);
 		const tx = valuesOf(lines, source, 'net_tx_rate').at(-1);
@@ -83,18 +99,28 @@ export function fleetRows(
 			digest: tag.replace(/^sha256:/, '').slice(0, 4),
 			running: c.state === 'running',
 			hot: memPct >= 85,
-			warn: c.state !== 'running' || c.health === 'unhealthy' || /unhealthy/i.test(c.status),
+			// A server's container stopped on purpose (keptStopped) is no warning.
+			warn: (c.state !== 'running' && !kept) || c.health === 'unhealthy' || /unhealthy/i.test(c.status),
 			cpu: valuesOf(lines, source, 'cpu').slice(-10),
-			mem: s?.memoryLimitBytes
-				? `${megabytes(s.memoryBytes)} / ${megabytes(s.memoryLimitBytes)} MB`
+			mem: own
+				? `${megabytes(s?.memoryBytes)} / ${megabytes(own)} MB`
 				: `${megabytes(s?.memoryBytes)} MB · no limit`,
 			memPct,
 			sub: `${image} · ${megabytes(s?.memoryBytes)} MB`,
+			// Unknown memory, or a share of nothing known, reads — rather than 0%.
+			openSub: s?.memoryBytes == null ? '—' : `${size(s.memoryBytes)} · ${(own ?? machine) ? `${memPct}%` : '—'}`,
 			// No line read for it yet (or a server's, until its agent): no figure rather than a made-up 0.
 			net: rx === undefined || tx === undefined ? '—' : `${perSecond(rx + tx)} MB/s`,
 			restarts: c.restarts ?? 0,
 			beats: alertBeats(alerts, readings, now, (a) => a.subject === c.name, 30, 30 * 60_000),
-			up: c.state === 'running' ? upFor(c.startedAt ?? null, now) : c.state,
+			up:
+				c.state === 'running'
+					? upFor(c.startedAt ?? null, now)
+					: kept
+						? partOf(c.name) === 'data'
+							? 'kept stopped (old copy)'
+							: 'kept stopped'
+						: c.state,
 		};
 	});
 }
@@ -182,7 +208,7 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 						@if (memoryGb(); as gb) {
 							<span class="xtag c">{{ gb }} GB</span>
 						}
-						<span class="xtag">{{ running() }} running</span>
+						<span class="xtag">{{ up() ?? running() + ' running' }}</span>
 					</div>
 					<div [class]="hot() ? 'xp hot' : 'xp'">
 						<div class="xh">
@@ -264,9 +290,17 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 						@if (docker.data()?.version; as v) {
 							<span class="xtag c">Docker {{ v }}</span>
 						}
-						<span class="xtag">{{ runningWords() }}</span>
-						@if (load(); as l) {
-							<span class="xtag">load {{ l }}</span>
+						@if (release(); as r) {
+							<span class="xtag">release {{ r }}</span>
+						}
+						<!-- D2.3 ends with how long the server has been up; this Mac, whose uptime is not read, its counts. -->
+						@if (up(); as u) {
+							<span class="xtag">{{ u }}</span>
+						} @else {
+							<span class="xtag">{{ runningWords() }}</span>
+							@if (load(); as l) {
+								<span class="xtag">load {{ l }}</span>
+							}
 						}
 					</span>
 				</div>
@@ -489,6 +523,17 @@ export class FleetServer {
 		const one = this.onServer() === null ? this.mac.data()?.load?.one : this.agent()?.host.load1;
 		return typeof one === 'number' ? one.toFixed(2) : null;
 	});
+	/** D2.3's "release 0912": the last part of the release its containers run from (servers only). */
+	protected readonly release = computed(() => {
+		const f = this.agent();
+		const release = f ? releaseOf(f) : null;
+		return release ? releaseTag(release) : null;
+	});
+	/** D2.3's and P3's "up 12 d", from the server's agent. */
+	protected readonly up = computed(() => {
+		const f = this.agent();
+		return f ? upWords(f) : null;
+	});
 	protected readonly running = computed(
 		() => (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length,
 	);
@@ -516,6 +561,7 @@ export class FleetServer {
 	protected readonly disk = computed(() => {
 		if (this.onServer() === null) return diskParts(this.mac.data(), this.diskRead.data());
 		const used = this.card().disk;
+		const f = this.agent();
 		return {
 			parts: [
 				{ label: 'Used', pct: used, tone: 'c' },
@@ -523,14 +569,20 @@ export class FleetServer {
 			],
 			centre: `${used}%`,
 			under: 'of its disk',
-			line: `${used}% of its disk used`,
+			line: (f && diskLineOf(f)) ?? `${used}% of its disk used`,
 			used,
 		};
 	});
 	private readonly alertList = this.reads.alerts;
 	protected readonly rows = computed(() => {
 		const lines = this.lines.data() ?? [];
-		return fleetRows(this.docker.data(), lines, this.alertList(), newest(lines, this.docker.data()));
+		return fleetRows(
+			this.docker.data(),
+			lines,
+			this.alertList(),
+			newest(lines, this.docker.data()),
+			!!this.onServer(),
+		);
 	});
 	protected readonly warnings = computed(() => this.rows().filter((r) => r.warn || r.hot).length);
 	protected readonly listWords = computed(() => {
@@ -607,15 +659,18 @@ export class FleetServer {
 							<span [class]="r.warn || r.hot ? 'xdot a' : 'xdot'"></span>
 							<div>
 								<div [class]="r.hot ? 'nm ta' : 'nm'">{{ r.label }}</div>
-								<div class="sub">{{ r.sub }}</div>
+								<div class="sub">{{ open() === r.name ? r.openSub : r.sub }}</div>
 							</div>
-							<rc-k-area
-								style="width: 56px"
-								[series]="[{ colour: colour(r.hot ? 'a' : 'c'), values: r.cpu }]"
-								[height]="24"
-								[max]="top(r.cpu)"
-								[bare]="true"
-							/>
+							<!-- P4: the opened row gives its line's room to its name, beside Logs and Restart. -->
+							@if (open() !== r.name) {
+								<rc-k-area
+									style="width: 56px"
+									[series]="[{ colour: colour(r.hot ? 'a' : 'c'), values: r.cpu }]"
+									[height]="24"
+									[max]="top(r.cpu)"
+									[bare]="true"
+								/>
+							}
 						</div>
 						<span
 							role="button"
@@ -628,7 +683,8 @@ export class FleetServer {
 							<br />
 							Logs
 						</span>
-						@if (reads.server() === null) {
+						<!-- On a server too (owner, 7 Dec 2026): through the Deploy workflow's restart. -->
+						@if (canRestart()) {
 							<span
 								role="button"
 								style="display: grid; place-items: center; background: linear-gradient(135deg, #6b4208, #8a2f3d); color: #ffd9a0; font: 600 10px var(--f-mono); text-align: center; cursor: pointer; white-space: nowrap; overflow: hidden"
@@ -654,6 +710,8 @@ export class FleetServer {
 		@if (restarting(); as name) {
 			<rc-fleet-restart
 				[name]="name"
+				[server]="reads.machine()"
+				[host]="host()"
 				(closed)="restarting.set(null)"
 			/>
 		}
@@ -671,6 +729,12 @@ export class FleetContainers {
 	protected readonly open = signal<string | null>(null);
 	protected readonly restarting = signal<string | null>(null);
 	protected readonly reads = injectServerReads(this.api, () => this.server());
+	/** Where a restart goes on a server (restartHost); none on this Mac. */
+	protected readonly host = computed(() =>
+		namedHost(this.reads.server(), this.server(), this.reads.agent()?.server ?? null),
+	);
+	/** This Mac's containers, or a server's once its own reading is there (review R3 #3). */
+	protected readonly canRestart = computed(() => this.reads.server() === null || this.host() !== null);
 	private startX: number | null = null;
 	private swiped = false;
 

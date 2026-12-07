@@ -38,9 +38,9 @@ describe('icons', () => {
 			...Object.values(PROJECT_PAGE_ICONS),
 			...Object.values(SETTINGS_TAB_ICONS),
 			...Object.values(GROUP_ICONS),
-			...Object.values(VENDOR_LOGOS).flatMap((l) => (l.icon ? [l.icon] : [])),
+			...Object.values(VENDOR_LOGOS).map((l) => l.icon),
 		];
-		for (const name of all) expect(name).toMatch(/^(tabler|logos|simple-icons)\/[a-z0-9-]+$/);
+		for (const name of all) expect(name).toMatch(/^(tabler|logos|simple-icons|selfhst)\/[a-z0-9-]+$/);
 		expect(Object.keys(VENDOR_LOGOS).sort()).toEqual(Object.keys(VENDOR_NAMES).sort());
 	});
 

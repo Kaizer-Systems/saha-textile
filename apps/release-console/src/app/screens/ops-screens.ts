@@ -67,7 +67,16 @@ export class JobsScreen {
 	private readonly cards = computed<KitBlock[]>(() => {
 		const a = this.view.data();
 		if (!a) return [];
-		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		// A failed read keeps the Queues card (view 103): its words, then Check again, on the phone too.
+		if (a.state !== 'ok')
+			return [
+				{
+					k: 'card',
+					title: `Queues · ${this.read()}`,
+					icon: 'tabler/stack-2',
+					items: [{ k: 'note', t: a.message }],
+				},
+			];
 		return [
 			{
 				k: 'card',

@@ -1,11 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-/** One cell of the honeycomb: its short name, its colour value (0 to 100) and what hovering it says. */
+/**
+ * One cell of the honeycomb: its short name, its colour value (0 to 100, or null when nothing measured it) and what
+ * hovering it says.
+ */
 export interface HexCell {
 	label: string;
-	value: number;
+	value: number | null;
 	title: string;
 }
+/** A cell nothing measured: the kit's colour for "no reading" (as an empty heartbeat), never the idle end of the scale. */
+const NOT_READ = 'rgba(134, 167, 187, 0.25)';
 export interface HexGroup {
 	name: string;
 	cells: HexCell[];
@@ -113,16 +118,17 @@ export class KitHex {
 							return `${f(cx + s * 0.95 * Math.cos(a))},${f(cy + s * 0.95 * Math.sin(a))}`;
 						})
 						.join(' ');
-					const colour = hexColour(c.value);
+					const v = c.value;
+					const colour = v === null ? NOT_READ : hexColour(v);
 					return {
 						title: c.title,
 						label: c.label,
 						points,
 						colour,
-						glow: `drop-shadow(0 0 ${c.value > 78 ? 9 : 3}px ${colour})`,
+						glow: v === null ? 'none' : `drop-shadow(0 0 ${v > 78 ? 9 : 3}px ${colour})`,
 						x: f(cx),
 						y: f(cy + 3),
-						ink: c.value < 30 ? '#e2f6ff' : '#021019',
+						ink: v === null || v < 30 ? '#e2f6ff' : '#021019',
 					};
 				}),
 			};

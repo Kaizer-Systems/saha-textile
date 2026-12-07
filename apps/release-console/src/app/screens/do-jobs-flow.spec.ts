@@ -22,6 +22,7 @@ interface Screen {
 	tagOf(j: DropletJob): string | null;
 	askTag(j: DropletJob): boolean;
 	ownServer(j: DropletJob): boolean;
+	noDeploy(j: DropletJob): boolean;
 	dismiss(j: DropletJob): void;
 	destroy(d: Droplet): Promise<void>;
 	fix(environment: string, kind: 'finish' | 'renew'): Promise<void>;
@@ -137,6 +138,12 @@ describe('the droplet jobs screen', () => {
 		expect(c.askTag(job({ environment: 'tools' }))).toBe(false);
 		expect(c.ownServer(job({ environment: 'tools' }))).toBe(true);
 		expect(c.ownServer(job())).toBe(false);
+		// No First deploy or Finish setup for the console's own server or a layout's server (layout-server brief
+		// LS3 A); a layout's server still belongs to its environment, so its tag is asked.
+		expect(c.noDeploy(job({ environment: 'tools' }))).toBe(true);
+		expect(c.noDeploy(job({ environment: 'production', layoutServer: 'db-2' }))).toBe(true);
+		expect(c.noDeploy(job())).toBe(false);
+		expect(c.askTag(job({ environment: 'production', layoutServer: 'db-2' }))).toBe(true);
 		expect(c.askTag(job({ state: 'running' }))).toBe(false);
 		expect(c.askTag(job({ dropletId: 8 }))).toBe(false);
 		c.dismiss(job());

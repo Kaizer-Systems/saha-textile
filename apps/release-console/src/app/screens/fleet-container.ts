@@ -3,13 +3,16 @@ import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { type ListedProcess, processesOfAgent } from './agent-figures';
 import { type FleetEvent, alertBeats, fleetEvents, thin } from './fleet-figures';
-import { clockSeconds, megabytes, perSecond, serviceName, share, size, upFor, valuesOf } from './fleet-pages';
-import { FleetRestart } from './fleet-restart';
-import { MAC_ONLY, WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
+import { clockSeconds, megabytes, ownLimit, perSecond, serviceName, share, size, upFor, valuesOf } from './fleet-pages';
+import { FleetRestart, checkWord } from './fleet-restart';
+import { WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
 import { lineLevel, readLogLine } from './local-screens';
+import { namedHost } from './server-restart';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ThisDevice } from '../devices/this-device';
 import { KitArea } from '../kit/area';
 import { type Beat, KitBeats } from '../kit/beats';
 import { KIT_COLOURS } from '../kit/ring';
@@ -63,7 +66,8 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 					>
 						Logs
 					</span>
-					@if (!onServer()) {
+					<!-- On a server too (owner, 7 Dec 2026), once its own reading is there: through the Deploy workflow. -->
+					@if (canRestart()) {
 						<span
 							class="xbtn w"
 							role="button"
@@ -71,7 +75,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 							(click)="restarting.set(true)"
 							(keydown.enter)="restarting.set(true)"
 						>
-							↻ Restart · device check
+							↻ Restart · {{ checkWord() }}
 						</span>
 					}
 				</div>
@@ -230,7 +234,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 					>
 						Traces
 					</span>
-					@if (!onServer()) {
+					@if (canRestart()) {
 						<span
 							class="xbtn w"
 							role="button"
@@ -319,9 +323,9 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 											<td class="xm">{{ p.what }}</td>
 											<td
 												style="white-space: nowrap"
-												[class]="'xm ' + (p.cpu >= 80 ? 'ta' : 'tc')"
+												[class]="'xm ' + (p.hot ? 'ta' : 'tc')"
 											>
-												{{ p.cpu }}%
+												{{ p.cpu }}
 											</td>
 											<td
 												class="xm"
@@ -399,6 +403,8 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 		@if (restarting()) {
 			<rc-fleet-restart
 				[name]="name()"
+				[server]="machine()"
+				[host]="host()"
 				(closed)="restarting.set(false)"
 			/>
 		}
@@ -415,11 +421,20 @@ export class FleetContainer {
 	/** Back to this Mac (the phone: to its Containers list). */
 	readonly back = output();
 	protected readonly restarting = signal(false);
+	private readonly device = inject(ThisDevice);
+	/** The tablet's Restart names this device's own check (D3b "↻ Restart · Face ID"). */
+	protected readonly checkWord = computed(() => checkWord(this.device));
 
 	/** The environment runs on a server: its container from its agent (else through its observer). */
 	private readonly source = injectServerSource(() => this.server());
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
+	/** Where a restart goes on a server: the server the address names, once its own reading is there (review R3 #3). */
+	protected readonly host = computed(() =>
+		namedHost(this.onServer(), this.server(), this.source.agent()?.server ?? null),
+	);
+	/** This Mac's containers, or a server's once its host is known: never another server's, never a guessed name. */
+	protected readonly canRestart = computed(() => this.onServer() === null || this.host() !== null);
 	private readonly remote = this.source.read;
 	/** This container in the server's agent's latest frame, with the machine's memory beside it. */
 	private readonly box = computed(() => {
@@ -484,17 +499,27 @@ export class FleetContainer {
 	}));
 	/** Back to the machine it runs on: this Mac, or the environment's server. */
 	protected readonly machine = this.source.machine;
-	/** Where the processes would be: the agent does not read them, so a server's page says where they are read. */
-	protected readonly agentNote = computed(() =>
-		this.local() ? '' : this.source.agent() ? `Processes: ${MAC_ONLY}.` : WITH_AGENT,
-	);
+	/**
+	 * Why a server's container lists no processes: no agent is linked, or its agent sends none for it while it runs (an
+	 * agent from before processes were read, owner msg 53 decision 7). A stopped container says it is not running.
+	 */
+	protected readonly agentNote = computed(() => {
+		if (this.local()) return '';
+		if (!this.source.agent()) return WITH_AGENT;
+		return this.row()?.state === 'running' ? `Processes: ${WITH_AGENT}.` : '';
+	});
 
 	protected readonly short = computed(() => serviceName(this.name()));
 	private readonly row = computed(() => this.docker.data()?.containers.find((c) => c.name === this.name()));
 	private readonly stat = computed(() => this.docker.data()?.stats.find((s) => s.name === this.name()));
-	private readonly limitBytes = computed(
-		() => this.viewData()?.facts.memoryLimit ?? this.stat()?.memoryLimitBytes ?? null,
-	);
+	/**
+	 * Its own memory limit: on this Mac the one Docker's inspect reads (none is null), else its figures' limit unless it
+	 * is the whole machine's memory, which Docker gives a container with no limit.
+	 */
+	private readonly limitBytes = computed(() => {
+		const facts = this.viewData()?.facts;
+		return facts ? facts.memoryLimit : ownLimit(this.stat()?.memoryLimitBytes, this.docker.data()?.memoryTotal);
+	});
 	/**
 	 * What its memory is a share of: its own limit, else the whole machine's memory (a container with no limit can
 	 * use all of it), else nothing known.
@@ -554,16 +579,24 @@ export class FleetContainer {
 	protected readonly diskWrite = computed(() => perSecond(this.last('block_write_rate')));
 	protected readonly diskRead = computed(() => perSecond(this.last('block_read_rate')));
 
+	/** Its processes: this Mac's helper lists them, a server's agent sends them in its frame (msg 53, decision 7). */
+	private readonly listed = computed<ListedProcess[]>(() =>
+		this.local()
+			? (this.viewData()?.processes ?? [])
+			: processesOfAgent(this.source.agent()?.containers.find((c) => c.name === this.name())?.processes),
+	);
 	/** The five busiest processes inside, as D2.4's table lists them. */
 	protected readonly processes = computed(() =>
-		[...(this.viewData()?.processes ?? [])]
-			.sort((a, b) => b.cpu - a.cpu)
+		[...this.listed()]
+			.sort((a, b) => (b.cpu ?? -1) - (a.cpu ?? -1))
 			.slice(0, 5)
 			.map((p) => ({
 				pid: p.pid,
 				what: short(p.args || p.command, 30),
-				cpu: Math.round(p.cpu),
-				mem: size(p.rssKb * 1024),
+				// A figure not read yet reads —, never 0.
+				cpu: p.cpu === null ? '—' : `${Math.round(p.cpu)}%`,
+				hot: (p.cpu ?? 0) >= 80,
+				mem: p.rssKb === null ? '—' : size(p.rssKb * 1024),
 			})),
 	);
 	private readonly readings = computed(() =>
@@ -603,18 +636,13 @@ export class FleetContainer {
 		// On a server its agent sends the image, digest, release, start and memory limit (not mounts, ports or settings).
 		if (!f && b) {
 			const id = b.digest.replace(/^sha256:/, '');
-			const total = b.hostMemory;
+			const own = ownLimit(b.memLimit, b.hostMemory);
 			return [
 				['image', b.image],
 				['digest', id ? `sha256:${id.slice(0, 8)}…${id.slice(-2)}` : '—'],
 				...(b.release ? [['release', b.release] as [string, string]] : []),
 				['started', b.startedAt ? `${clockSeconds(b.startedAt)} (${upFor(b.startedAt, Date.now())})` : '—'],
-				[
-					'limits',
-					b.memLimit && (total === null || b.memLimit < total)
-						? `${megabytes(b.memLimit)} MB memory`
-						: 'no memory cap',
-				],
+				['limits', own ? `${megabytes(own)} MB memory` : 'no memory cap'],
 			];
 		}
 		if (!f) return [];

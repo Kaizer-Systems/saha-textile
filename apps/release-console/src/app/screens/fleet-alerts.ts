@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -8,12 +8,14 @@ import { map } from 'rxjs';
 
 import { RULE_TROUBLE, rulesBlock } from './alerts-screen';
 import { thin } from './fleet-figures';
-import { serviceName, upFor } from './fleet-pages';
-import { FleetRestart } from './fleet-restart';
+import { ownLimit, serviceName, upFor } from './fleet-pages';
+import { FleetRestart, checkWord } from './fleet-restart';
+import { type Restartable, restartHost } from './server-restart';
 import { TROUBLE_STEPS } from './trouble';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { ThisDevice } from '../devices/this-device';
 import { type AreaLimit, type AreaMark, KitArea } from '../kit/area';
 import { KitBlocks } from '../kit/blocks';
 import { KIT_COLOURS } from '../kit/ring';
@@ -36,9 +38,23 @@ export function alertState(a: Alert, now: number): AlertState {
  * name a container, a key or the Mac itself.
  */
 export function alertPlace(a: Alert): { environment: string; server: string; container: string | null } | null {
-	const [environment, server, container] = a.subject.split('/');
+	// Read as words: every alert of the open environment passes through here (the list follows the top switch).
+	const [environment, server, container] = String(a.subject).split('/');
 	return server ? { environment: environment as string, server, container: container ?? null } : null;
 }
+
+/**
+ * Whether an alert shows under an environment (D2.6: the list follows the top switch): a server's alert under the
+ * environment it names; an alert about no server (a key expiring, the Mac helper silent, a local run, this Mac's
+ * own stack) under every environment, since it is about the console itself (review R3 #2).
+ */
+export function alertIn(a: Alert, environment: string): boolean {
+	const at = alertPlace(a);
+	return at ? at.environment === environment : true;
+}
+
+/** The rules about the console itself, wherever it runs: their cards say so ("console-wide"). */
+const CONSOLE_RULES = new Set<string>(['key-expiring', 'helper-down', 'run-failed']);
 
 /** An alert's card in D2.6's list: its stripe, its words, its state's pill. */
 export function alertCard(
@@ -48,10 +64,18 @@ export function alertCard(
 	const state = alertState(a, now);
 	const tone = a.level === 'red' ? 'r' : 'a';
 	const at = alertPlace(a);
-	const subject = at ? (at.container ?? at.server) : a.subject;
+	// Read as words, as alertPlace does: every alert about no server is drawn under every environment now.
+	const subject = at ? (at.container ?? at.server) : String(a.subject);
 	const what = subject.startsWith('saha-textile-') ? serviceName(subject) : subject;
-	// A server's alert names its server (its environment for the server itself); this computer's, this Mac.
-	const where = at ? (at.container ? at.server : at.environment) : 'this Mac';
+	// A server's alert names its server (its environment for the server itself); one about the console itself says it
+	// is console-wide; this computer's stack, this Mac.
+	const where = at
+		? at.container
+			? at.server
+			: at.environment
+		: CONSOLE_RULES.has(a.rule)
+			? 'console-wide'
+			: 'this Mac';
 	return {
 		state,
 		stripe: state === 'open' ? tone : state === 'seen' ? 'g' : 'm',
@@ -112,12 +136,78 @@ export function alertMarks(a: Alert, times: number[]): AreaMark[] {
 }
 
 /** An alert's timeline (D2.6): raised, acknowledged, snoozed until, ended. Newest last. */
-export function alertTimeline(a: Alert): { at: string; tone: string; text: string }[] {
-	const out = [{ at: a.firedAt, tone: a.level === 'red' ? 'r' : 'a', text: `raised · ${a.detail || a.title}` }];
-	if (a.acknowledgedAt) out.push({ at: a.acknowledgedAt, tone: 'v', text: 'acknowledged in the console' });
+export function alertTimeline(a: Alert, phone = false): { at: string; tone: string; text: string }[] {
+	// Which devices were told (D2.6 "pushed to iPhone, MacBook, Windows PC"; P8 "raised · 3 devices told").
+	const told = (a.deliveries ?? []).filter((d) => d.sentAt !== null);
+	const first = told.map((d) => d.sentAt as string).sort()[0];
+	const count = `${told.length} device${told.length === 1 ? '' : 's'} told`;
+	const raised = phone && first ? count : a.detail || a.title;
+	const out = [{ at: a.firedAt, tone: a.level === 'red' ? 'r' : 'a', text: `raised · ${raised}` }];
+	if (!phone && first) out.push({ at: first, tone: 'c', text: `pushed to ${told.map((d) => d.device).join(', ')}` });
+	// Where it was acknowledged and how (D2.6 "acknowledged on iPhone · Face ID"), when the console knows.
+	const on = (a.deliveries ?? []).find((d) => d.acknowledgedAt !== null);
+	const where = on
+		? `acknowledged on ${on.device}${on.method ? ` · ${on.method}` : ''}`
+		: 'acknowledged in the console';
+	if (a.acknowledgedAt) out.push({ at: a.acknowledgedAt, tone: 'v', text: where });
 	if (a.snoozedUntil) out.push({ at: a.snoozedUntil, tone: 'c', text: 'snoozed until this time' });
 	if (a.resolvedAt) out.push({ at: a.resolvedAt, tone: 'g', text: 'ended' });
 	return out.sort((x, y) => x.at.localeCompare(y.at));
+}
+
+/** A container's life as Docker tells it: when it last started and stopped, whether out of memory, how often again. */
+export interface ContainerLife {
+	started: string | null;
+	finished: string | null;
+	oomKilled: boolean;
+	restarts: number;
+}
+
+/** The container an alert is about: a server's container alert names it; this computer's, when it is a container. */
+export function alertContainer(a: Alert): string | null {
+	const at = alertPlace(a);
+	if (at) return at.container;
+	const name = String(a.subject);
+	return a.rule === 'container-down' && name.startsWith('saha-textile-') ? name : null;
+}
+
+/** "3 s", "2 min": how long a container was down. */
+const downFor = (ms: number) =>
+	ms < 120_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
+
+/**
+ * The container's own life on its alert's timeline (D2.6 "container killed · out of memory · back in 3 s", P8 "killed
+ * · back in 3 s"), from a minute before the alert was raised until it ended: its stop, and how soon it was back; or,
+ * where Docker gives only its start (a server's agent), that it started again.
+ */
+export function lifeLines(
+	a: Alert,
+	life: ContainerLife | null | undefined,
+	now: number,
+	phone: boolean,
+): { at: string; tone: string; text: string }[] {
+	if (!life) return [];
+	const from = Date.parse(a.firedAt) - 60_000;
+	const to = a.resolvedAt ? Date.parse(a.resolvedAt) : now;
+	const inside = (iso: string | null): iso is string => !!iso && Date.parse(iso) >= from && Date.parse(iso) <= to;
+	const head = phone ? '' : 'container ';
+	if (inside(life.finished)) {
+		const what = life.oomKilled ? (phone ? 'killed' : 'killed · out of memory') : 'stopped';
+		const back =
+			life.started && life.started > life.finished
+				? ` · back in ${downFor(Date.parse(life.started) - Date.parse(life.finished))}`
+				: '';
+		return [{ at: life.finished, tone: life.oomKilled ? 'r' : 'a', text: `${head}${what}${back}` }];
+	}
+	if (life.finished === null && life.restarts && inside(life.started))
+		return [
+			{
+				at: life.started,
+				tone: life.oomKilled ? 'r' : 'a',
+				text: `${head}started again${life.oomKilled && !phone ? ' · out of memory' : ''}`,
+			},
+		];
+	return [];
 }
 
 /**
@@ -165,7 +255,10 @@ export class AlertLine {
 				return (used?.points ?? []).map(([t, v]) => [t, whole ? (v / whole) * 100 : 0]);
 			}
 			const [line] = await this.api.history(`container:${a.subject}`, ['mem'], this.minutes());
-			const limit = (await this.api.docker()).stats.find((s) => s.name === a.subject)?.memoryLimitBytes ?? 0;
+			// Its own limit, else the machine's memory (a container with no limit can use all of it).
+			const d = await this.api.docker();
+			const own = ownLimit(d.stats.find((s) => s.name === a.subject)?.memoryLimitBytes, d.memoryTotal);
+			const limit = own ?? d.memoryTotal ?? 0;
 			return (line?.points ?? []).map(([t, v]) => [t, limit ? (v / limit) * 100 : 0]);
 		},
 		refetchInterval: EVERY_MS * 6,
@@ -278,16 +371,16 @@ export class AlertLine {
 									{{ a.acknowledgedAt ? 'Seen' : 'Acknowledge' }}
 								</span>
 							</div>
-							@if (restartable(a); as name) {
+							@if (restartable(a); as r) {
 								<span
 									class="xbtn w"
 									role="button"
 									tabindex="0"
 									style="justify-content: center; cursor: pointer"
-									(click)="restarting.set(name)"
-									(keydown.enter)="restarting.set(name)"
+									(click)="restarting.set(r)"
+									(keydown.enter)="restarting.set(r)"
 								>
-									↻ Restart {{ short(name) }} · device check
+									↻ Restart {{ short(r.name) }} · {{ checkWord() }}
 								</span>
 							}
 						}
@@ -319,7 +412,26 @@ export class AlertLine {
 						</div>
 						@for (a of filtered(); track a.id) {
 							<ng-container *ngTemplateOutlet="card; context: { $implicit: a, phone: true }" />
-						} @empty {
+						}
+						<!-- P7: the console's news beside the open alerts, each an INFO row. -->
+						@for (n of shownNews(); track n.id) {
+							<div
+								class="xcard"
+								role="link"
+								tabindex="0"
+								style="grid-template-columns: 4px minmax(0, 1fr) auto; cursor: pointer"
+								(click)="openNews(n.url)"
+								(keydown.enter)="openNews(n.url)"
+							>
+								<span style="align-self: stretch; border-radius: 2px; background: var(--c)"></span>
+								<div>
+									<div class="nm">{{ n.title }}</div>
+									<div class="sub">{{ n.sub }}</div>
+								</div>
+								<span class="xpill tc">INFO</span>
+							</div>
+						}
+						@if (!filtered().length && !shownNews().length) {
 							<span class="xm tm">{{ emptyWords() }}</span>
 						}
 					}
@@ -471,12 +583,14 @@ export class AlertLine {
 						</div>
 					}
 				</div>
-				<span [class]="'xpill ' + c.pill">{{ c.state === 'seen' ? 'SEEN' : c.state.toUpperCase() }}</span>
+				<span [class]="'xpill ' + c.pill">{{ pillWord(c.state, phone) }}</span>
 			</div>
 		</ng-template>
-		@if (restarting(); as name) {
+		@if (restarting(); as r) {
 			<rc-fleet-restart
-				[name]="name"
+				[name]="r.name"
+				[server]="r.server"
+				[host]="r.host"
 				(closed)="restarting.set(null)"
 			/>
 		}
@@ -493,7 +607,10 @@ export class FleetAlerts {
 	protected readonly rules = rulesBlock;
 	protected readonly short = serviceName;
 	protected readonly filter = signal<'open' | 'seen' | 'closed'>('open');
-	protected readonly restarting = signal<string | null>(null);
+	protected readonly restarting = signal<Restartable | null>(null);
+	private readonly device = inject(ThisDevice);
+	/** P8's Restart names this device's own check ("↻ Restart worker · Face ID"). */
+	protected readonly checkWord = computed(() => checkWord(this.device));
 	private readonly params = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('alert'))), {
 		initialValue: null,
 	});
@@ -503,13 +620,29 @@ export class FleetAlerts {
 		refetchInterval: EVERY_MS,
 	}));
 	private readonly now = computed(() => Date.parse(this.view.data()?.checkedAt ?? '') || Date.now());
-	/** Open first, then seen, then the week's ended ones (newest first). */
+	/** The environment the top switch picks. */
+	private readonly here = computed(() => ({ name: this.env.environment() }));
+	/** Every alert read: firing, then the week's ended ones. */
+	private readonly all = computed(() => {
+		const v = this.view.data();
+		return v ? [...v.firing, ...v.recent] : [];
+	});
+	/** The alert the address names (a push's link names no environment), found whatever the top switch says. */
+	private readonly wanted = computed(() => {
+		const want = Number(this.params());
+		return this.all().find((a) => a.id === want) ?? null;
+	});
+	/** The alert whose environment the switch was last moved to: once per alert, so a later choice of the owner stands. */
+	private followed: number | null = null;
+	/** The environment's alerts, open first, then seen, then the week's ended ones (newest first). */
 	protected readonly list = computed(() => {
 		const v = this.view.data();
 		if (!v) return [];
 		const now = this.now();
+		const here = this.here();
+		const mine = (a: Alert) => alertIn(a, here.name);
 		const rank = (a: Alert) => ['open', 'seen', 'closed'].indexOf(alertState(a, now));
-		return [...v.firing, ...v.recent.slice(0, 8)].sort((a, b) => rank(a) - rank(b));
+		return [...v.firing.filter(mine), ...v.recent.filter(mine).slice(0, 8)].sort((a, b) => rank(a) - rank(b));
 	});
 	protected readonly filters = computed(() => {
 		const now = this.now();
@@ -523,29 +656,105 @@ export class FleetAlerts {
 	protected readonly filtered = computed(() =>
 		this.list().filter((a) => alertState(a, this.now()) === this.filter()),
 	);
-	/** The alert whose page shows: the address's (`?alert=`), else on a desktop the first in the list. */
+	/**
+	 * The alert whose page shows: the address's (`?alert=`, a tapped push's), whatever the top switch says, else on a
+	 * desktop the first in the list.
+	 */
 	protected readonly chosen = computed(() => {
-		const want = Number(this.params());
-		const hit = this.list().find((a) => a.id === want);
+		const hit = this.wanted();
 		if (hit) return hit;
 		return this.vp.phone() ? null : (this.list()[0] ?? null);
 	});
-	protected readonly where = computed(() => {
-		const env = this.ctx.environments().find((e) => e.cloudId === null);
-		return env ? `${env.label} · this Mac` : 'this Mac';
+
+	constructor() {
+		// A tapped push opens its alert under its own environment: the switch moves there once (when this repository has
+		// that environment), and the list then holds it.
+		effect(() => {
+			const a = this.wanted();
+			const at = a ? alertPlace(a) : null;
+			if (!a || !at || this.followed === a.id) return;
+			this.followed = a.id;
+			const has = this.ctx.environments().some((e) => e.name === at.environment);
+			if (has && untracked(() => this.env.environment()) !== at.environment)
+				untracked(() => this.env.setEnvironment(at.environment));
+		});
+	}
+	/** D2.6's heading names the environment the top switch picks ("Alerts production"). */
+	protected readonly where = computed(() => this.here().name);
+	/**
+	 * The chosen alert's container's life: this Mac's Docker (its last start and stop), or the server's agent (its last
+	 * start only).
+	 */
+	private readonly life = injectQuery(() => ({
+		queryKey: ['alert-life', this.chosen()?.id],
+		queryFn: async (): Promise<{ id: number; life: ContainerLife | null }> => {
+			const a = this.chosen() as Alert;
+			const name = alertContainer(a) as string;
+			const at = alertPlace(a);
+			if (!at) {
+				const f = (await this.api.container(name)).facts;
+				return {
+					id: a.id,
+					life: { started: f.started, finished: f.finished, oomKilled: f.oomKilled, restarts: f.restarts },
+				};
+			}
+			const frame = (await this.api.agents(at.environment)).agents.find((x) => x.server === at.server)?.frame;
+			const c = frame?.containers.find((x) => x.name === name);
+			return {
+				id: a.id,
+				life: c ? { started: c.startedAt, finished: null, oomKilled: c.oomKilled, restarts: c.restarts } : null,
+			};
+		},
+		refetchInterval: EVERY_MS * 6,
+		enabled: !!this.chosen() && alertContainer(this.chosen() as Alert) !== null,
+	}));
+	/** The console's news (P7's INFO rows), read on the phone only. */
+	private readonly inbox = injectQuery(() => ({
+		queryKey: ['push-inbox'],
+		queryFn: () => this.api.pushInbox(),
+		refetchInterval: EVERY_MS * 6,
+		enabled: this.vp.phone(),
+	}));
+	/**
+	 * The open environment's news ("Staging deploy finished", "08:14 · A deploy finished"), with news about no one
+	 * environment (the weekly accepted warnings), on the Open tab under the open alerts, as P7 draws them.
+	 */
+	protected readonly shownNews = computed(() => {
+		if (this.filter() !== 'open') return [];
+		const labels = this.ctx.environments().map((e) => e.label);
+		const mine = this.ctx.environments().find((e) => e.name === this.here().name)?.label;
+		return (this.inbox.data()?.items ?? [])
+			.filter((n) => n.where === mine || !labels.includes(n.where))
+			.map((n) => ({
+				id: n.id,
+				url: n.url,
+				title: `${n.where} ${n.what}`,
+				sub: `${this.clock(n.at)} · ${n.body.replace(/\.$/, '')}`,
+			}));
 	});
 	protected readonly emptyWords = computed(() =>
 		this.view.isError() ? 'The console API is not answering.' : 'Nothing here.',
 	);
 
+	/** A card's pill: OPEN, SEEN, and CLOSED (the phone's P7 says DONE). */
+	protected pillWord(state: AlertState, phone: boolean): string {
+		return state === 'closed' ? (phone ? 'DONE' : 'CLOSED') : state.toUpperCase();
+	}
+	/** A news row opens where its push would. */
+	protected openNews(url: string): void {
+		void this.router.navigateByUrl(url);
+	}
 	protected state(a: Alert): AlertState {
 		return alertState(a, this.now());
 	}
 	protected cardOf(a: Alert) {
 		return alertCard(a, this.now());
 	}
+	/** Its timeline, with the container's own life where the alert is about one (D2.6, P8). */
 	protected timeline(a: Alert) {
-		return alertTimeline(a);
+		const life = this.life.data();
+		const lines = life?.id === a.id ? lifeLines(a, life.life, this.now(), this.vp.phone()) : [];
+		return [...alertTimeline(a, this.vp.phone()), ...lines].sort((x, y) => x.at.localeCompare(y.at));
 	}
 	protected hasLine(a: Alert): boolean {
 		return alertMetric(a) !== null;
@@ -563,13 +772,11 @@ export class FleetAlerts {
 	protected links(a: Alert): { t: string; to: string; query: Record<string, string> }[] {
 		const c = a.subject;
 		const at = alertPlace(a);
-		// A server's alert opens its server or container while that server's environment is the one open.
+		// A server's alert opens its server or container (the list holds the open environment's alerts only).
 		if (at)
-			return at.environment !== this.env.environment()
-				? []
-				: at.container
-					? [{ t: 'Open container', to: 'fleet', query: { server: at.server, container: at.container } }]
-					: [{ t: `Open ${at.server}`, to: 'fleet', query: { server: at.server } }];
+			return at.container
+				? [{ t: 'Open container', to: 'fleet', query: { server: at.server, container: at.container } }]
+				: [{ t: `Open ${at.server}`, to: 'fleet', query: { server: at.server } }];
 		switch (a.rule) {
 			case 'disk':
 				return [{ t: 'Open this Mac', to: 'fleet', query: { server: 'mac' } }];
@@ -591,9 +798,19 @@ export class FleetAlerts {
 				return [];
 		}
 	}
-	/** A container alert's container, which the phone's page can restart (P8). */
-	protected restartable(a: Alert): string | null {
-		return a.rule === 'container-down' && /^saha-textile-[a-z0-9-]+$/.test(a.subject) ? a.subject : null;
+	/**
+	 * The container P8 can restart: this computer's stopped container, or the container a server's alert names, on its
+	 * server through the Deploy workflow (owner, 7 Dec 2026).
+	 */
+	protected restartable(a: Alert): Restartable | null {
+		const at = alertPlace(a);
+		if (at)
+			return at.container
+				? { name: at.container, server: at.server, host: restartHost(at.environment, at.server) }
+				: null;
+		return a.rule === 'container-down' && /^saha-textile-[a-z0-9-]+$/.test(a.subject)
+			? { name: a.subject, server: 'this Mac', host: null }
+			: null;
 	}
 	protected snoozeWords(a: Alert): string {
 		return a.snoozedUntil && Date.parse(a.snoozedUntil) > this.now()

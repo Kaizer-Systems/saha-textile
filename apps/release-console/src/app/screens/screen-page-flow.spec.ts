@@ -304,7 +304,7 @@ describe('a repository screen', () => {
 		).toBe('Screens later. ');
 		const c = make({}).c;
 		expect(c.vendorLogo('digitalocean')).toContain('digital-ocean-icon');
-		expect(c.vendorLogo('infisical')).toContain('infisical.com');
+		expect(c.vendorLogo('infisical')).toContain('selfhst/infisical');
 	});
 
 	it('notes a source-code vendor that has no Ship screens yet', () => {

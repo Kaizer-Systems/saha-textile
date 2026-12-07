@@ -120,7 +120,27 @@ export interface ServerCard {
 	chips: PartChip[];
 	/** The phone's line under its name: memory, then the volume, or its figures. */
 	summary: string;
+	/**
+	 * A server the branch's layout names and no droplet answers to: what Create this server makes from the layout
+	 * (layout-server brief, approved 7 Dec: L2, P3).
+	 */
+	create: LayoutCreate | null;
 }
+
+/** What Create this server makes from the layout: its region (BLR1), plan, and volume in GB when it has one. */
+export interface LayoutCreate {
+	region: string;
+	size: string;
+	volume: number | null;
+}
+
+/** The card's words (L2): "No droplet yet. Create this server makes it from the layout: BLR1, s-1vcpu-2gb, …". */
+export const createLine = (c: LayoutCreate): string =>
+	`No droplet yet. Create this server makes it from the layout: ${c.region}, ${c.size}${c.volume ? `, its ${c.volume} GB volume` : ''}, its keys and its first-boot file. Its figures start once its agent sends.`;
+
+/** The phone row's line (P3): "from the layout · BLR1 · s-1vcpu-2gb · 20 GB volume". */
+export const createSub = (c: LayoutCreate): string =>
+	`from the layout · ${c.region} · ${c.size}${c.volume ? ` · ${c.volume} GB volume` : ''}`;
 
 export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerCard[] {
 	const layout = answer.layout;
@@ -131,10 +151,18 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 		const named = open.filter((f) => names(f, [name]).length > 0);
 		const memory = memoryWords(server.size);
 		const isNew = !live?.servers[name];
+		// Only a server of the branch's saved layout file: with none, `committed` is today's arrangement, and Create
+		// refuses a server that is not in the file (the same rule as Create droplet's chips).
+		const committed = view.plan.source === 'file' ? view.plan.committed?.servers[name] : undefined;
+		const create: LayoutCreate | null =
+			committed && facts && !facts.droplet
+				? { region: committed.region.toUpperCase(), size: committed.size, volume: committed.volume ?? null }
+				: null;
 		const tags: { t: string; tone: Tone }[] = [{ t: server.region, tone: 'm' }];
 		if (memory) tags.push({ t: memory, tone: named.some((f) => f.check === 'server-memory') ? 'a' : 'm' });
 		if (server.volume) tags.push({ t: `${server.volume} GB volume`, tone: 'm' });
 		if (facts?.privateIp) tags.push({ t: facts.privateIp, tone: 'm' });
+		if (create) tags.push({ t: 'no droplet', tone: 'a' });
 		if (isNew) tags.push({ t: 'new', tone: 'v' });
 		const holds = (live ?? layout)?.servers[name]?.parts ?? [];
 		const figures = facts && facts.cpu !== null ? [`CPU ${facts.cpu}%`, `RAM ${facts.ram ?? 0}%`] : [];
@@ -146,7 +174,12 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 			hot: named.length > 0,
 			canMove: holds.some((p) => DATA_PARTS.includes(p)),
 			chips: serverChips(name, answer),
-			summary: [memory ?? server.size, ...(server.volume ? [`${server.volume} GB volume`] : figures)].join(' · '),
+			summary: [
+				...(create ? ['no droplet yet'] : []),
+				memory ?? server.size,
+				...(server.volume ? [`${server.volume} GB volume`] : figures),
+			].join(' · '),
+			create,
 		};
 	});
 }
@@ -432,7 +465,8 @@ export function sizeWords(gb: number): string {
  * first, when an agent sends, then the part's own words (desktop) or "safe until step 5" (phone, `safe` given).
  */
 export function movingLine(shop: LayoutView['shop'], during: string, safe?: boolean): { text: string; down: boolean } {
-	const said = shop && `Shop ${shop.shop ? 'up' : 'down'} · checkout ${shop.checkout ? 'up' : 'down'}`;
+	// U9: "Shop up · checkout down", or "Shop down" alone (no checkout without the shop).
+	const said = shop && (shop.shop ? `Shop up · checkout ${shop.checkout ? 'up' : 'down'}` : 'Shop down');
 	const tail = safe ? ' · safe until step 5' : '';
 	const down = !!shop && !(shop.shop && shop.checkout);
 	if (!said) return { text: `${during}${tail}`, down };
@@ -533,6 +567,23 @@ export function stepParts(words: string): { name: string; detail: string } {
 export function dataPartsOn(server: string, answer: LayoutPlanAnswer): LayoutDataPart[] {
 	const parts = (answer.previous ?? answer.layout)?.servers[server]?.parts ?? [];
 	return parts.filter((p): p is LayoutDataPart => DATA_PARTS.includes(p));
+}
+
+/**
+ * Why Move… greys a server in its To list (layouts brief: "one without room (1.5 × the data) or on another version is
+ * greyed, with the reason"), as move-part.sh's check refuses it: free disk below 1.5 × the part's data, or the part
+ * already running there on another version than this branch's. Null when it can be chosen.
+ */
+export function targetOff(
+	facts: LayoutServerFacts | undefined,
+	part: string,
+	sizeGb: number | undefined,
+	wanted: string | undefined,
+): string | null {
+	const free = facts?.diskFreeGb ?? null;
+	if (free !== null && sizeGb !== undefined && free < sizeGb * 1.5) return `no room for 1.5 × ${sizeWords(sizeGb)}`;
+	const other = wanted && facts?.running.find((r) => r.part === part && r.version !== wanted);
+	return other ? `runs ${other.version}, this branch ${wanted}` : null;
 }
 
 /**

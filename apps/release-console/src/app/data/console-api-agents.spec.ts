@@ -30,6 +30,30 @@ describe('the console API’s server agent calls (brief D1)', () => {
 		]);
 	});
 
+	it('asks for an environment’s or one server’s requests read from the edge by its agents (msg 53, decision 7)', async () => {
+		const view = {
+			source: 'edge',
+			note: null,
+			minutes: 15,
+			readAt: null,
+			services: [],
+			routes: [],
+			series: [[1, 200, 0, 60]],
+		};
+		const fetch = vi.fn(async () => new Response(JSON.stringify(view), { status: 200 }));
+		vi.stubGlobal('fetch', fetch);
+		TestBed.configureTestingModule({ providers: [provideRouter([]), provideTanStackQuery(new QueryClient())] });
+		const api = TestBed.inject(ConsoleApi);
+		expect(await api.agentRequests('production', 15)).toEqual(view);
+		await api.agentRequests('production', 5, 'web-1');
+		expect(
+			fetch.mock.calls.map((call) => String((call as unknown as [string])[0]).replace(CONSOLE_API, '')),
+		).toEqual([
+			'/api/agents/requests?environment=production&minutes=15',
+			'/api/agents/requests?environment=production&minutes=5&server=web-1',
+		]);
+	});
+
 	it('lists every environment’s agents, links and revokes one with the PIN, and reads where the console runs', async () => {
 		const answers: Record<string, unknown> = {
 			'GET /api/agents': { agents: [], everyMs: 30_000 },

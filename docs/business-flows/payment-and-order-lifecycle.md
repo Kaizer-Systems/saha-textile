@@ -269,6 +269,42 @@ sent to PayPal or to the customer. The same record takes a dispute PayPal settle
   ledger, else Gateway clearing, or the bank it debited). The gap between the two goes to Exchange gain or loss. The fee
   goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to the shop's GSTIN.
 
+### Money from abroad and export details
+
+Built for standard export and hidden while export is off (the shop's setting today): PayPal stays the only way money
+comes from abroad, and orders abroad keep an Indian invoice address and a domestic invoice. Every part below checks
+`exportOn` (Settings › Shipping › Orders abroad set to standard export); with export off, the screens, records, books,
+prints and GSTR-1 stay as they were. `AdminOrderDetail.exportOn` and `exportShipment` are sent only while export is on.
+
+- **Record payment › From abroad.** A second tab beside In India (rupees). Staff type the bank's credit advice:
+  currency, amount sent, the bank's rate (₹ per 1 unit), the charges taken out (the foreign banks' in the currency, our
+  bank's in rupees), the FIRA or FIRC number and date, and the bank reference. The currency sets the sign on the
+  foreign-money boxes; rupee boxes keep ₹. Rupees credited are worked out as the bank does,
+  (amount sent − foreign charges) × rate − our charge, read-only, and must match the bank statement. The payment is
+  the usual record (`method: bankTransfer`, received, with its RC receipt number): `currency` and `amount` are the
+  buyer's, `amountINR` the amount due it settles, `receivedOn` the FIRA date, and `OrderPayment.abroad` keeps the
+  bank's figures. The server works the rupees out again (`remittanceFigures`) and refuses the payment while export is
+  off (`abroad_export_off`), as anything but a bank transfer already in (`abroad_bank_transfer_only`), and when the
+  charges take everything (`abroad_nothing_credited`).
+- **In the books.** The bank is debited with the rupees credited; both banks' charges go to Bank charges, the GST in
+  our bank's charge (18%, as the built-in bank charges rule takes it) to input CGST and SGST; the customer is credited
+  at the amount due, on their advance or their debt as any receipt; what the money was worth at the bank's rate,
+  against that amount, goes to Exchange gain or loss (`foreignReceiptPosting`). Example: $1,200 sent, $15 kept abroad,
+  ₹590 our charge, ₹84.6125 a dollar, ₹1,01,076 due: bank ₹99,675.81, bank charges ₹1,769.19, CGST and SGST ₹45 each,
+  exchange gain ₹459.
+- **Shipped › Export.** A parcel going abroad while export is on needs its shipping bill number and date and the
+  customs port code (six letters and digits); refused without them (`export_details_needed`). They are kept on the
+  parcel (`Shipment.export`); other parcels never carry them, even when a screen sends them.
+- **The export invoice.** Goods going abroad are invoiced to place of supply 96. Under the GSTIN's LUT in force on
+  the invoice day the supply is zero-rated: each line keeps its rate and charges no IGST. Without one it pays IGST.
+  `TaxInvoice.export` keeps how it went out, the LUT, the order's currency and its rupees per unit (the order's kept
+  rate). The print opens its declaration with the Rule 46 endorsement ("Supply meant for export under LUT without
+  payment of IGST (LUT ARN …)" or "… with payment of IGST"). The order page's invoice card shows **Export details**
+  on such an invoice, which opens its details; an issued invoice is never edited, so they only show. Goods staying in
+  the home country under standard export are billed as any sale.
+- **GSTR-1.** Table 6A reports each export with its port and shipping bill from its parcel (see
+  [GST returns](../accounts/gst-returns.md)).
+
 ## Idempotency and callback safety
 
 - Client retries reuse an idempotency key tied to the same priced snapshot.

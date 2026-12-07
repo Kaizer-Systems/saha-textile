@@ -42,8 +42,14 @@ A quarterly return is keyed by the quarter's last month (`2026-09` is July–Sep
 
 **GSTR-1** is worked out from the GSTIN's tax invoices, credit notes and debit notes of the month (B2B, B2CL, exports,
 B2CS, notes, HSN summary, documents issued). Exports carrying IGST are reported with payment (`WPAY`, notes
-`EXPWP`); exports under a LUT without IGST as `WOPAY`. A credit note cancelled outright is left out of every table
-but table 13, where it counts as cancelled.
+`EXPWP`); exports under a LUT without IGST as `WOPAY`. An export invoice made while export is on carries its port
+code, shipping bill number and date in table 6A (`sbpcode`, `sbnum`, `sbdt`), read from the parcel it went with; an
+export without them is reported without them. A credit note cancelled outright is left out of every table but table
+13, where it counts as cancelled.
+
+The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
+financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
+has.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals

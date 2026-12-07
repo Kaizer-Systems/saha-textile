@@ -66,6 +66,8 @@ Chooses the named path for orders delivered outside the home country. The paths 
 
 For the export-off path, three switches follow: **Ask for an Indian invoice address** at checkout when billing and delivery are both abroad (`abroadOptions.askForHomeAddress`); **Hold packing until it is complete** (`abroadOptions.holdPackingUntilComplete`); and **Keep the billing address as entered**, which is always on. A table shows where the invoice goes in each of the four billing and delivery cases.
 
+Standard export is the only path that turns export on (`exportOn` in `core-domain/shipping/export.ts`). The export screens are built and stay hidden on every other path: Record payment's **From abroad** tab, the Shipped popup's **Export** block, an invoice's export details and the LUT on a GST registration. Saving standard export is still refused (`BUILT_ABROAD_ORDER_POLICIES`), so none of them shows today. See [Money from abroad and export details](../business-flows/payment-and-order-lifecycle.md#money-from-abroad-and-export-details).
+
 ## Charges on categories and products
 
 The category form has a **Shipping** section with three fields: the domestic charge per unit, the international first-unit charge and the international charge for each further unit. It also sets a default weight and box. An empty field follows the parent category, then the shop-wide default; a top-level category's empty fields say they follow the shop default. The **Shipping rules** row shows the category's own exception per zone, or "Same as site-wide · Add an exception". Under it, "Used by N products: X inherit these values, Y set their own" counts the products whose main category is this one or one beneath it (`GET /admin/shipping/category-usage/:id`).

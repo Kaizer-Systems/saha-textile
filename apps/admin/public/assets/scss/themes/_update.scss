@@ -15,11 +15,11 @@
 .popover {
 	background-color: $white;
 	border: none;
-	box-shadow: 0 0 20px rgba($primary-color, 0.1);
+	box-shadow: 0 0 20px tc-alpha($primary-color, 0.1);
 
 	.popover-header {
 		background-color: $theme-medium-color;
-		color: $primary-color;
+		color: tc-ink($primary-color);
 		border-bottom: none;
 	}
 
@@ -66,7 +66,7 @@
 
 	.tooltip-inner {
 		background-color: $theme-medium-color;
-		color: $primary-color;
+		color: tc-ink($primary-color);
 	}
 
 	.tooltip-arrow {
@@ -220,6 +220,14 @@
 		&:hover {
 			background-color: $white;
 		}
+
+		// K2 A (owner, 5 Dec 2026): the current choice is marked (it read like every other line): full strength, in the
+		// theme's own text colour. Dark mode marks it with its own fill (themes/_dark-contrast.scss).
+		&.active {
+			opacity: 1;
+			color: var(--theme-ink);
+			font-weight: 600;
+		}
 	}
 
 	.dropdown-divider {
@@ -235,7 +243,7 @@
 				&.active,
 				&.show,
 				&:focus {
-					border-bottom: 2px solid $primary-color;
+					border-bottom: 2px solid tc($primary-color);
 				}
 			}
 		}

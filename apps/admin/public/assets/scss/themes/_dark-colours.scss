@@ -1,0 +1,35 @@
+// Named admin colours, dark mode: the twins of utils/_admin-colours.scss, from the theme's own dark
+// palette (#0b141d page, #1c2128 card, #1d3436 lines, #98a6ad secondary). Under `body.dark-only`,
+// so the build moves them to the dark file and light pages never download them.
+body.dark-only {
+	// Bright teal reads on the dark card (5.2 : 1); fills keep the deeper teal under white text.
+	--theme-ink: var(--theme-color);
+	--theme-ink-on-tint: color-mix(in srgb, var(--theme-color) 70%, #fff);
+	--admin-ink-2: #c3cad1;
+	--admin-muted: #98a6ad;
+	--admin-ok: #4cc38a;
+	--admin-warn: #f2c66d;
+	--admin-bad: #ff9b93;
+	--admin-info: #7dc4f0;
+	// Business Insights charts: the same eight hues stepped for the dark surface, and the ramp from dark to light.
+	--ins-s1: #3987e5;
+	--ins-s2: #d95926;
+	--ins-s3: #199e70;
+	--ins-s4: #c98500;
+	--ins-s5: #d55181;
+	--ins-s6: #0ca30c;
+	--ins-s7: #9085e9;
+	--ins-s8: #e66767;
+	--ins-q1: #1d3150;
+	--ins-q2: #1c4778;
+	--ins-q3: #1c5cab;
+	--ins-q4: #2a78d6;
+	--ins-q5: #5598e7;
+	--ins-q6: #86b6ef;
+	--ins-q7: #cde2fb;
+	--ins-ghost: #5d6f74;
+	--ins-grid: #233034;
+	--ins-axis: #3a4b50;
+	--ins-surface: #1c2128;
+	--ins-band: rgba(241, 180, 101, 0.12);
+}

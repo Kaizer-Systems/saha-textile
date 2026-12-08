@@ -4,13 +4,15 @@ wide: true
 description: High-level architecture and dependency direction.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - AGENTS.md
+    - apps/api/src/app.module.ts
+    - apps/api/src/worker.ts
+    - apps/api/src/infra/persistence.module.ts
     - apps/api/.env.example
     - apps/storefront/src/app/core/config/runtime-config.ts
-    - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - docker/production/compose.yaml
 ---
 
 import { ArchitectureReactor } from '@site/src/components/ArchitectureReactor';
@@ -30,8 +32,14 @@ flowchart LR
     Core --> Ports
     Adapters -. implement .-> Ports
     Adapters --> Mongo[(MongoDB)]
+    Adapters --> Redis[(Redis queues)]
+    Adapters --> Search[(Meilisearch)]
     Adapters --> External[External services]
+    API -. queues work .-> Redis
+    Redis -. delivers jobs .-> Worker
 ```
+
+The storefront and admin application call the API over HTTP. The API and the worker run from one image and share the same core and adapters. The API queues photo processing, PDF drawing and other background work in Redis, and the worker consumes it. External services include DigitalOcean Spaces, Cloudflare, MSG91, the payment gateways (CCAvenue and PayPal), Gmail, YouTube, ExchangeRate-API and the e-invoice and e-way bill gateways.
 
 The interactive diagram below shows the same architecture. Hover, tap or use the arrow keys to inspect a boundary.
 

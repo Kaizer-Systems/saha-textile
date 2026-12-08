@@ -1,0 +1,160 @@
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'gc_issue_promo' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (issued(); as card) {
+	<p>{{ 'gc_promo_issued' | transloco: { last4: card.card.last4 } }}</p>
+	<div class="d-flex align-items-center mb-2 gap-2">
+		<b
+			class="font-monospace fs-5"
+			id="gc_promo_code"
+		>
+			{{ code() }}
+		</b>
+		<button
+			type="button"
+			class="btn btn-sm btn-outline"
+			[title]="'gc_copy_code' | transloco"
+			(click)="copy()"
+		>
+			<i class="ri-file-copy-line"></i>
+		</button>
+	</div>
+	<p class="help-text mb-0">{{ 'gc_promo_code_once' | transloco }}</p>
+	} @else {
+	<div class="mb-3">
+		<label
+			class="form-label-title"
+			for="gc_promo_amount"
+		>
+			{{ 'gc_promo_amount' | transloco }}
+		</label>
+		<input
+			type="number"
+			class="form-control"
+			id="gc_promo_amount"
+			min="100"
+			step="100"
+			[ngModel]="amount()"
+			(ngModelChange)="amount.set(+$event)"
+		/>
+	</div>
+	<div class="mb-3">
+		<label
+			class="form-label-title"
+			for="gc_promo_reason"
+		>
+			{{ 'gc_promo_reason' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			id="gc_promo_reason"
+			maxlength="300"
+			[placeholder]="'gc_promo_reason_hint' | transloco"
+			[ngModel]="reason()"
+			(ngModelChange)="reason.set($event)"
+		/>
+	</div>
+	<div class="mb-2">
+		<label class="form-check d-block">
+			<input
+				class="form-check-input"
+				type="radio"
+				name="gc_promo_to"
+				id="gc_promo_to_customer"
+				[checked]="to() === 'customer'"
+				(change)="to.set('customer')"
+			/>
+			{{ 'gc_promo_to_customer' | transloco }}
+		</label>
+		<label class="form-check d-block">
+			<input
+				class="form-check-input"
+				type="radio"
+				name="gc_promo_to"
+				id="gc_promo_to_code"
+				[checked]="to() === 'code'"
+				(change)="to.set('code')"
+			/>
+			{{ 'gc_promo_to_code' | transloco }}
+		</label>
+	</div>
+	@if (to() === 'customer') {
+	<div class="mb-3">
+		<input
+			type="search"
+			class="form-control mb-2"
+			id="gc_promo_find"
+			[attr.aria-label]="'gc_promo_find' | transloco"
+			[placeholder]="'gc_promo_find' | transloco"
+			[ngModel]="query()"
+			(ngModelChange)="query.set($event)"
+			(keyup)="find()"
+		/>
+		<select
+			class="form-select"
+			id="gc_promo_customer"
+			[attr.aria-label]="'gc_promo_customer' | transloco"
+			[ngModel]="customerId()"
+			(ngModelChange)="customerId.set($event)"
+		>
+			<option value="">{{ 'gc_promo_customer' | transloco }}</option>
+			@for (c of found(); track c.id) {
+			<option [value]="c.id">{{ name(c) }}</option>
+			}
+		</select>
+	</div>
+	}
+	<div class="mb-3">
+		<span class="form-label-title d-block">{{ 'gc_promo_last_day' | transloco }}</span>
+		<app-period-picker
+			id="gc_promo_last_day"
+			[choices]="[]"
+			[start]="'custom'"
+			[single]="true"
+			[future]="true"
+			[range]="expiresOn() ? { from: expiresOn(), to: expiresOn() } : null"
+			[display]="dayShown"
+			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+			(picked)="expiresOn.set($event.from ?? '')"
+		/>
+		<p class="help-text mb-0">{{ 'gc_promo_help' | transloco }}</p>
+	</div>
+	@if (problem()) {
+	<div class="alert alert-danger mb-0 py-2">{{ problem() }}</div>
+	} }
+</div>
+<div class="modal-footer">
+	@if (issued()) {
+	<button
+		type="button"
+		class="btn btn-theme"
+		(click)="done()"
+	>
+		{{ 'done' | transloco }}
+	</button>
+	} @else {
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="gc_promo_issue"
+		[disabled]="!ready()"
+		(click)="issue()"
+	>
+		{{ 'gc_promo_issue_button' | transloco: { amount: amount() } }}
+	</button>
+	}
+</div>

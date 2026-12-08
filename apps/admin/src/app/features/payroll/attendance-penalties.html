@@ -1,0 +1,182 @@
+<!-- Brief 26 PN3: the month's penalties at the store, person by person, with their corrections. -->
+<div class="table-responsive datatable-wrapper border-table mb-2">
+	<table class="all-package theme-table no-footer table">
+		<thead>
+			<tr>
+				<th>{{ 'pnc_person' | transloco }}</th>
+				<th>{{ 'pnc_rule' | transloco }}</th>
+				<th>{{ 'pnc_days_counted' | transloco }}</th>
+				<th>{{ 'pnc_penalty' | transloco }}</th>
+				<th>{{ 'pnc_correction' | transloco }}</th>
+				<th></th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (line of lines(); track $index) {
+			<tr>
+				<td class="text-nowrap">{{ line.person.name }}</td>
+				@if (line.fired; as f) {
+				<td>{{ f.ruleName }}</td>
+				<td>{{ counted(f) }} · {{ day(f.on) }}</td>
+				<td>{{ takes(f.action) }}</td>
+				<td>{{ line.correction ? status(line.correction) : '—' }}</td>
+				<td class="text-end text-nowrap">
+					@if (mayCorrect() && f.action.kind !== 'warning' && !line.correction) {
+					<button
+						type="button"
+						class="btn btn-sm btn-outline"
+						[id]="'pnc_reduce_' + f.id"
+						(click)="open(penaltyModal, line, 'reduce')"
+					>
+						{{ 'pnc_reduce' | transloco }}
+					</button>
+					<button
+						type="button"
+						class="btn btn-sm btn-outline ms-2"
+						[id]="'pnc_cancel_' + f.id"
+						(click)="open(penaltyModal, line, 'cancel')"
+					>
+						{{ 'pnc_cancel' | transloco }}
+					</button>
+					}
+				</td>
+				} @if (line.added; as c) {
+				<td>{{ 'pnc_added_by_hand' | transloco }}</td>
+				<td>—</td>
+				<td>
+					@if (c.change.kind === 'add') { {{ 'pnc_takes' | transloco: { days: c.change.days, leave:
+					leaveName(c.change.leaveKey) } }} }
+				</td>
+				<td>{{ status(c) }}</td>
+				<td></td>
+				} @if (!line.fired && !line.added) {
+				<td
+					colspan="4"
+					class="text-muted"
+				>
+					{{ (line.person.setName ? 'pnc_none' : 'pnc_no_rules') | transloco }}
+				</td>
+				<td class="text-end">
+					@if (mayCorrect()) {
+					<button
+						type="button"
+						class="btn btn-sm btn-outline"
+						[id]="'pnc_add_' + line.person.employeeId"
+						(click)="open(penaltyModal, line, 'add')"
+					>
+						{{ 'pnc_add' | transloco }}
+					</button>
+					}
+				</td>
+				}
+			</tr>
+			} @empty {
+			<tr>
+				<td
+					colspan="6"
+					class="text-muted"
+				>
+					{{ 'pnc_nobody' | transloco }}
+				</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+@if (mayAsk()) {
+<p class="help-text">{{ (mayEdit() ? 'pnc_help_edit' : 'pnc_help_ask') | transloco }}</p>
+}
+
+<ng-template
+	#penaltyModal
+	let-modal
+>
+	@if (form(); as f) {
+	<div class="modal-header">
+		<h5 class="modal-title">{{ 'pnc_title_' + f.kind | transloco: { name: f.person.name } }}</h5>
+		<button
+			type="button"
+			class="btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body">
+		@if (f.kind === 'add') {
+		<div class="mb-3">
+			<label
+				class="form-label-title"
+				for="pnc_leave"
+			>
+				{{ 'pn_leave_type' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="pnc_leave"
+				[ngModel]="f.leaveKey"
+				(ngModelChange)="setForm({ leaveKey: $event })"
+			>
+				@for (t of view.data()?.leaveTypes ?? []; track t.key) {
+				<option [value]="t.key">{{ t.name }}</option>
+				}
+				<option value="">{{ 'pnc_without_pay' | transloco }}</option>
+			</select>
+		</div>
+		} @if (f.kind !== 'cancel') {
+		<div class="mb-3">
+			<label
+				class="form-label-title"
+				for="pnc_days"
+			>
+				{{ (f.kind === 'reduce' ? 'pnc_new_days' : 'pnc_days') | transloco }}
+			</label>
+			<input
+				class="form-control"
+				type="number"
+				min="0"
+				step="0.5"
+				id="pnc_days"
+				[ngModel]="f.days"
+				(ngModelChange)="setForm({ days: +$event })"
+			/>
+		</div>
+		}
+		<div class="mb-2">
+			<label
+				class="form-label-title"
+				for="pnc_reason"
+			>
+				{{ 'pnc_reason' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="pnc_reason"
+				[ngModel]="f.reason"
+				(ngModelChange)="setForm({ reason: $event })"
+			/>
+		</div>
+		@if (!mayEdit()) {
+		<div class="alert alert-warning mb-0">{{ 'pnc_will_ask' | transloco }}</div>
+		}
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="pnc_save"
+			[disabled]="busy() || f.reason.trim().length < 3"
+			(click)="save()"
+		>
+			{{ (mayEdit() ? 'save' : 'pnc_ask') | transloco }}
+		</button>
+	</div>
+	}
+</ng-template>

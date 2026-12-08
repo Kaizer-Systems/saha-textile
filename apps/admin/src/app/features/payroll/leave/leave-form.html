@@ -1,0 +1,438 @@
+<!-- Section 15 (L A): the leave form, as P11-P14b draw it. -->
+@if (problem(); as code) {
+<!-- A login with no employee, or a person out of reach: one line in words, never an error page. -->
+<p
+	class="text-muted mb-0"
+	id="lv_problem"
+>
+	{{ 'payroll_problem_' + code | transloco }}
+</p>
+} @else if (variant() === 'page') {
+<div class="row g-3">
+	<div class="col-xl-8">
+		<div class="card">
+			<div class="card-body">
+				<ng-container [ngTemplateOutlet]="formTpl" />
+			</div>
+		</div>
+	</div>
+	<div class="col-xl-4">
+		@if (data(); as d) {
+		<!-- P11, P12b: the person's balance as Taken · Waiting · Left, fitting its card. -->
+		<div
+			class="card mb-3"
+			id="lv_balance"
+		>
+			<div class="card-body">
+				<h6 class="mb-2">{{ 'lv_balance_of' | transloco: { name: d.employee.name } }}</h6>
+				<table class="table-sm cal-tbl mb-0 table">
+					<thead>
+						<tr>
+							<th>{{ 'cal_col_type' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_taken' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_waiting' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_left' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (b of balance(); track b.key) {
+						<tr>
+							<td>
+								<span [class]="'badge ' + b.cls">{{ b.key }}</span>
+								{{ b.name }}
+							</td>
+							<td class="text-end">{{ b.taken }}</td>
+							<td class="text-end">{{ b.waiting }}</td>
+							<td class="fw-semibold text-end">
+								@if (b.onRequest) { {{ 'lv_on_request_cap' | transloco }} } @else if (b.left === null) {
+								— } @else { {{ b.left }} }
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		@if (waiting().length) {
+		<!-- The requests still waiting, each withdrawn by an icon by whoever asked for it. -->
+		<div
+			class="card mb-0"
+			id="lv_waiting"
+		>
+			<div class="card-body">
+				<h6 class="mb-2">{{ 'lv_waiting_of' | transloco: { name: d.employee.name } }}</h6>
+				<ul class="list-group">
+					@for (r of waiting(); track r.id) {
+					<li class="list-group-item d-flex align-items-center gap-2">
+						<span
+							class="badge cal-asked"
+							[style.--cal-c]="r.colour"
+							[title]="'att_waiting' | transloco"
+						>
+							<i class="ri-time-line"></i>
+							{{ r.key }}
+						</span>
+						<div class="flex-grow-1">
+							<div class="text-nowrap">{{ r.when }}</div>
+							<small class="text-muted text-nowrap">{{ r.line }}</small>
+						</div>
+						@if (r.mine) {
+						<button
+							type="button"
+							class="btn btn-sm p-0"
+							[id]="'lv_withdraw_' + r.day"
+							[title]="'lv_withdraw' | transloco"
+							[attr.aria-label]="'lv_withdraw' | transloco"
+							[disabled]="busy()"
+							(click)="withdraw(r.day)"
+						>
+							<i class="ri-arrow-go-back-line fs-5"></i>
+						</button>
+						}
+					</li>
+					}
+				</ul>
+			</div>
+		</div>
+		} } @else {
+		<div
+			class="card"
+			id="lv_balance_none"
+		>
+			<div class="card-body text-muted">
+				<h6>{{ 'lv_balance' | transloco }}</h6>
+				{{ 'lv_balance_after_pick' | transloco }}
+			</div>
+		</div>
+		}
+	</div>
+</div>
+} @else {
+<ng-container [ngTemplateOutlet]="formTpl" />
+}
+
+<ng-template #formTpl>
+	@if (note()) {
+	<p class="small text-muted mb-2">{{ note() | transloco }}</p>
+	} @if (someone() && picker()) {
+	<!-- P12: the person first, in the admin's select2: only the people of the stores in the user's charge. -->
+	<div class="d-flex align-items-baseline mb-2 gap-2">
+		<label
+			class="form-label-title mb-0"
+			for="lv_person"
+		>
+			{{ 'lv_employee' | transloco }}
+		</label>
+		<small class="text-muted">{{ 'lv_employee_hint' | transloco }}</small>
+	</div>
+	<div
+		class="mb-3"
+		[style.max-width.px]="440"
+	>
+		<select2
+			class="custom-select keep-case d-block"
+			id="lv_person"
+			[data]="personData()"
+			[value]="hasPerson() ? employeeId() : ''"
+			[minCountForSearch]="0"
+			[placeholder]="'lv_find_employee' | transloco"
+			[noResultMessage]="'no_data_found' | transloco"
+			[templates]="{ option: personOption, templateSelection: personPicked }"
+			(update)="pickPerson($event)"
+			resettable
+		>
+			<ng-template
+				#personOption
+				let-data="data"
+				let-label="label"
+			>
+				<div class="select2-label-content d-flex w-100 gap-2">
+					{{ label }}
+					<small class="text-muted ms-auto">{{ data?.sub }}</small>
+				</div>
+			</ng-template>
+			<ng-template
+				#personPicked
+				let-data="data"
+				let-label="label"
+			>
+				{{ label }}
+				<small class="text-muted">· {{ data?.sub }}</small>
+			</ng-template>
+		</select2>
+	</div>
+	@if (!employeeId()) {
+	<div
+		class="alert alert-light mb-3 border"
+		id="lv_pick_first"
+	>
+		<i class="ri-user-search-line"></i>
+		{{ 'lv_pick_person_first' | transloco }}
+	</div>
+	} }
+	<div
+		class="theme-form theme-form-2"
+		[class.opacity-50]="off()"
+		[attr.aria-disabled]="off() || null"
+	>
+		<span
+			class="form-label-title d-block"
+			[class.mb-1]="variant() === 'page'"
+			[class.mb-2]="variant() === 'panel'"
+		>
+			{{ 'att_leave_type' | transloco }}
+		</span>
+		<!-- P11: the organisation's types as an even grid, each with the person's days left and its rule. -->
+		<div
+			class="cal-types mb-3"
+			role="radiogroup"
+			[attr.aria-label]="'att_leave_type' | transloco"
+		>
+			@for (l of types(); track l.key) {
+			<input
+				type="radio"
+				class="btn-check"
+				name="lv_type"
+				[id]="'lv_type_' + l.key"
+				[checked]="l.key === leaveKey()"
+				[disabled]="off() || l.off"
+				(change)="pickType(l.key)"
+			/>
+			<label
+				class="btn btn-outline"
+				[for]="'lv_type_' + l.key"
+			>
+				<span class="d-flex align-items-center gap-2">
+					<span [class]="'badge ' + l.cls">{{ l.key }}</span>
+					<span class="text-nowrap">{{ l.name }}</span>
+					<b class="ms-auto text-nowrap">{{ l.left }}</b>
+				</span>
+				<small class="d-block text-muted fw-normal mt-1">{{ l.rule }}</small>
+			</label>
+			}
+		</div>
+		@if (variant() === 'page') {
+		<div class="d-flex align-items-center mb-2 gap-2">
+			<span class="form-label-title me-auto mb-0">{{ 'lv_days' | transloco }}</span>
+			<small class="text-muted">{{ 'lv_days_hint' | transloco }}</small>
+			<div
+				class="btn-group btn-group-sm ins-seg ms-2"
+				role="group"
+				[attr.aria-label]="'cal_move' | transloco"
+			>
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="lv_earlier"
+					[title]="'cal_earlier' | transloco"
+					[attr.aria-label]="'cal_earlier' | transloco"
+					(click)="moveMonth(-1)"
+				>
+					<i class="ri-arrow-left-s-line"></i>
+				</button>
+				<button
+					type="button"
+					class="btn btn-outline"
+					id="lv_later"
+					[title]="'cal_later' | transloco"
+					[attr.aria-label]="'cal_later' | transloco"
+					(click)="moveMonth(1)"
+				>
+					<i class="ri-arrow-right-s-line"></i>
+				</button>
+			</div>
+			<b
+				class="text-nowrap"
+				id="lv_month"
+			>
+				{{ monthName() }}
+			</b>
+		</div>
+		<!-- P11: days picked one by one or dragged across, in the month's colour codes. -->
+		<table
+			class="table-bordered cal-month cal-pickmonth mb-2 table"
+			id="lv_cal"
+		>
+			<thead>
+				<tr>
+					@for (w of weekdays; track w) {
+					<th>{{ 'payroll_weekday_' + w | transloco }}</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				@for (week of cells(); track $index) {
+				<tr>
+					@for (c of week; track c.day) {
+					<td
+						[class]="c.cls"
+						[class.cal-click]="!c.closed && !off()"
+						[id]="'lv_cal_' + c.day"
+						[attr.aria-label]="c.day"
+						(pointerdown)="startDrag(c, $event)"
+						(pointerenter)="overDrag(c)"
+					>
+						<div class="cal-num">{{ c.num }}</div>
+						@if (c.head; as h) {
+						<small [class]="h.cls">
+							<i [class]="h.icon"></i>
+							{{ h.text }}
+						</small>
+						} @if (c.pill; as p) {
+						<span
+							[class]="'badge ' + p.cls"
+							[style.--cal-c]="p.colour"
+						>
+							@if (p.icon) {
+							<i [class]="p.icon"></i>
+							} {{ p.text }}
+						</span>
+						} @if (c.picked && !c.skipped) {
+						<small class="d-block fw-semibold cal-pick-word">{{ c.picked }}</small>
+						} @if (c.skipped) {
+						<small class="d-block text-decoration-line-through text-muted">
+							{{ 'lv_skipped' | transloco }}
+						</small>
+						}
+					</td>
+					}
+				</tr>
+				}
+			</tbody>
+		</table>
+		} @if (rows().length) {
+		<!-- P11b: each day picked on one line: its part (Full, First half, Second half), what it counts, remove. -->
+		<ul
+			class="list-group mb-2"
+			id="lv_rows"
+		>
+			@for (r of rows(); track r.day) {
+			<li class="list-group-item d-flex align-items-center gap-2 py-1">
+				<span class="cal-day-when text-nowrap">{{ r.when }}</span>
+				<div
+					class="btn-group btn-group-sm ins-seg flex-shrink-0"
+					role="group"
+					[attr.aria-label]="'lv_part' | transloco"
+				>
+					@for (part of parts; track part) {
+					<button
+						type="button"
+						class="btn btn-outline text-nowrap"
+						[id]="'lv_part_' + r.day + '_' + part"
+						[class.active]="r.part === part"
+						[class.cal-seg-off]="!halves() && part !== 'full'"
+						[attr.aria-pressed]="r.part === part"
+						[disabled]="!halves() && part !== 'full'"
+						(click)="setPart(r.day, part)"
+					>
+						{{ 'lv_part_' + part | transloco }}
+					</button>
+					}
+				</div>
+				<span class="ms-auto text-nowrap">{{ r.count }}</span>
+				<button
+					type="button"
+					class="btn btn-sm p-0"
+					[id]="'lv_remove_' + r.day"
+					[title]="'lv_remove_day' | transloco"
+					[attr.aria-label]="'lv_remove_day' | transloco"
+					(click)="remove(r.day)"
+				>
+					<i class="ri-close-line fs-5"></i>
+				</button>
+			</li>
+			}
+		</ul>
+		} @if (halvesReset()) {
+		<div
+			class="alert alert-light d-flex align-items-center mb-2 gap-2 border py-2"
+			id="lv_whole"
+		>
+			<i class="ri-checkbox-circle-line"></i>
+			<span>
+				@for (p of whyWhole(); track $index) { @if (p.bold) {
+				<b>{{ p.text }}</b>
+				} @else { {{ p.text }} } }
+			</span>
+		</div>
+		}
+		<div
+			id="lv_total"
+			[class]="'alert py-2 mb-2 d-flex align-items-center gap-2 ' + total().cls"
+		>
+			<i [class]="total().icon"></i>
+			<span>
+				@for (p of totalPieces(); track $index) { @if (p.bold) {
+				<b>{{ p.text }}</b>
+				} @else { {{ p.text }} } }
+			</span>
+		</div>
+		@if (variant() === 'page') {
+		<div
+			class="small text-muted mb-3"
+			id="lv_rules"
+		>
+			<i class="ri-information-line"></i>
+			{{ rules() }}
+		</div>
+		} @if (withReason()) {
+		<div class="d-flex align-items-baseline mb-2 gap-2">
+			<label
+				class="form-label-title mb-0"
+				for="lv_reason"
+			>
+				{{ 'lv_why' | transloco }}
+			</label>
+			<small class="text-muted">{{ 'lv_optional' | transloco }}</small>
+		</div>
+		<textarea
+			class="form-control mb-3"
+			id="lv_reason"
+			rows="2"
+			maxlength="300"
+			[disabled]="off()"
+			[ngModel]="reason()"
+			(ngModelChange)="reason.set($event)"
+		></textarea>
+		}
+		<!-- P13b: who decides, known before Save. -->
+		<div
+			class="small mb-3"
+			id="lv_outcome"
+		>
+			@let o = outcome(); @if (o.kind === 'self') {
+			<i class="ri-user-shared-line"></i>
+			{{ o.text }} } @else {
+			<span
+				class="badge"
+				[class.bg-warning]="o.kind === 'worklist'"
+				[class.text-dark]="o.kind === 'worklist'"
+				[class.bg-success]="o.kind === 'direct'"
+			>
+				<i [class]="o.kind === 'direct' ? 'ri-check-line' : 'ri-route-line'"></i>
+				{{ o.badge }}
+			</span>
+			<span class="text-muted ms-1">{{ o.text }}</span>
+			}
+		</div>
+		<div class="d-flex justify-content-end gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="lv_cancel"
+				(click)="cancelled.emit()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="lv_save"
+				[disabled]="!mayAsk()"
+				(click)="save()"
+			>
+				{{ saveWords() | transloco }}
+			</button>
+		</div>
+	</div>
+</ng-template>

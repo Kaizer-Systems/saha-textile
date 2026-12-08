@@ -1,0 +1,142 @@
+<div class="modal-header">
+	<h2 id="signature_cut_title">{{ 'sigcut_title' | transloco }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div
+	class="modal-body"
+	id="signature_cut"
+>
+	<p class="sgc-nothing">{{ 'sigcut_nothing_sent' | transloco }}</p>
+	@if (problem(); as word) {
+	<div
+		class="alert alert-danger mb-0"
+		role="alert"
+	>
+		{{ word | transloco }}
+	</div>
+	} @else if (ready()) {
+	<div class="sgc-grid">
+		<div class="sgc-left">
+			<!-- Over the picture the pointer shows four arrows and drags the picture; over the box, a hand that drags the box; a click centres the box. -->
+			<div
+				#stage
+				class="sgc-stage"
+				tabindex="0"
+				role="application"
+				[class.is-box]="dragKind() === 'box'"
+				[class.is-picture]="dragKind() === 'picture'"
+				[attr.aria-label]="'sigcut_stage' | transloco"
+				(pointerdown)="press($event)"
+				(pointermove)="follow($event)"
+				(pointerup)="release($event)"
+				(pointercancel)="release($event)"
+				(wheel)="wheel($event)"
+				(keydown)="nudge($event)"
+			>
+				<canvas #view></canvas>
+				@if (box(); as b) {
+				<span
+					class="sgc-box"
+					[style.transform]="'translate(' + b.x + 'px, ' + b.y + 'px)'"
+					[style.width.px]="b.width"
+					[style.height.px]="b.height"
+				>
+					<span class="sgc-tag">900 × 300</span>
+				</span>
+				}
+				<span class="sgc-hint">{{ 'sigcut_hint' | transloco }}</span>
+			</div>
+			<div class="sgc-zoom">
+				<button
+					type="button"
+					class="btn btn-sm sgc-zoom-step"
+					id="signature_cut_out"
+					[title]="'cut_zoom_out' | transloco"
+					(click)="setZoom(zoom() - 0.5)"
+				>
+					<i class="ri-zoom-out-line"></i>
+				</button>
+				<input
+					type="range"
+					class="form-range"
+					step="0.05"
+					[min]="zoomMin()"
+					[max]="zoomMax"
+					[attr.aria-label]="'cut_zoom' | transloco"
+					[value]="zoom()"
+					(input)="setZoom(+$any($event.target).value)"
+				/>
+				<button
+					type="button"
+					class="btn btn-sm sgc-zoom-step"
+					id="signature_cut_in"
+					[title]="'cut_zoom_in' | transloco"
+					(click)="setZoom(zoom() + 0.5)"
+				>
+					<i class="ri-zoom-in-line"></i>
+				</button>
+				<span class="sgc-zoom-value">{{ zoom().toFixed(1) }}×</span>
+			</div>
+			<p class="sgc-help">{{ 'sigcut_covers' | transloco: covers() }}</p>
+			@if (soft()) {
+			<p class="sgc-help is-soft">{{ 'sigcut_soft' | transloco }}</p>
+			}
+		</div>
+		<div class="sgc-side">
+			<h3 class="sgc-side-title">{{ 'sigcut_saved' | transloco }}</h3>
+			<canvas
+				#cut
+				class="sgc-cut"
+				width="900"
+				height="300"
+				[attr.aria-label]="'sigcut_saved' | transloco"
+			></canvas>
+			<p class="sgc-help">{{ 'sigcut_saved_help' | transloco }}</p>
+			<h3 class="sgc-side-title">{{ 'sigcut_on_document' | transloco }}</h3>
+			<div class="sgc-paper">
+				<i class="sgc-sk"></i>
+				<i class="sgc-sk is-short"></i>
+				<div class="sgc-sign">
+					@if (start$()?.forLine; as line) {
+					<b>{{ line }}</b>
+					}
+					<canvas
+						#stamp
+						width="360"
+						height="120"
+					></canvas>
+					<span class="sgc-line">{{ 'docf_field_signatory' | transloco }}</span>
+					<span>{{ start$()?.who }}</span>
+				</div>
+			</div>
+		</div>
+	</div>
+	} @else {
+	<p class="text-muted mb-0">{{ 'loading' | transloco }}</p>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="signature_cut_confirm"
+		[disabled]="!ready() || !!problem()"
+		(click)="confirm()"
+	>
+		{{ 'confirm' | transloco }}
+	</button>
+</div>

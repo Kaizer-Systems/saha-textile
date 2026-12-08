@@ -3,7 +3,7 @@ title: Source of Truth and Freshness
 description: Authority, conflict resolution and review timing for portal content.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - AGENTS.md
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -17,15 +17,15 @@ The portal is a maintained view of the system. This page defines which source an
 
 ## Authority by question
 
-| Question                                        | Primary authority                                       |
-| ----------------------------------------------- | ------------------------------------------------------- |
-| Which product and architecture decisions apply? | `docs/engineering-live-context/owner-decisions-log.mdx` |
-| What architecture is intended?                  | Knowledge-base documents in Engineering Live Context    |
-| What behaviour exists?                          | Tested code and observed runtime behaviour              |
-| What shape crosses an API boundary?             | zod contracts and generated OpenAPI                     |
-| What shape is persisted?                        | Adapter models, validators, indexes and migrations      |
-| What must pass before delivery?                 | `execution-roadmap.mdx`, tests and CI rules             |
-| How should a maintainer understand it?          | This portal                                             |
+| Question                                        | Primary authority                                                                |
+| ----------------------------------------------- | -------------------------------------------------------------------------------- |
+| Which product and architecture decisions apply? | `docs/engineering-live-context/owner-decisions-log.mdx`                          |
+| What architecture is intended?                  | Knowledge-base documents in Engineering Live Context                             |
+| What behaviour exists?                          | Tested code and observed runtime behaviour                                       |
+| What shape crosses an API boundary?             | zod contracts and generated OpenAPI                                              |
+| What shape is persisted?                        | Adapter models, validators, indexes and migrations                               |
+| What must pass before delivery?                 | The CI workflows (`.github/workflows/ci.yml`), `execution-roadmap.mdx` and tests |
+| How should a maintainer understand it?          | This portal                                                                      |
 
 ## Conflict rule
 

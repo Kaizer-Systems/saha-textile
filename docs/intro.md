@@ -2,11 +2,10 @@
 title: Saha Textile Developer Portal
 slug: /
 description: Private developer portal for Saha Textile.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
-    - docs/engineering-live-context/owner-decisions-log.mdx
     - apps/developer-portal/src
     - apps/developer-portal/plugins
     - packages/adapters-db-mongo/src/models

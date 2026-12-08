@@ -9,6 +9,7 @@ import { Observable } from 'rxjs';
 
 import { IBlogModel } from '@data-access/interfaces/blog.interface';
 import { injectBlogsQuery } from '@data-access/queries/blog.queries';
+import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 
@@ -25,13 +26,17 @@ export interface Clients {
 	selector: 'app-about-us',
 	templateUrl: './about-us.html',
 	styleUrls: ['./about-us.scss'],
-	imports: [Breadcrumb, CarouselModule, RouterLink, AsyncPipe, TranslocoModule],
+	imports: [Breadcrumb, CarouselModule, FitSlidesPipe, RouterLink, AsyncPipe, TranslocoModule],
 })
 export class AboutUs {
-	private readonly blogsQuery = injectBlogsQuery(() => ({ status: 1, paginate: 10 }));
+	private readonly blogsQuery = injectBlogsQuery(() => ({ paginate: 10 }));
 	blog$: Observable<IBlogModel | undefined> = toObservable(computed(() => this.blogsQuery.data()));
 
-	public breadcrumb = translatedBreadcrumb('about_us');
+	public breadcrumb = translatedBreadcrumb('about_us', {
+		description: 'about_us_meta_description',
+		// The page still holds the theme's demo text; it is kept out of search until it is rewritten.
+		robots: 'noindex,follow',
+	});
 
 	public productSlider = data.productSliderMargin;
 

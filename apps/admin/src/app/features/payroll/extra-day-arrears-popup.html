@@ -1,0 +1,160 @@
+@let p = one();
+<div class="modal-header">
+	<h5
+		class="modal-title"
+		id="xa_title"
+	>
+		@if (p) { {{ 'xa_title_one' | transloco: { name: p.name } }} } @else { {{ 'xa_title_many' | transloco: { n:
+		people().length, of: total() } }} }
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		[attr.aria-label]="'close' | transloco"
+		(click)="active.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (p) {
+	<p>{{ 'xa_intro_one' | transloco: { date: day(from()), name: p.name } }}</p>
+	<div class="table-responsive">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'xa_col_day' | transloco }}</th>
+					<th>{{ 'xa_col_rule' | transloco }}</th>
+					<th class="text-end">{{ 'xa_col_paid' | transloco }}</th>
+					<th class="text-end">{{ 'xa_col_next' | transloco }}</th>
+					<th class="text-end">{{ 'xa_col_difference' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (d of p.extraDays; track d.day) {
+				<tr [id]="'xa_day_' + d.day">
+					<td>{{ day(d.day) }}</td>
+					<td>{{ rules(d) }}</td>
+					<td class="text-end">{{ money(d.paidINR) }}</td>
+					<td class="text-end">{{ money(d.nextINR) }}</td>
+					<td class="text-end">{{ d.differenceINR > 0 ? money(d.differenceINR) : '—' }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @else {
+	<p>{{ 'xa_intro_many' | transloco: { date: day(from()) } }}</p>
+	<div class="table-responsive">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'xa_col_person' | transloco }}</th>
+					<th>{{ 'xa_col_days' | transloco }}</th>
+					<th class="text-end">{{ 'xa_col_heads' | transloco }}</th>
+					<th class="text-end">{{ 'xa_col_with_extra' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (q of people(); track q.name) {
+				<tr>
+					<td>{{ q.name }}</td>
+					<td>{{ days(q) }}</td>
+					<td class="text-end">{{ money(q.headsINR) }}</td>
+					<td class="text-end">{{ money(q.headsINR + q.extraINR) }}</td>
+				</tr>
+				}
+				<tr class="fw-semibold">
+					<td colspan="2">{{ 'xa_these' | transloco: { n: people().length } }}</td>
+					<td class="text-end">{{ money(headsINR()) }}</td>
+					<td class="text-end">{{ money(headsINR() + extraINR()) }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	}
+	<div class="d-grid gap-2">
+		<div
+			class="rounded border p-2"
+			[class.is-chosen]="pick() === 'heads'"
+		>
+			<div class="form-check">
+				<input
+					class="form-check-input"
+					type="radio"
+					name="xa_pick"
+					id="xa_heads"
+					[checked]="pick() === 'heads'"
+					(change)="pick.set('heads')"
+				/>
+				<label
+					class="form-check-label d-flex justify-content-between gap-2"
+					for="xa_heads"
+				>
+					<b>{{ 'xa_heads' | transloco }}</b>
+					<b>₹{{ money(headsINR()) }}</b>
+				</label>
+				<small class="text-muted d-block">{{ 'xa_heads_help' | transloco }}</small>
+			</div>
+		</div>
+		<div
+			class="rounded border p-2"
+			[class.is-chosen]="pick() === 'heads_and_extra_days'"
+		>
+			<div class="form-check">
+				<input
+					class="form-check-input"
+					type="radio"
+					name="xa_pick"
+					id="xa_both"
+					[checked]="pick() === 'heads_and_extra_days'"
+					(change)="pick.set('heads_and_extra_days')"
+				/>
+				<label
+					class="form-check-label d-flex justify-content-between gap-2"
+					for="xa_both"
+				>
+					<b>{{ 'xa_both' | transloco }}</b>
+					<b>₹{{ money(headsINR() + extraINR()) }}</b>
+				</label>
+				<small class="text-muted d-block">
+					{{ 'xa_both_help' | transloco: { amount: money(extraINR()) } }}
+				</small>
+			</div>
+		</div>
+	</div>
+	@if (p) {
+	<small
+		class="text-muted d-block"
+		id="xa_note"
+	>
+		{{ 'xa_note_one' | transloco: { month: month(paidIn()) } }}
+	</small>
+	}
+	<!-- A cycle names the people it leaves on the heads only; when it leaves no one, there is nothing to say. -->
+	@if (!p && others() > 0) {
+	<small
+		class="text-muted d-block"
+		id="xa_note"
+	>
+		{{ (others() === 1 ? 'xa_note_many_one' : 'xa_note_many') | transloco: { n: others() } }}
+	</small>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="active.dismiss()"
+	>
+		{{ 'xa_back' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="xa_save"
+		[disabled]="!pick()"
+		(click)="save()"
+	>
+		@if (p) { {{ 'xa_save' | transloco }} } @else { {{ 'inc_accept' | transloco: { n: total() } }} }
+	</button>
+</div>

@@ -1,0 +1,106 @@
+@if (gift(); as g) { @if (g.blocked) {
+<div
+	class="alert alert-warning mb-2 py-2"
+	role="alert"
+	id="gc_rule"
+>
+	<i
+		class="ri-information-line"
+		aria-hidden="true"
+	></i>
+	{{ 'chk_gc_in_bag' | transloco }}
+</div>
+}
+<div class="form-check">
+	<input
+		class="form-check-input"
+		type="checkbox"
+		id="gc_use"
+		[checked]="use() && !g.blocked"
+		[disabled]="!!g.blocked"
+		(change)="use.set($any($event.target).checked)"
+	/>
+	<label
+		class="form-check-label"
+		for="gc_use"
+	>
+		{{ 'chk_gc_use' | transloco }}
+		<b>{{ rupees2(g.balanceINR) }}</b>
+	</label>
+</div>
+@if (use() && !g.blocked && g.takesINR > 0) {
+<p class="text-content mt-2 mb-1">
+	<b>{{ rupees2(g.takesINR) }}</b>
+	{{ 'chk_gc_comes_off' | transloco }}
+</p>
+<ul
+	class="gc-lots"
+	id="gc_lots"
+>
+	@for (draw of g.draws; track draw.lotId) { @let c = chip(draw);
+	<li>
+		<span>{{ drawTitle(draw) }}</span>
+		<span>
+			{{ rupees2(draw.amountINR) }} ·
+			<span
+				class="gc-chip"
+				[class.ok]="c.tone === 'ok'"
+			>
+				{{ c.key | transloco: c.params }}
+			</span>
+		</span>
+	</li>
+	}
+</ul>
+} }
+<ng-content />
+<div
+	class="mt-3"
+	id="gc_add"
+>
+	<label
+		class="form-label small text-content"
+		for="gc_new"
+	>
+		{{ 'chk_gc_have_code' | transloco }}
+	</label>
+	<form
+		class="gc-code"
+		(submit)="$event.preventDefault(); add()"
+	>
+		<input
+			class="form-control"
+			id="gc_new"
+			placeholder="XXXX-XXXX-XXXX-XXXX"
+			autocomplete="off"
+			autocapitalize="characters"
+			spellcheck="false"
+			maxlength="19"
+			aria-describedby="gc_new_hint gc_new_said"
+			[value]="code()"
+			(input)="typeCode($event)"
+		/>
+		<button
+			class="btn theme-bg-color text-white"
+			type="submit"
+			[disabled]="adding()"
+		>
+			{{ 'gc_add' | transloco }}
+		</button>
+	</form>
+	<small
+		class="text-content"
+		id="gc_new_hint"
+	>
+		{{ 'chk_gc_stays' | transloco }}
+	</small>
+	<p
+		class="small mt-1 mb-0"
+		id="gc_new_said"
+		aria-live="polite"
+		[class.text-success]="said()?.ok"
+		[class.text-danger]="said() && !said()?.ok"
+	>
+		@if (said(); as message) { {{ message.words }} }
+	</p>
+</div>

@@ -1,0 +1,433 @@
+import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { firstValueFrom, map } from 'rxjs';
+
+import { money } from '@core/orders/order-format';
+import { apiProblem, openPdf, shortDate } from '@core/purchasing/purchasing-format';
+import { TRANSFER_KEYS, TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
+import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
+
+import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
+
+import type { BranchInvoice, TransferLine, TransferView } from '@saha-textile/contracts';
+
+interface Count {
+	arrived: number;
+	damaged: number;
+	note: string;
+}
+
+/**
+ * A transfer (accounts brief N4): its steps, pieces, documents and what moved. At the sender it is approved or
+ * rejected, then packed on the stock-out checklist (N5: tick or scan every piece, seal number, boxes, a photo, the
+ * vehicle, the e-way bill above the threshold; Dispatch stays off until all are packed). At the receiver it is counted
+ * on the stock-in checklist (N6: what arrived, what is damaged; a short piece becomes a carrier claim or a loss).
+ */
+@Component({
+	selector: 'app-transfer-page',
+	imports: [PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView],
+	templateUrl: './transfer-page.html',
+})
+export class TransferPage {
+	private readonly gateway = inject(TransfersGateway);
+	private readonly route = inject(ActivatedRoute);
+	private readonly modals = inject(NgbModal);
+	private readonly queries = inject(QueryClient);
+	private readonly transloco = inject(TranslocoService);
+	private readonly notifier = inject(NotificationService);
+
+	readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
+	readonly transfer = injectQuery(() => ({
+		queryKey: TRANSFER_KEYS.one(this.id()),
+		queryFn: () => firstValueFrom(this.gateway.one(this.id())),
+		enabled: !!this.id(),
+	}));
+	readonly pill = TRANSFER_PILL;
+	readonly steps = TRANSFER_STEPS;
+
+	readonly reason = signal('');
+	/** Which reason box is open: rejecting the request or cancelling it. */
+	readonly asking = signal<'reject' | 'cancel' | null>(null);
+	readonly busy = signal(false);
+	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
+
+	/** The checklists hold only what was changed here; the rest is what was saved. */
+	readonly packedEdits = signal<Record<string, number>>({});
+	readonly scanCode = signal('');
+	readonly sealEdit = signal<string | null>(null);
+	readonly boxesEdit = signal<number | null | undefined>(undefined);
+	readonly photos = signal<FmPicked[]>([]);
+	readonly vehicleEdit = signal<string | null>(null);
+	readonly ewayEdit = signal<string | null>(null);
+	/** EW6B: the portal's two dates as typed (India time), and its PDF; undefined = as saved. */
+	readonly madeEdit = signal<string | null>(null);
+	readonly validEdit = signal<string | null>(null);
+	readonly pdfEdit = signal<{ assetId: string; name: string | null } | null | undefined>(undefined);
+	readonly countEdits = signal<Record<string, Count>>({});
+	readonly short = signal<'carrier_claim' | 'transit_loss'>('carrier_claim');
+
+	packedOf(line: TransferLine): number {
+		return this.packedEdits()[line.lineId] ?? line.packed;
+	}
+
+	sealOf(t: TransferView): string {
+		return this.sealEdit() ?? t.sealNumber;
+	}
+
+	vehicleOf(t: TransferView): string {
+		return this.vehicleEdit() ?? t.vehicle;
+	}
+
+	ewayOf(t: TransferView): string {
+		return this.ewayEdit() ?? t.ewayBillNumber ?? '';
+	}
+
+	madeOf(t: TransferView): string {
+		return this.madeEdit() ?? istLocal(t.ewayBillMadeAt);
+	}
+
+	validOf(t: TransferView): string {
+		return this.validEdit() ?? istLocal(t.ewayBillValidUntil);
+	}
+
+	/** A PDF saved earlier has no file name here, so it is named for what it is. */
+	pdfOf(t: TransferView): { assetId: string; name: string | null } | null {
+		const edit = this.pdfEdit();
+		if (edit !== undefined) return edit;
+		return t.ewayBillPdfId ? { assetId: t.ewayBillPdfId, name: null } : null;
+	}
+
+	boxesOf(t: TransferView): number | null {
+		const edit = this.boxesEdit();
+		return edit === undefined ? t.boxes : edit;
+	}
+
+	/** N6: what arrived starts as everything sent, none of it damaged. */
+	countOf(line: TransferLine): Count {
+		return this.countEdits()[line.lineId] ?? { arrived: line.quantity, damaged: 0, note: '' };
+	}
+
+	/** N5's checks, each met or not. */
+	readonly checks = computed(() => {
+		const t = this.transfer.data();
+		if (!t) return [];
+		const done = t.lines.reduce((sum, l) => sum + this.packedOf(l), 0);
+		const needed = t.lines.reduce((sum, l) => sum + l.quantity, 0);
+		// Judged as Dispatch judges it: a branch invoice with its tax (browser check, 1 Dec).
+		const ewayNeeded = (t.ewayValueINR ?? t.estimatedValueINR) >= t.ewayBillFromINR;
+		const number = this.ewayOf(t).trim();
+		const validUntil = istInstant(this.validOf(t));
+		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).
+		const dates = ewayDatesProblem(number, istInstant(this.madeOf(t)), validUntil, Date.now());
+		const params = { from: this.rupees(t.ewayBillFromINR), until: ewbWhen(validUntil) };
+		const eway =
+			dates === 'ended' || dates === 'dates_wrong'
+				? { key: `tr_check_eway_${dates}`, ok: false, params }
+				: {
+						key: ewayNeeded || number ? 'tr_check_eway' : 'tr_check_eway_not_needed',
+						ok: (!ewayNeeded && !number) || (/^(\d{12}|\d{14})$/.test(number) && !dates),
+						params,
+					};
+		return [
+			{ key: 'tr_check_packed', ok: done === needed, params: { done: String(done), of: String(needed) } },
+			{ key: 'tr_check_seal', ok: !!this.sealOf(t).trim(), params: {} },
+			eway,
+		];
+	});
+	readonly canDispatch = computed(() => !this.busy() && !!this.checks().length && this.checks().every((c) => c.ok));
+	/** N6: what is short and what is damaged, each needing its reason before it can be received. */
+	readonly shortPieces = computed(() =>
+		(this.transfer.data()?.lines ?? []).reduce((sum, l) => sum + l.quantity - this.countOf(l).arrived, 0),
+	);
+	readonly damagedPieces = computed(() =>
+		(this.transfer.data()?.lines ?? []).reduce((sum, l) => sum + this.countOf(l).damaged, 0),
+	);
+
+	rupees(amount: number): string {
+		return money(amount, 'INR');
+	}
+
+	date(value: string | null): string {
+		return shortDate(value);
+	}
+
+	text(quantity: number | null, soldBy: 'piece' | 'metre'): string {
+		return quantity === null ? '—' : quantityText(quantity, soldBy);
+	}
+
+	/** Revision 6, C1: the first step of a transfer the sender started reads "Sent", not "Requested". */
+	stepKey(t: TransferView, status: string): string {
+		return status === 'requested' && t.startedBy === 'sender' ? 'tr_step_sent' : `tr_step_${status}`;
+	}
+
+	/** The branch invoice's tax rows: IGST to another State, CGST and SGST at half the rate within one. */
+	taxHeads(invoice: BranchInvoice): { key: string; amount: number; rate: string }[] {
+		const rate = (share: number) => (invoice.ratePercent === null ? '' : ` ${invoice.ratePercent * share}%`);
+		// Two GSTINs in one State share their first two digits, the State code.
+		return invoice.fromGstin.slice(0, 2) !== invoice.toGstin.slice(0, 2)
+			? [{ key: 'tr_igst', amount: invoice.igstINR, rate: rate(1) }]
+			: [
+					{ key: 'tr_cgst', amount: invoice.cgstINR, rate: rate(0.5) },
+					{ key: 'tr_sgst', amount: invoice.sgstINR, rate: rate(0.5) },
+				];
+	}
+
+	/** What never arrived, line by line in its own unit. */
+	lostText(t: TransferView): string {
+		return t.lines
+			.filter((l) => Number(l.arrived) < l.quantity)
+			.map((l) => `${quantityText(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
+			.join(', ');
+	}
+
+	/** A step's date and who, once it happened; a transfer received short has its Received step too. */
+	stepAt(t: TransferView, status: string): string | null {
+		const step = t.timeline.find(
+			(s) => s.status === status || (status === 'received' && s.status === 'received_short'),
+		);
+		return step ? shortDate(step.at) : null;
+	}
+
+	private async act(work: () => Promise<unknown>, done: string): Promise<void> {
+		this.busy.set(true);
+		this.problem.set(null);
+		try {
+			await work();
+			this.asking.set(null);
+			this.reason.set('');
+			this.notifier.showSuccess(this.transloco.translate(done));
+			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		} catch (error) {
+			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	approve(t: TransferView): Promise<void> {
+		return this.act(
+			() => firstValueFrom(this.gateway.decide(t.id, { approve: true, reason: '', version: t.version })),
+			'tr_done_approved',
+		);
+	}
+
+	reject(t: TransferView): Promise<void> {
+		return this.act(
+			() =>
+				firstValueFrom(
+					this.gateway.decide(t.id, { approve: false, reason: this.reason().trim(), version: t.version }),
+				),
+			'tr_done_rejected',
+		);
+	}
+
+	cancel(t: TransferView): Promise<void> {
+		return this.act(
+			() => firstValueFrom(this.gateway.cancel(t.id, { reason: this.reason().trim(), version: t.version })),
+			'tr_done_cancelled',
+		);
+	}
+
+	setPacked(lineId: string, value: number, most: number): void {
+		const n = Math.max(0, Math.min(most, Math.floor(Number(value) || 0)));
+		this.packedEdits.update((all) => ({ ...all, [lineId]: n }));
+	}
+
+	/** A scanned SKU ticks one more piece (or metre) of its line. */
+	scan(t: TransferView): void {
+		const code = this.scanCode().trim().toUpperCase();
+		const line = t.lines.find((l) => l.sku.toUpperCase() === code);
+		this.scanCode.set('');
+		if (!line) {
+			this.problem.set({ key: 'counter_problem_counter_code_unknown', params: {} });
+			return;
+		}
+		this.problem.set(null);
+		this.setPacked(line.lineId, this.packedOf(line) + (line.soldBy === 'metre' ? 10 : 1), line.quantity);
+	}
+
+	async addPhoto(): Promise<void> {
+		const popup = this.modals.open(FmPicker, {
+			size: 'xl',
+			windowClass: 'theme-modal media-modal fm-picker',
+			scrollable: true,
+		});
+		(popup.componentInstance as FmPicker).start({
+			title: 'tr_photo',
+			accept: 'image',
+			max: 10,
+			already: this.photos().length,
+			profile: null,
+		});
+		const picked = (await popup.result.catch(() => null)) as FmPicked[] | null;
+		if (picked?.length)
+			this.photos.update((list) => [
+				...list,
+				...picked.filter((p) => !list.some((a) => a.assetId === p.assetId)),
+			]);
+	}
+
+	/** EW6B (EB-D7): the portal's PDF from the file manager, for Print e-way bill once the goods leave. */
+	async attachPdf(): Promise<void> {
+		const picked = await this.pickPdf();
+		if (picked) this.pdfEdit.set(picked);
+	}
+
+	/** The portal's PDF from the file manager, for packing and for a new bill on the way (EW6B, EW6C). */
+	private async pickPdf(): Promise<{ assetId: string; name: string } | null> {
+		const popup = this.modals.open(FmPicker, {
+			size: 'xl',
+			windowClass: 'theme-modal media-modal fm-picker',
+			scrollable: true,
+		});
+		(popup.componentInstance as FmPicker).start({
+			title: 'ewb_pdf_file',
+			accept: 'any',
+			max: 1,
+			already: 0,
+			profile: null,
+		});
+		const picked = (await popup.result.catch(() => null)) as FmPicked[] | null;
+		return picked?.[0] ? { assetId: picked[0].assetId, name: picked[0].name } : null;
+	}
+
+	/** After Dispatch: whether the consignment needs a bill, as Dispatch judged it (a branch invoice with its tax). */
+	ewayNeededNow(t: TransferView): boolean {
+		return (t.branchInvoice?.totalINR ?? t.valueINR) >= t.ewayBillFromINR;
+	}
+
+	/** EW6C (EB-D8, EB-D9): the pop-up for a new bill on goods already on their way with none. */
+	readonly entryFor = signal<TransferView | null>(null);
+	readonly entry = signal({ number: '', made: '', valid: '', vehicle: '' });
+	readonly entryPdf = signal<{ assetId: string; name: string } | null>(null);
+	readonly entryBusy = signal(false);
+	readonly entryProblem = signal<{ key: string; params: Record<string, string> } | null>(null);
+	private entryRef: NgbModalRef | null = null;
+
+	openEntry(t: TransferView, template: TemplateRef<unknown>): void {
+		this.entryFor.set(t);
+		this.entry.set({ number: '', made: '', valid: '', vehicle: t.vehicle });
+		this.entryPdf.set(null);
+		this.entryProblem.set(null);
+		this.entryRef = this.modals.open(template, { size: 'lg', centered: true, windowClass: 'theme-modal' });
+	}
+
+	setEntry(field: 'number' | 'made' | 'valid' | 'vehicle', value: string): void {
+		this.entry.update((entry) => ({ ...entry, [field]: value }));
+	}
+
+	closeEntry(): void {
+		this.entryRef?.dismiss();
+	}
+
+	async attachEntryPdf(): Promise<void> {
+		const picked = await this.pickPdf();
+		if (picked) this.entryPdf.set(picked);
+	}
+
+	/** The packing check on what the pop-up holds: met, or which words say what is wrong. */
+	readonly entryCheck = computed(() => {
+		const entry = this.entry();
+		const number = entry.number.trim();
+		const validUntil = istInstant(entry.valid);
+		const dates = ewayDatesProblem(number, istInstant(entry.made), validUntil, Date.now());
+		const key = dates === 'ended' || dates === 'dates_wrong' ? `tr_check_eway_${dates}` : 'tr_check_eway_entry';
+		return { key, ok: /^(\d{12}|\d{14})$/.test(number) && !dates, params: { until: ewbWhen(validUntil) } };
+	});
+
+	async saveEntry(t: TransferView): Promise<void> {
+		const entry = this.entry();
+		this.entryBusy.set(true);
+		this.entryProblem.set(null);
+		try {
+			await firstValueFrom(
+				this.gateway.eWayBill(t.id, {
+					ewayBillNumber: entry.number.trim(),
+					ewayBillMadeAt: istInstant(entry.made) as string,
+					ewayBillValidUntil: istInstant(entry.valid) as string,
+					ewayBillPdfId: this.entryPdf()?.assetId ?? null,
+					vehicle: entry.vehicle.trim(),
+					version: t.version,
+				}),
+			);
+			this.entryRef?.close();
+			this.notifier.showSuccess(this.transloco.translate('tr_ewb_entered'));
+			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		} catch (error) {
+			const problem = transferProblemKey(apiProblem(error, 'cash_failed'));
+			this.entryProblem.set({
+				...problem,
+				params: { ...problem.params, until: ewbWhen(istInstant(entry.valid)) },
+			});
+		} finally {
+			this.entryBusy.set(false);
+		}
+	}
+
+	/** Save the checklist as it is, or dispatch it. */
+	pack(t: TransferView, dispatch: boolean): Promise<void> {
+		return this.act(
+			() =>
+				firstValueFrom(
+					this.gateway.pack(t.id, {
+						lines: t.lines.map((l) => ({ lineId: l.lineId, packed: this.packedOf(l) })),
+						sealNumber: this.sealOf(t).trim(),
+						boxes: this.boxesOf(t),
+						photoAssetIds: [...t.photoAssetIds, ...this.photos().map((p) => p.assetId)],
+						vehicle: this.vehicleOf(t).trim(),
+						ewayBillNumber: this.ewayOf(t).trim(),
+						ewayBillMadeAt: istInstant(this.madeOf(t)) ?? null,
+						ewayBillValidUntil: istInstant(this.validOf(t)) ?? null,
+						ewayBillPdfId: this.pdfOf(t)?.assetId ?? null,
+						version: t.version,
+						dispatch,
+					}),
+				),
+			dispatch ? 'tr_done_dispatched' : 'tr_done_saved',
+		);
+	}
+
+	setCount(line: TransferLine, field: 'arrived' | 'damaged', value: number): void {
+		const current = this.countOf(line);
+		const most = field === 'arrived' ? line.quantity : current.arrived;
+		const n = Math.max(0, Math.min(most, Math.floor(Number(value) || 0)));
+		const next = { ...current, [field]: n };
+		next.damaged = Math.min(next.damaged, next.arrived);
+		this.countEdits.update((all) => ({ ...all, [line.lineId]: next }));
+	}
+
+	setNote(line: TransferLine, note: string): void {
+		this.countEdits.update((all) => ({ ...all, [line.lineId]: { ...this.countOf(line), note } }));
+	}
+
+	receive(t: TransferView): Promise<void> {
+		return this.act(
+			() =>
+				firstValueFrom(
+					this.gateway.receive(t.id, {
+						lines: t.lines.map((l) => ({ lineId: l.lineId, ...this.countOf(l) })),
+						short: this.short(),
+						version: t.version,
+					}),
+				),
+			'tr_done_received',
+		);
+	}
+
+	async print(t: TransferView): Promise<void> {
+		try {
+			openPdf(await firstValueFrom(this.gateway.print(t.id)));
+		} catch (error) {
+			this.problem.set(transferProblemKey(apiProblem(error, 'cash_failed')));
+		}
+	}
+}

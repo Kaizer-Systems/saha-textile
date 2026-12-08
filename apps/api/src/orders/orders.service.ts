@@ -1,19 +1,24 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
 	type AppliedPromotion,
 	type Order,
-	type OrderLine,
+	type ShopOrderPage,
+	type ShopOrderView,
+	type OrderLineInput,
 	type OrderStatus,
 	Order as OrderSchema,
 } from '@saha-textile/contracts';
 import {
 	type CurrencyRepository,
+	type GiftCardRepository,
 	type OrderRepository,
 	type PageQuery,
 	type Paginated,
+	type PaymentRequestRepository,
 	type ProductRepository,
 	type PromotionRepository,
+	type ShipmentRepository,
 	type TransactionManagerPort,
 	applyDiscountINR,
 	convertFromINR,
@@ -23,11 +28,15 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CartService } from '../cart/cart.service';
+import { type OpenPayRequest, type OrderGiftCardMoney, shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	CURRENCY_REPOSITORY,
+	GIFT_CARD_REPOSITORY,
 	ORDER_REPOSITORY,
+	PAYMENT_REQUEST_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PROMOTION_REPOSITORY,
+	SHIPMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
@@ -38,6 +47,8 @@ export interface CreateOrderInput {
 	couponCode?: string;
 	principal: AuthenticatedPrincipal;
 	guestToken?: string | null;
+	/** The page language the order was placed from (BN-13). */
+	locale?: string;
 }
 
 @Injectable()
@@ -49,6 +60,18 @@ export class OrdersService {
 		@Inject(PROMOTION_REPOSITORY) private readonly promotions: PromotionRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly carts: CartService,
+		/** OD11: the order's parcels, for the shopper's tracking. */
+		@Optional()
+		@Inject(SHIPMENT_REPOSITORY)
+		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
+		/** Q2 (delivery charges brief): the order's payment requests, for the Pay button while one is open. */
+		@Optional()
+		@Inject(PAYMENT_REQUEST_REPOSITORY)
+		private readonly paymentRequests: Pick<PaymentRequestRepository, 'listByOrder'> | null = null,
+		/** Gift cards (7 Dec 2026): what the gift card balance paid on the order and what refunds gave back to it. */
+		@Optional()
+		@Inject(GIFT_CARD_REPOSITORY)
+		private readonly giftCards: Pick<GiftCardRepository, 'entriesOfOrder'> | null = null,
 	) {}
 
 	/**
@@ -69,7 +92,7 @@ export class OrdersService {
 		const currencyCode = (input.currency ?? cart.currency ?? 'INR').toUpperCase();
 		const rateFromINR = await this.resolveRate(currencyCode);
 
-		const lines: OrderLine[] = [];
+		const lines: OrderLineInput[] = [];
 		for (const cartLine of cart.lines) {
 			const product = await this.products.findById(cartLine.productId);
 			if (!product) throw new BadRequestException(`Product not found: ${cartLine.productId}`);
@@ -107,6 +130,7 @@ export class OrdersService {
 			orderNumber: this.generateOrderNumber(),
 			userId: input.principal.userId,
 			currency: currencyCode,
+			locale: input.locale ?? 'en',
 			lines,
 			subtotalINR,
 			subtotalPaid: roundMoney(convertFromINR(subtotalINR, rateFromINR)),
@@ -114,8 +138,8 @@ export class OrdersService {
 			totalINR,
 			totalPaid: roundMoney(convertFromINR(totalINR, rateFromINR)),
 			gateway: input.gateway,
-			status: 'pending',
-			statusTimeline: [{ status: 'pending', at: new Date().toISOString() }],
+			status: 'awaiting_payment',
+			statusTimeline: [{ status: 'awaiting_payment', at: new Date().toISOString() }],
 		});
 
 		return this.transactions.withTransaction(async (context) => {
@@ -129,6 +153,84 @@ export class OrdersService {
 		const order = await this.orders.findById(id);
 		if (!order) throw new NotFoundException(`Order not found: ${id}`);
 		return order;
+	}
+
+	/** A shopper's own orders, newest first, in the shape the shop shows (brief E06). */
+	async shopList(userId: string, query: PageQuery): Promise<ShopOrderPage> {
+		const page = await this.orders.listByUser(userId, query);
+		return {
+			// OD11: a shipped order's parcels, for "2 of 5 items shipped" on a split one.
+			items: await Promise.all(
+				page.items.map(async (order) =>
+					shopOrderSummary(
+						order,
+						['shipped', 'out_for_delivery', 'delivered'].includes(order.status)
+							? ((await this.shipments?.listByOrder(order.id)) ?? [])
+							: [],
+					),
+				),
+			),
+			total: page.total,
+			page: page.page,
+			pageSize: page.pageSize,
+		};
+	}
+
+	/** One of the shopper's own orders by its number (E05); another's is "not found", never "forbidden". */
+	async shopView(userId: string, orderNumber: string): Promise<ShopOrderView> {
+		// Shop addresses are lower case ("/account/order/details/st-2611-482190"); order numbers are kept upper case.
+		const typed = orderNumber.trim();
+		const order =
+			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
+		const own = ownOrder(order, userId);
+		return shopOrderView(
+			own,
+			(await this.shipments?.listByOrder(own.id)) ?? [],
+			await this.openRequest(own),
+			await this.giftCardMoney(own.id),
+		);
+	}
+
+	/** The order's gift card spends (one line per payment, with its cards) and the refunds back to the balance. */
+	private async giftCardMoney(orderId: string): Promise<OrderGiftCardMoney> {
+		const entries = (await this.giftCards?.entriesOfOrder(orderId)) ?? [];
+		const paid = new Map<string, { amountINR: number; last4s: string[] }>();
+		for (const entry of entries.filter((e) => e.kind === 'spent')) {
+			const key = entry.document?.id ?? orderId;
+			const row = paid.get(key) ?? { amountINR: 0, last4s: [] };
+			row.amountINR = Math.round((row.amountINR + Math.abs(entry.amountINR)) * 100) / 100;
+			if (!row.last4s.includes(entry.last4)) row.last4s.push(entry.last4);
+			paid.set(key, row);
+		}
+		const back = entries
+			.filter((e) => e.kind === 'refund' && e.until)
+			.map((e) => ({ amountINR: e.amountINR, until: e.until as string }));
+		return { paid: [...paid.values()], back };
+	}
+
+	/**
+	 * Q2: the payment request open now on the shopper's own order, newest first: its pay page (the link its email and SMS
+	 * carry) and what it asks for. None when nothing is due, or the request has no link of ours.
+	 */
+	private async openRequest(order: Order): Promise<OpenPayRequest | null> {
+		if (!order.balance?.dueINR) return null;
+		const now = Date.now();
+		const open = ((await this.paymentRequests?.listByOrder(order.id)) ?? [])
+			.flatMap((request) =>
+				request.status === 'active' && request.ourUrl && Date.parse(request.expiresAt) > now
+					? [
+							{
+								url: request.ourUrl,
+								amount: request.amount,
+								amountINR: request.amountINR,
+								currency: request.currency,
+								at: request.createdAt,
+							},
+						]
+					: [],
+			)
+			.sort((a, b) => b.at.localeCompare(a.at))[0];
+		return open ? { url: open.url, amount: open.amount, amountINR: open.amountINR, currency: open.currency } : null;
 	}
 
 	listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>> {
@@ -192,4 +294,13 @@ export class OrdersService {
 		const rand = randomUUID().slice(0, 6).toUpperCase();
 		return `SAHA-TEXTILE-${stamp}-${rand}`;
 	}
+}
+
+/**
+ * The shopper's own order as the shop shows it; anyone else's is "not found". Kept out of the async method: V8
+ * counted the else of an if-throw right after an await as never run (or less than never).
+ */
+function ownOrder(order: Order | null, userId: string): Order {
+	if (!order || order.userId !== userId) throw new NotFoundException('Order not found');
+	return order;
 }

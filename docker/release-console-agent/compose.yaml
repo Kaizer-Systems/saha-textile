@@ -1,0 +1,69 @@
+# Release Console server agent: one per server (Servers Anywhere brief D1). It only reads and sends.
+#   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table and its
+#     busiest processes, its main process and that one's children: name, command line with every value that may be
+#     a secret hidden, CPU, memory). No `pid: host`, on purpose: it would also list every `docker exec` command;
+#   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
+#   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
+#   - Docker's socket, read only, for five GET calls built into the agent (containers, facts, figures, volume sizes,
+#     and the edge's request log: its standard output only, from where the last read ended; the agent keeps each
+#     request's service, status and time, and sends counts, p95 and error share, never an address or a path);
+#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure.
+# It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
+# place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console
+# oldest first whenever the console was away: the Mac asleep, or the console moving between its server and the Mac).
+#
+#   AGENT_IMAGE=… DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f compose.yaml up -d
+#
+# env/agent.env (never in git) holds CONSOLE_URL, AGENT_SERVER, AGENT_ENVIRONMENT, AGENT_KEY (Infisical
+# /servers/<name>/AGENT_KEY) and the Access service token CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET.
+name: saha-textile-release-console-agent
+
+services:
+  agent:
+    image: ${AGENT_IMAGE:-saha-textile-release-console-agent:local}
+    build:
+      context: ../..
+      dockerfile: docker/release-console-agent/Dockerfile
+    container_name: saha-textile-release-console-agent
+    restart: unless-stopped
+    # tini as PID 1, so `docker stop` ends the agent at once.
+    init: true
+    # The socket belongs to the docker group; the agent joins that group only.
+    group_add:
+      - '${DOCKER_GID:-999}'
+    # The host's cgroup namespace, so the path each container's process shows in /proc/<pid>/cgroup is the
+    # host's own and resolves under the cgroup tree mounted below (seen from a namespace of its own, the path
+    # climbs out as `/../…` and leads nowhere).
+    cgroup: host
+    volumes:
+      - ./env/agent.env:/run/secrets/agent.env:ro
+      - /proc:/host/proc:ro
+      # Each container's own counters (cpu.stat, memory.*, io.stat), read only: the agent reads its figures
+      # there instead of asking Docker for stats every frame.
+      - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
+      - disk-probe:/host/disk:ro
+      # The nightly backup's state (first-boot part backup): last-backup, and last-backup-failed until the next
+      # backup works. Read only; a server without the part shows an empty folder, and the agent sends nothing.
+      - /opt/saha-textile/status:/host/status:ro
+      - backlog:/var/lib/release-console-agent
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    cpus: 0.25
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+volumes:
+  # Empty, and never written: it lives on Docker's data disk, so its size and free space are that disk's.
+  disk-probe:
+    name: saha_textile_release_console_agent_disk_probe
+  # The durable backlog: hourly files, compressed once the hour is over, at most 7 days and 256 MB. Named, so a
+  # release that updates the agent keeps it.
+  backlog:
+    name: saha_textile_release_console_agent_backlog

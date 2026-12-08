@@ -2,16 +2,22 @@
 title: MongoDB Catalogue
 slug: /tools/database-catalogue
 description: Entry page for the generated MongoDB catalogue.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
+    - packages/adapters-db-mongo/scripts/catalogue
+    - packages/adapters-db-mongo/catalogue
+    - packages/adapters-db-mongo/catalogue/sandbox-samples.json
+    - apps/api/src/sandbox-data.ts
+    - docs/_data/instruments/schema-nebula.json
     - apps/developer-portal/src/components/ChildToolGateway
     - scripts/serve-developer-portal-persistent.mjs
+    - .github/workflows/deploy.yml
 ---
 
 import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
@@ -21,13 +27,110 @@ import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
 	target="/database/catalogue/"
 	eyebrow="Schema Observatory · Field reference"
 	title="Inspect the persistence models."
-	description="Read fields, defaults, enums, select rules and indexes for every Mongoose model, generated from source without touching a database."
+	description="Find every collection on a map, then read its fields, the collections it links to, its indexes in plain words and the API routes and jobs that use it, all generated from source without touching a database."
 	launchLabel="Open Schema Observatory"
 	symbol="schema-observatory"
 />
 
-This page opens the database catalogue, generated from the Mongoose models. It covers every model, with fields, defaults, enums, select rules and indexes.
+This page opens the database catalogue, generated from the Mongoose models in `packages/adapters-db-mongo/src/models`. It describes every collection a model writes to. Generation never connects to a database; its sample documents were exported from the API sandbox's demo data beforehand.
 
-Excluded-by-default fields, such as hashes and tokens, are named but left out of synthetic examples. `Mixed` fields are marked as temporary. Generation never connects to a database.
+## What the catalogue shows
+
+- **A map of every collection.** Collections sit in the same clusters as [Schema Nebula](/database/schema-nebula): orders and payments, the catalogue, accounts, payroll and so on. Hover a star for its name and its field and index counts; select it to open the collection. The search box dims every star that does not match a collection name, field name, type or allowed value; Enter opens the best match. The address carries the open collection, for example `/database/catalogue/#orders`, so a link to one collection can be shared.
+- **Fields.** Each field with its type, whether it is required, its default and its allowed values, including the fields inside sub-documents (`lines[].variantId`). Fields without a fixed shape (`Mixed`) are listed above the table. On a narrow screen the table scrolls sideways inside its card, with the field names held on the left.
+- **Links between collections.** A field that holds another collection's id shows that collection as a button that opens it. Fields that hold an id from outside the database, such as a Gmail message id, say so; fields whose target depends on a kind field next to them name that field. Each collection also lists the collections that point at it.
+- **Indexes in plain words.** For example "Unique · order number", "Expires · 30 days after created", "Finds · status, then created, newest first", or a partial index "…, when idempotency key is set". Hovering an index shows its keys and options exactly as declared.
+- **Used by.** The API routes and background jobs whose code reaches the collection. Each route links to its operation in the [API reference](/tools/scalar). The routes named after the collection come first, then the ones that touch the fewest other collections; the first twelve show, with a button for the rest. Jobs show how often they run, such as "every 2 min" or "02:30 India time".
+- **Sample documents.** A few documents of the collection from the [API sandbox](/api/sandbox)'s demo data, one at a time: the buttons above the document, named by its order number, SKU, name or id, switch between them. Fields whose names look secret (passwords, PINs, tokens, hashes, keys) read `[hidden]`. They never come from the live database. A collection the demo data leaves empty says so.
+- **Changes since the last release.** Right under each collection's name: the fields added, removed or changed since the last release, removed ones first. A changed field says what changed, such as "allowed values + store", "now required", "default 0 → 1" or "was string, now list of strings". A collection that did not exist then says it is new, with its field and index counts; one with no changes says so. The first twelve lines show, with a button for the rest, as in Used by. Under the search, **New collections** and **Changed** light only those collections on the map (together with any search); pressing the lit one again shows them all. The row also names the collections that no model writes to any more, or says "None gone".
+- **An example document,** made from the field list alone. Fields that are not returned unless asked for, such as hashes and tokens, are left out.
+
+## How it is generated
+
+The portal build writes the OpenAPI document first, then runs:
+
+```bash
+node --import tsx scripts/generate-catalogue.ts --output <folder> --openapi <openapi.json> [--samples <file>]
+```
+
+from `packages/adapters-db-mongo`. The sample documents come from `--samples`, or else from `catalogue/sandbox-samples.json` when it is there. The code lives in `scripts/catalogue/`:
+
+| File                  | What it does                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------- |
+| `models.ts`           | Finds every model among the package exports and reads its fields, sub-documents and indexes.    |
+| `collection-notes.ts` | One plain line per collection, shown under its name.                                            |
+| `clusters.ts`         | Places each collection in its Schema Nebula cluster; a few runtime collections are placed here. |
+| `references.ts`       | Works out which collection each id field points at.                                             |
+| `index-words.ts`      | Turns index keys and options into words.                                                        |
+| `api-usage.ts`        | Reads the API, core and adapter source to find the routes and jobs that reach each collection.  |
+| `scalar-anchors.ts`   | Builds each route's link into the API reference from the OpenAPI document.                      |
+| `samples.ts`          | Reads the sandbox's sample export: refuses one from any other database, hides secrets again.    |
+| `changes.ts`          | Finds the last release, reads the fields at that commit and compares them with today's.         |
+| `read-fields-at.ts`   | Reads the models in a copy of an earlier commit, in a process of its own (run by `changes.ts`). |
+| `build.ts`            | Puts it all into `catalogue.json` and copies the page beside it.                                |
+
+The page itself is `catalogue/index.html`, `catalogue/app.js`, `catalogue/catalogue-view.js` and `catalogue/styles.css`, which loads the shared portal theme.
+
+### The sample documents
+
+`catalogue/sandbox-samples.json` is the export `sandbox:samples` writes from the sandbox's database once its demo orders are in (see [API sandbox](/api/sandbox)):
+
+```bash
+pnpm --filter @saha-textile/api sandbox:samples --output packages/adapters-db-mongo/catalogue/sandbox-samples.json --per-collection 3
+```
+
+The export reads only a database whose name ends in `_sandbox` and replaces secret-looking fields with `[hidden]`. The build checks both again: a file from any other database stops it, and the same fields are hidden once more before they reach `catalogue.json`. To refresh the samples after the demo data changes, export again and rebuild the portal.
+
+### The build stops when something is missing
+
+Generation fails, names what is missing and writes nothing when:
+
+- a model's collection has no line in `collection-notes.ts`, or a line is left for a collection no model writes to;
+- a collection has no cluster: add its star to `docs/_data/instruments/schema-nebula.json`, or place it in `RUNTIME_CLUSTERS`;
+- the sample documents file was exported from a database whose name does not end in `_sandbox`;
+- a field named `…Id` or `…Ids` cannot be placed. A field named after a collection (`orderId`, `parentCategoryId`) is placed automatically. Others go in `FIELD_LINKS` in `references.ts`, as a list of collections, as `outside` with what the id belongs to, or as `dependsOn` with the field that says which collection;
+- an entry in `FIELD_LINKS` names a field or collection that does not exist;
+- the API reference is configured with its own link pattern (see below);
+- the checkout lacks the commit the changes are counted from, such as a shallow clone: fetch the history and the release tags (`git fetch --tags --unshallow`);
+- the models at that commit cannot be loaded; the message carries the reason.
+
+So adding a model means adding its line, and its star if it has none; adding an id field means checking that its name settles its target.
+
+### What "the last release" is
+
+The changes are counted from the newest release tag `production-<yyyymmdd>-<hhmmss>-<sha8>`, which `deploy.yml` pushes after each healthy production deploy (see [Release Console](/tooling/release-console)). The date and time in the name order the tags, so a newer release is picked up by itself on the next build. Until the first production release, the catalogue compares with dev as it was on 7 Nov 2026: commit `fc5454dc`, the merge of pull request #6. The page says which one it used, with the commit and the date.
+
+The comparison is worked out when the catalogue is built, from the code alone:
+
+1. `git tag --list production-*` finds the newest release tag; without one, the 7 Nov commit is used.
+2. `git archive` copies that commit's `packages` folder into a temporary folder. Each workspace package there is pointed at its own source (`src/`) instead of a build it never had, and the outside libraries it needs, such as Mongoose and zod, are linked to the ones installed today.
+3. `read-fields-at.ts` loads that copy's models in a process of its own, so they never meet today's models in Mongoose's model registry, and reads their fields with the same `compileFields` the catalogue uses.
+4. Each collection is compared with today's, field by field: its type and list element, whether it is required, whether it is hidden unless asked for, its default and its allowed values. The temporary folder is removed.
+
+The same commit and tags always give the same result. The release tags live on GitHub, so fetch them before building to compare with the newest release: `git fetch --tags`.
+
+### Links into the API reference
+
+The API reference is Scalar `@scalar/api-reference` 1.76.0. It names an operation `#tag/<tag slug>/<METHOD><path>`, for example `/api/reference/#tag/orders/GET/orders/mine`, or `#<METHOD><path>` when the operation has no tag. The catalogue matches each route in the code to its operation in the OpenAPI document by method and path, keeps that operation's `operationId`, and builds the link from the operation's first tag in the same document Scalar draws. Moving operations between tags or groups changes the links on the next build, so they keep landing.
+
+If the Scalar entry (`apps/developer-portal-scalar/src/main.ts`) ever sets `generateOperationSlug`, `generateTagSlug` or `pathRouting`, the links would follow another pattern, so the build stops and points at `scalar-anchors.ts`. Without `--openapi`, routes are listed without links.
+
+### How "Used by" is worked out
+
+The generator reads the TypeScript source without running it. From each route handler (`@Get`, `@Post` and the rest under `@Controller`) and each job it follows what the code calls:
+
+- injected services and ports, to the class bound to their token in a Nest module (`{ provide: ORDER_REPOSITORY, useClass: MongoOrderRepository }`), or else to every class that `implements` the port;
+- free functions in our files and in `@saha-textile/core-domain`, with what their parameters hold;
+- adapter methods, to the Mongoose models they name, the `COLLECTION_NAMES` entries they use, and tables of models kept in top-level constants.
+
+Jobs are the `setInterval` timers in API services (named `Class.method`), and the handlers of the worker's job queue, with the schedules set in `packages/adapters-queue-bullmq`.
+
+## Limitations
+
+- "Used by" errs towards listing a route. A service handed whole to a helper counts as using everything that service can reach, and the walk does not know which branch of an `if` runs.
+- Guards and interceptors are not followed, so the session check every signed-in route makes is not listed against each route.
+- Fields inside `Mixed` shapes are not described, so links held inside them, such as `buyer.customerId` on orders, do not show as buttons; the indexes on them still show.
+- Sample documents show what the sandbox held when they were exported; a collection the demo data never fills shows none.
+- Changes cover the fields Mongoose describes. Fields inside `Mixed` shapes, indexes and links are not compared, and a renamed collection shows as one new collection and one gone.
 
 For relationships and planned collections, use [Schema Nebula](/database/schema-nebula).

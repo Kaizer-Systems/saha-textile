@@ -1,0 +1,110 @@
+# Release Console on its own server (Servers Anywhere brief C1). Dormant: nothing starts it until the owner
+# makes that server. The same image as on this Mac, in server mode, with two differences that matter:
+#   - no published port: the Cloudflare tunnel below is the only way in, and Cloudflare Access stands in
+#     front of it (people through WARP or Access sign-in, the server agents with their service token);
+#   - no Mac helper: the server agents send it each server's figures. Its keys come in a key file that Deploy
+#     tools writes from Infisical (saha-textile-tools · prod · /release-console), read at the same path as on the
+#     Mac; Infisical's Free plan allows the console no machine identity of its own (owner, 7 Dec 2026), so changing
+#     a key is saving it in Infisical, then running Deploy tools · start.
+#
+#   cd /opt/saha-textile-release-console
+#   CONSOLE_IMAGE=ghcr.io/<owner>/saha-textile-release-console@sha256:… \
+#     docker compose -f server.compose.yaml up --detach --wait
+#
+# Files beside it, never in git (README.md, "On its own server"):
+#   env/server.env     CONSOLE_ORIGIN, CONSOLE_ACCESS_TEAM, CONSOLE_ACCESS_AUD and the optional settings
+#                      (root, 0600; Compose reads it, the console gets its names as settings)
+#   env/console.env    the console's keys (owned by 1000, the image's node user, 0400; mounted read-only as the
+#                      key file /run/secrets/console.env, never in the console's environment)
+#   env/tunnel-token   the tunnel's token, one line (owned by 65532, cloudflared's own user, 0400)
+#   agent/             this server's own agent (docker/release-console-agent/compose.yaml, its image and settings), run
+#                      beside the console as a project of its own by receive-console.sh whenever Infisical holds
+#                      /servers/saha-textile-tools/AGENT_KEY (owner, 7 Dec 2026, msg 53 decision 8); it keeps running
+#                      when the console stops, so this server's figures reach the console on the Mac too
+#
+# Sized for the $6 droplet (1 GB): the console capped at 512 MB with a 384 MB heap, cloudflared at 128 MB. On the
+# $12 droplet (2 GB) set CONSOLE_MEMORY=1g and CONSOLE_HEAP_MB=768, as on this Mac; Coverage needs that much to keep
+# three CI runs read at once.
+name: saha-textile-release-console
+
+services:
+  console:
+    image: ${CONSOLE_IMAGE:?CONSOLE_IMAGE names the console image, pinned by digest}
+    container_name: saha-textile-release-console
+    restart: unless-stopped
+    env_file:
+      - path: ./env/server.env
+        required: true
+    environment:
+      CONSOLE_MODE: server
+      # Every address of the container, which publishes none: only cloudflared, on the network below, reaches it.
+      CONSOLE_HOST: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=${CONSOLE_HEAP_MB:-384}
+    networks: [console]
+    secrets:
+      - source: console-keys
+        target: console.env
+    volumes:
+      - console-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${CONSOLE_MEMORY:-512m}
+    cpus: 1.0
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+
+  # The only way in: an outbound tunnel to Cloudflare, whose public hostname sends to http://console:4400
+  # (set on the tunnel in Cloudflare, behind an Access application). Pinned to one release; the token is read
+  # from a file, so `docker inspect` never shows it (--token-file since cloudflared 2025.4.0).
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1
+    container_name: saha-textile-release-console-tunnel
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/tunnel-token]
+    depends_on:
+      console:
+        condition: service_healthy
+    networks: [console]
+    secrets:
+      - tunnel-token
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+networks:
+  console:
+    name: saha_textile_release_console
+
+secrets:
+  tunnel-token:
+    file: ./env/tunnel-token
+  # The image reads its keys from /run/secrets/console.env (CONSOLE_KEYS_FILE), as on the Mac.
+  console-keys:
+    file: ./env/console.env
+
+volumes:
+  # The console's database and its repository copies. On the server this lives on its own DigitalOcean volume,
+  # mounted at CONSOLE_DATA_PATH, which DigitalOcean snapshots every day (README.md, "On its own server"), so
+  # the droplet itself can be rebuilt without losing it.
+  console-data:
+    name: saha_textile_release_console_server_data
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${CONSOLE_DATA_PATH:-/mnt/saha_textile_release_console_data/console}

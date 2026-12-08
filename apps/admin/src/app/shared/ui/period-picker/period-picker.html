@@ -1,0 +1,103 @@
+<div
+	class="position-relative"
+	ngbDropdown
+	autoClose="outside"
+	[placement]="placement()"
+	#dropdown="ngbDropdown"
+	(openChange)="opened($event)"
+>
+	<a
+		role="button"
+		tabindex="0"
+		ngbDropdownAnchor
+		[class]="anchorClass()"
+		(click)="dropdown.toggle()"
+		(keydown.enter)="dropdown.toggle()"
+		(keydown.space)="dropdown.toggle()"
+	>
+		<!-- K2 A: a toolbar short of room shows the month's short name (its narrow form); the month never folds. -->
+		@if (monthShortName(); as short) {
+		<span toolWide>{{ label() }}</span>
+		<span
+			toolNarrow
+			class="d-none"
+		>
+			{{ short(monthValue()) }}
+		</span>
+		} @else { {{ label() || (labelPrefix() + selected() | transloco) }} }
+	</a>
+	<div
+		ngbDropdownMenu
+		[style.min-width.px]="240"
+	>
+		<!-- Payfix: a month to pick, the newest first, in the same menu. -->
+		@for (m of months(); track m) {
+		<button
+			type="button"
+			ngbDropdownItem
+			[class.active]="m === monthValue()"
+			(click)="chooseMonth(m, dropdown)"
+		>
+			{{ monthName()(m) }}
+		</button>
+		} @for (preset of presets(); track preset) {
+		<button
+			type="button"
+			ngbDropdownItem
+			class="d-flex justify-content-between gap-3"
+			[class.active]="preset === selected()"
+			(click)="choose(preset, dropdown)"
+		>
+			{{ labelPrefix() + preset | transloco }}@if (hint()(preset); as days) {
+			<small class="text-muted">{{ days }}</small>
+			}
+		</button>
+		} @if (selected() === 'custom' && !months().length) {
+		<!--
+			RC A (owner, 5 Dec): one box and one calendar, shown in the menu. The first click is the start, the days
+			up to the pointer highlight, the second click is the end. The calendar wears the theme's pop-up look
+			(.custom-dp-dropdown .dropdown-menu) without floating; it is drawn afresh each time the menu opens.
+		-->
+		<div class="px-3 pt-2 pb-2">
+			<div class="input-group custom-dt-picker mb-2">
+				<input
+					class="form-control"
+					[placeholder]="single() ? 'yyyy-mm-dd' : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[attr.aria-label]="single() ? ('start_date' | transloco) : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[value]="picking()"
+					readonly
+				/>
+			</div>
+			@if (dropdown.isOpen()) {
+			<div class="custom-dp-dropdown">
+				<ngb-datepicker
+					class="dropdown-menu show position-static w-100 shadow-none"
+					(dateSelect)="onDateSelection($event, dropdown)"
+					[displayMonths]="displayMonths()"
+					[dayTemplate]="day"
+					[markDisabled]="isDateDisabled"
+					[startDate]="fromDate() ?? today"
+					outsideDays="hidden"
+				/>
+				<ng-template
+					#day
+					let-date
+					let-focused="focused"
+				>
+					<span
+						class="custom-day"
+						[class.focused]="focused"
+						[class.range]="isRange(date)"
+						[class.faded]="isHovered(date) || isInside(date)"
+						(mouseenter)="hoveredDate.set(date)"
+						(mouseleave)="hoveredDate.set(null)"
+					>
+						{{ date.day }}
+					</span>
+				</ng-template>
+			</div>
+			}
+		</div>
+		}
+	</div>
+</div>

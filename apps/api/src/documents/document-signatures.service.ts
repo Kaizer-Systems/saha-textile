@@ -1,0 +1,217 @@
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+} from '@nestjs/common';
+import {
+	DocumentSignature,
+	type DocumentBlock,
+	type DocumentFormat,
+	type DocumentSignatureList,
+	type DocumentSignatureUpload,
+	type DocumentSignatureUse,
+	type DocumentSignatureView,
+} from '@saha-textile/contracts';
+import {
+	DOCUMENT_SPECS,
+	SIGNATORY_FIELDS,
+	SUPER_ADMIN_ROLE_KEY,
+	signatureAt,
+	signatureRefusal,
+	type AdminUserRepository,
+	type AdminUserRoleAssignmentRepository,
+	type AuditLogRepository,
+	type DocumentFormatRepository,
+	type DocumentSignatureRepository,
+	type RoleRepository,
+	type StoragePort,
+} from '@saha-textile/core-domain';
+import { randomUUID } from 'node:crypto';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	ADMIN_USER_REPOSITORY,
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	DOCUMENT_FORMAT_REPOSITORY,
+	DOCUMENT_SIGNATURE_REPOSITORY,
+	ROLE_REPOSITORY,
+	STORAGE_PORT,
+} from '../infra/tokens';
+
+/** Where a saved signature's file lives: private storage, never a public address like product photos. */
+export const signatureKey = (id: string) => `document-signatures/${id}.png`;
+
+const signed = (block: DocumentBlock) => block.fields.some((field) => SIGNATORY_FIELDS.includes(field));
+
+/**
+ * PD6 (payroll documents brief, revisions 5–6, approved 2 Dec 2026): signatures saved for document formats. Only a
+ * super admin saves one, stamps it on a format or takes it off (PD-D7), and each of those goes in the audit log. A
+ * format points at a saved file; the file is never copied, and a document prints the one it was issued with.
+ */
+@Injectable()
+export class DocumentSignaturesService {
+	/** Saved files never change, so a print reads each once. */
+	private readonly images = new Map<string, string>();
+
+	constructor(
+		@Inject(DOCUMENT_SIGNATURE_REPOSITORY) private readonly signatures: DocumentSignatureRepository,
+		@Inject(DOCUMENT_FORMAT_REPOSITORY)
+		private readonly formats: Pick<DocumentFormatRepository, 'list' | 'findById' | 'update'>,
+		@Inject(STORAGE_PORT)
+		private readonly storage: Pick<StoragePort, 'upload' | 'download' | 'createSignedDownloadUrl'>,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'>,
+		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'>,
+		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+	) {}
+
+	/** A super admin holds the active Administrator role (never the coarse session role). */
+	async mayChange(principal: AuthenticatedPrincipal | undefined): Promise<boolean> {
+		if (!principal) return false;
+		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
+		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
+	}
+
+	/** "Use a saved signature": every one, newest first, with the formats using it and an address to show it. */
+	async list(principal: AuthenticatedPrincipal | undefined): Promise<DocumentSignatureList> {
+		const [all, formats, mayChange] = await Promise.all([
+			this.signatures.list(),
+			this.formats.list(),
+			this.mayChange(principal),
+		]);
+		return { signatures: await Promise.all(all.map((row) => this.view(row, formats))), mayChange };
+	}
+
+	/** Saves the picker's cut (a 900 × 300 PNG); only the cut ever reaches the server. */
+	async save(
+		body: DocumentSignatureUpload,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<DocumentSignatureView> {
+		const by = await this.superAdmin(principal);
+		const bytes = Uint8Array.from(Buffer.from(body.png, 'base64'));
+		const refusal = signatureRefusal(bytes);
+		if (refusal) throw new BadRequestException({ code: `document_signature_${refusal}` });
+		const id = `dsg_${randomUUID()}`;
+		await this.storage.upload({
+			key: signatureKey(id),
+			body: bytes,
+			contentType: 'image/png',
+			visibility: 'private',
+			cacheControl: 'private, max-age=31536000, immutable',
+		});
+		const user = await this.admins.findById(by).catch(() => null);
+		const saved = await this.signatures.create(
+			DocumentSignature.parse({
+				id,
+				name: body.name,
+				title: body.title,
+				savedAt: new Date().toISOString(),
+				savedBy: by,
+				savedByName: user?.displayName || user?.email || '',
+			}),
+		);
+		await this.log(by, 'document_format.signature.save', id, { name: body.name, title: body.title });
+		return this.view(saved, []);
+	}
+
+	/** Stamps a saved signature on a format's signature block, or takes it off; the block keeps when each began. */
+	async use(
+		formatId: string,
+		body: DocumentSignatureUse,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<DocumentFormat> {
+		const by = await this.superAdmin(principal);
+		const format = await this.formats.findById(formatId);
+		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
+		const block = format.blocks.find((item) => item.id === body.blockId && item.type === 'signature');
+		const spec = DOCUMENT_SPECS[format.doc].blocks.find((item) => item.type === 'signature');
+		if (!block || !spec?.fields.some((field) => SIGNATORY_FIELDS.includes(field)))
+			throw new BadRequestException({ code: 'document_signature_no_place' });
+		if (body.signatureId && !(await this.signatures.findById(body.signatureId)))
+			throw new NotFoundException({ code: 'document_signature_not_found' });
+		const from = new Date().toISOString();
+		const blocks = format.blocks.map((item) =>
+			item === block
+				? {
+						...item,
+						signatureId: body.signatureId,
+						signatureHistory: [...(item.signatureHistory ?? []), { id: body.signatureId, from }],
+					}
+				: item,
+		);
+		const saved = await this.formats.update({ ...format, blocks, updatedBy: by }, format.version);
+		if (!saved) throw new ConflictException({ code: 'document_format_changed' });
+		await this.log(
+			by,
+			body.signatureId ? 'document_format.signature.use' : 'document_format.signature.remove',
+			format.id,
+			{
+				doc: format.doc,
+				format: format.name,
+				blockId: body.blockId,
+				signatureId: body.signatureId,
+			},
+		);
+		return saved;
+	}
+
+	/**
+	 * The signature a document prints with, as a data: address: the one its format had when it was issued, else the
+	 * format's now. None (or a file that can't be read) prints a blank line to sign by hand.
+	 */
+	async imageFor(blocks: readonly DocumentBlock[], issuedAt?: string): Promise<string | null> {
+		const block = blocks.find((item) => item.type === 'signature' && !item.hidden);
+		const id = block && signed(block) ? signatureAt(block, issuedAt) : null;
+		if (!id) return null;
+		const known = this.images.get(id);
+		if (known) return known;
+		try {
+			const src = `data:image/png;base64,${Buffer.from(await this.storage.download(signatureKey(id))).toString('base64')}`;
+			this.images.set(id, src);
+			return src;
+		} catch {
+			return null;
+		}
+	}
+
+	private async view(row: DocumentSignature, formats: readonly DocumentFormat[]): Promise<DocumentSignatureView> {
+		const usedOn = formats
+			.filter((format) => format.blocks.some((item) => item.type === 'signature' && item.signatureId === row.id))
+			.map((format) => `${format.doc}:${format.name}`);
+		const imageUrl = await this.storage.createSignedDownloadUrl({
+			key: signatureKey(row.id),
+			expiresInSeconds: 600,
+		});
+		return { ...row, usedOn, imageUrl };
+	}
+
+	private async superAdmin(principal: AuthenticatedPrincipal | undefined): Promise<string> {
+		if (!principal || !(await this.mayChange(principal)))
+			throw new ForbiddenException({ code: 'document_signature_super_admin_only' });
+		return principal.userId;
+	}
+
+	private async log(by: string, action: string, entityId: string, metadata: Record<string, unknown>): Promise<void> {
+		await this.audit.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: by,
+			targetUserId: null,
+			audience: 'admin',
+			action,
+			entityType: 'document_format',
+			entityId,
+			severity: 'info',
+			retentionTier: 'books',
+			diffs: [],
+			metadata,
+			requestId: null,
+			ipHash: null,
+			createdAt: new Date().toISOString(),
+		} as never);
+	}
+}

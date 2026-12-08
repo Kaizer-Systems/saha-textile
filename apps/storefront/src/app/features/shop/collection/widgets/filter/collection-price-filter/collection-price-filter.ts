@@ -35,12 +35,17 @@ export class CollectionPriceFilter {
 		this.selectedPrices = filter!['price'] ? filter!['price'].split(',') : [];
 	}
 
+	/**
+	 * A tick turns its value on or off against the address, never against the box: a tick made before the page wakes
+	 * is replayed once it does (Angular's event replay), and by then waking has drawn the box from the address again,
+	 * unticked, so the box read as the opposite of what the shopper did and the tick undid itself (CI, 5 Dec 2026).
+	 */
 	applyFilter(event: Event) {
-		const index = this.selectedPrices.indexOf((<HTMLInputElement>event?.target)?.value); // checked and unchecked value
-
-		if ((<HTMLInputElement>event?.target)?.checked)
-			this.selectedPrices.push((<HTMLInputElement>event?.target)?.value); // push in array cheked value
-		else this.selectedPrices.splice(index, 1); // removed in array unchecked value
+		const value = (event?.target as HTMLInputElement | null)?.value;
+		if (!value) return;
+		const index = this.selectedPrices.indexOf(value);
+		if (index < 0) this.selectedPrices.push(value);
+		else this.selectedPrices.splice(index, 1);
 
 		void this.router.navigate([], {
 			relativeTo: this.route,

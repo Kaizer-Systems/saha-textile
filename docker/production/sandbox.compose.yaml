@@ -1,0 +1,63 @@
+# =============================================================================
+#  The API sandbox (portal brief A5, sandbox brief S1–S7): a separate copy of the API on demo data,
+#  for the developer portal's API reference. Not part of the shop's stack and not started by
+#  bin/deploy.sh yet: it goes live with the developer portal's own release, once the portal's
+#  private access is in place (AGENTS.md, developer-portal release gate). Then:
+#
+#    docker compose -f compose.yaml -f sandbox.compose.yaml up -d sandbox-api sandbox-worker
+#
+#  Same image as the shop's API, its own everything else:
+#  - SANDBOX_MODE=true: the sign-in-as, outbox and reset routes; every outside service swapped for
+#    the outbox; refuses to start unless MONGODB_DB_NAME ends in _sandbox or with a live key.
+#  - its own secrets file (Infisical's /sandbox folder, test keys only) and its own database login,
+#    which can read and write saha_textile_sandbox and nothing else;
+#  - its own Redis number and search index (REDIS_DB, MEILISEARCH_INDEX in that file);
+#  - the saved demo copy on its own volume (SANDBOX_SNAPSHOT_FILE=/data/sandbox/demo.json.gz).
+#  The portal's server block proxies /sandbox/api/ to it (nginx/sandbox-api.conf).
+#  See docs/api/sandbox.md.
+# =============================================================================
+
+x-sandbox: &sandbox
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: local
+  image: ${API_IMAGE}
+  environment:
+    DOTENV_CONFIG_PATH: /run/secrets/sandbox-api.env
+  secrets:
+    - source: sandbox_api_env
+      target: sandbox-api.env
+  volumes:
+    - sandbox_data:/data/sandbox
+  networks: [private]
+
+services:
+  sandbox-api:
+    <<: *sandbox
+    mem_limit: 512m
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      meilisearch: { condition: service_healthy }
+
+  # Uploads, picture versions and the search queue of the sandbox's own data. Its messages go to
+  # the same outbox: the worker builds its senders with the same SANDBOX_MODE switch.
+  sandbox-worker:
+    <<: *sandbox
+    command: ['node', 'dist/worker.js']
+    cpus: 0.5
+    mem_limit: 512m
+    healthcheck:
+      disable: true
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+secrets:
+  sandbox_api_env:
+    file: ./secrets/sandbox-api.env
+
+volumes:
+  sandbox_data:

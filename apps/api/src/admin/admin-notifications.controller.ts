@@ -25,7 +25,7 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
  *
  * No Authkey read/write routes: secrets stay in API env (owner lock option A).
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/notifications')
 export class AdminNotificationsController {

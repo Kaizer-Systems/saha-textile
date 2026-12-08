@@ -1,0 +1,393 @@
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+	ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+	DocumentFormat,
+	DocumentGroup,
+	shopOnDocument,
+	DocumentKind,
+	type DocumentBlock,
+	type DocumentFormatCreate,
+	type DocumentFormatPreview,
+	type DocumentFormatsView,
+	type DocumentFormatSwitchResult,
+	type DocumentFormatWrite,
+	type DocumentPaper,
+} from '@saha-textile/contracts';
+import {
+	type DocumentFormatRepository,
+	type DocumentNumberingRepository,
+	type DocumentRenderRequest,
+	type DocumentRendererPort,
+	type ShopDetailsRepository,
+	blankBlocks,
+	checkFormatBlocks,
+	DOCUMENT_SPECS,
+	documentSpec,
+	fiscalYearOf,
+	istDay,
+	numberingExamples,
+	ourBlocks,
+	seedDocumentFormats,
+	deleteRefusal,
+	switchOffRefusal,
+} from '@saha-textile/core-domain';
+import { randomUUID } from 'node:crypto';
+
+import {
+	DOCUMENT_FORMAT_REPOSITORY,
+	DOCUMENT_NUMBERING_REPOSITORY,
+	DOCUMENT_RENDERER,
+	SHOP_DETAILS_REPOSITORY,
+} from '../infra/tokens';
+import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
+import type { DocumentData } from './document-data';
+import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
+import { previewDocument } from './document-previews';
+import { DocumentSignaturesService } from './document-signatures.service';
+
+/**
+ * PD6 (approved 2 Dec 2026): only the signature endpoint (a super admin) stamps a signature, so saving a format keeps
+ * each signature block's saved signature and its history as stored, whatever the builder sent.
+ */
+export function keepSignatures(stored: readonly DocumentBlock[], sent: readonly DocumentBlock[]): DocumentBlock[] {
+	return sent.map((block) => {
+		const { signatureId: _id, signatureHistory: _history, ...rest } = block;
+		const before = stored.find((item) => item.id === block.id && item.type === block.type);
+		return before?.signatureHistory || before?.signatureId
+			? { ...rest, signatureId: before.signatureId ?? null, signatureHistory: before.signatureHistory ?? [] }
+			: rest;
+	});
+}
+
+/** Fonts the PDF embeds (the preview uses the system's sans). */
+const FONT_FACES = `@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin.woff2') format('woff2');font-weight:100 900}
+@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin-ext.woff2') format('woff2');font-weight:100 900}
+@font-face{font-family:'Noto Sans Bengali';src:url('fonts/noto-sans-bengali-normal-400-600-bengali.woff2') format('woff2');font-weight:400 600}`;
+
+/** Where each document's "numbers like" example comes from in Settings › Document numbers. */
+const NUMBER_KEY: Partial<Record<DocumentKind, string>> = { packingSlip: 'parcel', returnNote: 'return' };
+
+/**
+ * Settings › Document formats (bundle builder brief F01–F05, approved 2026-11-22; owner: builders in this build).
+ * Lists every document's formats with its spec, makes and saves layouts after core's checks, keeps exactly one active
+ * format per document, and renders a format with a document's data to HTML (live preview) or PDF.
+ */
+@Injectable()
+export class DocumentFormatsService {
+	constructor(
+		@Inject(DOCUMENT_FORMAT_REPOSITORY) private readonly formats: DocumentFormatRepository,
+		@Inject(DOCUMENT_NUMBERING_REPOSITORY) private readonly numbering: DocumentNumberingRepository,
+		private readonly paperwork: PurchaseOrderDocument,
+		@Optional() @Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort | null = null,
+		@Optional() @Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository | null = null,
+		@Optional()
+		@Inject(DocumentSignaturesService)
+		private readonly signatureFiles: Pick<DocumentSignaturesService, 'imageFor'> | null = null,
+	) {}
+
+	/**
+	 * Our own name, address and GSTIN as documents print them (Settings › Shop details); the example's seller until
+	 * the shop has saved its details.
+	 */
+	async seller(fallback: DocumentData['seller']): Promise<DocumentData['seller']> {
+		const [details, brand] = await Promise.all([
+			this.shop?.get().catch(() => null) ?? null,
+			this.paperwork.brandFacts().catch(() => ({ shopName: 'Saha Textile', logoUrl: null })),
+		]);
+		if (!details || (!details.legalName && !details.address)) return fallback;
+		const shop = shopOnDocument(details, brand.shopName);
+		return {
+			name: shop.legalName,
+			lines: [
+				...(shop.tradeName ? [shop.tradeName] : []),
+				...shop.addressLines,
+				...(shop.gstin ? [`GSTIN ${shop.gstin}`] : []),
+			].filter(Boolean),
+			// PD5: the brand block prints these as each format ticks them.
+			phone: shop.phone,
+			email: shop.email,
+		};
+	}
+
+	/**
+	 * Every document has a saved format (owner, 2 Dec 2026: no format lives only in code). A document type with none,
+	 * one added after the release step that saved ours had run on these books (the payslip, the salary revision
+	 * letter and Form 16 Part B on the local books), gets our standard saved and switched on, made from its type as
+	 * that step made the others, before it is listed or printed.
+	 */
+	private async ensureFormats(only: DocumentKind | null = null): Promise<DocumentFormat[]> {
+		const all = await this.formats.list();
+		const missing = seedDocumentFormats().filter(
+			(seed) => seed.active && (!only || seed.doc === only) && !all.some((format) => format.doc === seed.doc),
+		);
+		for (const seed of missing) {
+			try {
+				await this.formats.create(DocumentFormat.parse(seed));
+			} catch (error) {
+				// Saved at the same moment by another request: it is there now, so nothing is lost.
+				if (!(await this.formats.findById(seed.id))) throw error;
+			}
+		}
+		return missing.length ? this.formats.list() : all;
+	}
+
+	/** The format a document prints with now, always one saved in the books. */
+	private async activeOf(doc: DocumentKind): Promise<DocumentFormat> {
+		const found = await this.formats.findActive(doc);
+		if (found) return found;
+		await this.ensureFormats(doc);
+		const made = await this.formats.findActive(doc);
+		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
+		return made;
+	}
+
+	async view(): Promise<DocumentFormatsView> {
+		const [all, settings] = await Promise.all([this.ensureFormats(), this.numbering.get().catch(() => null)]);
+		const examples = settings ? numberingExamples(settings, fiscalYearOf(istDay(new Date()))) : {};
+		return {
+			groups: DocumentGroup.options.map((group) => ({
+				group,
+				documents: DocumentKind.options
+					.filter((doc) => DOCUMENT_SPECS[doc].group === group)
+					.map((doc) => ({
+						doc,
+						numberExample: examples[NUMBER_KEY[doc] ?? doc] ?? null,
+						spec: documentSpec(doc),
+						formats: all.filter((format) => format.doc === doc),
+					})),
+			})),
+		};
+	}
+
+	async one(id: string): Promise<DocumentFormat> {
+		const format = await this.formats.findById(id);
+		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
+		return format;
+	}
+
+	/** Make new layout (F04): from our format or blank, switched off until the shop switches it on. */
+	async create(body: DocumentFormatCreate, by: string): Promise<DocumentFormat> {
+		const blocks = body.from === 'blank' ? blankBlocks(body.doc) : ourBlocks(body.doc);
+		return this.formats.create(
+			DocumentFormat.parse({
+				id: `dfm_${randomUUID()}`,
+				doc: body.doc,
+				name: body.name,
+				about: body.from === 'blank' ? 'Made from blank' : 'Copy of our format',
+				paper: 'a4',
+				blocks,
+				active: false,
+				seeded: false,
+				version: 1,
+				updatedAt: null,
+				updatedBy: by,
+			}),
+		);
+	}
+
+	async duplicate(id: string, by: string): Promise<DocumentFormat> {
+		const source = await this.one(id);
+		const from = new Date().toISOString();
+		return this.formats.create(
+			DocumentFormat.parse({
+				...source,
+				// The copy keeps the signature; its history starts today, as the copy does.
+				blocks: source.blocks.map((block) =>
+					block.signatureHistory
+						? { ...block, signatureHistory: [{ id: block.signatureId ?? null, from }] }
+						: block,
+				),
+				id: `dfm_${randomUUID()}`,
+				name: `${source.name} (copy)`.slice(0, 60),
+				about: `Copy of ${source.name}`.slice(0, 120),
+				active: false,
+				seeded: false,
+				version: 1,
+				updatedAt: null,
+				updatedBy: by,
+			}),
+		);
+	}
+
+	/** Save format (F05): core's checks first; a clash with someone else's save is refused, not overwritten. */
+	async update(id: string, body: DocumentFormatWrite, by: string): Promise<DocumentFormat> {
+		const format = await this.one(id);
+		this.check(format.doc, body.blocks);
+		const saved = await this.formats.update(
+			{
+				...format,
+				name: body.name,
+				about: body.about,
+				paper: body.paper,
+				blocks: keepSignatures(format.blocks, body.blocks),
+				updatedBy: by,
+			},
+			body.version,
+		);
+		if (!saved) throw new ConflictException({ code: 'document_format_changed' });
+		return saved;
+	}
+
+	/** Switching a format on (F02): the document's other format goes off in the same transaction. */
+	async switchOn(id: string, by: string): Promise<DocumentFormatSwitchResult> {
+		const result = await this.formats.switchOn(id, by);
+		if (!result) throw new NotFoundException({ code: 'document_format_not_found' });
+		return { active: result.on, switchedOff: result.off };
+	}
+
+	/** Switching the active format off is refused (F03), saying what to do instead. */
+	async switchOff(id: string): Promise<never> {
+		const format = await this.one(id);
+		if (!format.active) throw new BadRequestException({ code: 'document_format_already_off' });
+		const all = await this.formats.list();
+		throw new ConflictException({ code: `document_format_${switchOffRefusal(all, id)}` });
+	}
+
+	/** Brief 26 N12: delete a format that isn't in use, when the document keeps another. */
+	async remove(id: string): Promise<{ done: true }> {
+		await this.one(id);
+		const refusal = deleteRefusal(await this.formats.list(), id);
+		if (refusal) throw new ConflictException({ code: `document_format_delete_${refusal}` });
+		await this.formats.remove(id);
+		return { done: true };
+	}
+
+	/** The builder's live preview: the document's example drawn with these (possibly unsaved) blocks. */
+	async previewHtml(id: string, draft: DocumentFormatPreview | null): Promise<string> {
+		const format = await this.draftOf(id, draft);
+		const logo = await this.paperwork.logo();
+		const brand: RenderBrand = {
+			logoSrc: logo.asset
+				? `data:${logo.asset.contentType};base64,${Buffer.from(logo.asset.data).toString('base64')}`
+				: null,
+			themeColor: logo.themeColor,
+			fontFaces: '',
+			signatureSrc: await this.signatureOf(format.blocks),
+		};
+		const example = previewDocument(format.doc);
+		return documentHtml(format, { ...example, seller: await this.seller(example.seller) }, brand, {
+			outline: draft?.selected,
+		});
+	}
+
+	async previewPdf(id: string, draft: DocumentFormatPreview | null): Promise<{ fileName: string; data: Uint8Array }> {
+		const format = await this.draftOf(id, draft);
+		const example = previewDocument(format.doc);
+		const data = { ...example, seller: await this.seller(example.seller) };
+		return { fileName: `${format.name} - example.pdf`, data: await this.pdf(format, [data]) };
+	}
+
+	/** A real document on its document's active format (packing slips, purchase orders…). */
+	async renderActive(doc: DocumentKind, data: DocumentData): Promise<Uint8Array> {
+		return this.renderActiveCopies(doc, [data]);
+	}
+
+	/** Brief 26 N12: the format a document prints with now, to keep with a document as issued. */
+	async activeFormat(doc: DocumentKind): Promise<{ name: string; paper: DocumentPaper; blocks: DocumentBlock[] }> {
+		const format = await this.activeOf(doc);
+		return { name: format.name, paper: format.paper, blocks: [...format.blocks] };
+	}
+
+	/** N12: a document drawn on the format it was issued with. */
+	renderWith(
+		format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
+		data: DocumentData,
+	): Promise<Uint8Array> {
+		return this.pdf(format, [data]);
+	}
+
+	/** Several copies of one real document in one PDF, each from a new page (tax invoice copies, EI10). */
+	async renderActiveCopies(
+		doc: DocumentKind,
+		copies: readonly [DocumentData, ...DocumentData[]],
+		paper: DocumentPaper | null = null,
+	): Promise<Uint8Array> {
+		const format = await this.activeOf(doc);
+		return this.pdf({ name: format.name, paper: paper ?? format.paper, blocks: format.blocks }, copies);
+	}
+
+	private async pdf(
+		format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
+		copies: readonly [DocumentData, ...DocumentData[]],
+	): Promise<Uint8Array> {
+		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		const [data] = copies;
+		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
+		const band = eInvoiceBand(format, data);
+		const brand = {
+			logoSrc: logo.asset ? 'logo' : null,
+			themeColor: logo.themeColor,
+			fontFaces: FONT_FACES,
+			signatureSrc: await this.signatureOf(format.blocks, data.issuedAt),
+		};
+		const request: DocumentRenderRequest = {
+			html:
+				copies.length > 1
+					? documentHtmlCopies(format, copies, brand, { band: !!band })
+					: documentHtml(format, data, brand, { band: !!band }),
+			...(band ? { footerHtml: band } : {}),
+			assets: logo.asset ? [...assets, logo.asset] : assets,
+			title: `${data.title} ${data.number}`,
+			author: data.seller.name,
+			// The HTML's own @page rule sets the paper (A4, A5 or the 80 mm roll) and its margins.
+			page: { size: 'A4', landscape: false, marginMm: { top: 14, right: 12, bottom: 16, left: 12 } },
+		};
+		return this.renderer.renderPdf(request);
+	}
+
+	/**
+	 * Statements brief v2 (7 Dec 2026): a page whose layout is drawn by its own code (a financial statement) printed
+	 * the way documents print: through the renderer, with the documents' stylesheet and fonts. `html` is given the
+	 * fonts' `@font-face` rules; `footerHtml` is the band on every page.
+	 */
+	async renderPage(page: {
+		html: (fontFaces: string) => string;
+		title: string;
+		author: string;
+		landscape: boolean;
+		footerHtml: string;
+		/** A gift card's printable card is A5 (brief "Gift cards", 7 Dec 2026); everything else A4. */
+		size?: 'A4' | 'A5';
+	}): Promise<Uint8Array> {
+		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		return this.renderer.renderPdf({
+			html: page.html(FONT_FACES),
+			assets: await this.paperwork.loadStatic(),
+			title: page.title,
+			author: page.author,
+			page: {
+				size: page.size ?? 'A4',
+				landscape: page.landscape,
+				marginMm: { top: 16, right: 16, bottom: 18, left: 16 },
+			},
+			footerHtml: page.footerHtml,
+		});
+	}
+
+	private async draftOf(
+		id: string,
+		draft: DocumentFormatPreview | null,
+	): Promise<{ doc: DocumentKind; name: string; paper: DocumentPaper; blocks: DocumentBlock[] }> {
+		const format = await this.one(id);
+		if (!draft) return format;
+		this.check(format.doc, draft.blocks);
+		return { ...format, paper: draft.paper, blocks: draft.blocks };
+	}
+
+	/** PD6: the signature this document prints with, when its format is signed and has one. */
+	private signatureOf(blocks: readonly DocumentBlock[], issuedAt?: string): Promise<string | null> {
+		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt) : Promise.resolve(null);
+	}
+
+	private check(doc: DocumentKind, blocks: readonly DocumentBlock[]): void {
+		const problems = checkFormatBlocks(doc, blocks);
+		if (problems.length) throw new BadRequestException({ code: 'document_format_invalid', problems });
+	}
+}

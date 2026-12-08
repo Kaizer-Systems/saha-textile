@@ -3,11 +3,12 @@ title: Start Developer Portal Early
 description: ADR for starting the portal before all generated artifacts exist.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - docs/engineering-live-context/execution-roadmap.mdx
     - docs/engineering-live-context/owner-decisions-log.mdx
     - apps/developer-portal
+    - apps/developer-portal/local-auth
 ---
 
 # Start developer portal early
@@ -28,10 +29,10 @@ Start the portal with stable structure, navigation, source-of-truth rules, archi
 
 - Documentation is written alongside the code.
 - Each change has a known place for operator and developer documentation.
-- Storybook and TypeDoc are generated from source. Scalar and the database catalogue are generated and carry the **Scaffolded** status.
+- Storybook, TypeDoc and the database catalogue are generated from source. Scalar is generated and carries the **Scaffolded** status.
 - The portal builds before the full application surface is complete.
-- The complete portal runs behind a local sign-in. That sign-in is loopback-only and separate from the API, MongoDB and customer accounts.
-- `DEC-PORTAL-PRIVATE-ACCESS` covers hosted access. The local sign-in does not settle that decision.
+- The complete portal runs behind a local sign-in (`/__portal/login`, served from `apps/developer-portal/local-auth`). That sign-in is loopback-only and separate from the API, MongoDB and customer accounts.
+- Hosted access is `DEC-PORTAL-PRIVATE-ACCESS`, answered 2026-12-03: a Cloudflare tunnel and Access over the whole host. The local sign-in is separate from it. The portal can run on a server or on the Mac (`docker/developer-portal/README.md`).
 
 ## Related
 

@@ -1,0 +1,184 @@
+<!-- Payfix (REQUEST-24): the page's width used: today's card and the month side by side on a computer, one above the
+other on a phone; the month's days full width below. -->
+<app-page-wrapper
+	[gridClass]="'col-12'"
+	[title]="'payroll_my_attendance'"
+>
+	@if (me.data(); as m) {
+	<div class="mb-3">
+		<h6
+			class="mb-0"
+			id="att_me_name"
+		>
+			{{ m.name }} · {{ m.locationName }}
+		</h6>
+		<small class="text-muted">{{ dayName(m.today) }}</small>
+	</div>
+	<!-- K2 A (owner, 5 Dec 2026): the page's own toolbar, one line at every width: the month (the attendance page's month
+	picker) on the left; Ask for leave and My days on the right, which fold into More on a phone (K2v2-11, -12). -->
+	<app-tool-row
+		class="mb-3"
+		id="att_me_toolbar"
+	>
+		<app-period-picker
+			toolItem="month"
+			id="att_me_month"
+			[months]="monthChoices()"
+			[monthValue]="shownMonth()"
+			[monthName]="monthName"
+			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+			(month)="month.set($event)"
+		/>
+		<button
+			toolEnd
+			toolItem="ask"
+			type="button"
+			class="btn btn-outline text-nowrap"
+			id="att_ask"
+			[toolFold]="1"
+			[toolEntries]="askEntries()"
+			[disabled]="!m.leave.length"
+			(click)="openAsk()"
+		>
+			<i class="ri-calendar-event-line"></i>
+			{{ 'att_ask_leave' | transloco }}
+		</button>
+		<!-- K2 A: pressed, My days is filled like the attendance page's current view, never green on green. -->
+		<button
+			toolEnd
+			toolItem="days"
+			type="button"
+			class="btn text-nowrap"
+			id="att_my_days"
+			[toolFold]="2"
+			[toolEntries]="daysEntries()"
+			[class.btn-theme]="showDays()"
+			[class.btn-outline]="!showDays()"
+			[attr.aria-pressed]="showDays()"
+			(click)="showDays.set(!showDays())"
+		>
+			<i class="ri-list-check"></i>
+			{{ 'att_my_days' | transloco }}
+		</button>
+	</app-tool-row>
+	<div class="row g-3 mb-3">
+		<div class="col-lg-6">
+			<div class="h-100 rounded border p-3">
+				@let d = m.day;
+				<h6
+					class="mb-1"
+					id="att_today"
+				>
+					@if (d?.inAt && d?.outAt) { {{ 'att_in_out' | transloco: { in: time(d?.inAt ?? ''), out:
+					time(d?.outAt ?? '') } }} } @else if (d?.inAt) { {{ 'att_in_at' | transloco: { time: time(d?.inAt ??
+					'') } }} } @else { {{ 'att_not_in' | transloco }} }
+				</h6>
+				<small class="text-muted d-block mb-3">
+					{{ 'att_shift' | transloco: { start: m.shift.start, end: m.shift.end } }} @if (d?.lateMinutes) { ·
+					{{ 'att_late' | transloco: { n: d?.lateMinutes } }} }
+				</small>
+				@if (state() === 'done') {
+				<span class="badge bg-success">{{ 'att_status_' + d?.status | transloco }}</span>
+				} @else {
+				<div class="d-grid d-sm-block">
+					<button
+						type="button"
+						class="btn btn-theme"
+						id="att_mark"
+						[disabled]="busy()"
+						(click)="mark()"
+					>
+						<i [class]="state() === 'out' ? 'ri-login-box-line' : 'ri-logout-box-line'"></i>
+						{{ (state() === 'out' ? 'att_mark_in' : 'att_mark_out') | transloco }}
+					</button>
+				</div>
+				}
+			</div>
+		</div>
+		<div class="col-lg-6">
+			<div class="h-100 rounded border p-3">
+				<!-- K A (P09): the month and the leave left in two aligned columns; each type's badge in its colour. -->
+				<div class="d-flex justify-content-between align-items-baseline mb-2 flex-wrap gap-2">
+					<span class="text-nowrap">{{ 'att_this_month' | transloco }}</span>
+					<!-- Payfix (T A, bug 5): the days present are worded in the page, so they never show a raw word. -->
+					<b id="att_month_line">
+						{{ 'att_present_n' | transloco: { n: m.present } }} @for (l of monthLeave(); track l) { · {{ l
+						}} }
+					</b>
+				</div>
+				<div class="d-flex align-items-center mb-2 gap-2">
+					<span class="me-auto text-nowrap">{{ 'att_leave_left' | transloco }}</span>
+					<span
+						class="d-flex justify-content-end flex-wrap gap-1"
+						id="att_leave_line"
+					>
+						@for (l of leaveLeft(); track l.key) {
+						<span [class]="'badge ' + leaveClass(l.key)">{{ l.key }} {{ l.left }}</span>
+						} @empty { — }
+					</span>
+				</div>
+				<!-- Brief 26 PN2: what the penalty rules gave this month so far, warnings included. -->
+				@if (penaltyLine(); as line) {
+				<div class="d-flex justify-content-between mb-2 flex-wrap gap-2">
+					<span class="text-muted">{{ 'att_my_penalties' | transloco }}</span>
+					<span id="att_penalty_line">{{ line }}</span>
+				</div>
+				}
+			</div>
+		</div>
+	</div>
+	<!-- My days opens under the cards, where E06 and E-L12 draw it; the calendar follows. -->
+	@if (showDays()) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="theme-table no-footer table-fit table">
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'att_day' | transloco }}</th>
+					<th>{{ 'att_in' | transloco }}</th>
+					<th>{{ 'att_out' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (day of days.data() ?? []; track day.id) { @let p = pill(day);
+				<tr>
+					<td class="text-nowrap">{{ dayShort(day.day) }}</td>
+					<td class="text-nowrap">
+						<span [class]="'badge ' + p.tone">{{ p.letter }}</span>
+						<span class="ms-1">{{ p.words }}</span>
+						@if (day.pending) {
+						<span class="badge bg-warning text-dark ms-2">{{ 'att_waiting' | transloco }}</span>
+						}
+					</td>
+					<td>{{ day.inAt ? time(day.inAt) : '—' }}</td>
+					<td>{{ day.outAt ? time(day.outAt) : '—' }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="4"
+						class="text-muted"
+					>
+						{{ 'att_no_days' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	}
+	<!-- K A (section 14, P09): My calendar: the month with its colour codes; a day opens to ask for a change or leave. -->
+	<app-person-calendar
+		[ownNav]="true"
+		[(anchor)]="calendarDay"
+		(applyLeave)="openAsk($event)"
+	/>
+	} @else if (problem()) {
+	<p
+		class="text-muted mb-0"
+		id="att_problem"
+	>
+		{{ 'payroll_problem_' + problem() | transloco }}
+	</p>
+	}
+</app-page-wrapper>

@@ -1,0 +1,185 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
+import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
+import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
+import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
+import { askReason } from '@features/purchasing/shared/popups';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+
+import type { WorklistRow } from '@saha-textile/contracts';
+
+export const WORKLIST_NEEDS = ['approve', 'fix', 'check'] as const;
+/** Brief 26 N1: the tabs, each with its count. */
+// Brief 26 B7: "Setup to finish" last, for administrators.
+export const WORKLIST_AREAS = ['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'setup'] as const;
+
+/**
+ * The worklist (brief 26 WL1, approved 2026-11-26): every item waiting on the signed-in person, from anywhere in
+ * the admin, filtered by what it needs and where it comes from; ✓ approves a yes-or-no item at once, ✕ asks for a
+ * reason; Open lands on the item's own page.
+ */
+@Component({
+	selector: 'app-worklist-page',
+	imports: [PageWrapper, TranslocoModule, RouterLink, ExportMenu],
+	templateUrl: './worklist-page.html',
+})
+export class WorklistPage {
+	private readonly gateway = inject(WorklistGateway);
+	private readonly transloco = inject(TranslocoService);
+	private readonly notifier = inject(NotificationService);
+	private readonly queries = inject(QueryClient);
+	private readonly modals = inject(NgbModal);
+	private readonly router = inject(Router);
+
+	readonly needs = WORKLIST_NEEDS;
+	readonly areas = WORKLIST_AREAS;
+	readonly need = signal<(typeof WORKLIST_NEEDS)[number] | ''>('');
+	readonly area = signal<(typeof WORKLIST_AREAS)[number] | ''>('');
+	/** N1: what waits on me, or what I asked for that waits on someone else. */
+	readonly scope = signal<'waiting' | 'asked'>('waiting');
+	readonly busy = signal('');
+	/** A row's start: a day alone (a setup step to finish) reads as the day, anything else with its time. */
+	when(since: string): string {
+		return since.length === 10 ? shortDate(since) : shortDateTime(since);
+	}
+
+	readonly list = injectQuery(() => ({
+		queryKey: WORKLIST_KEYS.rows,
+		queryFn: () => firstValueFrom(this.gateway.rows()),
+	}));
+	readonly mineList = injectQuery(() => ({
+		queryKey: WORKLIST_KEYS.mine,
+		queryFn: () => firstValueFrom(this.gateway.mine()),
+		enabled: this.scope() === 'asked',
+	}));
+	/** The rows of the scope picked. */
+	readonly source = computed(() => (this.scope() === 'asked' ? this.mineList.data() : this.list.data()) ?? []);
+	readonly rows = computed(() =>
+		this.source().filter(
+			(r) => (!this.need() || r.needs === this.need()) && (!this.area() || r.area === this.area()),
+		),
+	);
+
+	/** N1: a tab's count ('' for All). */
+	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number {
+		return this.source().filter((r) => !area || r.area === area).length;
+	}
+	countOf(need: (typeof WORKLIST_NEEDS)[number] | ''): number {
+		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;
+	}
+
+	/** Payfix (T A, bug 7): who asked, by name (a system row by the system's name). */
+	askedBy(r: WorklistRow): string {
+		return r.askedByName ?? r.askedBy ?? this.transloco.translate('wl_system');
+	}
+
+	/** What a row says, in the reader's words. */
+	what(r: WorklistRow): string {
+		// Payfix (T A, bug 7, G4): a day or a leave request names its days in words and its change by the statuses'
+		// names; a request over several days is one row with its first and last day.
+		if (r.kind === 'attendance_change' || r.kind === 'leave_asked') {
+			const p = r.params;
+			const status = (key: unknown) => this.transloco.translate(`att_status_${String(key)}`);
+			const days = Number(p['days'] ?? 1);
+			const range = rangeWords(String(p['day']), String(p['last'] ?? p['day']));
+			return this.transloco.translate(
+				r.kind === 'attendance_change'
+					? 'wl_what_attendance_change'
+					: days > 1
+						? 'wl_what_leave_asked_days'
+						: // L A: two halves on two days are one day "on" both; half a day is one day's half.
+							p['to'] === 'half' && range === rangeWords(String(p['day']), String(p['day']))
+							? 'wl_what_leave_asked_half'
+							: 'wl_what_leave_asked',
+				{
+					...p,
+					day: r.kind === 'attendance_change' ? weekdayDate(String(p['day'])) : range,
+					from: status(p['from']),
+					to: status(p['to']),
+					days,
+				},
+			);
+		}
+		// Brief 26 B7: a setup row names its own missing step.
+		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
+		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
+		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
+			return this.transloco.translate(`wl_what_${r.kind}`, {
+				...r.params,
+				page: this.transloco.translate(`pb_page_${String(r.params['page'])}`),
+			});
+		if (r.kind === 'document_release')
+			return this.transloco.translate('wl_what_document_release', {
+				...r.params,
+				document: this.transloco.translate(
+					r.params['document'] === 'creditNote' ? 'wl_doc_credit_note' : 'wl_doc_other',
+				),
+			});
+		// Brief 26 PN4: a penalty correction names its change in the reader's words.
+		const params =
+			r.kind === 'penalty_correction'
+				? {
+						...r.params,
+						change: this.transloco.translate(`pnc_change_${String(r.params['change'])}`, r.params),
+					}
+				: r.params;
+		return this.transloco.translate(`wl_what_${r.kind}`, params);
+	}
+
+	/** ✓ approves at once. */
+	async approve(r: WorklistRow): Promise<void> {
+		this.busy.set(r.id);
+		try {
+			await firstValueFrom(this.gateway.approve(r.id));
+			this.notifier.showSuccess(this.transloco.translate('wl_approved'));
+			await this.queries.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set('');
+		}
+	}
+
+	/** ✕ asks for a reason, which reaches the asker; a refusal keeps the pop-up open with its sentence. */
+	async reject(r: WorklistRow): Promise<void> {
+		// WL2: opening leave above a cap is put right on the employee's form, not refused here.
+		if (r.kind === 'opening_leave_over_cap') {
+			await this.router.navigate(r.open.path, { queryParams: r.open.query });
+			return;
+		}
+		const done = await askReason(this.modals, {
+			title: 'wl_reject_title',
+			label: 'wl_reject_reason',
+			confirm: 'wl_reject',
+			confirmClass: 'btn-danger',
+			act: (reason: string) => firstValueFrom(this.gateway.reject(r.id, reason)),
+		});
+		if (done === null) return;
+		this.notifier.showSuccess(this.transloco.translate('wl_rejected'));
+		await this.queries.invalidateQueries({ queryKey: WORKLIST_KEYS.all });
+	}
+
+	readonly exportSource = (): ExportSource => {
+		const t = (key: string) => this.transloco.translate(key);
+		return {
+			fileName: 'worklist',
+			title: t('wl_title'),
+			header: [t('wl_col_needs'), t('wl_col_from'), t('wl_col_what'), t('wl_col_asked_by'), t('wl_col_since')],
+			rows: this.rows().map((r) => [
+				t(`wl_needs_${r.needs}`),
+				t(`wl_area_${r.area}`),
+				this.what(r),
+				this.askedBy(r),
+				r.since,
+			]),
+		};
+	};
+}

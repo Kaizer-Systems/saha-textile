@@ -1,15 +1,15 @@
 ---
 title: Database Overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
     - docker/mongo/docker-compose.yml
-    - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
-    - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
+    - packages/adapters-db-mongo/src/collection-names.ts
+    - packages/adapters-db-mongo/scripts/generate-catalogue.ts
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/schema-nebula.json
 ---
@@ -22,32 +22,45 @@ Applications reach MongoDB only through `packages/adapters-db-mongo`, which impl
 
 ## What the adapter holds
 
-Models cover:
+The adapter defines a model for every collection below. [Mongo adapter map](./current-adapter-map) lists each collection by name.
 
-- Catalogue: categories, placements, facets, attributes, products, variants, bundles, relations, redirects, SEO routes and add-on templates.
-- Commerce: carts, orders, promotions and currencies.
+- Catalogue: categories, placements, facets, attributes, products, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
+- Commerce: carts, orders, promotions, coupons, price zones and currencies.
+- Payments and shipments: payments, payment requests and attempts, shipments, payment methods, payment disputes and PayPal refunds.
+- Wallet: a balance per customer and every entry that moved it.
 - Accounts: `customers` and `adminUsers`, as separate populations, with credentials and provider identities.
 - Authentication runtime: sessions, challenges, tokens, invites, rate limits, and pending signup and contact-change records.
 - Authorization: roles and role assignments.
-- Governance: audit logs, consent events, notification settings, templates and the message outbox.
-- Content and media: media assets and roles, content blocks, site settings, FAQ, questions, reviews and rating aggregates.
-- Inventory: the stock ledger and FIFO cost layers.
+- Governance: audit logs, consent events, notification settings, communication switches, templates and the message outbox.
+- Content and media: media assets, roles, profiles, folders and share links, content blocks, site settings, languages, FAQ, questions, reviews and rating aggregates.
+- Legal pages and the Page Builder: pages, revisions, layouts and saved blocks.
+- Inventory and purchasing: the stock ledger, FIFO cost layers, stock by location, transfers, holds, adjustments, counts, suppliers, purchase orders, invoices, returns and document number counters.
 - Merchandising: stock alerts and weekly insight sets.
+- Search: search totals, the admin's search words, the change queue and the nightly check runs.
+- Insights: daily aggregates by grain (including `sales` and `returns`), the settings, day notes, saved charts and boards of Business Insights, and the postal places (postal codes and cities with their State and position) that the order globe reads.
+- Blog, events, stores and mail: posts, categories and tags; launch and sale events; store locations; connected mailboxes, access lists, saved replies and Contact Us messages.
+- Company and locations: the company profile, GST registrations, feature switches, locations, document formats and signatures.
+- Books: the chart of accounts, vouchers and their lines, locks, drafts, templates, year closes, imports, saved reports, fixed assets, recurring entries, expense bills, self-invoices and payment vouchers.
+- Tax documents: tax invoices, returns, credit and debit notes, refund vouchers, GST return drafts and filings, and e-invoice and e-way bill records.
+- Banking and cash: bank accounts, statements, match rules, settlements, fee invoices, cash boxes and sheets, petty expenses, claims and TDS.
+- Payroll: employees, attendance, penalties, calendars, runs, rules, salary templates, increments, filings and advances.
+- Release machinery: the record of data migrations that ran and facts a release remembers.
+- Wishlist: each signed-in customer's saved products.
 
 ## Database documentation
 
-| Page                                                                  | Use it to                                                        |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [Schema Nebula](./schema-nebula)                                      | Explore existing and planned collections and their relationships |
-| [Mongo adapter map](./current-adapter-map)                            | Find models, repositories, mappers and local commands            |
-| [Transactions and generated catalogue](./transactions-and-generation) | Understand atomic writes and the generated field reference       |
-| [Storefront cutover](./storefront-cutover)                            | See how catalogue data, search and old addresses fit together    |
-| [Database catalogue](/tools/database-catalogue)                       | Read fields, defaults, enums and indexes for every model         |
-| [Contracts and validation](../backend/contracts-and-validation)       | Compare persistence, request, domain and response shapes         |
+| Page                                                                  | Use it to                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------- |
+| [Schema Nebula](./schema-nebula)                                      | Explore collections and their relationships                   |
+| [Mongo adapter map](./current-adapter-map)                            | Find models, repositories, mappers and local commands         |
+| [Transactions and generated catalogue](./transactions-and-generation) | Understand atomic writes and the generated field reference    |
+| [Storefront cutover](./storefront-cutover)                            | See how catalogue data, search and old addresses fit together |
+| [Database catalogue](/tools/database-catalogue)                       | Read fields, links, indexes and routes for every collection   |
+| [Contracts and validation](../backend/contracts-and-validation)       | Compare persistence, request, domain and response shapes      |
 
 ## Generated catalogue
 
-The catalogue generator imports model metadata without opening a database connection. It lists each model's fields, defaults, enums, select rules and indexes. Excluded-by-default fields, such as hashes and tokens, are named but left out of synthetic examples. Do not copy field tables by hand.
+The catalogue generator imports model metadata without opening a database connection. It describes every collection a model writes to: its fields, defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, the API routes and jobs that use it, and, read from the code history, the fields added, removed or changed since the last release. Fields that are excluded by default, such as hashes and tokens, are named but left out of the example document. The build stops and names any collection without a description or a place on the map, and any id field it cannot place. Do not copy field tables by hand; see [Database catalogue](/tools/database-catalogue).
 
 ## Storage enums
 
@@ -55,7 +68,7 @@ Enum values in Mongoose schemas derive from shared contract and domain option se
 
 ## Limitations
 
-- Payment, shipment, return, refund and search-outbox records have no collections. Schema Nebula shows them as planned.
-- Some models use `Mixed` nested fields, which are flagged as temporary in the catalogue.
-- MongoDB integration tests run only with `RUN_DB_IT=1`.
-- Backup and restore procedures are planned. See [Operations overview](/operations/overview).
+- Schema Nebula shows 17 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
+- Some models use `Mixed` nested fields, which the catalogue flags as having no fixed shape. The accounts families are loose documents, so the catalogue lists only the few fields their schemas declare.
+- MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it.
+- Backups run nightly, and before each production deploy, so a total disk loss can lose up to a day of orders. A restore replaces the whole shop database. See [Deploy and recovery](/deployment/deploy-and-recovery#backups).

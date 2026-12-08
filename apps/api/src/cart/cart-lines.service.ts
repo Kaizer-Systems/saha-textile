@@ -8,12 +8,24 @@ import {
 	Cart as CartSchema,
 	CartView,
 	type CartViewLine,
+	type CatalogPageBundleItem,
+	type CatalogProductPage,
+	GIFT_CARD_PRODUCT_ID,
+	type GiftCardChoice,
 	type UpdateCartLineRequest,
 } from '@saha-textile/contracts';
-import { type CartRepository, type PricedCartLine, priceCartLine } from '@saha-textile/core-domain';
+import {
+	type CartRepository,
+	type PricedCartLine,
+	cartLineTotalINR,
+	cartQuantityProblem,
+	priceCartLine,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
+import { catalogLocale } from '../catalog/catalog-locale';
+import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
 import { CART_REPOSITORY } from '../infra/tokens';
 import { CartService, lineKey } from './cart.service';
 
@@ -29,7 +41,7 @@ export interface CartWrite {
 }
 
 /** Problems that keep a line out of the total. A short line still counts, at what it holds. */
-const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stock']);
+const UNSELLABLE = new Set<CartViewLine['problem']>(['unavailable', 'out_of_stock', 'below_shortest_cut']);
 
 /**
  * The shopper's own cart, always priced here. The browser sends choices, never prices: every read
@@ -41,6 +53,8 @@ export class CartLinesService {
 		@Inject(CART_REPOSITORY) private readonly carts: CartRepository,
 		private readonly ownership: CartService,
 		private readonly catalog: CatalogPublicService,
+		/** Gift cards (brief "Gift cards", 7 Dec 2026): a card in the bag is priced by its own rules, not the catalogue. */
+		private readonly giftCards: GiftCardCatalogueService,
 	) {}
 
 	async current(owner: CartOwner): Promise<CartView> {
@@ -48,6 +62,7 @@ export class CartLinesService {
 	}
 
 	async add(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
+		if (input.productId === GIFT_CARD_PRODUCT_ID || input.giftCard) return this.addGiftCard(input, owner);
 		const { cart, guestTokenRaw } = await this.findOrStart(owner);
 		const line: CartLine = {
 			id: `line_${randomUUID()}`,
@@ -55,14 +70,49 @@ export class CartLinesService {
 			variationId: input.variationId ?? null,
 			quantity: input.quantity,
 			addons: input.addons ?? [],
+			bundle: input.bundle ?? null,
+			free: input.free ?? [],
 		};
 		const priced = await this.price(line);
 		line.addons = savedChoices(priced);
 		const same = cart.lines.find((row) => lineKey(row) === lineKey(line));
 		const quantity = line.quantity + (same?.quantity ?? 0);
+		assertQuantity(priced, quantity);
 		assertStock(priced, quantity);
 		if (same) same.quantity = quantity;
 		else cart.lines.push(line);
+		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
+	}
+
+	/**
+	 * A gift card: its own line every time (each card goes to its own person), one card a line, checked and priced by the
+	 * gift card rules (on sale, a live design, hundreds within the range) before it is kept.
+	 */
+	private async addGiftCard(input: AddCartLineRequest, owner: CartOwner): Promise<CartWrite> {
+		const choice = input.giftCard;
+		if (
+			input.productId !== GIFT_CARD_PRODUCT_ID ||
+			!choice ||
+			choice.designId !== input.variationId ||
+			input.quantity !== 1
+		)
+			throw new BadRequestException({
+				issues: [
+					{ path: 'giftCard', message: 'That gift card is not complete', code: 'gift_card_line_invalid' },
+				],
+			});
+		await this.giftCards.price(choice, catalogLocale());
+		const { cart, guestTokenRaw } = await this.findOrStart(owner);
+		cart.lines.push({
+			id: `line_${randomUUID()}`,
+			productId: GIFT_CARD_PRODUCT_ID,
+			variationId: choice.designId,
+			quantity: 1,
+			addons: [],
+			bundle: null,
+			free: [],
+			giftCard: choice,
+		});
 		return { view: await this.view(await this.carts.save(cart)), guestTokenRaw };
 	}
 
@@ -71,20 +121,29 @@ export class CartLinesService {
 		const cart = await this.find(owner);
 		const line = cart?.lines.find((row) => row.id === lineId);
 		if (!cart || !line) throw new NotFoundException('Cart not found');
+		// A gift card line holds one card; it is changed by removing it and choosing again.
+		if (line.giftCard) {
+			if (input.quantity !== 1)
+				throw new BadRequestException({
+					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
+				});
+			return this.view(cart);
+		}
 		const next: CartLine = {
 			...line,
 			quantity: input.quantity,
 			variationId: input.variationId === undefined ? line.variationId : input.variationId,
 			addons: input.addons ?? line.addons,
+			bundle: input.bundle ?? line.bundle ?? null,
+			free: input.free ?? line.free ?? [],
 		};
 		const priced = await this.price(next);
 		next.addons = savedChoices(priced);
 		const twin = cart.lines.find((row) => row.id !== lineId && lineKey(row) === lineKey(next));
 		next.quantity += twin?.quantity ?? 0;
+		assertQuantity(priced, next.quantity);
 		assertStock(priced, next.quantity);
-		cart.lines = cart.lines
-			.filter((row) => row.id !== twin?.id)
-			.map((row) => (row.id === lineId ? next : row));
+		cart.lines = cart.lines.filter((row) => row.id !== twin?.id).map((row) => (row.id === lineId ? next : row));
 		return this.view(await this.carts.save(cart));
 	}
 
@@ -98,7 +157,7 @@ export class CartLinesService {
 	private async find(owner: CartOwner): Promise<Cart | null> {
 		if (owner.principal?.audience === 'storefront') return this.carts.findByUserId(owner.principal.userId);
 		if (!owner.guestToken) return null;
-		return this.carts.findByGuestToken(this.ownership.hashGuestToken(owner.guestToken));
+		return this.ownership.findGuestCart(owner.guestToken);
 	}
 
 	private async findOrStart(owner: CartOwner): Promise<{ cart: Cart; guestTokenRaw: string | null }> {
@@ -139,11 +198,47 @@ export class CartLinesService {
 			subtotalINR: lines
 				.filter((line) => !UNSELLABLE.has(line.problem))
 				.reduce((sum, line) => sum + line.lineTotalINR, 0),
-			count: lines.reduce((sum, line) => sum + line.quantity, 0),
+			// A metre line is one thing in the bag, however long the cut.
+			count: lines.reduce((sum, line) => sum + (line.soldBy === 'metre' ? 1 : line.quantity), 0),
 		});
 	}
 
+	/** A gift card line: its design and amount, the rupees it holds; unavailable once its design or the sale stops. */
+	private async giftCardView(line: CartLine, choice: GiftCardChoice): Promise<CartViewLine> {
+		const priced = await this.giftCards.price(choice, catalogLocale()).catch(() => null);
+		const amountINR = priced?.amountINR ?? 0;
+		return {
+			id: line.id,
+			productId: line.productId,
+			slug: 'gift-cards',
+			title: 'Gift card',
+			image: null,
+			sku: 'GIFT-CARD',
+			variationId: line.variationId,
+			variantLabel: priced?.view.designName ?? null,
+			quantity: 1,
+			soldBy: 'piece',
+			shortestCutTenths: null,
+			available: null,
+			basePriceINR: amountINR,
+			unitPriceINR: amountINR,
+			mrpINR: null,
+			lineTotalINR: amountINR,
+			options: [],
+			measurements: [],
+			addons: [],
+			problem: priced ? null : 'unavailable',
+			bundle: null,
+			free: [],
+			children: [],
+			setHeading: null,
+			setOnSale: false,
+			giftCard: priced?.view ?? null,
+		};
+	}
+
 	private async lineView(line: CartLine): Promise<CartViewLine> {
+		if (line.giftCard) return this.giftCardView(line, line.giftCard);
 		const read = await this.catalog.cartRead(line.productId);
 		const page = read?.page;
 		const priced = page ? priceCartLine(page, line) : null;
@@ -154,6 +249,8 @@ export class CartLinesService {
 			title: read?.title ?? '',
 			quantity: line.quantity,
 			addons: line.addons,
+			bundle: line.bundle ?? null,
+			free: line.free ?? [],
 		};
 		if (!page || !priced?.ok) {
 			return {
@@ -163,12 +260,17 @@ export class CartLinesService {
 				variationId: line.variationId,
 				variantLabel: null,
 				available: 0,
+				soldBy: 'piece' as const,
+				shortestCutTenths: null,
 				basePriceINR: 0,
 				unitPriceINR: 0,
 				mrpINR: null,
 				lineTotalINR: 0,
 				options: [],
 				measurements: [],
+				children: [],
+				setHeading: null,
+				setOnSale: false,
 				problem: 'unavailable',
 			};
 		}
@@ -185,12 +287,43 @@ export class CartLinesService {
 			basePriceINR,
 			unitPriceINR,
 			mrpINR,
-			lineTotalINR: unitPriceINR * line.quantity,
+			soldBy: row.soldBy,
+			shortestCutTenths: row.shortestCutTenths,
+			lineTotalINR: cartLineTotalINR(row, line.quantity),
 			options,
 			measurements,
-			problem: lineProblem(row, line.quantity),
+			children: row.children.map((child) => ({
+				role: child.role,
+				key: child.key,
+				parentKey: child.parentKey,
+				level: child.level,
+				productId: child.productId,
+				title: child.title,
+				sku: child.sku,
+				image: imageOf(page, child.productId),
+				variantId: child.variantId,
+				variantLabel: child.variantLabel,
+				quantity: child.quantity,
+				priceINR: child.priceINR,
+				mrpINR: child.mrpINR,
+			})),
+			setHeading: page.bundle?.heading ?? null,
+			setOnSale: row.setOnSale ?? false,
+			problem:
+				cartQuantityProblem(row, line.quantity) === 'below_shortest_cut'
+					? 'below_shortest_cut'
+					: lineProblem(row, line.quantity),
 		};
 	}
+}
+
+/** A child's picture, from the set's items or a free item on the page. */
+export function imageOf(page: CatalogProductPage, productId: string): CatalogPageBundleItem['image'] {
+	const items = [...(page.bundle?.levels.flatMap((level) => level.items) ?? []), ...(page.bundle?.extras ?? [])];
+	const piece = items.find((item) => item.productId === productId);
+	if (piece) return piece.image;
+	const frees = [...items.flatMap((item) => item.freeWith?.items ?? []), ...(page.freeWith?.items ?? [])];
+	return frees.find((item) => item.productId === productId)?.image ?? null;
 }
 
 /** Defaults spelled out, so a line chosen by hand and one left on its default are the same line. */
@@ -211,4 +344,23 @@ function assertStock({ available, buyable }: PricedCartLine, quantity: number): 
 function lineProblem(row: PricedCartLine, quantity: number): CartViewLine['problem'] {
 	if (!row.buyable) return 'out_of_stock';
 	return row.available !== null && quantity > row.available ? 'limited' : null;
+}
+
+/** Too many pieces, or a cut below the product's shortest (M04): refused before the cart changes. */
+function assertQuantity(row: PricedCartLine, quantity: number): void {
+	const problem = cartQuantityProblem(row, quantity);
+	if (!problem) return;
+	throw new BadRequestException({
+		issues: [
+			{
+				path: 'quantity',
+				message:
+					problem === 'below_shortest_cut'
+						? // Only a product with a shortest cut refuses a length below it.
+							`The shortest cut is ${((row.shortestCutTenths as number) / 10).toFixed(1)} m`
+						: 'Up to 99 pieces on one line',
+				code: problem,
+			},
+		],
+	});
 }

@@ -2,13 +2,15 @@
 title: Admin Forms, Tables, and CRUD
 wide: true
 description: Conventions for operator forms, data tables, validation and actions.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
+    - apps/admin/src/app/data-access/interfaces/table.interface.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
+    - apps/admin/src/app/shared/ui/tool-row
     - apps/admin/src/app/features/product/form-product
     - apps/admin/src/app/features
 ---
@@ -25,7 +27,7 @@ The shared table coordinates:
 - page size and page number;
 - sort field and direction;
 - optional date-range filters;
-- checkbox selection and bulk-item output;
+- checkbox selection that stays through search, page, sort and page-size changes (a tick belongs to the row; with `selectionKey` it is also kept for the browser tab), the selection bar, chips and picked list, and `bulkActions` buttons shown while anything is ticked and the operator holds each button's permission (see [Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md));
 - row-action output;
 - rating/date/currency presentation;
 - loading-state resets;
@@ -33,6 +35,38 @@ The shared table coordinates:
 - confirmation/delete modal hooks.
 
 Feature components should provide table configuration and translate emitted table parameters into a query. They should not duplicate pagination/search state unless their workflow genuinely differs.
+
+## Row actions and table inputs
+
+A feature declares row actions in `tableConfig.rowActions` (`ITableAction`, `apps/admin/src/app/data-access/interfaces/table.interface.ts`):
+
+| Field             | Type               | Meaning                                                                                        |
+| ----------------- | ------------------ | ---------------------------------------------------------------------------------------------- |
+| `label`           | string             | Translation key; shown as the icon's hover name and screen-reader name                         |
+| `actionToPerform` | string             | Emitted in the `action` output. `delete` always opens the delete modal first                   |
+| `icon`            | string             | Remix icon class                                                                               |
+| `permission`      | string or string[] | Hides the action without the permission. UX only: the API enforces the permission              |
+| `deletedRows`     | boolean            | Show only on rows whose `status` is `deleted`. Without it, an action is hidden on deleted rows |
+| `confirm`         | boolean            | Open the shared confirmation modal before emitting                                             |
+| `rowStatuses`     | string[]           | Show only on rows whose `status` is one of these values                                        |
+
+Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pagination`, `loading`, `dateRange` and `deleteMessage`. `deleteMessage` is a translation key that replaces the delete modal's default "deleted permanently" text. Use it where a delete is a soft delete, as the customer list does with `customer_deleted_message`.
+
+Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
+
+## Table configuration
+
+`ITableConfig` carries these fields beside `columns`, `rowActions`, `data` and `total`:
+
+| Field          | Meaning                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bulkActions`  | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More** |
+| `pickView`     | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                       |
+| `maxPicks`     | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                        |
+| `bulkDelete`   | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
+| `actionsWidth` | The Actions column's width in pixels                                                                                                                                                                                                                |
+
+Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
 
 ## Table request lifecycle
 
@@ -53,10 +87,10 @@ Large forms such as product editing combine:
 - reactive `FormGroup`, `FormControl`, and `FormArray` structures;
 - route-derived create/edit mode;
 - query-backed dropdowns;
-- category, tag, store, attribute, and tax data;
+- category, tag, attribute, and tax data;
 - rich-text editing;
 - date ranges;
-- image selection, where the media modal uploads directly to Spaces and shows the preview once the worker finishes;
+- image selection, where the media modal uploads directly to Spaces and shows the preview once the worker finishes (the uploader's `oneOnly` mode hides its add button while a picture is set);
 - a YouTube video field that validates the link through the API before the form can submit;
 - product-type and variation logic; and
 - tab/accordion presentation.
@@ -88,7 +122,7 @@ Every real mutation UI should make these states explicit:
 
 ## Bulk actions
 
-Bulk delete, approval, publish, and status actions require more than a selected-ID array:
+The blog list's **Go Live** and **Take off shop** buttons follow this pattern, and the product list's six actions follow it end to end ([Product list bulk actions and drafts](./product-bulk-actions-and-drafts.md)). Bulk delete, approval, publish, and status actions require more than a selected-ID array:
 
 - explicit scope and item count;
 - confirmation for destructive operations;
@@ -98,6 +132,31 @@ Bulk delete, approval, publish, and status actions require more than a selected-
 - cache invalidation; and
 - an audit trail where required.
 
+## Toolbars on one line
+
+`<app-tool-row>` (`shared/ui/tool-row`) is a row of tools that stays one line at every width, as Payroll › Attendance
+and My attendance use it. Each part carries `toolItem` with its key; parts go on the left, or on the right with
+`toolEnd`. When the row is short of room, parts give way one step at a time, lowest number first:
+
+| Input             | What it does                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| `toolFold`        | When the part moves into the **More** button at the row's end. Parts with the same number move together.       |
+| `toolCompact`     | When the part shows its narrow form: its `[toolNarrow]` children (which start with `d-none`) for `[toolWide]`. |
+| `toolNarrowClass` | Classes the part takes in its narrow form, such as `px-3` for a button shown as its icon alone.                |
+| `toolHeading`     | The translation key of the part's heading in More; none for a single line such as Apply leave.                 |
+| `toolEntries`     | The part's lines in More (`ToolEntry`: id, a translation key or words as they are, icon, current, off, hover). |
+
+More is the theme's outline button with a chevron and an ng-bootstrap dropdown, each folded part under its own heading
+with the current choice marked. A row given `[moreInto]` (a title row) has no More of its own: its folded parts are
+listed first in that row's More. `<app-tool-choice>` is a choice made with one button that shows the current choice,
+such as Days · Calendar · Penalties folded to "Days". The row measures its parts with their margins, again whenever its
+width changes (ResizeObserver) or its words change (MutationObserver), before the browser paints, so it never wraps or
+jumps. Use it for any toolbar that must stay one line; a part that never gives way needs no number.
+
+Storybook › Admin › Layout › Tool Row shows the attendance toolbar with the admin's own words, in English and বাংলা: on
+a wide card with every part on the row, then narrower, on a tablet and on a phone with More open. Its width control
+narrows the card to watch the parts fold and come back.
+
 ## Coding rules
 
 - Replace permissive `any` and unchecked casts when you move code onto shared contracts.
@@ -105,29 +164,39 @@ Bulk delete, approval, publish, and status actions require more than a selected-
 - Do not use table configuration as an authorization mechanism.
 - Keep destructive actions recoverable or explicitly confirmed.
 - Do not show a success message for a method with no backend.
+- Give every icon-only action a translated hover name: `[title]="'edit' | transloco"` on the button, link or click target. Use the same key for `aria-label` when one is set. `pnpm check:icon-titles` fails the lint on a missing one .
+- Write table `rowActions` and `bulkActions` labels as translation keys (`edit`, `delete`, `view`, `go_live`). The shared table shows the row-action label as the icon's hover name and screen-reader name.
 
 ## Product form rules
 
-The product form writes through `POST /admin/catalog/products/:idOrSlug`.
+The product form writes through `POST /admin/catalog/products/:idOrSlug`. Its Go Live button and the product list both call `POST /admin/catalog/products/:idOrSlug/go-live`, which lists what stops the product going live. **Save and next** saves, then opens the next product from the list the form was opened from, or the list after the last one.
 
-- Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named.
+- Product status is `live` or `disabled` here. Discontinuing is a separate action that writes a `410`, or a `301` when a live replacement is named. In the same transaction it disables every related, upsell and cross-sell relation that points to the product. Disabling a product leaves its relations alone, because public reads already skip targets that are not live.
 - A product that has ever been live keeps its SKUs.
 - Changing the address writes a redirect from the old one.
 - A made-to-order product must be live and needs a lead time.
 - A badge cannot be both pinned and hidden.
 - A selling price cannot exceed the MRP.
 - Related, upsell and cross-sell lists hold up to 12 products.
-- A live FAQ entry needs both English and French text.
+- A live FAQ entry needs both English and Bengali text.
 
 ## Banner rules
 
-Each banner has one record per position and slot, keyed as `{ownerType}:{ownerId}:{position}:{slot}`. The home hero has four layouts, chosen in one setting: `hero_full`, `hero_main_side`, `hero_main_stack` and `hero_center_sides`. Each layout sets its own slots. Every image must be a processed banner upload, and an active banner needs alt text in every active locale.
+Each banner has one record per position and slot, keyed as `{ownerType}:{ownerId}:{position}:{slot}`. The home hero has four layouts, chosen in one setting: `hero_full`, `hero_main_side`, `hero_main_stack` and `hero_center_sides`. Each layout sets its own slots: `hero_full` is a carousel of `main`, `slide_2` and `slide_3`. The two promo banners under the hero use `promo_wide`, with `item_1` and `item_2`. Every image must be a processed banner upload, and an active banner needs alt text in every active locale.
 
 A slot takes a desktop image, with optional tablet and phone images. Phone applies below 768 px, tablet from 768 to 1199 px, and desktop from 1200 px. Images are not cropped. When the art contains text, the live-text fields are ignored and the alt text must repeat the words. A wide slot with text in its art needs a phone image.
 
 ## Customer screens
 
 Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
+
+## Names and addresses
+
+Put `appTitleCase` on the `input` or `textarea` of a person's or a business's name and the field starts each word with a capital when it loses focus. On an address line (building and street, area, landmark, city) write `appTitleCase="address"`: the linking words (near, opposite, opp, next to, the, of…) stay small, so `near city centre mall` becomes `near City Centre Mall`. Both ask a phone's keyboard to start each word with a capital. Leave it off PIN code, email, GSTIN and phone fields. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
+
+The names rule is on the customer, business, supplier, employee, company profile, GST registration, shop details, bank account (holder), petty cash (supplier), courier and transporter, signature and counter sale names, and on the admin's own name (My account and the invitation). The address mode is on the address form, the customer, business and supplier addresses, the shop details, locations and stores addresses, the counter sale's address and the order's invoice address.
+
+In an address form, the calling-code select beside a phone number keeps Bootstrap's room for its arrow (`.theme-form-2 .input-group > select.form-select`), so the arrow does not cover the code.
 
 ## Phone dial selects
 

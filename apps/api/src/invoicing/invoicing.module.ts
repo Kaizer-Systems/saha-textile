@@ -1,0 +1,18 @@
+import { Module } from '@nestjs/common';
+
+import { DocumentsModule } from '../documents/documents.module';
+import { EDocsModule } from '../edocs/edocs.module';
+import { LedgerModule } from '../ledger/ledger.module';
+import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { BooksDocumentsService } from './books-documents.service';
+import { AccountsInvoicesController, InvoicesController } from './invoices.controller';
+import { InvoicesService } from './invoices.service';
+
+/** Tax invoices issued at dispatch (accounts brief D1), and the debit note for an extra charge on one (30 Nov). */
+@Module({
+	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, EDocsModule],
+	controllers: [InvoicesController, AccountsInvoicesController],
+	providers: [InvoicesService, BooksDocumentsService],
+	exports: [InvoicesService, BooksDocumentsService],
+})
+export class InvoicingModule {}

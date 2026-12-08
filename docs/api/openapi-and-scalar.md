@@ -1,116 +1,152 @@
 ---
 title: OpenAPI and Scalar Reference
 wide: true
-description: How the OpenAPI document is produced, how to use Test Request, and its limitations.
-status: scaffolded
+description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document still leaves out.
+status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/openapi.ts
+    - apps/api/src/openapi-routes.ts
+    - apps/api/src/openapi-access.ts
+    - apps/api/src/openapi-shapes.ts
+    - apps/api/src/openapi-tags.ts
+    - apps/api/src/common/returns.decorator.ts
+    - apps/api/src/bootstrap.ts
     - apps/api/src/generate-openapi.ts
-    - apps/api/src
+    - apps/api/scripts/check-openapi.mjs
+    - apps/api/src/security
     - apps/developer-portal-scalar
-    - packages/adapters-db-mongo/src/repositories/auth.repository.ts
-    - packages/adapters-db-mongo/test/auth-persistence.test.ts
+    - scripts/serve-developer-portal-persistent.mjs
     - packages/contracts/src
-    - docs/engineering-live-context/project-progress.mdx
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
 ---
 
 # OpenAPI and Scalar reference
 
 OpenAPI is the machine-readable description of the API. Scalar renders that document as a readable reference with a Test Request client.
 
-## How the document is produced
+## How the document is built
 
-NestJS builds one OpenAPI document in `apps/api/src/openapi.ts`. The API serves it at `/openapi.json`. The portal build generates the same document without a database connection, using `pnpm --filter @saha-textile/api generate:openapi`, and publishes it.
+`createOpenApiDocument` in `apps/api/src/openapi.ts` builds one document from the controllers' decorators with `@nestjs/swagger`, then `completeDocument` fills it from code that already exists, so it cannot drift from the API:
+
+| Part                  | Where it comes from                                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operation and summary | `@ApiOperation({ operationId, summary })` on each route                                                                                                                                              |
+| Request body          | The contract in the route's `@Body(new ZodValidationPipe(Contract))`. `@Body('field', pipe)` describes that one field                                                                                |
+| Query and path        | The contract in `@Query(pipe)` or `@Param(pipe)`: an object's fields become one parameter each; a named `@Query('page', pipe)` is one parameter. Path parameters the path does not name are left out |
+| Answer                | `@Returns(Contract)` from `apps/api/src/common/returns.decorator.ts`, under 200 or the status it names (`@Returns(Contract, 201)`). Documentation only: nothing checks the answer at run time        |
+| Access                | `@Public`, `@IdentityProbe`, `@Audience`, `@RequirePermissions`, `@RequireRoles` and the operations-key guard, read the way the guards read them                                                     |
+| Tags                  | `@ApiTags` on each controller, from `apps/api/src/openapi-tags.ts`                                                                                                                                   |
+
+zod 4 writes the JSON Schema (`z.toJSONSchema`, OpenAPI 3.0 target). Every schema `@saha-textile/contracts` exports is known by its export name, so a contract reads as `AdminLoginRequest` under **Models**, and a contract used inside another becomes a `$ref`. A schema a route builds for itself (`Contract.pick(…)` or a local one) is named after the operation, for example `getThingBody`. Requests are written as zod accepts them and answers as it returns them; a contract whose answer differs (a default filled in) is published twice, the answer as `<Name>Output`. Only the shapes some operation reaches are published. A long checking pattern is left out where a `format` says the same, and so are the safe-integer bounds of `.int()`.
+
+The document also sets:
+
+| Field                                | Value                                                                                                                          |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Title and version                    | `Saha Textile API`, `0.2.0` (0.2.0 renamed tags to areas)                                                                      |
+| Server                               | One entry, `Your computer`, at `https://localhost:4000` unless a server address is passed in                                   |
+| Security schemes                     | `sessionCookie` (the shop's `st_access` cookie) and `adminSessionCookie` (the admin's `st_admin_access` cookie), both httpOnly |
+| `x-tagGroups`                        | The areas, in order: Shop, Orders and payments, Catalogue, Accounts, Insights, Settings, Health and operations                 |
+| `x-saha-textile-contract-status`     | `generated`                                                                                                                    |
+| `x-saha-textile-coverage`            | How many operations there are, how many describe their request, take a body no contract checks, and describe their answer      |
+| `x-saha-textile-test-request-policy` | States that CORS, authentication, CSRF, authorization, ownership and rate-limit controls always apply                          |
+
+## Access per operation
+
+Each operation carries:
+
+- `security`: the session cookie it needs (`adminSessionCookie` for an admin route, `sessionCookie` otherwise), optional for an identity probe such as `GET /auth/storefront/me`, and none for a public route.
+- `x-badges`, which Scalar shows beside the title: `Signed in · staff` (an admin route), `Signed in · shop`, `Sign-in optional · shop`, `No sign-in` or `Operations key`, then one `Permission <code>` badge per permission, or `Role staff or admin` for a route gated by role alone.
+- `x-saha-textile-access`: `signIn` (`required`, `optional`, `none` or `opsKey`), `audience` (`admin` or `storefront`), `permissions`, `roles`, and `csrf` (the method changes state, so a request carrying a session cookie must echo the CSRF token).
+
+## Tags and areas
+
+Each controller declares one tag. `apps/api/src/openapi-tags.ts` declares 30, each with the title Scalar shows (`x-displayName`) and a description, and groups them into areas (`API_TAG_GROUPS`):
+
+| Area                  | Tags                                                                                                           |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Shop                  | `auth`, `storefront-account`, `cart`, `checkout`, `wishlist`, `reviews`, `blog`, `events`, `stores`, `privacy` |
+| Orders and payments   | `orders`, `payments`, `shipping`, `customers`, `promotions`, `currency`                                        |
+| Catalogue             | `catalog`, `media`, `stock`, `purchases`                                                                       |
+| Accounts              | `accounts`, `gst`, `payroll`                                                                                   |
+| Insights              | `insights`                                                                                                     |
+| Settings              | `settings`, `staff`, `languages`, `mailboxes`                                                                  |
+| Health and operations | `health`, `operations`                                                                                         |
+
+A new controller picks the tag of its area. `scripts/check-route-contracts.mjs` and `apps/api/scripts/check-openapi.mjs` list the same tags.
+
+## Where it is served
+
+There are two copies of the document, built the same way.
+
+| Copy              | Where                             | How it gets there                                                                                                                                                                                        |
+| ----------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The running API   | `GET /openapi.json`               | `createApp` in `apps/api/src/bootstrap.ts` calls `createOpenApiDocument` with the API's own address (`http://127.0.0.1:<port>`) and registers it through `SwaggerModule.setup` with the UI turned off.   |
+| The portal's file | `/api/openapi.json` on the portal | The portal build runs `apps/api/dist/generate-openapi.js --output <file>`, which starts the application with `SAHA_TEXTILE_DOCUMENTATION_BUILD=1` so no MongoDB connection is made, and copies the file. |
+
+The API serves no Swagger UI. Do not maintain a second OpenAPI file by hand.
 
 ```mermaid
 flowchart LR
-    Controllers["Controllers and operation metadata"] --> Generator["Nest OpenAPI generation"]
-    Generator --> Check["check:openapi tag check"]
-    Generator --> Document["Published OpenAPI document"]
-    Document --> Scalar["Scalar reference"]
+    Controllers["Controllers, contracts and access decorators"] --> Generator["createOpenApiDocument"]
+    Generator --> Live["GET /openapi.json on the API"]
+    Generator --> File["generate-openapi.js output"]
+    File --> Portal["/api/openapi.json on the portal"]
+    Portal --> Scalar["Scalar app at /api/reference/"]
 ```
 
-| Route               | Content                        |
-| ------------------- | ------------------------------ |
-| `/api/reference/`   | Scalar reference               |
-| `/api/openapi.json` | The published OpenAPI document |
+To produce the file yourself, run `pnpm --filter @saha-textile/api generate:openapi`. It builds the API, writes `dist/openapi.json` (or the path given with `--output`; `--server` sets the server address) and then runs `check:openapi` on it.
 
-Do not maintain a second OpenAPI file by hand.
+## The check
 
-## Tags
+`check:openapi` (`apps/api/scripts/check-openapi.mjs`) fails on:
 
-Each operation carries one tag from the fixed list in `apps/api/src/openapi-tags.ts`: `health`, `catalog`, `currency`, `promotions`, `cart`, `orders`, `auth`, `storefront-account`, `privacy`, `media` and `reviews`. `pnpm --filter @saha-textile/api check:openapi` rejects any other tag.
+- an operation without an explicit, unique, lowerCamelCase `operationId`, or with Nest's derived one;
+- an operation without a tag, or a tag outside the declared list, or declared without a description or `x-displayName`, or out of order;
+- `x-tagGroups` that are not the seven areas in order, or a tag in no area or in two;
+- an operation without `security` and `x-saha-textile-access`, or naming a security scheme the document does not declare;
+- a bearer security scheme, no security scheme at all, or a server that is not HTTPS;
+- a `$ref` that does not resolve.
+
+It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations still without an answer shape, by tag. Answers are added area by area with `@Returns`; stock, purchases, locations, transfers, shipping and languages have theirs.
+
+## Scalar app
+
+`apps/developer-portal-scalar` is a small Vite application. It mounts `@scalar/api-reference` (version 1.76.0) with `createApiReference`, loading the document from `/api/openapi.json`. Its settings are the modern layout, dark mode, no Scalar theme (the portal's own theme tokens style it), the Test Request button on, saved authentication off and Scalar's default fonts off. Scalar's own AI agent, MCP and SDK offers, its developer toolbar (deploy, share and configure) and its telemetry are off: they belong to Scalar's paid services and lead nowhere in a private portal. The page is marked `noindex, nofollow, noarchive`.
+
+Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends, signs you in as a demo role and, for the Administrator, offers Reset now; see [API sandbox](./sandbox).
+
+Vite builds it with the base path `/api/reference/`. The portal build (`scripts/serve-developer-portal-persistent.mjs`) copies the result into the site at `/api/reference/`, beside the document at `/api/openapi.json`, and records both in `portal-build.json`.
+
+| Route               | Content                         |
+| ------------------- | ------------------------------- |
+| `/api/reference/`   | Scalar reference                |
+| `/api/openapi.json` | The published OpenAPI document  |
+| `/sandbox/api/`     | The API sandbox (hosted portal) |
 
 ## Using Test Request
 
-The document declares one server, `https://localhost:4000`. It must be HTTPS on `localhost` because session cookies use the `__Host-` prefix, which requires `Secure` and is bound to one host.
+Test Request sends to the server the bar chose, and only to it:
+
+- **Sandbox · demo data** (the default): `/sandbox/api` on the portal's own address. See [API sandbox](./sandbox).
+- **Your computer**: `https://localhost:4000`. It must be HTTPS on `localhost` because session cookies use the `__Host-` prefix, which requires `Secure` and is bound to one host.
+
+Every request goes through Scalar's `customFetch` (`apps/developer-portal-scalar/src/sandbox-fetch.ts`). It sends the browser's cookies (`credentials: 'include'`) and drops the cookie header Scalar would write for the session scheme, since the real cookie is httpOnly and the browser sends it. For a state-changing request it adds the `x-csrf-token` header for the route's audience (from the operation's `x-saha-textile-access`, or `/admin…` and `/auth/admin…` paths when the document is not loaded), taking the token from the sign-in answer or from `GET /auth/csrf` and `GET /auth/admin/csrf`. A `403` with `reason: csrf_rejected` fetches a fresh token and retries once; a `403` without that reason is a permissions refusal and is not retried.
 
 All normal controls apply to Test Request: CORS, authentication, CSRF, audience, ownership and rate limits. It has no privileged token and no proxy.
 
-To send a state-changing request from a session:
-
-1. Sign in, or complete signup, OTP verification or refresh.
-2. Call `GET /auth/csrf`, or `GET /auth/admin/csrf` for an admin session, and copy `csrfToken` from the reply.
-3. Send the token in the `x-csrf-token` header, with the session cookies.
-
-A missing or mismatched token returns `403` with `reason: csrf_rejected`. Fetch the token again and retry once. A `403` without that reason is a permissions refusal; do not retry it.
-
-`GET /auth/csrf` works with or without a session. For a live session it keeps a valid token, and it replaces the token only if the cookie is missing or does not match. Anonymous callers get a token that is not bound to a session. The token does not create a session or grant any access.
-
-## Interactive-request rules
-
-The API client follows the same rules as a real frontend:
-
-- It targets approved development or staging servers only.
-- It stores no production secrets.
-- It has no authentication bypass and no privileged default token.
-- Saved examples contain no secrets or real personal data.
-
-Portal access does not replace API authorization.
-
-## Operation documentation standard
-
-Each operation should document:
-
-- Purpose and audience.
-- Authentication and CSRF requirements.
-- Roles, permissions, ownership or provider-signature rules.
-- Path, query, header and body schemas.
-- Response schemas by status.
-- Validation and business error codes.
-- Rate-limit behaviour.
-- Idempotency and version requirements.
-- Pagination, filter and sort behaviour.
-- Collections or external systems affected.
-- Audit, outbox, notification and provider side effects.
-- Examples without secrets or real personal data.
-
 ## Limitations
 
-The generated document lists every controller route with its summary and tag, but it is incomplete in these ways:
-
-- Operations do not declare the `sessionCookie` security scheme, so Scalar cannot show which routes need a session, audience, permission or CSRF token.
-- Request bodies and response schemas are not generated from the zod contracts.
-- `ApiErrorResponse` is not published as a response schema.
-- Error codes, rate limits, idempotency and side effects are not described per operation.
-- The document is not generated or checked in CI.
-
-Scalar therefore carries the **Scaffolded** status. It can move to **Implemented** when:
-
-1. CI generates the document without production secrets.
-2. Core route families have explicit request and response schemas.
-3. Authentication, CSRF, audience, permission, error and idempotency rules are represented.
-4. Tests assert required paths, tags and security schemes.
-5. Approved development and staging server URLs are defined.
-6. Production interaction is disabled or protected.
+- Most answers are not described yet. `check:openapi --gaps` lists them.
+- A route that validates its body inside the handler, rather than with a contract pipe, shows no body; `x-saha-textile-coverage.uncheckedBodies` counts them.
+- `ApiErrorResponse` is not published as a response schema, and error codes, rate limits, idempotency and side effects are not described per operation.
+- The document is not generated or checked in CI. The portal build generates it, and `generate:openapi` runs the check only when you run it.
+- The running API's copy names `http://127.0.0.1:<port>` as its server, which cannot carry the `__Host-` session cookies the document describes. Use the portal's copy for Test Request.
 
 ## Related pages
 
+- [API sandbox](./sandbox)
 - [Route inventory](./route-inventory)
 - [Scalar](/tools/scalar)
 - [Security and identity](../backend/security-and-identity)

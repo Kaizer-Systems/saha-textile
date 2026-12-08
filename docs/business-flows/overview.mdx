@@ -1,16 +1,15 @@
 ---
 title: Business and Commerce Journey Atlas
 wide: true
-description: Interactive map of customer and operator journeys, with existing behaviour, target design and failure recovery.
+description: Interactive map of customer and operator journeys, with built behaviour, target design and failure recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app
     - apps/admin/src/app
     - apps/api/src
     - packages/contracts/src
-    - docs/engineering-live-context/owner-decisions-log.mdx
 ---
 
 import { CommerceJourneyAtlas } from '@site/src/components/CommerceJourneyAtlas';
@@ -34,8 +33,15 @@ Use the atlas to select a journey and switch between three views:
 3. [Checkout, pricing, tax, currency, and shipping](./checkout)
 4. [Payment and order lifecycle](./payment-and-order-lifecycle)
 5. [Returns, refunds, and notifications](./returns-refunds-and-notifications)
-6. [Identity, account, and admin resume](./identity-account-and-admin-resume)
-7. [Failure recovery and debugging](./failure-recovery-and-debugging)
+6. [Customer wallet, refund rules, and payment disputes](./wallet-and-disputes)
+7. [Identity, account, and admin resume](./identity-account-and-admin-resume)
+8. [Failure recovery and debugging](./failure-recovery-and-debugging)
+9. [Shipping rule sets](./shipping-rules)
+10. [Admin ordering, zones, and payments](./admin-ordering-and-zones)
+11. [Addresses and country data](./addresses-and-geo-data)
+12. [Launch and sale events](./events)
+13. [Blog](./blog)
+14. [Email templates for MSG91](./email-templates)
 
 ## How a journey is traced
 
@@ -53,7 +59,7 @@ flowchart LR
     External --> Result["User-visible result"]
 ```
 
-Not every journey reaches every box. Each page states what exists and what is planned.
+Not every journey reaches every box. Each page states what is built and what is planned.
 
 ## Where to look
 

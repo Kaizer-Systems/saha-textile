@@ -16,7 +16,7 @@ import { API_TAGS } from '../openapi-tags';
  * There is no service: the answer is a pure function over a constant, and a class that only
  * forwards to one would be indirection with nothing to hide.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/permissions')
 export class PermissionsController {

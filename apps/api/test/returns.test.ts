@@ -1,0 +1,2066 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ReturnsService } from '../src/returns/returns.service';
+
+/** Returns, credit notes and debit notes end to end, with in-memory stores (accounts brief B1–B11). */
+
+const invoice = (patch: Record<string, unknown> = {}) =>
+	TaxInvoice.parse({
+		id: 'ti_1',
+		number: 'TI/26-27/000145',
+		date: '2026-11-18',
+		gstRegistrationId: 'reg_wb',
+		gstin: '19DBYPS6736R1ZZ',
+		locationId: 'loc_bar',
+		orderId: 'ord_1',
+		orderNumber: 'ST-2611-482190',
+		shipmentId: 'shp_1',
+		seller: { name: 'K.R. Marketing', gstin: '19DBYPS6736R1ZZ', address: 'Barasat', stateCode: '19' },
+		buyer: { name: 'Ananya Das', gstin: null, address: 'Kolkata', stateCode: '19' },
+		placeOfSupply: '19',
+		interState: false,
+		lines: [
+			{
+				lineId: 'a',
+				sku: 'BAN-3',
+				title: 'Banarasi',
+				hsn: '5007',
+				quantity: 2,
+				unitPriceINR: 4_680,
+				ratePercent: 5,
+				taxableINR: 8_914.29,
+				cgstINR: 222.85,
+				sgstINR: 222.86,
+				totalINR: 9_360,
+			},
+			{
+				lineId: 'b',
+				sku: 'COT-1',
+				title: 'Cotton',
+				hsn: '5208',
+				quantity: 1,
+				unitPriceINR: 4_680,
+				ratePercent: 5,
+				taxableINR: 4_457.14,
+				cgstINR: 111.43,
+				sgstINR: 111.43,
+				totalINR: 4_680,
+			},
+		],
+		shippingINR: 0,
+		taxableINR: 13_371.43,
+		cgstINR: 334.28,
+		sgstINR: 334.29,
+		igstINR: 0,
+		roundOffINR: 0,
+		totalINR: 14_040,
+		createdAt: '2026-11-18T10:00:00.000Z',
+		...patch,
+	});
+
+const order = {
+	id: 'ord_1',
+	orderNumber: 'ST-2611-482190',
+	lines: [
+		{ lineId: 'a', productId: 'p_a', variationId: 'v_a', sku: 'BAN-3', unitCostINR: 3_120, quantity: 2 },
+		{ lineId: 'b', productId: 'p_b', variationId: null, sku: 'COT-1', unitCostINR: null, quantity: 1 },
+		{ lineId: 'c', productId: 'p_c', variationId: null, sku: 'NOV-1', returnable: false, quantity: 1 },
+	],
+};
+
+interface Options {
+	shipments?: unknown[];
+	payments?: unknown[];
+	gateway?: null | { outcome: string; refusalCode?: string | null };
+	paypal?: boolean;
+	refundCalls?: unknown[];
+	noBase?: boolean;
+	delivered?: string | null;
+	invoices?: TaxInvoice[];
+	noVariant?: boolean;
+	locks?: unknown[];
+	filings?: unknown[];
+	windowDays?: number;
+	noOrder?: boolean;
+	business?: boolean;
+	/** A counter sale: no parcel, delivered on the day of its bill. */
+	counter?: boolean;
+	refunds?: unknown[];
+	/** The buyer's customer id, and the wallet's moves (owner, 29 Nov). */
+	customerId?: string;
+	wallet?: boolean;
+	/** The order's PayPal mark-up on its rate record (CA A2.10); none on orders saved before rates were kept. */
+	markupPercent?: number;
+	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
+	owed?: number;
+}
+
+function setup(options: Options = {}) {
+	const invoices = options.invoices ?? [invoice()];
+	const returns: OrderReturn[] = [];
+	const notes: CreditNote[] = [];
+	const setOffs: Array<[number, string]> = [];
+	const debits: DebitNote[] = [];
+	const moves: { quantityDelta: number; heldDelta: number; reasonCode: string | null }[] = [];
+	const consumed: string[] = [];
+	const holds = new Map<string, { id: string; status: string }>();
+	const posted: { date: string; source: { type: string }; lines: { ledger: { role?: string } }[] }[] = [];
+	const entries: { kind: string; amountINR: number; documentNumber: string | null; by: string }[] = [];
+	const audit: string[] = [];
+	const walletMoves: unknown[] = [];
+	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
+	let n = 0;
+	const answer = async (input: unknown) => (
+		options.refundCalls?.push(input),
+		{ outcome: options.gateway?.outcome ?? 'accepted', refusalCode: options.gateway?.refusalCode ?? null }
+	);
+	const service = new ReturnsService(
+		{
+			findById: async (id: string) =>
+				options.noOrder || id !== 'ord_1'
+					? null
+					: {
+							...order,
+							...(options.counter ? { channel: 'counter', createdAt: NOW.toISOString() } : {}),
+							...(options.markupPercent
+								? { currencyRecord: { markupPercent: options.markupPercent } }
+								: {}),
+							buyer: options.business
+								? { businessId: 'biz_1' }
+								: options.customerId
+									? { customerId: options.customerId }
+									: null,
+						},
+		} as never,
+		{
+			listByOrder: async () =>
+				options.shipments ??
+				(options.delivered === null
+					? [
+							{
+								id: 'shp_1',
+								number: 'P1',
+								lineIds: ['a', 'b', 'c'],
+								courierName: 'DTDC',
+								trackingNumber: '',
+								deliveredOn: null,
+							},
+						]
+					: [
+							{
+								id: 'shp_1',
+								number: 'P1',
+								lineIds: ['a', 'b', 'c'],
+								courierName: 'DTDC',
+								trackingNumber: 'D475',
+								deliveredOn: options.delivered ?? '2026-11-21',
+							},
+							{
+								id: 'shp_2',
+								number: 'P2',
+								lineIds: [],
+								courierName: '',
+								trackingNumber: '',
+								deliveredOn: null,
+							},
+						]),
+		} as never,
+		{
+			listForOrder: async () => invoices,
+			get: async (id: string) => invoices.find((i) => i.id === id) ?? null,
+			findByShipment: async (id: string) => invoices.find((i) => i.shipmentId === id) ?? null,
+		} as never,
+		{
+			insert: async (r: OrderReturn) => void returns.push(r),
+			get: async (id: string) => returns.find((r) => r.id === id) ?? null,
+			listForOrder: async () => [...returns],
+			save: async (r: OrderReturn, expected: string) => {
+				const i = returns.findIndex((x) => x.id === r.id);
+				if (returns[i]?.updatedAt !== expected) throw new Error('return_changed');
+				returns[i] = r;
+			},
+		} as never,
+		{
+			insert: async (note: CreditNote) => void notes.push(note),
+			get: async (id: string) => notes.find((x) => x.id === id) ?? null,
+			listForOrder: async () => [...notes],
+			listForInvoice: async (id: string) => notes.filter((x) => x.invoiceId === id),
+			list: async () => ({ items: notes, total: notes.length }),
+			save: async (note: CreditNote, version: number) => {
+				const i = notes.findIndex((x) => x.id === note.id);
+				if (notes[i]?.version !== version) throw new Error('credit_note_changed');
+				const next = { ...note, version: version + 1 };
+				notes[i] = next;
+				return next;
+			},
+			deleteDraft: async (id: string) => {
+				const i = notes.findIndex((x) => x.id === id && x.status === 'draft');
+				if (i < 0) throw new Error('credit_note_not_draft');
+				notes.splice(i, 1);
+			},
+		} as never,
+		{
+			insert: async (d: DebitNote) => void debits.push(d),
+			get: async (id: string) => debits.find((d) => d.id === id) ?? null,
+			listForOrder: async () => [...debits],
+		} as never,
+		{
+			move: async (m: (typeof moves)[number]) => (moves.push(m), { ledgerId: 'l', onHandAfter: 0, heldAfter: 0 }),
+			consumeLayer: async (id: string) => void consumed.push(id),
+		} as never,
+		{ createLayer: async (layer: { id: string }) => layer } as never,
+		{
+			save: async (hold: { id: string; status: string }) => void holds.set(hold.id, hold),
+			findById: async (id: string) => holds.get(id) ?? null,
+		} as never,
+		{
+			listForProduct: async () =>
+				options.noVariant ? [] : [{ id: 'v_other' }, { id: 'v_base', isBaseVariant: true }],
+		} as never,
+		{ get: async () => (options.windowDays === undefined ? null : { windowDays: options.windowDays }) } as never,
+		{ list: async () => options.locks ?? [] } as never,
+		{ list: async () => options.filings ?? [] } as never,
+		{ append: async (row: (typeof logged)[number]) => (audit.push(row.action), void logged.push(row)) } as never,
+		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
+		{
+			issue: async (type: string) => `${type === 'creditNote' ? 'CN' : 'DN'}/26-27/00000${++n}`,
+			childNumber: async (_kind: string, orderNumber: string, i: number) => `${orderNumber}/R${i}`,
+		} as never,
+		{
+			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			ensureRoleLedger: async (role: string) => (role === 'paypal_markup_refunded' ? 'led_markup' : 'led_wallet'),
+			isSuperAdmin: async (principal?: { userId: string }) => principal?.userId === 'adm_super',
+			chart: async () => ({
+				ledgers: [
+					{ id: 'led_cash', groupId: 'g_cash' },
+					{ id: 'led_rent', groupId: 'g_exp' },
+					{ id: 'led_cod', groupId: 'g_exp', systemKey: 'cod_receivable' },
+				],
+				groups: [
+					{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+					{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null },
+				],
+			}),
+		} as never,
+		{ listByOrder: async () => options.payments ?? [] } as never,
+		{ append: async (entry: (typeof entries)[number]) => (entries.push(entry), entry) } as never,
+		{ listForOrder: async () => options.refunds ?? [] } as never,
+		options.gateway === null
+			? null
+			: ({
+					inr: { gateway: 'ccavenue', refundPayment: answer },
+					paypal: options.paypal ? { gateway: 'paypal', refundPayment: answer } : null,
+				} as never),
+		options.wallet ? ({ move: async (input: unknown) => (walletMoves.push(input), input) } as never) : null,
+		options.owed === undefined
+			? null
+			: ({
+					view: async () => ({ owedINR: options.owed }),
+					apply: async (_orderId: string, amountINR: number, reference: string) => (
+						setOffs.push([amountINR, reference]),
+						Math.min(amountINR, options.owed as number)
+					),
+				} as never),
+	);
+	return {
+		service,
+		returns,
+		notes,
+		debits,
+		moves,
+		consumed,
+		holds,
+		posted,
+		audit,
+		logged,
+		invoices,
+		entries,
+		walletMoves,
+		setOffs,
+	};
+}
+
+const NOW = new Date('2026-11-25T05:00:00.000Z');
+const startWrite = (lines: { lineId: string; quantity: number }[]) => ({
+	lines,
+	reason: 'damaged_on_arrival' as const,
+	how: 'pickup' as const,
+	refundTo: 'original_payment' as const,
+	// Owner, 7 Dec 2026: only a refund to the wallet carries the buyer's request.
+	buyerAsked: null,
+	note: '',
+	shipmentId: null as string | null,
+});
+
+/** A return asked, received and checked; then its credit note draft. */
+async function checkedDraft(made: ReturnType<typeof setup>, outcome: 'restock' | 'damaged' | 'write_off' = 'restock') {
+	const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+	await made.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
+	await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome, note: 'Zari pulled' }] }, 'adm_1', NOW);
+	return { asked, draft: await made.service.fromReturn(asked.id, 'adm_1', NOW) };
+}
+
+describe('a credit note refunded outside Refund now (W11, review B9)', () => {
+	it('marks it paid as given, with the business account’s refund and its return reading Refunded', async () => {
+		const made = setup({ business: true });
+		const { asked, draft } = await checkedDraft(made);
+		const refund = {
+			status: 'paid' as const,
+			paidAt: NOW.toISOString(),
+			paidBy: 'adm_1',
+			method: 'paypal' as const,
+			reference: '8AB12345CD678901E',
+			voucherId: 'jv_7',
+			paymentId: 'pay_1',
+			currency: 'GBP',
+			amount: 94.34,
+			wallet: null,
+			buyerAsked: null,
+		};
+		const saved = await made.service.paidElsewhere(draft, refund, 'adm_1', NOW, {} as never);
+		expect(saved.refund).toMatchObject({ method: 'paypal', reference: '8AB12345CD678901E' });
+		expect(made.entries.at(-1)).toMatchObject({ kind: 'refund', amountINR: draft.totalINR });
+		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('refunded');
+		// A note whose return is gone still gets paid.
+		const gone = await made.service.paidElsewhere(
+			{ ...saved, returnId: 'ret_gone' },
+			refund,
+			null,
+			NOW,
+			{} as never,
+		);
+		expect(gone.refund?.method).toBe('paypal');
+		// A note not from a return, on a person's order: no account, no return.
+		const plain = setup();
+		const note = await plain.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await plain.service.paidElsewhere(note, refund, null, NOW, {} as never);
+		expect(plain.entries).toEqual([]);
+	});
+});
+
+describe('the order’s returns card and starting a return (B1, B2)', () => {
+	it('shows what can come back, the window from delivery and the s.34 deadline', async () => {
+		const view = await setup().service.view('ord_1', '2026-11-25');
+		expect(view).toMatchObject({
+			invoiceNumber: 'TI/26-27/000145',
+			deliveredOn: '2026-11-21',
+			windowEnds: '2026-11-28',
+			windowOpen: true,
+			deadline: '2027-11-30',
+		});
+		expect(view.parcels).toEqual([
+			{
+				shipmentId: 'shp_1',
+				number: 'P1',
+				courier: 'DTDC · D475',
+				delivered: true,
+				deliveredOn: '2026-11-21',
+				windowEnds: '2026-11-28',
+				windowOpen: true,
+				pieces: [
+					{ lineId: 'a', quantity: 2 },
+					{ lineId: 'b', quantity: 1 },
+					{ lineId: 'c', quantity: 1 },
+				],
+			},
+			{
+				shipmentId: 'shp_2',
+				number: 'P2',
+				courier: '',
+				delivered: false,
+				deliveredOn: null,
+				windowEnds: null,
+				windowOpen: false,
+				pieces: [],
+			},
+		]);
+		expect(view.returnable.map((r) => [r.lineId, r.bought, r.returnable])).toEqual([
+			['a', 2, true],
+			['b', 1, true],
+		]);
+		const none = await setup({ invoices: [], delivered: null, windowDays: 3 }).service.view('ord_1', '2026-11-25');
+		expect(none).toMatchObject({ invoiceId: null, deadline: null, windowOpen: false, returnable: [] });
+		await expect(setup({ noOrder: true }).service.view('ord_1')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('counts a split order’s window from each parcel’s own delivery day (OD11 Q3)', async () => {
+		const parcel = (id: string, deliveredOn: string | null, pieces: { lineId: string; quantity: number }[]) => ({
+			id,
+			number: id.toUpperCase(),
+			lineIds: pieces.map((p) => p.lineId),
+			pieces,
+			courierName: 'DTDC',
+			trackingNumber: id,
+			deliveredOn,
+		});
+		const made = setup({
+			shipments: [
+				parcel('p1', '2026-11-18', [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		const view = await made.service.view('ord_1', '2026-11-26');
+		expect(view.parcels.map((p) => [p.number, p.windowEnds, p.windowOpen])).toEqual([
+			['P1', '2026-11-25', false],
+			['P2', '2026-12-01', true],
+		]);
+		const at = new Date('2026-11-26T05:00:00Z');
+		// P1's Cotton is past its window; one Banarasi came in P2 and can still come back, but not two.
+		await expect(made.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), null, at)).rejects.toThrow(
+			'return_window_closed:COT-1',
+		);
+		await expect(made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), null, at)).rejects.toThrow(
+			'return_window_closed:BAN-3',
+		);
+		await expect(
+			made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p1' }, null, at),
+		).rejects.toThrow('return_window_closed:BAN-3');
+		await expect(
+			made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'zz' }, null, at),
+		).rejects.toThrow('return_parcel_unknown');
+		const back = await made.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p2' },
+			null,
+			at,
+		);
+		expect(back.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1 })]);
+		expect(back.shipmentId).toBe('p2');
+		// P2's one Banarasi is now asked back: P1's, past its window, can't follow it (review A9), named or not.
+		for (const shipmentId of ['p2', null])
+			await expect(
+				made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId }, null, at),
+			).rejects.toThrow('return_window_closed:BAN-3');
+		// Both parcels open: a return named to P2 leaves P1's own piece free to come back from P1.
+		const both = setup({
+			shipments: [
+				parcel('p1', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		await both.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p2' },
+			null,
+			at,
+		);
+		const fromP1 = await both.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p1' },
+			null,
+			at,
+		);
+		expect(fromP1.shipmentId).toBe('p1');
+		// A line no parcel holds (the Cotton here) is left to the order's own window.
+		const loose = setup({ shipments: [parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 2 }])] });
+		await loose.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), null, at);
+		expect(
+			(await loose.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), null, at)).lines,
+		).toEqual([expect.objectContaining({ lineId: 'a', quantity: 2 })]);
+		// The same when the first return named no parcel: its piece comes off the open ones first.
+		const unnamed = setup({
+			shipments: [
+				parcel('p1', '2026-11-18', [{ lineId: 'a', quantity: 1 }]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		await unnamed.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, at);
+		await expect(
+			unnamed.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, at),
+		).rejects.toThrow('return_window_closed:BAN-3');
+	});
+
+	it('lets the order’s own window decide when no parcel was sent (a counter sale)', async () => {
+		const made = setup({ shipments: [], counter: true });
+		const back = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, NOW);
+		expect(back.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1 })]);
+	});
+
+	it('starts a return within the window, numbering it R1, R2…', async () => {
+		const made = setup();
+		const first = await made.service.start(
+			'ord_1',
+			startWrite([
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'b', quantity: 0 },
+			]),
+			'adm_1',
+			NOW,
+		);
+		expect(first).toMatchObject({
+			number: 'ST-2611-482190/R1',
+			status: 'asked',
+			lines: [{ lineId: 'a', quantity: 1 }],
+		});
+		const second = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+		expect(second.number).toBe('ST-2611-482190/R2');
+		expect(made.audit).toContain('returns.start');
+	});
+
+	it('refuses after the window, nothing picked, unknown or unreturnable lines, and too many pieces', async () => {
+		const late = setup();
+		await expect(
+			late.service.start(
+				'ord_1',
+				startWrite([{ lineId: 'a', quantity: 1 }]),
+				null,
+				new Date('2026-12-01T05:00:00Z'),
+			),
+		).rejects.toThrow('return_window_closed');
+		const made = setup({
+			invoices: [invoice({ lines: [...invoice().lines, { ...invoice().lines[1]!, lineId: 'c', sku: 'NOV-1' }] })],
+		});
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 0 }]), null, NOW),
+		).rejects.toThrow('return_nothing_picked');
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'zz', quantity: 1 }]), null, NOW),
+		).rejects.toThrow('return_line_unknown');
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'c', quantity: 1 }]), null, NOW),
+		).rejects.toThrow('return_not_returnable:NOV-1');
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 3 }]), null, NOW),
+		).rejects.toThrow('return_too_many:BAN-3');
+		const split = setup({
+			invoices: [
+				invoice({ lines: [invoice().lines[0]!] }),
+				invoice({ id: 'ti_2', shipmentId: 'shp_2', lines: [invoice().lines[1]!] }),
+			],
+		});
+		await expect(
+			split.service.start(
+				'ord_1',
+				startWrite([
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+				null,
+				NOW,
+			),
+		).rejects.toThrow('return_line_unknown');
+	});
+});
+
+describe('a return’s steps and check (B3)', () => {
+	it('books a pickup then receives, or receives straight away, and checks each piece', async () => {
+		const made = setup();
+		const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+		const booked = await made.service.step(asked.id, { to: 'pickup_booked' }, 'adm_1', NOW);
+		await expect(made.service.step(asked.id, { to: 'pickup_booked' }, 'adm_1', NOW)).rejects.toBeInstanceOf(
+			ConflictException,
+		);
+		await expect(made.service.check(asked.id, { lines: [] }, 'adm_1', NOW)).rejects.toThrow('return_not_received');
+		await made.service.step(booked.id, { to: 'received' }, 'adm_1', NOW);
+		await expect(made.service.check(asked.id, { lines: [] }, 'adm_1', NOW)).rejects.toThrow(
+			'return_check_incomplete',
+		);
+		const checked = await made.service.check(
+			asked.id,
+			{ lines: [{ lineId: 'a', outcome: 'damaged', note: '' }] },
+			'adm_1',
+			NOW,
+		);
+		expect(checked).toMatchObject({ status: 'checked', lines: [{ outcome: 'damaged' }] });
+		expect(checked.timeline.map((t) => t.status)).toEqual(['asked', 'pickup_booked', 'received', 'checked']);
+		const again = await made.service.check(
+			asked.id,
+			{ lines: [{ lineId: 'a', outcome: 'restock', note: '' }] },
+			'adm_1',
+			NOW,
+		);
+		expect(again.timeline).toHaveLength(4);
+		await expect(made.service.getReturn('ret_x')).rejects.toBeInstanceOf(NotFoundException);
+	});
+});
+
+describe('credit note drafts (B4, B10, B11)', () => {
+	it('drafts from a checked return at the piece’s cost, once, with the delivery share', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		expect(draft).toMatchObject({
+			status: 'draft',
+			kind: 'goods_returned',
+			reason: 'Damaged on arrival',
+			totalINR: 4_680,
+			deadline: '2027-11-30',
+		});
+		expect(draft.lines.map((l) => [l.lineId, l.unitCostINR, l.delivery])).toEqual([
+			['a', 3_120, false],
+			['delivery', null, true],
+		]);
+		expect((await made.service.fromReturn(asked.id, 'adm_1', NOW)).id).toBe(draft.id);
+		const unchecked = await made.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), 'adm_1', NOW);
+		await expect(made.service.fromReturn(unchecked.id, null, NOW)).rejects.toThrow('return_not_checked');
+	});
+
+	it('drafts a price adjustment with the tax inside, refusing one that lowers nothing', async () => {
+		const made = setup();
+		const note = await made.service.priceAdjustment(
+			'ord_1',
+			{
+				lines: [{ lineId: 'b', lowerByINR: 500 }],
+				reason: 'Agreed after the sale',
+				refundTo: 'customer_account',
+			},
+			'adm_1',
+			NOW,
+		);
+		expect(note).toMatchObject({ kind: 'price_adjustment', totalINR: 500, cgstINR: 11.9 });
+		expect(note.lines.some((l) => l.delivery)).toBe(false);
+		await expect(
+			made.service.priceAdjustment(
+				'ord_1',
+				{ lines: [{ lineId: 'b', lowerByINR: 0 }], reason: 'x', refundTo: 'original_payment' },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('credit_note_problem:nothing_to_credit');
+	});
+
+	it('drafts the whole parcel brought back, once, and only for that order’s issued invoice', async () => {
+		const made = setup();
+		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
+		expect(note).toMatchObject({ kind: 'undelivered', shipmentId: 'shp_1', totalINR: 14_040 });
+		expect(note.lines.filter((l) => !l.delivery).map((l) => [l.lineId, l.quantity, l.outcome])).toEqual([
+			['a', 2, 'restock'],
+			['b', 1, 'restock'],
+		]);
+		expect((await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW)).id).toBe(note.id);
+		await expect(made.service.undelivered('ord_2', 'shp_1', null, NOW)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(made.service.undelivered('ord_1', 'shp_x', null, NOW)).rejects.toBeInstanceOf(NotFoundException);
+		const cancelledInvoice = setup({ invoices: [invoice({ status: 'cancelled' })] });
+		await expect(cancelledInvoice.service.undelivered('ord_1', 'shp_1', null, NOW)).rejects.toBeInstanceOf(
+			NotFoundException,
+		);
+	});
+
+	it('credits only the pieces that travelled in the parcel, on the invoice that holds each line (review A3)', async () => {
+		const parcel = (id: string, pieces: { lineId: string; quantity: number }[]) => ({
+			id,
+			number: id,
+			lineIds: pieces.map((p) => p.lineId),
+			pieces,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			deliveredOn: null,
+		});
+		// Line a went 1 + 1 in two parcels; the invoice was issued with the first.
+		const split = setup({
+			shipments: [
+				parcel('shp_1', [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+				parcel('shp_2', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		const back = await split.service.undelivered('ord_1', 'shp_2', null, NOW);
+		expect(back.lines.filter((l) => !l.delivery).map((l) => [l.lineId, l.quantity])).toEqual([['a', 1]]);
+		expect(back.invoiceId).toBe('ti_1');
+		// Pieces on two invoices: one note each, the first returned.
+		const two = setup({
+			invoices: [
+				invoice({ lines: [invoice().lines[0]!] }),
+				invoice({ id: 'ti_2', number: 'KRM/26-27/0002', shipmentId: 'shp_9', lines: [invoice().lines[1]!] }),
+			],
+			shipments: [
+				parcel('shp_1', [
+					{ lineId: 'a', quantity: 2 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+			],
+		});
+		const first = await two.service.undelivered('ord_1', 'shp_1', null, NOW);
+		expect(first.invoiceId).toBe('ti_1');
+		expect(two.notes.map((n) => n.invoiceId)).toEqual(['ti_1', 'ti_2']);
+	});
+
+	it('saves fewer pieces or a new reason on a draft, refusing a stale version and an issued note', async () => {
+		const made = setup();
+		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
+		const saved = await made.service.saveDraft(
+			note.id,
+			{ version: 0, lines: [{ lineId: 'a', quantity: 1 }], reason: 'One came back' },
+			'adm_1',
+		);
+		expect(saved).toMatchObject({ version: 1, reason: 'One came back', totalINR: 9_360 });
+		await expect(made.service.saveDraft(note.id, { version: 0, lines: [] }, null)).rejects.toBeInstanceOf(
+			ConflictException,
+		);
+		const priced = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		expect(
+			(await made.service.saveDraft(priced.id, { version: 0, lines: [{ lineId: 'a', quantity: 1 }] }, null))
+				.totalINR,
+		).toBe(100);
+		await made.service.issue(priced.id, 1, null, NOW);
+		await expect(made.service.saveDraft(priced.id, { version: 2, lines: [] }, null)).rejects.toThrow(
+			'credit_note_not_draft',
+		);
+		await expect(made.service.creditNote('cn_x')).rejects.toBeInstanceOf(NotFoundException);
+		expect((await made.service.listCreditNotes({} as never)).total).toBe(2);
+	});
+
+	it('deletes a draft and frees its return for a new one', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		await made.service.deleteDraft(draft.id, 'adm_1');
+		expect(made.returns.find((r) => r.id === asked.id)?.creditNoteId).toBeNull();
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		await made.service.deleteDraft(price.id, null);
+		await made.service.issue((await made.service.fromReturn(asked.id, null, NOW)).id, 0, null, NOW);
+		await expect(made.service.deleteDraft(made.notes[0]!.id, null)).rejects.toBeInstanceOf(ConflictException);
+	});
+});
+
+describe('issuing a credit note (B4 → B5)', () => {
+	it('numbers it, puts the piece back at its cost, posts it and moves the return on, in one go', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, draft.version, 'adm_1', NOW);
+		expect(issued).toMatchObject({
+			number: 'CN/26-27/000001',
+			status: 'issued',
+			voucherId: 'jv_1',
+			refund: { status: 'due' },
+		});
+		expect(issued.lines[0]).toMatchObject({ layerId: expect.stringMatching(/^lay_/), holdId: null });
+		expect(made.moves).toEqual([
+			expect.objectContaining({ quantityDelta: 1, heldDelta: 0, reasonCode: 'restock' }),
+		]);
+		expect(made.posted[0]?.source.type).toBe('creditNote');
+		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('credit_note');
+	});
+
+	it('holds a damaged piece, adds nothing back for a written-off one, and keeps money on account when asked', async () => {
+		const damaged = setup();
+		const { draft } = await checkedDraft(damaged, 'damaged');
+		const issued = await damaged.service.issue(draft.id, 0, null, NOW);
+		expect(damaged.moves[0]).toMatchObject({ quantityDelta: 1, heldDelta: 1 });
+		expect(damaged.holds.get(issued.lines[0]!.holdId!)).toMatchObject({ status: 'open' });
+		const written = setup();
+		const off = await checkedDraft(written, 'write_off');
+		await written.service.issue(off.draft.id, 0, null, NOW);
+		expect(written.moves).toEqual([]);
+		const kept = setup();
+		const price = await kept.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'customer_account' },
+			null,
+			NOW,
+		);
+		expect((await kept.service.issue(price.id, 0, null, NOW)).refund?.status).toBe('kept');
+	});
+
+	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		await expect(made.service.issue('cn_x', 0, null, NOW)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(made.service.issue(draft.id, 5, null, NOW)).rejects.toThrow('credit_note_changed');
+		await made.service.issue(draft.id, 0, null, NOW);
+		await expect(made.service.issue(draft.id, 1, null, NOW)).rejects.toThrow('credit_note_not_draft');
+		const discount = {
+			lines: [{ lineId: 'a', lowerByINR: 9_000 }],
+			reason: 'x',
+			refundTo: 'original_payment' as const,
+		};
+		const first = await made.service.priceAdjustment('ord_1', discount, null, NOW);
+		const second = await made.service.priceAdjustment('ord_1', discount, null, NOW);
+		await made.service.issue(first.id, 0, null, NOW);
+		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow(
+			'credit_note_problem:more_than_invoiced',
+		);
+		const lost = setup({ noVariant: true });
+		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await expect(lost.service.issue(parcel.id, 0, null, NOW)).rejects.toThrow('variant_missing:COT-1');
+		// An invoice that holds none of the parcel's pieces gives it nothing to credit (review A3: by piece, not invoice).
+		const missing = setup({ invoices: [invoice({ lines: [{ ...invoice().lines[0]!, lineId: 'z' }] })] });
+		await expect(missing.service.undelivered('ord_1', 'shp_1', null, NOW)).rejects.toThrow('invoice_not_found');
+		// A returned piece whose line the order no longer has can't be put back.
+		const asked = await missing.service.start('ord_1', startWrite([{ lineId: 'z', quantity: 1 }]), 'adm_1', NOW);
+		await missing.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
+		await missing.service.check(asked.id, { lines: [{ lineId: 'z', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
+		const ghost = await missing.service.fromReturn(asked.id, 'adm_1', NOW);
+		await expect(missing.service.issue(ghost.id, 0, null, NOW)).rejects.toThrow('order_line_missing:BAN-3');
+	});
+});
+
+describe('undoing an issued credit note (B8, B9)', () => {
+	const superAdmin = { userId: 'adm_super' } as never;
+
+	it('says why it may be cancelled, and refuses someone who isn’t a super admin', async () => {
+		const made = setup({
+			filings: [{ gstRegistrationId: 'reg_wb', month: '2026-11', months: [], returnType: 'GSTR-3B' }],
+		});
+		const { draft } = await checkedDraft(made);
+		await made.service.issue(draft.id, 0, null, NOW);
+		expect(await made.service.cancelChecks(draft.id, superAdmin)).toMatchObject({
+			monthFiled: true,
+			allowed: false,
+			month: '2026-11',
+		});
+		await expect(
+			made.service.cancel(draft.id, { reason: 'Wrong invoice' }, { userId: 'adm_1' } as never, NOW),
+		).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(made.service.cancel(draft.id, { reason: 'Wrong invoice' }, superAdmin, NOW)).rejects.toThrow(
+			'credit_note_cancel_refused',
+		);
+		const closed = setup({ locks: [{ month: '2026-11', part: 'sales', state: 'locked' }] });
+		const other = await checkedDraft(closed);
+		expect((await closed.service.cancelChecks(other.draft.id, superAdmin)).booksClosed).toBe(true);
+	});
+
+	it('cancels everything it did: stock, layer, hold, the books, and the return back to Checked', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made, 'damaged');
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		const cancelled = await made.service.cancel(
+			issued.id,
+			{ reason: 'Made against the wrong invoice' },
+			superAdmin,
+			NOW,
+		);
+		expect(cancelled).toMatchObject({
+			status: 'cancelled',
+			cancellation: { reason: 'Made against the wrong invoice' },
+		});
+		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: -1, reasonCode: 'undone' });
+		expect(made.consumed).toEqual([issued.lines[0]!.layerId]);
+		expect(made.holds.get(issued.lines[0]!.holdId!)?.status).toBe('released');
+		expect(made.posted.at(-1)?.source.type).toBe('creditNoteCancel');
+		expect(made.returns.find((r) => r.id === asked.id)).toMatchObject({ status: 'checked', creditNoteId: null });
+		await expect(made.service.cancel(issued.id, { reason: 'Again please' }, superAdmin, NOW)).rejects.toThrow(
+			'credit_note_not_cancellable',
+		);
+	});
+
+	it('undoes a note with a debit note this month, pieces out again, once', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		const debit = await made.service.debitNote(
+			issued.id,
+			{ reason: 'October already filed' },
+			'adm_1',
+			new Date('2026-12-02T05:00:00Z'),
+		);
+		expect(debit).toMatchObject({
+			number: 'DN/26-27/000002',
+			date: '2026-12-02',
+			creditNoteNumber: issued.number,
+			totalINR: 4_680,
+		});
+		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: 0 });
+		expect(made.notes.find((n) => n.id === issued.id)?.debitNoteId).toBe(debit.id);
+		await expect(made.service.debitNote(issued.id, { reason: 'Twice over' }, null, NOW)).rejects.toThrow(
+			'credit_note_not_undoable',
+		);
+		expect(await made.service.debitNoteById(debit.id)).toEqual(debit);
+		await expect(made.service.debitNoteById('dn_x')).rejects.toBeInstanceOf(NotFoundException);
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		expect(
+			(
+				await made.service.debitNote(
+					(await made.service.issue(price.id, 0, null, NOW)).id,
+					{ reason: 'Undo the discount' },
+					null,
+					NOW,
+				)
+			).lines,
+		).toHaveLength(1);
+	});
+
+	it('can’t take pieces out when the order line has gone', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		Object.assign(
+			made.notes.find((n) => n.id === issued.id)!,
+			{ lines: issued.lines.map((l) => ({ ...l, lineId: l.delivery ? l.lineId : 'gone' })) },
+		);
+		await expect(made.service.debitNote(issued.id, { reason: 'Undo the return' }, null, NOW)).rejects.toThrow(
+			'order_line_missing',
+		);
+	});
+
+	it('cancels a price adjustment with no return, and one whose return was removed, and an old note with no layer or hold', async () => {
+		const made = setup();
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		await made.service.issue(price.id, 0, null, NOW);
+		expect((await made.service.cancel(price.id, { reason: 'Not agreed after all' }, superAdmin, NOW)).status).toBe(
+			'cancelled',
+		);
+		const { asked, draft } = await checkedDraft(made, 'damaged');
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		made.returns.splice(
+			made.returns.findIndex((r) => r.id === asked.id),
+			1,
+		);
+		Object.assign(
+			made.notes.find((n) => n.id === issued.id)!,
+			{ lines: issued.lines.map((l) => ({ ...l, layerId: null, holdId: null })) },
+		);
+		const before = made.consumed.length;
+		expect((await made.service.cancel(issued.id, { reason: 'Return withdrawn' }, superAdmin, NOW)).status).toBe(
+			'cancelled',
+		);
+		expect(made.consumed).toHaveLength(before);
+	});
+});
+
+describe('the parcel brought back and other edges', () => {
+	it('puts back pieces with no option and no cost on the base variant (or the first) at nothing', async () => {
+		for (const options of [{}, { noBase: true }]) {
+			const made = setup(options);
+			const parcel = await made.service.undelivered('ord_1', 'shp_1', null, NOW);
+			const issued = await made.service.issue(parcel.id, 0, null, NOW);
+			expect(issued.lines.filter((l) => !l.delivery).map((l) => l.outcome)).toEqual(['restock', 'restock']);
+			expect(made.moves).toHaveLength(2);
+		}
+	});
+
+	it('issues even when its return was removed, and refuses a return whose invoice is gone', async () => {
+		const made = setup();
+		const { asked, draft } = await checkedDraft(made);
+		made.returns.splice(
+			made.returns.findIndex((r) => r.id === asked.id),
+			1,
+		);
+		expect((await made.service.issue(draft.id, 0, null, NOW)).status).toBe('issued');
+		const gone = setup();
+		const entry = await gone.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), null, NOW);
+		await gone.service.step(entry.id, { to: 'received' }, null, NOW);
+		await gone.service.check(entry.id, { lines: [{ lineId: 'b', outcome: 'restock', note: '' }] }, null, NOW);
+		gone.invoices.splice(0, 1);
+		await expect(gone.service.fromReturn(entry.id, null, NOW)).rejects.toThrow('invoice_not_found');
+	});
+
+	it('drafts a returned line the order no longer has at no cost', async () => {
+		const made = setup({ invoices: [invoice({ lines: [{ ...invoice().lines[0]!, lineId: 'z' }] })] });
+		const entry = await made.service.start('ord_1', startWrite([{ lineId: 'z', quantity: 1 }]), null, NOW);
+		await made.service.step(entry.id, { to: 'received' }, null, NOW);
+		await made.service.check(entry.id, { lines: [{ lineId: 'z', outcome: 'write_off', note: '' }] }, null, NOW);
+		expect((await made.service.fromReturn(entry.id, null, NOW)).lines[0]?.unitCostINR).toBeNull();
+	});
+});
+
+describe('Refund now (B5)', () => {
+	const paid = [
+		{ method: 'upi', gateway: null, state: 'received' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: null }, state: 'received' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: 'pay_1' }, state: 'failed' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: 'pay_0' }, state: 'refunded' },
+		{
+			id: 'pm_2',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'pay_2' },
+			state: 'received',
+			currency: 'INR',
+			amount: 20_000,
+			amountINR: 20_000,
+		},
+	];
+	const issuedFrom = async (made: ReturnType<typeof setup>) => {
+		const { asked, draft } = await checkedDraft(made);
+		return { asked, note: await made.service.issue(draft.id, 0, null, NOW) };
+	};
+
+	/** Brief "Gift cards" (7 Dec 2026): a gift card payment's share comes back to the gift card balance as new lots. */
+	const giftCardsFake = () => {
+		const lot = {
+			cardId: 'gc_1',
+			last4: '7Q4R',
+			paidINR: 3_000,
+			backINR: 0,
+			until: '2027-03-08',
+			why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+		};
+		return {
+			refundPreview: vi.fn((_payment: unknown, amountINR: number) => [{ ...lot, backINR: amountINR }]),
+			refundToCards: vi.fn(async (payment: unknown, amountINR: number) => ({
+				lots: [{ ...lot, backINR: amountINR }],
+				payment: { ...(payment as object), giftCardDraws: [] },
+			})),
+		};
+	};
+	const giftPayment = (amountINR: number, id = 'pm_gc') => ({
+		id,
+		method: 'giftCard',
+		gateway: null,
+		state: 'received',
+		currency: 'INR',
+		amount: amountINR,
+		amountINR,
+		giftCardDraws: [
+			{
+				lotId: 'l',
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				lotKind: 'loaded',
+				amountINR,
+				expiresOn: '2027-01-10',
+				refundedINR: 0,
+			},
+		],
+	});
+	const withGiftCards = (made: ReturnType<typeof setup>, payments: unknown[]) => {
+		const giftCards = giftCardsFake();
+		const saved: unknown[] = [];
+		Object.assign(made.service, {
+			giftCards,
+			payments: { listByOrder: async () => payments, save: async (p: unknown) => (saved.push(p), p) },
+		});
+		return { giftCards, saved };
+	};
+
+	it('splits a refund by how the order was paid, the gift card share back as new lots on its own voucher', async () => {
+		const rupees = {
+			id: 'pm_inr',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'INR',
+			amount: 1_680,
+			amountINR: 1_680,
+		};
+		const paid = [giftPayment(3_000), rupees];
+		const made = setup({ payments: paid as never });
+		const { giftCards, saved } = withGiftCards(made, paid);
+		const { note } = await issuedFrom(made);
+		const total = Math.round(note.totalINR * 100);
+		const giftPaise = Math.round((total * 300_000) / 468_000);
+		const split = await made.service.refundSplit(note.id, NOW);
+		expect(split).toMatchObject({
+			giftCardINR: giftPaise / 100,
+			restINR: (total - giftPaise) / 100,
+			walletINR: 0,
+			paidINR: { giftCard: 3_000, wallet: 0, rest: 1_680 },
+			giftCardLots: [expect.objectContaining({ backINR: giftPaise / 100, until: '2027-03-08' })],
+		});
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(refunded.refund).toMatchObject({
+			method: 'gateway',
+			giftCard: {
+				amountINR: giftPaise / 100,
+				reference: `GCN-${note.number}`,
+				lots: [expect.objectContaining({ until: '2027-03-08' })],
+			},
+		});
+		expect(giftCards.refundToCards).toHaveBeenCalledWith(
+			paid[0],
+			giftPaise / 100,
+			{
+				orderId: 'ord_1',
+				orderNumber: note.orderNumber,
+				document: { type: 'creditNote', id: note.id, number: note.number },
+				by: 'adm_1',
+			},
+			{},
+			NOW,
+		);
+		expect(saved).toHaveLength(1);
+		const giftVoucher = made.posted.find((p) =>
+			p.lines.some((l) => (l.ledger as { id?: string }).id === 'led_wallet' && l.ledger),
+		);
+		expect(giftVoucher?.source.type).toBe('creditNoteRefund');
+		// No gift card service to preview with: the split names no lots.
+		Object.assign(made.service, { giftCards: null });
+		expect((await made.service.refundSplit(note.id, NOW)).giftCardLots).toEqual([]);
+	});
+
+	it('gives all of a note back to the gift card balance when gift cards paid the whole order, two cards spread', async () => {
+		const paid = [giftPayment(2_000, 'pm_a'), giftPayment(2_680, 'pm_b')];
+		const made = setup({ payments: paid as never });
+		const { giftCards } = withGiftCards(made, paid);
+		const { note } = await issuedFrom(made);
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		const total = Math.round(note.totalINR * 100);
+		const first = Math.round((total * 200_000) / 468_000);
+		expect(refunded.refund).toMatchObject({
+			status: 'paid',
+			method: 'gift_card',
+			amount: total / 100,
+			paymentId: 'pm_a',
+		});
+		expect(giftCards.refundToCards.mock.calls.map((call) => call[1])).toEqual([first / 100, (total - first) / 100]);
+		expect(made.returns[0]?.status).toBe('refunded');
+		expect(made.logged.some((row) => row.action === 'creditNote.refund')).toBe(true);
+		// A note with no return behind it (a parcel lost) is refunded all the same.
+		const lost = setup({ payments: paid as never });
+		withGiftCards(lost, paid);
+		const lostNote = (await issuedFrom(lost)).note;
+		lost.notes[0] = { ...(lost.notes[0] as CreditNote), kind: 'lost_in_transit', returnId: null };
+		expect(
+			(await lost.service.refund(lostNote.id, { how: 'wallet', buyerAsked: null }, null, NOW)).refund?.method,
+		).toBe('gift_card');
+		// A return that is no longer on file leaves nothing to mark.
+		const gone = setup({ payments: paid as never });
+		withGiftCards(gone, paid);
+		const goneNote = (await issuedFrom(gone)).note;
+		gone.notes[0] = { ...(gone.notes[0] as CreditNote), returnId: 'ret_gone' };
+		expect((await gone.service.refund(goneNote.id, { how: 'gateway' }, null, NOW)).refund?.method).toBe(
+			'gift_card',
+		);
+	});
+
+	it('records a refund paid by hand from a cash or bank ledger, and the return as refunded', async () => {
+		const made = setup();
+		const { asked, note } = await issuedFrom(made);
+		const refunded = await made.service.refund(
+			note.id,
+			{ how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR123456' },
+			'adm_1',
+			NOW,
+		);
+		expect(refunded.refund).toMatchObject({
+			status: 'paid',
+			method: 'upi',
+			reference: 'UTR123456',
+			voucherId: 'jv_2',
+		});
+		expect(made.posted.at(-1)?.source.type).toBe('creditNoteRefund');
+		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('refunded');
+		await expect(
+			made.service.refund(
+				note.id,
+				{ how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR123456' },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('credit_note_refund_not_due');
+	});
+
+	it('refuses a ledger that isn’t cash or bank, or one it doesn’t know', async () => {
+		const made = setup();
+		const { note } = await issuedFrom(made);
+		for (const ledgerId of ['led_rent', 'led_x'])
+			await expect(
+				made.service.refund(
+					note.id,
+					{ how: 'by_hand', method: 'bank_transfer', ledgerId, reference: 'NEFT0001' },
+					null,
+					NOW,
+				),
+			).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+	});
+
+	it('refunds through the gateway the order was paid with, once, and says when it can’t', async () => {
+		const made = setup({ payments: paid });
+		const { note } = await issuedFrom(made);
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, null, NOW);
+		expect(refunded.refund).toMatchObject({
+			method: 'gateway',
+			reference: `CN${note.id.replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 30),
+		});
+		const none = setup();
+		await expect(
+			none.service.refund((await issuedFrom(none)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_no_gateway_payment');
+		const off = setup({ payments: paid, gateway: null });
+		await expect(
+			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_gateway_unavailable');
+		for (const [refusalCode, message] of [
+			['E31', 'credit_note_refund_refused:E31'],
+			[null, 'credit_note_refund_refused:gateway'],
+		] as const) {
+			const refused = setup({ payments: paid, gateway: { outcome: 'refused', refusalCode } });
+			await expect(
+				refused.service.refund((await issuedFrom(refused)).note.id, { how: 'gateway' }, null, NOW),
+			).rejects.toThrow(message);
+		}
+	});
+
+	it('gives a gateway payment back its share, never more than is left on it (FX8, rupee payments)', async () => {
+		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
+		const rupees = {
+			id: 'pm_inr',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'INR',
+			amount: 4_680,
+			amountINR: 4_680,
+		};
+		const made = setup({ payments: [rupees], refundCalls });
+		const first = await issuedFrom(made);
+		const refunded = await made.service.refund(first.note.id, { how: 'gateway' }, null, NOW);
+		expect(refundCalls[0]).toMatchObject({ gatewayReference: 'CCA-9', currency: 'INR' });
+		expect(refunded.refund).toMatchObject({ paymentId: 'pm_inr', currency: 'INR', method: 'gateway' });
+		// Nothing left on that payment for a second note of the same size.
+		const second = await issuedFrom(made);
+		await expect(made.service.refund(second.note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_more_than_payment',
+		);
+		const off = setup({ payments: [rupees], gateway: null });
+		await expect(
+			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_gateway_unavailable');
+	});
+
+	it('refunds a PayPal-paid order only to the customer’s wallet, in full, never through PayPal (owner, 29 Nov)', async () => {
+		const refundCalls: unknown[] = [];
+		const dollars = {
+			id: 'pm_usd',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'USD',
+			amount: 100,
+			amountINR: 4_680,
+		};
+		const made = setup({ payments: [dollars], paypal: true, refundCalls, customerId: 'cus_1', wallet: true });
+		const { note } = await issuedFrom(made);
+		await expect(made.service.refund(note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_paypal_to_wallet',
+		);
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000001',
+		};
+		await expect(made.service.refund(note.id, byHand, null, NOW)).rejects.toThrow(
+			'credit_note_refund_paypal_to_wallet',
+		);
+		const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
+		expect(refundCalls).toEqual([]);
+		expect(refunded.refund).toMatchObject({
+			status: 'paid',
+			method: 'wallet',
+			paymentId: 'pm_usd',
+			currency: 'INR',
+			amount: note.totalINR,
+			reference: expect.stringMatching(/^WCN/),
+		});
+		expect(made.posted.at(-1)?.lines.map((l) => l.ledger)).toEqual([
+			{ role: 'debtors_control' },
+			{ id: 'led_wallet' },
+		]);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: note.totalINR,
+				document: { type: 'creditNote', id: note.id, number: note.number },
+			}),
+		]);
+		// A refunded PayPal payment no longer binds; a rupee order can't ask for the wallet unless the buyer asked.
+		const rupeeOrder = setup({ customerId: 'cus_1', wallet: true });
+		await expect(
+			rupeeOrder.service.refund(
+				(await issuedFrom(rupeeOrder)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('refund_wallet_needs_buyer_request');
+		const refundedBefore = setup({
+			payments: [{ ...dollars, state: 'refunded' }],
+			customerId: 'cus_1',
+			wallet: true,
+		});
+		await expect(
+			refundedBefore.service.refund(
+				(await issuedFrom(refundedBefore)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('refund_wallet_needs_buyer_request');
+		const guest = setup({ payments: [dollars], wallet: true });
+		await expect(
+			guest.service.refund((await issuedFrom(guest)).note.id, { how: 'wallet', buyerAsked: null }, null, NOW),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		const noWallet = setup({ payments: [dollars], customerId: 'cus_1' });
+		await expect(
+			noWallet.service.refund(
+				(await issuedFrom(noWallet)).note.id,
+				{ how: 'wallet', buyerAsked: null },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		for (const state of ['failed', 'void']) {
+			const gone = setup({ payments: [{ ...dollars, state }], customerId: 'cus_1', wallet: true });
+			await expect(
+				gone.service.refund((await issuedFrom(gone)).note.id, { how: 'wallet', buyerAsked: null }, null, NOW),
+			).rejects.toThrow('refund_wallet_needs_buyer_request');
+		}
+	});
+
+	it('gives the PayPal mark-up back with a return that wasn’t the customer’s choice, and keeps it otherwise (CA A2.10)', async () => {
+		const pounds = {
+			id: 'pm_gbp',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'GBP',
+			amount: 49.61,
+			amountINR: 4_680,
+		};
+		const options = { payments: [pounds], paypal: true, customerId: 'cus_1', wallet: true, markupPercent: 6 };
+		// Damaged on arrival: the note and its 6% mark-up go to the wallet, the mark-up booked as our cost.
+		const made = setup(options);
+		const { note } = await issuedFrom(made);
+		const total = Math.round(note.totalINR * 100);
+		const markup = Math.round((total * 6) / 100);
+		expect(await made.service.refundSplit(note.id)).toEqual({
+			walletINR: total / 100,
+			restINR: 0,
+			markupINR: markup / 100,
+			markupPercent: 6,
+			markupWhy: 'damaged_on_arrival',
+			paidFrom: [],
+			walletAskable: true,
+			giftCardINR: 0,
+			giftCardLots: [],
+			paidINR: { giftCard: 0, wallet: total / 100, rest: 0 },
+		});
+		const refunded = await made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
+		expect(refunded.refund).toMatchObject({ method: 'wallet', amount: total / 100, markupINR: markup / 100 });
+		expect(made.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: total }),
+			expect.objectContaining({ ledger: { id: 'led_markup' }, debitPaise: markup }),
+			expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: total + markup }),
+		]);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({
+				amountINR: (total + markup) / 100,
+				note: `PayPal mark-up refunded: ₹${markup / 100}`,
+			}),
+		]);
+		// A change of mind keeps it: the note's rupees only, two lines.
+		const mind = setup(options);
+		const kept = (await issuedFrom(mind)).note;
+		mind.returns[0] = { ...(mind.returns[0] as OrderReturn), reason: 'changed_mind' };
+		expect(await mind.service.refundSplit(kept.id)).toMatchObject({
+			markupINR: 0,
+			markupPercent: 6,
+			markupWhy: 'changed_mind',
+		});
+		const back = await mind.service.refund(kept.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW);
+		expect(back.refund?.markupINR).toBeUndefined();
+		expect(mind.posted.at(-1)?.lines).toHaveLength(2);
+		expect(mind.walletMoves).toEqual([expect.not.objectContaining({ note: expect.anything() })]);
+		// A parcel the courier lost gives it back, with no return behind it.
+		const lost = setup(options);
+		const lostNote = (await issuedFrom(lost)).note;
+		lost.notes[0] = { ...(lost.notes[0] as CreditNote), kind: 'lost_in_transit', returnId: null };
+		expect(await lost.service.refundSplit(lostNote.id)).toMatchObject({
+			markupINR: markup / 100,
+			markupWhy: 'lost_in_transit',
+		});
+		// Only the PayPal share carries a mark-up: none for the wallet's own share, none with no rate on record.
+		const shared = setup({
+			...options,
+			payments: [
+				{ ...pounds, amountINR: 3_276 },
+				{
+					...pounds,
+					id: 'pm_w',
+					method: 'wallet',
+					gateway: null,
+					currency: 'INR',
+					amount: 1_404,
+					amountINR: 1_404,
+				},
+			],
+		});
+		const sharedNote = (await issuedFrom(shared)).note;
+		expect((await shared.service.refundSplit(sharedNote.id)).markupINR).toBe(
+			Math.round((Math.round((total * 327_600) / 468_000) * 6) / 100) / 100,
+		);
+		const walletOnly = setup({ ...options, payments: [{ ...pounds, method: 'wallet', gateway: null }] });
+		expect((await walletOnly.service.refundSplit((await issuedFrom(walletOnly)).note.id)).markupINR).toBe(0);
+		const rupees = setup({ ...options, payments: [] });
+		expect(await rupees.service.refundSplit((await issuedFrom(rupees)).note.id)).toMatchObject({
+			walletINR: 0,
+			markupINR: 0,
+			markupPercent: 0,
+			markupWhy: null,
+		});
+		const noRate = setup({ ...options, markupPercent: undefined });
+		expect((await noRate.service.refundSplit((await issuedFrom(noRate)).note.id)).markupINR).toBe(0);
+	});
+
+	describe('a rupee refund to the wallet because the buyer asked (owner, 7 Dec 2026)', () => {
+		const asked = { how: 'phone' as const, words: ' Keep it in my wallet, please ' };
+		const kept = {
+			how: 'phone',
+			words: 'Keep it in my wallet, please',
+			recordedBy: 'adm_1',
+			recordedAt: NOW.toISOString(),
+		};
+		const upi = {
+			id: 'pm_upi',
+			method: 'upi',
+			gateway: null,
+			reference: 'UTR998877',
+			receiptNumber: 'RC/26-27/000020',
+			state: 'received',
+			currency: 'INR',
+			amount: 4_680,
+			amountINR: 4_680,
+		};
+
+		it('starts a return to the wallet only with the buyer’s request and a customer account, and keeps it on the note', async () => {
+			const toWallet = { ...startWrite([{ lineId: 'a', quantity: 1 }]), refundTo: 'wallet' as const };
+			const made = setup({ payments: [upi], customerId: 'cus_1', wallet: true });
+			await expect(made.service.start('ord_1', toWallet, 'adm_1', NOW)).rejects.toThrow(
+				'refund_wallet_needs_buyer_request',
+			);
+			await expect(
+				made.service.start('ord_1', { ...toWallet, buyerAsked: { how: 'email', words: '   ' } }, 'adm_1', NOW),
+			).rejects.toThrow('refund_wallet_needs_buyer_request');
+			const guest = setup({ payments: [upi], wallet: true });
+			await expect(
+				guest.service.start('ord_1', { ...toWallet, buyerAsked: asked }, 'adm_1', NOW),
+			).rejects.toThrow('refund_wallet_needs_customer');
+			const noWallet = setup({ payments: [upi], customerId: 'cus_1' });
+			await expect(
+				noWallet.service.start('ord_1', { ...toWallet, buyerAsked: asked }, 'adm_1', NOW),
+			).rejects.toThrow('refund_wallet_needs_customer');
+			expect(made.returns).toEqual([]);
+			const entry = await made.service.start('ord_1', { ...toWallet, buyerAsked: asked }, 'adm_1', NOW);
+			expect(entry).toMatchObject({ refundTo: 'wallet', buyerAsked: kept });
+			expect(made.logged.find((row) => row.action === 'orderReturn.buyer_asked')?.metadata).toEqual({
+				how: 'phone',
+				words: 'Keep it in my wallet, please',
+			});
+			// Another way back keeps no request, even one sent.
+			const usual = await made.service.start(
+				'ord_1',
+				{ ...startWrite([{ lineId: 'b', quantity: 1 }]), buyerAsked: asked },
+				'adm_1',
+				NOW,
+			);
+			expect(usual.buyerAsked).toBeNull();
+			await made.service.step(entry.id, { to: 'received' }, 'adm_1', NOW);
+			await made.service.check(
+				entry.id,
+				{ lines: [{ lineId: 'a', outcome: 'restock', note: '' }] },
+				'adm_1',
+				NOW,
+			);
+			const draft = await made.service.fromReturn(entry.id, 'adm_1', NOW);
+			expect(draft).toMatchObject({ refundTo: 'wallet', buyerAsked: kept });
+			// Issued, it waits for Refund now like any refund (never kept on the account).
+			expect((await made.service.issue(draft.id, 0, null, NOW)).refund?.status).toBe('due');
+		});
+
+		it('pays all of a rupee note into the wallet on Refund now with the request, and refuses it without', async () => {
+			const made = setup({ payments: [upi], customerId: 'cus_1', wallet: true });
+			const { note } = await issuedFrom(made);
+			expect(await made.service.refundSplit(note.id)).toMatchObject({
+				paidFrom: [{ method: 'upi', gateway: null, reference: 'UTR998877' }],
+				walletAskable: true,
+			});
+			await expect(
+				made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, 'adm_1', NOW),
+			).rejects.toThrow('refund_wallet_needs_buyer_request');
+			const paid = await made.service.refund(note.id, { how: 'wallet', buyerAsked: asked }, 'adm_1', NOW);
+			const total = Math.round(note.totalINR * 100);
+			expect(paid.refund).toMatchObject({
+				status: 'paid',
+				method: 'wallet',
+				paymentId: 'pm_upi',
+				currency: 'INR',
+				amount: total / 100,
+				wallet: null,
+				buyerAsked: kept,
+				reference: expect.stringMatching(/^WCN/),
+			});
+			expect(made.posted.at(-1)?.lines).toEqual([
+				expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: total }),
+				expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: total }),
+			]);
+			expect(made.walletMoves).toEqual([
+				expect.objectContaining({ customerId: 'cus_1', kind: 'refund', amountINR: total / 100 }),
+			]);
+			expect(made.logged.find((row) => row.action === 'creditNote.buyer_asked')?.metadata).toEqual({
+				how: 'phone',
+				words: 'Keep it in my wallet, please',
+			});
+			// A note with no payment on record names nothing to go back to; the request still works.
+			const none = setup({ customerId: 'cus_1', wallet: true });
+			expect((await none.service.refundSplit((await issuedFrom(none)).note.id)).paidFrom).toEqual([]);
+			// No customer account, or no wallet wired in: the wallet isn't offered.
+			const guest = setup({ payments: [{ ...upi, reference: null }], wallet: true });
+			expect(await guest.service.refundSplit((await issuedFrom(guest)).note.id)).toMatchObject({
+				// A payment with no reference typed is named by its receipt.
+				paidFrom: [{ method: 'upi', gateway: null, reference: 'RC/26-27/000020' }],
+				walletAskable: false,
+			});
+			const unwired = setup({ payments: [upi], customerId: 'cus_1' });
+			expect((await unwired.service.refundSplit((await issuedFrom(unwired)).note.id)).walletAskable).toBe(false);
+		});
+
+		it('sends a mixed PayPal and rupee note all to the wallet when the buyer asked, the mark-up on the PayPal share only', async () => {
+			const pounds = {
+				id: 'pm_gbp',
+				method: 'gateway',
+				gateway: { id: 'paypal', reference: 'CAP-9' },
+				state: 'received',
+				currency: 'GBP',
+				amount: 20,
+				amountINR: 1_404,
+			};
+			const card = {
+				...upi,
+				id: 'pm_card',
+				method: 'gateway',
+				gateway: { id: 'ccavenue', reference: 'CCA-1' },
+				amountINR: 3_276,
+				amount: 3_276,
+			};
+			const made = setup({
+				payments: [pounds, card],
+				customerId: 'cus_1',
+				wallet: true,
+				markupPercent: 6,
+				paypal: true,
+			});
+			const { note } = await issuedFrom(made);
+			const split = await made.service.refundSplit(note.id);
+			const total = Math.round(note.totalINR * 100);
+			const markup = Math.round(split.markupINR * 100);
+			expect(markup).toBeGreaterThan(0);
+			const paid = await made.service.refund(note.id, { how: 'wallet', buyerAsked: asked }, 'adm_1', NOW);
+			expect(paid.refund).toMatchObject({
+				method: 'wallet',
+				paymentId: 'pm_gbp',
+				amount: total / 100,
+				wallet: null,
+			});
+			const refunds = made.posted.filter((p) => p.source.type === 'creditNoteRefund');
+			expect(refunds).toHaveLength(1);
+			expect(refunds[0]?.lines).toEqual([
+				expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: total }),
+				expect.objectContaining({ ledger: { id: 'led_markup' }, debitPaise: markup }),
+				expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: total + markup }),
+			]);
+			expect(made.walletMoves).toEqual([expect.objectContaining({ amountINR: (total + markup) / 100 })]);
+		});
+	});
+
+	it('sets Refund now off against what the business owes, in whole or in part with the rest paid back (W24)', async () => {
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000001',
+		};
+		// All of it set off: the refund is kept, nothing posted or paid out.
+		const whole = setup({ owed: 50_000 });
+		const { note } = await issuedFrom(whole);
+		const posted = whole.posted.length;
+		const kept = await whole.service.refund(note.id, { how: 'set_off', rest: null }, 'adm_1', NOW);
+		expect(kept.refund).toMatchObject({
+			status: 'kept',
+			method: 'set_off',
+			setOffINR: note.totalINR,
+			reference: note.number,
+		});
+		expect(whole.setOffs).toEqual([[note.totalINR, note.number]]);
+		expect(whole.posted).toHaveLength(posted);
+		// More than they owe: ₹1,000 set off, the rest paid by hand, the books and account moving by the rest only.
+		const part = setup({ owed: 1_000 });
+		const partNote = (await issuedFrom(part)).note;
+		await expect(part.service.refund(partNote.id, { how: 'set_off', rest: null }, 'adm_1', NOW)).rejects.toThrow(
+			'set_off_rest_needed',
+		);
+		const paid = await part.service.refund(partNote.id, { how: 'set_off', rest: byHand }, 'adm_1', NOW);
+		expect(paid.refund).toMatchObject({ status: 'paid', method: 'upi', setOffINR: 1_000 });
+		const rest = Math.round((partNote.totalINR - 1_000) * 100);
+		expect(part.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: rest }),
+			expect.objectContaining({ ledger: { id: 'led_cash' }, creditPaise: rest }),
+		]);
+		// No set-off service in this composition.
+		const none = setup();
+		await expect(
+			none.service.refund((await issuedFrom(none)).note.id, { how: 'set_off', rest: null }, 'adm_1', NOW),
+		).rejects.toThrow('set_off_unavailable');
+	});
+
+	it('keeps on the account the share an earlier set-off paid, and pays out only real money (W24)', async () => {
+		const setOffPay = {
+			id: 'pm_so',
+			method: 'setOff',
+			gateway: null,
+			state: 'received',
+			currency: 'INR',
+			amount: 1_404,
+			amountINR: 1_404,
+		};
+		const upi = { ...setOffPay, id: 'pm_upi', method: 'upi', amount: 3_276, amountINR: 3_276 };
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000002',
+		};
+		const mixed = setup({ payments: [setOffPay, upi] });
+		const { note } = await issuedFrom(mixed);
+		const total = Math.round(note.totalINR * 100);
+		const kept = Math.round((total * 140_400) / 468_000);
+		const paid = await mixed.service.refund(note.id, byHand, 'adm_1', NOW);
+		expect(paid.refund).toMatchObject({ status: 'paid', setOffINR: kept / 100 });
+		expect(mixed.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ debitPaise: total - kept }),
+			expect.objectContaining({ ledger: { id: 'led_cash' }, creditPaise: total - kept }),
+		]);
+		// Paid only by set-off: nothing is paid out; the refund is kept.
+		const only = setup({ payments: [setOffPay] });
+		const keptAll = await only.service.refund((await issuedFrom(only)).note.id, byHand, 'adm_1', NOW);
+		expect(keptAll.refund).toMatchObject({ status: 'kept', method: 'set_off', setOffINR: note.totalINR });
+	});
+
+	it('gives each share of an order paid partly from the wallet back where it came from, in proportion (wallet brief Q5 A)', async () => {
+		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
+		const fromWallet = {
+			id: 'pm_wallet',
+			method: 'wallet',
+			gateway: null,
+			state: 'received',
+			currency: 'INR',
+			amount: 1_404,
+			amountINR: 1_404,
+		};
+		const card = {
+			id: 'pm_card',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-1' },
+			state: 'received',
+			currency: 'INR',
+			amount: 3_276,
+			amountINR: 3_276,
+		};
+		const made = setup({ payments: [fromWallet, card], refundCalls, customerId: 'cus_1', wallet: true });
+		const { note } = await issuedFrom(made);
+		// 30% was paid from the wallet: its share (to the nearest paisa) goes back there; the rest to the card.
+		const walletPaise = Math.round((Math.round(note.totalINR * 100) * 140_400) / 468_000);
+		const cardPaise = Math.round(note.totalINR * 100) - walletPaise;
+		// Wallet brief W10: the Refund now popup reads the same split before anything is refunded.
+		expect(await made.service.refundSplit(note.id)).toEqual({
+			walletINR: walletPaise / 100,
+			restINR: cardPaise / 100,
+			markupINR: 0,
+			markupPercent: 0,
+			markupWhy: 'damaged_on_arrival',
+			paidFrom: [{ method: 'gateway', gateway: 'ccavenue', reference: 'CCA-1' }],
+			walletAskable: true,
+			giftCardINR: 0,
+			giftCardLots: [],
+			paidINR: { giftCard: 0, wallet: 1_404, rest: 3_276 },
+		});
+		// Owner, 7 Dec 2026: the card's share goes to the wallet too only when the buyer asked.
+		await expect(made.service.refund(note.id, { how: 'wallet', buyerAsked: null }, null, NOW)).rejects.toThrow(
+			'refund_wallet_needs_buyer_request',
+		);
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(refundCalls).toEqual([expect.objectContaining({ gatewayReference: 'CCA-1', amountMinor: cardPaise })]);
+		expect(refunded.refund).toMatchObject({
+			method: 'gateway',
+			paymentId: 'pm_card',
+			amount: cardPaise / 100,
+			wallet: {
+				amountINR: walletPaise / 100,
+				paymentId: 'pm_wallet',
+				voucherId: expect.any(String),
+				reference: expect.stringMatching(/^WCN/),
+			},
+		});
+		const refunds = made.posted.filter((p) => p.source.type === 'creditNoteRefund');
+		expect(refunds.map((p) => p.lines.map((l) => [l.ledger, (l as { creditPaise?: number }).creditPaise]))).toEqual(
+			[
+				[
+					[{ role: 'debtors_control' }, undefined],
+					[{ role: 'gateway_clearing' }, cardPaise],
+				],
+				[
+					[{ role: 'debtors_control' }, undefined],
+					[{ id: 'led_wallet' }, walletPaise],
+				],
+			],
+		);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({ customerId: 'cus_1', kind: 'refund', amountINR: walletPaise / 100 }),
+		]);
+		// Paid back by hand instead: the card's share by UPI, the wallet's share still to the wallet.
+		const byHand = setup({ payments: [fromWallet, card], customerId: 'cus_1', wallet: true });
+		const handNote = (await issuedFrom(byHand)).note;
+		const hand = await byHand.service.refund(
+			handNote.id,
+			{ how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR000002' },
+			null,
+			NOW,
+		);
+		expect(hand.refund).toMatchObject({
+			method: 'upi',
+			paymentId: null,
+			amount: null,
+			wallet: { amountINR: walletPaise / 100 },
+		});
+	});
+
+	it('refunds a note with no return, or whose return was removed, and never a kept, draft or undone note', async () => {
+		const made = setup();
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		const issuedPrice = await made.service.issue(price.id, 0, null, NOW);
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000001',
+		};
+		expect((await made.service.refund(issuedPrice.id, byHand, null, NOW)).refund?.status).toBe('paid');
+		const { asked, note } = await issuedFrom(made);
+		made.returns.splice(
+			made.returns.findIndex((r) => r.id === asked.id),
+			1,
+		);
+		expect((await made.service.refund(note.id, byHand, null, NOW)).refund?.status).toBe('paid');
+		const kept = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'customer_account' },
+			null,
+			NOW,
+		);
+		await expect(made.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		await made.service.issue(kept.id, 0, null, NOW);
+		await expect(made.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		const other = setup();
+		const undone = (await issuedFrom(other)).note;
+		await other.service.debitNote(undone.id, { reason: 'Undo the return' }, null, NOW);
+		await expect(other.service.refund(undone.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+	});
+});
+
+describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
+	const claim = { amountINR: 2_500, receivedOn: '2026-11-28', ledgerId: 'led_cash', reference: 'DTDC-CLM-91' };
+
+	it('credits every piece of a lost parcel in full, written off with its input tax taken back', async () => {
+		const made = setup();
+		const note = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			'adm_1',
+			NOW,
+		);
+		expect(note).toMatchObject({
+			kind: 'lost_in_transit',
+			reason: 'Parcel lost by the courier',
+			refundTo: 'original_payment',
+			totalINR: 14_040,
+		});
+		expect(note.courierClaim).toBeUndefined();
+		expect(note.lines.filter((l) => !l.delivery).every((l) => l.outcome === 'write_off')).toBe(true);
+		expect(
+			(
+				await made.service.lostInTransit(
+					'ord_1',
+					'shp_1',
+					{ cause: 'lost', outcome: 'write_off', note: '' },
+					null,
+					NOW,
+				)
+			).id,
+		).toBe(note.id);
+		await made.service.issue(note.id, 0, 'adm_1', NOW);
+		expect(made.moves).toEqual([]);
+		expect(made.posted.map((p) => p.source.type)).toEqual(['creditNote', 'creditNoteInputTax']);
+	});
+
+	it('holds the pieces of a damaged parcel as damaged, with the note in its reason', async () => {
+		const made = setup();
+		const note = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'damaged', outcome: 'damaged', note: 'Box crushed' },
+			null,
+			NOW,
+		);
+		expect(note.reason).toBe('Parcel damaged by the courier · Box crushed');
+		await made.service.issue(note.id, 0, null, NOW);
+		expect(made.moves.every((m) => (m as { heldDelta: number }).heldDelta > 0)).toBe(true);
+	});
+
+	it('refuses a lost-parcel note where the parcel already came back undelivered', async () => {
+		const made = setup();
+		await made.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await expect(
+			made.service.lostInTransit('ord_1', 'shp_1', { cause: 'lost', outcome: 'write_off', note: '' }, null, NOW),
+		).rejects.toThrow('credit_note_parcel_already_credited');
+	});
+
+	it('records the courier’s compensation once, as Other income into a cash or bank ledger', async () => {
+		const made = setup();
+		const draft = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			null,
+			NOW,
+		);
+		await expect(made.service.courierClaim(draft.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_not_open',
+		);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		await expect(
+			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_rent' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+		await expect(
+			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_none' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+		const netted = setup();
+		const nettedNote = await netted.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			null,
+			NOW,
+		);
+		const nettedIssued = await netted.service.issue(nettedNote.id, 0, null, NOW);
+		expect(
+			(await netted.service.courierClaim(nettedIssued.id, { ...claim, ledgerId: 'led_cod' }, null, NOW))
+				.courierClaim?.ledgerId,
+		).toBe('led_cod');
+		const recorded = await made.service.courierClaim(issued.id, claim, 'adm_1', NOW);
+		expect(recorded.courierClaim).toMatchObject({ ...claim, voucherId: 'jv_3', by: 'adm_1' });
+		expect(made.posted[2]).toMatchObject({
+			date: '2026-11-28',
+			source: { type: 'courierClaim' },
+			lines: [
+				{ ledger: { id: 'led_cash' }, debitPaise: 250_000 },
+				{ ledger: { role: 'other_income' }, creditPaise: 250_000 },
+			],
+		});
+		expect(made.audit).toContain('creditNote.courierClaim');
+		await expect(made.service.courierClaim(issued.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_recorded',
+		);
+		const returned = setup();
+		const { draft: back } = await checkedDraft(returned);
+		const goods = await returned.service.issue(back.id, 0, null, NOW);
+		await expect(returned.service.courierClaim(goods.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_not_open',
+		);
+	});
+});
+
+describe('input tax on written-off pieces (D9) and a business buyer’s account', () => {
+	const superAdmin = { userId: 'adm_super' } as never;
+	const keys = (made: ReturnType<typeof setup>) => made.posted.map((p) => p.source.type);
+
+	it('takes back a written-off piece’s input tax at Issue, and gives it back on Cancel or a debit note', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made, 'write_off');
+		const issued = await made.service.issue(draft.id, 0, 'adm_1', NOW);
+		expect(keys(made)).toEqual(['creditNote', 'creditNoteInputTax']);
+		expect(made.posted[1]?.lines.map((l) => l.ledger.role)).toEqual(['stock_loss', 'input_cgst', 'input_sgst']);
+		expect(made.posted[1]).toMatchObject({ lines: [{ debitPaise: 15_600 }, { creditPaise: 7_800 }, {}] });
+		await made.service.cancel(issued.id, { reason: 'Made against the wrong invoice' }, superAdmin, NOW);
+		expect(keys(made).slice(2)).toEqual(['creditNoteCancel', 'creditNoteInputTaxCancel']);
+		expect(made.posted[3]).toMatchObject({ lines: [{ creditPaise: 15_600 }, { debitPaise: 7_800 }, {}] });
+		const undone = setup();
+		const other = await checkedDraft(undone, 'write_off');
+		await undone.service.issue(other.draft.id, 0, null, NOW);
+		await undone.service.debitNote(other.draft.id, { reason: 'November already filed' }, null, NOW);
+		expect(keys(undone)).toEqual(['creditNote', 'creditNoteInputTax', 'debitNote', 'debitNoteInputTax']);
+		const restocked = setup();
+		const back = await checkedDraft(restocked);
+		await restocked.service.issue(back.draft.id, 0, null, NOW);
+		expect(keys(restocked)).toEqual(['creditNote']);
+	});
+
+	it('puts a business buyer’s credit note, refund, debit note and cancel on its account', async () => {
+		const made = setup({ business: true });
+		const { draft } = await checkedDraft(made);
+		const issued = await made.service.issue(draft.id, 0, 'adm_1', NOW);
+		await made.service.refund(
+			issued.id,
+			{ how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR123456' },
+			null,
+			NOW,
+		);
+		expect(made.entries).toEqual([
+			expect.objectContaining({
+				kind: 'creditNote',
+				amountINR: -4_680,
+				documentNumber: issued.number,
+				by: 'adm_1',
+			}),
+			expect.objectContaining({ kind: 'refund', amountINR: 4_680, by: 'system' }),
+		]);
+		const other = await checkedDraft(made);
+		await made.service.issue(other.draft.id, 0, null, NOW);
+		await made.service.debitNote(other.draft.id, { reason: 'November already filed' }, null, NOW);
+		const third = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'customer_account' },
+			null,
+			NOW,
+		);
+		await made.service.issue(third.id, 0, null, NOW);
+		await made.service.cancel(third.id, { reason: 'Not agreed after all' }, superAdmin, NOW);
+		expect(made.entries.slice(2).map((e) => [e.kind, e.amountINR])).toEqual([
+			['creditNote', -4_680],
+			['debitNote', 4_680],
+			['creditNote', -50],
+			['reversal', 50],
+		]);
+		const shopper = setup();
+		await shopper.service.issue((await checkedDraft(shopper)).draft.id, 0, null, NOW);
+		expect(shopper.entries).toEqual([]);
+	});
+});
+
+describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () => {
+	const superAdmin = { userId: 'adm_super' } as never;
+
+	it('logs each changed quantity and the reason, the system’s posting, refused cancels and prints', async () => {
+		const made = setup();
+		const asked = await made.service.start(
+			'ord_1',
+			startWrite([
+				{ lineId: 'a', quantity: 2 },
+				{ lineId: 'b', quantity: 1 },
+			]),
+			'adm_1',
+			NOW,
+		);
+		await made.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
+		await made.service.check(
+			asked.id,
+			{
+				lines: [
+					{ lineId: 'a', outcome: 'restock', note: '' },
+					{ lineId: 'b', outcome: 'restock', note: '' },
+				],
+			},
+			'adm_1',
+			NOW,
+		);
+		const draft = await made.service.fromReturn(asked.id, 'adm_1', NOW);
+		await made.service.saveDraft(
+			draft.id,
+			{ version: 0, lines: [{ lineId: 'a', quantity: 1 }], reason: 'Torn pallu' },
+			'adm_1',
+		);
+		await made.service.saveDraft(draft.id, { version: 1, lines: [] }, 'adm_1');
+		expect(made.logged.filter((r) => r.action === 'creditNote.save').map((r) => r.diffs)).toEqual([
+			[
+				{ field: 'quantity:Banarasi', before: 2, after: 1 },
+				{ field: 'reason', before: 'Damaged on arrival', after: 'Torn pallu' },
+			],
+			[],
+		]);
+		await made.service.saveDraft(draft.id, { version: 2, lines: [{ lineId: 'a', quantity: 0 }] }, 'adm_1');
+		expect(made.logged.at(-1)?.diffs).toEqual([{ field: 'quantity:Banarasi', before: 1, after: 0 }]);
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 100 }], reason: 'x', refundTo: 'customer_account' },
+			null,
+			NOW,
+		);
+		await made.service.issue(price.id, 0, 'adm_1', NOW);
+		expect(made.logged.find((r) => r.action === 'creditNote.posted')?.metadata).toMatchObject({
+			stock: [],
+			outputTaxINR: 4.76,
+			refund: 'kept',
+			totalINR: 100,
+		});
+		await expect(made.service.cancel(price.id, { reason: 'Wrong one' }, undefined, NOW)).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
+		const filed = setup({
+			filings: [{ gstRegistrationId: 'reg_wb', month: '2026-11', months: [], returnType: 'GSTR-3B' }],
+		});
+		const other = await checkedDraft(filed);
+		await filed.service.issue(other.draft.id, 0, null, NOW);
+		await expect(filed.service.cancel(other.draft.id, { reason: 'Wrong one' }, superAdmin, NOW)).rejects.toThrow(
+			'credit_note_cancel_refused',
+		);
+		expect(made.logged.find((r) => r.action === 'creditNote.cancel_refused')?.metadata).toEqual({
+			why: ['superAdmin'],
+		});
+		expect(filed.logged.find((r) => r.action === 'creditNote.cancel_refused')?.metadata).toEqual({
+			why: ['monthFiled'],
+		});
+		await made.service.printed('orderReturn', asked.id, null);
+		expect(made.logged.at(-1)).toMatchObject({ action: 'orderReturn.print', entityType: 'orderReturn' });
+		expect((await made.service.returnNote(asked.id)).invoice.number).toBe('TI/26-27/000145');
+	});
+
+	it('lists every document of the order, with a debit note pointing at its credit note', async () => {
+		const made = setup({
+			payments: [
+				{ id: 'pay_1', receiptNumber: 'RC/26-27/000011', receivedOn: '2026-11-17', amountINR: 14_040 },
+				{ id: 'pay_2', receiptNumber: null, receivedOn: null, amountINR: 5 },
+			],
+			invoices: [invoice(), invoice({ id: 'ti_x', number: 'TI/26-27/000146', status: 'cancelled' })],
+			refunds: [
+				{ id: 'rf_1', number: 'RF/26-27/000001', date: '2026-11-20', amountINR: 2_600, status: 'refunded' },
+				{ id: 'rf_2', number: 'RF/26-27/000002', date: '2026-11-21', amountINR: 1_000, status: 'failed' },
+			],
+		});
+		const { draft } = await checkedDraft(made);
+		await made.service.issue(draft.id, 0, null, NOW);
+		const debit = await made.service.debitNote(draft.id, { reason: 'November already filed' }, null, NOW);
+		await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 100 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		const view = await made.service.view('ord_1', '2026-11-25');
+		expect(view.documents.map((d) => [d.kind, d.number, d.amountINR, d.status])).toEqual([
+			['taxInvoice', 'TI/26-27/000145', 14_040, null],
+			['taxInvoice', 'TI/26-27/000146', 14_040, 'cancelled'],
+			['receipt', 'RC/26-27/000011', 14_040, null],
+			['packingSlip', 'P1', null, null],
+			['packingSlip', 'P2', null, null],
+			['return', 'ST-2611-482190/R1', 4_680, 'credit_note'],
+			['creditNote', 'CN/26-27/000001', 4_680, null],
+			['creditNote', null, 100, 'draft'],
+			['debitNote', debit.number, 4_680, null],
+			['refundVoucher', 'RF/26-27/000001', 2_600, null],
+			['refundVoucher', 'RF/26-27/000002', 1_000, 'failed'],
+		]);
+		expect(view.documents.find((d) => d.kind === 'debitNote')?.creditNoteId).toBe(draft.id);
+		expect(made.logged.find((r) => r.action === 'debitNote.issue')).toMatchObject({ entityType: 'creditNote' });
+	});
+});

@@ -1,0 +1,754 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { firstValueFrom } from 'rxjs';
+
+import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { buyerAskedWrite, originalChoice, paidFromOf, walletBound } from '@core/accounts/refund-choice';
+import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { money } from '@core/orders/order-format';
+import { OrdersGateway } from '@core/orders/orders.gateway';
+import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+
+import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
+import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { SetOffChoice } from '../../accounts/set-off-choice';
+
+import type {
+	AdminOrderDetail,
+	AllowedNextStatus,
+	BuyerAskedHow,
+	Ledger,
+	ParcelPiece,
+	RefundHowWrite,
+	SetOffView,
+	Shipment,
+	ShippedWrite,
+	StatusChangeWrite,
+} from '@saha-textile/contracts';
+
+/** OD11: one line of the pieces table — on the order, in earlier parcels, and what is still here to send. */
+export interface PieceRow {
+	lineId: string;
+	title: string;
+	sku: string;
+	imageUrl: string | null;
+	onOrder: number;
+	earlier: number;
+	left: number;
+	/** What the line charged for each piece (Q2: the value of pieces cancelled). */
+	unitINR: number;
+}
+
+/** A parcel's short name on buttons: `ST-2611-482190/P2` → `P2`. */
+export const parcelShort = (number: string): string => number.slice(number.lastIndexOf('/') + 1);
+
+/** A parcel's own status; parcels saved before OD11 have none and read from their delivery day. */
+export const parcelStatusOf = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): NonNullable<Shipment['status']> =>
+	parcel.status ?? (parcel.deliveredOn ? 'delivered' : 'shipped');
+
+/** Today in India, as the date fields take it. */
+export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/**
+ * Update status (brief st01–st05, concern K4): only the next steps this order can take are offered;
+ * blocked ones stay in the list with their reason. Shipped asks for the courier and tracking number
+ * (a connected courier is shown but off until one exists), Delivered for the date and an optional
+ * proof, Cancelled for a reason. The last line says what the customer will be told.
+ */
+@Component({
+	selector: 'app-order-status-popup',
+	templateUrl: './order-status-popup.html',
+	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective, BuyerAskedFields],
+})
+export class OrderStatusPopup {
+	readonly modal = inject(NgbActiveModal);
+	private readonly gateway = inject(OrdersGateway);
+	private readonly transloco = inject(TranslocoService);
+	private readonly refunds = inject(RefundVouchersGateway);
+	private readonly ledgerGateway = inject(LedgerGateway);
+
+	readonly detail = signal<AdminOrderDetail | null>(null);
+	readonly options = computed<readonly AllowedNextStatus[]>(() => this.detail()?.allowedNext ?? []);
+	readonly to = signal<AllowedNextStatus['to'] | null>(null);
+	readonly chosen = computed(() => this.options().find((option) => option.to === this.to()) ?? null);
+	readonly comment = signal('');
+	readonly courierName = signal('');
+	readonly trackingNumber = signal('');
+	readonly trackingUrl = signal('');
+	readonly shippedOn = signal(indiaToday());
+	readonly deliveredOn = signal(indiaToday());
+	readonly receivedBy = signal('');
+	readonly podReference = signal('');
+	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
+	readonly cancelNote = signal('');
+	/**
+	 * C1: a paid order not yet invoiced gives its money back with a refund voucher, by gateway or bank transfer; or, for
+	 * rupee money, to the buyer's shop wallet because the buyer asked (owner, 7 Dec 2026).
+	 */
+	readonly refundHow = signal<'gateway' | 'bank_transfer' | 'wallet'>('gateway');
+	/** The buyer's request for the wallet: how they asked and their words (both required). */
+	readonly askedHow = signal<BuyerAskedHow | ''>('');
+	readonly askedWords = signal('');
+	readonly refundLedger = signal('');
+	readonly refundReference = signal('');
+	readonly payFrom = signal<Ledger[]>([]);
+	readonly busy = signal(false);
+	readonly error = signal<string | null>(null);
+	readonly today = indiaToday();
+	readonly rupees = rupees;
+	/**
+	 * OD11 (brief approved 28 Nov): `status` moves the order; `parcel` sends another parcel once it has shipped;
+	 * `updateParcel` moves one parcel on and corrects its courier, number and link. The same fields serve all three.
+	 */
+	readonly mode = signal<'status' | 'parcel' | 'updateParcel' | 'cancelPieces'>('status');
+	readonly parcel = signal<Shipment | null>(null);
+	/** What a parcel moves to; null = its status stays (a correction only). */
+	readonly parcelTo = signal<'out_for_delivery' | 'delivered' | null>(null);
+	/** Pieces in this parcel, by line: every piece still here by default (one parcel). */
+	readonly counts = signal<Readonly<Record<string, number>>>({});
+	readonly extraINR = signal(0);
+
+	/** Every line a parcel can hold, with what earlier parcels took and what is left. */
+	readonly pieceRows = computed<PieceRow[]>(() => {
+		const detail = this.detail();
+		const left = detail?.parcels?.leftByLine ?? {};
+		const lines = detail?.order.lines ?? [];
+		const cancelling = this.mode() === 'cancelPieces';
+		return lines.flatMap((line) => {
+			if (!line.lineId || line.role === 'bundle') return [];
+			// A piece of a set, or a line with pieces under it, is cancelled with its set, never alone (review A11).
+			if (cancelling && (!!line.parentLineId || lines.some((child) => child.parentLineId === line.lineId)))
+				return [];
+			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : line.quantity);
+			return [
+				{
+					lineId: line.lineId,
+					title: line.title['en'] ?? line.sku,
+					sku: line.sku,
+					imageUrl: line.imageUrl ?? null,
+					onOrder: line.quantity,
+					earlier: line.quantity - here,
+					left: here,
+					// What the buyer paid for each: the line's share after its coupon (review A2).
+					unitINR: (line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity,
+				},
+			];
+		});
+	});
+	/** Pieces of a line going in this parcel: what was typed, kept between 0 and what is left; all of it by default. */
+	private countOf(row: PieceRow): number {
+		return Math.min(row.left, Math.max(0, Math.floor(Number(this.counts()[row.lineId] ?? row.left)) || 0));
+	}
+	readonly pieces = computed<ParcelPiece[]>(() =>
+		this.pieceRows().flatMap((row) => {
+			const quantity = this.countOf(row);
+			return quantity ? [{ lineId: row.lineId, quantity }] : [];
+		}),
+	);
+	readonly parcelItems = computed(() => this.pieces().reduce((sum, piece) => sum + piece.quantity, 0));
+	/** Some pieces still here were left out: this parcel splits the order. */
+	readonly split = computed(() => this.parcelItems() < this.pieceRows().reduce((sum, row) => sum + row.left, 0));
+	readonly shipping = computed(
+		() => this.mode() === 'parcel' || (this.mode() === 'status' && this.chosen()?.to === 'shipped'),
+	);
+	/**
+	 * Decision 7 (locations and money brief §6): a parcel going abroad while export is on leaves with its shipping bill
+	 * and the port it left from (the Export block); never shown while export is off.
+	 */
+	readonly exporting = computed(() => this.shipping() && !!this.detail()?.exportShipment);
+	readonly billNumber = signal('');
+	readonly billDate = signal(indiaToday());
+	readonly portCode = signal('');
+	/** The pieces table: shipping a parcel, or cancelling pieces still at the shop (Q2). */
+	readonly choosingPieces = computed(() => this.shipping() || this.mode() === 'cancelPieces');
+	/** The cancel reason and note: cancelling the order, or pieces still at the shop. */
+	readonly cancelling = computed(
+		() => this.mode() === 'cancelPieces' || (this.mode() === 'status' && this.chosen()?.to === 'cancelled'),
+	);
+	/** Q2: what the pieces being cancelled were charged, at their line's price each. */
+	readonly piecesValue = computed(() =>
+		this.pieceRows().reduce((sum, row) => sum + row.unitINR * this.countOf(row), 0),
+	);
+	/**
+	 * Delivery charges brief SC6 (approved 30 Nov): cancelling every piece still waiting means the next parcel never
+	 * leaves, so a split's extra charge not billed yet is dropped, named after the parcel it was for (P1's charge is
+	 * for parcel 2).
+	 */
+	readonly droppedExtra = computed(() => {
+		const detail = this.detail();
+		if (this.mode() !== 'cancelPieces' || !detail) return [];
+		const waiting = Object.values(detail.parcels?.leftByLine ?? {}).reduce((sum, left) => sum + left, 0);
+		if (!this.parcelItems() || this.parcelItems() < waiting) return [];
+		return detail.shipments.flatMap((shipment, index) =>
+			shipment.extraDeliveryINR > 0 && !shipment.extraBilledBy
+				? [{ parcel: index + 2, amountINR: shipment.extraDeliveryINR }]
+				: [],
+		);
+	});
+	/**
+	 * Delivery charges brief SC5 (approved 30 Nov, Q1 A): sending the parcel a split's extra charge was for while that
+	 * charge is unpaid needs one tick; it stays due. Its payment link, when one is open, is named by the day it went.
+	 */
+	readonly unpaidExtra = computed(() => {
+		const detail = this.detail();
+		if (this.mode() !== 'parcel' || !detail) return null;
+		const extra = detail.shipments.reduce(
+			(sum, shipment) => sum + (shipment.extraBilledBy ? 0 : shipment.extraDeliveryINR),
+			0,
+		);
+		const amountINR = Math.min(extra, detail.order.balance?.dueINR ?? 0);
+		if (amountINR <= 0) return null;
+		const link = detail.requests.find((request) => request.status === 'active');
+		return { amountINR, linkOn: link ? shortDate(link.createdAt) : null };
+	});
+	readonly sendAnyway = signal(false);
+	/** What comes back: the pieces, and of a dropped extra charge what was paid of it (the charge is paid last). */
+	readonly backValue = computed(() => {
+		const dropped = this.droppedExtra().reduce((sum, extra) => sum + extra.amountINR, 0);
+		const due = this.detail()?.order.balance?.dueINR ?? 0;
+		return this.piecesValue() + Math.max(0, dropped - due);
+	});
+	readonly delivering = computed(() =>
+		this.mode() === 'updateParcel'
+			? this.parcelTo() === 'delivered'
+			: this.mode() === 'status' && this.chosen()?.to === 'delivered',
+	);
+
+	/** Items in the parcel being updated. */
+	readonly parcelItemsOf = computed(() => {
+		const parcel = this.parcel();
+		return (parcel && this.detail()?.parcels?.itemsByShipment[parcel.id]) || 0;
+	});
+	/** The next parcel's short name: P2 after P1. */
+	readonly nextParcel = computed(() => `P${(this.detail()?.shipments.length ?? 0) + 1}`);
+
+	setCount(lineId: string, value: unknown): void {
+		this.counts.set({ ...this.counts(), [lineId]: Number(value) });
+	}
+
+	/** A4: Out for delivery from staff follows the setting "only from a connected courier". */
+	readonly outForDeliveryBlocked = computed(
+		() =>
+			this.detail()?.allowedNext.find((option) => option.to === 'out_for_delivery')?.reason === 'onlyFromCourier',
+	);
+	/** A4: the parcel's own next steps (it only moves forward). */
+	readonly parcelOptions = computed(() => {
+		const parcel = this.parcel();
+		if (!parcel) return [];
+		const at = parcelStatusOf(parcel);
+		return [
+			...(at === 'shipped' ? [{ to: 'out_for_delivery' as const, allowed: !this.outForDeliveryBlocked() }] : []),
+			...(at !== 'delivered' ? [{ to: 'delivered' as const, allowed: true }] : []),
+		];
+	});
+	/** A7: Delivered for the whole order with one parcel still out marks that parcel delivered too. */
+	readonly deliversParcel = computed(() => {
+		const open = (this.detail()?.shipments ?? []).filter((s) => parcelStatusOf(s) !== 'delivered');
+		const [only, ...more] = open;
+		return only && !more.length ? parcelShort(only.number) : null;
+	});
+
+	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+
+	/** The last line: what the customer is told for the chosen step (st01–st04). */
+	readonly toldLine = computed(() => {
+		// Q2: cancelling pieces tells the customer through the refund, never through a status message.
+		if (this.mode() === 'cancelPieces') return null;
+		const progress = this.detail()?.parcels;
+		const total = progress?.orderItems ?? this.parcelItems();
+		if (this.mode() === 'updateParcel') {
+			if (this.parcelTo() !== 'delivered') return null;
+			const parcel = this.parcel();
+			const count = (parcel && progress?.itemsByShipment[parcel.id]) || 0;
+			return this.t(count === 1 ? 'ord_told_parcel_delivered_one' : 'ord_told_parcel_delivered', {
+				count,
+				done: (progress?.deliveredItems ?? 0) + count,
+				total,
+			});
+		}
+		if (this.shipping()) {
+			const shippedBefore = progress?.shippedItems ?? 0;
+			const done = shippedBefore + this.parcelItems();
+			if (shippedBefore > 0)
+				return this.t(this.parcelItems() === 1 ? 'ord_told_parcel_more_one' : 'ord_told_parcel_more', {
+					count: this.parcelItems(),
+					done,
+					total,
+				});
+			if (this.split()) return this.t('ord_told_parcel_first', { done, total });
+			return this.t('ord_told_shipped');
+		}
+		const chosen = this.chosen();
+		if (!chosen) {
+			// st02: Packed waits for the invoice address; OD11: Delivered waits for parcels.
+			const reasons = this.options().map((option) => option.reason);
+			if (reasons.includes('addInvoiceAddressFirst')) return this.t('ord_told_add_invoice_first');
+			if (reasons.includes('piecesNotShipped')) return this.t('ord_told_pieces_waiting');
+			if (reasons.includes('parcelsNotDelivered')) return this.t('ord_told_parcels_each');
+			return null;
+		}
+		if (chosen.to === 'cancelled') return null;
+		if (chosen.to === 'delivered')
+			return this.t(this.detail()?.shipments.length ? 'ord_told_delivered_all' : 'ord_told_delivered', { total });
+		return this.t('ord_told_nothing_for', { status: this.t(`ord_status_${chosen.to}`) });
+	});
+
+	/** st01: on an order still before Packed, the Cancelled choice says until when it stays open. */
+	readonly cancelHint = computed(() => {
+		const status = this.detail()?.order.status;
+		return status === 'placed' || status === 'processing' ? this.t('ord_hint_cancel_until_packed') : null;
+	});
+
+	/** st05: what cancelling does — the refund, the stock and what the customer is told. */
+	readonly cancelView = computed(() => {
+		const detail = this.detail();
+		if (!detail || this.chosen()?.to !== 'cancelled') return null;
+		const received = detail.payments.filter((payment) => payment.state === 'received');
+		const paidINR = Math.round(received.reduce((sum, payment) => sum + payment.amountINR, 0) * 100) / 100;
+		const viaGateway = received.some((payment) => payment.method === 'gateway');
+		const pieces = detail.order.lines.reduce((sum, line) => sum + line.quantity, 0);
+		const amount = rupees(paidINR);
+		const wallet = this.walletRefund();
+		return {
+			refund:
+				paidINR > 0
+					? this.t(viaGateway ? 'ord_cancel_refund_gateway' : 'ord_cancel_refund_manual', { amount })
+					: null,
+			stock: this.t(
+				pieces === 1
+					? 'ord_cancel_stock_one'
+					: pieces === 2
+						? 'ord_cancel_stock_two'
+						: 'ord_cancel_stock_other',
+				{ count: pieces },
+			),
+			told: this.t(paidINR > 0 ? 'ord_cancel_told_refund' : 'ord_cancel_told_plain'),
+			button: this.settingOff()
+				? this.t(this.setOffPlan().restINR > 0 ? 'so_cancel_button_rest' : 'so_cancel_button', {
+						off: rupees(this.setOffPlan().offINR),
+						rest: rupees(this.setOffPlan().restINR),
+					})
+				: paidINR > 0
+					? this.t(
+							wallet?.only || this.toWalletAsked()
+								? 'ord_cancel_and_refund_wallet'
+								: 'ord_cancel_and_refund',
+							{
+								// W9: a refund all to the wallet names what reaches it, the mark-up included when it goes back.
+								amount: rupees(
+									wallet?.only
+										? wallet.backINR
+										: this.toWalletAsked()
+											? this.toWalletAskedINR()
+											: paidINR,
+								),
+							},
+						)
+					: this.t('ord_cancel_the_order'),
+		};
+	});
+	/** C1: the received payments with a receipt, the ones a refund gives back. */
+	private readonly paidWithReceipt = computed(() =>
+		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber),
+	);
+	/** C1: the received payments with their receipts, what they add up to, and whether all came by the gateway. */
+	readonly refunding = computed(() => {
+		const paid = this.paidWithReceipt();
+		const paidINR = sumINR(paid);
+		return {
+			paidINR,
+			amount: rupees(paidINR),
+			receipts: paid.map((p) => p.receiptNumber).join(', '),
+			viaGateway: paid.length > 0 && paid.every((p) => p.method === 'gateway' && !!p.gateway?.reference),
+		};
+	});
+	/** C1 applies when the order is being cancelled with money to give back. */
+	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
+	/** Owner, 7 Dec 2026: what the choices give back, "Refund ₹4,725.00" (the pieces' value when cancelling pieces). */
+	readonly refundAmount = computed(() =>
+		this.mode() === 'cancelPieces' ? rupees(this.backValue()) : this.refunding().amount,
+	);
+	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the rupee payments it goes back to. */
+	readonly originalLabel = computed(() =>
+		originalChoice(
+			this.paidWithReceipt()
+				.filter((p) => !walletBound(p))
+				.map(paidFromOf),
+			this.t,
+		),
+	);
+	/** The wallet is offered for rupee money only to an order with a customer account to hold it. */
+	readonly walletAskable = computed(() => {
+		const buyer = this.detail()?.order.buyer;
+		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
+	});
+	/** The rupee money goes to the wallet too, because the buyer asked. */
+	readonly toWalletAsked = computed(() => !this.walletRefund()?.only && this.refundHow() === 'wallet');
+	/** What reaches the wallet when the buyer asked: the rupee money and any PayPal share (its mark-up included). */
+	readonly toWalletAskedINR = computed(() => {
+		const wallet = this.walletRefund();
+		const base = this.mode() === 'cancelPieces' ? this.backValue() : this.refunding().paidINR;
+		return Math.round((base - (wallet?.paidINR ?? 0) + (wallet?.backINR ?? 0)) * 100) / 100;
+	});
+	/**
+	 * Wallet brief W24 (approved 30 Nov): a business account's unpaid invoices that Cancel and refund can set the paid
+	 * money off against, read when the popup opens. Only the whole order's cancel offers it, never cancelled pieces.
+	 */
+	readonly setOffView = signal<SetOffView | null>(null);
+	readonly setOffPick = signal(true);
+	readonly setOffShown = computed(
+		() => this.mode() === 'status' && this.refundsOnCancel() && (this.setOffView()?.rows.length ?? 0) > 0,
+	);
+	/** Set-off is chosen and allowed (a PayPal refund's is greyed until Settings › Features turns it on). */
+	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
+	readonly setOffPlan = computed<SetOffPlan>(() => {
+		const view = this.setOffView();
+		return view ? planSetOff(view, this.refunding().paidINR) : { offINR: 0, restINR: 0, shares: [] };
+	});
+	/** The usual ways back show unless all of it is set off. */
+	readonly payoutShown = computed(() => !this.settingOff() || this.setOffPlan().restINR > 0);
+	readonly setOffInvoices = computed(() =>
+		invoicesAfter(this.setOffPlan(), (key, params) => this.t(key, params), rupees),
+	);
+	/**
+	 * Wallet brief W9 (version 4, approved 30 Nov): what goes back to the customer's wallet (a PayPal payment, or the
+	 * wallet's own share). The PayPal part is its rupee value at the order's own rate; the 6% PayPal mark-up that was in
+	 * its price goes back too unless the customer asked to cancel (CA A2.10). Cancelling waiting pieces gives back their
+	 * value, shared between the payments as the order was paid. `only` when every payment goes to the wallet.
+	 */
+	readonly walletRefund = computed(() => {
+		const detail = this.detail();
+		const paid = this.paidWithReceipt();
+		const paypalPays = paid.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal');
+		const paypal = sumINR(paypalPays);
+		const wallet = sumINR(paid.filter((p) => p.method === 'wallet'));
+		if (!detail || paypal + wallet <= 0) return null;
+		const all = sumINR(paid);
+		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
+		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
+		const percent = detail.order.currencyRecord?.markupPercent ?? 0;
+		const ours = this.cancelReason() !== 'customerAsked';
+		const fromPaypal = share(paypal);
+		const markupINR = ours ? Math.round(fromPaypal * percent) / 100 : 0;
+		const paidINR = Math.round((fromPaypal + share(wallet)) * 100) / 100;
+		// The PayPal part in the currency it was paid in, and the order's rate (W9: "£106.00 at £1 = ₹94.34").
+		const [first] = paypalPays;
+		const rate = first ? Math.round((first.amountINR / first.amount) * 100) / 100 : 0;
+		return {
+			percent,
+			ours,
+			paidINR,
+			markupINR,
+			backINR: Math.round((paidINR + markupINR) * 100) / 100,
+			only: paypal + wallet >= all,
+			paypal: first
+				? {
+						currency: first.currency,
+						paid: paypalPays.reduce((sum, p) => sum + p.amount, 0),
+						amount: Math.round((fromPaypal / rate) * 100) / 100,
+						rate,
+					}
+				: null,
+		};
+	});
+
+	/** W9: "£1" beside the order's rate. */
+	unitOf(currency: string): string {
+		return money(1, currency).replace(/\.00$/, '');
+	}
+
+	moneyIn(amount: number, currency: string): string {
+		return money(amount, currency);
+	}
+
+	async chooseRefund(how: 'gateway' | 'bank_transfer' | 'wallet'): Promise<void> {
+		this.refundHow.set(how);
+		if (how === 'bank_transfer' && !this.payFrom().length)
+			this.payFrom.set(cashAndBankLedgers(await firstValueFrom(this.ledgerGateway.chart())));
+	}
+
+	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [
+		'customerAsked',
+		'outOfStock',
+		'paymentNotReceived',
+		'fraudSuspected',
+		'other',
+	];
+
+	start(detail: AdminOrderDetail): void {
+		this.detail.set(detail);
+		this.to.set(detail.allowedNext.find((option) => option.allowed)?.to ?? null);
+		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+		// W24: only a business account buys on account, so only its money can be set off.
+		if (detail.order.buyer?.businessId && this.refunding().paidINR > 0) void this.readSetOff(detail.order.id);
+	}
+
+	/** W24: without the read, Cancel and refund offers the usual ways back only. */
+	private async readSetOff(orderId: string): Promise<void> {
+		this.setOffView.set(await firstValueFrom(this.refunds.setOff(orderId)).catch(() => null));
+	}
+
+	/** A3: another parcel, with every piece still here filled in. */
+	startParcel(detail: AdminOrderDetail): void {
+		this.mode.set('parcel');
+		this.detail.set(detail);
+	}
+
+	/** A11 (Q2 B): pieces still at the shop, all of them filled in, cancelled with their money given back. */
+	startCancelPieces(detail: AdminOrderDetail): void {
+		this.mode.set('cancelPieces');
+		this.detail.set(detail);
+		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+	}
+
+	/** A4: one parcel moves on, or its courier details are corrected. */
+	startUpdateParcel(detail: AdminOrderDetail, parcel: Shipment): void {
+		this.mode.set('updateParcel');
+		this.detail.set(detail);
+		this.parcel.set(parcel);
+		this.courierName.set(parcel.courierName);
+		this.trackingNumber.set(parcel.trackingNumber);
+		this.trackingUrl.set(parcel.trackingUrl ?? '');
+		this.parcelTo.set(this.parcelOptions().find((option) => option.allowed)?.to ?? null);
+	}
+
+	/** A4: picking the chosen step again leaves the status as it is. */
+	chooseParcelTo(to: 'out_for_delivery' | 'delivered'): void {
+		this.parcelTo.set(this.parcelTo() === to ? null : to);
+	}
+
+	/** The button: "Mark P2 delivered", "Mark P2 out for delivery", or Save for a correction. */
+	readonly parcelButton = computed(() => {
+		const parcel = this.parcel();
+		const short = parcel ? parcelShort(parcel.number) : '';
+		const to = this.parcelTo();
+		return to ? this.t(`ord_parcel_mark_${to}`, { parcel: short }) : this.t('save');
+	});
+
+	needs(field: string): boolean {
+		return this.chosen()?.needs.includes(field as never) ?? false;
+	}
+
+	/** An order whose lines carry no ids ships whole; otherwise at least one piece goes. */
+	private piecesReady(): boolean {
+		return !this.pieceRows().length || this.parcelItems() > 0;
+	}
+
+	private courierReady(): boolean {
+		return !!this.courierName().trim() && !!this.trackingNumber().trim();
+	}
+
+	/** The Export block, when shown: the shipping bill's number and date, and a six-character port code. */
+	private exportReady(): boolean {
+		return (
+			!this.exporting() ||
+			(!!this.billNumber().trim() && !!this.billDate() && /^[A-Za-z0-9]{6}$/.test(this.portCode().trim()))
+		);
+	}
+
+	canSave(): boolean {
+		if (this.busy()) return false;
+		if (this.mode() === 'parcel')
+			return (
+				this.courierReady() &&
+				!!this.shippedOn() &&
+				this.piecesReady() &&
+				this.exportReady() &&
+				(!this.unpaidExtra() || this.sendAnyway())
+			);
+		if (this.mode() === 'updateParcel')
+			return this.courierReady() && (this.parcelTo() !== 'delivered' || !!this.deliveredOn());
+		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
+		const chosen = this.chosen();
+		if (!chosen?.allowed) return false;
+		if (chosen.to === 'shipped')
+			return this.courierReady() && !!this.shippedOn() && this.piecesReady() && this.exportReady();
+		if (chosen.to === 'delivered') return !!this.deliveredOn();
+		return this.refundReady();
+	}
+
+	/** The parcel as typed: a split names its pieces and its extra delivery charge (₹0 unless staff change it). */
+	private shippedWrite(): ShippedWrite {
+		const split = this.split();
+		return {
+			mode: 'manual',
+			courierName: this.courierName().trim(),
+			trackingNumber: this.trackingNumber().trim(),
+			trackingUrl: this.trackingUrl().trim() || null,
+			shippedOn: this.shippedOn(),
+			...(split || this.mode() === 'parcel' ? { pieces: this.pieces() } : {}),
+			extraDeliveryINR: split ? Math.max(0, Number(this.extraINR()) || 0) : 0,
+			...(this.exporting()
+				? {
+						export: {
+							shippingBillNumber: this.billNumber().trim(),
+							shippingBillDate: this.billDate(),
+							portCode: this.portCode().trim().toUpperCase(),
+						},
+					}
+				: {}),
+		};
+	}
+
+	/**
+	 * A bank-transfer refund names the ledger it is paid from and its reference; the wallet for rupee money, how the
+	 * buyer asked and their words.
+	 */
+	private refundReady(): boolean {
+		if (!this.refundsOnCancel() || !this.payoutShown() || this.walletRefund()?.only) return true;
+		if (this.refundHow() === 'wallet') return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
+		if (this.refundHow() !== 'bank_transfer') return true;
+		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
+	}
+
+	private refundWrite(): RefundHowWrite {
+		const payout = this.payoutWrite();
+		// W24: set off what they owe; anything over goes back the usual way, which the server checks again at save.
+		return this.settingOff() ? { how: 'set_off', rest: this.setOffPlan().restINR > 0 ? payout : null } : payout;
+	}
+
+	private payoutWrite(): Exclude<RefundHowWrite, { how: 'set_off' }> {
+		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs.
+		if (this.walletRefund()?.only) return { how: 'wallet', buyerAsked: null } as const;
+		// Owner, 7 Dec 2026: the rupee part too, because the buyer asked (Save waits until both fields are filled).
+		if (this.refundHow() === 'wallet')
+			return { how: 'wallet', buyerAsked: buyerAskedWrite(this.askedHow(), this.askedWords()) } as const;
+		return this.refundHow() === 'gateway'
+			? ({ how: 'gateway' } as const)
+			: ({
+					how: 'bank_transfer',
+					ledgerId: this.refundLedger(),
+					reference: this.refundReference().trim(),
+				} as const);
+	}
+
+	/** OD11: another parcel, one parcel moved on or corrected, or pieces still at the shop cancelled (Q2). */
+	private async saveParcel(detail: AdminOrderDetail): Promise<void> {
+		const comment = this.comment().trim() || null;
+		if (this.mode() === 'cancelPieces') {
+			const result = await firstValueFrom(
+				this.refunds.cancelWaitingPieces(detail.order.id, {
+					comment,
+					cancel: { reason: this.cancelReason(), note: this.cancelNote().trim() || null },
+					revision: detail.order.revision,
+					refund: this.refundWrite(),
+					pieces: this.pieces(),
+				}),
+			);
+			this.modal.close(result);
+			return;
+		}
+		const parcel = this.parcel();
+		const order =
+			this.mode() === 'updateParcel' && parcel
+				? await firstValueFrom(
+						this.gateway.moveParcel(detail.order.id, parcel.id, {
+							to: this.parcelTo(),
+							courier: {
+								courierName: this.courierName().trim(),
+								trackingNumber: this.trackingNumber().trim(),
+								trackingUrl: this.trackingUrl().trim() || null,
+							},
+							deliveredOn: this.parcelTo() === 'delivered' ? this.deliveredOn() : null,
+							receivedBy: this.parcelTo() === 'delivered' ? this.receivedBy().trim() || null : null,
+							podReference: null,
+							comment,
+							revision: detail.order.revision,
+						}),
+					)
+				: await firstValueFrom(
+						this.gateway.addParcel(detail.order.id, {
+							shipped: this.shippedWrite(),
+							comment,
+							revision: detail.order.revision,
+						}),
+					);
+		this.modal.close(order);
+	}
+
+	async save(): Promise<void> {
+		const detail = this.detail();
+		if (detail && this.mode() !== 'status' && this.canSave()) {
+			await this.run(() => this.saveParcel(detail));
+			return;
+		}
+		const chosen = this.chosen();
+		if (!detail || !chosen || !this.canSave()) return;
+		const body: StatusChangeWrite = {
+			to: chosen.to,
+			comment: this.comment().trim() || null,
+			shipped: chosen.to === 'shipped' ? this.shippedWrite() : null,
+			delivered:
+				chosen.to === 'delivered'
+					? {
+							deliveredOn: this.deliveredOn(),
+							receivedBy: this.receivedBy().trim() || null,
+							podReference: this.podReference().trim() || null,
+						}
+					: null,
+			cancel:
+				chosen.to === 'cancelled'
+					? { reason: this.cancelReason(), note: this.cancelNote().trim() || null }
+					: null,
+			lineIds: [],
+			revision: detail.order.revision,
+		};
+		await this.run(async () => {
+			if (this.refundsOnCancel() && body.cancel) {
+				// C1: the same cancel step on the server, then each payment back with its refund voucher.
+				const refund = this.refundWrite();
+				const vouchers = await firstValueFrom(
+					this.refunds.cancelAndRefund(detail.order.id, {
+						comment: body.comment,
+						cancel: body.cancel,
+						revision: body.revision,
+						refund,
+					}),
+				);
+				this.modal.close(vouchers);
+				return;
+			}
+			const order = await firstValueFrom(this.gateway.changeStatus(detail.order.id, body));
+			this.modal.close(order);
+		});
+	}
+
+	/** Busy while the call runs; a refusal is shown in the popup's own words. */
+	private async run(work: () => Promise<void>): Promise<void> {
+		this.busy.set(true);
+		this.error.set(null);
+		try {
+			await work();
+		} catch (error) {
+			// OD11: a parcel refusal in the admin's own words.
+			const code = apiIssues(error)[0]?.code ?? '';
+			if (code.startsWith('parcel_')) {
+				this.error.set(this.t(`ord_problem_${code}`));
+				return;
+			}
+			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
+			const problem = invoiceProblemKey(message);
+			const refusal = refundProblemKey(message);
+			this.error.set(
+				problem
+					? this.transloco.translate(problem.key, problem.params)
+					: refusal
+						? this.transloco.translate(refusal)
+						: message,
+			);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+}
+
+/** Rupees received in these payments, to the paisa. */
+function sumINR(payments: readonly { amountINR: number }[]): number {
+	return Math.round(payments.reduce((sum, p) => sum + p.amountINR, 0) * 100) / 100;
+}

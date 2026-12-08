@@ -1,0 +1,276 @@
+import { Component, computed, inject, input, output, signal, type TemplateRef } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
+import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
+import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { dateWords } from '@core/i18n/date-language';
+import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { OrderDocuments } from './order-documents';
+import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
+
+import type {
+	BuyerAskedHow,
+	OrderReturnsView,
+	RefundPaidFrom,
+	RefundTo,
+	ReturnHow,
+	ReturnReason,
+} from '@saha-textile/contracts';
+
+export const RETURN_REASONS: readonly ReturnReason[] = [
+	'damaged_on_arrival',
+	'wrong_item',
+	'not_as_described',
+	'size_or_fit',
+	'changed_mind',
+	'other',
+];
+export const ADJUSTMENT_REASONS = [
+	'adj_reason_discount',
+	'adj_reason_flaw',
+	'adj_reason_late',
+	'adj_reason_other',
+] as const;
+
+/**
+ * The order page's Returns and credit notes card (accounts brief B1, as drawn), with Start a return (B2), Price
+ * adjustment (B10) and, for a parcel not delivered, "Returned to us: make the credit note" (B11). Nothing moves in
+ * stock or the books until a credit note is issued.
+ */
+@Component({
+	selector: 'app-order-returns',
+	imports: [TranslocoModule, FormsModule, RouterLink, OrderDocuments, StockQuantityPipe, BuyerAskedFields],
+	templateUrl: './order-returns.html',
+})
+export class OrderReturnsCard {
+	private readonly gateway = inject(ReturnsGateway);
+	private readonly modals = inject(NgbModal);
+	private readonly queryClient = inject(QueryClient);
+	private readonly notifier = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
+	private readonly router = inject(Router);
+	private readonly auth = inject(AuthStore);
+
+	readonly orderId = input.required<string>();
+	readonly orderNumber = input<string>('');
+	/** OD11 A11 (Q2 B): pieces still at the shop, "2 × Bengal Cotton Tant Saree", when a parcel has left. */
+	readonly waitingPieces = input<string | null>(null);
+	/** "Cancel these pieces": the order page opens the cancel popup. */
+	readonly cancelWaiting = output<void>();
+	/** Owner, 7 Dec 2026: the order's rupee payments, for "Back to the … it was paid from (…)" (none: no rupee money). */
+	readonly paidFrom = input<readonly RefundPaidFrom[]>([]);
+	/** The order has a customer account, so its wallet can take the rupees when the buyer asks. */
+	readonly walletAskable = input(false);
+	/** OD11 A10: the parcel a return was started from (its pieces only, its own window); null = the whole order. */
+	readonly fromParcel = signal<OrderReturnsView['parcels'][number] | null>(null);
+	readonly reasons = RETURN_REASONS;
+	readonly adjustmentReasons = ADJUSTMENT_REASONS;
+	readonly canEdit = computed(() => this.auth.permissions().includes('order.edit'));
+	readonly view = injectQuery(() => ({
+		queryKey: RETURN_KEYS.view(this.orderId()),
+		queryFn: () => firstValueFrom(this.gateway.view(this.orderId())),
+		enabled: !!this.orderId(),
+	}));
+	/** Parcels sent but not delivered, without a credit note yet: the courier may bring one back (B11). */
+	readonly openParcels = computed(() => {
+		const v = this.view.data();
+		if (!v) return [];
+		return v.parcels.filter(
+			(p) =>
+				!p.delivered && !v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
+		);
+	});
+	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */
+	readonly split = computed(() => (this.view.data()?.parcels.length ?? 0) > 1 || !!this.waitingPieces());
+	/** OD11 Q3: each delivered parcel's own window, "P1 delivered 22 Nov: open until 29 Nov". */
+	readonly parcelWindows = computed(() =>
+		(this.view.data()?.parcels ?? [])
+			.filter((p) => p.deliveredOn)
+			.map((p) =>
+				this.transloco.translate(p.windowOpen ? 'ret_parcel_window_open' : 'ret_parcel_window_closed', {
+					parcel: p.number.split('/').at(-1),
+					delivered: this.day(p.deliveredOn),
+					date: this.day(p.windowEnds),
+				}),
+			)
+			.join(' '),
+	);
+	/** The lines the return form lists: the parcel's own pieces when started from one. */
+	readonly returnRows = computed(() => {
+		const rows = this.view.data()?.returnable ?? [];
+		const parcel = this.fromParcel();
+		if (!parcel) return rows;
+		return rows.flatMap((row) => {
+			const inParcel = parcel.pieces.find((p) => p.lineId === row.lineId)?.quantity ?? 0;
+			return inParcel ? [{ ...row, bought: Math.min(row.bought, inParcel) }] : [];
+		});
+	});
+	/** A parcel's items, "2 items". */
+	parcelItems(parcel: OrderReturnsView['parcels'][number]): number {
+		return parcel.pieces.reduce((sum, p) => sum + p.quantity, 0);
+	}
+
+	readonly empty = computed(() => {
+		const v = this.view.data();
+		return !v || v.returns.length + v.creditNotes.length + v.debitNotes.length === 0;
+	});
+
+	readonly quantities = signal<Record<string, number>>({});
+	readonly lowerBy = signal<Record<string, number>>({});
+	readonly reason = signal<ReturnReason>('damaged_on_arrival');
+	readonly adjustmentReason = signal<string>(ADJUSTMENT_REASONS[0]);
+	readonly how = signal<ReturnHow>('pickup');
+	readonly refundTo = signal<RefundTo>('original_payment');
+	/** The refund destinations each form offers (the store-balance seam, in the returns gateway). */
+	readonly destinations = REFUND_DESTINATIONS;
+	/** The buyer's request for the wallet: how they asked and their words (both required). */
+	readonly askedHow = signal<BuyerAskedHow | ''>('');
+	readonly askedWords = signal('');
+	/** The gateway can send it back by itself: every rupee payment came through one, with its reference. */
+	readonly viaGateway = computed(() => {
+		const paid = this.paidFrom();
+		return paid.length > 0 && paid.every((p) => p.method === 'gateway' && !!p.gateway && !!p.reference);
+	});
+	/** Start a return's choices (owner, 7 Dec 2026): the wallet only for rupee money and a customer account. */
+	readonly returnChoices = computed(() =>
+		this.destinations.return.filter((r) => r !== 'wallet' || (this.walletAskable() && this.paidFrom().length > 0)),
+	);
+	/** The form can be sent: pieces picked, and for the wallet how the buyer asked and their words. */
+	readonly startReady = computed(
+		() =>
+			this.picked() &&
+			(this.refundTo() !== 'wallet' || buyerAskedWrite(this.askedHow(), this.askedWords()) !== null),
+	);
+
+	/** A Refund to choice in words, as drawn: the way it was paid first, named; the wallet; a bank transfer. */
+	refundLabel(to: RefundTo): string {
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		if (to === 'original_payment')
+			return this.paidFrom().length ? originalChoice(this.paidFrom(), t) : t('ret_refund_original_payment');
+		return t(to === 'wallet' ? 'rf_choose_wallet_asked' : 'rf_choose_bank_transfer');
+	}
+
+	/** The help line under each choice. */
+	refundHelp(to: RefundTo): string {
+		if (to === 'wallet') return 'rf_wallet_asked_help';
+		if (to === 'original_payment') return this.viaGateway() ? 'rf_original_help' : 'ret_original_help_by_hand';
+		return this.viaGateway() ? 'rf_bank_help' : 'ret_bank_help_by_hand';
+	}
+	readonly note = signal('');
+	readonly busy = signal(false);
+	private modal: NgbModalRef | null = null;
+
+	day(iso: string | null): string {
+		return iso
+			? dateWords(
+					new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
+						day: 'numeric',
+						month: 'short',
+						year: 'numeric',
+					}),
+				)
+			: '';
+	}
+
+	rupees(value: number): string {
+		return `₹${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`;
+	}
+
+	/** Fabric is kept in tenths of a metre: its box, limit and price read in metres; pieces as they are. */
+	perShown(row: Pick<OrderReturnsView['returnable'][number], 'unit'>): number {
+		return row.unit === 'MTR' ? 10 : 1;
+	}
+
+	setQuantity(lineId: string, value: number, unit: OrderReturnsView['returnable'][number]['unit'] = 'PCS'): void {
+		const typed = Number(value) || 0;
+		const units = unit === 'MTR' ? Math.round(typed * 10) : Math.floor(typed);
+		this.quantities.update((all) => ({ ...all, [lineId]: Math.max(0, units) }));
+	}
+
+	setLowerBy(lineId: string, value: number): void {
+		this.lowerBy.update((all) => ({ ...all, [lineId]: Math.max(0, Number(value) || 0) }));
+	}
+
+	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));
+	readonly lowered = computed(() => Object.values(this.lowerBy()).some((q) => q > 0));
+
+	open(template: TemplateRef<unknown>, parcel: OrderReturnsView['parcels'][number] | null = null): void {
+		this.fromParcel.set(parcel);
+		this.quantities.set({});
+		this.lowerBy.set({});
+		this.note.set('');
+		this.refundTo.set('original_payment');
+		this.askedHow.set('');
+		this.askedWords.set('');
+		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+	}
+
+	private async run(work: () => Promise<void>): Promise<void> {
+		this.busy.set(true);
+		try {
+			await work();
+			this.modal?.close();
+		} catch (error) {
+			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
+			const problem = returnProblemKey(message);
+			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/** B2: Start the return; the return's page takes it from there. */
+	start(): Promise<void> {
+		return this.run(async () => {
+			const lines = Object.entries(this.quantities()).map(([lineId, quantity]) => ({ lineId, quantity }));
+			const created = await firstValueFrom(
+				this.gateway.start(this.orderId(), {
+					lines,
+					reason: this.reason(),
+					how: this.how(),
+					refundTo: this.refundTo(),
+					buyerAsked:
+						this.refundTo() === 'wallet' ? buyerAskedWrite(this.askedHow(), this.askedWords()) : null,
+					note: this.note(),
+					shipmentId: this.fromParcel()?.shipmentId ?? null,
+				}),
+			);
+			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.view(this.orderId()) });
+			this.notifier.showSuccess(this.transloco.translate('ret_started', { number: created.number }));
+			await this.router.navigate(['/accounts/returns', created.id]);
+		});
+	}
+
+	/** B10: Save draft opens the credit note to check and issue. */
+	adjust(): Promise<void> {
+		return this.run(async () => {
+			const lines = Object.entries(this.lowerBy()).map(([lineId, lowerByINR]) => ({ lineId, lowerByINR }));
+			const refundTo = this.refundTo() === 'customer_account' ? 'customer_account' : 'original_payment';
+			const draft = await firstValueFrom(
+				this.gateway.priceAdjustment(this.orderId(), {
+					lines,
+					reason: this.transloco.translate(this.adjustmentReason()),
+					refundTo,
+				}),
+			);
+			await this.router.navigate(['/accounts/credit-notes', draft.id]);
+		});
+	}
+
+	/** B11: the parcel came back; its credit note draft opens. */
+	undelivered(shipmentId: string): Promise<void> {
+		return this.run(async () => {
+			const draft = await firstValueFrom(this.gateway.undelivered(this.orderId(), shipmentId));
+			await this.router.navigate(['/accounts/credit-notes', draft.id]);
+		});
+	}
+}

@@ -3,7 +3,7 @@ title: Portal Experience Layer
 description: The developer portal's own interactive layer and its code map.
 status: implemented
 audience: [frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
     - docs/engineering-live-context/project-progress.mdx
@@ -12,6 +12,9 @@ source_of_truth:
     - docs/_data/instruments/decision-gates.json
     - docs/_data/instruments/command-verbs.json
     - docs/_data/instruments/first-flight.json
+    - docs/_data/instruments/mission-control.json
+    - docs/_data/instruments/request-flight.json
+    - docs/_data/instruments/schema-nebula.json
     - apps/developer-portal/src/theme/Root.tsx
     - apps/developer-portal/src/components/PortalExperience
     - apps/developer-portal/src/components/PortalArrival
@@ -29,6 +32,16 @@ source_of_truth:
     - apps/developer-portal/src/data/command-verbs.ts
     - apps/developer-portal/src/data/first-flight.ts
     - apps/developer-portal/src/css/custom.css
+    - apps/developer-portal/src/css/nextgen-theme.css
+    - apps/developer-portal/src/theme/DocItem/Content/index.tsx
+    - apps/developer-portal/src/components/PaymentClearing
+    - apps/developer-portal/src/components/ApplicationAtlas
+    - apps/developer-portal/src/components/CommerceJourneyAtlas
+    - apps/developer-portal/src/components/BackendRequestAtlas
+    - apps/developer-portal/src/components/ChildToolGateway
+    - apps/developer-portal/src/components/EngineeringLiveContext
+    - apps/developer-portal/docusaurus.config.ts
+    - apps/developer-portal/static/img/saha-textile-seal.png
 ---
 
 # Portal experience layer
@@ -37,7 +50,7 @@ This page documents the portal's own interactive layer, built on the Docusaurus 
 
 ## Feature inventory
 
-The layer has seven features, built with Canvas, SVG, CSS and React and no extra dependencies. All support light and dark themes and reduced motion.
+The layer has seven features, built with Canvas, SVG, CSS and React and no extra dependencies. Every page also carries a provenance bar (`theme/DocItem/Content`) that shows its status, its last verified date and its sources from the page's front matter. All support light and dark themes and reduced motion.
 
 | Feature                   | What it does                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -53,40 +66,48 @@ The layer has seven features, built with Canvas, SVG, CSS and React and no extra
 
 Every file carries a `NEXT-GEN-UI` banner comment. To list the whole layer, run `grep -rn NEXT-GEN-UI apps/developer-portal/src`.
 
-| Path                                                               | Responsibility                                                       |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `src/theme/Root.tsx`                                               | Mounts the client-only layer once, on every route (swizzle target).  |
-| `src/components/PortalExperience/index.tsx`                        | Composes the overlays and rescans on navigation.                     |
-| `src/components/PortalExperience/AmbientReactor.tsx`               | The background canvas.                                               |
-| `src/components/PortalExperience/CommandPalette.tsx`               | The ⌘K dialog and launcher pill.                                     |
-| `src/components/PortalExperience/commandIndex.ts`                  | Search-entry type and fuzzy scorer.                                  |
-| `src/components/PortalExperience/ScrollBeam.tsx`                   | Reading progress bar.                                                |
-| `src/components/PortalExperience/useMicroInteractions.ts`          | Card highlight, button motion and scroll reveal.                     |
-| `src/components/PortalExperience/styles.module.css`                | Styles for the background, scanlines, progress bar and palette.      |
-| `src/components/PortalArrival`                                     | Transition after sign-in, and its replay.                            |
-| `src/components/PortalLockButton`                                  | Lock button beside the colour-mode control.                          |
-| `src/components/PortalSession`                                     | Shared local lock request and safe return-route handling.            |
-| `src/theme/Navbar`                                                 | Desktop/mobile placement immediately after the colour-mode switcher. |
-| `local-auth/{index.html,identity-loom.css,identity-loom.js}`       | Standalone sign-in page, animation and sound.                        |
-| `../../scripts/developer-portal-local-auth.mjs`                    | Loopback checks, credential comparison and session handling.         |
-| `../../scripts/serve-developer-portal-persistent.mjs`              | Sign-in gate, routes and protected file serving.                     |
-| `src/components/ArchitectureReactor/{index.tsx,styles.module.css}` | The architecture diagram.                                            |
-| `src/css/custom.css` (NEXT-GEN-UI block)                           | Global panel, highlight and scroll-reveal styles.                    |
-| `plugins/portal-search`                                            | Build-time plugin that indexes page front matter for ⌘K.             |
-| `plugins/portal-data`                                              | Data compiler shared by instruments and validation.                  |
-| `docs/_data/portal-manifest.json`                                  | Instrument registry, routes and data bindings.                       |
-| `docs/_data/instruments/*.json`                                    | Authored instrument data.                                            |
-| `src/data/*.ts`                                                    | Typed adapters over compiled plugin data.                            |
-| `src/components/{MissionControl,FlightSimulator,GateConsole}`      | Interactive instruments.                                             |
-| `src/components/SchemaNebula`                                      | The collection map.                                                  |
-| `src/components/FirstFlight/index.tsx`                             | Role selection and checkpoint list.                                  |
-| `src/components/FirstFlight/FirstFlightHUD.tsx`                    | The guide that runs across pages.                                    |
-| `src/components/FirstFlight/MissionDebrief.tsx`                    | Closing summary.                                                     |
-| `src/components/FirstFlight/useFirstFlightProgress.ts`             | Optional local progress storage.                                     |
-| `src/components/FirstFlight/{styles,hud}.module.css`               | Tour styles.                                                         |
-| `src/components/PaymentClearing/{index.tsx,styles.module.css}`     | Payments landing diagram.                                            |
-| `src/data/command-verbs.ts`                                        | Typed adapter for palette commands.                                  |
-| `src/data/first-flight.ts`                                         | Typed adapter for tour paths.                                        |
+| Path                                                               | Responsibility                                                                     |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `src/theme/Root.tsx`                                               | Mounts the client-only layer once, on every route (swizzle target).                |
+| `src/components/PortalExperience/index.tsx`                        | Composes the overlays and rescans on navigation.                                   |
+| `src/components/PortalExperience/AmbientReactor.tsx`               | The background canvas.                                                             |
+| `src/components/PortalExperience/CommandPalette.tsx`               | The ⌘K dialog and launcher pill.                                                   |
+| `src/components/PortalExperience/commandIndex.ts`                  | Search-entry type and fuzzy scorer.                                                |
+| `src/components/PortalExperience/ScrollBeam.tsx`                   | Reading progress bar.                                                              |
+| `src/components/PortalExperience/useMicroInteractions.ts`          | Card highlight, button motion and scroll reveal.                                   |
+| `src/components/PortalExperience/styles.module.css`                | Styles for the background, scanlines, progress bar and palette.                    |
+| `src/components/PortalArrival`                                     | Transition after sign-in, and its replay.                                          |
+| `src/components/PortalLockButton`                                  | Lock button beside the colour-mode control.                                        |
+| `src/components/PortalSession`                                     | Shared local lock request and safe return-route handling.                          |
+| `src/theme/Navbar`                                                 | Desktop/mobile placement immediately after the colour-mode switcher.               |
+| `local-auth/{index.html,identity-loom.css,identity-loom.js}`       | Standalone sign-in page, animation and sound.                                      |
+| `static/img/saha-textile-seal.png`, `saha-textile-seal-180.png`    | The Saha Textile seal (navbar, sign-in, arrival) and the tab icon.                 |
+| `../../scripts/developer-portal-local-auth.mjs`                    | Loopback checks, credential comparison and session handling.                       |
+| `../../scripts/serve-developer-portal-persistent.mjs`              | Sign-in gate, routes and protected file serving.                                   |
+| `src/components/ArchitectureReactor/{index.tsx,styles.module.css}` | The architecture diagram.                                                          |
+| `src/css/custom.css` (NEXT-GEN-UI block)                           | Global panel, highlight and scroll-reveal styles.                                  |
+| `plugins/portal-search`                                            | Build-time plugin that indexes page front matter for ⌘K.                           |
+| `plugins/portal-data`                                              | Data compiler shared by instruments and validation.                                |
+| `docs/_data/portal-manifest.json`                                  | Instrument registry, routes and data bindings.                                     |
+| `docs/_data/instruments/*.json`                                    | Authored instrument data.                                                          |
+| `src/data/*.ts`                                                    | Typed adapters over compiled plugin data.                                          |
+| `src/components/{MissionControl,FlightSimulator,GateConsole}`      | Interactive instruments.                                                           |
+| `src/components/SchemaNebula`                                      | The collection map.                                                                |
+| `src/components/FirstFlight/index.tsx`                             | Role selection and checkpoint list.                                                |
+| `src/components/FirstFlight/FirstFlightHUD.tsx`                    | The guide that runs across pages.                                                  |
+| `src/components/FirstFlight/MissionDebrief.tsx`                    | Closing summary.                                                                   |
+| `src/components/FirstFlight/useFirstFlightProgress.ts`             | Optional local progress storage.                                                   |
+| `src/components/FirstFlight/{styles,hud}.module.css`               | Tour styles.                                                                       |
+| `src/components/PaymentClearing/{index.tsx,styles.module.css}`     | Payments landing diagram.                                                          |
+| `src/components/ApplicationAtlas`                                  | The application atlas cards and the state ownership lab.                           |
+| `src/components/CommerceJourneyAtlas`                              | The business-flow journey atlas.                                                   |
+| `src/components/BackendRequestAtlas`                               | The backend request atlas.                                                         |
+| `src/components/ChildToolGateway`                                  | The gateway page for the portal's child tools.                                     |
+| `src/components/EngineeringLiveContext`                            | The navbar entry for the engineering live context.                                 |
+| `src/theme/DocItem/Content`                                        | Every page's Copy page button and provenance bar (status, last verified, sources). |
+| `src/css/nextgen-theme.css`                                        | Shared theme tokens for the portal and its child tools.                            |
+| `src/data/command-verbs.ts`                                        | Typed adapter for palette commands.                                                |
+| `src/data/first-flight.ts`                                         | Typed adapter for tour paths.                                                      |
 
 ## How search and instruments get their data
 
@@ -100,9 +121,28 @@ The portal's sign-in cannot be a normal Docusaurus route, because serving Docusa
 
 The form is a native HTML form and works with password managers. The animation receives only the field, the input operation and the current length. It never receives password characters. The server compares digests in constant time, issues a random session token held only in memory, and removes the credentials before starting any build process.
 
-A rejected attempt clears only the password and shows one generic error. A successful sign-in plays a five-second transition, shortened under reduced motion, and then opens the requested page. Sound is synthesized locally after the first interaction, and a mute control stays visible.
+Each key changes only its own masked cell: a typed cell weaves in (170 ms) and a deleted one folds away (150 ms), and the field draws its caret right after the last cell. A short glint under the field marks where the character landed. Every key sends one thread out of the card's edge at that field's height; the thread and its head share one clock measured along the curve, and deleting pulls the newest thread back into the field.
+
+A rejected attempt clears only the password, folding its cells away right to left, and shows one generic error. A successful sign-in plays a four-second transition in five steps (at 0, 640, 1,600, 2,560 and 3,520 ms), shortened under reduced motion, and then opens the requested page. It ends on the portal's dark canvas. A head script in `docusaurus.config.ts` covers the next page from its first paint (`data-portal-arrival`, lifted after 3 s at the latest), and `PortalArrival` then opens it through a soft-edged iris. Sound is synthesized locally after the first interaction, and a mute control stays visible.
+
+The Saha Textile seal (`static/img/saha-textile-seal.png`, with a 180 px copy for the tab icon) sits in a white disc in the navbar, the sign-in card, the reactor core and the arrival.
 
 The command palette offers replay and lock actions, and the header has a lock button. The mechanism works on loopback only.
+
+## Tool gateways
+
+The four tool pages (Storybook, the TypeScript reference, the API reference and the database catalogue) use `ChildToolGateway`. Its scene follows the pointer with a 420 ms ease and eases back when the pointer leaves. The easing is written as `transition-*` longhands on `.gateway`, because the production CSS minifier drops a `transition` shorthand that names custom properties.
+
+The launch button plays a six-second transition, then opens the tool. The transition opens out of the card that was clicked, runs the tool's four named steps, and settles onto the plain canvas for the last 260 ms. **Skip transition** opens the tool at once, and reduced motion skips the transition.
+
+| Tool                 | Landing scene                                                                                                                                                                                                                                                                                                                       | Transition                                                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Storybook            | A theme core with component cards.                                                                                                                                                                                                                                                                                                  | Six parts (card, title, switch, bars, axis, menu) dock into the Insights "Best sellers" chart frame, four tokens (colour, type, space, depth) restyle it, and a miniature Storybook opens around it. |
+| TypeScript reference | A type lattice.                                                                                                                                                                                                                                                                                                                     | The lattice resolves into a miniature reference: the package folders, the `InsightBreakdownRow` interface and its "On this page" list.                                                               |
+| API reference        | Five nested rings around the OpenAPI core, played as a live loop. The request crosses the left halves in the order the API checks it (rate limit, CSRF token, session, permission, body); the answer crosses the right halves (core, JSON, request id, security headers, compression). Each step names its check on hover or focus. | The same horizon at full size: each check ticks as the request crosses its ring, the request stops at the centre, and the answer leaves through the response steps to 201 Created.                   |
+| Database catalogue   | An observatory drawing (`ObservatoryArt`, shared with the transition); each star names its collection with its field and index counts.                                                                                                                                                                                              | The dome opens while the telescope tilts on the same clock, the beam reaches `orders`, twelve collections light up 120 ms apart, and a miniature catalogue shows the orders model.                   |
+
+The collection counts in the catalogue scenes are fixed in the component. Update them when the models change.
 
 ## First Flight navigation
 
@@ -150,7 +190,7 @@ Two CSS rules apply:
 - **No dependencies.** Everything is Canvas 2D, SVG, CSS and React 19.
 - **Safe under server rendering.** The layer mounts through `<BrowserOnly>`, and the architecture reactor renders deterministic markup, so hydration matches.
 - **Reduced motion.** Every animation stops or becomes static under `prefers-reduced-motion`, and script effects check the same media query.
-- **Works without JavaScript.** Only script applies the scroll-reveal hidden state, so pages stay fully visible without it.
+- **Works without JavaScript.** Only script applies the scroll-reveal start state, so pages stay fully visible without it. Sections start at 40% opacity, 10 px low, and settle in 420 ms just before they scroll into view.
 
 ## NEXT-GEN-UI source convention
 

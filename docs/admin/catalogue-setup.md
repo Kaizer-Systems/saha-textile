@@ -1,0 +1,118 @@
+---
+title: Admin › Catalogue setup
+wide: true
+description: Categories and their tree, add-on templates (the Measurements screen), and Redirects — the Products menu pages that set up how the catalogue is organised and how old shop addresses keep working.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-02'
+source_of_truth:
+    - apps/admin/src/app/features/category
+    - apps/admin/src/app/features/addon-template
+    - apps/admin/src/app/features/redirect
+    - apps/admin/src/app/features/tag
+    - apps/admin/src/app/data-access/services/category.service.ts
+    - apps/admin/src/app/data-access/services/addon-template.service.ts
+    - apps/admin/src/app/data-access/services/redirect.service.ts
+    - apps/admin/src/app/data-access/services/tag.service.ts
+    - apps/api/src/catalog/admin-taxonomy.controller.ts
+    - apps/api/src/catalog/taxonomy.service.ts
+    - apps/api/src/catalog/admin-addon-templates.controller.ts
+    - apps/api/src/catalog/admin-redirects.controller.ts
+    - apps/api/src/catalog/catalog.service.ts
+    - packages/contracts/src/catalog-write.ts
+    - packages/contracts/src/attribute.ts
+    - packages/contracts/src/seo-redirect.ts
+    - packages/contracts/src/category-placement.ts
+---
+
+# Admin › Catalogue setup
+
+Under **Products** in the sidebar, three pages set up the catalogue around the products themselves: **Categories**, **Add-on templates** (also reachable as **Measurements**) and **Redirects**. This page is for staff who organise the catalogue and for developers changing these screens or their API. Product forms are described in [Product bulk actions and drafts](./product-bulk-actions-and-drafts); shipping charges on a category are described in [Shipping](./shipping).
+
+## Categories
+
+**Categories** (`/category`, `category.index`) shows the category tree on the left and the category form on the right. The tree has a search box and expands level by level. Each node has **Edit** and **Delete** icons. The form needs `category.create` on the create page and `category.edit` on `/category/edit/:id`.
+
+A category belongs to one parent, or to none for a top-level category. It may also appear under further parents. Every category has one main address built from the slugs of its main path; the other places are extra placements.
+
+### The form
+
+| Field                              | Rule                                                                                                                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**                           | Required in English. Other active languages are written with the Language switch; each shows the English text as a guide.                                                                           |
+| **URL slug**                       | Lowercase letters, digits and hyphens. The same in every language. Another category already using it is refused.                                                                                    |
+| **Description**                    | Per language.                                                                                                                                                                                       |
+| **Select Parent**                  | The parent category. A category can't sit under itself or under one of its own descendants.                                                                                                         |
+| **Also appears under**             | Extra parents. The main address stays the first one.                                                                                                                                                |
+| **HSN**                            | Optional, 4, 6 or 8 digits. Products in the category take it unless they carry their own.                                                                                                           |
+| **Can be returned**                | **Yes** or **No**. The default for products in the category; a product may override it.                                                                                                             |
+| **Shipping**                       | Domestic charge per unit, international first-unit and further-unit charges, default weight and box. An empty field follows the parent category, then the shop default. See [Shipping](./shipping). |
+| **Image**, **Icon**                | One picture each, chosen or uploaded through the Media picker (profiles `category_3x4` and `square_1x1`).                                                                                           |
+| **SEO title**, **SEO description** | Per language.                                                                                                                                                                                       |
+
+Changing a saved category's HSN asks **Also update the products?**. The answer comes from `GET /admin/catalog/categories/:id/hsn-impact`: the count of products that follow the category's code, and the list of products that carry their own code and stay as they are. Choosing **Update** sets the new code on the products whose main category is this one and whose HSN is empty or the category's old code.
+
+### What a save does
+
+`POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category and syncs its placements. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working. The save is audited as `catalog.category.save`, with the HSN and returnable changes in its details.
+
+`DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first").
+
+| Method and path                                | Permission         |
+| ---------------------------------------------- | ------------------ |
+| `GET /admin/catalog/categories`                | `category.index`   |
+| `POST /admin/catalog/categories`               | `category.create`  |
+| `GET /admin/catalog/categories/:id/hsn-impact` | `category.edit`    |
+| `POST /admin/catalog/categories/:id`           | `category.edit`    |
+| `DELETE /admin/catalog/categories/:id`         | `category.destroy` |
+
+Categories live in `categories`; their addresses in `categoryPlacements`. The contract is `AdminCategoryWrite` and `AdminCategoryRow` in `catalog-write.ts`, and `CategoryPlacement` in `category-placement.ts`. The same tree and form components also serve blog categories; see [Blog](/business-flows/blog).
+
+## Add-on templates and Measurements
+
+A template describes a priced add-on (for example stitching) and what the customer must measure for it. The sidebar has two entries, **Measurements** (`/measurement`, menu permission `attribute.index`) and **Add-on templates** (`/addon-template`, menu permission `product.index`). Both open the same screen.
+
+The list shows **Name**, **Code** and **Price**, with search, and the row actions **Edit** and **Delete**. **Create** and **Edit** open the form:
+
+- **Name** per language (required in English), **Code** (the template's key; saving under an existing code replaces that template) and **Price**, in whole rupees. A product may override the price.
+- **Add Measurement** adds a field. Each field has a label per language (the English label makes its code), a unit (inches or centimetres), **Min**, **Max** and **Step**. An empty range allows any value. A range must have **Min** below **Max** and divide evenly by the step.
+- **Size guide**: rows of a **Size** and a value for each measurement. It is written once and shown on every product that uses the template. Leaving it empty hides the link on the product page.
+
+A product points at its template with `addonTemplateCode`. The customer's measurements are saved on the cart line.
+
+| Method and path                               | Permission      |
+| --------------------------------------------- | --------------- |
+| `GET /admin/catalog/addon-templates`          | `product.index` |
+| `POST /admin/catalog/addon-templates`         | `product.edit`  |
+| `DELETE /admin/catalog/addon-templates/:code` | `product.edit`  |
+
+`POST` saves by code, so an edit replaces the template. Saves and removals are audited (`catalog.addon-template.save`, `catalog.addon-template.remove`). Templates live in `addonTemplates`. When the Settings › Languages screen links here with a missing language, only the templates lacking that language are listed.
+
+## Redirects
+
+**Redirects** (`/redirect`, `product.index`) lists every redirect the shop applies to an old address, with **Path**, **Status**, **Target**, **Reason**, **Entity** and **Updated**. A **Reason** filter offers **All**, **Rename**, **Discontinue**, **Legacy** and **Manual**; the search box filters on the path.
+
+**Create** opens the form with **Path**, **Status** and, for 301 and 302, **Target**:
+
+| Status | Meaning                                 | Target   |
+| ------ | --------------------------------------- | -------- |
+| `301`  | Moved for good                          | Required |
+| `302`  | Moved for now                           | Required |
+| `410`  | Gone; the page was withdrawn on purpose | None     |
+
+The reason of a hand-made row is `manual`. The system writes rows too: `slug_change` when a product's slug changes (a blog post's slug change writes one as well), `category_move` when a category moves or its slug changes, `product_archived` when a product is discontinued, and `legacy_woo` for addresses carried over from the old shop. A row with reason `slug_change`, `category_move`, `product_archived` or `category_archived` keeps its path when edited; only where it leads can change. The Release Console's search-engine screen can open **Create** with `?source=/missing/path` to start from a page that was not found.
+
+Saving is by source path, so editing a row replaces it. Rows that pointed at the saved path are repointed, which keeps every old address one hop from its page. A redirect that would loop is refused ("That redirect would loop"), and the screen shows its own message for a rejected save.
+
+| Method and path                                | Permission      |
+| ---------------------------------------------- | --------------- |
+| `GET /admin/catalog/redirects`                 | `product.index` |
+| `POST /admin/catalog/redirects`                | `product.edit`  |
+| `DELETE /admin/catalog/redirects?sourcePath=…` | `product.edit`  |
+
+Rows live in `seoRedirects`. The contract is `SeoRedirectWrite` in `seo-redirect.ts`; it rejects a 301 or 302 without a target and a 410 with one.
+
+## Limitations
+
+- **Tags** (`/tag`, `tag.index`) lists product tags from the static file `public/assets/data/tag.json`; creating, editing and deleting product tags calls no API. Blog tags are real and are managed under Blog (`/admin/blog/tags`).
+- Add-on templates and redirects are guarded by the product permissions (`product.index`, `product.edit`), not by codes of their own.

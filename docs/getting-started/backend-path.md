@@ -1,14 +1,15 @@
 ---
 title: Backend Path
 description: Reading path for API, contract, domain and adapter work.
-status: scaffolded
+status: implemented
 audience: [backend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src
     - packages/core-domain/src
     - packages/contracts/src
     - packages/adapters-db-mongo/src
+    - apps/api/src/infra/payment-gateway-factory.ts
 ---
 
 # Backend path
@@ -20,12 +21,14 @@ Use this path for NestJS controllers, contracts, domain logic, persistence, auth
 The backend is a NestJS API on Fastify. It includes:
 
 - Authentication for storefront customers and admin operators, using cookie sessions.
-- Catalogue, search, cart, order, currency and promotion modules.
+- Catalogue, search, cart, order, checkout, currency, shipping-rule and promotion modules.
+- Blog, launch and sale events, stores, Gmail mailboxes and wishlist modules.
 - Media, banner, YouTube and review modules, with a BullMQ worker for background jobs.
+- Accounts modules: ledger, purchasing, payroll, GST and documents.
 - Privacy, consent and audit modules.
-- A hexagonal core in `packages/core-domain`, with adapters for MongoDB, Spaces, MSG91, Cloudflare and other providers.
+- A hexagonal core in `packages/core-domain`, with adapters for MongoDB, Spaces, MSG91, Cloudflare, Gmail, CCAvenue, PayPal, ExchangeRate-API and other providers.
 
-Payment, shipping and exchange-rate adapters are not part of the API. The ports exist in the core domain.
+Checkout charges through the CCAvenue adapter (INR) and the PayPal adapter (other currencies), bound in `apps/api/src/infra/payment-gateway-factory.ts`. The exchange-rate adapter in `packages/adapters-fx` feeds the daily rate fetch. `ShippingPort` has no adapter: shipping charges come from the shipping rules in `apps/api/src/shipping`.
 
 ## Read in this order
 

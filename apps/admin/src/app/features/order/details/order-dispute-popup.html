@@ -1,0 +1,558 @@
+@let d = dispute(); @let m = mode();
+<div class="modal-header">
+	<h2>
+		@if (m === 'record') { {{ 'dpp_title_record' | transloco }} } @else if (m === 'writeOff') { {{
+		'dpp_title_writeOff' | transloco }} } @else { {{ 'dpp_title_' + m | transloco: { what: what(), caseId: d?.caseId
+		} }} }
+	</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	@if (m === 'confirm' && d) {
+	<div class="row g-2 small mb-3">
+		<div class="col-md-4">
+			<span class="text-muted d-block">{{ 'dpp_from_paypal' | transloco }}</span>
+			<b>{{ 'dpp_from_paypal_value' | transloco: { reason: d.gatewayReason || '—', date: day(d.openedOn) } }}</b>
+		</div>
+		<div class="col-md-4">
+			<span class="text-muted d-block">{{ 'dpp_disputed' | transloco }}</span>
+			<b>
+				{{ 'dpp_disputed_value' | transloco: { amount: moneyIn(d.amount), paid: moneyIn(payment()?.amount ??
+				d.amount) } }}
+			</b>
+		</div>
+		<div class="col-md-4">
+			<span class="text-muted d-block">{{ 'dpp_payment' | transloco }}</span>
+			<b>{{ payment()?.gateway?.reference ?? '—' }} ({{ inr(payment()?.amountINR ?? 0) }})</b>
+		</div>
+	</div>
+	} @if (m === 'record') {
+	<p class="small text-muted">{{ 'dpp_record_intro' | transloco }}</p>
+	} @if (m === 'record' || m === 'confirm') {
+	<div class="row g-3">
+		@if (m === 'record') {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_case"
+			>
+				{{ 'dpp_case_id' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_case"
+				maxlength="64"
+				[ngModel]="caseId()"
+				(ngModelChange)="caseId.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_kind"
+			>
+				{{ 'dpp_kind' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_kind"
+				[ngModel]="kind()"
+				(ngModelChange)="kind.set($event)"
+			>
+				<option value="dispute">{{ 'dpp_kind_dispute' | transloco }}</option>
+				<option value="chargeback">{{ 'dpp_kind_chargeback' | transloco }}</option>
+			</select>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_opened"
+			>
+				{{ 'dpp_opened_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_opened"
+				type="date"
+				[max]="today"
+				[ngModel]="openedOn()"
+				(ngModelChange)="openedOn.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_reason"
+			>
+				{{ 'dpp_reason' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_reason"
+				maxlength="120"
+				[ngModel]="reason()"
+				(ngModelChange)="reason.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_amount"
+			>
+				{{ 'dpp_amount' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">{{ currency() }}</span>
+				<input
+					class="form-control"
+					id="dpp_amount"
+					inputmode="decimal"
+					[ngModel]="amount()"
+					(ngModelChange)="amount.set($event)"
+				/>
+			</div>
+		</div>
+		}
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_held"
+			>
+				{{ 'dpp_held' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_held"
+					inputmode="decimal"
+					[ngModel]="held()"
+					(ngModelChange)="held.set($event)"
+				/>
+			</div>
+			@if (rate(); as r) {
+			<span class="d-block small text-muted mt-1">{{ rateWords(r) }}</span>
+			}
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_from"
+			>
+				{{ 'dpp_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_from"
+				[ngModel]="moneyFrom()"
+				(ngModelChange)="chooseMoneyFrom($event)"
+			>
+				<option value="gateway_balance">{{ 'dpp_from_gateway_balance' | transloco }}</option>
+				<option value="bank">{{ 'dpp_from_bank' | transloco }}</option>
+			</select>
+		</div>
+		@if (moneyFrom() === 'bank') {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_bank"
+			>
+				{{ 'dpp_bank' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_bank"
+				[ngModel]="bankLedgerId()"
+				(ngModelChange)="bankLedgerId.set($event)"
+			>
+				<option value="">—</option>
+				@for (ledger of ledgersOf(); track ledger.id) {
+				<option [value]="ledger.id">{{ ledger.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_fee"
+			>
+				{{ 'dpp_fee' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_fee"
+					inputmode="decimal"
+					[ngModel]="fee()"
+					(ngModelChange)="fee.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_fee_gst"
+			>
+				{{ 'dpp_fee_gst' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_fee_gst"
+					inputmode="decimal"
+					[ngModel]="feeGst()"
+					(ngModelChange)="feeGst.set($event)"
+				/>
+			</div>
+			<label class="form-check small mt-1">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					[checked]="gstInvoice()"
+					(change)="gstInvoice.set($any($event.target).checked)"
+				/>
+				{{ 'ppr_gst_invoice' | transloco }}
+			</label>
+		</div>
+		<div class="col-12">
+			<label
+				class="form-label-title"
+				for="dpp_note"
+			>
+				{{ 'dpp_note' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_note"
+				maxlength="500"
+				[ngModel]="note()"
+				(ngModelChange)="note.set($event)"
+			/>
+		</div>
+	</div>
+	} @if (m === 'close' && d) {
+	<label class="form-check d-block">
+		<input
+			class="form-check-input"
+			type="radio"
+			name="dpp_outcome"
+			[checked]="outcome() === 'won'"
+			(change)="chooseOutcome('won')"
+		/>
+		{{ 'dpp_won' | transloco }}
+	</label>
+	<label class="form-check d-block mb-3">
+		<input
+			class="form-check-input"
+			type="radio"
+			name="dpp_outcome"
+			[checked]="outcome() === 'lost'"
+			(change)="chooseOutcome('lost')"
+		/>
+		{{ 'dpp_lost' | transloco }}
+	</label>
+	<div class="row g-3">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_on"
+			>
+				{{ 'dpp_closed_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_on"
+				type="date"
+				[max]="today"
+				[ngModel]="on()"
+				(ngModelChange)="on.set($event)"
+			/>
+		</div>
+		@if (outcome() === 'won') {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_back"
+			>
+				{{ 'dpp_back' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_back"
+					inputmode="decimal"
+					[ngModel]="back()"
+					(ngModelChange)="back.set($event)"
+				/>
+			</div>
+			<span class="d-block small text-muted mt-1">
+				{{ 'dpp_back_help' | transloco: { held: inr(d.heldINR ?? 0) } }}
+			</span>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_fee_back"
+			>
+				{{ 'dpp_fee_back' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_fee_back"
+					inputmode="decimal"
+					[ngModel]="feeBack()"
+					(ngModelChange)="feeBack.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_fee_gst_back"
+			>
+				{{ 'dpp_fee_gst_back' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_fee_gst_back"
+					inputmode="decimal"
+					[ngModel]="feeGstBack()"
+					(ngModelChange)="feeGstBack.set($event)"
+				/>
+			</div>
+		</div>
+		} @else {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_goods"
+			>
+				{{ 'dpp_goods_back' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_goods"
+				[ngModel]="creditNoteId()"
+				(ngModelChange)="chooseCreditNote($event)"
+			>
+				<option value="">{{ 'dpp_goods_kept' | transloco }}</option>
+				@for (doc of notes(); track doc.id) {
+				<option [value]="doc.id">{{ 'dpp_goods_note' | transloco: { number: doc.number } }}</option>
+				}
+			</select>
+		</div>
+		@if (preview(); as p) {
+		<div class="col-12">
+			<p class="form-label mb-1">{{ 'dpp_owed_intro' | transloco: { amount: inr(p.owedINR) } }}</p>
+			<div class="table-responsive">
+				<table class="theme-table mb-0 table">
+					<tbody>
+						<tr>
+							<td class="text-start">{{ 'dpp_row_wallet' | transloco }}</td>
+							<td class="text-end">{{ inr(p.walletINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">{{ 'dpp_row_advance' | transloco }}</td>
+							<td class="text-end">{{ inr(p.advanceINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">{{ 'dpp_row_note' | transloco }}</td>
+							<td class="text-end">{{ inr(p.creditNoteINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								<b>{{ 'dpp_row_owed' | transloco }}</b>
+								<span class="small text-muted">{{ 'dpp_row_owed_where' | transloco }}</span>
+							</td>
+							<td class="text-end"><b>{{ inr(p.receivableINR) }}</b></td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								{{ 'dpp_row_exchange' | transloco: { held: inr(d.heldINR ?? 0) } }}
+							</td>
+							<td class="text-end">{{ inr(p.differenceINR) }}</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+		} }
+	</div>
+	} @if (m === 'recovery' && d) {
+	<div class="row g-3">
+		<!-- W18 (wallet brief version 3, V3.3): where it was taken, then Record payment's method cards and instrument list. -->
+		<app-payment-place
+			idPrefix="dpp"
+			[(place)]="place"
+		/>
+		<app-payment-method-picker
+			screen="recordPayment"
+			idPrefix="dpp"
+			[kinds]="recoveryKinds"
+			[place]="place()"
+			[(methodId)]="methodId"
+			[(instrumentId)]="instrumentId"
+			(listed)="choices.set($event)"
+			(pickChange)="onPick($event)"
+		/>
+		@if (ledgerList()) {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_into"
+			>
+				{{ 'dpp_into' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_into"
+				[ngModel]="bankLedgerId()"
+				(ngModelChange)="bankLedgerId.set($event)"
+			>
+				<option value="">—</option>
+				@for (ledger of ledgersOf(); track ledger.id) {
+				<option [value]="ledger.id">{{ ledger.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="dpp_paid"
+			>
+				{{ 'dpp_paid' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="dpp_paid"
+					inputmode="decimal"
+					[ngModel]="paid()"
+					(ngModelChange)="paid.set($event)"
+				/>
+			</div>
+			<span class="d-block small text-muted mt-1">
+				{{ 'dpp_amount_owed' | transloco: { amount: inr(owing()) } }}
+			</span>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="dpp_reference"
+			>
+				{{ referenceLabel() | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_reference"
+				maxlength="60"
+				[ngModel]="reference()"
+				(ngModelChange)="reference.set($event)"
+			/>
+		</div>
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="dpp_received"
+			>
+				{{ 'dpp_received_on' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_received"
+				type="date"
+				[max]="today"
+				[ngModel]="on()"
+				(ngModelChange)="on.set($event)"
+			/>
+		</div>
+	</div>
+	} @if (m === 'writeOff' && d) {
+	<div class="row g-2 small mb-3">
+		<div class="col-md-6">
+			<span class="text-muted d-block">{{ 'dpp_owed' | transloco }}</span>
+			<b>
+				{{ 'dpp_owed_value' | transloco: { amount: inr(owing()), what: what(), caseId: d.caseId, date:
+				day(d.close?.on ?? d.openedOn) } }}
+			</b>
+		</div>
+		<div class="col-md-6">
+			<span class="text-muted d-block">{{ 'dpp_approved_by' | transloco }}</span>
+			<b>{{ 'dpp_approved_by_value' | transloco }}</b>
+		</div>
+	</div>
+	<label
+		class="form-label-title"
+		for="dpp_why"
+	>
+		{{ 'dpp_why' | transloco }}
+	</label>
+	<textarea
+		class="form-control"
+		id="dpp_why"
+		rows="3"
+		maxlength="500"
+		[ngModel]="writeOffReason()"
+		(ngModelChange)="writeOffReason.set($event)"
+	></textarea>
+	} @if (changes().length) {
+	<p class="form-label mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+	<ul class="list-unstyled small mb-0">
+		@for (change of changes(); track change.title; let last = $last) {
+		<li
+			class="d-flex gap-2 py-2"
+			[class.border-bottom]="!last"
+		>
+			<i [class]="change.icon"></i>
+			<div>
+				<b>{{ change.title }}</b>
+				<span class="d-block">{{ change.text }}</span>
+			</div>
+		</li>
+		}
+	</ul>
+	} @if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'close' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-animation btn-md fw-bold"
+		[disabled]="!canSave()"
+		(click)="save()"
+	>
+		@if (m === 'close') { {{ 'dpp_save_' + outcome() | transloco }} } @else if (m === 'writeOff') { {{
+		'dpp_save_writeOff' | transloco: { amount: inr(owing()) } }} } @else { {{ 'dpp_save_' + m | transloco }} }
+	</button>
+</div>

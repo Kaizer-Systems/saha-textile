@@ -4,7 +4,7 @@ wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app/pages/auth
     - apps/admin/src/app/features/auth
@@ -16,7 +16,10 @@ source_of_truth:
     - packages/contracts/src/admin-auth.ts
     - packages/contracts/src/session.ts
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/api/src/auth/session.service.ts
+    - apps/api/src/auth/admin-auth.controller.ts
+    - apps/api/src/auth/sign-in-audit.ts
+    - apps/api/src/addresses/address-book.controller.ts
 ---
 
 # Identity, account, and admin resume
@@ -87,9 +90,23 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 The account API owns the customer's profile name, addresses, sign-in methods, sessions and pending email or phone changes.
 
-Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`.
+Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation consumes the proof, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`.
 
 Personal records are never public offline cache, and object lookups enforce ownership.
+
+## Account deletion and restore
+
+```mermaid
+stateDiagram-v2
+    [*] --> Live
+    Live --> Deleted: operator deletes (customer.destroy)
+    Deleted --> Live: operator restores (customer.restore), previous status returns
+    Deleted --> Deleted: restore refused, email or phone now held by another customer
+```
+
+Only an operator deletes a customer, from the CRM. The deleted customer is signed out everywhere, and their outstanding links and one-time codes stop working. Their email, phone and Google or Facebook account become free, so the same person can register again as a new customer.
+
+A restore brings back the original account with its previous status, email, phone and password. Google and Facebook sign-in must be reconnected from the account page. A restore is refused when someone else has registered the email or phone since the delete. The rules are in [Security, sessions, and authorization](../backend/security-and-identity#account-deletion-and-restore).
 
 ## Admin authentication
 
@@ -98,6 +115,10 @@ Operators sign in with a password or PIN, using email or username. The guard enf
 Accounts come from an invite, or from the first-administrator command. Accepting an invite creates the account but no session, so the new operator signs in afterwards.
 
 Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too.
+
+## Sign-in records and session notices
+
+Sign-ins are recorded for the audit reports (`sign-in-audit.ts`). The sign-in, CSRF and mailbox keys can be replaced; the previous key is accepted for 30 days (grace keys). When everyone was signed out after a key leak, the sign-in pages say so (`GET /auth/admin/session-notice`).
 
 ## Admin deep-link and soft-lock flow
 
@@ -112,7 +133,7 @@ stateDiagram-v2
     Restoring --> Blocked: stale draft, changed permission, or changed entity
 ```
 
-After 15 minutes of inactivity the shell opens the idle lock. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`. The API also enforces the admin idle lifetime and PIN lockout.
+After 15 minutes of inactivity the session locks on the server, and every admin tab shows the lock. A reload or a new tab comes back to the lock on the same page. Resume uses the preferred method, PIN when configured and otherwise password, through `POST /auth/admin/resume`; the page and any form behind the lock stay as they were. A mistyped PIN or password keeps the lock screen up. The server holds the lock (`POST /auth/admin/lock`), and the admin tab reports presence at most once a minute (`POST /auth/admin/activity`), which is refused with `session_locked` behind the lock. The soft lock comes after 15 minutes (`ADMIN_LOCK_AFTER_SECONDS`); the session itself idles out after one hour (`ADMIN_IDLE_TTL_SECONDS`), so a PIN resume still finds a live session. The API also enforces PIN lockout. A reload or tab close with unsaved form work asks the browser's "Leave site?" question first. See [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 
 ## Safe admin resume order
 
@@ -131,6 +152,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- Pending-intent continuation covers **Notify me** only.
-- Order history, wishlist, reviews, saved items, notifications, points and wallet are separate capabilities, and most read JSON data.
+- A guest's wishlist moves into the account at sign-in. No pending action is replayed after sign-in; the guard returns the shopper to the page they were on.
+- Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

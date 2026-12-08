@@ -154,11 +154,11 @@
 		<a
 			class="nav-link"
 			[routerLinkActive]="['active']"
-			[routerLink]="['/account/refund']"
+			[routerLink]="['/account/gift-cards']"
 			(click)="openMenu(false)"
 		>
-			<i class="ri-money-dollar-circle-line me-2"></i>
-			{{ 'refund_history'| transloco}}
+			<i class="ri-gift-2-line me-2"></i>
+			{{ 'gc_account_title' | transloco }}
 		</a>
 	</li>
 	<li
@@ -181,6 +181,7 @@
 	>
 		<a
 			href="javascript:void(0)"
+			role="button"
 			class="btn"
 			(click)="confirmationModal.openModal()"
 			(click)="openMenu(false)"

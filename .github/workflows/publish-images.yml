@@ -1,0 +1,192 @@
+name: Publish images
+
+# Images are built once, when code merges into staging. Production never rebuilds: it runs these
+# digests, found through the tree tag, because a merge to main gives a new commit with the same tree.
+# A merge into dev publishes the developer portal's image alone (brief B: the portal's content follows dev, and
+# deploy-tools.yml, part portal, deploys it); it holds nothing back and builds none of the shop's images.
+#
+# The repository is public, so anyone signed in can read these logs. Print nothing sensitive.
+on:
+  push:
+    branches: [staging, dev]
+  # deploy.yml calls it when a commit it deploys has no images yet.
+  workflow_call:
+
+# GitHub keeps one running and one pending run per group, and a newer pending run cancels the older one. A merge
+# into dev (the portal alone) has a group of its own, so it never cancels or queues behind a staging publish or the
+# publish a deploy calls (a called workflow's github context is its caller's: workflow_dispatch, never a dev push).
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref_name == 'dev' && 'publish-portal-dev' || 'publish-images' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    # Not on a merge into dev: that publishes the portal alone (the portal job below).
+    if: github.event_name != 'push' || github.ref_name == 'staging'
+    uses: ./.github/workflows/ci.yml
+
+  proof:
+    name: Production stack proof
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Prove the production stack on these images
+        run: bash scripts/production-proof.sh
+
+  publish:
+    name: Publish ${{ matrix.target }}
+    needs: proof
+    runs-on: ubuntu-latest
+    # An image marked optional never holds back the shop's: a broken agent image means a deploy runs without the
+    # agent (find-images.sh); a broken portal image leaves the portal on its last release.
+    continue-on-error: ${{ matrix.optional == true }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        # The four stack images come from one Dockerfile; the Release Console's server agent (Servers Anywhere
+        # brief D1) from its own. A deploy starts the agent only when the server has an AGENT_KEY in Infisical.
+        # The developer portal (brief B) is its own static image, served on its server behind a tunnel and Access.
+        # The Release Console's image (brief C1) runs on its tools server (deploy-tools.yml) or on the Mac; optional,
+        # so a broken console image never holds the shop back (deploy-tools.yml builds it itself when GHCR has none).
+        include:
+          - { target: api, image: saha-textile-api, file: docker/images/Dockerfile }
+          - { target: storefront, image: saha-textile-storefront, file: docker/images/Dockerfile }
+          - { target: admin, image: saha-textile-admin, file: docker/images/Dockerfile }
+          - { target: ops, image: saha-textile-ops, file: docker/images/Dockerfile }
+          - {
+              target: agent,
+              image: saha-textile-release-console-agent,
+              file: docker/release-console-agent/Dockerfile,
+              optional: true,
+            }
+          - {
+              target: portal,
+              image: saha-textile-developer-portal,
+              file: docker/developer-portal/Dockerfile,
+              optional: true,
+            }
+          - {
+              target: console,
+              image: saha-textile-release-console,
+              file: docker/release-console/Dockerfile,
+              optional: true,
+            }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The portal's build reads the git history and release tags (its pages' freshness, "last updated" lines and
+          # the database catalogue's changes since the last release), so it gets all of it; the others need one commit.
+          fetch-depth: ${{ matrix.target == 'portal' && '0' || '1' }}
+          # The history goes into the portal's build stage, so no token may stay in .git/config.
+          persist-credentials: false
+
+      - name: Read the code fingerprint
+        id: tree
+        run: echo "hash=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
+      - name: Lowercase the owner
+        id: owner
+        run: echo "name=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Sign in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build number
+        id: build
+        # The build number the shop and admin send as x-client-build (Release Console, Client versions):
+        # the first 12 characters of the code fingerprint, as the local pipeline stamps it, so the same
+        # code always carries the same number (images are found by that fingerprint).
+        env:
+          TREE: ${{ steps.tree.outputs.hash }}
+        run: echo "id=${TREE::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          build-args: |
+            BUILD_ID=${{ steps.build.outputs.id }}
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.name }}/${{ matrix.image }}:sha-${{ github.sha }}
+            ghcr.io/${{ steps.owner.outputs.name }}/${{ matrix.image }}:tree-${{ steps.tree.outputs.hash }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+  # The developer portal on every merge into dev (brief B). Non-blocking: a failed portal build leaves the portal on
+  # its last image and fails nothing else. The same image, tags and build number as the matrix's portal entry, so
+  # deploy-tools.yml finds it by the code's tree tag.
+  portal:
+    name: Publish portal (dev)
+    if: github.event_name == 'push' && github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The portal's build reads the git history and release tags; no token stays in .git/config.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the code fingerprint
+        id: tree
+        run: |
+          hash="$(git rev-parse 'HEAD^{tree}')"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "build=${hash::12}" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Sign in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/developer-portal/Dockerfile
+          target: portal
+          build-args: |
+            BUILD_ID=${{ steps.tree.outputs.build }}
+          push: true
+          tags: |
+            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-developer-portal:sha-${{ github.sha }}
+            ghcr.io/${{ steps.tree.outputs.owner }}/saha-textile-developer-portal:tree-${{ steps.tree.outputs.hash }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=portal
+          cache-to: type=gha,mode=max,scope=portal

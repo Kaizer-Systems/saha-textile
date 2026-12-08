@@ -1,0 +1,90 @@
+import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
+import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
+
+import { TdsChallanModel, TdsDeductionModel, TdsReceivableModel } from '../models/cash.model';
+import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
+
+const deductionOf = (doc: AggregateDoc): TdsDeduction => {
+	const { _id, ...rest } = doc;
+	return TdsDeduction.parse({ ...rest, id: _id });
+};
+const receivableOf = (doc: AggregateDoc): TdsReceivable => {
+	const { _id, ...rest } = doc;
+	return TdsReceivable.parse({ ...rest, id: _id });
+};
+const challanOf = (doc: AggregateDoc): TdsChallan => {
+	const { _id, ...rest } = doc;
+	return TdsChallan.parse({ ...rest, id: _id });
+};
+
+/** Brief 26 B2, B3: TDS deducted on payments and the challans that paid it, in MongoDB. */
+export class MongoTdsRepository implements TdsRepository {
+	async insertDeduction(deduction: TdsDeduction, context?: TransactionContext): Promise<void> {
+		const { id, ...rest } = deduction;
+		await TdsDeductionModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+	}
+
+	async deductions(from: string, to: string): Promise<TdsDeduction[]> {
+		const docs = await TdsDeductionModel.find({ date: { $gte: from, $lte: to } })
+			.sort({ date: 1, createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(deductionOf);
+	}
+
+	async forSource(
+		type: TdsDeduction['source']['type'],
+		id: string,
+		context?: TransactionContext,
+	): Promise<TdsDeduction | null> {
+		const doc = await TdsDeductionModel.findOne({ 'source.type': type, 'source.id': id })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? deductionOf(doc) : null;
+	}
+
+	async markReversed(id: string, context?: TransactionContext): Promise<void> {
+		await TdsDeductionModel.updateOne(
+			{ _id: id },
+			{ $set: { reversed: true } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
+	async insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void> {
+		const { id, ...rest } = challan;
+		await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+	}
+
+	async challans(): Promise<TdsChallan[]> {
+		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(challanOf);
+	}
+
+	async insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void> {
+		const { id, ...rest } = receivable;
+		await TdsReceivableModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+	}
+
+	async receivables(from: string, to: string): Promise<TdsReceivable[]> {
+		const docs = await TdsReceivableModel.find({ date: { $gte: from, $lte: to } })
+			.sort({ date: 1, createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(receivableOf);
+	}
+
+	async markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable> {
+		const doc = await TdsReceivableModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: { in26as, in26asOn: in26as ? on : null } },
+			{ new: true },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) throw new Error('tds_receivable_unknown');
+		return receivableOf(doc);
+	}
+}

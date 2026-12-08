@@ -1,0 +1,436 @@
+@if (def().kind === 'tiles') {
+<section
+	class="dashboard-tiles ins-tiles-wrap"
+	[id]="'ins_' + key()"
+>
+	<div class="row g-3">
+		@for (tile of tiles(); track tile.key) {
+		<div class="col-xl-2 col-lg-4 col-6">
+			<button
+				type="button"
+				class="card-tiles ins-tile h-100"
+				[id]="'ins_tile_' + tile.key"
+				(click)="openTab.emit(tile.tab)"
+			>
+				<div class="ins-tile-text">
+					<h6>{{ 'ins_tile_' + tile.key | transloco }}</h6>
+					<h3
+						[insCountUp]="tile.value"
+						[format]="tile.money ? short : whole"
+					></h3>
+					@if (tile.change; as change) {
+					<span
+						class="ins-change"
+						[class.ins-up]="change.good"
+						[class.ins-down]="!change.good"
+					>
+						{{ change.text }} {{ (query()['compare'] === 'previous' ? 'ins_vs_before' : 'ins_vs_last_year')
+						| transloco }}
+					</span>
+					}
+					<app-ins-chart
+						class="ins-spark"
+						[option]="sparkOption(tile.spark, tile.inverse)"
+						[height]="26"
+						[label]="'ins_tile_' + tile.key | transloco"
+					/>
+				</div>
+				<div class="icon-box">
+					<i [class]="tile.icon"></i>
+				</div>
+			</button>
+		</div>
+		} @empty {
+		<div class="ins-blank col-12">{{ (problem() ?? 'ins_loading') | transloco }}</div>
+		}
+	</div>
+</section>
+} @else {
+<div
+	class="card ins-card h-100"
+	[class.ins-card-full]="full()"
+	[id]="'ins_' + key()"
+>
+	<div class="card-body">
+		<div class="ins-card-head">
+			<h5>{{ 'ins_' + key() + '_title' | transloco }}</h5>
+			@if (def().ready !== 'ready') {
+			<span class="ins-badge">{{ 'ins_ready_' + def().ready | transloco }}</span>
+			} @if (def().kind === 'list') {
+			<span class="ins-mini">{{ 'ins_e6_subtitle' | transloco }}</span>
+			} @if (subtitle(); as line) {
+			<span class="ins-mini">{{ line }}</span>
+			}
+			<div class="ins-tools">
+				@if (drill(); as open) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline ins-back"
+					id="ins_back"
+					(click)="replace.set(false); drill.set(null)"
+				>
+					‹ {{ 'ins_all_kinds' | transloco }}
+				</button>
+				} @for (toggle of def().toggles ?? []; track toggle.key) {
+				<div
+					class="btn-group btn-group-sm ins-seg"
+					role="group"
+					[attr.aria-label]="'ins_toggle_' + toggle.key | transloco"
+				>
+					@for (option of toggle.options; track option) {
+					<button
+						type="button"
+						class="btn btn-outline"
+						[id]="'ins_' + key() + '_' + option"
+						[class.active]="choices()[toggle.key] === option"
+						[attr.aria-pressed]="choices()[toggle.key] === option"
+						(click)="setLocal(toggle.key, option)"
+					>
+						{{ 'ins_opt_' + option | transloco }}
+					</button>
+					}
+				</div>
+				} @if (widget() === 'D6' && data.data(); as events) {
+				<select
+					class="form-select form-select-sm ins-pick"
+					id="ins_d6_event"
+					[attr.aria-label]="'ins_d6_pick' | transloco"
+					(change)="setLocal('event', $any($event.target).value)"
+				>
+					@for (event of $any(events).events; track event.id) {
+					<option
+						[value]="event.id"
+						[selected]="$any(events).selected?.id === event.id"
+					>
+						{{ name(event.name) }}
+					</option>
+					}
+				</select>
+				} @if (canNote()) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_add_note"
+					[class.active]="placing()"
+					(click)="placing.set(!placing())"
+				>
+					📌 {{ (placing() ? 'ins_click_a_day' : 'ins_add_note') | transloco }}
+				</button>
+				} @if (def().race) { @if (racePlaying()) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_pause"
+					(click)="pauseRace()"
+				>
+					<i class="ri-pause-line"></i>
+					{{ 'ins_race_pause' | transloco }}
+				</button>
+				} @else {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_play"
+					(click)="playRace()"
+				>
+					<i class="ri-play-line"></i>
+					{{ 'ins_race_play' | transloco }}
+				</button>
+				} @if (raceAt() !== null) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_stop"
+					(click)="stopRace()"
+				>
+					{{ 'ins_race_stop' | transloco }}
+				</button>
+				} } @if (def().kind === 'chart') {
+				<button
+					type="button"
+					class="ins-tool"
+					id="ins_table_toggle"
+					[class.active]="showTable()"
+					[title]="'ins_show_table' | transloco"
+					(click)="showTable.set(!showTable())"
+				>
+					<i class="ri-table-line"></i>
+				</button>
+				}
+				<button
+					type="button"
+					class="ins-tool"
+					id="ins_full"
+					[title]="(full() ? 'ins_leave_full_screen' : 'ins_full_screen') | transloco"
+					(click)="toggleFull()"
+				>
+					<i [class]="full() ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'"></i>
+				</button>
+				<button
+					type="button"
+					class="ins-tool"
+					id="ins_more"
+					[title]="'ins_more' | transloco"
+					(click)="openCardMenu($event)"
+				>
+					<i class="ri-more-2-fill"></i>
+				</button>
+			</div>
+		</div>
+
+		@if (problem(); as problem) {
+		<div class="ins-blank">
+			{{ problem | transloco }} @if (problem === 'ins_load_failed') {
+			<button
+				type="button"
+				class="btn btn-sm btn-outline"
+				(click)="data.refetch()"
+			>
+				{{ 'ins_try_again' | transloco }}
+			</button>
+			}
+		</div>
+		} @else if (blank(); as blank) {
+		<div class="ins-blank">{{ blank | transloco }}</div>
+		} @else if (showTable() || def().kind === 'list') { @if (def().kind === 'list') {
+		<div class="table-responsive">
+			<table class="ins-table table">
+				<thead>
+					<tr>
+						<th>{{ 'ins_saree' | transloco }}</th>
+						@if (!compact()) {
+						<th class="ins-n">{{ 'ins_in_stock' | transloco }}</th>
+						<th class="ins-n">{{ 'ins_sells_a_week' | transloco }}</th>
+						}
+						<th>{{ 'ins_lasts' | transloco }}</th>
+						@if (!compact()) {
+						<th class="ins-n">{{ 'ins_supplier_takes' | transloco }}</th>
+						<th class="ins-n">{{ 'ins_order_qty' | transloco }}</th>
+						<th></th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of restock(); track row.variantId) {
+					<tr>
+						<td>
+							<a [routerLink]="['/stock', 'items', row.variantId]">{{ name(row.title) }}</a>
+						</td>
+						@if (!compact()) {
+						<td class="ins-n">{{ row.inStock }}</td>
+						<td class="ins-n">{{ row.perWeek }}</td>
+						}
+						<td>
+							<div class="ins-bullet">
+								<i
+									[class]="'ins-bullet-' + row.status"
+									[style.width.%]="row.daysLeft === null ? 100 : (row.daysLeft / 45) * 100"
+								></i>
+							</div>
+							<span [class]="'ins-status ins-status-' + row.status">
+								{{ row.daysLeft === null ? ('ins_not_selling_now' | transloco) : ('ins_days_left' |
+								transloco: { days: row.daysLeft }) }}
+							</span>
+						</td>
+						@if (!compact()) {
+						<td class="ins-n">{{ 'ins_days_count' | transloco: { days: row.leadDays } }}</td>
+						<td class="ins-n">{{ row.suggestQty }}</td>
+						<td class="text-end">
+							@if (canOrder()) {
+							<button
+								type="button"
+								class="btn btn-sm btn-theme"
+								[id]="'ins_order_' + row.variantId"
+								(click)="order(row)"
+							>
+								{{ 'ins_order' | transloco }}
+							</button>
+							}
+						</td>
+						}
+					</tr>
+					} @empty {
+					<tr>
+						<td
+							colspan="7"
+							class="ins-blank"
+						>
+							{{ (data.isPending() ? 'ins_loading' : 'ins_e6_none') | transloco }}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@if (restockMore()) {
+		<a
+			class="ins-mini"
+			id="ins_open_reorder_list"
+			routerLink="/stock/reorder"
+		>
+			{{ 'ins_open_reorder_list' | transloco }} ›
+		</a>
+		} } @else if (table(); as table) {
+		<div class="table-responsive ins-table-view">
+			<table class="ins-table table">
+				<thead>
+					<tr>
+						@for (column of table.columns; track $index) {
+						<th [class.ins-n]="column.kind !== 'text'">{{ column.label }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of table.rows; track $index) {
+					<tr>
+						@for (value of row; track $index) {
+						<td [class.ins-n]="table.columns[$index]?.kind !== 'text'">
+							{{ cell(value, table.columns[$index]?.kind ?? 'text') }}
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@if (access()?.export) {
+		<div class="mt-2 text-end">
+			<app-export-menu
+				[source]="exportSource"
+				[id]="'ins_export_' + key()"
+				[formats]="['csv', 'xlsx']"
+			/>
+		</div>
+		} } } @else {
+		<div class="ins-pictures">
+			<app-ins-chart
+				#picture
+				[option]="option()"
+				[height]="full() ? 560 : def().height"
+				[label]="'ins_' + key() + '_title' | transloco"
+				[loading]="data.isFetching()"
+				[replace]="replace()"
+				[placing]="placing()"
+				(pick)="picked($event)"
+				(menu)="openMarkMenu($event)"
+				(zoom)="zoomTo($event)"
+				(place)="placeAt($event)"
+				(sized)="size.set([$event.width, $event.height])"
+			/>
+			@if (secondOption(); as second) {
+			<app-ins-chart
+				class="ins-second"
+				[option]="second"
+				[height]="full() ? 560 : def().height"
+				[label]="'ins_e9_abroad' | transloco"
+				[loading]="secondData.isFetching()"
+			/>
+			}
+		</div>
+		} @if (zoomed(); as range) {
+		<button
+			type="button"
+			class="btn btn-sm btn-outline ins-zoom"
+			id="ins_use_zoom"
+			(click)="useZoom()"
+		>
+			{{ 'ins_use_these_dates' | transloco: { from: day(range.from), to: day(range.to) } }}
+		</button>
+		} @if (noteDay(); as noteOn) {
+		<div class="ins-note-form">
+			<label
+				class="form-label"
+				for="ins_note_text"
+			>
+				{{ 'ins_note_for' | transloco: { day: day(noteOn) } }}
+			</label>
+			<input
+				#note
+				id="ins_note_text"
+				class="form-control form-control-sm"
+				maxlength="140"
+				[placeholder]="'ins_note_placeholder' | transloco"
+				(keydown.enter)="saveNote(note.value)"
+			/>
+			<button
+				type="button"
+				class="btn btn-sm btn-theme"
+				id="ins_note_save"
+				[disabled]="addNote.isPending()"
+				(click)="saveNote(note.value)"
+			>
+				{{ 'save' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-sm btn-outline"
+				(click)="noteDay.set(null)"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+		</div>
+		} @if (notes().length && !compact()) {
+		<ul class="ins-notes">
+			@for (note of notes(); track note.id) {
+			<li>
+				📌
+				<b>{{ day(note.day) }}</b>
+				{{ note.text }} @if (note.mine) {
+				<button
+					type="button"
+					class="ins-tool"
+					[id]="'ins_note_delete_' + note.id"
+					[title]="'ins_remove_note' | transloco"
+					(click)="deleteNote.mutate(note.id)"
+				>
+					<i class="ri-close-line"></i>
+				</button>
+				}
+			</li>
+			}
+		</ul>
+		} @if (!compact() && !board()) { @if (def().group === 'E') {
+		<div class="ins-plain">
+			<div class="ins-plain-row">
+				<span class="ins-plain-k">{{ 'ins_tells_you' | transloco }}</span>
+				<span>{{ plain('tells') | transloco }}</span>
+			</div>
+			<div class="ins-plain-row">
+				<span class="ins-plain-k">{{ 'ins_do' | transloco }}</span>
+				<span>{{ plain('do') | transloco }}</span>
+			</div>
+			@if (widget() === 'E13') {
+			<div class="ins-plain-row ins-plain-note">
+				<span class="ins-plain-k">{{ 'ins_setting' | transloco }}</span>
+				<span>{{ 'ins_e13_setting' | transloco }}</span>
+			</div>
+			}
+		</div>
+		} @else {
+		<div class="ins-plain">
+			<div class="ins-plain-row">
+				<span class="ins-plain-k">{{ 'ins_read_it' | transloco }}</span>
+				<span>{{ 'ins_' + key() + '_read' | transloco }}</span>
+			</div>
+			<div class="ins-plain-row">
+				<span class="ins-plain-k">{{ 'ins_act' | transloco }}</span>
+				<span>{{ 'ins_' + key() + '_act' | transloco }}</span>
+			</div>
+			<details class="ins-how">
+				<summary>{{ 'ins_how_worked_out' | transloco }}</summary>
+				<p>{{ 'ins_' + key() + '_how' | transloco }}</p>
+			</details>
+		</div>
+		} }
+	</div>
+</div>
+} @if (menu(); as open) {
+<app-ins-menu
+	[items]="open.items"
+	[title]="open.title"
+	[at]="{ x: open.x, y: open.y }"
+	[view]="view()"
+	(choose)="chose($event)"
+	(closed)="menu.set(null)"
+/>
+}

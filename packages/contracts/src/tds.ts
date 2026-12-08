@@ -1,0 +1,182 @@
+import { z } from 'zod';
+
+import { Id, IsoDateTime, PriceINR } from './common';
+import { IsoDate } from './purchasing';
+
+/**
+ * Brief 26 B2, B3: tax deducted at source on payments to suppliers (supplier bills, expense bills, self-invoices such
+ * as rent). The section, its rate and its limits come from the TDS sections rule set (RS-TDS) in force on the day, for
+ * this company's kind; 20% applies without the payee's PAN (206AA). TDS is worked on the bill before GST and rounded
+ * to the rupee; the payee's account is settled in full, the bank pays the rest, and TDS payable holds the tax until a
+ * challan pays it to the government.
+ */
+
+/** One section as the pop-up offers it: its rate and every limit it counts against. */
+export const TdsChoice = z.object({
+	key: z.string(),
+	name: z.string(),
+	/** 194C, 194J… (393 under the Income-tax Act 2025). */
+	code: z.string(),
+	ratePercent: z.number().min(0).max(100),
+	limits: z.array(z.object({ per: z.enum(['payment', 'month', 'year']), limitINR: z.number().nonnegative() })),
+	/** 194Q: tax only on the part of the year's purchases above the limit. */
+	onExcess: z.boolean(),
+});
+export type TdsChoice = z.infer<typeof TdsChoice>;
+
+export const TdsQuoteQuery = z.object({
+	key: z.string().trim().min(1).max(60),
+	baseINR: z.coerce.number().nonnegative(),
+	supplierId: Id,
+	day: IsoDate,
+});
+export type TdsQuoteQuery = z.infer<typeof TdsQuoteQuery>;
+
+/** What the pop-up shows: whether TDS applies, at what rate, on what, and the year's payments so far. */
+export const TdsQuote = z.object({
+	applies: z.boolean(),
+	/** The limit this payment crosses, or none crossed. */
+	crossed: z.enum(['payment', 'month', 'year']).nullable(),
+	ratePercent: z.number(),
+	taxedINR: PriceINR,
+	amountINR: PriceINR,
+	noPan: z.boolean(),
+	paidThisYearINR: PriceINR,
+	paidThisMonthINR: PriceINR,
+});
+export type TdsQuote = z.infer<typeof TdsQuote>;
+
+/** One deduction, kept for TDS payable, the challan and the quarter's 26Q. */
+export const TdsDeduction = z.object({
+	id: Id,
+	date: IsoDate,
+	supplierId: Id,
+	partyName: z.string(),
+	/** Empty when the payee gave none (20% under 206AA). */
+	partyPan: z.string(),
+	key: z.string(),
+	code: z.string(),
+	name: z.string(),
+	baseINR: PriceINR,
+	ratePercent: z.number(),
+	amountINR: PriceINR,
+	noPan: z.boolean(),
+	source: z.object({
+		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment']),
+		id: Id,
+		number: z.string(),
+	}),
+	challanId: Id.nullable().default(null),
+	reversed: z.boolean().default(false),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+});
+export type TdsDeduction = z.infer<typeof TdsDeduction>;
+
+/** B3: a challan paying a month's TDS of one section to the government. */
+export const TdsChallanWrite = z.object({
+	month: z.string().regex(/^\d{4}-\d{2}$/),
+	code: z.string().trim().min(1).max(20),
+	amountINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
+	paidOn: IsoDate,
+	/** The challan identification number (BSR code, date and serial). */
+	cin: z.string().trim().min(5).max(40),
+	paidFromLedgerId: Id,
+});
+export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
+
+export const TdsChallan = TdsChallanWrite.extend({
+	id: Id,
+	voucherId: Id,
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+});
+export type TdsChallan = z.infer<typeof TdsChallan>;
+
+/** B3: a month's TDS of one section: deducted, due, and the challans that paid it. */
+export const TdsPayableRow = z.object({
+	month: z.string(),
+	code: z.string(),
+	deductedINR: PriceINR,
+	dueOn: IsoDate,
+	paidINR: PriceINR,
+	challans: z.array(z.object({ cin: z.string(), paidOn: IsoDate, amountINR: PriceINR })),
+});
+export type TdsPayableRow = z.infer<typeof TdsPayableRow>;
+
+/** B3: the 26Q working of a quarter (`2026-Q3` is October to December): each deduction, for the CA's return. */
+export const Tds26qQuery = z.object({ quarter: z.string().regex(/^\d{4}-Q[1-4]$/) });
+export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
+
+/** B2: the day a payment is made, for the sections in force then. */
+export const TdsDayQuery = z.object({ day: IsoDate });
+export type TdsDayQuery = z.infer<typeof TdsDayQuery>;
+
+/**
+ * Brief 26 revision 10, H7: TDS a customer deducted from what they paid us (194Q, 194C…): the invoice is settled in
+ * full, the bank got the rest, and the tax is ours to claim against our own (TDS receivable). "In 26AS" is ticked from
+ * a 26AS or AIS file or by hand; a deduction 26AS doesn't show is the list to chase. When it is claimed waits for the
+ * CA (A3.7).
+ */
+export const TdsReceivable = z.object({
+	id: Id,
+	date: IsoDate,
+	businessId: Id,
+	partyName: z.string(),
+	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
+	section: z.string(),
+	amountINR: PriceINR,
+	receiptId: Id,
+	receiptNumber: z.string(),
+	in26as: z.boolean().default(false),
+	in26asOn: IsoDate.nullable().default(null),
+	reversed: z.boolean().default(false),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+});
+export type TdsReceivable = z.infer<typeof TdsReceivable>;
+
+/** H7: ticking (or unticking) that a deduction shows in our 26AS. */
+export const TdsReceivableMark = z.object({ in26as: z.boolean(), on: IsoDate.nullable().default(null) });
+export type TdsReceivableMark = z.infer<typeof TdsReceivableMark>;
+
+/**
+ * H7: our TDS statement, the 26AS text file TRACES exports (unzipped) or the AIS's CSV from the income-tax portal, read
+ * in the browser and sent as text; it ticks "In 26AS" on what it shows. Kept under the API's 1 MB request limit.
+ */
+export const TdsStatementImport = z.object({
+	fileName: z.string().trim().min(1).max(200),
+	content: z.string().min(1).max(1_000_000),
+});
+export type TdsStatementImport = z.infer<typeof TdsStatementImport>;
+
+/** Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, or it is ticked. */
+export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked']);
+export type TdsStatementMiss = z.infer<typeof TdsStatementMiss>;
+
+export const TdsStatementImportResult = z.object({
+	format: z.enum(['26as', 'ais']),
+	/** The deductions the file listed. */
+	rows: z.number().int().nonnegative(),
+	ticked: z.array(
+		z.object({
+			receivableId: Id,
+			partyName: z.string(),
+			section: z.string(),
+			date: IsoDate,
+			amountINR: z.number(),
+		}),
+	),
+	missed: z.array(
+		z.object({
+			deductor: z.string(),
+			tan: z.string().nullable(),
+			section: z.string(),
+			date: IsoDate,
+			taxINR: z.number(),
+			status: z.string().nullable(),
+			reason: TdsStatementMiss,
+		}),
+	),
+});
+export type TdsStatementImportResult = z.infer<typeof TdsStatementImportResult>;

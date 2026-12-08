@@ -1,15 +1,14 @@
 ---
 title: CCAvenue merchant API
 description: The CCAvenue Merchant's API Implementation Guide (HDFC API Doc v1.3, kit revision) — envelope, all 24 commands, status vocabularies, and both error tables, transcribed as printed, plus the differences from the copy received earlier.
-status: planned
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 search_keywords: CCAvenue DoWebTrans confirmOrder cancelOrder refundOrder orderStatusTracker orderLookup getPendingOrders getRefundDetails getSettlementDetails payoutSummary payIdDetails consolidatepayoutSummary error codes 51419 51407
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/adapters-payments/src/ccavenue
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
 ---
 
 # CCAvenue merchant API
@@ -1452,6 +1451,6 @@ The kit's ASP.NET Status sample still sends `request_type=STRING` with the strin
 
 ## Related pages
 
-- [CCAvenue](/payments/ccavenue) — landing page; section 2 lists the calls this project plans to use.
+- [CCAvenue](/payments/ccavenue) — landing page; section 2 lists the calls this project makes.
 - [Status enquiry](/payments/ccavenue/status-enquiry) — HDFC VAS guide section 3 and the Status API sample kits.
 - [Web integration kit](/payments/ccavenue/web-integration-kit) — the hosted checkout and the encryption scheme.

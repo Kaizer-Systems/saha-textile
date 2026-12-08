@@ -1,4 +1,4 @@
-import { isPlatformBrowser, DatePipe } from '@angular/common';
+import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, PLATFORM_ID, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -16,9 +16,12 @@ import {
 } from '@ng-bootstrap/ng-bootstrap';
 
 import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } from '@core/auth/auth-gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
@@ -53,9 +56,10 @@ const PASSWORD_MIN_LENGTH = 12;
 		Button,
 		NgbNavOutlet,
 		TranslocoModule,
-		DatePipe,
+		AdminDatePipe,
 		PinPad,
 		ConfirmationModal,
+		TitleCaseDirective,
 	],
 })
 export class Account {
@@ -213,7 +217,7 @@ export class Account {
 			next: (result) => {
 				this.sessionsBusy.set(false);
 				this.notificationService.showSuccess(
-					this.transloco.translate('other_sessions_revoked', { count: result.revoked }),
+					translateCount(this.transloco, 'other_sessions_revoked', result.revoked),
 				);
 				this.loadSecurity();
 			},

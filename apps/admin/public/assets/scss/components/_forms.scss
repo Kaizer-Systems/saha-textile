@@ -119,6 +119,12 @@
 		input[type='file'] {
 			padding: 6px 10px !important;
 		}
+
+		// NC (5 Dec 2026): a select inside an input group (the calling code beside a phone number) keeps Bootstrap's own
+		// room for its arrow, so the arrow no longer covers "+91".
+		.input-group > select.form-select {
+			padding-right: $form-select-indicator-padding !important;
+		}
 	}
 
 	textarea {
@@ -162,7 +168,15 @@
 			font-size: $form-placeholder-font-size !important;
 			letter-spacing: 0.02em !important;
 			font-weight: 300 !important;
-			text-transform: capitalize !important;
+			// Placeholders read as written (owner, 3 Dec 2026, "turn TC off"): never capitalised word by word.
+			text-transform: none !important;
+		}
+
+		// Email addresses and sentences keep their own case (the Inbox's To, Cc and message box),
+		// as the select2 `keep-case` modifier does for dropdowns.
+		&.keep-case::-webkit-input-placeholder,
+		&.keep-case::placeholder {
+			text-transform: none !important;
 		}
 
 		&.is-invalid {
@@ -176,7 +190,7 @@
 		font-size: $form-placeholder-font-size !important;
 		letter-spacing: 0.02em !important;
 		font-weight: 300 !important;
-		text-transform: capitalize !important;
+		text-transform: none !important;
 	}
 
 	input[type='file'] {
@@ -349,11 +363,13 @@
 	}
 }
 
+// Form labels read as written, in sentence case ("Leave type", "Why (optional)"; owner, 3 Dec 2026): the words
+// carry their own capitals (ID, URL, GSTIN), so the theme no longer capitalises each word.
 .form-label-title {
 	font-size: 16px;
 	font-weight: 600;
 	position: relative;
-	text-transform: capitalize;
+	text-transform: none;
 
 	.required-dot {
 		position: absolute;
@@ -375,7 +391,7 @@
 		}
 
 		&[type='file']::file-selector-button:hover {
-			background-color: rgba($primary-color, 0.2);
+			background-color: tc-alpha($primary-color, 0.2);
 		}
 	}
 }
@@ -413,7 +429,8 @@
 			white-space: nowrap;
 			display: flex;
 			align-items: center;
-			text-transform: capitalize;
+			// The permission switches' labels read as written, like every form label (3 Dec 2026).
+			text-transform: none;
 
 			@media (max-width: 768px) {
 				width: max-content;
@@ -431,6 +448,16 @@
 					width: max-content;
 				}
 			}
+		}
+	}
+
+	// Longer permission names (Page Builder's "Go Live and schedule on the Home page only", the purchase order
+	// actions) ran into the next one at 14% each: every action keeps at least that width and grows to fit its words,
+	// and the row wraps as it already does (17 Nov 2026).
+	ul li:not(:first-child) {
+		@media (min-width: 769px) {
+			width: auto;
+			min-width: 14%;
 		}
 	}
 
@@ -527,7 +554,7 @@
 			}
 
 			input[type='file'] + label {
-				color: var(--theme-color);
+				color: var(--theme-ink);
 				cursor: pointer;
 				display: flex;
 				font-weight: 600;
@@ -546,7 +573,7 @@
 	~ p {
 		margin-block: 8px 0;
 		font-size: 13px;
-		color: #777;
+		color: var(--admin-muted);
 		font-weight: 400;
 	}
 }
@@ -595,7 +622,7 @@
 	font-size: calc(14px + 2 * (100vw - 320px) / 1600);
 	border: 1px solid #efefef;
 	border-radius: 0.375rem;
-	color: #898989;
+	color: var(--admin-muted);
 	padding: 12px 10px !important;
 
 	.badge {
@@ -619,7 +646,7 @@
 			font-size: calc(14px + (16 - 14) * ((100vw - 320px) / (1920 - 320)));
 
 			a {
-				color: #898989;
+				color: var(--admin-muted);
 			}
 
 			+ .breadcrumb-item {
@@ -676,7 +703,7 @@
 	font-size: calc(14px + 2 * (100vw - 320px) / 1600);
 	border: 1px solid #efefef;
 	border-radius: 0.375rem;
-	color: #898989;
+	color: var(--admin-muted);
 	position: absolute;
 	z-index: 2;
 	top: 60px;
@@ -749,10 +776,10 @@
 			.select-btn {
 				margin-left: auto;
 				padding: 5px calc(6px + (16 - 6) * ((100vw - 320px) / (1920 - 320)));
-				background-color: rgba(13, 164, 135, 0.08);
-				border: 1px solid rgba(13, 164, 135, 0.25);
+				background-color: color-mix(in srgb, var(--theme-color) 8%, transparent);
+				border: 1px solid color-mix(in srgb, var(--theme-color) 25%, transparent);
 				border-radius: 5px;
-				color: var(--theme-color);
+				color: var(--theme-ink);
 				font-size: calc(12px + (14 - 12) * ((100vw - 320px) / (1920 - 320)));
 				margin-right: 10px;
 				transition: all 0.5s ease;
@@ -769,11 +796,11 @@
 			}
 
 			a {
-				color: #898989;
+				color: var(--admin-muted);
 				transition: all 0.5s ease;
 
 				&:hover {
-					color: var(--theme-color);
+					color: var(--theme-ink);
 					transition: all 0.5s ease;
 				}
 			}
@@ -799,7 +826,7 @@
 		border: 1px solid #efefef;
 		background-color: #f9f9f6 !important;
 		font-size: calc(14px + 2 * (100vw - 320px) / 1600);
-		color: #898989;
+		color: var(--admin-muted);
 		padding: 10px;
 		border-radius: 0.375rem;
 		display: flex;
@@ -829,7 +856,7 @@
 		align-items: center;
 		gap: calc(3px + (15 - 3) * ((100vw - 320px) / (1920 - 320)));
 		background-color: #f9f9f6;
-		color: #777777;
+		color: var(--admin-muted);
 		padding: 5px 10px;
 		border-radius: 3px;
 
@@ -842,7 +869,7 @@
 			font-size: 14px;
 
 			a {
-				color: #777777;
+				color: var(--admin-muted);
 			}
 		}
 	}
@@ -922,7 +949,7 @@
 	}
 
 	.ngb-dp-weekday {
-		color: #999999;
+		color: var(--admin-muted);
 	}
 
 	.ngb-dp-month-name {

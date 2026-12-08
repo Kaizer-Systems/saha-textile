@@ -1,0 +1,64 @@
+<div
+	class="gc-card"
+	role="img"
+	[class.gc-card-plain]="plain()"
+	[class.gc-card-dark-text]="!plain() && textTone() === 'dark'"
+	[class.gc-card-mini]="mini()"
+	[attr.aria-label]="label()"
+>
+	@if (!plain()) {
+	<picture>
+		@if (avif()) {
+		<source
+			type="image/avif"
+			[attr.srcset]="avif()"
+			[attr.sizes]="media()"
+		/>
+		}
+		<source
+			type="image/webp"
+			[attr.srcset]="webp()"
+			[attr.sizes]="media()"
+		/>
+		<img
+			class="gc-card-art"
+			[src]="fallback()"
+			alt=""
+			decoding="async"
+		/>
+	</picture>
+	} @else {
+	<div
+		class="gc-card-border gc-card-border-top"
+		aria-hidden="true"
+	></div>
+	<div
+		class="gc-card-border gc-card-border-bottom"
+		aria-hidden="true"
+	></div>
+	}
+	<div
+		class="gc-card-words"
+		aria-hidden="true"
+	>
+		<div class="gc-card-mark">SAHA TEXTILE · GIFT CARD</div>
+		@if (!mini() && occasion()) {
+		<div class="gc-card-occasion">{{ occasion() }}</div>
+		}
+		<div class="gc-card-amount">{{ amount() }}</div>
+		@if (to() || fromLine()) {
+		<div class="gc-card-names">
+			@if (to()) {
+			<div>
+				{{ forWord() }}
+				<b>{{ to() }}</b>
+			</div>
+			} @if (fromLine()) {
+			<div class="gc-card-from">{{ fromLine() }}</div>
+			}
+		</div>
+		} @if (!mini() && code()) {
+		<div class="gc-card-code">{{ code() }}</div>
+		}
+	</div>
+</div>

@@ -30,7 +30,7 @@ body {
 			.NgxEditor {
 				background-color: #0b141d;
 				border-color: #1d3436;
-				color: #777;
+				color: #c9d1d9;
 			}
 			.NgxEditor__MenuBar {
 				background-color: #1c2128;
@@ -146,6 +146,21 @@ body {
 			color: #fff;
 		}
 
+		// A plain button with no colour class of its own (an icon such as the × that removes a filter row) takes the text
+		// colour around it: it kept Bootstrap's near-black on the dark card, 1.05 : 1 (owner, 2 Dec 2026). Buttons with a
+		// colour class keep their own colours; a new button colour class joins this list.
+		.btn:not([class*='btn-outline']):not([class*='btn-primary']):not([class*='btn-secondary']):not(
+				[class*='btn-success']
+			):not([class*='btn-danger']):not([class*='btn-warning']):not([class*='btn-info']):not(
+				[class*='btn-light']
+			):not([class*='btn-dark']):not(.btn-theme):not(.btn-animation):not(.btn-link):not(.btn-close):not(
+				.btn-sec
+			):not(.btn-option):not(.btn-apply):not(.btn-default):not(.btn-solid):not(.btn-gradient):not(
+				.btn-transparent
+			) {
+			--bs-btn-color: currentColor;
+		}
+
 		.btn-check:checked + .btn,
 		:not(.btn-check) + .btn:active,
 		.btn:first-child:active,
@@ -178,7 +193,8 @@ body {
 			.custom-day {
 				color: #fff;
 
-				&.focused {
+				// A day in the range keeps the range's colour when it holds the keyboard focus, as in light mode (RC A).
+				&.focused:not(.range) {
 					background-color: #6c757d;
 				}
 			}
@@ -186,8 +202,8 @@ body {
 
 		@media (min-width: 991px) {
 			::-webkit-scrollbar-track {
-				-webkit-box-shadow: inset 0 0 6px rgba($primary-color, 0.1);
-				box-shadow: inset 0 0 6px rgba($primary-color, 0.1);
+				-webkit-box-shadow: inset 0 0 6px tc-alpha($primary-color, 0.1);
+				box-shadow: inset 0 0 6px tc-alpha($primary-color, 0.1);
 				background-color: #1d1e26;
 				border-radius: 5px;
 			}
@@ -199,7 +215,7 @@ body {
 			}
 
 			::-webkit-scrollbar-thumb {
-				background-color: rgba($primary-color, 0.5);
+				background-color: tc-alpha($primary-color, 0.5);
 				border-radius: 5px;
 			}
 		}
@@ -721,7 +737,9 @@ body {
 					.nav-right {
 						> ul {
 							> li {
-								span {
+								// Not the bell's count: it keeps its own white, which reaches AA on its red (4.83 : 1);
+								// this light grey left it at 4.2 : 1 whenever something was unread (5 Dec).
+								span:not(.badge) {
 									color: #efefef;
 								}
 							}
@@ -1021,6 +1039,12 @@ body {
 
 		.card {
 			background-color: $dark-card-background;
+		}
+
+		// The pinned first column of .table-sticky-first takes the dark card colour and the dark row-line colour.
+		.table-sticky-first > :not(caption) > tr > :first-child {
+			background-color: $dark-card-background;
+			box-shadow: inset -1px 0 0 $dark-border;
 		}
 
 		.page-wrapper {
@@ -2112,7 +2136,7 @@ body {
 													> li {
 														.sidebar-link {
 															&.active {
-																background-color: rgba($primary-color, 0.2);
+																background-color: tc-alpha($primary-color, 0.2);
 
 																span {
 																	color: var(--theme-color);
@@ -2338,14 +2362,14 @@ body {
 		.kanban-container {
 			.kanban-item {
 				.kanban-box {
-					border: 1px solid rgba($primary-color, 0.15);
+					border: 1px solid tc-alpha($primary-color, 0.15);
 					background-color: $dark-body-background;
 				}
 			}
 		}
 
 		.project-box {
-			border: 1px solid rgba($primary-color, 0.15);
+			border: 1px solid tc-alpha($primary-color, 0.15);
 			background-color: $dark-body-background;
 		}
 
@@ -2356,31 +2380,31 @@ body {
 
 			.files {
 				.file-box {
-					border: 1px solid rgba($primary-color, 0.15);
+					border: 1px solid tc-alpha($primary-color, 0.15);
 					background-color: $dark-body-background;
 
 					.file-top {
 						background-color: $dark-card-background;
-						border: 1px solid rgba($primary-color, 0.15);
+						border: 1px solid tc-alpha($primary-color, 0.15);
 					}
 				}
 			}
 
 			.folder .folder-box {
-				border: 1px solid rgba($primary-color, 0.15);
+				border: 1px solid tc-alpha($primary-color, 0.15);
 				background-color: $dark-body-background;
 			}
 		}
 
 		.file-sidebar {
 			.pricing-plan {
-				border: 1px solid rgba($primary-color, 0.15) !important;
+				border: 1px solid tc-alpha($primary-color, 0.15) !important;
 			}
 
 			.btn-light {
 				color: $dark-all-font-color;
 				background-color: $dark-body-background !important;
-				border: 1px solid rgba($primary-color, 0.15) !important;
+				border: 1px solid tc-alpha($primary-color, 0.15) !important;
 			}
 		}
 
@@ -2702,7 +2726,7 @@ body {
 			background-color: $dark-card-inbox;
 
 			.datepicker--cell.-current- {
-				color: $primary-color;
+				color: tc($primary-color);
 			}
 		}
 
@@ -2715,7 +2739,7 @@ body {
 				}
 
 				.datepicker--cell.-current- {
-					color: $primary-color;
+					color: tc($primary-color);
 				}
 			}
 		}
@@ -2868,18 +2892,18 @@ body {
 			$i: index($alert-name, $var);
 
 			.alert-#{$var} {
-				background-color: rgba(nth($alert-color, $i), 0.8) !important;
-				border-color: rgba(nth($alert-color, $i), 0.9) !important;
+				background-color: tc-alpha(nth($alert-color, $i), 0.8) !important;
+				border-color: tc-alpha(nth($alert-color, $i), 0.9) !important;
 				color: $white;
 
 				.progress {
 					height: 5px;
-					background-color: darken(nth($alert-color, $i), 1%);
+					background-color: tc-shade(nth($alert-color, $i), -1%);
 					border-radius: 0;
 				}
 
 				.progress-bar {
-					background-color: lighten(nth($alert-color, $i), 50%);
+					background-color: tc-shade(nth($alert-color, $i), 50%);
 				}
 			}
 
@@ -2934,7 +2958,7 @@ body {
 		}
 
 		.pricing-block {
-			box-shadow: 0 0 10px 5px rgba($primary-color, 0.05) !important;
+			box-shadow: 0 0 10px 5px tc-alpha($primary-color, 0.05) !important;
 		}
 
 		.search-page {
@@ -8029,7 +8053,7 @@ body {
 		.blog-box {
 			.blog-content {
 				h6 {
-					color: rgba($dark-all-font-color, 0.3);
+					color: var(--admin-muted);
 				}
 				a {
 					color: $dark-all-font-color;
@@ -8096,7 +8120,7 @@ body {
 												> li {
 													.sidebar-link {
 														&.active {
-															background-color: rgba($primary-color, 0.2);
+															background-color: tc-alpha($primary-color, 0.2);
 
 															svg {
 																color: var(--theme-color);
@@ -8285,7 +8309,7 @@ body {
 													> li {
 														.sidebar-link {
 															&.active {
-																background-color: rgba($primary-color, 0.2);
+																background-color: tc-alpha($primary-color, 0.2);
 
 																span {
 																	color: var(--theme-color);

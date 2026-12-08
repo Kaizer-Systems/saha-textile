@@ -5,6 +5,7 @@ import { CarouselModule, OwlOptions } from 'ngx-owl-carousel-o';
 
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { ProductService } from '@data-access/services/product.service';
+import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 import { ProductBox } from '@shared/ui/product-box/product-box';
 import { SkeletonProductBox } from '@shared/ui/product-box/skeleton-product-box/skeleton-product-box';
 
@@ -14,7 +15,7 @@ import * as data from '../../../../shared/data/owl-carousel';
 	selector: 'app-theme-product',
 	templateUrl: './product.html',
 	styleUrls: ['./product.scss'],
-	imports: [SkeletonProductBox, ProductBox, CarouselModule, NgClass, NgClass],
+	imports: [SkeletonProductBox, ProductBox, CarouselModule, NgClass, FitSlidesPipe],
 })
 export class Product {
 	productService = inject(ProductService);

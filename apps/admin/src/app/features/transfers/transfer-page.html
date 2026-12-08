@@ -1,0 +1,777 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'tr_transfer'"
+>
+	@if (transfer.data(); as t) {
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">
+				{{ t.number }}
+				<div
+					class="d-inline-block ms-2"
+					[class]="pill[t.status]"
+				>
+					<span>{{ 'tr_status_' + t.status | transloco }}</span>
+				</div>
+			</h5>
+			<small class="text-muted">
+				{{ (t.startedBy === 'sender' ? 'tr_page_sub_sent' : 'tr_page_sub') | transloco: { from: t.fromName, to:
+				t.toName, date: date(t.createdAt) } }}
+			</small>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			@if (t.challanNumber || t.branchInvoice) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_print"
+				(click)="print(t)"
+			>
+				<i class="ri-printer-line"></i>
+				{{ (t.branchInvoice ? 'tr_print_invoice' : 'tr_print_challan') | transloco }}
+			</button>
+			} @if (t.may.decide) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_reject"
+				(click)="asking.set('reject')"
+			>
+				{{ 'tr_reject' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="tr_approve"
+				[disabled]="busy()"
+				(click)="approve(t)"
+			>
+				{{ 'tr_approve' | transloco }}
+			</button>
+			} @if (t.may.cancel) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_cancel"
+				(click)="asking.set('cancel')"
+			>
+				{{ 'tr_cancel' | transloco }}
+			</button>
+			} @if (t.may.pack) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tr_save"
+				[disabled]="busy()"
+				(click)="pack(t, false)"
+			>
+				{{ 'save' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="tr_dispatch"
+				[disabled]="!canDispatch()"
+				(click)="pack(t, true)"
+			>
+				<i class="ri-truck-line"></i>
+				{{ 'tr_dispatch' | transloco }}
+			</button>
+			} @if (t.may.receive) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="tr_receive"
+				[disabled]="busy()"
+				(click)="receive(t)"
+			>
+				<i class="ri-inbox-archive-line"></i>
+				{{ 'tr_receive' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	@if (asking(); as kind) {
+	<div class="card">
+		<div class="card-body theme-form theme-form-2">
+			<label
+				class="form-label-title"
+				for="tr_reason"
+			>
+				{{ (kind === 'reject' ? 'tr_reject_reason' : 'tr_cancel_reason') | transloco }}
+			</label>
+			<div class="d-flex flex-wrap gap-2">
+				<input
+					class="form-control w-auto flex-grow-1"
+					id="tr_reason"
+					maxlength="300"
+					[ngModel]="reason()"
+					(ngModelChange)="reason.set($event)"
+				/>
+				<button
+					type="button"
+					class="btn btn-outline"
+					(click)="asking.set(null)"
+				>
+					{{ 'back' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-theme"
+					id="tr_confirm_reason"
+					[disabled]="reason().trim().length < 3 || busy()"
+					(click)="kind === 'reject' ? reject(t) : cancel(t)"
+				>
+					{{ (kind === 'reject' ? 'tr_reject' : 'tr_cancel') | transloco }}
+				</button>
+			</div>
+		</div>
+	</div>
+	} @if (problem(); as p) {
+	<div
+		class="alert alert-danger"
+		role="alert"
+	>
+		{{ p.key | transloco: p.params }}
+	</div>
+	}
+	<div class="row">
+		<div class="col-xxl-8">
+			<div class="card">
+				<div class="card-body">
+					<ul class="list-unstyled d-flex mb-0 flex-wrap gap-4">
+						@for (s of steps; track s) {
+						<li>
+							<b [class.text-muted]="!stepAt(t, s)">{{ stepKey(t, s) | transloco }}</b>
+							<small class="d-block text-muted">{{ stepAt(t, s) ?? '—' }}</small>
+						</li>
+						} @if (t.status === 'rejected' || t.status === 'cancelled') {
+						<li>
+							<b class="text-danger">{{ 'tr_status_' + t.status | transloco }}</b>
+							<small class="d-block text-muted">{{ t.rejectReason }}</small>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>
+								{{ (t.may.pack ? 'tr_pack_title' : t.may.receive ? 'tr_receive_title' :
+								'tr_pieces_title') | transloco }}
+							</h5>
+						</div>
+					</div>
+					@if (t.may.pack) {
+					<div class="theme-form theme-form-2 mb-3">
+						<input
+							class="form-control"
+							id="tr_scan"
+							autocomplete="off"
+							maxlength="80"
+							[placeholder]="'tr_scan' | transloco"
+							[attr.aria-label]="'tr_scan' | transloco"
+							[ngModel]="scanCode()"
+							(ngModelChange)="scanCode.set($event)"
+							(keydown.enter)="$event.preventDefault(); scan(t)"
+						/>
+					</div>
+					}
+					<div class="table-responsive">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'counter_item' | transloco }}</th>
+									<th>{{ 'tr_needed' | transloco }}</th>
+									@if (t.may.pack) {
+									<th>{{ 'tr_packed' | transloco }}</th>
+									} @if (!t.may.pack && t.may.receive) {
+									<th>{{ 'tr_arrived' | transloco }}</th>
+									<th>{{ 'tr_damaged' | transloco }}</th>
+									<th>{{ 'tr_line_note' | transloco }}</th>
+									} @if (!t.may.pack && !t.may.receive) {
+									<th>{{ 'tr_received' | transloco }}</th>
+									<th class="text-end">{{ 'tr_cost' | transloco }}</th>
+									}
+								</tr>
+							</thead>
+							<tbody>
+								@for (line of t.lines; track line.lineId) {
+								<tr>
+									<td>
+										{{ line.title }}
+										<small class="d-block text-muted">{{ line.sku }}</small>
+									</td>
+									<td>{{ text(line.quantity, line.soldBy) }}</td>
+									@if (t.may.pack) {
+									<td>
+										<input
+											class="form-control w-auto"
+											type="number"
+											min="0"
+											[max]="line.quantity"
+											[attr.aria-label]="'tr_packed' | transloco"
+											[ngModel]="packedOf(line)"
+											(ngModelChange)="setPacked(line.lineId, $event, line.quantity)"
+										/>
+									</td>
+									} @if (!t.may.pack && t.may.receive) {
+									<td>
+										<input
+											class="form-control w-auto"
+											type="number"
+											min="0"
+											[attr.aria-label]="'tr_arrived' | transloco"
+											[ngModel]="countOf(line).arrived"
+											(ngModelChange)="setCount(line, 'arrived', $event)"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control w-auto"
+											type="number"
+											min="0"
+											[attr.aria-label]="'tr_damaged' | transloco"
+											[ngModel]="countOf(line).damaged"
+											(ngModelChange)="setCount(line, 'damaged', $event)"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											maxlength="200"
+											[attr.aria-label]="'tr_line_note' | transloco"
+											[ngModel]="countOf(line).note"
+											(ngModelChange)="setNote(line, $event)"
+										/>
+									</td>
+									} @if (!t.may.pack && !t.may.receive) {
+									<td>{{ text(line.arrived, line.soldBy) }}</td>
+									<td class="text-end">{{ line.valueINR === null ? '—' : rupees(line.valueINR) }}</td>
+									}
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					@if (t.may.receive && (shortPieces() || damagedPieces())) {
+					<div class="alert alert-warning mt-3 mb-2">
+						{{ 'tr_receive_warning' | transloco: { short: shortPieces(), damaged: damagedPieces() } }}
+					</div>
+					@if (shortPieces()) {
+					<div class="theme-form theme-form-2">
+						<label
+							class="form-label-title"
+							for="tr_short"
+						>
+							{{ 'tr_short_piece' | transloco }}
+						</label>
+						<select
+							class="form-select w-auto"
+							id="tr_short"
+							[ngModel]="short()"
+							(ngModelChange)="short.set($event)"
+						>
+							<option value="carrier_claim">{{ 'tr_short_carrier_claim' | transloco }}</option>
+							<option value="transit_loss">{{ 'tr_short_transit_loss' | transloco }}</option>
+						</select>
+						<p class="help-text mb-0">{{ 'tr_damaged_held' | transloco }}</p>
+					</div>
+					} }
+				</div>
+			</div>
+			@if (t.may.pack) {
+			<div class="card">
+				<div class="card-body theme-form theme-form-2">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'tr_before_it_leaves' | transloco }}</h5>
+						</div>
+					</div>
+					<div class="row g-3">
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="tr_seal"
+							>
+								{{ 'tr_seal' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_seal"
+								maxlength="40"
+								[ngModel]="sealOf(t)"
+								(ngModelChange)="sealEdit.set($event)"
+							/>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="tr_boxes"
+							>
+								{{ 'tr_boxes' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_boxes"
+								type="number"
+								min="0"
+								[ngModel]="boxesOf(t)"
+								(ngModelChange)="boxesEdit.set($event === null || $event === '' ? null : +$event)"
+							/>
+						</div>
+						<div class="col-md-4">
+							<span class="form-label-title d-block">{{ 'tr_photo' | transloco }}</span>
+							<button
+								type="button"
+								class="btn btn-outline btn-sm"
+								id="tr_add_photo"
+								(click)="addPhoto()"
+							>
+								<i class="ri-image-add-line"></i>
+								{{ 'tr_add_photo' | transloco }}
+							</button>
+							<small class="d-block text-muted">
+								{{ 'tr_photos_count' | transloco: { count: t.photoAssetIds.length + photos().length } }}
+							</small>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_vehicle"
+							>
+								{{ 'tr_vehicle' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_vehicle"
+								maxlength="80"
+								[ngModel]="vehicleOf(t)"
+								(ngModelChange)="vehicleEdit.set($event)"
+							/>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_eway"
+							>
+								{{ 'tr_eway_bill' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_eway"
+								inputmode="numeric"
+								maxlength="14"
+								[ngModel]="ewayOf(t)"
+								(ngModelChange)="ewayEdit.set($event)"
+							/>
+						</div>
+						<!-- E-way bill actions brief EW6B: the portal's two dates and its PDF, beside the number. -->
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_eway_made"
+							>
+								{{ 'tr_eway_made' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_eway_made"
+								type="datetime-local"
+								[ngModel]="madeOf(t)"
+								(ngModelChange)="madeEdit.set($event)"
+							/>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_eway_valid"
+							>
+								{{ 'tr_eway_valid' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_eway_valid"
+								type="datetime-local"
+								[ngModel]="validOf(t)"
+								(ngModelChange)="validEdit.set($event)"
+							/>
+						</div>
+						<div class="col-12">
+							<p class="help-text mb-0">{{ 'tr_eway_dates_help' | transloco }}</p>
+						</div>
+						<div class="col-12">
+							<span class="form-label-title d-block">{{ 'tr_eway_pdf' | transloco }}</span>
+							@if (pdfOf(t); as file) {
+							<div
+								class="d-flex align-items-center small gap-2"
+								id="tr_eway_pdf_file"
+							>
+								<i class="ri-attachment-2"></i>
+								{{ file.name ?? ('ewb_pdf_file' | transloco) }}
+								<a
+									href="javascript:void(0)"
+									id="tr_eway_pdf_remove"
+									[title]="'accounts_remove_attachment' | transloco"
+									(click)="pdfEdit.set(null)"
+								>
+									<i class="ri-close-line"></i>
+								</a>
+							</div>
+							} @else {
+							<a
+								href="javascript:void(0)"
+								class="text-decoration-underline small"
+								id="tr_eway_pdf"
+								(click)="attachPdf()"
+							>
+								<i class="ri-attachment-2"></i>
+								{{ 'accounts_add_file' | transloco }}
+							</a>
+							<small class="text-muted">· {{ 'tr_eway_pdf_for' | transloco }}</small>
+							}
+						</div>
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+		<div class="col-xxl-4">
+			@if (t.may.pack) {
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'tr_why_dispatch_off' | transloco }}</h5>
+						</div>
+					</div>
+					<ul class="list-unstyled small mb-0">
+						@for (c of checks(); track c.key) {
+						<li class="d-flex gap-2 py-1">
+							<i
+								[class]="c.ok ? 'ri-checkbox-circle-line text-success' : 'ri-close-circle-line text-danger'"
+							></i>
+							<span>{{ c.key | transloco: c.params }}</span>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+			}
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'tr_documents' | transloco }}</h5>
+						</div>
+					</div>
+					<ul class="list-unstyled small mb-0">
+						<li class="py-1">
+							<b>{{ (t.crossGstin ? 'tr_branch_invoice' : 'tr_challan') | transloco }}</b>
+							<span class="d-block">
+								{{ t.branchInvoice?.number ?? t.challanNumber ?? ('tr_made_on_dispatch' | transloco) }}
+							</span>
+							@if (t.branchInvoice; as inv) {
+							<small class="d-block text-muted">{{ inv.fromGstin }} → {{ inv.toGstin }}</small>
+							}
+						</li>
+						@if (t.branchInvoice; as inv) {
+						<li
+							class="py-1"
+							id="tr_invoice_taxes"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ 'tr_taxable_at_cost' | transloco }}</span>
+								<span>{{ rupees(inv.taxableINR) }}</span>
+							</div>
+							@for (head of taxHeads(inv); track head.key) {
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ head.key | transloco: { rate: head.rate } }}</span>
+								<span>{{ rupees(head.amount) }}</span>
+							</div>
+							}
+							<div class="d-flex justify-content-between gap-2">
+								<b>{{ 'tr_invoice_value' | transloco }}</b>
+								<b>{{ rupees(inv.totalINR) }}</b>
+							</div>
+						</li>
+						} @if (t.lostInputTax; as lost) {
+						<li
+							class="py-1"
+							id="tr_lost_rows"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<span>
+									{{ 'tr_lost_on_way' | transloco: { pieces: lostText(t) } }} · {{ 'tr_lost_' +
+									t.short | transloco }}
+								</span>
+								<span>{{ rupees(t.shortValueINR) }}</span>
+							</div>
+							<div class="d-flex justify-content-between gap-2">
+								<span>
+									{{ 'tr_lost_input_tax' | transloco: { cgst: rupees(lost.cgstINR), sgst:
+									rupees(lost.sgstINR) } }}
+								</span>
+								<span>{{ rupees(lost.cgstINR + lost.sgstINR) }}</span>
+							</div>
+						</li>
+						}
+						<li class="py-1">
+							<b>{{ 'tr_eway_bill' | transloco }}</b>
+							<span class="d-block">
+								{{ t.ewayBillNumber ?? ((t.may.ewayBill && !ewayNeededNow(t) ? 'tr_eway_not_needed' :
+								'tr_eway_from') | transloco: { from: rupees(t.ewayBillFromINR) }) }}
+							</span>
+							@if (t.ewayBillNumber && t.status !== 'packing') {
+							<app-ewb-actions
+								[transferId]="t.id"
+								[facts]="true"
+								(changed)="transfer.refetch()"
+							/>
+							}
+							<!-- E-way bill actions brief EW6C: goods on their way with no bill take a new one here. -->
+							@if (t.may.ewayBill) { @if (ewayNeededNow(t)) {
+							<div
+								class="alert alert-warning d-flex align-items-start mt-2 mb-2 gap-2 py-2"
+								id="tr_ewb_needed"
+								role="status"
+							>
+								<i class="ri-alarm-warning-line mt-1"></i>
+								<span>{{ 'tr_ewb_new_needed' | transloco }}</span>
+							</div>
+							}
+							<button
+								type="button"
+								class="btn btn-outline btn-sm mt-2"
+								id="tr_ewb_enter"
+								(click)="openEntry(t, ewbEntry)"
+							>
+								{{ 'tr_ewb_enter' | transloco }}
+							</button>
+							}
+						</li>
+						<li class="py-1">
+							<b>{{ 'tr_value_at_cost' | transloco }}</b>
+							<span class="d-block">{{ rupees(t.valueINR || t.estimatedValueINR) }}</span>
+						</li>
+						@if (t.sealNumber) {
+						<li class="py-1">
+							<b>{{ 'tr_seal' | transloco }}</b>
+							<span class="d-block">{{ t.sealNumber }}</span>
+						</li>
+						} @if (t.note) {
+						<li class="py-1">
+							<b>{{ 'tr_note_to_sender' | transloco }}</b>
+							<span class="d-block">{{ t.note }}</span>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header">
+						<div class="d-flex align-items-center">
+							<h5>{{ 'tr_what_moved' | transloco }}</h5>
+						</div>
+					</div>
+					<ul class="list-unstyled small mb-0">
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i class="ri-stack-line"></i>
+							<div>
+								<b>{{ 'tr_effect_stock_title' | transloco }}</b>
+								<span class="text-muted">· inventoryLedger</span>
+								<span class="d-block">
+									{{ 'tr_effect_stock_' + t.status | transloco: { from: t.fromName, to: t.toName } }}
+								</span>
+							</div>
+						</li>
+						<li class="d-flex gap-2 py-2">
+							<i class="ri-book-2-line"></i>
+							<div>
+								<b>{{ 'counter_effect_books_title' | transloco }}</b>
+								<span class="text-muted">· journalLines</span>
+								<span class="d-block">
+									{{ (t.crossGstin ? 'tr_effect_books_branch' : 'tr_effect_books_same') | transloco: {
+									value: rupees(t.valueINR || t.estimatedValueINR) } }}
+								</span>
+							</div>
+						</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	}
+</app-page-wrapper>
+
+<!-- E-way bill actions brief EW6C (EB-D8): a new e-way bill for goods on their way with none, as packing takes it. -->
+<ng-template #ewbEntry>
+	@if (entryFor(); as t) {
+	<div class="modal-header">
+		<h2>{{ 'tr_ewb_entry_title' | transloco: { number: t.number } }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="closeEntry()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="alert alert-info d-flex align-items-start gap-2">
+			<i class="ri-information-line mt-1"></i>
+			<span>{{ 'tr_ewb_entry_alert' | transloco }}</span>
+		</div>
+		<ol class="small mb-3">
+			<li>
+				{{ 'tr_ewb_entry_step1' | transloco: { document: t.branchInvoice?.number ?? t.challanNumber ?? t.number
+				} }}
+			</li>
+			<li>{{ 'tr_ewb_entry_step2' | transloco }}</li>
+		</ol>
+		<div class="row g-3">
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_number"
+				>
+					{{ 'tr_eway_bill' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_number"
+					inputmode="numeric"
+					maxlength="14"
+					autocomplete="off"
+					[ngModel]="entry().number"
+					(ngModelChange)="setEntry('number', $event)"
+				/>
+				<p class="help-text mb-0">{{ 'ord_ewb_help' | transloco }}</p>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_vehicle"
+				>
+					{{ 'tr_vehicle' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_vehicle"
+					maxlength="80"
+					[ngModel]="entry().vehicle"
+					(ngModelChange)="setEntry('vehicle', $event)"
+				/>
+				<p class="help-text mb-0">{{ 'tr_ewb_entry_vehicle_help' | transloco }}</p>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_made"
+				>
+					{{ 'tr_eway_made' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_made"
+					type="datetime-local"
+					[ngModel]="entry().made"
+					(ngModelChange)="setEntry('made', $event)"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_valid"
+				>
+					{{ 'tr_eway_valid' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_valid"
+					type="datetime-local"
+					[ngModel]="entry().valid"
+					(ngModelChange)="setEntry('valid', $event)"
+				/>
+			</div>
+			<div class="col-12">
+				<p class="help-text mb-0">{{ 'tr_eway_dates_help' | transloco }}</p>
+			</div>
+			<div class="col-12">
+				<span class="form-label-title d-block">{{ 'tr_eway_pdf' | transloco }}</span>
+				@if (entryPdf(); as file) {
+				<div
+					class="d-flex align-items-center small gap-2"
+					id="tr_ewb_entry_pdf_file"
+				>
+					<i class="ri-attachment-2"></i>
+					{{ file.name }}
+					<a
+						href="javascript:void(0)"
+						id="tr_ewb_entry_pdf_remove"
+						[title]="'accounts_remove_attachment' | transloco"
+						(click)="entryPdf.set(null)"
+					>
+						<i class="ri-close-line"></i>
+					</a>
+				</div>
+				} @else {
+				<a
+					href="javascript:void(0)"
+					class="text-decoration-underline small"
+					id="tr_ewb_entry_pdf"
+					(click)="attachEntryPdf()"
+				>
+					<i class="ri-attachment-2"></i>
+					{{ 'accounts_add_file' | transloco }}
+				</a>
+				<small class="text-muted">· {{ 'tr_eway_pdf_for' | transloco }}</small>
+				}
+			</div>
+		</div>
+		<p
+			class="d-flex small mt-3 mb-0 gap-2"
+			id="tr_ewb_entry_check"
+		>
+			<i
+				[class]="entryCheck().ok ? 'ri-checkbox-circle-line text-success' : 'ri-close-circle-line text-danger'"
+			></i>
+			<span>{{ entryCheck().key | transloco: entryCheck().params }}</span>
+		</p>
+		<ul class="small text-muted mt-3 mb-0">
+			<li>{{ 'tr_ewb_entry_changes' | transloco }}</li>
+		</ul>
+		@if (entryProblem(); as p) {
+		<p
+			class="small text-danger mt-3 mb-0"
+			id="tr_ewb_entry_problem"
+			role="alert"
+		>
+			{{ p.key | transloco: p.params }}
+		</p>
+		}
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="closeEntry()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="tr_ewb_entry_save"
+			[disabled]="entryBusy() || !entryCheck().ok"
+			(click)="saveEntry(t)"
+		>
+			{{ 'ewb_save' | transloco }}
+		</button>
+	</div>
+	}
+</ng-template>

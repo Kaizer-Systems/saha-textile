@@ -19,6 +19,8 @@ allowBuilds:
   '@parcel/watcher': true
   '@scarf/scarf': false
   argon2: true
+  # mapshaper's optional GeoPackage reader; the order-globe map build (scripts/geo/build-order-atlas.mjs) never reads GeoPackage.
+  better-sqlite3: false
   core-js: false
   esbuild: true
   lmdb: true

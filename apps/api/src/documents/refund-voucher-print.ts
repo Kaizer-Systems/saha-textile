@@ -1,0 +1,50 @@
+import type { RefundVoucher, RefundVoucherReason } from '@saha-textile/contracts';
+import { rupeesInWords } from '@saha-textile/core-domain';
+
+import { longDate } from '../purchasing/purchase-order-document';
+import { WALLET_AT_REQUEST_WORDS } from './credit-note-print';
+import type { DocumentData } from './document-data';
+import { money } from './record-prints';
+
+/** Why the money went back, as the voucher prints it. */
+export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
+	order_cancelled: 'Order cancelled before dispatch',
+	line_cancelled: 'One line cancelled',
+	sold_out_before_payment: 'Sold out before payment',
+	paid_after_cancel: 'Paid after the order was cancelled',
+	gift_card_refunded: 'Gift card refunded to its buyer',
+};
+
+/**
+ * How the money went back, as the voucher prints it. A rupee payment put in the shop wallet because the buyer asked
+ * prints the owner's words (7 Dec 2026); PayPal money goes to the wallet without asking.
+ */
+export function refundMethodWords(voucher: Pick<RefundVoucher, 'how' | 'buyerAsked'>): string {
+	if (voucher.how === 'wallet') return voucher.buyerAsked ? WALLET_AT_REQUEST_WORDS : 'To your shop wallet';
+	if (voucher.how === 'set_off') return 'Set off against your unpaid invoices';
+	if (voucher.how === 'gift_card') return 'To your gift card balance';
+	return voucher.how === 'gateway' ? 'Gateway refund' : 'Bank transfer';
+}
+
+/** C2 print (Rule 51): the receipt it gives back, how and to whom; an advance for goods carries no GST. */
+export function refundVoucherData(voucher: RefundVoucher, seller: { name: string; lines: string[] }): DocumentData {
+	return {
+		doc: 'refundVoucher',
+		title: 'Refund voucher',
+		number: voucher.number,
+		date: longDate(voucher.date),
+		seller,
+		values: {
+			voucherNo: voucher.number,
+			date: longDate(voucher.date),
+			receiptNo: voucher.receiptNumber ?? '—',
+			amount: money(voucher.amountINR),
+			taxReversed: 'None: an advance for goods carries no GST',
+			method: refundMethodWords(voucher),
+			reference: voucher.reference,
+			reason: REFUND_REASON_WORDS[voucher.reason],
+			amountInWords: rupeesInWords(voucher.amountINR),
+		},
+		parties: { payee: { heading: 'Paid to', lines: [voucher.payee] } },
+	};
+}

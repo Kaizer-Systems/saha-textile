@@ -1,0 +1,47 @@
+@if (rows().length) {
+<!-- Wallet brief W19: what the customer still owes after a lost PayPal dispute; shown only when something is owed. -->
+<div class="card">
+	<div class="card-body">
+		<div class="title-header">
+			<div class="d-flex align-items-center">
+				<h5>{{ 'cowe_title' | transloco }}</h5>
+			</div>
+		</div>
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'cowe_since' | transloco }}</th>
+						<th>{{ 'cowe_why' | transloco }}</th>
+						<th>{{ 'ord_col_order' | transloco }}</th>
+						<th class="text-end">{{ 'cowe_owed' | transloco }}</th>
+						<th class="text-end">{{ 'cowe_paid_back' | transloco }}</th>
+						<th class="text-end">{{ 'cowe_left' | transloco }}</th>
+						<th>{{ 'cowe_status' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of rows(); track row.disputeId) {
+					<tr>
+						<td>{{ day(row.since) }}</td>
+						<td class="text-start">{{ 'cowe_why_lost' | transloco: { caseId: row.caseId } }}</td>
+						<td>{{ row.orderNumber }}</td>
+						<td class="text-end">{{ inr(row.owedINR) }}</td>
+						<td class="text-end">{{ inr(row.paidBackINR) }}</td>
+						<td class="text-end">
+							<b>{{ inr(row.leftINR) }}</b>
+						</td>
+						<td>
+							<div [class]="row.status === 'writeOffAsked' ? 'status-pending' : 'status-danger'">
+								<span>{{ 'cowe_status_' + row.status | transloco }}</span>
+							</div>
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<p class="small text-muted mt-2 mb-0">{{ 'cowe_help' | transloco }}</p>
+	</div>
+</div>
+}

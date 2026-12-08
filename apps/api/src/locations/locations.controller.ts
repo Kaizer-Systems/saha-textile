@@ -1,0 +1,161 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+	AdminUserLocationsWrite,
+	LocationActiveWrite,
+	LocationChipWrite,
+	LocationStockHereQuery,
+	LocationWrite,
+	LocationPage,
+	LocationStockHere,
+	Location,
+	AdminUserLocations,
+	LocationChip,
+} from '@saha-textile/contracts';
+
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
+import { API_TAGS } from '../openapi-tags';
+import { LocationsService } from './locations.service';
+
+const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
+
+/** Settings › Locations and who works where (accounts brief K1–K3, L1). */
+@ApiTags(API_TAGS.stock)
+@Audience('admin')
+@Controller('admin/locations')
+export class LocationsController {
+	constructor(private readonly locations: LocationsService) {}
+
+	@Get()
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'listLocations',
+		summary: 'Locations with their kinds, GSTIN and people (staff see only theirs)',
+	})
+	list(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.locations.list(principal);
+	}
+
+	@Get(':id/page')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(LocationPage)
+	@ApiOperation({
+		operationId: 'locationPage',
+		summary: "A location's page: its figures, people, open orders and transfers (K3)",
+	})
+	page(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.locations.page(id, principal);
+	}
+
+	@Get(':id/stock')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(LocationStockHere)
+	@ApiOperation({ operationId: 'locationStockHere', summary: 'The items held at a location, with their cost (K3)' })
+	stock(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(LocationStockHereQuery)) query: LocationStockHereQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.stockHere(id, query, principal);
+	}
+
+	@Post()
+	@RequirePermissions('location.edit')
+	@Returns(Location, 201)
+	@ApiOperation({ operationId: 'createLocation', summary: 'Add a warehouse, store or office' })
+	create(
+		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.create(body, by(principal));
+	}
+
+	@Put(':id')
+	@RequirePermissions('location.edit')
+	@Returns(Location)
+	@ApiOperation({ operationId: 'saveLocation', summary: 'Save a location over the copy read' })
+	save(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.update(id, body, by(principal));
+	}
+
+	@Post(':id/active')
+	@HttpCode(200)
+	@RequirePermissions('location.edit')
+	@Returns(Location)
+	@ApiOperation({
+		operationId: 'setLocationActive',
+		summary: 'Switch a location off or on (never deleted once used)',
+	})
+	setActive(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(LocationActiveWrite)) body: LocationActiveWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.setActive(id, body.active, by(principal));
+	}
+
+	@Get('users/:userId')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(AdminUserLocations)
+	@ApiOperation({ operationId: 'userLocations', summary: 'Where an admin user works (L1)' })
+	adminUserLocations(@Param('userId') userId: string) {
+		return this.locations.adminUserLocations(userId);
+	}
+
+	@Put('users/:userId')
+	@RequirePermissions('location.edit')
+	@Returns(AdminUserLocations)
+	@ApiOperation({
+		operationId: 'saveUserLocations',
+		summary: 'Set where an admin user works, their home, may switch, may see all',
+	})
+	saveAdminUserLocations(
+		@Param('userId') userId: string,
+		@Body(new ZodValidationPipe(AdminUserLocationsWrite)) body: AdminUserLocationsWrite,
+	) {
+		return this.locations.saveAdminUserLocations(userId, body);
+	}
+}
+
+/** The header's location chip for the signed-in user (L2, L3): open to every admin user. */
+@ApiTags(API_TAGS.stock)
+@Audience('admin')
+@Controller('admin/me/location')
+export class MyLocationController {
+	constructor(private readonly locations: LocationsService) {}
+
+	@Get()
+	@Header('Cache-Control', 'no-store')
+	@Returns(LocationChip)
+	@ApiOperation({
+		operationId: 'myLocation',
+		summary: 'The location chip: current location, choices, may switch, may see all',
+	})
+	chip(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.locations.chip(principal);
+	}
+
+	@Put()
+	@Returns(LocationChip)
+	@ApiOperation({
+		operationId: 'switchMyLocation',
+		summary: 'Move the chip to one location, or all (null) when allowed',
+	})
+	switch(
+		@Body(new ZodValidationPipe(LocationChipWrite)) body: LocationChipWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.setChip(principal, body.locationId);
+	}
+}

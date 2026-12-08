@@ -1,0 +1,151 @@
+---
+title: Expense bills
+description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-05'
+search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
+source_of_truth:
+    - packages/contracts/src/expense-bills.ts
+    - packages/core-domain/src/ledger/expense-bills.ts
+    - packages/core-domain/src/gst/gst-schemes.ts
+    - apps/api/src/expense-bills/expense-bills.ts
+    - apps/api/src/expense-bills/supplier-prepayments.ts
+    - apps/admin/src/app/features/purchasing/expense-bill
+---
+
+# Expense bills
+
+Purchases › Expense bills (`/expense-bills`) books a registered supplier's bill for something that isn't stock: shop
+rent from a registered landlord, software, the CA's fees, courier charges. Purchase entries take only stock items, and a
+journal typed by hand can't touch the input GST ledgers, so these bills are a document of their own.
+
+## The bill
+
+| Field                | What it holds                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supplier             | Any supplier. One without a GSTIN can't charge GST: a line with a rate is refused (`use_self_invoice`) and the form sends you to a self-invoice when the tax is yours to pay under reverse charge. |
+| Bill number and date | The supplier's own; the date can't be after today.                                                                                                                                                 |
+| Billed to            | A location, and through it the GSTIN whose credit this is (`GET /admin/expense-bills/form` lists active locations with their GSTIN and whether it is on composition).                              |
+| Lines (1 to 50)      | Expense ledger (an active expense ledger open to postings), what, SAC (4, 6 or 8 digits or empty), taxable value, GST rate, and credit: Claim or Blocked under s.17(5) with its clause.            |
+
+The tax is worked out as typed and again by the API: CGST and SGST when the supplier's GSTIN is in the billed
+location's State, IGST otherwise. Blocked tax joins its line's expense. Claiming credit needs a location billing under
+a GSTIN (`expense_bill_no_gstin`) that isn't on composition (`expense_bill_composition_no_credit`); on composition the
+form marks every line Blocked. The bill keeps the supplier's name and GSTIN as they were.
+
+## Draft, post, cancel
+
+- **Save draft** (`POST /admin/expense-bills`, `PUT /admin/expense-bills/:id` with the version read; `accounts.edit`).
+  Only a draft can change (`expense_bill_not_draft`); two people saving the same draft get `expense_bill_changed`.
+- **Post** (`POST /admin/expense-bills/:id/post`, `accounts.post`) gives it the next number of the EB series
+  (`EB/26-27/000001`, Settings › Document numbers) and posts one voucher on the bill's day: each expense debited (with
+  its blocked tax), claimable input CGST and SGST or IGST debited at the billed location, the supplier (Sundry
+  creditors) credited the total. A locked month refuses it as every posting does.
+- **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft simply; a posted bill by
+  posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry is. The number is kept and
+  never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its payment vouchers first.
+
+The list's filters (supplier, status, from and to), a draft's edit with its version, and the reason for a cancel (3 to 300
+characters) are the shared contracts `ExpenseBillListQuery`, `ExpenseBillEditRequest` and `ExpenseBillCancelRequest`.
+
+## A bill from a supplier outside India
+
+A supplier whose Where they are is outside India (Purchases › Suppliers) has no GSTIN or State; it is saved with GST's
+code for places outside India (`96`) and the currency it bills in. Its bills are an import of services, so the GST is
+ours to pay under reverse charge, always IGST:
+
+- **Currency and rate.** The bill is in the supplier's currency (`currency`) at a rate in rupees per unit (`rateINR`),
+  the bill date's rate from Settings › Currencies filled in (`GET /admin/expense-bills/form` gives `currencies`) and
+  changeable to the rate charged. Each line's `foreignAmount` becomes its taxable value in rupees on the server, to
+  the paisa; `foreignTotal` keeps the bill as billed. A supplier in India bills in rupees only
+  (`expense_bill_rupees_in_india`), and any other currency needs a rate (`expense_bill_rate_needed`).
+- **Reverse charge.** The bill is marked `reverseCharge` and inter-State. The supplier is owed the taxable value only;
+  posting debits each expense, input tax under reverse charge (claimable lines) and credits tax payable under reverse
+  charge (all of it, blocked tax joining the expense's cost) and the supplier.
+- **The self-invoice.** Posting also issues the self-invoice for the reverse charge (SI number, the bill's day), an
+  import of services on the bill's own voucher (`importOfServices`, `expenseBillId`). GSTR-3B counts it in 3.1(d) and
+  claims it in 4(A)(2). It is paid and cancelled through its bill (`self_invoice_from_bill`), and the supplier's
+  statement shows the bill, not the self-invoice. Cancelling the bill cancels its self-invoice.
+- **Paying it.** By a company credit card (Accounts › Banks, kind Credit card) or a bank transfer abroad: the payment
+  names how much of the bill it pays in its currency (`foreignAmount`) and the rupees charged (`amountINR`). The
+  supplier is settled at the bill's rate, the card or bank credited what it charged, and the difference posted to
+  Exchange gain or loss; the voucher keeps the currency, amount and rate charged (`foreign`), the gain or loss
+  (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
+
+## Paying
+
+Record payment on a posted bill (`POST /admin/expense-bills/:id/pay`, `purchase.payment`) pays it in part or in full
+with the same fields as a self-invoice's payment and issues a payment voucher (PV) with it, all or nothing: Sundry
+creditors debited, the bank (or cash) credited at the bill's location. The bill keeps `paidINR` and its vouchers
+(`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
+posting and the bill is owed that much again. Those vouchers sit under the "Supplier bills" chip.
+
+## Paying before the bill
+
+A supplier's form says how a recharge paid before their bills is billed (`rechargeStyle`):
+
+| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a payment voucher: Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance**: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
+| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                        |
+
+`GET /admin/suppliers/:id/prepayments` gives the advance held (advance vouchers less set-offs, never below nothing),
+the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expenses less its uses) and each use.
+`POST /admin/suppliers/:id/advances`, `POST /admin/expense-bills/:id/set-off` and
+`POST /admin/suppliers/:id/prepaid-use` post them (`accounts.edit`), each refused in a locked month and written to the
+edit log. An advance's payment voucher can be cancelled only while nothing of it was set against a bill
+(`payment_voucher_advance_used`). Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
+version 10 (Loans and advances), and are made at first use on books set up before it.
+
+## Their credit and debit notes
+
+**Record their credit note** on a posted bill (`POST /admin/expense-bills/:id/credit-notes`)
+takes their note's number and date and how much of each line it takes off, never more than is left of a line. Its
+voucher is the bill's own posting for those lines the other way round: the expense (and any blocked tax in it) and the
+input tax go down at the billed location, and Sundry creditors is debited. The bill keeps the note in `creditNotes`,
+and `creditedINR` lowers what is owed everywhere (the supplier page, unpaid bills, Pay). On a paid bill the supplier
+then owes us. A bill with a credit note can't be cancelled. A credit note on a recharge line, or cancelling a recharge bill, is refused when it would take back more of Prepaid expenses than the supplier's uses leave (`expense_bill_prepaid_used`); what is still prepaid counts their credit notes. GSTR-3B takes the credit back through 2B's credit note row.
+
+**Record their debit note** opens a new expense bill linked to the first (`againstBillId`, a posted bill of the same
+supplier): their extra charge is a further bill with its own number and date. Stock bills keep their own purchase
+returns and debit notes.
+
+## Equipment on a bill
+
+A line can be a **fixed asset** instead of an expense: its kind (Accounts › Fixed assets' categories), the day it
+was put to use and where it is used. The line is booked to its kind's ledger under Fixed assets (made the first time
+it is needed). Posting the bill adds each such line to the register at its cost (the taxable value, with the tax when
+its credit is blocked) with its kind's Schedule II life, tax rate and a 5% residual, its purchase already in the books
+through the bill; the bill keeps the tags (`assets`). A bill with assets can't be cancelled.
+
+## The bill's files
+
+A saved bill keeps the supplier's files beside it: their bill, a scan, the remittance papers. **Add a file** picks
+from the media library or this computer, up to 20, and × takes one off (`GET` and `POST /admin/expense-bills/:id/attachments`
+with the whole new list and the bill's version); each opens in a new tab and is never printed. A self-invoice keeps its
+files the same way (`/admin/accounts/self-invoices/:id/attachments`). Paying a bill from abroad can keep the CA's
+Form 15CB certificate as a file with the payment's remittance record (`form15cbMediaId`).
+
+A posted bill from a supplier marked **Delivers our parcels** shows **Parcels on this bill**, where the bill is linked to our parcels ([Delivery partners' bills](./delivery-bills.md)).
+
+## Where they count
+
+- **Supplier page.** What the supplier is owed and the suppliers list include posted bills less what was paid; the
+  statement shows the bill (`expense_bill`), a cancelled bill (`expense_bill_cancelled`), and its payment vouchers
+  (`expense_bill_payment`, `expense_bill_payment_cancelled`).
+- **Unpaid bills** (Stock › Reports) lists them beside purchase entries, each row saying which (`kind`).
+- **Rule 37.** GSTR-3B takes back the claimable credit on the part unpaid on day 180, in the month after, and returns
+  it when paid, as for a purchase bill. Bills count at the GSTIN they are billed to.
+- **GSTR-2B.** Posted bills billed to the GSTIN's locations are matched with 2B on their claimable tax only, so
+  accepting one never claims blocked tax; a fully blocked bill still matches and claims nothing.
+- **GSTR-6.** An input service distributor's bills are expense bills billed to the ISD's location. Each invoice in
+  GSTR-6A must be one of them (same supplier GSTIN and bill number, tax within ₹1 a head), or the return lists
+  `isd_bill_not_in_books` or `isd_bill_tax_differs` and can't be approved; so the credit it distributes is credit the
+  books hold.
+
+## Limitations
+
+- TDS under section 195 isn't deducted on a bill from abroad (`expense_bill_tds_abroad_waits`).
+- TDS on an advance paid to a supplier (section 194C) isn't deducted.
+- A credit note on a bill from abroad is refused (`expense_bill_note_reverse_charge`), because its self-invoice would change too.

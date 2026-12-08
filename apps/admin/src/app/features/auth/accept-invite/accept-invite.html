@@ -39,6 +39,7 @@
 										type="text"
 										class="form-control"
 										id="displayName"
+										appTitleCase
 										formControlName="displayName"
 										autocomplete="name"
 										placeholder="{{ 'your_name_optional' | transloco }}"
@@ -84,6 +85,7 @@
 									@if (!form.controls['confirmPassword'].errors?.['required']) {
 									<div>
 										<div
+											[title]="'show_password' | transloco"
 											class="show-hide"
 											(click)="showPassword()"
 										>

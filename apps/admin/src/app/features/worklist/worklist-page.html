@@ -1,0 +1,150 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'wl_title'"
+>
+	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+		<small class="text-muted">{{ 'wl_sub' | transloco: { n: countIn('') } }}</small>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<!-- Brief 26 N1: what waits on me, or what I asked for. -->
+			<button
+				type="button"
+				class="btn btn-sm"
+				id="wl_scope_waiting"
+				[class.btn-theme]="scope() === 'waiting'"
+				[class.btn-outline]="scope() !== 'waiting'"
+				(click)="scope.set('waiting')"
+			>
+				{{ 'wl_waiting_on_me' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-sm"
+				id="wl_scope_asked"
+				[class.btn-theme]="scope() === 'asked'"
+				[class.btn-outline]="scope() !== 'asked'"
+				(click)="scope.set('asked')"
+			>
+				{{ 'wl_asked_by_me' | transloco }}
+			</button>
+			<app-export-menu
+				id="wl_export"
+				[source]="exportSource"
+			/>
+		</div>
+	</div>
+	<!-- N1: a tab per area, each with its count; 0 stays visible so it reads as clear. -->
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="wl_area_all"
+			[class.btn-theme]="!area()"
+			[class.btn-outline]="area()"
+			(click)="area.set('')"
+		>
+			{{ 'wl_all' | transloco }}
+			<b>{{ countIn('') }}</b>
+		</button>
+		@for (a of areas; track a) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[id]="'wl_area_' + a"
+			[class.btn-theme]="area() === a"
+			[class.btn-outline]="area() !== a"
+			(click)="area.set(a)"
+		>
+			{{ 'wl_area_' + a | transloco }}
+			<b>{{ countIn(a) }}</b>
+		</button>
+		}
+	</div>
+	<!-- Payfix (REQUEST-24): columns sized to what they hold; the row's actions as three icons in one row. -->
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table-fit table"
+			id="wl_table"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'wl_col_needs' | transloco }}</th>
+					<th>{{ 'wl_col_from' | transloco }}</th>
+					<th>{{ 'wl_col_what' | transloco }}</th>
+					<th>{{ 'wl_col_asked_by' | transloco }}</th>
+					<th>{{ 'wl_col_since' | transloco }}</th>
+					<th>{{ 'actions' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of rows(); track r.id) {
+				<tr>
+					<td>
+						<span
+							[class]="'badge rounded-pill px-2 py-1 ' + (r.needs === 'fix' ? 'bg-danger' : r.needs === 'check' ? 'bg-warning text-dark' : r.needs === 'waiting' ? 'bg-light text-dark border' : 'badge-theme')"
+						>
+							{{ 'wl_needs_' + r.needs | transloco }}
+						</span>
+					</td>
+					<td class="text-nowrap">{{ 'wl_area_' + r.area | transloco }}</td>
+					<td class="text-wrap">{{ what(r) }}</td>
+					<td class="text-nowrap">{{ askedBy(r) }}</td>
+					<td class="text-nowrap">{{ when(r.since) }}</td>
+					<td>
+						<ul>
+							@if (r.answerable) {
+							<li>
+								<button
+									type="button"
+									class="btn btn-sm border-0 p-0"
+									[id]="'wl_yes_' + r.id"
+									[title]="'wl_approve' | transloco"
+									[attr.aria-label]="'wl_approve' | transloco"
+									[disabled]="busy() === r.id"
+									(click)="approve(r)"
+								>
+									<i class="ri-check-line text-success"></i>
+								</button>
+							</li>
+							<li>
+								<button
+									type="button"
+									class="btn btn-sm border-0 p-0"
+									[id]="'wl_no_' + r.id"
+									[title]="'wl_reject' | transloco"
+									[attr.aria-label]="'wl_reject' | transloco"
+									[disabled]="busy() === r.id"
+									(click)="reject(r)"
+								>
+									<i class="ri-close-line text-danger"></i>
+								</button>
+							</li>
+							}
+							<li>
+								<a
+									[id]="'wl_open_' + r.id"
+									[title]="'wl_open' | transloco"
+									[attr.aria-label]="'wl_open' | transloco"
+									[routerLink]="r.open.path"
+									[queryParams]="r.open.query"
+								>
+									<i class="ri-eye-line"></i>
+								</a>
+							</li>
+						</ul>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted"
+					>
+						{{ 'wl_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="text-muted d-block mt-2">{{ 'wl_note' | transloco }}</small>
+</app-page-wrapper>

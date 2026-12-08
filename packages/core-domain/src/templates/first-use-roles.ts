@@ -1,0 +1,41 @@
+/**
+ * The roles payroll gives the expense ledgers it makes (owner, 29 Nov 2026: the company profit and loss lists every
+ * expense ledger). Payroll finds its ledger by the role first, so a renamed ledger is still the same one.
+ */
+export const PAYROLL_EXPENSE_ROLES = {
+	salaries: 'payroll_salaries',
+	employerPf: 'employer_pf',
+	employerEsi: 'employer_esi',
+	employerLwf: 'employer_lwf',
+	gratuity: 'gratuity_expense',
+	bonus: 'bonus_expense',
+	reimbursements: 'staff_reimbursements',
+} as const;
+
+/**
+ * Roles a ledger may not play yet in a company's books: payroll's expense heads, composition tax and bad debts are made
+ * the first time something posts there, and the petty expense heads, theft and counterfeit losses and transit loss came
+ * with later versions of the shared chart. A report may name them before any ledger plays them; until one does, the
+ * source adds up nothing, which is exact, so it is not a missing source.
+ */
+export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
+	...Object.values(PAYROLL_EXPENSE_ROLES),
+	'composition_tax',
+	'bad_debts',
+	// Made at the first wallet refund or dispute (orders, 29–30 Nov 2026).
+	'customer_wallet',
+	'gateway_dispute_held',
+	'chargeback_receivable',
+	// The PayPal mark-up refunded into the wallet on our fault (CA A2.10), made at the first such refund.
+	'paypal_markup_refunded',
+	'petty_expenses',
+	'loss_by_theft',
+	'counterfeit_loss',
+	'transit_loss',
+	// Revision 8 (E1): each payment gateway's own clearing, made when its bank is first chosen.
+	'gateway_clearing_ccavenue',
+	'gateway_clearing_razorpay',
+	'gateway_clearing_paypal',
+	// Revision 9 (F7): every payment method's clearing, made the first time a payment waits in it.
+	'payment_method_clearing',
+]);

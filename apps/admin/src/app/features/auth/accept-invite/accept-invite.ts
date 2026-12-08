@@ -3,12 +3,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { firstValueFrom } from 'rxjs';
 
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Alert } from '@shared/ui/alert/alert';
 import { Button } from '@shared/ui/button/button';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
@@ -36,7 +37,7 @@ const PIN_LENGTH = 6;
 	selector: 'app-accept-invite',
 	templateUrl: './accept-invite.html',
 	styleUrls: ['./accept-invite.scss'],
-	imports: [Alert, ReactiveFormsModule, NgClass, Button, PinPad, TranslocoModule],
+	imports: [Alert, ReactiveFormsModule, NgClass, Button, PinPad, TranslocoModule, TitleCaseDirective],
 })
 export class AcceptInvite {
 	private gateway = inject(AdminAuthGateway);

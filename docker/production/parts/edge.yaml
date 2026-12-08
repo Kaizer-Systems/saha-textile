@@ -1,0 +1,40 @@
+#: Layout part "edge" (README.md in this folder): Nginx in front of the public parts; added to every server that runs the shop, the admin or the API.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  edge:
+    <<: *hardened
+    image: nginx:1.30.7-alpine
+    environment:
+      EDGE_PORT: ${EDGE_PORT}
+      # cloudflare (origin certificate and origin pulls) or public (a public certificate; M10).
+      EDGE_TLS: ${EDGE_TLS:-cloudflare}
+      STOREFRONT_HOST: ${STOREFRONT_HOST}
+      ADMIN_HOST: ${ADMIN_HOST}
+      API_HOST: ${API_HOST}
+      CDN_HOST: ${CDN_HOST}
+      SPACES_HOST: ${SPACES_HOST}
+      CCAVENUE_HOST: ${CCAVENUE_HOST}
+      PAYMENT_RETURN_PATH: ${PAYMENT_RETURN_PATH:-/payments/ccavenue/return}
+      PRIVATE_SUBNET: ${PRIVATE_SUBNET:-172.30.0.0/24}
+      PRIVATE_GATEWAY: ${PRIVATE_GATEWAY:-172.30.0.1}
+    ports:
+      - '${EDGE_BIND:-0.0.0.0}:${EDGE_PORT}:${EDGE_PORT}'
+    volumes:
+      # Folders, not single files: a deploy replaces the files and reloads Nginx without a restart,
+      # and a single-file mount would keep showing the old file.
+      - ${SAHA_TEXTILE_ROOT}/edge/templates:/etc/nginx/templates:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/snippets:/etc/nginx/snippets:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/public:/etc/nginx/public:ro
+      - ${SAHA_TEXTILE_ROOT}/edge/fallback:/etc/nginx/fallback:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/origin.pem:/etc/nginx/certs/origin.pem:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/origin.key:/etc/nginx/certs/origin.key:ro
+      - ${SAHA_TEXTILE_ROOT}/certs/cloudflare-client-ca.pem:/etc/nginx/certs/cloudflare-client-ca.pem:ro
+    mem_limit: 128m
+    depends_on: [storefront, admin]
+    networks:
+      private:
+        # Containers reach the public hostnames through the edge, on the private listener rule.
+        aliases:
+          - ${STOREFRONT_HOST}
+          - ${ADMIN_HOST}
+          - ${API_HOST}

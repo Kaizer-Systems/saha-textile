@@ -3,15 +3,21 @@ title: Payments
 slug: /payments
 wide: true
 description: Gateway roles for INR and international checkout, and where each provider reference lives.
-status: planned
+status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 search_keywords: payments CCAvenue Razorpay PayPal HDFC VAS clearing
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/core-domain/src/payments/decide-payment-result.ts
+    - packages/adapters-payments/src
+    - apps/api/src/shop-checkout
+    - apps/api/src/admin-orders/payment-requests.service.ts
+    - packages/core-domain/src/ledger/gateway-clearing.ts
+    - apps/api/src/fx/payment-routing.service.ts
+    - apps/api/src/disputes
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
+    - docs/business-flows/wallet-and-disputes.md
 ---
 
 import { PaymentClearing } from '@site/src/components/PaymentClearing';
@@ -20,7 +26,9 @@ import { PaymentClearing } from '@site/src/components/PaymentClearing';
 
 This section holds provider reference material for payment gateways. The business rules for orders, attempts and callbacks are on [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle).
 
-Currency selects a gateway role. INR uses the Indian online gateway role, and any other enabled currency uses PayPal. `PaymentGatewayPort` defines `createPayment` and `verifyCallback`. No payment adapter is in this repository.
+Currency selects a gateway role. INR uses the Indian online gateway role, and any other enabled currency uses PayPal. **Settings › Payment methods** (`GET` and `POST /admin/payments/routing`) chooses the active INR gateway and switches PayPal on. `PaymentGatewayPort` defines `createPayment`, `verifyCallback`, `fetchPaymentStatus`, `refundPayment` and `fetchRefunds`. `decidePaymentResult` is the one rule for what a gateway's answers do to a stored attempt. The CCAvenue and PayPal adapters are in `packages/adapters-payments`. The shop checkout's Pay, its return page and the gateways' callbacks, the admin's payment requests and **Check payment status** use them; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
+
+Each gateway takes new payments only when its keys are set on the server and a bank is chosen under **Pays into**. Each gateway's money waits in its own clearing ledger (CCAvenue clearing, PayPal clearing), and each payment records what it should bring into a payout. PayPal refunds go to the customer's wallet, and PayPal disputes are recorded on the order; both are on [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 
 <PaymentClearing />
 
@@ -29,9 +37,9 @@ Currency selects a gateway role. INR uses the Indian online gateway role, and an
 Every gateway page has two sections: **1. Company-provided documentation**, a faithful reference from the vendor's own kit, and **2. Endpoints we use**, the calls this project makes, with samples and where each one is used.
 
 1. [CCAvenue](/payments/ccavenue): the INR gateway role, provided through HDFC Bank.
-2. [Razorpay](/payments/razorpay): a possible later INR gateway.
+2. [Razorpay](/payments/razorpay): the second INR gateway id; no adapter exists.
 3. [PayPal](/payments/paypal): the non-INR role.
 
 ## Open questions
 
-The open questions for HDFC are listed on [CCAvenue](/payments/ccavenue#open-questions-for-hdfc). The choice and timing of the INR gateway is tracked in [Pending decisions](/engineering-live-context/pending-decisions).
+The open questions for HDFC are listed on [CCAvenue](/payments/ccavenue#open-questions-for-hdfc).

@@ -1,0 +1,219 @@
+<!-- Split-charge brief MS1: shipping charged on our invoices against what delivery partners billed. Reads only. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'ms_title'"
+>
+	<div
+		button
+		class="d-flex align-items-center flex-wrap gap-2"
+	>
+		<app-period-picker
+			[choices]="months"
+			[start]="'this_month'"
+			[labelPrefix]="'period_'"
+			[hint]="hint"
+			(picked)="setMonth($event)"
+		/>
+	</div>
+	<section class="dashboard-tiles">
+		<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+			<div>
+				<h5 class="mb-1">{{ monthLabel() }}</h5>
+				<small class="text-muted">{{ 'ms_lead' | transloco }}</small>
+			</div>
+			<app-export-menu
+				id="ms_export"
+				[source]="exportSource"
+			/>
+		</div>
+		@if (tiles(); as t) {
+		<div class="row g-3 mb-3">
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'ms_tile_charged' | transloco }}</h6>
+						<h3 id="ms_charged">{{ t.charged }}</h3>
+						<p class="small text-muted mb-0">{{ t.chargedLine }}</p>
+					</div>
+					<div class="icon-box"><i class="ri-truck-line"></i></div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'ms_tile_paid' | transloco }}</h6>
+						<h3 id="ms_paid">{{ t.paid }}</h3>
+						<p class="small text-muted mb-0">{{ t.paidLine }}</p>
+					</div>
+					<div class="icon-box"><i class="ri-bill-line"></i></div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'ms_tile_net' | transloco }}</h6>
+						<h3 id="ms_net">{{ t.net }}</h3>
+						<p class="small text-muted mb-0">{{ t.netLine }}</p>
+					</div>
+					<div class="icon-box"><i class="ri-scales-3-line"></i></div>
+				</div>
+			</div>
+			<div class="col-xl-3 col-sm-6">
+				<div class="card-tiles h-100">
+					<div>
+						<h6>{{ 'ms_tile_gst' | transloco }}</h6>
+						<h3 id="ms_gst">{{ t.gst }}</h3>
+						<p class="small text-muted mb-0">{{ t.gstLine }}</p>
+					</div>
+					<div class="icon-box"><i class="ri-percent-line"></i></div>
+				</div>
+			</div>
+		</div>
+		}
+	</section>
+	@if (query.data(); as v) {
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<div class="d-flex align-items-center">
+					<h5>{{ 'ms_by_partner' | transloco }}</h5>
+				</div>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'ms_col_partner' | transloco }}</th>
+							<th>{{ 'ms_col_bills' | transloco }}</th>
+							<th>{{ 'ms_col_parcels_on_bills' | transloco }}</th>
+							<th class="text-end">{{ 'ms_col_paid' | transloco }}</th>
+							<th class="text-end">{{ 'ms_col_input_gst' | transloco }}</th>
+							<th>{{ 'ms_col_how' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (bill of v.bills; track bill.expenseBillId) {
+						<tr>
+							<td>{{ bill.supplierName }}</td>
+							<td>
+								<a [routerLink]="['/expense-bills', bill.expenseBillId]">{{ bill.billNumber }}</a>
+							</td>
+							<td>{{ parcelsOn(bill) }}</td>
+							<td class="text-end text-nowrap">{{ money(bill.taxableINR) }}</td>
+							<td class="text-end text-nowrap">{{ money(bill.gstINR) }}</td>
+							<td>{{ howMatched(bill) }}</td>
+						</tr>
+						} @empty {
+						<tr>
+							<td
+								colspan="6"
+								class="text-muted"
+							>
+								{{ 'ms_no_bills' | transloco: { month: monthLabel() } }}
+							</td>
+						</tr>
+						} @if (v.otherINR) {
+						<tr id="ms_other_routes">
+							<td>{{ 'ms_other_routes' | transloco }}</td>
+							<td>—</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ signed(v.otherINR) }}</td>
+							<td class="text-end">—</td>
+							<td>{{ 'ms_how_books' | transloco }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (v.byReason.length) {
+			<ul class="list-unstyled small mt-3 mb-0">
+				@for (r of v.byReason; track r.reason) {
+				<li class="d-flex justify-content-between border-bottom py-1">
+					<span class="text-muted">{{ 'bp_reason_' + r.reason | transloco }}</span>
+					<span>
+						{{ counted('ms_reason_rows', r.rows) | transloco: { count: r.rows, amount: money(r.amountINR) }
+						}}
+					</span>
+				</li>
+				}
+			</ul>
+			}
+		</div>
+	</div>
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<div class="d-flex align-items-center">
+					<h5>{{ 'ms_by_parcel' | transloco }}</h5>
+				</div>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'ms_col_parcel' | transloco }}</th>
+							<th>{{ 'ms_col_sent' | transloco }}</th>
+							<th>{{ 'ms_col_partner' | transloco }}</th>
+							<th class="text-end">{{ 'ms_col_charged' | transloco }}</th>
+							<th class="text-end">{{ 'ms_col_on_bill' | transloco }}</th>
+							<th class="text-end">{{ 'ms_col_difference' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (parcel of v.parcels; track $index) {
+						<tr>
+							<td>
+								<a [routerLink]="['/order/details', parcel.orderId]">{{ parcel.parcelNumber }}</a>
+							</td>
+							<td class="text-nowrap">
+								{{ parcel.sentOn ? day(parcel.sentOn) : ('ms_not_sent' | transloco) }}
+							</td>
+							<td>{{ parcel.partner ?? '—' }}</td>
+							<td class="text-end text-nowrap">{{ charged(parcel) }}</td>
+							<td class="text-end text-nowrap">{{ onBill(parcel) }}</td>
+							<td class="text-end text-nowrap">{{ difference(parcel) }}</td>
+						</tr>
+						} @empty {
+						<tr>
+							<td
+								colspan="6"
+								class="text-muted"
+							>
+								{{ 'ms_no_parcels' | transloco: { month: monthLabel() } }}
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (v.unbilled) {
+			<div class="alert alert-warning mt-3 mb-0 py-2">
+				<b>
+					{{ (v.unbilled === 1 ? 'ms_unbilled_one' : 'ms_unbilled') | transloco: { count: v.unbilled, month:
+					monthLabel() } }}
+				</b>
+				{{ 'ms_unbilled_wait' | transloco }}
+				<button
+					type="button"
+					class="btn btn-link btn-sm p-0 align-baseline"
+					id="ms_unbilled_toggle"
+					(click)="showUnbilled.set(!showUnbilled())"
+				>
+					{{ (showUnbilled() ? 'ms_unbilled_hide' : 'ms_unbilled_show') | transloco }}
+				</button>
+				@if (showUnbilled()) {
+				<ul class="mt-2 mb-0">
+					@for (parcel of unbilled(); track $index) {
+					<li>
+						<a [routerLink]="['/order/details', parcel.orderId]">{{ parcel.parcelNumber }}</a>
+						· {{ parcel.partner ?? '—' }}
+					</li>
+					}
+				</ul>
+				}
+			</div>
+			}
+		</div>
+	</div>
+	}
+</app-page-wrapper>

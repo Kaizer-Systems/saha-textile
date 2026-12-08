@@ -1,0 +1,968 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="id() ? 'eb_title' : 'eb_new'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">
+				<!-- The page title already says "New expense bill"; until it has a number, the line shows only its status. -->
+				{{ bill.data()?.number ?? '' }}
+				<div
+					class="d-inline-block"
+					[class.ms-2]="!!bill.data()?.number"
+					[class.status-pending]="status() === 'draft'"
+					[class.status-success]="status() === 'posted'"
+					[class.status-danger]="status() === 'cancelled'"
+				>
+					<span>{{ 'eb_status_' + status() | transloco }}</span>
+				</div>
+			</h5>
+			<small class="text-muted">{{ 'eb_form_line' | transloco }}</small>
+		</div>
+		<div class="d-flex flex-wrap gap-2">
+			@if (!readOnly()) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="eb_save"
+				[disabled]="!ready()"
+				(click)="save()"
+			>
+				{{ 'eb_save_draft' | transloco }}
+			</button>
+			@if (canPost()) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="eb_post"
+				[disabled]="!ready()"
+				(click)="post()"
+			>
+				<i class="ri-check-line"></i>
+				{{ 'eb_post' | transloco }}
+			</button>
+			} } @if (canPay()) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="eb_pay_open"
+				[disabled]="busy()"
+				(click)="openPay(payModal)"
+			>
+				<i class="ri-money-rupee-circle-line"></i>
+				{{ 'eb_record_payment' | transloco }}
+			</button>
+			} @if (bill.data(); as v) { @if (v.status === 'posted' && canPost()) {
+			<!-- Revision 10, H4: the supplier's credit note on this bill, or their debit note as a further bill. -->
+			@if (!v.reverseCharge) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="eb_credit_note_open"
+				[disabled]="busy()"
+				(click)="openCreditNote(creditModal)"
+			>
+				{{ 'eb_record_credit_note' | transloco }}
+			</button>
+			}
+			<a
+				class="btn btn-outline"
+				id="eb_debit_note"
+				routerLink="/expense-bills/new"
+				[queryParams]="{ against: v.id }"
+			>
+				{{ 'eb_record_debit_note' | transloco }}
+			</a>
+			} } @if (bill.data() && status() !== 'cancelled' && !bill.data()?.paidINR && canPost()) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="eb_cancel"
+				[disabled]="busy()"
+				(click)="cancel()"
+			>
+				{{ 'eb_cancel' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	@if (againstBillId()) {
+	<!-- H4: a debit note is a further bill linked to the first. -->
+	<div
+		class="alert alert-info d-flex align-items-center gap-2"
+		id="eb_against"
+	>
+		<i class="ri-links-line"></i>
+		<span>
+			{{ 'eb_debit_note_on' | transloco }}
+			<a
+				class="text-decoration-underline ms-1"
+				[routerLink]="['/expense-bills', againstBillId()]"
+			>
+				{{ 'eb_open_first_bill' | transloco }}
+			</a>
+		</span>
+	</div>
+	} @if (bill.data()?.selfInvoiceId; as si) {
+	<!-- H2: the self-invoice posting a bill from abroad made. -->
+	<div
+		class="alert alert-info d-flex align-items-center gap-2"
+		id="eb_self_invoice_made"
+	>
+		<i class="ri-file-list-3-line"></i>
+		<span>
+			{{ 'eb_self_invoice_made' | transloco }}
+			<a
+				class="text-decoration-underline ms-1"
+				[routerLink]="['/accounts/self-invoices', si]"
+			>
+				{{ bill.data()?.selfInvoiceNumber }}
+			</a>
+		</span>
+	</div>
+	} @if (bill.data()?.assets?.length) {
+	<!-- H5: the equipment on this bill, added to the fixed asset register. -->
+	<div
+		class="alert alert-info d-flex align-items-center flex-wrap gap-2"
+		id="eb_assets_made"
+	>
+		<i class="ri-computer-line"></i>
+		<span>{{ 'eb_assets_made' | transloco }}</span>
+		@for (a of bill.data()?.assets ?? []; track a.id) {
+		<a
+			class="text-decoration-underline"
+			routerLink="/accounts/assets"
+		>
+			{{ a.tag }}
+		</a>
+		}
+	</div>
+	} @if (needsSelfInvoice()) {
+	<div
+		class="alert alert-warning d-flex align-items-center gap-2"
+		id="eb_self_invoice"
+	>
+		<i class="ri-error-warning-line"></i>
+		<span>
+			{{ 'eb_use_self_invoice' | transloco }}
+			<a
+				class="text-decoration-underline ms-1"
+				routerLink="/accounts/self-invoices/new"
+			>
+				{{ 'eb_open_self_invoice' | transloco }}
+			</a>
+		</span>
+	</div>
+	}
+	<div class="card">
+		<div class="card-body theme-form theme-form-2">
+			<div class="row g-3 mb-3">
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_supplier"
+					>
+						{{ 'eb_supplier' | transloco }}
+					</label>
+					<select2
+						class="custom-select"
+						id="eb_supplier"
+						[data]="supplierOptions()"
+						[value]="supplierId()"
+						[disabled]="readOnly()"
+						[customSearchEnabled]="true"
+						[placeholder]="'pick_supplier' | transloco"
+						noResultMessage="{{ 'no_data_found' | transloco }}"
+						(search)="searchSuppliers($event)"
+						(update)="chooseSupplier($event)"
+					/>
+					@if (supplier(); as chosen) {
+					<p class="help-text">
+						{{ chosen.gstin ?? ('supplier_kind_unregistered' | transloco) }} · {{ chosen.stateName }}
+					</p>
+					}
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_bill_no"
+					>
+						{{ 'eb_bill_no_and_date' | transloco }}
+					</label>
+					<div class="input-group">
+						<input
+							class="form-control"
+							id="eb_bill_no"
+							maxlength="40"
+							autocomplete="off"
+							[placeholder]="'eb_their_bill' | transloco"
+							[disabled]="readOnly()"
+							[ngModel]="billNumber()"
+							(ngModelChange)="billNumber.set($event)"
+						/>
+						<input
+							class="form-control"
+							id="eb_bill_date"
+							type="date"
+							[max]="today"
+							[attr.aria-label]="'eb_bill_date' | transloco"
+							[disabled]="readOnly()"
+							[ngModel]="billDate()"
+							(ngModelChange)="billDate.set($event)"
+						/>
+					</div>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_location"
+					>
+						{{ 'eb_billed_to' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="eb_location"
+						[disabled]="readOnly()"
+						[ngModel]="locationId()"
+						(ngModelChange)="locationId.set($event)"
+					>
+						<option value="">—</option>
+						@for (l of options.data()?.locations ?? []; track l.id) {
+						<option [value]="l.id">{{ l.name }} · {{ l.gstin ?? ('eb_no_gstin' | transloco) }}</option>
+						}
+					</select>
+					@if (composition()) {
+					<p class="help-text">{{ 'eb_composition_help' | transloco }}</p>
+					}
+				</div>
+			</div>
+			<!-- Brief 26 revision 10, H2: a supplier outside India bills in its currency at a rate in rupees. -->
+			@if (foreign()) {
+			<div class="row g-3 mb-3">
+				<div class="col-md-4">
+					<span class="form-label-title d-block">{{ 'eb_bill_amount' | transloco }}</span>
+					<p
+						class="form-control-plaintext mb-0"
+						id="eb_bill_amount"
+					>
+						{{ currency() }} {{ foreignTotal().toFixed(2) }}
+					</p>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_rate"
+					>
+						{{ 'eb_rate_on_bill_date' | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control text-end"
+							inputmode="decimal"
+							autocomplete="off"
+							id="eb_rate"
+							[disabled]="readOnly()"
+							[ngModel]="rate()"
+							(ngModelChange)="rate.set($event)"
+						/>
+					</div>
+					<p class="help-text">{{ 'eb_rate_help' | transloco }}</p>
+				</div>
+			</div>
+			}
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<!-- The six columns EB1 draws; a line's remove sits in its Credit cell, so the row fits beside the sidebar. -->
+							<th>{{ 'eb_expense' | transloco }}</th>
+							<th>{{ 'eb_what' | transloco }}</th>
+							<th>SAC</th>
+							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
+							<th>{{ 'eb_gst' | transloco }}</th>
+							<th>{{ 'eb_credit' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (line of lines(); track $index; let i = $index) {
+						<tr>
+							<td>
+								<!-- Revision 10, H5: a line is an expense or equipment (a fixed asset). -->
+								<select
+									class="form-select mb-1"
+									[id]="'eb_line_kind_' + i"
+									[attr.aria-label]="'eb_line_is' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.asset ? 'asset' : 'expense'"
+									(ngModelChange)="setLineKind(i, $event)"
+								>
+									<option value="expense">{{ 'eb_line_expense' | transloco }}</option>
+									<option value="asset">{{ 'eb_line_asset' | transloco }}</option>
+								</select>
+								@if (line.asset; as asset) {
+								<select
+									class="form-select mb-1"
+									[id]="'eb_asset_kind_' + i"
+									[attr.aria-label]="'eb_asset_kind' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="asset.categoryKey"
+									(ngModelChange)="setAsset(i, { categoryKey: $event })"
+								>
+									<option value="">—</option>
+									@for (c of assetKinds.data()?.categories ?? []; track c.key) {
+									<option [value]="c.key">{{ 'asset_kind_' + c.key | transloco }}</option>
+									}
+								</select>
+								<input
+									class="form-control mb-1"
+									type="date"
+									[id]="'eb_asset_from_' + i"
+									[attr.aria-label]="'eb_asset_put_to_use' | transloco"
+									[title]="'eb_asset_put_to_use' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="asset.putToUseOn"
+									(ngModelChange)="setAsset(i, { putToUseOn: $event })"
+								/>
+								<select
+									class="form-select"
+									[id]="'eb_asset_at_' + i"
+									[attr.aria-label]="'eb_asset_at' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="asset.locationId"
+									(ngModelChange)="setAsset(i, { locationId: $event })"
+								>
+									<option value="">{{ 'eb_asset_at_billed' | transloco }}</option>
+									@for (l of options.data()?.locations ?? []; track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									}
+								</select>
+								} @else {
+								<select
+									class="form-select"
+									[id]="'eb_ledger_' + i"
+									[attr.aria-label]="'eb_expense' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.expenseLedgerId"
+									(ngModelChange)="setLine(i, { expenseLedgerId: $event })"
+								>
+									<option value="">—</option>
+									@for (l of options.data()?.ledgers ?? []; track l.id) {
+									<option [value]="l.id">{{ l.name }}</option>
+									} @if (options.data()?.prepaidLedgerId; as prepaid) {
+									<!-- Revision 10, H3: a recharge billed at once waits in Prepaid expenses until used. -->
+									<option [value]="prepaid">{{ 'eb_prepaid_expenses' | transloco }}</option>
+									}
+								</select>
+								}
+							</td>
+							<td>
+								<input
+									class="form-control"
+									maxlength="200"
+									[id]="'eb_what_' + i"
+									[attr.aria-label]="'eb_what' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.what"
+									(ngModelChange)="setLine(i, { what: $event })"
+								/>
+							</td>
+							<td>
+								<input
+									class="form-control"
+									inputmode="numeric"
+									maxlength="8"
+									aria-label="SAC"
+									[id]="'eb_sac_' + i"
+									[disabled]="readOnly()"
+									[ngModel]="line.sac"
+									(ngModelChange)="setLine(i, { sac: $event })"
+								/>
+							</td>
+							<td>
+								<div class="input-group">
+									<span class="input-group-text">{{ foreign() ? currency() : '₹' }}</span>
+									<input
+										class="form-control text-end"
+										inputmode="decimal"
+										autocomplete="off"
+										[id]="'eb_taxable_' + i"
+										[attr.aria-label]="'eb_taxable' | transloco"
+										[disabled]="readOnly()"
+										[ngModel]="line.taxable"
+										(ngModelChange)="setLine(i, { taxable: $event })"
+									/>
+								</div>
+								@if (foreign()) {
+								<small class="text-muted d-block text-end">
+									₹ {{ writeLines()[i]?.taxableINR?.toFixed(2) }}
+								</small>
+								}
+							</td>
+							<td>
+								<select
+									class="form-select"
+									[id]="'eb_rate_' + i"
+									[attr.aria-label]="'eb_gst' | transloco"
+									[disabled]="readOnly()"
+									[ngModel]="line.gstRatePct"
+									(ngModelChange)="setLine(i, { gstRatePct: +$event })"
+								>
+									@for (rate of rates; track rate) {
+									<option [ngValue]="rate">{{ rate }}%</option>
+									}
+								</select>
+								<small class="text-muted d-block">{{ lineTax(i) }}</small>
+							</td>
+							<td>
+								<div class="d-flex align-items-center gap-2">
+									<select
+										class="form-select"
+										[id]="'eb_credit_' + i"
+										[attr.aria-label]="'eb_credit' | transloco"
+										[disabled]="readOnly() || composition()"
+										[ngModel]="composition() ? 'blocked' : line.credit"
+										(ngModelChange)="setLine(i, { credit: $event })"
+									>
+										<option value="claim">{{ 'eb_credit_claim' | transloco }}</option>
+										<option value="blocked">{{ 'eb_credit_blocked' | transloco }}</option>
+									</select>
+									@if (!readOnly() && lines().length > 1) {
+									<ul id="actions">
+										<li>
+											<a
+												href="javascript:void(0)"
+												class="delete"
+												[title]="'eb_remove_line' | transloco"
+												[attr.aria-label]="'eb_remove_line' | transloco"
+												(click)="removeLine(i)"
+											>
+												<i class="ri-delete-bin-line"></i>
+											</a>
+										</li>
+									</ul>
+									}
+								</div>
+								@if (composition() || line.credit === 'blocked') {
+								<div class="input-group input-group-sm mt-1">
+									<span class="input-group-text">s.17(5)</span>
+									<input
+										class="form-control"
+										maxlength="10"
+										[id]="'eb_clause_' + i"
+										[attr.aria-label]="'eb_blocked_clause' | transloco"
+										[placeholder]="'eb_blocked_clause' | transloco"
+										[disabled]="readOnly()"
+										[ngModel]="line.blockedClause"
+										(ngModelChange)="setLine(i, { blockedClause: $event })"
+									/>
+								</div>
+								}
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (!readOnly()) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm mt-2"
+				id="eb_add_line"
+				(click)="addLine()"
+			>
+				<i class="ri-add-line"></i>
+				{{ 'eb_add_line' | transloco }}
+			</button>
+			}
+			<div class="row g-3 small mt-3">
+				<div class="col-md-2 col-6">
+					<span class="text-muted d-block">{{ 'eb_taxable' | transloco }}</span>
+					<b>{{ inr(totals().taxableINR) }}</b>
+				</div>
+				@if (interState()) {
+				<div class="col-md-2 col-6">
+					<span class="text-muted d-block">{{ 'eb_input_igst' | transloco }}</span>
+					<b>{{ inr(totals().igstINR) }}</b>
+				</div>
+				} @else {
+				<div class="col-md-2 col-6">
+					<span class="text-muted d-block">{{ 'eb_input_cgst' | transloco }}</span>
+					<b>{{ inr(totals().cgstINR) }}</b>
+				</div>
+				<div class="col-md-2 col-6">
+					<span class="text-muted d-block">{{ 'eb_input_sgst' | transloco }}</span>
+					<b>{{ inr(totals().sgstINR) }}</b>
+				</div>
+				}
+				<div class="col-md-2 col-6">
+					<span class="text-muted d-block">{{ 'eb_blocked_tax' | transloco }}</span>
+					<b>{{ inr(totals().blockedTaxINR) }}</b>
+				</div>
+				<div class="col-md-3 col-6">
+					<span class="text-muted d-block">{{ 'eb_owed' | transloco }}</span>
+					<b id="eb_total">{{ inr(totals().totalINR) }}</b>
+				</div>
+			</div>
+			<p class="help-text mt-2">{{ 'eb_posting_help' | transloco }}</p>
+			<div class="mt-3">
+				<label
+					class="form-label-title"
+					for="eb_note"
+				>
+					{{ 'eb_note' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="eb_note"
+					maxlength="500"
+					[disabled]="readOnly()"
+					[ngModel]="note()"
+					(ngModelChange)="note.set($event)"
+				/>
+			</div>
+		</div>
+	</div>
+	@if (bill.data(); as v) { @if (v.status !== 'draft') {
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<h5>{{ 'eb_payment_vouchers' | transloco }}</h5>
+				<small class="text-muted">
+					{{ 'eb_paid_of' | transloco: { paid: inr(v.paidINR), total: inr(v.totalINR) } }}
+				</small>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'pv_number' | transloco }}</th>
+							<th>{{ 'date' | transloco }}</th>
+							<th>{{ 'payment_how' | transloco }}</th>
+							<th>{{ 'payment_reference' | transloco }}</th>
+							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (p of vouchers.data() ?? []; track p.id) {
+						<tr>
+							<td>
+								<a [routerLink]="['/accounts/payment-vouchers', p.id]">{{ p.number }}</a>
+							</td>
+							<td class="text-nowrap">{{ p.date | shortDate }}</td>
+							<td>{{ 'payment_mode_' + p.mode | transloco }}</td>
+							<td>{{ p.reference ?? '—' }}</td>
+							<td class="text-end text-nowrap">{{ inr(p.amountINR) }}</td>
+						</tr>
+						} @empty {
+						<tr>
+							<td
+								colspan="5"
+								class="text-muted"
+							>
+								{{ 'eb_no_payments' | transloco }}
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+	} }
+	@if (bill.data(); as v) { @if (v.status === 'posted') {
+	<!-- Split-charge brief DB1–DB2: shown when the bill's supplier delivers our parcels (DB3). -->
+	<app-bill-parcels [billId]="v.id" />
+	} }
+
+	@if (bill.data(); as v) { @if (v.status !== 'cancelled' || v.attachments?.length) {
+	<!-- Revision 10, H6: the bill's files, the journal voucher's attachment box. -->
+	<div class="card">
+		<div class="card-body">
+			<app-attachments-box
+				idPrefix="eb"
+				[files]="files.data() ?? []"
+				[readOnly]="v.status === 'cancelled' || !canPost()"
+				(changed)="keepFiles(v, $event)"
+			/>
+		</div>
+	</div>
+	} } @if (bill.data()?.creditNotes?.length) {
+	<!-- H4: the supplier's credit notes on this bill. -->
+	<div class="card">
+		<div class="card-body">
+			<div class="title-header">
+				<h5>{{ 'eb_credit_notes' | transloco }}</h5>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="eb_credit_notes"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'eb_their_credit_note' | transloco }}</th>
+							<th>{{ 'date' | transloco }}</th>
+							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
+							<th class="text-end">{{ 'doc_amount' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (n of bill.data()?.creditNotes ?? []; track n.id) {
+						<tr>
+							<td>{{ n.number }}</td>
+							<td class="text-nowrap">{{ n.date | shortDate }}</td>
+							<td class="text-end text-nowrap">{{ inr(n.taxableINR) }}</td>
+							<td class="text-end text-nowrap">{{ inr(n.totalINR) }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	</div>
+	}
+	<ng-template
+		#creditModal
+		let-modal
+	>
+		@if (bill.data(); as v) {
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'eb_credit_note_title' | transloco: { number: v.number ?? v.billNumber } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<p class="small text-muted">{{ 'eb_credit_note_help' | transloco }}</p>
+			<div class="row g-2 mb-3">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_cn_number"
+					>
+						{{ 'eb_their_credit_note' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_cn_number"
+						maxlength="40"
+						[ngModel]="cnNumber()"
+						(ngModelChange)="cnNumber.set($event)"
+					/>
+				</div>
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_cn_date"
+					>
+						{{ 'date' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_cn_date"
+						type="date"
+						[min]="v.billDate"
+						[max]="today"
+						[ngModel]="cnDate()"
+						(ngModelChange)="cnDate.set($event)"
+					/>
+				</div>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'eb_against_line' | transloco }}</th>
+							<th class="text-end">{{ 'eb_left_on_line' | transloco }}</th>
+							<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (line of v.lines; track $index; let i = $index) {
+						<tr>
+							<td>{{ line.what }}</td>
+							<td class="text-end text-nowrap">{{ inr(lineLeft()[i] ?? 0) }}</td>
+							<td>
+								<div class="input-group">
+									<span class="input-group-text">₹</span>
+									<input
+										class="form-control text-end"
+										inputmode="decimal"
+										[id]="'eb_cn_take_' + i"
+										[attr.aria-label]="'eb_taxable' | transloco"
+										[ngModel]="cnTake()[i] ?? ''"
+										(ngModelChange)="setTake(i, $event)"
+									/>
+								</div>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="eb_cn_save"
+				[disabled]="!cnReady()"
+				(click)="recordCreditNote(v)"
+			>
+				{{ 'eb_record_credit_note' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+	<ng-template
+		#payModal
+		let-modal
+	>
+		@if (bill.data(); as v) {
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'eb_pay_title' | transloco: { name: v.supplierName } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			@if (setOffAmount() > 0) {
+			<!-- Revision 10, H3: the supplier's advance held is offered first; anything left is paid as usual. -->
+			<div class="alert alert-success d-flex align-items-center flex-wrap gap-2">
+				<i class="ri-hand-coin-line"></i>
+				<span class="me-auto">{{ 'eb_set_off_offer' | transloco: { held: inr(advanceHeld()) } }}</span>
+				<button
+					type="button"
+					class="btn btn-sm btn-theme"
+					id="eb_set_off"
+					[disabled]="busy()"
+					(click)="setAgainst(v)"
+				>
+					{{ 'eb_set_off_amount' | transloco: { amount: inr(setOffAmount()) } }}
+				</button>
+			</div>
+			}
+			<div class="alert alert-info d-flex align-items-center gap-2">
+				<i class="ri-information-line"></i>
+				<span>{{ 'eb_pay_voucher_note' | transloco }}</span>
+			</div>
+			<div class="row g-2">
+				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->
+				@if (payForeign()) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_pay_foreign"
+					>
+						{{ 'eb_pay_foreign_amount' | transloco: { currency: v.currency } }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">{{ v.currency }}</span>
+						<input
+							class="form-control"
+							id="eb_pay_foreign"
+							inputmode="decimal"
+							autocomplete="off"
+							[ngModel]="foreignPaid()"
+							(ngModelChange)="foreignPaid.set($event)"
+						/>
+					</div>
+				</div>
+				}
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_pay_amount"
+					>
+						{{ (payForeign() ? 'eb_pay_charged_in_rupees' : 'doc_amount') | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							id="eb_pay_amount"
+							inputmode="decimal"
+							autocomplete="off"
+							[ngModel]="amount()"
+							(ngModelChange)="amount.set($event)"
+						/>
+					</div>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_pay_paid_on"
+					>
+						{{ 'paid_on' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_pay_paid_on"
+						type="date"
+						[min]="v.billDate"
+						[max]="today"
+						[ngModel]="paidOn()"
+						(ngModelChange)="paidOn.set($event)"
+					/>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_pay_mode"
+					>
+						{{ 'payment_how' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="eb_pay_mode"
+						[ngModel]="mode()"
+						(ngModelChange)="mode.set($event)"
+					>
+						@for (m of modes; track m) {
+						<option [value]="m">{{ 'payment_mode_' + m | transloco }}</option>
+						}
+					</select>
+				</div>
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_pay_reference"
+					>
+						{{ 'payment_reference' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_pay_reference"
+						maxlength="80"
+						autocomplete="off"
+						[ngModel]="reference()"
+						(ngModelChange)="reference.set($event)"
+					/>
+				</div>
+				@if (choosesBank()) {
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_pay_from"
+					>
+						{{ 'cn_refund_from' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="eb_pay_from"
+						[ngModel]="paidFrom()"
+						(ngModelChange)="paidFrom.set($event)"
+					>
+						<option value="">—</option>
+						@for (l of banks(); track l.id) {
+						<option [value]="l.id">{{ l.name }}</option>
+						}
+					</select>
+				</div>
+				}
+			</div>
+			@if (payForeign()) {
+			<p
+				class="small mb-2"
+				id="eb_pay_exchange"
+			>
+				{{ 'eb_pay_rate_charged' | transloco: { rate: chargedRate() ?? '—', currency: v.currency } }} · {{
+				(exchange() >= 0 ? 'eb_pay_exchange_gain' : 'eb_pay_exchange_loss') | transloco: { amount:
+				inr(exchange() >= 0 ? exchange() : -exchange()) } }}
+			</p>
+			<div class="row g-2 mb-2">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_pay_15ca"
+					>
+						{{ 'eb_pay_form_15ca' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_pay_15ca"
+						maxlength="40"
+						autocomplete="off"
+						[disabled]="remittanceNotNeeded()"
+						[ngModel]="form15caAck()"
+						(ngModelChange)="form15caAck.set($event)"
+					/>
+					<p class="help-text">{{ 'eb_pay_form_15_help' | transloco }}</p>
+				</div>
+				<div class="col-md-6">
+					<!-- Revision 10, H6: the CA's Form 15CB certificate, kept as a file with the payment. -->
+					<app-attachments-box
+						idPrefix="eb_pay_15cb"
+						[files]="form15cbFiles()"
+						[readOnly]="remittanceNotNeeded()"
+						(changed)="keep15cb($event)"
+					/>
+					<p class="help-text">{{ 'eb_pay_form_15cb' | transloco }}</p>
+				</div>
+				<div class="col-md-6 d-flex align-items-center">
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="eb_pay_15_not_needed"
+							[ngModel]="remittanceNotNeeded()"
+							(ngModelChange)="remittanceNotNeeded.set($event)"
+						/>
+						<label
+							class="form-check-label"
+							for="eb_pay_15_not_needed"
+						>
+							{{ 'eb_pay_form_15_not_needed' | transloco }}
+						</label>
+					</div>
+				</div>
+			</div>
+			} @else {
+			<app-tds-deduct
+				class="d-block mt-3"
+				[supplierId]="v.supplierId"
+				[day]="paidOn()"
+				[base]="tdsBase()"
+				(picked)="pickTds($event)"
+			/>
+			}
+			<p class="small text-muted mt-3 mb-0">
+				{{ (settles() ? 'eb_pay_settled' : 'eb_pay_part') | transloco: { amount: inr(amountValue() ?? 0), left:
+				inr(owed() - (amountValue() ?? 0)) } }}
+			</p>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="eb_pay_confirm"
+				[disabled]="!canConfirm()"
+				(click)="pay(v)"
+			>
+				{{ 'eb_pay_confirm' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+</app-page-wrapper>

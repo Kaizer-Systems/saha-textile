@@ -1,6 +1,6 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed } from '@angular/core';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { injectNotificationsQuery } from '@data-access/queries/notification.queries';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -8,7 +8,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 	selector: 'app-notification',
 	templateUrl: './notification.html',
 	styleUrls: ['./notification.scss'],
-	imports: [PageWrapper, DatePipe],
+	imports: [PageWrapper, AdminDatePipe],
 })
 export class Notification {
 	private readonly notificationsQuery = injectNotificationsQuery();

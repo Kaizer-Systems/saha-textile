@@ -1,0 +1,373 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+	type DrawnLayer,
+	TRANSFER_LEDGERS,
+	branchInvoice,
+	dispatchBlockers,
+	drawnValueINR,
+	gstinsInOneState,
+	oneRate,
+	splitArrived,
+	transferDispatchPosting,
+	transferEWayBillProblem,
+	transferReceivePosting,
+	transferRegistrationProblem,
+	transitLossInputTax,
+} from '../src/locations/transfer-rules';
+
+/** Stock transfers (accounts brief N): the postings, the branch invoice, the layers that travel, and Dispatch's checks. */
+
+const sum = (rows: { debitPaise?: number; creditPaise?: number }[], side: 'debitPaise' | 'creditPaise') =>
+	rows.reduce((total, row) => total + (row[side] ?? 0), 0);
+
+describe('a transfer within one GSTIN', () => {
+	it('moves the cost into Stock in transit on dispatch, and on receipt into the receiver’s stock less what is short', () => {
+		expect(transferDispatchPosting({ crossGstin: false, costINR: 46_200, igstINR: 0 })).toEqual([
+			{ role: 'stock_in_transit', at: 'sender', debitPaise: 4_620_000 },
+			{ role: 'stock_in_hand', at: 'sender', creditPaise: 4_620_000 },
+		]);
+		const received = transferReceivePosting({
+			crossGstin: false,
+			costINR: 18_600,
+			arrivedCostINR: 18_290,
+			igstINR: 0,
+			short: 'carrier_claim',
+		});
+		expect(received).toEqual([
+			{ role: 'stock_in_hand', at: 'receiver', debitPaise: 1_829_000 },
+			{ role: 'carrier_claims_receivable', at: 'receiver', debitPaise: 31_000 },
+			{ role: 'stock_in_transit', at: 'sender', creditPaise: 1_860_000 },
+		]);
+		expect(
+			transferReceivePosting({
+				crossGstin: false,
+				costINR: 100,
+				arrivedCostINR: 100,
+				igstINR: 0,
+				short: 'transit_loss',
+			}),
+		).toHaveLength(2);
+		// Nothing arrived: it is all a loss.
+		expect(
+			transferReceivePosting({
+				crossGstin: false,
+				costINR: 100,
+				arrivedCostINR: 0,
+				igstINR: 0,
+				short: 'transit_loss',
+			}),
+		).toEqual([
+			{ role: 'transit_loss', at: 'receiver', debitPaise: 10_000 },
+			{ role: 'stock_in_transit', at: 'sender', creditPaise: 10_000 },
+		]);
+	});
+});
+
+describe('a transfer to another GSTIN (N8)', () => {
+	it('is supplied at cost with IGST against the branch account, and the receiver takes credit only on what arrived', () => {
+		const out = transferDispatchPosting({ crossGstin: true, costINR: 10_000, igstINR: 500 });
+		expect(out).toEqual([
+			{ role: 'branch_account', at: 'sender', debitPaise: 1_050_000 },
+			{ role: 'branch_transfer_sales', at: 'sender', creditPaise: 1_000_000 },
+			{ role: 'output_igst', at: 'sender', creditPaise: 50_000 },
+			{ role: 'cost_of_goods_sold', at: 'sender', debitPaise: 1_000_000 },
+			{ role: 'stock_in_hand', at: 'sender', creditPaise: 1_000_000 },
+		]);
+		expect(sum(out, 'debitPaise')).toBe(sum(out, 'creditPaise'));
+		expect(transferDispatchPosting({ crossGstin: true, costINR: 100, igstINR: 0 })).toHaveLength(4);
+		const back = transferReceivePosting({
+			crossGstin: true,
+			costINR: 10_000,
+			arrivedCostINR: 8_000,
+			igstINR: 500,
+			short: 'transit_loss',
+		});
+		expect(back).toEqual([
+			{ role: 'stock_in_hand', at: 'receiver', debitPaise: 800_000 },
+			{ role: 'input_igst', at: 'receiver', debitPaise: 40_000 },
+			{ role: 'transit_loss', at: 'receiver', debitPaise: 210_000 },
+			{ role: 'branch_account', at: 'receiver', creditPaise: 1_050_000 },
+		]);
+		expect(sum(back, 'debitPaise')).toBe(sum(back, 'creditPaise'));
+		// All arrived, no tax: just stock against the branch account; none arrived: all of it a loss.
+		expect(
+			transferReceivePosting({
+				crossGstin: true,
+				costINR: 100,
+				arrivedCostINR: 100,
+				igstINR: 0,
+				short: 'transit_loss',
+			}),
+		).toEqual([
+			{ role: 'stock_in_hand', at: 'receiver', debitPaise: 10_000 },
+			{ role: 'branch_account', at: 'receiver', creditPaise: 10_000 },
+		]);
+		expect(
+			transferReceivePosting({
+				crossGstin: true,
+				costINR: 0,
+				arrivedCostINR: 0,
+				igstINR: 0,
+				short: 'carrier_claim',
+			}),
+		).toEqual([{ role: 'branch_account', at: 'receiver', creditPaise: 0 }]);
+	});
+
+	it('works out the branch invoice line by line, naming a line with no HSN or no rate', () => {
+		const invoice = branchInvoice([
+			{ sku: 'SAREE', hsn: '5007', quantity: 2, valueINR: 6_000 },
+			{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			{ sku: 'NOHSN', hsn: null, quantity: 1, valueINR: 10 },
+			{ sku: 'TOY', hsn: '9503', quantity: 1, valueINR: 10 },
+			{ sku: 'ZERO', hsn: '5007', quantity: 0, valueINR: 0 },
+		]);
+		expect(invoice.problems).toEqual([
+			{ sku: 'NOHSN', problem: 'hsn_missing' },
+			{ sku: 'TOY', problem: 'hsn_rate_missing' },
+		]);
+		expect(invoice.lines.map((l) => [l.sku, l.ratePercent, l.igstINR])).toEqual([
+			['SAREE', 5, 300],
+			['KURTA', 18, 540],
+			['ZERO', 5, 0],
+		]);
+		expect([invoice.taxableINR, invoice.igstINR, invoice.totalINR]).toEqual([9_000, 840, 9_840]);
+	});
+});
+
+describe('the cost layers that travel (D15)', () => {
+	const drawn = [
+		{ layerId: 'new', quantity: 2, unitCostINR: 320, receivedAt: '2026-11-10T00:00:00.000Z' },
+		{ layerId: 'old', quantity: 1, unitCostINR: 300, receivedAt: '2026-10-01T00:00:00.000Z' },
+	];
+
+	it('values what was drawn, and gives what arrived the oldest layers, what is short the newest', () => {
+		expect(drawnValueINR(drawn)).toBe(940);
+		expect(splitArrived(drawn, 2)).toEqual({
+			arrived: [
+				{ layerId: 'old', quantity: 1, unitCostINR: 300, receivedAt: '2026-10-01T00:00:00.000Z' },
+				{ layerId: 'new', quantity: 1, unitCostINR: 320, receivedAt: '2026-11-10T00:00:00.000Z' },
+			],
+			short: [{ layerId: 'new', quantity: 1, unitCostINR: 320, receivedAt: '2026-11-10T00:00:00.000Z' }],
+			shortValueINR: 320,
+		});
+		expect(splitArrived(drawn, 0)).toMatchObject({ arrived: [], shortValueINR: 940 });
+		expect(splitArrived(drawn, 0).short.map((l) => [l.layerId, l.quantity])).toEqual([
+			['old', 1],
+			['new', 2],
+		]);
+		expect(splitArrived(drawn, 3)).toMatchObject({ short: [], shortValueINR: 0 });
+	});
+});
+
+/** EW6B: made 1 Dec, 4:10 pm and valid until 2 Dec, 11:59 pm, India time; checked at 1 Dec, 4:30 pm. */
+const MADE = '2026-12-01T10:40:00.000Z';
+const VALID = '2026-12-02T18:29:00.000Z';
+const NOW = '2026-12-01T11:00:00.000Z';
+
+describe('why Dispatch is off (N5)', () => {
+	it('names every check not met, and none when all are', () => {
+		expect(
+			dispatchBlockers({
+				lines: [
+					{ quantity: 4, packed: 4 },
+					{ quantity: 6, packed: 5 },
+				],
+				sealNumber: ' ',
+				ewayBillNeeded: true,
+				ewayBillNumber: null,
+				ewayBillMadeAt: null,
+				ewayBillValidUntil: null,
+				now: NOW,
+			}),
+		).toEqual(['not_all_packed', 'seal_missing', 'eway_bill_missing']);
+		expect(
+			dispatchBlockers({
+				lines: [{ quantity: 1, packed: 1 }],
+				sealNumber: 'S-55120',
+				ewayBillNeeded: true,
+				ewayBillNumber: '341012345678',
+				ewayBillMadeAt: MADE,
+				ewayBillValidUntil: VALID,
+				now: NOW,
+			}),
+		).toEqual([]);
+		expect(
+			dispatchBlockers({
+				lines: [],
+				sealNumber: 'S-1',
+				ewayBillNeeded: false,
+				ewayBillNumber: null,
+				ewayBillMadeAt: undefined,
+				ewayBillValidUntil: undefined,
+				now: NOW,
+			}),
+		).toEqual([]);
+	});
+
+	it('keeps a typed e-way bill only with its two dates, in order, and not yet ended (EW6B, EB-D6)', () => {
+		const typed = (madeAt: string | null | undefined, validUntil: string | null | undefined, now = NOW) =>
+			transferEWayBillProblem({ ewayBillNumber: '14102345679012', madeAt, validUntil, now });
+		expect(transferEWayBillProblem({ ewayBillNumber: ' ', madeAt: null, validUntil: null, now: NOW })).toBeNull();
+		expect(transferEWayBillProblem({ ewayBillNumber: null, madeAt: null, validUntil: null, now: NOW })).toBeNull();
+		expect(typed(MADE, VALID)).toBeNull();
+		expect([typed(null, VALID), typed(MADE, undefined)]).toEqual([
+			'eway_bill_dates_missing',
+			'eway_bill_dates_missing',
+		]);
+		// Made later than now, or valid until not after made on.
+		expect([typed('2026-12-01T11:05:00.000Z', VALID), typed(MADE, MADE)]).toEqual([
+			'eway_bill_dates_wrong',
+			'eway_bill_dates_wrong',
+		]);
+		// Ended: at its very minute, and after.
+		expect([typed(MADE, VALID, VALID), typed(MADE, VALID, '2026-12-03T00:00:00.000Z')]).toEqual([
+			'eway_bill_ended',
+			'eway_bill_ended',
+		]);
+		// Under the threshold a number typed anyway still needs its dates; Dispatch names the dates, not the number.
+		expect(
+			dispatchBlockers({
+				lines: [],
+				sealNumber: 'S-1',
+				ewayBillNeeded: false,
+				ewayBillNumber: '14102345679012',
+				ewayBillMadeAt: MADE,
+				ewayBillValidUntil: null,
+				now: NOW,
+			}),
+		).toEqual(['eway_bill_dates_missing']);
+	});
+
+	it('adds the transit loss and carrier claim ledgers to the shared chart', () => {
+		expect(TRANSFER_LEDGERS.map((l) => [l.key, l.groupKey])).toEqual([
+			['transit_loss', 'indirect_expenses'],
+			['carrier_claims_receivable', 'loans_and_advances'],
+		]);
+	});
+});
+
+describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', () => {
+	it('reads one State from the GSTINs’ first two digits', () => {
+		expect(gstinsInOneState('19DBYPS6736R1ZZ', '19DBYPS6736R2ZY')).toBe(true);
+		expect(gstinsInOneState('19DBYPS6736R1ZZ', '21DBYPS6736R1ZX')).toBe(false);
+	});
+
+	it('bills a branch in the same State with CGST and SGST at half the rate each', () => {
+		const invoice = branchInvoice(
+			[
+				{ sku: 'SAREE', hsn: '5007', quantity: 2, valueINR: 6_000.5 },
+				{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			],
+			true,
+		);
+		// 2.5% of 6,000.50 = 150.0125 → 150.01 each; 9% of 3,000 = 270 each.
+		expect(invoice.lines.map((l) => [l.sku, l.ratePercent, l.cgstINR, l.sgstINR, l.igstINR])).toEqual([
+			['SAREE', 5, 150.01, 150.01, 0],
+			['KURTA', 18, 270, 270, 0],
+		]);
+		expect([invoice.taxableINR, invoice.cgstINR, invoice.sgstINR, invoice.igstINR, invoice.totalINR]).toEqual([
+			9_000.5, 420.01, 420.01, 0, 9_840.52,
+		]);
+	});
+
+	it('posts CGST and SGST out at dispatch, and in on what arrived, the short share into the claim', () => {
+		const out = transferDispatchPosting({
+			crossGstin: true,
+			costINR: 10_000,
+			igstINR: 0,
+			cgstINR: 250,
+			sgstINR: 250,
+		});
+		expect(out.map((r) => [r.role, r.debitPaise ?? -(r.creditPaise ?? 0)])).toEqual([
+			['branch_account', 1_050_000],
+			['branch_transfer_sales', -1_000_000],
+			['output_cgst', -25_000],
+			['output_sgst', -25_000],
+			['cost_of_goods_sold', 1_000_000],
+			['stock_in_hand', -1_000_000],
+		]);
+		const back = transferReceivePosting({
+			crossGstin: true,
+			costINR: 10_000,
+			arrivedCostINR: 8_000,
+			igstINR: 0,
+			cgstINR: 250,
+			sgstINR: 250,
+			short: 'carrier_claim',
+		});
+		expect(back.map((r) => [r.role, r.debitPaise ?? -(r.creditPaise ?? 0)])).toEqual([
+			['stock_in_hand', 800_000],
+			['input_cgst', 20_000],
+			['input_sgst', 20_000],
+			['carrier_claims_receivable', 210_000],
+			['branch_account', -1_050_000],
+		]);
+		expect(sum(back, 'debitPaise')).toBe(sum(back, 'creditPaise'));
+	});
+
+	const layer = (unitCostINR: number, over: Partial<DrawnLayer> = {}): DrawnLayer => ({
+		layerId: 'l',
+		quantity: 1,
+		unitCostINR,
+		receivedAt: '2026-10-01T00:00:00.000Z',
+		...over,
+	});
+
+	it('takes back the input tax of short pieces at the rate each came in at, not today’s (audit R-04)', () => {
+		// A ₹1,100 kurta bought in Aug 2025 carried 12%; today's band would say 5%. A kept rate wins over either.
+		const kurtas = [
+			layer(1_100, { receivedAt: '2025-08-01T06:30:00.000Z' }),
+			layer(1_100, { quantity: 2, receivedAt: '2025-10-01T06:30:00.000Z' }),
+			layer(1_000, { inputTaxRatePct: 12 }),
+			layer(1_000, { inputTaxRatePct: null }),
+		];
+		expect(
+			transitLossInputTax([{ sku: 'KURTA', hsn: '6211', shortQuantity: 5, shortValueINR: 5_300, short: kurtas }]),
+		).toEqual({ taxINR: 132 + 110 + 120 + 50, problems: [] });
+	});
+
+	it('takes back the input tax of pieces lost within one GSTIN, at each short line’s rate, naming a line it can’t price', () => {
+		expect(
+			transitLossInputTax([
+				{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200, short: [layer(4_200)] },
+				{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000, short: [layer(3_000)] },
+				{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0, short: [] },
+				{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0, short: [] },
+			]),
+		).toEqual({ taxINR: 750, problems: [] });
+		expect(
+			transitLossInputTax([
+				{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
+				{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
+			]),
+		).toEqual({
+			taxINR: 0,
+			problems: [
+				{ sku: 'NOHSN', problem: 'hsn_missing' },
+				{ sku: 'TOY', problem: 'hsn_rate_missing' },
+			],
+		});
+	});
+
+	it('needs a registration at each end only when the goods leave the State', () => {
+		const at = (
+			fromStateCode: string | undefined,
+			toStateCode: string | undefined,
+			fromGstin: string | null,
+			toGstin: string | null,
+		) => transferRegistrationProblem({ fromStateCode, toStateCode, fromGstin, toGstin });
+		expect(at('19', '19', null, null)).toBeNull();
+		expect(at('19', '21', '19DBYPS6736R1ZZ', '21DBYPS6736R1ZX')).toBeNull();
+		expect(at('19', '21', null, '21DBYPS6736R1ZX')).toBe('transfer_sender_unregistered');
+		expect(at('19', '21', '19DBYPS6736R1ZZ', null)).toBe('transfer_receiver_unregistered');
+	});
+});
+
+describe('the rate a branch invoice prints (revision 6, C1)', () => {
+	it('is the one rate every line shares, and none when the lines differ', () => {
+		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 5 }])).toBe(5);
+		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 12 }])).toBeNull();
+		expect(oneRate([])).toBeNull();
+	});
+});

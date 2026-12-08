@@ -1,0 +1,125 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+	AdjustmentLayer,
+	AdjustmentOutcome,
+	AdjustmentPreview,
+	AdjustmentRequest,
+	InventoryReasonCode,
+} from '@saha-textile/contracts';
+import {
+	adjustmentInputTaxINR,
+	gstRateFor,
+	lostInputTaxINR,
+	reversesInputTax,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
+
+import { BooksPostingService } from '../ledger/books-posting';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+
+/** What a write-off or addition carries into its number and the books. */
+export interface AdjustmentToPost {
+	id: string;
+	action: 'remove' | 'add';
+	quantity: number;
+	reasonCode: InventoryReasonCode | null;
+	outcome: AdjustmentOutcome | null;
+	hsnCode: string | null;
+	valueINR: number;
+	/** The cost layers a removal drew (audit R-04): their input tax goes back at the rate each came in at. */
+	layers?: readonly AdjustmentLayer[];
+	/** Where the stock changed (§1, 2026-12-07): the voucher is booked there; left out, the stock location. */
+	locationId?: string | null;
+}
+
+/**
+ * Numbered stock adjustments (accounts brief D5, E1, E3): a write-off or addition takes its SA number when it is posted
+ * (never while it waits) and goes to the books in one journal voucher, a write-off for a loss taking back its input tax
+ * (s.17(5)(h), D9). E1's note shows the numbers it would take, without taking them.
+ */
+@Injectable()
+export class StockAdjustmentBooks {
+	constructor(
+		@Inject(DocumentNumbersService) private readonly numbers: DocumentNumbersService,
+		@Inject(BooksPostingService) private readonly books: BooksPostingService,
+	) {}
+
+	/**
+	 * The input tax on the pieces at cost: each drawn layer at the rate it came in at (audit R-04); without the layers
+	 * (a count's line), the HSN's rate at the cost per piece today, or nothing when the HSN has none.
+	 */
+	private inputTaxINR(adjustment: AdjustmentToPost): number {
+		if (adjustment.layers?.length) return lostInputTaxINR(adjustment.hsnCode, adjustment.layers);
+		const rate = gstRateFor(adjustment.hsnCode, adjustment.valueINR / adjustment.quantity) ?? 0;
+		return adjustmentInputTaxINR(adjustment.valueINR, rate);
+	}
+
+	/** Inside the posting's transaction, before the stock moves: its SA number (the stock ledger row carries it). */
+	number(context: TransactionContext, at = new Date()): Promise<string> {
+		return this.numbers.issue('stockAdjustment', context, at);
+	}
+
+	/** Inside the same transaction, once the stock has moved: the voucher, and the fields the adjustment keeps. */
+	async posted(
+		adjustment: AdjustmentToPost,
+		number: string,
+		context: TransactionContext,
+		actor: string | null,
+		at = new Date(),
+	): Promise<Pick<AdjustmentRequest, 'number' | 'outcome' | 'itcReversedINR' | 'journalNumber'>> {
+		const { journalNumber, itcINR } = await this.books.stockAdjusted(
+			{
+				id: adjustment.id,
+				number,
+				action: adjustment.action,
+				outcome: adjustment.outcome,
+				reasonCode: adjustment.reasonCode,
+				valueINR: adjustment.valueINR,
+				inputTaxINR: this.inputTaxINR(adjustment),
+				at: at.toISOString(),
+				locationId: adjustment.locationId ?? null,
+			},
+			context,
+			actor,
+		);
+		return { number, outcome: adjustment.outcome, itcReversedINR: itcINR, journalNumber };
+	}
+
+	/** E3 Reverse, inside its transaction: the opposite adjustment's SA number and the voucher reversing the original's. */
+	async reversed(
+		original: { id: string; number: string },
+		reversalId: string,
+		context: TransactionContext,
+		actor: string | null,
+		at = new Date(),
+	): Promise<{ number: string; journalNumber: string | null }> {
+		const number = await this.numbers.issue('stockAdjustment', context, at);
+		const journalNumber = await this.books.stockAdjustmentReversed(
+			{
+				id: original.id,
+				number: original.number,
+				reversalId,
+				reversalNumber: number,
+				at: at.toISOString(),
+			},
+			context,
+			actor,
+		);
+		return { number, journalNumber };
+	}
+
+	/** The next SA number, not taken (E3's Reverse note). */
+	nextNumber(at = new Date()): Promise<string> {
+		return this.numbers.preview('stockAdjustment', at);
+	}
+
+	/** E1's note: the SA number it would take and, once the books are set up, its voucher and the input tax reversed. */
+	async preview(adjustment: AdjustmentToPost, at = new Date()): Promise<NonNullable<AdjustmentPreview['posting']>> {
+		const number = await this.numbers.preview('stockAdjustment', at);
+		if (!(await this.books.willPost())) return { number, itcINR: null, journalNumber: null };
+		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
+			? this.inputTaxINR(adjustment)
+			: null;
+		return { number, itcINR, journalNumber: await this.numbers.preview('journal', at) };
+	}
+}

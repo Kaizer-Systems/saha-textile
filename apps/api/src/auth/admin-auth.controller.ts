@@ -6,6 +6,7 @@ import {
 	HttpCode,
 	HttpStatus,
 	Inject,
+	Optional,
 	Param,
 	Patch,
 	Post,
@@ -39,19 +40,27 @@ import { resolveEffectivePermissions } from '@saha-textile/core-domain';
 import type { RoleRepository, AdminUserRoleAssignmentRepository } from '@saha-textile/core-domain';
 
 type AdminAuthSessionResponse = { user: AdminUser; session: SessionInfo };
-import type { CsrfTokenResponse } from '@saha-textile/contracts';
+import type { CsrfTokenResponse, SessionNoticeResponse } from '@saha-textile/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY } from '../infra/tokens';
+import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
 import { Principal } from './ownership';
 import { tooManyRequests } from './rate-limit-response';
 import { RotatesSession } from './refresh-reuse.guard';
-import { type AuthenticatedPrincipal, Audience, Public, RequirePermissions, RequireRoles } from './session.guard';
-import { SessionService } from './session.service';
+import {
+	type AuthenticatedPrincipal,
+	AllowWhileLocked,
+	Audience,
+	Public,
+	RequirePermissions,
+	RequireRoles,
+} from './session.guard';
+import { isAdminSessionLocked, SessionService } from './session.service';
 import { API_TAGS } from '../openapi-tags';
 
 /**
@@ -82,7 +91,26 @@ export class AdminAuthController {
 		private readonly security: AdminSecurityService,
 		@Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
+		// Brief 26 N10: sign-ins, failures, lock-outs and sign-outs in the audit trail (optional for older setups).
+		@Optional() @Inject(SignInAuditService) private readonly signIns: SignInAuditService | null = null,
 	) {}
+
+	/** N10: one sign-in record for this request. */
+	private async signIn(
+		request: FastifyRequest,
+		event: SignInEvent,
+		userId: string | null,
+		method: 'password' | 'pin' | null,
+		reason?: string,
+	): Promise<void> {
+		await this.signIns?.record(event, {
+			userId,
+			method,
+			...(reason ? { reason } : {}),
+			userAgent: request.headers['user-agent'],
+			ip: request.ip,
+		});
+	}
 
 	/**
 	 * The admin's CSRF token. Same policy as `GET /auth/csrf`, but bound to the admin session's
@@ -96,6 +124,17 @@ export class AdminAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<CsrfTokenResponse> {
 		return { csrfToken: await this.sessions.issueCsrfToken(request, reply) };
+	}
+
+	/** The sign-in page's "we signed everyone out on …" line (Release Path brief, 2026-11-23). */
+	@Get('session-notice')
+	@Public()
+	@ApiOperation({
+		operationId: 'getAdminSessionNotice',
+		summary: 'Whether this browser was signed out when everyone was, after a key leak',
+	})
+	async sessionNotice(@Req() request: FastifyRequest): Promise<SessionNoticeResponse> {
+		return { signedOutAt: await this.sessions.signedOutNotice(request) };
 	}
 
 	@Post('login')
@@ -113,6 +152,7 @@ export class AdminAuthController {
 		const scopes = { identifier: body.identifier.toLowerCase(), ip: request.ip };
 		const limit = await this.auth.checkRateLimit('admin_login', scopes);
 		if (!limit.allowed) {
+			await this.signIn(request, 'locked', null, 'password', 'too_many_attempts');
 			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
 			throw new UnauthorizedException('Invalid credentials');
 		}
@@ -124,12 +164,20 @@ export class AdminAuthController {
 		// looks identical to a wrong password.
 		if (!user || !valid || user.status !== 'active') {
 			await this.auth.recordRateLimitFailure('admin_login', scopes);
+			await this.signIn(
+				request,
+				'failed',
+				user?.id ?? null,
+				'password',
+				!user ? 'no_such_login' : !valid ? 'wrong_password' : 'account_off',
+			);
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		await this.auth.clearRateLimitIdentifier('admin_login', scopes.identifier);
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.signIn(request, 'success', user.id, 'password');
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -174,11 +222,15 @@ export class AdminAuthController {
 		// per-address five let any five failures lock PIN login for every operator sharing a
 		// carrier-grade NAT address.
 		const limit = await this.auth.checkRateLimit('admin_pin_login', { ip: request.ip });
-		if (!limit.allowed) throw tooManyRequests(limit, reply);
+		if (!limit.allowed) {
+			await this.signIn(request, 'locked', null, 'pin', 'too_many_attempts');
+			throw tooManyRequests(limit, reply);
+		}
 
 		const user = await this.auth.findAuthUserByIdentifier(body.identifier);
 		if (!user || user.status !== 'active') {
 			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
+			await this.signIn(request, 'failed', user?.id ?? null, 'pin', user ? 'account_off' : 'no_such_login');
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
@@ -186,10 +238,12 @@ export class AdminAuthController {
 		if (outcome === 'revalidation_required') {
 			// Named separately from the brute-force lock: this one does not expire, and the
 			// operator needs to know the password is the only way to clear it.
+			await this.signIn(request, 'failed', user.id, 'pin', 'pin_suspended');
 			throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');
 		}
 		if (outcome === 'locked') {
 			// Named explicitly: the operator needs to know password login still works.
+			await this.signIn(request, 'locked', user.id, 'pin', 'pin_locked');
 			throw new UnauthorizedException('PIN is temporarily locked; sign in with your password');
 		}
 		if (outcome !== 'ok') {
@@ -197,10 +251,12 @@ export class AdminAuthController {
 			// above are already-decided states rather than fresh guesses, so they do not add
 			// to it.
 			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
+			await this.signIn(request, 'failed', user.id, 'pin', 'wrong_pin');
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.signIn(request, 'success', user.id, 'pin');
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -420,11 +476,13 @@ export class AdminAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutAdmin', summary: 'Revoke the admin session' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-		await this.sessions.revoke(request, reply, 'logout');
+		const userId = await this.sessions.revoke(request, reply, 'logout');
+		await this.signIn(request, 'signout', userId, null);
 	}
 
 	@Get('me')
 	@RequireRoles('staff', 'admin')
+	@AllowWhileLocked()
 	@ApiOperation({
 		operationId: 'getCurrentAdmin',
 		summary: 'Current admin profile — sanitized, never credential material',
@@ -452,8 +510,41 @@ export class AdminAuthController {
 				audience: 'admin',
 				expiresAt: live?.expiresAt ?? new Date(Date.now() + 15 * 60 * 1000).toISOString(),
 				refreshExpiresAt: live?.absoluteExpiresAt ?? new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+				// Held by the server: a reload or a new tab shows the lock until the PIN or password.
+				locked: live ? isAdminSessionLocked(live) : false,
 			},
 		};
+	}
+
+	/**
+	 * Puts the 15-minute lock up for this session, from the admin's own idle timer. Works while
+	 * locked (it is idempotent), so every open tab can call it safely.
+	 */
+	@Post('lock')
+	@RequireRoles('staff', 'admin')
+	@AllowWhileLocked()
+	@HttpCode(HttpStatus.NO_CONTENT)
+	@ApiOperation({ operationId: 'lockAdminSession', summary: 'Lock the admin session until the PIN or password' })
+	async lock(@Principal() principal: AuthenticatedPrincipal | undefined): Promise<void> {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		const live = await this.sessions.findLiveById(principal.sessionId, {
+			userId: principal.userId,
+			audience: 'admin',
+		});
+		if (live) await this.sessions.lockAdminSession(live);
+	}
+
+	/**
+	 * The operator is present: sent by the admin at most once a minute while someone types, clicks or
+	 * scrolls. Refused with `session_locked` behind the lock, so it can never undo one.
+	 */
+	@Post('activity')
+	@RequireRoles('staff', 'admin')
+	@HttpCode(HttpStatus.NO_CONTENT)
+	@ApiOperation({ operationId: 'markAdminActivity', summary: 'Record that the operator is present' })
+	async activity(@Principal() principal: AuthenticatedPrincipal | undefined): Promise<void> {
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		await this.sessions.markAdminActive(principal.sessionId);
 	}
 
 	@Patch('profile')
@@ -658,6 +749,7 @@ export class AdminAuthController {
 	 */
 	@Post('resume')
 	@RequireRoles('staff', 'admin')
+	@AllowWhileLocked()
 	@HttpCode(HttpStatus.OK)
 	@ApiOperation({
 		operationId: 'resumeAdminSession',
@@ -701,6 +793,8 @@ export class AdminAuthController {
 			}
 		}
 
+		// Presence is proven: the lock comes down first, so the rotation below counts from now.
+		await this.sessions.unlockAdminSession(principal.sessionId);
 		// Rotates the refresh token and extends the idle window on the SAME session.
 		const { session } = await this.sessions.refresh({ request, reply, audience: 'admin' });
 		return {

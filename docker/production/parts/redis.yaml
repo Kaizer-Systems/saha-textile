@@ -1,0 +1,36 @@
+#: Layout part "redis" (README.md in this folder): Redis for the job queues, its password and its volume.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  redis:
+    <<: *hardened
+    image: redis:8.8.4-alpine
+    # BullMQ needs every job kept: never evict, and persist each second. The password goes
+    # through a config file so it never shows on a command line.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
+        exec redis-server /tmp/redis.conf --appendonly yes --appendfsync everysec
+        --maxmemory-policy noeviction --maxmemory 400mb
+    secrets:
+      - redis-password
+    volumes:
+      - redis_data:/data
+    mem_limit: 512m
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli ping | grep -q PONG
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+
+secrets:
+  redis-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/redis-password
+
+volumes:
+  redis_data:

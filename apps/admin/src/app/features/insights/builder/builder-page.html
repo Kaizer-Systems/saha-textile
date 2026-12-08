@@ -1,0 +1,406 @@
+<app-page-wrapper
+	[title]="'ins_builder_title'"
+	[gridClass]="'col-sm-12'"
+>
+	<div
+		button
+		class="ins-head-buttons"
+	>
+		<a
+			class="btn btn-outline"
+			routerLink="/insights"
+			[queryParams]="state.toQuery()"
+		>
+			‹ {{ 'ins_title' | transloco }}
+		</a>
+	</div>
+
+	<app-ins-filter-bar [access]="access.data() ?? null" />
+
+	<div class="row g-3 ins-builder">
+		<div class="col-lg-3 col-12">
+			<div class="card ins-card">
+				<div class="card-body">
+					<h6 class="ins-shelf-t">{{ 'ins_look_at' | transloco }}</h6>
+					<div class="ins-field-list">
+						@for (item of sources; track item) {
+						<button
+							type="button"
+							class="ins-chip"
+							[id]="'ins_source_' + item"
+							[class.ins-chip-on]="source() === item"
+							[disabled]="!usable(item)"
+							[title]="(usable(item) ? 'ins_source_' + item : 'ins_source_needs_books') | transloco"
+							(click)="chooseSource(item)"
+						>
+							{{ 'ins_source_' + item | transloco }}
+						</button>
+						}
+					</div>
+					<h6 class="ins-shelf-t">{{ 'ins_numbers' | transloco }}</h6>
+					<div
+						class="ins-field-list"
+						cdkDropList
+						cdkDropListSortingDisabled
+						[cdkDropListConnectedTo]="shelves"
+						[cdkDropListEnterPredicate]="acceptsNothing"
+					>
+						@for (item of measures(); track item) {
+						<button
+							type="button"
+							class="ins-chip"
+							cdkDrag
+							[cdkDragData]="{ kind: 'measure', key: item }"
+							[id]="'ins_measure_' + item"
+							[class.ins-chip-on]="measure() === item"
+							(click)="chooseMeasure(item)"
+						>
+							{{ 'ins_measure_' + item | transloco }}
+						</button>
+						}
+					</div>
+					<h6 class="ins-shelf-t">{{ 'ins_group_by' | transloco }}</h6>
+					<p
+						class="ins-mini"
+						id="ins_builder_hint"
+					>
+						{{ 'ins_group_by_help' | transloco }} @if (unfiltered()) { {{ 'ins_filters_not_here' |
+						transloco: { names: unfiltered() } }} }
+					</p>
+					<div
+						class="ins-field-list"
+						cdkDropList
+						cdkDropListSortingDisabled
+						[cdkDropListConnectedTo]="shelves"
+						[cdkDropListEnterPredicate]="acceptsNothing"
+					>
+						@for (item of dims(); track item) {
+						<button
+							type="button"
+							class="ins-chip"
+							cdkDrag
+							[cdkDragData]="{ kind: 'dim', key: item }"
+							[id]="'ins_dim_' + item"
+							[class.ins-chip-on]="dim() === item"
+							(click)="chooseDim(item)"
+						>
+							{{ 'ins_dim_' + item | transloco }}
+						</button>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="col-lg-9 col-12">
+			<div class="card ins-card">
+				<div class="card-body">
+					<div class="ins-shelves">
+						<div
+							class="ins-shelf"
+							id="ins_shelf_across"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsDim"
+							(cdkDropListDropped)="dropOn('across', $event)"
+						>
+							<span class="ins-shelf-t">{{ 'ins_shelf_across' | transloco }}</span>
+							<span class="ins-chip ins-chip-on">{{ 'ins_dim_' + dim() | transloco }}</span>
+						</div>
+						<div
+							class="ins-shelf"
+							id="ins_shelf_show"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsMeasure"
+							(cdkDropListDropped)="dropOn('show', $event)"
+						>
+							<span class="ins-shelf-t">{{ 'ins_shelf_show' | transloco }}</span>
+							<span class="ins-chip ins-chip-on">{{ 'ins_measure_' + measure() | transloco }}</span>
+						</div>
+						<div
+							class="ins-shelf"
+							id="ins_shelf_split"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsDim"
+							(cdkDropListDropped)="dropOn('split', $event)"
+						>
+							<label
+								class="ins-shelf-t"
+								for="ins_split"
+							>
+								{{ 'ins_shelf_split' | transloco }}
+							</label>
+							<select
+								id="ins_split"
+								class="form-select form-select-sm"
+								(change)="chooseSplit($any($event.target).value || null)"
+							>
+								<option
+									value=""
+									[selected]="split() === null"
+								>
+									{{ 'ins_nothing' | transloco }}
+								</option>
+								@for (item of splits(); track item) {
+								<option
+									[value]="item"
+									[selected]="split() === item"
+								>
+									{{ 'ins_dim_' + item | transloco }}
+								</option>
+								}
+							</select>
+						</div>
+						<div class="ins-shelf">
+							<label
+								class="ins-shelf-t"
+								for="ins_second"
+							>
+								{{ 'ins_shelf_second' | transloco }}
+							</label>
+							<select
+								id="ins_second"
+								class="form-select form-select-sm"
+								(change)="second.set($any($event.target).value || null)"
+							>
+								<option
+									value=""
+									[selected]="second() === null"
+								>
+									{{ 'ins_nothing' | transloco }}
+								</option>
+								@for (item of others(); track item) {
+								<option
+									[value]="item"
+									[selected]="second() === item"
+								>
+									{{ 'ins_measure_' + item | transloco }}
+								</option>
+								}
+							</select>
+						</div>
+					</div>
+
+					@if (canIndex()) {
+					<div class="form-check mb-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="ins_index100"
+							[checked]="index100()"
+							(change)="index100.set($any($event.target).checked)"
+						/>
+						<label
+							class="form-check-label"
+							for="ins_index100"
+						>
+							{{ 'ins_index_100' | transloco }}
+						</label>
+					</div>
+					} @if (conditionsOpen() && conditions(); as group) {
+					<div
+						class="mb-2 rounded border p-2"
+						id="ins_conditions"
+					>
+						<app-ins-conditions
+							[fields]="conditionFields()"
+							[value]="group"
+							(changed)="conditions.set($event)"
+						/>
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="ins_conditions_clear"
+							(click)="clearFilter()"
+						>
+							{{ 'ins_filter_clear' | transloco }}
+						</button>
+					</div>
+					}
+
+					<div
+						class="ins-gallery"
+						role="group"
+						[attr.aria-label]="'ins_chart_type' | transloco"
+					>
+						@for (item of types; track item) {
+						<button
+							type="button"
+							[id]="'ins_type_' + item"
+							[attr.aria-pressed]="drawn() === item"
+							[disabled]="!allowed()[item]"
+							[title]="whyNot(item)"
+							(click)="chooseType(item)"
+						>
+							<i [class]="icons[item]"></i>
+							{{ 'ins_type_' + item | transloco }} @if (recommended() === item) {
+							<span class="ins-star">★</span>
+							}
+						</button>
+						}
+					</div>
+
+					@if (drawn() === 'table') {
+					<div class="table-responsive">
+						<table class="ins-table table">
+							<thead>
+								<tr>
+									<th>{{ 'ins_dim_' + dim() | transloco }}</th>
+									@for (split of preview()?.cube()?.splits ?? []; track split.key) {
+									<th class="ins-n">{{ split.name }}</th>
+									}
+								</tr>
+							</thead>
+							<tbody>
+								@for (group of preview()?.cube()?.dims ?? []; track group.key; let i = $index) {
+								<tr>
+									<td>{{ group.name }}</td>
+									@for (row of preview()?.cube()?.values ?? []; track $index) {
+									<td class="ins-n">{{ row[i] }}</td>
+									}
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					}
+					<div [hidden]="drawn() === 'table'">
+						<app-ins-saved-chart
+							[spec]="spec()"
+							[dates]="state.params()"
+							[height]="340"
+							[label]="sentence()"
+						/>
+					</div>
+
+					<p
+						class="ins-sentence"
+						id="ins_sentence"
+					>
+						<b>{{ 'ins_in_plain_words' | transloco }}</b>
+						{{ sentence() }}
+					</p>
+
+					@if (access.data()?.create) {
+					<div class="row g-2 align-items-end ins-save">
+						<div class="col-md-4">
+							<label
+								class="form-label"
+								for="ins_chart_name"
+							>
+								{{ 'ins_chart_name' | transloco }}
+							</label>
+							<input
+								id="ins_chart_name"
+								class="form-control form-control-sm"
+								maxlength="120"
+								[value]="name()"
+								(input)="name.set($any($event.target).value)"
+							/>
+						</div>
+						<div class="col-md-5">
+							@for (choice of ['me', 'roles', 'all']; track choice) {
+							<div class="form-check form-check-inline">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="ins_chart_open"
+									[id]="'ins_chart_open_' + choice"
+									[checked]="openTo() === choice"
+									(change)="openTo.set($any(choice))"
+								/>
+								<label
+									class="form-check-label"
+									[for]="'ins_chart_open_' + choice"
+								>
+									{{ 'report_open_' + choice | transloco }}
+								</label>
+							</div>
+							} @if (openTo() === 'roles') {
+							<div>
+								@for (role of roleList.data()?.items ?? []; track role.id) {
+								<div class="form-check form-check-inline">
+									<input
+										class="form-check-input"
+										type="checkbox"
+										[id]="'ins_chart_role_' + role.id"
+										[checked]="roleIds().includes(role.id)"
+										(change)="toggleRole(role.id)"
+									/>
+									<label
+										class="form-check-label"
+										[for]="'ins_chart_role_' + role.id"
+									>
+										{{ role.label }}
+									</label>
+								</div>
+								}
+							</div>
+							}
+						</div>
+						<div class="col-md-3 ins-save-buttons">
+							<button
+								type="button"
+								class="btn btn-sm btn-outline"
+								id="ins_chart_save"
+								[disabled]="saving()"
+								(click)="save()"
+							>
+								{{ 'ins_save_chart' | transloco }}
+							</button>
+							<button
+								type="button"
+								class="btn btn-sm btn-theme"
+								id="ins_chart_save_board"
+								[disabled]="saving()"
+								(click)="saveToBoard($event)"
+							>
+								{{ 'ins_save_to_board' | transloco }}
+							</button>
+						</div>
+					</div>
+					}
+					<div class="d-flex justify-content-end mt-2 flex-wrap gap-2">
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="ins_chart_filter"
+							(click)="openFilter()"
+						>
+							＋ {{ 'ins_filter' | transloco }}
+						</button>
+						<!-- Business Insights B3: the chart as a saved report in Accounts › Reports. -->
+						@if (canReport()) {
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="ins_chart_save_report"
+							[disabled]="saving() || !report()"
+							[title]="(report() ? 'ins_save_as_report' : 'ins_save_as_report_cannot') | transloco"
+							(click)="saveAsReport()"
+						>
+							{{ 'ins_save_as_report' | transloco }}
+						</button>
+						} @if (access.data()?.export) {
+						<app-export-menu
+							[source]="exportSource"
+							id="ins_builder_export"
+							[formats]="['csv', 'xlsx']"
+						/>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</app-page-wrapper>
+
+@if (boardMenu(); as menu) {
+<app-ins-menu
+	[items]="menu.items"
+	[title]="'ins_save_to_board' | transloco"
+	[at]="{ x: menu.x, y: menu.y }"
+	[view]="view()"
+	(choose)="putOnBoard($event)"
+	(closed)="boardMenu.set(null)"
+/>
+}

@@ -1,0 +1,14 @@
+#: Layout part "worker" (README.md in this folder): the background worker.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker.js']
+    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop.
+    cpus: 2
+    mem_limit: 1536m
+    healthcheck:
+      disable: true
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }

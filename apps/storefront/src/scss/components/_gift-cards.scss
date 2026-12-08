@@ -1,0 +1,79 @@
+// Gift card pieces shared by the checkout and Account › Gift cards and wallet (brief "Gift cards", 7 Dec 2026): the day
+// chips (amber "expires", green "usable until", grey "used up", always in words), the list of cards a payment draws
+// from, and the code box that formats as it is typed. Colours are the shop's named colours, so dark mode follows.
+.gc-chip {
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--st-gift-soon-bg);
+	color: var(--st-gift-soon-text);
+
+	&.ok {
+		background: var(--st-gift-ok-bg);
+		color: var(--st-gift-ok-text);
+	}
+
+	&.gone {
+		background: var(--st-gift-gone-bg);
+		color: var(--st-gift-gone-text);
+	}
+}
+
+.gc-lots {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0 0;
+	display: grid;
+	gap: 6px;
+
+	li {
+		display: flex;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		font-size: 14px;
+		background: var(--st-gift-panel);
+		border-radius: 8px;
+		padding: 8px 10px;
+		color: var(--st-text);
+	}
+}
+
+.gc-code {
+	display: flex;
+	gap: 8px;
+
+	input {
+		font-family: ui-monospace, Menlo, monospace;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+	}
+
+	.btn {
+		min-height: 44px;
+		flex: 0 0 auto;
+	}
+}
+
+.gc-plus {
+	color: var(--st-gift-plus);
+	font-weight: 600;
+}
+
+.gc-minus {
+	color: var(--st-gift-minus);
+	font-weight: 600;
+}
+
+// A gift card's picture in the bag and the cart: the plain card, drawn small, where a product's photo would be.
+.gc-bag-image {
+	display: block;
+	width: 80px;
+	max-width: 100%;
+
+	app-gift-card-preview {
+		display: block;
+	}
+}

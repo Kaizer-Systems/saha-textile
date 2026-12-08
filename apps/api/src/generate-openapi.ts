@@ -29,7 +29,7 @@ async function generate(): Promise<void> {
 		const document = createOpenApiDocument(app, serverUrl);
 		await mkdir(dirname(outputPath), { recursive: true });
 		await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\n`, 'utf8');
-		process.stdout.write(`Generated scaffolded OpenAPI document at ${outputPath}\n`);
+		process.stdout.write(`Generated the OpenAPI document at ${outputPath}\n`);
 	} finally {
 		await app.close();
 	}

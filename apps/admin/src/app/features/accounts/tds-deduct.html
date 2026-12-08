@@ -1,0 +1,86 @@
+<!-- Brief 26 B2: Deduct TDS, from the TDS sections in force on the payment's day. -->
+<div class="row g-2">
+	<div class="col-12">
+		<label class="form-check d-block">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				id="tds_on"
+				[checked]="on()"
+				(change)="toggle($any($event.target).checked)"
+			/>
+			{{ 'tds_deduct' | transloco }}
+		</label>
+	</div>
+	@if (on()) {
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="tds_section"
+		>
+			{{ 'tds_section' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="tds_section"
+			[ngModel]="key()"
+			(ngModelChange)="setKey($event)"
+		>
+			<option value="">—</option>
+			@for (c of choices(); track c.key) {
+			<option [value]="c.key">{{ c.code }} · {{ c.name }} · {{ c.ratePercent }}%</option>
+			}
+		</select>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="tds_base"
+		>
+			{{ 'tds_base' | transloco }}
+		</label>
+		<div class="input-group">
+			<span class="input-group-text">₹</span>
+			<input
+				class="form-control"
+				type="number"
+				min="0"
+				step="0.01"
+				id="tds_base"
+				[ngModel]="baseText()"
+				(ngModelChange)="setBase($event)"
+			/>
+		</div>
+		<small class="help-text d-block">{{ 'tds_base_help' | transloco }}</small>
+	</div>
+	@if (quote(); as q) {
+	<div class="col-12">
+		@if (q.applies) {
+		<div
+			class="alert alert-info mb-0 py-2"
+			id="tds_quote"
+		>
+			{{ 'tds_quote' | transloco: { rate: q.ratePercent, on: inr(q.taxedINR), tds: inr(q.amountINR) } }} @if
+			(q.crossed === 'year') {
+			<small class="d-block">{{ 'tds_crossed_year' | transloco: { paid: inr(q.paidThisYearINR) } }}</small>
+			} @if (q.crossed === 'month') {
+			<small class="d-block">{{ 'tds_crossed_month' | transloco: { paid: inr(q.paidThisMonthINR) } }}</small>
+			} @if (q.noPan) {
+			<small class="d-block">{{ 'tds_no_pan_rate' | transloco }}</small>
+			}
+		</div>
+		} @else {
+		<div
+			class="alert alert-warning mb-0 py-2"
+			id="tds_under"
+		>
+			{{ 'tds_under_limits' | transloco: { paid: inr(q.paidThisYearINR) } }}
+		</div>
+		}
+	</div>
+	} @if (problem()) {
+	<div class="col-12">
+		<div class="alert alert-danger mb-0 py-2">{{ 'tds_problem_failed' | transloco }}</div>
+	</div>
+	} }
+</div>

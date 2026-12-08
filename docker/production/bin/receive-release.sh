@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# The deploy user's only command: its SSH key is forced to `sudo -n` this script, so a deploy job
+# can hand over a release and nothing else. Installed at /opt/saha-textile/bin/ by the first-boot
+# file (docker/production/first-boot.yaml); the deploy job (.github/workflows/deploy.yml) feeds it.
+#
+# Standard input: three header lines, then the release folder as a gzip tar.
+#   release <id>        <id> = yyyymmdd-hhmmss-<first 8 of the commit>
+#   <GHCR user>
+#   <GHCR token>        the job's own read-only GITHUB_TOKEN, valid only while the job runs
+#   <tar.gz>
+#
+# Or one line, `rollback`: the live release's own bin/rollback.sh puts the previous release back, from
+# images already on disk (owner, 2026-11-23, Release Path brief Q3).
+#
+# A layout with several servers (Servers Anywhere brief A5; scripts/deploy/deploy-layout.sh) also sends one line:
+#   status              names-only facts: this server's releases, the data parts it runs, their size, free disk
+#   layout              the live release's layout file (names only)
+#   wave <id> <wave>    one wave of a received layout release (bin/deploy-wave.sh)
+#   undo <id>           puts this server back as it was before release <id>
+#   retire              stops the live release's parts but the data services
+#   move <part> <step>  one step of moving a data part (bin/move-step.sh, scripts/deploy/move-part.sh)
+#   restart <part>      restarts a service of the live release, or one copy of it (bin/restart.sh; the Release
+#                       Console's Restart through scripts/deploy/restart-part.sh)
+# A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
+# Nothing else is accepted.
+#
+# It unpacks into /opt/saha-textile/releases/<id>/, signs in to GHCR for the pulls, runs that
+# release's own bin/deploy.sh and signs out again, whatever happened. Like lib.sh, it prints step
+# names and pass or fail only: never an address, a host, a key or container logs.
+set -euo pipefail
+umask 077
+
+ROOT="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
+say() { printf '%s\n' "$*"; }
+die() {
+	printf 'FAILED: %s\n' "$*" >&2
+	exit 1
+}
+
+[[ "$(id -u)" == 0 ]] || die 'Run through sudo: the release folder is root-only.'
+
+# One change at a time on this server (review R1 #6): receiving or deploying a release, a wave, an undo, a retire, a
+# move step, a rollback and a restart each hold this lock while they run. A change waits for it up to 10 minutes; a
+# restart never waits. A lock whose process has gone is taken over. A layout release received here stays marked as
+# being deployed (`deploying`) until its last wave puts it live or it is undone, so no restart runs between its waves.
+LOCK="$ROOT/change.lock"
+DEPLOYING="$ROOT/deploying"
+hold() {
+	local wait="$1" waited=0 holder
+	until mkdir "$LOCK" 2>/dev/null; do
+		holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
+		if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+			rm -rf "$LOCK"
+			continue
+		fi
+		((waited < wait)) || return 1
+		sleep 2
+		waited=$((waited + 2))
+	done
+	printf '%s\n' "$$" >"$LOCK/pid"
+	trap 'rm -rf "$LOCK"' EXIT
+}
+change() { hold 600 || die 'Another change is running on this server: try again once it has finished.'; }
+
+read -r word id extra rest || [[ -n "${word:-}" ]] || die 'No release header.'
+[[ -z "${rest:-}" ]] || die 'The request is not valid.'
+if [[ "$word" == rollback && -z "${id:-}" ]]; then
+	[[ -L "$ROOT/current" && -L "$ROOT/previous" ]] || die 'There is no previous release to go back to.'
+	change
+	say 'Rolling back'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/rollback.sh"
+	say 'Rolled back.'
+	exit 0
+fi
+
+# One release folder this server received: its id must be one, and the folder there.
+received() {
+	[[ "$1" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && -d "$ROOT/releases/$1" ]] || die 'There is no such release here.'
+	printf '%s' "$ROOT/releases/$1"
+}
+
+if [[ "$word" == status && -z "${id:-}" ]]; then
+	say 'reachable'
+	for link in current previous; do
+		if [[ -L "$ROOT/$link" ]]; then say "$link $(basename "$(readlink "$ROOT/$link")")"; else say "$link none"; fi
+	done
+	data=/var/lib/docker
+	if [[ -L "$ROOT/current" && -f "$ROOT/current/layout/server.env" ]]; then
+		volume="$(sed -n 's/^DATA_VOLUME_PATH=//p' "$ROOT/current/layout/server.env" | tail -n 1)"
+		[[ -z "$volume" || ! -d "$volume" ]] || data="$volume"
+	fi
+	[[ -d "$data" ]] || data=/
+	say "disk-free-gb $(df -Pk "$data" | awk 'NR == 2 { printf "%d", $4 / 1048576 }')"
+	project="${COMPOSE_PROJECT:-saha-textile}"
+	for pair in mongo:mongo_data redis:redis_data search:meili_data; do
+		part="${pair%%:*}" service="${pair%%:*}"
+		[[ "$part" == search ]] && service=meilisearch
+		[[ -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$project" \
+			--filter "label=com.docker.compose.service=$service")" ]] || continue
+		say "running $part"
+		say "image $part $(docker inspect --format '{{.Config.Image}}' "$(docker ps --quiet --filter \
+			"label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service" | head -n 1)")"
+		mount="$(docker volume inspect --format '{{.Mountpoint}}' "${project}_${pair##*:}" 2>/dev/null || true)"
+		[[ -n "$mount" && -d "$mount" ]] || continue
+		say "data-gb $part $(du -sk "$mount" | awk '{ printf "%.1f", $1 / 1048576 }')"
+	done
+	for part in mongo redis search; do [[ ! -f "$ROOT/moves/$part" ]] || say "kept $part"; done
+	exit 0
+fi
+if [[ "$word" == layout && -z "${id:-}" ]]; then
+	[[ -L "$ROOT/current" && -f "$ROOT/current/layout/layout.yaml" ]] || die 'The live release records no layout.'
+	cat "$ROOT/current/layout/layout.yaml"
+	exit 0
+fi
+if [[ "$word" == wave && -n "${extra:-}" ]]; then
+	release="$(received "$id")"
+	change
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" "$extra" "$release"
+	[[ "$extra" != live ]] || rm -f "$DEPLOYING"
+	exit 0
+fi
+if [[ "$word" == undo && -z "${extra:-}" ]]; then
+	release="$(received "${id:-}")"
+	change
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" undo "$release"
+	rm -f "$DEPLOYING"
+	exit 0
+fi
+if [[ "$word" == retire && -z "${id:-}" ]]; then
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	change
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/deploy-wave.sh" retire "$(readlink "$ROOT/current")"
+	exit 0
+fi
+if [[ "$word" == move && -n "${extra:-}" ]]; then
+	[[ "$id" =~ ^(mongo|redis|search)$ ]] || die 'Only the database, Redis and search move.'
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	change
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/move-step.sh" "$id" "$extra"
+	exit 0
+fi
+if [[ "$word" == restart && -n "${id:-}" && -z "${extra:-}" ]]; then
+	[[ "$id" =~ ^[a-z][a-z0-9-]{0,62}$ ]] || die 'Name a part of the live release: a service, or one copy of it.'
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	[[ -f "$(readlink "$ROOT/current")/bin/restart.sh" ]] || die 'The live release cannot restart a part yet: deploy first.'
+	# A release being deployed in waves (marked within the last 6 hours, a deploy job's longest run) comes first.
+	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
+		die 'A release is being deployed to this server: restart once it is live.'
+	hold 0 || die 'A deploy, a move or another restart is changing this server: restart once it has finished.'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/restart.sh" "$id" "$(readlink "$ROOT/current")"
+	exit 0
+fi
+[[ "$word" == release && "$id" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && -z "${extra:-}" ]] ||
+	die 'The release header is not valid.'
+read -r user || die 'No GHCR user.'
+read -r token || die 'No GHCR token.'
+[[ "$user" =~ ^[A-Za-z0-9-]+(\[bot\])?$ ]] || die 'The GHCR user is not valid.'
+[[ -n "$token" ]] || die 'The GHCR token is empty.'
+change
+
+release="$ROOT/releases/$id"
+[[ ! -e "$release" ]] || die "Release $id already exists; a release folder is written once."
+mkdir -p "$ROOT/releases"
+chmod 700 "$ROOT/releases"
+mkdir "$release"
+
+say "Receiving release $id"
+# Bash reads the header lines one byte at a time from a pipe, so the rest of standard input is the tar.
+tar -xzf - -C "$release" --no-same-owner --no-overwrite-dir ||
+	{
+		rm -rf "$release"
+		die 'The release folder did not arrive whole.'
+	}
+for name in release.env compose.yaml bin/deploy.sh required-secrets.txt; do
+	[[ -s "$release/$name" ]] || {
+		rm -rf "$release"
+		die "The release has no $name."
+	}
+done
+
+signed_out() { docker logout ghcr.io >/dev/null 2>&1 || true; }
+trap 'signed_out; rm -rf "$LOCK"' EXIT
+say 'Signing in to GHCR for the pulls'
+printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1 ||
+	die 'GHCR refused the sign-in.'
+unset token
+
+if [[ -f "$release/layout/server.env" ]]; then
+	say 'Staging'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" stage "$release"
+	printf '%s\n' "$id" >"$DEPLOYING"
+	say "Release $id received; its waves follow."
+	exit 0
+fi
+say 'Deploying'
+SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy.sh" "$release"
+say "Release $id deployed."

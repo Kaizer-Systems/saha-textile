@@ -1,9 +1,9 @@
 ---
 title: Generated Surfaces and Persistent Portal Runtime
-description: How Storybook, TypeDoc, Scalar and the database catalogue are built and served.
-status: scaffolded
+description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
+status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -11,9 +11,15 @@ source_of_truth:
     - apps/developer-portal-scalar
     - apps/api/src/generate-openapi.ts
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
+    - packages/adapters-db-mongo/scripts/catalogue
     - scripts/serve-developer-portal-persistent.mjs
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
+    - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
+    - apps/developer-portal-typedoc/typedoc.json
+    - apps/developer-portal-typedoc/theme/adapter.css
+    - apps/developer-portal-storybook/.storybook/main.ts
+    - apps/developer-portal/src/css/nextgen-theme.css
+    - scripts/portal/route-inventory.mjs
+    - scripts/api-controllers.mjs
 ---
 
 # Generated surfaces and persistent portal runtime
@@ -30,7 +36,19 @@ The developer portal combines Docusaurus with four generated references. Docusau
 | `/tools/database-catalogue` | `/database/catalogue/` | Mongo catalogue generator |
 | None                        | `/api/openapi.json`    | OpenAPI build             |
 
-Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its launch button opens the generated site. The server redirects child roots to slash-terminated roots, so relative assets resolve correctly.
+Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its launch button opens the generated site after a six-second transition (see [Tool gateways](/frontend/portal-experience-layer#tool-gateways)). The server redirects child roots to slash-terminated roots, so relative assets resolve correctly.
+
+## Generated portal pages
+
+[Route inventory](/api/route-inventory) is a Docusaurus page written from the code, not by hand. Rewrite it after changing a controller:
+
+```bash
+corepack pnpm docs:routes
+```
+
+`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization` and `check:route-contracts` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
+
+`pnpm check:route-inventory`, part of `pnpm lint` and `pnpm lint:shop`, fails when the page differs from what `docs:routes` would write. It names each route added, removed or changed, or the first line whose words differ, and asks you to run `docs:routes`. The page's `last_verified` date stays while nothing else on it changes, and becomes the day of the rewrite when something does.
 
 ## One Storybook, three top-level contexts
 
@@ -58,15 +76,17 @@ Application style bundles are compiled separately and enabled one at a time, so 
 
 Tool-specific selectors stay in tool adapters. Do not copy token values into them.
 
+The tools open dark, like the portal. Storybook's `managerHead` and `previewHead` (`.storybook/main.ts`) paint its page, its loading cover and its canvas dark before its own styles load. TypeDoc's default theme setting (`os`) follows the computer, so `theme/adapter.css` maps it to the portal's dark colours; choosing Light in TypeDoc still works.
+
 ## Storybook coverage
 
-Stories render real Angular classes. An automated gate scans every Angular component and runs before Storybook development, type checks, lint and builds:
+Stories render real Angular classes. `scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
 
 ```bash
 corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
 ```
 
-It fails when a new reusable component is neither imported by a story nor classified as integration-only. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component gets a story when it has a meaningful visual state on its own.
+A component is reusable when it sits under `shared/ui/`, under `layout/`, or in a `widgets/` folder of the storefront or admin. The gate follows the imports of every `*.stories.ts` file, and fails with the list of reusable components that no story reaches. The shop and the admin each need a story for every one of theirs. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component outside those folders gets a story when it has a meaningful visual state on its own.
 
 Deterministic state and query shims supply data without live services. Shared preview providers supply routing, translations, NgRx state, TanStack Query, ng-bootstrap, HTTP data, currency formatting and no-op animations.
 
@@ -123,11 +143,13 @@ Build Scalar directly:
 corepack pnpm --filter @saha-textile/developer-portal-scalar build
 ```
 
-Generate the MongoDB catalogue directly:
+Generate the MongoDB catalogue directly. Pass the OpenAPI document with `--openapi` so its "Used by" routes link into the API reference; the portal build does this itself. The sample documents are read from `catalogue/sandbox-samples.json` (or `--samples <file>`), exported from the API sandbox:
 
 ```bash
-corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist
+corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi ./openapi.json
 ```
+
+The catalogue's changes since the last release are read from the code history, so the checkout needs the release tags and the commits they point at (`git fetch --tags`; a shallow clone stops the build). See [Database catalogue](/tools/database-catalogue#what-the-last-release-is).
 
 Run the complete portal:
 
@@ -152,11 +174,11 @@ Test Request needs the API running at the server named in the document, and it f
 1. Refuses to start without both local credentials, and refuses non-loopback addresses.
 2. Keeps credentials in the server process and creates an in-memory session.
 3. Validates portal sources.
-4. Prepares the shared TypeDoc theme and Storybook styles.
+4. Prepares the shared TypeDoc theme, runs the Storybook coverage gate and prepares the Storybook styles.
 5. Builds Storybook and TypeDoc.
 6. Builds the API and generates OpenAPI without MongoDB.
 7. Builds Scalar.
-8. Generates the MongoDB catalogue without database access.
+8. Generates the MongoDB catalogue without database access, linking its routes to the OpenAPI document from step 6.
 9. Builds Docusaurus.
 10. Checks that every surface produced an entry page.
 11. Copies generated output into one tree.
@@ -172,5 +194,5 @@ A successful sign-in creates a random in-memory session and sets the session-onl
 ## Limitations
 
 - The local server is for one user on one machine. It has no user store and no connection to the Saha Textile API.
-- Scalar and the database catalogue carry the **Scaffolded** status. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
+- The Scalar document is a scaffold: it lacks request and response schemas and per-operation security. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
 - A sandbox that blocks local listening can make Storybook report `expected options to have a port`, even though its configuration is valid.

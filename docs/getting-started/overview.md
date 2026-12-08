@@ -3,10 +3,10 @@ title: Overview
 description: Start here when maintaining the Saha Textile platform.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/execution-roadmap.mdx
+    - docs/_data/portal-manifest.json
+    - scripts/serve-developer-portal-persistent.mjs
 ---
 
 # Developer portal overview
@@ -21,9 +21,10 @@ The portal contains:
 - Business journeys for shoppers and operators.
 - Guides for the storefront, admin application, API and database.
 - Provider reference material for payments.
+- Tooling pages for the Release Console and the generated references.
 - Generated references for components, TypeScript types, HTTP operations and database models.
 
-Engineering Live Context is a separate section. It holds the project roadmap, the decision log and progress records.
+Engineering Live Context is a separate section. It holds the project roadmap, the decision log and the progress record.
 
 ## Generated references
 
@@ -40,6 +41,8 @@ The command palette (⌘K) searches every page. Its index is generated from page
 
 The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts.
 
+The portal can also run from its own image, on a server or this Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
+
 ## Resolving conflicts
 
-Tested code describes current behaviour. The decision log describes intended behaviour. If the portal disagrees with either, follow [Source of truth and freshness](/governance/source-of-truth-and-freshness).
+Tested code describes how the system behaves. The decision log describes intended behaviour. If the portal disagrees with either, follow [Source of truth and freshness](/governance/source-of-truth-and-freshness).

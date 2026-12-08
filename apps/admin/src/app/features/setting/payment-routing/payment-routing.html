@@ -1,0 +1,286 @@
+@if (query.data(); as data) { @if (draft(); as current) {
+<h5 class="mb-3">{{ 'pay_which_gateway' | transloco }}</h5>
+<div class="table-responsive datatable-wrapper border-table">
+	<table
+		class="all-package theme-table no-footer table"
+		id="pay_routing_table"
+	>
+		<thead>
+			<tr>
+				<th>{{ 'pay_shopper_pays_in' | transloco }}</th>
+				<th>{{ 'pay_gateway' | transloco }}</th>
+				<th>{{ 'pay_note' | transloco }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			<tr>
+				<td>₹ {{ 'ship_currency_name_INR' | transloco }}</td>
+				<td>
+					<select
+						class="form-select"
+						id="pay_inr_gateway"
+						[attr.aria-label]="'pay_inr_gateway' | transloco"
+						[disabled]="!canEdit()"
+						[ngModel]="current.activeInrGateway"
+						(ngModelChange)="patch({ activeInrGateway: $event })"
+					>
+						<option [ngValue]="'ccavenue'">{{ 'pay_active_inr' | transloco: { name: 'CCAvenue' } }}</option>
+						<option
+							[ngValue]="'razorpay'"
+							[disabled]="!data.built.razorpay"
+						>
+							{{ (data.built.razorpay ? 'pay_active_inr' : 'pay_not_built') | transloco: { name:
+							'Razorpay' } }}
+						</option>
+						<option [ngValue]="null">{{ 'pay_no_inr_gateway' | transloco }}</option>
+					</select>
+				</td>
+				<td>
+					<small>
+						{{ (data.built.razorpay ? 'pay_inr_note_ready' : 'pay_inr_note_waiting') | transloco }}
+					</small>
+				</td>
+			</tr>
+			<tr>
+				<td>{{ foreignCurrencies }}</td>
+				<td>
+					PayPal @if (!current.paypalTakesNewPayments) {
+					<small class="text-danger">({{ 'pay_switched_off' | transloco }})</small>
+					}
+				</td>
+				<td><small>{{ 'pay_foreign_note' | transloco }}</small></td>
+			</tr>
+		</tbody>
+	</table>
+</div>
+<div class="theme-form theme-form-2 mega-form mt-3">
+	@for (popup of ['paypalChooseCurrency', 'inrCardRefused']; track popup) {
+	<app-form-fields
+		[label]="'pay_popup_' + popup"
+		[for]="'pay_popup_' + popup"
+		[labelClass]="'form-label-title col-sm-3 mb-0'"
+		[gridClass]="'col-sm-9'"
+	>
+		<div class="d-flex align-items-center gap-3">
+			<div class="form-check form-switch ps-0">
+				<label class="switch">
+					<input
+						type="checkbox"
+						[id]="'pay_popup_' + popup"
+						[disabled]="!canEdit()"
+						[checked]="$any(current.popups)[popup]"
+						(change)="setPopup($any(popup), $any($event.target).checked)"
+					/>
+					<span class="switch-state"></span>
+				</label>
+			</div>
+			<span class="small text-muted">{{ 'pay_popup_' + popup + '_help' | transloco }}</span>
+		</div>
+	</app-form-fields>
+	}
+</div>
+<div class="inside-horizontal-tabs mt-4">
+	<ul
+		ngbNav
+		#gatewayNav="ngbNav"
+		class="nav-tabs"
+		[activeId]="tab()"
+		(activeIdChange)="tab.set($event)"
+	>
+		@for (id of gateways; track id) {
+		<li [ngbNavItem]="id">
+			<a ngbNavLink>{{ names[id] }}</a>
+			<ng-template ngbNavContent>
+				<div class="theme-form theme-form-2 mega-form pt-3">
+					<app-form-fields
+						[label]="'status'"
+						[for]="'pay_status_' + id"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<div class="d-flex align-items-center gap-3">
+							<div class="form-check form-switch ps-0">
+								<label class="switch">
+									<input
+										type="checkbox"
+										[id]="'pay_status_' + id"
+										[disabled]="!canEdit() || (!canSwitchOn(id) && !takesNewPayments(id))"
+										[checked]="takesNewPayments(id)"
+										(change)="setTakesNewPayments(id, $any($event.target).checked)"
+									/>
+									<span class="switch-state"></span>
+								</label>
+							</div>
+							<span class="small text-muted">
+								{{ ($any(data.built)[id] ? 'pay_takes_new_payments' : 'pay_not_built_yet') | transloco
+								}}
+							</span>
+						</div>
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_test_mode'"
+						[for]="'pay_test_' + id"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<div class="form-check form-switch ps-0">
+							<label class="switch">
+								<input
+									type="checkbox"
+									[id]="'pay_test_' + id"
+									[disabled]="!canEdit()"
+									[checked]="$any(current.testMode)[id]"
+									(change)="setTestMode(id, $any($event.target).checked)"
+								/>
+								<span class="switch-state"></span>
+							</label>
+						</div>
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_keys'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						@if ($any(data.keysOnServer)[id]) {
+						<span class="pt-1">
+							<i
+								class="ri-shield-check-line text-success"
+								aria-hidden="true"
+							></i>
+							{{ 'pay_keys_set_' + id | transloco }}
+						</span>
+						} @else {
+						<span class="pt-1">
+							<i
+								class="ri-error-warning-line text-warning"
+								aria-hidden="true"
+							></i>
+							{{ 'pay_keys_missing' | transloco }}
+						</span>
+						}
+					</app-form-fields>
+					<!-- Brief 26 revision 8 (E1, E2): the bank it pays into, where its money waits, and what it charges. -->
+					<app-form-fields
+						[label]="'pay_pays_into'"
+						[for]="'pay_bank_' + id"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<div class="d-flex align-items-center flex-wrap gap-2">
+							<select
+								class="form-select w-auto"
+								[id]="'pay_bank_' + id"
+								[disabled]="!canEdit()"
+								[ngModel]="bankOf(id)"
+								(ngModelChange)="setBank(id, $event)"
+							>
+								<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+								@for (a of accounts.data()?.items ?? []; track a.id) {
+								<option [value]="a.id">{{ a.shortName }}</option>
+								}
+							</select>
+							@if (changingBank(id)) {
+							<label
+								class="small text-muted"
+								[for]="'pay_bank_from_' + id"
+							>
+								{{ 'pay_pays_into_from' | transloco }}
+							</label>
+							<input
+								class="form-control w-auto"
+								type="date"
+								[id]="'pay_bank_from_' + id"
+								[ngModel]="fromOf(id)"
+								(ngModelChange)="setBankFrom(id, $event)"
+							/>
+							}
+						</div>
+						@if (changingBank(id)) {
+						<small class="text-muted d-block">{{ 'pay_pays_into_change_help' | transloco }}</small>
+						} @if (!bankOf(id)) {
+						<div class="alert alert-warning mt-2 mb-0 py-2">
+							{{ 'pay_bank_needed_warning' | transloco: { gateway: names[id] } }}
+						</div>
+						}
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_waits_in'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<span class="pt-1">
+							{{ data.clearing[id].name }}
+							<small class="text-muted">
+								{{ 'pay_waits_in_help' | transloco: { gateway: names[id] } }}
+							</small>
+						</span>
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_expected_charges'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						@if (id === 'paypal') {
+						<span class="small text-muted pt-1">{{ 'pay_expected_paypal' | transloco }}</span>
+						} @else {
+						<div class="table-responsive datatable-wrapper border-table">
+							<table
+								class="all-package theme-table no-footer table"
+								[id]="'pay_charges_' + id"
+							>
+								<thead>
+									<tr>
+										<th>{{ 'pay_charge_way' | transloco }}</th>
+										<th>{{ 'pay_charge_percent' | transloco }}</th>
+										<th>{{ 'pay_charge_flat' | transloco }}</th>
+										<th>{{ 'pay_charge_gst' | transloco }}</th>
+									</tr>
+								</thead>
+								<tbody>
+									@for (way of ways; track way) { @let c = chargeOf($any(id), way);
+									<tr>
+										<td>{{ 'pay_way_' + way | transloco }}</td>
+										@for (field of ['percent', 'flatINR', 'gstPercent']; track field) {
+										<td>
+											<input
+												class="form-control"
+												type="number"
+												min="0"
+												[id]="'pay_charge_' + id + '_' + way + '_' + field"
+												[attr.aria-label]="'pay_way_' + way | transloco"
+												[disabled]="!canEdit()"
+												[ngModel]="$any(c)[field]"
+												(ngModelChange)="setCharge($any(id), way, $any(field), +$event)"
+											/>
+										</td>
+										}
+									</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						<small class="text-muted d-block">{{ 'pay_expected_help' | transloco }}</small>
+						}
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_switched_off_label'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<span class="small text-muted pt-1">{{ 'pay_switched_off_help' | transloco }}</span>
+					</app-form-fields>
+				</div>
+			</ng-template>
+		</li>
+		}
+	</ul>
+	<div
+		class="tab-content"
+		[ngbNavOutlet]="gatewayNav"
+	></div>
+</div>
+} } @else {
+<div class="table-loader">
+	<span>{{ 'please_wait' | transloco }}...</span>
+</div>
+}

@@ -1,0 +1,403 @@
+#cloud-config
+# First boot of a Saha Textile server (production-deployment-plan.mdx §5). `pnpm server:create`
+# (scripts/server/servers.mjs) fills every marker (a name between double @ signs) and passes the result as the droplet's
+# user data; a marker left unfilled stops the create. Nothing here prints a secret.
+#
+# What it sets up: the admin and deploy users, SSH reachable only through the Cloudflare tunnel,
+# Docker with the `local` log driver and live-restore, cloudflared as a service, UFW as a second
+# layer behind the DigitalOcean Cloud Firewall, 4 GiB swap, UTC, automatic security patches with
+# the 7-day reboot rule, MongoDB's host settings, the nightly backup, and /opt/saha-textile with the deploy user's one
+# command.
+#
+# Parts: the lines between "# first-boot part <name>" and "# end of first-boot part <name>" are only for a server
+# that runs that part. Today's one server (pnpm server:create, the console's create job) keeps mongo, edge and backup
+# and leaves out volume and private. With a layout, `pnpm layout:first-boot -- <environment> <server>`
+# (scripts/server/layout-first-boot.mjs) keeps what that server runs: mongo where the layout puts MongoDB, edge where
+# a public part runs, backup where MongoDB or Redis runs, volume where data parts sit on an attached volume, private
+# where other servers reach it.
+
+timezone: Etc/UTC
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - ufw
+  - unattended-upgrades
+  - update-notifier-common
+
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: '@@ADMIN_USER@@'
+    groups: [sudo]
+    shell: /bin/bash
+    # The Recovery Console (no network) needs this password; its master copy is in NordPass.
+    lock_passwd: false
+    passwd: '@@ADMIN_PASSWORD_HASH@@'
+    sudo: 'ALL=(ALL) ALL'
+    ssh_authorized_keys:
+      - '@@ADMIN_SSH_KEY@@'
+  - name: deploy
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      # The deploy job's key can only hand over a release (docker/production/bin/receive-release.sh).
+      - 'restrict,command="sudo -n /opt/saha-textile/bin/receive-release.sh" @@DEPLOY_SSH_KEY@@'
+  - name: observer
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      # The Release Console's read-only key (owner, 2026-11-23, Release Path brief Q8): containers,
+      # logs, releases and disk, nothing else (docker/production/bin/observe.sh).
+      - 'restrict,command="sudo -n /opt/saha-textile/bin/observe.sh" @@OBSERVER_SSH_KEY@@'
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/60-saha-textile.conf
+    permissions: '0644'
+    content: |
+      # Only the Cloudflare tunnel reaches SSH: here and on the private address (61-saha-textile-private.conf).
+      ListenAddress 127.0.0.1
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      AllowUsers @@ADMIN_USER@@ deploy observer
+  - path: /etc/sudoers.d/60-saha-textile-deploy
+    permissions: '0440'
+    content: |
+      deploy ALL=(root) NOPASSWD: /opt/saha-textile/bin/receive-release.sh
+      # The observer's request travels in SSH_ORIGINAL_COMMAND, which observe.sh checks word by word.
+      Defaults:observer env_keep += "SSH_ORIGINAL_COMMAND"
+      observer ALL=(root) NOPASSWD: /opt/saha-textile/bin/observe.sh
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {"log-driver": "local", "log-opts": {"max-size": "20m", "max-file": "5"}, "live-restore": true}
+  - path: /etc/sysctl.d/60-saha-textile.conf
+    permissions: '0644'
+    content: |
+      # Redis forks to save; the services prefer memory over swap (a server with MongoDB goes lower, 61-…-mongodb.conf).
+      vm.overcommit_memory = 1
+      vm.swappiness = 10
+  # first-boot part mongo: MongoDB's host settings, in place before Docker starts it.
+  # MongoDB 8.0 and later want Transparent Huge Pages on, set at every boot before mongod starts, with exactly these
+  # values (https://www.mongodb.com/docs/manual/administration/tcmalloc-performance/, MongoDB 9.0: the unit below is
+  # that page's, started before Docker instead of before mongod.service). THP is system-wide: Redis turns it off for its
+  # own process (redis.conf `disable-thp yes`, its default), and Meilisearch's documentation names no THP setting.
+  - path: /etc/systemd/system/saha-textile-transparent-huge-pages.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Transparent Huge Pages as MongoDB 8.0 and later need them
+      DefaultDependencies=no
+      After=sysinit.target local-fs.target
+      Before=docker.service
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'echo always | tee /sys/kernel/mm/transparent_hugepage/enabled > /dev/null && echo defer+madvise | tee /sys/kernel/mm/transparent_hugepage/defrag > /dev/null && echo 0 | tee /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none > /dev/null && echo 1 | tee /proc/sys/vm/overcommit_memory > /dev/null'
+      [Install]
+      WantedBy=basic.target
+  - path: /etc/sysctl.d/61-saha-textile-mongodb.conf
+    permissions: '0644'
+    content: |
+      # MongoDB's production notes (https://www.mongodb.com/docs/manual/administration/production-notes/):
+      # vm.swappiness 1 where MongoDB shares the server with other software, and zone reclaim off.
+      vm.swappiness = 1
+      vm.zone_reclaim_mode = 0
+  - path: /etc/udev/rules.d/60-saha-textile-readahead.rules
+    permissions: '0644'
+    content: |
+      # MongoDB's production notes: readahead between 8 and 32 (512-byte sectors) for WiredTiger; 32 sectors = 16 KiB.
+      ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="vd[a-z]|sd[a-z]", ATTR{queue/read_ahead_kb}="16"
+  # end of first-boot part mongo
+  # first-boot part volume: this server's attached DigitalOcean volume, where its data parts keep their data.
+  - path: /usr/local/sbin/saha-textile-data-volume
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The layout's `volume`, mounted where each release's DATA_VOLUME_PATH says. An empty volume is formatted XFS,
+      # which MongoDB strongly recommends for WiredTiger (production notes); one that holds a file system is only
+      # mounted, never formatted again.
+      set -eu
+      dev=/dev/disk/by-id/scsi-0DO_Volume_@@DATA_VOLUME_NAME@@
+      mnt=@@DATA_VOLUME_PATH@@
+      i=0
+      while [ ! -e "$dev" ] && [ "$i" -lt 60 ]; do sleep 2; i=$((i + 1)); done
+      [ -e "$dev" ] || { echo 'first-boot: the data volume is not attached' >&2; exit 1; }
+      if ! blkid "$dev" >/dev/null 2>&1; then
+        command -v mkfs.xfs >/dev/null 2>&1 || apt-get install -y xfsprogs
+        mkfs.xfs -q -L data "$dev"
+      fi
+      fs=$(blkid -o value -s TYPE "$dev")
+      install -d -m 0755 "$mnt"
+      grep -q " $mnt " /etc/fstab || echo "$dev $mnt $fs defaults,nofail,discard,noatime 0 2" >> /etc/fstab
+      mountpoint -q "$mnt" || mount "$mnt"
+  - path: /etc/systemd/system/docker.service.d/60-saha-textile-data-volume.conf
+    permissions: '0644'
+    content: |
+      [Unit]
+      # The data parts keep their data on the volume: without it Docker stays stopped rather than start them empty.
+      RequiresMountsFor=@@DATA_VOLUME_PATH@@
+  # end of first-boot part volume
+  # first-boot part private: the layout's private firewall, a second layer behind the Cloud Firewall.
+  - path: /usr/local/sbin/saha-textile-private-firewall
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Other servers reach @@PRIVATE_PARTS@@ here, on the private address only (the link publishes them there).
+      # Docker's published ports pass by UFW, so the rule sits in DOCKER-USER, the chain Docker leaves alone: those
+      # ports answer only the private network's own range. The Cloud Firewall (by droplet tag) narrows it to the
+      # servers named in the layout's firewall plan, and the link's certificates to this environment's servers.
+      set -eu
+      md=http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4
+      ip=$(curl -fsS "$md/address")
+      mask=$(curl -fsS "$md/netmask")
+      range=$(python3 -c 'import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1] + "/" + sys.argv[2], strict=False))' "$ip" "$mask")
+      iptables -N SAHA-TEXTILE-PRIVATE 2>/dev/null || iptables -F SAHA-TEXTILE-PRIVATE
+      for port in @@PRIVATE_PORTS@@; do
+        iptables -A SAHA-TEXTILE-PRIVATE -p tcp -m conntrack --ctorigdst "$ip" --ctorigdstport "$port" --ctdir ORIGINAL ! -s "$range" -j DROP
+      done
+      iptables -C DOCKER-USER -j SAHA-TEXTILE-PRIVATE 2>/dev/null || iptables -I DOCKER-USER -j SAHA-TEXTILE-PRIVATE
+  - path: /etc/systemd/system/saha-textile-private-firewall.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Other servers reach this server's parts only from the private network
+      After=docker.service
+      PartOf=docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/saha-textile-private-firewall
+      [Install]
+      WantedBy=docker.service
+  # end of first-boot part private
+  - path: /etc/apt/apt.conf.d/52-saha-textile-upgrades
+    permissions: '0644'
+    content: |
+      // Security patches install by themselves; the owner decides when to reboot.
+      Unattended-Upgrade::Allowed-Origins { "${distro_id}:${distro_codename}-security"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+  - path: /usr/local/sbin/saha-textile-reboot-check
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # A reboot that has waited 7 days happens now (the timer runs at 04:00 IST).
+      flag=/var/run/reboot-required
+      [ -f "$flag" ] || exit 0
+      age=$(( $(date +%s) - $(stat -c %Y "$flag") ))
+      [ "$age" -ge 604800 ] && exec /sbin/shutdown -r now 'Saha Textile: a pending reboot waited 7 days'
+      exit 0
+  - path: /etc/systemd/system/saha-textile-reboot-check.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Reboot when a pending reboot has waited 7 days
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/saha-textile-reboot-check
+  - path: /etc/systemd/system/saha-textile-reboot-check.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Daily reboot check at 04:00 IST
+      [Timer]
+      OnCalendar=*-*-* 22:30:00 UTC
+      Persistent=false
+      [Install]
+      WantedBy=timers.target
+  # first-boot part edge: the public certificate's timer, on the server whose edge serves the public hosts.
+  - path: /etc/systemd/system/saha-textile-renew-certs.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Keep the public certificate current (only for an environment not behind Cloudflare)
+      [Service]
+      Type=oneshot
+      ExecStart=/opt/saha-textile/bin/renew-current-certs.sh
+  - path: /etc/systemd/system/saha-textile-renew-certs.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Daily certificate check at 03:30 IST
+      [Timer]
+      OnCalendar=*-*-* 22:00:00 UTC
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+  - path: /opt/saha-textile/bin/renew-current-certs.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/bin/sh
+      # The live release's own renew-certs.sh; nothing before the first deploy, nothing behind Cloudflare.
+      release="$(readlink -f /opt/saha-textile/current)" || exit 0
+      [ -d "$release" ] || exit 0
+      exec bash "$release/bin/renew-certs.sh" "$release"
+  # end of first-boot part edge
+  # first-boot part backup: the nightly encrypted backup, on a server that runs MongoDB or Redis.
+  - path: /etc/systemd/system/saha-textile-backup.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Nightly encrypted backup of the database and Redis this server runs
+      Wants=docker.service
+      After=docker.service
+      [Service]
+      Type=oneshot
+      ExecStart=/opt/saha-textile/bin/nightly-backup.sh
+  - path: /etc/systemd/system/saha-textile-backup.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Nightly backup at 02:30 IST, before the 04:00 IST reboot check
+      [Timer]
+      OnCalendar=*-*-* 21:00:00 UTC
+      RandomizedDelaySec=10min
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+  - path: /opt/saha-textile/bin/nightly-backup.sh
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/bin/sh
+      # The nightly backup (production-deployment-plan.mdx §11): the live release's own bin/backup.sh, run as deploy.sh
+      # runs it before a deploy: in production only, and nothing before the first deploy. Each server backs up what it
+      # runs. backup.sh writes status/last-backup; a failure writes status/last-backup-failed (when, and one line of
+      # why: its FAILED line, or the step it stopped in), which the next backup that works removes. backup.sh prints
+      # step names, never a value.
+      root="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}"
+      release="$(readlink -f "$root/current")" || exit 0
+      [ -d "$release" ] || exit 0
+      [ "$(sed -n 's/^DEPLOY_ENV=//p' "$release/release.env" | tail -n 1)" = production ] || exit 0
+      log="$(mktemp)"
+      bash "$release/bin/backup.sh" "$release" >"$log" 2>&1
+      code=$?
+      cat "$log"
+      mkdir -p "$root/status"
+      if [ "$code" -eq 0 ]; then
+        rm -f "$root/status/last-backup-failed" "$log"
+        exit 0
+      fi
+      why="$(grep '^FAILED: ' "$log" | tail -n 1 | cut -c 1-200)"
+      step="$(grep -E '^(Backing up|Keeping) ' "$log" | tail -n 1)"
+      [ -n "$why" ] || why="backup.sh stopped (exit $code)${step:+ during: $step}"
+      printf '%s %s\n' "$(date -u +%Y-%m-%dT%H-%M-%SZ)" "$why" >"$root/status/last-backup-failed"
+      rm -f "$log"
+      exit "$code"
+  # end of first-boot part backup
+  - path: /opt/saha-textile/bin/receive-release.sh
+    permissions: '0755'
+    owner: root:root
+    encoding: b64
+    content: '@@RECEIVE_RELEASE_B64@@'
+  - path: /opt/saha-textile/bin/observe.sh
+    permissions: '0755'
+    owner: root:root
+    encoding: b64
+    content: '@@OBSERVE_B64@@'
+  - path: /root/.saha-textile-tunnel-token
+    permissions: '0600'
+    owner: root:root
+    content: '@@TUNNEL_TOKEN@@'
+
+runcmd:
+  # 4 GiB swap.
+  - [
+      sh,
+      -c,
+      'fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo "/swapfile none swap sw 0 0" >> /etc/fstab',
+    ]
+  - [sysctl, --system]
+  # first-boot part mongo
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, saha-textile-transparent-huge-pages.service]
+  - [sh, -c, 'udevadm control --reload && udevadm trigger --subsystem-match=block --action=change']
+  # end of first-boot part mongo
+  # first-boot part volume
+  - [/usr/local/sbin/saha-textile-data-volume]
+  # end of first-boot part volume
+  # Docker from Docker's own apt repository, set up as Docker's Ubuntu page writes it
+  # (https://docs.docker.com/engine/install/ubuntu/): the key in /etc/apt/keyrings, the source in deb822 form.
+  - [
+      sh,
+      -c,
+      'install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc',
+    ]
+  - |
+    tee /etc/apt/sources.list.d/docker.sources <<EOF
+    Types: deb
+    URIs: https://download.docker.com/linux/ubuntu
+    Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+    Components: stable
+    Architectures: $(dpkg --print-architecture)
+    Signed-By: /etc/apt/keyrings/docker.asc
+    EOF
+  # cloudflared from Cloudflare's own apt repository (https://pkg.cloudflare.com/): its key and suite as Cloudflare
+  # gives them, the source in the same deb822 form.
+  - |
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && tee /etc/apt/sources.list.d/cloudflared.sources <<EOF
+    Types: deb
+    URIs: https://pkg.cloudflare.com/cloudflared
+    Suites: any
+    Components: main
+    Signed-By: /usr/share/keyrings/cloudflare-main.gpg
+    EOF
+  - [
+      sh,
+      -c,
+      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin cloudflared',
+    ]
+  - [systemctl, enable, --now, docker]
+  - [usermod, -aG, docker, '@@ADMIN_USER@@']
+  # The tunnel dials out; the token file is removed once the service holds it.
+  - [
+      sh,
+      -c,
+      'cloudflared service install "$(cat /root/.saha-textile-tunnel-token)" && shred -u /root/.saha-textile-tunnel-token',
+    ]
+  # UFW is a second layer: Docker's published ports bypass it, so the Cloud Firewall is the gate.
+  - [ufw, default, deny, incoming]
+  - [ufw, default, allow, outgoing]
+  # first-boot part edge
+  - [ufw, allow, 443/tcp]
+  # end of first-boot part edge
+  - [ufw, --force, enable]
+  - [
+      sh,
+      -c,
+      'install -d -m 0755 -o root -g root /opt/saha-textile /opt/saha-textile/bin /opt/saha-textile/edge && install -d -m 0700 -o root -g root /opt/saha-textile/releases /opt/saha-textile/certs',
+    ]
+  - [systemctl, enable, --now, unattended-upgrades]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  # first-boot part backup
+  - [systemctl, enable, --now, saha-textile-backup.timer]
+  # end of first-boot part backup
+  # first-boot part edge: does nothing behind Cloudflare; renews a public certificate 30 days before it ends (M10).
+  - [systemctl, enable, --now, saha-textile-renew-certs.timer]
+  # end of first-boot part edge
+  # first-boot part private
+  - [systemctl, enable, --now, saha-textile-private-firewall.service]
+  # end of first-boot part private
+  # WARP private access (owner, 21 Nov): SSH also answers on the private VPC address, reached only through the
+  # tunnel's private route; the Cloud Firewall and UFW keep 22 closed to everything else.
+  - [
+      sh,
+      -c,
+      'ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4/address) && echo "ListenAddress $ip" > /etc/ssh/sshd_config.d/61-saha-textile-private.conf || echo "first-boot: no private address for SSH" >&2',
+    ]
+  # Ubuntu (24.04 and later) starts sshd from ssh.socket, whose listen addresses are read from sshd_config only at
+  # daemon-reload: reload after both files above, then restart the socket so 127.0.0.1 and the private address are
+  # the only listeners from now on, not only after the first reboot. An image without socket activation restarts sshd.
+  - [
+      sh,
+      -c,
+      'systemctl daemon-reload && if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh.service && systemctl restart ssh.socket; else systemctl restart ssh.service; fi',
+    ]
+  - [touch, /opt/saha-textile/first-boot.done]
+
+final_message: 'Saha Textile first boot finished after $UPTIME seconds'

@@ -1,0 +1,181 @@
+import type { AgentFrame, AlertRule } from '@saha-textile/release-console-contracts';
+
+import type { Finding } from '../local/local-alerts.js';
+
+/** A server's own rules (brief D1), judged from its agent's frames; `agent-silent` from their absence. */
+export const AGENT_RULES = [
+	'container-restarting',
+	'container-unhealthy',
+	'container-memory',
+	'server-disk',
+	'agent-silent',
+] as const satisfies readonly AlertRule[];
+
+/** How long a restart keeps its alert open, and how long a container must fail its check before it fires. */
+const RESTART_HOLD_MS = 10 * 60_000;
+const UNHEALTHY_MS = 60_000;
+/** No frame for this long, after the agent had sent one, is "agent silent". */
+export const SILENT_MS = 2 * 60_000;
+
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+const pct = (part: number, whole: number) => Math.round((part / whole) * 100);
+
+/** What one server's rules remember between its frames: each container's restarts and its trouble since when. */
+export interface RuleMemory {
+	restarts: Map<string, number>;
+	restartedAt: Map<string, number>;
+	unhealthySince: Map<string, number>;
+}
+export const freshMemory = (): RuleMemory => ({
+	restarts: new Map(),
+	restartedAt: new Map(),
+	unhealthySince: new Map(),
+});
+
+/** What is wrong on this server now, from its latest frame (and what the earlier ones left in `mem`). */
+export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): Finding[] {
+	const where = `${frame.environment}/${frame.server}`;
+	const out: Finding[] = [];
+	const h = frame.host;
+	if (h.diskTotal && h.diskUsed !== null) {
+		const p = pct(h.diskUsed, h.diskTotal);
+		if (p >= 85)
+			out.push({
+				rule: 'server-disk',
+				subject: where,
+				level: p >= 95 ? 'red' : 'amber',
+				title: `${frame.server} disk ${p}% full`,
+				detail: `${((h.diskTotal - h.diskUsed) / GB).toFixed(1)} GB free of ${(h.diskTotal / GB).toFixed(1)} GB.`,
+			});
+	}
+	for (const c of frame.containers) {
+		const subject = `${where}/${c.name}`;
+		const before = mem.restarts.get(c.name);
+		if (before !== undefined && c.restarts > before) mem.restartedAt.set(c.name, now);
+		mem.restarts.set(c.name, c.restarts);
+		const restartedAt = mem.restartedAt.get(c.name);
+		if (c.state === 'restarting' || (restartedAt !== undefined && now - restartedAt < RESTART_HOLD_MS))
+			out.push({
+				rule: 'container-restarting',
+				subject,
+				level: 'red',
+				title: `${c.name} is restarting`,
+				detail: `${c.restarts} restarts since it was created${c.oomKilled ? '; the last stop ran out of memory' : ''}.`,
+			});
+		if (c.health === 'unhealthy') {
+			const since = mem.unhealthySince.get(c.name) ?? now;
+			mem.unhealthySince.set(c.name, since);
+			if (now - since >= UNHEALTHY_MS)
+				out.push({
+					rule: 'container-unhealthy',
+					subject,
+					// A warning, as brief D1 and D2.8 list it ("unhealthy over 1 min").
+					level: 'amber',
+					title: `${c.name} fails its health check`,
+					detail: `Unhealthy for ${Math.round((now - since) / 60_000)} min.`,
+				});
+		} else mem.unhealthySince.delete(c.name);
+		// Docker reports a container without a limit as the machine's whole memory: that is no limit.
+		if (c.mem !== null && c.memLimit && (h.memTotal === null || c.memLimit < h.memTotal)) {
+			const p = pct(c.mem, c.memLimit);
+			if (p >= 90)
+				out.push({
+					rule: 'container-memory',
+					subject,
+					level: p >= 97 ? 'red' : 'amber',
+					title: `${c.name} at ${p}% of its memory limit`,
+					detail: `${Math.round(c.mem / MB)} MB of ${Math.round(c.memLimit / MB)} MB.`,
+				});
+		}
+	}
+	const names = new Set(frame.containers.map((c) => c.name));
+	for (const m of [mem.restarts, mem.restartedAt, mem.unhealthySince])
+		for (const name of [...m.keys()]) if (!names.has(name)) m.delete(name);
+	return out;
+}
+
+/** The finding for an agent that has gone quiet. */
+export function silentFinding(environment: string, server: string, lastAt: string): Finding {
+	return {
+		rule: 'agent-silent',
+		subject: `${environment}/${server}`,
+		// A warning, as brief D1 and D2.8 list it ("agent silent over 2 min").
+		level: 'amber',
+		title: `${server}’s agent is silent`,
+		detail: `No figures since ${lastAt.slice(11, 16)} UTC: the server, its agent or the way out to the console is down.`,
+	};
+}
+
+type Row = [source: string, name: string, value: number];
+
+/**
+ * The history's own source for the edge's requests (all of them, and `@requests:<service>`): never a container's
+ * name, which cannot start with `@`. Every figure is a rate a second, so the tiers' averages stay true: requests,
+ * server and client errors, and requests per latency bucket (p95 is worked out from those when read).
+ */
+export const REQUESTS_SOURCE = '@requests';
+export const latencyName = (i: number): string => `lat_${i}`;
+/**
+ * The services the edge sends to (the agent names them from the host asked for). Every frame that carries requests
+ * gives each of them a row, 0 when it had none, so a quiet service's rate is averaged over every frame of a point,
+ * not only over the frames it had a request in (review R2 #1).
+ */
+export const EDGE_SERVICES = ['admin', 'api', 'storefront'] as const;
+
+/** Rate per second between two counter readings; none without an earlier one, or when it went back. */
+function rate(prev: number | null | undefined, now: number | null, seconds: number): number | null {
+	if (prev === null || prev === undefined || now === null || seconds <= 0 || now < prev) return null;
+	return (now - prev) / seconds;
+}
+
+/**
+ * The figures one frame adds to the history: `[source, name, value]`, where source is `server` for the
+ * machine or a container's name. Byte counters become rates against the frame before.
+ */
+export function frameRows(frame: AgentFrame, prev: AgentFrame | null): Row[] {
+	const rows: Row[] = [];
+	const seconds = prev ? (Date.parse(frame.at) - Date.parse(prev.at)) / 1000 : 0;
+	const add = (source: string, name: string, v: number | null) => {
+		if (v !== null && Number.isFinite(v)) rows.push([source, name, v]);
+	};
+	const h = frame.host;
+	add('server', 'cpu', h.cpu);
+	add('server', 'mem_used', h.memUsed);
+	add('server', 'mem_total', h.memTotal);
+	add('server', 'disk_used', h.diskUsed);
+	add('server', 'disk_total', h.diskTotal);
+	add('server', 'load1', h.load1);
+	add('server', 'net_rx_rate', rate(prev?.host.netRx, h.netRx, seconds));
+	add('server', 'net_tx_rate', rate(prev?.host.netTx, h.netTx, seconds));
+	const r = frame.requests;
+	if (r) {
+		const none = { count: 0, e5: 0, e4: 0, buckets: r.buckets.map(() => 0) };
+		const names = [...new Set([...EDGE_SERVICES, ...r.services.map((s) => s.service)])];
+		const groups: [string, { count: number; e5: number; e4: number; buckets: number[] }][] = [
+			[REQUESTS_SOURCE, r],
+			...names.map((name): [string, typeof none] => [
+				`${REQUESTS_SOURCE}:${name}`,
+				r.services.find((s) => s.service === name) ?? none,
+			]),
+		];
+		for (const [source, g] of groups) {
+			add(source, 'req_rate', g.count / r.seconds);
+			add(source, 'e5_rate', g.e5 / r.seconds);
+			add(source, 'e4_rate', g.e4 / r.seconds);
+			g.buckets.forEach((n, i) => add(source, latencyName(i), n / r.seconds));
+		}
+	}
+	for (const c of frame.containers) {
+		const p = prev?.containers.find((x) => x.name === c.name);
+		add(c.name, 'cpu', c.cpu);
+		add(c.name, 'mem', c.mem);
+		add(c.name, 'mem_limit', c.memLimit);
+		add(c.name, 'restarts', c.restarts);
+		add(c.name, 'net_rx_rate', rate(p?.netRx, c.netRx, seconds));
+		add(c.name, 'net_tx_rate', rate(p?.netTx, c.netTx, seconds));
+		add(c.name, 'block_read_rate', rate(p?.blkRead, c.blkRead, seconds));
+		add(c.name, 'block_write_rate', rate(p?.blkWrite, c.blkWrite, seconds));
+	}
+	return rows;
+}

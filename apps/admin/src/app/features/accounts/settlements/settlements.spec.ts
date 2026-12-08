@@ -1,0 +1,817 @@
+import { signal, type Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { BanksGateway } from '@core/accounts/banks.gateway';
+import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { FxGateway } from '@core/fx/fx.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+import { accountsRange } from '@features/accounts/accounts-period';
+
+import { payoutDifference } from './payout-difference';
+import { SettlementImportPopup } from './settlement-import-popup';
+import { SettlementView } from './settlement-view';
+import { SETTLEMENT_TABS, SettlementsPage } from './settlements-page';
+
+/** Settlements (accounts brief Q10): the page, a payout's view and importing a payout file. */
+
+const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
+	for (let i = 0; i < 6; i++) {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await fixture.whenStable();
+		fixture.detectChanges();
+	}
+};
+
+const payoutRow = (over: Record<string, unknown> = {}) => ({
+	reference: 'T1',
+	orderId: 'ord_1',
+	orderNumber: 'SO-1',
+	paymentId: 'pay_1',
+	grossPaise: 118_000,
+	chargesPaise: 2_360,
+	gstPaise: 425,
+	...over,
+});
+const UNMATCHED = payoutRow({ reference: 'T2', orderId: null, orderNumber: null, paymentId: null });
+const settlement = (over: Record<string, unknown> = {}) => ({
+	id: 'stl_1',
+	kind: 'gateway',
+	provider: 'CCAvenue',
+	payoutReference: 'UTR1',
+	date: '2026-11-24',
+	bankAccountId: 'bank_1',
+	rows: [payoutRow(), UNMATCHED],
+	grossPaise: 236_000,
+	chargesPaise: 4_720,
+	gstPaise: 850,
+	netPaise: 230_430,
+	matched: 1,
+	voucherId: 'jv_1',
+	fileName: 'payout.csv',
+	createdAt: '2026-11-25T06:00:00.000Z',
+	createdBy: null,
+	...over,
+});
+const LIST = {
+	items: [settlement(), settlement({ id: 'stl_2', payoutReference: 'UTR2', rows: [payoutRow()], matched: 1 })],
+	total: 45,
+	counts: { gateway: 2, cod: 1 },
+	unsettled: [
+		{
+			paymentId: 'pay_9',
+			orderId: 'ord_9',
+			gateway: 'CCAvenue',
+			reference: null,
+			receivedOn: '2026-11-10',
+			amountINR: 1_500,
+		},
+		{
+			paymentId: 'pay_8',
+			orderId: 'ord_8',
+			gateway: 'CCAvenue',
+			reference: 'CC-778',
+			receivedOn: '2026-11-11',
+			amountINR: 990,
+		},
+	],
+};
+const EMPTY = { items: [], total: 0, counts: {}, unsettled: [] };
+
+function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
+	TestBed.resetTestingModule();
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	const active = { close: vi.fn(), dismiss: vi.fn() };
+	const queries = new QueryClient();
+	const invalidate = vi.spyOn(queries, 'invalidateQueries');
+	const opened: { componentInstance: { start: ReturnType<typeof vi.fn> } }[] = [];
+	let result: Promise<unknown> = Promise.resolve(true);
+	TestBed.configureTestingModule({
+		imports: [
+			component,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			provideTanStackQuery(queries),
+			provideRouter([]),
+			{ provide: SettlementsGateway, useValue: settlements },
+			// Revision 8 (E4): Paid into starts at the gateway's own bank, from Settings › Payment method.
+			{
+				provide: FxGateway,
+				useValue: {
+					routing: () =>
+						of({
+							settings: {
+								paysInto: {
+									ccavenue: [{ bankAccountId: 'bank_9', from: '2026-11-01' }],
+									razorpay: [],
+									paypal: [{ bankAccountId: 'bank_7', from: '2026-11-01' }],
+								},
+							},
+						}),
+				},
+			},
+			{
+				provide: BanksGateway,
+				useValue: { list: vi.fn(() => of({ items: [{ id: 'bank_1', shortName: 'HDFC 1234' }] })) },
+			},
+			{
+				provide: LocationsGateway,
+				useValue: {
+					list: vi.fn(() =>
+						of([
+							{ id: 'loc_gar', name: 'Gariahat store', active: true, store: true },
+							{ id: 'loc_bar', name: 'Barasat warehouse', active: true, store: false },
+							{ id: 'loc_old', name: 'Old store', active: false, store: true },
+						]),
+					),
+				},
+			},
+			{ provide: NotificationService, useValue: notifier },
+			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: NgbActiveModal, useValue: active },
+			{
+				provide: NgbModal,
+				useValue: {
+					open: vi.fn(() => {
+						const ref = { componentInstance: { start: vi.fn() }, result };
+						opened.push(ref);
+						return ref;
+					}),
+				},
+			},
+		],
+	});
+	const fixture = TestBed.createComponent(component);
+	fixture.detectChanges();
+	return {
+		fixture,
+		page: fixture.componentInstance,
+		notifier,
+		active,
+		invalidate,
+		opened,
+		closeWith: (value: Promise<unknown>): void => {
+			result = value;
+		},
+	};
+}
+
+const element = (fixture: { nativeElement: HTMLElement }, selector: string) =>
+	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
+
+describe('the Settlements page', () => {
+	it('lists the period’s payouts, flags unpaid gateway payments and opens a payout to see or print', async () => {
+		const list = vi.fn(() => of(LIST));
+		const { fixture, page, opened } = mount(SettlementsPage, { list });
+		await settle(fixture);
+		expect([...SETTLEMENT_TABS]).toEqual(['gateway', 'cod', 'card_machine']);
+		expect(list).toHaveBeenCalledWith({
+			kind: 'gateway',
+			...accountsRange({ period: 'this_month' }),
+			page: 1,
+			pageSize: 20,
+			show: 'all',
+		});
+		expect(page.rows()).toHaveLength(2);
+		const unsettled = element(fixture, '#stl_unsettled')?.textContent ?? '';
+		expect(unsettled).toContain('—');
+		expect(unsettled).toContain('CC-778');
+		expect(page.allMatched(LIST.items[0] as never)).toBe(false);
+		expect(page.allMatched(LIST.items[1] as never)).toBe(true);
+		expect(fixture.nativeElement.querySelectorAll('.status-pending')).toHaveLength(1);
+		expect(fixture.nativeElement.querySelectorAll('.status-success')).toHaveLength(1);
+		expect(element(fixture, 'app-pagination')).not.toBeNull();
+		expect(element(fixture, '#stl_tab_cod')?.textContent).toContain('1');
+
+		(element(fixture, 'button[title="view"]') as HTMLButtonElement).click();
+		expect(opened[0]?.componentInstance.start).toHaveBeenCalledWith(LIST.items[0], false);
+		(element(fixture, 'button[title="stl_print"]') as HTMLButtonElement).click();
+		expect(opened[1]?.componentInstance.start).toHaveBeenCalledWith(LIST.items[0], true);
+		expect(page.rupees(118_000)).toContain('1,180');
+		expect(page.day('2026-11-24')).toBeTruthy();
+	});
+
+	it('goes back to the first page on a new kind or period', async () => {
+		const list = vi.fn(() => of(LIST));
+		const { fixture, page } = mount(SettlementsPage, { list });
+		await settle(fixture);
+		page.page.set(3);
+		(element(fixture, '#stl_tab_cod') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(page.kind()).toBe('cod');
+		expect(page.page()).toBe(1);
+		expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'cod', page: 1 }));
+		page.page.set(2);
+		page.setPeriod({ period: 'custom', from: '2026-10-01', to: '2026-10-31' });
+		await settle(fixture);
+		expect(page.page()).toBe(1);
+		expect(list).toHaveBeenLastCalledWith(
+			expect.objectContaining({ kind: 'cod', from: '2026-10-01', to: '2026-10-31', page: 1 }),
+		);
+	});
+
+	it('says so when a period has no payouts, with no warning and no pages', async () => {
+		const { fixture, page } = mount(SettlementsPage, { list: vi.fn(() => of(EMPTY)) });
+		expect(page.rows()).toEqual([]);
+		await settle(fixture);
+		expect(element(fixture, '#stl_unsettled')).toBeNull();
+		expect(element(fixture, 'app-pagination')).toBeNull();
+		expect(fixture.nativeElement.textContent).toContain('stl_empty');
+		expect(element(fixture, '#stl_tab_gateway')?.textContent).toContain('0');
+	});
+
+	it('imports a payout file for the kind shown, and reads the list again only once something was saved', async () => {
+		const harness = mount(SettlementsPage, { list: vi.fn(() => of(EMPTY)) });
+		await settle(harness.fixture);
+		harness.page.setKind('cod');
+		(element(harness.fixture, '#stl_import') as HTMLButtonElement).click();
+		await settle(harness.fixture);
+		expect(harness.opened[0]?.componentInstance.start).toHaveBeenCalledWith('cod');
+		expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: ['settlements'] });
+		harness.invalidate.mockClear();
+
+		harness.closeWith(Promise.resolve(false));
+		await harness.page.importFile();
+		const closed = Promise.reject(new Error('dismissed'));
+		void closed.catch(() => undefined);
+		harness.closeWith(closed);
+		await harness.page.importFile();
+		expect(harness.opened).toHaveLength(3);
+		expect(harness.invalidate).not.toHaveBeenCalled();
+	});
+});
+
+describe('a payout’s view', () => {
+	it('shows the payout’s money and rows, an unmatched row in red, and prints', () => {
+		const { fixture, page } = mount(SettlementView, {});
+		expect(element(fixture, '#stl_view_title')).toBeNull();
+		page.start(settlement() as never, false);
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_view_title')).not.toBeNull();
+		const cells = [...fixture.nativeElement.querySelectorAll('tbody td')] as HTMLElement[];
+		expect(cells[1]?.textContent).toContain('SO-1');
+		expect(cells[1]?.classList.contains('text-danger')).toBe(false);
+		expect(cells[5]?.textContent).toContain('stl_not_matched');
+		expect(cells[5]?.classList.contains('text-danger')).toBe(true);
+		const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+		(element(fixture, '#stl_view_print') as HTMLButtonElement).click();
+		expect(print).toHaveBeenCalledTimes(1);
+		print.mockRestore();
+	});
+
+	it('prints by itself once the rows are drawn when opened to print', async () => {
+		const { page } = mount(SettlementView, {});
+		const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+		page.start(settlement() as never, true);
+		expect(print).not.toHaveBeenCalled();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(print).toHaveBeenCalledTimes(1);
+		print.mockRestore();
+	});
+});
+
+const csv = (name: string, text: string) => ({ name, text: async () => text }) as unknown as File;
+const CCAVENUE_FILE = [
+	'CCAvenue settlement report,,',
+	'Settlement Date,UTR No,Tracking ID,Order No,Txn Amount,TDR,GST',
+	'2026-11-24,UTR1,T1,SO-1,"1,180.00",23.60,4.25',
+	'2026-11-24,UTR1,T2,SO-2,500.00,10.00,1.80',
+	'2026-11-24,,T3,SO-3,100.00,2.00,0.36',
+].join('\n');
+const PREVIEW = {
+	payouts: [
+		{ ...settlement(), already: false },
+		{ ...settlement({ payoutReference: 'UTR0' }), already: true },
+	],
+};
+
+describe('what a gateway kept back from a payout (revision 7, D2)', () => {
+	const PAYPAL_FILE = [
+		'Withdrawal ID,Date,Transaction ID,Gross,Fee,Tax on fee,Balance recovery',
+		'PAYOUT-88,2026-12-04,PP_1,"3,000.00",120.00,21.60,"1,050.00"',
+		'PAYOUT-88,2026-12-04,PP_2,"2,000.00",80.00,14.40,',
+	].join('\n');
+
+	it('asks for the column on a gateway’s file only, and reads none from a courier’s', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		await page.readFile(csv('paypal.csv', PAYPAL_FILE));
+		fixture.detectChanges();
+		expect(page.columns().keptBack).toBe(6);
+		expect(page.fields()).toContain('keptBack');
+		expect(element(fixture, '#stl_col_keptBack')).not.toBeNull();
+		expect(page.read().rows.map((r) => r.keptBackPaise)).toEqual([105_000, 0]);
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(page.fields()).not.toContain('keptBack');
+		expect(element(fixture, '#stl_col_keptBack')).toBeNull();
+		expect(page.read().rows.map((r) => r.keptBackPaise)).toEqual([0, 0]);
+	});
+
+	it('shows it beside the charges when checking a gateway’s payouts, and on the payout’s own page', async () => {
+		const kept = { ...settlement({ keptBackPaise: 105_000, netPaise: 125_430 }), already: false };
+		const preview = vi.fn(() => of({ payouts: [kept, { ...settlement(), keptBackPaise: 0, already: false }] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('paypal.csv', PAYPAL_FILE));
+		page.bankAccountId.set('bank_1');
+		await page.check();
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_col_kept_back');
+		expect(text).toContain('—');
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).not.toContain('stl_col_kept_back');
+
+		const view = mount(SettlementView, {});
+		view.page.start(settlement({ keptBackPaise: 105_000 }) as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).toContain('stl_col_kept_back');
+		view.page.start(settlement() as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).not.toContain('stl_col_kept_back');
+	});
+});
+
+describe('importing a payout file', () => {
+	it('starts on the kind it is opened for, with that kind’s usual provider', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		page.start('cod');
+		expect([page.kind(), page.provider()]).toEqual(['cod', 'Shiprocket']);
+		(element(fixture, '#stl_kind_gateway') as HTMLInputElement).dispatchEvent(new Event('change'));
+		expect([page.kind(), page.provider()]).toEqual(['gateway', 'CCAvenue']);
+		fixture.detectChanges();
+		expect(fixture.nativeElement.querySelectorAll('#stl_bank option')).toHaveLength(2);
+	});
+
+	it('refuses a file that is not CSV and an empty one, and does nothing with no file', async () => {
+		const { page } = mount(SettlementImportPopup, {});
+		await page.readFile(null);
+		await page.readFile(undefined);
+		expect(page.fileName()).toBe('');
+		await page.readFile(csv('payout.pdf', 'x'));
+		expect([page.fileName(), page.problem(), page.table()]).toEqual(['payout.pdf', 'import_csv_only', []]);
+		await page.readFile(csv('empty.csv', ''));
+		expect(page.problem()).toBe('bank_import_empty');
+	});
+
+	it('reads a CCAvenue file: the heading, each column, the date format and the rows it cannot read', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await page.readFile(csv('ccavenue.CSV', CCAVENUE_FILE));
+		fixture.detectChanges();
+		expect(page.problem()).toBeNull();
+		expect(page.headingAt()).toBe(1);
+		expect(page.heading()).toHaveLength(7);
+		expect(page.columns()).toEqual({
+			payoutReference: 1,
+			date: 0,
+			reference: 2,
+			gross: 4,
+			charges: 5,
+			gst: 6,
+			salesDate: null,
+			keptBack: null,
+			terminalId: null,
+			cardType: null,
+		});
+		expect(page.dateFormat()).toBe('YYYY-MM-DD');
+		expect(page.read().rows).toHaveLength(2);
+		expect(page.read().problems).toEqual([5]);
+		expect(fixture.nativeElement.textContent).toContain('stl_rows_skipped');
+		const gst = element(fixture, '#stl_col_gst') as HTMLSelectElement;
+		expect([...gst.options].map((option) => option.value)).toEqual(['', '0', '1', '2', '3', '4', '5', '6']);
+
+		page.setColumn('gst', '');
+		expect(page.columns().gst).toBeNull();
+		page.setColumn('gst', '6');
+		expect(page.columns().gst).toBe(6);
+	});
+
+	it('falls back to the short date format with no date column, or no row under the heading', async () => {
+		const { page } = mount(SettlementImportPopup, {});
+		await page.readFile(csv('cod.tsv', 'UTR,Order No,Amount\nRM-1,SO-1,100'));
+		expect(page.columns().date).toBeNull();
+		expect(page.dateFormat()).toBe('DD/MM/YY');
+		await page.readFile(csv('heading.txt', 'Settlement Date,UTR No,Tracking ID'));
+		expect(page.columns().date).toBe(0);
+		expect(page.dateFormat()).toBe('DD/MM/YY');
+		expect(page.read().rows).toEqual([]);
+	});
+
+	it('is ready with a bank account, a provider and a row read, and checks the file with the API', async () => {
+		const preview = vi.fn(() => of(PREVIEW));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		// Revision 8 (E4): Paid into starts at CCAvenue's own bank, and says so.
+		expect(page.bankAccountId()).toBe('bank_9');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('stl_paid_into_default');
+		page.bankAccountId.set('');
+		expect(page.ready()).toBe(false);
+		await page.check();
+		expect(preview).not.toHaveBeenCalled();
+		page.bankAccountId.set('bank_1');
+		page.provider.set(' C ');
+		expect(page.ready()).toBe(false);
+		page.provider.set('  CCAvenue  ');
+		expect(page.ready()).toBe(true);
+		fixture.detectChanges();
+		(element(fixture, '#stl_check') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(preview).toHaveBeenCalledWith({
+			kind: 'gateway',
+			provider: 'CCAvenue',
+			bankAccountId: 'bank_1',
+			fileName: 'ccavenue.csv',
+			rows: page.read().rows,
+			locationId: null,
+			methodRowId: null,
+		});
+		expect(page.step()).toBe('check');
+		expect(page.preview()).toEqual(PREVIEW);
+		expect(page.fresh()).toBe(1);
+		expect(page.busy()).toBe(false);
+		expect(fixture.nativeElement.textContent).toContain('stl_already');
+		expect((element(fixture, '#stl_save') as HTMLButtonElement).disabled).toBe(false);
+
+		(element(fixture, '#stl_back') as HTMLButtonElement).click();
+		expect(page.step()).toBe('map');
+	});
+
+	it('names the API’s refusal by its code, or says it failed', async () => {
+		const preview = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => ({ error: { message: 'settlement_net_negative:UTR1' } })))
+			.mockReturnValueOnce(throwError(() => new Error('down')));
+		const { page } = mount(SettlementImportPopup, { preview });
+		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		page.bankAccountId.set('bank_1');
+		await page.check();
+		expect([page.problem(), page.step(), page.busy()]).toEqual([
+			'stl_problem_settlement_net_negative',
+			'map',
+			false,
+		]);
+		await page.check();
+		expect(page.problem()).toBe('stl_problem_failed');
+	});
+
+	it('saves the new payouts, says how many, and closes', async () => {
+		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [] }));
+		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
+		await settle(harness.fixture);
+		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		harness.fixture.detectChanges();
+		(element(harness.fixture, '#stl_save') as HTMLButtonElement).click();
+		await settle(harness.fixture);
+		expect(imported).toHaveBeenCalledWith(
+			expect.objectContaining({ bankAccountId: 'bank_1', fileName: 'ccavenue.csv' }),
+		);
+		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('stl_saved');
+		expect(harness.notifier.showError).not.toHaveBeenCalled();
+		expect(harness.active.close).toHaveBeenCalledWith(true);
+	});
+
+	it('keeps the popup open with the reason when saving is refused, and offers no save when every payout is in', async () => {
+		const harness = mount(SettlementImportPopup, {
+			preview: vi.fn(() => of({ payouts: [{ ...settlement(), already: true }] })),
+			import: vi.fn(() => throwError(() => ({ error: { message: 'settlement_bank_missing' } }))),
+		});
+		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		harness.fixture.detectChanges();
+		expect(harness.page.fresh()).toBe(0);
+		expect((element(harness.fixture, '#stl_save') as HTMLButtonElement).disabled).toBe(true);
+		await harness.page.save();
+		expect(harness.page.problem()).toBe('stl_problem_settlement_bank_missing');
+		expect(harness.active.close).not.toHaveBeenCalled();
+		expect(harness.page.rupees(50_000)).toContain('500');
+		expect(harness.page.day('2026-11-24')).toBeTruthy();
+	});
+
+	it('counts no fresh payout before a check', () => {
+		const { page } = mount(SettlementImportPopup, {});
+		expect(page.fresh()).toBe(0);
+		expect(page.heading()).toEqual([]);
+		// The stores aren't read yet, so there is none to choose.
+		expect(page.storeChoices()).toEqual([]);
+	});
+});
+
+describe('a store’s card machine payouts (revision 6, C2)', () => {
+	const CARD_FILE = [
+		'Settlement Date,UTR,Batch No,Txn Date,Gross,MDR,GST',
+		'2026-11-12,UTR441,0441,2026-11-11,"18,500.00",277.50,49.95',
+		'2026-11-13,UTR442,0442,2026-11-12,"6,200.00",92.00,16.56',
+	].join('\n');
+	const cardRow = (salesDate: string, cardSalesPaise: number) =>
+		payoutRow({ orderId: null, orderNumber: null, paymentId: null, salesDate, cardSalesPaise });
+	const CARD_PREVIEW = {
+		payouts: [
+			{
+				...settlement({ payoutReference: 'UTR441', rows: [cardRow('2026-11-11', 1_850_000)], matched: 1 }),
+				already: false,
+			},
+			{
+				...settlement({ payoutReference: 'UTR442', rows: [cardRow('2026-11-12', 0)], matched: 0 }),
+				already: false,
+			},
+		],
+	};
+
+	it('names the store’s machine, offers only active stores, and needs a store to be ready', async () => {
+		const preview = vi.fn(() => of(CARD_PREVIEW));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		(element(fixture, '#stl_kind_card_machine') as HTMLInputElement).dispatchEvent(new Event('change'));
+		fixture.detectChanges();
+		expect([page.kind(), page.provider()]).toEqual(['card_machine', 'Card machine']);
+		expect(page.storeChoices().map((l) => l.id)).toEqual(['loc_gar']);
+		expect(fixture.nativeElement.querySelectorAll('#stl_store option')).toHaveLength(2);
+		expect(fixture.nativeElement.textContent).toContain('stl_provider_card');
+		await page.readFile(csv('hdfc-pos.csv', CARD_FILE));
+		page.bankAccountId.set('bank_1');
+		expect(page.read().rows.map((r) => r.salesDate)).toEqual(['2026-11-11', '2026-11-12']);
+		expect(page.ready()).toBe(false);
+		page.locationId.set('loc_gar');
+		expect(page.ready()).toBe(true);
+		await page.check();
+		expect(preview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'card_machine', locationId: 'loc_gar' }));
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_card_sales_of');
+		expect(text).toContain('stl_card_no_sales');
+		expect(page.cardMatch(CARD_PREVIEW.payouts[0] as never)).toEqual({
+			key: 'stl_card_sales_of',
+			days: page.day('2026-11-11'),
+		});
+		expect(page.cardMatch(CARD_PREVIEW.payouts[1] as never)).toEqual({
+			key: 'stl_card_no_sales',
+			days: page.day('2026-11-12'),
+		});
+		// A payout of two batches, one with no card sales: only the day with none is named.
+		const mixed = {
+			...CARD_PREVIEW.payouts[0],
+			rows: [cardRow('2026-11-11', 1), cardRow('2026-11-12', 0)],
+			matched: 1,
+		};
+		expect(page.cardMatch(mixed as never).days).toBe(page.day('2026-11-12'));
+	});
+
+	it('says which payouts were left out, with no card sales on their day', async () => {
+		const harness = mount(SettlementImportPopup, {
+			preview: vi.fn(() => of(CARD_PREVIEW)),
+			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'] })),
+		});
+		harness.page.start('card_machine');
+		harness.page.locationId.set('loc_gar');
+		await harness.page.readFile(csv('hdfc-pos.csv', CARD_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		await harness.page.save();
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_unmatched_left');
+		expect(harness.active.close).toHaveBeenCalledWith(true);
+	});
+
+	it('shows each batch’s card sales day in the payout’s view', () => {
+		const { fixture, page } = mount(SettlementView, {});
+		page.start(settlement({ kind: 'card_machine', rows: [cardRow('2026-11-11', 1_850_000)] }) as never, false);
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('stl_col_card_sales');
+		expect(fixture.nativeElement.textContent).toContain('stl_card_sales_of');
+	});
+});
+
+describe('payouts checked against what their payments should have brought (brief 26 revision 8, E4)', () => {
+	it('words a payout’s difference, or says nothing when no payment said what it would cost', () => {
+		expect(payoutDifference({ expectedPaise: null })).toBeNull();
+		expect(payoutDifference({})).toBeNull();
+		expect(payoutDifference({ expectedPaise: 100 })).toEqual({
+			key: 'stl_difference_none',
+			params: {},
+			differs: false,
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: -1_600, differingRows: 1 })).toEqual({
+			key: 'stl_difference_more_one',
+			params: { amount: '₹16.00', count: 1 },
+			differs: true,
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: 500, differingRows: 2 })).toMatchObject({
+			key: 'stl_difference_less_many',
+			params: { count: 2 },
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: 500 })).toMatchObject({
+			key: 'stl_difference_less_many',
+			params: { count: 0 },
+		});
+	});
+
+	it('shows only the gateway payouts that differ, and every payout again on a new kind', async () => {
+		const list = vi.fn(() => of({ ...LIST, differences: 1 }));
+		const { fixture, page } = mount(SettlementsPage, { list });
+		await settle(fixture);
+		const toggle = element(fixture, '#stl_differences') as HTMLButtonElement;
+		expect(toggle.textContent).toContain('1');
+		toggle.click();
+		await settle(fixture);
+		expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ show: 'differences', page: 1 }));
+		page.toggleDifferences();
+		expect(page.show()).toBe('all');
+		page.toggleDifferences();
+		page.setKind('cod');
+		await settle(fixture);
+		expect(page.show()).toBe('all');
+		expect(element(fixture, '#stl_differences')).toBeNull();
+	});
+
+	it('names what was expected and the difference when checking a gateway file, and on the payout’s page', async () => {
+		const checked = {
+			...settlement({ expectedPaise: 230_430, differencePaise: -1_600, differingRows: 1 }),
+			already: false,
+		};
+		const plain = { ...settlement({ payoutReference: 'UTR2', expectedPaise: null }), already: false };
+		const preview = vi.fn(() => of({ payouts: [checked, plain] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		await page.check();
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_col_expected');
+		expect(text).toContain('stl_difference_more_one');
+		const view = mount(SettlementView, {});
+		view.page.start(settlement({ expectedPaise: 230_430, differencePaise: 0 }) as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).toContain('stl_difference_none');
+	});
+
+	it('moves Paid into with the gateway while it was filled by itself, and keeps a bank picked here', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		expect(page.bankAccountId()).toBe('bank_9');
+		page.provider.set('PayPal');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_7');
+		page.provider.set('Razorpay');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('');
+		page.provider.set('CCAvenue');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_9');
+		page.bankAccountId.set('bank_1');
+		page.provider.set('PayPal');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_1');
+	});
+
+	it('starts Paid into at no bank for a courier or a gateway it doesn’t know', async () => {
+		const { page } = mount(SettlementImportPopup, {});
+		page.setKind('cod');
+		expect(page.gatewayBank()).toBe('');
+		page.setKind('gateway');
+		page.provider.set('Razorpay');
+		expect(page.gatewayBank()).toBe('');
+	});
+});
+
+describe('a store’s card machine payouts (brief 26 revision 11, K8)', () => {
+	it('lists one store’s payouts with their machines and stores, and only card machines by store', async () => {
+		const list = vi.fn(() =>
+			of({
+				...LIST,
+				items: [
+					settlement({ machines: ['Pine Labs › Plutus 2'], stores: ['Gariahat store'] } as never),
+					settlement({ id: 'stl_3' }),
+				],
+			}),
+		);
+		const { fixture, page } = mount(SettlementsPage, { list });
+		expect(page.storeChoices()).toEqual([]);
+		await settle(fixture);
+		expect(page.storeChoices().map((s) => s.id)).toEqual(['loc_gar']);
+		page.setKind('card_machine');
+		page.page.set(3);
+		page.setStore('loc_gar');
+		await settle(fixture);
+		expect(page.page()).toBe(1);
+		expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'card_machine', locationId: 'loc_gar' }));
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('Pine Labs › Plutus 2');
+		expect(text).toContain('Gariahat store');
+		page.setKind('gateway');
+		await settle(fixture);
+		expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ locationId: expect.anything() }));
+	});
+});
+
+describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
+	const fee = (over: Record<string, unknown> = {}) => ({
+		id: 'fi_1',
+		methodRowId: 'pm_pine',
+		month: '2026-11',
+		number: 'PL/11/2026',
+		date: '2026-11-30',
+		lines: [
+			{ what: 'MDR', taxableINR: 1_000, gstINR: 180, how: 'keptFromPayouts', bankLedgerId: null },
+			{
+				what: 'Terminal rent',
+				taxableINR: 500.5,
+				gstINR: 90.09,
+				how: 'debitedFromBank',
+				bankLedgerId: 'led_hdfc',
+			},
+		],
+		provider: 'Pine Labs',
+		supplierId: 'sup_pine',
+		supplierName: 'Pine Labs Pvt Ltd',
+		supplierGstin: '27AAACP1234Q1Z5',
+		interState: true,
+		status: 'saved',
+		booked: { chargesPaise: 100_000, gstPaise: 18_000, payouts: 4 },
+		adjustmentVoucherId: null,
+		bankVoucherId: null,
+		expenseBillId: null,
+		createdAt: '2026-11-30T06:00:00.000Z',
+		createdBy: null,
+		matchedAt: null,
+		...over,
+	});
+	const gateway = (match: () => unknown = () => of(fee({ status: 'matched' }))) => ({
+		list: vi.fn(() => of(EMPTY)),
+		feeInvoices: vi.fn(() =>
+			of([fee(), fee({ id: 'fi_2', status: 'matched', expenseBillId: 'eb_1', supplierGstin: null })]),
+		),
+		matchFeeInvoice: vi.fn(match),
+	});
+
+	it('shows a month’s fee invoices beside what the payouts booked, and matches one', async () => {
+		const settlements = gateway();
+		const { fixture, page, invalidate, notifier } = mount(SettlementsPage, settlements);
+		await settle(fixture);
+		expect(settlements.feeInvoices).not.toHaveBeenCalled();
+		element(fixture, '#stl_tab_fees')?.click();
+		await settle(fixture);
+		expect(settlements.feeInvoices).toHaveBeenCalledWith(page.feeMonth());
+		expect(page.feeTotal(fee() as never)).toBe(177_059);
+		expect(element(fixture, '#fee_invoices')?.textContent).toContain('Pine Labs Pvt Ltd');
+		expect(element(fixture, 'a[href="/expense-bills/eb_1"]')).not.toBeNull();
+		element(fixture, '#fee_match_fi_1')?.click();
+		await settle(fixture);
+		expect(settlements.matchFeeInvoice).toHaveBeenCalledWith('fi_1');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		expect(notifier.showSuccess).toHaveBeenCalled();
+		expect(page.busy()).toBe(false);
+		element(fixture, '#stl_tab_gateway')?.click();
+		expect(page.feeView()).toBe(false);
+	});
+
+	it('says why a match was refused, by its code when the API names one', async () => {
+		const coded = gateway(() =>
+			throwError(() => ({ error: { error: { issues: [{ code: 'period_locked', message: 'x' }] } } })),
+		);
+		const first = mount(SettlementsPage, coded);
+		await first.page.matchFee(fee() as never);
+		expect(first.notifier.showError).toHaveBeenCalledWith(
+			expect.stringContaining('accounts_problem_period_locked'),
+		);
+		const plain = mount(
+			SettlementsPage,
+			gateway(() => throwError(() => new Error('down'))),
+		);
+		await plain.page.matchFee(fee() as never);
+		expect(plain.notifier.showError).toHaveBeenCalledWith('failed');
+		expect(plain.page.busy()).toBe(false);
+	});
+
+	it('adds a fee invoice and shows its month, and changes nothing when the pop-up is closed', async () => {
+		const { page, opened, invalidate, closeWith } = mount(SettlementsPage, gateway());
+		closeWith(Promise.resolve(fee({ month: '2026-10' })));
+		await page.addFeeInvoice();
+		expect(opened.at(-1)?.componentInstance.start).toHaveBeenCalled();
+		expect(page.feeMonth()).toBe('2026-10');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		invalidate.mockClear();
+		closeWith(Promise.reject(new Error('closed')));
+		await page.addFeeInvoice();
+		expect(invalidate).not.toHaveBeenCalled();
+	});
+});

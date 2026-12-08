@@ -1,0 +1,212 @@
+#cloud-config
+# First boot of the Release Console's own "tools" server (Servers Anywhere brief C1, Q5 A). `pnpm console:first-boot`
+# (scripts/release-console/tools-first-boot.mjs) fills every marker (a name between double @ signs) and writes the
+# result for the droplet's user data; a marker left unfilled stops it. Nothing here prints a secret.
+#
+# What it sets up: the admin and deploy users; SSH reachable only through this server's own Cloudflare tunnel (not
+# the console's: that one moves with the console between this server and the Mac); Docker with the `local` log driver
+# and live-restore; the DigitalOcean volume that holds the console's database, mounted (formatted only when empty;
+# Docker does not start without it);
+# 2 GiB swap (the $6 size, brief Q5); UFW as a second layer; automatic security patches with the 7-day reboot rule;
+# and /opt/saha-textile-release-console with the deploy user's one command. The console itself, its settings file and
+# the console tunnel's token come with the first tools deploy (.github/workflows/deploy-tools.yml, action start).
+
+timezone: Etc/UTC
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - ufw
+  - unattended-upgrades
+  - update-notifier-common
+
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: '@@ADMIN_USER@@'
+    groups: [sudo]
+    shell: /bin/bash
+    # The Recovery Console (no network) needs this password; its master copy is in NordPass.
+    lock_passwd: false
+    passwd: '@@ADMIN_PASSWORD_HASH@@'
+    sudo: 'ALL=(ALL) ALL'
+    ssh_authorized_keys:
+      - '@@ADMIN_SSH_KEY@@'
+  - name: deploy
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      # The tools deploy's key can only start or stop the console (docker/release-console/bin/receive-console.sh).
+      - 'restrict,command="sudo -n /opt/saha-textile-release-console/bin/receive-console.sh" @@DEPLOY_SSH_KEY@@'
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/60-saha-textile.conf
+    permissions: '0644'
+    content: |
+      # Only this server's Cloudflare tunnel reaches SSH: here and on the private address (61-saha-textile-private.conf).
+      ListenAddress 127.0.0.1
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      AllowUsers @@ADMIN_USER@@ deploy
+  - path: /etc/sudoers.d/60-saha-textile-release-console
+    permissions: '0440'
+    content: |
+      deploy ALL=(root) NOPASSWD: /opt/saha-textile-release-console/bin/receive-console.sh
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {"log-driver": "local", "log-opts": {"max-size": "20m", "max-file": "5"}, "live-restore": true}
+  - path: /etc/sysctl.d/60-saha-textile.conf
+    permissions: '0644'
+    content: |
+      # The console prefers memory over swap; swap is only its safety net on the 1 GB size.
+      vm.swappiness = 10
+  - path: /etc/apt/apt.conf.d/52-saha-textile-upgrades
+    permissions: '0644'
+    content: |
+      // Security patches install by themselves; the owner decides when to reboot.
+      Unattended-Upgrade::Allowed-Origins { "${distro_id}:${distro_codename}-security"; };
+      Unattended-Upgrade::Automatic-Reboot "false";
+  - path: /usr/local/sbin/saha-textile-reboot-check
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # A reboot that has waited 7 days happens now (the timer runs at 04:00 IST).
+      flag=/var/run/reboot-required
+      [ -f "$flag" ] || exit 0
+      age=$(( $(date +%s) - $(stat -c %Y "$flag") ))
+      [ "$age" -ge 604800 ] && exec /sbin/shutdown -r now 'Saha Textile: a pending reboot waited 7 days'
+      exit 0
+  - path: /etc/systemd/system/saha-textile-reboot-check.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Reboot when a pending reboot has waited 7 days
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/saha-textile-reboot-check
+  - path: /etc/systemd/system/saha-textile-reboot-check.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Daily reboot check at 04:00 IST
+      [Timer]
+      OnCalendar=*-*-* 22:30:00 UTC
+      Persistent=false
+      [Install]
+      WantedBy=timers.target
+  - path: /usr/local/sbin/saha-textile-console-volume
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The console's database lives on its own DigitalOcean volume (daily snapshots), never on the system disk.
+      # An empty volume is formatted; one that holds a file system is only mounted, never formatted again.
+      set -eu
+      dev=/dev/disk/by-id/scsi-0DO_Volume_@@VOLUME_NAME@@
+      mnt=/mnt/saha_textile_release_console_data
+      i=0
+      while [ ! -e "$dev" ] && [ "$i" -lt 60 ]; do sleep 2; i=$((i + 1)); done
+      [ -e "$dev" ] || { echo 'first-boot: the console volume is not attached' >&2; exit 1; }
+      blkid "$dev" >/dev/null 2>&1 || mkfs.ext4 -q -L console-data "$dev"
+      install -d -m 0755 "$mnt"
+      grep -q " $mnt " /etc/fstab || echo "$dev $mnt ext4 defaults,nofail,discard,noatime 0 2" >> /etc/fstab
+      mountpoint -q "$mnt" || mount "$mnt"
+      # The console runs as `node` (uid 1000): its folder is that user's alone.
+      install -d -o 1000 -g 1000 -m 0700 "$mnt/console"
+  - path: /etc/systemd/system/docker.service.d/60-saha-textile-console-volume.conf
+    permissions: '0644'
+    content: |
+      [Unit]
+      # The console's data is on the volume: without it Docker stays stopped rather than start the console empty.
+      RequiresMountsFor=/mnt/saha_textile_release_console_data
+  - path: /opt/saha-textile-release-console/bin/receive-console.sh
+    permissions: '0755'
+    owner: root:root
+    encoding: b64
+    content: '@@RECEIVE_CONSOLE_B64@@'
+  - path: /root/.saha-textile-tunnel-token
+    permissions: '0600'
+    owner: root:root
+    content: '@@TUNNEL_TOKEN@@'
+
+runcmd:
+  # 2 GiB swap.
+  - [
+      sh,
+      -c,
+      'fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo "/swapfile none swap sw 0 0" >> /etc/fstab',
+    ]
+  - [sysctl, --system]
+  - [/usr/local/sbin/saha-textile-console-volume]
+  # Docker from Docker's own apt repository, set up as Docker's Ubuntu page writes it
+  # (https://docs.docker.com/engine/install/ubuntu/): the key in /etc/apt/keyrings, the source in deb822 form.
+  - [
+      sh,
+      -c,
+      'install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc',
+    ]
+  - |
+    tee /etc/apt/sources.list.d/docker.sources <<EOF
+    Types: deb
+    URIs: https://download.docker.com/linux/ubuntu
+    Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+    Components: stable
+    Architectures: $(dpkg --print-architecture)
+    Signed-By: /etc/apt/keyrings/docker.asc
+    EOF
+  # cloudflared from Cloudflare's own apt repository (https://pkg.cloudflare.com/): this server's own tunnel, for SSH
+  # only. Its key and suite as Cloudflare gives them, the source in the same deb822 form.
+  - |
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && tee /etc/apt/sources.list.d/cloudflared.sources <<EOF
+    Types: deb
+    URIs: https://pkg.cloudflare.com/cloudflared
+    Suites: any
+    Components: main
+    Signed-By: /usr/share/keyrings/cloudflare-main.gpg
+    EOF
+  - [
+      sh,
+      -c,
+      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin cloudflared',
+    ]
+  - [systemctl, enable, --now, docker]
+  - [usermod, -aG, docker, '@@ADMIN_USER@@']
+  # The SSH tunnel dials out; its token file is removed once the service holds it.
+  - [
+      sh,
+      -c,
+      'cloudflared service install "$(cat /root/.saha-textile-tunnel-token)" && shred -u /root/.saha-textile-tunnel-token',
+    ]
+  # Nothing listens to the internet: both tunnels dial out. UFW is a second layer behind the Cloud Firewall.
+  - [ufw, default, deny, incoming]
+  - [ufw, default, allow, outgoing]
+  - [ufw, --force, enable]
+  - [
+      sh,
+      -c,
+      'install -d -m 0755 -o root -g root /opt/saha-textile-release-console /opt/saha-textile-release-console/bin && install -d -m 0700 -o root -g root /opt/saha-textile-release-console/env',
+    ]
+  - [systemctl, enable, --now, unattended-upgrades]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  # WARP private access: SSH also answers on the private VPC address, reached only through the SSH tunnel's private
+  # route; the Cloud Firewall and UFW keep 22 closed to everything else.
+  - [
+      sh,
+      -c,
+      'ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4/address) && echo "ListenAddress $ip" > /etc/ssh/sshd_config.d/61-saha-textile-private.conf || echo "first-boot: no private address for SSH" >&2',
+    ]
+  # Ubuntu (24.04 and later) starts sshd from ssh.socket, whose listen addresses are read from sshd_config only at
+  # daemon-reload: reload after both files above, then restart the socket so 127.0.0.1 and the private address are
+  # the only listeners from now on, not only after the first reboot. An image without socket activation restarts sshd.
+  - [
+      sh,
+      -c,
+      'systemctl daemon-reload && if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh.service && systemctl restart ssh.socket; else systemctl restart ssh.service; fi',
+    ]
+  - [touch, /opt/saha-textile-release-console/first-boot.done]
+
+final_message: 'Saha Textile Release Console server: first boot finished after $UPTIME seconds'

@@ -1,0 +1,306 @@
+<div class="title-header">
+	<div class="d-flex align-items-center">
+		<h5>{{ 'gc_account_title' | transloco }}</h5>
+	</div>
+</div>
+@if (mine(); as data) {
+<div
+	class="gc-bal"
+	id="gc_balcards"
+>
+	<div class="gc-balcard">
+		<small>{{ 'gc_balance' | transloco }}</small>
+		<h3>{{ rupees2(data.balanceINR) }}</h3>
+		@if (nextExpiry(); as words) {
+		<span class="gc-chip">{{ words }}</span>
+		}
+	</div>
+	<div class="gc-balcard w">
+		<small>{{ 'gc_wallet' | transloco }}</small>
+		<h3>{{ rupees2(data.walletINR) }}</h3>
+		<small>{{ 'gc_wallet_note' | transloco }}</small>
+	</div>
+</div>
+<div
+	class="gc-addbox mt-3 rounded p-3"
+	id="gc_addcode"
+>
+	<label
+		class="form-label fw-semibold"
+		for="gc_new2"
+	>
+		{{ 'gc_add_a_card' | transloco }}
+	</label>
+	<form
+		class="gc-code"
+		(submit)="$event.preventDefault(); addCode()"
+	>
+		<input
+			class="form-control form-control-lg"
+			id="gc_new2"
+			placeholder="XXXX-XXXX-XXXX-XXXX"
+			inputmode="text"
+			autocomplete="off"
+			autocapitalize="characters"
+			spellcheck="false"
+			maxlength="19"
+			aria-describedby="gc_add_hint gc_add_said"
+			[value]="code()"
+			(input)="typeCode($event)"
+		/>
+		<button
+			class="btn theme-bg-color btn-lg text-white"
+			type="submit"
+			[disabled]="adding()"
+		>
+			{{ 'gc_add' | transloco }}
+		</button>
+	</form>
+	<small
+		class="text-content"
+		id="gc_add_hint"
+	>
+		{{ 'gc_add_hint' | transloco }}
+	</small>
+	<p
+		class="small mt-1 mb-0"
+		id="gc_add_said"
+		aria-live="polite"
+		[class.text-success]="said()?.ok"
+		[class.text-danger]="said() && !said()?.ok"
+	>
+		@if (said(); as message) {
+		<i
+			[class]="message.ok ? 'ri-checkbox-circle-line' : 'ri-error-warning-line'"
+			aria-hidden="true"
+		></i>
+		{{ message.words }} }
+	</p>
+</div>
+<div
+	class="gc-tabs"
+	role="tablist"
+	[attr.aria-label]="'gc_account_title' | transloco"
+>
+	@for (t of tabs; track t) {
+	<button
+		type="button"
+		role="tab"
+		[id]="'gc_tab_' + t"
+		[class.on]="tab() === t"
+		[attr.aria-selected]="tab() === t"
+		[attr.aria-controls]="'gc_panel'"
+		[attr.tabindex]="tab() === t ? 0 : -1"
+		(click)="pickTab(t)"
+		(keydown)="moveTab($event)"
+	>
+		{{ 'gc_tab_' + t | transloco }}
+	</button>
+	}
+</div>
+<div
+	id="gc_panel"
+	role="tabpanel"
+	[attr.aria-labelledby]="'gc_tab_' + tab()"
+>
+	@switch (tab()) { @case ('cards') { @if (data.lots.length) {
+	<div
+		class="gc-cardlist"
+		id="gc_cards"
+	>
+		@for (lot of data.lots; track lot.lotId) {
+		<div
+			class="gc-row"
+			[class.gc-row-done]="lot.state !== 'active'"
+		>
+			<div>
+				<app-gift-card-preview
+					[sizes]="lot.sizes"
+					[textTone]="lot.textTone"
+					[amount]="whole(lot.amountINR)"
+					[mini]="true"
+					[width]="110"
+				/>
+			</div>
+			<div>
+				@if (lot.kind === 'refund') {
+				<b>{{ 'gc_lot_refund_title' | transloco: { order: lot.orderNumber ?? '' } }}</b>
+				} @else {
+				<b>{{ 'gc_card_ending' | transloco: { last4: lot.last4 } }}</b>
+				@if (lot.fromName) { · {{ 'gc_from_name' | transloco: { name: lot.fromName } }} } }
+				<div
+					class="gc-bar my-2"
+					role="meter"
+					aria-valuemin="0"
+					aria-valuemax="100"
+					[attr.aria-valuenow]="share(lot)"
+					[attr.aria-label]="barLabel(lot)"
+				>
+					<span [style.width.%]="share(lot)"></span>
+				</div>
+				<small class="text-content">{{ lotLine(lot) }}</small>
+			</div>
+			@if (chip(lot); as c) {
+			<span
+				class="gc-chip"
+				[class.ok]="c.tone === 'ok'"
+				[class.gone]="c.tone === 'gone'"
+			>
+				{{ c.key | transloco: c.params }}
+			</span>
+			}
+		</div>
+		}
+	</div>
+	} @else {
+	<p
+		class="text-content mt-3"
+		id="gc_cards_none"
+	>
+		{{ 'gc_no_cards' | transloco }}
+	</p>
+	} } @case ('statement') {
+	<div
+		class="d-flex align-items-center mb-2 flex-wrap gap-2"
+		id="gc_stmt_tools"
+	>
+		<select
+			class="form-select w-auto"
+			[attr.aria-label]="'gc_filter_card' | transloco"
+			(change)="pickCard($any($event.target).value)"
+		>
+			<option
+				value=""
+				[selected]="!cardFilter()"
+			>
+				{{ 'gc_all_cards' | transloco }}
+			</option>
+			@for (card of data.cards; track card.cardId) {
+			<option
+				[value]="card.cardId"
+				[selected]="cardFilter() === card.cardId"
+			>
+				{{ 'gc_card_ending' | transloco: { last4: card.last4 } }}
+			</option>
+			}
+		</select>
+		<select
+			class="form-select w-auto"
+			[attr.aria-label]="'gc_filter_period' | transloco"
+			(change)="pickPeriod($any($event.target).value)"
+		>
+			<option
+				value="year"
+				[selected]="period() === 'year'"
+			>
+				{{ 'gc_this_year' | transloco }}
+			</option>
+			<option
+				value="all"
+				[selected]="period() === 'all'"
+			>
+				{{ 'gc_all_time' | transloco }}
+			</option>
+		</select>
+		<details
+			class="gc-download ms-auto"
+			#menu
+		>
+			<summary class="btn btn-sm btn-outline-secondary">
+				<i
+					class="ri-download-2-line"
+					aria-hidden="true"
+				></i>
+				{{ 'gc_download' | transloco }}
+			</summary>
+			<div class="gc-download-menu">
+				<button
+					class="btn btn-sm"
+					type="button"
+					(click)="download('pdf', menu)"
+				>
+					PDF
+				</button>
+				<button
+					class="btn btn-sm"
+					type="button"
+					(click)="download('xlsx', menu)"
+				>
+					Excel
+				</button>
+			</div>
+		</details>
+	</div>
+	<div
+		class="table-responsive"
+		id="gc_stmt"
+	>
+		<table class="gc-table">
+			<thead>
+				<tr>
+					<th scope="col">{{ 'date' | transloco }}</th>
+					<th scope="col">{{ 'gc_what_happened' | transloco }}</th>
+					<th
+						class="hide-sm"
+						scope="col"
+					>
+						{{ 'gc_card' | transloco }}
+					</th>
+					<th
+						class="n"
+						scope="col"
+					>
+						{{ 'amount' | transloco }}
+					</th>
+					<th
+						class="n"
+						scope="col"
+					>
+						{{ 'gc_balance_after' | transloco }}
+					</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (entry of entries(); track entry.id) {
+				<tr>
+					<td>{{ day(entry.at.slice(0, 10)) }}</td>
+					<td>
+						{{ entryWords(entry) }} @if (entry.until) {
+						<span class="gc-chip ok">{{ 'gc_until' | transloco: { day: day(entry.until) } }}</span>
+						}
+					</td>
+					<td class="hide-sm">{{ entry.last4 }}</td>
+					<td
+						class="n"
+						[class.gc-plus]="amountOf(entry) >= 0"
+						[class.gc-minus]="amountOf(entry) < 0"
+					>
+						{{ signed(entry) }}
+					</td>
+					<td class="n">{{ rupees2(entry.balanceINR) }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="5"
+						class="text-content"
+					>
+						{{ statementQuery.isPending() ? ('gc_loading' | transloco) : ('gc_no_entries' | transloco) }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @case ('wallet') {
+	<app-wallet [embedded]="true" />
+	} }
+</div>
+} @else if (mineQuery.isError()) {
+<p
+	class="text-danger mt-3"
+	role="alert"
+>
+	{{ 'gc_load_failed' | transloco }}
+</p>
+}

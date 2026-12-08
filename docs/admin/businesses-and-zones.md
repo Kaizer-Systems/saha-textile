@@ -1,0 +1,111 @@
+---
+title: Admin › Businesses and zones
+wide: true
+description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-05'
+source_of_truth:
+    - apps/admin/src/app/features/business
+    - apps/admin/src/app/features/zone
+    - apps/admin/src/app/core/business/businesses.gateway.ts
+    - apps/admin/src/app/core/zones
+    - apps/api/src/orders-setup/orders-setup.controller.ts
+    - apps/api/src/orders-setup/businesses.service.ts
+    - apps/api/src/orders-setup/zones.service.ts
+    - apps/api/src/orders-setup/business-documents.ts
+    - apps/api/src/admin-orders/admin-orders.controller.ts
+    - packages/contracts/src/business.ts
+    - packages/contracts/src/price-zone.ts
+    - packages/adapters-db-mongo/src/repositories/orders-build.repository.ts
+---
+
+# Admin › Businesses and zones
+
+**Customers › Businesses** and **Customers › Zones** are the pages for business customers: companies and shops that buy from Saha Textile, often on credit and at their own prices, and suppliers that sell to it. Shop shoppers are covered in [Customers](./customers). The pricing rules a zone holds, and how orders use them, are in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API for staff and developers.
+
+## Businesses
+
+**Businesses** (`/businesses`, `business.index`) is one list for every business, whichever way it deals with the shop. A business can **Buy from us**, **Sell to us**, or both. The same record appears under Purchases › Suppliers when it sells to us. Each side keeps its own account; nothing is set off between them automatically.
+
+### The list
+
+The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from us**, **Sell to us**, **Credit on hold** and **Blocked**. The columns are **Business** (trade name, with the legal name and State under it), **GSTIN**, **Roles**, **Zone**, **Credit used** (as `used of limit`), **They owe us**, **We owe them** and **Standing**. **Add business** needs `business.create`.
+
+### The business page
+
+`/businesses/:id` has tabs: **Details**, **As customer** and **Wallet** (only for a business that buys from us), **As supplier** (only for one that sells to us) and **Activity**. **Edit** needs `business.edit`.
+
+- **Details**: GSTIN, **Type of business**, billing address, each contact (the one marked **Accounts** receives payment links, statements and order messages), the zone and notes.
+- **As customer**: **Credit limit**, **Credit days**, a bar showing how much of the limit is used and how much is available, and the customer account statement (date, document, debit, credit, balance, due) with an Export menu.
+- **Wallet**: the business account's wallet, a statement for the financial year so far, read only. Its rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+- **As supplier**: the supplier statement already kept under Purchases › Suppliers, shown unchanged, with a link to open it. A **Supplier account** card carries the same actions as that page.
+- **Activity**: a list of entries on both accounts (**Date**, **Account**, **Document**, **Amount**) and **Where things stand**: what they owe us and what we owe them, shown side by side for information.
+
+A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
+
+**Change standing** moves the business between **Active** (orders on account up to the credit limit), **Credit on hold** (new orders only when paid by link, UPI, bank transfer or cash; orders already placed carry on) and **Blocked** (no new orders, paid or not; existing orders carry on). It asks for a reason of at least three characters, kept with the person's name and the time, and shown on the account and on Create order. It needs `business.hold`.
+
+**Record a receipt** takes the payment method (**Bank transfer**, **UPI**, **Cheque** or **Cash**), a reference (the UTR or cheque number) and, where the customer deducted tax at source, the TDS. It shows a **Settles** table of the orders on account the receipt pays, filled oldest first, and the split can be changed when a specific order was paid. A receipt number (RC) is given when it is saved. The route is `POST /admin/businesses/:id/receipts` (`order.payment`); the open orders come from `GET /admin/businesses/:id/open-orders`.
+
+### Set-off
+
+A set-off settles what a business owes us against what we owe it, as one journal entry shown in both accounts. It is off by default. On the business form, **Set-off between its accounts** (`business.settle`) sets a business to either **Off** (each account is settled by payment; a one-off set-off needs its own signed copy) or **Allowed under a written agreement** with an agreement **Reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. A set-off is capped at the smaller of the two balances; a JV number is given when it is saved. It is never edited or deleted: a mistake is undone by **Reverse this set-off**, a reversing entry with its own reason. Invoices and input credit are unchanged; a set-off only settles balances.
+
+### The form
+
+**Add business** and **Edit business** (`/businesses/create`, `/businesses/:id/edit`) hold:
+
+| Field                             | Rule                                                                                                                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Legal name**                    | As registered for GST. Printed on invoices and purchase records.                                                                                                                                                                           |
+| **Trade name**                    | What staff see in lists and pickers.                                                                                                                                                                                                       |
+| **Type of business**              | Proprietorship, Partnership, LLP, Private limited company, Public limited company, HUF, Trust or society, Government or Other.                                                                                                             |
+| **GST registration**              | Regular, composition or unregistered. A registered business needs a GSTIN whose format and check digit are right; its first two digits must match the State. **PAN** is taken from the GSTIN.                                              |
+| **Billing address**, **Contacts** | A registered address (or the address abroad) and up to 20 contacts, at most one marked **Accounts**.                                                                                                                                       |
+| **Buys from us**                  | Shows the business in Create order › Business with its own customer account. Holds **Credit limit** (0 means every order is paid before it is placed), **Credit days** (the due date of each order on account), **Zone** and **Standing**. |
+| **Sells to us**                   | Shows the supplier fields (payment terms in days, and whether it **Uses its own item codes**).                                                                                                                                             |
+| **Notes**                         | Up to 1,000 characters.                                                                                                                                                                                                                    |
+
+A business must buy from us, sell to us, or both (**A business must buy from us, sell to us, or both.**). Credit limit and days are read only without `business.credit`: a business created by someone without it starts at 0 and 0. The zone is read only without `business.assign`. A save names the revision it was edited from and is refused when someone else saved first.
+
+### API
+
+| Method and path                                                      | Permission        |
+| -------------------------------------------------------------------- | ----------------- |
+| `GET /admin/businesses`                                              | `business.index`  |
+| `GET /admin/businesses/buyers`                                       | `order.create`    |
+| `GET /admin/businesses/:id`                                          | `business.index`  |
+| `POST /admin/businesses`                                             | `business.create` |
+| `PUT /admin/businesses/:id`                                          | `business.edit`   |
+| `POST /admin/businesses/:id/standing`                                | `business.hold`   |
+| `POST /admin/businesses/:id/zone`                                    | `business.assign` |
+| `GET /admin/businesses/:id/ledger`                                   | `business.index`  |
+| `GET /admin/businesses/:id/balances`                                 | `business.index`  |
+| `GET /admin/businesses/:id/documents/:documentId/pdf`                | `business.index`  |
+| `POST /admin/businesses/:id/set-off-setting`                         | `business.settle` |
+| `POST /admin/businesses/:id/set-offs`                                | `business.settle` |
+| `POST /admin/businesses/:id/set-offs/:documentId/reverse`            | `business.settle` |
+| `POST`, `PUT`, `DELETE /admin/businesses/:id/addresses[/:addressId]` | `business.edit`   |
+| `GET /admin/businesses/:id/open-orders`, `POST …/receipts`           | `order.payment`   |
+| `GET /admin/businesses/:id/wallet`, `GET …/owed`                     | `business.index`  |
+
+The list accepts `q`, `role` (`all`, `customer`, `supplier`, `both`), `standing`, `zoneId`, `page` and `pageSize` (at most 100, default 15). The ledger has two sides, `receivable` and `payable`, built from append-only entries in `ledgerEntries`. Businesses are stored in the `suppliers` collection, with the customer role in `roles.customer`; a supplier record with no customer role is the same document. Saves are audited (`business.create`, and the others under `business.*`).
+
+## Zones
+
+**Zones** (`/zones`, `price_zone.index`) lists the price levels. A zone is a business's buyer level. **RETAIL** is the system zone with no rules: its businesses pay the shop's price, sales included. Other zones price pieces by their rules for orders staff place; the shop's own prices never change. The list shows each zone with its **Rules**, **Updated**, a status of **Draft**, **Live** or **Archived**, a count of mistakes in its rules (**N mistake(s) in the rules**) and the actions **Open the zone** and **Delete the zone**. **Add zone** needs `price_zone.create`.
+
+The zone page (`/zones/create`, `/zones/:id`) has **Name**, **Code** (capitals, digits and hyphens, for example `WHOLESALE-A`; fixed once saved) and **Description**, then three tiers of rules: **Product exceptions** (tried first), **Category rules** and **All products** (tried last). Within a tier the first enabled rule that matches wins, in the order staff drag them into. A rule sets who it is **For**, optional **Only when…** conditions, how it prices (**% less than**, **₹ less than**, **A flat price**, **% above purchase cost**, **A price per metre**, **Quantity steps**, **Order value steps**, **The lower of**, **The higher of** or **No price in this zone**), a **Rounding** choice (**No rounding**, **Round up to ₹10**, **Round up to end in 9**), **Never below** and **Never above**, and limits (**At least pieces per line**, **From**, **Until**). **In plain words** writes the rules out as sentences, and **Try it** prices real products with the rules as they are on screen, saved or not, line by line with the rule that decided each price and a flag **below the purchase cost**. **Save** keeps a draft; **Save and go live** puts it in use; **Back to draft** takes it out.
+
+| Method and path                | Permission           | Behaviour                                                                       |
+| ------------------------------ | -------------------- | ------------------------------------------------------------------------------- |
+| `GET /admin/zones`             | `price_zone.index`   | Zones with their rules and counts.                                              |
+| `GET /admin/zones/:id`         | `price_zone.index`   | One zone.                                                                       |
+| `POST /admin/zones`            | `price_zone.create`  | Create.                                                                         |
+| `PUT /admin/zones/:id`         | `price_zone.edit`    | Save, naming the revision.                                                      |
+| `POST /admin/zones/:id/status` | `price_zone.edit`    | `draft`, `live` or `archived`. `live` is refused while the rules have mistakes. |
+| `POST /admin/zones/try`        | `price_zone.index`   | Price products with unsaved rules.                                              |
+| `DELETE /admin/zones/:id`      | `price_zone.destroy` | Delete.                                                                         |
+
+The API refuses to delete or change RETAIL (`zone_system`), to delete a zone while a business uses it (`zone_in_use`, with the count), and to write or try rules that read the purchase cost without `stock.cost` (`cost_permission_needed`). A save made on an older revision is refused ("Someone else saved this zone first"). Zones live in `priceZones`; the contract is `packages/contracts/src/price-zone.ts`.

@@ -1,9 +1,9 @@
 ---
 title: Request Lifecycle and Boundary Tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 wide: true
 search_keywords: 'flight simulator photon post orders idempotency transaction ghost stages trace'
 source_of_truth:
@@ -27,11 +27,16 @@ source_of_truth:
     - packages/adapters-db-mongo/test/transaction.test.ts
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - apps/api/src/orders/orders.service.ts
-    - apps/storefront/src/app/features/shop/checkout
+    - apps/api/src/shop-checkout
+    - apps/api/src/shop-checkout/shop-checkout.controller.ts
+    - apps/api/src/shop-checkout/shop-checkout.service.ts
+    - apps/api/src/shop-checkout/shop-payments.service.ts
+    - apps/api/src/admin-orders/order-stock.ts
+    - packages/contracts/src/checkout.ts
     - packages/adapters-db-mongo/src/repositories/order.repository.ts
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/request-flight.json
+    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
 ---
 
@@ -42,6 +47,8 @@ import { FlightSimulator } from '@site/src/components/FlightSimulator';
 A request passes through several checkpoints before and after the controller. This page describes that path and gives a template for tracing an endpoint.
 
 <FlightSimulator />
+
+The simulator traces the shop's `POST /storefront/checkout/place` request. Each stage shows what the code does and, under it, what remains open.
 
 ## Request path
 
@@ -72,12 +79,13 @@ sequenceDiagram
     Context-->>Client: x-request-id and safe ApiErrorResponse on failure
 ```
 
-Four global guards run in this order, as registered in `apps/api/src/app.module.ts`:
+Five global guards run in this order, as registered in `apps/api/src/app.module.ts`:
 
 1. `CookieAudienceGuard` records which session's cookies the route reads: storefront `st_*` or admin `st_admin_*`, from `@Audience`. It never refuses a request.
 2. `RefreshReuseGuard` runs on routes marked `@RotatesSession()`. It detects a replayed refresh token and revokes the family, before CSRF can reject the request.
 3. `CsrfGuard` checks unsafe methods that carry a session cookie.
 4. `SessionGuard` authenticates by default. Routes opt out with `@Public()`.
+5. `LocationReachGuard` checks admin routes under an order's id (`/admin/orders/:id…`). A user whose store access does not reach the order's ship-from store gets the same `order_missing` 404 as for an order that does not exist. Users who reach every store, and orders with no ship-from store yet, pass.
 
 After the guards:
 
@@ -156,7 +164,17 @@ Use this worksheet to debug or document an endpoint.
 
 ### Limitations
 
-This operation creates a `pending` order only. It has no quote, idempotency key, stock reservation, tax or shipping calculation, or payment attempt. The storefront checkout does not call it.
+This operation creates a `pending` order only. It has no quote, idempotency key, stock reservation, tax or shipping calculation, or payment attempt. The shop's checkout does not call it; it uses `/storefront/checkout/*`.
+
+## Example: shop checkout
+
+The shop's checkout is a signed-in storefront flow (`@Audience('storefront')`) in `apps/api/src/shop-checkout`:
+
+1. `POST /storefront/checkout/quote` prices the shopper's own cart from the live catalogue: lines, shipping with its reason, coupons, notes, and whether Pay is on. It saves nothing.
+2. `POST /storefront/checkout/place` repeats the pricing, then in one transaction saves the order from the same figures, takes its number, holds the pieces for 15 minutes and starts a payment attempt. A repeated `idempotencyKey` reuses the order, so a double press or a second Pay after an unfinished payment does not create another order. When the shopper's wallet pays the whole order, it is placed at once with no gateway handoff.
+3. The answer carries the handoff the browser follows: a redirect or a form post to the gateway.
+4. The gateway reaches the API through `POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify` or `POST /payments/paypal/webhook`. These routes are public and carry no cookies. Each only names an attempt; the API asks the gateway how the payment ended, and the answer to the browser never says how far a forged post got.
+5. The return page calls `POST /storefront/checkout/attempts/:attemptId/confirm`, and `GET /storefront/checkout/attempts/:attemptId` reads the outcome. Both answer only for the signed-in shopper's own attempt.
 
 ## Error taxonomy
 
@@ -206,3 +224,5 @@ A provider callback is not a trusted internal call. Replace browser session chec
 7. Safe asynchronous follow-up.
 
 A provider's "success" field alone never authorizes an order or payment transition.
+
+The payment callbacks follow this rule: they are `@Public()` routes with no session, the PayPal route checks the webhook signature over the raw body (`rawBody: true` in `bootstrap.ts`), and every route decides the payment state from the gateway's own status enquiry.

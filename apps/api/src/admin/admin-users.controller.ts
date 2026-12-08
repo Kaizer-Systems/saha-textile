@@ -27,7 +27,7 @@ import { AdminUsersService } from './admin-users.service';
  *
  * This surface administers operators only (`DEC-ACCOUNT-SEPARATION` D3).
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/users')
 export class AdminUsersController {

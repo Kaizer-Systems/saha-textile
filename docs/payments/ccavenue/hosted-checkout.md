@@ -1,15 +1,14 @@
 ---
 title: CCAvenue hosted checkout
 description: HDFC VAS integration-guide section 2, transcribed as printed, including samples.
-status: planned
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 search_keywords: CCAvenue initiateTransaction encRequest access_code AES-128 redirect_url
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/adapters-payments/src/ccavenue
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
 ---
 
 # CCAvenue hosted checkout

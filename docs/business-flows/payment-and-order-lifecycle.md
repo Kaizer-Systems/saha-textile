@@ -4,18 +4,28 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/orders
+    - apps/api/src/shop-checkout
+    - apps/api/src/admin-orders
     - packages/contracts/src/order.ts
+    - packages/core-domain/src/orders/status-machine.ts
+    - packages/core-domain/src/orders/numbering.ts
     - packages/core-domain/src/ports/payment-gateway.port.ts
-    - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
-    - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
+    - packages/core-domain/src/payments/decide-payment-result.ts
+    - packages/adapters-payments/src
+    - apps/api/src/wallet
+    - apps/api/src/disputes
+    - apps/api/src/returns/paypal-refunds.service.ts
+    - packages/core-domain/src/wallet
+    - packages/core-domain/src/disputes
+    - packages/core-domain/src/orders/shipments.ts
 ---
 
 # Payment and order lifecycle
 
-This page describes how orders and payments relate, and the rules a payment integration must follow. Orders exist in the API. Payment is a design with a port and no adapter.
+This page describes how orders and payments relate, and the rules a payment integration must follow. The shop checkout's Pay, the admin's payment requests and **Check payment status** all go through `PaymentGatewayPort` and the one rule that judges a gateway's answers. How staff create orders, take payments and run open orders is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones); the shop's side is in [Checkout](/business-flows/checkout).
 
 ## Gateway selection
 
@@ -84,15 +94,216 @@ Order history renders from the snapshot, not from the current product.
 
 ### Order
 
-`pending → paid → processing → shipped → delivered`, with cancellation and refund paths. Transitions must be validated and appended to a timeline.
+`OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment.
+
+A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
+
+The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change.
 
 ### Payment attempt
 
-`initiated → authorized/captured` or `failed`, with later partial or full refund states. Callback order and retries must be idempotent.
+`PaymentState` in `packages/core-domain` has seven values: `pending`, `authorized`, `captured`, `failed`, `cancelled`, `refunded` and `review`. An attempt moves only forward:
+
+| From         | May move to                                                 |
+| ------------ | ----------------------------------------------------------- |
+| `pending`    | `authorized`, `captured`, `failed`, `cancelled`, `refunded` |
+| `authorized` | `captured`, `cancelled`, `refunded`                         |
+| `captured`   | `refunded`                                                  |
+| `failed`     | `authorized`, `captured`, `cancelled`                       |
+| `cancelled`  | `authorized`, `captured`, `refunded`                        |
+| `refunded`   | nothing                                                     |
+| `review`     | nothing without an operator                                 |
+
+A failed or cancelled attempt can still turn out paid, because money that really moved must be recorded. Nothing moves from paid back to failed. Amounts are whole minor units (paise for INR) in `amountMinor`, and every attempt has its own `attemptId`, sent to the gateway as its order id.
 
 ### Shipment
 
 Quote, label, pickup, transit, delivery, failure and cancellation are shipment events, not order or payment fields.
+
+#### Split shipments
+
+An order ships as one parcel by default. Staff may split it: the Shipped step lists every piece still at the shop
+with how many go in this parcel (all of them by default), and lowering a number leaves those pieces for a later
+parcel. A split can carry an extra delivery charge, prefilled ₹0; anything above ₹0 is added to the order's delivery
+and shows as due. The charge is billed on the tax invoice of the parcel sent separately, or on a debit note when that
+parcel's pieces were invoiced before. The order page names it on the Shipping charge card (the parcel it is for, who asked and when, due
+or paid) and adds it to the Summary's total. Sending the parcel it is for while it is unpaid needs one tick in Send
+another parcel; it stays due.
+
+- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
+  `pieces` (`{ lineId, quantity }`). Parcels saved before quantities were recorded hold their lines whole
+  (`piecesOf` in `core-domain/orders/shipments.ts`). Each parcel takes only its own pieces out of stock, at their
+  recorded cost; a line split over parcels keeps a weighted cost and stays held for the pieces still at the shop. A
+  line split over parcels is invoiced whole with its first parcel.
+- **Status.** The order keeps one status: Shipped once the first parcel leaves. Delivered for the whole order is
+  refused while pieces wait for a parcel (`piecesNotShipped`) or while two or more parcels are out
+  (`parcelsNotDelivered`); with one parcel left it delivers that parcel too. The last parcel delivered makes the
+  order Delivered by itself.
+- **Routes.** `POST admin/orders/:id/parcels` sends another parcel; `POST admin/orders/:id/parcels/:shipmentId/status`
+  moves one parcel forward and/or corrects its courier, number and link (refused once delivered). A connected
+  courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+- **Pieces still at the shop.** Once a parcel has left, `POST admin/orders/:id/cancel-waiting-pieces` cancels pieces
+  in no parcel: they go back on sale, their line shrinks or goes, and their money comes back on refund vouchers
+  (a credit note draft for pieces already on a tax invoice). Refund vouchers refund part of a payment; a later
+  Cancel and refund gives back only what is left. When no piece is left to send, a split's extra charge not billed
+  yet is dropped too (`extraDeliveryINR` 0 on its parcel, off the order's delivery), so what was paid of it comes back
+  with the refund; a live payment link asking more than is then due is cancelled (`cancelBeyondDue`).
+- **Returns.** Each delivered parcel has its own return window, from its own delivery day; a return may name its
+  parcel (`ReturnStart.shipmentId`).
+- **Messages.** `order_shipped` and `order_delivered` carry the parcel's number, its items, the order's items and
+  how many have shipped or been delivered (`is_split`, `all_done`). Parcels before the last send email only; their SMS
+  waits for approved templates (`PARCEL_SMS_AWAITING_DLT`).
+- **Screens.** The admin order page lists each parcel with its pieces, status, courier and tracking, dates and
+  proof; the orders list shows "1 of 2 parcels shipped · 2 of 21 items" under the status. The shop's order page
+  shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
+  `e2e/split-shipments.admin.spec.ts` walks the whole flow.
+
+### Customer wallet
+
+Refunds of an order paid through PayPal never go back through PayPal. They go to the customer's wallet, at the order's
+own rupee value. The wallet belongs to the customer account, a person or a business account, whether the order came
+through the shop or the admin. It is called "Wallet" in the shop and "Customer wallet" in the admin. The wallet is
+closed: it is spent only on the shop's own orders, never cashed out, topped up or transferred. The full rules (entry
+kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+- **Record.** One balance per customer (`customerWallets`, in paise) and one entry per document and kind
+  (`walletEntries`, unique `key`). The balance moves only together with an entry, by one conditional update that never
+  takes it below nothing. The shopper reads it at `GET /storefront/wallet`, staff at `GET /admin/customers/:id/wallet`,
+  and a business account's at `GET /admin/businesses/:id/wallet`. The admin's customer page shows it in a **Customer
+  wallet** card under the customer's details: the balance, what an open PayPal dispute holds and for which order, and
+  each entry with its order, document and note, 20 to a page; there is no Add or Withdraw. Under it, **Owed by the
+  customer** lists each lost PayPal dispute that still leaves them owing (what was owed, paid back and left, and a
+  write-off waiting), only when there is one (`GET /admin/customers/:id/owed`, `GET /admin/businesses/:id/owed`).
+  `walletOwner(buyer)` names whose wallet an order uses: the business account for an order made for a business, else
+  the person's customer account; an order with neither (a counter sale with no customer) refuses wallet money.
+- **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own
+  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. A PayPal
+  payment's price carries the PayPal mark-up (6% by default). When the buyer cancels or returns by choice, the wallet
+  gets the payment's rupee value and the mark-up stays with the shop. When the shop stops the sale, or the fault is the
+  shop's or the courier's, the wallet also gets the mark-up, the rupee value × the order's `currencyRecord.markupPercent`
+  (`RefundVoucher.markupINR`). Rupee payments go back the way they came.
+- **Paid more than one way.** A refund of an order paid partly from the wallet (or through PayPal) and partly another
+  way gives each share back where it came from, in the proportion it was paid: cancelling waiting pieces makes one
+  refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share to the wallet as
+  a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back through the gateway
+  or is paid by hand.
+- **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
+  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A mark-up given back is
+  Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`) on the same voucher, and the wallet
+  entry notes it. A credit note refunded to the wallet posts Dr Customers, Cr Customer wallet balances. Books set up
+  before the ledger existed get it at the first wallet posting (`LedgerService.ensureRoleLedger`), and keep the name
+  they have until someone renames the ledger on Accounts › Ledgers; reports find it by its role. The balance sheet
+  reads the ledger once the current report version is installed in Settings › Accounts templates, where it shows as an
+  update; until then the statement page names the wallet's ledger as a ledger no line reads.
+- **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
+  its full value.
+- **In one step.** A shop order cancelled by the shop (pieces sold out before the payment landed, a payment after a
+  cancel, or not paid within a day) gives its wallet share back in the same database transaction as the cancel. A
+  PayPal payment's refund is its wallet credit, so the voucher that credits the wallet is made in the same transaction
+  that marks the payment Refunded; if it fails, nothing changes and the next check of the payment tries again. A late
+  payment on an order whose wallet share already went back is refunded, never used to reopen the order.
+- **Part refunds.** A payment refunded in part (pieces cancelled before they left) stays Received and records what went
+  back, `OrderPayment.refundedINR`, the kept PayPal charge included, so the order's balance stops counting it and a
+  later cancel gives back only the rest.
+- **Set-off.** A refund of a business customer's money can be set off against the business's unpaid tax invoices
+  instead of being paid out. The refund voucher then has status `kept`, and each share is a payment with method
+  `setOff` on the invoiced order.
+
+### Payment disputes and chargebacks
+
+A buyer can dispute a payment with PayPal, or ask their bank to reverse it (a chargeback). PayPal takes the money from
+the shop's PayPal balance at once, often below zero, before it investigates. Each case is one record per gateway and
+case (`paymentDisputes`). The record's fields, routes and permissions are in
+[Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes#payment-disputes-and-chargebacks).
+
+- **Opening (stage 1).** Staff record the case, the amount in the buyer's currency, the rupees PayPal took (its own
+  figures) and any fee (`POST /admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
+  `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) and the hourly check of PayPal's list make a draft
+  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`). The books: Dr Held by payment
+  gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
+  fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. Money from the order that went to the
+  customer's wallet is held meanwhile and can't be spent.
+- **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
+- **Closing (stage 3, `POST /admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap
+  goes to Exchange gain or loss, a refunded fee is reversed, and the wallet hold is let go. Lost: the hold becomes the
+  customer's refund, settled in turn on the wallet (its money taken back), the payment still held as an advance (it
+  reads Refunded), the credit note when the goods came back, and the rest owed by the customer (Chargebacks due from
+  customers, read under Trade receivables).
+- **After a lost dispute.** Money the customer pays back is taken as Record payment takes a payment
+  (`POST /admin/disputes/:id/recoveries`): where it was taken (`placeLocationId`), then the way (cash, UPI, card or a
+  transfer) from the Settings › Payment methods rows, with its instrument (a machine, a QR code, a bank account). It
+  lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card in the UPI and card
+  clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row, the instrument and
+  the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs its machine
+  (`payment_dispute_card_needs_machine`). Each payment back gets a receipt number from the RC series, given when it is
+  entered, shown at the end of its line, and the print icon after it prints its receipt voucher on the active Receipt
+  format (`GET /admin/disputes/:id/recoveries/:index/receipt`, `order.index`). Where no payment methods are set up, a
+  bank or cash ledger from the books is picked instead (`ledgerId`). What can't be recovered is written off in full,
+  GST included, with a reason and a super admin's approval (`POST /admin/disputes/:id/write-off`,
+  `POST /admin/disputes/:id/write-off/approve`), posted to Bad debts written off in the month it is approved.
+- **Lists.** `GET /admin/orders/:id/disputes` (an order's), `GET /admin/disputes/open` (drafts and open ones, oldest
+  first).
+- **Worklist.** The Accounts tab lists each draft to confirm, for whoever may post to the books (`dispute_to_confirm`,
+  Check, opens the order), and each write-off waiting, for super admins (`write_off_to_approve`): ✓ approves it dated
+  today, ✕ declines it with the reason, kept in the order's History, and the staff member may ask again
+  (`PaymentDisputesService.worklistRows`, `answerWriteOff`).
+
+### Refunds made in PayPal
+
+Staff can record a refund they made inside PayPal itself, for example after a complaint settled by phone. Nothing is
+sent to PayPal or to the customer. The same record takes a dispute PayPal settled or a chargeback by the buyer's bank
+(`kind`: `refund`, `dispute`, `chargeback`).
+
+- **Routes.** `POST /admin/orders/:id/paypal-refunds` (`accounts.post`) records one; `GET /admin/orders/:id/paypal-refunds`
+  (`order.index`) lists them. Records are kept in `paypalRefunds`, one per PayPal transaction ID and one per document.
+- **What it settles.** One document, once:
+    - an issued credit note still due, which is then marked paid with method `paypal`;
+    - a credit note or refund voucher whose money went to the customer's wallet: the wallet gives that money up (entry kind
+      `paid_in_paypal`), and the record is refused if the customer has already spent it;
+    - a cancelled order whose PayPal payment is still held, which then reads Refunded.
+- **What staff enter.** PayPal's transaction ID and date, the amount in the buyer's currency, the rupees PayPal
+  debited, PayPal's fee and the GST on it, where PayPal took the money from (its balance or the linked bank), and the
+  reason. PayPal's rate is worked out from the two amounts, never from the shop's rate service.
+- **Books.** Dr the side the customer was owed on (Customers after a credit note, Customer advances after a
+  cancellation, the wallet's ledger for wallet money); Cr where PayPal took the rupees from (the gateway's landing
+  ledger, else Gateway clearing, or the bank it debited). The gap between the two goes to Exchange gain or loss. The fee
+  goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to the shop's GSTIN.
+
+### Money from abroad and export details
+
+Built for standard export and hidden while export is off (the shop's setting today): PayPal stays the only way money
+comes from abroad, and orders abroad keep an Indian invoice address and a domestic invoice. Every part below checks
+`exportOn` (Settings › Shipping › Orders abroad set to standard export); with export off, the screens, records, books,
+prints and GSTR-1 stay as they were. `AdminOrderDetail.exportOn` and `exportShipment` are sent only while export is on.
+
+- **Record payment › From abroad.** A second tab beside In India (rupees). Staff type the bank's credit advice:
+  currency, amount sent, the bank's rate (₹ per 1 unit), the charges taken out (the foreign banks' in the currency, our
+  bank's in rupees), the FIRA or FIRC number and date, and the bank reference. The currency sets the sign on the
+  foreign-money boxes; rupee boxes keep ₹. Rupees credited are worked out as the bank does,
+  (amount sent − foreign charges) × rate − our charge, read-only, and must match the bank statement. The payment is
+  the usual record (`method: bankTransfer`, received, with its RC receipt number): `currency` and `amount` are the
+  buyer's, `amountINR` the amount due it settles, `receivedOn` the FIRA date, and `OrderPayment.abroad` keeps the
+  bank's figures. The server works the rupees out again (`remittanceFigures`) and refuses the payment while export is
+  off (`abroad_export_off`), as anything but a bank transfer already in (`abroad_bank_transfer_only`), and when the
+  charges take everything (`abroad_nothing_credited`).
+- **In the books.** The bank is debited with the rupees credited; both banks' charges go to Bank charges, the GST in
+  our bank's charge (18%, as the built-in bank charges rule takes it) to input CGST and SGST; the customer is credited
+  at the amount due, on their advance or their debt as any receipt; what the money was worth at the bank's rate,
+  against that amount, goes to Exchange gain or loss (`foreignReceiptPosting`). Example: $1,200 sent, $15 kept abroad,
+  ₹590 our charge, ₹84.6125 a dollar, ₹1,01,076 due: bank ₹99,675.81, bank charges ₹1,769.19, CGST and SGST ₹45 each,
+  exchange gain ₹459.
+- **Shipped › Export.** A parcel going abroad while export is on needs its shipping bill number and date and the
+  customs port code (six letters and digits); refused without them (`export_details_needed`). They are kept on the
+  parcel (`Shipment.export`); other parcels never carry them, even when a screen sends them.
+- **The export invoice.** Goods going abroad are invoiced to place of supply 96. Under the GSTIN's LUT in force on
+  the invoice day the supply is zero-rated: each line keeps its rate and charges no IGST. Without one it pays IGST.
+  `TaxInvoice.export` keeps how it went out, the LUT, the order's currency and its rupees per unit (the order's kept
+  rate). The print opens its declaration with the Rule 46 endorsement ("Supply meant for export under LUT without
+  payment of IGST (LUT ARN …)" or "… with payment of IGST"). The order page's invoice card shows **Export details**
+  on such an invoice, which opens its details; an issued invoice is never edited, so they only show. Goods staying in
+  the home country under standard export are billed as any sale.
+- **GSTR-1.** Table 6A reports each export with its port and shipping bill from its parcel (see
+  [GST returns](../accounts/gst-returns.md)).
 
 ## Idempotency and callback safety
 
@@ -100,7 +311,32 @@ Quote, label, pickup, transit, delivery, failure and cancellation are shipment e
 - Provider callbacks are authenticated and checked against the stored amount, currency, order and attempt.
 - Repeated valid callbacks return the existing result.
 - A browser return URL is not proof of payment.
+- `decidePaymentResult` applies these rules for every gateway. Only a direct status enquiry can change an attempt; a callback is checked against it and against the stored attempt.
 - Unknown, mismatched or stale callbacks fail closed and enter an auditable review path.
+
+### Judging a gateway's answer
+
+`decidePaymentResult(attempt, status, callback?)` in `packages/core-domain/src/payments` is the one rule for every gateway. `attempt` is the stored attempt, `status` is the direct enquiry (`fetchPaymentStatus`, where `null` means the gateway has no record), and `callback` is the optional browser return (`verifyCallback`). It answers one of four decisions:
+
+| Decision    | Meaning                                                                        |
+| ----------- | ------------------------------------------------------------------------------ |
+| `apply`     | Record the returned state and gateway reference on the attempt.                |
+| `duplicate` | The attempt already holds this state. Change nothing and answer as before.     |
+| `pending`   | No verdict yet. Enquire again later.                                           |
+| `review`    | Change nothing and hand the attempt to an operator, with one of these reasons. |
+
+| Review reason                  | When                                                                          |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| `attempt-mismatch`             | A report names a different attempt.                                           |
+| `currency-mismatch`            | A report's currency differs from the stored attempt.                          |
+| `amount-mismatch`              | A report's amount differs from the stored attempt.                            |
+| `reference-mismatch`           | The stored, status and callback gateway references disagree.                  |
+| `paid-callback-without-record` | The callback claims payment, but the gateway has no record.                   |
+| `gateway-flagged`              | The gateway itself marks the payment for review, for example as high risk.    |
+| `paid-callback-contradicted`   | The callback claims payment, but the status says failed or cancelled.         |
+| `state-regression`             | The status would move the attempt backwards, or a paid attempt reads pending. |
+
+The checks run in that order. Only the status answer can change an attempt, so a re-posted callback, or an old failure arriving after a success, meets the same status and resolves to `duplicate`. The function is pure; the caller applies the decision to the attempt and its order in one transaction.
 
 ## Ownership and authorization
 
@@ -108,14 +344,13 @@ Customers can read only their own orders. A mismatch returns not-found. An admin
 
 ## Document numbering
 
-The numbering policy for orders, tax invoices and purchase invoices is an open decision. Before you implement it, the decision log must define:
+`packages/core-domain/src/orders/numbering.ts` renders and checks every number; counters live behind `NumberAllocatorPort`.
 
-- Financial-year reset or perpetual sequence.
-- Company code, separators and zero-padding.
-- Gapless requirements and cancellation handling.
-- Separate sequences for each document type.
-
-Do not generate production numbers from database counts, random ids, timestamps or a frontend formatter. India financial-year boundaries are calculated in IST, and issued invoices must stay immutable.
+- **Order number:** `ST-YYMM-NNNNNN`, the year and month followed by six random digits (`ST-2611-482190`). It never restarts, reveals nothing about volume and is checked for uniqueness. Its SMS form drops the hyphens (`ST2611482190`).
+- **Numbers hung off the order:** shipments `/P1`, returns `/R1`, payment requests `/Q1` (`ST-2611-482190/P1`).
+- **GST documents** (tax invoice, credit and debit note, receipt, refund and payment vouchers, delivery challan, self-invoice): one series per document type, at most 16 characters, restarting each financial year (`RC/26-27/000457`). The financial year is worked out in IST.
+- **Taken inside the save:** a number is issued only when the document is final, in the same transaction, so drafts and failed saves never use one up. A cancelled document keeps its number.
+- **Formats are settings,** checked when set and locked once the first number is issued.
 
 ## Failure matrix
 
@@ -124,16 +359,18 @@ Do not generate production numbers from database counts, random ids, timestamps 
 | Provider handoff fails          | Stays pending or abandoned          | Attempt failed or not started  | Retry safely without a duplicate order |
 | Browser closes                  | Pending state remains               | Await callback or status check | Resume from account or order status    |
 | Callback delayed                | Not marked paid from browser return | Pending                        | Explain processing and poll safely     |
+| Return lost while API is down   | Pending state remains               | Settled by status enquiry      | "Confirming your payment" page         |
 | Amount mismatch                 | Not fulfilled                       | Flagged or failed              | Safe generic message; operator alert   |
 | Duplicate callback              | No duplicate transition             | Existing result returned       | Stable confirmation                    |
 | Stock changed before initiation | Not initiated                       | None                           | Return to corrected checkout           |
+| Never paid                      | Cancelled 24 hours after Pay        | Asked once more, none taken    | No message; order page says "not paid" |
+| Paid after the not-paid cancel  | Placed if every piece is still free | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
 
 ## Limitations
 
-- `POST /orders` creates a `pending` order and removes the cart in one transaction. It has no idempotency key, stock step or payment step.
-- No provider adapter, hosted handoff, callback route or webhook exists.
-- `OrdersService` generates an interim order number.
-- Status changes have no legal-transition rule, version check or audit record.
+- `POST /orders` creates a `pending` order from the cart without an idempotency key, stock step or payment step. The shop checkout places orders through Pay (`POST /storefront/checkout/place`) instead; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
+- `PATCH /orders/:id/status` doesn't apply the status machine. Staff move orders through the admin order routes, which do.
+- Tax invoices are issued when an order ships only while the `tax_invoices` feature switch (Settings › Features) is on; with it off, issuing is refused as `tax_invoices_off`.
 
 ## Debugging checkpoints
 

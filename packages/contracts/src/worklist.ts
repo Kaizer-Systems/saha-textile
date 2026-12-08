@@ -1,0 +1,61 @@
+import { z } from 'zod';
+
+/**
+ * The worklist (brief 26 WL1, WL2; approved 2026-11-26): every item waiting on a person, from anywhere in the admin.
+ * Each row comes from its own place: what it needs (approve, fix, check), the area, what it says (a word and its
+ * figures), who asked and since when, where it opens (the page and what to open there), and whether a tick or a
+ * cross answers it in the row. Any later feature adds its own kind in the same shape.
+ */
+export const WorklistKind = z.enum([
+	'attendance_change',
+	'leave_asked',
+	'payslip_blocking',
+	'salary_below_minimum',
+	'opening_leave_over_cap',
+	'stock_approval',
+	// Brief 26 PN4: a penalty correction asked for by a manager who may only ask.
+	'penalty_correction',
+	// Brief 26 N2: a transfer between locations to approve, and a staff expense claim to decide.
+	'transfer_request',
+	'expense_claim',
+	// Brief 26 B7: a setup step still to finish (a location without a bank account, a State without payroll rules…).
+	'setup',
+	// Brief 26 B4, B5: cash above a location's limit; a deposit or move to approve; cash arriving to confirm.
+	'cash_over_limit',
+	'cash_deposit',
+	'cash_move',
+	'cash_receive',
+	// Brief 26 N2: a page layout asked for review, a Go Live waiting for pictures, and a release asked of someone
+	// holding a document open.
+	'layout_review',
+	'layout_waiting',
+	'document_release',
+	// Wallet brief W20 (approved 30 Nov): a PayPal dispute to confirm, and a write-off of what a customer owes after a
+	// lost dispute, waiting for a super admin.
+	'dispute_to_confirm',
+	'write_off_to_approve',
+]);
+export type WorklistKind = z.infer<typeof WorklistKind>;
+
+export const WorklistRow = z.object({
+	/** `<kind>:<the item's own id>`. */
+	id: z.string(),
+	kind: WorklistKind,
+	/** `waiting`: a row of "Asked by me" (N1), still waiting on someone else. */
+	needs: z.enum(['approve', 'fix', 'check', 'waiting']),
+	/** N1: the tab the row is under. */
+	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts', 'setup']),
+	params: z.record(z.string(), z.union([z.string(), z.number()])),
+	askedBy: z.string().nullable(),
+	/** The asker's name, for the Asked by column (payfix bug 7); `askedBy` stays the id "Asked by me" matches on. */
+	askedByName: z.string().nullable().optional(),
+	since: z.string(),
+	open: z.object({ path: z.array(z.string()), query: z.record(z.string(), z.string()).default({}) }),
+	/** ✓ ✕ in the row: a yes-or-no item. */
+	answerable: z.boolean(),
+});
+export type WorklistRow = z.infer<typeof WorklistRow>;
+
+/** ✕ asks for a reason, which reaches the asker. */
+export const WorklistAnswer = z.object({ reason: z.string().trim().max(300).default('') });
+export type WorklistAnswer = z.infer<typeof WorklistAnswer>;

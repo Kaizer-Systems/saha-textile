@@ -13,10 +13,12 @@ import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
 import { AuthStore } from '@core/state/auth.store';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
+import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
 
 import * as data from '../../../shared/data/country-code';
@@ -96,7 +98,17 @@ function splitPhone(e164: string): { country_code: string; phone: string } {
 	selector: 'app-register',
 	templateUrl: './register.html',
 	styleUrls: ['./register.scss'],
-	imports: [Breadcrumb, ReactiveFormsModule, Select2, Button, RouterLink, TranslocoModule, NgbTooltip, SocialSignIn],
+	imports: [
+		Breadcrumb,
+		ReactiveFormsModule,
+		Select2,
+		Button,
+		RouterLink,
+		TranslocoModule,
+		NgbTooltip,
+		SocialSignIn,
+		TitleCaseDirective,
+	],
 })
 export class Register {
 	private authStore = inject(AuthStore);
@@ -215,7 +227,7 @@ export class Register {
 		this.isBrowser = isPlatformBrowser(this.platformId);
 		this.form = this.formBuilder.group(
 			{
-				name: new FormControl('', [Validators.required]),
+				name: new FormControl('', [Validators.required, englishLetters('name')]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				// Phone is now collected AND verified at registration — the earlier
 				// collect-at-checkout lock was superseded by `DEC-SIGNUP-VERIFICATION`, because

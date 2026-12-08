@@ -3,11 +3,16 @@ title: Storefront Application Atlas
 description: Interactive map of storefront capabilities.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/storefront/src/app/features/shop/checkout
+    - apps/storefront/src/app/features/shop/pay
+    - apps/storefront/src/app/features/account
+    - apps/storefront/src/app/features/blog
+    - apps/storefront/src/app/features/page/share-link
+    - apps/storefront/src/app/features/page-builder/page-preview.ts
     - apps/developer-portal/src/components/ApplicationAtlas
 ---
 
@@ -23,22 +28,39 @@ Use the filters and search field to find a customer capability and see how much 
 
 - **Implemented** describes working behaviour within the stated limits.
 - **Scaffolded** means the route, component or state exists while integrations are incomplete.
-- **Planned** is approved direction, not available behaviour.
+- **Planned** is intended behaviour that is not available yet.
 - Expand **Source files** to see the code behind each statement.
+
+## Areas of the shop
+
+Each folder under `apps/storefront/src/app/pages` is one customer area. The page entry stays thin and composes a feature from `src/app/features`.
+
+| Area (URL under `/<locale>/`)                | What it holds                                                                                                                                                   | Where it is described                                                                    |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `auth/*`                                     | Login, register, one-time code (`otp`), `forgot-password`, `update-password` and `activate`. Guest-only guards keep a signed-in customer out.                   | [Routing and rendering](./routing-and-rendering.md)                                      |
+| `account` and `account/*`                    | The account shell with Dashboard, Addresses, Bank details, Sign-in methods (`login-methods`), Notifications, Orders, Points, Refunds and Wallet. Needs sign-in. | [Overview](./overview.md#account) and [State and data](./state-and-data.md#data-sources) |
+| `account/order`, `account/order/details/:id` | The shopper's own orders, parcels and money still due.                                                                                                          | [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                        |
+| `checkout`, `checkout/payment-return`        | The checkout and the page the payment gateways send the shopper back to. Needs sign-in.                                                                         | [Overview](./overview.md#checkout-and-payment)                                           |
+| `pay/:token`                                 | Our pay page for a payment request, opened from the link in an email or SMS.                                                                                    | [Routing and rendering](./routing-and-rendering.md#pay-links)                            |
+| `blogs`, `blog/:slug`                        | The blog list and a post, read from `/catalog/blog`.                                                                                                            | [Overview](./overview.md#capabilities)                                                   |
+| `s/:code`                                    | A Media share link from Admin › Media.                                                                                                                          | [Sharing and brand](./sharing-and-brand.md#media-share-links)                            |
+| `__preview/:type`                            | The Page Builder's preview of a page type. Only a one-time code from the builder opens it; without one the address answers 404.                                 | [Routing and rendering](./routing-and-rendering.md#preview-address)                      |
+
+The rest of the pages (home, `collections/**`, `product/:slug`, `cart`, `wishlist`, `compare`, `search`, the legal and content pages, `maintenance`, `gone`, `404` and `500`) are covered by the other pages of this section.
 
 ## Common misunderstandings
 
-### "The cart is implemented"
+### "The cart is implemented, so checkout is too"
 
-The browser cart works: actions, effects, selectors, optimistic updates and persistence exist. It does not use the server cart API. Ownership, pricing, stock reservation and checkout are separate concerns.
+They are separate. The cart is held by the API, which prices every line from the live catalogue and refuses a choice that is unavailable or short of stock. Checkout prices every step on the server, places the order and hands the shopper to a payment gateway. It needs a signed-in shopper and the gateway keys: without them the checkout says that online payment is not open and keeps **Pay** off.
 
 ### "Server rendering makes everything server-safe"
 
 Dynamic rendering is enabled, but browser-dependent components still need `isPlatformBrowser()` or an equivalent guard. Public data is fetched on the server, with a 2.5-second timeout per API call. Past that limit the page renders without the data and the browser fetches it after hydration.
 
-### "Language switching means Bengali is ready"
+### "Language switching means every language is ready"
 
-Transloco runs with English and French. Locale membership is configuration, not a fixed contract, so Bengali can be added once its content and validation are ready. Every page sits under a locale prefix, and the switcher is a set of links to the same page in the other language.
+Transloco runs with English and Bengali. Locale membership is configuration, not a fixed contract. Every page sits under a locale prefix, and the switcher is a set of links to the same page in the other language.
 
 ### "A social callback means signup is complete"
 

@@ -4,20 +4,42 @@ wide: true
 description: Testing approach and completion checks for storefront and admin changes.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-06'
 source_of_truth:
     - apps/storefront/vite.config.ts
+    - apps/storefront/package.json
     - apps/admin/package.json
     - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - package.json
-    - docs/engineering-live-context/execution-roadmap.mdx
+    - scripts/coverage.mjs
+    - .github/workflows/ci.yml
+    - e2e/dark-mode.spec.ts
+    - e2e/dark-mode.admin.spec.ts
+    - e2e/colour-checks.ts
+    - scripts/speed-gate.mjs
 ---
 
 # Frontend quality and definition of done
 
 This page defines the testing approach and completion checks for storefront and admin work.
 
-Both applications have unit tests beside their source. The Playwright suite in `e2e/` covers shopper journeys on desktop and phone. Storybook renders reusable components in isolation. It does not replace feature, integration or browser tests.
+Both applications have unit tests beside their source (`vitest run`, run with `pnpm test` in each app). The Playwright suite in `e2e/` covers shopper and admin journeys on desktop and phone. Storybook renders reusable components in isolation. It does not replace feature, integration or browser tests.
+
+## Checks that run on every pull request
+
+| CI job                             | What it runs                                                                                                                                 |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lint & Typecheck                   | `pnpm lint:shop` (ESLint and the repository guards, such as naming, i18n parity and icon titles), `pnpm test:scripts`, `pnpm typecheck:shop` |
+| Tests at 100% coverage             | `pnpm coverage`: every workspace's tests, with coverage measured                                                                             |
+| Production builds                  | Builds the apps                                                                                                                              |
+| Browser tests on production builds | `pnpm e2e:stack`: the Playwright suite against built apps                                                                                    |
+| Speed gate                         | Lighthouse on the shop's Home, in parts                                                                                                      |
+
+## Coverage
+
+Every change keeps its own code at 100% coverage: statements, branches, functions and lines of every file you add or change. Before you commit, run `pnpm coverage -- <workspace>` for each workspace you touched (for example `pnpm coverage -- storefront admin`) and check that none of your files is in its list of files with missed lines. Do not exclude files or add coverage-ignore comments to get there: restructure a branch that can never run.
+
+`pnpm coverage` writes a temporary spec that imports every source file of an Angular app, because Vitest drops files that no spec imports, so a plain run reads high. CI fails a workspace whose tests fail or that is below `COVERAGE_FLOOR` in `scripts/coverage.mjs`.
 
 ## Risk-based test pyramid
 
@@ -42,11 +64,22 @@ Cover pending/error/empty/success states, route parameter changes, query enablem
 Use Playwright for a small number of business-critical paths rather than duplicating every component assertion:
 
 - catalogue → product detail → cart;
-- cart → checkout handoff;
+- cart → checkout → the payment gateway's return page;
 - login/account boundaries;
 - social signup continuation across provider result → registration → reload/abandonment;
 - admin list → create or edit, for features with real writes; and
 - authorization denial for privileged operations.
+
+### Light and dark mode
+
+`e2e/dark-mode.spec.ts` runs on every pull request with the rest of the suite. On the home, category, sign-in, blog list, contact, FAQ and cart pages, at desktop and phone size, it checks two things:
+
+- **Contrast.** Every visible piece of text reaches WCAG AA against the colour behind it (4.5 : 1, or 3 : 1 for large text) in light and in dark mode. A gradient is measured against each of its colour stops. Text over a photograph and the decorative rating stars are skipped.
+- **Layout parity.** Every element on the first screen has the same position, size, font, padding and margin in both modes. Dark mode may only change colours.
+
+A new shop screen passes both when it uses the shop's named colours (`--st-*`, see [Styles, Dark Mode and Fonts](../storefront/styles-and-fonts.md)) instead of typed colour values.
+
+`e2e/dark-mode.admin.spec.ts` does the same for the admin: layout parity and contrast on every admin screen and on sign-in, contrast at phone size and in the menus and popups people open, plus checks that light pages never download the dark stylesheet, that the header's switch is remembered, and that a reload is dark before the app starts (see [Admin Styles and Dark Mode](../admin/styles-and-dark-mode.md)). Both specs share their page functions from `e2e/colour-checks.ts`. A new admin screen passes when it uses the admin's named colours (`--theme-ink`, `--admin-muted` and the rest) instead of typed colour values.
 
 ## Definition of done
 
@@ -72,15 +105,23 @@ A change is done when it passes these checks, not when it renders once.
 - [ ] Storefront direct SSR navigation and hydration were checked.
 - [ ] Admin deep-link refresh reaches the correct shell.
 - [ ] Keyboard, focus, touch target, screen-reader label, and reduced-motion behaviour were checked.
+- [ ] Every icon-only admin action shows a translated name on hover (`pnpm check:icon-titles`).
 - [ ] Dense tables/forms remain usable at supported widths.
 
 ### Verification
 
 - [ ] TypeScript, formatting, lint, and relevant tests pass.
+- [ ] Every file you changed is at 100% coverage (`pnpm coverage -- <workspace>`).
+- [ ] A new reusable component has a story, so the Storybook coverage gate (`pnpm --filter @saha-textile/developer-portal-storybook check:coverage`) passes.
 - [ ] High-risk logic has focused automated coverage.
 - [ ] Provider popups, user-gesture limits, reload behaviour and multi-page social flows are tested in a real browser.
 - [ ] No browser secrets or sensitive logs were introduced.
 - [ ] The portal status, sources and verification date are updated.
+
+## Limitations
+
+- `COVERAGE_FLOOR` in `scripts/coverage.mjs` is 100, so one missed statement, branch, function or line in any file fails its workspace, even when the file was not part of your change. The list of files with missed lines shows where it is.
+- The speed gate reports and does not fail the build until the repository variable `SPEED_GATE_ENFORCE` is `true`.
 
 ## Changing a status
 

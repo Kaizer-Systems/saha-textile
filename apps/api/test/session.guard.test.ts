@@ -295,12 +295,60 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			expect(roles.findById).not.toHaveBeenCalled();
 		});
 
+		/**
+		 * Revision 6 browser check: a route that reads the person's permissions without asking for one (the worklist)
+		 * gets the same union, so an owner whose access comes from the Administrator role sees their rows.
+		 */
+		it('works out the full permissions for a route that says it reads them, and refuses nothing there', async () => {
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
+			assignments.listActiveForUser.mockResolvedValue([
+				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
+			]);
+			roles.findById.mockResolvedValue({ id: 'r1', baseRole: 'staff', permissions: ['setting.edit'] });
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === 'auth:resolve-permissions' ? true : undefined,
+			);
+			const request = { cookies: { [names.access]: 'jwt' }, headers: {} } as {
+				principal?: { permissions: string[] };
+			};
+			const context = {
+				getHandler: () => ({}),
+				getClass: () => ({}),
+				switchToHttp: () => ({ getRequest: () => request }),
+			} as unknown as ExecutionContext;
+
+			await expect(guardWith().canActivate(context)).resolves.toBe(true);
+			expect(request.principal?.permissions).toEqual(['setting.edit']);
+		});
+
 		/** Equivalence: with nothing assigned, the embedded grants decide exactly as before. */
 		it('honours an embedded grant with no assignments at all', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));
 			requiring('admin_user.index');
 
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
+		});
+
+		/** AC A: a list is met by any one of its codes; every argument must still be met. */
+		it('meets a list of codes with any one of them, and refuses when none is held', async () => {
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export']] : undefined,
+			);
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.export']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
+
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.use']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
+				'Insufficient permissions',
+			);
+
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export'], 'accounts.index'] : undefined,
+			);
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.index']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
+				'Insufficient permissions',
+			);
 		});
 
 		it('refuses when neither source grants the permission', async () => {

@@ -4,12 +4,7 @@ import 'reflect-metadata';
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
 
-import {
-	MongoMediaAssetRepository,
-	MongoMediaRoleRepository,
-	connectMongo,
-	disconnectMongo,
-} from '@saha-textile/adapters-db-mongo';
+import { MongoMediaAssetRepository, connectMongo, disconnectMongo } from '@saha-textile/adapters-db-mongo';
 import { BullMqMediaJobQueue } from '@saha-textile/adapters-queue-bullmq';
 import { SpacesStorageAdapter } from '@saha-textile/adapters-storage-spaces';
 import type { ResolvedImage } from '@saha-textile/contracts';
@@ -18,7 +13,8 @@ import { format, resolveConfig } from 'prettier';
 import sharp from 'sharp';
 
 import { loadConfig } from './config/app-config';
-import { MediaService } from './media/media.service';
+import { LanguageStore } from './languages/language-store';
+import { composeMongoMediaService } from './media/compose-media-service';
 
 /**
  * LOCAL-ONLY: dresses the storefront's demo catalogue in real product photos.
@@ -89,16 +85,19 @@ const mongoHost = (process.env['MONGODB_HOST'] || '127.0.0.1').toLowerCase();
 if (!['127.0.0.1', 'localhost', '::1', '0.0.0.0'].includes(mongoHost))
 	throw new Error(`Refused: MONGODB_HOST=${mongoHost} is not a loopback host.`);
 const config = loadConfig();
-if (!/_local$/.test(process.env['MONGODB_DB_NAME'] ?? ''))
-	throw new Error('Refusing: MONGODB_DB_NAME must end in _local.');
+// A local database, or the API sandbox's demo database being built (portal brief A5).
+if (!/_(local|sandbox)$/.test(process.env['MONGODB_DB_NAME'] ?? ''))
+	throw new Error('Refusing: MONGODB_DB_NAME must end in _local (or _sandbox, for the API sandbox).');
 const { key, secret, bucket, region, endpoint, cdnUrl } = config.spaces;
 if (!key || !secret || !bucket) throw new Error('Spaces credentials are required');
 
 const assets = new MongoMediaAssetRepository();
 const storage = new SpacesStorageAdapter({ key, secret, bucket, region, endpoint, cdnUrl });
 const queue = new BullMqMediaJobQueue(config.redis);
+// Local demo data is written in the languages this Mac starts with.
+const languages = LanguageStore.fixed(config.locales);
 const audit = { append: async <T>(entry: T) => entry };
-const media = new MediaService(assets, new MongoMediaRoleRepository(), storage, queue, audit as never, config);
+const media = composeMongoMediaService({ storage, queue, audit: audit as never, languages });
 const admin = { type: 'admin' as const, id: 'adm_local_catalog' };
 
 interface DemoPhoto {

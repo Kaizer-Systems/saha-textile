@@ -1,0 +1,3 @@
+# The portal tunnel's token lives here on its server and on this Mac, never in git.
+*
+!.gitignore

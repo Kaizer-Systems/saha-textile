@@ -1,0 +1,152 @@
+<!-- Split-charge brief DB1–DB2: the parcels this delivery partner's bill charged for. Links only; posts nothing. -->
+@if (view(); as v) {
+<div
+	class="card"
+	id="bill_parcels"
+>
+	<div class="card-body">
+		<div class="title-header">
+			<div class="d-flex align-items-center">
+				<h5>{{ 'bp_title' | transloco }}</h5>
+			</div>
+			@if (canEdit()) {
+			<div class="d-flex flex-wrap gap-2">
+				@if (oneSum()) {
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					id="bp_match_instead"
+					[disabled]="busy()"
+					(click)="matchInstead()"
+				>
+					<i class="ri-upload-2-line me-1"></i>
+					{{ 'bp_match_instead' | transloco }}
+				</button>
+				} @else {
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					id="bp_upload"
+					[disabled]="busy()"
+					(click)="upload()"
+				>
+					<i class="ri-upload-2-line me-1"></i>
+					{{ 'bp_upload' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					id="bp_pick"
+					[disabled]="busy()"
+					(click)="pick()"
+				>
+					<i class="ri-add-line me-1"></i>
+					{{ 'bp_pick' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					id="bp_one_sum"
+					[disabled]="busy()"
+					(click)="keepOneSum()"
+				>
+					{{ 'bp_one_sum' | transloco }}
+				</button>
+				}
+			</div>
+			}
+		</div>
+		@if (oneSum()) {
+		<div class="alert alert-info mb-0 py-2">
+			<i class="ri-information-line me-1"></i>
+			{{ oneSumNote() }}
+		</div>
+		} @else {
+		<p class="small text-muted">{{ lead() }}</p>
+		@if (rows().length) {
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'bp_col_tracking' | transloco }}</th>
+						<th>{{ 'bp_col_parcel' | transloco }}</th>
+						<th>{{ 'bp_col_sent' | transloco }}</th>
+						<th class="text-end">{{ 'bp_col_on_bill' | transloco }}</th>
+						<th class="text-end">{{ 'bp_col_charged' | transloco }}</th>
+						<th>{{ 'bp_col_status' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of rows(); track $index) {
+					<tr>
+						<td>{{ row.trackingNumber }}</td>
+						<td>
+							@if (row.orderId) {
+							<a [routerLink]="['/order/details', row.orderId]">{{ row.parcelNumber }}</a>
+							} @else {
+							<select
+								class="form-select form-select-sm w-auto"
+								[attr.aria-label]="'bp_reason_pick' | transloco"
+								[disabled]="!canEdit() || busy()"
+								[ngModel]="reasonOf(row)"
+								(ngModelChange)="giveReason(row, $event)"
+							>
+								<option value="">{{ 'bp_reason_pick' | transloco }}</option>
+								@for (reason of reasons; track reason) {
+								<option [value]="reason">{{ 'bp_reason_' + reason | transloco }}</option>
+								}
+							</select>
+							@if (reasonOf(row) === 'other') {
+							<input
+								class="form-control form-control-sm mt-1"
+								maxlength="200"
+								[attr.aria-label]="'bp_note_placeholder' | transloco"
+								[placeholder]="'bp_note_placeholder' | transloco"
+								[disabled]="!canEdit() || busy()"
+								[ngModel]="noteOf(row)"
+								(ngModelChange)="setNote(row, $event)"
+								(blur)="saveNote(row)"
+								(keydown.enter)="saveNote(row)"
+							/>
+							} }
+						</td>
+						<td class="text-nowrap">{{ row.sentOn ? day(row.sentOn) : '—' }}</td>
+						<td class="text-end text-nowrap">{{ money(row.amountINR) }}</td>
+						<td class="text-end text-nowrap">
+							{{ row.chargedINR === null ? '—' : money(row.chargedINR) }}
+						</td>
+						<td>
+							@switch (status(row)) { @case ('matched') {
+							<div class="status-success">
+								<span>{{ 'bp_matched' | transloco }}</span>
+							</div>
+							} @case ('reason') {
+							<div class="status-pending">
+								<span>{{ 'bp_reason_given' | transloco }}</span>
+							</div>
+							} @default {
+							<div class="status-danger">
+								<span>{{ 'bp_open' | transloco }}</span>
+							</div>
+							} }
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@if (summary(); as s) {
+		<ul class="list-unstyled small mt-3 mb-0">
+			<li class="d-flex justify-content-between border-bottom py-1">
+				<span class="text-muted">{{ s.rows }}</span>
+				<span>{{ s.counts }}</span>
+			</li>
+			<li class="d-flex justify-content-between py-1">
+				<span class="text-muted">{{ 'bp_add_up' | transloco }}</span>
+				<span [class.text-danger]="!s.added">{{ s.sum }}</span>
+			</li>
+		</ul>
+		} } }
+	</div>
+</div>
+}

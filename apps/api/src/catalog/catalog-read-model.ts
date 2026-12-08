@@ -5,6 +5,7 @@ import {
 	mrpPriceINR,
 	selectDefaultVariant,
 	sellingPriceINR,
+	websiteFreeToSell,
 	type CardPrice,
 } from '@saha-textile/core-domain';
 
@@ -16,13 +17,35 @@ export interface PricedRow {
 	quantity: number;
 }
 
+/**
+ * Free to sell on the website: on hand less held pieces and pieces kept for orders, at the locations whose stock shows
+ * on the website (active warehouses that ship online orders; brief "Locations, refunds and money from abroad" §2,
+ * decision 4 Option A, approved 2026-12-07). The only stock number the shop uses.
+ */
+export function freeToSellOf(row: ProductVariant): number {
+	return websiteFreeToSell(row.stock);
+}
+
+/**
+ * Whose free stock a read counts (§2, decision 4): the website's (the shop, its cart and checkout), or every location's
+ * (an admin order or a counter sale, which may be sent or sold from any location, as before).
+ */
+export type StockReach = 'website' | 'everywhere';
+
+/** The variants as a read counts their stock: for every location, nothing is kept off the website. */
+export function stockFor(rows: readonly ProductVariant[], reach: StockReach): ProductVariant[] {
+	if (reach === 'website') return [...rows];
+	return rows.map(({ stock: { offWebsite: _kept, ...stock }, ...row }) => ({ ...row, stock }));
+}
+
 export function pricedRow(row: ProductVariant, madeToOrder: boolean): PricedRow {
+	const free = freeToSellOf(row);
 	return {
 		sellingINR: sellingPriceINR(row.priceINR, row.salePriceINR),
 		mrpINR: mrpPriceINR(row.priceINR, row.compareAtPriceINR, row.salePriceINR),
-		buyable: row.status === 'live' && (row.stock.quantity > 0 || madeToOrder),
+		buyable: row.status === 'live' && (free > 0 || madeToOrder),
 		live: row.status === 'live',
-		quantity: row.stock.quantity,
+		quantity: free,
 	};
 }
 

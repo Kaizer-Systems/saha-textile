@@ -1,0 +1,207 @@
+import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
+import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { NotificationService } from '@data-access/services/notification.service';
+import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+
+import type { TdsPayableRow, TdsStatementImportResult } from '@saha-textile/contracts';
+
+/** India's date today. */
+const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** The financial year's quarter a day falls in: `2026-Q3` is October to December 2026. */
+export function quarterOf(day: string): string {
+	const year = Number(day.slice(0, 4));
+	const month = Number(day.slice(5, 7));
+	return month >= 4 ? `${year}-Q${Math.floor((month - 4) / 3) + 1}` : `${year - 1}-Q4`;
+}
+
+/** H7: a financial-year quarter ("2026-Q3") as its first and last days. */
+export function quarterDays(quarter: string): [string, string] {
+	const year = Number(quarter.slice(0, 4));
+	const q = Number(quarter.slice(-1));
+	const pad = (n: number) => String(n).padStart(2, '0');
+	if (q === 4) return [`${year + 1}-01-01`, `${year + 1}-03-31`];
+	const first = 4 + (q - 1) * 3;
+	const last = [30, 30, 31][q - 1];
+	return [`${year}-${pad(first)}-01`, `${year}-${pad(first + 2)}-${last}`];
+}
+
+/**
+ * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
+ * bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
+ */
+@Component({
+	selector: 'app-tds-payable-page',
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	templateUrl: './tds-payable-page.html',
+})
+export class TdsPayablePage {
+	private readonly gateway = inject(TdsGateway);
+	private readonly ledgers = inject(LedgerGateway);
+	readonly modals = inject(NgbModal);
+	private readonly queries = inject(QueryClient);
+	private readonly notifier = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
+	private modal: NgbModalRef | null = null;
+
+	readonly inr = (value: number) => rupees(Math.round(value * 100));
+	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
+	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	readonly day = shortDate;
+	readonly today = indiaToday();
+	readonly rows = injectQuery(() => ({
+		queryKey: TDS_KEYS.payable,
+		queryFn: () => firstValueFrom(this.gateway.payable()),
+	}));
+	readonly chart = injectQuery(() => ({
+		queryKey: ['ledger', 'chart'],
+		queryFn: () => firstValueFrom(this.ledgers.chart()),
+	}));
+	readonly banks = computed(() => bankLedgers(this.chart.data()));
+
+	/** The 26Q working: a quarter's deductions. */
+	readonly quarter = signal(quarterOf(this.today));
+	readonly deductions = injectQuery(() => ({
+		queryKey: TDS_KEYS.quarter(this.quarter()),
+		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
+	}));
+	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
+	readonly receivables = injectQuery(() => ({
+		queryKey: TDS_KEYS.receivable(this.quarter()),
+		queryFn: () => firstValueFrom(this.gateway.receivables(...quarterDays(this.quarter()))),
+	}));
+
+	/** H7: what the last 26AS or AIS file ticked, and what it showed that ticked nothing. */
+	readonly imported = signal<{ fileName: string; result: TdsStatementImportResult } | null>(null);
+
+	/** H7: a 26AS text file (unzipped from TRACES) or the AIS's CSV, read here and sent as text. */
+	async importStatement(input: HTMLInputElement): Promise<void> {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		this.busy.set(true);
+		try {
+			const result = await firstValueFrom(
+				this.gateway.importStatement({ fileName: file.name, content: await file.text() }),
+			);
+			this.imported.set({ fileName: file.name, result });
+			await this.queries.invalidateQueries({ queryKey: ['tds', 'receivable'] });
+		} catch (error) {
+			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
+			this.notifier.showError(
+				message === 'tds_statement_unreadable' ? this.transloco.translate('tds_statement_unreadable') : message,
+			);
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	async markIn26as(id: string, in26as: boolean): Promise<void> {
+		this.busy.set(true);
+		try {
+			await firstValueFrom(this.gateway.markIn26as(id, { in26as, on: in26as ? this.today : null }));
+			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.receivable(this.quarter()) });
+		} catch (error) {
+			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	readonly quarters = computed(() => {
+		const fy = Number(quarterOf(this.today).slice(0, 4));
+		return [fy, fy - 1].flatMap((year) => [4, 3, 2, 1].map((q) => `${year}-Q${q}`));
+	});
+
+	/** The challan being recorded. */
+	readonly challan = signal<{ row: TdsPayableRow; amount: string; paidOn: string; cin: string; bank: string } | null>(
+		null,
+	);
+	readonly busy = signal(false);
+
+	open(template: TemplateRef<unknown>, row: TdsPayableRow): void {
+		this.challan.set({
+			row,
+			amount: String(Math.round((row.deductedINR - row.paidINR) * 100) / 100),
+			paidOn: this.today,
+			cin: '',
+			bank: this.banks()[0]?.id ?? '',
+		});
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	setChallan(fields: Partial<{ amount: string; paidOn: string; cin: string; bank: string }>): void {
+		this.challan.update((c) => (c ? { ...c, ...fields } : c));
+	}
+
+	readonly ready = computed(() => {
+		const c = this.challan();
+		return !!c && Number(c.amount) > 0 && !!c.paidOn && c.cin.trim().length >= 5 && !!c.bank && !this.busy();
+	});
+
+	async record(): Promise<void> {
+		const c = this.challan();
+		if (!c || !this.ready()) return;
+		this.busy.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.challan({
+					month: c.row.month,
+					code: c.row.code,
+					amountINR: Number(c.amount),
+					paidOn: c.paidOn,
+					cin: c.cin.trim(),
+					paidFromLedgerId: c.bank,
+				}),
+			);
+			this.modal?.close();
+			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));
+			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.all });
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`tds_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/** The quarter's 26Q working as a spreadsheet, for the CA. */
+	exportQuarter(): void {
+		const t = (key: string) => this.transloco.translate(key);
+		downloadCsv(
+			`26Q-${this.quarter()}.csv`,
+			[
+				t('date'),
+				t('tds_deductee'),
+				'PAN',
+				t('tds_section'),
+				t('tds_base'),
+				t('tds_rate'),
+				t('tds_deducted'),
+				t('tds_payment'),
+			],
+			(this.deductions.data() ?? []).map((d) => [
+				d.date,
+				d.partyName,
+				d.partyPan || t('tds_no_pan'),
+				`${d.code} · ${d.name}`,
+				d.baseINR,
+				d.ratePercent,
+				d.amountINR,
+				d.source.number,
+			]),
+		);
+	}
+}

@@ -2,11 +2,14 @@
 
 /* ============================================================================
  * NEXT-GEN-UI · MongoDB Schema Observatory adapter
- * What: source-generated current-model catalogue layout and observatory skin.
+ * What: source-generated catalogue layout and observatory skin: the cluster map
+ * beside the chosen collection (brief section 9, C2–C5).
  * Why: preserve one responsive, evidence-first child identity without forking
  * the shared portal palette or exposing database/runtime data.
- * How: compose nextgen-theme.css tokens with catalogue-only grid and panel rules.
- * Tuning knobs: 840px stack point, 520px single-column model rail, 1500px shell.
+ * How: compose nextgen-theme.css tokens with catalogue-only grid and panel rules;
+ * cluster colours are set on the map's SVG by app.js (catalogue-view.js).
+ * Tuning knobs: 840px stack point, map/detail column split, 1500px shell, the
+ * narrow field table (520px card, 560px table, 112px names, 150px "Points at").
  * ========================================================================= */
 
 html,
@@ -158,19 +161,21 @@ body::before {
 
 .observatory-main {
 	display: grid;
-	grid-template-columns: minmax(220px, 0.25fr) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
 	gap: 18px;
 	align-items: start;
 }
 
 .observatory-main,
 .model-list,
+.catalogue-map,
 .model-detail,
 .model-button {
 	min-width: 0;
 }
 
 .model-list,
+.catalogue-map,
 .model-detail,
 .catalogue-panel {
 	border: 1px solid var(--portal-border);
@@ -218,6 +223,81 @@ body::before {
 	color: var(--portal-success) !important;
 	font-family: var(--portal-font-mono);
 	text-transform: uppercase;
+}
+
+/* The cluster map (C2): stays in view while the collection beside it is read. */
+.catalogue-map {
+	position: sticky;
+	top: 16px;
+	padding: 8px;
+}
+
+.catalogue-map svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.map-cluster-label {
+	fill: var(--portal-muted);
+	font: 600 11px var(--portal-font-sans);
+}
+
+.map-star {
+	cursor: pointer;
+	/* A clear ring widens what a finger or pointer can hit without drawing anything. */
+	stroke: transparent;
+	stroke-width: 8;
+	transition: r 160ms ease;
+}
+
+.map-star:hover,
+.map-star:focus-visible,
+.map-star.is-selected {
+	outline: none;
+	stroke: var(--portal-ink);
+	stroke-width: 2;
+}
+
+/* A collection named as a link (C3): a field's target, or a collection pointing back. */
+.collection-chip {
+	margin: 0 6px 6px 0;
+	padding: 3px 10px;
+	border: 1px solid var(--portal-border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--portal-ink);
+	font: 0.74rem var(--portal-font-mono);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.collection-chip:hover,
+.collection-chip:focus-visible {
+	border-color: var(--portal-accent);
+	background: var(--portal-accent-soft);
+	color: var(--portal-accent);
+	outline: none;
+}
+
+.chip-row {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+/* Sample documents (C6, approved picture): the chosen document's button stays lit, and the document scrolls in its box. */
+.collection-chip[aria-pressed='true'] {
+	border-color: var(--portal-accent);
+	background: var(--portal-accent-soft);
+	color: var(--portal-accent);
+}
+
+.sample-choices {
+	margin-top: 12px;
+}
+
+.sample-document {
+	max-height: 360px;
 }
 
 .model-detail {
@@ -342,6 +422,104 @@ tr[data-temporary='true'] {
 	color: var(--portal-success);
 }
 
+/* An index in words (C4): its kind, then what it does. */
+.index-card .index-kind {
+	color: var(--portal-accent);
+	font-family: var(--portal-font-mono);
+	font-size: 0.64rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.index-card .index-text {
+	color: var(--portal-ink);
+}
+
+/* The routes and jobs that use a collection (C5). */
+.used-list {
+	display: grid;
+	gap: 7px;
+	margin-bottom: 12px;
+}
+
+.used-row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	min-width: 0;
+	font-size: 0.78rem;
+}
+
+.used-method {
+	flex: 0 0 52px;
+	color: var(--portal-muted);
+	font-family: var(--portal-font-mono);
+	font-size: 0.64rem;
+	font-weight: 700;
+}
+
+.used-method--get {
+	color: var(--portal-accent);
+}
+
+.used-method--post {
+	color: var(--portal-success);
+}
+
+.used-method--put,
+.used-method--patch {
+	color: var(--portal-warning);
+}
+
+.used-method--delete {
+	color: #ff7a7a;
+}
+
+.used-path {
+	min-width: 0;
+	color: var(--portal-ink);
+	font-family: var(--portal-font-mono);
+	overflow-wrap: anywhere;
+	text-decoration: none;
+}
+
+a.used-path:hover,
+a.used-path:focus-visible {
+	color: var(--portal-accent);
+	text-decoration: underline;
+}
+
+.used-job {
+	color: var(--portal-muted);
+}
+
+/*
+ * Changes since the last release (C7, approved picture): the filter row under the search spans the controls, and the
+ * panel's lines borrow Used by's rows, with the same gaps as the picture.
+ */
+.catalogue-changes {
+	grid-column: 1 / -1;
+	align-items: center;
+	padding: 8px 8px 2px;
+}
+
+.catalogue-changes .catalogue-counts {
+	margin: 0 14px 6px 0;
+}
+
+.catalogue-changes .catalogue-counts:last-child {
+	margin: 0 0 6px 4px;
+}
+
+.changes-summary {
+	margin: 12px 0 10px;
+}
+
+.changes-line {
+	margin: 12px 0 0;
+}
+
 .index-card span,
 .panel-note,
 .empty-state {
@@ -386,8 +564,58 @@ pre {
 		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 	}
 
+	.catalogue-map {
+		position: static;
+	}
+
 	.source-path {
 		max-width: none;
+	}
+}
+
+/*
+ * A collection's field table in a card too narrow for it (a phone, or a narrow window): the columns keep a readable
+ * width, so the table scrolls sideways inside its card with the field names held on the left, and the whole
+ * "Points at" column fits beside them when scrolled to the end. Names wrap between their word pieces (app.js).
+ * Separate borders, so each row's line moves with its held cell. Cards from 520px wide keep the table as it is.
+ */
+.table-wrap {
+	container-type: inline-size;
+}
+
+@container (max-width: 519px) {
+	.table-wrap table {
+		min-width: 560px;
+		border-collapse: separate;
+		border-spacing: 0;
+	}
+
+	.table-wrap th:first-child,
+	.table-wrap td.field-path {
+		position: sticky;
+		z-index: 1;
+		left: 0;
+		width: 112px;
+		background: var(--portal-surface);
+		box-shadow: inset -1px 0 0 var(--portal-border);
+		overflow-wrap: anywhere;
+	}
+
+	.table-wrap tr[data-temporary='true'] td.field-path {
+		background: color-mix(in srgb, var(--portal-warning) 6%, var(--portal-surface));
+	}
+
+	.table-wrap th:last-child {
+		width: 150px;
+	}
+
+	.table-wrap .field-part {
+		display: inline-block;
+	}
+
+	.table-wrap .field-target .collection-chip {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 }
 

@@ -1,0 +1,850 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Optional,
+	UnauthorizedException,
+} from '@nestjs/common';
+import type {
+	CartGiftCard,
+	CheckoutGiftCards,
+	CartView,
+	CartViewLine,
+	CheckoutAddressChoice,
+	CheckoutHandoff,
+	CheckoutPlace,
+	CheckoutQuote,
+	CheckoutRequest,
+	Customer,
+	Order,
+	OrderGiftCard,
+	OrderLine,
+	OrderPayment,
+	PayBlockedReason,
+	ShippingCartTryResult,
+} from '@saha-textile/contracts';
+import {
+	DuplicateOrderKeyError,
+	applyCoupons,
+	asksForAddressInHomeCountry,
+	decideInvoiceAddress,
+	firstCurrencyFor,
+	holdIsLive,
+	businessBuyer,
+	gstStateCodeOf,
+	holdUntilFrom,
+	isCompleteIndianAddress,
+	derivePaymentStatus,
+	orderBalance,
+	warnIndiaBillingForeignCurrency,
+	type AdminOrderRepository,
+	type BusinessBuyerDetails,
+	type CouponContext,
+	type CouponDefinition,
+	type CouponRepository,
+	type CustomerRepository,
+	type OrderPaymentRepository,
+	type OrderSettingsRepository,
+	type ShippingRuleRepository,
+	type TransactionManagerPort,
+	walletTake,
+	spreadDiscount,
+} from '@saha-textile/core-domain';
+
+import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
+import { historyEntry, metaOf } from '../admin-orders/admin-orders.service';
+import { OrderStock } from '../admin-orders/order-stock';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CartLinesService } from '../cart/cart-lines.service';
+import { codedRefusal } from '../common/coded-refusal';
+import { CurrencyService } from '../currency/currency.service';
+import type { PaymentRequestPorts } from '../infra/payment-gateway-factory';
+import {
+	ADMIN_ORDER_REPOSITORY,
+	COUPON_REPOSITORY,
+	CUSTOMER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
+	PAYMENT_REQUEST_PORTS,
+	SHIPPING_RULE_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { ZonePricingService } from '../orders-setup/zone-pricing.service';
+import { WalletService } from '../wallet/wallet.service';
+import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
+import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
+import { PaymentRoutingService } from '../fx/payment-routing.service';
+import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.service';
+import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
+import { ShopPaymentsService } from './shop-payments.service';
+
+const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+
+/** Everything the quote worked out, kept for placing the order from the same figures. */
+interface Built {
+	quote: CheckoutQuote;
+	customer: Customer;
+	view: CartView;
+	delivery: CheckedPostalAddress;
+	billing: CheckedPostalAddress;
+	india: (CheckedPostalAddress & { country: string }) | null;
+	invoice: NonNullable<Order['addresses']>['invoice'];
+	shipping: ShippingCartTryResult | null;
+	facts: Awaited<ReturnType<ZonePricingService['factsFor']>>;
+	conversion: { rateFromINR: number; markupPercent: number };
+	couponByLine: Map<string, number>;
+	/** Personal or Business (OD7): what the invoice bills. */
+	business: BusinessBuyerDetails;
+	/** The goods in the bag (gift cards left out): what ships, is invoiced and takes coupons. */
+	goods: CartViewLine[];
+	/** Gift cards in the bag (brief "Gift cards", 7 Dec 2026): never shipped or invoiced, counted in the total. */
+	cards: CartViewLine[];
+	/** What the gift card balance takes, lot by lot. */
+	giftPlan: GiftCardPlan;
+}
+
+/**
+ * The shop checkout (shipping brief shop01–shop06; orders brief shop07–shop17): the shipping line
+ * with its reason, the optional "Address in India" step (both addresses abroad, export-off path),
+ * coupons, the quiet "Pay in ₹ instead" note for buyers billed in India (K2), the currency picker
+ * for buyers billed abroad paying ₹ before the INR gateway takes foreign cards (S5/S7), and Pay held
+ * off when a piece can't go to the delivery country. Shop words never mention invoices, GST or
+ * gateways; the reasons are codes the shop turns into its own words.
+ *
+ * Pay (`place`) saves the order from the same figures the quote showed, takes its number, holds the
+ * pieces for 15 minutes (OD1) and starts the payment; `ShopPaymentsService` takes it from there.
+ */
+@Injectable()
+export class ShopCheckoutService {
+	constructor(
+		private readonly cart: CartLinesService,
+		private readonly addressBook: AddressBookService,
+		private readonly shipping: ShippingAdminService,
+		private readonly currency: CurrencyService,
+		private readonly zones: ZonePricingService,
+		private readonly numbers: DocumentNumbersService,
+		private readonly stock: OrderStock,
+		private readonly payments: ShopPaymentsService,
+		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
+		@Inject(COUPON_REPOSITORY) private readonly coupons: CouponRepository,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: AdminOrderRepository,
+		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: OrderSettingsRepository,
+		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
+		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** The customer wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
+		@Optional()
+		@Inject(WalletService)
+		private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'> | null = null,
+		@Optional()
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly walletPayments: Pick<OrderPaymentRepository, 'listByOrder'> | null = null,
+		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
+		@Optional()
+		@Inject(PaymentRoutingService)
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		/** Gift cards (7 Dec 2026): the gift card balance spent first, and gift cards bought; last, like the above. */
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'plan' | 'take'> | null = null,
+		@Optional()
+		@Inject(GiftCardCatalogueService)
+		private readonly giftCardCatalogue: Pick<GiftCardCatalogueService, 'orderCard'> | null = null,
+	) {}
+
+	async quote(
+		input: CheckoutRequest,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<CheckoutQuote> {
+		return (await this.build(input, principal, now)).quote;
+	}
+
+	/**
+	 * Pay. A repeated key (a double press, or Pay again after an unfinished payment) reuses the order:
+	 * its pieces are held again when the hold has ended, and a new attempt starts.
+	 */
+	async place(
+		input: CheckoutPlace,
+		principal: AuthenticatedPrincipal | undefined,
+		locale: string,
+		now = new Date(),
+	): Promise<CheckoutHandoff> {
+		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
+		const key = `shop:${principal.userId}:${input.idempotencyKey}`;
+		const existing = await this.orders.findByIdempotencyKey(key);
+		const order = existing
+			? await this.reuse(existing, now)
+			: await this.create(input, principal, key, locale, now);
+		// The customer wallet paid it all: placed now, nothing to pay at a gateway.
+		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
+			const placed = await this.payments.placedByWallet(order, now);
+			return { orderId: placed.id, orderNumber: placed.orderNumber, handoff: { kind: 'none' } };
+		}
+		const attempt = await this.payments.start(order, order.locale ?? locale, now);
+		if (!attempt.handoff) {
+			throw new ConflictException(codedRefusal('payment_not_started', 'The payment could not start', 'pay'));
+		}
+		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
+	}
+
+	/** Whether the wallet's and the gift card balance's shares already pay the whole order. */
+	private async walletCovers(order: Order): Promise<boolean> {
+		if (!this.walletPayments) return false;
+		const paid = (await this.walletPayments.listByOrder(order.id))
+			.filter((p) => (p.method === 'wallet' || p.method === 'giftCard') && p.state === 'received')
+			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		return paid > 0 && paid >= Math.round(order.totalINR * 100);
+	}
+
+	private async reuse(order: Order, now: Date): Promise<Order> {
+		if (order.status !== 'awaiting_payment') {
+			throw new ConflictException(
+				codedRefusal('order_not_payable', 'This order is no longer waiting for payment', 'pay', {
+					status: order.status,
+					orderNumber: order.orderNumber,
+				}),
+			);
+		}
+		if (holdIsLive(order.holdUntil, now) && order.lines.some((line) => line.held)) return order;
+		const at = now.toISOString();
+		return this.transactions.withTransaction(async (context) => {
+			const current = (await this.orders.findById(order.id)) ?? order;
+			const held = current.lines.some((line) => line.held);
+			if (!held) await this.stock.reserve(current, current.lines, null, context, at);
+			const next: Order = {
+				...current,
+				holdUntil: holdUntilFrom(now),
+				lastPayAt: at,
+				lines: current.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+				history: [...current.history, historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set' } })],
+			};
+			return this.orders.update(next, current.revision, context, metaOf(next));
+		});
+	}
+
+	private async create(
+		input: CheckoutPlace,
+		principal: AuthenticatedPrincipal,
+		key: string,
+		locale: string,
+		now: Date,
+	): Promise<Order> {
+		const built = await this.build(input, principal, now);
+		const { quote } = built;
+		if (quote.payBlocked) {
+			throw new ConflictException(
+				codedRefusal('pay_blocked', 'Pay is off for this checkout', 'checkout', { reason: quote.payBlocked }),
+			);
+		}
+		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded. The
+		// refusal is the page's own (path `request`): its rate popup explains it, so the shop's error toast stays out.
+		const walletTakes = quote.wallet?.takes ?? 0;
+		const giftCardTakes = quote.giftCards?.takes ?? 0;
+		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
+		if (
+			input.expected &&
+			(moved(input.expected.total, quote.totals.total) ||
+				moved(input.expected.walletTakes, walletTakes) ||
+				moved(input.expected.giftCardTakes ?? 0, giftCardTakes))
+		)
+			throw new ConflictException(
+				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'request', {
+					totalBefore: input.expected.total,
+					totalAfter: quote.totals.total,
+					walletTakesBefore: input.expected.walletTakes,
+					walletTakesAfter: walletTakes,
+					// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
+					inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+				}),
+			);
+		// "Save to my addresses" with "Name this address" (shop17): saved when Pay is pressed.
+		for (const choice of [input.delivery, input.billing]) {
+			if (choice?.kind === 'new' && choice.saveAs) {
+				await this.addressBook.add(built.customer.id, {
+					...choice.address,
+					label: choice.saveAs,
+					isDefault: false,
+				});
+			}
+		}
+		const at = now.toISOString();
+		const actor = { id: built.customer.id, name: built.customer.displayName ?? built.billing.fullName };
+		// Promotional gift card money is a discount on the goods (brief "In the books"): spread over the lines as their
+		// coupon share, so the invoice shows it line by line.
+		const promo = spreadDiscount(
+			built.goods.map((line) => ({
+				lineId: line.id,
+				netPaise: Math.round((line.lineTotalINR - (built.couponByLine.get(line.id) ?? 0)) * 100),
+			})),
+			built.giftPlan.promoPaise,
+		);
+		for (const [lineId, paise] of promo)
+			built.couponByLine.set(lineId, round2((built.couponByLine.get(lineId) ?? 0) + paise / 100));
+		const promoINR = built.giftPlan.promoPaise / 100;
+		const lines = this.orderLines(built, at);
+		const giftCards: OrderGiftCard[] = [];
+		for (const line of built.cards) {
+			const card = line.giftCard as CartGiftCard;
+			giftCards.push(
+				await (this.giftCardCatalogue as GiftCardCatalogueService).orderCard(line.id, {
+					designId: card.designId,
+					amount: card.amount,
+					currency: card.currency,
+					delivery: card.delivery,
+					recipientName: card.recipientName,
+					recipientContact: card.recipientContact,
+					message: card.message,
+					fromName: card.fromName,
+					sendAt: card.sendAt,
+				}),
+			);
+		}
+		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
+		// Pay is off for an empty cart, the one checkout without a shipping quote, so the quote is here.
+		const shipped = built.shipping as ShippingCartTryResult;
+		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
+		const money = {
+			lineTotalsINR: lines.map((line) => line.lineTotalINR),
+			couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0) + promoINR),
+			shippingINR: quote.shipping.chargeINR,
+			giftCardsINR: round2(giftCards.reduce((sum, card) => sum + card.amountINR, 0)),
+		};
+		const convertINR = (amountINR: number) =>
+			quote.currency === 'INR'
+				? round2(amountINR)
+				: round2(amountINR * built.conversion.rateFromINR * (1 + built.conversion.markupPercent / 100));
+		const base: Omit<Order, 'id' | 'orderNumber'> = {
+			userId: built.customer.id,
+			currency: quote.currency,
+			locale,
+			lines,
+			...(giftCards.length ? { giftCards } : {}),
+			subtotalINR: round2(built.goods.reduce((sum, line) => sum + line.lineTotalINR, 0)),
+			subtotalPaid: quote.totals.goods,
+			shipping: {
+				value: quote.shipping.charge,
+				currency: quote.currency,
+				chargeINR: quote.shipping.chargeINR,
+				zone: quote.shipping.zone,
+				deliveryCountry,
+				trace: quote.shipping.reason,
+				ruleSets: shipped.groups.flatMap((group) =>
+					group.ruleSetId && group.version
+						? [{ id: group.ruleSetId, version: group.version, name: group.ruleSetName ?? '' }]
+						: [],
+				),
+				pending: false,
+				pieces: shipped.lines.map((line) => ({
+					lineId: line.lineId,
+					units: line.units,
+					discounted: line.discounted,
+				})),
+			},
+			promotionsApplied: [],
+			totalINR: round2(quote.totals.totalINR - promoINR),
+			totalPaid: round2(quote.totals.total - convertINR(promoINR)),
+			gateway: quote.currency === 'INR' ? 'ccavenue' : 'paypal',
+			status: 'awaiting_payment',
+			statusTimeline: [{ status: 'awaiting_payment', at }],
+			channel: 'shop',
+			createdBy: null,
+			buyer: {
+				kind: 'person',
+				customerId: built.customer.id,
+				businessId: null,
+				name: built.customer.displayName ?? built.billing.fullName,
+				email: built.customer.email ?? null,
+				mobile: built.billing.mobile ?? null,
+				...built.business,
+			},
+			addresses: {
+				billing: { ...built.billing, savedAddressId: savedId(input.billing ?? input.delivery) },
+				delivery: { ...built.delivery, savedAddressId: savedId(input.delivery) },
+				billingSameAsDelivery: input.billing === null,
+				addressInIndia: built.india ? { ...built.india, savedAddressId: null } : null,
+				invoice: built.invoice,
+			},
+			currencyRecord: {
+				code: quote.currency,
+				rateFromINR: built.conversion.rateFromINR,
+				inrPerUnit: built.conversion.rateFromINR > 0 ? round2(1 / built.conversion.rateFromINR) : null,
+				source: quote.currency === 'INR' ? 'home' : 'fetch',
+				rateSetAt: null,
+				markupPercent: built.conversion.markupPercent,
+				pricedAt: at,
+			},
+			zone: null,
+			coupons: quote.coupons,
+			balance: orderBalance({ ...money, payments: [] }),
+			paymentStatus: 'unpaid',
+			placedWith: null,
+			holdUntil: holdUntilFrom(now),
+			// Pay pressed now: still unpaid a day later, the sweep cancels it (owner, 2026-11-27).
+			lastPayAt: at,
+			openedAt: null,
+			closedAt: null,
+			eInvoice: null,
+			eWayBill: null,
+			packTicks: [],
+			parcelState: null,
+			history: [historyEntry(actor, at, 'created', { detail: { channel: 'shop', currency: quote.currency } })],
+			revision: 0,
+			createdAt: at,
+			updatedAt: at,
+		};
+		for (let retry = 0; ; retry += 1) {
+			try {
+				return await this.transactions.withTransaction(async (context) => {
+					const orderNumber = await this.numbers.orderNumber(context, now);
+					const order: Order = {
+						...base,
+						id: `ord_${randomUUID()}`,
+						orderNumber,
+						lines: base.lines.map((line) => ({ ...line, held: keepsStock(line) })),
+					};
+					// Where it ships from (accounts brief M2), before its pieces are kept there.
+					order.shipsFromLocationId = await this.stock.route(order);
+					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
+					const created = await this.orders.create(order, key, context, metaOf(order));
+					// The gift card balance first (soonest expiry first), then the wallet: each paid with the order, in the
+					// same step (tenders, never discounts; promotional money is the discount above), so the order's money
+					// reads them at once: lists, payment links and Pay all see what is still due.
+					const tenders: OrderPayment[] = [];
+					let discounts: Order['giftCardDiscounts'] = [];
+					// Draws are planned only by the gift card service, so it is here whenever there are any.
+					if (built.giftPlan.draws.length) {
+						const soldINR = round2((quote.giftCards as CheckoutGiftCards).takesINR - promoINR);
+						const taken = await (this.giftCards as Pick<GiftCardsService, 'take'>).take(
+							created,
+							built.giftPlan.draws,
+							{ soldTakes: convertINR(soldINR) },
+							context,
+							now,
+						);
+						if (taken.payment) tenders.push(taken.payment);
+						discounts = taken.discounts;
+					}
+					if (quote.wallet && quote.wallet.takesINR > 0)
+						tenders.push(await this.payments.spendWallet(created, quote.wallet, context, now));
+					// Promotional money alone is no payment, but the order keeps its draws to give back if never paid.
+					if (!tenders.length && !discounts.length) return created;
+					const balance = orderBalance({ ...money, payments: tenders });
+					const withShare: Order = {
+						...created,
+						...(discounts.length ? { giftCardDiscounts: discounts } : {}),
+						balance,
+						paymentStatus: derivePaymentStatus({
+							balance,
+							cashOnDelivery: false,
+							onAccount: false,
+							activeRequest: false,
+							pendingAtBank: false,
+						}),
+					};
+					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
+				});
+			} catch (error) {
+				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && retry < 4) continue;
+				if (error instanceof DuplicateOrderKeyError && error.key === 'idempotencyKey') {
+					const first = await this.orders.findByIdempotencyKey(key);
+					if (first) return this.reuse(first, now);
+				}
+				throw error;
+			}
+		}
+	}
+
+	/** The order's lines, frozen from the cart as the shopper saw it (DEC-ORDER-SNAPSHOT A). */
+	private orderLines(built: Built, at: string): OrderLine[] {
+		const { rateFromINR, markupPercent } = built.conversion;
+		const convert = (amountINR: number) =>
+			built.quote.currency === 'INR' ? amountINR : round2(amountINR * rateFromINR * (1 + markupPercent / 100));
+		return built.goods.flatMap((line, index) => {
+			const fact = built.facts[index]?.facts;
+			const own: OrderLine = {
+				lineId: line.id,
+				productId: line.productId,
+				variationId: line.variationId,
+				title: { en: line.title },
+				sku: line.sku || line.productId,
+				quantity: line.quantity,
+				attributes: Object.fromEntries(
+					line.options.map((option) => [option.group || option.code, option.value]),
+				),
+				addons: [
+					...line.options
+						.filter((option) => option.priceDeltaINR !== 0)
+						.map((option) => ({
+							code: option.code,
+							label: option.group,
+							value: option.value,
+							priceINR: option.priceDeltaINR,
+						})),
+					...line.measurements.map((field) => ({
+						code: field.code,
+						label: field.label,
+						value: `${field.value} ${field.unit}`,
+					})),
+				],
+				imageAssetId: line.image?.assetId ?? null,
+				imageUrl: line.image?.roles['card']?.[0]?.url ?? null,
+				unitPriceINR: line.unitPriceINR,
+				unitPricePaid: convert(line.unitPriceINR),
+				lineTotalINR: line.lineTotalINR,
+				lineTotalPaid: convert(line.lineTotalINR),
+				pricing: {
+					regularUnitINR: fact?.regularSellingINR ?? line.basePriceINR,
+					mrpUnitINR: line.mrpINR !== null && line.mrpINR > line.unitPriceINR ? line.mrpINR : null,
+					saleUnitINR: fact?.currentSaleINR ?? null,
+					saleEventId: null,
+					zoneRule: null,
+					discounted: line.mrpINR !== null && line.basePriceINR < line.mrpINR,
+					// Shop orders take the shop price; zone pricing is for business orders made by staff.
+					addOnsZonePriced: false,
+				},
+				couponINR: built.couponByLine.get(line.id) ?? 0,
+				categoryIds: [...new Set(fact?.categoryPaths.flat() ?? [])],
+				held: false,
+				addedAt: at,
+				addedBy: null,
+				role: 'product',
+				parentLineId: null,
+				set: null,
+			};
+			return [...setLine(own, line), ...childLines(line, own, convert, built.couponByLine.get(line.id) ?? 0, at)];
+		});
+	}
+
+	private async build(
+		input: CheckoutRequest,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<Built> {
+		if (!principal || principal.audience !== 'storefront') throw new UnauthorizedException('Sign in to check out');
+		const customer = await this.customers.findById(principal.userId);
+		if (!customer) throw new UnauthorizedException('Account not found');
+		const view = await this.cart.current({ principal });
+		const settings = await this.settings.get();
+		const shippingSettings = (await this.shippingRules.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+		const delivery = await this.address(input.delivery, customer, 'delivery');
+		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
+		const billingCountry = billing.countryCode ?? billing.country;
+		const deliveryCountry = delivery.countryCode ?? delivery.country;
+		const business = businessBuyer(
+			input.buyer,
+			// An older saved address may hold only the State's name: its code is worked out from it (review A7).
+			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? gstStateCodeOf(billing.state) },
+			shippingSettings.homeCountry,
+		);
+		if ('problem' in business) {
+			throw new BadRequestException(
+				codedRefusal(
+					`buyer_${business.problem}`,
+					'Those business details do not fit the billing address',
+					'buyer',
+				),
+			);
+		}
+
+		// Gift cards in the bag (7 Dec 2026) never ship, take coupons or go on a tax invoice: the goods do.
+		const goods = view.lines.filter((line) => !line.giftCard);
+		const cards = view.lines.filter((line) => !!line.giftCard);
+		let payBlocked: PayBlockedReason | null = view.lines.length ? null : 'cartEmpty';
+		if (!payBlocked && view.lines.some((line) => line.problem && line.problem !== 'limited'))
+			payBlocked = 'lineProblem';
+
+		const india = input.addressInIndia ? { ...input.addressInIndia, country: shippingSettings.homeCountry } : null;
+		const decision = decideInvoiceAddress({
+			policy: shippingSettings.abroadPolicy,
+			homeCountry: shippingSettings.homeCountry,
+			billing: { ...billing, country: billingCountry },
+			delivery: { ...delivery, country: deliveryCountry },
+			givenAtCheckout: india,
+			addedByStaff: null,
+		});
+		if (decision.status === 'notAllowed') payBlocked ??= 'deliveryAbroadNotOffered';
+		const showAddressInIndia =
+			asksForAddressInHomeCountry(
+				shippingSettings.abroadPolicy,
+				shippingSettings.homeCountry,
+				billingCountry,
+				deliveryCountry,
+				shippingSettings.abroadOptions.askForHomeAddress,
+			) && !(india && isCompleteIndianAddress(india));
+		const indiaAddress = india as unknown as (CheckedPostalAddress & { country: string }) | null;
+		const invoice: Built['invoice'] =
+			decision.status === 'ready'
+				? {
+						source:
+							decision.source === 'givenAtCheckout' ? 'addressInIndia' : (decision.source as 'billing'),
+						address: {
+							...((decision.source === 'billing'
+								? billing
+								: decision.source === 'delivery'
+									? delivery
+									: indiaAddress) as CheckedPostalAddress),
+							savedAddressId: null,
+						},
+						needed: false,
+						addedBy: null,
+						confirmedHow: null,
+						at: null,
+					}
+				: { source: 'none', address: null, needed: true, addedBy: null, confirmedHow: null, at: null };
+
+		// Shipping from the live rule sets; a length of fabric is one unit. A set is weighed by its pieces, extras and
+		// free items, and a product with free items by itself and them (bundle builder brief: "the pieces added up").
+		const parcel = parcelUnits(goods);
+		const shippingResult = goods.length
+			? await this.shipping.tryCart({
+					lines: parcel.map(({ productId, variationId, quantity }) => ({ productId, variationId, quantity })),
+					delivery: {
+						country: deliveryCountry,
+						state: delivery.state ?? null,
+						pincode: delivery.postalCode || null,
+					},
+					shopper: {
+						signedIn: true,
+						groups: [],
+						firstOrder: (await this.orders.countPlacedByCustomer(customer.id)) === 0,
+					},
+				})
+			: null;
+		const cannotShip = new Map<number, string>();
+		shippingResult?.lines.forEach((line, index) => {
+			const cartIndex = parcel[index]?.cartIndex;
+			if (line.route === 'cantShip' && cartIndex !== undefined) cannotShip.set(cartIndex, 'cantShipThere');
+		});
+		if (cannotShip.size) payBlocked ??= 'pieceCannotShip';
+
+		const code = input.currency.toUpperCase();
+		const conversion = await this.currency.convert(0, code).catch(() => {
+			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not on sale', 'currency'));
+		});
+		const gatewayId = code === 'INR' ? 'ccavenue' : 'paypal';
+		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into. Decided once the wallet is known
+		// (below): a wallet that pays the whole order needs no gateway (wallet brief W2).
+		const gatewayMissing =
+			!this.gateways.get(gatewayId) || (!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
+		const convert = (amountINR: number) =>
+			code === 'INR'
+				? round2(amountINR)
+				: round2(amountINR * conversion.rateFromINR * (1 + conversion.markupPercent / 100));
+
+		// Coupons (OD4): sale pieces left out unless the coupon includes them; never delivery.
+		const facts = goods.length
+			? await this.zones.factsFor(
+					goods.map((line) => ({ productId: line.productId, variantId: line.variationId, quantity: 1 })),
+					now,
+				)
+			: [];
+		const couponLines = goods.map((line, index) => ({
+			lineId: line.id,
+			productId: line.productId,
+			categoryIds: [...new Set(facts[index]?.facts.categoryPaths.flat() ?? [])],
+			amountINR: line.lineTotalINR,
+			onSale: line.setOnSale || facts[index]?.facts.currentSaleINR != null,
+			zonePriced: false,
+			isSet: Boolean(line.setHeading),
+		}));
+		const definitions: CouponDefinition[] = [];
+		const contexts = new Map<string, CouponContext>();
+		const unknown: CheckoutQuote['couponRefusals'] = [];
+		const firstOrder = (await this.orders.countPlacedByCustomer(customer.id)) === 0;
+		for (const typed of [...new Set(input.couponCodes.map((value) => value.toUpperCase()))]) {
+			const coupon = await this.coupons.findByCode(typed);
+			if (!coupon) {
+				unknown.push({ code: typed, refusal: 'unknown' });
+				continue;
+			}
+			definitions.push(coupon);
+			contexts.set(coupon.id, {
+				channel: 'shop',
+				now: now.toISOString(),
+				buyer: { kind: 'person', customerId: customer.id, isFirstOrder: firstOrder },
+				usesByThisBuyer: await this.coupons.usesBy(coupon.id, `customer:${customer.id}`),
+				// The coupon schema defaults the count to 0, so it is always a number.
+				usesInAll: coupon.usedCount,
+				deliveryINR: shippingResult?.amountINR ?? 0,
+			});
+		}
+		const run = applyCoupons(definitions, couponLines, contexts);
+		const couponByLine = new Map<string, number>();
+		for (const applied of run.applied) {
+			for (const row of applied.lines)
+				couponByLine.set(row.lineId, round2((couponByLine.get(row.lineId) ?? 0) + row.amountINR));
+		}
+		const goodsINR = round2(goods.reduce((sum, line) => sum + line.lineTotalINR, 0));
+		const cardsINR = round2(cards.reduce((sum, line) => sum + line.lineTotalINR, 0));
+		const couponINR = round2(run.applied.reduce((sum, row) => sum + row.amountINR, 0));
+		// The engine gives every applied coupon its delivery share (0 unless it is free delivery).
+		const shippingINR = round2(
+			Math.max(
+				0,
+				(shippingResult?.amountINR ?? 0) - run.applied.reduce((sum, row) => sum + row.deliveryAmountINR, 0),
+			),
+		);
+		const totalINR = round2(goodsINR - couponINR + shippingINR + cardsINR);
+
+		const notes: CheckoutQuote['notes'] = [];
+		if (settings.warnIndiaBillingForeignCurrency && warnIndiaBillingForeignCurrency(billingCountry, code)) {
+			notes.push('payFromIndiaInRupees');
+		}
+		if (settings.importDutyNotice === 'buyerPaysOnDelivery' && deliveryCountry !== shippingSettings.homeCountry) {
+			notes.push('importDutyBuyerPays');
+		}
+		// What the shop sells, not every enabled currency: with rupees alone (PayPal's keys missing) there is nothing
+		// to choose, so the choice stays shut and the shopper can try paying in rupees (owner, 6 Dec 2026: "Both cases").
+		const enabled = (await this.currency.listForShop()).map((row) => row.code);
+		const currencyPicker =
+			code === 'INR' && billingCountry !== shippingSettings.homeCountry && !settings.inrGatewayForeignCards
+				? (() => {
+						const first = firstCurrencyFor(billingCountry, enabled);
+						return first ? { first } : null;
+					})()
+				: null;
+
+		// The customer wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
+		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026), but the step still shows
+		// it greyed and names the dispute (wallet brief W23).
+		const [balanceINR, wholeINR, holds] = this.wallet
+			? await Promise.all([
+					this.wallet.available(customer.id),
+					this.wallet.balance(customer.id),
+					this.wallet.holds(customer.id),
+				])
+			: [0, 0, []];
+		// The gift card balance goes first, soonest expiry first; never with a gift card in the bag (owner, 7 Dec 2026).
+		const inrPerUnit =
+			code === 'INR' ? null : round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100)));
+		const giftPlan: GiftCardPlan = this.giftCards
+			? await this.giftCards.plan(
+					customer.id,
+					{
+						duePaise: Math.round(totalINR * 100),
+						goodsPaise: Math.round((goodsINR - couponINR) * 100),
+						giftCardInBag: cards.length > 0,
+						use: input.useGiftCards ?? false,
+						inrPerUnit,
+					},
+					convert,
+					now,
+				)
+			: { view: null, draws: [], promoPaise: 0 };
+		const giftINR = giftPlan.view?.takesINR ?? 0;
+		const takesINR = input.useWallet ? walletTake(balanceINR, round2(totalINR - giftINR)) : 0;
+		const tendersINR = round2(giftINR + takesINR);
+		if (gatewayMissing && !(tendersINR > 0 && tendersINR >= totalINR)) payBlocked ??= 'noGateway';
+		const wallet: CheckoutQuote['wallet'] =
+			wholeINR > 0
+				? {
+						balanceINR,
+						takesINR,
+						takes: convert(takesINR),
+						inrPerUnit,
+						toPay: round2(convert(totalINR) - convert(giftINR) - convert(takesINR)),
+						heldINR: round2(Math.max(0, wholeINR - balanceINR)),
+						holds,
+					}
+				: null;
+
+		// A gift card bought in the shop's currency costs exactly what was typed (its rupees were chosen to convert back).
+		const cardPrice = (line: CartViewLine) =>
+			line.giftCard?.currency === code ? line.giftCard.amount : convert(line.lineTotalINR);
+		const quote: CheckoutQuote = {
+			wallet,
+			giftCards: giftPlan.view,
+			currency: code,
+			lines: [
+				...goods.map((line, index) => ({
+					lineId: line.id,
+					title: line.title,
+					quantity: line.quantity,
+					unitPrice: convert(line.unitPriceINR),
+					lineTotal: convert(line.lineTotalINR),
+					couponAmount: convert(couponByLine.get(line.id) ?? 0),
+					cannotShipReason: cannotShip.get(index) ?? null,
+				})),
+				...cards.map((line) => ({
+					lineId: line.id,
+					title: line.title,
+					quantity: 1,
+					unitPrice: cardPrice(line),
+					lineTotal: cardPrice(line),
+					couponAmount: 0,
+					cannotShipReason: null,
+					giftCard: line.giftCard,
+				})),
+			],
+			shipping: {
+				charge: convert(shippingINR),
+				chargeINR: shippingINR,
+				reason: (shippingResult?.groups ?? [])
+					.flatMap((group) => group.trace.map((entry) => JSON.stringify(entry)))
+					.slice(0, 20),
+				zone:
+					shippingResult?.zone ??
+					(deliveryCountry === shippingSettings.homeCountry ? 'domestic' : 'international'),
+			},
+			coupons: run.applied,
+			couponRefusals: [...unknown, ...run.refused.map((row) => ({ code: row.code, refusal: row.refusal }))],
+			totals: {
+				goods: convert(goodsINR),
+				coupon: convert(couponINR),
+				shipping: convert(shippingINR),
+				total: convert(totalINR),
+				totalINR,
+			},
+			showAddressInIndia,
+			notes,
+			currencyPicker,
+			payBlocked,
+		};
+		return {
+			quote,
+			customer,
+			view,
+			delivery,
+			billing,
+			india: indiaAddress,
+			invoice,
+			shipping: shippingResult,
+			facts,
+			conversion: { rateFromINR: conversion.rateFromINR, markupPercent: conversion.markupPercent },
+			couponByLine,
+			business: business.details,
+			goods,
+			cards,
+			giftPlan,
+		};
+	}
+
+	private async address(
+		choice: CheckoutAddressChoice,
+		customer: Customer,
+		path: 'delivery' | 'billing',
+	): Promise<CheckedPostalAddress> {
+		if (choice.kind === 'saved') {
+			const row = customer.addresses.find((candidate) => candidate.id === choice.savedAddressId);
+			if (!row)
+				throw new BadRequestException(
+					codedRefusal('address_missing', 'That saved address does not exist', path),
+				);
+			return row as CheckedPostalAddress;
+		}
+		const checked = await this.addressBook.check(choice.address);
+		return checked;
+	}
+}
+
+/** The shopper, as the order's history names them when the shop changes the order for them. */
+const SHOPPER = { id: null, name: 'Shop checkout' };
+
+function savedId(choice: CheckoutAddressChoice): string | null {
+	return choice.kind === 'saved' ? choice.savedAddressId : null;
+}

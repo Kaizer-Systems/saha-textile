@@ -1,0 +1,666 @@
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import type {
+	AdjustmentOutcome,
+	BusinessReceiptWrite,
+	InventoryReasonCode,
+	MoneyLanding,
+	Order,
+	OrderPayment,
+	PaymentGatewayId,
+	PurchaseEntry,
+	PurchaseReturn,
+	SupplierPayment,
+} from '@saha-textile/contracts';
+import { PaymentRoutingSettings } from '@saha-textile/contracts';
+import {
+	tdsDeductedPosting,
+	GATEWAY_CLEARING,
+	bankLanding,
+	billTotals,
+	defaultStockLocation,
+	foreignReceiptPosting,
+	giftCardLapsePosting,
+	giftCardSalePosting,
+	giftCardSaleUndonePosting,
+	inputTaxReversalPosting,
+	istDay,
+	purchaseEntryPosting,
+	purchaseReturnPosting,
+	receiptLanding,
+	receiptPosting,
+	resolveRole,
+	remittanceFigures,
+	reversesInputTax,
+	stockAdjustmentPosting,
+	supplierPaymentFrom,
+	supplierPaymentPosting,
+	supplierRefundPosting,
+	upiLanding,
+	type LedgerRef,
+	type LocationRepository,
+	type MoneyLandingRepository,
+	type MoneyRow,
+	type OrderPaymentRepository,
+	type PaymentDisputeRepository,
+	type DebitNoteRepository,
+	type GiftCardRepository,
+	type RefundVoucherRepository,
+	type SiteSettingsRepository,
+	type TaxInvoiceRepository,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
+
+import {
+	LOCATION_REPOSITORY,
+	MONEY_LANDING_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	PAYMENT_DISPUTE_REPOSITORY,
+	DEBIT_NOTE_REPOSITORY,
+	GIFT_CARD_REPOSITORY,
+	REFUND_VOUCHER_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
+} from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { accountsRefusal } from './accounts-refusal';
+import { LedgerService } from './ledger.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+
+interface Posting {
+	date: string;
+	narration: string;
+	source: { type: string; id: string; number?: string | null };
+	key: string;
+}
+
+type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
+
+/** Payments whose money came in: a refunded one still did, and its refund voucher posts the way back. */
+export const CAME_IN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
+
+/**
+ * Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, approved 24 Nov). Each step that saves
+ * a payment, a purchase entry or a purchase return calls one of these inside its own transaction, so the document and
+ * its voucher are saved together or not at all. A posting that can't be made refuses the step with the reason as a
+ * code the admin puts in words; only a payment the customer already made through the gateway is kept unposted and
+ * left for "Post them" (AP-D2). Every voucher has its own key, so a repeated step never posts twice.
+ */
+@Injectable()
+export class BooksPostingService {
+	private readonly logger = new Logger(BooksPostingService.name);
+
+	constructor(
+		private readonly ledger: LedgerService,
+		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
+		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
+		/** The books take postings once they are set up (Settings › Company); before that, Post them catches up. */
+		private readonly templates: AccountsTemplatesService,
+		/** Brief 26 revision 8: each gateway's bank, from Settings › Payment method; last, as it is optional. */
+		@Optional()
+		@Inject(SITE_SETTINGS_REPOSITORY)
+		private readonly site: Pick<SiteSettingsRepository, 'get'> | null = null,
+		/** The order's payment disputes: a lost one can settle from the advance (30 Nov); last, as it is optional. */
+		@Optional()
+		@Inject(PAYMENT_DISPUTE_REPOSITORY)
+		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
+		/** The order's debit notes: an extra charge on an earlier invoice uses the advance like an invoice (30 Nov). */
+		@Optional()
+		@Inject(DEBIT_NOTE_REPOSITORY)
+		private readonly debitNotes: Pick<DebitNoteRepository, 'listForOrder'> | null = null,
+		/** Brief 26 revision 9 (F7): where a payment taken by a Settings › Payment methods row lands. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
+		/** Brief "Gift cards" (7 Dec 2026): a card sold on an order takes its money out of the order's advance. */
+		@Optional()
+		@Inject(GIFT_CARD_REPOSITORY)
+		private readonly giftCards: Pick<GiftCardRepository, 'cardsForOrder'> | null = null,
+	) {}
+
+	/**
+	 * Brief 26 revision 8 (owner, 30 Nov 2026): a gateway's money waits in its own clearing once the gateway has a bank
+	 * to pay into, the ledger made the first time it is needed. Null for a gateway set up before that, whose money still
+	 * lands where Where money lands puts gateway money.
+	 */
+	async gatewayClearing(gateway: PaymentGatewayId, by: string | null): Promise<LedgerRef | null> {
+		const routing = PaymentRoutingSettings.parse((await this.site?.get('payments.routing')) ?? {});
+		if (!routing.paysInto[gateway].length) return null;
+		const { role, name } = GATEWAY_CLEARING[gateway];
+		// Revision 9 (F7): in Money on its way to the bank once the books have it; else in Current assets, as before.
+		try {
+			return { id: await this.ledger.ensureRoleLedger(role, name, 'money_on_its_way', by) };
+		} catch {
+			return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by) };
+		}
+	}
+
+	/** A rule reading "Where money lands"; a missing bank account refuses the step in words. */
+	private async lands<T>(pick: (landing: MoneyLanding) => T): Promise<T> {
+		const landing = await this.landing.get();
+		try {
+			return pick(landing);
+		} catch (error) {
+			throw new BadRequestException(accountsRefusal((error as Error).message));
+		}
+	}
+
+	/** Purchases and supplier money sit with the stock location (the online warehouse). */
+	private async stockLocation(): Promise<string> {
+		const id = defaultStockLocation(await this.locations.list());
+		if (!id) throw new BadRequestException(accountsRefusal('books_need_a_location'));
+		return id;
+	}
+
+	/**
+	 * A document's own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07: a purchase entry's
+	 * Received at, a return's Sent from, a stock adjustment's place); one made before that sits with the stock location.
+	 */
+	private async placeOf(locationId: string | null | undefined): Promise<string> {
+		return locationId ?? (await this.stockLocation());
+	}
+
+	private post(
+		rows: readonly MoneyRow[],
+		at: Posting,
+		locationId: string,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		return this.ledger.post(
+			{
+				date: at.date,
+				narration: at.narration,
+				source: at.source,
+				idempotencyKey: at.key,
+				lines: rows.map((row) => ({ ...row, locationId })),
+			},
+			context,
+			by,
+		);
+	}
+
+	/** Whether documents post to the books now (they do once the books are set up, Settings › Company). */
+	willPost(): Promise<boolean> {
+		return this.templates.booksSetUp();
+	}
+
+	/**
+	 * Accounts brief D5: a posted stock adjustment in one journal voucher (posting rules, "Stock lost, damaged and written
+	 * off"): its value between stock loss and stock in hand, and for a write-off for a loss reason its input tax taken
+	 * back (s.17(5)(h), D9). Returns the voucher's number and the tax reversed; nothing before the books are set up.
+	 */
+	async stockAdjusted(
+		adjustment: {
+			id: string;
+			number: string;
+			action: 'remove' | 'add';
+			outcome: AdjustmentOutcome | null | undefined;
+			reasonCode: InventoryReasonCode | null;
+			valueINR: number;
+			/** The input tax on the pieces, at the rates they came in at (audit R-04). */
+			inputTaxINR: number;
+			at: string;
+			/** Where the stock changed (§1); left out, the stock location. */
+			locationId?: string | null;
+		},
+		context: TransactionContext,
+		by: string | null,
+	): Promise<{ journalNumber: string | null; itcINR: number | null }> {
+		if (!(await this.templates.booksSetUp())) return { journalNumber: null, itcINR: null };
+		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
+			? adjustment.inputTaxINR
+			: null;
+		const rows = [
+			...stockAdjustmentPosting(adjustment.action, adjustment.valueINR),
+			...inputTaxReversalPosting(itcINR ?? 0),
+		].map(({ role, ...amounts }) => ({ ledger: { role }, ...amounts }));
+		if (!rows.length) return { journalNumber: null, itcINR };
+		const voucher = await this.post(
+			rows,
+			{
+				date: istDay(new Date(adjustment.at)),
+				narration: `Stock adjustment ${adjustment.number}${itcINR ? '; input tax reversed, s.17(5)(h)' : ''}`,
+				source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
+				key: `stockAdjustment:${adjustment.id}`,
+			},
+			await this.placeOf(adjustment.locationId),
+			context,
+			by,
+		);
+		return { journalNumber: voucher.number, itcINR };
+	}
+
+	/** E3 Reverse: the adjustment's voucher reversed on the day (nothing when it never posted). */
+	async stockAdjustmentReversed(
+		adjustment: { id: string; number: string; reversalId: string; reversalNumber: string; at: string },
+		context: TransactionContext,
+		by: string | null,
+	) {
+		const voucher = await this.reverse(
+			`stockAdjustment:${adjustment.id}`,
+			{
+				date: istDay(new Date(adjustment.at)),
+				narration: `Reversal of stock adjustment ${adjustment.number} by ${adjustment.reversalNumber}`,
+				source: { type: 'stockAdjustment', id: adjustment.reversalId, number: adjustment.reversalNumber },
+				key: `stockAdjustment:${adjustment.id}:reversed`,
+			},
+			context,
+			by,
+		);
+		return voucher?.number ?? null;
+	}
+
+	/** The opposite of what a document posted, once; nothing when it never posted (saved before the books took it). */
+	private async reverse(originalKey: string, at: Posting, context: TransactionContext, by: string | null) {
+		const original = await this.ledger.voucherByKey(originalKey, context);
+		if (!original) return null;
+		return this.ledger.post(
+			{
+				date: at.date,
+				narration: at.narration,
+				source: at.source,
+				idempotencyKey: at.key,
+				lines: original.lines.map((line) => ({
+					ledger: { id: line.ledgerId },
+					locationId: line.locationId,
+					debitPaise: line.creditPaise,
+					creditPaise: line.debitPaise,
+				})),
+			},
+			context,
+			by,
+		);
+	}
+
+	/* ---------------------------------------------------------------- purchases */
+
+	/**
+	 * Purchases › Post: stock and input tax against the supplier (input tax that can't be claimed goes into stock), on
+	 * the day the goods were received: a bill entered weeks later still belongs to the month the stock came in.
+	 */
+	async purchaseEntryPosted(entry: PurchaseEntry, context: TransactionContext, by: string | null) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			purchaseEntryPosting(billTotals(entry.totals, entry.itcClaimable)),
+			{
+				date: entry.goodsReceivedOn,
+				narration: `Purchase entry ${entry.number} · ${entry.supplierName}, bill ${entry.billNumber}`,
+				source: { type: 'purchaseEntry', id: entry.id, number: entry.number },
+				key: `purchaseEntry:${entry.id}`,
+			},
+			await this.placeOf(entry.locationId),
+			context,
+			by,
+		);
+	}
+
+	/** A posted entry voided: its posting reversed, dated the day it is voided. */
+	async purchaseEntryVoided(entry: PurchaseEntry, context: TransactionContext, by: string | null) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.reverse(
+			`purchaseEntry:${entry.id}`,
+			{
+				date: istDay(entry.voidedAt ?? new Date()),
+				narration: `Void of purchase entry ${entry.number}`,
+				source: { type: 'purchaseEntry', id: entry.id, number: entry.number },
+				key: `purchaseEntry:${entry.id}:void`,
+			},
+			context,
+			by,
+		);
+	}
+
+	/** A supplier paid: their account against cash or the bank set in "Where money lands". */
+	async supplierPaid(
+		payment: SupplierPayment,
+		entry: Pick<PurchaseEntry, 'number' | 'supplierName'>,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		const from = await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
+		return this.post(
+			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
+			{
+				date: payment.paidOn,
+				narration: `Payment to ${entry.supplierName} for ${entry.number}`,
+				source: { type: 'supplierPayment', id: payment.id, number: entry.number },
+				key: `supplierPayment:${payment.id}`,
+			},
+			await this.stockLocation(),
+			context,
+			by,
+		);
+	}
+
+	/** A supplier payment reversed (or its voucher cancelled): its posting reversed on that day. */
+	async supplierPaymentReversed(payment: SupplierPayment, context: TransactionContext, by: string | null) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.reverse(
+			`supplierPayment:${payment.id}`,
+			{
+				date: istDay(payment.reversedAt ?? new Date()),
+				narration: `Reversal of a payment of ${payment.paidOn}`,
+				source: { type: 'supplierPayment', id: payment.id },
+				key: `supplierPayment:${payment.id}:reversed`,
+			},
+			context,
+			by,
+		);
+	}
+
+	/** A purchase return (debit note) sent: the supplier owes its total back, against stock and input tax. */
+	async purchaseReturnSent(
+		doc: PurchaseReturn,
+		itcClaimable: boolean,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			purchaseReturnPosting(
+				billTotals(
+					{
+						taxableINR: doc.taxableINR,
+						cgstINR: doc.cgstINR,
+						sgstINR: doc.sgstINR,
+						igstINR: doc.igstINR,
+						totalINR: doc.totalINR,
+					},
+					itcClaimable,
+				),
+			),
+			{
+				date: istDay(doc.sentAt ?? new Date()),
+				narration: `Debit note ${doc.number} · ${doc.supplierName}`,
+				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
+				key: `purchaseReturn:${doc.id}`,
+			},
+			await this.placeOf(doc.locationId),
+			context,
+			by,
+		);
+	}
+
+	/**
+	 * A settlement of a debit note. Only a refund moves money (into the bank set); a credit note or a later bill only
+	 * clears what the debit note already took off the supplier, and a write-off waits for the bank chunk (B1).
+	 */
+	async purchaseReturnSettled(
+		doc: Pick<PurchaseReturn, 'id' | 'number' | 'supplierName'> & Partial<Pick<PurchaseReturn, 'locationId'>>,
+		settlement: PurchaseReturn['settlements'][number],
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		if (settlement.how !== 'refund') return null;
+		const landed = await this.lands(bankLanding);
+		return this.post(
+			supplierRefundPosting(settlement.amountINR, landed),
+			{
+				date: settlement.date,
+				narration: `Refund from ${doc.supplierName} on debit note ${doc.number}`,
+				source: { type: 'purchaseReturn', id: doc.id, number: doc.number },
+				key: `purchaseReturn:${doc.id}:refund:${settlement.id}`,
+			},
+			await this.placeOf(doc.locationId),
+			context,
+			by,
+		);
+	}
+
+	/* ---------------------------------------------------------------- receipts */
+
+	/** An order that has a tax invoice is in the customer's debt; before that, money is their advance. */
+	private async invoiced(orderId: string): Promise<boolean> {
+		return (await this.invoices.listForOrder(orderId)).some((invoice) => invoice.status === 'issued');
+	}
+
+	/**
+	 * A payment received on an order: where it landed against the customer's advance, or their debt once invoiced. On
+	 * account and set off post nothing. A payment the customer made through the gateway is kept even when the books
+	 * can't take it; it stays unposted for "Post them" (AP-D2).
+	 */
+	async paymentReceived(
+		payment: OrderPayment,
+		order: ReceiptOrder,
+		context: TransactionContext,
+		by: string | null,
+		/** "Post them" wants every failure back, to list it. */
+		options: { keepCustomerPayment: boolean } = { keepCustomerPayment: true },
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		if (!CAME_IN.has(payment.state)) return null;
+		const work = async () => {
+			// A counter payment knows where it landed (its cash box, the UPI and card clearing).
+			// A gateway's own clearing once it has a bank (revision 8); a payment method row's bank or clearing
+			// (revision 9); else Where money lands.
+			const own = payment.gateway
+				? await this.gatewayClearing(payment.gateway.id, by)
+				: ((await this.paymentMethods?.landingFor(payment.methodId, payment.instrumentId, by)) ?? null);
+			const landed = payment.ledgerId
+				? { id: payment.ledgerId }
+				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));
+			if (!landed) return null;
+			const locationId = order.shipsFromLocationId ?? (await this.stockLocation());
+			const toAdvanceINR = (await this.invoiced(order.id))
+				? await this.advanceOwedINR(order.id)
+				: payment.amountINR;
+			// Money from abroad (decision 7): the bank takes what was credited, the charges and their GST, and the gap to
+			// the invoice's rupee value is Exchange gain or loss.
+			return this.post(
+				payment.abroad
+					? foreignReceiptPosting({
+							figures: remittanceFigures(payment.abroad),
+							countsForINR: payment.amountINR,
+							toAdvanceINR,
+							landed,
+						})
+					: receiptPosting(payment.amountINR, landed, toAdvanceINR),
+				{
+					date: payment.receivedOn ?? istDay(payment.recordedAt),
+					narration: `Payment received on order ${order.orderNumber}`,
+					source: {
+						type: 'orderPayment',
+						id: payment.id,
+						number: payment.receiptNumber ?? order.orderNumber,
+					},
+					key: `receipt:${payment.id}`,
+				},
+				locationId,
+				context,
+				by,
+			);
+		};
+		// Money through the gateway is the customer's, already paid (checkout or a payment link): kept, never refused.
+		if (payment.method !== 'gateway' || !options.keepCustomerPayment) return work();
+		return work().catch((error: unknown) => {
+			this.logger.warn(`Payment ${payment.id} kept unposted for staff: ${(error as Error).message}`);
+			return null;
+		});
+	}
+
+	/**
+	 * Brief "Gift cards" (7 Dec 2026): a card sold on an order. Its money moves from the order's customer advance (where
+	 * the receipt put it) to Gift cards outstanding, with no GST: a voucher is not a supply until it is used. Nothing before
+	 * the books are set up.
+	 */
+	async giftCardSold(
+		card: { id: string; last4: string; amountINR: number; orderNumber: string },
+		locationId: string | null,
+		outstanding: LedgerRef,
+		context: TransactionContext,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			giftCardSalePosting(card.amountINR, outstanding),
+			{
+				date: istDay(new Date()),
+				narration: `Gift card ••••${card.last4} sold on order ${card.orderNumber}`,
+				source: { type: 'giftCard', id: card.id, number: card.last4 },
+				key: `giftCardSale:${card.id}`,
+			},
+			await this.placeOf(locationId),
+			context,
+			null,
+		);
+	}
+
+	/** A sold card given back to its buyer within 7 days: the sale undone, the money back to the order's advance. */
+	async giftCardSaleUndone(
+		card: { id: string; last4: string; amountINR: number; orderNumber: string },
+		locationId: string | null,
+		outstanding: LedgerRef,
+		context: TransactionContext,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.post(
+			giftCardSaleUndonePosting(card.amountINR, outstanding),
+			{
+				date: istDay(new Date()),
+				narration: `Gift card ••••${card.last4} refunded to its buyer, order ${card.orderNumber}`,
+				source: { type: 'giftCard', id: card.id, number: card.last4 },
+				key: `giftCardSale:${card.id}:undone`,
+			},
+			await this.placeOf(locationId),
+			context,
+			null,
+		);
+	}
+
+	/** The unused lots whose last day was `day`: Gift cards outstanding to Gift cards lapsed, one journal for the day. */
+	async giftCardsLapsed(day: string, paise: number, outstanding: LedgerRef, context: TransactionContext) {
+		if (!(await this.templates.booksSetUp())) return null;
+		const lapsed = {
+			id: await this.ledger.ensureRoleLedger('gift_cards_lapsed', 'Gift cards lapsed', 'indirect_incomes', null),
+		};
+		return this.post(
+			giftCardLapsePosting(paise, outstanding, lapsed),
+			{
+				date: day,
+				narration: `Gift cards lapsed on ${day}`,
+				source: { type: 'giftCardLapse', id: day, number: day },
+				key: `giftCardLapse:${day}`,
+			},
+			await this.stockLocation(),
+			context,
+			null,
+		);
+	}
+
+	/** A received payment voided or failed afterwards: its posting reversed on that day. */
+	async paymentUndone(payment: OrderPayment, day: string, context: TransactionContext, by: string | null) {
+		if (!(await this.templates.booksSetUp())) return null;
+		return this.reverse(
+			`receipt:${payment.id}`,
+			{
+				date: day,
+				narration: `Reversal of a payment received on ${payment.receivedOn ?? istDay(payment.recordedAt)}`,
+				source: { type: 'orderPayment', id: payment.id, number: payment.receiptNumber },
+				key: `receipt:${payment.id}:void`,
+			},
+			context,
+			by,
+		);
+	}
+
+	/** A business's receipt on its customer account: where it landed against what the business owes. */
+	async businessReceipt(
+		receipt: { id: string; number: string | null; businessName: string },
+		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'receivedOn' | 'methodId' | 'instrumentId'> &
+			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
+		context: TransactionContext,
+		by: string | null,
+	) {
+		if (!(await this.templates.booksSetUp())) return null;
+		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
+		const tds = input.tdsDeducted
+			? tdsDeductedPosting(
+					input.tdsDeducted.amountINR,
+					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
+				)
+			: [];
+		// Revision 9 (F7): a receipt taken by a Payment methods row lands in its bank or clearing; else as before.
+		const own =
+			input.method === 'cash'
+				? null
+				: await this.paymentMethods?.landingFor(input.methodId, input.instrumentId, by);
+		const landed: LedgerRef =
+			input.method === 'cash'
+				? { role: 'cash' }
+				: (own ??
+					(await this.lands((landing) =>
+						input.method === 'upi' ? upiLanding(landing) : bankLanding(landing),
+					)));
+		return this.post(
+			[...receiptPosting(input.amountINR, landed, 0), ...tds],
+			{
+				date: input.receivedOn,
+				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,
+				source: { type: 'businessReceipt', id: receipt.id, number: receipt.number },
+				key: `businessReceipt:${receipt.id}`,
+			},
+			await this.stockLocation(),
+			context,
+			by,
+		);
+	}
+
+	/** The ledger playing Customer advance; none (or several) means nothing can be held there. */
+	private async advancesLedger(): Promise<string | null> {
+		const chart = await this.ledger.chart();
+		try {
+			return resolveRole(chart.ledgers, 'customer_advances').id;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * An order's Customer advance in the books, in paise: its receipts' credits less what its invoices and refund
+	 * vouchers took. Below zero when an invoice took an advance whose receipt was never posted (saved before the books).
+	 */
+	private async advanceBalancePaise(orderId: string): Promise<number> {
+		const advances = await this.advancesLedger();
+		if (!advances) return 0;
+		const [payments, invoices, refunds, disputes, debitNotes, cards] = await Promise.all([
+			this.payments.listByOrder(orderId),
+			this.invoices.listForOrder(orderId),
+			this.refunds.listForOrder(orderId),
+			this.disputes?.listForOrder(orderId) ?? [],
+			this.debitNotes?.listForOrder(orderId) ?? [],
+			this.giftCards?.cardsForOrder(orderId) ?? [],
+		]);
+		const keys = [
+			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
+			...invoices.map((i) => `taxInvoice:${i.id}`),
+			...refunds.map((r) => `refundVoucher:${r.id}`),
+			// A refund made in PayPal for a cancelled order still holding its payment, and a lost dispute settled from the
+			// advance (orders chat, 30 Nov): both take the advance off, so a later invoice never uses it again.
+			`paypalRefund:cancellation:${orderId}`,
+			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
+			// An extra charge's debit note takes the advance as an invoice does (orders Q1 case B, 30 Nov).
+			...debitNotes.map((d) => `debitNote:${d.id}`),
+			// A gift card sold on the order moves its money to Gift cards outstanding, and back if its buyer has it refunded.
+			...cards.flatMap((card) => [`giftCardSale:${card.id}`, `giftCardSale:${card.id}:undone`]),
+		];
+		const vouchers = await Promise.all(keys.map((key) => this.ledger.voucherByKey(key)));
+		return vouchers
+			.flatMap((voucher) => voucher?.lines ?? [])
+			.filter((line) => line.ledgerId === advances)
+			.reduce((sum, line) => sum + line.creditPaise - line.debitPaise, 0);
+	}
+
+	/** What an order's customer still has as an advance: a tax invoice uses this much of it; the rest is debt. */
+	async advanceHeldINR(orderId: string): Promise<number> {
+		return Math.max(0, await this.advanceBalancePaise(orderId)) / 100;
+	}
+
+	/** What an order's invoices took from the advance with no receipt behind it: a late receipt fills this first. */
+	private async advanceOwedINR(orderId: string): Promise<number> {
+		return Math.max(0, -(await this.advanceBalancePaise(orderId))) / 100;
+	}
+}

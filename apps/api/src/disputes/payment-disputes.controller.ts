@@ -1,0 +1,172 @@
+import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+	ChargebackRecoveryWrite,
+	ChargebackWriteOffApprove,
+	ChargebackWriteOffWrite,
+	DisputeLostPreviewQuery,
+	PaymentDisputeCloseWrite,
+	PaymentDisputeConfirmWrite,
+	PaymentDisputeOpenWrite,
+} from '@saha-textile/contracts';
+import type { FastifyReply } from 'fastify';
+
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { DocumentFormatsService } from '../documents/document-formats.service';
+import { previewDocument } from '../documents/document-previews';
+import { orderReceiptData } from '../documents/record-prints';
+import { API_TAGS } from '../openapi-tags';
+import { PaymentDisputesService } from './payment-disputes.service';
+
+/** Payment disputes and chargebacks (30 Nov 2026): recorded and closed by whoever may post to the books. */
+@ApiTags(API_TAGS.payments)
+@Audience('admin')
+@Controller('admin')
+export class PaymentDisputesController {
+	constructor(
+		private readonly disputes: PaymentDisputesService,
+		private readonly formats: DocumentFormatsService,
+	) {}
+
+	@Get('orders/:id/disputes')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('order.index')
+	@ApiOperation({ operationId: 'listOrderDisputes', summary: 'An order’s payment disputes and chargebacks' })
+	list(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.disputes.orderView(id, principal);
+	}
+
+	@Get('customers/:id/owed')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('customer.index')
+	@ApiOperation({ operationId: 'getCustomerOwed', summary: 'What a customer still owes after lost payment disputes' })
+	customerOwed(@Param('id') id: string) {
+		return this.disputes.owedBy(id);
+	}
+
+	@Get('businesses/:id/owed')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('business.index')
+	@ApiOperation({ operationId: 'getBusinessOwed', summary: 'What a business account still owes after lost disputes' })
+	businessOwed(@Param('id') id: string) {
+		return this.disputes.owedBy(id);
+	}
+
+	@Get('disputes/open')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'listOpenDisputes', summary: 'Drafts and open payment disputes, oldest first' })
+	open() {
+		return this.disputes.listOpen();
+	}
+
+	@Post('orders/:id/disputes')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'openOrderDispute', summary: 'Record a dispute or chargeback the gateway opened' })
+	record(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeOpenWrite)) body: PaymentDisputeOpenWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.open(id, body, principal?.userId ?? null);
+	}
+
+	@Get('disputes/:id/lost-preview')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'previewLostDispute',
+		summary: 'What recording a lost dispute would settle, before it is saved (wallet brief W16)',
+	})
+	lostPreview(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(DisputeLostPreviewQuery)) query: DisputeLostPreviewQuery,
+	) {
+		return this.disputes.lostPreview(id, query.creditNoteId ?? null);
+	}
+
+	@Post('disputes/:id/confirm')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'confirmDispute', summary: 'Confirm a draft dispute with the gateway’s figures' })
+	confirm(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeConfirmWrite)) body: PaymentDisputeConfirmWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.confirm(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/close')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'closeDispute', summary: 'Record how a dispute ended: won or lost' })
+	close(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeCloseWrite)) body: PaymentDisputeCloseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.close(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/recoveries')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'recoverDispute', summary: 'Record money a customer paid back after a lost dispute' })
+	recover(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackRecoveryWrite)) body: ChargebackRecoveryWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.recover(id, body, principal?.userId ?? null);
+	}
+
+	@Get('disputes/:id/recoveries/:index/receipt')
+	@RequirePermissions('order.index')
+	@ApiOperation({
+		operationId: 'disputeRecoveryReceipt',
+		summary: 'The receipt voucher (RC) of a payment back after a lost dispute (PDF; wallet brief v5)',
+	})
+	async receipt(@Param('id') id: string, @Param('index') index: string, @Res() reply: FastifyReply) {
+		const at = Number(index);
+		if (!Number.isInteger(at) || at < 0) throw new NotFoundException({ code: 'receipt_not_issued' });
+		const { order, payment } = await this.disputes.recoveryReceipt(id, at);
+		const seller = await this.formats.seller(previewDocument('receipt').seller);
+		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller));
+		void reply
+			.header('Content-Type', 'application/pdf')
+			.header(
+				'Content-Disposition',
+				`inline; filename="${String(payment.receiptNumber).replace(/\//g, '-')} receipt.pdf"`,
+			)
+			.header('Cache-Control', 'no-store')
+			.send(Buffer.from(pdf));
+	}
+
+	@Post('disputes/:id/write-off')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'writeOffDispute', summary: 'Ask to write off what a customer still owes' })
+	writeOff(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackWriteOffWrite)) body: ChargebackWriteOffWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.writeOff(id, body, principal);
+	}
+
+	@Post('disputes/:id/write-off/approve')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'approveDisputeWriteOff', summary: 'Approve a write-off (super admin)' })
+	approve(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackWriteOffApprove)) body: ChargebackWriteOffApprove,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.approveWriteOff(id, body, principal);
+	}
+}

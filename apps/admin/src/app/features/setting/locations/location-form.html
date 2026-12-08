@@ -1,0 +1,636 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="isNew() ? 'location_add' : 'location_edit'"
+>
+	@if (form(); as f) {
+	<div class="d-flex justify-content-end mb-3 gap-2">
+		<a
+			class="btn btn-outline"
+			routerLink="/setting/locations"
+		>
+			{{ 'cancel' | transloco }}
+		</a>
+		@if (!isNew() && canEdit()) {
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="location_toggle_active"
+			(click)="toggleActive()"
+		>
+			{{ (current()?.active ? 'location_switch_off' : 'location_switch_on') | transloco }}
+		</button>
+		} @if (canEdit()) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="location_save"
+			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift()"
+			(click)="save()"
+		>
+			{{ 'location_save' | transloco }}
+		</button>
+		}
+	</div>
+	<!-- Brief 26 N4: the location's details, or its days and hours with its shifts. -->
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="location_tab_details"
+			[class.btn-theme]="tab() === 'details'"
+			[class.btn-outline]="tab() !== 'details'"
+			(click)="tab.set('details')"
+		>
+			{{ 'location_tab_details' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="location_tab_hours"
+			[class.btn-theme]="tab() === 'hours'"
+			[class.btn-outline]="tab() !== 'hours'"
+			(click)="tab.set('hours')"
+		>
+			{{ 'location_tab_hours' | transloco }}
+		</button>
+	</div>
+	@if (tab() === 'hours') {
+	<!-- Payfix (REQUEST-24): the two cards one above the other, so every time and number shows whole at 1440 px;
+	     the tables size their columns to what they hold, the headers on one line. -->
+	<div class="row g-3">
+		<div class="col-12">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_open' | transloco }}</h5>
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table-fit table">
+							<thead>
+								<tr>
+									<th>{{ 'location_day' | transloco }}</th>
+									<th>{{ 'location_open_col' | transloco }}</th>
+									<th>{{ 'location_from' | transloco }}</th>
+									<th>{{ 'location_to' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (h of hours(); track h.day) {
+								<tr>
+									<td>{{ 'payroll_weekday_' + h.day | transloco }}</td>
+									<td>
+										<input
+											class="form-check-input"
+											type="checkbox"
+											[id]="'location_open_' + h.day"
+											[attr.aria-label]="'location_open_col' | transloco"
+											[disabled]="!canEdit()"
+											[checked]="h.open"
+											(change)="setHour(h.day, { open: !h.open })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_from_' + h.day"
+											[attr.aria-label]="'location_from' | transloco"
+											[disabled]="!canEdit() || !h.open"
+											[ngModel]="h.from"
+											(ngModelChange)="setHour(h.day, { from: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_to_' + h.day"
+											[attr.aria-label]="'location_to' | transloco"
+											[disabled]="!canEdit() || !h.open"
+											[ngModel]="h.to"
+											(ngModelChange)="setHour(h.day, { to: $event })"
+										/>
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="help-text mt-2 mb-0">{{ 'location_open_help' | transloco }}</p>
+				</div>
+			</div>
+		</div>
+		<div class="col-12">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title d-flex justify-content-between align-items-center">
+						<h5>{{ 'location_shifts' | transloco }}</h5>
+						@if (canEdit()) {
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="location_shift_add"
+							(click)="addShift()"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'location_shift_add' | transloco }}
+						</button>
+						}
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table-fit table">
+							<thead>
+								<tr>
+									<th>{{ 'location_shift' | transloco }}</th>
+									<th>{{ 'location_from' | transloco }}</th>
+									<th>{{ 'location_to' | transloco }}</th>
+									<th>{{ 'location_shift_full_day_short' | transloco }}</th>
+									<th>{{ 'location_shift_grace_short' | transloco }}</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (sh of f.shifts ?? []; track sh.key; let i = $index) {
+								<tr>
+									<td>
+										<input
+											class="form-control"
+											[id]="'location_shift_name_' + i"
+											[attr.aria-label]="'location_shift' | transloco"
+											[placeholder]="'location_shift_hint' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.name"
+											(ngModelChange)="setShift(i, { name: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_shift_start_' + i"
+											[attr.aria-label]="'location_from' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.start"
+											(ngModelChange)="setShift(i, { start: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_shift_end_' + i"
+											[attr.aria-label]="'location_to' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.end"
+											(ngModelChange)="setShift(i, { end: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="number"
+											min="0.5"
+											step="0.5"
+											[id]="'location_shift_hours_' + i"
+											[attr.aria-label]="'emp_shift_full_day' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.fullDayHours"
+											(ngModelChange)="setShift(i, { fullDayHours: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="number"
+											min="0"
+											[id]="'location_shift_grace_' + i"
+											[attr.aria-label]="'emp_shift_grace' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.graceMinutes"
+											(ngModelChange)="setShift(i, { graceMinutes: $event })"
+										/>
+									</td>
+									<td class="text-end">
+										@if (canEdit()) {
+										<button
+											type="button"
+											class="btn btn-sm btn-outline"
+											[id]="'location_shift_remove_' + i"
+											[title]="'remove' | transloco"
+											(click)="removeShift(i)"
+										>
+											<i class="ri-delete-bin-line"></i>
+										</button>
+										}
+									</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="6"
+										class="text-muted"
+									>
+										{{ 'location_shifts_none' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="help-text mt-2 mb-0">{{ 'location_shifts_help' | transloco }}</p>
+				</div>
+			</div>
+		</div>
+	</div>
+	} @if (tab() === 'details') {
+	<div class="row g-3">
+		<div class="col-xl-8">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_what_it_is' | transloco }}</h5>
+					</div>
+					<div class="row g-3">
+						<div class="col-md-8">
+							<label
+								class="form-label-title"
+								for="location_name"
+							>
+								{{ 'name' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_name"
+								[disabled]="!canEdit()"
+								[ngModel]="f.name"
+								(ngModelChange)="set('name', $event)"
+							/>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_code"
+							>
+								{{ 'location_short_code' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_code"
+								maxlength="6"
+								[disabled]="!canEdit()"
+								[ngModel]="f.shortCode"
+								(ngModelChange)="set('shortCode', $event.toUpperCase())"
+							/>
+							<small class="help-text d-block">{{ 'location_short_code_help' | transloco }}</small>
+						</div>
+						@for (toggle of ['warehouse', 'store', 'office', 'courierPickup', 'shipsOnline',
+						'showOnStoresPage']; track toggle) {
+						<div class="col-md-4">
+							<div class="d-flex align-items-center gap-2">
+								<label class="switch mb-0">
+									<input
+										type="checkbox"
+										[id]="'location_' + toggle"
+										[disabled]="!canEdit() || (toggle === 'showOnStoresPage' && !f.store)"
+										[checked]="$any(f)[toggle]"
+										(change)="set($any(toggle), $any($event.target).checked)"
+									/>
+									<span class="switch-state"></span>
+								</label>
+								<span>{{ 'location_toggle_' + toggle | transloco }}</span>
+							</div>
+							@if (toggle === 'store') {
+							<small class="help-text d-block mt-1">{{ 'location_store_help' | transloco }}</small>
+							} @if (toggle === 'shipsOnline') {
+							<small class="help-text d-block mt-1">{{ 'location_ships_online_help' | transloco }}</small>
+							} @if (toggle === 'showOnStoresPage') {
+							<small class="help-text d-block mt-1">{{ 'location_stores_page_help' | transloco }}</small>
+							}
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_address_contact' | transloco }}</h5>
+					</div>
+					<div class="row g-3">
+						<div class="col-md-8">
+							<label
+								class="form-label-title"
+								for="location_address"
+							>
+								{{ 'address' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_address"
+								[disabled]="!canEdit()"
+								appTitleCase="address"
+								[ngModel]="f.address"
+								(ngModelChange)="set('address', $event)"
+							/>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_pin"
+							>
+								{{ 'location_pin' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_pin"
+								inputmode="numeric"
+								maxlength="6"
+								[disabled]="!canEdit()"
+								[ngModel]="f.pin"
+								(ngModelChange)="set('pin', $event.trim())"
+							/>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_city"
+							>
+								{{ 'city' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_city"
+								[disabled]="!canEdit()"
+								appTitleCase="address"
+								[ngModel]="f.city"
+								(ngModelChange)="set('city', $event)"
+							/>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_state"
+							>
+								{{ 'state' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_state"
+								[disabled]="!canEdit()"
+								[ngModel]="f.stateCode"
+								(ngModelChange)="set('stateCode', $event)"
+							>
+								@for (s of states; track s.code) {
+								<option [value]="s.code">{{ s.name }} ({{ s.code }})</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_phone"
+							>
+								{{ 'phone' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_phone"
+								[disabled]="!canEdit()"
+								[ngModel]="f.phone"
+								(ngModelChange)="set('phone', $event)"
+							/>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_hours"
+							>
+								{{ 'location_opening_hours' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_hours"
+								[disabled]="!canEdit()"
+								[ngModel]="f.openingHours"
+								(ngModelChange)="set('openingHours', $event)"
+							/>
+							<small class="help-text d-block">{{ 'location_hours_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_se"
+							>
+								{{ 'location_se_number' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_se"
+								[disabled]="!canEdit()"
+								[ngModel]="f.shopsEstablishmentNo"
+								(ngModelChange)="set('shopsEstablishmentNo', $event)"
+							/>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_billing_books' | transloco }}</h5>
+					</div>
+					<div class="row g-3">
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_registration"
+							>
+								{{ 'location_gst_registration' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_registration"
+								[disabled]="!canEdit()"
+								[ngModel]="f.gstRegistrationId"
+								(ngModelChange)="set('gstRegistrationId', $event || null)"
+							>
+								<option [ngValue]="null">—</option>
+								@for (r of registrationChoices(); track r.id) {
+								<option [ngValue]="r.id">{{ r.gstin }}</option>
+								}
+							</select>
+							<small class="help-text d-block">{{ 'location_registration_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<label class="form-label-title d-block">
+								{{ 'location_invoice_identity' | transloco }}
+							</label>
+							@for (option of ['company', 'location']; track option) {
+							<label class="form-check d-block">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="location_identity"
+									[disabled]="!canEdit()"
+									[checked]="f.invoiceIdentity === option"
+									(change)="set('invoiceIdentity', $any(option))"
+								/>
+								{{ 'location_identity_' + option | transloco }}
+							</label>
+							}
+						</div>
+						<div class="col-md-6">
+							<label class="form-label-title d-block">{{ 'location_number_series' | transloco }}</label>
+							@for (option of ['gstin', 'location']; track option) {
+							<label class="form-check d-block">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="location_series"
+									[disabled]="!canEdit()"
+									[checked]="f.numberSeries === option"
+									(change)="set('numberSeries', $any(option))"
+								/>
+								{{ 'location_series_' + option | transloco }}
+							</label>
+							}
+							<small class="help-text d-block">{{ 'location_series_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_cost_centre"
+							>
+								{{ 'location_cost_centre' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_cost_centre"
+								disabled
+								[value]="f.name || '—'"
+							/>
+							<small class="help-text d-block">{{ 'location_cost_centre_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<div class="d-flex align-items-center gap-2">
+								<label class="switch mb-0">
+									<input
+										type="checkbox"
+										id="location_counter_cash"
+										[disabled]="!canEdit()"
+										[checked]="f.counterCashBox"
+										(change)="set('counterCashBox', $any($event.target).checked)"
+									/>
+									<span class="switch-state"></span>
+								</label>
+								<span>{{ 'location_counter_cash' | transloco }}</span>
+							</div>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_float"
+							>
+								{{ 'location_petty_float' | transloco }}
+							</label>
+							<div class="input-group">
+								<span class="input-group-text">₹</span>
+								<input
+									class="form-control"
+									type="number"
+									min="0"
+									id="location_float"
+									[disabled]="!canEdit()"
+									[ngModel]="f.pettyCashFloatINR"
+									(ngModelChange)="set('pettyCashFloatINR', $event)"
+								/>
+							</div>
+						</div>
+						<!-- Brief 26 B4: above this much cash, "Deposit to bank" goes on the worklist. -->
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_cash_limit"
+							>
+								{{ 'location_cash_limit' | transloco }}
+							</label>
+							<div class="input-group">
+								<span class="input-group-text">₹</span>
+								<input
+									class="form-control"
+									type="number"
+									min="0"
+									id="location_cash_limit"
+									[disabled]="!canEdit()"
+									[ngModel]="f.cashLimitINR ?? null"
+									(ngModelChange)="setCashLimit($event)"
+								/>
+							</div>
+							<small class="help-text d-block">{{ 'location_cash_limit_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_cash_tell"
+							>
+								{{ 'location_cash_tell' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_cash_tell"
+								[disabled]="!canEdit() || f.cashLimitINR === null || f.cashLimitINR === undefined"
+								[ngModel]="f.cashLimitTell ?? 'location_first'"
+								(ngModelChange)="set('cashLimitTell', $event)"
+							>
+								@for (option of ['location_first', 'business']; track option) {
+								<option [value]="option">{{ 'location_cash_tell_' + option | transloco }}</option>
+								}
+							</select>
+						</div>
+						@if (canLinkBanks() && bankChoices().length) {
+						<!-- Brief 26 B7: the bank accounts used here; deposits and cash moves need one. -->
+						<div class="col-12">
+							<label class="form-label-title d-block">{{ 'location_banks' | transloco }}</label>
+							@for (b of bankChoices(); track b.id) {
+							<label class="form-check d-block">
+								<input
+									class="form-check-input"
+									type="checkbox"
+									[id]="'location_bank_' + b.id"
+									[disabled]="!canEdit()"
+									[checked]="ticked().includes(b.id)"
+									(change)="tickBank(b.id, $any($event.target).checked)"
+								/>
+								{{ b.shortName }}
+								<small class="text-muted">{{ b.numberShown }}</small>
+							</label>
+							}
+							<small class="help-text d-block">{{ 'location_banks_help' | transloco }}</small>
+						</div>
+						}
+					</div>
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-4">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_rules' | transloco }}</h5>
+					</div>
+					<ul class="list-unstyled mb-0">
+						@for (rule of ['store', 'gstin', 'never_deleted', 'kinds']; track rule) {
+						<li class="border-bottom py-2">
+							<b>{{ 'location_rule_' + rule | transloco }}</b>
+							<div class="small text-muted">{{ 'location_rule_' + rule + '_body' | transloco }}</div>
+						</li>
+						}
+					</ul>
+				</div>
+			</div>
+		</div>
+	</div>
+	} }
+</app-page-wrapper>

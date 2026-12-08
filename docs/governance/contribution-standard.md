@@ -3,10 +3,9 @@ title: Documentation Contribution Standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - AGENTS.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
     - scripts/validate-developer-portal.mjs
 ---
 
@@ -64,10 +63,15 @@ State a limitation once, in a **Limitations** section, as a plain fact: "The API
 
 The validator rejects project-tracking language in portal pages. Avoid:
 
-- Milestone labels, such as chunk, phase, pass and wave.
-- Decision history, such as "the owner decided", "ratified" and "locked".
-- Time markers, such as "currently", "not yet", "no longer", "recently" and dates. Vendor document versions and legal rules are exceptions.
+- Milestone labels, such as chunk, phase, pass, wave and step numbers.
+- How the work was made: names and ids of briefs, questions, revisions and pictures, chats, sessions, AI tools and prompts. Keep the fact the sentence states and drop the reference.
+- Decision history, such as "the owner decided", "approved", "ratified" and "locked". Where a rule is provisional in code, state it as a plain fact in **Limitations**.
+- Time and change narrative, such as "currently", "now", "new", "added", "not yet", "no longer", "recently", "was X, is now Y" and event dates. Vendor document versions, legal rules and versions the code itself stores are exceptions.
+- Progress notes, who did what, test counts, commit ids and run logs. These belong in Engineering Live Context.
+- "The owner" for a person who uses the software. Name the role instead, such as the Administrator role or the business owner.
 - Internal jargon, such as "seam", "evidence" and "governed". Say what the thing is.
+
+The validator rejects the project-tracking words in this list when they appear in prose. Run it with `pnpm --filter @saha-textile/developer-portal validate`.
 
 Decision identifiers such as `DEC-PORTAL-PRIVATE-ACCESS` appear only on the decision pages and in Engineering Live Context.
 

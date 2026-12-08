@@ -1,0 +1,105 @@
+<!-- Split-charge brief DB1: parcels no bill lists yet, ticked with what this bill charged for each. -->
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'bp_pick' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<p class="small text-muted">{{ 'bp_pick_help' | transloco }}</p>
+	<input
+		class="form-control mb-3"
+		type="search"
+		id="bp_pick_search"
+		[attr.aria-label]="'bp_pick_search' | transloco"
+		[placeholder]="'bp_pick_search' | transloco"
+		[ngModel]="search()"
+		(ngModelChange)="search.set($event)"
+	/>
+	@if (candidates() === null) {
+	<p class="text-muted mb-0">{{ 'loading' | transloco }}</p>
+	} @else {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th></th>
+					<th>{{ 'bp_col_parcel' | transloco }}</th>
+					<th>{{ 'bp_col_tracking' | transloco }}</th>
+					<th>{{ 'bp_col_sent' | transloco }}</th>
+					<th class="text-end">{{ 'bp_col_charged' | transloco }}</th>
+					<th class="text-end">{{ 'bp_col_on_bill' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (c of shown(); track c.shipmentId) {
+				<tr>
+					<td>
+						<input
+							class="form-check-input"
+							type="checkbox"
+							[id]="'bp_pick_' + c.shipmentId"
+							[attr.aria-label]="c.parcelNumber"
+							[checked]="isPicked(c)"
+							(change)="toggle(c, $any($event.target).checked)"
+						/>
+					</td>
+					<td>{{ c.parcelNumber }}</td>
+					<td>
+						{{ c.trackingNumber }}
+						<span class="d-block small text-muted">{{ c.courierName }}</span>
+					</td>
+					<td class="text-nowrap">{{ day(c.sentOn) }}</td>
+					<td class="text-end text-nowrap">{{ c.chargedINR === null ? '—' : money(c.chargedINR) }}</td>
+					<td class="text-end">
+						@if (isPicked(c)) {
+						<input
+							class="form-control form-control-sm text-end"
+							type="number"
+							min="0"
+							step="0.01"
+							[attr.aria-label]="'bp_col_on_bill' | transloco"
+							[ngModel]="picked()[c.shipmentId]"
+							(ngModelChange)="setAmount(c, $event)"
+						/>
+						}
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted"
+					>
+						{{ 'bp_pick_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} @if (error(); as problem) {
+	<div class="alert alert-danger mt-3 mb-0 py-2">{{ problem }}</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="bp_pick_save"
+		[disabled]="!ready() || busy()"
+		(click)="save()"
+	>
+		{{ 'bp_pick_save' | transloco }}
+	</button>
+</div>

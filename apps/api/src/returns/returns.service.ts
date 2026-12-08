@@ -1,0 +1,1845 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+	ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+	type CourierClaimWrite,
+	CreditNote,
+	type CreditNoteCancel,
+	type CreditNoteCancelChecks,
+	type CreditNoteDraftWrite,
+	type CreditNoteLine,
+	type CreditNoteRefund,
+	type CreditNoteRefundSplit,
+	type CreditNoteRefundWrite,
+	DebitNote,
+	type DebitNoteWrite,
+	filingMonths,
+	GST_RETURN_LOCKS,
+	InventoryCostLayer,
+	LedgerEntry,
+	type LostParcelWrite,
+	type Order,
+	type OrderDocumentRow,
+	type OrderLine,
+	type OrderPayment,
+	OrderReturn,
+	type OrderReturnsView,
+	type PriceAdjustmentWrite,
+	type ReturnCheck,
+	type ReturnOutcome,
+	ReturnSettings,
+	type ReturnStart,
+	type ReturnStep,
+	type TaxInvoice,
+} from '@saha-textile/contracts';
+import {
+	type AdminOrderRepository,
+	type AuditLogRepository,
+	creditLinesFor,
+	creditNoteCancelAllowed,
+	creditNoteDeadline,
+	creditNotePosting,
+	creditNoteProblems,
+	type CreditNoteRepository,
+	CUSTOMER_WALLET_LEDGER_NAME,
+	debitNotePosting,
+	type DebitNoteRepository,
+	deliveryShareLine,
+	gatewayRefundReference,
+	type GstReturnRepository,
+	inputTaxReversalPosting,
+	type InventoryCostLayerRepository,
+	istDay,
+	ledgerClass,
+	type LedgerRepository,
+	noteTotals,
+	oppositePosting,
+	type OrderPaymentRepository,
+	type OrderReturnRepository,
+	type PeriodLockRepository,
+	periodStateOf,
+	piecesOf,
+	priceAdjustmentLines,
+	type ProductVariantRepository,
+	refundInPaymentCurrency,
+	refundsToGiftCard,
+	refundsToWallet,
+	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+	rupeeShareToWallet,
+	buyerAskedRecord,
+	markupBackOnCreditNote,
+	markupPaise as markupOn,
+	PAYPAL_MARKUP_LEDGER_NAME,
+	type RefundVoucherRepository,
+	restockCost,
+	returnWindow,
+	rolesOf,
+	type ShipmentRepository,
+	type SiteSettingsRepository,
+	type StockHoldRepository,
+	type StockMovementPort,
+	type TaxInvoiceRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+	WALLET_NEEDS_BUYER_REQUEST,
+	walletOwner,
+	writeOffInputTax,
+} from '@saha-textile/core-domain';
+
+import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	ADMIN_ORDER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	CHECKOUT_GATEWAYS,
+	CREDIT_NOTE_REPOSITORY,
+	DEBIT_NOTE_REPOSITORY,
+	GST_RETURN_REPOSITORY,
+	INVENTORY_COST_LAYER_REPOSITORY,
+	LEDGER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	ORDER_RETURN_REPOSITORY,
+	PERIOD_LOCK_REPOSITORY,
+	PRODUCT_VARIANT_REPOSITORY,
+	REFUND_VOUCHER_REPOSITORY,
+	SHIPMENT_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
+	STOCK_HOLD_REPOSITORY,
+	STOCK_MOVEMENT,
+	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
+import { REASON_WORDS } from '../documents/credit-note-print';
+import { LedgerService } from '../ledger/ledger.service';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { WalletService } from '../wallet/wallet.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
+import { SetOffService } from './set-off.service';
+
+/** A goods line that put pieces back in stock (or into held) when its note was issued. */
+const backInStock = (line: CreditNoteLine): boolean =>
+	!line.delivery && (line.outcome === 'restock' || line.outcome === 'damaged');
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
+
+/** B1 Documents card: one row; a document simply in force (issued) carries no status. */
+const row = (
+	kind: OrderDocumentRow['kind'],
+	id: string,
+	number: string | null,
+	date: string | null,
+	amountINR: number | null,
+	status: string | null,
+): OrderDocumentRow => ({
+	kind,
+	id,
+	number,
+	date,
+	amountINR,
+	status: status === 'issued' ? null : status,
+	creditNoteId: null,
+});
+
+/** Notes still in force against an invoice: issued, not cancelled and not undone by a debit note. */
+const inForce = (note: CreditNote): boolean => note.status === 'issued' && !note.debitNoteId;
+
+/**
+ * Returns, credit notes and debit notes (accounts brief B1–B11, D4; owner-approved 2026-11-23). A return moves
+ * nothing until its credit note is issued; Issue does it all in one transaction: the number, stock back at its own
+ * cost (held when damaged), the posting, and the return's step. A note is undone by Cancel while its month is open,
+ * or by a debit note in the current month once it isn't.
+ */
+@Injectable()
+export class ReturnsService {
+	constructor(
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
+		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: Pick<ShipmentRepository, 'listByOrder'>,
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder' | 'get'>,
+		@Inject(ORDER_RETURN_REPOSITORY) private readonly returns: OrderReturnRepository,
+		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: CreditNoteRepository,
+		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debits: DebitNoteRepository,
+		@Inject(STOCK_MOVEMENT) private readonly stock: Pick<StockMovementPort, 'move' | 'consumeLayer'>,
+		@Inject(INVENTORY_COST_LAYER_REPOSITORY)
+		private readonly layers: Pick<InventoryCostLayerRepository, 'createLayer'>,
+		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: Pick<StockHoldRepository, 'save' | 'findById'>,
+		@Inject(PRODUCT_VARIANT_REPOSITORY) private readonly variants: Pick<ProductVariantRepository, 'listForProduct'>,
+		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: Pick<SiteSettingsRepository, 'get'>,
+		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list'>,
+		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		private readonly numbers: DocumentNumbersService,
+		private readonly ledger: LedgerService,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'save'>,
+		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'append'>,
+		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
+		@Optional()
+		@Inject(CHECKOUT_GATEWAYS)
+		private readonly gateways: CheckoutGateways | null = null,
+		// Owner, 29 Nov: an order paid through PayPal is refunded to the customer's wallet, never through PayPal.
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		// Wallet brief W24: Refund now set off against the business account's unpaid tax invoices.
+		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
+		// Gift cards (7 Dec 2026): a gift card payment's share of a refund comes back to the gift card balance as new lots.
+		@Optional()
+		@Inject(GiftCardsService)
+		private readonly giftCards: Pick<GiftCardsService, 'refundToCards' | 'refundPreview'> | null = null,
+	) {}
+
+	async returnSettings(): Promise<ReturnSettings> {
+		return ReturnSettings.parse((await this.settings.get('accounts.returns')) ?? {});
+	}
+
+	private async order(id: string): Promise<Order> {
+		const order = await this.orders.findById(id);
+		if (!order) throw new NotFoundException('order_not_found');
+		return order;
+	}
+
+	/** B1: what can still come back, the window and the deadline, and every return and note of the order. */
+	async view(orderId: string, today = istDay(new Date())): Promise<OrderReturnsView> {
+		const order = await this.order(orderId);
+		const [allInvoices, shipments, returns, creditNotes, debitNotes, settings, payments, refunds] =
+			await Promise.all([
+				this.invoices.listForOrder(orderId),
+				this.shipments.listByOrder(orderId),
+				this.returns.listForOrder(orderId),
+				this.notes.listForOrder(orderId),
+				this.debits.listForOrder(orderId),
+				this.returnSettings(),
+				this.payments.listByOrder(orderId),
+				this.refunds.listForOrder(orderId),
+			]);
+		const invoices = allInvoices.filter((i) => i.status === 'issued');
+		const invoice = invoices[0] ?? null;
+		// A counter sale has no parcel: it is handed over at the counter, so it counts as delivered on the day of its bill
+		// (brief 26 B13: without this the return window never opened and no counter exchange could be made).
+		const deliveredOn =
+			shipments
+				.map((s) => s.deliveredOn)
+				.filter((d): d is string => !!d)
+				.sort()
+				.at(-1) ?? (order.channel === 'counter' && order.createdAt ? istDay(new Date(order.createdAt)) : null);
+		const window = returnWindow(deliveredOn, settings.windowDays, today);
+		const asked = this.piecesAsked(returns);
+		return {
+			invoiceId: invoice?.id ?? null,
+			invoiceNumber: invoice?.number ?? null,
+			deliveredOn,
+			windowEnds: window.ends,
+			windowOpen: window.open,
+			deadline: invoice ? creditNoteDeadline(invoice.date) : null,
+			returnable: invoices.flatMap((inv) =>
+				inv.lines.map((line) => {
+					const orderLine = order.lines.find((l) => l.lineId === line.lineId);
+					return {
+						lineId: line.lineId,
+						sku: line.sku,
+						title: line.title,
+						bought: line.quantity,
+						returnedBefore: asked.get(line.lineId) ?? 0,
+						unit: line.unit,
+						returnable: orderLine?.returnable !== false,
+						categoryName: null,
+						unitPriceINR: line.unitPriceINR,
+					};
+				}),
+			),
+			parcels: shipments.map((s) => {
+				// OD11 Q3: a parcel's pieces can come back within the window from its own delivery day.
+				const own = returnWindow(s.deliveredOn, settings.windowDays, today);
+				return {
+					shipmentId: s.id,
+					number: s.number,
+					courier: [s.courierName, s.trackingNumber].filter(Boolean).join(' · '),
+					delivered: !!s.deliveredOn,
+					deliveredOn: s.deliveredOn,
+					windowEnds: own.ends,
+					windowOpen: own.open,
+					pieces: piecesOf(order.lines, s),
+				};
+			}),
+			returns,
+			creditNotes,
+			debitNotes,
+			documents: [
+				...allInvoices.map((i) => row('taxInvoice', i.id, i.number, i.date, i.totalINR, i.status)),
+				...payments
+					.filter((p) => !!p.receiptNumber)
+					.map((p) => row('receipt', p.id, p.receiptNumber, p.receivedOn, p.amountINR, null)),
+				...shipments.map((s) => row('packingSlip', s.id, s.number, s.shippedOn, null, null)),
+				...returns.map((r) =>
+					row(
+						'return',
+						r.id,
+						r.number,
+						istDay(new Date(r.createdAt)),
+						round2(r.lines.reduce((sum, l) => sum + l.unitPriceINR * l.quantity, 0)),
+						r.status,
+					),
+				),
+				...creditNotes.map((n) => row('creditNote', n.id, n.number, n.date, n.totalINR, n.status)),
+				...debitNotes.map((d) => ({
+					...row('debitNote', d.id, d.number, d.date, d.totalINR, null),
+					creditNoteId: d.creditNoteId,
+				})),
+				...refunds.map((r) =>
+					row(
+						'refundVoucher',
+						r.id,
+						r.number,
+						r.date,
+						r.amountINR,
+						r.status === 'refunded' ? null : r.status,
+					),
+				),
+			],
+		};
+	}
+
+	/**
+	 * OD11 Q3: the pieces whose own parcel's window is still open, per order line any parcel holds (only that parcel's
+	 * when one is named; 0 when its windows have closed). Null when the order has no parcels (a counter sale), and a
+	 * line no parcel holds is not in the map: the order's own window decides for them.
+	 */
+	private piecesInWindow(view: OrderReturnsView, shipmentId: string | null): Map<string, number> | null {
+		if (!view.parcels.length) return null;
+		const parcels = shipmentId ? view.parcels.filter((p) => p.shipmentId === shipmentId) : view.parcels;
+		if (!parcels.length) throw new BadRequestException(accountsRefusal('return_parcel_unknown'));
+		const counts = new Set(parcels.filter((p) => p.windowOpen).map((p) => p.shipmentId));
+		const open = new Map<string, number>();
+		for (const parcel of view.parcels)
+			for (const piece of parcel.pieces) {
+				const here = counts.has(parcel.shipmentId) ? piece.quantity : 0;
+				open.set(piece.lineId, (open.get(piece.lineId) ?? 0) + here);
+			}
+		// Pieces already asked back leave the window (review A9): a return named to a parcel takes them off that parcel
+		// when it counts here; one named to none takes them off the open pieces first, the shop's safe side.
+		for (const entry of view.returns.filter((r) => r.status !== 'cancelled'))
+			if (!entry.shipmentId || counts.has(entry.shipmentId))
+				for (const line of entry.lines) {
+					const left = open.get(line.lineId);
+					if (left !== undefined) open.set(line.lineId, Math.max(0, left - line.quantity));
+				}
+		return open;
+	}
+
+	/** Pieces already asked back, per order line, across returns not cancelled. */
+	private piecesAsked(returns: readonly OrderReturn[]): Map<string, number> {
+		const asked = new Map<string, number>();
+		for (const entry of returns.filter((r) => r.status !== 'cancelled'))
+			for (const line of entry.lines) asked.set(line.lineId, (asked.get(line.lineId) ?? 0) + line.quantity);
+		return asked;
+	}
+
+	/** B2: a return is asked for; nothing changes in stock or the books yet. */
+	async start(orderId: string, write: ReturnStart, actorId: string | null, now = new Date()): Promise<OrderReturn> {
+		const view = await this.view(orderId, istDay(now));
+		if (!view.windowOpen) throw new BadRequestException(accountsRefusal('return_window_closed'));
+		const picked = write.lines.filter((l) => l.quantity > 0);
+		if (!picked.length) throw new BadRequestException(accountsRefusal('return_nothing_picked'));
+		const inWindow = this.piecesInWindow(view, write.shipmentId);
+		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
+		const invoiceOf = (lineId: string) => invoices.find((inv) => inv.lines.some((l) => l.lineId === lineId));
+		const invoice = invoiceOf(picked[0]!.lineId);
+		const lines = [];
+		for (const pick of picked) {
+			const row = view.returnable.find((r) => r.lineId === pick.lineId);
+			if (!row || invoiceOf(pick.lineId) !== invoice)
+				throw new BadRequestException(accountsRefusal('return_line_unknown'));
+			if (!row.returnable) throw new BadRequestException(accountsRefusal(`return_not_returnable:${row.sku}`));
+			if (pick.quantity > row.bought - row.returnedBefore)
+				throw new BadRequestException(accountsRefusal(`return_too_many:${row.sku}`));
+			const open = inWindow?.get(pick.lineId);
+			if (open !== undefined && pick.quantity > open)
+				throw new BadRequestException(accountsRefusal(`return_window_closed:${row.sku}`));
+			lines.push({
+				lineId: row.lineId,
+				sku: row.sku,
+				title: row.title,
+				quantity: pick.quantity,
+				unit: row.unit,
+				unitPriceINR: row.unitPriceINR,
+			});
+		}
+		const order = await this.order(orderId);
+		const at = now.toISOString();
+		// Owner, 7 Dec 2026: the wallet for this refund only when the buyer asked, recorded with how and their words, and
+		// only for an order with a customer account to hold it; checked before anything is saved.
+		const toWallet = write.refundTo === 'wallet';
+		if (toWallet && !rupeeShareToWallet(write.buyerAsked))
+			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+		if (toWallet && (!walletOwner(order.buyer) || !this.wallet))
+			throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+		const buyerAsked = toWallet && write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actorId, at) : null;
+		const entry = OrderReturn.parse({
+			id: `ret_${randomUUID()}`,
+			number: await this.numbers.childNumber('return', order.orderNumber, view.returns.length + 1),
+			orderId,
+			orderNumber: order.orderNumber,
+			invoiceId: invoice!.id,
+			invoiceNumber: invoice!.number,
+			status: 'asked',
+			timeline: [{ status: 'asked', at, by: actorId }],
+			lines,
+			reason: write.reason,
+			how: write.how,
+			refundTo: write.refundTo,
+			buyerAsked,
+			note: write.note,
+			shipmentId: write.shipmentId,
+			createdAt: at,
+			createdBy: actorId,
+			updatedAt: at,
+		});
+		await this.returns.insert(entry);
+		await this.log(actorId, 'returns.start', 'orderReturn', entry.id, { number: entry.number, orderId });
+		if (buyerAsked)
+			await this.log(actorId, 'orderReturn.buyer_asked', 'orderReturn', entry.id, {
+				how: buyerAsked.how,
+				words: buyerAsked.words,
+			});
+		return entry;
+	}
+
+	async getReturn(id: string): Promise<OrderReturn> {
+		const entry = await this.returns.get(id);
+		if (!entry) throw new NotFoundException('return_not_found');
+		return entry;
+	}
+
+	/** Pickup booked, then Received; a parcel the customer sends goes straight to Received. */
+	async step(id: string, write: ReturnStep, actorId: string | null, now = new Date()): Promise<OrderReturn> {
+		const entry = await this.getReturn(id);
+		const allowed = write.to === 'pickup_booked' ? ['asked'] : ['asked', 'pickup_booked'];
+		if (!allowed.includes(entry.status)) throw new ConflictException(accountsRefusal('return_step_refused'));
+		return this.saveReturn(entry, { status: write.to }, actorId, now);
+	}
+
+	/** B3: each piece back to stock, damaged and kept, or written off. */
+	async check(id: string, write: ReturnCheck, actorId: string | null, now = new Date()): Promise<OrderReturn> {
+		const entry = await this.getReturn(id);
+		if (entry.status !== 'received' && entry.status !== 'checked')
+			throw new ConflictException(accountsRefusal('return_not_received'));
+		const lines = entry.lines.map((line) => {
+			const checked = write.lines.find((l) => l.lineId === line.lineId);
+			return checked ? { ...line, outcome: checked.outcome, note: checked.note } : line;
+		});
+		if (lines.some((l) => !l.outcome)) throw new BadRequestException(accountsRefusal('return_check_incomplete'));
+		return this.saveReturn(entry, { status: 'checked', lines }, actorId, now);
+	}
+
+	private async saveReturn(
+		entry: OrderReturn,
+		change: Partial<OrderReturn>,
+		actorId: string | null,
+		now: Date,
+		context?: TransactionContext,
+	): Promise<OrderReturn> {
+		const at = now.toISOString();
+		const status = change.status ?? entry.status;
+		const next = OrderReturn.parse({
+			...entry,
+			...change,
+			timeline: status === entry.status ? entry.timeline : [...entry.timeline, { status, at, by: actorId }],
+			updatedAt: at,
+		});
+		await this.returns.save(next, entry.updatedAt, context);
+		if (status !== entry.status)
+			await this.log(
+				actorId,
+				'returns.step',
+				'orderReturn',
+				entry.id,
+				{ from: entry.status, to: status },
+				context,
+			);
+		return next;
+	}
+
+	/** Pieces and money already given back on an invoice by notes in force. */
+	private async credited(invoiceId: string, skip: string | null, context?: TransactionContext) {
+		const notes = (await this.notes.listForInvoice(invoiceId, context)).filter((n) => inForce(n) && n.id !== skip);
+		const pieces = new Map<string, number>();
+		for (const note of notes.filter((n) => n.kind !== 'price_adjustment'))
+			for (const line of note.lines.filter((l) => !l.delivery))
+				pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + line.quantity);
+		return { pieces, money: notes.reduce((sum, n) => sum + Math.round(n.totalINR * 100), 0) / 100 };
+	}
+
+	private async invoice(id: string): Promise<TaxInvoice> {
+		const invoice = await this.invoices.get(id);
+		if (!invoice) throw new NotFoundException('invoice_not_found');
+		return invoice;
+	}
+
+	/** A draft from its invoice (B4): goods or price lines, the ₹0 delivery share, totals and the s.34 deadline. */
+	private draft(
+		invoice: TaxInvoice,
+		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
+			Partial<Pick<CreditNote, 'buyerAsked'>>,
+		lines: CreditNoteLine[],
+		actorId: string | null,
+		now: Date,
+	): CreditNote {
+		const all = input.kind === 'price_adjustment' ? lines : [...lines, deliveryShareLine(invoice)];
+		return CreditNote.parse({
+			id: `cn_${randomUUID()}`,
+			status: 'draft',
+			...input,
+			date: istDay(now),
+			invoiceId: invoice.id,
+			invoiceNumber: invoice.number,
+			invoiceDate: invoice.date,
+			gstRegistrationId: invoice.gstRegistrationId,
+			gstin: invoice.gstin,
+			locationId: invoice.locationId,
+			orderId: invoice.orderId,
+			orderNumber: invoice.orderNumber,
+			buyer: invoice.buyer,
+			placeOfSupply: invoice.placeOfSupply,
+			interState: invoice.interState,
+			lines: all,
+			...noteTotals(all),
+			deadline: creditNoteDeadline(invoice.date),
+			ratesPendingCa: invoice.ratesPendingCa,
+			createdAt: now.toISOString(),
+			createdBy: actorId,
+		});
+	}
+
+	private refuseIfProblems(
+		note: CreditNote,
+		invoice: TaxInvoice,
+		credited: { pieces: Map<string, number>; money: number },
+		today: string,
+	) {
+		const [problem] = creditNoteProblems({
+			lines: note.lines,
+			invoice,
+			creditedINR: credited.money,
+			creditedPieces: credited.pieces,
+			kind: note.kind,
+			deadline: note.deadline,
+			today,
+		});
+		if (problem) throw new BadRequestException(accountsRefusal(`credit_note_problem:${problem}`));
+	}
+
+	/** Make the credit note (B3 → B4): a draft from the checked return, at the pieces' own cost. */
+	async fromReturn(returnId: string, actorId: string | null, now = new Date()): Promise<CreditNote> {
+		const entry = await this.getReturn(returnId);
+		if (entry.status !== 'checked') throw new ConflictException(accountsRefusal('return_not_checked'));
+		if (entry.creditNoteId) return this.creditNote(entry.creditNoteId);
+		const [invoice, order] = await Promise.all([this.invoice(entry.invoiceId), this.order(entry.orderId)]);
+		const credited = await this.credited(invoice.id, null);
+		const cost = (lineId: string) => order.lines.find((l) => l.lineId === lineId)?.unitCostINR ?? null;
+		const lines = creditLinesFor(
+			invoice.lines,
+			entry.lines.map((l) => ({
+				lineId: l.lineId,
+				quantity: l.quantity,
+				outcome: l.outcome,
+				unitCostINR: cost(l.lineId),
+				note: l.note,
+			})),
+			credited.pieces,
+		);
+		const note = this.draft(
+			invoice,
+			{
+				kind: 'goods_returned',
+				reason: REASON_WORDS[entry.reason],
+				refundTo: entry.refundTo,
+				// Owner, 7 Dec 2026: the buyer's request for the wallet goes with the note, for Refund now to start from.
+				buyerAsked: entry.buyerAsked,
+				returnId: entry.id,
+				shipmentId: null,
+			},
+			lines,
+			actorId,
+			now,
+		);
+		this.refuseIfProblems(note, invoice, credited, istDay(now));
+		await this.notes.insert(note);
+		await this.saveReturn(entry, { creditNoteId: note.id }, actorId, now);
+		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { from: entry.number });
+		return note;
+	}
+
+	/** B10: a price agreed lower after the sale; no goods move. */
+	async priceAdjustment(
+		orderId: string,
+		write: PriceAdjustmentWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
+		const invoice = invoices.find((inv) =>
+			inv.lines.some((l) => write.lines.some((w) => w.lineId === l.lineId && w.lowerByINR > 0)),
+		);
+		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
+		const lines = priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
+		const note = this.draft(
+			invoice,
+			{
+				kind: 'price_adjustment',
+				reason: write.reason,
+				refundTo: write.refundTo,
+				returnId: null,
+				shipmentId: null,
+			},
+			lines,
+			actorId,
+			now,
+		);
+		this.refuseIfProblems(note, invoice, await this.credited(invoice.id, null), istDay(now));
+		await this.notes.insert(note);
+		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'price_adjustment' });
+		return note;
+	}
+
+	/** B11: a parcel the courier brought back: its invoice's pieces, back to stock. */
+	async undelivered(
+		orderId: string,
+		shipmentId: string,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		return this.parcelNote(
+			orderId,
+			shipmentId,
+			{ kind: 'undelivered', reason: 'Parcel came back undelivered', outcome: 'restock' },
+			actorId,
+			now,
+		);
+	}
+
+	/**
+	 * CA D14 / D14.2 (recommended, built): a parcel the courier lost or damaged. The buyer gets every piece's money back
+	 * on a credit note; lost pieces are written off (their input tax reversed on Issue), damaged ones held as damaged or
+	 * written off as checked. What the courier pays us is recorded later on the note (`courierClaim`).
+	 */
+	async lostInTransit(
+		orderId: string,
+		shipmentId: string,
+		write: LostParcelWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const reason = write.cause === 'lost' ? 'Parcel lost by the courier' : 'Parcel damaged by the courier';
+		return this.parcelNote(
+			orderId,
+			shipmentId,
+			{
+				kind: 'lost_in_transit',
+				reason: write.note ? `${reason} · ${write.note}` : reason,
+				outcome: write.outcome,
+			},
+			actorId,
+			now,
+		);
+	}
+
+	/**
+	 * One parcel's pieces, not yet credited, on a draft credit note (B11, D14): exactly the pieces that travelled in it,
+	 * found on the invoice that holds each line (a line is invoiced once, with its first parcel), so a later parcel with
+	 * no invoice of its own is credited on the first one's (review A3, 30 Nov). Pieces on two invoices make one note
+	 * each; the first is returned, the others are on the order's documents.
+	 */
+	private async parcelNote(
+		orderId: string,
+		shipmentId: string,
+		input: { kind: 'undelivered' | 'lost_in_transit'; reason: string; outcome: ReturnOutcome },
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
+		const [order, shipments, issued] = await Promise.all([
+			this.order(orderId),
+			this.shipments.listByOrder(orderId),
+			this.invoices.listForOrder(orderId).then((rows) => rows.filter((i) => i.status === 'issued')),
+		]);
+		const shipment = shipments.find((row) => row.id === shipmentId);
+		if (!shipment) throw new NotFoundException('invoice_not_found');
+		const byInvoice = new Map<string, { invoice: TaxInvoice; pieces: Map<string, number> }>();
+		for (const piece of piecesOf(order.lines, shipment)) {
+			const invoice = issued.find((i) => i.lines.some((l) => l.lineId === piece.lineId));
+			if (!invoice) continue;
+			const group = byInvoice.get(invoice.id) ?? { invoice, pieces: new Map<string, number>() };
+			group.pieces.set(piece.lineId, (group.pieces.get(piece.lineId) ?? 0) + piece.quantity);
+			byInvoice.set(invoice.id, group);
+		}
+		if (!byInvoice.size) throw new NotFoundException('invoice_not_found');
+		const notes: CreditNote[] = [];
+		for (const { invoice, pieces } of byInvoice.values()) {
+			const existing = (await this.notes.listForInvoice(invoice.id)).find(
+				(n) => n.shipmentId === shipmentId && n.status !== 'cancelled',
+			);
+			if (existing) {
+				if (existing.kind !== input.kind)
+					throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
+				notes.push(existing);
+				continue;
+			}
+			const credited = await this.credited(invoice.id, null);
+			const lines = creditLinesFor(
+				invoice.lines,
+				invoice.lines.map((l) => ({
+					lineId: l.lineId,
+					quantity: Math.min(pieces.get(l.lineId) ?? 0, l.quantity - (credited.pieces.get(l.lineId) ?? 0)),
+					outcome: input.outcome,
+					unitCostINR: order.lines.find((o) => o.lineId === l.lineId)?.unitCostINR ?? null,
+				})),
+				credited.pieces,
+			);
+			const note = this.draft(
+				invoice,
+				{ kind: input.kind, reason: input.reason, refundTo: 'original_payment', returnId: null, shipmentId },
+				lines,
+				actorId,
+				now,
+			);
+			this.refuseIfProblems(note, invoice, credited, istDay(now));
+			await this.notes.insert(note);
+			await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
+			notes.push(note);
+		}
+		return notes[0] as CreditNote;
+	}
+
+	/**
+	 * D14.2 (a): the courier's compensation for a lost or damaged parcel, once it lands: Other income (outside GST)
+	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched.
+	 */
+	async courierClaim(
+		id: string,
+		write: CourierClaimWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const note = await this.creditNote(id);
+		if (note.kind !== 'lost_in_transit' || note.status !== 'issued')
+			throw new ConflictException(accountsRefusal('credit_note_courier_claim_not_open'));
+		if (note.courierClaim) throw new ConflictException(accountsRefusal('credit_note_courier_claim_recorded'));
+		const chart = await this.ledger.chart();
+		const into = chart.ledgers.find((l) => l.id === write.ledgerId);
+		// Cash, a bank, or the COD ledger when the courier nets it into a COD remittance (accounts chat, 29 Nov).
+		const cod = !!into && rolesOf(into).includes('cod_receivable');
+		if (!into || (ledgerClass(into, chart.groups) === 'other' && !cod))
+			throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
+		const amount = Math.round(write.amountINR * 100);
+		return this.tx.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					date: write.receivedOn,
+					narration: `Courier compensation for credit note ${note.number} · ${write.reference}`,
+					lines: [
+						{ ledger: { id: write.ledgerId }, locationId: note.locationId, debitPaise: amount },
+						{ ledger: { role: 'other_income' }, locationId: note.locationId, creditPaise: amount },
+					],
+					source: { type: 'courierClaim', id: note.id, number: note.number },
+					idempotencyKey: `courierClaim:${note.id}`,
+				},
+				context,
+				actorId,
+			);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					courierClaim: { ...write, voucherId: voucher.id, at: now.toISOString(), by: actorId },
+				}),
+				note.version,
+				context,
+			);
+			await this.log(
+				actorId,
+				'creditNote.courierClaim',
+				'creditNote',
+				id,
+				{ amountINR: write.amountINR, reference: write.reference },
+				context,
+			);
+			return next;
+		});
+	}
+
+	async creditNote(id: string): Promise<CreditNote> {
+		const note = await this.notes.get(id);
+		if (!note) throw new NotFoundException('credit_note_not_found');
+		return note;
+	}
+
+	async debitNoteById(id: string): Promise<DebitNote> {
+		const note = await this.debits.get(id);
+		if (!note) throw new NotFoundException('debit_note_not_found');
+		return note;
+	}
+
+	listCreditNotes(query: Parameters<CreditNoteRepository['list']>[0]) {
+		return this.notes.list(query);
+	}
+
+	/** B4 Save draft: fewer pieces on a goods line (0 takes it off), or a new reason. */
+	async saveDraft(id: string, write: CreditNoteDraftWrite, actorId: string | null): Promise<CreditNote> {
+		const note = await this.creditNote(id);
+		if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
+		const invoice = await this.invoice(note.invoiceId);
+		const credited = await this.credited(invoice.id, note.id);
+		let lines = note.lines;
+		if (note.kind !== 'price_adjustment' && write.lines.length) {
+			const goods = note.lines
+				.filter((l) => !l.delivery)
+				.map((l) => ({
+					...l,
+					quantity: Math.min(
+						l.quantity,
+						write.lines.find((w) => w.lineId === l.lineId)?.quantity ?? l.quantity,
+					),
+				}));
+			lines = [
+				...creditLinesFor(
+					invoice.lines,
+					goods.map((l) => ({
+						lineId: l.lineId,
+						quantity: l.quantity,
+						outcome: l.outcome,
+						unitCostINR: l.unitCostINR,
+						note: l.note,
+					})),
+					credited.pieces,
+				),
+				deliveryShareLine(invoice),
+			];
+		}
+		const next = CreditNote.parse({ ...note, lines, ...noteTotals(lines), reason: write.reason ?? note.reason });
+		this.refuseIfProblems(next, invoice, credited, next.date);
+		const saved = await this.notes.save(next, write.version).catch((error: Error) => {
+			throw new ConflictException(accountsRefusal(error.message));
+		});
+		const diffs = [
+			...note.lines
+				.filter((l) => !l.delivery)
+				.flatMap((l) => {
+					const after = lines.find((x) => x.lineId === l.lineId && !x.delivery)?.quantity ?? 0;
+					return after === l.quantity ? [] : [{ field: `quantity:${l.title}`, before: l.quantity, after }];
+				}),
+			...(next.reason === note.reason ? [] : [{ field: 'reason', before: note.reason, after: next.reason }]),
+		];
+		await this.log(actorId, 'creditNote.save', 'creditNote', id, { lines: lines.length }, undefined, diffs);
+		return saved;
+	}
+
+	async deleteDraft(id: string, actorId: string | null): Promise<void> {
+		const note = await this.creditNote(id);
+		await this.notes.deleteDraft(id).catch((error: Error) => {
+			throw new ConflictException(accountsRefusal(error.message));
+		});
+		if (note.returnId) {
+			const entry = await this.getReturn(note.returnId);
+			await this.saveReturn(entry, { creditNoteId: null }, actorId, new Date());
+		}
+		await this.log(actorId, 'creditNote.delete', 'creditNote', id, {});
+	}
+
+	/** The variant a line holds stock on (its option, or the product's base variant). */
+	private async variantIdOf(line: OrderLine): Promise<string> {
+		if (line.variationId) return line.variationId;
+		const rows = await this.variants.listForProduct(line.productId, 'admin');
+		const base = rows.find((row) => row.isBaseVariant) ?? rows[0];
+		if (!base) throw new ConflictException(accountsRefusal(`variant_missing:${line.sku}`));
+		return base.id;
+	}
+
+	/** Puts a returned line's pieces back at the invoice's location: a cost layer at their own cost, held when damaged. */
+	private async putBack(
+		note: CreditNote,
+		number: string,
+		line: CreditNoteLine,
+		order: Order,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<CreditNoteLine> {
+		const orderLine = order.lines.find((l) => l.lineId === line.lineId);
+		if (!orderLine) throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`));
+		const variantId = await this.variantIdOf(orderLine);
+		const damaged = line.outcome === 'damaged';
+		await this.stock.move(
+			{
+				variantId,
+				productId: orderLine.productId,
+				quantityDelta: line.quantity,
+				heldDelta: damaged ? line.quantity : 0,
+				source: 'return_restocked',
+				reasonCode: line.outcome,
+				note: `Credit note ${number}`,
+				referenceType: 'creditNote',
+				referenceId: note.id,
+				referenceNumber: number,
+				actorUserId: actorId,
+				approverUserId: null,
+				at,
+				locationId: note.locationId,
+			},
+			context,
+		);
+		const layer = await this.layers.createLayer(
+			InventoryCostLayer.parse({
+				id: `lay_${randomUUID()}`,
+				variantId,
+				sourceType: 'return_restock',
+				sourceNumber: number,
+				unitCostINR: line.unitCostINR ?? 0,
+				quantityReceived: line.quantity,
+				quantityRemaining: line.quantity,
+				receivedAt: at,
+				createdAt: at,
+				locationId: note.locationId,
+			}),
+			context,
+		);
+		let holdId: string | null = null;
+		if (damaged) {
+			holdId = `hold_${randomUUID()}`;
+			await this.holds.save(
+				{
+					id: holdId,
+					variantId,
+					productId: orderLine.productId,
+					quantity: line.quantity,
+					reason: 'damaged',
+					note: `Returned damaged · ${number}`,
+					since: at,
+					byId: actorId,
+					status: 'open',
+					closedAt: null,
+					closedBy: null,
+					entryId: null,
+					// Held where the return came back (brief "Locations, refunds and money from abroad" §2).
+					locationId: note.locationId,
+				},
+				context,
+			);
+		}
+		return { ...line, layerId: layer.id, holdId };
+	}
+
+	/** Takes back out what a note put back (Cancel, or a debit note): the pieces, their layer and any hold. */
+	private async takeOut(
+		note: CreditNote,
+		number: string,
+		why: string,
+		order: Order,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		for (const line of note.lines.filter(backInStock)) {
+			const orderLine = order.lines.find((l) => l.lineId === line.lineId);
+			if (!orderLine) throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`));
+			const damaged = line.outcome === 'damaged';
+			await this.stock.move(
+				{
+					variantId: await this.variantIdOf(orderLine),
+					productId: orderLine.productId,
+					quantityDelta: -line.quantity,
+					heldDelta: damaged ? -line.quantity : 0,
+					source: 'return_restocked',
+					reasonCode: 'undone',
+					note: why,
+					referenceType: 'creditNote',
+					referenceId: note.id,
+					referenceNumber: number,
+					actorUserId: actorId,
+					approverUserId: null,
+					at,
+					locationId: note.locationId,
+				},
+				context,
+			);
+			if (line.layerId) await this.stock.consumeLayer(line.layerId, line.quantity, context);
+			const hold = line.holdId ? await this.holds.findById(line.holdId, context) : null;
+			if (hold) await this.holds.save({ ...hold, status: 'released', closedAt: at, closedBy: actorId }, context);
+		}
+	}
+
+	private posting(rows: { role: string; debitPaise?: number; creditPaise?: number }[], locationId: string) {
+		return rows.map((row) => ({ ledger: { role: row.role }, locationId, ...row }));
+	}
+
+	/** B4 Issue: the number, stock, the posting and the return's step in one transaction. */
+	async issue(id: string, version: number, actorId: string | null, now = new Date()): Promise<CreditNote> {
+		const at = now.toISOString();
+		const date = istDay(now);
+		const issued = await this.tx.withTransaction(async (context) => {
+			const note = await this.notes.get(id, context);
+			if (!note) throw new NotFoundException('credit_note_not_found');
+			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
+			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
+			const invoice = await this.invoice(note.invoiceId);
+			this.refuseIfProblems(note, invoice, await this.credited(invoice.id, note.id, context), date);
+			const number = await this.numbers.issue('creditNote', context, now, note.gstRegistrationId);
+			const order = await this.order(note.orderId);
+			const lines: CreditNoteLine[] = [];
+			for (const line of note.lines)
+				lines.push(
+					backInStock(line) ? await this.putBack(note, number, line, order, actorId, at, context) : line,
+				);
+			const totals = noteTotals(lines);
+			const voucher = await this.ledger.post(
+				{
+					date,
+					narration: `Credit note ${number} · invoice ${note.invoiceNumber}`,
+					lines: this.posting(
+						creditNotePosting({ totals, restockCostINR: restockCost(lines) }),
+						note.locationId,
+					),
+					source: { type: 'creditNote', id: note.id, number },
+					idempotencyKey: `creditNote:${note.id}`,
+				},
+				context,
+				actorId,
+			);
+			const refundStatus = note.refundTo === 'customer_account' ? 'kept' : 'due';
+			const source = { type: 'creditNoteInputTax', id: note.id, number };
+			await this.inputTax(lines, note.locationId, date, source, false, actorId, context);
+			await this.account(order, { id: note.id, number }, 'creditNote', -totals.totalINR, actorId, at, context);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					number,
+					date,
+					status: 'issued',
+					lines,
+					voucherId: voucher.id,
+					refund: { status: refundStatus },
+					issuedAt: at,
+					issuedBy: actorId,
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry) await this.saveReturn(entry, { status: 'credit_note' }, actorId, now, context);
+			}
+			await this.log(
+				actorId,
+				'creditNote.issue',
+				'creditNote',
+				id,
+				{ number, totalINR: next.totalINR },
+				context,
+				[{ field: 'number', after: number }],
+			);
+			await this.log(
+				null,
+				'creditNote.posted',
+				'creditNote',
+				id,
+				{
+					stock: lines.filter(backInStock).map((l) => ({ sku: l.sku, quantity: l.quantity })),
+					outputTaxINR: round2(totals.cgstINR + totals.sgstINR + totals.igstINR),
+					inputTaxINR: writeOffInputTax(lines),
+					refund: refundStatus,
+					totalINR: totals.totalINR,
+				},
+				context,
+			);
+			return next;
+		});
+		return issued;
+	}
+
+	/** B8's checks for this person. */
+	async cancelChecks(id: string, principal: AuthenticatedPrincipal | undefined): Promise<CreditNoteCancelChecks> {
+		const note = await this.creditNote(id);
+		const month = note.date.slice(0, 7);
+		const [locks, filings, superAdmin] = await Promise.all([
+			this.periods.list(),
+			this.filings.list(),
+			this.ledger.isSuperAdmin(principal),
+		]);
+		const checks = {
+			monthFiled: filings.some(
+				(f) =>
+					f.gstRegistrationId === note.gstRegistrationId &&
+					filingMonths(f).includes(month) &&
+					GST_RETURN_LOCKS[f.returnType].includes('sales'),
+			),
+			booksClosed: periodStateOf(locks, month, 'sales') !== 'open',
+			refundPaid: note.refund?.status === 'paid',
+			superAdmin,
+		};
+		return { ...checks, allowed: creditNoteCancelAllowed(checks), month };
+	}
+
+	/** B8: a super admin cancels an issued note while its month is open; everything it did is undone. */
+	async cancel(id: string, write: CreditNoteCancel, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const checks = await this.cancelChecks(id, principal);
+		const failed = (['superAdmin', 'monthFiled', 'booksClosed', 'refundPaid'] as const).filter((key) =>
+			key === 'superAdmin' ? !checks.superAdmin : checks[key],
+		);
+		if (failed.length)
+			await this.log(principal?.userId ?? null, 'creditNote.cancel_refused', 'creditNote', id, {
+				why: failed,
+			});
+		if (!checks.superAdmin || !principal)
+			throw new ForbiddenException(accountsRefusal('credit_note_cancel_super_admin'));
+		if (!checks.allowed) throw new ConflictException(accountsRefusal('credit_note_cancel_refused'));
+		const actorId = principal.userId;
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const note = await this.notes.get(id, context);
+			if (!note || note.status !== 'issued' || note.debitNoteId)
+				throw new ConflictException(accountsRefusal('credit_note_not_cancellable'));
+			const order = await this.order(note.orderId);
+			await this.takeOut(
+				note,
+				`${note.number} cancelled`,
+				`Credit note ${note.number} cancelled: ${write.reason}`,
+				order,
+				actorId,
+				at,
+				context,
+			);
+			await this.ledger.post(
+				{
+					date: note.date,
+					narration: `Credit note ${note.number} cancelled: ${write.reason}`,
+					lines: this.posting(
+						debitNotePosting({ totals: note, restockCostINR: restockCost(note.lines) }),
+						note.locationId,
+					),
+					source: { type: 'creditNoteCancel', id: note.id, number: note.number },
+					idempotencyKey: `creditNoteCancel:${note.id}`,
+				},
+				context,
+				actorId,
+			);
+			const source = { type: 'creditNoteInputTaxCancel', id: note.id, number: note.number };
+			await this.inputTax(note.lines, note.locationId, note.date, source, true, actorId, context);
+			await this.account(order, note, 'reversal', note.totalINR, actorId, at, context);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					status: 'cancelled',
+					cancellation: { at, by: actorId, reason: write.reason },
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry)
+					await this.saveReturn(entry, { status: 'checked', creditNoteId: null }, actorId, now, context);
+			}
+			await this.log(actorId, 'creditNote.cancel', 'creditNote', id, { reason: write.reason }, context);
+			return next;
+		});
+	}
+
+	/** B5, B9: a debit note undoes an issued note in the current month: the opposite posting, pieces out again. */
+	async debitNote(id: string, write: DebitNoteWrite, actorId: string | null, now = new Date()): Promise<DebitNote> {
+		const at = now.toISOString();
+		const date = istDay(now);
+		return this.tx.withTransaction(async (context) => {
+			const note = await this.notes.get(id, context);
+			if (!note || note.status !== 'issued' || note.debitNoteId || !note.number)
+				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
+			const number = await this.numbers.issue('debitNote', context, now, note.gstRegistrationId);
+			const order = await this.order(note.orderId);
+			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, context);
+			const debitId = `dn_${randomUUID()}`;
+			const voucher = await this.ledger.post(
+				{
+					date,
+					narration: `Debit note ${number} · undoes ${note.number}`,
+					lines: this.posting(
+						debitNotePosting({ totals: note, restockCostINR: restockCost(note.lines) }),
+						note.locationId,
+					),
+					source: { type: 'debitNote', id: debitId, number },
+					idempotencyKey: `debitNote:${debitId}`,
+				},
+				context,
+				actorId,
+			);
+			const debit = DebitNote.parse({
+				id: debitId,
+				number,
+				date,
+				gstRegistrationId: note.gstRegistrationId,
+				gstin: note.gstin,
+				locationId: note.locationId,
+				orderId: note.orderId,
+				orderNumber: note.orderNumber,
+				invoiceId: note.invoiceId,
+				invoiceNumber: note.invoiceNumber,
+				creditNoteId: note.id,
+				creditNoteNumber: note.number,
+				buyer: note.buyer,
+				placeOfSupply: note.placeOfSupply,
+				interState: note.interState,
+				reason: write.reason,
+				lines: note.lines,
+				taxableINR: note.taxableINR,
+				cgstINR: note.cgstINR,
+				sgstINR: note.sgstINR,
+				igstINR: note.igstINR,
+				roundOffINR: note.roundOffINR,
+				totalINR: note.totalINR,
+				voucherId: voucher.id,
+				createdAt: at,
+				createdBy: actorId,
+			});
+			const source = { type: 'debitNoteInputTax', id: debitId, number };
+			await this.inputTax(note.lines, note.locationId, date, source, true, actorId, context);
+			await this.account(order, note, 'debitNote', note.totalINR, actorId, at, context);
+			await this.debits.insert(debit, context);
+			await this.notes.save(CreditNote.parse({ ...note, debitNoteId: debit.id }), note.version, context);
+			await this.log(
+				actorId,
+				'debitNote.issue',
+				'creditNote',
+				note.id,
+				{ number, debitNoteId: debit.id, reason: write.reason },
+				context,
+			);
+			return debit;
+		});
+	}
+
+	/**
+	 * Owner, 29 Nov: money that came through PayPal (or from the wallet) goes back to the wallet. Wallet brief Q5 A: an
+	 * order paid partly that way and partly another gets each share back where it came from, in proportion: the
+	 * wallet's share to the nearest paisa, all of it when nothing else paid.
+	 */
+	private async walletShare(note: CreditNote): Promise<{
+		walletPays: OrderPayment[];
+		otherPays: OrderPayment[];
+		giftPays: OrderPayment[];
+		walletPaise: number;
+		giftPaise: number;
+		restPaise: number;
+		keptPaise: number;
+	}> {
+		const live = (await this.payments.listByOrder(note.orderId)).filter(
+			(p) => p.amountINR > 0 && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
+		);
+		// W24 (accounts chat): a share an earlier set-off paid was never money in, so it is never paid out: it stays on
+		// the business account.
+		const setOffPays = live.filter((p) => p.method === 'setOff');
+		const paidOut = live.filter((p) => p.method !== 'setOff');
+		// Gift cards (7 Dec 2026): a gift card payment's share comes back to the gift card balance, never elsewhere.
+		const giftPays = paidOut.filter((p) => refundsToGiftCard(p));
+		const walletPays = paidOut.filter((p) => !refundsToGiftCard(p) && refundsToWallet(p));
+		const otherPays = paidOut.filter((p) => !refundsToGiftCard(p) && !refundsToWallet(p));
+		const sum = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
+		// W24: a part already set off against the business account's unpaid invoices is not paid out again.
+		const afterSetOff = Math.round((note.totalINR - (note.refund?.setOffINR ?? 0)) * 100);
+		const keptPaise = setOffPays.length ? Math.round((afterSetOff * sum(setOffPays)) / sum(live)) : 0;
+		const totalPaise = afterSetOff - keptPaise;
+		const all = sum(walletPays) + sum(otherPays) + sum(giftPays);
+		const walletPaise = walletPays.length ? Math.round((totalPaise * sum(walletPays)) / all) : 0;
+		const giftPaise = giftPays.length ? Math.round((totalPaise * sum(giftPays)) / all) : 0;
+		return {
+			walletPays,
+			otherPays,
+			giftPays,
+			walletPaise,
+			giftPaise,
+			restPaise: totalPaise - walletPaise - giftPaise,
+			keptPaise,
+		};
+	}
+
+	/**
+	 * Owner, 30 Nov (CA A2.10): the PayPal share of a wallet refund gets the order's mark-up back when the return wasn't
+	 * the customer's choice (`markupBackOnCreditNote`); the wallet's own share never carried one.
+	 */
+	private async markupBack(
+		note: CreditNote,
+		order: Order,
+		walletPays: OrderPayment[],
+		walletPaise: number,
+	): Promise<{ paise: number; percent: number; why: NonNullable<CreditNoteRefundSplit['markupWhy']> }> {
+		const sum = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
+		const paypalPaise = sum(walletPays.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
+		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
+		// W10: the return's reason, or the note's own kind (a parcel lost, a price agreed lower, refused at the door).
+		const why = entry?.reason ?? note.kind;
+		const percent = paypalPaise ? (order.currencyRecord?.markupPercent ?? 0) : 0;
+		if (!percent || !markupBackOnCreditNote(note.kind, entry?.reason ?? null)) return { paise: 0, percent, why };
+		return { paise: markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent), percent, why };
+	}
+
+	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
+	async refundSplit(id: string, now = new Date()): Promise<CreditNoteRefundSplit> {
+		const note = await this.creditNote(id);
+		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise } = await this.walletShare(note);
+		const sumOf = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0) / 100;
+		const order = await this.order(note.orderId);
+		const markup = walletPaise > 0 ? await this.markupBack(note, order, walletPays, walletPaise) : null;
+		return {
+			walletINR: walletPaise / 100,
+			restINR: restPaise / 100,
+			markupINR: (markup?.paise ?? 0) / 100,
+			markupPercent: markup?.percent ?? 0,
+			markupWhy: markup?.why ?? null,
+			// Owner, 7 Dec 2026: "Back to the … it was paid from (…)" names the payments the rest goes back to.
+			paidFrom: otherPays.map((p) => ({
+				method: p.method,
+				gateway: p.gateway?.id ?? null,
+				reference: p.gateway?.reference ?? p.reference ?? p.receiptNumber,
+			})),
+			walletAskable: !!walletOwner(order.buyer) && !!this.wallet,
+			// Gift cards (7 Dec 2026): the gift card share, back as new lots, each with its date and why.
+			giftCardINR: giftPaise / 100,
+			giftCardLots: this.giftCardShares(giftPays, giftPaise).flatMap(
+				([payment, share]) => this.giftCards?.refundPreview(payment, share / 100, istDay(now)) ?? [],
+			),
+			paidINR: { giftCard: sumOf(giftPays), wallet: sumOf(walletPays), rest: sumOf(otherPays) },
+		};
+	}
+
+	/** A gift card share spread over the order's gift card payments (usually one), to the paisa. */
+	private giftCardShares(pays: readonly OrderPayment[], giftPaise: number): [OrderPayment, number][] {
+		const total = pays.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		let left = giftPaise;
+		return pays.map((payment, index) => {
+			const share =
+				index === pays.length - 1
+					? left
+					: Math.round((giftPaise * Math.round(payment.amountINR * 100)) / total);
+			left -= share;
+			return [payment, share];
+		});
+	}
+
+	/**
+	 * The gift card share of a credit note's refund (7 Dec 2026): its own voucher (Sundry debtors to Gift cards
+	 * outstanding), and the money back on the cards it came from as new lots, in the refund's transaction.
+	 */
+	private async giftCardShare(
+		note: CreditNote,
+		pays: readonly OrderPayment[],
+		giftPaise: number,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<NonNullable<CreditNoteRefund['giftCard']>> {
+		const giftCards = this.giftCards as Pick<GiftCardsService, 'refundToCards'>;
+		const ledgerId = await this.ledger.ensureRoleLedger(
+			'gift_cards_outstanding',
+			GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+			'current_liabilities',
+			actorId,
+		);
+		const reference = `GCN-${note.number}`;
+		const voucher = await this.ledger.post(
+			{
+				date: istDay(now),
+				narration: `Refund for credit note ${note.number} · to the gift card balance`,
+				lines: [
+					{ ledger: { role: 'debtors_control' }, locationId: note.locationId, debitPaise: giftPaise },
+					{ ledger: { id: ledgerId }, locationId: note.locationId, creditPaise: giftPaise },
+				],
+				source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+				idempotencyKey: `creditNoteRefund:${note.id}:giftCard`,
+			},
+			context,
+			actorId,
+		);
+		const lots: NonNullable<CreditNoteRefund['giftCard']>['lots'] = [];
+		for (const [payment, share] of this.giftCardShares(pays, giftPaise)) {
+			const back = await giftCards.refundToCards(
+				payment,
+				share / 100,
+				{
+					orderId: note.orderId,
+					orderNumber: note.orderNumber,
+					document: { type: 'creditNote', id: note.id, number: note.number },
+					by: actorId,
+				},
+				context,
+				now,
+			);
+			await this.payments.save(back.payment, context);
+			lots.push(...back.lots);
+		}
+		return { amountINR: giftPaise / 100, voucherId: voucher.id, reference, lots };
+	}
+
+	/**
+	 * Wallet brief W24 (approved 30 Nov): Refund now set off against the business account's unpaid tax invoices, oldest
+	 * first, read again at save. Nothing is posted for the part set off (the issued note already credited Sundry
+	 * debtors; each share only settles an order, as a `setOff` payment). All of it set off: the refund is kept. More than
+	 * they owe: the rest goes back the way `rest` says, refused as `set_off_rest_needed` without one.
+	 */
+	private async refundBySetOff(
+		note: CreditNote,
+		write: Extract<CreditNoteRefundWrite, { how: 'set_off' }>,
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
+		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
+		const setOff = this.setOff;
+		const view = await setOff.view(note.orderId);
+		if (view.owedINR < note.totalINR && !write.rest)
+			throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
+		const at = now.toISOString();
+		const saved = await this.tx.withTransaction(async (context) => {
+			// Only an issued note is refunded, and an issued note always has its number.
+			const setOffINR = await setOff.apply(
+				note.orderId,
+				note.totalINR,
+				note.number as string,
+				{ id: actorId, name: null },
+				context,
+				now,
+			);
+			const all = setOffINR >= note.totalINR;
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: all
+						? {
+								...note.refund,
+								status: 'kept',
+								method: 'set_off',
+								paidAt: at,
+								paidBy: actorId,
+								reference: note.number,
+								setOffINR,
+							}
+						: { ...note.refund, setOffINR },
+				}),
+				note.version,
+				context,
+			);
+			await this.log(actorId, 'creditNote.setOff', 'creditNote', note.id, { setOffINR }, context);
+			return next;
+		});
+		return saved.refund?.status === 'kept'
+			? saved
+			: this.refund(note.id, write.rest as Exclude<CreditNoteRefundWrite, { how: 'set_off' }>, actorId, now);
+	}
+
+	/**
+	 * B5 Refund now: back through the order's gateway payment (our own reference, so a retry never refunds twice), or
+	 * recorded as paid by hand from a cash or bank ledger. Posts the customer's credit against where the money went.
+	 */
+	async refund(
+		id: string,
+		write: CreditNoteRefundWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const note = await this.creditNote(id);
+		if (note.status !== 'issued' || note.debitNoteId || note.refund?.status !== 'due')
+			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
+		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
+		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =
+			await this.walletShare(note);
+		// The gift card share goes back by itself (below); the rest of this is the wallet's and the other ways'.
+		const totalPaise = walletPaise + restPaise;
+		if (totalPaise === 0 && giftPaise > 0)
+			return this.refundToGiftCardsOnly(note, giftPays, giftPaise, actorId, now);
+		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
+		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
+		if (keptPaise > 0 && totalPaise === 0)
+			return this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						...note.refund,
+						status: 'kept',
+						method: 'set_off',
+						paidAt: now.toISOString(),
+						paidBy: actorId,
+						setOffINR,
+					},
+				}),
+				note.version,
+			);
+		if (restPaise === 0 && walletPaise > 0 && write.how !== 'wallet')
+			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
+		// Owner, 7 Dec 2026: the rupee share goes to the wallet only when the buyer asked, recorded with their words; then
+		// all of the note goes there (the PayPal share always does).
+		const atRequest = write.how === 'wallet' && restPaise > 0;
+		if (atRequest && !rupeeShareToWallet(write.buyerAsked))
+			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+		const buyerAsked =
+			atRequest && write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actorId, now.toISOString()) : null;
+		let customerId: string | null = null;
+		let walletLedger: string | null = null;
+		let markupPaise = 0;
+		let markupLedger: string | null = null;
+		const walletReference = gatewayRefundReference('WCN', note.id);
+		if (walletPaise > 0 || atRequest) {
+			const order = await this.order(note.orderId);
+			customerId = walletOwner(order.buyer);
+			if (!customerId || !this.wallet)
+				throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+			// Books set up before the wallet existed get its ledger at first use (no migration).
+			walletLedger = await this.ledger.ensureRoleLedger(
+				'customer_wallet',
+				CUSTOMER_WALLET_LEDGER_NAME,
+				'current_liabilities',
+				actorId,
+			);
+			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletPays, walletPaise)).paise : 0;
+			// CA A2.10 (a): the mark-up given back is our cost, an indirect expense (CH-COMMON v11), made at first use.
+			if (markupPaise > 0)
+				markupLedger = await this.ledger.ensureRoleLedger(
+					'paypal_markup_refunded',
+					PAYPAL_MARKUP_LEDGER_NAME,
+					'indirect_expenses',
+					actorId,
+				);
+		}
+		/** The wallet's lines: the customer's credit out, the mark-up as our cost, the wallet in with both. */
+		const walletLines = (debitPaise: number, locationId: string) => [
+			{ ledger: { role: 'debtors_control' }, locationId, debitPaise },
+			...(markupLedger ? [{ ledger: { id: markupLedger }, locationId, debitPaise: markupPaise }] : []),
+			{ ledger: { id: walletLedger as string }, locationId, creditPaise: debitPaise + markupPaise },
+		];
+		// The rest (or, with no wallet share, the whole note): back through the gateway or paid by hand.
+		let ledger: { role: string } | { id: string } = { id: walletLedger as string };
+		let reference = walletReference;
+		// All of it to the wallet: the PayPal share, and the rupee share when the buyer asked.
+		let paidBack: Pick<CreditNoteRefund, 'paymentId' | 'currency' | 'amount'> = {
+			paymentId: (walletPays[0] ?? otherPays[0])?.id ?? null,
+			currency: 'INR',
+			amount: totalPaise / 100,
+		};
+		if (write.how === 'gateway') {
+			const paid = otherPays.find((p) => p.method === 'gateway' && p.gateway?.reference);
+			if (!paid?.gateway?.reference)
+				throw new BadRequestException(accountsRefusal('credit_note_refund_no_gateway_payment'));
+			// FX8: back through the gateway that took it, in the currency it came in, as the same share of what was paid,
+			// never a fresh conversion of the note's rupees.
+			const port = this.gateways ? gatewayNamed(this.gateways, paid.gateway.id) : null;
+			if (!port) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+			const earlier = (await this.notes.listForOrder(note.orderId)).reduce(
+				(total, other) =>
+					other.refund?.paymentId === paid.id && other.refund.amount !== null
+						? total + Math.round(other.refund.amount * 100)
+						: total,
+				0,
+			);
+			const money = refundInPaymentCurrency(paid, restPaise / 100, earlier);
+			if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+			reference = gatewayRefundReference('CN', note.id);
+			const result = await port.refundPayment({
+				gatewayReference: paid.gateway.reference,
+				refundReference: reference,
+				amountMinor: money.amountMinor,
+				currency: money.currency,
+			});
+			if (result.outcome === 'refused')
+				throw new ConflictException(
+					accountsRefusal(`credit_note_refund_refused:${result.refusalCode ?? 'gateway'}`),
+				);
+			paidBack = { paymentId: paid.id, currency: money.currency, amount: money.amountMinor / 100 };
+			ledger = { role: 'gateway_clearing' };
+		} else if (write.how === 'by_hand') {
+			const chart = await this.ledger.chart();
+			const from = chart.ledgers.find((l) => l.id === write.ledgerId);
+			const cashOrBank = from ? ledgerClass(from, chart.groups) !== 'other' : false;
+			if (!cashOrBank) throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
+			reference = write.reference;
+			ledger = { id: write.ledgerId };
+			paidBack = { paymentId: null, currency: null, amount: null };
+		}
+		// Two ways back only when the rest doesn't go to the wallet too.
+		const mixed = walletPaise > 0 && restPaise > 0 && !atRequest;
+		const mainPaise = mixed ? restPaise : totalPaise;
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					date: istDay(now),
+					narration: `Refund for credit note ${note.number} · ${reference}`,
+					lines:
+						write.how === 'wallet'
+							? walletLines(mainPaise, note.locationId)
+							: [
+									{
+										ledger: { role: 'debtors_control' },
+										locationId: note.locationId,
+										debitPaise: mainPaise,
+									},
+									{ ledger, locationId: note.locationId, creditPaise: mainPaise },
+								],
+					source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+					idempotencyKey: `creditNoteRefund:${note.id}`,
+				},
+				context,
+				actorId,
+			);
+			// The wallet's own share, when the note went back two ways: its own voucher (wallet brief Q5 A).
+			const walletVoucher = mixed
+				? await this.ledger.post(
+						{
+							date: istDay(now),
+							narration: `Refund for credit note ${note.number} · ${walletReference}`,
+							lines: walletLines(walletPaise, note.locationId),
+							source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+							idempotencyKey: `creditNoteRefund:${note.id}:wallet`,
+						},
+						context,
+						actorId,
+					)
+				: null;
+			const giftCard =
+				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
+			const order = await this.order(note.orderId);
+			await this.account(order, note, 'refund', (totalPaise + giftPaise) / 100, actorId, at, context);
+			if (customerId && this.wallet)
+				await this.wallet.move(
+					{
+						customerId,
+						kind: 'refund',
+						amountINR: ((atRequest ? totalPaise : walletPaise) + markupPaise) / 100,
+						order: { id: note.orderId, number: note.orderNumber },
+						document: { type: 'creditNote', id: note.id, number: note.number },
+						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
+						by: actorId,
+					},
+					now,
+					context,
+				);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						status: 'paid',
+						paidAt: at,
+						paidBy: actorId,
+						method: write.how === 'by_hand' ? write.method : write.how,
+						reference,
+						voucherId: voucher.id,
+						...paidBack,
+						wallet: walletVoucher
+							? {
+									amountINR: walletPaise / 100,
+									paymentId: walletPays[0]?.id as string,
+									voucherId: walletVoucher.id,
+									reference: walletReference,
+								}
+							: null,
+						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
+						// W24: the part set off (or kept for a set-off payment's share) stays on the record.
+						...(setOffINR ? { setOffINR } : {}),
+						buyerAsked,
+						...(giftCard ? { giftCard } : {}),
+					},
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+			}
+			await this.log(actorId, 'creditNote.refund', 'creditNote', id, { how: write.how, reference }, context);
+			// Owner, 7 Dec 2026: the buyer's request for the wallet is kept in the note's log, for an audit.
+			if (buyerAsked)
+				await this.log(
+					actorId,
+					'creditNote.buyer_asked',
+					'creditNote',
+					id,
+					{ how: buyerAsked.how, words: buyerAsked.words },
+					context,
+				);
+			return next;
+		});
+	}
+
+	/** An order paid wholly by gift card: all of the note comes back to the gift card balance as new lots. */
+	private async refundToGiftCardsOnly(
+		note: CreditNote,
+		pays: readonly OrderPayment[],
+		giftPaise: number,
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const giftCard = await this.giftCardShare(note, pays, giftPaise, actorId, now, context);
+			await this.account(await this.order(note.orderId), note, 'refund', giftPaise / 100, actorId, at, context);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						...note.refund,
+						status: 'paid',
+						paidAt: at,
+						paidBy: actorId,
+						method: 'gift_card',
+						reference: giftCard.reference,
+						voucherId: giftCard.voucherId,
+						// Gift card money on the note means a gift card payment behind it: the first is named.
+						paymentId: (pays[0] as OrderPayment).id,
+						currency: 'INR',
+						amount: giftPaise / 100,
+						wallet: null,
+						buyerAsked: null,
+						giftCard,
+					},
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+			}
+			await this.log(actorId, 'creditNote.refund', 'creditNote', note.id, { how: 'gift_card' }, context);
+			return next;
+		});
+	}
+
+	/**
+	 * A credit note refunded outside its own Refund now (W11: staff refunded it inside PayPal): marked paid as given,
+	 * with the same follow-on steps as Refund now, the business account's refund and the return it came from read
+	 * Refunded, in the caller's transaction (review B9).
+	 */
+	async paidElsewhere(
+		note: CreditNote,
+		refund: CreditNoteRefund,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<CreditNote> {
+		const order = await this.order(note.orderId);
+		await this.account(order, note, 'refund', note.totalINR, actorId, now.toISOString(), context);
+		const next = await this.notes.save(CreditNote.parse({ ...note, refund }), note.version, context);
+		if (note.returnId) {
+			const entry = await this.returns.get(note.returnId, context);
+			if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+		}
+		return next;
+	}
+
+	/**
+	 * A business buyer's own account (receivable side; positive is owed to us): the credit note takes the total off,
+	 * a refund, a debit note or a cancel puts it back. Shoppers without a business account have none.
+	 */
+	private async account(
+		order: Order,
+		note: Pick<CreditNote, 'id' | 'number'>,
+		kind: 'creditNote' | 'refund' | 'debitNote' | 'reversal',
+		amountINR: number,
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		const businessId = order.buyer?.businessId;
+		if (!businessId) return;
+		await this.accounts.append(
+			LedgerEntry.parse({
+				id: `led_${randomUUID()}`,
+				businessId,
+				side: 'receivable',
+				kind,
+				amountINR,
+				documentType: 'creditNote',
+				documentId: note.id,
+				documentNumber: note.number,
+				at,
+				by: actorId ?? 'system',
+			}),
+			context,
+		);
+	}
+
+	/**
+	 * D9 (s.17(5)(h)): written-off pieces take back their input tax in a voucher of its own; Cancel and debit notes
+	 * post its opposite. Nothing is posted when no piece was written off.
+	 */
+	private async inputTax(
+		lines: readonly CreditNoteLine[],
+		locationId: string,
+		date: string,
+		source: { type: string; id: string; number: string | null },
+		undo: boolean,
+		actorId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const rows = inputTaxReversalPosting(writeOffInputTax(lines));
+		if (!rows.length) return;
+		await this.ledger.post(
+			{
+				date,
+				narration: `${undo ? 'Input tax restored' : 'Input tax reversed, s.17(5)(h)'}: written-off pieces · ${source.number}`,
+				lines: this.posting(undo ? oppositePosting(rows) : rows, locationId),
+				source,
+				idempotencyKey: `${source.type}:${source.id}`,
+			},
+			context,
+			actorId,
+		);
+	}
+
+	/** B3 "Print return note": the return and its invoice's buyer. */
+	async returnNote(id: string): Promise<{ entry: OrderReturn; invoice: TaxInvoice }> {
+		const entry = await this.getReturn(id);
+		return { entry, invoice: await this.invoice(entry.invoiceId) };
+	}
+
+	/** Q11: every print is in the document's log. */
+	async printed(entityType: 'creditNote' | 'orderReturn', id: string, actorId: string | null): Promise<void> {
+		await this.log(actorId, `${entityType}.print`, entityType, id, { format: 'pdf' });
+	}
+
+	private async log(
+		actor: string | null,
+		action: string,
+		entityType: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+		diffs: { field: string; before?: unknown; after?: unknown }[] = [],
+	): Promise<void> {
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: actor,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType,
+				entityId,
+				severity: 'info',
+				// The books' edit log is kept 8 years (owner, 2026-11-23).
+				retentionTier: 'books',
+				diffs,
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
+	}
+}

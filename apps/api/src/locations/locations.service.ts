@@ -1,0 +1,467 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import {
+	Location,
+	type LocationChip,
+	type LocationPage,
+	type LocationStockHere,
+	type LocationStockHereQuery,
+	type LocationWrite,
+	AdminUserLocations,
+	type AdminUserLocationsWrite,
+} from '@saha-textile/contracts';
+import {
+	defaultStockLocation,
+	type AdminUserRepository,
+	type AdminUserRoleAssignmentRepository,
+	type BankRepository,
+	type CashRepository,
+	type CompanyRepository,
+	type EmployeeRepository,
+	firstLocationFromShop,
+	istDay,
+	locationInUse,
+	locationsNeedingBank,
+	type LocationUsePort,
+	locationProblems,
+	locationScope,
+	type LocationRepository,
+	type LocationScope,
+	normaliseKinds,
+	offWebsiteLocations,
+	type SearchOutboxRepository,
+	shiftsInUse,
+	type StockMovementPort,
+	stockShowsOnWebsite,
+	type RoleRepository,
+	type ShopDetailsRepository,
+	type StockReadRepository,
+	SUPER_ADMIN_ROLE_KEY,
+} from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	ADMIN_USER_REPOSITORY,
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	BANK_REPOSITORY,
+	CASH_REPOSITORY,
+	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	LOCATION_REPOSITORY,
+	LOCATION_USE,
+	BUNDLE_STOCK,
+	ROLE_REPOSITORY,
+	SEARCH_OUTBOX,
+	SHOP_DETAILS_REPOSITORY,
+	STOCK_MOVEMENT,
+	STOCK_READ_REPOSITORY,
+} from '../infra/tokens';
+import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
+
+export interface LocationRow extends Location {
+	/** How many admin users work there (K1). */
+	people: number;
+	/** Brief 26 B7: an active store or cash location with no bank account linked ("Needs a bank account"). */
+	needsBank: boolean;
+	/** K1: the stock held there at cost; null for a location that holds none (an office, or one switched off). */
+	stockValuePaise: number | null;
+	/** K1: the default location for online orders ("BAR · default for online orders"). */
+	isDefault: boolean;
+}
+
+/**
+ * Locations and who works where (accounts brief K1–K3, L1–L3; owner-approved 2026-11-23). The first read makes
+ * the first location from Shop details, and nothing else: the Stores page lists shops of another company
+ * (owner, 2026-11-23: K.R. Marketing is one online business; the offline stores are a separate company), so its
+ * entries never become locations by themselves.
+ */
+@Injectable()
+export class LocationsService {
+	private seeding: Promise<void> | null = null;
+
+	constructor(
+		@Inject(LOCATION_REPOSITORY) private readonly repo: LocationRepository,
+		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
+		@Inject(COMPANY_REPOSITORY) private readonly company: CompanyRepository,
+		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey' | 'listAll'>,
+		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'listActiveForUser'>,
+		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
+		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
+		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		@Optional()
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
+		/** K3: the names of the people who work at a location, and the items stocked there. */
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly users: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Optional()
+		@Inject(STOCK_READ_REPOSITORY)
+		private readonly items: Pick<StockReadRepository, 'items' | 'search'> | null = null,
+		/**
+		 * Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A): when a
+		 * location starts or stops counting there, each variant's stock kept off it is worked out again, and the shop's
+		 * search entries and sets refresh.
+		 */
+		@Optional()
+		@Inject(STOCK_MOVEMENT)
+		private readonly stockSplit: Pick<StockMovementPort, 'recountOffWebsite'> | null = null,
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		@Optional()
+		@Inject(BUNDLE_STOCK)
+		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
+	) {}
+
+	/**
+	 * §2, decision 4: after a location's switches change whether its stock shows on the website, every variant's stock
+	 * kept off the website is worked out again from its split by location, and the products that changed refresh on
+	 * the shop (search entries, sets). Moves made meanwhile count the new way (the locations are read on every move).
+	 */
+	private async websiteStockAfter(before: Location, after: Location): Promise<void> {
+		if (!this.stockSplit || stockShowsOnWebsite(before) === stockShowsOnWebsite(after)) return;
+		const { productIds } = await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
+		if (!productIds.length) return;
+		await this.searchOutbox?.request(productIds, new Date()).catch(() => undefined);
+		await this.bundleStock?.refreshContaining(productIds);
+	}
+
+	/** K3: a location this person may see, or not found (staff see only theirs, as in the list). */
+	private async seen(id: string, principal: AuthenticatedPrincipal | undefined): Promise<Location> {
+		const location = await this.repo.get(id);
+		const scope = await this.scope(principal);
+		if (!location || !(scope.all || scope.ids.includes(id) || !location.active))
+			throw new NotFoundException('location_not_found');
+		return location;
+	}
+
+	/** K3: cost layers placed before locations count as the default stock location's (F4), as transfers draw them. */
+	private async holdsUnplaced(id: string): Promise<boolean> {
+		return defaultStockLocation(await this.repo.list()) === id;
+	}
+
+	/** K3: a location's page: its four figures, the people working there, and its open orders and transfers. */
+	async page(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<LocationPage> {
+		const location = await this.seen(id, principal);
+		const today = istDay(now);
+		const use = this.use;
+		const unplaced = await this.holdsUnplaced(id);
+		const [registration, usage, stockValuePaise, cashToday, orders, moves, everyone, roles, places] =
+			await Promise.all([
+				location.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null,
+				use?.usage(id, today) ?? null,
+				use?.stockValuePaise(id, unplaced) ?? 0,
+				use?.cashToday(id, today) ?? { state: 'none' as const, openedAt: null },
+				use?.openOrders(id, 50) ?? [],
+				use?.transfers(id, 50) ?? [],
+				this.repo.allAdminUserLocations(),
+				this.roles.listAll(),
+				this.repo.list(),
+			]);
+		const roleName = new Map(roles.map((r) => [r.id, r.label]));
+		const placeName = new Map(places.map((p) => [p.id, p.name]));
+		const people: LocationPage['people'] = [];
+		for (const member of everyone.filter((u) => u.worksAt.includes(id))) {
+			const user = await this.users?.findById(member.userId);
+			if (!user) continue;
+			const held = await this.assignments.listActiveForUser(member.userId);
+			people.push({
+				userId: member.userId,
+				name: user.displayName || user.username || user.email || member.userId,
+				email: user.email,
+				roles: held.map((a) => roleName.get(a.roleId)).filter((r): r is string => !!r),
+			});
+		}
+		return {
+			location,
+			gstin: registration?.gstin ?? null,
+			stockValuePaise,
+			pieces: usage?.stockUnits ?? 0,
+			openOrders: usage?.openOrders ?? 0,
+			cashToday,
+			people: people.sort((a, b) => a.name.localeCompare(b.name)),
+			orders,
+			transfers: moves.map(({ fromLocationId, toLocationId, ...move }) => ({
+				...move,
+				fromName: placeName.get(fromLocationId) ?? fromLocationId,
+				toName: placeName.get(toLocationId) ?? toLocationId,
+			})),
+			mayEdit: !!principal?.permissions.includes('location.edit'),
+		};
+	}
+
+	/** K3 Stock tab: the items held here a page at a time, named as the stock list names them; a search narrows it. */
+	async stockHere(
+		id: string,
+		query: LocationStockHereQuery,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<LocationStockHere> {
+		await this.seen(id, principal);
+		if (!this.use || !this.items) return { items: [], total: 0 };
+		const matched = query.search ? (await this.items.search(query.search, 200)).map((i) => i.variantId) : null;
+		const { lines, total } = await this.use.stockLines(id, {
+			...(matched ? { variantIds: matched } : {}),
+			page: query.page,
+			pageSize: query.pageSize,
+			orUnplaced: await this.holdsUnplaced(id),
+		});
+		const facts = await this.items.items(lines.map((l) => l.variantId));
+		return {
+			items: lines.map((line) => {
+				const fact = facts.get(line.variantId);
+				const name = fact ? (fact.title['en'] ?? Object.values(fact.title)[0] ?? fact.sku) : line.variantId;
+				return {
+					variantId: line.variantId,
+					sku: fact?.sku ?? '',
+					title: [name, fact?.optionsLabel].filter(Boolean).join(' · '),
+					onHand: line.onHand,
+					held: line.held + line.reserved,
+					free: line.onHand - line.held - line.reserved,
+					valuePaise: line.valuePaise,
+				};
+			}),
+			total,
+		};
+	}
+
+	/** B8: a named shift people at this location still work can't be removed; refused naming the shift and them. */
+	private async shiftsKept(id: string, before: Location, after: Pick<LocationWrite, 'shifts'>): Promise<void> {
+		if (!this.employees) return;
+		const today = istDay(new Date());
+		const people = (await this.employees.list())
+			.filter((e) => e.locationId === id && (!e.leftOn || e.leftOn >= today))
+			.map((e) => ({ name: e.name, shiftKey: e.shiftKey ?? null }));
+		const [first] = shiftsInUse(before.shifts ?? [], after.shifts ?? [], people);
+		if (first)
+			throw new BadRequestException(`location_problem:shift_in_use:${first.name}=${first.people.join(';')}`);
+	}
+
+	/**
+	 * B7: the active locations that need a bank account: a store, or anywhere with an active cash box, with no active
+	 * bank account linked to it.
+	 */
+	async needingBank(locations: readonly Location[]): Promise<Set<string>> {
+		const [accounts, boxes] = await Promise.all([this.banks?.list() ?? [], this.cash?.boxes() ?? []]);
+		return locationsNeedingBank(locations, accounts, boxes);
+	}
+
+	/** B8: refused while anything is still open or held there, naming each with its count. */
+	private async mayStop(id: string): Promise<void> {
+		if (!this.use) return;
+		const reasons = locationInUse(await this.use.usage(id, istDay(new Date())));
+		if (reasons.length)
+			throw new BadRequestException(
+				`location_problem:in_use:${reasons.map((r) => `${r.reason}=${r.count}`).join(',')}`,
+			);
+	}
+
+	/**
+	 * A super admin holds the active system Administrator role, as everywhere else in admin. The coarse
+	 * `admin` role on a session is not enough: a store manager has it too.
+	 */
+	private async isSuperAdmin(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<boolean> {
+		if (!principal) return false;
+		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
+		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
+	}
+
+	/** First run: the business's own place from Shop details. */
+	private ensureSeeded(): Promise<void> {
+		this.seeding ??= (async () => {
+			if ((await this.repo.list()).length) return;
+			const shop = await this.shop.get();
+			const now = new Date().toISOString();
+			const made: Location[] = [];
+			if (shop?.gstin && shop.address) {
+				const registration = await this.company.findRegistrationByGstin(shop.gstin);
+				made.push(
+					Location.parse({
+						...firstLocationFromShop({ ...shop, stateCode: shop.gstin.slice(0, 2) }),
+						id: `loc_${randomUUID()}`,
+						gstRegistrationId: registration?.id ?? null,
+						createdAt: now,
+						updatedAt: now,
+					}),
+				);
+			}
+			for (const location of made) await this.repo.save(location, null);
+		})().catch((error: unknown) => {
+			this.seeding = null;
+			throw error;
+		});
+		return this.seeding;
+	}
+
+	private async activeIds(): Promise<string[]> {
+		return (await this.repo.list()).filter((l) => l.active).map((l) => l.id);
+	}
+
+	/** What this user may see (L1–L3); a super admin sees everything. */
+	async scope(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationScope> {
+		await this.ensureSeeded();
+		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
+		return locationScope(user, {
+			superAdmin: await this.isSuperAdmin(principal),
+			activeIds: await this.activeIds(),
+		});
+	}
+
+	async list(principal: AuthenticatedPrincipal | undefined): Promise<LocationRow[]> {
+		await this.ensureSeeded();
+		const [locations, people, scope] = await Promise.all([
+			this.repo.list(),
+			this.repo.allAdminUserLocations(),
+			this.scope(principal),
+		]);
+		const count = (id: string) => people.filter((u) => u.worksAt.includes(id)).length;
+		const needs = await this.needingBank(locations);
+		const home = defaultStockLocation(locations);
+		const shown = locations.filter((l) => scope.all || scope.ids.includes(l.id) || !l.active);
+		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere.
+		const values = await Promise.all(
+			shown.map((l) =>
+				l.active && l.warehouse && this.use ? this.use.stockValuePaise(l.id, l.id === home) : null,
+			),
+		);
+		return shown.map((l, at) => ({
+			...l,
+			people: count(l.id),
+			needsBank: needs.has(l.id),
+			stockValuePaise: values[at] ?? null,
+			isDefault: l.id === home,
+		}));
+	}
+
+	private async check(write: LocationWrite, id: string | null): Promise<LocationWrite> {
+		const normal = normaliseKinds(write);
+		const others = (await this.repo.list()).filter((l) => l.id !== id).map((l) => l.shortCode);
+		const registration = normal.gstRegistrationId
+			? await this.company.getRegistration(normal.gstRegistrationId)
+			: null;
+		if (normal.gstRegistrationId && !registration)
+			throw new BadRequestException('location_problem:gst_registration_unknown');
+		const current = id ? await this.repo.get(id) : null;
+		const problems = locationProblems(normal, {
+			otherShortCodes: others,
+			registrationStateCode: registration?.stateCode ?? null,
+			wasWarehouse: current?.warehouse ?? false,
+			stockUnits: 0,
+		});
+		if (problems.length) throw new BadRequestException(`location_problem:${problems[0]}`);
+		return normal;
+	}
+
+	async create(write: LocationWrite, by: string | null): Promise<Location> {
+		await this.ensureSeeded();
+		const { expectedUpdatedAt, ...rest } = await this.check(write, null);
+		void expectedUpdatedAt;
+		const now = new Date().toISOString();
+		const location = Location.parse({
+			...rest,
+			id: `loc_${randomUUID()}`,
+			createdAt: now,
+			updatedAt: now,
+			updatedBy: by,
+		});
+		try {
+			await this.repo.save(location, null);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'short_code_taken')
+				throw new BadRequestException('location_problem:short_code_taken');
+			throw error;
+		}
+		return location;
+	}
+
+	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
+		const current = await this.repo.get(id);
+		if (!current) throw new NotFoundException('location_not_found');
+		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
+		if (current.active && !rest.active) await this.mayStop(id);
+		await this.shiftsKept(id, current, rest);
+		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
+		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
+		await this.websiteStockAfter(current, next);
+		return next;
+	}
+
+	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
+	async setActive(id: string, active: boolean, by: string | null): Promise<Location> {
+		const current = await this.repo.get(id);
+		if (!current) throw new NotFoundException('location_not_found');
+		if (current.active && !active) await this.mayStop(id);
+		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
+		await this.repo.save(next, current.updatedAt);
+		await this.websiteStockAfter(current, next);
+		return next;
+	}
+
+	async adminUserLocations(userId: string): Promise<AdminUserLocations> {
+		await this.ensureSeeded();
+		return (await this.repo.adminUserLocations(userId)) ?? AdminUserLocations.parse({ userId });
+	}
+
+	async saveAdminUserLocations(userId: string, write: AdminUserLocationsWrite): Promise<AdminUserLocations> {
+		const known = new Set((await this.repo.list()).map((l) => l.id));
+		if (write.worksAt.some((id) => !known.has(id))) throw new BadRequestException('location_unknown');
+		if (write.homeLocationId && !write.worksAt.includes(write.homeLocationId))
+			throw new BadRequestException('home_location_not_worked_at');
+		const current = await this.adminUserLocations(userId);
+		const next = AdminUserLocations.parse({
+			...current,
+			...write,
+			homeLocationId: write.homeLocationId ?? write.worksAt[0] ?? null,
+			currentLocationId: null,
+			updatedAt: new Date().toISOString(),
+		});
+		await this.repo.saveAdminUserLocations(next);
+		return next;
+	}
+
+	/** The header chip (L2, L3). */
+	async chip(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationChip> {
+		const scope = await this.scope(principal);
+		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
+		const superAdmin = await this.isSuperAdmin(principal);
+		const all = await this.repo.list();
+		const pick = (l: Location) => ({ id: l.id, name: l.name, shortCode: l.shortCode });
+		const current = scope.current ? all.find((l) => l.id === scope.current) : null;
+		const maySeeAll = superAdmin || !!user?.maySeeAll;
+		return {
+			current: current ? pick(current) : null,
+			allLocations: scope.all && !scope.current,
+			choices: all.filter((l) => l.active && scope.ids.includes(l.id)).map(pick),
+			// §3 (brief "Locations, refunds and money from abroad", 2026-12-07): the rest, listed greyed with a lock.
+			elsewhere: all.filter((l) => l.active && !scope.ids.includes(l.id)).map(pick),
+			maySwitch: maySeeAll || !!user?.maySwitch,
+			maySeeAll,
+		};
+	}
+
+	async setChip(principal: AuthenticatedPrincipal | undefined, locationId: string | null): Promise<LocationChip> {
+		if (!principal) throw new ForbiddenException('location_switch_refused');
+		const chip = await this.chip(principal);
+		if (!chip.maySwitch) throw new ForbiddenException('location_switch_refused');
+		if (locationId === null && !chip.maySeeAll) throw new ForbiddenException('location_all_refused');
+		if (locationId !== null && !chip.choices.some((c) => c.id === locationId))
+			throw new ForbiddenException('location_switch_refused');
+		const current = await this.adminUserLocations(principal.userId);
+		await this.repo.saveAdminUserLocations({
+			...current,
+			currentLocationId: locationId,
+			updatedAt: new Date().toISOString(),
+		});
+		return this.chip(principal);
+	}
+}

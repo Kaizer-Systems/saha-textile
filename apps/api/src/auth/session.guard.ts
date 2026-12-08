@@ -35,7 +35,7 @@ import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 } from '../infra/tokens';
 import { SessionRefusal } from './session-refusal';
-import { SessionService } from './session.service';
+import { isAdminSessionLocked, SessionService } from './session.service';
 
 export const PUBLIC_ROUTE_KEY = 'auth:public';
 /** `GET /me`-style identity probe: a true guest is 200, not 401. */
@@ -46,6 +46,13 @@ export const PERMISSIONS_KEY = 'auth:permissions';
 
 /** Marks a route as reachable without a session. */
 export const Public = () => SetMetadata(PUBLIC_ROUTE_KEY, true);
+
+export const ALLOW_WHILE_LOCKED_KEY = 'auth:allow-while-locked';
+/**
+ * The few admin routes that work behind the 15-minute lock: who am I (so a reload can show the lock),
+ * resume (the PIN or password), and lock itself. Everything else answers `session_locked`.
+ */
+export const AllowWhileLocked = () => SetMetadata(ALLOW_WHILE_LOCKED_KEY, true);
 
 /**
  * Identity probe (`GET /me`): "who is this visitor?", not "prove you may see this page".
@@ -74,8 +81,27 @@ export const RequireRoles = (...roles: AdminRole[]) => SetMetadata(ROLES_KEY, ro
  * No route uses this yet. `SessionGuard` holds that grants are authoritative and a role
  * implies nothing, so requiring a permission before one can be granted would 403 every
  * administrator out of the back office (auth pass 5a; enforcement lands in 5c).
+ *
+ * Each argument must be held. An argument that is a list is met by any one of its codes: Payroll › Attendance is
+ * read with `attendance.index` (the stores in one's charge, asking for changes) or `attendance.export` (read only,
+ * for payroll; AC A, owner 5 Dec 2026), so its reads take `['attendance.index', 'attendance.export']`.
  */
-export const RequirePermissions = (...permissions: PermissionCode[]) => SetMetadata(PERMISSIONS_KEY, permissions);
+export type PermissionNeed = PermissionCode | readonly PermissionCode[];
+export const RequirePermissions = (...permissions: PermissionNeed[]) => SetMetadata(PERMISSIONS_KEY, permissions);
+
+/** Whether `held` meets one route's need: the code itself, or any one code of a list. */
+export const meets = (need: PermissionNeed, held: readonly string[]): boolean =>
+	typeof need === 'string' ? held.includes(need) : need.some((code) => held.includes(code));
+
+export const RESOLVE_PERMISSIONS_KEY = 'auth:resolve-permissions';
+
+/**
+ * For a route that reads the person's permissions without asking for one (the worklist shows each person what waits
+ * on them by what they may do): the guard works out their full permissions, role assignments included, as it does for
+ * `RequirePermissions`. Without it such a route sees only the grants embedded on the user record, which for someone
+ * whose access comes from a role is none.
+ */
+export const ResolvePermissions = () => SetMetadata(RESOLVE_PERMISSIONS_KEY, true);
 
 /** What the guard attaches to the request for downstream handlers. */
 export interface AuthenticatedPrincipal {
@@ -210,6 +236,17 @@ export class SessionGuard implements CanActivate {
 
 		if (isPublic) return true;
 
+		// The 15-minute lock is the server's, so a reload or a new tab cannot skip it. A lock that
+		// came from inactivity alone is written down, so the next activity signal cannot undo it.
+		if (audience === 'admin' && isAdminSessionLocked(session)) {
+			const allowWhileLocked = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_WHILE_LOCKED_KEY, [
+				context.getHandler(),
+				context.getClass(),
+			]);
+			if (!session.lockedAt) await this.sessions.lockAdminSession(session);
+			if (!allowWhileLocked) throw new SessionRefusal('session_locked', 'Session is locked');
+		}
+
 		const requiredRoles = this.reflector.getAllAndOverride<AdminRole[] | undefined>(ROLES_KEY, [
 			context.getHandler(),
 			context.getClass(),
@@ -218,18 +255,22 @@ export class SessionGuard implements CanActivate {
 			throw new ForbiddenException('Insufficient role');
 		}
 
-		const requiredPermissions = this.reflector.getAllAndOverride<string[] | undefined>(PERMISSIONS_KEY, [
+		const requiredPermissions = this.reflector.getAllAndOverride<PermissionNeed[] | undefined>(PERMISSIONS_KEY, [
 			context.getHandler(),
 			context.getClass(),
 		]);
-		if (requiredPermissions?.length) {
-			// Resolved ONLY when a route asks for a permission. Every authenticated request
-			// would otherwise pay two extra queries to answer a question nobody asked, and
-			// today no route asks — so the common path must stay exactly as cheap as it was.
+		const resolve = this.reflector.getAllAndOverride<boolean | undefined>(RESOLVE_PERMISSIONS_KEY, [
+			context.getHandler(),
+			context.getClass(),
+		]);
+		if (requiredPermissions?.length || resolve) {
+			// Resolved ONLY when a route asks for a permission, or says it reads them. Every authenticated request
+			// would otherwise pay two extra queries to answer a question nobody asked, so the common path stays as
+			// cheap as it was.
 			const effective = await this.effectivePermissionsFor(authState as AdminUserAuthState);
 			principal.permissions = effective;
 
-			const missing = requiredPermissions.filter((permission) => !effective.includes(permission));
+			const missing = (requiredPermissions ?? []).filter((need) => !meets(need, effective));
 			// An admin role does not imply every permission — the grant list is authoritative.
 			if (missing.length > 0) throw new ForbiddenException('Insufficient permissions');
 		}

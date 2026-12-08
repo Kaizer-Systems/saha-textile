@@ -139,9 +139,9 @@ describe('CollectionSidebar', () => {
 		expect(widget.facetLabels()).toEqual({ fabric: 'Tissu' });
 	});
 
-	it('mirrors the first load and closes the panel', () => {
+	it('shows the skeleton on the first load and closes the panel', () => {
 		const { widget, service } = render();
-		expect(service.skeletonLoader).toBe(true);
+		expect(widget.loading()).toBe(true);
 		widget.closeCanvasMenu();
 		expect(service.offCanvasMenu).toBe(false);
 	});
@@ -180,10 +180,20 @@ describe('CollectionPriceFilter', () => {
 		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ price: null });
 	});
 
+	it('turns a price on or off against the address, whatever the box says (a tick replayed after waking)', () => {
+		// The e2e price tick of 5 Dec 2026: ticked before the page woke, replayed once it had, with the box unticked again.
+		const { widget, router } = render({ price: '0-1000' });
+		widget.applyFilter(box('5000-10000', false));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ price: '0-1000,5000-10000' });
+		widget.applyFilter(box('0-1000', true));
+		expect(router.navigate.mock.lastCall?.[1].queryParams).toEqual({ price: '5000-10000' });
+	});
+
 	it('copes with an event that has no target', () => {
-		const { widget } = render({});
+		const { widget, router } = render({});
 		widget.applyFilter({ target: null } as never);
 		widget.applyFilter(undefined as never);
 		expect(widget.selectedPrices).toEqual([]);
+		expect(router.navigate).not.toHaveBeenCalled();
 	});
 });

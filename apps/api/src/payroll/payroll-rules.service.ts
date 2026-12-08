@@ -1,0 +1,281 @@
+import { randomUUID } from 'node:crypto';
+
+import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
+import type { PayrollRulesVersion, PayrollRulesWrite } from '@saha-textile/contracts';
+import {
+	BONUS_2026,
+	bonusRulesOn,
+	CODE_ON_WAGES_FROM,
+	INCOME_TAX_2026,
+	PAYROLL_RULES_2026,
+	PAYROLL_SCHEMES_2026,
+	PT_YEAR_CAP_PAISE,
+	ptYearMost,
+	RENT_CITIES_2026,
+	rulesInUse,
+	rulesInUseCode,
+	stateRulesOf,
+	type AuditLogRepository,
+	type CalendarDayRepository,
+	type EmployeeRepository,
+	type LocationRepository,
+	type BonusRules,
+	type StoreShift,
+	type IncomeTaxRules,
+	type PayrollRules,
+	type PayrollRulesRepository,
+	type PayrollRunRepository,
+	type PayrollSchemes,
+	type StateRules,
+} from '@saha-textile/core-domain';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	AUDIT_LOG_REPOSITORY,
+	CALENDAR_DAY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	LOCATION_REPOSITORY,
+	PAYROLL_RULES_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+} from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
+
+const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const monthEnd = (month: string) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+
+/** The built-in 2026-27 income-tax rules as a version holds them (TX2). */
+export const BUILT_IN_INCOME_TAX: NonNullable<PayrollRulesVersion['incomeTax']> = {
+	...INCOME_TAX_2026,
+	newSlabs: INCOME_TAX_2026.newSlabs.map((s) => ({ ...s })),
+	newSurcharge: INCOME_TAX_2026.newSurcharge.map((t) => ({ ...t })),
+	oldSlabsBelow60: INCOME_TAX_2026.oldSlabsBelow60.map((s) => ({ ...s })),
+	oldSlabs60To79: INCOME_TAX_2026.oldSlabs60To79.map((s) => ({ ...s })),
+	oldSlabs80Plus: INCOME_TAX_2026.oldSlabs80Plus.map((s) => ({ ...s })),
+	oldSurcharge: INCOME_TAX_2026.oldSurcharge.map((t) => ({ ...t })),
+	rentCities: [...RENT_CITIES_2026],
+};
+
+/** The built-in starting version: the 2026 pay rules and schemes, until a person adds a later one (S1). */
+export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
+	...PAYROLL_RULES_2026,
+	...PAYROLL_SCHEMES_2026,
+	ptSlabs: [...PAYROLL_RULES_2026.ptSlabs],
+	lwfMonths: [...PAYROLL_SCHEMES_2026.lwfMonths],
+	states: [],
+	incomeTax: BUILT_IN_INCOME_TAX,
+	bonus: { ...BONUS_2026 },
+	from: PAYROLL_RULES_2026.from,
+	note: '',
+	id: 'prs_built_in',
+	builtIn: true,
+	createdBy: null,
+	createdAt: '2026-04-01T00:00:00.000Z',
+};
+
+/** The first day the built-in rules cover: the start of FY 2025-26 (audit V-07). */
+export const BUILT_IN_RULES_START = '2025-04-01';
+
+/**
+ * Audit V-07: the built-in rules as they stood on a day. From 1 Apr 2026 the built-in version itself; before it the
+ * same figures (PF, ESI, PT and the Finance Act 2025 income tax did not change through FY 2025-26) with that day's
+ * bonus law: the Payment of Bonus Act on basic and DA until 20 Nov 2025, the Code on Wages from 21 Nov 2025.
+ */
+export function builtInRulesOn(day: string): PayrollRulesVersion {
+	if (day >= BUILT_IN_PAYROLL_RULES.from) return BUILT_IN_PAYROLL_RULES;
+	const code = day >= CODE_ON_WAGES_FROM;
+	const from = code ? CODE_ON_WAGES_FROM : BUILT_IN_RULES_START;
+	return {
+		...BUILT_IN_PAYROLL_RULES,
+		from,
+		id: `prs_built_in_${from}`,
+		bonus: { ...BONUS_2026, law: code ? 'code_on_wages' : 'bonus_act', wageBasis: code ? 'code' : 'basic_da' },
+	};
+}
+
+/** A stored version split into the month's pay rules, the scheme rules and each State's set (brief 25 ST1). */
+export function rulesOf(v: PayrollRulesVersion): {
+	pay: PayrollRules;
+	schemes: PayrollSchemes;
+	states: StateRules[];
+	incomeTax: IncomeTaxRules;
+	bonus: BonusRules;
+	shifts: StoreShift[];
+	from: string;
+} {
+	return {
+		from: v.from,
+		// Brief 26 AT1: each store's shift; a store without one works the default shift.
+		shifts: v.shifts ?? [],
+		states: stateRulesOf(v),
+		// TX2: a version saved before income tax was part of the rules uses the built-in 2026-27 rules.
+		incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
+		// BN1: likewise the built-in bonus figures; brief 26 BN-D2: the law and wage basis follow the version's date.
+		bonus: bonusRulesOn(v.bonus ?? BONUS_2026, v.from),
+		pay: {
+			from: v.from,
+			pfRatePct: v.pfRatePct,
+			pfWageCapPaise: v.pfWageCapPaise,
+			epsRatePct: v.epsRatePct,
+			epsCapPaise: v.epsCapPaise,
+			esiEmployeePct: v.esiEmployeePct,
+			esiEmployerPct: v.esiEmployerPct,
+			esiGrossLimitPaise: v.esiGrossLimitPaise,
+			ptSlabs: v.ptSlabs,
+			maxDeductionPct: v.maxDeductionPct,
+			// Brief 26 BN-D3: the heads counted as wages, and PF on them once switched on.
+			...(v.wageHeads ? { wageHeads: v.wageHeads } : {}),
+			...(v.pfUsesCodeWages ? { pfUsesCodeWages: true } : {}),
+		},
+		schemes: {
+			from: v.from,
+			pfAdminPct: v.pfAdminPct,
+			pfAdminMinPaise: v.pfAdminMinPaise,
+			edliPct: v.edliPct,
+			pfHeadcount: v.pfHeadcount,
+			esiHeadcount: v.esiHeadcount,
+			bonusHeadcount: v.bonusHeadcount,
+			bonusWarnAt: v.bonusWarnAt,
+			gratuityHeadcount: v.gratuityHeadcount,
+			gratuityDaysPerYear: v.gratuityDaysPerYear,
+			gratuityMonthDays: v.gratuityMonthDays,
+			lwfEmployeePaise: v.lwfEmployeePaise,
+			lwfEmployerPaise: v.lwfEmployerPaise,
+			lwfMonths: v.lwfMonths,
+			pfDueDay: v.pfDueDay,
+			esiDueDay: v.esiDueDay,
+			ptDueDay: v.ptDueDay,
+			lwfDueDay: v.lwfDueDay,
+		},
+	};
+}
+
+/**
+ * Settings › Payroll rules (accounts brief S1). Each version is dated; a month uses the version in force on its last
+ * day, so a law change never alters a month already approved. A new version can't start on or before a month whose
+ * payroll is already approved, posted or paid.
+ */
+@Injectable()
+export class PayrollRulesService {
+	constructor(
+		@Inject(PAYROLL_RULES_REPOSITORY) private readonly store: PayrollRulesRepository,
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** Brief 26 B8: who and what still uses a leave type or a penalty rule set. */
+		@Optional()
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(CALENDAR_DAY_REPOSITORY)
+		private readonly calendar: Pick<CalendarDayRepository, 'month'> | null = null,
+	) {}
+
+	/**
+	 * B8: a version may not switch off a leave type or drop a penalty set still in use (against the version in force
+	 * before it starts): refused with the first one found, naming what uses it.
+	 */
+	private async stillUsed(write: PayrollRulesWrite, now: Date): Promise<void> {
+		if (!this.employees || !this.locations) return;
+		const before = (await this.list()).filter((v) => v.from < write.from).at(-1) ?? BUILT_IN_PAYROLL_RULES;
+		const today = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		const [people, places] = await Promise.all([this.employees.list(), this.locations.list()]);
+		const stateOf = new Map(places.map((l) => [l.id, l.stateCode]));
+		const month = today.slice(0, 7);
+		const next = new Date(`${month}-01T00:00:00Z`);
+		next.setUTCMonth(next.getUTCMonth() + 1);
+		const days = this.calendar
+			? [...(await this.calendar.month(month)), ...(await this.calendar.month(next.toISOString().slice(0, 7)))]
+			: [];
+		const uses = rulesInUse(before.states, write.states, {
+			people: people
+				.filter((e) => !e.leftOn || e.leftOn >= today)
+				.map((e) => ({
+					name: e.name,
+					stateCode: stateOf.get(e.locationId) ?? e.ptState,
+					penaltySet: e.penaltySet ?? null,
+					openingKeys: (e.openingLeave ?? []).map((o) => o.typeKey),
+				})),
+			compOff: days
+				.filter((d) => d.kind === 'extra' && d.day >= today)
+				.flatMap((d) =>
+					d.rules.flatMap((r) =>
+						r.pay.kind === 'comp_off'
+							? [{ stateCode: stateOf.get(d.locationId) ?? '', leaveKey: r.pay.leaveKey }]
+							: [],
+					),
+				),
+		});
+		const [first] = uses;
+		if (first) throw new ConflictException(accountsRefusal(rulesInUseCode(first)));
+	}
+
+	/**
+	 * Every version, oldest first. The built-in one stands only until the company's own first version (audit R-03): once
+	 * the company has a version starting on or before it, the built-in one is never in force and is left out, so it
+	 * can't take over from the company's own rules (and their leave types) on its date.
+	 */
+	async list(): Promise<PayrollRulesVersion[]> {
+		const stored = (await this.store.list()).sort((a, b) => a.from.localeCompare(b.from));
+		const [first] = stored;
+		const versions =
+			first && first.from <= BUILT_IN_PAYROLL_RULES.from ? stored : [BUILT_IN_PAYROLL_RULES, ...stored];
+		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules.
+		return versions.map((v) => ({
+			...v,
+			incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
+			bonus: v.bonus ?? { ...BONUS_2026 },
+		}));
+	}
+
+	/** The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). */
+	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
+		const end = monthEnd(month);
+		const versions = await this.list();
+		const inForce = versions.filter((v) => v.from <= end).at(-1) ?? builtInRulesOn(end);
+		return rulesOf(inForce);
+	}
+
+	async add(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const closed = (await this.runs.list()).filter((r) => r.status !== 'draft').map((r) => monthEnd(r.month));
+		if (closed.some((end) => write.from <= end)) throw refuse('payroll_rules_before_approved');
+		// Brief 26 PT1: no State's professional tax may pass the Constitution's ₹2,500 a year.
+		if (write.states.some((st) => ptYearMost(st) > PT_YEAR_CAP_PAISE)) throw refuse('pt_over_year_cap');
+		await this.stillUsed(write, now);
+		const version: PayrollRulesVersion = {
+			...write,
+			id: `prs_${write.from}`,
+			builtIn: false,
+			createdBy: principal?.userId ?? null,
+			createdAt: now.toISOString(),
+		};
+		try {
+			await this.store.insert(version);
+		} catch (error) {
+			if (error instanceof Error && error.message === 'payroll_rules_from_taken')
+				throw new ConflictException(accountsRefusal('payroll_rules_from_taken'));
+			throw error;
+		}
+		await this.audit.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: version.createdBy,
+			targetUserId: null,
+			audience: 'admin',
+			action: 'payroll.rules.add',
+			entityType: 'payrollRules',
+			entityId: version.id,
+			severity: 'info',
+			retentionTier: 'financial_security',
+			diffs: [],
+			metadata: { from: version.from },
+			requestId: null,
+			ipHash: null,
+			createdAt: version.createdAt,
+		} as never);
+		return version;
+	}
+}

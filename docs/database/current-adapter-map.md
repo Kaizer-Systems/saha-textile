@@ -2,21 +2,25 @@
 title: Mongo Adapter Map
 description: Mongoose models, repositories, mappers, seed tools and local replica-set commands.
 search_keywords: 'mongo rs0 replica set connection uri directConnection models indexes repositories'
-status: scaffolded
+status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-07'
+last_verified: '2026-12-07'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
+    - packages/adapters-db-mongo/src/collection-names.ts
     - packages/adapters-db-mongo/src/mappers.ts
+    - packages/adapters-db-mongo/src/migrations
+    - packages/adapters-db-mongo/src/transaction-manager.ts
     - packages/adapters-db-mongo/src/config.ts
     - packages/adapters-db-mongo/src/connection.ts
     - packages/adapters-db-mongo/src/seed
     - packages/adapters-db-mongo/test/integration.test.ts
     - packages/adapters-db-mongo/test/auth-persistence.test.ts
+    - packages/adapters-db-mongo/test/collection-names.test.ts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/api/src/release-steps.ts
 ---
 
 # Mongo adapter map
@@ -25,25 +29,47 @@ This page maps the models, repositories and mappers in `packages/adapters-db-mon
 
 ## Model inventory
 
-| Family                   | Physical collections                                                                                                                                                          | Used by                                         |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Catalogue                | `categories`, `products`, `productVariants`, `categoryPlacements`, `categoryFacetConfigs`, `attributeDefinitions`, `productBundles`, `productRelations`                       | Public catalogue and admin product form         |
-| Catalogue operations     | `addonTemplates`, `seoRedirects`, `seoRoutes`                                                                                                                                 | Admin catalogue routes and storefront head data |
-| Merchandising            | `stockAlerts`, `productInsightSets`                                                                                                                                           | Stock alert route and weekly worker jobs        |
-| Commerce                 | `carts`, `orders`, `promotions`, `currencies`                                                                                                                                 | Cart, order, promotion and currency routes      |
-| Accounts                 | `customers`, `adminUsers`                                                                                                                                                     | Storefront and admin                            |
-| Credentials and identity | `passwordCredentials`, `pinCredentials`, `authIdentities`                                                                                                                     | Sign-in and identity linking                    |
-| Auth runtime             | `authSessions`, `otpChallenges`, `oauthStates`, `passwordResetTokens`, `emailVerificationTokens`, `adminInvites`, `authRateLimits`, `pendingSignups`, `pendingContactChanges` | Session, recovery, signup and contact flows     |
-| Authorization            | `roles`, `adminUserRoleAssignments`                                                                                                                                           | Admin authority routes                          |
-| Privacy                  | `consentEvents`                                                                                                                                                               | Consent routes                                  |
-| Governance               | `auditLogs`, `notificationChannelSettings`, `notificationTemplates`, `messageOutbox`                                                                                          | Audit, notification settings, MSG91 adapter     |
-| Media and settings       | `mediaAssets`, `mediaRoles`, `contentBlocks`, `siteSettings`                                                                                                                  | Media library, banners, YouTube settings        |
-| Content                  | `faqEntries`, `productQuestions`, `reviews`, `ratingAggregates`                                                                                                               | FAQ, questions and reviews                      |
-| Inventory                | `inventoryLedger`, `inventoryCostLayers`                                                                                                                                      | Repository only; no HTTP workflow               |
+| Family                   | Physical collections                                                                                                                                                                                                                                                                                                                                                        | Used by                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Catalogue                | `categories`, `products`, `productVariants`, `categoryPlacements`, `categoryFacetConfigs`, `attributeDefinitions`, `productBundles`, `bundlePriceMethods`, `productRelations`, `productDrafts`                                                                                                                                                                              | Public catalogue, admin product form and Drafts screen                      |
+| Catalogue operations     | `addonTemplates`, `seoRedirects`, `seoRoutes`                                                                                                                                                                                                                                                                                                                               | Admin catalogue routes and storefront head data                             |
+| Merchandising            | `stockAlerts`, `productInsightSets`                                                                                                                                                                                                                                                                                                                                         | Stock alert route and weekly worker jobs                                    |
+| Commerce                 | `carts`, `orders`, `promotions`, `currencies`, `coupons`, `couponUses`, `priceZones`                                                                                                                                                                                                                                                                                        | Cart, order, promotion, coupon and currency routes                          |
+| Payments and shipments   | `payments`, `paymentRequests`, `paymentAttempts`, `shipments`, `paymentMethods`, `paymentDisputes`, `paypalRefunds`                                                                                                                                                                                                                                                         | Checkout, payment requests, disputes and PayPal refunds                     |
+| Wallet                   | `customerWallets`, `walletEntries`                                                                                                                                                                                                                                                                                                                                          | A customer's wallet balance and every move of it                            |
+| Accounts                 | `customers`, `adminUsers`                                                                                                                                                                                                                                                                                                                                                   | Storefront and admin                                                        |
+| Credentials and identity | `passwordCredentials`, `pinCredentials`, `authIdentities`                                                                                                                                                                                                                                                                                                                   | Sign-in and identity linking                                                |
+| Auth runtime             | `authSessions`, `otpChallenges`, `oauthStates`, `passwordResetTokens`, `emailVerificationTokens`, `adminInvites`, `authRateLimits`, `pendingSignups`, `pendingContactChanges`                                                                                                                                                                                               | Session, recovery, signup and contact flows                                 |
+| Authorization            | `roles`, `adminUserRoleAssignments`                                                                                                                                                                                                                                                                                                                                         | Admin authority routes                                                      |
+| Privacy                  | `consentEvents`                                                                                                                                                                                                                                                                                                                                                             | Consent routes                                                              |
+| Governance               | `auditLogs`, `notificationChannelSettings`, `communicationSwitches`, `notificationTemplates`, `messageOutbox`                                                                                                                                                                                                                                                               | Audit, notification settings, MSG91 adapter                                 |
+| Media and settings       | `mediaAssets`, `mediaRoles`, `mediaProfiles`, `mediaFolders`, `mediaFavourites`, `mediaShareLinks`, `mediaZips`, `emailPictures`, `storageReservations`, `contentBlocks`, `siteSettings`, `languages`                                                                                                                                                                       | Media library, banners, YouTube settings, Languages                         |
+| Legal pages and layouts  | `legalPages`, `legalPageRevisions`, `builderPages`, `pageLayouts`, `pageLayoutRevisions`, `savedBlocks`                                                                                                                                                                                                                                                                     | Admin › Pages and the Page Builder                                          |
+| Content                  | `faqEntries`, `productQuestions`, `reviews`, `ratingAggregates`                                                                                                                                                                                                                                                                                                             | FAQ, questions and reviews                                                  |
+| Inventory                | `inventoryLedger`, `inventoryCostLayers`, `locationStock`, `stockTransfers`, `stockHolds`, `stockAdjustments`, `stockCounts`, `openingStocks`, `inventorySettings`                                                                                                                                                                                                          | Purchases and stock, and transfers between locations                        |
+| Purchasing               | `suppliers`, `supplierItemCodes`, `purchaseOrders`, `purchaseInvoices`, `supplierPayments`, `purchaseReturns`, `sequences`, `shopDetails`                                                                                                                                                                                                                                   | Purchases and stock screens and document numbering                          |
+| Search                   | `searchQueryAggregates`, `searchDictionary`, `searchOutbox`, `searchChecks`                                                                                                                                                                                                                                                                                                 | Search totals, admin search words and index upkeep                          |
+| Insights                 | `analyticsDailyAggregates`, `insightSettings`, `insightNotes`, `insightCharts`, `insightBoards`, `postalPlaces`                                                                                                                                                                                                                                                             | Business Insights                                                           |
+| Blog                     | `blogPosts`, `blogCategories`, `blogTags`                                                                                                                                                                                                                                                                                                                                   | Admin blog screens and the shop's blog                                      |
+| Events                   | `shopEvents`                                                                                                                                                                                                                                                                                                                                                                | Launch and sale events and their sale prices                                |
+| Stores                   | `storeLocations`                                                                                                                                                                                                                                                                                                                                                            | Settings › Stores and Contact Us                                            |
+| Mailboxes                | `mailboxes`, `mailboxAccess`, `contactMessages`, `mailboxOutbox`, `savedReplies`                                                                                                                                                                                                                                                                                            | Settings › Mailboxes, the admin inbox and Contact Us                        |
+| Shipping                 | `shippingRuleSets`, `shippingRuleSetVersions`, `shippingExceptions`, `shippingProviderConfigs`                                                                                                                                                                                                                                                                              | Shipping rule sets, where they apply, and zone settings                     |
+| Company and locations    | `companyProfile`, `gstRegistrations`, `featureSwitches`, `locations`, `adminUserLocations`, `documentFormats`, `documentSignatures`                                                                                                                                                                                                                                         | Settings › Company, Registrations, Features, Locations and Document formats |
+| Books                    | `accountGroups`, `ledgers`, `journalVouchers`, `journalLines`, `periodLocks`, `documentLocks`, `voucherDrafts`, `ledgerSettings`, `accountsTemplates`, `templateInstalls`, `yearCloses`, `booksImports`, `reportDefinitions`, `fixedAssets`, `recurringEntries`, `expenseBills`, `billParcels`, `deliveryListColumns`, `selfInvoices`, `paymentVouchers`, `issuedDocuments` | The accounts screens                                                        |
+| Tax documents            | `taxInvoices`, `orderReturns`, `creditNotes`, `debitNotes`, `refundVouchers`, `gstReturns`, `gstReturnDrafts`, `gstr2bImports`, `gstAnnualNotes`, `edocSettings`, `eDocuments`, `edocCalls`, `edocKeys`                                                                                                                                                                     | Invoices, returns, GST returns and e-documents                              |
+| Banking and cash         | `bankAccounts`, `bankLayouts`, `bankLines`, `bankImports`, `bankMatchRules`, `settlements`, `feeInvoices`, `cashSettings`, `cashBoxes`, `cashSheets`, `cashSheetLines`, `cashMoveRequests`, `pettyExpenses`, `expenseClaims`, `tdsDeductions`, `tdsChallans`, `tdsReceivables`                                                                                              | Banks, cash and TDS screens                                                 |
+| Payroll                  | `employees`, `payrollAttendance`, `attendanceDays`, `attendancePenalties`, `attendanceCalendar`, `payrollRuns`, `payrollRules`, `salaryTemplates`, `incrementPlans`, `statutoryFilings`, `payrollAdvances`                                                                                                                                                                  | Payroll screens                                                             |
+| Release machinery        | `releaseMigrations`, `releaseMarkers`                                                                                                                                                                                                                                                                                                                                       | The release-steps runner                                                    |
+| Wishlist                 | `wishlistItems`                                                                                                                                                                                                                                                                                                                                                             | A signed-in customer's saved products                                       |
+
+The accounts families (company and locations, books, tax documents, banking and cash, payroll) are stored as loose documents: the schema names only the id, the unique keys and the fields that indexes use, and the contracts in `packages/contracts/src` give each document its shape on the way out.
 
 ### Declared collection names
 
-Every schema passes an explicit `collection` option. `packages/adapters-db-mongo/src/collection-names.ts` is the single declaration, checked by `test/collection-names.test.ts`. `pnpm mongo:align-collections` moves data from inferred names to declared names. It is idempotent, refuses to merge when both names hold data, and never runs at startup.
+Every schema passes an explicit `collection` option. `packages/adapters-db-mongo/src/collection-names.ts` is the single declaration, checked by `test/collection-names.test.ts`. The test fails when a model's physical name differs from its declared name, and when a collection with a model has no node on [Schema Nebula](./schema-nebula). Collections that are machinery rather than shop data (rate limits, pending signups and contact changes, search queue and checks, release records, upload reservations and the Undo Send queue) are listed as runtime-only and have no node. `pnpm mongo:align-collections` moves data from inferred names to declared names. It is idempotent, refuses to merge when both names hold data, and never runs at startup.
+
+The sandbox's outbox (`sandboxOutbox`) has no model. It exists only in a sandbox database, whose name ends in `_sandbox`, and `MongoSandboxStore` (`repositories/sandbox-store.ts`) checks that name before every outbox write, export or restore, so it can never touch the shop's database.
 
 ## Repository pattern
 
@@ -53,6 +79,8 @@ save/upsert → strip public id → findByIdAndUpdate($set) → mapper
 ```
 
 - `AuthIdentityRepository` is the only provider-link writer.
+- Repositories that write inside a unit of work accept an optional transaction context and join its session. See [Transactions](./transactions-and-generation).
+- The accounts repositories (ledger, cash, banks, payroll, returns, wallet and the rest) read and write loose documents shaped by the contracts.
 - Signup repositories join one ambient transaction for the customer, credential and provider identity.
 - Contact confirmation joins proof consumption, the identifier write and the audit record.
 
@@ -66,26 +94,55 @@ save/upsert → strip public id → findByIdAndUpdate($set) → mapper
 - Customer address writes use one MongoDB statement, so concurrent edits cannot lose data.
 - Session, challenge and token repositories select hidden hashes only inside verification paths.
 - Order listing is scoped by `userId`.
+- The admin order list and its counts keep only orders shipping from the stores in the reader's reach, and orders with no ship-from store yet; a reader whose reach is every store sees them all.
+- A voucher's idempotency key is unique, so the same posting cannot be written twice.
+- Ledger reads by account, location or GSTIN use `journalLines`, one row per voucher line, not the voucher documents.
 
 ## Inventory rules
 
-Stock lives on variants. `applyDelta` moves stock with one conditional update, so two writers cannot both spend the same units, and a decrease that would go below zero is refused unless the variant is untracked or allows backorder. Each move appends a ledger row with its `balanceAfter`. The ledger has no update path: a mistake is corrected with a new row.
+Stock lives on variants, and `locationStock` splits it by location (`_id` is `<variantId>:<locationId>`). `applyDelta` moves stock with one conditional update, so two writers cannot both spend the same units, and a decrease that would go below zero is refused unless the variant is untracked or allows backorder. Each move appends a ledger row with its `balanceAfter`. The ledger has no update path: a mistake is corrected with a new row. `stockHolds` keeps pieces held back with a reason and a status, and `stockTransfers` records moves between locations.
 
 A manual adjustment needs a reason code, and `other` also needs a note. FIFO cost layers are consumed oldest first, and a sale with too few costed units fails rather than costing the rest at zero. Cost data is never customer-facing.
 
 ## Index rules
 
-| Collection                 | Rule                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| `customers`                | Email and phone are unique among statuses other than `deleted`                |
-| `adminUserRoleAssignments` | One active row per operator and role. A revoked role can be granted again     |
-| `otpChallenges`            | One unconsumed challenge per identifier and purpose                           |
-| `adminInvites`             | One open invite per address. Accepted invites have no TTL and stay as records |
-| `categoryPlacements`       | A joined `pathKey` is unique, and each category has one canonical placement   |
-| `reviews`                  | One review per product, customer and order                                    |
-| `messageOutbox`            | One row per idempotency key                                                   |
+| Collection                                | Rule                                                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `customers`                               | Email and phone are unique among statuses other than `deleted`. A soft delete keeps the previous status in `statusBeforeDelete` and the time in `deletedAt` |
+| `adminUserRoleAssignments`                | One active row per operator and role. A revoked role can be granted again                                                                                   |
+| `otpChallenges`                           | One unconsumed challenge per identifier and purpose                                                                                                         |
+| `adminInvites`                            | One open invite per address. Accepted invites have no TTL and stay as records                                                                               |
+| `categoryPlacements`                      | A joined `pathKey` is unique, and each category has one canonical placement                                                                                 |
+| `reviews`                                 | One review per product, customer and order                                                                                                                  |
+| `messageOutbox`                           | One row per idempotency key                                                                                                                                 |
+| `blogPosts`, `blogCategories`, `blogTags` | The address (`slug`) is unique                                                                                                                              |
+| `mailboxes`                               | One row per mailbox address                                                                                                                                 |
+| `wishlistItems`                           | The id is `customerId:productId`, so saving twice is one row                                                                                                |
+| `contactMessages`                         | A TTL index deletes each message twelve months after it arrives                                                                                             |
+| `mailboxOutbox`                           | One row per queued Inbox message, claimed in one atomic step; a TTL index deletes each row seven days after it was written                                  |
+| `searchOutbox`                            | One row per product waiting for a search refresh. A TTL index deletes finished rows after 14 days, so a new index can replay recent changes                 |
+| `searchChecks`                            | A TTL index deletes each nightly check run after 90 days                                                                                                    |
+| `journalVouchers`                         | A repeated idempotency key is refused. A reversal is found by the voucher it reverses, and a voucher by its source document                                 |
+| `journalLines`                            | Indexed by ledger, GSTIN and location with the date, and by voucher                                                                                         |
+| `ledgers`, `accountGroups`                | A system key is unique where it is set                                                                                                                      |
+| `taxInvoices`                             | A number is unique within its GSTIN, and a shipment has at most one invoice                                                                                 |
+| `creditNotes`, `debitNotes`               | A number is unique within its GSTIN once issued. A draft credit note has no number                                                                          |
+| `refundVouchers`                          | One per refunded payment, and the RF number is unique                                                                                                       |
+| `eDocuments`                              | At most one active e-invoice or e-way bill of each kind per document                                                                                        |
+| `selfInvoices`, `paymentVouchers`         | A number is unique once issued. A payment voucher is unique per supplier payment                                                                            |
+| `cashSheets`                              | One sheet per box and day, and at most one open sheet per box                                                                                               |
+| `cashSheetLines`                          | One line per voucher and box                                                                                                                                |
+| `bankLines`                               | One row per bank account and key                                                                                                                            |
+| `feeInvoices`                             | One per payment method and month                                                                                                                            |
+| `paymentDisputes`                         | One per gateway and case                                                                                                                                    |
+| `paypalRefunds`                           | One per PayPal transaction, and one per document settled                                                                                                    |
+| `walletEntries`                           | One per document and kind (`key`), so a retry never moves a wallet twice                                                                                    |
+| `locations`, `gstRegistrations`           | The location's short code and the registration's GSTIN are unique                                                                                           |
+| `stockTransfers`                          | The number is unique                                                                                                                                        |
+| `paymentMethods`                          | A system key is unique where it is set                                                                                                                      |
+| `documentFormats`                         | One active format per document type                                                                                                                         |
 
-Sessions expire on their absolute limit. Audit logs, consent events and the stock ledger have no TTL.
+Sessions expire on their absolute limit. Audit logs, consent events, the stock ledger and the books have no TTL.
 
 ## Mapper boundary
 
@@ -99,7 +156,7 @@ Nested `Mixed` fields are cast, not parsed. Values are often returned as broad p
 
 ## Connection behaviour
 
-`buildMongoConfig` accepts a pre-encoded `MONGODB_URI`, which must include `replicaSet=rs0`, or assembles a URI from `MONGODB_HOST`, `MONGODB_PORT`, `MONGODB_REPLICA_SET` and `MONGODB_DB_NAME`. Credentials are percent-encoded at runtime. The query string appends `replicaSet=rs0&directConnection=true&retryWrites=true&w=majority`. Local development runs without authentication. Deployed profiles set both username and password; setting only one is rejected.
+`buildMongoConfig` accepts a pre-encoded `MONGODB_URI`, which must include `replicaSet=rs0`, or assembles a URI from `MONGODB_HOST`, `MONGODB_PORT`, `MONGODB_REPLICA_SET` and `MONGODB_DB_NAME`. Credentials are percent-encoded at runtime. The query string appends `replicaSet=rs0&directConnection=true&retryWrites=true&w=majority`. Local development runs without authentication unless `MONGO_AUTH=on` is set in `docker/mongo/.env`, which starts the container with logins, a replica-set keyfile and an administrator. Deployed profiles set both username and password; setting only one is rejected. The test login `saha_textile_tests` can open only a database whose name ends in `_it`, `_e2e` or `_test`, so a run that forgets `MONGODB_DB_NAME` cannot reach the working database.
 
 ```text
 Local: Docker Desktop → MongoDB 9.0.4 single-node replica set (rs0)
@@ -121,22 +178,30 @@ The definition is in `docker/mongo/docker-compose.yml`. The default host port is
 
 ## Seed and migration tools
 
-| Command (in `@saha-textile/adapters-db-mongo`) | Effect                                                                                                                |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `seed`                                         | Base categories, products, currencies, a promotion and 70 sample customers                                            |
-| `seed:demo-catalogue`                          | The demo catalogue, placements, variants, templates and old addresses. Refuses a database without `local` in its name |
-| `seed:system-roles`                            | System roles. Run after adding a permission                                                                           |
-| `reconcile:indexes`                            | Bring database indexes in line with the models. Drops any index a model does not declare, and has a dry run           |
-| `align:collections`                            | Move data to declared collection names                                                                                |
-| `split:admin-users`                            | Move operators out of `customers` and rewrite their ids                                                               |
-| `extract:credentials`                          | Move embedded hashes into the credential collections                                                                  |
-| `rename:admin-user-permissions`                | Rewrite retired permission codes in stored grants                                                                     |
+| Command (in `@saha-textile/adapters-db-mongo`) | Effect                                                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `seed`                                         | Base categories, currencies, a promotion and 70 sample customers                                                                                             |
+| `seed:demo-catalogue`                          | The demo catalogue, placements, variants, templates and old addresses. Refuses a database whose name lacks `local` and is not a throwaway `_e2e` database    |
+| `seed:showcase-catalogue`                      | The 1,000-product showcase catalogue, replacing the demo products by id. Refuses a database without `local` in its name. Rebuild the search index afterwards |
+| `seed:system-roles`                            | System roles. Run after adding a permission                                                                                                                  |
+| `reconcile:indexes`                            | Bring database indexes in line with the models. Drops any index a model does not declare, and has a dry run                                                  |
+| `align:collections`                            | Move data to declared collection names                                                                                                                       |
+| `split:admin-users`                            | Move operators out of `customers` and rewrite their ids                                                                                                      |
+| `extract:credentials`                          | Move embedded hashes into the credential collections                                                                                                         |
+| `rename:admin-user-permissions`                | Rewrite retired permission codes in stored grants                                                                                                            |
+| `migrate:french-to-bengali`                    | Count stored French text and addresses; with `-- --write`, fill Bengali and remove French. See [Languages](/maintenance/languages)                           |
+| `ratings:recompute`                            | Recompute every product's rating from its approved reviews. Safe to re-run; rebuild the search index afterwards                                              |
+| `align:filter-values`                          | Local only: make the showcase catalogue's filter values agree with product titles and attribute lists                                                        |
 
-Old-address rows are in `src/seed/legacy-addresses.ts`. The seed writes only approved rows, and an unapproved row fails the seed. The first administrator is created by a [separate command](/api/route-inventory#admin-authorization-routes), not by seed data.
+Old-address rows are in `src/seed/legacy-addresses.ts`. The seed writes only approved rows, and an unapproved row fails the seed. The first administrator is created by a [separate command](/api/route-inventory#admin-authentication-routes), not by seed data.
+
+### Release migrations
+
+`src/migrations` also holds data migrations that the release-steps runner (`apps/api/src/release-steps.ts`) applies in order on every release, after the system roles and the database indexes. Each migration has an id, a half (`expand` or `contract`) and a result, and the runner records it once in `releaseMigrations`, so running a release twice changes nothing. `releaseMarkers` holds facts a release remembers, such as the last search version built and the map version whose postal places are loaded (`postal-places:<version>`).
 
 ## Integration tests
 
-Integration suites connect to `rs0` and cover repositories, transactions, identity and authority persistence, catalogue structure, inventory, media, governance and content. They run only when `RUN_DB_IT=1` and MongoDB configuration is present. They do not start the replica set, so run `pnpm mongo:up` first.
+Integration suites connect to `rs0` and cover repositories, transactions, identity and authority persistence, catalogue structure, inventory, media, governance, content, and the accounts families. They run only when `RUN_DB_IT=1` and MongoDB configuration is present. They do not start the replica set, so run `pnpm mongo:up` first.
 
 ## Model review checklist
 

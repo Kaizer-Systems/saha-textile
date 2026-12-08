@@ -1,0 +1,68 @@
+<div
+	class="gc-card"
+	[class.gc-card-plain]="plain()"
+	[class.gc-card-dark]="!plain() && textTone() === 'dark'"
+	role="img"
+	[attr.aria-label]="('gc_card_label' | transloco: { amount: amount(), occasion: occasion(), name: recipient() })"
+>
+	@if (localArt(); as art) {
+	<img
+		class="gc-card-art"
+		[src]="art"
+		alt=""
+	/>
+	} @else if (!plain()) {
+	<picture>
+		<source
+			type="image/avif"
+			[attr.srcset]="srcset('avif')"
+			sizes="(max-width: 600px) 100vw, 640px"
+		/>
+		<source
+			type="image/webp"
+			[attr.srcset]="srcset('webp')"
+			sizes="(max-width: 600px) 100vw, 640px"
+		/>
+		<img
+			class="gc-card-art"
+			[src]="fallback()"
+			alt=""
+			loading="lazy"
+		/>
+	</picture>
+	}
+	<div
+		class="gc-card-words"
+		aria-hidden="true"
+	>
+		<span class="gc-card-mark">{{ 'gc_card_mark' | transloco }}</span>
+		@if (occasion()) {
+		<span class="gc-card-occasion">{{ occasion() }}</span>
+		}
+		<span class="gc-card-amount">{{ amount() }}</span>
+		@if (recipient()) {
+		<span class="gc-card-for">
+			{{ 'gc_card_for' | transloco }}
+			<b>{{ recipient() }}</b>
+		</span>
+		} @if (from()) {
+		<span class="gc-card-from">{{ 'gc_card_from' | transloco: { name: from() } }}</span>
+		} @if (code()) {
+		<span class="gc-card-code">{{ code() }}</span>
+		}
+	</div>
+	@if (safeZones()) {
+	<div
+		class="gc-zones"
+		aria-hidden="true"
+	>
+		<span class="gc-zone gc-zone-safe">{{ 'gd_zone_safe' | transloco }}</span>
+		<span class="gc-zone gc-zone-mark">{{ 'gd_zone_mark' | transloco }}</span>
+		<span class="gc-zone gc-zone-text">{{ 'gd_zone_text' | transloco }}</span>
+		<span class="gc-zone gc-zone-art">{{ 'gd_zone_art' | transloco }}</span>
+		<span class="gc-zone gc-zone-code">{{ 'gd_zone_code' | transloco }}</span>
+		<span class="gc-zone-corners">{{ 'gd_zone_corners' | transloco }}</span>
+		<span class="gc-zone-size">{{ 'gd_zone_size' | transloco }}</span>
+	</div>
+	}
+</div>

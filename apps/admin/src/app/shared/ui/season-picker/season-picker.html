@@ -1,0 +1,98 @@
+<div
+	class="position-relative"
+	ngbDropdown
+	autoClose="outside"
+	#dropdown="ngbDropdown"
+	(openChange)="opened($event)"
+>
+	<a
+		role="button"
+		tabindex="0"
+		ngbDropdownAnchor
+		class="txt-primary d-inline-block small fw-semibold"
+		id="gd_season_anchor"
+		(click)="dropdown.toggle()"
+		(keydown.enter)="dropdown.toggle()"
+		(keydown.space)="dropdown.toggle()"
+	>
+		{{ label() || ('gd_season_pick' | transloco) }}
+		<i class="ri-arrow-down-s-fill"></i>
+	</a>
+	<div
+		ngbDropdownMenu
+		[style.min-width.px]="290"
+	>
+		<div class="px-3 pt-2 pb-2">
+			<h6 class="txt-primary mb-1">{{ 'gd_season_title' | transloco }}</h6>
+			<span class="txt-primary small fw-semibold d-block mb-2">{{ 'gd_season_custom' | transloco }}</span>
+			<div class="input-group custom-dt-picker mb-2">
+				<input
+					class="form-control"
+					[placeholder]="('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[attr.aria-label]="('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[value]="picking()"
+					readonly
+				/>
+			</div>
+			@if (dropdown.isOpen()) {
+			<div class="custom-dp-dropdown">
+				<ngb-datepicker
+					class="dropdown-menu show position-static w-100 shadow-none"
+					(dateSelect)="onDateSelection($event)"
+					[dayTemplate]="day"
+					[startDate]="fromDate() ?? undefined"
+					outsideDays="hidden"
+				/>
+				<ng-template
+					#day
+					let-date
+					let-focused="focused"
+				>
+					<span
+						class="custom-day"
+						[class.focused]="focused"
+						[class.range]="isRange(date)"
+						[class.faded]="isHovered(date) || isInside(date)"
+						(mouseenter)="hoveredDate.set(date)"
+						(mouseleave)="hoveredDate.set(null)"
+					>
+						{{ date.day }}
+					</span>
+				</ng-template>
+			</div>
+			}
+			<div class="form-check form-switch mt-2 ps-0">
+				<label class="switch mb-0 align-middle">
+					<input
+						type="checkbox"
+						id="gd_season_every_year"
+						[attr.aria-label]="'gd_season_every_year' | transloco"
+						[checked]="everyYear()"
+						(change)="everyYear.set($any($event.target).checked)"
+					/>
+					<span class="switch-state"></span>
+				</label>
+				<span class="ms-2">{{ 'gd_season_every_year' | transloco }}</span>
+			</div>
+			<p class="help-text mb-2">{{ help() }}</p>
+			<div class="d-flex justify-content-between">
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="gd_season_clear"
+					(click)="clear(dropdown)"
+				>
+					{{ 'gd_season_clear' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-sm btn-theme"
+					id="gd_season_done"
+					(click)="done(dropdown)"
+				>
+					{{ 'done' | transloco }}
+				</button>
+			</div>
+		</div>
+	</div>
+</div>

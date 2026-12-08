@@ -1,0 +1,22 @@
+#: Layout part "link" (README.md in this folder): added to every server of a layout with more than one server.
+#: The plan fills the two marker lines: '@@ALIASES@@' with the names this server reaches on other servers,
+#: '@@PORTS@@' with this server's parts that other servers reach (published on its private address only). A marker
+#: with nothing to fill removes its key.
+services:
+  # Links between this environment's servers (Servers Anywhere brief A3, F): the names of parts on other servers
+  # answer here and go out over TLS, and other servers reach this server's parts here over TLS, both ways with the
+  # environment's internal certificates. Its settings are generated from the layout (link/nginx.conf).
+  link:
+    <<: *hardened
+    image: nginx:1.30.7-alpine
+    command: [nginx, -c, /etc/nginx/link/nginx.conf, -g, 'daemon off;']
+    volumes:
+      # A folder, not single files: a deploy replaces the files and reloads Nginx without a restart.
+      - ${SAHA_TEXTILE_ROOT}/link:/etc/nginx/link:ro
+    mem_limit: 64m
+    networks:
+      private:
+        aliases:
+          - '@@ALIASES@@'
+    ports:
+      - '@@PORTS@@'

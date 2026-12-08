@@ -1,0 +1,259 @@
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { GST_STATES } from '@saha-textile/core-domain/company';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { firstValueFrom, map } from 'rxjs';
+
+import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+
+import { locationProblemText } from './location-problems';
+
+import type { LocationHours, LocationWrite } from '@saha-textile/contracts';
+
+/** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
+export const DEFAULT_HOURS: LocationHours[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+	day,
+	open: day !== 0,
+	from: '10:00',
+	to: '20:00',
+}));
+
+const blank = (): LocationWrite => ({
+	name: '',
+	shortCode: '',
+	warehouse: true,
+	store: false,
+	office: false,
+	courierPickup: false,
+	shipsOnline: false,
+	showOnStoresPage: false,
+	storeLocationId: null,
+	address: '',
+	pin: '',
+	city: '',
+	stateCode: '19',
+	phone: '',
+	openingHours: '',
+	shopsEstablishmentNo: '',
+	gstRegistrationId: null,
+	invoiceIdentity: 'location',
+	numberSeries: 'gstin',
+	counterCashBox: false,
+	pettyCashFloatINR: 0,
+	active: true,
+	expectedUpdatedAt: null,
+});
+
+/**
+ * Add or edit a location (accounts brief K2, as drawn; owner-approved 2026-11-23): what it is, address and
+ * contact, billing and books. A store is always a warehouse; only registrations in its State can be picked.
+ */
+
+@Component({
+	selector: 'app-location-form',
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective],
+	templateUrl: './location-form.html',
+})
+export class LocationFormPage {
+	private readonly gateway = inject(LocationsGateway);
+	private readonly company = inject(CompanyGateway);
+	private readonly queryClient = inject(QueryClient);
+	private readonly notifier = inject(NotificationService);
+	private readonly transloco = inject(TranslocoService);
+	private readonly router = inject(Router);
+	private readonly auth = inject(AuthStore);
+	private readonly banksGateway = inject(BanksGateway);
+
+	readonly states = GST_STATES.filter((s) => !s.retired);
+	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
+	readonly isNew = computed(() => !this.id() || this.id() === 'new');
+	readonly canEdit = computed(() => this.auth.permissions().includes('location.edit'));
+	readonly list = injectQuery(() => ({
+		queryKey: LOCATION_KEYS.list,
+		queryFn: () => firstValueFrom(this.gateway.list()),
+	}));
+	readonly registrations = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.registrations,
+		queryFn: () => firstValueFrom(this.company.registrations()),
+	}));
+	readonly form = signal<LocationWrite>(blank());
+	readonly saving = signal(false);
+	readonly current = computed(() =>
+		this.isNew() ? null : (this.list.data()?.find((l) => l.id === this.id()) ?? null),
+	);
+	/** Brief 26 B7: who may link bank accounts here, the accounts to choose from, and those ticked. */
+	readonly canLinkBanks = computed(() => this.auth.permissions().includes('accounts.edit'));
+	readonly banks = injectQuery(() => ({
+		queryKey: BANK_KEYS.list,
+		queryFn: () => firstValueFrom(this.banksGateway.list()),
+		enabled: this.canLinkBanks(),
+	}));
+	readonly bankChoices = computed(() => (this.banks.data()?.items ?? []).filter((b) => b.active));
+	/** Null until a tick changes: the location's links as saved. */
+	readonly bankTicks = signal<string[] | null>(null);
+	readonly ticked = computed(
+		() =>
+			this.bankTicks() ??
+			this.bankChoices()
+				.filter((b) => !!this.id() && b.locationIds.includes(this.id() as string))
+				.map((b) => b.id),
+	);
+
+	tickBank(id: string, on: boolean): void {
+		const rest = this.ticked().filter((x) => x !== id);
+		this.bankTicks.set(on ? [...rest, id] : rest);
+	}
+
+	/** Only registrations in this location's State (J2): another State needs its own. */
+	readonly registrationChoices = computed(() =>
+		(this.registrations.data() ?? []).filter((r) => r.stateCode === this.form().stateCode),
+	);
+
+	constructor() {
+		effect(() => {
+			const current = this.current();
+			if (!current) return;
+			untracked(() => {
+				const { id, createdAt, updatedAt, updatedBy, ...rest } = current as typeof current & {
+					people?: number;
+				};
+				void id;
+				void createdAt;
+				void updatedBy;
+				const { people, needsBank, ...write } = rest as typeof rest & { people?: number; needsBank?: boolean };
+				void people;
+				void needsBank;
+				this.form.set({ ...write, expectedUpdatedAt: updatedAt });
+			});
+		});
+	}
+
+	set<K extends keyof LocationWrite>(key: K, value: LocationWrite[K]): void {
+		this.form.update((f) => {
+			const next = { ...f, [key]: value };
+			// A store is always a warehouse; an office holds no stock (K2 rules).
+			if (key === 'store' && value) Object.assign(next, { warehouse: true, office: false });
+			if (key === 'warehouse' && !value) Object.assign(next, { store: false });
+			if (key === 'office' && value) Object.assign(next, { warehouse: false, store: false });
+			if (key === 'warehouse' && value) Object.assign(next, { office: false });
+			if (key === 'stateCode' && f.gstRegistrationId) Object.assign(next, { gstRegistrationId: null });
+			return next;
+		});
+	}
+
+	/** Brief 26 B4: the cash limit typed; empty means none. */
+	setCashLimit(typed: unknown): void {
+		const value = typed === null || typed === '' ? null : Math.max(0, Number(typed) || 0);
+		this.set('cashLimitINR', value);
+	}
+
+	/* ------------------------------------------------------------------ brief 26 N4: days, hours and shifts */
+
+	/** N4: the details, or the days and hours with the shifts. */
+	readonly tab = signal<'details' | 'hours'>('details');
+	readonly hours = computed(() => this.form().hours ?? DEFAULT_HOURS);
+	/** A shift without a name can't be saved. */
+	readonly unnamedShift = computed(() => (this.form().shifts ?? []).some((sh) => !sh.name.trim()));
+
+	setHour(day: number, fields: Partial<Pick<LocationHours, 'open' | 'from' | 'to'>>): void {
+		const hours = this.hours().map((h) => (h.day === day ? { ...h, ...fields } : h));
+		this.form.update((f) => ({ ...f, hours }));
+	}
+
+	addShift(): void {
+		const shifts = this.form().shifts ?? [];
+		let n = shifts.length + 1;
+		while (shifts.some((sh) => sh.key === `S${n}`)) n += 1;
+		this.form.update((f) => ({
+			...f,
+			shifts: [
+				...shifts,
+				{ key: `S${n}`, name: '', start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 10 },
+			],
+		}));
+	}
+
+	setShift(
+		index: number,
+		fields: { name?: string; start?: string; end?: string; fullDayHours?: unknown; graceMinutes?: unknown },
+	): void {
+		this.form.update((f) => ({
+			...f,
+			shifts: (f.shifts ?? []).map((sh, i) =>
+				i !== index
+					? sh
+					: {
+							...sh,
+							...(fields.name === undefined ? {} : { name: fields.name }),
+							...(fields.start ? { start: fields.start } : {}),
+							...(fields.end ? { end: fields.end } : {}),
+							...(fields.fullDayHours === undefined
+								? {}
+								: { fullDayHours: Math.min(24, Math.max(0.5, Number(fields.fullDayHours) || 0)) }),
+							...(fields.graceMinutes === undefined
+								? {}
+								: {
+										graceMinutes: Math.min(
+											240,
+											Math.max(0, Math.round(Number(fields.graceMinutes) || 0)),
+										),
+									}),
+						},
+			),
+		}));
+	}
+
+	removeShift(index: number): void {
+		this.form.update((f) => ({ ...f, shifts: (f.shifts ?? []).filter((_, i) => i !== index) }));
+	}
+
+	async save(): Promise<void> {
+		if (!this.canEdit()) return;
+		this.saving.set(true);
+		try {
+			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
+			const saved = this.isNew()
+				? await firstValueFrom(this.gateway.create(body))
+				: await firstValueFrom(this.gateway.save(this.id()!, body));
+			// B7: the bank accounts ticked, once the location exists.
+			const ticks = this.bankTicks();
+			if (ticks && this.canLinkBanks()) {
+				await firstValueFrom(this.banksGateway.linkLocation(saved.id, ticks));
+				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.list });
+			}
+			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+			this.notifier.showSuccess(this.transloco.translate('location_saved'));
+			await this.router.navigate(['/setting/locations']);
+		} catch (error) {
+			this.notifier.showError(this.problemText(error, 'location_save_failed'));
+		} finally {
+			this.saving.set(false);
+		}
+	}
+
+	/** A refusal in words (shared with the location's page, K3). */
+	problemText(error: unknown, fallback: string): string {
+		return locationProblemText(this.transloco, error, fallback);
+	}
+
+	async toggleActive(): Promise<void> {
+		const current = this.current();
+		if (!current || !this.canEdit()) return;
+		try {
+			await firstValueFrom(this.gateway.setActive(current.id, !current.active));
+			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+		} catch (error) {
+			this.notifier.showError(this.problemText(error, 'location_save_failed'));
+		}
+	}
+}

@@ -1,0 +1,69 @@
+// The shop's named colours, for the screens built for this shop (not the vendor theme). Each name
+// has a light value here, the value those screens always used, and a dark value in
+// scss/shop-dark.scss, which loads only in dark mode. Use these names instead of typing a colour, so
+// every new screen works in both modes.
+:root {
+	--st-surface: #ffffff;
+	--st-surface-soft: #f8f8f8;
+	--st-surface-subtle: #fafafa;
+	--st-surface-hover: #f5f5f5;
+	--st-text: #222222;
+	--st-text-body: #4a5568;
+	--st-text-muted: #666666;
+	--st-text-soft: #555555;
+	--st-text-faint: #888888;
+	--st-text-faint-2: #999999;
+	--st-text-disabled: #b0b0b0;
+	--st-text-disabled-2: #d0d0d0;
+	// Words on something that can't be chosen but must still be read, such as an out-of-stock option (5.3 : 1 on white;
+	// accessibility decision D3, 17 Nov 2026). The theme's darker grey, as on the sort and filter pickers.
+	--st-text-unavailable: #6b6b6b;
+	--st-border: #eeeeee;
+	--st-border-soft: #e6e6e6;
+	--st-border-strong: #c9c9c9;
+	--st-border-line: #ececec;
+	--st-border-cool: #f0f3f8;
+	--st-success: #237032;
+	--st-warning: #e8590c;
+	--st-danger: #e03131;
+	// Red words on the page, such as "Out of Stock" (4.98 : 1 on white; decision D3).
+	--st-danger-text: #d32f2f;
+	// Red words on a pale red tint, such as the "% off" label and the "Out of Stock" chip (4.8–5.0 : 1 on the tint;
+	// contrast brief 1A, 2 Dec 2026): the red the shop already uses for the line across a sold-out option.
+	--st-danger-on-tint: #c62828;
+	// Amber words on a pale amber tint, such as "Only 2 left" (4.7 : 1 on the tint; contrast brief 2A, 2 Dec 2026).
+	--st-warning-text: #b54708;
+	// The shop colour as text: the real colour in light mode, a lighter tint in dark mode.
+	--st-accent-text: var(--theme-color);
+	// The gift card (brief "Gift cards", 7 Dec 2026). The card's own words are printed on its art, so they keep these
+	// values in both modes: cream or dark ink and gold, as the emailed card prints them.
+	--st-gift-ink-light: #fff8ee;
+	--st-gift-ink-dark: #2b2b2b;
+	--st-gift-gold: #f2c14e;
+	--st-gift-gold-dark: #7a4b00;
+	--st-gift-plain-ground: linear-gradient(135deg, #7d1418, #c44d1f);
+	--st-gift-shadow: rgba(0, 0, 0, 0.45);
+	// Around the card: the pickable boxes' line and tints, the panels, quiet words, and the day chips (amber "expires",
+	// green "usable until", grey "used up"), each over 4.5 : 1 on its tint.
+	--st-gift-line: #e3e8ec;
+	--st-gift-pick-tint: rgba(65, 115, 148, 0.06);
+	--st-gift-pick-tint-soft: rgba(65, 115, 148, 0.05);
+	--st-gift-panel: #f6f8fa;
+	--st-gift-muted: #6b7280;
+	--st-gift-soon-bg: #fff4e0;
+	--st-gift-soon-text: #8a5300;
+	--st-gift-ok-bg: #e7f5ee;
+	--st-gift-ok-text: #0f6b46;
+	--st-gift-gone-bg: #f1f1f1;
+	--st-gift-gone-text: #5f6672;
+	--st-gift-plus: #0f6b46;
+	--st-gift-minus: #b42318;
+	--st-gift-bar: #eef1f4;
+	--st-gift-row-line: #e6eaee;
+	--st-gift-cell-line: #f0f2f4;
+	--st-gift-tab-line: #dfe5ea;
+	--st-gift-balance: linear-gradient(135deg, #417394, #2c5672);
+	--st-gift-wallet: linear-gradient(135deg, #0f6b5b, #14806a);
+	// The sort and filter pickers read this; their own default (#999) was 2.7 : 1.
+	--select2-placeholder-color: #6b6b6b;
+}

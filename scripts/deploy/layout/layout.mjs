@@ -1,0 +1,328 @@
+/**
+ * A layout file: which server runs which parts in one environment (Servers Anywhere brief A2). It holds names only,
+ * because the repository is public: addresses, host keys and private IPs live in Infisical under /servers/<name>.
+ *
+ *   docker/production/layouts/<environment>.yaml     the environment's layout; without one, today's arrangement:
+ *                                                    every part on the environment's one server
+ *
+ * Kept in step with layoutSchema in packages/release-console-contracts/src/layout.ts, which the Release Console
+ * checks the same file with (a test there runs both on the same files).
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { REGION, SERVERS } from '../../server/servers.mjs';
+import { CHECKS } from './checks-list.mjs';
+import { DEFAULT_COPIES, ENVIRONMENTS, PARTS, PLACEABLE, REQUIRED_SHOP_PARTS, TOOL_PARTS } from './parts.mjs';
+import { LayoutError, parseYaml, yamlText } from './yaml.mjs';
+
+/** Where the layout files live, from the repository's root. */
+export const LAYOUTS_DIR = 'docker/production/layouts';
+
+/** A server's name: lower-case letters, digits and dashes, a letter first, at most 48. */
+export const SERVER_NAME = /^[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
+/** A DigitalOcean region slug, such as blr1 or sgp1. */
+export const REGION_SLUG = /^[a-z]{3}[0-9]$/;
+/** A DigitalOcean size slug, such as s-2vcpu-4gb. */
+export const SIZE_SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
+/** The day an acceptance was written. */
+export const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export const MAX_SERVERS = 20;
+export const MAX_COPIES = 4;
+export const MAX_VOLUME_GB = 16_384;
+
+/**
+ * The tools environment's one server when it has no layout file: the $6 droplet, 1 GB with 2 GB of swap (owner, 6 Dec
+ * 2026, msg 43: the console starts there and is resized to $12 later), as Create droplet's tools chip picks it.
+ */
+export const TOOLS_SERVER = { size: 's-1vcpu-1gb' };
+
+/**
+ * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null }} LayoutServer
+ * @typedef {{ check: string, by: string, date: string, reason: string, warning: string }} Acceptance
+ * @typedef {{ version: 1, environment: string, servers: LayoutServer[], copies: { api: number, shop: number },
+ *   accepted: Acceptance[], source: 'file' | 'default' }} Layout
+ */
+
+/** @param {unknown} value */
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** @param {Record<string, unknown>} object @param {string[]} allowed @param {string} where @param {string[]} problems */
+function onlyKeys(object, allowed, where, problems) {
+	for (const key of Object.keys(object)) {
+		if (!allowed.includes(key)) problems.push(`${where}: ${key} is not a setting a layout knows.`);
+	}
+}
+
+/** @param {unknown} value @param {number} min @param {number} max */
+const isWhole = (value, min, max) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
+
+/**
+ * @param {string} name
+ * @param {unknown} raw
+ * @param {string} environment
+ * @param {string[]} problems
+ * @returns {LayoutServer | null}
+ */
+function readServer(name, raw, environment, problems) {
+	const where = `Server ${name}`;
+	if (!SERVER_NAME.test(name)) {
+		problems.push(`${where}: a server name uses lower-case letters, digits and dashes, starting with a letter.`);
+	}
+	if (!isObject(raw)) {
+		problems.push(`${where}: write its region, size and parts in { }.`);
+		return null;
+	}
+	const server = /** @type {Record<string, unknown>} */ (raw);
+	onlyKeys(server, ['region', 'size', 'parts', 'volume'], where, problems);
+	if (typeof server.region !== 'string' || !REGION_SLUG.test(server.region)) {
+		problems.push(`${where}: region must be a DigitalOcean region such as blr1.`);
+	}
+	if (typeof server.size !== 'string' || !SIZE_SLUG.test(server.size)) {
+		problems.push(`${where}: size must be a DigitalOcean size such as s-2vcpu-4gb.`);
+	}
+	if (server.volume !== undefined && !isWhole(server.volume, 1, MAX_VOLUME_GB)) {
+		problems.push(
+			`${where}: volume is the attached volume's size in GB, a whole number from 1 to ${MAX_VOLUME_GB}.`,
+		);
+	}
+	/** @type {string[]} */
+	const parts = [];
+	if (!Array.isArray(server.parts) || server.parts.length === 0) {
+		problems.push(`${where}: parts must list at least one part, such as [api, worker].`);
+	} else {
+		for (const part of server.parts) {
+			if (part === 'edge') {
+				problems.push(`${where}: leave edge out; every server that serves a public host gets one by itself.`);
+			} else if (typeof part !== 'string' || !PLACEABLE.includes(part)) {
+				problems.push(`${where}: ${String(part)} is not a part. The parts are ${PLACEABLE.join(', ')}.`);
+			} else if (parts.includes(part)) {
+				problems.push(`${where}: ${part} is listed twice.`);
+			} else if (environment === 'tools' && !TOOL_PARTS.includes(part)) {
+				problems.push(`${where}: the tools environment runs only ${TOOL_PARTS.join(' and ')}, not ${part}.`);
+			} else {
+				parts.push(part);
+			}
+		}
+	}
+	return {
+		name,
+		region: String(server.region),
+		size: String(server.size),
+		parts,
+		volume: typeof server.volume === 'number' ? server.volume : null,
+	};
+}
+
+/**
+ * @param {unknown} raw
+ * @param {string[]} problems
+ * @returns {Acceptance[]}
+ */
+function readAccepted(raw, problems) {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) {
+		problems.push('accepted must be a list (accepted: [] when none).');
+		return [];
+	}
+	/** @type {Acceptance[]} */
+	const out = [];
+	for (const [index, entry] of raw.entries()) {
+		const where = `Accepted warning ${index + 1}`;
+		if (!isObject(entry)) {
+			problems.push(`${where}: write check, by, date, reason and warning.`);
+			continue;
+		}
+		const item = /** @type {Record<string, unknown>} */ (entry);
+		onlyKeys(item, ['check', 'by', 'date', 'reason', 'warning'], where, problems);
+		const before = problems.length;
+		if (typeof item.check !== 'string' || CHECKS[item.check]?.level !== 'warn') {
+			problems.push(`${where}: check must name a warning: ${warningIds().join(', ')}.`);
+		}
+		if (typeof item.by !== 'string' || item.by.trim().length === 0 || item.by.length > 60) {
+			problems.push(`${where}: by names who accepted it (at most 60 characters).`);
+		}
+		if (typeof item.date !== 'string' || !DAY.test(item.date)) {
+			problems.push(`${where}: date is the day it was accepted, as 2026-12-06.`);
+		}
+		if (typeof item.reason !== 'string' || item.reason.trim().length < 3 || item.reason.length > 500) {
+			problems.push(`${where}: reason says why, in 3 to 500 characters.`);
+		}
+		if (typeof item.warning !== 'string' || item.warning.length === 0 || item.warning.length > 600) {
+			problems.push(`${where}: warning is the warning's exact words, as the plan printed them.`);
+		}
+		if (problems.length > before) continue;
+		const accepted = /** @type {Acceptance} */ (item);
+		if (out.some((other) => other.check === accepted.check && other.warning === accepted.warning)) {
+			problems.push(`${where}: the same warning is accepted twice.`);
+			continue;
+		}
+		out.push({
+			check: accepted.check,
+			by: accepted.by,
+			date: accepted.date,
+			reason: accepted.reason,
+			warning: accepted.warning,
+		});
+	}
+	return out;
+}
+
+/** The ids of the checks that warn (and so can be accepted). */
+export function warningIds() {
+	return Object.keys(CHECKS).filter((id) => CHECKS[id].level === 'warn');
+}
+
+/**
+ * Checks a parsed layout file's shape. Rules that need the whole layout or the servers' facts (a part placed twice,
+ * a missing part, regions) are the guideline checks (checks.mjs).
+ * @param {unknown} raw
+ * @param {{ environment?: string }} [expect]
+ * @returns {{ layout: Layout | null, problems: string[] }}
+ */
+export function validateLayout(raw, expect = {}) {
+	/** @type {string[]} */
+	const problems = [];
+	if (!isObject(raw)) return { layout: null, problems: ['A layout file holds version, environment and servers.'] };
+	const file = /** @type {Record<string, unknown>} */ (raw);
+	onlyKeys(file, ['version', 'environment', 'servers', 'copies', 'accepted'], 'The layout', problems);
+	if (file.version !== 1) problems.push('version must be 1.');
+	const environment = typeof file.environment === 'string' ? file.environment : '';
+	if (!ENVIRONMENTS.includes(environment)) {
+		problems.push(`environment must be one of ${ENVIRONMENTS.join(', ')}.`);
+	} else if (expect.environment && environment !== expect.environment) {
+		problems.push(`This is ${expect.environment}'s layout file, but it says environment: ${environment}.`);
+	}
+	/** @type {LayoutServer[]} */
+	const servers = [];
+	if (!isObject(file.servers) || Object.keys(/** @type {object} */ (file.servers)).length === 0) {
+		problems.push('servers must name at least one server.');
+	} else {
+		const entries = Object.entries(/** @type {Record<string, unknown>} */ (file.servers));
+		if (entries.length > MAX_SERVERS) problems.push(`A layout holds at most ${MAX_SERVERS} servers.`);
+		for (const [name, value] of entries) {
+			const server = readServer(name, value, environment, problems);
+			if (server) servers.push(server);
+		}
+	}
+	const copies = { ...DEFAULT_COPIES };
+	if (file.copies !== undefined) {
+		if (!isObject(file.copies)) {
+			problems.push('copies must be written as api: 2 and shop: 2.');
+		} else {
+			const given = /** @type {Record<string, unknown>} */ (file.copies);
+			onlyKeys(given, ['api', 'shop'], 'copies', problems);
+			for (const part of /** @type {const} */ (['api', 'shop'])) {
+				if (given[part] === undefined) continue;
+				if (isWhole(given[part], 1, MAX_COPIES)) copies[part] = Number(given[part]);
+				else problems.push(`copies.${part} must be a whole number from 1 to ${MAX_COPIES}.`);
+			}
+		}
+	}
+	const accepted = readAccepted(file.accepted, problems);
+	if (problems.length > 0) return { layout: null, problems };
+	return {
+		layout: { version: 1, environment, servers, copies, accepted, source: 'file' },
+		problems,
+	};
+}
+
+/**
+ * Today's arrangement, used wherever an environment has no layout file: every part on the environment's one server,
+ * named as `pnpm server:create` names it (saha-textile-<environment>), so its /servers folder is the one its agent's
+ * key already lives in.
+ * @param {string} environment
+ * @returns {Layout}
+ */
+export function defaultLayout(environment) {
+	if (!ENVIRONMENTS.includes(environment)) {
+		throw new LayoutError(`${environment} is not an environment. Use one of ${ENVIRONMENTS.join(', ')}.`);
+	}
+	const tools = environment === 'tools';
+	const size = tools ? TOOLS_SERVER.size : SERVERS[/** @type {keyof typeof SERVERS} */ (environment)].size;
+	return {
+		version: 1,
+		environment,
+		servers: [
+			{
+				name: `saha-textile-${environment}`,
+				region: REGION,
+				size,
+				parts: tools ? [...TOOL_PARTS] : [...REQUIRED_SHOP_PARTS],
+				volume: null,
+			},
+		],
+		copies: { ...DEFAULT_COPIES },
+		accepted: [],
+		source: 'default',
+	};
+}
+
+/**
+ * Reads an environment's layout: its file when there is one, else today's arrangement.
+ * @param {{ root: string, environment: string, file?: string }} options
+ * @returns {{ layout: Layout | null, problems: string[], text: string }}
+ */
+export function loadLayout({ root, environment, file }) {
+	const path = file ?? join(root, LAYOUTS_DIR, `${environment}.yaml`);
+	if (!file && !existsSync(path)) {
+		const layout = defaultLayout(environment);
+		return { layout, problems: [], text: emitLayout(layout) };
+	}
+	const text = readFileSync(path, 'utf8');
+	try {
+		return { ...validateLayout(parseYaml(text), { environment }), text };
+	} catch (error) {
+		if (error instanceof LayoutError) return { layout: null, problems: [error.message], text };
+		throw error;
+	}
+}
+
+/**
+ * A layout as the Release Console writes it: one line per server, copies, then the accepted warnings.
+ * @param {Layout} layout
+ */
+export function emitLayout(layout) {
+	const lines = [
+		`# ${layout.environment}'s servers and the parts each runs (docker/production/layouts/README.md).`,
+		'# Names only: addresses, host keys and private IPs live in Infisical under /servers/<name>.',
+		'version: 1',
+		`environment: ${layout.environment}`,
+		'servers:',
+	];
+	for (const server of layout.servers) {
+		const fields = [`region: ${server.region}`, `size: ${server.size}`, `parts: [${server.parts.join(', ')}]`];
+		if (server.volume !== null) fields.push(`volume: ${server.volume}`);
+		lines.push(`  ${server.name}: { ${fields.join(', ')} }`);
+	}
+	lines.push('copies:', `  api: ${layout.copies.api}`, `  shop: ${layout.copies.shop}`);
+	if (layout.accepted.length === 0) {
+		lines.push('accepted: []');
+	} else {
+		lines.push('accepted:');
+		for (const item of layout.accepted) {
+			lines.push(
+				`  - check: ${item.check}`,
+				`    by: ${yamlText(item.by)}`,
+				`    date: ${yamlText(item.date)}`,
+				`    reason: ${yamlText(item.reason)}`,
+				`    warning: ${yamlText(item.warning)}`,
+			);
+		}
+	}
+	return `${lines.join('\n')}\n`;
+}
+
+/** Where each part runs in a layout. @param {Layout} layout @returns {Map<string, string>} */
+export function placements(layout) {
+	const out = new Map();
+	for (const server of layout.servers)
+		for (const part of server.parts) if (!out.has(part)) out.set(part, server.name);
+	return out;
+}
+
+/** True for a part with a public host name (the edge serves it). */
+export function isPublic(part) {
+	return PARTS[part].host !== null;
+}

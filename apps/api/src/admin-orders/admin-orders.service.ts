@@ -1,0 +1,1941 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+	type OnModuleInit,
+} from '@nestjs/common';
+import {
+	type AdminOrderDetail,
+	AttentionReason,
+	type EInvoiceWrite,
+	type EWayBillWrite,
+	type InvoiceAddressWrite,
+	type ManualPaymentWrite,
+	type MarkPaymentReceivedWrite,
+	type Order,
+	type OrderHistoryEntry,
+	type OrderLine,
+	type OrderListQuery,
+	type OrderListResponse,
+	type OrderListRow,
+	type OrderPayment,
+	type OrderSettings,
+	type ParcelProgress,
+	type ParcelStatusWrite,
+	type ParcelWrite,
+	type PaymentRequest,
+	type RaiseEDocumentResult,
+	type Shipment,
+	type ParcelPiece,
+	type ShippedWrite,
+	type StatusChangeWrite,
+} from '@saha-textile/contracts';
+import {
+	type AdminOrderRepository,
+	type AdminUserRepository,
+	allowedNextStatuses,
+	type AuditLogRepository,
+	type BankRepository,
+	type BankStatementRepository,
+	type BusinessRepository,
+	canMoveTo,
+	derivePaymentStatus,
+	eDocumentsRequired,
+	exportOn,
+	type EInvoicePort,
+	type EWayBillPort,
+	isExport,
+	isPlaceable,
+	isRequestActive,
+	istDay,
+	itemsIn,
+	type LedgerRepository,
+	manualPaymentPrefill,
+	openTooLong,
+	orderBalance,
+	orderGiftCardsINR,
+	type OrderNotice,
+	type OrderPaymentRepository,
+	type OrderSettingsRepository,
+	packLines,
+	packListIncomplete,
+	parcelCanMove,
+	parcelPieces,
+	parcelProblem,
+	parcelStateOf,
+	type PaymentDisputeRepository,
+	type PaymentRequestRepository,
+	type PaypalRefundRepository,
+	piecesOf,
+	remittanceFigures,
+	type SettlementRepository,
+	shipmentProgress,
+	type ShipmentRepository,
+	shipmentStatusOf,
+	type ShippingRuleRepository,
+	shrinkLine,
+	STATUS_MESSAGES,
+	type StatusMachineOrder,
+	type StatusMachineSettings,
+	type TaxInvoiceRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+	StaleRevisionError,
+	type WalletRepository,
+} from '@saha-textile/core-domain';
+
+import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
+import { BooksDocumentsService } from '../invoicing/books-documents.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { InvoicesService } from '../invoicing/invoices.service';
+import { BooksPostingService } from '../ledger/books-posting';
+import { AddressBookService } from '../addresses/address-book.service';
+import { codedRefusal } from '../common/coded-refusal';
+import {
+	ADMIN_ORDER_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	BANK_REPOSITORY,
+	BANK_STATEMENT_REPOSITORY,
+	BUSINESS_REPOSITORY,
+	EINVOICE_PORT,
+	EWAYBILL_PORT,
+	LEDGER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
+	PAYMENT_DISPUTE_REPOSITORY,
+	PAYMENT_REQUEST_REPOSITORY,
+	PAYPAL_REFUND_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
+	SHIPMENT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
+	WALLET_REPOSITORY,
+} from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
+import { OrderStock } from './order-stock';
+import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
+
+export interface Actor {
+	id: string | null;
+	name: string | null;
+}
+
+/** The status machine's view of an order. */
+export function machineOrder(order: Order, shipments: readonly Shipment[] = []): StatusMachineOrder {
+	const progress = shipmentProgress(order.lines, shipments);
+	return {
+		status: order.status,
+		buyerKind: order.buyer?.kind ?? 'person',
+		invoiceAddressNeeded: order.addresses?.invoice.needed ?? false,
+		lines: order.lines.map((line) => ({ madeToOrder: line.madeToOrder ?? false })),
+		placeable: isPlaceable(order.paymentStatus),
+		hasEInvoice: !!order.eInvoice,
+		hasEWayBill: !!order.eWayBill,
+		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
+		packListIncomplete: packListIncomplete(order),
+		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
+		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
+		undeliveredParcels: progress.undeliveredShipments,
+	};
+}
+
+/** OD11: the parcels' progress for the order page ("2 of 5 items shipped", and whether another parcel can leave). */
+export function parcelProgressOf(order: Order, shipments: readonly Shipment[]): ParcelProgress {
+	const progress = shipmentProgress(order.lines, shipments);
+	return {
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
+		unshippedLineIds: progress.unshippedLineIds,
+		leftByLine: progress.leftByLine,
+		itemsByShipment: Object.fromEntries(shipments.map((s) => [s.id, itemsIn(order.lines, s)])),
+		piecesByShipment: Object.fromEntries(shipments.map((s) => [s.id, piecesOf(order.lines, s)])),
+		canAddParcel:
+			(order.status === 'shipped' || order.status === 'out_for_delivery') && progress.unshippedLineIds.length > 0,
+	};
+}
+
+/** OD11 A9: the orders list's parcel line, only for an order in several parcels or with pieces still waiting. */
+export function listParcels(order: Order, shipments: readonly Shipment[]): OrderListRow['parcels'] {
+	if (!shipments.length) return null;
+	const progress = shipmentProgress(order.lines, shipments);
+	const waiting = progress.unshippedLineIds.length > 0;
+	if (shipments.length < 2 && !waiting) return null;
+	return {
+		sent: shipments.length,
+		waiting,
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
+	};
+}
+
+/**
+ * A line's cost per piece once some of its pieces have left: the pieces sold earlier and these, weighted by count. The
+ * first sale (or a line never costed) takes this sale's cost; a sale that drew no costed layer keeps what it had.
+ */
+function blendedCost(
+	line: Order['lines'][number],
+	before: number,
+	count: number,
+	cost: number | undefined,
+): number | null {
+	if (cost === undefined) return line.unitCostINR ?? null;
+	if (!before || line.unitCostINR == null) return cost;
+	return Math.round(((line.unitCostINR * before + cost * count) / (before + count)) * 100) / 100;
+}
+
+/**
+ * `eInvoiceEnabled`: whether this business's GSTIN is e-invoice enabled today (Settings › E-invoice and e-way bill,
+ * accounts brief addendum 2). A GSTIN that isn't enabled can't get an IRN, so Shipped doesn't wait for one.
+ */
+export function machineSettings(settings: OrderSettings, eInvoiceEnabled = true): StatusMachineSettings {
+	return {
+		outForDeliveryOnlyFromCourier: settings.outForDeliveryOnlyFromCourier,
+		eInvoiceRequired: settings.eInvoiceRequired && eInvoiceEnabled,
+		eWayBillThresholdINR: settings.eWayBillThresholdINR,
+		courierConnected: false,
+	};
+}
+
+/** What the list's "Needs attention" filter finds, stored with each save (time-based reasons are worked out on read). */
+export function metaOf(order: Order): { attention: AttentionReason[] } {
+	const attention: AttentionReason[] = [];
+	if (order.addresses?.invoice.needed) attention.push('invoiceAddressNeeded');
+	if (order.paymentStatus === 'pending_at_bank') attention.push('pendingAtBank');
+	if (order.paymentReview) attention.push('paymentReview');
+	return { attention };
+}
+
+/** Why an order waits on staff (ol03): worked out from the order, its payments and its requests. */
+export function attentionOf(
+	order: Order,
+	requests: readonly PaymentRequest[],
+	settings: OrderSettings,
+	now: Date,
+): AttentionReason[] {
+	const reasons: AttentionReason[] = [];
+	if (order.addresses?.invoice.needed) reasons.push('invoiceAddressNeeded');
+	if (
+		order.status === 'awaiting_payment' &&
+		requests.length > 0 &&
+		!requests.some((request) => isRequestActive(request, now)) &&
+		requests.some((request) => request.status !== 'paid')
+	) {
+		reasons.push('requestExpiredUnpaid');
+	}
+	if (order.paymentStatus === 'pending_at_bank') reasons.push('pendingAtBank');
+	if (order.paymentReview) reasons.push('paymentReview');
+	if (
+		order.status === 'open' &&
+		settings.openOrders.enabled &&
+		order.openedAt &&
+		openTooLong(order.openedAt, now, settings.openOrders.remindAfterDays)
+	) {
+		reasons.push('openTooLong');
+	}
+	return reasons;
+}
+
+/**
+ * The line under the payment chip (ol02), as data: the live request, the last payment received, or
+ * how an unpaid order will be paid (cash on delivery, on account with its due day).
+ */
+export function paymentDetailOf(
+	payments: readonly OrderPayment[],
+	requests: readonly PaymentRequest[],
+	now: Date,
+	order?: Pick<Order, 'paymentStatus' | 'onAccountDueOn'>,
+): OrderListRow['paymentDetail'] {
+	const live = requests.find((request) => isRequestActive(request, now));
+	if (live) return { kind: 'request', gateway: live.gateway, until: live.expiresAt };
+	if (order?.paymentStatus === 'due_on_delivery') return { kind: 'cashOnDelivery' };
+	if (order?.paymentStatus === 'on_account') return { kind: 'onAccount', dueOn: order.onAccountDueOn ?? null };
+	const last = [...payments].reverse().find((payment) => payment.state === 'received');
+	if (!last) return null;
+	return {
+		kind: 'payment',
+		method: last.method,
+		referenceStart: last.reference ? last.reference.slice(0, 4) : null,
+		reference: last.method === 'gateway' ? null : last.reference,
+		gateway: last.gateway?.id ?? null,
+	};
+}
+
+/**
+ * When each reason started (ol03): the newest request that ran out unpaid, the payment the bank left
+ * pending, the gateway answer under review, the day an open order was opened.
+ */
+export function attentionTimesOf(
+	order: Order,
+	reasons: readonly AttentionReason[],
+	payments: readonly OrderPayment[],
+	requests: readonly PaymentRequest[],
+): OrderListRow['attentionAt'] {
+	const at: OrderListRow['attentionAt'] = {};
+	if (reasons.includes('requestExpiredUnpaid')) {
+		const last = [...requests]
+			.filter((request) => request.status !== 'paid')
+			.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
+			.pop();
+		if (last) at.requestExpiredUnpaid = last.expiresAt;
+	}
+	if (reasons.includes('pendingAtBank')) {
+		const pending = [
+			...payments.filter((payment) => payment.state === 'pending').map((payment) => payment.recordedAt),
+			...requests.flatMap((request) =>
+				request.attempts.filter((attempt) => attempt.state === 'pending').map((attempt) => attempt.at),
+			),
+		].sort();
+		const latest = pending.pop();
+		if (latest) at.pendingAtBank = latest;
+	}
+	if (reasons.includes('paymentReview') && order.paymentReview) at.paymentReview = order.paymentReview.at;
+	if (reasons.includes('openTooLong') && order.openedAt) at.openTooLong = order.openedAt;
+	return at;
+}
+
+/**
+ * The admin order list and order page (brief ol02–ol04, od05–od08, st01–st05; owner 2026-11-16 to
+ * 2026-11-20): server search and date range, attention reasons, the status machine's menu, comments,
+ * the staff-only invoice address, and the e-invoice / e-way bill details, typed by hand until an
+ * integration exists (Raise asks the port first; "not connected" opens the manual popup).
+ */
+/** The moment a parcel left: its shipped day at noon in India, or now when that day is today or not given. */
+export function dispatchedAt(shippedOn: string | null | undefined, now: string): string {
+	if (!shippedOn || shippedOn === istDay(new Date(now))) return now;
+	return new Date(`${shippedOn}T12:00:00+05:30`).toISOString();
+}
+
+@Injectable()
+export class AdminOrdersService implements OnModuleInit {
+	constructor(
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: AdminOrderRepository,
+		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
+		@Inject(PAYMENT_REQUEST_REPOSITORY) private readonly requests: PaymentRequestRepository,
+		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: ShipmentRepository,
+		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: OrderSettingsRepository,
+		@Inject(BUSINESS_REPOSITORY) private readonly businesses: BusinessRepository,
+		@Inject(LEDGER_REPOSITORY) private readonly ledgers: LedgerRepository,
+		@Inject(EINVOICE_PORT) private readonly eInvoice: EInvoicePort,
+		@Inject(EWAYBILL_PORT) private readonly eWayBill: EWayBillPort,
+		private readonly numbers: DocumentNumbersService,
+		private readonly addressBook: AddressBookService,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		private readonly stock: OrderStock,
+		@Optional() @Inject(ADMIN_USER_REPOSITORY) private readonly adminUsers: AdminUserRepository | null = null,
+		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
+		@Optional() @Inject(EDocsService) private readonly edocs: EDocsService | null = null,
+		@Optional() @Inject(InvoicesService) private readonly invoicesSvc: InvoicesService | null = null,
+		/** Received payments post to the books in the same transaction (Postings and Convert brief P1). */
+		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
+		/** Brief 26 N10: an order cancelled (and its tax invoice with it) goes into the audit trail. */
+		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Brief 26 revision 8 (E3): the payout that paid each gateway payment; last, as they are optional. */
+		@Optional()
+		@Inject(SETTLEMENT_REPOSITORY)
+		private readonly settlementsRepo: Pick<SettlementRepository, 'payoutsOf'> | null = null,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly bankAccounts: Pick<BankRepository, 'get'> | null = null,
+		/** …and the day its bank line was matched. */
+		@Optional()
+		@Inject(BANK_STATEMENT_REPOSITORY)
+		private readonly statements: Pick<BankStatementRepository, 'acceptedDays'> | null = null,
+		/** Q1 case B (30 Nov): a split's extra charge on a debit note against the invoice that billed the parcel. */
+		@Optional()
+		@Inject(BooksDocumentsService)
+		private readonly debitNotes: Pick<BooksDocumentsService, 'extraChargeDebitNote'> | null = null,
+		@Optional()
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
+		/** Brief 26 revision 9 (F4): the method and instrument picked in Record payment. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
+		/** Wallet brief W12–W18: who made the order's wallet entries, PayPal refunds and disputes, named on its page. */
+		@Optional()
+		@Inject(WALLET_REPOSITORY)
+		private readonly walletEntries: Pick<WalletRepository, 'listForOrder'> | null = null,
+		@Optional()
+		@Inject(PAYPAL_REFUND_REPOSITORY)
+		private readonly paypalRefunds: Pick<PaypalRefundRepository, 'listForOrder'> | null = null,
+		@Optional()
+		@Inject(PAYMENT_DISPUTE_REPOSITORY)
+		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
+		/** Decision 7: Settings › Shipping › Orders abroad, which switches export (and its screens) on. */
+		@Optional()
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
+	) {}
+
+	/**
+	 * Decision 7 (locations and money brief §5–6): whether export is on, and whether this order's goods go abroad under
+	 * it. Export off (Saha Textile's setting) answers no to both, so nothing below changes for today's orders.
+	 */
+	private async exportFacts(order: Order): Promise<{ on: boolean; shipment: boolean }> {
+		const settings = (await this.shippingRules?.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS;
+		const delivery = order.addresses?.delivery as { country?: string; countryCode?: string | null } | undefined;
+		return {
+			on: exportOn(settings.abroadPolicy),
+			shipment: isExport(
+				settings.abroadPolicy,
+				settings.homeCountry,
+				delivery?.countryCode || delivery?.country || settings.homeCountry,
+			),
+		};
+	}
+
+	/**
+	 * Brief 26 revision 8 (E3): which payout paid each of an order's gateway payments, into which bank, and the day of
+	 * the bank line it was matched to.
+	 */
+	private async payoutsOf(payments: readonly OrderPayment[]): Promise<AdminOrderDetail['payouts']> {
+		const ids = payments.filter((p) => p.gateway).map((p) => p.id);
+		if (!this.settlementsRepo || !ids.length) return {};
+		const found = await this.settlementsRepo.payoutsOf(ids);
+		const vouchers = found.flatMap((f) => (f.voucherId ? [f.voucherId] : []));
+		const matched = (await this.statements?.acceptedDays(vouchers)) ?? new Map<string, string>();
+		const entries = await Promise.all(
+			found.map(async (f) => {
+				const bank = await this.bankAccounts?.get(f.bankAccountId);
+				return [
+					f.paymentId,
+					{
+						payoutReference: f.payoutReference,
+						date: f.date,
+						bankName: bank?.shortName ?? '',
+						matchedOn: matched.get(f.voucherId ?? '') ?? null,
+					},
+				];
+			}),
+		);
+		return Object.fromEntries(entries);
+	}
+
+	/** Without the e-document settings (tests), the old rule stands: business orders need an IRN. */
+	private eInvoiceEnabled(): Promise<boolean> {
+		return this.edocs ? this.edocs.eInvoiceEnabled() : Promise.resolve(true);
+	}
+
+	/**
+	 * After a change is saved: the messages its status move tells the customer (order_confirmed when
+	 * a payment placed it, and so on). Never inside a transaction, so nothing goes out for a change
+	 * that was rolled back.
+	 */
+	async tell(before: Order, after: Order, facts: OrderNoticeFacts = {}): Promise<void> {
+		await this.notices?.afterChange(before, after, facts);
+	}
+
+	/** The history's "Customer told" for these messages: only the ones that have somewhere to go. */
+	told(order: Order, templates: readonly string[]): OrderNotice[] {
+		return this.notices?.plan(order, templates) ?? [];
+	}
+
+	/** Staff names by id for the order page; an unknown or removed account is simply left out. */
+	private async staffNames(ids: ReadonlyArray<string | null | undefined>): Promise<Record<string, string>> {
+		const names: Record<string, string> = {};
+		if (!this.adminUsers) return names;
+		for (const id of new Set(ids.filter((value): value is string => !!value))) {
+			const user = await this.adminUsers.findById(id).catch(() => null);
+			const name = user?.displayName?.trim() || user?.username?.trim() || user?.email?.split('@')[0];
+			if (name) names[id] = name;
+		}
+		return names;
+	}
+
+	/**
+	 * Wallet brief W12–W18: the staff behind the order's wallet entries, PayPal refunds and disputes (opened, confirmed,
+	 * closed, each payment back, a write-off asked and approved). The page reads these from their own lists, so without
+	 * them here it showed "—" for whoever made one and did nothing else on the order.
+	 */
+	private async moneyStaff(orderId: string): Promise<Array<string | null>> {
+		const [entries, refunds, disputes] = await Promise.all([
+			this.walletEntries?.listForOrder(orderId) ?? [],
+			this.paypalRefunds?.listForOrder(orderId) ?? [],
+			this.disputes?.listForOrder(orderId) ?? [],
+		]);
+		return [
+			...entries.map((entry) => entry.by),
+			...refunds.map((refund) => refund.createdBy),
+			...disputes.flatMap((dispute) => [
+				dispute.createdBy,
+				dispute.confirmedBy,
+				dispute.close?.by ?? null,
+				...dispute.recoveries.map((recovery) => recovery.by),
+				dispute.writeOff?.requestedBy ?? null,
+				dispute.writeOff?.approvedBy ?? null,
+			]),
+		];
+	}
+
+	/**
+	 * bz06: a business receipt's share of one order on account, recorded on the order as a payment with
+	 * the receipt's number and settled (the order moves on when nothing is left due). Wallet brief W24: a refund set off
+	 * against the order is recorded the same way with method `setOff` and no receipt number, so receipts, payment reports
+	 * and Insights never count it as money in.
+	 */
+	async settleFromReceipt(
+		orderId: string,
+		share: {
+			amountINR: number;
+			receiptNumber: string | null;
+			reference: string;
+			receivedOn: string;
+			method?: 'onAccount' | 'setOff';
+		},
+		actor: Actor,
+		context: TransactionContext,
+		now = new Date(),
+	): Promise<void> {
+		const order = await this.get(orderId);
+		const at = now.toISOString();
+		const method = share.method ?? 'onAccount';
+		await this.payments.save(
+			{
+				id: `pay_${randomUUID()}`,
+				orderId,
+				method,
+				state: 'received',
+				amountINR: share.amountINR,
+				currency: 'INR',
+				amount: share.amountINR,
+				reference: share.reference,
+				gateway: null,
+				paypal: null,
+				collector: null,
+				collectedBy: null,
+				receivedOn: share.receivedOn,
+				receiptNumber: share.receiptNumber,
+				note: null,
+				proofMediaId: null,
+				recordedBy: actor.id,
+				recordedAt: at,
+			},
+			context,
+		);
+		await this.settle(order, order.revision, actor, at, context, {
+			kind: 'payment',
+			detail: {
+				method,
+				amountINR: share.amountINR,
+				reference: share.reference,
+				receipt: share.receiptNumber,
+			},
+		});
+	}
+
+	/** `reach`: the stores the user works for, null for every store (V-19). */
+	async list(
+		query: OrderListQuery,
+		now = new Date(),
+		reach: readonly string[] | null = null,
+	): Promise<OrderListResponse> {
+		const [{ orders, total }, counts, settings] = await Promise.all([
+			this.orders.list(query, reach),
+			this.orders.counts(query, reach),
+			this.settings.get(),
+		]);
+		const items = await Promise.all(orders.map((order) => this.row(order, settings, now)));
+		const count = (key: string) => counts[key] ?? 0;
+		return {
+			items,
+			total,
+			counts: Object.fromEntries(
+				[
+					'all',
+					'needsAttention',
+					'open',
+					'awaitingPayment',
+					'placed',
+					'processing',
+					'packed',
+					'shipped',
+					'partShipped',
+					'partDelivered',
+					'delivered',
+					'cancelled',
+				].map((key) => [key, count(key)]),
+			) as OrderListResponse['counts'],
+			tiles: {
+				needsAttention: count('needsAttention'),
+				awaitingPayment: count('awaitingPayment'),
+				toPack: count('toPack'),
+				shippedNotDelivered: count('shipped'),
+				attentionBy: Object.fromEntries(
+					AttentionReason.options
+						.map((reason) => [reason, count(`attention:${reason}`)] as const)
+						.filter(([, value]) => value > 0),
+				),
+			},
+		};
+	}
+
+	private async row(order: Order, settings: OrderSettings, now: Date): Promise<OrderListRow> {
+		const shipped = ['shipped', 'out_for_delivery', 'delivered'].includes(order.status);
+		const [payments, requests, shipments] = await Promise.all([
+			this.payments.listByOrder(order.id),
+			this.requests.listByOrder(order.id),
+			shipped ? this.shipments.listByOrder(order.id) : Promise.resolve([]),
+		]);
+		const balance = order.balance;
+		const attention = attentionOf(order, requests, settings, now);
+		return {
+			id: order.id,
+			orderNumber: order.orderNumber,
+			createdAt: order.createdAt ?? now.toISOString(),
+			channel: order.channel,
+			buyerName: order.buyer?.name ?? '',
+			buyerKind: order.buyer?.kind ?? 'person',
+			currency: order.currency,
+			total: order.totalPaid,
+			totalINR: order.totalINR,
+			status: order.status,
+			paymentStatus: order.paymentStatus,
+			paymentDetail: paymentDetailOf(payments, requests, now, order),
+			deliveryCountry:
+				order.addresses?.delivery.countryCode ??
+				order.addresses?.delivery.country ??
+				order.shipping?.deliveryCountry ??
+				null,
+			attention,
+			attentionAt: attentionTimesOf(order, attention, payments, requests),
+			parcels: listParcels(order, shipments),
+			open:
+				order.status === 'open' && order.openedAt
+					? {
+							openedAt: order.openedAt,
+							piecesHeld: order.lines
+								.filter((line) => line.held)
+								.reduce((sum, line) => sum + line.quantity, 0),
+							goodsINR: balance?.goodsINR ?? order.subtotalINR,
+							paidINR: balance?.paidINR ?? 0,
+							dueINR: balance?.dueINR ?? 0,
+							paidAheadINR: balance?.paidAheadINR ?? 0,
+						}
+					: null,
+		};
+	}
+
+	async get(id: string): Promise<Order> {
+		const order = await this.orders.findById(id);
+		if (!order) throw new NotFoundException(codedRefusal('order_missing', 'That order does not exist', 'id'));
+		return order;
+	}
+
+	async detail(id: string, now = new Date()): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const [payments, requests, shipments, settings, courierNames, moneyStaff] = await Promise.all([
+			this.payments.listByOrder(id),
+			this.requests.listByOrder(id),
+			this.shipments.listByOrder(id),
+			this.settings.get(),
+			this.shipments.courierNames(20),
+			this.moneyStaff(id),
+		]);
+		const machine = machineOrder(order, shipments);
+		const rules = machineSettings(settings, await this.eInvoiceEnabled());
+		const exporting = await this.exportFacts(order);
+		return {
+			order,
+			payments,
+			requests,
+			shipments,
+			parcels: parcelProgressOf(order, shipments),
+			payouts: await this.payoutsOf(payments),
+			allowedNext: allowedNextStatuses(machine, rules),
+			attention: attentionOf(order, requests, settings, now),
+			paypalCancelChargePercent: settings.paypalCancelChargePercent,
+			credit: await this.credit(order),
+			eDocuments: {
+				shown: eDocumentsRequired(machine, rules),
+				eInvoice: {
+					required: rules.eInvoiceRequired && machine.buyerKind === 'business',
+					present: machine.hasEInvoice,
+					connected: this.eInvoice.connected,
+				},
+				eWayBill: {
+					required: machine.goodsINR >= rules.eWayBillThresholdINR,
+					present: machine.hasEWayBill,
+					connected: this.eWayBill.connected,
+				},
+			},
+			courierNames,
+			staff: await this.staffNames([
+				order.createdBy,
+				...order.history.map((entry) => entry.by),
+				...payments.map((payment) => payment.recordedBy),
+				...requests.map((request) => request.createdBy),
+				...moneyStaff,
+			]),
+			// Decision 7: only while export is on, so the page reads exactly as before while it is off.
+			...(exporting.on ? { exportOn: true } : {}),
+			...(exporting.shipment ? { exportShipment: true } : {}),
+		};
+	}
+
+	private async credit(order: Order): Promise<AdminOrderDetail['credit']> {
+		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
+		if (!businessId) return null;
+		const business = await this.businesses.findById(businessId);
+		const customer = business?.roles.customer;
+		if (!customer) return null;
+		const used = await this.ledgers.balance(businessId, 'receivable');
+		return {
+			limitINR: customer.creditLimitINR,
+			usedINR: Math.max(0, used),
+			// Never below ₹0 on the page: past the limit (an approved one-off), Used shows by how much.
+			availableINR: Math.max(0, customer.creditLimitINR - Math.max(0, used)),
+			standing: customer.standing,
+			creditDays: customer.creditDays,
+		};
+	}
+
+	/** One step on the status machine; the server decides, the menu only shows its answer (K4). */
+	async changeStatus(
+		id: string,
+		input: StatusChangeWrite,
+		actor: Actor,
+		now = new Date(),
+		noticeFacts: Pick<OrderNoticeFacts, 'setOffINR' | 'toWalletAtRequest'> = {},
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const settings = await this.settings.get();
+		const parcelsBefore = await this.shipments.listByOrder(id);
+		const verdict = canMoveTo(
+			machineOrder(order, parcelsBefore),
+			input.to,
+			machineSettings(settings, await this.eInvoiceEnabled()),
+		);
+		if (!verdict.allowed) {
+			throw new ConflictException(
+				codedRefusal('status_blocked', 'That step is not allowed yet', 'to', { reason: verdict.reason }),
+			);
+		}
+		if (input.to === 'shipped' && !input.shipped) {
+			throw new BadRequestException(
+				codedRefusal('courier_needed', 'Type the courier and tracking number', 'shipped'),
+			);
+		}
+		if (input.to === 'delivered' && !input.delivered) {
+			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'delivered'));
+		}
+		if (input.to === 'cancelled' && !input.cancel) {
+			throw new BadRequestException(codedRefusal('cancel_reason_needed', 'Give a reason', 'cancel'));
+		}
+		// Picked pieces the order no longer has are dropped, as the Shipped step always did; more than is left is refused.
+		const physical = new Set(packLines(order.lines).flatMap((line) => (line.lineId ? [line.lineId] : [])));
+		const picked =
+			input.shipped?.pieces || input.shipped?.lineIds
+				? parcelPieces(order.lines, parcelsBefore, {
+						lineIds: input.shipped.lineIds?.filter((lineId) => physical.has(lineId)),
+						pieces: input.shipped.pieces?.filter((piece) => physical.has(piece.lineId)),
+					})
+				: undefined;
+		if (picked) this.refuseParcel(order, parcelsBefore, picked);
+		const at = now.toISOString();
+		// What the customer is told on reaching this status: the same list the menu's row shows for it.
+		const tells = [...STATUS_MESSAGES[input.to]];
+		// od06: "Customer told · Email · SMS": the messages that have somewhere to go (Settings ›
+		// Communications can still hold one back when it is sent). OD11 Q4: the first parcel of a split sends email only.
+		const before = shipmentProgress(order.lines, parcelsBefore);
+		const splitting =
+			!!picked &&
+			picked.reduce((sum, piece) => sum + piece.quantity, 0) < before.orderItems - before.shippedItems;
+		const told = this.notices?.plan(order, tells, splitting) ?? [];
+		// The parcel that left with this step, if any (set inside the transaction).
+		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
+		const saved = await this.transactions.withTransaction(async (context) => {
+			let lines = order.lines;
+			let parcelsAfter: readonly Shipment[] = parcelsBefore;
+			if (input.to === 'cancelled') {
+				// Cancelled: the kept pieces go back on sale at once.
+				await this.stock.release(order, lines, actor.id, context, at);
+				lines = lines.map((line) => ({ ...line, held: false }));
+			}
+			if (input.shipped) {
+				leaving.parcel = await this.shipParcel(
+					order,
+					lines,
+					parcelsBefore,
+					input.shipped,
+					picked ?? parcelPieces(order.lines, parcelsBefore, {}),
+					input.comment,
+					actor,
+					at,
+					context,
+				);
+				lines = leaving.parcel.lines;
+				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
+			}
+			if (input.delivered) {
+				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too.
+				for (const open of parcelsBefore.filter((shipment) => shipmentStatusOf(shipment) !== 'delivered')) {
+					const done = this.delivered(open, input.delivered, 'staff', input.comment, at);
+					await this.shipments.save(done, context);
+					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
+				}
+			}
+			const next: Order = {
+				...order,
+				lines,
+				// OD11 version 5: what the list's Part shipped and Part delivered read.
+				parcelState: parcelStateOf(lines, parcelsAfter),
+				status: input.to,
+				statusTimeline: [
+					...order.statusTimeline,
+					{ status: input.to, at, ...(input.comment ? { note: input.comment } : {}) },
+				],
+				closedAt: input.to === 'cancelled' || input.to === 'delivered' ? at : (order.closedAt ?? null),
+				history: [
+					...order.history,
+					historyEntry(actor, at, 'status', {
+						from: order.status,
+						to: input.to,
+						comment: input.comment ?? input.cancel?.note ?? null,
+						messages: told,
+						detail: {
+							...(input.cancel ? { reason: input.cancel.reason } : {}),
+							...(input.shipped
+								? { courier: input.shipped.courierName, tracking: input.shipped.trackingNumber }
+								: {}),
+							// OD11 A8: the parcel that left with this step and how many items it holds.
+							...(leaving.parcel
+								? {
+										parcel: leaving.parcel.shipment.number,
+										items: itemsIn(order.lines, leaving.parcel.shipment),
+									}
+								: {}),
+							...(input.delivered
+								? {
+										proof: input.delivered.receivedBy ?? input.delivered.podReference ?? null,
+										deliveredOn: input.delivered.deliveredOn,
+									}
+								: {}),
+						},
+					}),
+				],
+			};
+			const updated = await refuseStale(
+				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
+				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
+				: updated;
+		});
+		await this.notices?.send(saved, tells, {
+			...(await this.parcelFacts(saved, leaving.parcel?.shipment ?? null)),
+			...noticeFacts,
+		});
+		// Refused above without `cancel`, so a cancelled order always carries its reason.
+		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
+		if (cancel)
+			await auditOrdersChange(this.audit, actor.id, 'order.cancel', 'order', id, {
+				orderNumber: order.orderNumber,
+				reason: cancel.reason,
+				note: cancel.note ?? '',
+				totalINR: order.totalINR,
+			});
+		return this.detail(id, now);
+	}
+
+	async comment(
+		id: string,
+		comment: string,
+		revision: number,
+		actor: Actor,
+		now = new Date(),
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const next = {
+			...order,
+			history: [...order.history, historyEntry(actor, now.toISOString(), 'comment', { comment })],
+		};
+		await refuseStale(
+			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * One Pack list tick (bundle builder brief E08): a line goes in the parcel or comes back out. Ticks are kept until
+	 * Packed; a set's own line is never a piece, and a shipped or cancelled order has nothing left to pack.
+	 */
+	async packTick(id: string, input: { lineId: string; ticked: boolean; revision: number }, now = new Date()) {
+		const order = await this.get(id);
+		if (!['placed', 'processing'].includes(order.status)) {
+			throw new ConflictException(codedRefusal('pack_closed', 'This order is not being packed', 'status'));
+		}
+		if (!packLines(order.lines).some((line) => line.lineId === input.lineId)) {
+			throw new BadRequestException(codedRefusal('pack_line_unknown', 'No such piece on this order', 'lineId'));
+		}
+		const ticks = new Set(order.packTicks);
+		if (input.ticked) ticks.add(input.lineId);
+		else ticks.delete(input.lineId);
+		const next = { ...order, packTicks: [...ticks] };
+		await refuseStale(
+			() => this.orders.update(next, input.revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		return this.detail(id, now);
+	}
+
+	/** The staff-only invoice address (od04): checked like every address, recorded with how it was confirmed. */
+	async setInvoiceAddress(id: string, input: InvoiceAddressWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		if (!order.addresses) {
+			throw new ConflictException(codedRefusal('no_addresses', 'This order has no addresses to add to', 'id'));
+		}
+		if (input.address.countryCode !== 'IN') {
+			throw new BadRequestException(
+				codedRefusal('invoice_address_india', 'The invoice address must be in India', 'address'),
+			);
+		}
+		const checked = await this.addressBook.check(input.address);
+		const at = now.toISOString();
+		const next: Order = {
+			...order,
+			addresses: {
+				...order.addresses,
+				invoice: {
+					source: 'staff',
+					address: { ...checked, savedAddressId: null },
+					needed: false,
+					addedBy: actor.id,
+					confirmedHow: input.confirmedHow,
+					at,
+				},
+			},
+			history: [...order.history, historyEntry(actor, at, 'invoiceAddress', { comment: input.confirmedHow })],
+		};
+		await refuseStale(
+			() => this.orders.update(next, input.revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		return this.detail(id, now);
+	}
+
+	/** Raise e-invoice / e-way bill: the integration when one is connected, else the manual popup. */
+	async raise(
+		id: string,
+		kind: 'eInvoice' | 'eWayBill',
+		actor: Actor,
+		now = new Date(),
+	): Promise<RaiseEDocumentResult> {
+		const order = await this.get(id);
+		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
+		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
+		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
+		const outcome = await port.raise(order);
+		if (outcome.kind === 'notConnected') return { outcome: 'notConnected' };
+		if (outcome.kind === 'refused') return { outcome: 'refused', message: outcome.message };
+		const at = now.toISOString();
+		const record = { ...outcome.record, by: actor.id ?? 'unknown', at };
+		const next: Order = {
+			...order,
+			...(kind === 'eInvoice'
+				? { eInvoice: record as Order['eInvoice'] }
+				: { eWayBill: record as Order['eWayBill'] }),
+			history: [...order.history, historyEntry(actor, at, 'eDocument', { detail: { kind, source: 'api' } })],
+		};
+		const saved = await this.orders.update(next, order.revision, undefined, metaOf(next));
+		await this.edocs?.recordForOrder(
+			saved,
+			kind,
+			kind === 'eInvoice' ? 'irpDirect' : 'ewbDirect',
+			actor.id ?? 'unknown',
+			(await this.invoicesSvc?.currentFor(id)) ?? null,
+		);
+		return { outcome: 'raised', order: saved };
+	}
+
+	async setEInvoice(id: string, input: EInvoiceWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const at = now.toISOString();
+		const { revision, ...fields } = input;
+		const next: Order = {
+			...order,
+			eInvoice: { ...fields, signedQr: fields.signedQr ?? null, source: 'manual', by: actor.id ?? 'unknown', at },
+			history: [
+				...order.history,
+				historyEntry(actor, at, 'eDocument', { detail: { kind: 'eInvoice', ackNo: input.ackNo } }),
+			],
+		};
+		await refuseStale(
+			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		const saved = await this.get(id);
+		await this.edocs?.recordForOrder(
+			saved,
+			'eInvoice',
+			'manual',
+			actor.id ?? 'unknown',
+			(await this.invoicesSvc?.currentFor(id)) ?? null,
+		);
+		return this.detail(id, now);
+	}
+
+	async setEWayBill(id: string, input: EWayBillWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const at = now.toISOString();
+		const { revision, ...fields } = input;
+		const next: Order = {
+			...order,
+			eWayBill: { ...fields, source: 'manual', by: actor.id ?? 'unknown', at },
+			history: [
+				...order.history,
+				historyEntry(actor, at, 'eDocument', { detail: { kind: 'eWayBill', number: input.number } }),
+			],
+		};
+		await refuseStale(
+			() => this.orders.update(next, revision, undefined, metaOf(next)),
+			'Someone else changed this order first',
+		);
+		const saved = await this.get(id);
+		await this.edocs?.recordForOrder(
+			saved,
+			'eWayBill',
+			'manual',
+			actor.id ?? 'unknown',
+			(await this.invoicesSvc?.currentFor(id)) ?? null,
+		);
+		return this.detail(id, now);
+	}
+
+	/** E-way bill actions brief (EW1–EW7, approved 1 Dec): the order keeps step with its e-way bill's Part B, extension and cancel. */
+	onModuleInit(): void {
+		this.edocs?.onEWayBillChange((change) =>
+			change.orderId ? this.eWayBillChanged(change.orderId, change) : Promise.resolve(),
+		);
+	}
+
+	/**
+	 * A vehicle change or an extension updates the order's e-way bill; a cancel clears it, so the card offers Generate
+	 * again and Shipped waits for a new one (EB-D4). Each is a row in the order's history.
+	 */
+	async eWayBillChanged(orderId: string, change: EWayBillChange): Promise<void> {
+		// The e-way bill change is already saved: if someone saved the order at that moment, read it again and apply once more.
+		await this.applyEWayBillChange(orderId, change).catch((error: unknown) => {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			return this.applyEWayBillChange(orderId, change);
+		});
+	}
+
+	private async applyEWayBillChange(orderId: string, change: EWayBillChange): Promise<void> {
+		const order = await this.get(orderId);
+		const current = order.eWayBill ?? null;
+		const eWayBill =
+			change.action === 'cancel' || !current
+				? null
+				: {
+						...current,
+						validUntil: change.validUntil ?? current.validUntil,
+						vehicleOrDocumentNo: change.vehicleOrDocumentNo ?? current.vehicleOrDocumentNo,
+					};
+		const next: Order = {
+			...order,
+			eWayBill,
+			history: [
+				...order.history,
+				historyEntry({ id: change.by, name: null }, change.at, 'eDocument', {
+					detail: {
+						kind: 'eWayBill',
+						action: change.action,
+						number: change.ewbNumber,
+						vehicle: change.vehicleOrDocumentNo,
+						validUntil: change.validUntil,
+						place: change.place,
+						remainingKm: change.remainingKm,
+						reason: change.reason,
+						byHand: change.byHand,
+					},
+				}),
+			],
+		};
+		await this.orders.update(next, order.revision, undefined, metaOf(next));
+	}
+
+	/* ------------------------------------------------------------------------------------------ */
+	/* Payments typed by hand (ck03–ck05, od08, oo03–oo05; K3: always rupees at rupee prices)      */
+	/* ------------------------------------------------------------------------------------------ */
+
+	/** What the Record payment popup opens with: the amount due now. */
+	async paymentPrefill(id: string): Promise<{ amountINR: number }> {
+		const order = await this.get(id);
+		return { amountINR: order.balance ? manualPaymentPrefill(order.balance) : order.totalINR };
+	}
+
+	async recordPayment(id: string, input: ManualPaymentWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const settings = await this.settings.get();
+		// Brief 26 revision 9 (F4): a method picked from Settings › Payment methods is checked there; a screen that sent
+		// none keeps the order settings' switches (and has no card machine to offer).
+		// Revision 11 (Q-b): the list follows where the payment was taken, never where the order ships from.
+		const place = this.paymentMethods ? await this.paymentMethods.placeOf(actor.id, input.placeLocationId) : null;
+		const methods = input.methodId ? this.paymentMethods : null;
+		const picked = methods
+			? {
+					methods,
+					pick: await methods.resolve(
+						'recordPayment',
+						place?.locationId ?? undefined,
+						input.method,
+						input.methodId,
+						input.instrumentId,
+					),
+				}
+			: null;
+		if (!picked && (input.method === 'card' || !settings.adminPaymentMethods[input.method])) {
+			throw new ConflictException(codedRefusal('method_off', 'That payment method is switched off', 'method'));
+		}
+		if (order.status === 'cancelled') {
+			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
+		}
+		const abroad = input.abroad ? await this.abroadOf(order, input) : null;
+		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
+		// Payments recorded but not yet arrived count against it too, so two waiting transfers can't both take it all.
+		const recorded = await this.payments.listByOrder(id);
+		const waitingINR = recorded.filter((p) => p.state === 'pending').reduce((sum, p) => sum + p.amountINR, 0);
+		const due =
+			manualPaymentPrefill(
+				orderBalance({
+					lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+					couponINR: order.balance?.couponINR ?? 0,
+					shippingINR: order.balance?.shippingINR ?? 0,
+					giftCardsINR: orderGiftCardsINR(order.giftCards),
+					payments: recorded,
+				}),
+			) - waitingINR;
+		if (input.amountINR > due + 0.005 && !input.advance) {
+			throw new ConflictException(
+				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR'),
+			);
+		}
+		const at = now.toISOString();
+		// od08: a payment received on an order already placed gets a receipt email; a payment that
+		// places the order is in its Order confirmed message instead.
+		const receipt = input.received && order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
+		const { saved, payment } = await this.transactions.withTransaction(async (context) => {
+			const payment: OrderPayment = {
+				id: `pay_${randomUUID()}`,
+				orderId: id,
+				method: input.method,
+				state: input.received ? 'received' : 'pending',
+				amountINR: input.amountINR,
+				// Money from abroad (decision 7) is in the buyer's currency, with the bank's figures beside it.
+				currency: abroad?.currency ?? 'INR',
+				amount: abroad?.amountSent ?? input.amountINR,
+				reference: input.reference,
+				gateway: null,
+				paypal: null,
+				...(abroad ? { abroad } : {}),
+				collector: input.method === 'cashOnDelivery' ? (input.collector ?? 'staff') : null,
+				collectedBy: input.method === 'cashOnDelivery' ? (input.collectedBy ?? null) : null,
+				receivedOn: input.received ? input.receivedOn : null,
+				receiptNumber: input.received ? await this.numbers.issue('receipt', context, now) : null,
+				note: input.note,
+				proofMediaId: input.proofMediaId,
+				...(picked
+					? {
+							methodId: picked.pick.methodId,
+							instrumentId: picked.pick.instrumentId,
+							methodName: picked.pick.methodName,
+							instrumentName: picked.pick.instrumentName,
+						}
+					: {}),
+				...(place ? { placeLocationId: place.locationId, placeName: place.name } : {}),
+				recordedBy: actor.id,
+				recordedAt: at,
+			};
+			await this.payments.save(payment, context);
+			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
+			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2).
+			await this.books?.paymentReceived(payment, order, context, actor.id);
+			if (input.received) await this.ledgerReceipt(order, payment, actor, at, context);
+			const saved = await this.settle(order, input.revision, actor, at, context, {
+				kind: 'payment',
+				comment: input.note,
+				messages: this.notices?.plan(order, receipt) ?? [],
+				detail: {
+					method: input.method,
+					amountINR: input.amountINR,
+					reference: input.reference,
+					received: input.received,
+					...(abroad ? { currency: abroad.currency, amount: abroad.amountSent } : {}),
+				},
+			});
+			return { saved, payment };
+		});
+		await this.tell(order, saved);
+		if (receipt.length) await this.notices?.send(saved, receipt, { payment }, payment.id);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * Money from abroad (decision 7): taken only while export is on, as a bank transfer already in the bank; what reached
+	 * the bank is worked out here from the bank's figures, never taken from the screen.
+	 */
+	private async abroadOf(order: Order, input: ManualPaymentWrite): Promise<OrderPayment['abroad']> {
+		const abroad = input.abroad as NonNullable<ManualPaymentWrite['abroad']>;
+		if (!(await this.exportFacts(order)).on) {
+			throw new ConflictException(
+				codedRefusal('abroad_export_off', 'Money from abroad is taken only while export is on', 'abroad'),
+			);
+		}
+		if (input.method !== 'bankTransfer' || !input.received) {
+			throw new BadRequestException(
+				codedRefusal('abroad_bank_transfer_only', 'Money from abroad is a bank transfer already in', 'method'),
+			);
+		}
+		const credited = remittanceFigures(abroad).creditedPaise;
+		if (credited <= 0) {
+			throw new BadRequestException(
+				codedRefusal('abroad_nothing_credited', 'The charges take everything that was sent', 'abroad'),
+			);
+		}
+		return { ...abroad, rupeesCreditedINR: credited / 100 };
+	}
+
+	/** A bank transfer recorded as not yet arrived, now in the bank. */
+	async markReceived(id: string, paymentId: string, input: MarkPaymentReceivedWrite, actor: Actor, now = new Date()) {
+		const order = await this.get(id);
+		const payment = await this.payments.findById(paymentId);
+		if (!payment || payment.orderId !== id) {
+			throw new NotFoundException(codedRefusal('payment_missing', 'That payment does not exist', 'paymentId'));
+		}
+		if (payment.state !== 'pending' || payment.gateway) {
+			throw new ConflictException(
+				codedRefusal('payment_not_pending', 'That payment is not waiting', 'paymentId'),
+			);
+		}
+		const at = now.toISOString();
+		const receipt = order.status !== 'awaiting_payment' ? ['payment_receipt'] : [];
+		const { saved, received } = await this.transactions.withTransaction(async (context) => {
+			const received: OrderPayment = {
+				...payment,
+				state: 'received',
+				reference: input.reference,
+				receivedOn: input.receivedOn,
+				receiptNumber: await this.numbers.issue('receipt', context, now),
+			};
+			await this.payments.save(received, context);
+			await this.books?.paymentReceived(received, order, context, actor.id);
+			await this.ledgerReceipt(order, received, actor, at, context);
+			const saved = await this.settle(order, input.revision, actor, at, context, {
+				kind: 'payment',
+				messages: this.notices?.plan(order, receipt) ?? [],
+				detail: { paymentId, received: true, reference: input.reference },
+			});
+			return { saved, received };
+		});
+		await this.tell(order, saved);
+		if (receipt.length) await this.notices?.send(saved, receipt, { payment: received }, received.id);
+		return this.detail(id, now);
+	}
+
+	/** A business's account: a payment on an order placed on account lowers what it owes. */
+	private async ledgerReceipt(
+		order: Order,
+		payment: OrderPayment,
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	) {
+		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
+		if (!businessId || order.placedWith !== 'onAccount') return;
+		await this.ledgers.append(
+			{
+				id: `led_${randomUUID()}`,
+				businessId,
+				side: 'receivable',
+				kind: 'receipt',
+				amountINR: -payment.amountINR,
+				documentType: 'payment',
+				documentId: payment.id,
+				documentNumber: payment.receiptNumber,
+				dueOn: null,
+				note: `Order ${order.orderNumber}`,
+				reversalOf: null,
+				agreement: null,
+				at,
+				by: actor.id ?? 'unknown',
+			},
+			context,
+		);
+	}
+
+	/** Saves an order the caller built whole, with the revision check and the stored attention list. */
+	updateRaw(next: Order, revision: number, context?: TransactionContext): Promise<Order> {
+		return refuseStale(
+			() => this.orders.update(next, revision, context, metaOf(next)),
+			'Someone else changed this order first',
+		);
+	}
+
+	/* ------------------------------------------------------------------ split shipments (OD11) */
+
+	/** A parcel may take only pieces of the order that no parcel holds yet. */
+	private refuseParcel(order: Order, shipments: readonly Shipment[], pieces: readonly ParcelPiece[]): void {
+		const problem = parcelProblem(order.lines, shipments, pieces);
+		if (problem) {
+			throw new BadRequestException(
+				codedRefusal(`parcel_${problem}`, 'Those pieces can’t go in this parcel', 'lineIds'),
+			);
+		}
+	}
+
+	/**
+	 * One parcel leaves (the Shipped step, or another parcel later): its pieces leave on-hand costed from the oldest
+	 * layers, its number hangs off the order (/P1, /P2), and its tax invoice is made when that is on. One parcel with
+	 * every piece is the default; a split sells only the pieces in it.
+	 */
+	private async shipParcel(
+		order: Order,
+		lines: Order['lines'],
+		existing: readonly Shipment[],
+		shipped: ShippedWrite,
+		pieces: readonly ParcelPiece[],
+		comment: string | null,
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
+		// Decision 7: a parcel going abroad while export is on leaves with its shipping bill and port; otherwise none.
+		const exporting = (await this.exportFacts(order)).shipment;
+		if (exporting && !shipped.export) {
+			throw new BadRequestException(
+				codedRefusal('export_details_needed', 'Type the shipping bill and port code', 'export'),
+			);
+		}
+		const left = new Map(Object.entries(shipmentProgress(order.lines, existing).leftByLine));
+		const taking = new Map<string, number>();
+		for (const piece of pieces) taking.set(piece.lineId, (taking.get(piece.lineId) ?? 0) + piece.quantity);
+		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
+		// quantity (1 of 2 sarees now, the other later).
+		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
+		const sold = (line: Order['lines'][number]): number =>
+			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		const leaving = lines.flatMap((line) => (sold(line) ? [{ ...line, quantity: sold(line) }] : []));
+		const costs = await this.stock.sell(order, leaving, actor.id, context, at);
+		const next = lines.map((line) => {
+			const count = sold(line);
+			if (!count) return line;
+			const here = line.lineId ? left.get(line.lineId) : undefined;
+			const cost = line.lineId ? costs.get(line.lineId) : undefined;
+			return {
+				...line,
+				// A line with pieces still here stays held for them.
+				held: here !== undefined && here > count ? line.held : false,
+				// Pieces of this line sold with earlier parcels (none for a line no parcel counts, such as a set's own).
+				unitCostINR: blendedCost(line, line.quantity - (here ?? line.quantity), count, cost),
+			};
+		});
+		const shipment: Shipment = {
+			id: `shp_${randomUUID()}`,
+			orderId: order.id,
+			number: await this.numbers.childNumber('parcel', order.orderNumber, existing.length + 1),
+			lineIds: [...taking.keys()],
+			pieces: [...taking].map(([lineId, quantity]) => ({ lineId, quantity })),
+			mode: shipped.mode,
+			provider: null,
+			courierName: shipped.courierName,
+			trackingNumber: shipped.trackingNumber,
+			trackingUrl: shipped.trackingUrl,
+			shippedOn: shipped.shippedOn,
+			deliveredOn: null,
+			pod: null,
+			events: [{ at, status: 'shipped', note: comment }],
+			status: 'shipped',
+			extraDeliveryINR: shipped.extraDeliveryINR,
+			extraBilledBy: null,
+			...(exporting ? { export: shipped.export } : {}),
+			createdBy: actor.id,
+			createdAt: at,
+		};
+		await this.shipments.save(shipment, context);
+		// The parcel's tax invoice, when Tax invoices at dispatch is on (accounts brief D1, D3), dated the day the goods
+		// left (CGST s.31): a shipment recorded late still belongs to that day's month and return.
+		// Q1 (developer, 30 Nov): a split's extra delivery charge, kept on the parcel it was set on, is billed on the
+		// invoice of the parcel sent separately: the next one to leave.
+		const unbilled = existing.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraBilledBy);
+		const invoice = await this.invoicesSvc?.issueAtDispatch(
+			{
+				order: { ...order, lines: next },
+				shipmentId: shipment.id,
+				// A line split across parcels is invoiced whole with its first parcel (an invoice may come before the
+				// goods leave, never after: CGST s.31).
+				lineIds: shipment.lineIds,
+				actorId: actor.id,
+				at: dispatchedAt(shipped.shippedOn, at),
+				extraDeliveryINR: unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0),
+			},
+			context,
+		);
+		// Billed once: the parcels whose charge that invoice carries say so.
+		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
+		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
+			? { kind: 'taxInvoice', id: invoice.id }
+			: null;
+		if (!billedBy && extraINR > 0)
+			billedBy = await this.extraOnDebitNote(order, shipment, extraINR, actor, shipped, at, context);
+		if (billedBy)
+			for (const parcel of unbilled) await this.shipments.save({ ...parcel, extraBilledBy: billedBy }, context);
+		return { shipment, lines: next };
+	}
+
+	/**
+	 * Q1 case B (30 Nov; accounts side's design, CA D20.2): the parcel sent separately had nothing new to invoice, its
+	 * pieces billed on an earlier invoice, so the extra charge goes on a debit note against that invoice (s.34(3)) at
+	 * the highest rate of the parcel's goods on it. Null when no issued invoice holds the parcel's pieces.
+	 */
+	private async extraOnDebitNote(
+		order: Order,
+		shipment: Shipment,
+		extraINR: number,
+		actor: Actor,
+		shipped: ShippedWrite,
+		at: string,
+		context: TransactionContext,
+	): Promise<Shipment['extraBilledBy']> {
+		if (!this.debitNotes || !this.taxInvoices) return null;
+		const holding = (await this.taxInvoices.listForOrder(order.id)).find(
+			(invoice) =>
+				invoice.status === 'issued' && invoice.lines.some((line) => shipment.lineIds.includes(line.lineId)),
+		);
+		if (!holding) return null;
+		const ratePercent = Math.max(
+			0,
+			...holding.lines.filter((line) => shipment.lineIds.includes(line.lineId)).map((line) => line.ratePercent),
+		);
+		const note = await this.debitNotes.extraChargeDebitNote(
+			{
+				orderId: order.id,
+				invoiceId: holding.id,
+				shipmentId: shipment.id,
+				amountINR: extraINR,
+				ratePercent,
+				reason: `Extra delivery for parcel ${shipment.number}`,
+			},
+			actor.id,
+			context,
+			new Date(dispatchedAt(shipped.shippedOn, at)),
+		);
+		return { kind: 'debitNote', id: note.id };
+	}
+
+	/** OD11: the extra delivery charge for a split goes on the order's delivery, and the balance is worked out again. */
+	private chargeSplit(
+		order: Order,
+		parcel: { shipment: Shipment },
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	): Promise<Order> {
+		const extra = parcel.shipment.extraDeliveryINR;
+		const balance =
+			order.balance ?? orderBalance({ lineTotalsINR: [], couponINR: 0, shippingINR: 0, payments: [] });
+		return this.settle(
+			{ ...order, balance: { ...balance, shippingINR: balance.shippingINR + extra } },
+			order.revision,
+			actor,
+			at,
+			context,
+			{ kind: 'shipment', detail: { parcel: parcel.shipment.number, extraDeliveryINR: extra } },
+		);
+	}
+
+	/** A parcel marked delivered, by staff or by its courier. */
+	private delivered(
+		shipment: Shipment,
+		proof: { deliveredOn: string; receivedBy: string | null; podReference: string | null },
+		source: 'staff' | 'courier',
+		comment: string | null,
+		at: string,
+	): Shipment {
+		return {
+			...shipment,
+			status: 'delivered',
+			deliveredOn: proof.deliveredOn,
+			pod: { source, reference: proof.podReference, receivedBy: proof.receivedBy, url: null, note: null },
+			events: [...shipment.events, { at, status: 'delivered', note: comment }],
+		};
+	}
+
+	/** What the parcel messages carry: this parcel and the order ("2 of 5 items shipped"). */
+	private async parcelFacts(order: Order, parcel: Shipment | null | undefined): Promise<OrderNoticeFacts> {
+		if (!parcel) return {};
+		const progress = shipmentProgress(order.lines, await this.shipments.listByOrder(order.id));
+		return {
+			shipment: {
+				courierName: parcel.courierName,
+				trackingNumber: parcel.trackingNumber,
+				trackingUrl: parcel.trackingUrl ?? null,
+			},
+			parcel: {
+				number: parcel.number,
+				items: itemsIn(order.lines, parcel),
+				orderItems: progress.orderItems,
+				shippedItems: progress.shippedItems,
+				deliveredItems: progress.deliveredItems,
+			},
+		};
+	}
+
+	/** OD11: another parcel leaves for pieces still at the shop, once the order has shipped. */
+	async addParcel(id: string, input: ParcelWrite, actor: Actor, now = new Date()): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const existing = await this.shipments.listByOrder(id);
+		if (!parcelProgressOf(order, existing).canAddParcel) {
+			throw new ConflictException(codedRefusal('parcel_not_now', 'No pieces are waiting for a parcel', 'id'));
+		}
+		const pieces = parcelPieces(order.lines, existing, input.shipped);
+		this.refuseParcel(order, existing, pieces);
+		const at = now.toISOString();
+		const sent: { shipment: Shipment | null } = { shipment: null };
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const parcel = await this.shipParcel(
+				order,
+				order.lines,
+				existing,
+				input.shipped,
+				pieces,
+				input.comment,
+				actor,
+				at,
+				context,
+			);
+			sent.shipment = parcel.shipment;
+			const next: Order = {
+				...order,
+				lines: parcel.lines,
+				parcelState: parcelStateOf(parcel.lines, [...existing, parcel.shipment]),
+				history: [
+					...order.history,
+					historyEntry(actor, at, 'shipment', {
+						comment: input.comment,
+						// OD11 Q4: a parcel before the last sends email only.
+						messages:
+							this.notices?.plan(
+								order,
+								['order_shipped'],
+								!shipmentProgress(order.lines, [...existing, parcel.shipment]).allShipped,
+							) ?? [],
+						detail: {
+							parcel: parcel.shipment.number,
+							courier: input.shipped.courierName,
+							tracking: input.shipped.trackingNumber,
+							items: itemsIn(order.lines, parcel.shipment),
+						},
+					}),
+				],
+			};
+			const updated = await refuseStale(
+				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+			return parcel.shipment.extraDeliveryINR > 0
+				? this.chargeSplit(updated, parcel, actor, at, context)
+				: updated;
+		});
+		await this.notices?.send(
+			saved,
+			['order_shipped'],
+			await this.parcelFacts(saved, sent.shipment),
+			`parcel:${existing.length + 1}`,
+		);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * OD11: one parcel moves on, by staff or by a connected courier: both come through here, so the manual and the
+	 * courier paths converge. The order becomes Delivered by itself once every piece has shipped and every parcel is
+	 * delivered.
+	 */
+	async moveParcel(
+		id: string,
+		shipmentId: string,
+		input: ParcelStatusWrite,
+		actor: Actor,
+		now = new Date(),
+		source: 'staff' | 'courier' = 'staff',
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const shipments = await this.shipments.listByOrder(id);
+		const shipment = shipments.find((row) => row.id === shipmentId);
+		if (!shipment)
+			throw new NotFoundException(codedRefusal('parcel_missing', 'No such parcel on this order', 'shipmentId'));
+		const status = shipmentStatusOf(shipment);
+		// Courier details count as a correction only when they differ from the parcel's own: the Update popup sends them
+		// with every status change, which is not a correction (review A10).
+		const sent = input.courier;
+		const courier =
+			sent &&
+			(sent.courierName !== shipment.courierName ||
+				sent.trackingNumber !== shipment.trackingNumber ||
+				sent.trackingUrl !== shipment.trackingUrl)
+				? sent
+				: null;
+		// The courier, number and link can be corrected on any parcel not yet delivered.
+		if (courier && status === 'delivered') {
+			throw new ConflictException(codedRefusal('parcel_delivered', 'That parcel has been delivered', 'courier'));
+		}
+		if (input.to && !parcelCanMove(status, input.to)) {
+			throw new ConflictException(codedRefusal('parcel_cannot_move', 'That parcel can’t go back a step', 'to'));
+		}
+		const settings = await this.settings.get();
+		if (input.to === 'out_for_delivery' && source === 'staff' && settings.outForDeliveryOnlyFromCourier) {
+			throw new ConflictException(
+				codedRefusal('status_blocked', 'Only the courier says this', 'to', { reason: 'onlyFromCourier' }),
+			);
+		}
+		if (input.to === 'delivered' && !input.deliveredOn) {
+			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
+		}
+		const at = now.toISOString();
+		const corrected: Shipment = courier ? { ...shipment, ...courier } : shipment;
+		const moved: Shipment =
+			input.to === 'delivered'
+				? this.delivered(
+						corrected,
+						{
+							deliveredOn: input.deliveredOn as string,
+							receivedBy: input.receivedBy,
+							podReference: input.podReference,
+						},
+						source,
+						input.comment,
+						at,
+					)
+				: input.to === 'out_for_delivery'
+					? {
+							...corrected,
+							status: 'out_for_delivery',
+							events: [...shipment.events, { at, status: 'out_for_delivery', note: input.comment }],
+						}
+					: corrected;
+		const after = shipments.map((row) => (row.id === shipmentId ? moved : row));
+		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
+		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.shipments.save(moved, context);
+			const entry = historyEntry(actor, at, 'shipment', {
+				comment: input.comment,
+				// OD11 Q4: a parcel delivered before the last sends email only.
+				messages: this.notices?.plan(order, tells, !shipmentProgress(order.lines, after).allDelivered) ?? [],
+				detail: {
+					parcel: shipment.number,
+					to: input.to,
+					source,
+					...(courier
+						? {
+								corrected: true,
+								courier: courier.courierName,
+								tracking: courier.trackingNumber,
+							}
+						: {}),
+				},
+			});
+			const parcelState = parcelStateOf(order.lines, after);
+			const next: Order = allDelivered
+				? {
+						...order,
+						parcelState,
+						status: 'delivered',
+						closedAt: at,
+						statusTimeline: [...order.statusTimeline, { status: 'delivered', at }],
+						history: [
+							...order.history,
+							entry,
+							historyEntry(actor, at, 'status', { from: order.status, to: 'delivered' }),
+						],
+					}
+				: { ...order, parcelState, history: [...order.history, entry] };
+			return refuseStale(
+				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+		});
+		if (tells.length)
+			await this.notices?.send(
+				saved,
+				tells,
+				await this.parcelFacts(saved, moved),
+				`parcel:${shipmentId}:delivered`,
+			);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * OD11 Q2 (brief approved 28 Nov): once a parcel has left, pieces still waiting for one can be cancelled. They go
+	 * back on sale at once; the line keeps its other pieces (its money and tax shrink by the same share) or goes when
+	 * none are left; the balance is worked out again, so money paid for them shows as paid ahead for the refund.
+	 * A piece of a set, or a line with pieces beneath it, is not cancelled this way.
+	 */
+	async cancelWaiting(
+		id: string,
+		input: {
+			pieces: readonly ParcelPiece[];
+			cancel: { reason: string; note: string | null };
+			comment: string | null;
+			revision: number;
+		},
+		actor: Actor,
+		now = new Date(),
+	): Promise<Order> {
+		const order = await this.get(id);
+		const shipments = await this.shipments.listByOrder(id);
+		if (!shipments.length || (order.status !== 'shipped' && order.status !== 'out_for_delivery')) {
+			throw new ConflictException(
+				codedRefusal('parcel_cancel_not_now', 'Pieces can be cancelled here only once a parcel has left', 'id'),
+			);
+		}
+		this.refuseParcel(order, shipments, input.pieces);
+		const taking = new Map<string, number>();
+		for (const piece of input.pieces) taking.set(piece.lineId, (taking.get(piece.lineId) ?? 0) + piece.quantity);
+		const linked = order.lines.some(
+			(line) =>
+				!!line.lineId &&
+				taking.has(line.lineId) &&
+				(!!line.parentLineId || order.lines.some((child) => child.parentLineId === line.lineId)),
+		);
+		if (linked) {
+			throw new BadRequestException(
+				codedRefusal('parcel_cancel_linked', 'A piece of a set is cancelled with its set', 'pieces'),
+			);
+		}
+		const at = now.toISOString();
+		const cancelled = order.lines.flatMap((line) => {
+			const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
+			return count ? [{ line, count }] : [];
+		});
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.stock.release(
+				order,
+				cancelled.map(({ line, count }) => ({ ...line, quantity: count })),
+				actor.id,
+				context,
+				at,
+			);
+			const lines = order.lines.flatMap((line) => {
+				const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
+				if (!count) return [line];
+				const kept = shrinkLine(line, line.quantity - count);
+				return kept ? [kept] : [];
+			});
+			// Delivery charges brief SC6 (approved 30 Nov): with no piece left to send, a split's extra delivery charge not
+			// billed yet goes too: ₹0 on its parcel and off the order's delivery, so what was paid of it comes back with
+			// the refund and what wasn't is no longer due.
+			const dropped = shipmentProgress(lines, shipments).allShipped
+				? shipments.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraBilledBy)
+				: [];
+			const droppedINR = round2(dropped.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0));
+			for (const parcel of dropped) await this.shipments.save({ ...parcel, extraDeliveryINR: 0 }, context);
+			// The order's coupon shrinks by the cancelled pieces' share, so they come back at what was paid for them,
+			// never at their price before the coupon (review A2, 30 Nov).
+			const couponINR = lineCoupons(lines);
+			const balance = order.balance && {
+				...order.balance,
+				couponINR: round2(Math.max(0, order.balance.couponINR - (lineCoupons(order.lines) - couponINR))),
+				shippingINR: round2(Math.max(0, order.balance.shippingINR - droppedINR)),
+			};
+			const settled = await this.settle(
+				{ ...order, lines, parcelState: parcelStateOf(lines, shipments), ...(balance ? { balance } : {}) },
+				input.revision,
+				actor,
+				at,
+				context,
+				{
+					kind: 'lineRemoved',
+					comment: input.comment ?? input.cancel.note,
+					detail: {
+						reason: input.cancel.reason,
+						waiting: true,
+						sku: cancelled.map(({ line }) => line.sku).join(','),
+						quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
+						title: cancelled.map(({ line }) => line.title.en).join(', '),
+						amountINR: round2(
+							cancelled.reduce(
+								(sum, { line, count }) =>
+									sum + ((line.lineTotalINR - line.couponINR) * count) / line.quantity,
+								0,
+							),
+						),
+						...(droppedINR > 0
+							? {
+									extraDroppedINR: droppedINR,
+									extraParcels: dropped.map((parcel) => parcel.number).join(','),
+								}
+							: {}),
+					},
+				},
+			);
+			// The last waiting pieces gone and every parcel delivered: the order is delivered now (review A5), as a
+			// parcel's own Delivered would have made it.
+			if (!shipmentProgress(settled.lines, shipments).allDelivered) return { order: settled, delivered: false };
+			const done: Order = {
+				...settled,
+				status: 'delivered',
+				closedAt: at,
+				statusTimeline: [...settled.statusTimeline, { status: 'delivered', at }],
+				history: [
+					...settled.history,
+					historyEntry(actor, at, 'status', { from: settled.status, to: 'delivered' }),
+				],
+			};
+			return { order: await this.orders.update(done, settled.revision, context, metaOf(done)), delivered: true };
+		});
+		if (saved.delivered) {
+			await this.notices?.send(
+				saved.order,
+				['order_delivered'],
+				await this.parcelFacts(
+					saved.order,
+					shipments.findLast((row) => shipmentStatusOf(row) === 'delivered'),
+				),
+				`order:${id}:delivered`,
+			);
+		}
+		return saved.order;
+	}
+
+	/**
+	 * The courier path (OD11): a connected courier's tracking event for one of our parcels goes through the same step
+	 * as staff, recorded as from the courier. No courier is connected yet; its webhook will call this.
+	 */
+	async courierParcelEvent(
+		id: string,
+		shipmentId: string,
+		event: { to: 'out_for_delivery' | 'delivered'; deliveredOn: string | null; reference: string | null },
+		now = new Date(),
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		return this.moveParcel(
+			id,
+			shipmentId,
+			{
+				to: event.to,
+				courier: null,
+				deliveredOn: event.deliveredOn,
+				receivedBy: null,
+				podReference: event.reference,
+				comment: null,
+				revision: order.revision,
+			},
+			{ id: null, name: 'Courier' },
+			now,
+			'courier',
+		);
+	}
+
+	/**
+	 * Works the balance and payment status out again from every payment, places an order that was
+	 * waiting for its money, and records the change in the history.
+	 */
+	async settle(
+		order: Order,
+		revision: number,
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+		entry: Partial<Omit<OrderHistoryEntry, 'at' | 'by' | 'byName'>> & { kind: OrderHistoryEntry['kind'] },
+	): Promise<Order> {
+		const [payments, requests] = await Promise.all([
+			this.payments.listByOrder(order.id),
+			this.requests.listByOrder(order.id),
+		]);
+		const balance = orderBalance({
+			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+			couponINR: order.balance?.couponINR ?? 0,
+			shippingINR: order.balance?.shippingINR ?? 0,
+			// Gift cards bought on the order count in its total, less any given back to the buyer (7 Dec 2026).
+			giftCardsINR: orderGiftCardsINR(order.giftCards),
+			payments,
+		});
+		const paymentStatus = derivePaymentStatus({
+			balance,
+			cashOnDelivery: order.placedWith === 'cashOnDelivery',
+			onAccount: order.placedWith === 'onAccount',
+			activeRequest: requests.some((request) => isRequestActive(request, new Date(at))),
+			pendingAtBank: payments.some((payment) => payment.state === 'pending'),
+		});
+		const placeNow = order.status === 'awaiting_payment' && isPlaceable(paymentStatus);
+		const { kind, ...extra } = entry;
+		const next: Order = {
+			...order,
+			balance,
+			paymentStatus,
+			status: placeNow ? 'placed' : order.status,
+			statusTimeline: placeNow ? [...order.statusTimeline, { status: 'placed', at }] : order.statusTimeline,
+			history: [
+				...order.history,
+				historyEntry(actor, at, kind, extra),
+				...(placeNow
+					? [
+							historyEntry(actor, at, 'status', {
+								from: order.status,
+								to: 'placed',
+								messages: this.notices?.plan(order, ['order_confirmed']) ?? [],
+							}),
+						]
+					: []),
+			],
+		};
+		// Stored with the order so the list's "Needs attention" filter finds an unpaid request that ran out.
+		const meta = metaOf(next);
+		const nowAt = new Date(at);
+		if (
+			next.status === 'awaiting_payment' &&
+			requests.length > 0 &&
+			!requests.some((request) => isRequestActive(request, nowAt)) &&
+			requests.some((request) => request.status !== 'paid')
+		) {
+			meta.attention.push('requestExpiredUnpaid');
+		}
+		return refuseStale(
+			() => this.orders.update(next, revision, context, meta),
+			'Someone else changed this order first',
+		);
+	}
+}
+
+const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** The coupon shares the order's lines carry, in rupees. */
+function lineCoupons(lines: readonly OrderLine[]): number {
+	return round2(lines.reduce((sum, line) => sum + line.couponINR, 0));
+}
+
+export function historyEntry(
+	actor: Actor,
+	at: string,
+	kind: OrderHistoryEntry['kind'],
+	extra: Partial<Omit<OrderHistoryEntry, 'at' | 'by' | 'byName' | 'kind'>> = {},
+): OrderHistoryEntry {
+	return {
+		at,
+		by: actor.id,
+		byName: actor.name,
+		kind,
+		from: extra.from ?? null,
+		to: extra.to ?? null,
+		comment: extra.comment ?? null,
+		messages: extra.messages ?? [],
+		detail: extra.detail ?? {},
+	};
+}
+
+/** "3 × Blush Pink Georgette Saree, 1 × …" for the history (oo02); long lists end with "+N more". */
+export function linesSummary(lines: ReadonlyArray<Pick<Order['lines'][number], 'quantity' | 'title'>>): string {
+	const shown = lines.slice(0, 3).map((line) => `${line.quantity} × ${line.title.en}`);
+	return lines.length > 3 ? `${shown.join(', ')} +${lines.length - 3}` : shown.join(', ');
+}

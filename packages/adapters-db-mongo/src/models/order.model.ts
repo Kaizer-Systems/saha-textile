@@ -6,6 +6,7 @@ export interface OrderDoc {
 	orderNumber: string;
 	userId: string | null;
 	currency: string;
+	locale?: string;
 	lines: unknown[];
 	subtotalINR: number;
 	subtotalPaid: number;
@@ -16,6 +17,22 @@ export interface OrderDoc {
 	gateway?: string;
 	status: string;
 	statusTimeline: unknown[];
+	channel?: string;
+	paymentStatus?: string;
+	revision?: number;
+	orderNumberKey?: string;
+	searchKeys?: string[];
+	idempotencyKey?: string;
+	attention?: string[];
+	holdUntil?: string | null;
+	lastPayAt?: string | null;
+	buyer?: Record<string, unknown>;
+	balance?: Record<string, unknown>;
+	addresses?: Record<string, unknown>;
+	parcelState?: { waiting: number; delivered: number } | null;
+	/** Gift cards bought on the order (7 Dec 2026). */
+	giftCards?: unknown[];
+	shipsFromLocationId?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -26,6 +43,7 @@ const OrderSchema = new Schema<OrderDoc>(
 		orderNumber: { type: String, required: true },
 		userId: { type: String, default: null },
 		currency: { type: String, required: true },
+		locale: { type: String, default: 'en' },
 		lines: { type: [Schema.Types.Mixed], default: [] },
 		subtotalINR: { type: Number, required: true },
 		subtotalPaid: { type: Number, required: true },
@@ -36,13 +54,66 @@ const OrderSchema = new Schema<OrderDoc>(
 		gateway: { type: String, enum: PaymentGateway.options },
 		status: { type: String, default: 'pending' },
 		statusTimeline: { type: [Schema.Types.Mixed], default: [] },
+		/* Orders and checkout build (2026-11-20). The rest of the order record (buyer, addresses, the
+		   rate record, zone, coupons, balance, e-documents, history) is stored in the contract's shape
+		   without a schema of its own (`strict: false`); these are the fields queries use. */
+		channel: { type: String, default: 'shop' },
+		paymentStatus: { type: String, default: 'unpaid' },
+		revision: { type: Number, default: 0 },
+		/** The order number with separators stripped, upper case: unique, and what search compares. */
+		orderNumberKey: { type: String },
+		/** Normalised search words: number forms, buyer name words, email, phone digits, tracking and payment references. */
+		searchKeys: { type: [String], default: [] },
+		/** The create-order screen's key, so a double click can't create two orders. */
+		idempotencyKey: { type: String },
+		/** Staff attention reasons (invoice address needed, a request expired unpaid…), kept in step with the order. */
+		attention: { type: [String], default: [] },
+		/** Who the order is for (kind, customer or business id…); declared so filters on its parts stay. */
+		buyer: { type: Schema.Types.Mixed },
+		/** Delivery, billing and invoice addresses; declared so the list's State filter stays. */
+		addresses: { type: Schema.Types.Mixed },
+		/** Running money in rupees (due, paid ahead…); declared so filters on its parts stay. */
+		balance: { type: Schema.Types.Mixed },
+		/**
+		 * The location the order ships from (a store's counter sale, a routed order); declared so a filter on it stays
+		 * under strictQuery (brief 26 B7: a location's open orders were counted across every location).
+		 */
+		shipsFromLocationId: { type: String, default: null },
+		/** Shop orders: the 15-minute hold from Pay (OD1); the hold sweep looks for ones that ran out. */
+		holdUntil: { type: String, default: null },
+		/** Shop orders: when Pay was last pressed; the sweep cancels one still unpaid a day later (owner, 2026-11-27). */
+		lastPayAt: { type: String, default: null },
+		/** OD11 version 5: pieces waiting for a parcel and pieces delivered; declared so the list's filters on it stay. */
+		parcelState: { type: Schema.Types.Mixed, default: null },
+		/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026); declared so the issuing sweep's filter stays. */
+		giftCards: { type: [Schema.Types.Mixed], default: undefined },
 	},
-	{ collection: 'orders', timestamps: true },
+	{ collection: 'orders', timestamps: true, strict: false },
 );
 
 OrderSchema.index({ orderNumber: 1 }, { unique: true });
 OrderSchema.index({ userId: 1, createdAt: -1 });
 OrderSchema.index({ status: 1 });
+OrderSchema.index({ shipsFromLocationId: 1, status: 1 });
 OrderSchema.index({ status: 1, createdAt: -1 });
+/** The admin home page's newest orders, in any status. */
+OrderSchema.index({ createdAt: -1 });
+OrderSchema.index(
+	{ orderNumberKey: 1 },
+	{ unique: true, partialFilterExpression: { orderNumberKey: { $type: 'string' } } },
+);
+OrderSchema.index(
+	{ idempotencyKey: 1 },
+	{ unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } },
+);
+OrderSchema.index({ searchKeys: 1, createdAt: -1 });
+OrderSchema.index({ channel: 1, createdAt: -1 });
+OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
+OrderSchema.index({ attention: 1, createdAt: -1 });
+OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { holdUntil: { $type: 'string' } } });
+/** The unpaid-order sweep: shop orders still awaiting payment, by when Pay was last pressed. */
+OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
+OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });
+OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1 });
 
 export const OrderModel: Model<OrderDoc> = (models.Order as Model<OrderDoc>) ?? model<OrderDoc>('Order', OrderSchema);

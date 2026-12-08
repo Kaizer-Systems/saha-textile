@@ -1,0 +1,309 @@
+import { randomUUID } from 'node:crypto';
+
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { AdjustmentLayer, InventoryReasonCode } from '@saha-textile/contracts';
+import {
+	type InventoryCostLayerRepository,
+	type LocationRepository,
+	type SearchOutboxRepository,
+	type StockHoldRecord,
+	type StockHoldRepository,
+	type StockItemFacts,
+	type StockMovementPort,
+	type StockPlaceFilter,
+	type StockReadRepository,
+	type TransactionContext,
+	defaultStockLocation,
+	fifoDraw,
+} from '@saha-textile/core-domain';
+
+import {
+	INVENTORY_COST_LAYER_REPOSITORY,
+	BUNDLE_STOCK,
+	LOCATION_REPOSITORY,
+	SEARCH_OUTBOX,
+	STOCK_HOLD_REPOSITORY,
+	STOCK_MOVEMENT,
+	STOCK_READ_REPOSITORY,
+} from '../infra/tokens';
+import { missing } from './purchasing-support';
+import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
+
+export interface StockChange {
+	variantId: string;
+	action: 'remove' | 'add' | 'hold' | 'release';
+	quantity: number;
+	reasonCode: InventoryReasonCode | null;
+	holdReason: StockHoldRecord['reason'] | null;
+	holdId: string | null;
+	note: string;
+	/** The adjustment request or count this change belongs to (the ledger links to it). */
+	referenceType: 'stock_adjustment' | 'stock_count';
+	referenceId: string;
+	referenceNumber: string | null;
+	actor: string | null;
+	approver: string | null;
+	/** A count correction is its own movement source; everything else is a manual adjustment. */
+	source: 'manual_adjustment' | 'stock_count';
+	/** Pieces added back by a reversal come in at the cost they left at, not the latest known cost (D5). */
+	unitCostINR?: number | null;
+	/**
+	 * Brief 25 SC1: a count of one location corrects that location's stock; else the default location. A write-off or
+	 * addition happens at its own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07).
+	 */
+	locationId?: string | null;
+}
+
+export interface StockChangeResult {
+	onHandBefore: number;
+	heldBefore: number;
+	onHandAfter: number;
+	heldAfter: number;
+	valueINR: number;
+	breakdown: string;
+	holdId: string | null;
+	/** The cost layers drawn (a removal, oldest first) or made (an addition); none for holds (E3). */
+	layers: AdjustmentLayer[];
+	/** Where the stock changed: the change's own location, else the default stock location (§1). */
+	locationId: string | null;
+}
+
+/**
+ * Applies one stock change inside a transaction: the guarded movement, the cost layers it draws
+ * (write-offs come out oldest-first, FIFO) or adds (found pieces at the latest known cost), and
+ * the hold it opens, shrinks or closes. Callers decide whether the change may happen (approval,
+ * refusals); this only makes it happen, all or nothing.
+ */
+@Injectable()
+export class StockWriter {
+	constructor(
+		@Inject(STOCK_READ_REPOSITORY) private readonly stock: StockReadRepository,
+		@Inject(STOCK_MOVEMENT) private readonly movement: StockMovementPort,
+		@Inject(INVENTORY_COST_LAYER_REPOSITORY) private readonly layers: InventoryCostLayerRepository,
+		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: StockHoldRepository,
+		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
+		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
+		/** §1: where a change names no location, the default stock location; without it, stock stays unplaced. */
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+	) {}
+
+	/** The default stock location, or null (no locations kept: stock stays unplaced). */
+	private async home(): Promise<string | null> {
+		return this.locations ? defaultStockLocation(await this.locations.list()) : null;
+	}
+
+	/** §1: where a change happens: its own location, else the default stock location. */
+	async placeOf(locationId: string | null | undefined): Promise<string | null> {
+		return locationId ?? (await this.home());
+	}
+
+	/**
+	 * §1: the cost layers at one location (left out: the default stock location's). Layers placed before locations
+	 * count as the default location's (F4), as transfers draw them.
+	 */
+	async layersAt<T extends { locationId?: string | null }>(
+		layers: readonly T[],
+		locationId: string | null | undefined,
+	): Promise<T[]> {
+		const home = await this.home();
+		const here = locationId ?? home;
+		return layers.filter((layer) => (layer.locationId ?? home) === here);
+	}
+
+	async facts(variantId: string): Promise<StockItemFacts> {
+		const fact = (await this.stock.items([variantId])).get(variantId);
+		if (!fact) throw missing('Item');
+		return fact;
+	}
+
+	holdById(id: string) {
+		return this.holds.findById(id);
+	}
+
+	/**
+	 * The value of `quantity` units at cost and the sentence for it ("1 at ₹8,600 + 1 at ₹9,295.61"), drawn oldest first
+	 * from the layers at the change's location (§1: never another location's pieces).
+	 */
+	async valueOf(fact: StockItemFacts, quantity: number, locationId: string | null = null) {
+		const open = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
+		const draw = fifoDraw(open, quantity, fact.soldBy);
+		const sources = new Map(open.map((layer) => [layer.id, layer.sourceNumber]));
+		// Every part is drawn from one of these open layers.
+		const layers = draw.parts.map((part) => ({
+			quantity: part.quantity,
+			unitCostINR: part.unitCostINR,
+			source: sources.get(part.layerId) as string | null,
+			// Audit R-04: what a loss takes the input tax back at.
+			receivedAt: part.receivedAt,
+			inputTaxRatePct: part.inputTaxRatePct,
+		}));
+		return { ...draw, layers };
+	}
+
+	/** §2: how a read keeps to one location: the default location also holds what was placed before locations. */
+	async at(locationId: string): Promise<StockPlaceFilter> {
+		return { locationId, orUnplaced: locationId === (await this.home()) };
+	}
+
+	/**
+	 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): each item's on hand, held and kept for orders
+	 * at one location; an item with no split yet is all the default location's.
+	 */
+	async splitAt(
+		facts: readonly StockItemFacts[],
+		at: StockPlaceFilter,
+	): Promise<Map<string, { onHand: number; held: number; reserved: number }>> {
+		const rows = await this.movement.locationStock(facts.map((fact) => fact.variantId));
+		const placed = new Set(rows.map((row) => row.variantId));
+		return new Map(
+			facts.map((fact) => {
+				const row = rows.find((r) => r.variantId === fact.variantId && r.locationId === at.locationId);
+				const unplaced = at.orUnplaced && !placed.has(fact.variantId);
+				return [
+					fact.variantId,
+					row
+						? { onHand: row.onHand, held: row.held, reserved: row.reserved }
+						: unplaced
+							? { onHand: fact.onHand, held: fact.held, reserved: fact.reserved }
+							: { onHand: 0, held: 0, reserved: 0 },
+				];
+			}),
+		);
+	}
+
+	/** SC1: each variant's on-hand at one location (0 where it has none there). */
+	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
+		const rows = await this.movement.locationStock(variantIds);
+		return new Map(rows.filter((row) => row.locationId === locationId).map((row) => [row.variantId, row.onHand]));
+	}
+
+	async apply(change: StockChange, context: TransactionContext): Promise<StockChangeResult> {
+		const fact = await this.facts(change.variantId);
+		const here = await this.placeOf(change.locationId);
+		const at = new Date().toISOString();
+		let quantityDelta = 0;
+		let heldDelta = 0;
+		let holdId: string | null = change.holdId;
+		let valueINR = 0;
+		let breakdown = '';
+		let layers: AdjustmentLayer[] = [];
+
+		if (change.action === 'remove') {
+			quantityDelta = -change.quantity;
+			// A held piece written off leaves held and on-hand together.
+			if (change.holdId) heldDelta = -change.quantity;
+			const draw = await this.valueOf(fact, change.quantity, here);
+			for (const part of draw.parts) await this.movement.consumeLayer(part.layerId, part.quantity, context);
+			valueINR = draw.valueINR;
+			breakdown = draw.breakdown;
+			layers = draw.layers;
+		} else if (change.action === 'add') {
+			quantityDelta = change.quantity;
+			// Found pieces carry the latest cost we know for the item, so stock value stays honest.
+			const known = await this.stock.layersOf(change.variantId);
+			const latest = [...known].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
+			const unitCostINR = change.unitCostINR ?? latest?.unitCostINR ?? 0;
+			await this.layers.createLayer(
+				{
+					id: `lay_${randomUUID()}`,
+					variantId: change.variantId,
+					purchaseInvoiceId: null,
+					sourceType: 'manual_adjustment',
+					sourceLineId: null,
+					sourceNumber: change.referenceNumber,
+					unitCostINR,
+					quantityReceived: change.quantity,
+					quantityRemaining: change.quantity,
+					receivedAt: at,
+					locationId: here,
+				},
+				context,
+			);
+			valueINR = Math.round(change.quantity * unitCostINR * 100) / 100;
+			layers = [{ quantity: change.quantity, unitCostINR, source: change.referenceNumber }];
+		} else if (change.action === 'hold') {
+			heldDelta = change.quantity;
+		} else {
+			heldDelta = -change.quantity;
+		}
+
+		const moved = await this.movement.move(
+			{
+				variantId: change.variantId,
+				productId: fact.productId,
+				quantityDelta,
+				heldDelta,
+				source: change.action === 'hold' ? 'hold' : change.action === 'release' ? 'release' : change.source,
+				reasonCode: change.action === 'add' || change.action === 'remove' ? change.reasonCode : null,
+				note: change.note || null,
+				referenceType: change.referenceType,
+				referenceId: change.referenceId,
+				referenceNumber: change.referenceNumber,
+				actorUserId: change.actor,
+				approverUserId: change.approver,
+				at,
+				...(here ? { locationId: here } : {}),
+			},
+			context,
+		);
+
+		if (change.action === 'hold') {
+			holdId = `hold_${randomUUID()}`;
+			await this.holds.save(
+				{
+					id: holdId,
+					variantId: change.variantId,
+					productId: fact.productId,
+					quantity: change.quantity,
+					reason: change.holdReason ?? 'quality_check',
+					note: change.note,
+					since: at,
+					byId: change.actor,
+					status: 'open',
+					closedAt: null,
+					closedBy: null,
+					entryId: null,
+					// §2: held where the pieces are.
+					...(here ? { locationId: here } : {}),
+				},
+				context,
+			);
+		} else if (change.holdId && (change.action === 'release' || change.action === 'remove')) {
+			const hold = await this.holds.findById(change.holdId, context);
+			if (!hold) throw missing('Hold');
+			const left = hold.quantity - change.quantity;
+			await this.holds.save(
+				left > 0
+					? { ...hold, quantity: left }
+					: {
+							...hold,
+							status: change.action === 'release' ? 'released' : 'written_off',
+							closedAt: at,
+							closedBy: change.actor,
+						},
+				context,
+			);
+		}
+
+		return {
+			onHandBefore: moved.onHandAfter - quantityDelta,
+			heldBefore: moved.heldAfter - heldDelta,
+			onHandAfter: moved.onHandAfter,
+			heldAfter: moved.heldAfter,
+			valueINR,
+			breakdown,
+			holdId,
+			layers,
+			locationId: here,
+		};
+	}
+
+	/** After stock changes, the shop's search entries (in stock, low stock) refresh. */
+	async refreshShop(productIds: readonly string[]): Promise<void> {
+		await this.searchOutbox?.request([...new Set(productIds)], new Date()).catch(() => undefined);
+		// Bundles holding these pieces work out their stock again (V3).
+		await this.bundleStock?.refreshContaining(productIds);
+	}
+}

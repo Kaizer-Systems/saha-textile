@@ -1,0 +1,652 @@
+<!-- Section 14 (K A): one person's calendar, as P07-P09b draw it. -->
+@if (cal.data(); as c) { @if (phone() && view() === 'month') {
+<!-- P09: the month compact on a phone; a tap opens the day. -->
+<div class="d-flex align-items-center justify-content-between mb-2">
+	<button
+		type="button"
+		class="btn btn-sm btn-outline px-2"
+		id="cal_phone_earlier"
+		[title]="'cal_earlier' | transloco"
+		[attr.aria-label]="'cal_earlier' | transloco"
+		(click)="move(-1)"
+	>
+		<i class="ri-arrow-left-s-line"></i>
+	</button>
+	<b id="cal_phone_label">{{ label() }}</b>
+	<button
+		type="button"
+		class="btn btn-sm btn-outline px-2"
+		id="cal_phone_later"
+		[title]="'cal_later' | transloco"
+		[attr.aria-label]="'cal_later' | transloco"
+		(click)="move(1)"
+	>
+		<i class="ri-arrow-right-s-line"></i>
+	</button>
+</div>
+<table
+	class="table-bordered cal-month cal-phone mb-2 table"
+	id="cal_phone"
+>
+	<thead>
+		<tr>
+			@for (w of weekdays; track w) {
+			<th>{{ 'cal_wd_' + w | transloco }}</th>
+			}
+		</tr>
+	</thead>
+	<tbody>
+		@for (week of phoneWeeks(); track $index) {
+		<tr>
+			@for (d of week; track d.day) {
+			<td
+				role="button"
+				tabindex="0"
+				[class]="d.cls"
+				[class.cal-dim]="hid(d.ks)"
+				[id]="'cal_phone_' + d.day"
+				[attr.aria-label]="d.day"
+				(click)="clickDay(d.day)"
+				(keydown.enter)="clickDay(d.day)"
+			>
+				@if (d.badge) {
+				<span
+					class="cal-ask-badge"
+					[title]="'cal_kind_change' | transloco"
+				>
+					?
+				</span>
+				}
+				<div class="cal-num">{{ d.num }}</div>
+				@if (d.pill; as p) {
+				<span
+					[class]="'badge ' + p.cls"
+					[style.--cal-c]="p.colour"
+				>
+					{{ p.text }}
+				</span>
+				} @if (d.icon) {
+				<i [class]="d.icon"></i>
+				}
+			</td>
+			}
+		</tr>
+		}
+	</tbody>
+</table>
+<app-cal-legend
+	cls="gap-1 mb-3"
+	[rows]="legend()"
+	[(hidden)]="hidden"
+/>
+} @else { @if (ownNav()) {
+<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+	<div
+		class="btn-group btn-group-sm ins-seg"
+		role="group"
+		[attr.aria-label]="'cal_move' | transloco"
+	>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="cal_me_earlier"
+			[title]="'cal_earlier' | transloco"
+			[attr.aria-label]="'cal_earlier' | transloco"
+			(click)="move(-1)"
+		>
+			<i class="ri-arrow-left-s-line"></i>
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="cal_me_today"
+			(click)="move(0)"
+		>
+			{{ 'cal_today' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="cal_me_later"
+			[title]="'cal_later' | transloco"
+			[attr.aria-label]="'cal_later' | transloco"
+			(click)="move(1)"
+		>
+			<i class="ri-arrow-right-s-line"></i>
+		</button>
+	</div>
+	@if (view() === 'month') {
+	<b class="ms-1 text-nowrap">{{ label() }}</b>
+	}
+</div>
+}
+<div class="d-flex align-items-center mb-3 gap-3">
+	<div
+		class="btn-group btn-group-sm ins-seg"
+		role="group"
+		[attr.aria-label]="'cal_person_view' | transloco"
+	>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="cal_person_month"
+			[class.active]="view() === 'month'"
+			[attr.aria-pressed]="view() === 'month'"
+			(click)="view.set('month')"
+		>
+			{{ 'cal_view_month' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="cal_person_year"
+			[class.active]="view() === 'year'"
+			[attr.aria-pressed]="view() === 'year'"
+			(click)="view.set('year')"
+		>
+			{{ 'cal_view_year' | transloco }}
+		</button>
+	</div>
+	@if (view() === 'year') {
+	<b class="text-nowrap">{{ yearLabel() }}</b>
+	@if (revision(); as r) {
+	<small class="text-muted ms-2">
+		<span class="cal-mark cal-mark-inline me-2"></span>
+		{{ 'cal_pay_revised' | transloco: { day: shortDay(r.from) + ' ' + r.from.slice(0, 4), from: money(r.beforeINR),
+		to: money(r.afterINR) } }}
+	</small>
+	} } @else if (!mine() && picked().length) {
+	<!-- L A (P14): the days picked, and Apply leave for them in the panel. -->
+	<span
+		class="badge cal-pick text-dark border"
+		id="cal_person_picked"
+	>
+		{{ pickedWords() }}
+	</span>
+	<button
+		type="button"
+		class="btn btn-sm btn-theme"
+		id="cal_person_apply"
+		(click)="applyPicked()"
+	>
+		{{ 'lv_apply_these' | transloco }}
+	</button>
+	} @else if (!mine()) {
+	<small class="text-muted">{{ 'cal_pick_hint' | transloco }}</small>
+	}
+</div>
+<app-cal-legend
+	[rows]="legend()"
+	[(hidden)]="hidden"
+/>
+@if (view() === 'year') {
+<!-- P08: twelve mini months by status, six rows each so every payslip badge lines up. -->
+<div class="row g-2">
+	@for (m of year(); track m.month) {
+	<div class="col-xl-2 col-lg-3 col-md-4">
+		<div
+			class="card cal-mini-sm cal-click mb-0"
+			role="button"
+			tabindex="0"
+			[id]="'cal_person_year_' + m.month"
+			(click)="openMonth(m.month)"
+			(keydown.enter)="openMonth(m.month)"
+		>
+			<div class="card-body p-2">
+				<div class="d-flex justify-content-between">
+					<b>{{ m.name }}</b>
+					@if (m.locked) {
+					<i
+						class="ri-lock-line cal-lock"
+						[class.cal-dim]="hid('locked')"
+						[title]="'cal_locked_title' | transloco"
+					></i>
+					}
+				</div>
+				<table class="cal-mini">
+					<thead>
+						<tr>
+							@for (w of weekdays; track w) {
+							<th>{{ 'cal_wd_' + w | transloco }}</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						@for (week of m.weeks; track $index) {
+						<tr>
+							@for (d of week; track $index) {
+							<td class="position-relative">
+								@if (d) { @if (d.mark) {
+								<span
+									class="cal-mark"
+									[title]="'cal_pay_revised_short' | transloco"
+								></span>
+								}
+								<span
+									[class]="'cal-dot ' + d.cls"
+									[class.cal-dim]="hid(d.ks)"
+									[style.--cal-c]="d.colour"
+									[title]="d.title"
+								></span>
+								}
+							</td>
+							}
+						</tr>
+						}
+					</tbody>
+				</table>
+				<div class="small mt-1">
+					<span [class]="'badge ' + m.badge.cls">{{ m.badge.text }}</span>
+				</div>
+			</div>
+		</div>
+	</div>
+	}
+</div>
+<small class="text-muted d-block mt-2">{{ 'cal_year_payslips' | transloco }}</small>
+} @else {
+<div class="row g-3">
+	<div class="col-xl-9">
+		<!-- P07: every kind of day in its own colour or pattern; days picked ringed in amber. -->
+		<div class="table-responsive datatable-wrapper border-table">
+			<table
+				class="table-bordered cal-month mb-0 table"
+				id="cal_person"
+			>
+				<thead>
+					<tr>
+						@for (w of weekdays; track w) {
+						<th>{{ 'payroll_weekday_' + w | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (week of weeks(); track $index) {
+					<tr>
+						@for (d of week; track d.day) {
+						<td
+							role="button"
+							tabindex="0"
+							[class]="d.cls + ' cal-click'"
+							[class.cal-pick]="isPicked(d.day)"
+							[class.cal-dim]="hid(d.ks)"
+							[id]="'cal_person_' + d.day"
+							[attr.aria-label]="d.day"
+							(click)="clickDay(d.day)"
+							(keydown.enter)="clickDay(d.day)"
+						>
+							@if (d.badge) {
+							<span
+								class="cal-ask-badge"
+								[title]="d.badge"
+							>
+								?
+							</span>
+							}
+							<div class="d-flex align-items-center">
+								<span class="cal-num">{{ d.num }}</span>
+								@if (d.lock) {
+								<i
+									class="ri-lock-line cal-lock ms-1"
+									[class.cal-dim]="hid('locked')"
+									[title]="'cal_locked_title' | transloco"
+								></i>
+								}
+							</div>
+							@if (d.head; as h) {
+							<small [class]="h.cls">
+								<i [class]="h.icon"></i>
+								{{ h.text }}
+							</small>
+							} @if (d.pill; as p) {
+							<span
+								[class]="'badge ' + p.cls"
+								[style.--cal-c]="p.colour"
+							>
+								@if (p.icon) {
+								<i [class]="p.icon"></i>
+								} {{ p.text }}
+							</span>
+							} @for (l of d.lines; track $index) {
+							<small class="d-block text-muted">{{ l }}</small>
+							}
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+	<div class="col-xl-3">
+		<!-- P07: leave as Taken · Waiting · Left, the month, its payslip, the holidays ahead. -->
+		<div
+			class="card mb-3"
+			id="cal_person_leave"
+		>
+			<div class="card-body">
+				<h6 class="mb-2">{{ 'cal_leave' | transloco }}</h6>
+				<table class="table-sm cal-tbl mb-0 table">
+					<thead>
+						<tr>
+							<th>{{ 'cal_col_type' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_taken' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_waiting' | transloco }}</th>
+							<th class="text-end">{{ 'cal_col_left' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (l of leaveRows(); track l.key) {
+						<tr>
+							<td>
+								<span
+									[class]="'badge ' + l.cls"
+									[title]="l.name"
+								>
+									{{ l.key }}
+								</span>
+							</td>
+							<td class="text-end">{{ l.taken }}</td>
+							<td class="text-end">{{ l.waiting }}</td>
+							<td class="fw-semibold text-end">
+								@if (l.left === null) {
+								<span class="text-muted fw-normal">—</span>
+								} @else { {{ l.left }} }
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+				@if (c.employee.joinedOn >= yearStart()) {
+				<small class="d-block text-muted mt-2">
+					{{ 'cal_joined_note' | transloco: { day: joinedWords() } }}
+				</small>
+				}
+			</div>
+		</div>
+		@if (summary(); as s) {
+		<div
+			class="card mb-3"
+			id="cal_person_month_card"
+		>
+			<div class="card-body small">
+				<h6 class="mb-2">{{ s.name }}</h6>
+				<div class="d-flex justify-content-between align-items-baseline gap-2">
+					<span class="text-nowrap">{{ 'cal_m_present' | transloco }}</span>
+					<b class="text-nowrap">{{ s.present }}</b>
+				</div>
+				<div class="d-flex justify-content-between align-items-baseline gap-2">
+					<span class="text-nowrap">{{ 'cal_m_late' | transloco }}</span>
+					<b class="text-nowrap">{{ s.late }}</b>
+				</div>
+				<div class="d-flex justify-content-between align-items-baseline gap-2">
+					<span class="text-nowrap">{{ 'cal_m_early_half' | transloco }}</span>
+					<b class="text-nowrap">{{ s.early }} · {{ s.half }}</b>
+				</div>
+				<div class="d-flex justify-content-between align-items-baseline gap-2">
+					<span class="text-nowrap">{{ 'cal_m_unpaid' | transloco }}</span>
+					<b class="text-nowrap">{{ s.unpaid }}</b>
+				</div>
+			</div>
+		</div>
+		@if (s.payslip; as p) {
+		<div
+			class="card mb-3"
+			id="cal_person_payslip"
+		>
+			<div class="card-body small">
+				@let b = payslipBadgeOf(p.status);
+				<div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+					<h6 class="mb-0 text-nowrap">{{ 'cal_payslip_of' | transloco: { month: s.name } }}</h6>
+					<span [class]="'badge ' + b.cls">{{ b.text }}</span>
+				</div>
+				<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+					<span class="text-nowrap">
+						{{ 'cal_net_pay' | transloco }}
+						<b>{{ netPay(p.netPaise) }}</b>
+					</span>
+					@if (mayOpenPayslip()) {
+					<a
+						class="btn btn-sm btn-outline"
+						id="cal_person_payslip_open"
+						[routerLink]="['/payroll/runs', s.month, 'payslips', c.employee.id]"
+					>
+						{{ 'cal_open' | transloco }}
+					</a>
+					}
+				</div>
+			</div>
+		</div>
+		} } @if (c.holidaysAhead.length) {
+		<div class="card mb-0">
+			<div class="card-body small">
+				<h6 class="mb-2">{{ 'cal_holidays_ahead' | transloco }}</h6>
+				@for (h of c.holidaysAhead; track h.day) {
+				<div class="d-flex justify-content-between align-items-baseline gap-2">
+					<span class="text-nowrap">{{ shortDay(h.day) }}</span>
+					<b class="fw-normal text-nowrap">{{ h.name }}</b>
+				</div>
+				}
+			</div>
+		</div>
+		}
+	</div>
+</div>
+} } }
+
+<ng-template
+	#daySheet
+	let-offcanvas
+>
+	@if (sheetInfo(); as s) {
+	<div class="offcanvas-header border-bottom">
+		<div>
+			<!-- The panel opens with its title in focus, so the close button keeps its resting look (P04, P09b). -->
+			<h5
+				class="offcanvas-title"
+				id="cal_sheet_title"
+				tabindex="-1"
+				ngbAutofocus
+			>
+				{{ s.title }}
+			</h5>
+			<small class="text-muted">{{ s.shift }}</small>
+		</div>
+		<button
+			type="button"
+			class="btn-close"
+			[title]="'close' | transloco"
+			[attr.aria-label]="'close' | transloco"
+			(click)="offcanvas.dismiss()"
+		></button>
+	</div>
+	<div class="offcanvas-body">
+		<p class="mb-2">
+			@if (s.status.pill; as p) {
+			<span
+				[class]="'badge ' + p.cls"
+				[style.--cal-c]="p.colour"
+			>
+				@if (p.icon) {
+				<i [class]="p.icon"></i>
+				} {{ p.text }}
+			</span>
+			} @if (s.status.head; as h) {
+			<small [class]="h.cls">
+				<i [class]="h.icon"></i>
+				{{ h.text }}
+			</small>
+			} @for (l of s.status.lines; track $index) {
+			<small class="d-block text-muted">{{ l }}</small>
+			}
+		</p>
+		@if (s.pending; as p) {
+		<div
+			class="alert alert-warning small mb-3 py-2"
+			id="cal_sheet_pending"
+		>
+			<b>{{ (s.pendingLeave ? 'cal_leave_asked' : 'cal_kind_change') | transloco }}</b>
+			· {{ s.what }} @if (p.reason) { · “{{ p.reason }}” } · {{ approver() ? ('cal_waiting_for' | transloco: {
+			who: approver() }) : ('cal_waiting_approval' | transloco) }}
+		</div>
+		}
+		<div class="d-grid gap-2">
+			@if (s.pending) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="cal_sheet_withdraw"
+				[disabled]="busy()"
+				(click)="withdraw(s.day)"
+			>
+				{{ (s.pendingLeave ? 'cal_withdraw_leave' : 'cal_withdraw_change') | transloco }}
+			</button>
+			} @if (s.mayAsk) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="cal_sheet_ask"
+				(click)="openAsk(s.day)"
+			>
+				{{ 'cal_ask_change' | transloco }}
+			</button>
+			} @if (s.mayLeave) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="cal_sheet_leave"
+				(click)="leaveOn(s.day)"
+			>
+				{{ 'cal_ask_leave_day' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	}
+</ng-template>
+
+<ng-template
+	#askModal
+	let-modal
+>
+	@let f = form(); @if (f) {
+	<div class="modal-header">
+		<h5 class="modal-title">{{ 'cal_ask_change' | transloco }} · {{ dayWords(f.day) }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal.dismiss()"
+		></button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="row g-3">
+			<div [class]="f.status === 'leave' ? 'col-6' : 'col-12'">
+				<label
+					class="form-label-title"
+					for="cal_day_status"
+				>
+					{{ 'att_make_it' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="cal_day_status"
+					[ngModel]="f.status"
+					(ngModelChange)="setForm({ status: $event })"
+				>
+					@for (s of statuses; track s) {
+					<option [value]="s">{{ 'att_status_' + s | transloco }}</option>
+					}
+				</select>
+			</div>
+			@if (f.status === 'leave') {
+			<div class="col-6">
+				<label
+					class="form-label-title"
+					for="cal_day_leave"
+				>
+					{{ 'att_leave_type' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="cal_day_leave"
+					[ngModel]="f.leaveKey"
+					(ngModelChange)="setForm({ leaveKey: $event })"
+				>
+					@for (l of cal.data()?.leaveTypes ?? []; track l.key) {
+					<option [value]="l.key">{{ l.name }} ({{ l.key }})</option>
+					}
+				</select>
+			</div>
+			} @if (worked(f.status)) {
+			<div class="col-6">
+				<label
+					class="form-label-title"
+					for="cal_day_in"
+				>
+					{{ 'att_in' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="cal_day_in"
+					type="time"
+					[ngModel]="f.inTime"
+					(ngModelChange)="setForm({ inTime: $event })"
+				/>
+			</div>
+			<div class="col-6">
+				<label
+					class="form-label-title"
+					for="cal_day_out"
+				>
+					{{ 'att_out' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="cal_day_out"
+					type="time"
+					[ngModel]="f.outTime"
+					(ngModelChange)="setForm({ outTime: $event })"
+				/>
+			</div>
+			}
+			<div class="col-12">
+				<label
+					class="form-label-title"
+					for="cal_day_reason"
+				>
+					{{ 'att_why' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="cal_day_reason"
+					maxlength="300"
+					[ngModel]="f.reason"
+					(ngModelChange)="setForm({ reason: $event })"
+				/>
+			</div>
+		</div>
+		<div class="alert alert-warning mt-3 mb-0">
+			{{ (approver() ? 'cal_ask_goes_to' : 'cal_ask_goes') | transloco: { who: approver() } }}
+		</div>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="cal_day_send"
+			[disabled]="busy() || f.reason.trim().length < 3 || (f.status === 'leave' && !f.leaveKey)"
+			(click)="sendAsk()"
+		>
+			{{ 'cal_send' | transloco }}
+		</button>
+	</div>
+	}
+</ng-template>

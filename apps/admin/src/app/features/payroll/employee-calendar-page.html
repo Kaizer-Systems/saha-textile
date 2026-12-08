@@ -1,0 +1,121 @@
+<!-- Section 14 (K A): Employees › a person › Calendar, as P07, P07b, P07c and P08 draw it. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'payroll_employees'"
+>
+	@if (person(); as p) {
+	<div class="d-flex align-items-center mb-3 gap-3">
+		<div class="profile-media">
+			<div class="profile-img">
+				<div class="user-round">
+					<h4 id="cal_person_initials">{{ initials() }}</h4>
+				</div>
+			</div>
+		</div>
+		<div>
+			<h5
+				class="mb-0"
+				id="cal_person_name"
+			>
+				{{ p.name }}
+			</h5>
+			<small class="text-muted">{{ line() }}</small>
+		</div>
+		<div
+			*hasPermission="'attendance.index'"
+			class="d-flex ms-auto gap-2"
+		>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="cal_person_leave"
+				(click)="applyLeave()"
+			>
+				<i class="ri-calendar-event-line"></i>
+				{{ 'cal_apply_leave' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="cal_person_change"
+				(click)="askChange()"
+			>
+				{{ 'cal_ask_change' | transloco }}
+			</button>
+		</div>
+	</div>
+	<ul class="nav nav-tabs mb-3">
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				id="cal_tab_details"
+				routerLink="/payroll/employees"
+				[queryParams]="{ employeeId: p.id }"
+			>
+				{{ 'cal_tab_details' | transloco }}
+			</a>
+		</li>
+		<li class="nav-item">
+			<a
+				class="nav-link active"
+				id="cal_tab_calendar"
+				aria-current="page"
+			>
+				{{ 'cal_tab_calendar' | transloco }}
+			</a>
+		</li>
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				id="cal_tab_pay"
+				routerLink="/payroll/runs"
+			>
+				{{ 'cal_tab_pay' | transloco }}
+			</a>
+		</li>
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				id="cal_tab_leave"
+				routerLink="/payroll/attendance"
+				[queryParams]="{ locationId: p.locationId }"
+			>
+				{{ 'cal_tab_leave' | transloco }}
+			</a>
+		</li>
+	</ul>
+	<app-cal-header
+		id="cal_p"
+		[locations]="stores.data() ?? []"
+		[picked]="picks()"
+		[teams]="org.data()?.departments ?? []"
+		[team]="team()"
+		[people]="people()"
+		[person]="p.id"
+		[view]="view()"
+		[label]="label()"
+		[seasons]="seasons()"
+		[season]="season()"
+		(pickedChange)="places.set($event)"
+		(teamChange)="team.set($event)"
+		(personChange)="pickPerson($event)"
+		(viewChange)="setView($event)"
+		(move)="move($event)"
+		(seasonChange)="seasonPick.set($event)"
+	/>
+	<app-person-calendar
+		[employeeId]="p.id"
+		[(anchor)]="anchor"
+		[(view)]="view"
+		[(picked)]="picked"
+		(applyLeave)="applyLeave($event)"
+	/>
+	} @else if (cal.isError()) {
+	<div
+		class="no-data-added"
+		id="cal_person_none"
+	>
+		<h4>{{ 'att_no_access' | transloco }}</h4>
+	</div>
+	}
+</app-page-wrapper>

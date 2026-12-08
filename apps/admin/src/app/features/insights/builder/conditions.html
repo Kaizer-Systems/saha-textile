@@ -1,0 +1,108 @@
+<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+	<span>{{ 'report_keep_rows' | transloco }}</span>
+	<select
+		class="form-select w-auto"
+		[attr.aria-label]="'report_keep_rows' | transloco"
+		[value]="value().match"
+		(change)="setMatch($any($event.target).value)"
+	>
+		@for (match of matches; track match) {
+		<option
+			[value]="match"
+			[selected]="value().match === match"
+		>
+			{{ 'report_match_' + match | transloco }}
+		</option>
+		}
+	</select>
+	<span>{{ 'report_of' | transloco }}</span>
+	@if (depth() > 1) {
+	<button
+		type="button"
+		class="btn btn-sm btn-outline ms-auto"
+		[title]="'report_remove_group' | transloco"
+		(click)="removed.emit()"
+	>
+		<i class="ri-delete-bin-line"></i>
+	</button>
+	}
+</div>
+@for (condition of value().filters; track $index; let at = $index) {
+<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+	<select
+		class="form-select w-auto"
+		[attr.aria-label]="'report_filter_field' | transloco"
+		(change)="setField(at, $any($event.target).value)"
+	>
+		@for (field of fields(); track field.key) {
+		<option
+			[value]="field.key"
+			[selected]="condition.field === field.key"
+		>
+			{{ 'ins_dim_' + field.key | transloco }}
+		</option>
+		}
+	</select>
+	<select
+		class="form-select w-auto"
+		[attr.aria-label]="'report_filter_op' | transloco"
+		(change)="setCondition(at, { op: $any($event.target).value })"
+	>
+		@for (op of testsFor(condition.field); track op) {
+		<option
+			[value]="op"
+			[selected]="condition.op === op"
+		>
+			{{ 'report_op_' + op | transloco }}
+		</option>
+		}
+	</select>
+	@if (!noValue(condition.op)) {
+	<input
+		class="form-control w-auto flex-grow-1"
+		[attr.aria-label]="'report_filter_values' | transloco"
+		[placeholder]="(listy(condition.op) ? 'report_values_commas' : 'report_value') | transloco"
+		[value]="condition.values.join(', ')"
+		(input)="typed(at, $any($event.target).value)"
+	/>
+	}
+	<button
+		type="button"
+		class="ins-tool"
+		[title]="'report_remove_filter' | transloco"
+		(click)="removeCondition(at)"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+} @for (inner of value().groups ?? []; track $index; let at = $index) {
+<div class="ms-3 mb-2 rounded border p-2">
+	<app-ins-conditions
+		[fields]="fields()"
+		[value]="inner"
+		[depth]="depth() + 1"
+		(changed)="setGroup(at, $event)"
+		(removed)="removeGroup(at)"
+	/>
+</div>
+}
+<div class="d-flex mb-2 gap-2">
+	<button
+		type="button"
+		class="btn btn-sm btn-outline"
+		(click)="addCondition()"
+	>
+		<i class="ri-add-line"></i>
+		{{ 'report_add_filter' | transloco }}
+	</button>
+	@if (canNest()) {
+	<button
+		type="button"
+		class="btn btn-sm btn-outline"
+		(click)="addGroup()"
+	>
+		<i class="ri-add-line"></i>
+		{{ 'report_add_group' | transloco }}
+	</button>
+	}
+</div>

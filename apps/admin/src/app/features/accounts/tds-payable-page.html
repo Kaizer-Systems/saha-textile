@@ -1,0 +1,364 @@
+<!-- Brief 26 B3: TDS payable by month and section, the challans that paid it, and the quarter's 26Q working. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'accounts_tds_payable'"
+>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_payable"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'tds_month' | transloco }}</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_due' | transloco }}</th>
+					<th>{{ 'tds_paid' | transloco }}</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of rows.data() ?? []; track r.month + r.code) {
+				<tr>
+					<td>{{ month(r.month) }}</td>
+					<td>{{ r.code }}</td>
+					<td class="text-end">{{ inr(r.deductedINR) }}</td>
+					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ day(r.dueOn) }}</td>
+					<td>
+						@for (c of r.challans; track c.cin) {
+						<small class="d-block">{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }}</small>
+						} @empty { — }
+					</td>
+					<td class="text-end">
+						@if (r.paidINR < r.deductedINR) {
+						<button
+							*hasPermission="'accounts.edit'"
+							type="button"
+							class="btn btn-sm btn-outline"
+							[id]="'tds_challan_' + r.month + '_' + r.code"
+							(click)="open(challanPopup, r)"
+						>
+							{{ 'tds_record_challan' | transloco }}
+						</button>
+						}
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted text-center"
+					>
+						{{ 'tds_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block mb-4">{{ 'tds_payable_help' | transloco }}</small>
+
+	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+		<h5 class="mb-0">{{ 'tds_26q_title' | transloco }}</h5>
+		<div class="d-flex gap-2">
+			<select
+				class="form-select"
+				id="tds_quarter"
+				[attr.aria-label]="'tds_quarter' | transloco"
+				[ngModel]="quarter()"
+				(ngModelChange)="quarter.set($event)"
+			>
+				@for (q of quarters(); track q) {
+				<option [value]="q">{{ q }}</option>
+				}
+			</select>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="tds_26q_export"
+				[disabled]="!(deductions.data() ?? []).length"
+				(click)="exportQuarter()"
+			>
+				<i class="ri-download-2-line"></i>
+				{{ 'export' | transloco }}
+			</button>
+		</div>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_26q"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'tds_deductee' | transloco }}</th>
+					<th>PAN</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_base' | transloco }}</th>
+					<th class="text-end">{{ 'tds_rate' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_payment' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (d of deductions.data() ?? []; track d.id) {
+				<tr>
+					<td>{{ day(d.date) }}</td>
+					<td>{{ d.partyName }}</td>
+					<td [class.text-danger]="!d.partyPan">{{ d.partyPan || ('tds_no_pan' | transloco) }}</td>
+					<td>{{ d.code }} · {{ d.name }}</td>
+					<td class="text-end">{{ inr(d.baseINR) }}</td>
+					<td class="text-end">{{ d.ratePercent }}%</td>
+					<td class="text-end">{{ inr(d.amountINR) }}</td>
+					<td>{{ d.source.number }}</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="8"
+						class="text-muted text-center"
+					>
+						{{ 'tds_26q_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block mb-4">{{ 'tds_26q_help' | transloco }}</small>
+
+	<!-- Brief 26 revision 10, H7: TDS customers deducted from what they paid us, for the quarter above. -->
+	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+		<h5 class="mb-0">{{ 'tds_deducted_from_us' | transloco }}</h5>
+		<!-- "In 26AS" is ticked from a 26AS or AIS file you import; GSTR-1's file button as built. -->
+		<input
+			#statement
+			type="file"
+			class="d-none"
+			accept=".txt,.csv,text/plain,text/csv"
+			(change)="importStatement(statement)"
+		/>
+		<button
+			*hasPermission="'accounts.edit'"
+			type="button"
+			class="btn btn-outline"
+			id="tds_import_statement"
+			[disabled]="busy()"
+			(click)="statement.click()"
+		>
+			<i class="ri-upload-2-line"></i>
+			{{ 'tds_import_statement' | transloco }}
+		</button>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_receivable"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'tds_customer' | transloco }}</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_receipt' | transloco }}</th>
+					<th>{{ 'tds_in_26as' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of receivables.data() ?? []; track r.id) {
+				<tr>
+					<td>{{ day(r.date) }}</td>
+					<td>{{ r.partyName }}</td>
+					<td>{{ r.section }}</td>
+					<td class="text-end">{{ inr(r.amountINR) }}</td>
+					<td>{{ r.receiptNumber }}</td>
+					<td>
+						<div class="form-check">
+							<input
+								class="form-check-input"
+								type="checkbox"
+								[id]="'tds_26as_' + r.id"
+								[attr.aria-label]="'tds_in_26as' | transloco"
+								[checked]="r.in26as"
+								[disabled]="busy()"
+								(change)="markIn26as(r.id, $any($event.target).checked)"
+							/>
+							<label
+								class="form-check-label small"
+								[for]="'tds_26as_' + r.id"
+								[class.text-danger]="!r.in26as"
+							>
+								{{ (r.in26as ? 'tds_in_26as_yes' : 'tds_in_26as_not_yet') | transloco }}
+							</label>
+						</div>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted text-center"
+					>
+						{{ 'tds_receivable_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block mb-2">{{ 'tds_import_help' | transloco }}</small>
+	@if (imported(); as last) {
+	<div
+		class="alert alert-info mb-2"
+		id="tds_import_done"
+		role="status"
+	>
+		{{ 'tds_import_done' | transloco: { ticked: last.result.ticked.length, rows: last.result.rows, file:
+		last.fileName } }}
+	</div>
+	@if (last.result.missed.length) {
+	<h6 class="mb-2">{{ 'tds_import_missed' | transloco }}</h6>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_import_missed"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'tds_deductor' | transloco }}</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_import_why' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (m of last.result.missed; track $index) {
+				<tr>
+					<td>{{ day(m.date) }}</td>
+					<td>
+						{{ m.deductor }} @if (m.tan) {
+						<small class="text-muted d-block">{{ m.tan }}</small>
+						}
+					</td>
+					<td>{{ m.section }}</td>
+					<td class="text-end">{{ inr(m.taxINR) }}</td>
+					<td [class.text-danger]="m.reason !== 'already_ticked'">
+						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status } }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} }
+	<small class="help-text d-block">{{ 'tds_receivable_help' | transloco }}</small>
+</app-page-wrapper>
+
+<ng-template #challanPopup>
+	@if (challan(); as c) {
+	<div class="modal-header">
+		<h5 class="mb-0">{{ 'tds_challan_title' | transloco: { code: c.row.code, month: c.row.month } }}</h5>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modals.dismissAll()"
+		></button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="row g-3">
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_amount"
+				>
+					{{ 'amount' | transloco }}
+				</label>
+				<div class="input-group">
+					<span class="input-group-text">₹</span>
+					<input
+						class="form-control"
+						type="number"
+						min="0"
+						step="1"
+						id="tds_challan_amount"
+						[ngModel]="c.amount"
+						(ngModelChange)="setChallan({ amount: $event })"
+					/>
+				</div>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_on"
+				>
+					{{ 'tds_paid_on' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					type="date"
+					id="tds_challan_on"
+					[ngModel]="c.paidOn"
+					(ngModelChange)="setChallan({ paidOn: $event })"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_cin"
+				>
+					CIN
+				</label>
+				<input
+					class="form-control"
+					id="tds_challan_cin"
+					maxlength="40"
+					[ngModel]="c.cin"
+					(ngModelChange)="setChallan({ cin: $event })"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tds_challan_bank"
+				>
+					{{ 'tds_paid_from' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="tds_challan_bank"
+					[ngModel]="c.bank"
+					(ngModelChange)="setChallan({ bank: $event })"
+				>
+					@for (b of banks(); track b.id) {
+					<option [value]="b.id">{{ b.name }}</option>
+					}
+				</select>
+			</div>
+		</div>
+		<small class="help-text d-block mt-2">{{ 'tds_challan_help' | transloco }}</small>
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modals.dismissAll()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="tds_challan_save"
+			[disabled]="!ready()"
+			(click)="record()"
+		>
+			{{ 'tds_record_challan' | transloco }}
+		</button>
+	</div>
+	}
+</ng-template>

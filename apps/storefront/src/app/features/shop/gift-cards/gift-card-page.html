@@ -1,0 +1,536 @@
+<app-breadcrumb [breadcrumb]="breadcrumb()" />
+<section
+	class="product-section section-b-space"
+	id="gc_page"
+>
+	<div class="container-fluid-lg">
+		@if (page(); as data) {
+		<div class="row g-4">
+			<div class="col-xl-6">
+				<div
+					class="gc-sticky"
+					id="gc_preview"
+				>
+					<div class="gc-preview-box">
+						<app-gift-card-preview
+							[sizes]="design()?.sizes ?? []"
+							[textTone]="design()?.textTone ?? 'light'"
+							[amount]="money(amount())"
+							[to]="recipientName()"
+							[forWord]="'gc_card_for' | transloco"
+							[fromLine]="fromLine()"
+							[occasion]="occasion()?.name ?? ''"
+							[label]="cardLabel()"
+							[width]="560"
+						/>
+					</div>
+					<p
+						class="gc-note"
+						aria-live="polite"
+					>
+						<i
+							class="ri-eye-line"
+							aria-hidden="true"
+						></i>
+						{{ 'gc_live_preview' | transloco }}
+						<span class="visually-hidden">{{ cardLabel() }}</span>
+					</p>
+					@if (occasions().length) {
+					<div
+						class="variation-axis product-package mt-3"
+						id="gc_occasions"
+					>
+						<div class="option-swatch-head">
+							<h2
+								class="h4"
+								id="gc_occasion_title"
+							>
+								{{ 'gc_occasion' | transloco }}
+							</h2>
+							<span class="selected-hint">
+								{{ occasion()?.name }}@if (occasion()?.inSeason) { · {{ 'gc_in_season_lower' | transloco
+								}} }
+							</span>
+						</div>
+						<div
+							class="gc-occ"
+							role="radiogroup"
+							aria-labelledby="gc_occasion_title"
+						>
+							@for (o of occasions(); track o.id) {
+							<label
+								class="gc-occ-chip"
+								[class.on]="o.id === occasionId()"
+							>
+								<input
+									class="visually-hidden"
+									type="radio"
+									name="gc_occasion"
+									[value]="o.id"
+									[checked]="o.id === occasionId()"
+									(change)="pickOccasion(o.id)"
+								/>
+								{{ o.name }} @if (o.inSeason) {
+								<small>{{ 'gc_in_season' | transloco }}</small>
+								}
+							</label>
+							}
+						</div>
+					</div>
+					<div
+						class="variation-axis product-package mt-3"
+						id="gc_designs"
+					>
+						<div class="option-swatch-head">
+							<h2
+								class="h4"
+								id="gc_design_title"
+							>
+								{{ 'gc_design' | transloco }}
+							</h2>
+							<span class="selected-hint">{{ designHint() }}</span>
+						</div>
+						<div
+							class="gc-tiles"
+							role="radiogroup"
+							aria-labelledby="gc_design_title"
+						>
+							@for (d of designs(); track d.id; let i = $index) {
+							<label
+								class="gc-tile"
+								[class.on]="d.id === designId()"
+							>
+								<input
+									class="visually-hidden"
+									type="radio"
+									name="gc_design"
+									[value]="d.id"
+									[checked]="d.id === designId()"
+									(change)="designId.set(d.id)"
+								/>
+								@if (d.id === designId()) {
+								<i
+									class="ri-checkbox-circle-fill"
+									aria-hidden="true"
+								></i>
+								}
+								<app-gift-card-preview
+									[sizes]="d.sizes"
+									[textTone]="d.textTone"
+									[amount]="money(amount())"
+									[mini]="true"
+									[width]="160"
+								/>
+								{{ designName(d, i) }}
+							</label>
+							}
+						</div>
+					</div>
+					} @else {
+					<p
+						class="gc-note mt-3"
+						id="gc_no_designs"
+					>
+						{{ 'gc_no_designs' | transloco }}
+					</p>
+					}
+				</div>
+			</div>
+			<div class="col-xl-6">
+				<div class="right-box-contain">
+					<h1 class="name">{{ 'gc_title' | transloco }}</h1>
+					<div class="st-price-line">
+						<div class="price-rating">
+							<p class="h3 theme-color price">{{ priceLine() }}</p>
+						</div>
+						<p class="tax-note text-content">{{ 'gc_no_gst_now' | transloco }}</p>
+					</div>
+					<div class="product-contain">
+						<p>{{ 'gc_intro' | transloco }}</p>
+					</div>
+					@if (!data.onSale) {
+					<div
+						class="alert alert-info"
+						role="status"
+						id="gc_not_on_sale"
+					>
+						{{ 'gc_not_on_sale' | transloco }}
+					</div>
+					} @else {
+					<div
+						class="variation-axis product-package"
+						id="gc_amount"
+					>
+						<div class="option-swatch-head">
+							<h2
+								class="h4"
+								id="gc_amount_title"
+							>
+								{{ 'gc_amount' | transloco }}
+							</h2>
+							<span class="selected-hint">{{ money(amount()) }}</span>
+						</div>
+						<div
+							class="gc-amounts"
+							role="radiogroup"
+							aria-labelledby="gc_amount_title"
+						>
+							@for (chip of chips(); track chip) {
+							<label [class.active]="picked() === chip">
+								<input
+									class="visually-hidden"
+									type="radio"
+									name="gc_amount"
+									[checked]="picked() === chip"
+									(change)="pickAmount(chip)"
+								/>
+								{{ money(chip) }}
+							</label>
+							}
+							<label [class.active]="picked() === 'other'">
+								<input
+									class="visually-hidden"
+									type="radio"
+									name="gc_amount"
+									[checked]="picked() === 'other'"
+									(change)="pickAmount('other')"
+								/>
+								{{ 'gc_other' | transloco }}
+							</label>
+						</div>
+						@if (picked() === 'other') {
+						<div class="form-floating theme-form-floating mt-3">
+							<input
+								class="form-control"
+								id="gc_other_amount"
+								type="number"
+								inputmode="numeric"
+								step="100"
+								min="100"
+								[value]="typed() ?? ''"
+								[attr.aria-invalid]="!!shownProblems()['amount']"
+								aria-describedby="gc_amount_help"
+								(input)="typeAmount($any($event.target).value)"
+							/>
+							<label for="gc_other_amount">
+								{{ 'gc_other_amount' | transloco: { currency: symbol() } }}
+							</label>
+						</div>
+						} @if (picked() === 'other' && (typed() !== null || tried()) && amountWords()) {
+						<p
+							class="small text-danger mt-1 mb-0"
+							id="gc_amount_help"
+							role="alert"
+						>
+							{{ amountWords() }}
+						</p>
+						}
+					</div>
+					<div
+						class="variation-axis product-package mt-3"
+						id="gc_who"
+					>
+						<div class="option-swatch-head">
+							<h2
+								class="h4"
+								id="gc_who_title"
+							>
+								{{ 'gc_who' | transloco }}
+							</h2>
+						</div>
+						<div
+							class="gc-who"
+							role="radiogroup"
+							aria-labelledby="gc_who_title"
+						>
+							<label [class.on]="delivery() === 'send'">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="gc_delivery"
+									[checked]="delivery() === 'send'"
+									(change)="delivery.set('send')"
+								/>
+								<span>
+									<b>{{ 'gc_send' | transloco }}</b>
+									<small>{{ 'gc_send_help' | transloco }}</small>
+								</span>
+							</label>
+							<label [class.on]="delivery() === 'self'">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="gc_delivery"
+									[checked]="delivery() === 'self'"
+									(change)="delivery.set('self')"
+								/>
+								<span>
+									<b>{{ 'gc_self' | transloco }}</b>
+									<small>{{ 'gc_self_help' | transloco }}</small>
+								</span>
+							</label>
+						</div>
+					</div>
+					<div
+						class="mt-3"
+						id="gc_fields"
+					>
+						<div class="form-floating theme-form-floating mb-3">
+							<input
+								class="form-control"
+								id="gc_to"
+								type="text"
+								maxlength="80"
+								autocomplete="off"
+								[placeholder]="'gc_their_name' | transloco"
+								[value]="recipientName()"
+								[attr.aria-invalid]="!!shownProblems()['name']"
+								(input)="recipientName.set($any($event.target).value)"
+							/>
+							<label for="gc_to">{{ 'gc_their_name' | transloco }}</label>
+							@if (shownProblems()['name']; as problem) {
+							<p class="small text-danger mt-1 mb-0">{{ problem }}</p>
+							}
+						</div>
+						@if (delivery() === 'send') {
+						<div class="form-floating theme-form-floating mb-3">
+							<input
+								class="form-control"
+								id="gc_reach"
+								type="text"
+								maxlength="120"
+								autocomplete="off"
+								[placeholder]="'gc_their_contact' | transloco"
+								[value]="contact()"
+								[attr.aria-invalid]="!!shownProblems()['contact']"
+								(input)="contact.set($any($event.target).value)"
+							/>
+							<label for="gc_reach">{{ 'gc_their_contact' | transloco }}</label>
+							@if (shownProblems()['contact']; as problem) {
+							<p class="small text-danger mt-1 mb-0">{{ problem }}</p>
+							}
+						</div>
+						}
+						<div class="form-floating theme-form-floating mb-3">
+							<textarea
+								class="form-control gc-message"
+								id="gc_msg"
+								[attr.maxlength]="messageMax"
+								[placeholder]="'gc_message' | transloco: { count: message().length, max: messageMax }"
+								[value]="message()"
+								(input)="message.set($any($event.target).value)"
+							></textarea>
+							<label for="gc_msg">
+								{{ 'gc_message' | transloco: { count: message().length, max: messageMax } }}
+							</label>
+						</div>
+						<div class="form-floating theme-form-floating mb-3">
+							<input
+								class="form-control"
+								id="gc_from"
+								type="text"
+								maxlength="80"
+								autocomplete="name"
+								[placeholder]="'gc_from' | transloco"
+								[value]="fromName()"
+								(input)="fromName.set($any($event.target).value)"
+							/>
+							<label for="gc_from">{{ 'gc_from' | transloco }}</label>
+						</div>
+						@if (delivery() === 'send') {
+						<div
+							class="gc-who"
+							role="radiogroup"
+							[attr.aria-label]="'gc_when' | transloco"
+						>
+							<label [class.on]="when() === 'now'">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="gc_when"
+									[checked]="when() === 'now'"
+									(change)="pickWhen('now')"
+								/>
+								<span>
+									<b>{{ 'gc_send_now' | transloco }}</b>
+									<small>{{ 'gc_send_now_help' | transloco }}</small>
+								</span>
+							</label>
+							<label [class.on]="when() === 'date'">
+								<input
+									class="form-check-input"
+									type="radio"
+									name="gc_when"
+									[checked]="when() === 'date'"
+									(change)="pickWhen('date')"
+								/>
+								<span>
+									<b>{{ 'gc_on_a_date' | transloco }}</b>
+									<small>{{ 'gc_on_a_date_help' | transloco }}</small>
+								</span>
+							</label>
+						</div>
+						@if (when() === 'date') {
+						<div
+							class="row g-2 mt-1"
+							id="gc_when_fields"
+						>
+							<div class="col-sm-7">
+								<div class="form-floating theme-form-floating">
+									<input
+										class="form-control"
+										id="gc_day"
+										type="date"
+										[min]="today"
+										[value]="day()"
+										(input)="day.set($any($event.target).value)"
+									/>
+									<label for="gc_day">{{ 'gc_day' | transloco }}</label>
+								</div>
+							</div>
+							<div class="col-sm-5">
+								<div class="form-floating theme-form-floating">
+									<input
+										class="form-control"
+										id="gc_time"
+										type="time"
+										step="900"
+										[value]="time()"
+										(input)="time.set($any($event.target).value)"
+									/>
+									<label for="gc_time">{{ 'gc_time' | transloco }}</label>
+								</div>
+							</div>
+							<p class="small text-content mt-1 mb-0">{{ 'gc_when_ist' | transloco }}</p>
+							@if (shownProblems()['when']; as problem) {
+							<p
+								class="small text-danger mb-0"
+								role="alert"
+							>
+								{{ problem }}
+							</p>
+							}
+						</div>
+						} }
+					</div>
+					<div
+						class="pickup-box mt-3"
+						id="gc_facts"
+					>
+						<ul class="gc-facts">
+							<li>
+								<i
+									class="ri-shopping-bag-3-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_pays' | transloco }}</span>
+							</li>
+							<li>
+								<i
+									class="ri-calendar-check-line"
+									aria-hidden="true"
+								></i>
+								<span>
+									{{ 'gc_fact_valid_lead' | transloco: { months: data.validityMonths } }}
+									<b>{{ validUntil() }}</b>
+									{{ 'gc_fact_valid_tail' | transloco }}
+								</span>
+							</li>
+							<li>
+								<i
+									class="ri-pie-chart-2-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_parts' | transloco }}</span>
+							</li>
+							<li>
+								<i
+									class="ri-shield-check-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_once' | transloco }}</span>
+							</li>
+							<li>
+								<i
+									class="ri-refund-2-line"
+									aria-hidden="true"
+								></i>
+								<span>{{ 'gc_fact_refund' | transloco: { days: data.buyerRefundDays } }}</span>
+							</li>
+						</ul>
+					</div>
+					@if (error(); as message) {
+					<div
+						class="alert alert-danger mt-3 mb-0"
+						role="alert"
+					>
+						{{ message }}
+					</div>
+					}
+					<div
+						class="st-cta-row mt-3"
+						id="gc_cta"
+					>
+						<button
+							class="border-theme-color btn btn-md scroll-button"
+							type="button"
+							id="gc_add_to_cart"
+							[disabled]="busy() || !design()"
+							(click)="add(false)"
+						>
+							<i
+								class="ri-shopping-cart-line me-1"
+								aria-hidden="true"
+							></i>
+							{{ 'add_to_cart' | transloco }}
+						</button>
+						<button
+							class="bg-theme btn btn-md"
+							type="button"
+							id="gc_buy_now"
+							[disabled]="busy() || !design()"
+							(click)="add(true)"
+						>
+							<i
+								class="ri-flashlight-fill me-1"
+								aria-hidden="true"
+							></i>
+							{{ 'buy_now' | transloco }}
+						</button>
+					</div>
+					}
+				</div>
+			</div>
+		</div>
+		<div
+			class="gc-steps"
+			id="gc_steps"
+		>
+			<div class="gc-step">
+				<i
+					class="ri-gift-2-line"
+					aria-hidden="true"
+				></i>
+				<h3 class="h5 mt-2">{{ 'gc_step_1' | transloco }}</h3>
+				<p class="text-content mb-0">{{ 'gc_step_1_text' | transloco }}</p>
+			</div>
+			<div class="gc-step">
+				<i
+					class="ri-mail-open-line"
+					aria-hidden="true"
+				></i>
+				<h3 class="h5 mt-2">{{ 'gc_step_2' | transloco }}</h3>
+				<p class="text-content mb-0">{{ 'gc_step_2_text' | transloco }}</p>
+			</div>
+			<div class="gc-step">
+				<i
+					class="ri-store-2-line"
+					aria-hidden="true"
+				></i>
+				<h3 class="h5 mt-2">{{ 'gc_step_3' | transloco }}</h3>
+				<p class="text-content mb-0">{{ 'gc_step_3_text' | transloco }}</p>
+			</div>
+		</div>
+		}
+	</div>
+</section>

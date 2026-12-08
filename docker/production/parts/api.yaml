@@ -1,0 +1,14 @@
+#: Layout part "api" (README.md in this folder): the API, two copies by default (layout copies.api).
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  # Two copies each of the API and storefront: Nginx spreads requests over both and retries a
+  # refused connection on the other, so one copy crashing or hanging never stops the shop. Each
+  # uses about 130 MB at rest; the caps are ceilings, not reservations.
+  api:
+    <<: *app
+    scale: 2
+    mem_limit: 768m
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      meilisearch: { condition: service_healthy }

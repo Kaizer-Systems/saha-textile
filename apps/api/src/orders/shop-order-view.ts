@@ -1,0 +1,215 @@
+import type { Order, Shipment, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
+import { itemsIn, piecesOf, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** A set's line shows what its children cost together, in the currency paid (its own line holds no money). */
+function setTotal(order: Order, lineId: string | undefined): number {
+	return round2(
+		order.lines
+			.filter((row) => lineId && row.parentLineId === lineId)
+			.reduce((sum, row) => sum + row.lineTotalPaid, 0),
+	);
+}
+
+function titleOf(row: Order['lines'][number]): string {
+	return row.title['en'] ?? Object.values(row.title)[0] ?? row.sku;
+}
+
+function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
+	const isSet = row.role === 'bundle';
+	const total = isSet ? setTotal(order, row.lineId) : row.lineTotalPaid;
+	const rupees = order.currency === 'INR';
+	const saved =
+		isSet && rupees && row.set?.separatelyINR != null
+			? round2(Math.max(0, row.set.separatelyINR * row.quantity - total))
+			: null;
+	return {
+		lineId: row.lineId ?? row.sku,
+		parentLineId: row.parentLineId,
+		role: row.role,
+		title: titleOf(row),
+		details: [
+			...Object.values(row.attributes ?? {}),
+			...(row.addons ?? []).map((addon) => `${addon.label ?? addon.code}: ${addon.value}`),
+		],
+		quantity: row.quantity,
+		unitPrice: isSet ? round2(total / row.quantity) : row.unitPricePaid,
+		lineTotal: total,
+		mrp: row.role === 'free' && rupees ? (row.pricing?.mrpUnitINR ?? null) : null,
+		imageUrl: row.imageUrl ?? null,
+		set: isSet && row.set ? { heading: row.set.heading, saved: saved && saved > 0 ? saved : null } : null,
+	};
+}
+
+/** What the list shows of one order; a split order says how many of its items have shipped (OD11). */
+export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = []): ShopOrderSummary {
+	const progress = shipmentProgress(order.lines, shipments);
+	const split = shipments.length > 1 || (shipments.length > 0 && !progress.allShipped);
+	const first = order.lines.find((row) => !row.parentLineId);
+	const count = (role: string) => order.lines.filter((row) => row.role === role).length;
+	return {
+		orderNumber: order.orderNumber,
+		placedAt: order.createdAt ?? null,
+		status: order.status,
+		currency: order.currency,
+		total: order.totalPaid,
+		sets: count('bundle'),
+		products: order.lines.filter((row) => row.role === 'product').length,
+		pieces: order.lines.filter((row) => row.role !== 'bundle').reduce((sum, row) => sum + row.quantity, 0),
+		freeItems: order.lines.filter((row) => row.role === 'free').reduce((sum, row) => sum + row.quantity, 0),
+		firstTitle: first ? (first.title['en'] ?? first.sku) : '',
+		firstImageUrl: first?.imageUrl ?? null,
+		thumbs: thumbs(order),
+		statusAt: order.statusTimeline.findLast((event) => event.status === order.status)?.at ?? null,
+		split: split ? { shipped: progress.shippedItems, total: progress.orderItems } : null,
+	};
+}
+
+/** One picture per line of its own (a set without its own picture shows its first piece's), at most four, no repeats. */
+function thumbs(order: Order): string[] {
+	const out: string[] = [];
+	for (const row of order.lines.filter((line) => !line.parentLineId)) {
+		const image = row.imageUrl ?? order.lines.find((line) => line.parentLineId === row.lineId)?.imageUrl ?? null;
+		if (image && !out.includes(image)) out.push(image);
+		if (out.length === 4) break;
+	}
+	return out;
+}
+
+/**
+ * Why the shop cancelled the order itself (owner, 2026-11-27): not paid in time, or a payment that came in after pieces
+ * had sold and went back in full (OD1), on the cancel itself or after a not-paid one. A person's reasons stay theirs.
+ */
+function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 'soldTitles'> {
+	if (order.status !== 'cancelled') return { cancelReason: null, soldTitles: [] };
+	const cancel = order.history.findLast((entry) => entry.kind === 'status' && entry.to === 'cancelled');
+	const refund =
+		order.history.findLast((entry) => entry.kind === 'payment' && 'soldOutLines' in entry.detail) ??
+		(cancel?.detail['reason'] === 'soldOutBeforePayment' ? cancel : undefined);
+	if (refund) {
+		const ids = String(refund.detail['soldOutLines'] ?? '').split(',');
+		return {
+			cancelReason: 'soldOutBeforePayment',
+			soldTitles: order.lines.filter((row) => ids.includes(row.lineId ?? row.sku)).map(titleOf),
+		};
+	}
+	return { cancelReason: cancel?.detail['reason'] === 'notPaid' ? 'notPaid' : null, soldTitles: [] };
+}
+
+/**
+ * SC4: the order's rupee balance in the currency paid, at the rate the order itself was priced at (what its total in
+ * rupees came to in the currency paid; 1 for a rupee order).
+ */
+function inCurrencyPaid(order: Order): (inr: number) => number {
+	const perINR = order.totalINR > 0 ? order.totalPaid / order.totalINR : 1;
+	return (inr) => round2(inr * perINR);
+}
+
+/**
+ * SC4: what is still to pay, in the currency paid. While a link asks for all of it in that currency, it is the link's
+ * own amount, priced when the link was sent (£/$ links brief, owner 1 Dec), so it matches the Pay button; otherwise
+ * the order's own rate.
+ */
+function stillToPay(order: Order, money: (inr: number) => number, open: OpenPayRequest | null): number {
+	if (!order.balance) return 0;
+	const whole = open && open.currency === order.currency && open.amountINR === order.balance.dueINR;
+	return whole ? open.amount : money(order.balance.dueINR);
+}
+
+/**
+ * SC4: a split's extra delivery charge is kept on the parcel that left when staff split the order, and pays for the
+ * next one to leave: the charge on parcel 1 reads "Extra delivery, parcel 2".
+ */
+function extraDeliveryOf(
+	shipments: readonly Shipment[],
+	money: (inr: number) => number,
+): ShopOrderView['extraDelivery'] {
+	return shipments.flatMap((shipment, index) =>
+		shipment.extraDeliveryINR > 0 ? [{ parcel: index + 2, amount: money(shipment.extraDeliveryINR) }] : [],
+	);
+}
+
+/** The payment request open now, with the rupees it asks for (kept off the shopper's view). */
+export type OpenPayRequest = NonNullable<ShopOrderView['payRequest']> & { amountINR?: number };
+
+/** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
+/** What the gift card balance paid on an order and what refunds gave back to it (brief "Gift cards", 7 Dec 2026). */
+export interface OrderGiftCardMoney {
+	paid: { amountINR: number; last4s: string[] }[];
+	back: { amountINR: number; until: string }[];
+}
+
+export function shopOrderView(
+	order: Order,
+	shipments: readonly Shipment[] = [],
+	payRequest: OpenPayRequest | null = null,
+	giftCardMoney: OrderGiftCardMoney = { paid: [], back: [] },
+): ShopOrderView {
+	const progress = shipmentProgress(order.lines, shipments);
+	const delivery = order.addresses?.delivery ?? null;
+	const phone = delivery?.mobile ? `+${delivery.mobile.countryCallingCode} ${delivery.mobile.number}` : null;
+	const goods = round2(order.lines.reduce((sum, row) => sum + row.lineTotalPaid, 0));
+	const shipping = order.shipping?.value ?? 0;
+	// Gift cards bought on the order: in its total, never goods (in the currency paid, as bought).
+	const cards = round2((order.giftCards ?? []).reduce((sum, card) => sum + card.amount, 0));
+	const money = inCurrencyPaid(order);
+	return {
+		...shopOrderSummary(order, shipments),
+		lines: order.lines.map((row) => line(order, row)),
+		goods,
+		// Coupons are kept in rupees; in the currency paid they are what the goods and delivery came to less the total.
+		coupon: round2(Math.max(0, goods + shipping + cards - order.totalPaid)),
+		shipping,
+		steps: order.statusTimeline.map((event) => ({ status: event.status, at: event.at })),
+		delivery: delivery
+			? {
+					name: delivery.fullName,
+					address: [delivery.line1, delivery.line2, delivery.city, delivery.state, delivery.postalCode]
+						.filter((part) => part && part.trim())
+						.join(', '),
+					phone,
+				}
+			: null,
+		business: order.buyer?.businessName
+			? { name: order.buyer.businessName, gstin: order.buyer.gstin ?? null, taxId: order.buyer.taxId ?? null }
+			: null,
+		...cancelledBecause(order),
+		// OD11: every parcel with its own status and tracking, and "2 of 5 items shipped".
+		parcels: shipments.map((shipment) => ({
+			number: shipment.number,
+			status: shipmentStatusOf(shipment),
+			courierName: shipment.courierName,
+			trackingNumber: shipment.trackingNumber,
+			trackingUrl: shipment.trackingUrl,
+			shippedOn: shipment.shippedOn,
+			deliveredOn: shipment.deliveredOn,
+			items: itemsIn(order.lines, shipment),
+			pieces: piecesOf(order.lines, shipment),
+		})),
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
+		// SC4 + Q2: the extra delivery, what is paid and still to pay, and the pay page of a request open now.
+		extraDelivery: extraDeliveryOf(shipments, money),
+		paid: order.balance ? money(order.balance.paidINR) : null,
+		stillToPay: stillToPay(order, money, payRequest),
+		payRequest: payRequest
+			? { url: payRequest.url, amount: payRequest.amount, currency: payRequest.currency }
+			: null,
+		...(order.giftCards?.length
+			? {
+					giftCards: order.giftCards.map((card) => ({
+						designName: card.designName[order.locale ?? 'en'] || card.designName['en'] || '',
+						amount: card.amount,
+						recipientName: card.recipientName,
+						delivery: card.delivery,
+						sendAt: card.sendAt,
+						refunded: !!card.refundedAt,
+					})),
+				}
+			: {}),
+		...(giftCardMoney.paid.length ? { giftCardPaid: giftCardMoney.paid } : {}),
+		...(giftCardMoney.back.length ? { giftCardBack: giftCardMoney.back } : {}),
+	};
+}

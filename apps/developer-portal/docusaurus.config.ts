@@ -4,9 +4,13 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
 	title: 'Saha Textile Developer Portal',
 	tagline: 'Private operating manual for the Saha Textile platform.',
-	favicon: 'img/logo.svg',
-	url: 'https://developers.sahatextile.com',
+	favicon: 'img/saha-textile-seal-180.png',
+	// The hosted portal's address (Servers Anywhere brief B), behind Cloudflare Access over the whole host.
+	url: 'https://docs.sahatextile.com',
 	baseUrl: '/',
+	// Every page carries <meta name="robots" content="noindex, nofollow">, beside the server's X-Robots-Tag header.
+	// Defence in depth only: Access keeps the portal private.
+	noIndex: true,
 	organizationName: 'Kaizer-Systems',
 	projectName: 'saha-textile',
 	onBrokenLinks: 'throw',
@@ -46,6 +50,16 @@ const config: Config = {
 			} satisfies Preset.Options,
 		],
 	],
+	headTags: [
+		{
+			// The sign-in ends on the dark canvas; cover the page from its first paint so it never
+			// shows bare before the arrival iris opens it. The cover lifts itself after 3 s regardless.
+			tagName: 'script',
+			attributes: {},
+			innerHTML:
+				"try{if(sessionStorage.getItem('saha_textile_developer_portal_arrival')==='granted'){var d=document.documentElement;d.setAttribute('data-portal-arrival','pending');setTimeout(function(){d.removeAttribute('data-portal-arrival')},3000)}}catch(e){}",
+		},
+	],
 	plugins: ['./plugins/portal-data', './plugins/portal-search'],
 	themes: ['@docusaurus/theme-mermaid'],
 	themeConfig: {
@@ -65,7 +79,7 @@ const config: Config = {
 			title: 'Saha Textile',
 			logo: {
 				alt: 'Saha Textile',
-				src: 'img/logo.svg',
+				src: 'img/saha-textile-seal.png',
 			},
 			items: [
 				{

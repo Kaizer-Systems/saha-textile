@@ -265,7 +265,7 @@ const requestPaths: RequestPath[] = [
 		path: '/api/reference',
 		summary: 'Generate one machine-readable contract and present it through one reference.',
 		current:
-			'NestJS generates /openapi.json. The portal generates the same document for Scalar at /api/reference. It lists every route but omits full schemas and per-operation security.',
+			'NestJS generates /openapi.json. The portal generates the same document for Scalar at /api/reference. It describes each contract-checked request and each route’s access, grouped by area; answers are described area by area, and Send goes to the API sandbox on demo data.',
 		target: 'CI generates and checks the document. It is published at /api/openapi.json and rendered by Scalar at /api/reference, for approved development and staging requests.',
 		verify: 'Check operation coverage, security metadata, schemas, errors, idempotency and side effects. Confirm that no production secret or production target appears in the reference.',
 		layers: [

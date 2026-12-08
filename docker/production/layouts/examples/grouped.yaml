@@ -1,0 +1,12 @@
+# Scenario 2 · grouped (Servers Anywhere brief A1, A2): the shop and admin together, the API with its worker, and
+# the database with Redis and search.
+version: 1
+environment: production
+servers:
+  web-1: { region: blr1, size: s-2vcpu-4gb, parts: [shop, admin] }
+  app-1: { region: blr1, size: s-2vcpu-4gb, parts: [api, worker] }
+  db-1: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, redis, search], volume: 100 } # GB, a DigitalOcean volume
+copies: # the same two-copy rule as today
+  api: 2
+  shop: 2
+accepted: [] # warnings accepted in writing (A10)

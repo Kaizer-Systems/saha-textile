@@ -1,0 +1,290 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Worker } from 'node:worker_threads';
+
+import { type H3Event, getRequestHeader, getRequestURL, getResponseStatus, setResponseHeader } from 'h3';
+
+import {
+	BEASTIES_OPTIONS,
+	MAX_SAMPLES,
+	addedStyles,
+	covers,
+	criticalKey,
+	fontPreloads,
+	inlineCritical,
+	pageShape,
+	preloadedFontsOnly,
+	sampleBody,
+	samplesDocument,
+	stylesheetLinks,
+	warmPaths,
+} from '../critical-css';
+
+/** At most this many answers are kept (page type × language × stylesheet set; a handful in practice). */
+const MAX_ENTRIES = 32;
+
+/** How long after a start the shop opens its own pages to work out its answers. */
+export const WARM_START_MS = 1500;
+/** Between tries while its sitemap is not answering yet (the API still starting). */
+export const WARM_RETRY_MS = 5000;
+/** Tries for the sitemap: two minutes in all. */
+export const WARM_TRIES = 24;
+/** Between the pages it opens, so its own rendering never crowds out a shopper's request. */
+export const WARM_GAP_MS = 200;
+/** Home's answers come first; the longer lists wait for them at most this long. */
+export const WARM_HOME_LIMIT_MS = 60_000;
+/** Both colour modes: a dark page links one more stylesheet, so its answer is its own. */
+const WARM_MODES = ['', 'st_theme=dark'] as const;
+/**
+ * Marks the shop's own warm-up requests, so a visitor's page is worked out before them. A visitor who sends it only
+ * puts their own page behind the warm-up's.
+ */
+export const WARM_HEADER = 'x-st-warm-up';
+
+/** Nitro's in-process request: the page goes through the shop's own handlers and this plugin's hook. */
+type LocalFetch = (
+	path: string,
+	init?: { headers?: Record<string, string> },
+) => Promise<{ status: number; text(): Promise<string> }>;
+
+/**
+ * One answer: its CSS, and the shapes and sample bodies it was worked out from. It lasts as long as the build: its key
+ * holds the stylesheets' hashed names, and new content is handled by the shape check, not by time.
+ */
+interface Entry {
+	css: string;
+	shape: Set<string>;
+	samples: string[];
+}
+
+interface Work {
+	input: string;
+	shape: Set<string>;
+	samples: string[];
+	/** A visitor is waiting for it (not only the warm-up): it goes to the worker first. */
+	visitor: boolean;
+}
+
+/** One page's sample: its body for the document Beasties reads, and its shape. */
+interface Sample {
+	body: string;
+	shape: Set<string>;
+}
+
+/** Pages that came while their answer was being worked out, and the newest one's HTML for the document's head. */
+interface Queue {
+	html: string;
+	samples: Sample[];
+	visitor: boolean;
+}
+
+/**
+ * The worker that runs Beasties, off the request path: it reads the stylesheets from the shop's public folder and
+ * answers with the CSS a page's elements need. One worker, one page at a time, so a burst of new pages after a
+ * release costs one core, never the requests being served.
+ */
+const WORKER_SOURCE = `
+const { parentPort, workerData } = require('node:worker_threads');
+const { createRequire } = require('node:module');
+const load = createRequire(workerData.base);
+const mod = load('beasties');
+const Beasties = mod.default ?? mod;
+const beasties = new Beasties({ ...workerData.options, path: workerData.publicDir, publicPath: '/' });
+parentPort.on('message', async ({ key, html }) => {
+	try {
+		parentPort.postMessage({ key, html: await beasties.process(html) });
+	} catch (error) {
+		parentPort.postMessage({ key, error: String(error) });
+	}
+});
+`;
+
+/** The shop's public folder next to the built server (`dist/analog/public`), or null when it cannot be found. */
+function publicDir(): string | null {
+	const entry = process.argv[1];
+	if (!entry) return null;
+	const candidate = join(dirname(entry), '..', 'public');
+	return existsSync(candidate) ? candidate : null;
+}
+
+interface NitroAppLike {
+	hooks: { hook(name: 'beforeResponse', fn: (event: H3Event, response: { body?: unknown }) => void): void };
+	localFetch?: LocalFetch;
+}
+
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/**
+ * Critical CSS for server-drawn pages (see `../critical-css.ts`). A page with no answer yet is sent as drawn and its
+ * critical CSS is worked out in the worker; later visits get it inlined, with the full stylesheets loading without
+ * blocking the first paint. Pages that take no part, and every non-HTML answer, pass untouched.
+ *
+ * Pages with something new that arrive while their type's answer is being worked out wait, and all of them join the
+ * next run at once, so a burst of new pages costs two or three runs, not one per page: each run reads every sample,
+ * and one run per page made the work grow with the square of the samples (2 Dec 2026: over 13 minutes of a full core).
+ *
+ * The worker gets one run at a time, and a run a visitor waits for goes before the warm-up's. The warm-up keeps the
+ * worker busy for minutes after a start (a saree page's run with 16 samples takes about 35 s), and a visitor's Home
+ * waited behind every run already handed over (5 Dec 2026: Home pending over a minute after a start in CI). Now it
+ * waits for the one run in progress at most.
+ *
+ * The answers live in this copy's memory, so each copy works out its own right after it starts (a release, a restart,
+ * a crash): it opens its own Home, category pages and saree pages in each language and both colour modes, in process,
+ * a moment apart. Real visitors then get the first-screen styles from the first visit (2 Dec 2026: the first visitor
+ * after a restart, on a very slow line, waited 13.9 s for a first paint instead of 1.4 s). A release step could only
+ * reach one of the two copies Nginx shares requests between.
+ */
+export default function criticalCss(nitroApp: NitroAppLike): void {
+	const folder = publicDir();
+	if (!folder || process.env['ST_CRITICAL_CSS'] === 'off') return;
+	const cache = new Map<string, Entry>();
+	const pending = new Map<string, Work>();
+	const waiting = new Map<string, Queue>();
+	/** Runs planned but not yet with the worker, in the order they came. */
+	const order: Array<{ key: string; job: Work }> = [];
+	/** The worker has a run now. */
+	let busy = false;
+	let worker: Worker | null = null;
+
+	/** Plans a run. Only called for a key with no run planned or in progress (the page waits otherwise). */
+	const work = (key: string, job: Work) => {
+		pending.set(key, job);
+		order.push({ key, job });
+		next();
+	};
+
+	/** Hands the worker its next run once it is free: the first one a visitor waits for, else the oldest. */
+	const next = () => {
+		if (busy || order.length === 0) return;
+		const first = order.findIndex((run) => run.job.visitor);
+		const [run] = order.splice(Math.max(first, 0), 1) as [{ key: string; job: Work }];
+		busy = true;
+		worker ??= (() => {
+			const started = new Worker(WORKER_SOURCE, {
+				eval: true,
+				workerData: { base: import.meta.url, publicDir: folder, options: BEASTIES_OPTIONS },
+			});
+			started.unref();
+			started.on('message', (answer: { key: string; html?: string; error?: string }) => {
+				busy = false;
+				const job = pending.get(answer.key);
+				pending.delete(answer.key);
+				const css =
+					answer.html && job
+						? preloadedFontsOnly(addedStyles(job.input, answer.html), fontPreloads(job.input))
+						: '';
+				if (job && css) {
+					cache.set(answer.key, { css, shape: job.shape, samples: job.samples });
+					while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
+				}
+				// The pages that came meanwhile join the next run, all at once.
+				const queued = waiting.get(answer.key);
+				waiting.delete(answer.key);
+				if (queued) start(answer.key, queued.html, cache.get(answer.key), queued.samples, queued.visitor);
+				next();
+			});
+			started.on('error', () => {
+				worker = null;
+				busy = false;
+				order.length = 0;
+				pending.clear();
+				waiting.clear();
+			});
+			return started;
+		})();
+		worker.postMessage({ key: run.key, html: run.job.input });
+	};
+
+	/** A run from an answer's samples (none yet: from nothing) and new pages, up to `MAX_SAMPLES` of them in all. */
+	const start = (key: string, html: string, base: Entry | undefined, extra: readonly Sample[], visitor: boolean) => {
+		const samples = [...(base?.samples ?? [])];
+		const shape = new Set(base?.shape ?? []);
+		for (const sample of extra) {
+			if (samples.length >= MAX_SAMPLES) break;
+			if (covers(shape, sample.shape)) continue;
+			samples.push(sample.body);
+			for (const part of sample.shape) shape.add(part);
+		}
+		if (samples.length === (base?.samples.length ?? 0)) return;
+		work(key, { input: samplesDocument(html, samples), shape, samples, visitor });
+	};
+
+	nitroApp.hooks.hook('beforeResponse', (event, response) => {
+		if (event.method !== 'GET' || typeof response.body !== 'string') return;
+		// Only real pages: a not-found or gone page must never become a sample of its type's answer.
+		if (getResponseStatus(event) !== 200) return;
+		const html = response.body;
+		if (!html.startsWith('<!') && !html.startsWith('<html')) return;
+		const links = stylesheetLinks(html);
+		const key = criticalKey(getRequestURL(event).pathname, links, html);
+		if (!key) return;
+		const entry = cache.get(key);
+		const shape = pageShape(html);
+		if (entry && covers(entry.shape, shape)) {
+			response.body = inlineCritical(html, entry.css, links);
+			setResponseHeader(event, 'x-st-critical', 'inlined');
+			return;
+		}
+		// Something on this page is new to the answer: it keeps its blocking stylesheets, and its shape joins the
+		// samples, until the answer holds MAX_SAMPLES shapes.
+		if ((entry?.samples.length ?? 0) >= MAX_SAMPLES) {
+			setResponseHeader(event, 'x-st-critical', 'uncovered');
+			return;
+		}
+		setResponseHeader(event, 'x-st-critical', 'pending');
+		const visitor = !getRequestHeader(event, WARM_HEADER);
+		const sample = { body: sampleBody(html), shape };
+		const running = pending.get(key);
+		if (!running) {
+			start(key, html, entry, [sample], visitor);
+			return;
+		}
+		// Its answer is being worked out: the page waits for the next run, unless that run (moved ahead for a
+		// visitor) or another waiting page already holds everything on it.
+		if (covers(running.shape, shape)) {
+			running.visitor ||= visitor;
+			return;
+		}
+		const queued = waiting.get(key) ?? { html, samples: [], visitor: false };
+		queued.visitor ||= visitor;
+		waiting.set(key, queued);
+		if (queued.samples.some((other) => covers(other.shape, shape))) return;
+		queued.html = html;
+		queued.samples.push(sample);
+	});
+
+	const localFetch = nitroApp.localFetch;
+	if (!localFetch || process.env['ST_CRITICAL_CSS_WARM'] === 'off') return;
+	const open = (path: string, headers: Record<string, string> = {}) =>
+		localFetch(path, { headers: { ...headers, [WARM_HEADER]: '1' } })
+			.then(async (answer) => (answer.status === 200 ? answer.text() : ''))
+			.catch(() => '');
+	const warm = async () => {
+		let sitemap = '';
+		for (let tries = 0; tries < WARM_TRIES && !sitemap.includes('<loc>'); tries += 1) {
+			if (tries) await pause(WARM_RETRY_MS);
+			sitemap = await open('/sitemap.xml');
+		}
+		const { homes, rest } = warmPaths(sitemap);
+		if (homes.length + rest.length === 0) {
+			console.warn(
+				'critical CSS: no sitemap after two minutes; pages are worked out on their first visits instead',
+			);
+			return;
+		}
+		const openAll = async (paths: readonly string[]) => {
+			for (const path of paths) {
+				for (const cookie of WARM_MODES) {
+					await open(path, cookie ? { cookie } : {});
+					await pause(WARM_GAP_MS);
+				}
+			}
+		};
+		// Most visits start at Home: its answers are worked out first, before the longer lists queue behind them.
+		await openAll(homes);
+		const until = Date.now() + WARM_HOME_LIMIT_MS;
+		while ((pending.size > 0 || waiting.size > 0) && Date.now() < until) await pause(250);
+		await openAll(rest);
+	};
+	setTimeout(() => void warm(), WARM_START_MS);
+}

@@ -45,11 +45,27 @@
 		animation: rotation 1s linear infinite;
 	}
 
+	// The Brand Kit's loading animation (loader brief version 3): large enough to catch the eye, within a phone's width.
+	.brand-loader {
+		width: 180px;
+		height: 180px;
+		max-width: 60vw;
+		max-height: 60vw;
+	}
+
 	h3 {
 		margin-top: 6px;
 		color: #777;
 		font-weight: 400;
 	}
+}
+
+// The currency change's cover (loader brief version 3, as drawn): the page stays faintly in view behind the loader,
+// in the shop's own surface colour, light or dark. The dark theme paints every `.dark .loader-wrapper` solid
+// (#2a2d2d) and loads after this file, so the veil names `.dark` too, to outweigh it there.
+.loader-wrapper.loader-veil,
+.dark .loader-wrapper.loader-veil {
+	background-color: color-mix(in srgb, var(--st-surface) 85%, transparent);
 }
 
 .custom-box-loader {
@@ -106,18 +122,6 @@ div#loading-bar {
 	.spinner-icon {
 		width: 16px !important;
 		height: 16px !important;
-	}
-}
-
-.loader-bg {
-	.ngx-bar {
-		background-color: var(--theme-color) !important;
-	}
-
-	.ngx-spinner {
-		color: var(--theme-color) !important;
-		right: 10px;
-		left: unset !important;
 	}
 }
 

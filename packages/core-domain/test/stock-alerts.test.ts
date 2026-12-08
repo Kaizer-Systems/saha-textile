@@ -61,6 +61,11 @@ describe('delivering stock alerts', () => {
 
 	it.each([
 		['the variant is sold out', { variant: { sku: 'S-1', stock: { quantity: 0 } } }],
+		// Brief "Locations, refunds and money from abroad" §2, decision 4: pieces only at a store that doesn't ship online.
+		[
+			'its pieces are only at a store that does not ship online',
+			{ variant: { sku: 'S-1', stock: { quantity: 2, offWebsite: 2 } } },
+		],
 		['the variant is gone', { variant: null }],
 		['the product is not live', { product: null }],
 		['the customer is gone', { customer: null }],

@@ -169,7 +169,10 @@ describe('the edge’s request log, read through Docker', () => {
 			t += 2000;
 			held.set(
 				ID,
-				Array.from({ length: 30_000 }, (_, i) => line(t - 1000 + i / 100, 'sahatextile.com', 200, 0.01, '')),
+				// TAIL_MAX + 1 lines: every read comes back full, so the tail keeps growing up to its cap.
+				Array.from({ length: TAIL_MAX + 1 }, (_, i) =>
+					line(t - 1000 + i / 100, 'sahatextile.com', 200, 0.01, ''),
+				),
 			);
 			await edge.read([ID], () => t);
 		}
@@ -186,7 +189,8 @@ describe('the edge’s request log, read through Docker', () => {
 		await calm.read([ID], () => at + 2000);
 		await calm.read([ID], () => at + 4000);
 		expect(d.asked.at(-1)).toContain('tail=400');
-	});
+		// Tens of thousands of log lines are made and parsed: a slow CI machine needs more than the default 5 s.
+	}, 20_000);
 
 	it('keeps each edge’s own cursor and time: one not read this frame is counted over its own time next (review R2 #6)', async () => {
 		const held = new Map([

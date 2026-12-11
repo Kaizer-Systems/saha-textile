@@ -263,14 +263,18 @@ describe.skipIf(!hasMongoEnv())('purchases and stock persistence (integration, r
 			await expect(entries.save(entry(`${P}pe_b_${RUN}`, 'bw-1042', 'draft'), null)).rejects.toMatchObject({
 				code: 11000,
 			});
-			expect(await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', null)).not.toBeNull();
-			expect(await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', `${P}pe_a_${RUN}`)).toBeNull();
+			expect((await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', null)).map((row) => row.id)).toEqual([
+				`${P}pe_a_${RUN}`,
+			]);
+			expect(await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', `${P}pe_a_${RUN}`)).toEqual([]);
 		});
 
 		it('lets a voided bill be entered again', async () => {
 			await PurchaseInvoiceModel.updateOne({ _id: `${P}pe_a_${RUN}` }, { $set: { status: 'void' } }).exec();
 			await entries.save(entry(`${P}pe_c_${RUN}`, 'BW 1042', 'draft'), null);
-			expect((await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', null))?.id).toBe(`${P}pe_c_${RUN}`);
+			expect((await entries.findByBill(`${P}sup_${RUN}`, 'BW1042', null)).map((row) => row.id)).toEqual([
+				`${P}pe_c_${RUN}`,
+			]);
 		});
 
 		it('posts once for one request key, even when the button is pressed twice', async () => {

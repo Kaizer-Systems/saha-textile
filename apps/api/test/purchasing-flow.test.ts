@@ -17,6 +17,7 @@ import {
 	MongoAdminUserRepository,
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
+	MongoCompanyRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
@@ -65,6 +66,7 @@ import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { StockService } from '../src/purchasing/stock.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
 
 /**
@@ -205,7 +207,17 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	} as never;
 	// §1 (7 Dec 2026): purchases land at one warehouse, kept in memory; stock moves record it.
 	const places = purchasePlaces();
-	const builder = new PurchaseEntryBuilder(repos.suppliers, repos.orders, repos.entries, repos.read, support, places);
+	// MC-03: the supplier's same bill number, by the company's financial year.
+	const bills = new SupplierBills(repos.entries, new MongoCompanyRepository());
+	const builder = new PurchaseEntryBuilder(
+		repos.suppliers,
+		repos.orders,
+		repos.entries,
+		repos.read,
+		support,
+		places,
+		bills,
+	);
 	const entries = new PurchaseEntriesService(
 		repos.entries,
 		repos.orders,
@@ -220,6 +232,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		builder,
 		support,
 		noBooks,
+		bills,
 		outbox,
 	);
 	const orders = new PurchaseOrdersService(

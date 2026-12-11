@@ -35,6 +35,7 @@ import { StockApprovalsService } from './stock-approvals.service';
 import { StockCountsService } from './stock-counts.service';
 import { StockReportsService } from './stock-reports.service';
 import { StockWriter } from './stock-writer';
+import { SupplierBills } from './supplier-bills';
 import {
 	InventorySettingsController,
 	OpeningStockController,
@@ -85,6 +86,7 @@ import { SuppliersService } from './suppliers.service';
 		SuppliersService,
 		PurchaseItemsService,
 		PurchaseLocations,
+		SupplierBills,
 		PurchaseEntryBuilder,
 		PurchaseEntriesService,
 		PurchaseOrderDocument,

@@ -112,14 +112,17 @@ export interface LastPurchaseFact {
 export interface PurchaseEntryRepository {
 	findById(id: string, context?: TransactionContext): Promise<PurchaseEntry | null>;
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseEntry> & { counts: Record<string, number> }>;
+	/**
+	 * Keeps at most one entry that is not void per supplier, normalized bill number and financial year of the bill
+	 * date (the company's "Financial year starts in"); another is refused as a duplicate key (MC-03, rule 46(b)).
+	 */
 	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	remove(id: string): Promise<void>;
-	/** A non-void entry from the supplier with the same (normalized) bill number. */
-	findByBill(
-		supplierId: string,
-		normalizedBillNumber: string,
-		excludeId: string | null,
-	): Promise<PurchaseEntry | null>;
+	/**
+	 * Every entry that is not void from the supplier with the same (normalized) bill number, latest bill date first:
+	 * at most one per financial year. `sameBillByYear` says which is this bill again and which only shares the number.
+	 */
+	findByBill(supplierId: string, normalizedBillNumber: string, excludeId: string | null): Promise<PurchaseEntry[]>;
 	/** Same supplier, same total and bill date, another number: a softer warning. */
 	findLookalike(
 		supplierId: string,

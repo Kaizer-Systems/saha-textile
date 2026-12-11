@@ -1,0 +1,174 @@
+import type { PurchaseEntry } from '@saha-textile/contracts';
+import mongoose from 'mongoose';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { TEST_DATABASE_NAME } from '../src/config';
+import { connectMongo, disconnectMongo } from '../src/connection';
+import { keyPurchaseBillsByYear } from '../src/migrations/purchase-bill-years';
+import { CompanyProfileModel, LIVE_PURCHASE_ENTRY_STATUSES, PurchaseInvoiceModel } from '../src/models/index';
+import { databaseIndexesStep } from '../src/release/database-steps';
+import { MongoPurchaseEntryRepository } from '../src/repositories/purchasing.repository';
+import { hasMongoEnv } from './mongo-test-env';
+
+/**
+ * MC-03 (owner, 12 Dec 2026; CGST rule 46(b)) on the real replica set: a supplier's bill number is unique only within a
+ * financial year, read by the company's "Financial year starts in". A database of its own, dropped at the end, so the
+ * company profile this suite saves never reaches another suite.
+ *
+ *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/purchase-bill-years.persistence.test.ts
+ */
+const base = process.env.MONGODB_DB_NAME ?? '';
+const ownDatabase = TEST_DATABASE_NAME.test(base);
+if (ownDatabase) process.env.MONGODB_DB_NAME = `${base}_bill_years`;
+
+const BILL_KEY = 'supplierId_1_billNumberKey_1_billYearFrom_1';
+
+describe.skipIf(!hasMongoEnv() || !ownDatabase)('purchase bills by financial year (integration, rs0)', () => {
+	const entries = new MongoPurchaseEntryRepository();
+	const entry = (id: string, billNumber: string, billDate: string, over: Record<string, unknown> = {}) =>
+		({
+			id,
+			number: null,
+			status: 'draft',
+			paymentStatus: 'unpaid',
+			supplierId: 'sup_sk',
+			supplierName: 'Shantipur Karigar',
+			billNumber,
+			billDate,
+			dueOn: billDate,
+			lines: [],
+			totals: { totalINR: 1000 },
+			postRequestKey: null,
+			version: 1,
+			createdAt: '2026-12-12T00:00:00.000Z',
+			postedAt: null,
+			...over,
+		}) as unknown as PurchaseEntry;
+	const stored = async (id: string) =>
+		(await PurchaseInvoiceModel.findById(id).lean<{ billYearFrom?: string | null }>().exec())?.billYearFrom;
+
+	beforeAll(async () => {
+		await connectMongo();
+		await PurchaseInvoiceModel.syncIndexes();
+	}, 120_000);
+
+	beforeEach(async () => {
+		await Promise.all([PurchaseInvoiceModel.deleteMany({}).exec(), CompanyProfileModel.deleteMany({}).exec()]);
+	});
+
+	afterAll(async () => {
+		await mongoose.connection.db?.dropDatabase();
+		await disconnectMongo();
+	}, 120_000);
+
+	it('takes bill 1 again in April, refuses it twice in one year, and lists both years latest first', async () => {
+		// No company profile saved yet: the contract's default year, April to March.
+		await entries.save(entry('pe_march', 'SK/1', '2027-03-31', { status: 'posted' }), null);
+		await entries.save(entry('pe_april', 'sk 1', '2027-04-01'), null);
+		expect([await stored('pe_march'), await stored('pe_april')]).toEqual(['2026-04-01', '2027-04-01']);
+		await expect(entries.save(entry('pe_twice', 'SK-1', '2027-06-30'), null)).rejects.toMatchObject({
+			code: 11000,
+		});
+		expect((await entries.findByBill('sup_sk', 'SK1', null)).map((row) => row.id)).toEqual([
+			'pe_april',
+			'pe_march',
+		]);
+		expect((await entries.findByBill('sup_sk', 'SK1', 'pe_april')).map((row) => row.id)).toEqual(['pe_march']);
+		// A voided bill frees its number in its year, and the lookup no longer counts it.
+		await PurchaseInvoiceModel.updateOne({ _id: 'pe_april' }, { $set: { status: 'void' } }).exec();
+		await entries.save(entry('pe_again', 'SK 1', '2027-06-30'), null);
+		expect((await entries.findByBill('sup_sk', 'SK1', null)).map((row) => row.id)).toEqual([
+			'pe_again',
+			'pe_march',
+		]);
+	});
+
+	it('keys the year by the company’s own start month, and moves the key when the bill date is changed', async () => {
+		await CompanyProfileModel.updateOne(
+			{ _id: 'company' },
+			{ $set: { financialYearStartMonth: 7 } },
+			{ upsert: true },
+		).exec();
+		await entries.save(entry('pe_july', 'SK/7', '2026-08-01'), null);
+		expect(await stored('pe_july')).toBe('2026-07-01');
+		await entries.save(entry('pe_july', 'SK/7', '2026-06-30', { version: 1 }), 1);
+		expect(await stored('pe_july')).toBe('2025-07-01');
+	});
+
+	it('answers the duplicate lookup from the bill index', async () => {
+		const plan = JSON.stringify(
+			await PurchaseInvoiceModel.find({
+				supplierId: 'sup_sk',
+				billNumberKey: 'SK1',
+				status: { $in: [...LIVE_PURCHASE_ENTRY_STATUSES] },
+			})
+				.explain('queryPlanner')
+				.exec(),
+		);
+		expect(plan).toContain(BILL_KEY);
+	});
+
+	it('gives entries saved before their year, one year at a time, and touches nothing the second time', async () => {
+		// Saved under the old key, so one supplier and number at most once, whatever the year.
+		await PurchaseInvoiceModel.collection.insertMany([
+			{ _id: 'pe_a', supplierId: 's1', billNumberKey: 'K1', billDate: '2025-02-10', status: 'posted' },
+			{ _id: 'pe_b', supplierId: 's1', billNumberKey: 'K2', billDate: '2025-05-10', status: 'posted' },
+			{ _id: 'pe_c', supplierId: 's2', billNumberKey: 'K9', billDate: '2027-03-31', status: 'draft' },
+			{
+				_id: 'pe_d',
+				supplierId: 's2',
+				billNumberKey: 'K8',
+				billDate: '2026-12-01',
+				billYearFrom: null,
+				status: 'void',
+			},
+			{
+				_id: 'pe_e',
+				supplierId: 's3',
+				billNumberKey: 'K7',
+				billDate: '2026-12-01',
+				billYearFrom: 'kept',
+				status: 'draft',
+			},
+		] as never);
+		expect(await keyPurchaseBillsByYear()).toBe(
+			'4 purchase entries keyed by the financial year of the bill date (years starting in month 4)',
+		);
+		const years = await PurchaseInvoiceModel.find({}, { billYearFrom: 1 }).sort({ _id: 1 }).lean().exec();
+		expect(years.map((row) => row['billYearFrom'])).toEqual([
+			'2024-04-01',
+			'2025-04-01',
+			'2026-04-01',
+			'2026-04-01',
+			'kept',
+		]);
+		expect(await keyPurchaseBillsByYear()).toBe(
+			'every purchase entry already carries the financial year of its bill date',
+		);
+		await PurchaseInvoiceModel.collection.insertOne({
+			_id: 'pe_f',
+			supplierId: 's4',
+			billNumberKey: 'K6',
+			billDate: '2026-12-01',
+			status: 'draft',
+		} as never);
+		expect(await keyPurchaseBillsByYear()).toBe(
+			'1 purchase entry keyed by the financial year of the bill date (years starting in month 4)',
+		);
+	});
+
+	it('swaps the old supplier and bill number key for the one with the year at release', async () => {
+		await PurchaseInvoiceModel.collection.dropIndex(BILL_KEY);
+		await PurchaseInvoiceModel.collection.createIndex(
+			{ supplierId: 1, billNumberKey: 1 },
+			{ unique: true, partialFilterExpression: { status: { $in: [...LIVE_PURCHASE_ENTRY_STATUSES] } } },
+		);
+		const step = databaseIndexesStep(() => [PurchaseInvoiceModel as never]);
+		expect((await step.needed()).needed).toBe(true);
+		await step.run();
+		const names = (await PurchaseInvoiceModel.collection.indexes()).map((index) => index.name);
+		expect(names).toContain(BILL_KEY);
+		expect(names).not.toContain('supplierId_1_billNumberKey_1');
+		expect((await step.check()).ok).toBe(true);
+	});
+});

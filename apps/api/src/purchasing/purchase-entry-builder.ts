@@ -41,6 +41,7 @@ import {
 import { blockedReason } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
+import { SupplierBills } from './supplier-bills';
 
 export interface BuiltEntry {
 	entry: PurchaseEntry;
@@ -69,6 +70,8 @@ export class PurchaseEntryBuilder {
 		private readonly support: PurchasingSupport,
 		/** Received at (§1, 2026-12-07): where the goods came in, and the GST registration that receives them. */
 		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
+		/** MC-03: the supplier's same bill number in another financial year. */
+		private readonly bills: SupplierBills,
 	) {}
 
 	/** `principal`: the person saving or posting it; Received at must be one of their locations. */
@@ -241,6 +244,28 @@ export class PurchaseEntryBuilder {
 				lineId: null,
 				detail: `${supplier.legalName} has another bill of the same total on the same day: ${lookalike.billNumber}${lookalike.number ? ` (${lookalike.number})` : ''}.`,
 				values: { entryId: lookalike.id, billNumber: lookalike.billNumber },
+			});
+		}
+		// MC-03 (rule 46(b)): the same number in another financial year is allowed (the service refuses one in this
+		// year), but a bill typed with the wrong year looks just like it, so whoever posts sees it.
+		const { otherYear } = await this.bills.seen({
+			id: existing?.id ?? null,
+			supplierId: supplier.id,
+			billNumber: write.billNumber,
+			billDate: write.billDate,
+		});
+		if (otherYear) {
+			const { bill, year } = otherYear;
+			warnings.push({
+				code: 'bill_seen_other_year',
+				lineId: null,
+				detail: `${supplier.legalName} bill ${bill.billNumber} was also entered in ${year.label}${bill.number ? ` as ${bill.number}` : ' as a draft'}. Suppliers may number their bills from 1 again each financial year: check this is a new bill.`,
+				values: {
+					entryId: bill.id,
+					billNumber: bill.billNumber,
+					number: bill.number,
+					financialYear: year.label,
+				},
 			});
 		}
 

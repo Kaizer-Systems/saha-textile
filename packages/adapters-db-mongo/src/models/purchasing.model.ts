@@ -116,6 +116,11 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 		billNumber: { type: String, required: true },
 		billNumberKey: { type: String, required: true },
 		billDate: { type: String, required: true },
+		/**
+		 * MC-03: the first day of the financial year the bill date falls in, by the company's "Financial year starts
+		 * in". Kept with the bill number key, so a supplier that starts at 1 again each year is not a duplicate.
+		 */
+		billYearFrom: { type: String, default: null },
 		dueOn: { type: String, required: true },
 		postRequestKey: { type: String, default: null },
 		version: { type: Number, required: true },
@@ -126,10 +131,15 @@ const PurchaseInvoiceSchema = new Schema<AggregateDoc>(
 	{ ...loose, strictQuery: false, collection: COLLECTION_NAMES.PurchaseInvoice },
 );
 PurchaseInvoiceSchema.index({ number: 1 }, { unique: true, partialFilterExpression: { number: { $type: 'string' } } });
-/** The duplicate-bill guard holds even under two simultaneous saves. */
+/** Every status but void: the entries the duplicate-bill guard counts. */
+export const LIVE_PURCHASE_ENTRY_STATUSES = ['draft', 'checked', 'posted'] as const;
+/**
+ * The duplicate-bill guard holds even under two simultaneous saves: one live entry per supplier, bill number and
+ * financial year (MC-03, CGST rule 46(b)). It also answers the duplicate lookup, which asks for the same statuses.
+ */
 PurchaseInvoiceSchema.index(
-	{ supplierId: 1, billNumberKey: 1 },
-	{ unique: true, partialFilterExpression: { status: { $in: ['draft', 'checked', 'posted'] } } },
+	{ supplierId: 1, billNumberKey: 1, billYearFrom: 1 },
+	{ unique: true, partialFilterExpression: { status: { $in: [...LIVE_PURCHASE_ENTRY_STATUSES] } } },
 );
 PurchaseInvoiceSchema.index(
 	{ postRequestKey: 1 },

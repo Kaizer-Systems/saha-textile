@@ -45,7 +45,6 @@ import {
 	formatQuantity,
 	formatRupees,
 	goodsCheckProblems,
-	normalizeBillNumber,
 	purchaseOrderStatusOf,
 	samePersonProblem,
 	voidBlockers,
@@ -71,8 +70,9 @@ import { BooksPostingService } from '../ledger/books-posting';
 import { TdsService } from '../ledger/tds.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
+import { SupplierBills } from './supplier-bills';
 
-/** Mongo's duplicate-key code: the unique index on supplier + bill number caught a race. */
+/** Mongo's duplicate-key code: the unique index on supplier, bill number and financial year caught a race. */
 const isDuplicateKey = (error: unknown): boolean =>
 	typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 11000;
 
@@ -118,6 +118,8 @@ export class PurchaseEntriesService {
 		private readonly builder: PurchaseEntryBuilder,
 		private readonly support: PurchasingSupport,
 		private readonly books: BooksPostingService,
+		/** MC-03: the supplier's bills with the same number, by financial year. */
+		private readonly bills: SupplierBills,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
@@ -144,9 +146,12 @@ export class PurchaseEntriesService {
 		);
 	}
 
-	/** P07: one supplier, one bill number, however it is typed; the second is refused with a link. */
+	/**
+	 * P07 + MC-03 (CGST rule 46(b)): one supplier, one bill number in a financial year, however it is typed; the second
+	 * in the same year is refused with a link. The same number in another year is only a warning (the builder's).
+	 */
 	private async refuseDuplicate(entry: PurchaseEntry): Promise<void> {
-		const same = await this.entries.findByBill(entry.supplierId, normalizeBillNumber(entry.billNumber), entry.id);
+		const { sameYear: same } = await this.bills.seen(entry);
 		if (same) {
 			throw refuse(
 				'duplicate_bill',

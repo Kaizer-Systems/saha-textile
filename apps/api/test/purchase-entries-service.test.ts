@@ -3,6 +3,7 @@ import { StaleVersionError, StockMovementRefusedError } from '@saha-textile/core
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
+import { SupplierBills } from '../src/purchasing/supplier-bills';
 
 /**
  * Purchase entries from draft to posted, voided and paid (p01–p13), with their postings in the books (Postings and
@@ -163,27 +164,30 @@ function setupEntries(o: Options = {}) {
 		supplierPaymentReversed: vi.fn(async () => null),
 	};
 	const payments = o.payments ?? [];
+	const entryRepo = {
+		findById: async (id: string) => store.get(id) ?? null,
+		findByBill: async () => (o.duplicate ? [o.duplicate] : []),
+		save: async (entry: Row, expected: number | null) => {
+			const failure = saveFails.shift();
+			if (failure) throw failure;
+			store.set(entry['id'] as string, entry);
+			saved.push(entry);
+			return (expected ?? 0) + 1;
+		},
+		remove: async (id: string) => void store.delete(id),
+		claimRequestKey: async () => o.claim ?? 'new',
+		list: async (query: { filter?: string }) => ({
+			items: [...store.values()],
+			total: store.size,
+			counts: query.filter === 'all' ? (o.counts ?? { draft: 2, checked: 1 }) : {},
+		}),
+		openPayables: async () => o.payables ?? [],
+		postedBetween: async () => o.monthly ?? [],
+	};
+	// MC-03: the real check over the stored entries, the company's year left at the contract's default.
+	const bills = new SupplierBills(entryRepo as never, { getProfile: async () => null });
 	const service = new PurchaseEntriesService(
-		{
-			findById: async (id: string) => store.get(id) ?? null,
-			findByBill: async () => o.duplicate ?? null,
-			save: async (entry: Row, expected: number | null) => {
-				const failure = saveFails.shift();
-				if (failure) throw failure;
-				store.set(entry['id'] as string, entry);
-				saved.push(entry);
-				return (expected ?? 0) + 1;
-			},
-			remove: async (id: string) => void store.delete(id),
-			claimRequestKey: async () => o.claim ?? 'new',
-			list: async (query: { filter?: string }) => ({
-				items: [...store.values()],
-				total: store.size,
-				counts: query.filter === 'all' ? (o.counts ?? { draft: 2, checked: 1 }) : {},
-			}),
-			openPayables: async () => o.payables ?? [],
-			postedBetween: async () => o.monthly ?? [],
-		} as never,
+		entryRepo as never,
 		{
 			findById: async (id: string) => (o.orders ?? []).find((row) => row['id'] === id) ?? null,
 			save: async (order: Row) => void orderSaves.push(order),
@@ -254,6 +258,7 @@ function setupEntries(o: Options = {}) {
 			activity: async (type: string, ids: string[]) => [{ type, ids }],
 		} as never,
 		books as never,
+		bills,
 		o.outbox === 'none'
 			? null
 			: ({
@@ -333,15 +338,27 @@ describe('drafts', () => {
 		expect(await refusal(setupEntries({ stepProblem: 'draft' }).service.create({} as never, owner))).toEqual([
 			'step_role',
 		]);
-		const twice = setupEntries({ duplicate: { id: 'pe_0', billNumber: 'B77', number: 'PE/26-27/000001' } });
+		const twice = setupEntries({
+			duplicate: { id: 'pe_0', billNumber: 'B77', number: 'PE/26-27/000001', billDate: '2026-11-02' },
+		});
 		expect(await refusal(twice.service.create({} as never, owner))).toEqual(['duplicate_bill']);
+	});
+
+	it('takes the same bill number from the supplier in another financial year (MC-03, rule 46(b))', async () => {
+		// Bill B-77 of 2025-26; this B-77 is dated 20 Nov 2026, in 2026-27, so it is a new bill.
+		const lastYear = setupEntries({
+			duplicate: { id: 'pe_0', billNumber: 'B-77', number: 'PE/25-26/000009', billDate: '2025-11-20' },
+		});
+		expect(await lastYear.service.create({} as never, owner)).toMatchObject({ status: 'draft' });
 	});
 
 	it('turns a save the bill index refused into the duplicate refusal, and passes other failures on', async () => {
 		const raced = setupEntries({ saveFails: [{ code: 11000 }] });
 		let calls = 0;
 		Object.assign(raced.service, {});
-		const findByBill = vi.fn(async () => (calls++ ? { id: 'pe_0', billNumber: 'B77', number: null } : null));
+		const findByBill = vi.fn(async () =>
+			calls++ ? [{ id: 'pe_0', billNumber: 'B77', number: null, billDate: '2026-11-02' }] : [],
+		);
 		Object.assign((raced.service as unknown as { entries: Row }).entries, { findByBill });
 		const error = await raced.service.create({} as never, owner).catch((e: unknown) => e);
 		expect(issues(error)[0]?.message).toBe('Bose Textiles bill B77 is already entered as a draft.');

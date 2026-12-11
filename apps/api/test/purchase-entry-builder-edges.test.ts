@@ -88,6 +88,8 @@ interface Parts {
 	lookalike?: unknown;
 	settings?: Record<string, unknown>;
 	places?: PurchaseLocations;
+	/** MC-03: the supplier's same bill number in another financial year. */
+	otherYear?: unknown;
 }
 
 function build(parts: Parts = {}) {
@@ -95,6 +97,7 @@ function build(parts: Parts = {}) {
 		lastPurchases: vi.fn(async () => parts.last ?? new Map()),
 		findLookalike: vi.fn(async () => parts.lookalike ?? null),
 	};
+	const bills = { seen: vi.fn(async () => ({ year: null, sameYear: null, otherYear: parts.otherYear ?? null })) };
 	const builder = new PurchaseEntryBuilder(
 		{ findById: async () => ('supplier' in parts ? parts.supplier : supplier()) } as never,
 		{ findById: async () => ('order' in parts ? parts.order : order()) } as never,
@@ -113,8 +116,9 @@ function build(parts: Parts = {}) {
 			buyerUnderComposition: async () => false,
 		} as never,
 		parts.places ?? purchasePlaces(),
+		bills as never,
 	);
-	return { builder, entries };
+	return { builder, entries, bills };
 }
 
 describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
@@ -187,6 +191,35 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 			null,
 		);
 		expect(gone.entry.taxType).toBe('intra_state');
+	});
+
+	it('notes the supplier’s same bill number from another financial year for whoever posts (MC-03)', async () => {
+		const earlier = { id: 'pe_0', billNumber: 'BW 1', number: 'PE/25-26/000014' };
+		const noted = build({ otherYear: { bill: earlier, year: { label: '2025-26' } } });
+		const { entry } = await noted.builder.build(write({ billNumber: 'BW/1' }) as never, null, null);
+		expect(noted.bills.seen).toHaveBeenCalledWith({
+			id: null,
+			supplierId: 'sup_1',
+			billNumber: 'BW/1',
+			billDate: '2026-11-20',
+		});
+		const note = entry.warnings.find((warning) => warning.code === 'bill_seen_other_year');
+		expect(note).toEqual({
+			code: 'bill_seen_other_year',
+			lineId: null,
+			detail: 'Bishnupur Weavers bill BW 1 was also entered in 2025-26 as PE/25-26/000014. Suppliers may number their bills from 1 again each financial year: check this is a new bill.',
+			values: { entryId: 'pe_0', billNumber: 'BW 1', number: 'PE/25-26/000014', financialYear: '2025-26' },
+		});
+		expect(warningKey(note as never)).toBe('bill_seen_other_year:');
+		// A draft there, and the entry's own id left out when it is edited.
+		const draft = build({ otherYear: { bill: { ...earlier, number: null }, year: { label: '2025-26' } } });
+		const edited = await draft.builder.build(write() as never, { id: 'pe_9', lines: [] } as never, null);
+		expect(draft.bills.seen).toHaveBeenCalledWith(expect.objectContaining({ id: 'pe_9' }));
+		expect(edited.entry.warnings.find((w) => w.code === 'bill_seen_other_year')?.detail).toContain(
+			'in 2025-26 as a draft.',
+		);
+		const none = await build().builder.build(write() as never, null, null);
+		expect(none.entry.warnings.some((w) => w.code === 'bill_seen_other_year')).toBe(false);
 	});
 
 	it('takes no input credit when the receiving GSTIN is under composition, whichever GSTIN that is', async () => {

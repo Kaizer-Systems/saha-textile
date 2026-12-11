@@ -18,6 +18,7 @@ import {
 	seedProfilesAndNameVersions,
 	widenProfileTypes,
 } from '../migrations/media-versions';
+import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
@@ -233,5 +234,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Variant pictures (audit 2 A-32, approved 12 Dec 2026): a variant picture set before 17 Nov 2026 gets its version key as "no version chosen", the value a picture saved today without a chosen version stores, so the admin product page opens for it; a version that is set is never changed',
 		half: 'expand',
 		up: () => fillVariantPictureVersions(),
+	},
+	{
+		id: '0028-purchase-bills-by-financial-year',
+		description:
+			"Same supplier bill (MC-03, approved 12 Dec 2026; CGST rule 46(b)): each purchase entry saved before gets the first day of its bill date's financial year, by the company's financial year setting, so a supplier that numbers from 1 again each year is no longer refused as a duplicate; the database-indexes step swaps the unique key to supplier, bill number and year",
+		half: 'expand',
+		up: () => keyPurchaseBillsByYear(),
 	},
 ];

@@ -152,6 +152,7 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			unused,
 			support as never,
 			books as never,
+			unused,
 			null,
 			...(withTds ? [withTds.tds as never] : []),
 		);

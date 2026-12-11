@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	type AdjustmentRequest,
+	CompanyProfile,
 	InventorySettings,
 	LocationStock,
 	ShopDetails,
@@ -42,6 +43,7 @@ import {
 	type SupplierPaymentRepository,
 	type SupplierRepository,
 	type TransactionContext,
+	financialYearOfDay,
 	normalizeBillNumber,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
@@ -57,6 +59,7 @@ import {
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	InventorySettingsModel,
+	LIVE_PURCHASE_ENTRY_STATUSES,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
@@ -74,6 +77,7 @@ import {
 	SupplierPaymentModel,
 } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
+import { MongoCompanyRepository } from './company.repository';
 
 /* ------------------------------------------------------------------ shared helpers */
 
@@ -167,6 +171,15 @@ async function versionedSave(
 		});
 	}
 	return next;
+}
+
+/**
+ * Settings › Company, "Financial year starts in": the month a purchase bill's financial year is read by (MC-03). Until
+ * the profile is first saved, the contract's default.
+ */
+export async function financialYearStartMonth(): Promise<number> {
+	const profile = await new MongoCompanyRepository().getProfile();
+	return (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
 }
 
 /* ------------------------------------------------------------------ suppliers */
@@ -397,12 +410,17 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return { items: docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry), total, counts };
 	}
 
-	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number> {
+	/**
+	 * MC-03: the bill is keyed by its normalized number and the first day of its financial year, so the unique index
+	 * refuses the same bill twice in a year and lets a supplier's numbering start again the next.
+	 */
+	async save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number> {
+		const billYear = financialYearOfDay(entry.billDate, await financialYearStartMonth());
 		return versionedSave(
 			PurchaseInvoiceModel,
 			'purchase_entry',
 			entry,
-			{ billNumberKey: normalizeBillNumber(entry.billNumber) },
+			{ billNumberKey: normalizeBillNumber(entry.billNumber), billYearFrom: billYear.from },
 			expectedVersion,
 			context,
 		);
@@ -416,14 +434,16 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		supplierId: string,
 		normalizedBillNumber: string,
 		excludeId: string | null,
-	): Promise<PurchaseEntry | null> {
+	): Promise<PurchaseEntry[]> {
+		// The statuses of the bill index's own filter, so the index answers (a "not void" filter would not use it).
 		const query: FilterQuery<AggregateDoc> = {
 			supplierId,
 			billNumberKey: normalizedBillNumber,
-			status: { $ne: 'void' },
+			status: { $in: [...LIVE_PURCHASE_ENTRY_STATUSES] },
 		};
 		if (excludeId) query._id = { $ne: excludeId };
-		return fromDoc<PurchaseEntry>(await PurchaseInvoiceModel.findOne(query).lean<AggregateDoc>().exec());
+		const docs = await PurchaseInvoiceModel.find(query).sort({ billDate: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
 	}
 
 	async findLookalike(

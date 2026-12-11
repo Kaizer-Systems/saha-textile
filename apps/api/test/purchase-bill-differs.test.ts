@@ -11,6 +11,7 @@ import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.servi
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
+import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { purchasePlaces } from './purchase-places-memory';
 
 /**
@@ -105,6 +106,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		findById: async (id: string) => store.get(id) ?? null,
 		lastPurchases: async () => new Map(),
 		findLookalike: async () => null,
+		findByBill: async () => [],
 		claimRequestKey: async () => 'new',
 		save: vi.fn(async (entry: PurchaseEntry, expected: number | null) => {
 			store.set(entry.id, entry);
@@ -118,11 +120,13 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		thumbnails: async () => new Map(),
 		attachment: async () => null,
 		buyerUnderComposition: async () => false,
+		requireHomeState: async () => '19',
 		stepRoleProblem: async () => null,
 		inTransaction: <T>(work: (context: object) => Promise<T>) => work({ session: 'tx' }),
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Asha',
 	};
+	const bills = new SupplierBills(entries as never, { getProfile: async () => null });
 	const builder = new PurchaseEntryBuilder(
 		{ findById: async () => supplier } as never,
 		{ findById: async () => null } as never,
@@ -130,6 +134,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		stock as never,
 		support as never,
 		purchasePlaces(),
+		bills,
 	);
 	const itemCodes = { remember: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new PurchaseEntriesService(
@@ -149,6 +154,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		builder,
 		support as never,
 		{ purchaseEntryPosted: async () => null } as never,
+		bills,
 	);
 	return { builder, service, store, entries, itemCodes };
 }
@@ -503,6 +509,7 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 		const unused = {} as never;
 		const service = new PurchaseEntriesService(
 			{ postedBetween } as never,
+			unused,
 			unused,
 			unused,
 			unused,

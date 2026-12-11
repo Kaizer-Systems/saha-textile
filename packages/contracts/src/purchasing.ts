@@ -508,6 +508,8 @@ export const PurchaseWarning = z.object({
 		'bill_in_future',
 		/** P07: same supplier, same total and date, a different bill number. */
 		'lookalike_bill',
+		/** MC-03 (rule 46(b)): the supplier's same bill number in another financial year; allowed, worth a look. */
+		'bill_seen_other_year',
 	]),
 	lineId: Id.nullable(),
 	detail: z.string(),

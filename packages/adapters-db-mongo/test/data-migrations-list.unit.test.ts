@@ -39,6 +39,7 @@ vi.mock('../src/migrations/media-versions', () => ({
 	seedProfilesAndNameVersions: step('seedProfilesAndNameVersions'),
 	widenProfileTypes: step('widenProfileTypes'),
 }));
+vi.mock('../src/migrations/purchase-bill-years', () => ({ keyPurchaseBillsByYear: step('keyPurchaseBillsByYear') }));
 vi.mock('../src/migrations/purchases-at-location', () => ({
 	placePurchasesAtDefaultLocation: step('placePurchasesAtDefaultLocation'),
 }));
@@ -97,6 +98,7 @@ describe('the release data migrations list', () => {
 			'printDocumentsAtTheirLocation',
 			'addReceiptTdsRows',
 			'fillVariantPictureVersions',
+			'keyPurchaseBillsByYear',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

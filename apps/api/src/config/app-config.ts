@@ -291,8 +291,6 @@ const ConfigSchema = z.object({
 				clientSecret: z.string().min(1).optional(),
 				env: z.string().min(1).optional(),
 				webhookId: z.string().min(1).optional(),
-				/** A local stack's sandbox on the gateway simulator (`PAYPAL_API_BASE`); refused on any deployment. */
-				apiBase: z.string().min(1).optional(),
 			})
 			.default({}),
 	}),
@@ -628,7 +626,6 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 				clientSecret: env.PAYPAL_CLIENT_SECRET || undefined,
 				env: env.PAYPAL_ENV || undefined,
 				webhookId: env.PAYPAL_WEBHOOK_ID || undefined,
-				apiBase: env.PAYPAL_API_BASE || undefined,
 			},
 		},
 		fx: { exchangeRateApiKey: env.EXCHANGERATE_API_KEY || undefined },

@@ -27,8 +27,7 @@ import {
 	type RefundResult,
 } from '@saha-textile/core-domain';
 
-import { PAYPAL_API_BASE, type PayPalConfig } from './paypal-config';
-import { PayPalRestOrders } from './paypal-rest-orders';
+import type { PayPalConfig } from './paypal-config';
 
 /**
  * PayPal behind `PaymentGatewayPort` and `PaymentRequestPort` (orders brief; latest APIs as the owner
@@ -116,11 +115,6 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		if (options.orders && options.payments) {
 			this.#orders = options.orders;
 			this.#payments = options.payments;
-		} else if (this.#config.apiBase !== PAYPAL_API_BASE[this.#config.environment]) {
-			// PAYPAL_API_BASE on a local stack: the gateway simulator, which the SDK's fixed hosts can't reach.
-			const rest = new PayPalRestOrders((method, path, body, headers) => this.#send(method, path, body, headers));
-			this.#orders = rest;
-			this.#payments = rest;
 		} else {
 			const client = new Client({
 				clientCredentialsAuthCredentials: {
@@ -487,21 +481,16 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		return this.#token.value;
 	}
 
-	async #request(
-		method: 'GET' | 'POST',
-		path: string,
-		body: unknown,
-		headers: Readonly<Record<string, string>> = {},
-	): Promise<Response> {
+	async #rest<T = Record<string, unknown>>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
 		const token = await this.#accessToken();
+		let response: Response;
 		try {
-			return await this.#fetch(`${this.#config.apiBase}${path}`, {
+			response = await this.#fetch(`${this.#config.apiBase}${path}`, {
 				method,
 				headers: {
 					authorization: `Bearer ${token}`,
 					'content-type': 'application/json',
 					prefer: 'return=representation',
-					...headers,
 				},
 				body: body === undefined ? undefined : isRawBody(body) ? body.raw : JSON.stringify(body),
 				signal: AbortSignal.timeout(this.#timeoutMs),
@@ -509,26 +498,6 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		} catch {
 			throw new PaymentGatewayError('unavailable', 'PayPal did not answer');
 		}
-	}
-
-	/** One REST call answered as status and parsed body, refusals included (the Orders calls on a local stack). */
-	async #send(
-		method: 'GET' | 'POST',
-		path: string,
-		body: unknown,
-		headers: Readonly<Record<string, string>>,
-	): Promise<{ status: number; body: unknown }> {
-		const response = await this.#request(method, path, body, headers);
-		const text = await response.text();
-		try {
-			return { status: response.status, body: text ? JSON.parse(text) : {} };
-		} catch {
-			throw new PaymentGatewayError('unreadable', 'PayPal answer could not be read');
-		}
-	}
-
-	async #rest<T = Record<string, unknown>>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-		const response = await this.#request(method, path, body);
 		if (!response.ok) {
 			// PayPal's own reason (DUPLICATE_INVOICE_NUMBER, INVALID_PARAMETER_VALUE…), never its whole answer.
 			const code = paypalIssue(await response.text().catch(() => ''));

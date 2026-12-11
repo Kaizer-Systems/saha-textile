@@ -9,7 +9,6 @@ import {
 import type { PaymentGatewayPort, PaymentRequestPort } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
-import { isStrictDeployment } from '../config/deployment-hardening';
 import { UnavailablePaymentGateway } from './unavailable-payment-gateway.adapter';
 
 /** The INR gateway as staff see it named (revision 6, C5: the "Setup to finish" row says whose keys are missing). */
@@ -21,32 +20,17 @@ export function gatewayKeysOf(config: AppConfig): { inr: boolean; paypal: boolea
 }
 
 /**
- * Whether the gateways may be reached on this computer: the gateway simulator plays CCAvenue and PayPal for a local
- * or test stack through the address settings alone (owner, 6 Dec 2026: "payment simulation for local tests without
- * code changes"). Never on a deployment (`isStrictDeployment`), so a server can only ever reach the real gateways.
- */
-export function gatewaysOnThisComputer(config: Pick<AppConfig, 'nodeEnv' | 'deployEnv'>): boolean {
-	return !isStrictDeployment(config);
-}
-
-/**
  * The one place that names the INR gateway's vendor. Replacing CCAvenue means another adapter
  * here and nothing else. A value the adapter refuses stops the boot, naming the setting.
  */
 export function buildInrPaymentGateway(config: AppConfig): PaymentGatewayPort {
 	const { ccavenue } = config.payments;
-	return ccavenue.configured
-		? new CcavenuePaymentGateway({ ...ccavenue, loopbackHosts: gatewaysOnThisComputer(config) })
-		: new UnavailablePaymentGateway('ccavenue');
+	return ccavenue.configured ? new CcavenuePaymentGateway(ccavenue) : new UnavailablePaymentGateway('ccavenue');
 }
 
 /** PayPal's settings as this server reads them: on, or off with the reason (never a key value). */
 export function payPalConfigOf(config: AppConfig): PayPalConfig {
-	return parsePayPalConfig({
-		...config.payments.paypal,
-		deployEnv: config.deployEnv ?? null,
-		loopbackHosts: gatewaysOnThisComputer(config),
-	});
+	return parsePayPalConfig({ ...config.payments.paypal, deployEnv: config.deployEnv ?? null });
 }
 
 /**

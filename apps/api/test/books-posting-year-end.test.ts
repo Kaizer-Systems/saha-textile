@@ -123,7 +123,7 @@ describe('the GST month an input tax reversal goes into (A-27)', () => {
 	it('is passed on by the stock adjustment books', async () => {
 		const books = {
 			inputTaxDay: vi.fn(async () => '2027-04-30'),
-			stockAdjusted: vi.fn(async () => ({ journalNumber: 'JV/1', itcINR: 5 })),
+			stockAdjusted: vi.fn(async (..._args: unknown[]) => ({ journalNumber: 'JV/1', itcINR: 5 })),
 		};
 		const adjustments = new StockAdjustmentBooks({} as never, books as never);
 		expect(await adjustments.inputTaxDay('2027-03-31', '2027-06-10', 'loc_wh')).toBe('2027-04-30');

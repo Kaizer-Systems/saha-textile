@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import type { StockCount } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
@@ -118,7 +119,7 @@ function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?
 		books as never,
 		parts.noYearEnd ? null : (yearEnd as never),
 	);
-	return { service, counts, support, books, writer, yearEnd, current: () => current };
+	return { service, counts, support, books, writer, yearEnd, current: () => current as unknown as StockCount };
 }
 
 describe('none found for the rest (V-17)', () => {

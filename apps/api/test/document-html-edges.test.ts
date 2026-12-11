@@ -47,7 +47,7 @@ describe('the e-invoice band, edges', () => {
 
 	it('prints no page number without a visible footer', () => {
 		const band = eInvoiceBand({ blocks: [block('einvoice', ['irn'])] }, { ...base, values: { irn: 'IRN-1' } });
-		expect(band).toContain('QR pending');
+		expect(band).toContain('IRN-1');
 		expect(band).not.toContain('class="pageNumber"');
 	});
 });

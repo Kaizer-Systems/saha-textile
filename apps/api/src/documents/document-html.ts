@@ -206,7 +206,8 @@ const BAND_MARGIN_MM = 47;
 /**
  * The e-invoice band (accounts brief addendum 2, EI8; AE4): the IRP's signed QR, the IRN, the acknowledgement and
  * the e-way bill, repeated at the foot of every page — only when the document has an IRN and its format keeps the
- * e-invoice block. Chromium's footer template: inline styles only, its own font size.
+ * e-invoice block. Chromium's footer template: inline styles only, its own font size. Audit V-08: a QR still to come
+ * is a to-do for us, shown on the admin's e-invoice card ("QR pending"), never on the copy the buyer gets.
  */
 export function eInvoiceBand(format: { blocks: readonly DocumentBlock[] }, data: DocumentData): string | null {
 	const block = format.blocks.find((b) => b.type === 'einvoice' && !b.hidden);
@@ -226,7 +227,6 @@ export function eInvoiceBand(format: { blocks: readonly DocumentBlock[] }, data:
 <div style="font-weight:700;color:#0e7c66;letter-spacing:.04em">E-INVOICE · SIGNED BY THE IRP</div>
 <div><span style="color:#7b8794">IRN</span><br><b style="font-family:monospace;font-size:7.2pt;word-break:break-all">${e(irn)}</b></div>
 <div style="display:flex;gap:8mm">${fact(fieldLabel('ackNo'), data.values['ackNo'])}${fact(fieldLabel('ackDate'), data.values['ackDate'])}${fact(fieldLabel('ewayBill'), data.values['ewayBill'])}</div>
-${qr ? '' : '<div style="color:#b54708">QR pending: upload the portal’s signed file</div>'}
 </div></div>${pageNumber ? '<div style="text-align:right;color:#777;font-size:7pt;margin-top:1.5mm">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>' : ''}</div>`;
 }
 

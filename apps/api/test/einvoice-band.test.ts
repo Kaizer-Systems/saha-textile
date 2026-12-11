@@ -31,8 +31,11 @@ describe('the e-invoice band (accounts brief addendum 2, EI8–EI9; AE4)', () =>
 		expect(html).toContain('margin:14mm 12mm 16mm');
 	});
 
-	it('says “QR pending” when the IRN was typed by hand without the signed file', () => {
+	it('prints no to-do on the buyer’s copy when the IRN was typed by hand without the signed file (audit V-08)', () => {
 		const data = { ...previewDocument('taxInvoice'), qrSvg: undefined };
-		expect(eInvoiceBand(format, data)).toContain('QR pending');
+		const band = eInvoiceBand(format, data) as string;
+		expect(band).toContain('E-INVOICE');
+		expect(band).not.toContain('QR pending');
+		expect(band).not.toContain('<svg');
 	});
 });

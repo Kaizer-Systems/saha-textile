@@ -42,6 +42,13 @@ vi.mock('../src/migrations/media-versions', () => ({
 vi.mock('../src/migrations/purchases-at-location', () => ({
 	placePurchasesAtDefaultLocation: step('placePurchasesAtDefaultLocation'),
 }));
+vi.mock('../src/migrations/receipt-tds-rows', () => ({ addReceiptTdsRows: step('addReceiptTdsRows') }));
+vi.mock('../src/migrations/statement-formats', () => ({
+	moveStatementsIntoFormats: step('moveStatementsIntoFormats'),
+}));
+vi.mock('../src/migrations/documents-own-location', () => ({
+	printDocumentsAtTheirLocation: step('printDocumentsAtTheirLocation'),
+}));
 vi.mock('../src/migrations/shipping-premade', () => ({
 	seedPremadeShippingRuleSets: step('seedPremadeShippingRuleSets'),
 }));
@@ -83,6 +90,9 @@ describe('the release data migrations list', () => {
 			'raiseProfileUploadLimit',
 			'placePurchasesAtDefaultLocation',
 			'keepStoreStockOffTheWebsite',
+			'moveStatementsIntoFormats',
+			'printDocumentsAtTheirLocation',
+			'addReceiptTdsRows',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -19,6 +19,7 @@ import {
 	widenProfileTypes,
 } from '../migrations/media-versions';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
+import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
@@ -217,5 +218,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Every document prints its own location (brief "Locations, refunds and money from abroad" §9b, 9.2, approved 7 Dec 2026): saved formats get the seller lines (location, GST registration, company) in place of their one seller tick and a jurisdiction tick in the footer; each location keeps its details as they are now as its first version, so documents issued before print as they did',
 		half: 'expand',
 		up: () => printDocumentsAtTheirLocation(),
+	},
+	{
+		id: '0026-receipt-tds-rows',
+		description:
+			"Business receipts with TDS (audit F-15, 12 Dec 2026): each receipt where the customer deducted TDS gets the row that takes the TDS off the customer's account, as the receipt's voucher already took it off Debtors, so the account and its statement stop showing it as owed",
+		half: 'expand',
+		up: () => addReceiptTdsRows(),
 	},
 ];

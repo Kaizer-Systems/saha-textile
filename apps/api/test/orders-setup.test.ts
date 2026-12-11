@@ -381,6 +381,40 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 		expect(entries).toHaveLength(1);
 	});
 
+	it('takes the TDS the customer deducted off their account on its own row beside the receipt (F-15)', async () => {
+		const { service, entries } = await setup();
+		await service.create({ ...write, customer: { ...write.customer, zoneId: 'zone_retail' } }, 'adm', false, true);
+		const entry = await service.recordReceipt(
+			'x',
+			{
+				method: 'bankTransfer',
+				amountINR: 65_570,
+				reference: 'NEFT 6600',
+				receivedOn: '2026-11-20',
+				note: null,
+				tdsDeducted: { amountINR: 630, section: '194Q' },
+				allocations: [],
+			},
+			'adm',
+		);
+		expect(entry).toMatchObject({ kind: 'receipt', amountINR: -65_570 });
+		expect(entries).toEqual([
+			entry,
+			expect.objectContaining({
+				businessId: entry.businessId,
+				side: 'receivable',
+				kind: 'tdsDeducted',
+				amountINR: -630,
+				documentType: 'receipt',
+				documentId: entry.documentId,
+				documentNumber: entry.documentNumber,
+				note: '194Q',
+				at: entry.at,
+				by: 'adm',
+			}),
+		]);
+	});
+
 	it('refuses a set-off while the setting is never, and records one in both accounts under an agreement', async () => {
 		const { service } = await setup({ receivable: 50000, payable: 20000 });
 		await service.create(write, 'adm', true, true);

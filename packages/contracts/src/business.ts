@@ -205,6 +205,11 @@ export const LedgerEntryKind = z.enum([
 	'reversal',
 	/** Money paid back against a credit note (accounts brief B5, Refund now). */
 	'refund',
+	/**
+	 * F-15 (audit, 12 Dec 2026): the TDS the customer deducted from a receipt, as its own row beside it (same receipt
+	 * document and number; the note holds the section). With it the account clears as the voucher clears Debtors.
+	 */
+	'tdsDeducted',
 ]);
 export type LedgerEntryKind = z.infer<typeof LedgerEntryKind>;
 

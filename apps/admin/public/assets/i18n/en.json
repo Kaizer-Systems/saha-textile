@@ -9183,6 +9183,7 @@
 	"cn_effect_line_restock": "+{{qty}} {{title}} on hand, at its original cost {{cost}} (the layer it left from).",
 	"cn_effect_line_damaged": "+{{qty}} {{title}} on hand but held as damaged (not for sale), at its cost {{cost}}.",
 	"cn_effect_line_write_off": "{{title}} ×{{qty}} written off: not added back.",
+	"biz_entry_tdsDeducted": "TDS deducted by the customer",
 	"cn_effect_tax_registered": "−{{amount}} in {{month}} (GSTR-1, credit notes to registered buyers).",
 	"cn_effect_tax_unregistered": "−{{amount}} in {{month}} (GSTR-1, credit notes to unregistered buyers).",
 	"cn_effect_input_tax_title": "Input tax",

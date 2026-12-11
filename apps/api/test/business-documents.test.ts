@@ -34,7 +34,7 @@ function documents(rows: Record<string, unknown>[], found = true) {
 		{ findById: async () => (found ? business : null) } as never,
 		{ list: async (_id: string, side: string) => ({ rows: rows.filter((row) => row['side'] === side) }) } as never,
 		{
-			seller: async (fallback: unknown) => fallback,
+			sellerOf: async () => null,
 			renderActive: async (doc: string) => {
 				rendered.push(doc);
 				return new Uint8Array([1]);
@@ -49,6 +49,19 @@ describe('a business account’s documents as PDF', () => {
 		const { service, rendered } = documents([entry({})]);
 		expect((await service.pdf('biz_1', 'doc_1')).fileName).toBe('receipt-RC-26-27-000001.pdf');
 		expect(rendered).toEqual(['receipt']);
+	});
+
+	it('prints a receipt with TDS from the money received, never from its TDS row (F-15)', async () => {
+		const { service, rendered } = documents([
+			entry({ id: 'led_tds', kind: 'tdsDeducted', amountINR: -50, note: '194Q' }),
+			entry({}),
+		]);
+		expect((await service.pdf('biz_1', 'doc_1')).fileName).toBe('receipt-RC-26-27-000001.pdf');
+		expect(rendered).toEqual(['receipt']);
+		// A TDS row with no receipt beside it is nothing to print.
+		await expect(
+			documents([entry({ kind: 'tdsDeducted', amountINR: -50 })]).service.pdf('biz_1', 'doc_1'),
+		).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('prints a journal voucher from both sides, named by its id when it has no number', async () => {

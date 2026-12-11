@@ -67,6 +67,29 @@ export function entryMoment(day: string, now = new Date()): string {
 	return new Date(`${day}T23:59:59.999+05:30`).toISOString();
 }
 
+/**
+ * F-15 (audit, 12 Dec 2026): the row a receipt's TDS takes off the customer's account: the receipt's own document,
+ * number and moment, the section in the note.
+ */
+export function tdsDeductedEntry(
+	receipt: Pick<LedgerEntry, 'businessId' | 'documentId' | 'documentNumber' | 'at' | 'by'>,
+	tds: { amountINR: number; section: string },
+): LedgerEntry {
+	return LedgerEntry.parse({
+		id: `led_${randomUUID()}`,
+		businessId: receipt.businessId,
+		side: 'receivable',
+		kind: 'tdsDeducted',
+		amountINR: -tds.amountINR,
+		documentType: 'receipt',
+		documentId: receipt.documentId,
+		documentNumber: receipt.documentNumber,
+		note: tds.section,
+		at: receipt.at,
+		by: receipt.by,
+	});
+}
+
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -383,7 +406,8 @@ export class BusinessesService {
 			);
 		const write = async (context: TransactionContext) => {
 			const number = await this.numbers.issue('receipt', context);
-			return this.ledger.append(
+			const at = entryMoment(input.receivedOn);
+			const entry = await this.ledger.append(
 				LedgerEntry.parse({
 					id: `led_${randomUUID()}`,
 					businessId: id,
@@ -394,11 +418,15 @@ export class BusinessesService {
 					documentId: `rcpt_${randomUUID()}`,
 					documentNumber: number,
 					note: [input.method, input.reference, input.note].filter(Boolean).join(' · ').slice(0, 500),
-					at: entryMoment(input.receivedOn),
+					at,
 					by: actor ?? 'system',
 				}),
 				context,
 			);
+			// F-15: the TDS the customer deducted settles their orders too (the voucher credits Debtors with it), so
+			// it leaves their account on its own row, and the account agrees with the books.
+			if (input.tdsDeducted) await this.ledger.append(tdsDeductedEntry(entry, input.tdsDeducted), context);
+			return entry;
 		};
 		const entry = outer ? await write(outer) : await this.transactions.withTransaction(write);
 		await auditOrdersChange(this.audit, actor, 'business.receipt', 'business', id, {

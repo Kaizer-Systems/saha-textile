@@ -116,6 +116,7 @@ function setup(
 				amountINR: -500,
 				at,
 			},
+			{ kind: 'tdsDeducted', documentId: 'rcpt_1', documentNumber: 'RC/2', note: '194Q', amountINR: -5, at },
 			{ kind: 'invoice', documentId: 'inv_1', documentNumber: 'X', note: null, amountINR: 500, at },
 			{ kind: 'receipt', documentId: 'rcpt_2', documentNumber: null, note: null, amountINR: -50, at },
 		],
@@ -225,7 +226,13 @@ describe('documents saved before the books took them', () => {
 		);
 		expect(books.businessReceipt).toHaveBeenCalledWith(
 			{ id: 'rcpt_1', number: 'RC/2', businessName: 'Ganguly Stores' },
-			{ method: 'bankTransfer', amountINR: 500, receivedOn: '2026-11-10' },
+			// F-15: with the TDS the customer deducted, from the receipt's TDS row.
+			{
+				method: 'bankTransfer',
+				amountINR: 500,
+				receivedOn: '2026-11-10',
+				tdsDeducted: { amountINR: 5, section: '194Q' },
+			},
 			{},
 			'adm_owner',
 		);

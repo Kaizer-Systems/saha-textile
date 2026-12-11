@@ -9183,6 +9183,7 @@
 	"cn_effect_line_restock": "+{{qty}} {{title}} স্টকে, তার আসল দামে {{cost}} (যে লেয়ার থেকে বেরিয়েছিল)।",
 	"cn_effect_line_damaged": "+{{qty}} {{title}} স্টকে, কিন্তু ক্ষতিগ্রস্ত হিসেবে আটকে রাখা (বিক্রির জন্য নয়), দাম {{cost}}।",
 	"cn_effect_line_write_off": "{{title}} ×{{qty}} রাইট-অফ: স্টকে ফেরে না।",
+	"biz_entry_tdsDeducted": "গ্রাহকের কাটা TDS",
 	"cn_effect_tax_registered": "{{month}}-এ −{{amount}} (GSTR-1, রেজিস্টার্ড ক্রেতাদের ক্রেডিট নোট)।",
 	"cn_effect_tax_unregistered": "{{month}}-এ −{{amount}} (GSTR-1, আনরেজিস্টার্ড ক্রেতাদের ক্রেডিট নোট)।",
 	"cn_effect_input_tax_title": "ইনপুট ট্যাক্স",

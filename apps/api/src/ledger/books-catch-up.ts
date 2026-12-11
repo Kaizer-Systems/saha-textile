@@ -57,7 +57,14 @@ interface Waiting {
 }
 
 /** Ways of paying that move money (on account and set off post nothing). */
-const MOVES_MONEY: ReadonlySet<PaymentMethod> = new Set(['gateway', 'upi', 'bankTransfer', 'cashOnDelivery', 'cash', 'card']);
+const MOVES_MONEY: ReadonlySet<PaymentMethod> = new Set([
+	'gateway',
+	'upi',
+	'bankTransfer',
+	'cashOnDelivery',
+	'cash',
+	'card',
+]);
 /** A business receipt's way of paying leads its note ("bankTransfer · NEFT 1 · …"). */
 const RECEIPT_METHODS = ['upi', 'bankTransfer', 'cash', 'cheque'] as const;
 const PAGE = 100;
@@ -179,6 +186,9 @@ export class BooksCatchUpService {
 			for (const row of rows.filter((entry) => entry.kind === 'receipt')) {
 				const method = RECEIPT_METHODS.find((name) => (row.note ?? '').split(' · ')[0] === name) ?? null;
 				const receivedOn = istDay(row.at);
+				// F-15: the TDS the customer deducted posts with its receipt, to TDS receivable (its row holds the section).
+				const tds = rows.find((entry) => entry.kind === 'tdsDeducted' && entry.documentId === row.documentId);
+				const tdsDeducted = tds ? { amountINR: -tds.amountINR, section: String(tds.note) } : null;
 				waiting.push({
 					kind: 'businessReceipts',
 					key: `businessReceipt:${row.documentId}`,
@@ -188,7 +198,12 @@ export class BooksCatchUpService {
 						if (!method) throw new Error('receipt_method_unknown');
 						return this.books.businessReceipt(
 							{ id: row.documentId, number: row.documentNumber, businessName: business.legalName },
-							{ method, amountINR: -row.amountINR, receivedOn },
+							{
+								method,
+								amountINR: -row.amountINR,
+								receivedOn,
+								tdsDeducted,
+							},
 							context,
 							by,
 						);

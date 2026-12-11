@@ -26,14 +26,15 @@ export class BusinessDocuments {
 			),
 		);
 		const entries = sides.flat().filter((row) => row.documentId === documentId);
-		const first = entries[0];
+		// F-15: a receipt's TDS row shares its document; the receipt prints from the money received.
+		const first = entries.find((row) => row.kind !== 'tdsDeducted');
 		if (!first) throw new NotFoundException(codedRefusal('document_missing', 'No such document', 'documentId'));
 		const number = (first.documentNumber ?? documentId).replace(/[^A-Za-z0-9-]+/g, '-');
 		if (first.documentType === 'receipt') {
 			// Locations brief §9b: a business's receipt or journal records no location: the default stock location's.
 			const seller = await this.formats.sellerOf({
 				doc: 'receipt',
-				id: first.documentId ?? null,
+				id: first.documentId,
 				locationId: null,
 			});
 			const data = businessReceiptData(business, first, seller);
@@ -42,7 +43,7 @@ export class BusinessDocuments {
 		if (first.documentType === 'journal') {
 			const seller = await this.formats.sellerOf({
 				doc: 'journal',
-				id: first.documentId ?? null,
+				id: first.documentId,
 				locationId: null,
 			});
 			const data = journalData(business, entries, seller);

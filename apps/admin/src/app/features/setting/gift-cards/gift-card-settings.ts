@@ -1,7 +1,8 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
@@ -36,7 +37,7 @@ export function amountOf(typed: string): number | null {
 @Component({
 	selector: 'app-gift-card-settings',
 	templateUrl: './gift-card-settings.html',
-	imports: [TranslocoModule, FormsModule, RouterLink, PageWrapper, FormFields],
+	imports: [TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, PageWrapper, FormFields],
 })
 export class GiftCardSettingsPage {
 	private readonly gateway = inject(GiftCardsGateway);
@@ -47,6 +48,8 @@ export class GiftCardSettingsPage {
 
 	/** The admin's language, so the occasions' names follow its switch. */
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/** Shown inside Products › Gift card's Amounts and rules tab (the route says so). */
+	readonly inTab = inject(ActivatedRoute).snapshot.data['inTab'] === true;
 	readonly settings = injectGiftCardSettings();
 	readonly designs = injectGiftCardDesigns();
 	readonly canEdit = computed(() => this.auth.permissions().includes('setting.edit'));

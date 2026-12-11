@@ -1,7 +1,6 @@
 import { CdkDrag, type CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -13,7 +12,6 @@ import { GIFT_CARD_KEYS, GiftCardsGateway, injectGiftCardDesigns } from '@core/g
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 
 import { BulkDesignsPopup } from './bulk-designs-popup';
@@ -25,23 +23,14 @@ import type { GiftCardDesign, GiftCardOccasion, GiftCardOccasionKind } from '@sa
 /**
  * Products › Gift card (owner, 7 Dec 2026; picture gh-admin-occasions): the gift card product's occasions and the designs
  * under each. Occasions drag to order; open one to see its designs (drag to order, click one to change its art, text
- * colour or Live; the dashed tile adds one); Add an occasion, Add designs in bulk. The other tabs open Settings › Gift
- * cards and Customers › Gift cards.
+ * colour or Live; the dashed tile adds one); Add an occasion, Add designs in bulk. It is the Occasions and designs tab
+ * of Products › Gift card (GiftCardTabs).
  */
 @Component({
 	selector: 'app-gift-card-product',
 	templateUrl: './gift-card-product.html',
 	styleUrl: './gift-card-product.scss',
-	imports: [
-		TranslocoModule,
-		FormsModule,
-		RouterLink,
-		PageWrapper,
-		GiftCardPreview,
-		CdkDropList,
-		CdkDrag,
-		CdkDragHandle,
-	],
+	imports: [TranslocoModule, FormsModule, GiftCardPreview, CdkDropList, CdkDrag, CdkDragHandle],
 })
 export class GiftCardProduct {
 	private readonly gateway = inject(GiftCardsGateway);

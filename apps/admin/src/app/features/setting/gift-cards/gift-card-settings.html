@@ -1,7 +1,15 @@
+<!-- Inside Products › Gift card's Amounts and rules tab the page around it is the tab's; on its own, its own page. -->
+@if (inTab) {
+<ng-container *ngTemplateOutlet="form" />
+} @else {
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
 	[title]="'gift_cards'"
 >
+	<ng-container *ngTemplateOutlet="form" />
+</app-page-wrapper>
+}
+<ng-template #form>
 	<div
 		class="theme-form theme-form-2 mega-form"
 		id="gc_settings"
@@ -206,4 +214,4 @@
 		</div>
 		}
 	</div>
-</app-page-wrapper>
+</ng-template>

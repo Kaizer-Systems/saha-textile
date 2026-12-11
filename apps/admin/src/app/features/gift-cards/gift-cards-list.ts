@@ -1,5 +1,6 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -36,10 +37,12 @@ export const FILTERS: readonly AdminGiftCardFilter[] = [
 @Component({
 	selector: 'app-gift-cards-list',
 	templateUrl: './gift-cards-list.html',
-	imports: [TranslocoModule, PageWrapper, Pagination, ExportMenu],
+	imports: [TranslocoModule, NgTemplateOutlet, PageWrapper, Pagination, ExportMenu],
 })
 export class GiftCardsList {
 	private readonly router = inject(Router);
+	/** Shown inside Products › Gift card's Sold cards tab (the route says so). */
+	readonly inTab = inject(ActivatedRoute).snapshot.data['inTab'] === true;
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 	private readonly transloco = inject(TranslocoService);

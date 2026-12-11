@@ -62,6 +62,16 @@
 	</div>
 </section>
 }
+<!-- Inside Products › Gift card's Sold cards tab the page around it is the tab's; on its own, its own page. -->
+@if (inTab) {
+<div class="d-flex justify-content-end mb-3">
+	<app-export-menu
+		id="gc_export"
+		[source]="exportSource"
+	/>
+</div>
+<ng-container *ngTemplateOutlet="list" />
+} @else {
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
 	[title]="'gift_cards'"
@@ -72,6 +82,10 @@
 			[source]="exportSource"
 		/>
 	</div>
+	<ng-container *ngTemplateOutlet="list" />
+</app-page-wrapper>
+}
+<ng-template #list>
 	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
 		@for (item of filters; track item) {
 		<button
@@ -160,4 +174,4 @@
 		(setPage)="page.set($event)"
 	/>
 	}
-</app-page-wrapper>
+</ng-template>

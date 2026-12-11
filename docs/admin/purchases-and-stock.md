@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-11'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -129,6 +129,8 @@ With a location, `GET /admin/stock?locationId=` answers that location's figures:
 - **Judged where it happens.** The API refuses or allows a write-off, addition, hold or release on its location's own on hand, held and kept for orders; an item never split by location counts as the default stock location's.
 - **Holds have a place.** A hold keeps its location (`StockHold.locationId`): an adjustment's, a transfer that arrives damaged at the receiver, a customer return where it came back. A release or a write-off of held pieces happens where its hold is (a hold made before locations: the default stock location), and `GET /admin/stock/items/:variantId/holds?locationId=` lists the holds at one location.
 - **One item's page.** Someone who doesn't work at every location sees the cost layers at their own locations only, and no company value or cost breakdown.
+- **Held stock by location.** Stock › Held stock has the same **Location** choice first in its row, starting on the header's location and changed on the page only. `GET /admin/stock/held?locationId=` lists the holds kept there (the default stock location also lists holds made before locations), with the counts per reason, and answers `scope` (`locationId`, `inReach`). At a location the reader doesn't work at, the page shows the same view-only note and no Release, Return to supplier or Write off.
+- **A link to a location's stock.** `/stock?location=<id>` opens All Stock on that location (the stock panel on an order card links its store names this way).
 
 ## Who sees which location
 
@@ -145,7 +147,7 @@ The shop sells only free stock at the active locations that hold stock and ship 
 - **The figure.** Each variant keeps `stock.offWebsite`: its free pieces (on hand less held and kept for orders) at every other location. The shop's free to sell is `quantity − held − reserved − offWebsite` (`websiteFreeToSell` in core), used by cards, the product page, the cart, sets and free items, the late-payment check on a shop order, and the Notify Me email.
 - **Kept with every move.** Each stock move says whether its location's stock stays off the website (`LocationStockMovement`, which reads the locations on every move), and the variant's `offWebsite` moves in the same update as its totals.
 - **When a location's switches change.** Turning Ships online orders, Warehouse or Active on or off works every variant's figure out again from its split by location (`StockMovementPort.recountOffWebsite`) and refreshes the changed products' search entries and sets.
-- **Admin orders and counter sales** still count every location's free stock: they may be sent or sold from any location (`cartRead(…, 'everywhere')`). Order routing is unchanged.
+- **Admin orders** count the website's stock too: free at the locations that ship online orders, as the shop counts it. **Counter sales** count only the counter store's own free stock. See [Counter sales](../accounts/counter.md) and [Admin ordering](../business-flows/admin-ordering-and-zones.md#kept-stock).
 - **Back in stock** never starts for pieces freed at a location whose stock stays off the website.
 - **Release.** Migration `0023-website-stock-ships-online` places stock that has no location yet at the default stock location, works the figure out once, and queues the changed products for search. Moves also place that stock before their first move, named or not.
 

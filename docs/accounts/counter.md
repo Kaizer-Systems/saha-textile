@@ -3,7 +3,7 @@ title: Counter sales
 description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-11'
 search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice exchange return credit note counter summary cashier copy rule 46 address 269ST
 source_of_truth:
     - packages/contracts/src/counter.ts
@@ -11,6 +11,8 @@ source_of_truth:
     - apps/admin/src/app/core/counter/counter.gateway.ts
     - apps/admin/src/app/features/order/create-order/counter-sale.ts
     - apps/admin/src/app/features/order/create-order/counter-payment.ts
+    - apps/admin/src/app/features/order/create-order/order-product-card.ts
+    - apps/admin/src/app/features/order/create-order/order-stock-popup.ts
     - apps/admin/src/app/features/cash/counter-exchange.ts
     - apps/admin/src/app/features/cash/counter-summary.ts
     - apps/api/src/payment-methods
@@ -31,6 +33,19 @@ Create order shows **Sold at the counter** only to a person who can count cash (
 | Customer | Phone finds a past customer's name. The billing address is optional under ₹50,000 for a buyer without a GSTIN (CGST rule 46) and needed at ₹50,000 or more or with a GSTIN; left empty, the bill shows the store's city and State.                                                      |
 | Totals   | Taxable value, CGST + SGST and the total, worked out with the invoice's own rules (a counter sale is always within the store's State).                                                                                                                                                  |
 
+## Stock at the counter
+
+A counter sells only what its store holds. The scan, the cards, the variant list, the priced items and the sale all count the store's own free stock (on hand less held pieces and pieces kept for orders there); stock at another location never makes a line sellable here.
+
+| On a card                 | What it shows                                                                                                                                                                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Its stock line            | "4 here", then the free pieces at every other location ("· 36 elsewhere") and what is asked for or on its way to this store in open transfers ("· 2 on the way").                                                                                                                  |
+| Not here                  | None here and some elsewhere: the button says **Not here** and can't add. None anywhere keeps **Out Of Stock**.                                                                                                                                                                    |
+| Hover                     | On a card with none here or few (at or below its low-stock level), a panel of the other stores opens without a click, at a fixed size with its own scroll, as the order globe's: each store's name opens its stock in All Stock, with its free pieces and **Request** beside them. |
+| Right-click or long press | **Stock in every location…**, **Request stock for** _the store_**…** (the Transfers Request stock popup on this item) and **Open the item** (the product's page). A set offers Open the item only.                                                                                 |
+
+**Stock in every location** is read-only: each active location that holds stock with its free, held and in-order pieces, the counter's store first and marked, names linking to that location's stock. A quantity box beside each other store with free pieces (capped at what it has free) asks for stock; asking one store reads "Request 2 from Barasat warehouse", several "Request from 2 stores", and one request goes to each store through `POST /admin/transfers`, exactly as Transfers › Request stock. A store's request that is refused stays in the popup with its reason while the others go. It reads `GET /admin/orders/cards/:productId/stock?at=` (`order.create`).
+
 ## Take payment
 
 | Field            | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -43,7 +58,7 @@ Create order shows **Sold at the counter** only to a person who can count cash (
 
 - prices the lines again and refuses a total that changed meanwhile;
 - refuses cash from one person at or over the limits rule set's `cash_receipt_one_person` (Income-tax s.269ST, ₹2 lakh) and cash handed over below the cash part;
-- makes the order (channel `counter`, status delivered), reserves and sells the stock at the store, issues the tax invoice, and records a receipt per payment: cash into the store's day-sheet box ledger, a UPI or card payment into the clearing of the level that holds its machine's or QR code's bank, else the shared `upi_card_clearing` ledger, each posted in the same transaction; a payment keeps its method, instrument and printed name, and the rows are marked used;
+- makes the order (channel `counter`, status delivered), reserves and sells the stock at the store only while the store itself holds it free (the move is guarded on the store's own share, so two counters can't sell its last piece), issues the tax invoice, and records a receipt per payment: cash into the store's day-sheet box ledger, a UPI or card payment into the clearing of the level that holds its machine's or QR code's bank, else the shared `upi_card_clearing` ledger, each posted in the same transaction; a payment keeps its method, instrument and printed name, and the rows are marked used;
 - prints the invoice from `GET /admin/counter/sales/:orderId/print`, behind the counter's own permission so a cashier prints what they sold.
 
 ## Exchange at the counter

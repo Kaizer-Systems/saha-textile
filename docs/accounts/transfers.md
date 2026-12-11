@@ -1,6 +1,6 @@
 ---
 title: Stock transfers
-description: Stock by location, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
+description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-07'
@@ -24,6 +24,10 @@ A location asks another for stock, or a location sends stock without being asked
 ## Stock by location
 
 Stock › Stock by location lists each item's stock on hand at every active location, the location the header chip is on first and marked "(you)", what is on the way in transfers, and the total. Low and Out are the stock list's own filters across the business. Request stock opens on a row, or from the header for any item on the page; its "for" offers only the reader's own locations, the header's first when it is one of them.
+
+**Request from several stores** (header, for people with `transfer.create` who work at a location) switches the screen into request mode; Request stock and Send stock stay as they are. The stock goes to the header's location when the reader works there, else their first. Every other location that has an item free gets a quantity box under its number, capped at its free stock; that location has none. Boxes stay filled across pages and searches. A bar under the table keeps the running total ("8 pieces of 3 items from 3 stores", each store's share) and its button names how many requests will go out. **Review** groups the items by the store they come from, one request per store with all its items, and takes **Needed by** (today up to 30 days ahead) and a note for the stores. **Send** makes every request at once; a refused one stays in the review with its reason while the others go, and **Back** returns to the grid with the boxes as they were. After sending, the toast says how many went and their boxes clear; each request then goes on exactly as one made from Request stock. Leaving the page, switching the mode off or reloading with boxes filled asks first.
+
+**Needed by** on any request is today up to 30 days ahead: the date pickers offer only those days and the API refuses any other (`transfer_needed_by_range`). Order cards on Create order and at a counter ask for stock the same way (see [Counter sales](./counter.md#stock-at-the-counter)).
 
 **Send stock** (header, for people who work at a location and hold `transfer.manage`) is the same pop-up the other way: from their own location (a chooser when they work at several) to any other, with what is free there. It says which document the move goes on before anything is sent: a delivery challan within one GSTIN, a branch invoice with CGST and SGST to another GSTIN of the same State, or with IGST to another State, and the e-way bill limit. A move to or from another State with no GST registration at that end is refused in the pop-up as on the server. Sending is the approval, so the pieces are kept at once and the transfer opens at its stock-out checklist.
 

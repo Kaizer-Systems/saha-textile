@@ -3,7 +3,7 @@ title: Admin Ordering, Zones and Payments
 description: How staff create and run orders for shop customers and businesses, how business zones price a piece, how pieces are kept in stock for orders, and how payments, payment requests, open orders and the shop checkout quote work.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-11'
 source_of_truth:
     - packages/contracts/src/order.ts
     - packages/contracts/src/order-admin.ts
@@ -58,6 +58,8 @@ The order keeps the zone, its version, the rule that priced each line and whethe
 ## Kept stock
 
 A variant counts the pieces kept for orders (`stock.reserved`). Free to sell is on hand less held pieces less kept pieces, wherever the shop and the stock screens read stock. An admin order keeps its pieces from the moment it is saved, paid or not, until a line is removed or the order is cancelled; at **Shipped** the pieces leave on-hand, costed from the oldest cost layers. Every keep, release and sale is a stock ledger row with the order number. Made-to-order lines have no stock to keep.
+
+An admin order is an online order (an Instagram, WhatsApp or phone customer, or a business): its cards, variant list and cart count the website's stock, free at the locations that ship online orders, as the shop counts it. When the order is placed it gets its ships-from location from Settings › Order routing, and its pieces are kept at that location only while that location itself holds them free, so the website and an admin order can't both take its last piece; adding pieces to an open order keeps them the same way. An order routing leaves Not assigned keeps its pieces at the default stock location, as before, until a manager assigns it. On Create order a card says "31 online · ships from Barasat warehouse"; hovering it, or right-clicking, shows where the stock is: the shipping locations with their free pieces, and stock sitting in stores listed but not counted ("doesn't ship online: Request to move it first"), with Stock in every location and Request stock as at a counter.
 
 ## Creating an order
 

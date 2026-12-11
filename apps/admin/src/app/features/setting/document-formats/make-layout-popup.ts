@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
-import type { DocumentKind } from '@saha-textile/contracts';
+import type { DocumentKind, DocumentOutput } from '@saha-textile/contracts';
 
 /** The documents as the pop-up groups them (F04): two columns, Sales and Purchases left, the rest right. */
 const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly DocumentKind[] }>> = [
@@ -23,8 +23,13 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 		{ group: 'stock', docs: ['stockAdjustment', 'stockCount', 'openingStock', 'journal'] },
 		// Payroll documents (payroll documents brief PD1, approved 2 Dec 2026): made in the builder like the rest.
 		{ group: 'payroll', docs: ['payslip', 'revisionLetter', 'form16'] },
+		// Locations brief §9 (9.1): the statements, made as a PDF or an Excel workbook.
+		{ group: 'statements', docs: ['profitAndLoss', 'balanceSheet', 'plByLocation'] },
 	],
 ];
+
+/** §9: the documents whose formats may make an Excel workbook. */
+const STATEMENTS: readonly DocumentKind[] = ['profitAndLoss', 'balanceSheet', 'plByLocation'];
 
 /** A document's name inside a sentence: only its first letter lowered, so "Form 16, Part B (salary TDS)" keeps its capitals. */
 export function inSentence(name: string): string {
@@ -119,6 +124,25 @@ export function inSentence(name: string): string {
 					</label>
 				</div>
 			</div>
+			@if (statement()) {
+				<div class="d-flex align-items-center mt-3 flex-wrap gap-3">
+					<strong>{{ 'docf_makes' | transloco }}</strong>
+					<div class="btn-group">
+						@for (kind of outputs; track kind) {
+							<button
+								type="button"
+								class="btn btn-sm"
+								[id]="'docf_make_' + kind"
+								[class.btn-theme]="output() === kind"
+								[class.btn-outline]="output() !== kind"
+								(click)="output.set(kind)"
+							>
+								{{ 'docf_output_' + kind | transloco }}
+							</button>
+						}
+					</div>
+				</div>
+			}
 			<div class="mt-3">
 				<label
 					class="form-label"
@@ -148,7 +172,14 @@ export function inSentence(name: string): string {
 				class="btn btn-theme"
 				id="docf_make_continue"
 				[disabled]="!ready()"
-				(click)="modal.close({ doc: doc(), from: from(), name: name().trim() })"
+				(click)="
+					modal.close({
+						doc: doc(),
+						from: from(),
+						name: name().trim(),
+						output: statement() ? output() : 'pdf',
+					})
+				"
 			>
 				{{ 'docf_continue' | transloco: { doc: sentenceName('docf_doc_' + doc() | transloco) } }}
 			</button>
@@ -162,6 +193,10 @@ export class MakeLayoutPopup {
 	readonly columns = COLUMNS;
 	readonly doc = signal<DocumentKind>('taxInvoice');
 	readonly from = signal<'ours' | 'blank'>('ours');
+	/** §9: "Make new layout" asks PDF or Excel for a statement; every other document makes a PDF. */
+	readonly output = signal<DocumentOutput>('pdf');
+	readonly outputs: readonly DocumentOutput[] = ['pdf', 'xlsx'];
+	readonly statement = computed(() => STATEMENTS.includes(this.doc()));
 	readonly name = signal(this.transloco.translate('docf_new_layout'));
 	readonly ready = computed(() => this.name().trim().length > 0);
 	readonly sentenceName = inSentence;

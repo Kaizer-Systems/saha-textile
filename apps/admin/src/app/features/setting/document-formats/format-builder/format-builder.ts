@@ -9,6 +9,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -19,9 +20,38 @@ import type {
 	DocumentBlock,
 	DocumentBlockSpec,
 	DocumentFormat,
+	DocumentOutput,
 	DocumentPaper,
+	DocumentSheet,
 	DocumentSpec,
+	SheetHeaderRow,
 } from '@saha-textile/contracts';
+
+/** §9: a header row's style choices (points, bold, italic). */
+const ROW_STYLES: ReadonlyArray<Pick<SheetHeaderRow, 'size' | 'bold' | 'italic'>> = [
+	{ size: 16, bold: true, italic: false },
+	{ size: 14, bold: true, italic: false },
+	{ size: 12, bold: true, italic: false },
+	{ size: 12, bold: false, italic: false },
+	{ size: 10, bold: true, italic: false },
+	{ size: 10, bold: false, italic: false },
+	{ size: 10, bold: false, italic: true },
+	{ size: 9, bold: false, italic: true },
+	{ size: 9, bold: false, italic: false },
+];
+
+/** §9b: where each seller line is filled from when the document prints (the company's lines say so in their names). */
+const SOURCES: Readonly<Record<string, 'location' | 'registration'>> = {
+	address: 'location',
+	state: 'location',
+	gstin: 'registration',
+	phone: 'location',
+	email: 'location',
+	shopsEstablishment: 'location',
+};
+
+/** Excel's column letter (1 → A). */
+const letter = (n: number): string => String.fromCharCode(64 + Math.min(Math.max(n, 1), 26));
 
 const SIZES = {
 	heading: [8, 9, 10, 11, 12, 13, 14, 16],
@@ -56,10 +86,23 @@ export class FormatBuilder {
 	private readonly transloco = inject(TranslocoService);
 	private readonly sanitizer = inject(DomSanitizer);
 	private readonly destroyRef = inject(DestroyRef);
+	private readonly locationsGateway = inject(LocationsGateway);
 
 	readonly sizes = SIZES;
 	readonly sizeKinds = ['heading', 'piece', 'free'] as const;
 	readonly papers: readonly DocumentPaper[] = ['a4', 'a5', 'roll80'];
+	readonly outputs: readonly DocumentOutput[] = ['pdf', 'xlsx'];
+	readonly rowShows: readonly SheetHeaderRow['shows'][] = [
+		'tradeName',
+		'owner',
+		'address',
+		'gstins',
+		'contact',
+		'blank',
+		'title',
+		'unit',
+	];
+	readonly rowStyles = ROW_STYLES;
 	private readonly formatId = toSignal(this.route.paramMap.pipe(map((params) => params.get('id') ?? '')), {
 		initialValue: '',
 	});
@@ -83,6 +126,19 @@ export class FormatBuilder {
 	readonly problems = signal<string[]>([]);
 	/** The heading's name on the page, for the picker's "For K.R. Marketing" (PD6). */
 	readonly sellerName = signal('');
+	/** Locations brief §9b: "Preview as" a location (empty: the default stock location). */
+	readonly previewAs = signal('');
+
+	private readonly locationsQuery = injectQuery(() => ({
+		queryKey: LOCATION_KEYS.list,
+		queryFn: () => firstValueFrom(this.locationsGateway.list()),
+	}));
+	readonly locations = computed(() => (this.locationsQuery.data() ?? []).filter((row) => row.active));
+	/** §9: what this format makes (set when it was made); a statement's formats are PDF or Excel. */
+	readonly output = computed<DocumentOutput>(() => this.format()?.output ?? 'pdf');
+	readonly statement = computed(() => this.spec()?.group === 'statements');
+	/** §9: the Excel blocks whose settings another block's panel also shows (data rows under the headings). */
+	readonly rowsBlock = computed(() => this.blocks().find((block) => block.type === 'sheetRows') ?? null);
 
 	readonly spec = computed<DocumentSpec | null>(() => {
 		const doc = this.format()?.doc;
@@ -103,7 +159,10 @@ export class FormatBuilder {
 	/** The document's blocks this layout doesn't hold yet (a blank start), offered to add back. */
 	readonly missing = computed(() => {
 		const have = new Set(this.blocks().map((block) => block.type));
-		return (this.spec()?.blocks ?? []).filter((row) => row.type !== 'text' && !have.has(row.type));
+		// §9: only the blocks of what this format makes (a statement's PDF or Excel blocks).
+		return (this.spec()?.blocks ?? []).filter(
+			(row) => row.type !== 'text' && !have.has(row.type) && (row.output ?? 'pdf') === this.output(),
+		);
 	});
 
 	private previewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,7 +208,119 @@ export class FormatBuilder {
 				heading: block.heading || this.transloco.translate('docf_text_untitled'),
 			});
 		}
+		if (block.type === 'sheetHeader')
+			return this.transloco.translate('docf_block_sheetHeader', { rows: block.sheet?.rows?.length ?? 0 });
+		if (block.type === 'sheetHeadings')
+			return this.transloco.translate('docf_block_sheetHeadings', { row: block.sheet?.headingRow ?? 9 });
 		return this.transloco.translate(`docf_block_${block.type}`);
+	}
+
+	/** A field's name in this block: the block's own words where they differ (the seller's PAN, the header's address). */
+	fieldLabel(block: DocumentBlock, field: string): string {
+		const own = `docf_field_${block.type}_${field}`;
+		const words = this.transloco.translate(own);
+		return words === own ? this.transloco.translate(`docf_field_${field}`) : words;
+	}
+
+	/** §9b: where a seller line is filled from (shown beside its tick). */
+	source(block: DocumentBlock, field: string): 'location' | 'registration' | null {
+		return block.type === 'brand' ? (SOURCES[field] ?? null) : null;
+	}
+
+	/** §9: a header row's style as words ("16 · bold"). */
+	styleWords(style: Pick<SheetHeaderRow, 'size' | 'bold' | 'italic'>): string {
+		return [
+			String(style.size),
+			style.bold ? this.transloco.translate('docf_style_bold') : '',
+			style.italic ? this.transloco.translate('docf_style_italic') : '',
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	styleIndex(row: SheetHeaderRow): number {
+		return ROW_STYLES.findIndex((s) => s.size === row.size && s.bold === row.bold && s.italic === row.italic);
+	}
+
+	/** §9: "The data columns (A–D)": as far as the headings' columns reach. */
+	mergeRange(): string {
+		const columns = this.blocks().find((block) => block.type === 'sheetHeadings')?.sheet?.columns ?? [];
+		return `A–${letter(columns.length)}`;
+	}
+
+	columnLetter(index: number): string {
+		return letter(index + 1);
+	}
+
+	/** §9: a change to an Excel block's settings (`type`: the block it belongs to, shown in another block's panel). */
+	patchSheet(type: DocumentBlock['type'], part: Partial<DocumentSheet>): void {
+		const block = this.blocks().find((row) => row.type === type);
+		if (block) this.patch(block.id, { sheet: { ...block.sheet, ...part } });
+	}
+
+	/** §9: a tick on a block other than the chosen one (the data rows' and conditions under the headings). */
+	toggleFieldOf(type: DocumentBlock['type'], field: string, on: boolean): void {
+		const block = this.blocks().find((row) => row.type === type);
+		const spec = this.specOf(block ?? null);
+		if (!block || !spec || spec.lockedFields.includes(field)) return;
+		const chosen = new Set(block.fields);
+		if (on) chosen.add(field);
+		else chosen.delete(field);
+		this.patch(block.id, { fields: spec.fields.filter((name) => chosen.has(name)) });
+	}
+
+	fieldsOf(type: DocumentBlock['type']): string[] {
+		return this.spec()?.blocks.find((row) => row.type === type)?.fields ?? [];
+	}
+
+	headerRows(): SheetHeaderRow[] {
+		return this.blocks().find((block) => block.type === 'sheetHeader')?.sheet?.rows ?? [];
+	}
+
+	setRow(index: number, part: Partial<SheetHeaderRow>): void {
+		this.patchSheet('sheetHeader', {
+			rows: this.headerRows().map((row, at) => (at === index ? { ...row, ...part } : row)),
+		});
+	}
+
+	setRowStyle(index: number, value: number | string): void {
+		const style = ROW_STYLES[Number(value)];
+		if (style) this.setRow(index, style);
+	}
+
+	addRow(): void {
+		this.patchSheet('sheetHeader', {
+			rows: [...this.headerRows(), { shows: 'blank', size: 10, bold: false, italic: false }],
+		});
+	}
+
+	removeRow(index: number): void {
+		this.patchSheet('sheetHeader', { rows: this.headerRows().filter((_, at) => at !== index) });
+	}
+
+	setWidth(index: number, value: string): void {
+		const headings = this.blocks().find((block) => block.type === 'sheetHeadings');
+		const width = Number(value);
+		if (!headings || !Number.isFinite(width) || width < 4 || width > 120) return;
+		this.patchSheet('sheetHeadings', {
+			columns: (headings.sheet?.columns ?? []).map((column, at) =>
+				at === index ? { ...column, width } : column,
+			),
+		});
+	}
+
+	setHeadingRow(value: string): void {
+		const row = Number(value);
+		if (Number.isInteger(row) && row >= 1 && row <= 30) this.patchSheet('sheetHeadings', { headingRow: row });
+	}
+
+	setFill(value: string): void {
+		if (/^#[0-9a-fA-F]{6}$/.test(value)) this.patchSheet('sheetHeadings', { fill: value.toUpperCase() });
+	}
+
+	setPreviewAs(id: string): void {
+		this.previewAs.set(id);
+		this.redraw(0);
 	}
 
 	required(block: DocumentBlock): boolean {
@@ -335,6 +506,7 @@ export class FormatBuilder {
 					paper: this.paper(),
 					blocks: this.blocks(),
 					...(this.selectedId() ? { selected: this.selectedId() as string } : {}),
+					...(this.previewAs() ? { as: this.previewAs() } : {}),
 				}),
 			);
 			this.sellerName.set(
@@ -354,14 +526,26 @@ export class FormatBuilder {
 		const format = this.format();
 		if (!format) return;
 		const blob = await firstValueFrom(
-			this.service.draftPdf(format.id, { paper: this.paper(), blocks: this.blocks() }),
+			this.service.draftPdf(format.id, {
+				paper: this.paper(),
+				blocks: this.blocks(),
+				...(this.previewAs() ? { as: this.previewAs() } : {}),
+			}),
 		).catch(() => null);
 		if (!blob) {
 			this.notifier.showError(this.transloco.translate('docf_pdf_failed'));
 			return;
 		}
 		const url = URL.createObjectURL(blob);
-		window.open(url, '_blank', 'noopener');
+		if (this.output() === 'xlsx') {
+			// §9: an Excel format's preview is the workbook itself, saved.
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = `${this.name()}.xlsx`;
+			link.click();
+		} else {
+			window.open(url, '_blank', 'noopener');
+		}
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	}
 

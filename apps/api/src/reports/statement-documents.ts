@@ -483,8 +483,8 @@ function partnersHtml(partners: PartnersTable): string {
 /**
  * The statement as one HTML document for the renderer (the documents' fonts come in `fontFaces`), drawn block by block
  * from its PDF format (§9): the blocks in the format's order, each only when shown. The notes (and a firm's partners'
- * accounts) go with it when Show notes is on and start a new page under the header again. `preview` pads the page as
- * paper for the builder's frame and draws the footer under it.
+ * accounts) go with it when Show notes is on and start a new page under the header again. `preview` draws the first
+ * page only, padded as paper for the builder's frame, with the footer at its foot (the notes show in Preview PDF).
  */
 export function statementHtml(
 	doc: StatementDocument,
@@ -540,7 +540,7 @@ export function statementHtml(
 		: '';
 	const foot = preview ? `<div class="pv-foot">${statementFooter(doc, blocks)}</div>` : '';
 	return `<!doctype html><html><head><meta charset="utf-8"><title>${e(doc.title)}</title><style>${fontFaces}
-${css}${paper}</style></head><body>${parts}${notesSection}${foot}</body></html>`;
+${css}${paper}</style></head><body>${parts}${preview ? '' : notesSection}${foot}</body></html>`;
 }
 
 /** The PDF's footer band on every page (§9: as the footer block ticks it): the statement, and "Page x of y". */

@@ -59,6 +59,16 @@ export class DocumentFormatsSettings {
 	readonly note = signal<Note | null>(null);
 	readonly busy = signal<string | null>(null);
 
+	/** Locations brief §9: the statements' group, drawn as one table. */
+	isStatement(doc: DocumentKind): boolean {
+		return doc === 'profitAndLoss' || doc === 'balanceSheet' || doc === 'plByLocation';
+	}
+
+	/** §9: how many formats make the same output (a statement's PDF ones, or its Excel ones). */
+	sameOutput(formats: readonly DocumentFormat[], format: DocumentFormat): number {
+		return formats.filter((row) => (row.output ?? 'pdf') === (format.output ?? 'pdf')).length;
+	}
+
 	docName(doc: DocumentKind): string {
 		return this.transloco.translate(`docf_doc_${doc}`);
 	}
@@ -141,7 +151,13 @@ export class DocumentFormatsSettings {
 			if (save) {
 				const link = document.createElement('a');
 				link.href = url;
-				link.download = `${format.name} - ${this.docName(format.doc)}.pdf`;
+				link.download = `${format.name} - ${this.docName(format.doc)}.${format.output === 'xlsx' ? 'xlsx' : 'pdf'}`;
+				link.click();
+			} else if (format.output === 'xlsx') {
+				// §9: a workbook can't open in a tab; the eye saves it too.
+				const link = document.createElement('a');
+				link.href = url;
+				link.download = `${format.name} - ${this.docName(format.doc)}.xlsx`;
 				link.click();
 			} else {
 				window.open(url, '_blank', 'noopener');

@@ -44,15 +44,15 @@ Block types: logo and seller, title and copy label, document details, addresses,
 
 A document prints the details of the location it belongs to, never a fixed text in its format and never the location of the person printing it. The seller block (logo and seller) has a tick for each line, each filled when the document prints from its source:
 
-| Line                                                 | Source                                                                                                  |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Legal name                                           | the company (Settings › Company, else Shop details)                                                     |
-| Name (as the location says, or always the company's) | the location's **Name on its documents**: the company's trade name, or its own name under the company's |
-| Address, city, PIN; State and State code             | the location                                                                                            |
-| GSTIN and its registered name                        | the location's GST registration                                                                         |
-| Phone, Email                                         | the location; a location without its own prints the company's (Shop details)                            |
-| Shops & Establishment no.                            | the location                                                                                            |
-| PAN                                                  | the company                                                                                             |
+| Line                                                 | Source                                                                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Legal name                                           | the company (Settings › Company, else Shop details)                                                                                     |
+| Name (as the location says, or always the company's) | the location's **Name on its documents**: the company's trade name, or its own name under the company's                                 |
+| Address, city, PIN; State and State code             | the location                                                                                                                            |
+| GSTIN and its registered name                        | the location's GST registration; a location without one bills under the principal place's (the GST registration of Shop details' GSTIN) |
+| Phone, Email                                         | the location; a location without its own prints the company's (Shop details)                                                            |
+| Shops & Establishment no.                            | the location                                                                                                                            |
+| PAN                                                  | the company; when none is saved, the PAN inside the GSTIN printed                                                                       |
 
 On a GST document (tax invoice, credit and debit notes, receipt, refund voucher, delivery challan, self-invoice) the legal name, address, State and GSTIN stay ticked (Rule 46). A payroll document keeps its own phone and email (accounts@ for staff); other documents print their location's. The footer's **Subject to … jurisdiction** tick prints the location's jurisdiction when it has one. A location that names a saved signature in **Signs its documents** stamps it on a signed format, with that signature's name and title.
 

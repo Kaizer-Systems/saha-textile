@@ -13,7 +13,6 @@ import { Audience, RequirePermissions } from '../auth/session.guard';
 import { DOCUMENT_NUMBERING_REPOSITORY, ORDER_PAYMENT_REPOSITORY, ORDER_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { longDate } from '../purchasing/purchase-order-document';
-import { previewDocument } from './document-previews';
 import { DocumentFormatsService } from './document-formats.service';
 import { packingSlipData } from './packing-slip';
 import { orderReceiptData } from './record-prints';
@@ -41,7 +40,13 @@ export class OrderDocumentsController {
 		if (!order) throw new NotFoundException({ code: 'order_not_found' });
 		const payment = (await this.payments.listByOrder(order.id)).find((row) => row.id === paymentId);
 		if (!payment?.receiptNumber) throw new NotFoundException({ code: 'receipt_not_issued' });
-		const seller = await this.formats.seller(previewDocument('receipt').seller);
+		// Locations brief §9b: the order's ship-from location (a counter sale's store), never the printer's.
+		const seller = await this.formats.sellerOf({
+			doc: 'receipt',
+			id: payment.id,
+			locationId: order.shipsFromLocationId ?? null,
+			issuedAt: payment.recordedAt,
+		});
 		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller));
 		void reply
 			.header('Content-Type', 'application/pdf')
@@ -65,7 +70,11 @@ export class OrderDocumentsController {
 		const settings = await this.numbering.get();
 		// One parcel per order today; a split order will number each of its parcels.
 		const parcelNo = renderChildNumber(order.orderNumber, settings.parcel, 1);
-		const seller = await this.formats.seller(previewDocument('packingSlip').seller);
+		const seller = await this.formats.sellerOf({
+			doc: 'packingSlip',
+			id: order.id,
+			locationId: order.shipsFromLocationId ?? null,
+		});
 		const data = packingSlipData(order, seller, { parcelNo, date: longDate(istDay(new Date())) });
 		const pdf = await this.formats.renderActive('packingSlip', data);
 		void reply

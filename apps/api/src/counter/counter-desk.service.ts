@@ -12,7 +12,6 @@ import {
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { taxInvoiceData } from '../documents/tax-invoice-print';
 import { ADMIN_ORDER_REPOSITORY, CASH_REPOSITORY, LOCATION_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { InvoicesService } from '../invoicing/invoices.service';
@@ -121,7 +120,14 @@ export class CounterDeskService {
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const invoice = (await this.invoices.listForOrder(orderId)).find((i) => i.status === 'issued');
 		if (!invoice) throw new NotFoundException(accountsRefusal('counter_sale_not_found'));
-		const seller = await this.formats.seller(previewDocument('taxInvoice').seller);
+		// Locations brief §9b (audit D-10): the counter store's own details and GST registration.
+		const seller = await this.formats.sellerOf({
+			doc: 'taxInvoice',
+			id: invoice.id,
+			locationId: invoice.locationId,
+			registrationId: invoice.gstRegistrationId,
+			issuedAt: invoice.createdAt,
+		});
 		const bytes = await this.formats.renderActiveCopies(
 			'taxInvoice',
 			[taxInvoiceData(invoice, seller, 'original', null)],

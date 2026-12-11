@@ -2,7 +2,6 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import type { BusinessRepository, LedgerRepository } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { previewDocument } from '../documents/document-previews';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { businessReceiptData, journalData } from '../documents/record-prints';
 import { BUSINESS_REPOSITORY, LEDGER_REPOSITORY } from '../infra/tokens';
@@ -31,12 +30,21 @@ export class BusinessDocuments {
 		if (!first) throw new NotFoundException(codedRefusal('document_missing', 'No such document', 'documentId'));
 		const number = (first.documentNumber ?? documentId).replace(/[^A-Za-z0-9-]+/g, '-');
 		if (first.documentType === 'receipt') {
-			const seller = await this.formats.seller(previewDocument('receipt').seller);
+			// Locations brief §9b: a business's receipt or journal records no location: the default stock location's.
+			const seller = await this.formats.sellerOf({
+				doc: 'receipt',
+				id: first.documentId ?? null,
+				locationId: null,
+			});
 			const data = businessReceiptData(business, first, seller);
 			return { fileName: `receipt-${number}.pdf`, data: await this.formats.renderActive('receipt', data) };
 		}
 		if (first.documentType === 'journal') {
-			const seller = await this.formats.seller(previewDocument('journal').seller);
+			const seller = await this.formats.sellerOf({
+				doc: 'journal',
+				id: first.documentId ?? null,
+				locationId: null,
+			});
 			const data = journalData(business, entries, seller);
 			return { fileName: `journal-${number}.pdf`, data: await this.formats.renderActive('journal', data) };
 		}

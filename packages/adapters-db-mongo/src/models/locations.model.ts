@@ -25,3 +25,27 @@ const AdminUserLocationsSchema = new Schema<AggregateDoc>(
 export const AdminUserLocationsModel: Model<AggregateDoc> =
 	(models.AdminUserLocations as Model<AggregateDoc>) ??
 	model<AggregateDoc>('AdminUserLocations', AdminUserLocationsSchema);
+
+/**
+ * Locations brief §9b (9.2, approved 7 Dec 2026): a location as saved at a moment (`from` = its `updatedAt`); a
+ * document prints the version in force when it was issued.
+ */
+const LocationVersionSchema = new Schema<AggregateDoc>(
+	{
+		_id: { type: String, required: true },
+		locationId: { type: String, required: true },
+		from: { type: String, required: true },
+	},
+	{ ...loose, collection: COLLECTION_NAMES.LocationVersion },
+);
+LocationVersionSchema.index({ locationId: 1, from: -1 });
+export const LocationVersionModel: Model<AggregateDoc> =
+	(models.LocationVersion as Model<AggregateDoc>) ?? model<AggregateDoc>('LocationVersion', LocationVersionSchema);
+
+/** §9b: an issued document's seller details as kept (`_id` = the document's kind and id). */
+const DocumentIssuerSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.DocumentIssuer },
+);
+export const DocumentIssuerModel: Model<AggregateDoc> =
+	(models.DocumentIssuer as Model<AggregateDoc>) ?? model<AggregateDoc>('DocumentIssuer', DocumentIssuerSchema);

@@ -29,7 +29,6 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import type { DocumentData } from '../documents/document-data';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { ADJUSTMENT_REQUEST_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
@@ -88,7 +87,7 @@ export class StockAdjustmentPages {
 		@Inject(StockAdjustmentBooks) private readonly books: StockAdjustmentBooks,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'isSuperAdmin'>,
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActive'>,
+		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActive'>,
 	) {}
 
 	private async adjustment(id: string): Promise<AdjustmentRequest> {
@@ -252,7 +251,13 @@ export class StockAdjustmentPages {
 	/** The adjustment on its document format (cost-free, as the format draws it). */
 	async print(id: string): Promise<{ fileName: string; data: Uint8Array }> {
 		const adjustment = await this.adjustment(id);
-		const seller = await this.formats.seller(previewDocument('stockAdjustment').seller);
+		// Locations brief §9b: the adjustment's own location.
+		const seller = await this.formats.sellerOf({
+			doc: 'stockAdjustment',
+			id: adjustment.id,
+			locationId: adjustment.locationId ?? null,
+			issuedAt: adjustment.decidedAt ?? adjustment.requestedAt,
+		});
 		const number = adjustment.number ?? adjustment.id;
 		return {
 			fileName: `stock-adjustment-${number.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`,

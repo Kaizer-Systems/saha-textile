@@ -22,7 +22,6 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { creditNoteData, debitNoteData, returnNoteData } from '../documents/credit-note-print';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { ReturnsService } from './returns.service';
@@ -115,7 +114,13 @@ export class ReturnsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		const { entry, invoice } = await this.returns.returnNote(id);
-		const seller = await this.formats.seller(previewDocument('returnNote').seller);
+		// Locations brief §9b: the sale's own location (its invoice's), never the printer's.
+		const seller = await this.formats.sellerOf({
+			doc: 'returnNote',
+			id: entry.id,
+			locationId: invoice?.locationId ?? null,
+			registrationId: invoice?.gstRegistrationId ?? null,
+		});
 		const data = returnNoteData(entry, invoice, seller);
 		const pdf = await this.formats.renderActive('returnNote', data);
 		await this.returns.printed('orderReturn', id, principal?.userId ?? null);
@@ -187,7 +192,13 @@ export class CreditNotesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		const note = await this.returns.creditNote(id);
-		const seller = await this.formats.seller(previewDocument('creditNote').seller);
+		const seller = await this.formats.sellerOf({
+			doc: 'creditNote',
+			id: note.id,
+			locationId: note.locationId,
+			registrationId: note.gstRegistrationId,
+			issuedAt: note.createdAt,
+		});
 		const data = creditNoteData(note, seller);
 		const pdf = await this.formats.renderActive('creditNote', data);
 		await this.returns.printed('creditNote', id, principal?.userId ?? null);
@@ -216,7 +227,13 @@ export class CreditNotesController {
 	@ApiOperation({ operationId: 'debitNotePdf', summary: 'A debit note as a PDF' })
 	async debitNotePdf(@Param('id') id: string, @Res() reply: FastifyReply) {
 		const note = await this.returns.debitNoteById(id);
-		const seller = await this.formats.seller(previewDocument('debitNote').seller);
+		const seller = await this.formats.sellerOf({
+			doc: 'debitNote',
+			id: note.id,
+			locationId: note.locationId,
+			registrationId: note.gstRegistrationId,
+			issuedAt: note.createdAt,
+		});
 		const data = debitNoteData(note, seller);
 		await this.sendPdf(reply, await this.formats.renderActive('debitNote', data), data.number);
 	}

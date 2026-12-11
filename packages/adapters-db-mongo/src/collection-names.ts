@@ -127,6 +127,8 @@ export const COLLECTION_NAMES = {
 	EDocCall: 'edocCalls',
 	EDocKeys: 'edocKeys',
 	Location: 'locations',
+	/** Locations brief §9b (7 Dec 2026): each save of a location, so documents print its details as they were. */
+	LocationVersion: 'locationVersions',
 	AdminUserLocations: 'adminUserLocations',
 	/** The general ledger (accounts brief Q, T, D10). */
 	AccountGroup: 'accountGroups',
@@ -240,6 +242,8 @@ export const COLLECTION_NAMES = {
 	IssuedDocument: 'issuedDocuments',
 	/** Payroll documents brief PD6 (2 Dec 2026): signatures saved for document formats, the files kept private. */
 	DocumentSignature: 'documentSignatures',
+	/** Locations brief §9b (7 Dec 2026): each issued document's seller details, kept as they were that day. */
+	DocumentIssuer: 'documentIssuers',
 	Sequence: 'sequences',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',

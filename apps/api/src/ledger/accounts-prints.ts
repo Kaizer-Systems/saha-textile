@@ -14,7 +14,6 @@ import type {
 import { creditNoteData, debitNoteData } from '../documents/credit-note-print';
 import type { DocumentData } from '../documents/document-data';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { orderReceiptData } from '../documents/record-prints';
 import { refundVoucherData } from '../documents/refund-voucher-print';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
@@ -54,7 +53,7 @@ const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 export class AccountsPrints {
 	constructor(
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActiveCopies'>,
+		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'get'>,
@@ -70,8 +69,8 @@ export class AccountsPrints {
 	async picked(tab: AccountsListTab, ids: readonly string[]): Promise<{ fileName: string; data: Uint8Array }> {
 		const kind = KINDS[tab];
 		if (!kind) throw new BadRequestException(accountsRefusal('list_has_no_print'));
-		const seller = await this.formats.seller(previewDocument(kind).seller);
-		const pages = (await Promise.all(ids.map((id) => this.dataOf(tab, id, seller)))).filter(
+		// Locations brief §9b: each document prints its own location's details, even printed together.
+		const pages = (await Promise.all(ids.map((id) => this.dataOf(tab, id)))).filter(
 			(page): page is DocumentData => page !== null,
 		);
 		const [first, ...rest] = pages;
@@ -82,38 +81,65 @@ export class AccountsPrints {
 		};
 	}
 
-	private async dataOf(tab: AccountsListTab, id: string, seller: Seller): Promise<DocumentData | null> {
+	/** §9b: a document's own seller details (its location, registration and the day it was issued). */
+	private sellerOf(
+		doc: DocumentKind,
+		row: { id: string; locationId?: string | null; gstRegistrationId?: string | null; createdAt?: string },
+	): Promise<Seller> {
+		return this.formats.sellerOf({
+			doc,
+			id: row.id,
+			locationId: row.locationId ?? null,
+			registrationId: row.gstRegistrationId ?? null,
+			issuedAt: row.createdAt ?? null,
+		});
+	}
+
+	private async dataOf(tab: AccountsListTab, id: string): Promise<DocumentData | null> {
 		switch (tab) {
 			case 'receipts': {
 				const payment = await this.payments.findById(id);
 				const order = payment?.receiptNumber ? await this.orders.findById(payment.orderId) : null;
-				return payment && order ? orderReceiptData(order, payment, seller) : null;
+				if (!payment || !order) return null;
+				const seller = await this.formats.sellerOf({
+					doc: 'receipt',
+					id: payment.id,
+					locationId: order.shipsFromLocationId ?? null,
+					issuedAt: payment.recordedAt,
+				});
+				return orderReceiptData(order, payment, seller);
 			}
 			case 'paymentVouchers': {
 				const voucher = await this.paymentVouchers.get(id);
-				return voucher ? paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)) : null;
+				return voucher
+					? paymentVoucherData(
+							voucher,
+							await this.sellerOf('paymentVoucher', voucher),
+							await this.tds.ofVoucher(voucher),
+						)
+					: null;
 			}
 			case 'creditNotes': {
 				const note = await this.creditNotes.get(id);
-				return note?.number ? creditNoteData(note, seller) : null;
+				return note?.number ? creditNoteData(note, await this.sellerOf('creditNote', note)) : null;
 			}
 			case 'debitNotes': {
 				const note = await this.debitNotes.get(id);
-				return note ? debitNoteData(note, seller) : null;
+				return note ? debitNoteData(note, await this.sellerOf('debitNote', note)) : null;
 			}
 			case 'refundVouchers': {
 				const voucher = await this.refunds.get(id);
-				return voucher ? refundVoucherData(voucher, seller) : null;
+				return voucher ? refundVoucherData(voucher, await this.sellerOf('refundVoucher', voucher)) : null;
 			}
 			case 'selfInvoices': {
 				const invoice = await this.selfInvoices.get(id);
-				return invoice?.number ? selfInvoiceData(invoice, seller) : null;
+				return invoice?.number ? selfInvoiceData(invoice, await this.sellerOf('selfInvoice', invoice)) : null;
 			}
 			default: {
 				// Only stock adjustments are left: the tabs without a format were refused above.
 				const adjustment = await this.adjustments.findById(id);
 				return adjustment?.number && adjustment.kind === 'adjustment'
-					? stockAdjustmentData(adjustment, seller)
+					? stockAdjustmentData(adjustment, await this.sellerOf('stockAdjustment', adjustment))
 					: null;
 			}
 		}

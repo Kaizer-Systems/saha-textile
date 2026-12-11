@@ -51,7 +51,6 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollAdvancesService } from './payroll-advances.service';
@@ -106,7 +105,7 @@ export class PayrollReturnsService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(PayrollAdvancesService) private readonly advances: Pick<PayrollAdvancesService, 'schedule'>,
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActiveCopies'>,
+		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
 		// Owner, 2 Dec 2026: a scheme switched off in Settings › Features reads "Switched off" in the schemes table.
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -126,9 +125,14 @@ export class PayrollReturnsService {
 		const fyStart = `${year.slice(0, 4)}-04`;
 		const earlier = (await this.runs.list()).filter((r) => r.month >= fyStart && r.month < month);
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
-		const seller = await this.formats.seller(previewDocument('payslip').seller);
 		const page = async (row: PayrollRow) => {
 			const state = row.stateCode ?? '19';
+			// Locations brief §9b: a payslip prints the person's work location.
+			const seller = await this.formats.sellerOf({
+				doc: 'payslip',
+				id: `${month}:${row.employeeId}`,
+				locationId: people.get(row.employeeId)?.locationId ?? null,
+			});
 			return payslipData({
 				seller,
 				month,

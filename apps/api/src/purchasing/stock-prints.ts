@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { type OpeningStockRepository, type StockReadRepository } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { previewDocument } from '../documents/document-previews';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { openingStockData, stockCountData } from '../documents/record-prints';
 import { OPENING_STOCK_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
@@ -24,7 +23,8 @@ export class StockPrints {
 	/** The count as this person may see it: a counter on a blind count gets no expected figures. */
 	async countSheet(id: string, principal: AuthenticatedPrincipal | undefined) {
 		const count = await this.counts.get(id, principal);
-		const seller = await this.formats.seller(previewDocument('stockCount').seller);
+		// Locations brief §9b: a stock paper prints its own location's details.
+		const seller = await this.formats.sellerOf({ doc: 'stockCount', id: count.id, locationId: count.locationId });
 		return {
 			fileName: fileName('stock-count', count.number),
 			data: await this.formats.renderActive('stockCount', stockCountData(count, seller)),
@@ -47,7 +47,11 @@ export class StockPrints {
 				},
 			]),
 		);
-		const seller = await this.formats.seller(previewDocument('openingStock').seller);
+		const seller = await this.formats.sellerOf({
+			doc: 'openingStock',
+			id: load.id,
+			locationId: (load as { locationId?: string | null }).locationId ?? null,
+		});
 		const data = openingStockData(load, titles, canSeeCost(principal), seller);
 		return {
 			fileName: fileName('opening-stock', load.number),

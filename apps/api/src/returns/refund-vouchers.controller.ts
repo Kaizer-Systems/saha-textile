@@ -7,7 +7,6 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { refundVoucherData } from '../documents/refund-voucher-print';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
@@ -99,7 +98,13 @@ export class RefundVouchersController {
 	@ApiOperation({ operationId: 'refundVoucherPdf', summary: 'A refund voucher as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const voucher = await this.refunds.get(id);
-		const seller = await this.formats.seller(previewDocument('refundVoucher').seller);
+		// Locations brief §9b: the voucher's own location.
+		const seller = await this.formats.sellerOf({
+			doc: 'refundVoucher',
+			id: voucher.id,
+			locationId: voucher.locationId ?? null,
+			issuedAt: voucher.createdAt,
+		});
 		const pdf = await this.formats.renderActive('refundVoucher', refundVoucherData(voucher, seller));
 		await this.refunds.printed(id, principal?.userId ?? null);
 		void reply

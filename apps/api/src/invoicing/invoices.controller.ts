@@ -7,7 +7,6 @@ import { renderSVG } from 'uqr';
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
 import { EDOC_REPOSITORY } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
@@ -66,7 +65,14 @@ export class InvoicesController {
 			this.edocs.findActive('eInvoice', invoice.id).then((d) => d ?? this.edocs.findActive('eInvoice', id)),
 			this.edocs.findActive('eWayBill', invoice.id).then((d) => d ?? this.edocs.findActive('eWayBill', id)),
 		]);
-		const seller = await this.formats.seller(previewDocument('taxInvoice').seller);
+		// Locations brief §9b (audit D-10): the invoice's own location and GST registration, as on the day it was issued.
+		const seller = await this.formats.sellerOf({
+			doc: 'taxInvoice',
+			id: invoice.id,
+			locationId: invoice.locationId,
+			registrationId: invoice.gstRegistrationId,
+			issuedAt: invoice.createdAt,
+		});
 		const band: InvoiceEDocs | null = eInvoice?.irn
 			? {
 					irn: eInvoice.irn,

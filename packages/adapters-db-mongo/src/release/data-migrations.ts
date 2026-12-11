@@ -20,6 +20,7 @@ import {
 } from '../migrations/media-versions';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
+import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
@@ -209,5 +210,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Statements in the Document formats builder (brief "Locations, refunds and money from abroad" §9, 9.1, approved 7 Dec 2026): every saved format makes a PDF, and the profit and loss account, the balance sheet and P&L by location get our starter formats, one PDF and one Excel each, switched on',
 		half: 'expand',
 		up: () => moveStatementsIntoFormats(),
+	},
+	{
+		id: '0025-documents-at-their-own-location',
+		description:
+			'Every document prints its own location (brief "Locations, refunds and money from abroad" §9b, 9.2, approved 7 Dec 2026): saved formats get the seller lines (location, GST registration, company) in place of their one seller tick and a jurisdiction tick in the footer; each location keeps its details as they are now as its first version, so documents issued before print as they did',
+		half: 'expand',
+		up: () => printDocumentsAtTheirLocation(),
 	},
 ];

@@ -65,7 +65,6 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
-import { previewDocument } from '../documents/document-previews';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -984,7 +983,13 @@ export class TransfersService implements OnModuleInit {
 		const all = await this.locations.list();
 		const from = all.find((l) => l.id === transfer.fromLocationId) as Location;
 		const to = all.find((l) => l.id === transfer.toLocationId) as Location;
-		const seller = await this.formats.seller(previewDocument('taxInvoice').seller);
+		// Locations brief §9b: the sender is the supplier (its own details and GST registration).
+		const seller = await this.formats.sellerOf({
+			doc: transfer.branchInvoice ? 'taxInvoice' : 'deliveryChallan',
+			id: transfer.id,
+			locationId: transfer.fromLocationId,
+			issuedAt: transfer.createdAt,
+		});
 		const data = transferDocument(transfer, seller, from, to);
 		const bytes = await this.formats.renderActive(data.doc, data);
 		return { bytes, fileName: `${data.number.replace(/\//g, '-')}.pdf` };

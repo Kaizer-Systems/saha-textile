@@ -18,10 +18,17 @@ import {
 	type DocumentFormatsView,
 	type DocumentFormatSwitchResult,
 	type DocumentFormatWrite,
+	type DocumentIssuer,
 	type DocumentOutput,
 	type DocumentPaper,
 } from '@saha-textile/contracts';
 import {
+	type CompanyRepository,
+	type DocumentIssuerRepository,
+	type DocumentSignatureRepository,
+	type LocationRepository,
+	defaultStockLocation,
+	upgradeSellerLines,
 	type DocumentFormatRepository,
 	type DocumentNumberingRepository,
 	type DocumentRenderRequest,
@@ -44,14 +51,19 @@ import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 
 import {
+	COMPANY_REPOSITORY,
 	DOCUMENT_FORMAT_REPOSITORY,
+	DOCUMENT_ISSUER_REPOSITORY,
 	DOCUMENT_NUMBERING_REPOSITORY,
 	DOCUMENT_RENDERER,
+	DOCUMENT_SIGNATURE_REPOSITORY,
+	LOCATION_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
+import { buildIssuer, issuerSeller } from './document-issuers';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
 import { STATEMENT_PRINTER, type StatementPrinter } from './statement-printer';
@@ -68,6 +80,21 @@ export function keepSignatures(stored: readonly DocumentBlock[], sent: readonly 
 			? { ...rest, signatureId: before.signatureId ?? null, signatureHistory: before.signatureHistory ?? [] }
 			: rest;
 	});
+}
+
+/**
+ * Locations brief §9b (9.2, approved 7 Dec 2026): which document is printing and where it belongs: its own location
+ * (and GST registration), never the location of the person printing it. `id` keys the copy of its details kept from
+ * its first print on; `issuedAt` picks the location's details as they were that day. `companyWide` (Form 16, under the
+ * TAN) prints the company's own details.
+ */
+export interface DocumentRef {
+	doc: DocumentKind;
+	id: string | null;
+	locationId: string | null;
+	registrationId?: string | null;
+	issuedAt?: string | null;
+	companyWide?: boolean;
 }
 
 /** Fonts the PDF embeds (the preview uses the system's sans). */
@@ -95,7 +122,77 @@ export class DocumentFormatsService {
 		@Inject(DocumentSignaturesService)
 		private readonly signatureFiles: Pick<DocumentSignaturesService, 'imageFor'> | null = null,
 		@Optional() @Inject(ModuleRef) private readonly modules: Pick<ModuleRef, 'get'> | null = null,
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly places: Pick<LocationRepository, 'list' | 'versionAt'> | null = null,
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<
+			CompanyRepository,
+			'getProfile' | 'getRegistration' | 'findRegistrationByGstin'
+		> | null = null,
+		@Optional()
+		@Inject(DOCUMENT_ISSUER_REPOSITORY)
+		private readonly kept: DocumentIssuerRepository | null = null,
+		@Optional()
+		@Inject(DOCUMENT_SIGNATURE_REPOSITORY)
+		private readonly signatures: Pick<DocumentSignatureRepository, 'findById'> | null = null,
 	) {}
+
+	/**
+	 * §9b: a document's seller details: the copy kept for it (from its first print on), or its location's (as they were
+	 * when it was issued), that location's GST registration and the company's, kept now when the document has an id.
+	 */
+	async sellerOf(ref: DocumentRef): Promise<DocumentData['seller']> {
+		const key = ref.id ? `${ref.doc}:${ref.id}` : null;
+		const kept = key && this.kept ? await this.kept.find(key).catch(() => null) : null;
+		if (kept) return issuerSeller(kept.issuer);
+		const issuer = await this.issuerOf(ref);
+		if (!key || !this.kept) return issuerSeller(issuer);
+		const saved = await this.kept.keep(key, issuer, new Date().toISOString()).catch(() => null);
+		return issuerSeller(saved?.issuer ?? issuer);
+	}
+
+	private async issuerOf(ref: DocumentRef): Promise<DocumentIssuer> {
+		const at = ref.issuedAt ?? new Date().toISOString();
+		const [all, shop, profile, brand] = await Promise.all([
+			this.places?.list().catch(() => []) ?? Promise.resolve([]),
+			this.shop?.get().catch(() => null) ?? Promise.resolve(null),
+			this.company?.getProfile().catch(() => null) ?? Promise.resolve(null),
+			this.paperwork.brandFacts().catch(() => ({ shopName: 'Saha Textile', logoUrl: null })),
+		]);
+		// A document that records no location prints the default stock location's, as before §9b.
+		const id = ref.companyWide ? null : (ref.locationId ?? defaultStockLocation(all));
+		const live = all.find((row) => row.id === id) ?? null;
+		const location =
+			live && this.places ? ((await this.places.versionAt?.(live.id, at).catch(() => null)) ?? live) : live;
+		const registrationId = ref.registrationId ?? location?.gstRegistrationId ?? null;
+		let registration =
+			registrationId && this.company
+				? await this.company.getRegistration(registrationId).catch(() => null)
+				: null;
+		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin && this.company)
+			registration = await this.company.findRegistrationByGstin(shop.gstin).catch(() => null);
+		const signed =
+			location?.signatureId && this.signatures
+				? await this.signatures.findById(location.signatureId).catch(() => null)
+				: null;
+		return buildIssuer({
+			location,
+			registration,
+			shop,
+			profile,
+			brandName: brand.shopName,
+			signature: signed ? { id: signed.id, name: signed.name, title: signed.title } : null,
+			asOf: at,
+		});
+	}
+
+	/** §9b: a format saved before the seller lines reads with them (the release step saves them too). */
+	private fresh(format: DocumentFormat): DocumentFormat {
+		const blocks = upgradeSellerLines(format.doc, format.blocks);
+		return blocks ? { ...format, blocks } : format;
+	}
 
 	/** §9: the statements' printer (reports module), for a statement format's preview. */
 	private statementPrinter(): StatementPrinter {
@@ -114,6 +211,8 @@ export class DocumentFormatsService {
 			this.paperwork.brandFacts().catch(() => ({ shopName: 'Saha Textile', logoUrl: null })),
 		]);
 		if (!details || (!details.legalName && !details.address)) return fallback;
+		// §9b: with the locations known, the company's details are the default stock location's, as documents print.
+		if (this.places) return this.sellerOf({ doc: 'taxInvoice', id: null, locationId: null });
 		const shop = shopOnDocument(details, brand.shopName);
 		return {
 			name: shop.legalName,
@@ -157,11 +256,11 @@ export class DocumentFormatsService {
 	/** The format a document prints with now (§9: of this output), always one saved in the books. */
 	private async activeOf(doc: DocumentKind, output: DocumentOutput = 'pdf'): Promise<DocumentFormat> {
 		const found = await this.formats.findActive(doc, output);
-		if (found) return found;
+		if (found) return this.fresh(found);
 		await this.ensureFormats(doc);
 		const made = await this.formats.findActive(doc, output);
 		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
-		return made;
+		return this.fresh(made);
 	}
 
 	/** §9: a statement's active PDF or Excel format, for its PDF and Excel buttons. */
@@ -181,7 +280,7 @@ export class DocumentFormatsService {
 						doc,
 						numberExample: examples[NUMBER_KEY[doc] ?? doc] ?? null,
 						spec: documentSpec(doc),
-						formats: all.filter((format) => format.doc === doc),
+						formats: all.filter((format) => format.doc === doc).map((format) => this.fresh(format)),
 					})),
 			})),
 		};
@@ -190,7 +289,7 @@ export class DocumentFormatsService {
 	async one(id: string): Promise<DocumentFormat> {
 		const format = await this.formats.findById(id);
 		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
-		return format;
+		return this.fresh(format);
 	}
 
 	/**
@@ -303,9 +402,10 @@ export class DocumentFormatsService {
 			signatureSrc: await this.signatureOf(format.blocks),
 		};
 		const example = previewDocument(format.doc);
-		return documentHtml(format, { ...example, seller: await this.seller(example.seller) }, brand, {
-			outline: draft?.selected,
-		});
+		// §9b: "Preview as" a location: its details fill the seller lines (none chosen: the default stock location).
+		const seller = await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null });
+		brand.signatureSrc = await this.signatureOf(format.blocks, undefined, seller.issuer?.signature?.id ?? null);
+		return documentHtml(format, { ...example, seller }, brand, { outline: draft?.selected });
 	}
 
 	async previewPdf(
@@ -320,7 +420,10 @@ export class DocumentFormatsService {
 			return { ...file, fileName: `${format.name} - ${file.fileName}` };
 		}
 		const example = previewDocument(format.doc);
-		const data = { ...example, seller: await this.seller(example.seller) };
+		const data = {
+			...example,
+			seller: await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null }),
+		};
 		return {
 			fileName: `${format.name} - example.pdf`,
 			data: await this.pdf(format, [data]),
@@ -369,7 +472,11 @@ export class DocumentFormatsService {
 			logoSrc: logo.asset ? 'logo' : null,
 			themeColor: logo.themeColor,
 			fontFaces: FONT_FACES,
-			signatureSrc: await this.signatureOf(format.blocks, data.issuedAt),
+			signatureSrc: await this.signatureOf(
+				format.blocks,
+				data.issuedAt,
+				data.seller.issuer?.signature?.id ?? null,
+			),
 		};
 		const request: DocumentRenderRequest = {
 			html:
@@ -432,8 +539,12 @@ export class DocumentFormatsService {
 	}
 
 	/** PD6: the signature this document prints with, when its format is signed and has one. */
-	private signatureOf(blocks: readonly DocumentBlock[], issuedAt?: string): Promise<string | null> {
-		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt) : Promise.resolve(null);
+	private signatureOf(
+		blocks: readonly DocumentBlock[],
+		issuedAt?: string,
+		own: string | null = null,
+	): Promise<string | null> {
+		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt, own) : Promise.resolve(null);
 	}
 
 	private check(doc: DocumentKind, blocks: readonly DocumentBlock[], output: DocumentOutput = 'pdf'): void {

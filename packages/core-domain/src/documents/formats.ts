@@ -9,7 +9,7 @@ import type {
 	SheetColumnShows,
 } from '@saha-textile/contracts';
 
-import { DOCUMENT_SPECS, PAYSLIP_TAX_ROWS, type CoreBlockSpec } from './specs';
+import { DOCUMENT_SPECS, OLD_PARTY_FIELDS, PAYSLIP_TAX_ROWS, type CoreBlockSpec } from './specs';
 
 /**
  * Document formats' rules (bundle builder brief F01–F05, approved 2026-11-22): our own format for every document,
@@ -162,6 +162,28 @@ export function upgradeFormatBlocks(doc: DocumentKind, blocks: readonly Document
 		out.splice(footer < 0 ? out.length : footer, 0, blockOf('signature', ['computerMade']));
 		changed = true;
 	}
+	return changed ? out : null;
+}
+
+/**
+ * Locations brief §9b (9.2, approved 7 Dec 2026): a format saved before has one party tick on its seller block
+ * ("seller", "buying shop", "payer" or "shop"), which printed the company's name, address and GSTIN. It becomes the
+ * seller lines ours ticks (the logo, phone and email stay as they were chosen). Null when the block has no old tick.
+ */
+export function upgradeSellerLines(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentBlock[] | null {
+	const spec = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'brand');
+	if (!spec) return null;
+	let changed = false;
+	const out = blocks.map((item) => {
+		if (item.type !== 'brand' || !item.fields.some((field) => OLD_PARTY_FIELDS.includes(field))) return item;
+		changed = true;
+		const kept = new Set(item.fields.filter((field) => field === 'logo' || field === 'phone' || field === 'email'));
+		const ours = (spec.ours ?? spec.fields).filter(
+			(field) => field !== 'logo' && field !== 'phone' && field !== 'email',
+		);
+		const chosen = new Set([...kept, ...ours, ...spec.lockedFields]);
+		return { ...item, fields: spec.fields.filter((field) => chosen.has(field)) };
+	});
 	return changed ? out : null;
 }
 

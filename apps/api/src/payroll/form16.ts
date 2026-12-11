@@ -11,7 +11,6 @@ import type { FastifyReply } from 'fastify';
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { form16Data } from '../documents/form16-print';
 import { COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -37,7 +36,7 @@ export class Form16Service {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActive'>,
+		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActive'>,
 	) {}
 
 	private async employee(id: string): Promise<Employee> {
@@ -108,7 +107,13 @@ export class Form16Service {
 		const declared = e.taxDeclarations.find((d) => d.year === year);
 		const profile = await this.company.getProfile();
 		const data = form16Data({
-			seller: await this.formats.seller(previewDocument('form16').seller),
+			// Locations brief §9b: Form 16 stays company-wide, under the TAN.
+			seller: await this.formats.sellerOf({
+				doc: 'form16',
+				id: `${year}:${e.id}`,
+				locationId: null,
+				companyWide: true,
+			}),
 			employee: e,
 			employer: { pan: profile?.pan ?? null, tan: profile?.tan ?? null },
 			year,

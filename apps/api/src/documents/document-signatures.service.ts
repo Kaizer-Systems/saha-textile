@@ -164,9 +164,14 @@ export class DocumentSignaturesService {
 	 * The signature a document prints with, as a data: address: the one its format had when it was issued, else the
 	 * format's now. None (or a file that can't be read) prints a blank line to sign by hand.
 	 */
-	async imageFor(blocks: readonly DocumentBlock[], issuedAt?: string): Promise<string | null> {
+	async imageFor(
+		blocks: readonly DocumentBlock[],
+		issuedAt?: string,
+		own: string | null = null,
+	): Promise<string | null> {
 		const block = blocks.find((item) => item.type === 'signature' && !item.hidden);
-		const id = block && signed(block) ? signatureAt(block, issuedAt) : null;
+		// Locations brief §9b: a location that signs its own documents stamps its saved signature on a signed format.
+		const id = block && signed(block) ? (own ?? signatureAt(block, issuedAt)) : null;
 		if (!id) return null;
 		const known = this.images.get(id);
 		if (known) return known;

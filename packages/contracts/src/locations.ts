@@ -90,6 +90,14 @@ export const Location = z.object({
 		.refine((list) => new Set(list.map((x) => x.key)).size === list.length, { message: 'shift_key_twice' })
 		.optional(),
 	shopsEstablishmentNo: z.string().trim().max(60).default(''),
+	/**
+	 * Locations brief §9b (9.2, approved 7 Dec 2026): the email its documents print (blank: the company's), its
+	 * jurisdiction (printed "Subject to Kolkata jurisdiction") and the saved signature its documents stamp (null: the
+	 * company's, as each format has it).
+	 */
+	email: z.union([z.literal(''), z.string().trim().toLowerCase().email().max(120)]).optional(),
+	jurisdiction: z.string().trim().max(60).optional(),
+	signatureId: z.string().max(60).nullable().optional(),
 	/** The GST registration it bills under; must be in its State (J2). */
 	gstRegistrationId: Id.nullable().default(null),
 	/** Name and address on its invoices: the company's as registered, or this location's under the company name. */

@@ -30,7 +30,7 @@ export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree' |
  * email (PD5), and every signature block has the computer-made line, printed when the format isn't signed (PD6).
  */
 function withNewFields(type: DocumentBlockType, fields: string[]): string[] {
-	if (type === 'brand') return [...fields, 'phone', 'email'];
+	if (type === 'brand' && !fields.includes('phone')) return [...fields, 'phone', 'email'];
 	if (type === 'signature' && !fields.includes('computerMade')) return [...fields, 'computerMade'];
 	return fields;
 }
@@ -60,6 +60,46 @@ const block = (
 	...(extra.ours ? { ours: extra.ours } : {}),
 	...(extra.hiddenInOurs ? { hiddenInOurs: true } : {}),
 });
+
+/**
+ * Locations brief §9b (9.2, approved 7 Dec 2026): the seller block's lines, each filled when the document prints from
+ * its own location (address, State, phone, email, Shops & Establishment number, the name it goes by), its GST
+ * registration (GSTIN and the name registered on it) or the company (legal name, PAN). They replace the one "seller"
+ * (or "buying shop", "payer", "shop") tick formats had.
+ */
+export const SELLER_LINES = [
+	'legalName',
+	'name',
+	'address',
+	'state',
+	'gstin',
+	'phone',
+	'email',
+	'shopsEstablishment',
+	'pan',
+] as const;
+
+/** The party ticks formats had before §9b, each now the seller lines. */
+export const OLD_PARTY_FIELDS: readonly string[] = ['seller', 'buyerShop', 'payer', 'shop'];
+
+/**
+ * §9b: a document's seller block. A GST document's (Rule 46: the supplier's name, address, State and GSTIN) keeps
+ * those lines always on, as its one seller tick was; ours ticks every line but the Shops & Establishment number, and
+ * the PAN only on a GST document.
+ */
+function sellerBlock(kind: 'gst' | 'party' | 'payer' | 'shop' | 'payroll'): CoreBlockSpec {
+	const logo = kind === 'shop' ? [] : ['logo'];
+	const lines = [...SELLER_LINES];
+	const ours = [
+		...logo,
+		...lines.filter((line) => line !== 'shopsEstablishment' && (kind === 'gst' || line !== 'pan')),
+	];
+	return block('brand', [...logo, ...lines], {
+		locked: kind === 'gst' ? ['legalName', 'address', 'state', 'gstin'] : kind === 'payer' ? ['legalName'] : [],
+		required: kind === 'gst' || kind === 'payer' || kind === 'payroll',
+		ours,
+	});
+}
 
 /**
  * Locations brief §9 (9.1, approved 7 Dec 2026): a statement's PDF blocks. The company header's lines are ticks (the
@@ -134,7 +174,8 @@ export const PAYSLIP_TAX_ROWS = [
 
 /** Text blocks the shop types itself; any document may have several. */
 const text = block('text', []);
-const footer = block('footer', ['pageNumber', 'formatName']);
+/** §9b: the footer can print the document's location's jurisdiction ("Subject to Kolkata jurisdiction"). */
+const footer = block('footer', ['jurisdiction', 'pageNumber', 'formatName']);
 
 /** The lines of a GST sale (F05's columns): the tax split is one column, CGST + SGST or IGST by place of supply. */
 const SALE_COLUMNS = ['index', 'item', 'hsn', 'qty', 'rate', 'discount', 'taxable', 'gstRate', 'tax', 'amount'];
@@ -147,7 +188,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		gst: true,
 		tree: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', ['copyLabel']),
 			block('facts', ['invoiceNo', 'invoiceDate', 'orderNo', 'orderDate', 'placeOfSupply', 'reverseCharge'], {
 				locked: ['invoiceNo', 'invoiceDate', 'placeOfSupply', 'reverseCharge'],
@@ -176,7 +217,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		gst: true,
 		tree: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['noteNo', 'noteDate', 'originalInvoiceNo', 'originalInvoiceDate', 'placeOfSupply'], {
 				locked: ['noteNo', 'noteDate', 'originalInvoiceNo', 'placeOfSupply'],
@@ -203,7 +244,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'sales',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['noteNo', 'noteDate', 'originalInvoiceNo'], {
 				locked: ['noteNo', 'noteDate'],
@@ -226,7 +267,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'sales',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['receiptNo', 'date', 'orderNo', 'placeOfSupply'], {
 				locked: ['receiptNo', 'date', 'placeOfSupply'],
@@ -248,7 +289,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'sales',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['voucherNo', 'date', 'receiptNo'], {
 				locked: ['voucherNo', 'date', 'receiptNo'],
@@ -270,7 +311,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'sales',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['challanNo', 'date', 'purpose', 'transport'], {
 				locked: ['challanNo', 'date', 'purpose'],
@@ -292,7 +333,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'parcels',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'seller']),
+			sellerBlock('party'),
 			block('title', []),
 			block('facts', ['parcelNo', 'orderNo', 'date', 'courier', 'awb'], { required: true }),
 			block('parties', ['shipTo']),
@@ -307,7 +348,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'parcels',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'seller']),
+			sellerBlock('party'),
 			block('title', []),
 			block('facts', ['returnNo', 'orderNo', 'date'], { required: true }),
 			block('parties', ['customer']),
@@ -325,7 +366,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'purchases',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'buyerShop']),
+			sellerBlock('party'),
 			block('title', []),
 			block('facts', ['poNo', 'date', 'expectedBy'], { required: true }),
 			block('parties', ['supplier', 'deliverTo']),
@@ -345,7 +386,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'purchases',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'buyerShop']),
+			sellerBlock('party'),
 			block('title', []),
 			block('facts', ['entryNo', 'billNo', 'billDate', 'receivedOn', 'poNo'], { required: true }),
 			block('parties', ['supplier']),
@@ -364,7 +405,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'purchases',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'buyerShop']),
+			sellerBlock('party'),
 			block('title', []),
 			block('facts', ['returnNo', 'date', 'entryNo'], { required: true }),
 			block('parties', ['supplier']),
@@ -381,7 +422,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'purchases',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'seller'], { locked: ['seller'], required: true }),
+			sellerBlock('gst'),
 			block('title', []),
 			block('facts', ['selfInvoiceNo', 'date', 'placeOfSupply'], {
 				locked: ['selfInvoiceNo', 'date', 'placeOfSupply'],
@@ -404,7 +445,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'purchases',
 		gst: true,
 		blocks: [
-			block('brand', ['logo', 'payer'], { locked: ['payer'], required: true }),
+			sellerBlock('payer'),
 			block('title', []),
 			block('facts', ['voucherNo', 'date', 'against'], { locked: ['voucherNo', 'date'], required: true }),
 			block('parties', ['payee'], { locked: ['payee'], required: true }),
@@ -423,7 +464,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'stock',
 		gst: false,
 		blocks: [
-			block('brand', ['shop']),
+			sellerBlock('shop'),
 			block('title', []),
 			block('facts', ['adjustmentNo', 'date'], { required: true }),
 			block('table', ['index', 'item', 'before', 'change', 'after', 'reason'], {
@@ -440,7 +481,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'stock',
 		gst: false,
 		blocks: [
-			block('brand', ['shop']),
+			sellerBlock('shop'),
 			block('title', []),
 			block('facts', ['countNo', 'date', 'area'], { required: true }),
 			block('table', ['index', 'item', 'expected', 'counted', 'difference'], {
@@ -457,7 +498,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'stock',
 		gst: false,
 		blocks: [
-			block('brand', ['shop']),
+			sellerBlock('shop'),
 			block('title', []),
 			block('facts', ['openingNo', 'date'], { required: true }),
 			block('table', ['index', 'item', 'qty', 'cost', 'value'], { locked: ['item', 'qty'], required: true }),
@@ -472,7 +513,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'stock',
 		gst: false,
 		blocks: [
-			block('brand', ['shop']),
+			sellerBlock('shop'),
 			block('title', []),
 			block('facts', ['voucherNo', 'date'], { required: true }),
 			block('table', ['account', 'debit', 'credit'], { locked: ['account', 'debit', 'credit'], required: true }),
@@ -488,7 +529,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'payroll',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'shop'], { required: true }),
+			sellerBlock('payroll'),
 			block('title', ['effectiveFrom', 'letterDate'], { locked: ['effectiveFrom'], required: true }),
 			block('facts', ['employeeName', 'employeeCode', 'designation', 'department', 'location'], {
 				locked: ['employeeName'],
@@ -515,7 +556,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'payroll',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'shop'], { required: true }),
+			sellerBlock('payroll'),
 			block('title', ['financialYear', 'taxRegime'], { locked: ['financialYear'], required: true }),
 			block(
 				'facts',
@@ -537,7 +578,7 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 		group: 'payroll',
 		gst: false,
 		blocks: [
-			block('brand', ['logo', 'shop'], { required: true }),
+			sellerBlock('payroll'),
 			block('title', ['month', 'payslipNo', 'paidOn'], { locked: ['month'], required: true }),
 			block(
 				'facts',

@@ -15,7 +15,6 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { orderReceiptData } from '../documents/record-prints';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
@@ -134,7 +133,12 @@ export class PaymentDisputesController {
 		const at = Number(index);
 		if (!Number.isInteger(at) || at < 0) throw new NotFoundException({ code: 'receipt_not_issued' });
 		const { order, payment } = await this.disputes.recoveryReceipt(id, at);
-		const seller = await this.formats.seller(previewDocument('receipt').seller);
+		// Locations brief §9b: the order's ship-from location.
+		const seller = await this.formats.sellerOf({
+			doc: 'receipt',
+			id: `${id}:${at}`,
+			locationId: order.shipsFromLocationId ?? null,
+		});
 		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller));
 		void reply
 			.header('Content-Type', 'application/pdf')

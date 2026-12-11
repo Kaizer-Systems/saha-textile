@@ -18,7 +18,6 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
 import { EditLogService } from '../ledger/edit-log';
 import { TdsService } from '../ledger/tds.service';
@@ -176,7 +175,14 @@ export class SelfInvoicesController {
 	@ApiOperation({ operationId: 'selfInvoicePdf', summary: 'A self-invoice as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const invoice = await this.selfInvoices.get(id);
-		const seller = await this.formats.seller(previewDocument('selfInvoice').seller);
+		// Locations brief §9b: the location the bill is booked at, and its GST registration.
+		const seller = await this.formats.sellerOf({
+			doc: 'selfInvoice',
+			id: invoice.id,
+			locationId: invoice.locationId ?? null,
+			registrationId: invoice.gstRegistrationId ?? null,
+			issuedAt: invoice.createdAt,
+		});
 		const pdf = await this.formats.renderActive('selfInvoice', selfInvoiceData(invoice, seller));
 		await this.selfInvoices.printed('selfInvoice', id, principal?.userId ?? null);
 		void reply
@@ -244,7 +250,12 @@ export class PaymentVouchersController {
 	@ApiOperation({ operationId: 'paymentVoucherPdf', summary: 'A payment voucher as a PDF' })
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const voucher = await this.selfInvoices.paymentVoucher(id);
-		const seller = await this.formats.seller(previewDocument('paymentVoucher').seller);
+		const seller = await this.formats.sellerOf({
+			doc: 'paymentVoucher',
+			id: voucher.id,
+			locationId: voucher.locationId ?? null,
+			issuedAt: voucher.createdAt,
+		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',
 			paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)),

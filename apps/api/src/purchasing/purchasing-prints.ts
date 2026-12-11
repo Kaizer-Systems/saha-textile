@@ -98,8 +98,16 @@ export class PurchasingPrints {
 		@Optional() @Inject(DocumentFormatsService) private readonly formats: DocumentFormatsService | null = null,
 	) {}
 
-	/** Our own name, address and GSTIN for a document printed on its format. */
-	private async seller() {
+	/**
+	 * Our own name, address and GSTIN for a document printed on its format: locations brief §9b, the document's own
+	 * location (received at; sent from), kept from its first print.
+	 */
+	private async seller(ref?: {
+		doc: 'purchaseEntry' | 'debitNote' | 'deliveryChallan';
+		id: string;
+		locationId: string | null;
+	}) {
+		if (this.formats && ref) return this.formats.sellerOf({ ...ref });
 		const shop = shopOnDocument(await this.support.shopDetails(), (await this.orderDocument.brandFacts()).shopName);
 		return {
 			name: shop.legalName,
@@ -166,7 +174,14 @@ export class PurchasingPrints {
 		const supplier = await this.suppliers.findById(entry.supplierId);
 		// On the goods receipt's document format (bundle builder brief F-BUY); the theme template without formats.
 		const data = this.formats
-			? await this.formats.renderActive('purchaseEntry', goodsReceiptData(entry, supplier, await this.seller()))
+			? await this.formats.renderActive(
+					'purchaseEntry',
+					goodsReceiptData(
+						entry,
+						supplier,
+						await this.seller({ doc: 'purchaseEntry', id: entry.id, locationId: entry.locationId ?? null }),
+					),
+				)
 			: await this.print((brand, shop) => ({
 					html: this.receiptHtml(entry, supplier, shop, brand),
 					title: `Goods receipt ${entry.number ?? entry.billNumber}`,
@@ -248,7 +263,17 @@ export class PurchasingPrints {
 		const data = this.formats
 			? await this.formats.renderActive(
 					kind === 'challan' ? 'deliveryChallan' : 'debitNote',
-					purchaseReturnData(kind, doc, entry, supplier, await this.seller()),
+					purchaseReturnData(
+						kind,
+						doc,
+						entry,
+						supplier,
+						await this.seller({
+							doc: kind === 'challan' ? 'deliveryChallan' : 'debitNote',
+							id: doc.id,
+							locationId: doc.locationId ?? null,
+						}),
+					),
 				)
 			: await this.print((brand, shop) => ({
 					html: this.returnHtml(kind, doc, entry, supplier, shop, brand),

@@ -415,19 +415,27 @@ export class PurchaseOrdersService {
 		const supplier = await this.suppliers.findById(order.supplierId);
 		const fileName = `${order.number.replace(/\//g, '-')}.pdf`;
 		if (this.formats) {
-			// A sent order prints the shop details it was sent with (R3-1); a draft prints today's.
-			const shop = order.shopSnapshot;
-			const seller = shop
-				? {
-						name: shop.legalName,
-						lines: [
-							...(shop.tradeName ? [shop.tradeName] : []),
-							...shop.addressLines,
-							...(shop.gstin ? [`GSTIN ${shop.gstin}`] : []),
-							[shop.phone, shop.email].filter(Boolean).join(' · '),
-						].filter(Boolean),
-					}
-				: await this.formats.seller({ name: (await this.document.brandFacts()).shopName, lines: [] });
+			// Locations brief §9b: our side is the Deliver-to location; a sent order keeps the details it was first printed
+			// with, a draft prints today's. A sent order from before §9b without a location keeps its shop details (R3-1).
+			const shop = order.deliverToLocationId ? null : order.shopSnapshot;
+			const seller = order.deliverToLocationId
+				? await this.formats.sellerOf({
+						doc: 'purchaseOrder',
+						id: order.sentAt ? order.id : null,
+						locationId: order.deliverToLocationId,
+						issuedAt: order.sentAt,
+					})
+				: shop
+					? {
+							name: shop.legalName,
+							lines: [
+								...(shop.tradeName ? [shop.tradeName] : []),
+								...shop.addressLines,
+								...(shop.gstin ? [`GSTIN ${shop.gstin}`] : []),
+								[shop.phone, shop.email].filter(Boolean).join(' · '),
+							].filter(Boolean),
+						}
+					: await this.formats.seller({ name: (await this.document.brandFacts()).shopName, lines: [] });
 			const data = await this.formats.renderActive('purchaseOrder', purchaseOrderData(order, supplier, seller));
 			return { fileName, data };
 		}

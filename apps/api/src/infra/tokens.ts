@@ -206,6 +206,8 @@ export const DOCUMENT_RENDERER = Symbol('DocumentRendererPort');
 export const DOCUMENT_FORMAT_REPOSITORY = Symbol('DocumentFormatRepository');
 /** Payroll documents brief PD6 (2 Dec 2026): signatures saved for document formats. */
 export const DOCUMENT_SIGNATURE_REPOSITORY = Symbol('DocumentSignatureRepository');
+/** Locations brief §9b: each issued document's seller details as kept. */
+export const DOCUMENT_ISSUER_REPOSITORY = Symbol('DocumentIssuerRepository');
 /** Read-only counts of the background queues, for the operations address (`/ops`). */
 export const QUEUE_STATS = Symbol('QueueStatsPort');
 /** Orders and checkout (brief approved 2026-11-20). */

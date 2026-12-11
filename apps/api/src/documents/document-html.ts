@@ -9,6 +9,7 @@ import {
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow, PayTableBlock } from './document-data';
+import { issuerLines, SELLER_LINES } from './document-issuers';
 
 /**
  * A format + a document's data → one HTML page (bundle builder brief F, approved 2026-11-22). Blocks print in the
@@ -240,10 +241,14 @@ const fieldLabel = (field: string): string => FIELD_LABELS[field] ?? field;
  */
 function contactLine(block: DocumentBlock, data: DocumentData): string {
 	const shopEmail = data.seller.email ?? '';
-	const staff = DOCUMENT_SPECS[data.doc].group === 'payroll' && shopEmail.includes('@');
-	const phone = has(block, 'phone') ? block.contactPhone || data.seller.phone || '' : '';
+	const payroll = DOCUMENT_SPECS[data.doc].group === 'payroll';
+	const staff = payroll && shopEmail.includes('@');
+	// §9b: a document's phone and email are its location's (else the company's), never a fixed text in the format;
+	// only a payroll document keeps the format's own (PD5: accounts@ for staff).
+	const own = payroll || !data.seller.issuer;
+	const phone = has(block, 'phone') ? (own && block.contactPhone) || data.seller.phone || '' : '';
 	const email = has(block, 'email')
-		? block.contactEmail || (staff ? `accounts@${shopEmail.split('@')[1]}` : shopEmail)
+		? (own && block.contactEmail) || (staff ? `accounts@${shopEmail.split('@')[1]}` : shopEmail)
 		: '';
 	const line = [phone, email].filter(Boolean).join(' · ');
 	return line ? `<div>${e(line)}</div>` : '';
@@ -255,11 +260,20 @@ function brandBlock(block: DocumentBlock, data: DocumentData, brand: RenderBrand
 			? `<img class="dz-logo" src="${e(brand.logoSrc)}" alt="${e(data.seller.name)}">`
 			: '';
 	const contact = contactLine(block, data);
-	const party = block.fields.some((f) => f !== 'logo' && f !== 'phone' && f !== 'email')
-		? `<div class="dz-seller"><b>${e(data.seller.name)}</b>${data.seller.lines.map((line) => `<div>${e(line)}</div>`).join('')}${contact}</div>`
-		: contact
-			? `<div class="dz-seller">${contact}</div>`
-			: '';
+	// §9b: the seller lines, each from the document's own location, its GST registration or the company.
+	const issuer = data.seller.issuer;
+	const own =
+		issuer &&
+		block.fields.some((f) => (SELLER_LINES as readonly string[]).includes(f) && f !== 'phone' && f !== 'email')
+			? issuerLines(block, issuer)
+			: null;
+	const party = own
+		? `<div class="dz-seller">${own.bold ? `<b>${e(own.bold)}</b>` : ''}${own.lines.map((line) => `<div>${e(line)}</div>`).join('')}${contact}</div>`
+		: block.fields.some((f) => f !== 'logo' && f !== 'phone' && f !== 'email')
+			? `<div class="dz-seller"><b>${e(data.seller.name)}</b>${data.seller.lines.map((line) => `<div>${e(line)}</div>`).join('')}${contact}</div>`
+			: contact
+				? `<div class="dz-seller">${contact}</div>`
+				: '';
 	const right = title ? titleBlock(title, data) : '';
 	return `<header class="dz-head"><div class="dz-head-left">${logo}${party}</div>${right}</header>`;
 }
@@ -413,7 +427,11 @@ function signatureBlock(
 			const image = outlined
 				? `<div class="dz-sig-outline" data-size="${width * scale} × ${height * scale} mm">${stamp}</div>`
 				: stamp;
-			const who = [block.signatoryName ?? '', block.signatoryTitle ?? ''].filter(Boolean).join(' · ');
+			// §9b: a location that signs its own documents names its signatory.
+			const own = data.seller.issuer?.signature;
+			const who = (own ? [own.name, own.title] : [block.signatoryName ?? '', block.signatoryTitle ?? ''])
+				.filter(Boolean)
+				.join(' · ');
 			return `<div class="dz-sign">${top}${image}<div class="dz-sign-line dz-sign-line-on"></div><span>Authorised signatory</span>${who ? `<span class="dz-sign-who">${e(who)}</span>` : ''}</div>`;
 		})
 		.join('');
@@ -544,8 +562,12 @@ function blockHtml(
 					: '';
 			// A document with no number of its own (a revision letter) names only its format.
 			const named = data.number ? `${e(data.number)} · ${e(formatName)}` : e(formatName);
+			// §9b: the document's location's jurisdiction, when it has one.
+			const court = data.seller.issuer?.jurisdiction;
+			const jurisdiction =
+				has(block, 'jurisdiction') && court ? `<span>Subject to ${e(court)} jurisdiction</span>` : '';
 			// PD-D10: the computer-made line is the signature block's own, in the format's words; the footer has none.
-			return `<footer class="dz-foot">${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
+			return `<footer class="dz-foot">${jurisdiction}${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
 		}
 		// §9: a statement's blocks are drawn by the statement printer (reports), never on a document's page.
 		default:

@@ -210,6 +210,11 @@ export const DocumentBlock = z.object({
 	gstinsOf: z.enum(['all', 'chosen']).optional(),
 	/** §9: an Excel block's own settings. */
 	sheet: DocumentSheet.optional(),
+	/**
+	 * §9b (9.2): the seller block's name line: as the document's location says (the company's name, or its own under
+	 * the company's), or always the company's.
+	 */
+	nameFrom: z.enum(['location', 'company']).optional(),
 });
 export type DocumentBlock = z.infer<typeof DocumentBlock>;
 
@@ -305,6 +310,8 @@ export const DocumentFormatPreview = z.object({
 	blocks: z.array(DocumentBlock).min(1).max(40),
 	/** PD6, revision 6: the block chosen in the builder; a chosen signature block outlines its box at its size. */
 	selected: z.string().max(40).optional(),
+	/** §9b (9.2): "Preview as": the location whose details fill the seller lines (none: the default stock location). */
+	as: z.string().max(80).optional(),
 });
 export type DocumentFormatPreview = z.infer<typeof DocumentFormatPreview>;
 

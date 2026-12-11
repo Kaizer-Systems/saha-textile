@@ -69,6 +69,7 @@ export * from './media-library';
 export * from './address-book';
 export * from './document-numbering';
 export * from './document-formats';
+export * from './document-issuer';
 export * from './exports';
 export * from './delivery-bills';
 export * from './expense-bills';

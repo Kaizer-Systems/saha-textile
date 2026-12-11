@@ -1,4 +1,4 @@
-import type { DocumentKind } from '@saha-textile/contracts';
+import type { DocumentIssuer, DocumentKind } from '@saha-textile/contracts';
 
 /**
  * One document's content as every format reads it (bundle builder brief F): the renderer draws only what the
@@ -31,7 +31,7 @@ export interface DocumentData {
 	 * The party block of the brand: the seller, the buying shop, the payer or the shop; the shop's phone and email
 	 * print as the format's brand block ticks them (PD5).
 	 */
-	seller: { name: string; lines: string[]; phone?: string; email?: string };
+	seller: { name: string; lines: string[]; phone?: string; email?: string; issuer?: DocumentIssuer };
 	/** PD6: when the document was issued, so a reprint keeps the signature it was issued with; none prints today's. */
 	issuedAt?: string;
 	/** Field → text, for the title (`copyLabel`), facts, e-invoice, e-way bill, payment and note blocks. */

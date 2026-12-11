@@ -74,7 +74,6 @@ import {
 	ISSUED_DOCUMENT_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { previewDocument } from '../documents/document-previews';
 import { revisionLetterData } from '../documents/revision-letter';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
@@ -147,7 +146,7 @@ export class SalaryRevisionsService {
 		@Inject(DocumentFormatsService)
 		private readonly formats: Pick<
 			DocumentFormatsService,
-			'seller' | 'renderActive' | 'activeFormat' | 'renderWith'
+			'seller' | 'sellerOf' | 'renderActive' | 'activeFormat' | 'renderWith'
 		> | null = null,
 		// Brief 26 N12: each revision's letter kept as issued.
 		@Optional()
@@ -202,7 +201,8 @@ export class SalaryRevisionsService {
 		const formats = this.formats as NonNullable<SalaryRevisionsService['formats']>;
 		const location = (await this.locations.list()).find((l) => l.id === e.locationId);
 		return revisionLetterData({
-			seller: await formats.seller(previewDocument('revisionLetter').seller),
+			// Locations brief §9b: the person's work location.
+			seller: await formats.sellerOf({ doc: 'revisionLetter', id: null, locationId: e.locationId ?? null }),
 			employee: e,
 			locationName: location?.name ?? '',
 			before: before.structure,

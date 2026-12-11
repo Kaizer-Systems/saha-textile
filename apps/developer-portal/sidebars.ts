@@ -41,6 +41,7 @@ const sidebars: SidebarsConfig = {
 				'business-flows/payment-and-order-lifecycle',
 				'business-flows/returns-refunds-and-notifications',
 				'business-flows/wallet-and-disputes',
+				'business-flows/gift-cards',
 				'business-flows/admin-ordering-and-zones',
 				'business-flows/shipping-rules',
 				'business-flows/addresses-and-geo-data',

@@ -1062,9 +1062,14 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/company/registrations`                          | `setting.index`          | Every GSTIN with its dated terms                                                                   |
 | `POST`   | `/admin/company/registrations`                          | `setting.index`          | Add a GSTIN                                                                                        |
 | `PUT`    | `/admin/company/registrations/:id`                      | `setting.index`          | Add dated terms or change names; earlier terms stay                                                |
+| `GET`    | `/admin/accounts/templates/:code/impact`                | `accounts.index`         | Documents of open periods a rule set version would change                                          |
 | `GET`    | `/admin/company/features`                               | `setting.index`          | Each feature switch with what uses it                                                              |
 | `PUT`    | `/admin/company/features`                               | `setting.index`          | Switch features on or off                                                                          |
 | `GET`    | `/admin/accounts/lists/:tab`                            | `accounts.index`         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
+| `GET`    | `/admin/company/books-start`                            | `setting.index`          | The books start day, or the one proposed from the books                                            |
+| `PUT`    | `/admin/company/books-start`                            | `setting.index`          | Confirm or change the books start day; earlier needs the super admin                               |
+| `GET`    | `/admin/company/turnover`                               | `setting.index`          | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
+| `PUT`    | `/admin/company/turnover`                               | `setting.index`          | Confirm a year's turnover for the whole PAN, business and profession                               |
 | `GET`    | `/admin/accounts/day-book`                              | `accounts.index`         | The Day book: every voucher made in a period, by date                                              |
 | `POST`   | `/admin/accounts/lists/:tab/pdf`                        | `accounts.index`         | The picked documents of one tab as one PDF                                                         |
 | `GET`    | `/admin/accounts/overview`                              | `accounts.index`         | Accounts › Overview: cash, bank, dues, GST, profit, stock                                          |

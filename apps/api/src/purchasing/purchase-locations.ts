@@ -1,33 +1,44 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Location, PurchasePlace, StockPlace } from '@saha-textile/contracts';
+import type { GstRegistration, Location, PurchasePlace, StockPlace } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
 	type LocationRepository,
+	type ShopDetailsRepository,
 	type StockPlaceFilter,
 	defaultStockLocation,
 	termsOn,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { COMPANY_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
+import { GstLocations } from '../gst/gst-locations';
+import { COMPANY_REPOSITORY, LOCATION_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
-import { PurchasingSupport, refuse } from './purchasing-support';
+import { refuse } from './purchasing-support';
 
 /**
  * Purchases tied to a location (brief "Locations, refunds and money from abroad" §1, approved 2026-12-07): a purchase
  * order's Deliver to, a purchase entry's Received at, a return's Sent from and a stock adjustment's place are each one
  * of the business's active locations that hold stock, in the person's reach (V-19). The goods' GST follows the
- * receiving location's own registration when it has one (Agartala is in Tripura), else the company's.
+ * registration the receiving location falls under by the books' one rule (audit V-02, review P2; `GstLocations`): its
+ * own registration when it has one (Agartala is in Tripura), else the home registration, whose GSTIN is on Shop
+ * details, for a location in the home registration's State. A location in another State with no registration of its
+ * own falls under none by that rule; until the owner decides V-02 (refuse business there, or require a link on every
+ * location) its purchases still follow the home registration, as before, so nothing new is refused.
  */
 @Injectable()
 export class PurchaseLocations {
+	private readonly gst: GstLocations;
+
 	constructor(
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
-		@Inject(PurchasingSupport) private readonly support: Pick<PurchasingSupport, 'buyerUnderComposition'>,
-	) {}
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getRegistration' | 'findRegistrationByGstin'>,
+		@Inject(SHOP_DETAILS_REPOSITORY) shop: Pick<ShopDetailsRepository, 'get'>,
+	) {
+		this.gst = new GstLocations(locations, shop, company);
+	}
 
 	/** The active locations that hold stock. */
 	private async stockPlaces(): Promise<Location[]> {
@@ -141,16 +152,23 @@ export class PurchaseLocations {
 		return held(scope.current) ?? first ?? defaultStockLocation(places);
 	}
 
-	/** The State a bill's GST follows: the receiving location's own registration's, or null for the company's. */
-	async ownState(location: Pick<Location, 'gstRegistrationId'>): Promise<string | null> {
-		if (!location.gstRegistrationId) return null;
-		return (await this.company.getRegistration(location.gstRegistrationId))?.stateCode ?? null;
+	/** V-02 (P2): the registration goods received at a location fall under (see the class note), or null with none. */
+	private async registrationAt(location: Pick<Location, 'id'>): Promise<GstRegistration | null> {
+		const id = (await this.gst.registrationOf(location.id)) ?? (await this.gst.home())?.id ?? null;
+		return id ? this.company.getRegistration(id) : null;
+	}
+
+	/**
+	 * The State a bill's GST follows: the State of the registration the receiving location falls under, or null when it
+	 * falls under none that can be read (the bill then waits for the shop's GSTIN, MC-05).
+	 */
+	async ownState(location: Pick<Location, 'id'>): Promise<string | null> {
+		return (await this.registrationAt(location))?.stateCode ?? null;
 	}
 
 	/** G2: whether the GSTIN receiving the goods is under composition on a day (no input credit then). */
-	async underComposition(location: Pick<Location, 'gstRegistrationId'>, day: string): Promise<boolean> {
-		if (!location.gstRegistrationId) return this.support.buyerUnderComposition(day);
-		const registration = await this.company.getRegistration(location.gstRegistrationId);
+	async underComposition(location: Pick<Location, 'id'>, day: string): Promise<boolean> {
+		const registration = await this.registrationAt(location);
 		return !!registration && termsOn(registration, day)?.kind === 'composition';
 	}
 }

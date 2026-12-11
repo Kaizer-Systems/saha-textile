@@ -37,7 +37,7 @@ An order that isn't packed yet gets no invoice from Generate; its e-document is 
 
 Numbers come from the `taxInvoice` series of Settings › Document numbering (`TI/26-27/000001`), with one counter per GST registration: the counter is `doc:taxInvoice@<gstRegistrationId>`. A number is unique within its GSTIN.
 
-The registration is the ships-from location's (Settings › Locations), or the one holding the shop's GSTIN when the location has none.
+The registration is the one the ships-from location falls under by the rule every part of the books reads (`GstLocations.registrationOf`, see [GST returns](./gst-returns.md#which-gstin-a-location-belongs-to)): the location's own registration (Settings › Locations), else the home registration, the one holding the shop's GSTIN, for a location in that registration's State. A location in another State with no registration of its own falls under none by that rule; until the owner decides audit V-02 (refuse business there, or require a link on every location) its sales are still billed under the home registration, so nothing new is refused. A counter quote reads the same registration, so a store under a composition GSTIN quotes no tax, as its invoice issues none (review P2).
 
 ## Lines and tax
 

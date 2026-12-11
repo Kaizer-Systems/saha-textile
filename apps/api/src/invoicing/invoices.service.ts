@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
+	type GstRegistration,
 	type InvoiceCheck,
 	type Order,
 	type OrderLine,
@@ -43,6 +44,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
@@ -66,6 +68,9 @@ export interface DispatchInput {
  */
 @Injectable()
 export class InvoicesService {
+	/** Audit V-02 (review P2): which registration a location's sales fall under, by the books' one rule. */
+	private readonly gst: GstLocations;
+
 	constructor(
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: TaxInvoiceRepository,
 		@Inject(COMPANY_REPOSITORY) private readonly company: CompanyRepository,
@@ -80,7 +85,21 @@ export class InvoicesService {
 		@Optional()
 		@Inject(SHIPPING_RULE_REPOSITORY)
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
-	) {}
+	) {
+		this.gst = new GstLocations(locations, shop, company);
+	}
+
+	/**
+	 * Audit V-02 (review P2): the registration a sale at a location is billed under, by the rule the GST returns read
+	 * (`GstLocations.registrationOf`: its own link, else the home registration, whose GSTIN is on Shop details, for a
+	 * location in the home registration's State). A location in another State with no registration of its own falls
+	 * under none by that rule; until the owner decides V-02 (refuse business there, or require a link on every location)
+	 * its sale is still billed under the home registration as before, so nothing new is refused. Null with neither.
+	 */
+	private async registrationAt(locationId: string): Promise<GstRegistration | null> {
+		const id = (await this.gst.registrationOf(locationId)) ?? (await this.gst.home())?.id ?? null;
+		return id ? this.company.getRegistration(id) : null;
+	}
 
 	/**
 	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
@@ -302,13 +321,13 @@ export class InvoicesService {
 		};
 	}
 
-	/** Whether a location's GSTIN is under composition on a day (G2); false without a location or a GSTIN. */
+	/**
+	 * Whether the GSTIN a location's sales fall under is under composition on a day (G2), the one its invoice will be
+	 * made under (`registrationAt`); false without a location or a GSTIN.
+	 */
 	private async underComposition(locationId: string | null, day: string): Promise<boolean> {
 		if (!locationId) return false;
-		const location = (await this.locations.list()).find((l) => l.id === locationId);
-		const registration = location?.gstRegistrationId
-			? await this.company.getRegistration(location.gstRegistrationId)
-			: null;
+		const registration = await this.registrationAt(locationId);
 		return !!registration && termsOn(registration, day)?.kind === 'composition';
 	}
 
@@ -360,9 +379,7 @@ export class InvoicesService {
 		const locationId = order.shipsFromLocationId ?? defaultStockLocation(allLocations);
 		const location = allLocations.find((l) => l.id === locationId);
 		if (!location) throw new BadRequestException(accountsRefusal('invoice_problem:no_location'));
-		const registration =
-			(location.gstRegistrationId ? await this.company.getRegistration(location.gstRegistrationId) : null) ??
-			(shop?.gstin ? await this.company.findRegistrationByGstin(shop.gstin) : null);
+		const registration = await this.registrationAt(location.id);
 		if (!registration) throw new BadRequestException(accountsRefusal('invoice_problem:no_gst_registration'));
 		const sellerState = registration.stateCode;
 		const billTo = await this.billTo(order);

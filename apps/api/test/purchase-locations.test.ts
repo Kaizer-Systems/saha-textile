@@ -2,7 +2,7 @@ import { InventorySettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
-import { AGARTALA, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
+import { AGARTALA, HOME, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
 
 /** Purchases tied to a location (brief "Locations, refunds and money from abroad" §1, approved 7 Dec 2026). */
 const person = { userId: 'adm_1', permissions: [] } as never;
@@ -71,17 +71,39 @@ describe('PurchaseLocations', () => {
 	});
 
 	it('reads the State of a location’s own GST registration, and composition on it or on the company’s', async () => {
-		const places = purchasePlaces({ locations: [MAIN, AGARTALA] });
+		const both = [MAIN, AGARTALA];
+		const places = purchasePlaces({ locations: both });
 		expect(await places.ownState(AGARTALA)).toBe('16');
+		// No home registration yet (no GSTIN on Shop details): the bill waits for it (MC-05).
 		expect(await places.ownState(MAIN)).toBeNull();
-		expect(await purchasePlaces({ registrations: [] }).ownState(AGARTALA)).toBeNull();
+		expect(await purchasePlaces({ locations: both, registrations: [] }).ownState(AGARTALA)).toBeNull();
 		expect(await places.underComposition(AGARTALA, '2026-11-20')).toBe(false);
 		const composition = { ...TRIPURA, terms: [{ kind: 'composition', from: '2017-07-01' }] } as typeof TRIPURA;
-		expect(await purchasePlaces({ registrations: [composition] }).underComposition(AGARTALA, '2026-11-20')).toBe(
-			true,
-		);
-		expect(await purchasePlaces({ registrations: [] }).underComposition(AGARTALA, '2026-11-20')).toBe(false);
+		expect(
+			await purchasePlaces({ locations: both, registrations: [composition] }).underComposition(
+				AGARTALA,
+				'2026-11-20',
+			),
+		).toBe(true);
+		expect(
+			await purchasePlaces({ locations: both, registrations: [] }).underComposition(AGARTALA, '2026-11-20'),
+		).toBe(false);
 		expect(await purchasePlaces({ companyComposition: true }).underComposition(MAIN, '2026-11-20')).toBe(true);
+	});
+
+	it('follows the books’ one rule for a store with no registration of its own (audit V-02, review P2)', async () => {
+		const kanchrapara = { ...MAIN, id: 'loc_kan', name: 'Kanchrapara store', gstRegistrationId: null };
+		const guwahati = { ...MAIN, id: 'loc_ghy', name: 'Guwahati store', stateCode: '18', gstRegistrationId: null };
+		const places = purchasePlaces({ locations: [MAIN, AGARTALA, kanchrapara, guwahati], home: HOME });
+		// In the home registration's State: under the home registration, the GSTIN on Shop details.
+		expect(await places.ownState(kanchrapara)).toBe('19');
+		// In another State with no registration: under none by the rule; its purchases still follow the home
+		// registration until the owner decides V-02, so nothing new is refused.
+		expect(await places.ownState(guwahati)).toBe('19');
+		// A store with its own registration keeps it.
+		expect(await places.ownState(AGARTALA)).toBe('16');
+		const composition = purchasePlaces({ locations: [MAIN, kanchrapara], companyComposition: true });
+		expect(await composition.underComposition(kanchrapara, '2026-11-20')).toBe(true);
 	});
 });
 

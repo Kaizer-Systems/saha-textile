@@ -60,22 +60,38 @@ export const TRIPURA: Pick<GstRegistration, 'id' | 'stateCode' | 'terms'> = {
 	terms: [{ kind: 'regular', from: '2017-07-01' }] as GstRegistration['terms'],
 };
 
+/** The home registration, whose GSTIN is on Shop details (West Bengal, as the main warehouse). */
+export const HOME: Pick<GstRegistration, 'id' | 'stateCode' | 'terms' | 'gstin'> = {
+	id: 'gst_home',
+	stateCode: '19',
+	gstin: '19AAAPB1234C1Z5',
+	terms: [{ kind: 'regular', from: '2017-07-01' }] as GstRegistration['terms'],
+};
+
 export interface PlacesOptions {
 	locations?: Location[];
 	scope?: Partial<LocationScope>;
 	registrations?: Array<Pick<GstRegistration, 'id' | 'stateCode' | 'terms'>>;
-	/** What the company's own GSTIN says about composition (`PurchasingSupport.buyerUnderComposition`). */
+	/** The home registration on Shop details (none when left out, as before the shop's GSTIN is saved). */
+	home?: Pick<GstRegistration, 'id' | 'stateCode' | 'terms' | 'gstin'>;
+	/** The home registration is under composition (a home registration with composition terms). */
 	companyComposition?: boolean;
 }
 
 export function purchasePlaces(options: PlacesOptions = {}): PurchaseLocations {
 	const locations = options.locations ?? [MAIN];
 	const scope: LocationScope = { all: true, ids: locations.map((l) => l.id), current: null, ...options.scope };
-	const registrations = options.registrations ?? [TRIPURA];
+	const home = options.companyComposition
+		? { ...HOME, terms: [{ kind: 'composition', from: '2017-07-01' }] as GstRegistration['terms'] }
+		: options.home;
+	const registrations = [...(options.registrations ?? [TRIPURA]), ...(home ? [home] : [])];
 	return new PurchaseLocations(
 		{ list: async () => locations },
 		{ scope: async () => scope },
-		{ getRegistration: async (id) => (registrations.find((r) => r.id === id) as GstRegistration) ?? null },
-		{ buyerUnderComposition: async () => options.companyComposition ?? false },
+		{
+			getRegistration: async (id) => (registrations.find((r) => r.id === id) as GstRegistration) ?? null,
+			findRegistrationByGstin: async (gstin) => (home && home.gstin === gstin ? (home as GstRegistration) : null),
+		},
+		{ get: async () => (home ? ({ gstin: home.gstin } as never) : null) },
 	);
 }

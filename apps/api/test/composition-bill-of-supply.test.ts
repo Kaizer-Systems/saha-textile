@@ -59,7 +59,7 @@ const orderOf = (delivery: Record<string, unknown>): Order =>
 		],
 	}) as unknown as Order;
 
-function setup(options: { locations?: unknown[]; registration?: unknown } = {}) {
+function setup(options: { locations?: unknown[]; registration?: unknown; home?: unknown } = {}) {
 	const stored: TaxInvoice[] = [];
 	const posted: unknown[] = [];
 	const service = new InvoicesService(
@@ -71,7 +71,7 @@ function setup(options: { locations?: unknown[]; registration?: unknown } = {}) 
 		{
 			getFeatures: async () => ({ on: { tax_invoices: true } }),
 			getRegistration: async () => ('registration' in options ? options.registration : COMPOSITION),
-			findRegistrationByGstin: async () => null,
+			findRegistrationByGstin: async () => options.home ?? null,
 		} as never,
 		{ list: async () => options.locations ?? [BARASAT] } as never,
 		{ get: async () => ({ tradeName: 'K.R. Marketing', gstin: COMPOSITION.gstin }) } as never,
@@ -138,6 +138,22 @@ describe('a counter quote', () => {
 		expect(await taxOf({ registration: null }, 'loc_bar')).toBeGreaterThan(0);
 		const { totals } = await setup().service.counterPreview(LINES);
 		expect(totals.cgstINR).toBeGreaterThan(0);
+	});
+
+	it('quotes a store with no GSTIN of its own as the registration its invoice will be made under (V-02, P2)', async () => {
+		// In the home registration's State: under the home registration (the GSTIN on Shop details), here under
+		// composition, as the invoice issued there is.
+		const kanchrapara = { ...BARASAT, id: 'loc_kan', stateCode: '19', gstRegistrationId: null };
+		expect(await taxOf({ locations: [kanchrapara], home: COMPOSITION }, 'loc_kan')).toBe(0);
+		// In another State with none of its own: under none by the rule, still billed under the home registration until
+		// the owner decides V-02.
+		const guwahati = { ...BARASAT, id: 'loc_ghy', stateCode: '18', gstRegistrationId: null };
+		expect(await taxOf({ locations: [guwahati], home: COMPOSITION }, 'loc_ghy')).toBe(0);
+		const { ship } = setup({ locations: [{ ...kanchrapara, id: 'loc_bar' }], home: COMPOSITION });
+		expect(await ship(orderOf({ gstStateCode: '19' }))).toMatchObject({
+			gstRegistrationId: 'reg_c',
+			billOfSupply: true,
+		});
 	});
 });
 

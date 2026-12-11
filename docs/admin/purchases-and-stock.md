@@ -98,7 +98,8 @@ what each cost layer held that day, its pieces left now plus every draw on it da
 is the day the books date the thing by, so the report ties to the books' Stock in hand (reviewer R, P5b):
 
 - each stock move keeps `docDate` beside `createdAt` (the moment recorded): the writer's `on`, else the India day of
-  its `at`; a purchase entry passes its goods-received day, as its books voucher does;
+  its `at`; a purchase entry passes its goods-received day and a parcel's sale its shipped day, as their books
+  vouchers (the purchase voucher, the parcel's tax invoice) do;
 - each cost layer keeps `docDate` (`createLayer(layer, context, on)`), and each draw keeps `on` beside `at`
   (`consumeLayer`, `consumeFifo`, `releaseFifo`);
 - rows recorded before these were kept count from the moment they were recorded.

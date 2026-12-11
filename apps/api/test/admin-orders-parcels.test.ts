@@ -111,6 +111,8 @@ function build(
 	if (options.noBalance) stored = { ...stored, balance: undefined };
 	const shipments: Shipment[] = [];
 	const sold: string[][] = [];
+	/** Audit V-11: the day each sale's stock move is dated by. */
+	const soldOn: Array<string | undefined> = [];
 	const notices = {
 		plan: vi.fn(() => []),
 		send: vi.fn(async () => undefined),
@@ -144,8 +146,9 @@ function build(
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({ tx: 1 }) } as never,
 		{
 			release: async () => undefined,
-			sell: async (_order: Order, lines: Order['lines']) => (
+			sell: async (_order: Order, lines: Order['lines'], ...rest: unknown[]) => (
 				sold.push(lines.map((line) => line.lineId ?? '')),
+				soldOn.push(rest[3] as string | undefined),
 				new Map([['a', 700]])
 			),
 		} as never,
@@ -170,7 +173,7 @@ function build(
 			: null) as never,
 		(options.heldInvoices ? { listForOrder: async () => options.heldInvoices } : null) as never,
 	);
-	return { service, shipments, sold, notices, dispatched, debitNotes, stored: () => stored };
+	return { service, shipments, sold, soldOn, notices, dispatched, debitNotes, stored: () => stored };
 }
 
 const shipped = (extra: object = {}) => ({
@@ -220,6 +223,14 @@ const move = (
 	);
 
 describe('the first parcel', () => {
+	it('takes the pieces out of stock on the day the parcel left, as its invoice is dated (audit V-11)', async () => {
+		const late = build();
+		await toShipped(late.service, { shippedOn: '2026-11-26' });
+		const today = build();
+		await toShipped(today.service);
+		expect([late.soldOn, today.soldOn]).toEqual([['2026-11-26'], ['2026-11-28']]);
+	});
+
 	it('takes every piece when none are picked, as one parcel always did', async () => {
 		const made = build();
 		const detail = await toShipped(made.service);

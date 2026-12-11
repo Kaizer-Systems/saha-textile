@@ -33,6 +33,7 @@ const order = Order.parse({
 
 function stock(refuse = false) {
 	const moves: Array<Record<string, unknown>> = [];
+	const draws: Array<Record<string, unknown>> = [];
 	const helper = new OrderStock(
 		{
 			move: async (input: Record<string, unknown>) => {
@@ -43,13 +44,16 @@ function stock(refuse = false) {
 		} as never,
 		{ listForProduct: async () => [{ id: 'v_base', isBaseVariant: true }] } as never,
 		{
-			consumeFifo: async () => [
-				{ layerId: 'l', quantity: 1, unitCostINR: 400 },
-				{ layerId: 'm', quantity: 1, unitCostINR: 600 },
-			],
+			consumeFifo: async (input: Record<string, unknown>) => {
+				draws.push(input);
+				return [
+					{ layerId: 'l', quantity: 1, unitCostINR: 400 },
+					{ layerId: 'm', quantity: 1, unitCostINR: 600 },
+				];
+			},
 		} as never,
 	);
-	return { helper, moves };
+	return { helper, moves, draws };
 }
 
 describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
@@ -95,6 +99,19 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 			[-2, -2, 'order_placed'],
 		]);
 		expect(costs.get('a')).toBe(500);
+	});
+
+	it('dates a sale’s stock move and its layer draws by the invoice’s day when one is given (audit V-11)', async () => {
+		const { helper, moves, draws } = stock();
+		await helper.sell(order, order.lines, 'adm', {} as never, '2026-04-02T06:30:00.000Z', '2026-03-31');
+		expect(moves.map((row) => [row.source, row.at, row.on])).toEqual([
+			['order_placed', '2026-04-02T06:30:00.000Z', '2026-03-31'],
+		]);
+		expect(draws).toEqual([{ variantId: 'v1', quantity: 2, on: '2026-03-31' }]);
+		// A counter sale gives none: the store reads the India day of the moment.
+		const counter = stock();
+		await counter.helper.sell(order, order.lines, 'adm', {} as never, '2026-04-02T06:30:00.000Z');
+		expect([counter.moves[0]?.on, counter.draws[0]?.on]).toEqual([undefined, undefined]);
 	});
 
 	it('marks only a shop checkout’s unpaid hold ending, so it never starts Back in stock (owner, 2026-12-05)', async () => {

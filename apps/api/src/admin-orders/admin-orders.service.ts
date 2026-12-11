@@ -48,7 +48,6 @@ import {
 	eDocumentsRequired,
 	exportOn,
 	type EInvoicePort,
-	giftCardRefundPreviews,
 	type EWayBillPort,
 	isExport,
 	isPlaceable,
@@ -644,7 +643,6 @@ export class AdminOrdersService implements OnModuleInit {
 		const machine = machineOrder(order, shipments);
 		const rules = machineSettings(settings, await this.eInvoiceEnabled());
 		const exporting = await this.exportFacts(order);
-		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		return {
 			order,
 			payments,
@@ -655,8 +653,6 @@ export class AdminOrdersService implements OnModuleInit {
 			allowedNext: allowedNextStatuses(machine, rules),
 			attention: attentionOf(order, requests, settings, now),
 			paypalCancelChargePercent: settings.paypalCancelChargePercent,
-			// Brief "Gift cards" A3: the gift card share's new date and why, for Cancel and refund; absent without one.
-			...(Object.keys(giftCardRefunds).length ? { giftCardRefunds } : {}),
 			credit: await this.credit(order),
 			eDocuments: {
 				shown: eDocumentsRequired(machine, rules),
@@ -1330,7 +1326,15 @@ export class AdminOrdersService implements OnModuleInit {
 		const sold = (line: Order['lines'][number]): number =>
 			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
 		const leaving = lines.flatMap((line) => (sold(line) ? [{ ...line, quantity: sold(line) }] : []));
-		const costs = await this.stock.sell(order, leaving, actor.id, context, at);
+		// Audit V-11: the pieces leave stock on the day the parcel's invoice is dated, so stock value ties to the books.
+		const costs = await this.stock.sell(
+			order,
+			leaving,
+			actor.id,
+			context,
+			at,
+			istDay(new Date(dispatchedAt(shipped.shippedOn, at))),
+		);
 		const next = lines.map((line) => {
 			const count = sold(line);
 			if (!count) return line;

@@ -156,21 +156,25 @@ export class OrderStock {
 		return this.move('release', order, lines, actorId, context, at);
 	}
 
-	/** Shipped: kept pieces leave on-hand; returns each line's cost from the layers it drew on. */
+	/**
+	 * Shipped: kept pieces leave on-hand; returns each line's cost from the layers it drew on. `on` (audit V-11): the
+	 * day the books date the sale by (the parcel's invoice day); left out, the India day of `at`.
+	 */
 	async sell(
 		order: Order,
 		lines: readonly OrderLine[],
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
+		on?: string,
 	) {
-		await this.move('sell', order, lines, actorId, context, at);
+		await this.move('sell', order, lines, actorId, context, at, false, on);
 		const costs = new Map<string, number>();
 		for (const line of lines) {
 			if (!line.held || line.madeToOrder || line.role === 'bundle') continue;
 			const variantId = await this.variantIdOf(line);
 			const drawn = await this.layers
-				.consumeFifo({ variantId, quantity: line.quantity }, context)
+				.consumeFifo({ variantId, quantity: line.quantity, on }, context)
 				.catch((error: unknown) => {
 					// Fewer costed pieces than are shipping: the purchases module refuses rather than cost them at ₹0.
 					if (error instanceof Error && error.message.startsWith('insufficient FIFO cost layers')) {
@@ -233,6 +237,7 @@ export class OrderStock {
 		context: TransactionContext,
 		at: string,
 		guardLocation = false,
+		on?: string,
 	): Promise<void> {
 		// Bundles holding these pieces work out their stock again once the order's transaction has settled (V3).
 		if (this.bundleStock && lines.length) {
@@ -263,6 +268,7 @@ export class OrderStock {
 						actorUserId: actorId,
 						approverUserId: null,
 						at,
+						on,
 						// Kept and sold at the order's ships-from location; not assigned → the default stock location.
 						locationId: order.shipsFromLocationId ?? null,
 						// Only a shop checkout sets a hold time: letting go of it while the order still waits for

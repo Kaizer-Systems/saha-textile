@@ -29,6 +29,8 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { choosePinStates } from './pin-state.mjs';
+
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const GEO_PACKAGE = join(ROOT, 'packages/adapters-geo');
 /** The local working folder the files are written to (uploaded from by scripts/geo/upload.mjs). */
@@ -264,7 +266,8 @@ async function buildPins(indiaSubdivisions) {
 	const key = process.env.DATA_GOV_IN_API_KEY?.trim();
 	if (!key) return null;
 	const byName = new Map(indiaSubdivisions.map((row) => [normaliseName(row.name), row]));
-	const pins = {};
+	/** Every office row per PIN, in the directory's order; the State is chosen once all are read (audit F-14). */
+	const rowsByPin = new Map();
 	const unmatchedStates = new Set();
 	const limit = 1000;
 	for (let offset = 0; ; offset += limit) {
@@ -275,27 +278,22 @@ async function buildPins(indiaSubdivisions) {
 		for (const record of records) {
 			const pin = String(record.pincode ?? '').trim();
 			if (!/^\d{6}$/.test(pin)) continue;
-			// A PIN serves several post offices: the first that names a State and district wins.
-			if (pins[pin]?.subdivisionCode && pins[pin]?.district) continue;
 			const stateName = known(record.statename).replace(/^the\s+/i, '');
 			const state = byName.get(normaliseName(stateName));
 			if (!state && stateName) unmatchedStates.add(stateName);
 			// India Post names a postal division ("Kolkata North Division"), not a city; the district
 			// is what a buyer writes as the city ("Kolkata", "South 24 Parganas").
 			const district = titleCase(known(record.district));
-			// Fill only what the earlier post offices of this PIN left empty.
-			const before = pins[pin];
-			const place = before?.district || district || null;
-			pins[pin] = {
-				city: place,
-				district: place,
-				subdivisionCode: before?.subdivisionCode ?? state?.code ?? null,
-				gstStateCode: before?.subdivisionCode ? before.gstStateCode : (state?.gstStateCode ?? null),
-			};
+			// A PIN serves several post offices; all are kept, and the State most of them name wins (audit F-14).
+			rowsByPin.set(pin, [...(rowsByPin.get(pin) ?? []), { subdivisionCode: state?.code ?? null, district }]);
 		}
 		if (records.length < limit) break;
 	}
 	if (unmatchedStates.size) console.warn(`PIN directory: no State matched for ${[...unmatchedStates].join(', ')}`);
+	const { pins, outliers, fixed } = choosePinStates(rowsByPin, indiaSubdivisions);
+	if (fixed.length) console.log(`PIN directory: State set by hand for ${fixed.join(', ')}`);
+	if (outliers.length)
+		console.warn(`PIN directory: State unlike the rest of its slice, check by hand: ${outliers.join(', ')}`);
 	return Object.fromEntries(Object.entries(pins).sort(([a], [b]) => a.localeCompare(b)));
 }
 

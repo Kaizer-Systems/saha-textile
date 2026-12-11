@@ -460,9 +460,11 @@ export class BusinessesService {
 			const number = await this.numbers.issue('journal', context);
 			const reversalId = `jv_${randomUUID()}`;
 			const at = new Date().toISOString();
-			return Promise.all(
-				originals.map((original) =>
-					this.ledger.append(
+			// One write after the other: a transaction's session takes one operation at a time (as A-07).
+			const written: LedgerEntry[] = [];
+			for (const original of originals)
+				written.push(
+					await this.ledger.append(
 						LedgerEntry.parse({
 							id: `led_${randomUUID()}`,
 							businessId: id,
@@ -480,8 +482,8 @@ export class BusinessesService {
 						}),
 						context,
 					),
-				),
-			);
+				);
+			return written;
 		});
 		await auditOrdersChange(this.audit, actor, 'business.setoff_reversed', 'business', id, {
 			documentId,
@@ -545,26 +547,21 @@ export class BusinessesService {
 				at,
 				by: actor ?? 'system',
 			};
-			return Promise.all([
-				this.ledger.append(
-					LedgerEntry.parse({
-						...base,
-						id: `led_${randomUUID()}`,
-						side: 'receivable',
-						amountINR: -input.amountINR,
-					}),
-					context,
-				),
-				this.ledger.append(
-					LedgerEntry.parse({
-						...base,
-						id: `led_${randomUUID()}`,
-						side: 'payable',
-						amountINR: -input.amountINR,
-					}),
-					context,
-				),
-			]);
+			// One write after the other: a transaction's session takes one operation at a time (as A-07).
+			const receivable = await this.ledger.append(
+				LedgerEntry.parse({
+					...base,
+					id: `led_${randomUUID()}`,
+					side: 'receivable',
+					amountINR: -input.amountINR,
+				}),
+				context,
+			);
+			const payable = await this.ledger.append(
+				LedgerEntry.parse({ ...base, id: `led_${randomUUID()}`, side: 'payable', amountINR: -input.amountINR }),
+				context,
+			);
+			return [receivable, payable];
 		});
 		await auditOrdersChange(this.audit, actor, 'business.setoff', 'business', id, {
 			amountINR: input.amountINR,

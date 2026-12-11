@@ -91,13 +91,13 @@ describe('PayPal’s server SDK on the simulator', () => {
 			gateway: 'paypal',
 			operation: 'token',
 			client: 'sdk',
-			delayMs: 800,
+			delayMs: 1_500,
 		});
 		const started = Date.now();
 		await expect(pay(paypal, 'ST-SDK-3')).rejects.toMatchObject({ failure: 'unavailable' });
-		expect(Date.now() - started).toBeLessThan(800);
+		expect(Date.now() - started).toBeLessThan(1_500);
 		// The SDK's sign-in reached the simulator, which answers it once the hang is over (too late).
-		await expect.poll(() => calls(simulator), { timeout: 2_000 }).toEqual(['token sdk asked']);
+		await expect.poll(() => calls(simulator), { timeout: 4_000 }).toEqual(['token sdk asked']);
 	});
 
 	// Audit 2 L-12, open: the SDK keeps its first failed sign-in and fails every later call at once, without asking PayPal

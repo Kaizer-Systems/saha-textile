@@ -60,7 +60,7 @@ export class Gstr3bInputs {
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'issuedForGstin'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly ledger: Pick<GeneralLedgerRepository, 'chart' | 'listVouchers'>,
-		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(SUPPLIER_PAYMENT_REPOSITORY) private readonly payments: Pick<SupplierPaymentRepository, 'forEntry'>,

@@ -23,13 +23,16 @@ The software makes the portal's JSON file; filing itself happens on the portal.
 
 One registration covers every place of business in its State. A location linked to a registration (Settings ›
 Locations) is that registration's. A location with no link falls under the home registration when it is in that
-registration's State, and under none otherwise. The home registration is the one the default stock location is linked
-to, by its id, so editing a GSTIN's text never moves it; only when that location has no link is it the one whose GSTIN
-is on Shop details. The returns' inputs follow this rule (`registrationOfLocation` in `location-gstin.ts`;
-`GstLocations` in the API); sales and transfers already treated such a store as the shop GSTIN's: a store never linked
-to the West Bengal GSTIN still has its stock losses taken back in that GSTIN's GSTR-3B and its bills matched in its
-GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry made before "Received at"
-counts at the default stock location.
+registration's State, and under none otherwise. The home registration is the principal place of business: the
+registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents already name for a
+location with no registration of its own. The rule is `registrationOfLocation` in `location-gstin.ts`; in the API,
+`GstLocations` holds it: `under(registrationId)` gives a GSTIN's locations to every return, and
+`registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store
+never linked to the West Bengal GSTIN still has its stock losses taken back in that GSTIN's GSTR-3B and its bills
+matched in its GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry made before
+"Received at" counts at the default stock location. Sales and purchases at a location in another State with no
+registration of its own still fall back to the home GSTIN on the invoice; moving them onto `registrationOf` (and what
+to do with such a location) waits on the owner's answer to audit V-02.
 
 ## Which returns a GSTIN files
 

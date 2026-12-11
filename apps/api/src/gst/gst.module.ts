@@ -26,6 +26,6 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		OpeningGstCredit,
 		GstLocations,
 	],
-	exports: [GstReturnsService, Gstr3bInputs],
+	exports: [GstReturnsService, Gstr3bInputs, GstLocations],
 })
 export class GstModule {}

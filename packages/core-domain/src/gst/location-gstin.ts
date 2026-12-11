@@ -1,9 +1,10 @@
 /**
- * Audit V-02: one rule for which GST registration a location's business falls under, so sales, transfers and the GST
- * returns' inputs agree. One registration covers every place of business in its State (s.25(2)): a location linked to a
- * registration is that registration's; a location with no link falls under the home registration (the one the default
- * stock location is linked to; the API's `GstLocations` picks it) when it is in that registration's State, and under
- * none otherwise, since a place in another State needs its own registration (s.22, s.25(1)).
+ * Audit V-02: one rule for which GST registration a location's business falls under, for every part of the books (the
+ * API's `GstLocations.registrationOf`). One registration covers every place of business in its State (s.25(2)): a
+ * location linked to a registration is that registration's; a location with no link falls under the home registration
+ * (the principal place of business, whose GSTIN is on Shop details; the API's `GstLocations.home` picks it) when it is
+ * in that registration's State, and under none otherwise, since a place in another State needs its own registration
+ * (s.22, s.25(1)).
  */
 
 export interface GstPlace {

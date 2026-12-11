@@ -25,7 +25,7 @@ export class GstByMonthService {
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'chart' | 'statementLines' | 'balanceBefore'>,
-		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly drafts: Pick<GstReturnDraftRepository, 'listForRegistration'>,

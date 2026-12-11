@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GstLocations } from '../src/gst/gst-locations';
 import { GstModule } from '../src/gst/gst.module';
 
-/** Audit V-02: the GST returns read a GSTIN's locations by the rule its sales and transfers follow. */
+/** Audit V-02: one rule for which registration a location's business falls under (`GstLocations`). */
 
 const LOCATIONS = [
 	{
@@ -41,7 +41,6 @@ const REGISTRATIONS: Record<string, unknown> = {
 
 function build(options: { locations?: unknown[]; gstin?: string | null; byGstin?: unknown } = {}) {
 	const company = {
-		getRegistration: vi.fn(async (id: string) => REGISTRATIONS[id] ?? null),
 		findRegistrationByGstin: vi.fn(async (_gstin: string) =>
 			options.byGstin === undefined ? REGISTRATIONS['reg_wb'] : options.byGstin,
 		),
@@ -55,40 +54,42 @@ function build(options: { locations?: unknown[]; gstin?: string | null; byGstin?
 }
 
 describe('a GSTIN’s locations (audit V-02)', () => {
-	it('puts a store with no link in the home GSTIN’s State under it: the default stock location’s, by id', async () => {
-		const { places, company } = build({ gstin: '16DBYPS6736R1Z5' });
+	it('puts a store with no link in the home GSTIN’s State under it: the registration of Shop details’ GSTIN', async () => {
+		const { places, company } = build({ gstin: ' 19DBYPS6736R1ZZ ' });
 		const wb = await places.under('reg_wb');
-		// The stock location's link wins over Shop details' GSTIN text (audit 2 B-05).
-		expect(company.getRegistration).toHaveBeenCalledWith('reg_wb');
-		expect(company.findRegistrationByGstin).not.toHaveBeenCalled();
+		expect(company.findRegistrationByGstin).toHaveBeenCalledWith('19DBYPS6736R1ZZ');
 		expect(wb.home).toEqual({ id: 'reg_wb', stateCode: '19' });
 		expect(wb.all).toBe(LOCATIONS);
 		expect([...wb.here]).toEqual(['loc_barasat', 'loc_hindustan_park']);
 		expect([...(await places.under('reg_tr')).here]).toEqual(['loc_agartala']);
 	});
 
-	it('falls back to the GSTIN on Shop details when the stock location has no link', async () => {
-		const unlinked = LOCATIONS.map((l) => (l.id === 'loc_barasat' ? { ...l, gstRegistrationId: null } : l));
-		const { places, company } = build({ locations: unlinked, gstin: ' 19DBYPS6736R1ZZ ' });
-		expect([...(await places.under('reg_wb')).here]).toEqual(['loc_barasat', 'loc_hindustan_park']);
-		expect(company.findRegistrationByGstin).toHaveBeenCalledWith('19DBYPS6736R1ZZ');
-		// Without Shop details, a GSTIN on them, or a registration for it, only links count.
+	it('has no home without Shop details, a GSTIN on them or a registration for it: only links count', async () => {
 		for (const missing of [
-			build({ locations: unlinked }),
-			build({ locations: unlinked, gstin: null }),
-			build({ locations: unlinked, gstin: '' }),
-			build({ locations: unlinked, gstin: '19DBYPS6736R1ZZ', byGstin: null }),
-			build({ locations: [] }),
+			build(),
+			build({ gstin: null }),
+			build({ gstin: '' }),
+			build({ gstin: '19DBYPS6736R1ZZ', byGstin: null }),
 		]) {
 			const wb = await missing.places.under('reg_wb');
 			expect(wb.home).toBeNull();
+			expect([...wb.here]).toEqual(['loc_barasat']);
 		}
-		// A stock location linked to a registration no longer found: no home either.
-		const gone = build({ locations: [{ ...LOCATIONS[0], gstRegistrationId: 'reg_gone' }] });
-		expect((await gone.places.under('reg_wb')).home).toBeNull();
 	});
 
-	it('is provided by the GST module', () => {
+	it('answers which registration one location’s business falls under: the resolver every part of the books uses', async () => {
+		const { places } = build({ gstin: '19DBYPS6736R1ZZ' });
+		expect(await places.registrationOf('loc_hindustan_park')).toBe('reg_wb');
+		expect(await places.registrationOf('loc_agartala')).toBe('reg_tr');
+		expect(await places.registrationOf('loc_gone')).toBeNull();
+		// A store in another State with no registration of its own falls under none.
+		const guwahati = { ...LOCATIONS[1], id: 'loc_guwahati', stateCode: '18' };
+		const more = build({ gstin: '19DBYPS6736R1ZZ', locations: [...LOCATIONS, guwahati] });
+		expect(await more.places.registrationOf('loc_guwahati')).toBeNull();
+	});
+
+	it('is provided and exported by the GST module', () => {
 		expect(Reflect.getMetadata('providers', GstModule)).toContain(GstLocations);
+		expect(Reflect.getMetadata('exports', GstModule)).toContain(GstLocations);
 	});
 });

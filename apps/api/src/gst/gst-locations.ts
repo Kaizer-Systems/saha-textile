@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Location } from '@saha-textile/contracts';
 import {
-	defaultStockLocation,
 	locationsUnder,
+	registrationOfLocation,
 	type CompanyRepository,
 	type HomeRegistration,
 	type LocationRepository,
@@ -20,37 +20,39 @@ export interface GstPlaces {
 }
 
 /**
- * Audit V-02: the GST returns' inputs read a GSTIN's locations by the same rule its sales and transfers follow: a
- * location's own link, else the home registration (the default stock location's) for a location in its State.
+ * Audit V-02: the one place that says which GST registration a location's business falls under (core
+ * `registrationOfLocation`): its own link, else the home registration for a location in the home registration's State,
+ * else none. The GST returns read every GSTIN's locations through it; `registrationOf` is the resolver sales, purchases,
+ * expense bills and transfers are to call (review R P2), so every part of the books uses one rule.
  */
 @Injectable()
 export class GstLocations {
 	constructor(
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
-		@Inject(COMPANY_REPOSITORY)
-		private readonly company: Pick<CompanyRepository, 'getRegistration' | 'findRegistrationByGstin'>,
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'findRegistrationByGstin'>,
 	) {}
 
 	/**
-	 * The shop's own registration, which locations without a link of their own fall under in its State: the one the
-	 * default stock location is linked to, by its id, so editing a GSTIN's text never moves it (audit 2 B-05); only when
-	 * that location has no link, the one whose GSTIN is on Shop details, as invoices fall back to.
+	 * The home registration: the one whose GSTIN is on Settings › Shop details, the principal place of business that
+	 * invoices and printed documents already name for a location with no registration of its own. Null without one.
 	 */
-	private async home(all: readonly Location[]): Promise<HomeRegistration | null> {
-		const linked = all.find((l) => l.id === defaultStockLocation(all))?.gstRegistrationId;
-		const gstin = linked ? null : (await this.shop.get())?.gstin?.trim();
-		const registration = linked
-			? await this.company.getRegistration(linked)
-			: gstin
-				? await this.company.findRegistrationByGstin(gstin)
-				: null;
+	async home(): Promise<HomeRegistration | null> {
+		const gstin = (await this.shop.get())?.gstin?.trim();
+		const registration = gstin ? await this.company.findRegistrationByGstin(gstin) : null;
 		return registration ? { id: registration.id, stateCode: registration.stateCode } : null;
 	}
 
+	/** Every location and which of them fall under a registration. */
 	async under(gstRegistrationId: string): Promise<GstPlaces> {
-		const all = await this.locations.list();
-		const home = await this.home(all);
+		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
 		return { all, home, here: locationsUnder(gstRegistrationId, all, home) };
+	}
+
+	/** The registration a location's business falls under, or null when it falls under none (or is unknown). */
+	async registrationOf(locationId: string): Promise<string | null> {
+		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
+		const location = all.find((l) => l.id === locationId);
+		return location ? registrationOfLocation(location, home) : null;
 	}
 }

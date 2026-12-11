@@ -10,6 +10,7 @@ import { GstAnnualController } from '../src/gst/gst-annual.controller';
 import { GstAnnualService } from '../src/gst/gst-annual.service';
 import { GstReportsModule } from '../src/gst/gst-reports.module';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
+import { GstLocations } from '../src/gst/gst-locations';
 import { GstModule } from '../src/gst/gst.module';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 
@@ -325,7 +326,7 @@ describe('the GST reports routes and module', () => {
 		expect(Reflect.getMetadata('imports', GstReportsModule)).toEqual([GstModule]);
 		expect(Reflect.getMetadata('controllers', GstReportsModule)).toEqual([GstAnnualController]);
 		expect(Reflect.getMetadata('providers', GstReportsModule)).toEqual([GstAnnualService]);
-		expect(Reflect.getMetadata('exports', GstModule)).toEqual([GstReturnsService, Gstr3bInputs]);
+		expect(Reflect.getMetadata('exports', GstModule)).toEqual([GstReturnsService, Gstr3bInputs, GstLocations]);
 		expect(AppModule.forRoot({} as never).imports).toContain(GstReportsModule);
 	});
 });

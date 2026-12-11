@@ -88,6 +88,13 @@
 							</div>
 						</div>
 					</form>
+					<!-- Part 7 (locations brief §8, 8.3): an admin order is an online order and counts the website's stock. -->
+					<div class="card mb-3">
+						<div class="card-body py-3">
+							<h5 class="mb-1">{{ 'ord_online_title' | transloco }}</h5>
+							<small class="text-muted">{{ 'ord_online_help' | transloco }}</small>
+						</div>
+					</div>
 					<div class="product-section custom-box-loader">
 						<div class="row g-4 row-cols-xxl-4 row-cols-md-3 row-cols-sm-2 row-cols-1">
 							@if (cards.isPending()) { @for (item of skeletonItems; track item) {

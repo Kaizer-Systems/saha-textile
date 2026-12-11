@@ -1,7 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { firstValueFrom } from 'rxjs';
+
 import { runtimeConfig } from '@core/config/runtime-config';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
 
@@ -49,6 +52,23 @@ export class TransfersGateway {
 
 	request(write: TransferRequestWrite): Observable<StockTransfer> {
 		return this.http.post<StockTransfer>(this.api(), write);
+	}
+
+	/**
+	 * Part 7 (locations brief §8 and §8b): one request per sending store, all sent at once. Each answers on its own: a
+	 * refused one comes back with its reason (in the popup's own words, no toast) and the others still go.
+	 */
+	async requestEach(
+		writes: readonly TransferRequestWrite[],
+	): Promise<Array<{ write: TransferRequestWrite; sent: StockTransfer | null; problem: string | null }>> {
+		const answers = await Promise.allSettled(
+			writes.map((write) => firstValueFrom(this.http.post<StockTransfer>(this.api(), write, QUIET))),
+		);
+		return answers.map((answer, index) => ({
+			write: writes[index] as TransferRequestWrite,
+			sent: answer.status === 'fulfilled' ? answer.value : null,
+			problem: answer.status === 'rejected' ? apiProblem(answer.reason, 'cash_failed') : null,
+		}));
 	}
 
 	/** Revision 6, C1: the sender sends without being asked; the pieces are kept and packing starts. */
@@ -101,6 +121,8 @@ const TRANSFER_CODES = new Set([
 	// REQUEST-37: goods leaving the State need a GST registration at each end.
 	'transfer_sender_unregistered',
 	'transfer_receiver_unregistered',
+	// Part 7 (§8b): Needed by is today up to 30 days ahead.
+	'transfer_needed_by_range',
 ]);
 
 export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {

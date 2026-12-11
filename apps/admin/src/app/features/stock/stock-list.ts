@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -116,8 +116,13 @@ export class StockList {
 
 	private readonly table = viewChild(Table);
 	readonly places = injectStockPlaces();
-	/** The location chosen on this page; until then, the header's (§2). */
-	private readonly picked = signal<string | null>(null);
+	/**
+	 * The location chosen on this page; until then, the header's (§2), or the one a link names (`?location=`: part 7,
+	 * a store's name in an order card's stock panel opens its stock).
+	 */
+	private readonly picked = signal<string | null>(
+		inject(ActivatedRoute, { optional: true })?.snapshot?.queryParamMap?.get('location') ?? null,
+	);
 	/** '' for All locations. */
 	readonly locationId = computed(() => this.picked() ?? this.places.start());
 	readonly filter = signal<StockFilter>('all');

@@ -1,10 +1,22 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, ElementRef, HostListener, inject, input, OnDestroy, output, signal } from '@angular/core';
+import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
+import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { TRANSFER_KEYS, TransfersGateway } from '@core/transfers/transfers.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
+import { RequestPopup } from '@features/transfers/request-popup';
+import { quantityText } from '@features/transfers/transfer-format';
 
-import type { AdminProductCard } from '@saha-textile/contracts';
+import { OrderStockPopup } from './order-stock-popup';
+
+import type { AdminCardStock, AdminProductCard } from '@saha-textile/contracts';
 
 /** Stock as the card says it: "1 left", "4 in stock", "2.5 m in stock" (fabric counts tenths of a metre). */
 export function stockWords(
@@ -19,9 +31,56 @@ export function stockWords(
 }
 
 /**
+ * Part 7 (locations brief §8, approved 7 Dec 2026): what a card says of its stock. At a counter: "0 here · 36
+ * elsewhere", with what is on its way; on an online order: "31 online · ships from Barasat warehouse" (none online keeps
+ * the plain words).
+ */
+export function placeWords(
+	card: Pick<AdminProductCard, 'stock' | 'soldBy' | 'elsewhere' | 'onTheWay' | 'shipsFrom'>,
+	atCounter: boolean,
+	translate: (key: string, params?: object) => string,
+): string {
+	const qty = (n: number) => quantityText(n, card.soldBy);
+	const stock = card.stock ?? 0;
+	if (atCounter)
+		return [
+			translate('ord_card_here', { qty: qty(stock) }),
+			...(card.elsewhere > 0 ? [translate('ord_card_elsewhere', { qty: qty(card.elsewhere) })] : []),
+			...(card.onTheWay > 0 ? [translate('ord_card_on_the_way', { qty: qty(card.onTheWay) })] : []),
+		].join(' · ');
+	if (stock <= 0) return stockWords(card, translate);
+	return [
+		translate('ord_card_online', { qty: qty(stock) }),
+		...(card.shipsFrom ? [translate('ord_card_ships_from', { place: card.shipsFrom })] : []),
+	].join(' · ');
+}
+
+/** The hover panel opens after this pause, and closes this long after the pointer leaves (the order globe's). */
+const OPEN_MS = 110;
+const HIDE_MS = 220;
+/** A press this long on a touch screen opens the menu, as a right-click does. */
+const LONG_PRESS_MS = 550;
+/** The panel's fixed width (its styles say the same). */
+const TIP_WIDTH = 300;
+
+/** One row of the hover panel. */
+interface TipRow {
+	id: string;
+	name: string;
+	free: number;
+	shipsOnline: boolean;
+}
+
+/**
  * One product on Create order (oc01–oc03), a copy of the theme's product box (`shared/ui/product-box`)
  * for the server's zone-priced cards. A product the business's zone has no price for is greyed, says
  * "Price not set for this zone" in red, and can't be added (owner, 2026-11-20).
+ *
+ * Part 7 (locations brief §8, approved 7 Dec 2026): at a counter (`at`) the card counts the store's own stock and
+ * says "Not here" when only other locations have it; hovering a card that is out or low here opens a panel of the
+ * other stores (fixed size, own scroll, links, as the order globe's); right-click, or a long press on a tablet, opens
+ * Stock in every location…, Request stock…, Open the item. On an online order it counts the website's stock and the
+ * panel lists stock sitting in stores, not counted.
  */
 @Component({
 	selector: 'app-order-product-card',
@@ -42,7 +101,12 @@ export function stockWords(
 			</div>
 			<div class="product-detail">
 				<h6 class="name name-2 h-100">{{ item.title }}</h6>
-				<h6 class="sold weight text-content fw-normal">{{ stock() }}</h6>
+				<h6
+					class="sold weight text-content fw-normal"
+					[title]="stock()"
+				>
+					{{ stock() }}
+				</h6>
 				<div class="counter-box">
 					@if (noPrice()) {
 						<h6 class="sold text-danger">{{ 'ord_zone_no_price' | transloco }}</h6>
@@ -56,7 +120,10 @@ export function stockWords(
 								[disabled]="soldOut()"
 								(click)="add.emit(item)"
 							>
-								@if (soldOut()) {
+								@if (notHere()) {
+									<i class="ri-store-2-line"></i>
+									{{ 'ord_not_here' | transloco }}
+								} @else if (soldOut()) {
 									{{ 'out_of_stock' | transloco }}
 								} @else if (card().isBundle) {
 									<i class="ri-equalizer-line"></i>
@@ -71,30 +138,450 @@ export function stockWords(
 				</div>
 			</div>
 		</div>
+		@if (tipOpen()) {
+			<div
+				class="ord-stock-tip"
+				role="dialog"
+				aria-modal="false"
+				[class.on-left]="tipLeft()"
+				(mouseenter)="keepTip()"
+				(mouseleave)="hideTipSoon()"
+			>
+				<div class="ord-stock-tip-head">
+					<b>{{ (atCounter() ? 'ord_tip_other_stores' : 'ord_tip_where') | transloco }}</b>
+					<span>{{ tipSub() }}</span>
+				</div>
+				<ul class="ord-stock-tip-list">
+					@if (!cardStock()) {
+						<li class="ord-stock-tip-row text-muted">{{ 'loading' | transloco }}</li>
+					}
+					@for (row of tipRows(); track row.id) {
+						<li class="ord-stock-tip-row">
+							<a
+								[routerLink]="['/stock']"
+								[queryParams]="{ location: row.id }"
+							>
+								{{ row.name }}
+							</a>
+							@if (atCounter()) {
+								<span class="text-nowrap">
+									@if (row.free > 0) {
+										<span class="q">{{ 'ord_tip_free' | transloco: { qty: qty(row.free) } }}</span>
+										@if (mayRequest()) {
+											·
+											<a
+												href="javascript:void(0)"
+												(click)="askFrom(row.id)"
+											>
+												{{ 'ord_tip_request' | transloco }}
+											</a>
+										}
+									} @else {
+										<span class="q">{{ qty(0) }}</span>
+									}
+								</span>
+							} @else if (row.shipsOnline) {
+								<span class="text-nowrap">
+									<span class="q">{{ 'ord_tip_free' | transloco: { qty: qty(row.free) } }}</span>
+									· {{ 'ord_tip_ships_online' | transloco }}
+								</span>
+							} @else {
+								<span>
+									<span class="q">{{ qty(row.free) }}</span>
+									<span class="text-muted">· {{ 'ord_tip_move_first' | transloco }}</span>
+								</span>
+							}
+						</li>
+					}
+				</ul>
+			</div>
+		}
+		@if (menuAt(); as at) {
+			<div
+				class="dropdown-menu show ord-card-menu"
+				role="menu"
+				[style.left.px]="at.x"
+				[style.top.px]="at.y"
+				(click)="$event.stopPropagation()"
+			>
+				@if (!card().isBundle) {
+					<a
+						class="dropdown-item"
+						href="javascript:void(0)"
+						role="menuitem"
+						(click)="openStock()"
+					>
+						<i class="ri-map-pin-2-line me-2"></i>
+						{{ 'ord_menu_stock_everywhere' | transloco }}
+					</a>
+					@if (mayRequest()) {
+						<a
+							class="dropdown-item"
+							href="javascript:void(0)"
+							role="menuitem"
+							(click)="requestHere()"
+						>
+							<i class="ri-truck-line me-2"></i>
+							@if (atCounter()) {
+								{{ 'ord_menu_request_for' | transloco: { store: atName() } }}
+							} @else {
+								{{ 'ord_menu_request' | transloco }}
+							}
+						</a>
+					}
+					<div class="dropdown-divider"></div>
+				}
+				<a
+					class="dropdown-item"
+					role="menuitem"
+					[routerLink]="['/product', 'edit', card().productId]"
+					(click)="menuAt.set(null)"
+				>
+					<i class="ri-external-link-line me-2"></i>
+					{{ 'ord_menu_open_item' | transloco }}
+				</a>
+			</div>
+		}
 	`,
-	imports: [TranslocoModule],
+	styles: `
+		:host {
+			display: block;
+			position: relative;
+		}
+		/*
+		 * Part 7 (§8): the price and the button share a row only when both fit; otherwise the button goes on its own row
+		 * under the price, so "Out Of Stock" (or anything) never sits on the price. Boxes in a row keep one height.
+		 */
+		:host,
+		.product-box {
+			height: 100%;
+		}
+		.product-box .counter-box {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: 6px;
+		}
+		.product-box .counter-box .addtocart_btn {
+			margin-left: auto;
+		}
+		.product-box .counter-box .addtocart_btn .add-button {
+			position: static;
+			white-space: nowrap;
+		}
+		/* The order globe's hover panel (Insights), copied for stock: a fixed width, its list scrolling on its own. */
+		.ord-stock-tip {
+			position: absolute;
+			z-index: 20;
+			top: 40px;
+			left: calc(100% - 4px);
+			width: 300px;
+			display: grid;
+			grid-template-rows: auto minmax(0, 1fr);
+			overflow: hidden;
+			border: 1px solid var(--bs-border-color, #dfe5ea);
+			border-radius: 10px;
+			background: var(--bs-body-bg, #fff);
+			box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.3);
+			font-size: 13px;
+			text-align: left;
+		}
+		.ord-stock-tip.on-left {
+			left: auto;
+			right: calc(100% - 4px);
+		}
+		.ord-stock-tip-head {
+			display: grid;
+			gap: 2px;
+			padding: 10px 12px;
+			border-bottom: 1px solid var(--bs-border-color, #eef1f4);
+		}
+		.ord-stock-tip-head span {
+			font-size: 12px;
+			color: var(--admin-muted, #6b7280);
+		}
+		.ord-stock-tip-list {
+			max-height: 150px;
+			margin: 0;
+			padding: 4px 0;
+			list-style: none;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+		.ord-stock-tip-row {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			gap: 8px;
+			padding: 7px 12px;
+		}
+		.ord-stock-tip-row:hover {
+			background: color-mix(in srgb, var(--bs-body-color, #222) 5%, transparent);
+		}
+		.ord-stock-tip-row a {
+			color: inherit;
+			font-weight: 600;
+		}
+		.ord-stock-tip-row .q {
+			font-variant-numeric: tabular-nums;
+			font-weight: 700;
+		}
+		.ord-card-menu {
+			position: fixed;
+			z-index: 1060;
+			min-width: 250px;
+		}
+	`,
+	imports: [TranslocoModule, RouterModule],
 })
-export class OrderProductCard {
+export class OrderProductCard implements OnDestroy {
 	private readonly transloco = inject(TranslocoService);
+	private readonly gateway = inject(OrdersGateway);
+	private readonly transfers = inject(TransfersGateway);
+	private readonly modals = inject(NgbModal);
+	private readonly queries = inject(QueryClient);
+	private readonly auth = inject(AuthStore);
+	private readonly notifier = inject(NotificationService);
+	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
 	readonly card = input.required<AdminProductCard>();
 	readonly currency = input('INR');
+	/** Part 7 (§8): the counter's store; none on an online order. */
+	readonly at = input<string | null>(null);
+	readonly atName = input('');
 	readonly add = output<AdminProductCard>();
 
+	readonly atCounter = computed(() => !!this.at());
 	readonly noPrice = computed(() => this.card().price === null);
 	/** A product with variants is chosen in the variant popup, where each variant shows its own stock. */
 	readonly soldOut = computed(() => !this.card().hasVariants && this.card().stock === 0);
+	/** §8: none at this counter, some at another location. */
+	readonly notHere = computed(() => this.atCounter() && this.soldOut() && this.card().elsewhere > 0);
 	readonly price = computed(() => {
 		const amount = this.card().price ?? 0;
 		const text = money(amount, this.currency(), this.transloco.getActiveLang() === 'bn' ? 'bn-IN' : 'en-IN');
 		return this.card().soldBy === 'metre' ? this.transloco.translate('ord_per_metre', { price: text }) : text;
 	});
-	readonly stock = computed(() =>
+	readonly stock = computed(() => {
+		const t = (key: string, params?: object) => this.transloco.translate(key, params);
 		// A set's stock is worked out from its pieces: "4 sets possible" (bundle builder brief E09).
-		this.card().isBundle
-			? this.transloco.translate('ord_card_sets_possible', { count: this.card().setsPossible ?? 0 })
-			: this.card().hasVariants
-				? this.transloco.translate('ord_card_choose_variant')
-				: stockWords(this.card(), (key, params) => this.transloco.translate(key, params)),
-	);
+		if (this.card().isBundle) return t('ord_card_sets_possible', { count: this.card().setsPossible ?? 0 });
+		if (this.card().hasVariants) return t('ord_card_choose_variant');
+		return placeWords(this.card(), this.atCounter(), t);
+	});
+
+	/** Asking another location for stock needs Transfers › Request stock. */
+	readonly mayRequest = computed(() => this.auth.permissions().includes('transfer.create'));
+	readonly step = computed(() => (this.card().soldBy === 'metre' ? 10 : 1));
+
+	/** §8: the panel opens by itself for a card out or low where it is counted (online: also when stores hold some). */
+	readonly opensOnHover = computed(() => {
+		const card = this.card();
+		if (card.isBundle || !card.variantId || card.price === null) return false;
+		const outOrLow = card.stock === 0 || card.low;
+		return this.atCounter() ? outOrLow : outOrLow || card.elsewhere > 0;
+	});
+	readonly tipOpen = signal(false);
+	readonly tipLeft = signal(false);
+	readonly cardStock = signal<AdminCardStock | null>(null);
+	readonly menuAt = signal<{ x: number; y: number } | null>(null);
+	private openTimer: ReturnType<typeof setTimeout> | undefined;
+	private hideTimer: ReturnType<typeof setTimeout> | undefined;
+	private pressTimer: ReturnType<typeof setTimeout> | undefined;
+	private menuOpenedAt = 0;
+
+	readonly tipSub = computed(() => {
+		const card = this.card();
+		if (!this.atCounter()) return card.title;
+		return card.stock === 0
+			? this.transloco.translate('ord_tip_none_at', { title: card.title, store: this.atName() })
+			: this.transloco.translate('ord_tip_some_at', {
+					title: card.title,
+					qty: this.qty(card.stock ?? 0),
+					store: this.atName(),
+				});
+	});
+	/** At a counter: every other location, most free first; online: where it is, the shipping locations first. */
+	readonly tipRows = computed<TipRow[]>(() => {
+		const stock = this.cardStock();
+		const variantId = this.card().variantId;
+		if (!stock || !variantId) return [];
+		const rows = stock.locations
+			.filter((l) => l.id !== stock.at)
+			.map((l) => ({
+				id: l.id,
+				name: l.name,
+				shipsOnline: l.shipsOnline,
+				free: Math.max(
+					0,
+					stock.stock.find((r) => r.variantId === variantId && r.locationId === l.id)?.free ?? 0,
+				),
+			}));
+		if (this.atCounter()) return rows.sort((a, b) => b.free - a.free || a.name.localeCompare(b.name));
+		return rows
+			.filter((row) => row.free > 0)
+			.sort((a, b) => Number(b.shipsOnline) - Number(a.shipsOnline) || b.free - a.free);
+	});
+
+	qty(n: number): string {
+		return quantityText(n, this.card().soldBy);
+	}
+
+	@HostListener('mouseenter')
+	enter(): void {
+		clearTimeout(this.hideTimer);
+		if (!this.opensOnHover() || this.tipOpen() || this.menuAt()) return;
+		clearTimeout(this.openTimer);
+		this.openTimer = setTimeout(() => this.showTip(), OPEN_MS);
+	}
+
+	@HostListener('mouseleave')
+	leave(): void {
+		clearTimeout(this.openTimer);
+		this.hideTipSoon();
+	}
+
+	keepTip(): void {
+		clearTimeout(this.hideTimer);
+	}
+
+	hideTipSoon(): void {
+		clearTimeout(this.hideTimer);
+		this.hideTimer = setTimeout(() => this.tipOpen.set(false), HIDE_MS);
+	}
+
+	/** Beside the card, on the side with room; its stock is read once and kept. */
+	private showTip(): void {
+		const box = this.host.nativeElement.getBoundingClientRect();
+		this.tipLeft.set(box.right + TIP_WIDTH + 8 > window.innerWidth);
+		this.tipOpen.set(true);
+		void this.readStock();
+	}
+
+	private async readStock(): Promise<AdminCardStock | null> {
+		if (this.cardStock()) return this.cardStock();
+		try {
+			const stock = await firstValueFrom(this.gateway.cardStock(this.card().productId, this.at()));
+			this.cardStock.set(stock);
+			return stock;
+		} catch {
+			return null;
+		}
+	}
+
+	@HostListener('contextmenu', ['$event'])
+	menu(event: MouseEvent): void {
+		event.preventDefault();
+		this.openMenu(event.clientX, event.clientY);
+	}
+
+	/** A long press on a touch screen does what a right-click does. */
+	@HostListener('pointerdown', ['$event'])
+	press(event: PointerEvent): void {
+		if (event.pointerType !== 'touch') return;
+		clearTimeout(this.pressTimer);
+		this.pressTimer = setTimeout(() => this.openMenu(event.clientX, event.clientY), LONG_PRESS_MS);
+	}
+
+	@HostListener('pointerup')
+	@HostListener('pointercancel')
+	@HostListener('pointermove')
+	release(): void {
+		clearTimeout(this.pressTimer);
+	}
+
+	private openMenu(x: number, y: number): void {
+		clearTimeout(this.openTimer);
+		this.tipOpen.set(false);
+		// Kept on screen: the menu is about 260 × 140.
+		this.menuOpenedAt = Date.now();
+		this.menuAt.set({ x: Math.min(x, window.innerWidth - 270), y: Math.min(y, window.innerHeight - 150) });
+	}
+
+	@HostListener('document:click', ['$event'])
+	@HostListener('document:keydown.escape', ['$event'])
+	@HostListener('window:scroll', ['$event'])
+	closeMenu(event?: Event): void {
+		// The click that ends a long press is not a click away.
+		if (event?.type === 'click' && Date.now() - this.menuOpenedAt < 400) return;
+		this.menuAt.set(null);
+		if (event?.type === 'keydown') this.tipOpen.set(false);
+	}
+
+	/** The panel's Request: Stock in every location with one piece (a metre of fabric) asked from that store. */
+	askFrom(locationId: string): void {
+		void this.openStock({ [locationId]: this.step() });
+	}
+
+	/** Stock in every location; the panel's Request comes with one piece asked from that store. */
+	async openStock(ask?: Record<string, number>): Promise<void> {
+		this.menuAt.set(null);
+		this.tipOpen.set(false);
+		const popup = this.modals.open(OrderStockPopup, {
+			centered: true,
+			size: 'xl',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'order_stock_popup_title',
+		});
+		void (popup.componentInstance as OrderStockPopup).start({
+			productId: this.card().productId,
+			at: this.at(),
+			variantId: this.card().variantId,
+			stock: this.cardStock(),
+			...(ask ? { ask } : {}),
+		});
+		const sent = (await popup.result.catch(() => 0)) as number;
+		// The toast closes every popup, so it comes once the popup has closed. A popup closed after some requests went
+		// and some didn't has said so itself; the card reads again either way.
+		if (sent)
+			this.notifier.showSuccess(
+				sent === 1
+					? this.transloco.translate('tr_request_sent_one')
+					: this.transloco.translate('tr_requests_sent', { count: sent }),
+			);
+		await this.refresh();
+	}
+
+	/**
+	 * Request stock for this store: the Transfers › Request stock popup itself, on this item, for the counter's store
+	 * (or, online, the header's location).
+	 */
+	async requestHere(): Promise<void> {
+		this.menuAt.set(null);
+		const card = this.card();
+		const stock = await this.readStock();
+		const sku = stock?.variants.find((v) => v.variantId === card.variantId)?.sku;
+		const view = await firstValueFrom(this.transfers.stock({ search: sku ?? card.title, pageSize: 25 })).catch(
+			() => null,
+		);
+		if (!view?.items.length) return;
+		const popup = this.modals.open(RequestPopup, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'tr_request_title',
+		});
+		const request = popup.componentInstance as RequestPopup;
+		request.start({ view, item: view.items.find((i) => i.variantId === card.variantId) ?? null });
+		const to = stock?.requestFor;
+		if (to && view.reach.includes(to)) request.to.set(to);
+		if (await popup.result.catch(() => null)) await this.refresh();
+	}
+
+	/** After a request: the cards say what is on its way, the panel reads again. */
+	private async refresh(): Promise<void> {
+		this.cardStock.set(null);
+		await Promise.all([
+			this.queries.invalidateQueries({ queryKey: [...ORDERS_KEY, 'cards'] }),
+			this.queries.invalidateQueries({ queryKey: ['counter', 'cards'] }),
+			this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all }),
+		]);
+	}
+
+	ngOnDestroy(): void {
+		clearTimeout(this.openTimer);
+		clearTimeout(this.hideTimer);
+		clearTimeout(this.pressTimer);
+	}
 }

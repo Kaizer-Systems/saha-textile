@@ -14,6 +14,7 @@ import type {
 	AdminOrderCreate,
 	SavedAddressRow,
 	AdminCartWrite,
+	AdminCardStock,
 	AdminProductCard,
 	AdminProductCardQuery,
 	AdminVariantChoices,
@@ -108,12 +109,20 @@ export class OrdersGateway {
 		});
 	}
 
+	/** `at`: a counter's store (part 7, locations brief §8): each variant's stock there. */
 	variantChoices(
 		productId: string,
-		query: { businessId?: string; currency: string },
+		query: { businessId?: string; currency: string; at?: string },
 	): Observable<AdminVariantChoices> {
 		return this.http.get<AdminVariantChoices>(this.api(`/cards/${this.id(productId)}/variants`), {
 			params: queryParams(query),
+		});
+	}
+
+	/** §8: a card's stock in every location (read-only); `at` is the counter's store, none on an online order. */
+	cardStock(productId: string, at: string | null): Observable<AdminCardStock> {
+		return this.http.get<AdminCardStock>(this.api(`/cards/${this.id(productId)}/stock`), {
+			params: queryParams(at ? { at } : {}),
 		});
 	}
 

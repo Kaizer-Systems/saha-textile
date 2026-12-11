@@ -107,13 +107,23 @@ export class OrderVariantPopup {
 	readonly choices = signal<AdminVariantChoices | null>(null);
 	readonly error = signal<string | null>(null);
 
-	async start(card: AdminProductCard, currency: string, businessId: string | null): Promise<void> {
+	/** `at`: a counter's store (part 7, locations brief §8): each variant's stock there. */
+	async start(
+		card: AdminProductCard,
+		currency: string,
+		businessId: string | null,
+		at: string | null = null,
+	): Promise<void> {
 		this.card.set(card);
 		this.currency.set(currency);
 		try {
 			this.choices.set(
 				await firstValueFrom(
-					this.gateway.variantChoices(card.productId, { currency, ...(businessId ? { businessId } : {}) }),
+					this.gateway.variantChoices(card.productId, {
+						currency,
+						...(businessId ? { businessId } : {}),
+						...(at ? { at } : {}),
+					}),
 				),
 			);
 		} catch (error) {

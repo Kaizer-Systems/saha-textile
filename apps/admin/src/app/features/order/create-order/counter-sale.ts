@@ -102,9 +102,19 @@ export class CounterSale {
 	readonly code = signal('');
 	/** Text that wasn't a SKU: matching product cards are shown to pick from. */
 	readonly search = signal('');
+	/** Part 7 (locations brief §8, approved 7 Dec 2026): the cards count this store's own stock. */
 	readonly cards = injectQuery(() => ({
-		queryKey: ['counter', 'cards', this.search()],
-		queryFn: () => firstValueFrom(this.orders.cards({ q: this.search(), page: 1, pageSize: 12, currency: 'INR' })),
+		queryKey: ['counter', 'cards', this.search(), this.store()?.locationId ?? null],
+		queryFn: () =>
+			firstValueFrom(
+				this.orders.cards({
+					q: this.search(),
+					page: 1,
+					pageSize: 12,
+					currency: 'INR',
+					...(this.store() ? { at: this.store()?.locationId } : {}),
+				}),
+			),
 		enabled: !!this.search(),
 	}));
 
@@ -201,7 +211,7 @@ export class CounterSale {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_variant_popup_title',
 		});
-		await (popup.componentInstance as OrderVariantPopup).start(card, 'INR', null);
+		await (popup.componentInstance as OrderVariantPopup).start(card, 'INR', null, this.store()?.locationId ?? null);
 		const chosen = (await popup.result.catch(() => null)) as AdminVariantChoice | null;
 		if (chosen)
 			this.addLine({

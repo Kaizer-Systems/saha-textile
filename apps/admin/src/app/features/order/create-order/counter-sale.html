@@ -30,6 +30,8 @@
 		<small class="text-muted">
 			{{ (s.sheetOpen ? 'counter_sheet_open' : 'counter_sheet_not_open') | transloco: { store: s.name } }}
 		</small>
+		<!-- Part 7 (locations brief §8, approved 7 Dec 2026): a counter sells only this store's stock. -->
+		<small class="d-block text-muted">{{ 'counter_stock_here_only' | transloco }}</small>
 		}
 	</div>
 	<div class="d-flex align-items-center flex-wrap gap-2">
@@ -119,6 +121,8 @@
 							<app-order-product-card
 								[card]="card"
 								[currency]="'INR'"
+								[at]="store()?.locationId ?? null"
+								[atName]="store()?.name ?? ''"
 								(add)="add($event)"
 							/>
 						</div>

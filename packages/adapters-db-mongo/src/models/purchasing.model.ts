@@ -311,6 +311,8 @@ export interface DocumentFormatDoc {
 	name: string;
 	about: string;
 	paper: string;
+	/** §9: what it makes; formats saved before it have none and make a PDF. */
+	output?: string;
 	blocks: unknown[];
 	active: boolean;
 	seeded: boolean;
@@ -327,6 +329,7 @@ const DocumentFormatSchema = new Schema<DocumentFormatDoc>(
 		name: { type: String, required: true },
 		about: { type: String, default: '' },
 		paper: { type: String, enum: ['a4', 'a5', 'roll80'], default: 'a4' },
+		output: { type: String, enum: ['pdf', 'xlsx'], default: 'pdf' },
 		blocks: { type: [Schema.Types.Mixed], default: [] },
 		active: { type: Boolean, default: false },
 		seeded: { type: Boolean, default: false },
@@ -335,7 +338,8 @@ const DocumentFormatSchema = new Schema<DocumentFormatDoc>(
 	},
 	{ collection: COLLECTION_NAMES.DocumentFormat, timestamps: true, minimize: false },
 );
-DocumentFormatSchema.index({ doc: 1 }, { unique: true, partialFilterExpression: { active: true } });
+// §9 (locations brief 9.1): one active format per document and output (a statement's PDF and Excel are both on).
+DocumentFormatSchema.index({ doc: 1, output: 1 }, { unique: true, partialFilterExpression: { active: true } });
 DocumentFormatSchema.index({ doc: 1, name: 1 });
 
 export const DocumentFormatModel: Model<DocumentFormatDoc> =

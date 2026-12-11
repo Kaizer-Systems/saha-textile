@@ -33,15 +33,29 @@ export const DocumentKind = z.enum([
 	'revisionLetter',
 	/** Revision 6, C6: Form 16 Part B, a person's salary and the tax deducted from it over a year. */
 	'form16',
+	/**
+	 * Locations brief §9 (9.1, approved 7 Dec 2026): the financial statements, made in the builder like every other
+	 * document, each with one active PDF format and one active Excel format.
+	 */
+	'profitAndLoss',
+	'balanceSheet',
+	'plByLocation',
 ]);
 export type DocumentKind = z.infer<typeof DocumentKind>;
 
-export const DocumentGroup = z.enum(['sales', 'parcels', 'purchases', 'stock', 'payroll']);
+export const DocumentGroup = z.enum(['sales', 'parcels', 'purchases', 'stock', 'payroll', 'statements']);
 export type DocumentGroup = z.infer<typeof DocumentGroup>;
 
 /** Paper a format prints on: A4 or A5 portrait, or an 80 mm counter-printer roll. */
 export const DocumentPaper = z.enum(['a4', 'a5', 'roll80']);
 export type DocumentPaper = z.infer<typeof DocumentPaper>;
+
+/**
+ * §9 (9.1): what a format makes, set when it is made. Every format makes one output; a statement keeps one active PDF
+ * format and one active Excel format, every other document one active (PDF) format.
+ */
+export const DocumentOutput = z.enum(['pdf', 'xlsx']);
+export type DocumentOutput = z.infer<typeof DocumentOutput>;
 
 /**
  * What a block draws. `facts` is a grid of the document's own details, `parties` its address boxes, `table` its
@@ -80,6 +94,27 @@ export const DocumentBlockType = z.enum([
 	 * closing in `heading`, printed above the signature; `{name}` and `{date}` fill in by themselves.
 	 */
 	'letter',
+	/**
+	 * §9 (9.1), a statement's PDF: the company header (its lines as ticks), the title with the period and the unit, the
+	 * statement table, the notes from a new page, a firm's partners' accounts, and the CA's and the business's
+	 * signatures. The footer is the documents' own `footer`.
+	 */
+	'companyHeader',
+	'statementTitle',
+	'statementTable',
+	'statementNotes',
+	'partners',
+	'caSignatures',
+	/**
+	 * §9 (9.1), a statement's Excel workbook: the header rows (each one company fact or a blank line), the column
+	 * headings row (filters, freeze, fill, the columns), the data rows (number style, indents, totals), the notes sheet
+	 * and the print setup. Their settings are in `sheet`; their switches are `fields`.
+	 */
+	'sheetHeader',
+	'sheetHeadings',
+	'sheetRows',
+	'notesSheet',
+	'printSetup',
 ]);
 export type DocumentBlockType = z.infer<typeof DocumentBlockType>;
 
@@ -90,6 +125,52 @@ export const DocumentTableSizes = z.object({
 	free: z.number().int().min(7).max(14).optional(),
 });
 export type DocumentTableSizes = z.infer<typeof DocumentTableSizes>;
+
+/** §9: what one header row of a statement's sheet shows. */
+export const SheetRowShows = z.enum(['tradeName', 'owner', 'address', 'gstins', 'contact', 'blank', 'title', 'unit']);
+export type SheetRowShows = z.infer<typeof SheetRowShows>;
+
+/** §9: a header row of the sheet: what it shows and its style (points, bold, italic). */
+export const SheetHeaderRow = z.object({
+	shows: SheetRowShows,
+	size: z.number().int().min(6).max(28).default(10),
+	bold: z.boolean().default(false),
+	italic: z.boolean().default(false),
+});
+export type SheetHeaderRow = z.infer<typeof SheetHeaderRow>;
+
+/**
+ * §9: what a column of the sheet shows: the line's words, its note, this period's figure, the year before's; P&L by
+ * location has one column per location (`location` stands for each of them) and the total.
+ */
+export const SheetColumnShows = z.enum(['particulars', 'note', 'thisPeriod', 'yearBefore', 'location', 'total']);
+export type SheetColumnShows = z.infer<typeof SheetColumnShows>;
+
+export const SheetColumn = z.object({
+	shows: SheetColumnShows,
+	/** Excel's column width (characters). */
+	width: z.number().min(4).max(120),
+});
+export type SheetColumn = z.infer<typeof SheetColumn>;
+
+/**
+ * §9: an Excel block's settings, each block using its own: the header rows, how they merge and align; the headings'
+ * row, fill and columns; the number style; the page's orientation (`auto`: landscape past four locations).
+ */
+export const DocumentSheet = z.object({
+	rows: z.array(SheetHeaderRow).max(12).optional(),
+	merge: z.enum(['data', 'none']).optional(),
+	headingRow: z.number().int().min(1).max(30).optional(),
+	fill: z
+		.string()
+		.regex(/^#[0-9a-fA-F]{6}$/)
+		.optional(),
+	columns: z.array(SheetColumn).max(8).optional(),
+	/** `brackets`: 1,234.50 · (1,234.50) for a loss · – for zero; `minus`: -1,234.50 for a loss. */
+	numbers: z.enum(['brackets', 'minus']).optional(),
+	orientation: z.enum(['portrait', 'landscape', 'auto']).optional(),
+});
+export type DocumentSheet = z.infer<typeof DocumentSheet>;
 
 export const DocumentBlock = z.object({
 	/** Unique within its format; seeded blocks use their type, added text blocks `text-2`, `text-3`… */
@@ -123,6 +204,12 @@ export const DocumentBlock = z.object({
 		.array(z.object({ id: z.string().max(60).nullable(), from: IsoDateTime }))
 		.max(200)
 		.optional(),
+	/** §9: a statement's company header (PDF) or header rows (Excel): centred, as ours, or on the left. */
+	align: z.enum(['centre', 'left']).optional(),
+	/** §9: the company header's GSTIN line: every GSTIN with its State, or only the chosen location's. */
+	gstinsOf: z.enum(['all', 'chosen']).optional(),
+	/** §9: an Excel block's own settings. */
+	sheet: DocumentSheet.optional(),
 });
 export type DocumentBlock = z.infer<typeof DocumentBlock>;
 
@@ -132,6 +219,8 @@ export const DocumentFormat = z.object({
 	name: z.string().trim().min(1).max(60),
 	about: z.string().trim().max(120).default(''),
 	paper: DocumentPaper.default('a4'),
+	/** §9: what it makes, set when it is made; none (every format made before) makes a PDF. */
+	output: DocumentOutput.optional(),
 	blocks: z.array(DocumentBlock).min(1).max(40),
 	active: z.boolean().default(false),
 	/** One of ours, written by the release step; it can be copied and switched off, never deleted. */
@@ -151,6 +240,8 @@ export const DocumentBlockSpec = z.object({
 	lockedFields: z.array(z.string()).default([]),
 	/** The block itself can't be hidden. */
 	required: z.boolean().default(false),
+	/** §9: the output whose formats hold this block (a statement's PDF and Excel blocks differ); none: the PDF. */
+	output: DocumentOutput.optional(),
 });
 export type DocumentBlockSpec = z.infer<typeof DocumentBlockSpec>;
 
@@ -161,6 +252,8 @@ export const DocumentSpec = z.object({
 	gst: z.boolean(),
 	/** Prints lines as a tree: a set's heading row, its pieces and free items indented (F, "How a set prints"). */
 	tree: z.boolean().default(false),
+	/** §9: what its formats may make; a statement makes a PDF or an Excel workbook, the rest (none said) a PDF. */
+	outputs: z.array(DocumentOutput).optional(),
 	blocks: z.array(DocumentBlockSpec),
 	/** PD6: the computer-made line a format prints when it leaves the words empty. */
 	computerMadeLine: z.string().optional(),
@@ -191,6 +284,8 @@ export const DocumentFormatCreate = z.object({
 	doc: DocumentKind,
 	from: z.enum(['ours', 'blank']).default('ours'),
 	name: z.string().trim().min(1).max(60),
+	/** §9: "Make new layout" asks PDF or Excel (none: PDF); only a statement may make Excel. */
+	output: DocumentOutput.optional(),
 });
 export type DocumentFormatCreate = z.infer<typeof DocumentFormatCreate>;
 
@@ -229,6 +324,12 @@ export const DocumentFormatProblem = z.object({
 		'required_block_hidden',
 		'duplicate_block',
 		'duplicate_id',
+		/** §9: a block of the other output (an Excel block in a PDF format, or the other way round). */
+		'wrong_output',
+		/** §9: the column headings sit on or above the header rows. */
+		'heading_row_overlaps',
+		/** §9: a sheet's columns must name each thing they show once, and start with the line's words. */
+		'columns_invalid',
 	]),
 	blockId: z.string().nullable(),
 	field: z.string().nullable(),

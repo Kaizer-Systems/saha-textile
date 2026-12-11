@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { DocumentsModule } from '../documents/documents.module';
+import { STATEMENT_PRINTER } from '../documents/statement-printer';
 import { InsightsModule } from '../insights/insights.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -22,6 +23,8 @@ import { StatementsService } from './statements.service';
 	providers: [
 		StatementsService,
 		StatementFilesService,
+		// §9: the builder's preview of a statement's format draws the real statement.
+		{ provide: STATEMENT_PRINTER, useExisting: StatementFilesService },
 		ReportBuilderService,
 		BooksReportsService,
 		BooksExportService,

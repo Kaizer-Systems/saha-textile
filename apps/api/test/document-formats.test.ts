@@ -98,7 +98,7 @@ describe('document formats (bundle builder brief F)', () => {
 
 	it('makes a layout from ours or blank, switched off, and saves only what passes the checks', async () => {
 		const svc = service(seedDocumentFormats());
-		const made = await svc.create({ doc: 'packingSlip', from: 'blank', name: 'Small slip' }, 'u1');
+		const made = await svc.create({ doc: 'packingSlip', from: 'blank', name: 'Small slip', output: 'pdf' }, 'u1');
 		expect(made).toMatchObject({ doc: 'packingSlip', active: false, seeded: false });
 		expect(made.blocks.map((row) => row.type)).toEqual(['facts', 'table']);
 		const bad = made.blocks.map((row) => (row.type === 'table' ? { ...row, fields: ['index'] } : row));

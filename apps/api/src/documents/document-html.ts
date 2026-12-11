@@ -547,6 +547,9 @@ function blockHtml(
 			// PD-D10: the computer-made line is the signature block's own, in the format's words; the footer has none.
 			return `<footer class="dz-foot">${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
 		}
+		// §9: a statement's blocks are drawn by the statement printer (reports), never on a document's page.
+		default:
+			return '';
 	}
 }
 

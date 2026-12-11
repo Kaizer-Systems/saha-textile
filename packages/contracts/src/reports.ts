@@ -89,6 +89,17 @@ export const StatementCompany = z.object({
 	address: z.string(),
 	place: z.string(),
 	gstins: z.array(z.object({ gstin: z.string(), state: z.string() })),
+	/** §9: the company's phone and email, for a header that ticks "Phone and email". */
+	phone: z.string().default(''),
+	email: z.string().default(''),
+	/**
+	 * §9b: a location's statement prints that location's details: its address on one line and its GSTIN with its
+	 * State (null when it has none); null for the whole business.
+	 */
+	here: z
+		.object({ address: z.string(), gstin: z.string().nullable(), state: z.string(), place: z.string() })
+		.nullable()
+		.default(null),
 });
 export type StatementCompany = z.infer<typeof StatementCompany>;
 

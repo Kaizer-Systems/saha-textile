@@ -18,6 +18,7 @@ import {
 	type DocumentFormatsView,
 	type DocumentFormatSwitchResult,
 	type DocumentFormatWrite,
+	type DocumentOutput,
 	type DocumentPaper,
 } from '@saha-textile/contracts';
 import {
@@ -36,8 +37,10 @@ import {
 	ourBlocks,
 	seedDocumentFormats,
 	deleteRefusal,
+	isStatementDoc,
 	switchOffRefusal,
 } from '@saha-textile/core-domain';
+import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -51,6 +54,7 @@ import type { DocumentData } from './document-data';
 import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
 import { previewDocument } from './document-previews';
 import { DocumentSignaturesService } from './document-signatures.service';
+import { STATEMENT_PRINTER, type StatementPrinter } from './statement-printer';
 
 /**
  * PD6 (approved 2 Dec 2026): only the signature endpoint (a super admin) stamps a signature, so saving a format keeps
@@ -90,7 +94,15 @@ export class DocumentFormatsService {
 		@Optional()
 		@Inject(DocumentSignaturesService)
 		private readonly signatureFiles: Pick<DocumentSignaturesService, 'imageFor'> | null = null,
+		@Optional() @Inject(ModuleRef) private readonly modules: Pick<ModuleRef, 'get'> | null = null,
 	) {}
+
+	/** §9: the statements' printer (reports module), for a statement format's preview. */
+	private statementPrinter(): StatementPrinter {
+		const printer = this.modules?.get<StatementPrinter>(STATEMENT_PRINTER, { strict: false }) ?? null;
+		if (!printer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
+		return printer;
+	}
 
 	/**
 	 * Our own name, address and GSTIN as documents print them (Settings › Shop details); the example's seller until
@@ -124,8 +136,12 @@ export class DocumentFormatsService {
 	 */
 	private async ensureFormats(only: DocumentKind | null = null): Promise<DocumentFormat[]> {
 		const all = await this.formats.list();
+		// §9: a statement needs its PDF format and its Excel format.
 		const missing = seedDocumentFormats().filter(
-			(seed) => seed.active && (!only || seed.doc === only) && !all.some((format) => format.doc === seed.doc),
+			(seed) =>
+				seed.active &&
+				(!only || seed.doc === only) &&
+				!all.some((format) => format.doc === seed.doc && (format.output ?? 'pdf') === (seed.output ?? 'pdf')),
 		);
 		for (const seed of missing) {
 			try {
@@ -138,14 +154,19 @@ export class DocumentFormatsService {
 		return missing.length ? this.formats.list() : all;
 	}
 
-	/** The format a document prints with now, always one saved in the books. */
-	private async activeOf(doc: DocumentKind): Promise<DocumentFormat> {
-		const found = await this.formats.findActive(doc);
+	/** The format a document prints with now (§9: of this output), always one saved in the books. */
+	private async activeOf(doc: DocumentKind, output: DocumentOutput = 'pdf'): Promise<DocumentFormat> {
+		const found = await this.formats.findActive(doc, output);
 		if (found) return found;
 		await this.ensureFormats(doc);
-		const made = await this.formats.findActive(doc);
+		const made = await this.formats.findActive(doc, output);
 		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
 		return made;
+	}
+
+	/** §9: a statement's active PDF or Excel format, for its PDF and Excel buttons. */
+	async activeFormatOf(doc: DocumentKind, output: DocumentOutput): Promise<DocumentFormat> {
+		return this.activeOf(doc, output);
 	}
 
 	async view(): Promise<DocumentFormatsView> {
@@ -172,9 +193,15 @@ export class DocumentFormatsService {
 		return format;
 	}
 
-	/** Make new layout (F04): from our format or blank, switched off until the shop switches it on. */
+	/**
+	 * Make new layout (F04): from our format or blank, switched off until the shop switches it on. §9: it makes a PDF,
+	 * or (a statement only) an Excel workbook, set now for good.
+	 */
 	async create(body: DocumentFormatCreate, by: string): Promise<DocumentFormat> {
-		const blocks = body.from === 'blank' ? blankBlocks(body.doc) : ourBlocks(body.doc);
+		const output = body.output ?? 'pdf';
+		if (!(DOCUMENT_SPECS[body.doc].outputs ?? ['pdf']).includes(output))
+			throw new BadRequestException({ code: 'document_format_output_unknown' });
+		const blocks = body.from === 'blank' ? blankBlocks(body.doc, output) : ourBlocks(body.doc, output);
 		return this.formats.create(
 			DocumentFormat.parse({
 				id: `dfm_${randomUUID()}`,
@@ -182,6 +209,7 @@ export class DocumentFormatsService {
 				name: body.name,
 				about: body.from === 'blank' ? 'Made from blank' : 'Copy of our format',
 				paper: 'a4',
+				output,
 				blocks,
 				active: false,
 				seeded: false,
@@ -219,7 +247,7 @@ export class DocumentFormatsService {
 	/** Save format (F05): core's checks first; a clash with someone else's save is refused, not overwritten. */
 	async update(id: string, body: DocumentFormatWrite, by: string): Promise<DocumentFormat> {
 		const format = await this.one(id);
-		this.check(format.doc, body.blocks);
+		this.check(format.doc, body.blocks, format.output);
 		const saved = await this.formats.update(
 			{
 				...format,
@@ -262,6 +290,9 @@ export class DocumentFormatsService {
 	/** The builder's live preview: the document's example drawn with these (possibly unsaved) blocks. */
 	async previewHtml(id: string, draft: DocumentFormatPreview | null): Promise<string> {
 		const format = await this.draftOf(id, draft);
+		// §9: a statement's format previews with the real statement: the page as it prints, or the sheet.
+		if (isStatementDoc(format.doc))
+			return (await this.statementPrinter().preview(format.doc, format.output ?? 'pdf', format.blocks)).html;
 		const logo = await this.paperwork.logo();
 		const brand: RenderBrand = {
 			logoSrc: logo.asset
@@ -277,11 +308,24 @@ export class DocumentFormatsService {
 		});
 	}
 
-	async previewPdf(id: string, draft: DocumentFormatPreview | null): Promise<{ fileName: string; data: Uint8Array }> {
+	async previewPdf(
+		id: string,
+		draft: DocumentFormatPreview | null,
+	): Promise<{ fileName: string; data: Uint8Array; contentType: string }> {
 		const format = await this.draftOf(id, draft);
+		if (isStatementDoc(format.doc)) {
+			// §9: the statement's file as this format makes it (a PDF, or an Excel workbook).
+			const preview = await this.statementPrinter().preview(format.doc, format.output ?? 'pdf', format.blocks);
+			const file = await preview.file();
+			return { ...file, fileName: `${format.name} - ${file.fileName}` };
+		}
 		const example = previewDocument(format.doc);
 		const data = { ...example, seller: await this.seller(example.seller) };
-		return { fileName: `${format.name} - example.pdf`, data: await this.pdf(format, [data]) };
+		return {
+			fileName: `${format.name} - example.pdf`,
+			data: await this.pdf(format, [data]),
+			contentType: 'application/pdf',
+		};
 	}
 
 	/** A real document on its document's active format (packing slips, purchase orders…). */
@@ -374,10 +418,16 @@ export class DocumentFormatsService {
 	private async draftOf(
 		id: string,
 		draft: DocumentFormatPreview | null,
-	): Promise<{ doc: DocumentKind; name: string; paper: DocumentPaper; blocks: DocumentBlock[] }> {
+	): Promise<{
+		doc: DocumentKind;
+		name: string;
+		paper: DocumentPaper;
+		output?: DocumentOutput | undefined;
+		blocks: DocumentBlock[];
+	}> {
 		const format = await this.one(id);
 		if (!draft) return format;
-		this.check(format.doc, draft.blocks);
+		this.check(format.doc, draft.blocks, format.output);
 		return { ...format, paper: draft.paper, blocks: draft.blocks };
 	}
 
@@ -386,8 +436,8 @@ export class DocumentFormatsService {
 		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt) : Promise.resolve(null);
 	}
 
-	private check(doc: DocumentKind, blocks: readonly DocumentBlock[]): void {
-		const problems = checkFormatBlocks(doc, blocks);
+	private check(doc: DocumentKind, blocks: readonly DocumentBlock[], output: DocumentOutput = 'pdf'): void {
+		const problems = checkFormatBlocks(doc, blocks, output);
 		if (problems.length) throw new BadRequestException({ code: 'document_format_invalid', problems });
 	}
 }

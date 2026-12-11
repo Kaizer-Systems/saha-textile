@@ -13,7 +13,14 @@ export async function seedDocumentFormatsStep(): Promise<string> {
 	let written = 0;
 	for (const seed of seedDocumentFormats()) {
 		const format = DocumentFormat.parse(seed);
-		const hasActive = format.active ? await DocumentFormatModel.exists({ doc: format.doc, active: true }) : null;
+		// §9: a statement's PDF and Excel formats are each the one active of their output.
+		const hasActive = format.active
+			? await DocumentFormatModel.exists({
+					doc: format.doc,
+					active: true,
+					output: format.output === 'pdf' ? { $in: ['pdf', null] } : format.output,
+				})
+			: null;
 		const { id, updatedAt: _u, ...rest } = format;
 		const result = await DocumentFormatModel.updateOne(
 			{ _id: id },

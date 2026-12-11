@@ -1,4 +1,10 @@
-import type { DocumentBlockSpec, DocumentBlockType, DocumentKind, DocumentSpec } from '@saha-textile/contracts';
+import type {
+	DocumentBlockSpec,
+	DocumentBlockType,
+	DocumentKind,
+	DocumentOutput,
+	DocumentSpec,
+} from '@saha-textile/contracts';
 
 /**
  * What each document may show (bundle builder brief F, "Fields each document may show", approved 2026-11-22): its
@@ -12,8 +18,10 @@ export interface CoreBlockSpec extends DocumentBlockSpec {
 	hiddenInOurs?: boolean;
 }
 
-export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree'> {
+export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree' | 'outputs'> {
 	tree?: boolean;
+	/** §9: what its formats may make; a PDF when not said. */
+	outputs?: DocumentOutput[];
 	blocks: CoreBlockSpec[];
 }
 
@@ -36,14 +44,72 @@ export const SIGNATURE_SIZES_MM = { small: [36, 12], standard: [45, 15], large: 
 const block = (
 	type: DocumentBlockType,
 	fields: string[],
-	extra: { locked?: string[]; required?: boolean; ours?: string[]; hiddenInOurs?: boolean } = {},
+	extra: {
+		locked?: string[];
+		required?: boolean;
+		ours?: string[];
+		hiddenInOurs?: boolean;
+		output?: DocumentOutput;
+	} = {},
 ): CoreBlockSpec => ({
 	type,
 	fields: withNewFields(type, fields),
 	lockedFields: extra.locked ?? [],
 	required: extra.required ?? false,
+	output: extra.output ?? 'pdf',
 	...(extra.ours ? { ours: extra.ours } : {}),
 	...(extra.hiddenInOurs ? { hiddenInOurs: true } : {}),
+});
+
+/**
+ * Locations brief §9 (9.1, approved 7 Dec 2026): a statement's PDF blocks. The company header's lines are ticks (the
+ * trade name always); the notes print from a new page; the partners' accounts only for a firm; the CA's and the
+ * business's signatures; the footer with the statement's name and the page numbers. P&L by location has no notes and
+ * no signatures in ours (its Show notes adds the lines under each section instead).
+ */
+function statementPdfBlocks(byLocation: boolean): CoreBlockSpec[] {
+	return [
+		block('companyHeader', ['tradeName', 'owner', 'address', 'gstins', 'contact'], {
+			locked: ['tradeName'],
+			required: true,
+			ours: ['tradeName', 'owner', 'address', 'gstins'],
+		}),
+		block('statementTitle', [], { required: true }),
+		block('statementTable', [], { required: true }),
+		...(byLocation ? [] : [block('statementNotes', []), block('partners', [])]),
+		block('caSignatures', ['caBlock', 'businessBlock', 'place'], byLocation ? { hiddenInOurs: true } : {}),
+		block('footer', ['footerLine', 'pageNumber']),
+	];
+}
+
+/**
+ * §9: a statement's Excel blocks. Their switches are fields: the headings row's filters, freeze and style; the data
+ * rows' indents, totals and the final double line, and the fixed conditions; each notes row's number; one page wide
+ * and the headings repeated on every printed page.
+ */
+function statementSheetBlocks(byLocation: boolean): CoreBlockSpec[] {
+	const xlsx = { output: 'xlsx' as const };
+	return [
+		block('sheetHeader', [], { ...xlsx, required: true }),
+		block('sheetHeadings', ['filters', 'freeze', 'headingStyle'], { ...xlsx, required: true }),
+		block(
+			'sheetRows',
+			byLocation
+				? ['indent', 'totalsBold', 'finalDouble', 'linesWithShowNotes']
+				: ['indent', 'totalsBold', 'finalDouble', 'blankFirstYear', 'notesWithShowNotes'],
+			{ ...xlsx, required: true },
+		),
+		...(byLocation ? [] : [block('notesSheet', ['noteNumber'], { ...xlsx, locked: ['noteNumber'] })]),
+		block('printSetup', ['oneWide', 'repeatHeadings'], xlsx),
+	];
+}
+
+const statementSpec = (doc: 'profitAndLoss' | 'balanceSheet' | 'plByLocation'): CoreDocumentSpec => ({
+	doc,
+	group: 'statements',
+	gst: false,
+	outputs: ['pdf', 'xlsx'],
+	blocks: [...statementPdfBlocks(doc === 'plByLocation'), ...statementSheetBlocks(doc === 'plByLocation')],
 });
 
 /**
@@ -532,7 +598,14 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			block('footer', ['rulesUsed', 'pageNumber', 'formatName']),
 		],
 	},
+	profitAndLoss: statementSpec('profitAndLoss'),
+	balanceSheet: statementSpec('balanceSheet'),
+	plByLocation: statementSpec('plByLocation'),
 };
+
+/** §9: whether a document is a financial statement (its formats make a PDF or an Excel workbook). */
+export const isStatementDoc = (doc: DocumentKind): doc is 'profitAndLoss' | 'balanceSheet' | 'plByLocation' =>
+	DOCUMENT_SPECS[doc].group === 'statements';
 
 /** PD6: the computer-made line's words when a format leaves them empty. */
 export const COMPUTER_MADE_LINE = 'This is a computer-generated document and needs no signature.';
@@ -541,8 +614,9 @@ export const COMPUTER_MADE_LINE_HAND = 'This is a computer-generated document.';
 
 /** The computer-made line a document prints by default (PD6, revision 5). */
 export function computerMadeDefault(doc: DocumentKind): string {
-	// Every document has a signature block (PD-D11 gave the return note one).
-	const sign = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'signature') as CoreBlockSpec;
+	// Every document but a statement has a signature block (PD-D11 gave the return note one).
+	const sign = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'signature');
+	if (!sign) return COMPUTER_MADE_LINE;
 	const hand = sign.fields.some(
 		(field) => field !== 'computerMade' && field !== 'declaration' && !SIGNATORY_FIELDS.includes(field),
 	);
@@ -555,6 +629,7 @@ export function documentSpec(doc: DocumentKind): DocumentSpec {
 	return {
 		...spec,
 		tree: spec.tree ?? false,
+		outputs: spec.outputs ?? ['pdf'],
 		blocks: spec.blocks.map(({ ours: _ours, hiddenInOurs: _hidden, ...rest }) => rest),
 		computerMadeLine: computerMadeDefault(doc),
 	};

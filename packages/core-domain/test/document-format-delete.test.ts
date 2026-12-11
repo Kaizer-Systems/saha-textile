@@ -11,6 +11,7 @@ const format = (id: string, doc: 'taxInvoice' | 'payslip', active: boolean, seed
 	name: id,
 	about: '',
 	paper: 'a4',
+	output: 'pdf',
 	blocks: ourBlocks(doc),
 	active,
 	seeded,

@@ -3,10 +3,13 @@ import type {
 	DocumentFormat,
 	DocumentFormatProblem,
 	DocumentKind,
+	DocumentOutput,
 	DocumentPaper,
+	DocumentSheet,
+	SheetColumnShows,
 } from '@saha-textile/contracts';
 
-import { DOCUMENT_SPECS, PAYSLIP_TAX_ROWS } from './specs';
+import { DOCUMENT_SPECS, PAYSLIP_TAX_ROWS, type CoreBlockSpec } from './specs';
 
 /**
  * Document formats' rules (bundle builder brief F01–F05, approved 2026-11-22): our own format for every document,
@@ -26,6 +29,66 @@ const blockOf = (
 	text: extra.text ?? '',
 	sizes: extra.sizes ?? {},
 });
+
+/**
+ * Locations brief §9 (9.1, approved 7 Dec 2026): what a statement's own Excel blocks are set to, so the starter
+ * workbook is the approved sample: the header rows (trade name 16 bold; the owner line, the address and the GSTINs 10;
+ * a blank row; the title 12 bold; the unit 10 italic) merged across the data columns and centred; the headings on row
+ * 9 filled #E7F0EC; the columns 50 / 8 / 22 / 22 (P&L by location: 50, 22 for each location, 22 for the total); the
+ * figures as 1,234.50 · (1,234.50) · –; portrait (P&L by location: landscape past four locations).
+ */
+export function starterSheet(doc: DocumentKind, type: DocumentBlock['type']): DocumentSheet | undefined {
+	const byLocation = doc === 'plByLocation';
+	if (type === 'sheetHeader') {
+		return {
+			rows: [
+				{ shows: 'tradeName', size: 16, bold: true, italic: false },
+				{ shows: 'owner', size: 10, bold: false, italic: false },
+				{ shows: 'address', size: 10, bold: false, italic: false },
+				{ shows: 'gstins', size: 10, bold: false, italic: false },
+				{ shows: 'blank', size: 10, bold: false, italic: false },
+				{ shows: 'title', size: 12, bold: true, italic: false },
+				{ shows: 'unit', size: 10, bold: false, italic: true },
+			],
+			merge: 'data',
+		};
+	}
+	if (type === 'sheetHeadings') {
+		const columns: Array<{ shows: SheetColumnShows; width: number }> = byLocation
+			? [
+					{ shows: 'particulars', width: 50 },
+					{ shows: 'location', width: 22 },
+					{ shows: 'total', width: 22 },
+				]
+			: [
+					{ shows: 'particulars', width: 50 },
+					{ shows: 'note', width: 8 },
+					{ shows: 'thisPeriod', width: 22 },
+					{ shows: 'yearBefore', width: 22 },
+				];
+		return { headingRow: 9, fill: '#E7F0EC', columns };
+	}
+	if (type === 'sheetRows') return { numbers: 'brackets' };
+	if (type === 'printSetup') return { orientation: byLocation ? 'auto' : 'portrait' };
+	return undefined;
+}
+
+/** A block as ours starts it: its fields, a centred statement header showing every GSTIN, a sheet's settings. */
+function startBlock(doc: DocumentKind, item: CoreBlockSpec, fields: string[]): DocumentBlock {
+	const made = blockOf(item.type, fields);
+	const sheet = starterSheet(doc, item.type);
+	if (sheet) made.sheet = sheet;
+	if (item.type === 'companyHeader') {
+		made.align = 'centre';
+		made.gstinsOf = 'all';
+	}
+	if (item.type === 'sheetHeader') made.align = 'centre';
+	return made;
+}
+
+/** §9: the blocks a format making this output may hold (a PDF format the PDF blocks, an Excel one the sheet's). */
+const specBlocksFor = (doc: DocumentKind, output: DocumentOutput): CoreBlockSpec[] =>
+	DOCUMENT_SPECS[doc].blocks.filter((item) => (item.output ?? 'pdf') === output);
 
 /** Words our tax invoice prints under its lines (F05): the returns note and how sets are billed. */
 const INVOICE_TEXTS: DocumentBlock[] = [
@@ -51,10 +114,10 @@ export const LETTER_WORDS: DocumentBlock = blockOf('letter', [], {
 });
 
 /** Our format's blocks for a document: every block in order with the fields ours shows (F01: "Ours, made for this shop"). */
-export function ourBlocks(doc: DocumentKind): DocumentBlock[] {
+export function ourBlocks(doc: DocumentKind, output: DocumentOutput = 'pdf'): DocumentBlock[] {
 	const spec = DOCUMENT_SPECS[doc];
 	const out: DocumentBlock[] = [];
-	for (const item of spec.blocks) {
+	for (const item of specBlocksFor(doc, output)) {
 		if (item.type === 'text') {
 			if (doc === 'taxInvoice') out.push(...INVOICE_TEXTS);
 			continue;
@@ -64,7 +127,7 @@ export function ourBlocks(doc: DocumentKind): DocumentBlock[] {
 			continue;
 		}
 		const sizes = item.type === 'table' && spec.tree ? { heading: 11, piece: 10, free: 10 } : {};
-		const made = blockOf(item.type, [...(item.ours ?? item.fields)], { sizes });
+		const made = { ...startBlock(doc, item, [...(item.ours ?? item.fields)]), sizes };
 		out.push(item.hiddenInOurs ? { ...made, hidden: true } : made);
 	}
 	return out;
@@ -103,11 +166,11 @@ export function upgradeFormatBlocks(doc: DocumentKind, blocks: readonly Document
 }
 
 /** A blank start (F04 "Blank"): only the blocks the document can't do without, with the fields the law needs. */
-export function blankBlocks(doc: DocumentKind): DocumentBlock[] {
-	return DOCUMENT_SPECS[doc].blocks
+export function blankBlocks(doc: DocumentKind, output: DocumentOutput = 'pdf'): DocumentBlock[] {
+	return specBlocksFor(doc, output)
 		.filter((item) => item.required)
 		.map((item) =>
-			blockOf(item.type, item.lockedFields.length ? [...item.lockedFields] : [...(item.ours ?? item.fields)]),
+			startBlock(doc, item, item.lockedFields.length ? [...item.lockedFields] : [...(item.ours ?? item.fields)]),
 		);
 }
 
@@ -121,7 +184,11 @@ export function nextTextBlockId(blocks: readonly DocumentBlock[]): string {
  * What stops a format from being saved: a block or field its document doesn't have, a field the law needs left
  * off, a block the document needs missing or hidden, a block twice (only text blocks may repeat), an id twice.
  */
-export function checkFormatBlocks(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentFormatProblem[] {
+export function checkFormatBlocks(
+	doc: DocumentKind,
+	blocks: readonly DocumentBlock[],
+	output: DocumentOutput = 'pdf',
+): DocumentFormatProblem[] {
 	const spec = DOCUMENT_SPECS[doc];
 	const problems: DocumentFormatProblem[] = [];
 	const problem = (code: DocumentFormatProblem['code'], blockId: string | null, field: string | null = null) =>
@@ -136,6 +203,10 @@ export function checkFormatBlocks(doc: DocumentKind, blocks: readonly DocumentBl
 			problem('unknown_block', item.id);
 			continue;
 		}
+		if ((allowed.output ?? 'pdf') !== output) {
+			problem('wrong_output', item.id);
+			continue;
+		}
 		if (item.type !== 'text') {
 			if (types.has(item.type)) problem('duplicate_block', item.id);
 			types.add(item.type);
@@ -148,9 +219,40 @@ export function checkFormatBlocks(doc: DocumentKind, blocks: readonly DocumentBl
 		}
 		if (allowed.required && item.hidden) problem('required_block_hidden', item.id);
 	}
-	for (const item of spec.blocks.filter((row) => row.required)) {
+	for (const item of specBlocksFor(doc, output).filter((row) => row.required)) {
 		if (!blocks.some((row) => row.type === item.type)) problem('required_block_missing', null, item.type);
 	}
+	if (output === 'xlsx') problems.push(...checkSheet(doc, blocks));
+	return problems;
+}
+
+/** §9: the columns each statement's sheet may show. */
+const SHEET_COLUMNS: Record<'statement' | 'byLocation', readonly SheetColumnShows[]> = {
+	statement: ['particulars', 'note', 'thisPeriod', 'yearBefore'],
+	byLocation: ['particulars', 'location', 'total'],
+};
+
+/**
+ * §9: a workbook's own checks. The column headings sit below the header rows; the columns start with the line's words,
+ * name each thing once, and only what this statement has.
+ */
+function checkSheet(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentFormatProblem[] {
+	const problems: DocumentFormatProblem[] = [];
+	const header = blocks.find((item) => item.type === 'sheetHeader');
+	const headings = blocks.find((item) => item.type === 'sheetHeadings');
+	const rows = header?.sheet?.rows?.length ?? 0;
+	if (headings && (headings.sheet?.headingRow ?? rows + 2) <= rows)
+		problems.push({ code: 'heading_row_overlaps', blockId: headings.id, field: null });
+	const columns = headings?.sheet?.columns ?? [];
+	const offered = SHEET_COLUMNS[doc === 'plByLocation' ? 'byLocation' : 'statement'];
+	const shows = columns.map((column) => column.shows);
+	if (
+		headings &&
+		(shows[0] !== 'particulars' ||
+			new Set(shows).size !== shows.length ||
+			shows.some((item) => !offered.includes(item)))
+	)
+		problems.push({ code: 'columns_invalid', blockId: headings.id, field: null });
 	return problems;
 }
 
@@ -161,7 +263,12 @@ export function switchOnPlan(
 ): { on: DocumentFormat; off: DocumentFormat | null } | null {
 	const on = formats.find((row) => row.id === id);
 	if (!on) return null;
-	const off = formats.find((row) => row.doc === on.doc && row.active && row.id !== id) ?? null;
+	// §9: a statement's PDF and Excel formats are on at the same time; switching one on replaces its own kind only.
+	const off =
+		formats.find(
+			(row) =>
+				row.doc === on.doc && (row.output ?? 'pdf') === (on.output ?? 'pdf') && row.active && row.id !== id,
+		) ?? null;
 	return { on, off };
 }
 
@@ -171,13 +278,15 @@ export function switchOnPlan(
  */
 export function switchOffRefusal(formats: readonly DocumentFormat[], id: string): 'only_format' | 'switch_another' {
 	const format = formats.find((row) => row.id === id);
-	const siblings = formats.filter((row) => row.doc === format?.doc);
+	const siblings = formats.filter(
+		(row) => row.doc === format?.doc && (row.output ?? 'pdf') === (format?.output ?? 'pdf'),
+	);
 	return siblings.length <= 1 ? 'only_format' : 'switch_another';
 }
 
 /**
- * Brief 26 N12 (approved 2026-11-27): documents that may keep more than one format switched on at once. None does
- * today; every other document keeps exactly one active format.
+ * Brief 26 N12 (approved 2026-11-27): documents that may keep more than one format of the same output switched on at
+ * once. None does; every document keeps exactly one active format per output (§9: a statement one PDF and one Excel).
  */
 export const MULTI_ACTIVE_DOCS: readonly DocumentKind[] = [];
 
@@ -191,17 +300,23 @@ export function deleteRefusal(
 	// Ours, written by the release step: copied and switched off, never deleted (it would only come back).
 	if (format.seeded) return 'seeded';
 	if (format.active && !MULTI_ACTIVE_DOCS.includes(format.doc)) return 'active';
-	return formats.filter((row) => row.doc === format.doc).length <= 1 ? 'only_format' : null;
+	return formats.filter((row) => row.doc === format.doc && (row.output ?? 'pdf') === (format.output ?? 'pdf'))
+		.length <= 1
+		? 'only_format'
+		: null;
 }
 
-/** Seeded formats have fixed ids, so every environment's release step writes the same records. */
-export const seededFormatId = (doc: DocumentKind, key: 'standard' | 'compact' | 'counter'): string =>
-	`dfm_${doc}_${key}`;
+type SeedKey = 'standard' | 'compact' | 'counter' | 'excel';
 
-const PAPER_ABOUT: Record<'standard' | 'compact' | 'counter', { name: string; about: string; paper: DocumentPaper }> = {
-	standard: { name: 'Saha Textile standard', about: 'Ours, made for this shop', paper: 'a4' },
-	compact: { name: 'Compact', about: 'Copy of the standard, smaller', paper: 'a5' },
-	counter: { name: 'Counter receipt', about: 'For a shop counter printer', paper: 'roll80' },
+/** Seeded formats have fixed ids, so every environment's release step writes the same records. */
+export const seededFormatId = (doc: DocumentKind, key: SeedKey): string => `dfm_${doc}_${key}`;
+
+const PAPER_ABOUT: Record<SeedKey, { name: string; about: string; paper: DocumentPaper; output: DocumentOutput }> = {
+	standard: { name: 'Saha Textile standard', about: 'Ours, made for this shop', paper: 'a4', output: 'pdf' },
+	compact: { name: 'Compact', about: 'Copy of the standard, smaller', paper: 'a5', output: 'pdf' },
+	counter: { name: 'Counter receipt', about: 'For a shop counter printer', paper: 'roll80', output: 'pdf' },
+	// §9: a statement's starter workbook, the approved sample.
+	excel: { name: 'Saha Textile standard', about: 'Ours, made for this shop', paper: 'a4', output: 'xlsx' },
 };
 
 /**
@@ -210,19 +325,23 @@ const PAPER_ABOUT: Record<'standard' | 'compact' | 'counter', { name: string; ab
  */
 export function seedDocumentFormats(): DocumentFormat[] {
 	const out: DocumentFormat[] = [];
-	const make = (doc: DocumentKind, key: 'standard' | 'compact' | 'counter', blocks: DocumentBlock[]) =>
+	const make = (doc: DocumentKind, key: SeedKey, blocks: DocumentBlock[]) =>
 		out.push({
 			id: seededFormatId(doc, key),
 			doc,
 			...PAPER_ABOUT[key],
 			blocks,
-			active: key === 'standard',
+			active: key === 'standard' || key === 'excel',
 			seeded: true,
 			version: 1,
 			updatedAt: null,
 			updatedBy: null,
 		});
-	for (const doc of Object.keys(DOCUMENT_SPECS) as DocumentKind[]) make(doc, 'standard', ourBlocks(doc));
+	for (const doc of Object.keys(DOCUMENT_SPECS) as DocumentKind[]) {
+		make(doc, 'standard', ourBlocks(doc));
+		// §9: a statement's Excel format, on beside its PDF.
+		if (DOCUMENT_SPECS[doc].outputs?.includes('xlsx')) make(doc, 'excel', ourBlocks(doc, 'xlsx'));
+	}
 	make(
 		'taxInvoice',
 		'compact',

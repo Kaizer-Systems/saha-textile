@@ -182,10 +182,12 @@ export class DocumentFormatsController {
 		this.send(reply, await this.formats.previewPdf(id, body));
 	}
 
-	private send(reply: FastifyReply, file: { fileName: string; data: Uint8Array }): void {
+	/** §9: a statement's Excel format previews as the workbook itself, saved rather than opened. */
+	private send(reply: FastifyReply, file: { fileName: string; data: Uint8Array; contentType: string }): void {
+		const how = file.contentType === 'application/pdf' ? 'inline' : 'attachment';
 		void reply
-			.header('Content-Type', 'application/pdf')
-			.header('Content-Disposition', `inline; filename="${file.fileName.replace(/[^\w .()-]/g, '')}"`)
+			.header('Content-Type', file.contentType)
+			.header('Content-Disposition', `${how}; filename="${file.fileName.replace(/[^\w .()-]/g, '')}"`)
 			.header('Cache-Control', 'no-store')
 			.send(Buffer.from(file.data));
 	}

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+	DocumentBlock,
+	DocumentOutput,
 	PlByLocationFileQuery,
 	StatementCompany,
 	StatementFileFormat,
@@ -12,13 +14,17 @@ import type { AuditLogRepository } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
+import type { StatementPrinter } from '../documents/statement-printer';
 import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
 import {
 	byLocationDocument,
+	sheetLook,
+	sheetPreviewHtml,
+	statementBook,
 	statementDocument,
 	statementFooter,
 	statementHtml,
-	statementWorkbook,
+	type StatementDocKind,
 	type StatementDocument,
 } from './statement-documents';
 import { StatementsService } from './statements.service';
@@ -34,17 +40,23 @@ export interface StatementFile {
 	data: Uint8Array;
 }
 
+/** A statement's screen kind as its document kind in Settings › Document formats (§9). */
+const DOC_OF: Record<StatementKind, StatementDocKind> = { profitLoss: 'profitAndLoss', balanceSheet: 'balanceSheet' };
+
 /**
  * Statements brief v2 (owner, 7 Dec 2026): the PDF and Excel buttons. The PDF is a real document printed through the
  * documents' renderer (never the admin page printed); the Excel file a real workbook. Each goes to the edit log as an
- * accounts export, as the Export menu's files do.
+ * accounts export, as the Export menu's files do. Locations brief §9 (9.1, approved 7 Dec 2026): each is drawn with
+ * the statement's active format of its kind (PDF or Excel) from Settings › Document formats, and the builder's preview
+ * draws a format being made with the real statement.
  */
 @Injectable()
-export class StatementFilesService {
+export class StatementFilesService implements StatementPrinter {
 	constructor(
 		@Inject(StatementsService)
 		private readonly statements: Pick<StatementsService, 'statement' | 'plByLocation'>,
-		@Inject(DocumentFormatsService) private readonly documents: Pick<DocumentFormatsService, 'renderPage'>,
+		@Inject(DocumentFormatsService)
+		private readonly documents: Pick<DocumentFormatsService, 'renderPage' | 'activeFormatOf'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 	) {}
 
@@ -58,7 +70,8 @@ export class StatementFilesService {
 	): Promise<StatementFile> {
 		const { notes, ...choices } = query;
 		const statement = await this.statements.statement(kind, choices, principal);
-		return this.file(statementDocument(statement, notes !== 'no'), format, principal, now);
+		const layout = await this.documents.activeFormatOf(DOC_OF[kind], format);
+		return this.file(statementDocument(statement, notes !== 'no'), format, layout.blocks, principal, now);
 	}
 
 	/** Profit and loss by location: the top lines, or every line when Show notes is on. */
@@ -71,26 +84,70 @@ export class StatementFilesService {
 		const { notes, ...period } = query;
 		const report = await this.statements.plByLocation(period, principal);
 		const document = byLocationDocument(report, report.company as StatementCompany, notes === 'yes');
-		return this.file(document, format, principal, now);
+		const layout = await this.documents.activeFormatOf('plByLocation', format);
+		return this.file(document, format, layout.blocks, principal, now);
+	}
+
+	/**
+	 * §9: the builder's preview of a statement's format: the real statement (this financial year to today; a balance
+	 * sheet as at today), the whole business, with its notes. HTML for the frame, or the file itself.
+	 */
+	async preview(
+		doc: StatementDocKind,
+		output: DocumentOutput,
+		blocks: readonly DocumentBlock[],
+	): Promise<{ html: string; file: () => Promise<StatementFile> }> {
+		const document =
+			doc === 'plByLocation'
+				? await this.previewByLocation()
+				: statementDocument(
+						await this.statements.statement(
+							doc === 'balanceSheet' ? 'balanceSheet' : 'profitLoss',
+							{},
+							undefined,
+						),
+						true,
+					);
+		const html =
+			output === 'pdf'
+				? statementHtml(document, '', blocks, true)
+				: sheetPreviewHtml(statementBook(document, blocks), sheetLook(doc, blocks));
+		return { html, file: () => this.draw(document, output, blocks) };
+	}
+
+	private async previewByLocation(): Promise<StatementDocument> {
+		const today = new Date().toISOString().slice(0, 10);
+		const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) >= 4 ? 0 : 1);
+		const report = await this.statements.plByLocation({ from: `${year}-04-01`, to: today }, undefined);
+		return byLocationDocument(report, report.company as StatementCompany, false);
+	}
+
+	private async draw(
+		document: StatementDocument,
+		format: StatementFileFormat,
+		blocks: readonly DocumentBlock[],
+	): Promise<StatementFile> {
+		const data =
+			format === 'pdf'
+				? await this.documents.renderPage({
+						html: (fontFaces) => statementHtml(document, fontFaces, blocks),
+						title: document.title,
+						author: document.company.tradeName,
+						landscape: document.landscape,
+						footerHtml: statementFooter(document, blocks),
+					})
+				: new Uint8Array(await statementBook(document, blocks).xlsx.writeBuffer());
+		return { fileName: `${document.fileName}.${format}`, contentType: TYPES[format], data };
 	}
 
 	private async file(
 		document: StatementDocument,
 		format: StatementFileFormat,
+		blocks: readonly DocumentBlock[],
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<StatementFile> {
-		const data =
-			format === 'pdf'
-				? await this.documents.renderPage({
-						html: (fontFaces) => statementHtml(document, fontFaces),
-						title: document.title,
-						author: document.company.tradeName,
-						landscape: document.landscape,
-						footerHtml: statementFooter(document),
-					})
-				: await statementWorkbook(document);
-		const fileName = `${document.fileName}.${format}`;
+		const file = await this.draw(document, format, blocks);
 		await this.audit.append({
 			id: `aud_${randomUUID()}`,
 			actorUserId: principal?.userId ?? null,
@@ -98,7 +155,7 @@ export class StatementFilesService {
 			audience: 'admin',
 			action: 'accounts.export',
 			entityType: 'export',
-			entityId: fileName,
+			entityId: file.fileName,
 			severity: 'info',
 			retentionTier: 'financial_security',
 			diffs: [],
@@ -107,6 +164,6 @@ export class StatementFilesService {
 			ipHash: null,
 			createdAt: now.toISOString(),
 		} as never);
-		return { fileName, contentType: TYPES[format], data };
+		return file;
 	}
 }

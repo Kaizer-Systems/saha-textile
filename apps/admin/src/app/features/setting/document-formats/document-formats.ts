@@ -17,7 +17,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { MakeLayoutPopup } from './make-layout-popup';
 
-import type { DocumentFormat, DocumentKind } from '@saha-textile/contracts';
+import type { DocumentFormat, DocumentKind, DocumentOutput } from '@saha-textile/contracts';
 
 export const DOCUMENT_FORMATS_QUERY_KEY = ['document-formats'] as const;
 
@@ -161,9 +161,13 @@ export class DocumentFormatsSettings {
 			doc: DocumentKind;
 			from: 'ours' | 'blank';
 			name: string;
+			output?: DocumentOutput;
 		} | null;
 		if (!choice) return;
-		const made = await firstValueFrom(this.service.create(choice)).catch(() => null);
+		// Locations brief §9: the format makes a PDF unless a statement's Excel was chosen.
+		const made = await firstValueFrom(this.service.create({ ...choice, output: choice.output ?? 'pdf' })).catch(
+			() => null,
+		);
 		if (!made) {
 			this.notifier.showError(this.transloco.translate('docf_make_failed'));
 			return;

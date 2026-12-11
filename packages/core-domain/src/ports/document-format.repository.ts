@@ -1,4 +1,10 @@
-import type { DocumentFormat, DocumentKind, DocumentSignature, IssuedDocument } from '@saha-textile/contracts';
+import type {
+	DocumentFormat,
+	DocumentKind,
+	DocumentOutput,
+	DocumentSignature,
+	IssuedDocument,
+} from '@saha-textile/contracts';
 
 /**
  * Settings › Document formats (`documentFormats`; bundle builder brief F, approved 2026-11-22). Exactly one active
@@ -7,8 +13,11 @@ import type { DocumentFormat, DocumentKind, DocumentSignature, IssuedDocument } 
 export interface DocumentFormatRepository {
 	list(): Promise<DocumentFormat[]>;
 	findById(id: string): Promise<DocumentFormat | null>;
-	/** The format a document prints with now; null only before the release step has seeded ours. */
-	findActive(doc: DocumentKind): Promise<DocumentFormat | null>;
+	/**
+	 * The format a document prints with now (§9: of this output; a statement has a PDF and an Excel one); null only
+	 * before the release step has seeded ours.
+	 */
+	findActive(doc: DocumentKind, output?: DocumentOutput): Promise<DocumentFormat | null>;
 	create(format: DocumentFormat): Promise<DocumentFormat>;
 	/** Saves when the stored version is still `expectedVersion`; null when someone saved in between. */
 	update(format: DocumentFormat, expectedVersion: number): Promise<DocumentFormat | null>;

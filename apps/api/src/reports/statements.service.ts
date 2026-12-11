@@ -7,6 +7,7 @@ import {
 	type ChartOfAccounts,
 	type CompanyProfile,
 	type FinancialStatement,
+	type Location,
 	type PeriodQuery,
 	type PlByLocation,
 	type PlByLocationQuery,
@@ -94,6 +95,30 @@ function addressLine(shop: ShopDetails | null): string {
 	return [lines, city, [state, shop.pin].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 }
 
+/**
+ * Locations brief §9b (9.2, approved 7 Dec 2026): a location's statement prints that location's own details: its
+ * address on one line with its State and PIN, and the GSTIN it bills under with its State.
+ */
+function hereOf(
+	location: Location,
+	registrations: ReadonlyArray<{ id: string; gstin: string; stateCode: string }>,
+): NonNullable<StatementCompany['here']> {
+	const state = gstStateName(location.stateCode) ?? location.stateCode;
+	const lines = location.address
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join(', ');
+	const city = location.city && !lines.toLowerCase().includes(location.city.toLowerCase()) ? location.city : '';
+	const registration = registrations.find((r) => r.id === location.gstRegistrationId) ?? null;
+	return {
+		address: [lines, city, [state, location.pin].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+		gstin: registration?.gstin ?? null,
+		state: registration ? (gstStateName(registration.stateCode) ?? registration.stateCode) : state,
+		place: location.city,
+	};
+}
+
 /** Which installed layout a statement uses: balance sheets end in -BS (or -BS-<kind>), statements of profit in -PL. */
 export function isLayoutFor(kind: StatementKind, code: string): boolean {
 	return kind === 'balanceSheet' ? /-BS(-|$)/.test(code) : /-PL$/.test(code);
@@ -130,7 +155,7 @@ export class StatementsService {
 	 * from Settings › Company (Shop details until it is saved); the address and place from Shop details; every active
 	 * GSTIN with its State, the principal place's first.
 	 */
-	async header(profile: CompanyProfile | null): Promise<StatementCompany> {
+	async header(profile: CompanyProfile | null, location: Location | null = null): Promise<StatementCompany> {
 		const [shop, registrations] = await Promise.all([this.shop.get(), this.company.listRegistrations()]);
 		const legalName = profile?.legalName || shop?.legalName || '';
 		const principalGstin = shop?.gstin ?? null;
@@ -153,6 +178,9 @@ export class StatementsService {
 			address: addressLine(shop),
 			place: shop?.city ?? '',
 			gstins,
+			phone: shop?.phone ?? '',
+			email: shop?.email ?? '',
+			here: location ? hereOf(location, registrations) : null,
 		};
 	}
 
@@ -275,7 +303,10 @@ export class StatementsService {
 					this.ledger.entries(id, start, to, principal, only),
 				)
 			: null;
-		const company = await this.header(profile);
+		const location = query.locationId
+			? ((await this.locations.list(principal)).find((l) => l.id === query.locationId) ?? null)
+			: null;
+		const company = await this.header(profile, location);
 		const firstNote = sheet ? 1 + (await this.profitNotes(chart, { closing, opening })) : 1;
 		const view = statementView({
 			kind,
@@ -287,9 +318,6 @@ export class StatementsService {
 			span: wholeYear(from, to) ? 'year' : 'period',
 			toCapital: company.kind === 'proprietorship',
 		});
-		const location = query.locationId
-			? ((await this.locations.list(principal)).find((l) => l.id === query.locationId) ?? null)
-			: null;
 		// Brief "In the books": the whole business's balance sheet says whether the open gift card lots on its day agree
 		// with Gift cards outstanding (promotional cards are no money owed and stay out).
 		if (sheet && !location && this.giftCards) {

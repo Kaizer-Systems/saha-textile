@@ -752,5 +752,10 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 				],
 				signatures: { preparedBy: 'Accounts', approvedBy: 'Owner' },
 			};
+		// §9: a statement previews with the real statement (the reports module's printer), never an example.
+		case 'profitAndLoss':
+		case 'balanceSheet':
+		case 'plByLocation':
+			return { ...base, title: 'Statement', number: '' };
 	}
 }

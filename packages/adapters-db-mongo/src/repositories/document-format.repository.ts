@@ -1,4 +1,4 @@
-import type { DocumentFormat, DocumentKind } from '@saha-textile/contracts';
+import type { DocumentFormat, DocumentKind, DocumentOutput } from '@saha-textile/contracts';
 import type { DocumentFormatRepository } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
 
@@ -11,6 +11,7 @@ const toFormat = (doc: DocumentFormatDoc): DocumentFormat =>
 		name: doc.name,
 		about: doc.about ?? '',
 		paper: doc.paper ?? 'a4',
+		output: doc.output ?? 'pdf',
 		blocks: doc.blocks ?? [],
 		active: doc.active === true,
 		seeded: doc.seeded === true,
@@ -19,7 +20,7 @@ const toFormat = (doc: DocumentFormatDoc): DocumentFormat =>
 		updatedBy: doc.updatedBy ?? null,
 	}) as DocumentFormat;
 
-/** Settings › Document formats (bundle builder brief F): exactly one active format per document. */
+/** Settings › Document formats (bundle builder brief F): exactly one active format per document and output (§9). */
 export class MongoDocumentFormatRepository implements DocumentFormatRepository {
 	async list(): Promise<DocumentFormat[]> {
 		const docs = await DocumentFormatModel.find({})
@@ -34,8 +35,12 @@ export class MongoDocumentFormatRepository implements DocumentFormatRepository {
 		return doc ? toFormat(doc as DocumentFormatDoc) : null;
 	}
 
-	async findActive(doc: DocumentKind): Promise<DocumentFormat | null> {
-		const found = await DocumentFormatModel.findOne({ doc, active: true }).lean().exec();
+	async findActive(doc: DocumentKind, output: DocumentOutput = 'pdf'): Promise<DocumentFormat | null> {
+		// A format saved before §9 has no output: it makes a PDF.
+		const made = output === 'pdf' ? { output: { $in: ['pdf', null] } } : { output };
+		const found = await DocumentFormatModel.findOne({ doc, active: true, ...made })
+			.lean()
+			.exec();
 		return found ? toFormat(found as DocumentFormatDoc) : null;
 	}
 
@@ -46,7 +51,7 @@ export class MongoDocumentFormatRepository implements DocumentFormatRepository {
 	}
 
 	async update(format: DocumentFormat, expectedVersion: number): Promise<DocumentFormat | null> {
-		const { id, updatedAt: _u, active: _a, seeded: _s, doc: _d, ...rest } = format;
+		const { id, updatedAt: _u, active: _a, seeded: _s, doc: _d, output: _o, ...rest } = format;
 		const saved = await DocumentFormatModel.findOneAndUpdate(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
@@ -67,7 +72,14 @@ export class MongoDocumentFormatRepository implements DocumentFormatRepository {
 					result = null;
 					return;
 				}
-				const previous = await DocumentFormatModel.findOne({ doc: chosen.doc, active: true, _id: { $ne: id } })
+				// §9: only the format of the same output goes off (a statement keeps its PDF and its Excel on).
+				const output = chosen.output ?? 'pdf';
+				const previous = await DocumentFormatModel.findOne({
+					doc: chosen.doc,
+					active: true,
+					_id: { $ne: id },
+					output: output === 'pdf' ? { $in: ['pdf', null] } : output,
+				})
 					.session(session)
 					.lean()
 					.exec();

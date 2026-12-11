@@ -382,6 +382,9 @@ const COMPANY: StatementCompany = {
 		{ gstin: '19DBYPS6736R1ZZ', state: 'West Bengal' },
 		{ gstin: '16DBYPS6736R1Z5', state: 'Tripura' },
 	],
+	phone: '',
+	email: '',
+	here: null,
 };
 const STATEMENT = {
 	kind: 'balanceSheet',

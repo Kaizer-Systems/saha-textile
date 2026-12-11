@@ -1,4 +1,4 @@
-import { dateWords } from '@core/i18n/date-language';
+import { dayMonth } from './season-words';
 
 import type {
 	AdminGiftCardRow,
@@ -7,36 +7,17 @@ import type {
 	GiftCardLot,
 	GiftCardLotWhy,
 	GiftCardOccasionKind,
-	GiftCardSeason,
 } from '@saha-textile/contracts';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
+
+/** An occasion's season in words, kept in its own file (see there). */
+export { dayMonth, seasonText } from './season-words';
 
 /** The art's size and shape (the contracts' numbers, repeated here: this app takes only types from that package). */
 export const ART_WIDTH = 2048;
 export const ART_HEIGHT = 1292;
 export const ART_MAX_BYTES = 10 * 1024 * 1024;
-
-/** "15 Sep" (no year) or "15 Sep 2026", in India's calendar and the admin's language. */
-export function dayMonth(day: string, withYear = false): string {
-	const date = new Date(`${day}T12:00:00+05:30`);
-	return dateWords(
-		date.toLocaleDateString('en-IN', {
-			timeZone: 'Asia/Kolkata',
-			day: 'numeric',
-			month: 'short',
-			...(withYear ? { year: 'numeric' } : {}),
-		}),
-	);
-}
-
-/** "15 Sep – 25 Oct, every year", "15 Sep – 25 Oct 2026", or "All year" with no window. */
-export function seasonText(season: GiftCardSeason | null, t: Translate): string {
-	if (!season) return t('gc_season_all_year');
-	const from = dayMonth(season.from);
-	if (season.everyYear) return t('gc_season_every_year', { from, to: dayMonth(season.to) });
-	return t('gc_season_once', { from, to: dayMonth(season.to, true) });
-}
 
 export const OCCASION_KINDS: readonly GiftCardOccasionKind[] = ['festival', 'life_event', 'any_time'];
 

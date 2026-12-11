@@ -10,7 +10,7 @@ import {
 	NgbDropdownMenu,
 } from '@ng-bootstrap/ng-bootstrap';
 
-import { dayMonth, seasonText } from '@core/gift-cards/gift-card-words';
+import { dayMonth, seasonText } from '@core/gift-cards/season-words';
 
 import type { GiftCardSeason } from '@saha-textile/contracts';
 

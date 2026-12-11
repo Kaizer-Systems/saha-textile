@@ -20,6 +20,8 @@ import type { SupplierGstinCheck, SupplierListRow } from '@saha-textile/contract
 
 const suppliersPage = signal<unknown>(undefined);
 const settings = signal<unknown>(undefined);
+/** Settings › Shop details: the company's home State a new supplier starts in (audit MC-05). */
+const shop = signal<unknown>({ homeStateCode: '19' });
 
 vi.mock('@core/purchasing/purchasing.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing.gateway')>()),
@@ -27,6 +29,7 @@ vi.mock('@core/purchasing/purchasing.gateway', async (original) => ({
 }));
 vi.mock('@core/purchasing/stock.gateway', () => ({
 	injectInventorySettingsQuery: (enabled: () => boolean) => (enabled(), { data: settings }),
+	injectShopDetailsQuery: (enabled: () => boolean) => (enabled(), { data: shop }),
 }));
 
 const translate = (key: string, params?: Record<string, unknown>) =>
@@ -111,16 +114,67 @@ describe('GSTIN verdicts: the remaining answers', () => {
 		expect(gstinVerdict(GSTIN, check({ problem: 'state' }))).toMatchObject({ key: 'gstin_state_unknown' });
 		expect(gstinVerdict(GSTIN, check({ problem: 'shape' }))).toMatchObject({ key: 'gstin_shape_wrong' });
 		expect(gstinVerdict(GSTIN, check({ problem: 'check_digit' }))).toMatchObject({ params: { expected: '' } });
-		expect(gstinVerdict(GSTIN, check({ stateCode: null, pan: null, taxType: null } as never))).toEqual({
+		expect(gstinVerdict(GSTIN, check({ stateCode: null, pan: null, taxType: 'none' } as never))).toEqual({
 			kind: 'ok',
 			stateCode: '19',
 			pan: 'AAHFS7782K',
 			taxType: 'inter_state',
 		});
+		// MC-05: no shop GSTIN, so no home State to judge the tax by.
+		expect(gstinVerdict(GSTIN, check({ taxType: null }))).toMatchObject({ kind: 'ok', taxType: null });
 	});
 });
 
 describe('SupplierForm', () => {
+	it('starts a new supplier in the company’s home State, empty while none is known; an edit keeps its own (MC-05)', async () => {
+		shop.set(undefined);
+		const { page } = render(SupplierForm, {});
+		expect(page.form.controls.stateCode.value).toBe('');
+		shop.set({ homeStateCode: null });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('');
+		shop.set({ homeStateCode: '27' });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('27');
+		// A State already chosen stays when the home State is read again.
+		page.form.controls.stateCode.setValue('09');
+		shop.set({ homeStateCode: '19' });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('09');
+		const supplier = {
+			id: 'sup_1',
+			gstin: null,
+			kind: 'unregistered',
+			legalName: 'Bihar Weavers',
+			shortName: 'Bihar Weavers',
+			address: { line: 'Station Road', city: 'Bhagalpur', pin: '812001' },
+			stateCode: '10',
+			pan: null,
+			contactName: null,
+			phone: null,
+			email: null,
+			paymentTermsDays: 30,
+			usesItemCodes: false,
+			notes: null,
+			active: true,
+		};
+		const edit = render(SupplierForm, { supplier: () => of(supplier) }, 'sup_1');
+		await settle();
+		TestBed.tick();
+		expect(edit.page.form.controls.stateCode.value).toBe('10');
+	});
+
+	it('names the State without a tax while the shop has no GSTIN (MC-05)', () => {
+		const { page } = render(SupplierForm, {});
+		page.gstinValue.set(GSTIN);
+		page.check.set(check({ taxType: null }));
+		expect(page.taxKey()).toBeNull();
+		page.check.set(check({ taxType: 'inter_state' }));
+		expect(page.taxKey()).toBe('tax_igst');
+		page.gstinValue.set('');
+		expect(page.taxKey()).toBeNull();
+	});
+
 	it('starts a new supplier with the shop’s default terms, unless the terms were already typed', () => {
 		settings.set(undefined);
 		const { page } = render(SupplierForm, {});
@@ -146,7 +200,7 @@ describe('SupplierForm', () => {
 		const { page } = render(SupplierForm, { checkGstin });
 		expect(page.stateName()).toBe('');
 		expect(page.gstinState()).toBe('');
-		expect(page.taxKey()).toBe('tax_igst');
+		expect(page.taxKey()).toBeNull();
 		page.onGstinInput(' 19aahfs 7782k1z4 ');
 		expect(page.verdict().kind).toBe('checking');
 		await vi.advanceTimersByTimeAsync(350);

@@ -66,6 +66,11 @@ vi.mock('@core/business/businesses.gateway', async (original) => {
 		injectZoneChoicesQuery: (enabled?: () => unknown) => make(() => h.zones, enabled),
 	};
 });
+// Settings › Shop details: new businesses start in the company's home State (audit MC-05).
+vi.mock('@core/purchasing/stock.gateway', async (original) => ({
+	...(await original<typeof import('@core/purchasing/stock.gateway')>()),
+	injectShopDetailsQuery: () => ({ data: () => ({ homeStateCode: '19' }) }),
+}));
 vi.mock('@core/purchasing/purchasing.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing.gateway')>()),
 	injectSupplierSummaryQuery: (id: () => unknown) => {

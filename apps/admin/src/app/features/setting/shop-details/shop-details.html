@@ -187,7 +187,7 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<!-- Read from the GSTIN; until one reads, the home State purchase tax uses (West Bengal). -->
+			<!-- Read from the GSTIN; until one reads, the home State purchase tax uses (blank while none is saved, MC-05). -->
 			<select
 				class="form-select"
 				id="shop_state"
@@ -196,7 +196,7 @@
 				@if (verdict().kind === 'ok') { @let ok = $any(verdict());
 				<option>{{ ok.stateName }} ({{ ok.stateCode }})</option>
 				} @else {
-				<option>{{ view?.homeStateName }} ({{ view?.homeStateCode }})</option>
+				<option>{{ homeStateLine(view) }}</option>
 				}
 			</select>
 			<p class="help-text">{{ 'shop_state_help' | transloco }}</p>

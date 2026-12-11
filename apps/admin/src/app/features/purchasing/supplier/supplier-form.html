@@ -63,8 +63,10 @@
 			@switch (verdict().kind) { @case ('ok') {
 			<p class="help-text text-success">
 				<i class="ri-checkbox-circle-line"></i>
-				{{ 'gstin_ok_line' | transloco: { code: gstinState(), state: stateName(), tax: (taxKey() | transloco) }
-				}}
+				<!-- MC-05: with no shop GSTIN there is no home State, so the line names the State without a tax. -->
+				@if (taxKey(); as tax) { {{ 'gstin_ok_line' | transloco: { code: gstinState(), state: stateName(), tax:
+				(tax | transloco) } }} } @else { {{ 'biz_gstin_ok' | transloco: { code: gstinState(), state: stateName()
+				} }} }
 			</p>
 			} @case ('problem') {
 			<div class="invalid-feedback d-block">{{ $any(verdict()).key | transloco: $any(verdict()).params }}</div>

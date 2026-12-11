@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -11,6 +11,7 @@ import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom
 import { BUSINESSES_KEY, BusinessesGateway, injectZoneChoicesQuery } from '@core/business/businesses.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import {
@@ -89,6 +90,8 @@ export class BusinessForm {
 	readonly states = toSignal(this.purchasing.states(), {
 		initialValue: [] as Array<{ code: string; name: string }>,
 	});
+	/** MC-05: the company's home State (the shop GSTIN's) a new business starts in; none until that is saved. */
+	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 	readonly mayAssignZone = computed(() => this.auth.permissions().includes('business.assign'));
 	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.approve'));
 	readonly zones = injectZoneChoicesQuery(() => this.mayAssignZone());
@@ -110,7 +113,7 @@ export class BusinessForm {
 		kind: ['regular' as SupplierKind, Validators.required],
 		gstin: [''],
 		pan: [''],
-		stateCode: ['19', Validators.required],
+		stateCode: ['', Validators.required],
 		line: ['', [Validators.required, Validators.maxLength(300)]],
 		city: ['', Validators.maxLength(80)],
 		pin: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]],
@@ -169,6 +172,12 @@ export class BusinessForm {
 				takeUntilDestroyed(this.destroyRef),
 			)
 			.subscribe((result) => this.applyCheck(result));
+		// MC-05: a new business starts in the company's home State, never a State of its own; empty until one is known.
+		effect(() => {
+			const home = this.shop.data()?.homeStateCode;
+			const { stateCode } = this.form.controls;
+			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
+		});
 		const id = this.id();
 		if (id) void this.load(id);
 	}

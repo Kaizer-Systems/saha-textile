@@ -240,6 +240,23 @@ describe('Settings › Shop details screen (X04–X04D)', () => {
 		expect(gateway.saveShopDetails).toHaveBeenCalled();
 	});
 
+	it('names the State as set from none when no GSTIN was saved before (MC-05)', async () => {
+		const { c, gateway } = make(
+			view({ gstin: null, stateCode: null, pan: null, homeStateCode: null, homeStateName: null }),
+		);
+		gateway.shopDetailsImpact.mockReturnValue(
+			of(impact({ stateFrom: null, stateTo: { code: '19', name: 'West Bengal' } })),
+		);
+		// A first GSTIN alone sets the State without asking; the new legal name is what asks here.
+		c.set('gstin', gstin('19'));
+		c.set('legalName', 'Roy Textiles LLP');
+		await vi.advanceTimersByTimeAsync(300);
+		await c.save();
+		const ask = h.asked.at(-1) as { items: string[] };
+		expect(ask.items).toContain('shop_change_state(shop_change_none|West Bengal (19))');
+		expect(c.homeStateLine(c.query.data())).toBe('');
+	});
+
 	it('asks before a new legal name in the same State, and stops when the server finds a problem', async () => {
 		const { c, gateway } = make();
 		gateway.shopDetailsImpact.mockReturnValue(

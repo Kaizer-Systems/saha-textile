@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	type ShopForm,
 	cleanShopGstin,
+	homeStateLine,
 	sameShopForm,
 	shopChangeNeedsConfirm,
 	shopFormOf,
@@ -120,8 +121,25 @@ describe('settings › shop details (x04–x04d)', () => {
 		expect(shopChangeNeedsConfirm(saved, form({ address: '15 Hazra Road' }))).toBe(false);
 		expect(shopChangeNeedsConfirm(saved, form({ gstin: gstin('19', '2') }))).toBe(true);
 		expect(shopChangeNeedsConfirm(saved, form({ legalName: 'Saha Textile Private Limited' }))).toBe(true);
-		const empty = view({ gstin: null, legalName: '', stateCode: null, pan: null });
+		// MC-05: with no GSTIN saved there is no home State, so a first GSTIN sets one and moves nothing.
+		const empty = view({
+			gstin: null,
+			legalName: '',
+			stateCode: null,
+			pan: null,
+			homeStateCode: null,
+			homeStateName: null,
+		});
 		expect(shopChangeNeedsConfirm(empty, form())).toBe(false);
-		expect(shopChangeNeedsConfirm(empty, form({ gstin: gstin('27') }))).toBe(true);
+		expect(shopChangeNeedsConfirm(empty, form({ gstin: gstin('27') }))).toBe(false);
+		// A GSTIN kept from before Shop details existed does give a home State a first entry can move.
+		const kept = view({ gstin: null, legalName: '', homeStateCode: '19', homeStateName: 'West Bengal' });
+		expect(shopChangeNeedsConfirm(kept, form({ gstin: gstin('27') }))).toBe(true);
+	});
+
+	it('shows the home State in the State box, blank while there is none (MC-05)', () => {
+		expect(homeStateLine(view())).toBe('West Bengal (19)');
+		expect(homeStateLine(view({ homeStateCode: null, homeStateName: null }))).toBe('');
+		expect(homeStateLine(undefined)).toBe('');
 	});
 });

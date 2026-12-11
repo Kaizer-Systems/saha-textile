@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -40,6 +41,8 @@ function businessForm() {
 				provide: PurchasingGateway,
 				useValue: { states: () => of([{ code: '19', name: 'West Bengal' }]), checkGstin: () => of(null) },
 			},
+			// Settings › Shop details (the home State, audit MC-05): not read without Settings access.
+			{ provide: StockGateway, useValue: { shopDetails: () => of({ homeStateCode: '19' }) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['business.edit']) } },

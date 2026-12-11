@@ -39,8 +39,11 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	// The supplier page's tab lists: their contents are drawn by the template, not asserted here.
 	injectQuery: (options: () => unknown) => (options(), { data: () => undefined }),
 }));
+/** Settings › Shop details: the company's home State a new supplier starts in (audit MC-05). */
+const shop = signal<unknown>({ homeStateCode: '19' });
 vi.mock('@core/purchasing/stock.gateway', () => ({
 	injectInventorySettingsQuery: () => ({ data: settings }),
+	injectShopDetailsQuery: () => ({ data: shop }),
 }));
 
 const translate = (key: string, params?: Record<string, unknown>) =>

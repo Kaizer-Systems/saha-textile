@@ -384,3 +384,17 @@ export function injectInventorySettingsQuery(enabled: () => boolean = () => true
 		enabled: enabled(),
 	}));
 }
+
+/**
+ * Settings › Shop details, as the page itself reads it (the same cache entry). Forms that start a State from the
+ * company's home State read `homeStateCode` here: null while no shop GSTIN is saved, and never a State of their own
+ * (audit MC-05). Reading needs Settings access, so callers pass whether the reader has it.
+ */
+export function injectShopDetailsQuery(enabled: () => boolean = () => true) {
+	const gateway = inject(StockGateway);
+	return injectQuery(() => ({
+		queryKey: STOCK_KEYS.shopDetails,
+		queryFn: () => firstValueFrom(gateway.shopDetails()),
+		enabled: enabled(),
+	}));
+}

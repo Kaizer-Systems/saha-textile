@@ -11,7 +11,7 @@ import { GeoGateway } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
-import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
+import { injectInventorySettingsQuery, injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -50,7 +50,8 @@ export type GstinVerdict =
 	| { kind: 'unchecked' }
 	| { kind: 'problem'; key: string; params: Record<string, string> }
 	| { kind: 'taken'; id: string; name: string }
-	| { kind: 'ok'; stateCode: string; pan: string; taxType: 'intra_state' | 'inter_state' };
+	/** `taxType` is null while the shop has no GSTIN, so no home State to judge by (audit MC-05). */
+	| { kind: 'ok'; stateCode: string; pan: string; taxType: 'intra_state' | 'inter_state' | null };
 
 export function gstinVerdict(value: string, check: SupplierGstinCheck | 'failed' | null): GstinVerdict {
 	if (!value) return { kind: 'empty' };
@@ -70,7 +71,7 @@ export function gstinVerdict(value: string, check: SupplierGstinCheck | 'failed'
 		kind: 'ok',
 		stateCode: check.stateCode ?? value.slice(0, 2),
 		pan: check.pan ?? value.slice(2, 12),
-		taxType: check.taxType === 'intra_state' ? 'intra_state' : 'inter_state',
+		taxType: check.taxType === null ? null : check.taxType === 'intra_state' ? 'intra_state' : 'inter_state',
 	};
 }
 
@@ -98,6 +99,8 @@ export class SupplierForm {
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	readonly states = toSignal(this.gateway.states(), { initialValue: [] as Array<{ code: string; name: string }> });
 	private readonly settings = injectInventorySettingsQuery(() => this.auth.permissions().includes('setting.index'));
+	/** MC-05: the company's home State (the shop GSTIN's) a new supplier starts in; none until that is saved. */
+	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 
 	/** H1: countries outside India for Where they are, and the currencies a supplier there may bill in. */
 	readonly countries = toSignal(
@@ -118,7 +121,7 @@ export class SupplierForm {
 		shortName: ['', Validators.maxLength(80)],
 		line: ['', [Validators.required, Validators.maxLength(300)]],
 		city: ['', Validators.maxLength(80)],
-		stateCode: ['19', Validators.required],
+		stateCode: ['', Validators.required],
 		pin: ['', [Validators.required, Validators.pattern(/^\d{6}$/)]],
 		pan: [''],
 		contactName: ['', Validators.maxLength(120)],
@@ -154,10 +157,14 @@ export class SupplierForm {
 		const verdict = this.verdict();
 		return verdict.kind === 'ok' ? verdict.stateCode : '';
 	});
-	/** CGST + SGST from suppliers in the shop's State, IGST from the rest. */
+	/**
+	 * CGST + SGST from suppliers in the shop's State, IGST from the rest; null while the shop has no GSTIN, when the
+	 * GSTIN line names the State without a tax (MC-05).
+	 */
 	readonly taxKey = computed(() => {
 		const verdict = this.verdict();
-		return verdict.kind === 'ok' && verdict.taxType === 'intra_state' ? 'tax_cgst_sgst' : 'tax_igst';
+		if (verdict.kind !== 'ok' || verdict.taxType === null) return null;
+		return verdict.taxType === 'intra_state' ? 'tax_cgst_sgst' : 'tax_igst';
 	});
 	/** Field errors the API sent back on save, by field. */
 	readonly serverErrors = signal<Record<string, string>>({});
@@ -182,6 +189,13 @@ export class SupplierForm {
 				takeUntilDestroyed(this.destroyRef),
 			)
 			.subscribe((result) => this.applyCheck(result));
+
+		// MC-05: a new supplier starts in the company's home State, never a State of its own; empty until one is known.
+		effect(() => {
+			const home = this.shop.data()?.homeStateCode;
+			const { stateCode } = this.form.controls;
+			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
+		});
 
 		// New suppliers start with the shop's default terms (x02); edits keep their own.
 		effect(() => {

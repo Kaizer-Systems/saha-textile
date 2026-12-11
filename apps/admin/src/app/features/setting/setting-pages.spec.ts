@@ -187,6 +187,29 @@ describe('Settings › Locations', () => {
 		expect(make(LocationFormPage).c.isNew()).toBe(true);
 	});
 
+	it('starts a new location in the company’s home State, never a State of its own (MC-05)', () => {
+		const fresh = make(LocationFormPage, { id: 'new' }, ['setting.index', 'location.edit']);
+		expect(fresh.c.form().stateCode).toBe('');
+		put(['shop-details'], { homeStateCode: null });
+		TestBed.tick();
+		expect(fresh.c.form().stateCode).toBe('');
+		put(['shop-details'], { homeStateCode: '27' });
+		TestBed.tick();
+		expect(fresh.c.form().stateCode).toBe('27');
+		// A State already chosen stays when the home State is read again.
+		fresh.c.set('stateCode', '16' as never);
+		put(['shop-details'], { homeStateCode: '19' });
+		TestBed.tick();
+		expect(fresh.c.form().stateCode).toBe('16');
+		// A saved location keeps its own State.
+		put(LOCATION_KEYS.list, [location({ stateCode: '10' })]);
+		const saved = make(LocationFormPage, { id: 'loc_1' }, ['setting.index', 'location.edit']);
+		TestBed.tick();
+		expect(saved.c.form().stateCode).toBe('10');
+		h.data.clear();
+		h.bump();
+	});
+
 	it('edits a saved location, switches it off, and words a refusal', async () => {
 		put(LOCATION_KEYS.list, [location(), location({ id: 'loc_2', active: false })]);
 		const { c, fixture } = make(LocationFormPage, { id: 'loc_1' });

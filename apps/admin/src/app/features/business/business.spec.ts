@@ -32,6 +32,13 @@ vi.mock('@core/business/businesses.gateway', async (original) => ({
 	}),
 }));
 
+/** Settings › Shop details: the company's home State a new business starts in (audit MC-05). */
+const shop = signal<unknown>({ homeStateCode: '19' });
+vi.mock('@core/purchasing/stock.gateway', async (original) => ({
+	...(await original<typeof import('@core/purchasing/stock.gateway')>()),
+	injectShopDetailsQuery: (enabled: () => boolean) => (enabled(), { data: shop }),
+}));
+
 const t = (key: string, params?: object) => (params ? `${key}:${JSON.stringify(params)}` : key);
 
 const row = (over: Partial<BusinessListRow> = {}): BusinessListRow => ({
@@ -130,6 +137,8 @@ describe('business form (bz02)', () => {
 		});
 		TestBed.overrideComponent(BusinessForm, { set: { imports: [], template: '' } });
 		const fixture = TestBed.createComponent(BusinessForm);
+		// Runs the form's effects: a new business takes the company's home State (MC-05).
+		TestBed.tick();
 		return { page: fixture.componentInstance, gateway, router };
 	}
 
@@ -165,6 +174,22 @@ describe('business form (bz02)', () => {
 			}),
 		);
 		expect(router.navigate).toHaveBeenCalledWith(['/businesses', 'biz_9']);
+	});
+
+	it('starts a new business in the company’s home State, empty while none is known (MC-05)', () => {
+		shop.set(undefined);
+		const { page } = form();
+		expect(page.form.controls.stateCode.value).toBe('');
+		shop.set({ homeStateCode: null });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('');
+		shop.set({ homeStateCode: '27' });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('27');
+		// A State already there stays when the home State is read again.
+		shop.set({ homeStateCode: '19' });
+		TestBed.tick();
+		expect(page.form.controls.stateCode.value).toBe('27');
 	});
 
 	it('needs a role, and keeps one accounts contact', () => {

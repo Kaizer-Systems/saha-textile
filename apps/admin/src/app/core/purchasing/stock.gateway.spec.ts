@@ -7,7 +7,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 
-import { StockGateway, injectInventorySettingsQuery, injectStockAlertsQuery } from './stock.gateway';
+import {
+	StockGateway,
+	injectInventorySettingsQuery,
+	injectShopDetailsQuery,
+	injectStockAlertsQuery,
+} from './stock.gateway';
 
 interface Options {
 	queryKey: unknown[];
@@ -185,5 +190,19 @@ describe('StockGateway', () => {
 		expect(off.enabled).toBe(false);
 		expect(await alerts.queryFn()).toBe('read');
 		expect(await settings.queryFn()).toBe('read');
+	});
+
+	it('reads the shop details in the page’s own cache entry, only when allowed (MC-05 home State)', async () => {
+		captured.options = [];
+		const { http } = setup();
+		TestBed.runInInjectionContext(() => {
+			injectShopDetailsQuery();
+			injectShopDetailsQuery(() => false);
+		});
+		const [shop, off] = captured.options.map((options) => options());
+		expect(shop.queryKey).toEqual(['shop-details']);
+		expect([shop.enabled, off.enabled]).toEqual([true, false]);
+		expect(await shop.queryFn()).toBe('read');
+		expect(http.get).toHaveBeenCalledWith('https://api.test/admin/settings/shop-details');
 	});
 });

@@ -23,6 +23,8 @@ const actions = (patch: Partial<EWayBillActions> = {}): EWayBillActions =>
 	({
 		document: {
 			id: 'edoc_1',
+			// Made under the West Bengal GSTIN of the location the goods left from.
+			gstin: '19AAPFS4821K1ZM',
 			status: 'active',
 			ewbNumber: '14102345678901',
 			generatedAt: '2026-11-30T11:01:00.000Z',
@@ -236,6 +238,23 @@ describe('the pop-ups (EW2–EW4)', () => {
 		expect([ref.close.mock.calls.length, changed.mock.calls.length]).toEqual([1, 1]);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('The vehicle is updated');
 		expect(view.busy()).toBe(false);
+	});
+
+	it('starts the State where the goods left from, the bill’s own GSTIN’s, never a State of its own (MC-05)', async () => {
+		// Before the bill is read, nothing is assumed.
+		const early = setup();
+		expect(early.view.dispatchState()).toBe('');
+		// A transfer that left Agartala under the Tripura GSTIN starts its pop-ups in Tripura.
+		const tripura = actions({ document: { ...actions().document, gstin: '16AAPFS4821K1ZK' } as never });
+		const { fixture, view } = setup(tripura, { transferId: 'trf_1' });
+		await settle(fixture);
+		view.open({} as never, false);
+		expect([view.form().fromStateCode, view.form().stateCode]).toEqual(['16', '16']);
+		// A bill that can't be read leaves the State to be chosen.
+		const none = setup(null);
+		await settle(none.fixture);
+		none.view.open({} as never, false);
+		expect([none.view.form().fromStateCode, none.view.form().stateCode]).toEqual(['', '']);
 	});
 
 	it('extends on the move by rail, or held in a warehouse, sending only what each needs', async () => {

@@ -102,6 +102,13 @@ export class EWayBillActionsView {
 		};
 	});
 
+	/**
+	 * MC-05: the State the goods left from, where Update vehicle and Extend start: the State of the GSTIN the bill was
+	 * made under, which is the dispatching location's (a location falls under a registration of its own State only,
+	 * s.25(2); orders bill from the invoice's location, transfers from the sending one). Empty until the bill is read.
+	 */
+	readonly dispatchState = computed(() => this.view.data()?.document.gstin.slice(0, 2) ?? '');
+
 	/** What the open pop-up is doing: by hand or sent; busy; the refusal in words. */
 	readonly byHand = signal(true);
 	readonly busy = signal(false);
@@ -112,7 +119,7 @@ export class EWayBillActionsView {
 	readonly pdf = signal<{ assetId: string; name: string } | null>(null);
 	private ref: NgbModalRef | null = null;
 
-	private blank() {
+	private blank(fromState = '') {
 		return {
 			mode: 'road' as Move,
 			vehicleNo: '',
@@ -120,12 +127,12 @@ export class EWayBillActionsView {
 			transportDocDate: '',
 			partBReason: 'breakdown' as (typeof this.partBReasons)[number],
 			fromPlace: '',
-			fromStateCode: '19',
+			fromStateCode: fromState,
 			goods: 'moving' as 'moving' | 'inTransit',
 			heldAt: 'warehouse' as 'road' | 'warehouse' | 'other',
 			place: '',
 			pin: '',
-			stateCode: '19',
+			stateCode: fromState,
 			remainingKm: '',
 			extendReason: 'accident' as (typeof this.extendReasons)[number],
 			cancelReason: 'orderCancelled' as (typeof this.cancelReasons)[number],
@@ -142,7 +149,7 @@ export class EWayBillActionsView {
 	}
 
 	open(template: TemplateRef<unknown>, connected: boolean): void {
-		this.form.set(this.blank());
+		this.form.set(this.blank(this.dispatchState()));
 		this.pdf.set(null);
 		this.byHand.set(!connected);
 		this.problem.set(null);

@@ -11,6 +11,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -42,7 +43,8 @@ const blank = (): LocationWrite => ({
 	address: '',
 	pin: '',
 	city: '',
-	stateCode: '19',
+	// MC-05: no State of its own; a new location takes the company's home State once it is read.
+	stateCode: '',
 	phone: '',
 	openingHours: '',
 	shopsEstablishmentNo: '',
@@ -80,6 +82,8 @@ export class LocationFormPage {
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
 	readonly isNew = computed(() => !this.id() || this.id() === 'new');
 	readonly canEdit = computed(() => this.auth.permissions().includes('location.edit'));
+	/** MC-05: the company's home State (the shop GSTIN's) a new location starts in; none until that is saved. */
+	private readonly shop = injectShopDetailsQuery(() => this.auth.permissions().includes('setting.index'));
 	readonly list = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.gateway.list()),
@@ -154,6 +158,11 @@ export class LocationFormPage {
 				void needsBank;
 				this.form.set({ ...write, expectedUpdatedAt: updatedAt });
 			});
+		});
+		// MC-05: a new location starts in the company's home State, never a State of its own; empty until one is known.
+		effect(() => {
+			const home = this.shop.data()?.homeStateCode;
+			if (home && this.isNew() && !untracked(this.form).stateCode) untracked(() => this.set('stateCode', home));
 		});
 	}
 

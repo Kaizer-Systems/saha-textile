@@ -107,6 +107,11 @@ export function shopFormProblems(form: ShopForm, verdict: ShopGstinVerdict): Par
 	return problems;
 }
 
+/** The State box before a GSTIN reads: the home State as "West Bengal (19)", blank while there is none (MC-05). */
+export function homeStateLine(view: Pick<ShopDetailsView, 'homeStateCode' | 'homeStateName'> | undefined): string {
+	return view?.homeStateCode ? `${view.homeStateName} (${view.homeStateCode})` : '';
+}
+
 export function shopFormOf(view: ShopDetailsView): ShopForm {
 	return {
 		gstin: view.gstin ?? '',
@@ -127,14 +132,15 @@ export function sameShopForm(a: ShopForm, b: ShopForm): boolean {
 }
 
 /**
- * S2 A: a new GSTIN or legal name asks first (X04B). A first entry asks too when it moves the
- * home State away from West Bengal; filling an empty name or GSTIN in the home State does not.
+ * S2 A: a new GSTIN or legal name asks first (X04B). A first entry asks too when it moves an
+ * existing home State; filling an empty name, or a first GSTIN while there is no home State yet
+ * (none is assumed, audit MC-05) or in the home State, does not.
  */
 export function shopChangeNeedsConfirm(saved: ShopDetailsView, form: ShopForm): boolean {
 	const gstin = cleanShopGstin(form.gstin);
 	const gstinChanged = gstin !== (saved.gstin ?? '');
 	const nameChanged = form.legalName.trim() !== saved.legalName;
-	const stateChanges = gstin.slice(0, 2) !== saved.homeStateCode;
+	const stateChanges = !!saved.homeStateCode && gstin.slice(0, 2) !== saved.homeStateCode;
 	return (gstinChanged && (!!saved.gstin || stateChanges)) || (nameChanged && !!saved.legalName);
 }
 
@@ -168,6 +174,7 @@ export class ShopDetailsSettings {
 		queryFn: () => firstValueFrom(this.gateway.shopDetails()),
 	}));
 	readonly canEdit = computed(() => !!this.query.data()?.canEdit);
+	readonly homeStateLine = homeStateLine;
 
 	readonly form = signal<ShopForm | null>(null);
 	/** Rows the person has left once: their problems show from then on (all of them after a Save). */
@@ -324,7 +331,8 @@ export class ShopDetailsSettings {
 		if (gstinChanged) items.push(t('shop_change_gstin', { from: saved.gstin || none, to: gstin }));
 		if (form.legalName.trim() !== saved.legalName)
 			items.push(t('shop_change_name', { from: saved.legalName || none, to: form.legalName.trim() }));
-		const from = `${impact.stateFrom.name} (${impact.stateFrom.code})`;
+		// A first GSTIN sets the home State: there was none before (MC-05).
+		const from = impact.stateFrom ? `${impact.stateFrom.name} (${impact.stateFrom.code})` : none;
 		const to = `${stateTo.name} (${stateTo.code})`;
 		if (impact.stateChanges) {
 			items.push(t('shop_change_state', { from, to }));

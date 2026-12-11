@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -29,6 +30,8 @@ function setup() {
 			// The signatures a location's documents may stamp (locations brief §9b), read without the network.
 			{ provide: DocumentFormatService, useValue: { signatures: () => of({ signatures: [] }) } },
 			provideTanStackQuery(new QueryClient()),
+			// Settings › Shop details: a new location starts in the company's home State (audit MC-05).
+			{ provide: StockGateway, useValue: { shopDetails: () => of({ homeStateCode: '19' }) } },
 			{ provide: LocationsGateway, useValue: gateway },
 			{
 				provide: CompanyGateway,

@@ -96,17 +96,6 @@ export class AssetsController {
 		return this.assets.ledgerTie(query.on, principal);
 	}
 
-	@Get('method-check')
-	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('accounts.index')
-	@ApiOperation({
-		operationId: 'assetsMethodCheck',
-		summary: 'Assets whose depreciation taken differs from their method (A-23)',
-	})
-	methodCheck() {
-		return this.assets.methodCheck();
-	}
-
 	@Get('depreciation/:month')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

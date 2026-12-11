@@ -60,15 +60,6 @@ export const FixedAsset = FixedAssetWrite.omit({ acquisition: true }).extend({
 	/** Book depreciation taken so far (paise), and the last month it was taken for. */
 	accumulatedPaise: z.number().int().nonnegative().default(0),
 	depreciatedThrough: YearMonth.nullable().default(null),
-	/**
-	 * Written-down value (audit 2 A-23): the book value (paise) the financial year being depreciated started from,
-	 * kept when the year's first month is charged so every month of the year takes the same twelfth (left out: none
-	 * kept yet).
-	 */
-	yearOpening: z
-		.object({ year: z.string().regex(/^\d{4}-\d{2}$/), paise: z.number().int().nonnegative() })
-		.nullable()
-		.optional(),
 	assetLedgerId: Id,
 	acquisitionVoucherId: Id.nullable().default(null),
 	createdBy: Id.nullable(),
@@ -151,29 +142,6 @@ export const AssetLedgerTie = z.object({
 		.nullable(),
 });
 export type AssetLedgerTie = z.infer<typeof AssetLedgerTie>;
-
-/**
- * Audit 2 A-23: each asset whose depreciation taken in these books differs from what its method charges for the same
- * months (the written-down-value months charged before the yearly working), for a one-off correction posted on
- * purpose after the CA's word; past vouchers are never re-posted.
- */
-export const AssetMethodCheck = z.object({
-	rows: z.array(
-		z.object({
-			assetId: Id,
-			tag: z.string(),
-			name: z.string(),
-			method: AssetMethod,
-			fromMonth: YearMonth,
-			throughMonth: YearMonth,
-			takenPaise: z.number().int(),
-			byMethodPaise: z.number().int(),
-			/** Positive: the method wants more than was taken. */
-			differencePaise: z.number().int(),
-		}),
-	),
-});
-export type AssetMethodCheck = z.infer<typeof AssetMethodCheck>;
 
 /** R2's presets: each kind's Schedule II life and Income Tax block rate, and the residual % suggested. */
 export const AssetCategories = z.object({

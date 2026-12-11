@@ -68,35 +68,21 @@ export interface AssetForDepreciation {
 	/** Depreciation already taken in the books (paise). */
 	accumulatedPaise: number;
 	disposedOn: string | null;
-	/**
-	 * Written-down value (audit 2 A-23): the book value the financial year of the month started from, as the first month
-	 * charged in that year found it (cost less everything taken before). Left out: the book value now, as at that first
-	 * month.
-	 */
-	yearOpeningPaise?: number | null;
 }
 
 const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 
-/**
- * The written down value rate a period that brings cost to residual over the life in such periods (Schedule II note
- * 2): a year's rate over its years, a month's over its months.
- */
-export function wdvRate(costPaise: number, residualPaise: number, periods: number): number {
-	if (costPaise <= 0 || periods <= 0) return 0;
+/** The written down value rate a year that brings cost to residual over the life (Schedule II note 2). */
+export function wdvRate(costPaise: number, residualPaise: number, lifeYears: number): number {
+	if (costPaise <= 0 || lifeYears <= 0) return 0;
 	const floor = Math.max(residualPaise, 1);
-	return 1 - (floor / costPaise) ** (1 / periods);
+	return 1 - (floor / costPaise) ** (1 / lifeYears);
 }
 
 /**
  * The book depreciation for `month` (YYYY-MM): nothing before the month put to use, after the month disposed, or once
- * the book value reaches residual. Straight line takes (cost − residual) ÷ months. Written-down value takes a twelfth
- * of the Schedule II yearly rate (the one that brings cost to residual over the life's years) on the book value the
- * financial year started from, from cost in the year of purchase for the months used (audit 2 A-23, the card's
- * recommended reading: the yearly working CAs and the tax-audit schedule show; a twelfth of the yearly rate on each
- * month's falling value took about a quarter too little). The life's last month takes all that is left above residual,
- * so the asset ends its life at its residual value; a month after the life (a life shortened by an edit, or an asset
- * whose life ended before the books start) takes what is left at once, since no life remains to spread it over.
+ * the book value reaches residual; the last month takes only what is left above residual. (Audit 2 A-23, how a
+ * written-down-value month is worked, waits for the owner's answer to its card; this is the rule as it stood.)
  */
 export function monthlyDepreciation(asset: AssetForDepreciation, month: string): number {
 	const started = monthIndex(asset.putToUseOn.slice(0, 7));
@@ -105,53 +91,13 @@ export function monthlyDepreciation(asset: AssetForDepreciation, month: string):
 	if (asset.disposedOn && now > monthIndex(asset.disposedOn.slice(0, 7))) return 0;
 	const left = asset.costPaise - asset.residualPaise - asset.accumulatedPaise;
 	if (left <= 0 || asset.lifeMonths <= 0) return 0;
-	if (now >= started + asset.lifeMonths - 1) return left;
-	const opening = asset.yearOpeningPaise ?? asset.costPaise - asset.accumulatedPaise;
 	const amount =
 		asset.method === 'slm'
 			? (asset.costPaise - asset.residualPaise) / asset.lifeMonths
-			: (opening * wdvRate(asset.costPaise, asset.residualPaise, asset.lifeMonths / 12)) / 12;
+			: ((asset.costPaise - asset.accumulatedPaise) *
+					wdvRate(asset.costPaise, asset.residualPaise, asset.lifeMonths / 12)) /
+				12;
 	return Math.min(Math.round(amount), left);
-}
-
-/** The financial year (`2026-27`) a month (YYYY-MM) falls in. */
-export const yearOfMonth = (month: string): string => {
-	const y = Number(month.slice(0, 4)) - (Number(month.slice(5, 7)) < 4 ? 1 : 0);
-	return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
-};
-
-/**
- * The book value a written-down-value month works from (A-23): the year's opening as kept on the asset when it is of
- * the month's financial year, else the book value now (the year's first month charged).
- */
-export function yearOpeningFor(
-	asset: { costPaise: number; accumulatedPaise: number; yearOpening?: { year: string; paise: number } | null },
-	month: string,
-): number {
-	const year = yearOfMonth(month);
-	return asset.yearOpening?.year === year ? asset.yearOpening.paise : asset.costPaise - asset.accumulatedPaise;
-}
-
-/**
- * What the asset's method charges from `fromMonth` to `throughMonth` (YYYY-MM, both included) starting from what was
- * taken before (`accumulatedPaise`): the register's own check that the months these books charged follow the method
- * (A-23's per-asset list for a one-off correction after the CA's word). Nothing when `throughMonth` is before
- * `fromMonth`.
- */
-export function depreciationThrough(
-	asset: Omit<AssetForDepreciation, 'yearOpeningPaise'>,
-	fromMonth: string,
-	throughMonth: string,
-): number {
-	let accumulatedPaise = asset.accumulatedPaise;
-	let yearOpening: { year: string; paise: number } | null = null;
-	for (let index = monthIndex(fromMonth); index <= monthIndex(throughMonth); index += 1) {
-		const month = `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
-		const paise = yearOpeningFor({ costPaise: asset.costPaise, accumulatedPaise, yearOpening }, month);
-		yearOpening = { year: yearOfMonth(month), paise };
-		accumulatedPaise += monthlyDepreciation({ ...asset, accumulatedPaise, yearOpeningPaise: paise }, month);
-	}
-	return accumulatedPaise - asset.accumulatedPaise;
 }
 
 /**

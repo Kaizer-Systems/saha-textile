@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1166 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1165 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1194,7 +1194,6 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/assets`                     | `accounts.index` | The fixed asset register                                     |
 | `GET`    | `/admin/accounts/assets/categories`          | `accounts.index` | Kinds of asset with their presets                            |
 | `GET`    | `/admin/accounts/assets/ledger-tie`          | `accounts.index` | The register against the ledgers under Fixed assets on a day |
-| `GET`    | `/admin/accounts/assets/method-check`        | `accounts.index` | Assets whose depreciation taken differs from their method    |
 | `GET`    | `/admin/accounts/assets/depreciation/:month` | `accounts.index` | A month’s depreciation                                       |
 | `POST`   | `/admin/accounts/assets/depreciation/:month` | `accounts.post`  | Post a month’s depreciation once                             |
 | `GET`    | `/admin/accounts/assets/:id`                 | `accounts.index` | A fixed asset                                                |

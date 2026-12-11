@@ -74,7 +74,6 @@ const asset = (id: string, over: Partial<FixedAsset> = {}): FixedAsset => ({
 	disposalINR: null,
 	accumulatedPaise: 5_300_000,
 	depreciatedThrough: '2025-03',
-	yearOpening: null,
 	assetLedgerId: 'led_computers',
 	acquisitionVoucherId: null,
 	createdBy: 'adm_acc',
@@ -314,80 +313,6 @@ describe('no depreciation for a month before the books start (V-14)', () => {
 	});
 });
 
-describe('a written-down-value year works from its opening value (A-23)', () => {
-	it('keeps the year’s opening on the asset at its first month and takes the same twelfth all year', async () => {
-		const wdv = asset('a1', {
-			method: 'wdv',
-			lifeMonths: 120,
-			depreciationBeforeBooksINR: 0,
-			accumulatedPaise: 0,
-			depreciatedThrough: '2025-03',
-		});
-		const { service, store } = build({ assets: [wdv] });
-		const april = await service.post('2025-04', accountant, now);
-		expect(store.get('a1')?.yearOpening).toEqual({ year: '2025-26', paise: 12_000_000 });
-		const may = await service.post('2025-05', accountant, now);
-		expect(may.totalPaise).toBe(april.totalPaise);
-		expect(store.get('a1')?.yearOpening).toEqual({ year: '2025-26', paise: 12_000_000 });
-		// A new year takes a new opening: the book value left at its first month.
-		store.set('a1', { ...(store.get('a1') as FixedAsset), depreciatedThrough: '2026-03' });
-		await service.post('2026-04', accountant, now);
-		expect(store.get('a1')?.yearOpening).toEqual({
-			year: '2026-27',
-			paise: 12_000_000 - april.totalPaise - may.totalPaise,
-		});
-	});
-
-	it('lists each asset whose depreciation taken differs from its method, after the earlier books’ figure', async () => {
-		const { service } = build({
-			assets: [
-				// Charged a twelfth of the yearly rate on each month's value for April and May 2025: less than the method.
-				asset('wdv', {
-					method: 'wdv',
-					depreciationBeforeBooksINR: 53_000,
-					accumulatedPaise: 5_300_000 + 2 * 50_000,
-					depreciatedThrough: '2025-05',
-				}),
-				// Straight line, charged as its method says.
-				asset('slm', { accumulatedPaise: 5_300_000 + 95_000, depreciatedThrough: '2025-04' }),
-				// Nothing charged in these books yet, or never depreciated.
-				asset('fresh'),
-				asset('never', {
-					depreciatedThrough: null,
-					depreciationBeforeBooksINR: undefined,
-					accumulatedPaise: 0,
-				}),
-			],
-		});
-		const { rows } = await service.methodCheck();
-		expect(rows).toHaveLength(1);
-		const yearly = (12_000_000 - 5_300_000) * (1 - (600_000 / 12_000_000) ** (1 / 10));
-		expect(rows[0]).toEqual({
-			assetId: 'wdv',
-			tag: 'FA-wdv',
-			name: 'Asset wdv',
-			method: 'wdv',
-			fromMonth: '2025-04',
-			throughMonth: '2025-05',
-			takenPaise: 100_000,
-			byMethodPaise: 2 * Math.round(yearly / 12),
-			differencePaise: 2 * Math.round(yearly / 12) - 100_000,
-		});
-		// Without a books start an asset is checked from its first month of use.
-		const plain = build({
-			profile: { booksStartOn: null },
-			assets: [
-				asset('a', {
-					depreciationBeforeBooksINR: undefined,
-					accumulatedPaise: 0,
-					depreciatedThrough: '2021-10',
-				}),
-			],
-		});
-		expect((await plain.service.methodCheck()).rows[0]).toMatchObject({ fromMonth: '2021-10', takenPaise: 0 });
-	});
-});
-
 describe('the register tied to the ledgers (V-14 opening check, F-06)', () => {
 	const opening = [
 		// Filed in "Computers"; the opening import put ₹80,000 in "Computers and printers" with no asset there.
@@ -483,20 +408,18 @@ describe('the register tied to the ledgers (V-14 opening check, F-06)', () => {
 	});
 });
 
-describe('the register checks’ routes (V-14, F-06, A-23)', () => {
-	it('hands the day and the person to the tie, the method check as it is, both before an asset by id', () => {
+describe('the register check’s route (V-14, F-06)', () => {
+	it('hands the day and the person to the tie, before an asset by id', () => {
 		const assets = {
 			ledgerTie: vi.fn((...args: unknown[]) => ['tie', ...args]),
-			methodCheck: vi.fn(() => ['check']),
 		};
 		const c = new AssetsController(assets as never, {} as never);
-		expect([c.ledgerTie({ on: '2025-03-31' }, accountant), c.ledgerTie({}), c.methodCheck()]).toEqual([
+		expect([c.ledgerTie({ on: '2025-03-31' }, accountant), c.ledgerTie({})]).toEqual([
 			['tie', '2025-03-31', accountant],
 			['tie', undefined, undefined],
-			['check'],
 		]);
 		const order = Object.getOwnPropertyNames(AssetsController.prototype);
-		for (const route of ['ledgerTie', 'methodCheck'] as const) {
+		for (const route of ['ledgerTie'] as const) {
 			expect(new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[route])).toEqual(['accounts.index']);
 			expect(order.indexOf(route)).toBeLessThan(order.indexOf('get'));
 		}

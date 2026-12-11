@@ -12,7 +12,6 @@ import {
 	FixedAssetWrite,
 	type AssetDisposal,
 	type AssetLedgerTie,
-	type AssetMethodCheck,
 	type ChartOfAccounts,
 	type DepreciationRow,
 	type DepreciationRun,
@@ -21,11 +20,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	assetRulesOn,
-	depreciationThrough,
 	istDay,
 	monthlyDepreciation,
-	yearOfMonth,
-	yearOpeningFor,
 	resolveRole,
 	type CompanyRepository,
 	type FixedAssetRepository,
@@ -73,11 +69,10 @@ const underFixedAssets = (chart: Pick<ChartOfAccounts, 'groups'>) => {
 	return under;
 };
 
-/** An asset due for a month: its row, and the year opening its written-down value worked from (A-23). */
+/** An asset due for a month and its row. */
 interface DueRow {
 	asset: FixedAsset;
 	row: DepreciationRow;
-	yearOpening: { year: string; paise: number };
 }
 
 /** The ledger each kind of asset sits in, under Fixed assets, as the chart names it. */
@@ -250,49 +245,6 @@ export class AssetsService {
 	}
 
 	/**
-	 * A-23: each asset whose depreciation taken in these books (from its first month in them, after the earlier books'
-	 * figure) differs from what its method charges for the same months; the accountant posts the difference once, on
-	 * purpose, after the CA's word. Nothing is re-posted here.
-	 */
-	async methodCheck(): Promise<AssetMethodCheck> {
-		const booksStartOn = await this.booksStart();
-		const rows: AssetMethodCheck['rows'] = [];
-		for (const asset of await this.assets.list()) {
-			const fromMonth = firstMonth(asset.putToUseOn, booksStartOn);
-			const throughMonth = asset.depreciatedThrough;
-			if (!throughMonth || throughMonth < fromMonth) continue;
-			const earlier = paise(asset.depreciationBeforeBooksINR ?? 0);
-			const byMethodPaise = depreciationThrough(
-				{
-					costPaise: paise(asset.costINR),
-					residualPaise: paise(asset.residualINR),
-					putToUseOn: asset.putToUseOn,
-					method: asset.method,
-					lifeMonths: asset.lifeMonths,
-					accumulatedPaise: earlier,
-					disposedOn: asset.disposedOn,
-				},
-				fromMonth,
-				throughMonth,
-			);
-			const takenPaise = asset.accumulatedPaise - earlier;
-			if (byMethodPaise === takenPaise) continue;
-			rows.push({
-				assetId: asset.id,
-				tag: asset.tag,
-				name: asset.name,
-				method: asset.method,
-				fromMonth,
-				throughMonth,
-				takenPaise,
-				byMethodPaise,
-				differencePaise: byMethodPaise - takenPaise,
-			});
-		}
-		return { rows };
-	}
-
-	/**
 	 * V-14 (CA round 4 K1.1 a): an asset used before the books start keeps its original cost and date, with what the
 	 * earlier books charged up to their eve; that much is taken, and these books go on from their first month. Only such
 	 * an asset carries earlier depreciation, never more than its cost less its residual value.
@@ -301,7 +253,7 @@ export class AssetsService {
 		asset: Pick<FixedAssetWrite, 'putToUseOn' | 'costINR' | 'residualINR'>,
 		amountINR: number,
 		booksStartOn: string | null,
-	): { accumulatedPaise: number; depreciatedThrough: string | null; yearOpening: null } {
+	): { accumulatedPaise: number; depreciatedThrough: string | null } {
 		// DT-03: the earlier books end on the books' eve, so without a books start there is no "earlier".
 		if (amountINR && booksStartOn === null) throw refuse('books_start_not_set');
 		const before = booksStartOn !== null && asset.putToUseOn < booksStartOn;
@@ -311,7 +263,6 @@ export class AssetsService {
 		return {
 			accumulatedPaise: paise(amountINR),
 			depreciatedThrough: before ? previousMonth((booksStartOn as string).slice(0, 7)) : null,
-			yearOpening: null,
 		};
 	}
 
@@ -461,11 +412,6 @@ export class AssetsService {
 		const out: DueRow[] = [];
 		for (const asset of await this.assets.list()) {
 			if (asset.depreciatedThrough && asset.depreciatedThrough >= month) continue;
-			// A-23: written-down value works from the book value its financial year started from.
-			const yearOpening = {
-				year: yearOfMonth(month),
-				paise: yearOpeningFor({ ...asset, costPaise: paise(asset.costINR) }, month),
-			};
 			const amount = monthlyDepreciation(
 				{
 					costPaise: paise(asset.costINR),
@@ -475,14 +421,12 @@ export class AssetsService {
 					lifeMonths: asset.lifeMonths,
 					accumulatedPaise: asset.accumulatedPaise,
 					disposedOn: asset.disposedOn,
-					yearOpeningPaise: yearOpening.paise,
 				},
 				month,
 			);
 			if (!amount) continue;
 			out.push({
 				asset,
-				yearOpening,
 				row: {
 					assetId: asset.id,
 					tag: asset.tag,
@@ -566,13 +510,12 @@ export class AssetsService {
 				context,
 				by,
 			);
-			for (const { asset, row, yearOpening } of rows)
+			for (const { asset, row } of rows)
 				await this.assets.save(
 					{
 						...asset,
 						accumulatedPaise: asset.accumulatedPaise + row.thisMonthPaise,
 						depreciatedThrough: month,
-						yearOpening,
 						updatedAt: now.toISOString(),
 					},
 					asset.version,

@@ -1,6 +1,6 @@
 ---
 title: Fixed assets
-description: The asset register, assets the books start with, the ledger each asset sits in, the monthly book depreciation by straight line or written-down value, the asset rules as dated data, and the register's checks against the books.
+description: The asset register, assets the books start with, the ledger each asset sits in, the monthly book depreciation, the asset rules as dated data, and the register tied to the books.
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-12'
@@ -49,17 +49,11 @@ refuses:
 ## The month's book depreciation
 
 - **Straight line**: (cost − residual) ÷ life in months, every month.
-- **Written-down value** (audit 2 A-23): a twelfth of the yearly rate that brings cost to residual over the life in
-  years (Schedule II note 2), on the book value the financial year started from. In the year of purchase that value is
-  the cost, for the months used. The year's opening is kept on the asset (`yearOpening`) when its first month is
-  charged, so every month of the year takes the same twelfth.
-- Nothing before the month put to use, nothing after the month disposed. The life's last month takes all that is left
-  above the residual, so the asset ends its life at its residual value; a month after the life (a life shortened by an
-  edit, or an asset whose life ended before the books start) takes what is left at once.
-
-`GET /admin/accounts/assets/method-check` lists each asset whose depreciation taken in these books (after the earlier
-books' figure) differs from what its method charges for the same months, for instance months charged before the
-yearly working above. Nothing is re-posted: the accountant posts the difference once, on purpose, after the CA's word.
+- **Written-down value**: a twelfth of the yearly rate that brings cost to residual over the life in years (Schedule
+  II note 2), on cost less what has been taken. How a written-down-value month should be worked (audit 2 A-23) waits
+  for the owner's answer to its card.
+- Nothing before the month put to use, nothing after the month disposed, and never below the residual value: the last
+  month takes only what is left above it.
 
 ## The asset rules as dated data
 

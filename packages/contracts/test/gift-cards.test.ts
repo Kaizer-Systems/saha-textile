@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	AdminOrderDetail,
+	CancelAndRefundWrite,
 	CheckoutPlace,
 	CheckoutRequest,
 	GiftCardAddWrite,
@@ -149,5 +151,36 @@ describe('promotional cards and the books', () => {
 		expect(
 			StatementCheck.parse({ ...check, kind: 'giftCardsAgree', lotsPaise: undefined }).lotsPaise,
 		).toBeUndefined();
+	});
+});
+
+describe('a gift card payment refunded from Cancel and refund (brief "Gift cards" A3)', () => {
+	it('names the gift card balance as the way back, alone or as the rest of a set-off', () => {
+		const write = { comment: null, cancel: { reason: 'customerAsked', note: null }, revision: 3 };
+		expect(CancelAndRefundWrite.parse({ ...write, refund: { how: 'gift_card' } }).refund).toEqual({
+			how: 'gift_card',
+		});
+		expect(
+			CancelAndRefundWrite.parse({ ...write, refund: { how: 'set_off', rest: { how: 'gift_card' } } }).refund,
+		).toEqual({ how: 'set_off', rest: { how: 'gift_card' } });
+		expect(() => CancelAndRefundWrite.parse({ ...write, refund: { how: 'gift_cards' } })).toThrow();
+	});
+
+	it('gives the order page each gift card payment’s new lots, dated with why', () => {
+		const lots = AdminOrderDetail.shape.giftCardRefunds.parse({
+			pay_gc: [
+				{
+					cardId: 'gc_1',
+					last4: '7Q4R',
+					paidINR: 750,
+					backINR: 750,
+					until: '2027-03-12',
+					why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+				},
+			],
+		});
+		expect(lots?.['pay_gc']?.[0]?.until).toBe('2027-03-12');
+		expect(AdminOrderDetail.shape.giftCardRefunds.parse(undefined)).toBeUndefined();
+		expect(() => AdminOrderDetail.shape.giftCardRefunds.parse({ pay_gc: [{ last4: '7Q4R' }] })).toThrow();
 	});
 });

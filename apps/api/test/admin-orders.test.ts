@@ -196,6 +196,41 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 		expect((await svc.detail('ord_1')).payouts).toEqual({});
 	});
 
+	it('says where a gift card payment would come back today, for Cancel and refund (brief "Gift cards" A3)', async () => {
+		const { svc, payments } = service(baseOrder());
+		expect((await svc.detail('ord_1')).giftCardRefunds).toBeUndefined();
+		payments.push({
+			id: 'pay_gc',
+			method: 'giftCard',
+			state: 'received',
+			amountINR: 750,
+			giftCardDraws: [
+				{
+					lotId: 'lot_1',
+					cardId: 'gc_1',
+					last4: 'BCX4',
+					lotKind: 'loaded',
+					amountINR: 750,
+					expiresOn: '2027-12-12',
+					refundedINR: 0,
+				},
+			],
+		} as OrderPayment);
+		const detail = await svc.detail('ord_1', new Date('2026-12-12T05:00:00.000Z'));
+		expect(detail.giftCardRefunds).toEqual({
+			pay_gc: [
+				{
+					cardId: 'gc_1',
+					last4: 'BCX4',
+					paidINR: 750,
+					backINR: 750,
+					until: '2027-12-12',
+					why: { rule: 'card_date', cardExpiresOn: '2027-12-12' },
+				},
+			],
+		});
+	});
+
 	it('keeps Shipped off until the IRN and, from ₹50,000, the e-way bill are in (DEC-EDOCS-GATE)', async () => {
 		const { svc } = service(baseOrder());
 		const detail = await svc.detail('ord_1');

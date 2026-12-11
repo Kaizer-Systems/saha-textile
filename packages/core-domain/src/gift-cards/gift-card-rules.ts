@@ -5,6 +5,7 @@ import type {
 	GiftCardDraw,
 	GiftCardLot,
 	GiftCardLotWhy,
+	GiftCardRefundLot,
 	GiftCardStatus,
 	OrderGiftCard,
 	OrderPayment,
@@ -167,6 +168,43 @@ export function refundShares(draws: readonly GiftCardDraw[], refundPaise: number
 		left -= take;
 	}
 	return shares;
+}
+
+/**
+ * Where a gift card payment's refund of `refundPaise` comes back, before it is made (brief "Gift cards" A3): new lots on
+ * the cards it was drawn from, the latest expiry first, each with its date and why. The refund popups show these.
+ */
+export function refundPreviewLots(
+	draws: readonly GiftCardDraw[],
+	refundPaise: number,
+	refundDay: string,
+): GiftCardRefundLot[] {
+	return refundShares(draws, refundPaise).map(({ draw, paise: amount }) => {
+		const date = refundLotDate(draw, refundDay);
+		return {
+			cardId: draw.cardId,
+			last4: draw.last4,
+			paidINR: draw.amountINR,
+			backINR: rupees(amount),
+			until: date.until,
+			why: date.why,
+		};
+	});
+}
+
+/**
+ * Where each received gift card payment's money would come back if refunded in full on `refundDay`, by payment id: what
+ * Cancel and refund shows as the gift card share's new date and why before the refund is made (brief "Gift cards" A3).
+ */
+export function giftCardRefundPreviews(
+	payments: readonly OrderPayment[],
+	refundDay: string,
+): Record<string, GiftCardRefundLot[]> {
+	return Object.fromEntries(
+		payments
+			.filter((p) => refundsToGiftCard(p) && p.state === 'received')
+			.map((p) => [p.id, refundPreviewLots(p.giftCardDraws ?? [], paise(p.amountINR), refundDay)]),
+	);
 }
 
 /** What a gift card payment can still give back. */

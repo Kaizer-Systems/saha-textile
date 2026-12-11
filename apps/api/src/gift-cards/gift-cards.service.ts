@@ -61,8 +61,7 @@ import {
 	normalizeCode,
 	paymentDraws,
 	plusDays,
-	refundLotDate,
-	refundShares,
+	refundPreviewLots,
 	reminderDays,
 	rolesOf,
 	reminderDue,
@@ -753,17 +752,7 @@ export class GiftCardsService {
 		amountINR: number,
 		refundDay: string,
 	): GiftCardRefundLot[] {
-		return refundShares(payment.giftCardDraws ?? [], paise(amountINR)).map(({ draw, paise: amount }) => {
-			const date = refundLotDate(draw, refundDay);
-			return {
-				cardId: draw.cardId,
-				last4: draw.last4,
-				paidINR: draw.amountINR,
-				backINR: rupees(amount),
-				until: date.until,
-				why: date.why,
-			};
-		});
+		return refundPreviewLots(payment.giftCardDraws ?? [], paise(amountINR), refundDay);
 	}
 
 	/**

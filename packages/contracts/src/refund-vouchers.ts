@@ -93,11 +93,17 @@ export type RefundByHand = z.infer<typeof RefundByHand>;
  * How a rupee payment goes back. A PayPal payment (and the wallet's own share) always goes to the customer's wallet, whatever
  * is chosen here; `wallet` may be sent for an order paid only that way. A rupee payment goes to the wallet only with
  * `buyerAsked` (owner, 7 Dec 2026); without it the server refuses `refund_wallet_needs_buyer_request`.
+ *
+ * A gift card payment always comes back to the cards it was paid from (brief "Gift cards" A3, 7 Dec 2026). `gift_card` is
+ * sent when no rupee money is left to choose a way for: all of it gift card money, with any wallet share. The server
+ * refuses `gift_card` while some rupee money needs a way (`refund_gift_card_rest_needs_a_way`), and any other way when
+ * there is none (`refund_gift_card_goes_back_to_card`).
  */
 const RefundPayout = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
 	RefundByHand.extend({ how: z.literal('bank_transfer') }),
 	z.object({ how: z.literal('wallet'), buyerAsked: BuyerAskedWrite.nullable().default(null) }),
+	z.object({ how: z.literal('gift_card') }),
 ]);
 
 export const RefundHowWrite = z.discriminatedUnion('how', [

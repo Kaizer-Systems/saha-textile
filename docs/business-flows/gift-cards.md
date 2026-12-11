@@ -119,6 +119,10 @@ The checkout's **Your gift cards and wallet** step shows the balance, ticked by 
 
 A refund spreads over the payment's draws, the latest expiry first, never more than each draw paid less what came back before. Each part becomes a new lot on the card it came from, on its holder's account. The lot's "why" records the rule that set its day: `grace`, `card_date` or `once`.
 
+**Cancel and refund on the order page.** The admin order (`AdminOrderDetail.giftCardRefunds`) carries, for each received gift card payment, the new lots a full refund would make today, each with its day and why. Update status › Cancelled then shows what was paid way by way ("₹750.00 · Gift card balance + ₹500.00 · Online") and the gift card share as its own chosen line, **Back to the gift card it was paid from**, with each card's amount, its "usable until" day and the reason. It is never shown as paid by hand and never asks for a bank or a UTR. Rupee money paid with it keeps the usual choices (the way it was paid, the wallet when the buyer asked, a bank transfer); cancelling waiting pieces gives the card its share of their value, spread over the lots as the server spreads it.
+
+The write names the way back for the rupee money. When there is none (gift cards paid all of it, with any wallet share), the popup sends `refund: { how: 'gift_card' }`. The API refuses any other way then (`refund_gift_card_goes_back_to_card`), and refuses `gift_card` while rupee money still needs a way (`refund_gift_card_rest_needs_a_way`), both before anything is cancelled. Start a return names the gift card the same way when cards paid all of it, and offers nothing else; with rupee money too, its choices are for that money only.
+
 ## The books
 
 | Event                                   | Posting                                                                                          |

@@ -150,6 +150,9 @@ export class RefundVouchersService {
 		// A gift card payment always comes back to the gift card balance, whatever was asked (7 Dec 2026).
 		if (refundsToGiftCard(payment)) return { how: 'gift_card' };
 		if (refundsToWallet(payment)) return { how: 'wallet', buyerAsked: null };
+		// The gift card balance takes only gift card money: rupee money still needs its own way back (brief A3).
+		if (asked.how === 'gift_card')
+			throw new BadRequestException(accountsRefusal('refund_gift_card_rest_needs_a_way'));
 		if (asked.how === 'wallet' && !walletRefundAllowed(payment, asked.buyerAsked))
 			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
 		return asked;
@@ -252,6 +255,13 @@ export class RefundVouchersService {
 	 */
 	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding, order: Order): Promise<void> {
 		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
+		// Brief "Gift cards" A3: with no rupee money to choose a way for and a gift card among the payments, the gift card
+		// balance is the only way named, as the refund popup shows it; a bank transfer or gateway refund asked for here
+		// would never happen.
+		const giftCardOnly =
+			paid.some((p) => refundsToGiftCard(p)) && paid.every((p) => refundsToGiftCard(p) || refundsToWallet(p));
+		if (giftCardOnly && refund.how !== 'gift_card')
+			throw new BadRequestException(accountsRefusal('refund_gift_card_goes_back_to_card'));
 		// Money bound for the wallet needs a customer account, a person's or a business's (developer, 30 Nov): refused
 		// before anything is cancelled, never halfway (a counter sale with no customer has none).
 		if (own.some(({ how }) => how.how === 'wallet') && (!walletOwner(order.buyer) || !this.wallet))

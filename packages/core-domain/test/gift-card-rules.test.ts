@@ -13,6 +13,7 @@ import {
 	giftCardEntryKey,
 	giftCardLapsePosting,
 	giftCardPayment,
+	giftCardRefundPreviews,
 	giftCardSalePosting,
 	giftCardSaleUndonePosting,
 	giftCardsCheck,
@@ -25,6 +26,7 @@ import {
 	paymentDraws,
 	refundableINR,
 	refundLotDate,
+	refundPreviewLots,
 	refundShares,
 	refundsToGiftCard,
 	reminderDays,
@@ -185,6 +187,65 @@ describe('refunds: a new lot, max(card date, refund + 90 days), once per amount'
 		expect(refundShares([draw({ amountINR: 100, refundedINR: 100 })], 5_000)).toEqual([]);
 		expect(refundableINR({ giftCardDraws: [a, b, promo] })).toBe(2_600);
 		expect(refundableINR({})).toBe(0);
+	});
+
+	it('previews the new lots before the refund: each card, what it paid, what comes back, its date and why', () => {
+		const a = draw({ lotId: 'a', cardId: 'gc_a', last4: 'AAAA', expiresOn: '2027-01-10', amountINR: 2_000 });
+		const b = draw({ lotId: 'b', cardId: 'gc_b', last4: 'BBBB', lotKind: 'refund', expiresOn: '2027-04-05' });
+		expect(refundPreviewLots([a, b], 300_000, '2027-01-05')).toEqual([
+			{
+				cardId: 'gc_b',
+				last4: 'BBBB',
+				paidINR: 2_000,
+				backINR: 2_000,
+				until: '2027-04-05',
+				why: { rule: 'once', lotExpiresOn: '2027-04-05' },
+			},
+			{
+				cardId: 'gc_a',
+				last4: 'AAAA',
+				paidINR: 2_000,
+				backINR: 1_000,
+				until: '2027-04-05',
+				why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+			},
+		]);
+		expect(refundPreviewLots([], 10_000, '2027-01-05')).toEqual([]);
+	});
+
+	it('previews each received gift card payment in full, by payment id, for Cancel and refund', () => {
+		const base = giftCardPayment({
+			id: 'pay_gc',
+			order: { id: 'ord_1', currency: 'INR' },
+			share: { takesINR: 750, takes: 750 },
+			draws: [draw({ amountINR: 750 })],
+			receiptNumber: 'RC/26-27/000004',
+			ledgerId: 'led_gc',
+			receivedOn: '2026-12-12',
+			recordedBy: null,
+			at: '2026-12-12T05:00:00.000Z',
+		});
+		const previews = giftCardRefundPreviews(
+			[
+				base,
+				{ ...base, id: 'pay_refunded', state: 'refunded' },
+				{ ...base, id: 'pay_upi', method: 'upi', giftCardDraws: undefined },
+				{ ...base, id: 'pay_no_draws', giftCardDraws: undefined },
+			],
+			'2026-12-12',
+		);
+		expect(Object.keys(previews)).toEqual(['pay_gc', 'pay_no_draws']);
+		expect(previews['pay_gc']).toEqual([
+			{
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				paidINR: 750,
+				backINR: 750,
+				until: '2027-03-12',
+				why: { rule: 'grace', cardExpiresOn: '2027-01-10', days: 90 },
+			},
+		]);
+		expect(previews['pay_no_draws']).toEqual([]);
 	});
 });
 

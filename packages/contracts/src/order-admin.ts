@@ -9,6 +9,7 @@ import { CheckoutWallet } from './checkout';
 import { AppliedCoupon } from './coupon';
 import { Order, OrderChannel, OrderPaymentStatus, OrderStatus, PaymentGateway } from './order';
 import { EWayBillNumber } from './edocs';
+import { GiftCardRefundLot } from './gift-cards';
 import {
 	ManualPaymentWrite,
 	OrderPayment,
@@ -793,6 +794,12 @@ export const AdminOrderDetail = z.object({
 	 * cancel popups can show it to staff who may not open the settings; older clients may ignore it.
 	 */
 	paypalCancelChargePercent: z.number().min(0).max(25).optional(),
+	/**
+	 * Brief "Gift cards" A3 (7 Dec 2026): where each received gift card payment's money would come back if refunded in
+	 * full today, by payment id: new lots on the cards it was drawn from, the latest expiry first, each with its date and
+	 * why, so Cancel and refund can show the gift card share's date before it is made; older clients may ignore it.
+	 */
+	giftCardRefunds: z.record(Id, z.array(GiftCardRefundLot)).optional(),
 	/** Business orders: the credit picture and standing at a glance. */
 	credit: z
 		.object({

@@ -176,6 +176,60 @@ describe('a gift card payment refunded by a voucher', () => {
 	});
 });
 
+describe('the gift card balance as the way back, as the refund popup names it (brief "Gift cards" A3)', () => {
+	const cancel = (refund: unknown) =>
+		({ comment: null, cancel: { reason: 'customerAsked', note: null }, revision: 1, refund }) as never;
+	const wallet = pay({ id: 'pay_w', method: 'wallet', amountINR: 1_000, amount: 1_000, gateway: null });
+
+	it('takes `gift_card` when gift cards paid all of it, or with only the wallet’s own share beside them', async () => {
+		const only = await setup([giftPay]).service.cancelAndRefund('ord_1', cancel({ how: 'gift_card' }), actor, NOW);
+		expect(only.map((v) => [v.paymentId, v.how])).toEqual([['pay_gc', 'gift_card']]);
+		const withWallet = await setup([giftPay, wallet]).service.cancelAndRefund(
+			'ord_1',
+			cancel({ how: 'gift_card' }),
+			actor,
+			NOW,
+		);
+		expect(withWallet.map((v) => [v.paymentId, v.how])).toEqual([
+			['pay_gc', 'gift_card'],
+			['pay_w', 'wallet'],
+		]);
+	});
+
+	it('refuses a bank transfer, the gateway or the wallet for gift card money, before anything is cancelled', async () => {
+		const byHand = { how: 'bank_transfer', ledgerId: 'led_bank', reference: 'E2E-GIFT-CARD' };
+		for (const refund of [byHand, { how: 'gateway' }]) {
+			const made = setup([giftPay]);
+			await expect(made.service.cancelAndRefund('ord_1', cancel(refund), actor, NOW)).rejects.toThrow(
+				'refund_gift_card_goes_back_to_card',
+			);
+			expect(made.vouchers).toEqual([]);
+		}
+		await expect(
+			setup([giftPay, wallet]).service.cancelAndRefund(
+				'ord_1',
+				cancel({ how: 'wallet', buyerAsked: null }),
+				actor,
+				NOW,
+			),
+		).rejects.toThrow('refund_gift_card_goes_back_to_card');
+	});
+
+	it('refuses `gift_card` while rupee money still needs its own way back, on a cancel and on pieces', async () => {
+		await expect(
+			setup([pay(), giftPay]).service.cancelAndRefund('ord_1', cancel({ how: 'gift_card' }), actor, NOW),
+		).rejects.toThrow('refund_gift_card_rest_needs_a_way');
+		await expect(
+			setup([pay()]).service.cancelWaitingPieces(
+				'ord_1',
+				{ ...(cancel({ how: 'gift_card' }) as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+				actor,
+				NOW,
+			),
+		).rejects.toThrow('refund_gift_card_rest_needs_a_way');
+	});
+});
+
 describe('a bought gift card’s money back to its buyer (within 7 days, not added)', () => {
 	it('plans the way back through the gateway first, skipping payments with nothing left', async () => {
 		const wallet = pay({ id: 'pay_w', method: 'wallet', amountINR: 1_000, amount: 1_000, gateway: null });

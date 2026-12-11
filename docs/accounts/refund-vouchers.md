@@ -29,6 +29,8 @@ On a paid order before Packed, Update status › Cancelled shows what was paid, 
 - **To the original payment, through the gateway**: offered only when every payment came through the gateway.
 - **By bank transfer**: choose the cash or bank ledger it is paid from and type its reference (UTR).
 
+A gift card payment's share always goes back to the cards it was paid from, as new lots. The popup shows it as its own chosen line with each card's "usable until" day and why, and asks nothing for it; the choices above are for the rupee money only. With no rupee money the popup sends `gift_card`, and the API refuses any other way (`refund_gift_card_goes_back_to_card`). See [Gift cards](../business-flows/gift-cards.md#refunds).
+
 "What this changes" lists the order (cancelled, held pieces free to sell), the payment, the refund voucher against its receipt, and the cancellation and refund message to the customer.
 
 The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). The API then gives back each received payment in full, each with its own voucher. A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).

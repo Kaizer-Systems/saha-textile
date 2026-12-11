@@ -1,10 +1,10 @@
 ---
 title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 4'
-description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; each with options, for and against, and a recommended answer.'
+description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; then the legal figures our system keeps with their dates: TDS under the 2025 Act, GST values, company limits, stock counts and labour codes. Each with options, for and against, and a recommended answer.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-12-07'
-search_keywords: 'gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund'
+last_verified: '2026-12-12'
+search_keywords: 'gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund 206aa section 393 non-gst credit note 34(2) gst rates 28% e-invoice e-way bill rule 46 composition small company caro stock count bonus code on wages adolescent'
 ---
 
 {/_
@@ -13,7 +13,9 @@ first read through that and understand that, find out any concerns or incomplete
 will put any follow-ups from round 2 and round 3 in the round 4 document, and then we'll send it once final
 confirmation is there."
 Source: the FY 2025-26 trial-year audit (.claude/fy2526-audit/RECHECK.md: V-09, V-03, V-14, F-12, R-04) and the owner's
-6–7 Dec decisions on wallet refunds. Follow-ups from the round 2 and 3 answers go in section P below once those answers
+6–7 Dec decisions on wallet refunds. Sections N, Q, S and U: the law values held as dated rule data, each marked
+pending CA review (.claude/audit-findings-brief/builds/K/STATUS.md, "CA questions" 1–11; added 12 Dec at the request of
+the "Audit findings brief and critique" chat). Follow-ups from the round 2 and 3 answers go in section P below once those answers
 arrive. Word form: node scripts/ca-questionnaire/build-word.mjs
 docs/engineering-live-context/tax-compliance-questionnaire-round-4.mdx ".claude/Saha Textile - CA questions round 4.docx"
 "Saha Textile: questions for the CA, round 4"
@@ -24,6 +26,8 @@ _/}
 **How to answer.** Tick the option you choose for each question, or write your own answer in the box under it. The option marked **(Recommended)** is our preference; it is not binding on you. An option that says "the owner's choice" or "how our system works today" shows what has already been chosen or set up; you can still choose a different one. Please mark each answer FINAL, PROVISIONAL (with a date) or OUT OF SCOPE (with who should answer).
 
 **Why this round.** We ran a full trial year (April 2025 to March 2026) through our system for K.R. Marketing: purchases, sales, returns, stock write-offs, payroll, monthly GST returns and the year close. These questions are the points it raised that need your view. They are separate from rounds 2 and 3, which you already have. Unless a question says otherwise, "we" means K.R. Marketing, the proprietorship that runs the website, GST-registered in West Bengal only.
+
+Sections N, Q, S and U are different: they check legal figures our system keeps. Every rate, limit, time limit and age is kept with the dates it applies, so a bill or payslip from any date uses the figure in force on that date. Each figure shows "to be confirmed by our CA" until you confirm it (round 2, R1). These are the ones we are least sure of.
 
 ---
 
@@ -129,6 +133,109 @@ Now and then we pay a supplier abroad in a foreign currency. Example: online adv
 
 - **(a) Confirmed: take back the credit claimed, at the rate on the purchase bill (Recommended; how our system works today).** For: section 17(5)(h) takes back the credit actually availed, no more and no less. Against: none.
 - **(b) At the rate in force on the day of the loss.** For: one rate per item at any time. Against: takes back ₹55 instead of ₹132 here, less than was claimed.
+- **(c) Custom.**
+
+---
+
+## N. TDS under the Income-tax Act 2025
+
+**N1.1** A payee with no PAN. Under the 1961 Act (section 206AA) we deduct at 20%, or at the section's own rate if that is higher (5% on purchase of goods). For payments from 1 April 2026 our system still cites section 206AA, at the same rates. Which section of the 2025 Act takes its place, and are the rates the same? (The section 393 table item for each kind of payment is round 3, T2.1.)
+
+- **(a) You name the 2025 Act's section and confirm or correct the rates; we cite it on payments from 1 April 2026 (Recommended).** For: vouchers and TDS returns carry the right section. Against: none.
+- **(b) Keep citing section 206AA (how our system works today).** For: nothing to change. Against: cites a section of a repealed Act.
+- **(c) Custom.**
+
+**N1.2** Who must deduct. A firm or a company always deducts. An individual or HUF deducts only when the previous year's sales passed ₹1 crore (business) or ₹50 lakh (profession). On purchase of goods, any buyer deducts only when its previous year's sales passed ₹10 crore. Our system applies the same tests and figures to payments from 1 April 2026. Are they the same under the 2025 Act? (Whether to apply the test to a proprietor at all is round 3, T2.3.)
+
+- **(a) The same tests and figures (Recommended, if true; how our system works today).** For: nothing changes when the new Act starts. Against: none.
+- **(b) Different tests or figures.** Please write them, with the section.
+- **(c) Custom.**
+
+**N1.3** How far back our TDS figures go. They start on 1 April 2021. Our books in the system start on 1 April 2025, and earlier years stay in our earlier books. The lower rates that applied from 14 May 2020 to 31 March 2021 are not entered.
+
+- **(a) Enough: nothing in our system needs a TDS figure from before 1 April 2021 (Recommended).** For: no figures kept that nothing uses. Against: if our books ever start earlier, the earlier figures must be added first.
+- **(b) Add earlier years.** Please say from when, and why. For: covers any earlier year. Against: more figures to check and keep.
+- **(c) Custom.**
+
+---
+
+## Q. GST figures our system keeps
+
+**Q1.1** Goods outside GST. A purchase line that carries no GST is reported as a non-GST supply (GSTR-3B table 5) only when its HSN heading is one of these: 2709 crude oil; 2710 petrol, diesel and other petroleum oils; 2711 natural gas; 2203 to 2208 alcoholic drinks. A line with GST on it is never treated as non-GST, so a lubricant (2710) or LPG (2711) billed with GST stays a taxed purchase. Example: diesel for a delivery van, billed without GST, is reported as non-GST. Heading 2207 is ethyl alcohol: most of it carries GST, but undenatured spirit used to make liquor does not.
+
+- **(a) The list as it is, 2207 included, since an untaxed line under 2207 can only be that spirit (Recommended; how our system works today).** Please give the date from which that spirit is outside GST, if not from the start of GST. For: such a bill is reported in the right row. Against: none we know of.
+- **(b) The list without 2207.** For: ethyl alcohol is mostly taxed, so it doesn't belong with goods outside GST. Against: an untaxed 2207 bill would be reported as exempt or nil-rated instead.
+- **(c) Codes at 6 or 8 digits instead of headings, for example only petrol, diesel and aviation fuel within 2710.** For: exact. Against: many suppliers' bills show only 4 digits.
+- **(d) Custom.**
+
+**Q1.2** The time limit for a credit note against an earlier sale (section 34(2)). Our system uses: for sales up to 31 March 2021, 30 September after the end of the sale's financial year; for sales from 1 April 2021, 30 November after it. In both cases the limit is the day the annual return for that year is filed, if that comes first. Example: a sale on 15 March 2022 can take a credit note up to 30 November 2022, or up to the day the 2021-22 annual return is filed if that is earlier.
+
+- **(a) Confirmed (Recommended, if true; how our system works today).**
+- **(b) The older limit reads differently.** The section first said "not later than September", which we read as 30 September. Please give your reading, for example "shown in the return for September".
+- **(c) Custom.**
+
+**Q1.3** The GST rates our system accepts. A rate on a bill must be one of these: 0, 0.1 (from 23 October 2017), 0.25, 1.5, 3, 5, 6 (from 1 April 2022), 12 (up to 21 September 2025), 18, 28 and 40 (from 22 September 2025); each applies from 1 July 2017 unless a date is shown. 28% has no end date, because Notification 9/2025-Central Tax (Rate) keeps it for tobacco and pan masala until the Government ends it. Are the rates and dates right, and should 28% end for us?
+
+- **(a) Right as listed, with 28% kept open (Recommended, if correct; how our system works today).** For: a genuine 28% bill is never refused. Against: a slip of 28 for 18 isn't caught by the list.
+- **(b) Right as listed, but end 28% on 21 September 2025 in our system, since nothing we buy is still taxed at 28%.** For: catches that slip. Against: refuses a genuine 28% bill if one ever comes.
+- **(c) Corrections to the rates or dates.** Please write each with its notification.
+- **(d) Custom.**
+
+**Q1.4** E-invoicing over the years. Our system keeps the aggregate turnover from which e-invoicing applied on each date (turnover in any year since 2017-18, round 2 D4.1): ₹500 crore from 1 October 2020, ₹100 crore from 1 January 2021, ₹50 crore from 1 April 2021, ₹20 crore from 1 April 2022, ₹10 crore from 1 October 2022 and ₹5 crore from 1 August 2023. It also keeps the turnover from which an invoice must be reported within 30 days (round 2 D4.3): ₹100 crore or more from 1 May 2023, and ₹10 crore or more from 1 April 2025. Are the figures and dates right?
+
+- **(a) Right (Recommended, if correct; how our system works today).**
+- **(b) Corrections.** Please write them, with the notification or advisory.
+- **(c) Custom.**
+
+**Q1.5** E-way bills for goods moving within one State. Our system uses ₹50,000 everywhere and holds no State's own limit. (West Bengal's limit is round 2, D5.3.)
+
+- **(a) Only West Bengal's own limit, from your answer to D5.3; another State's limit only once we register there (Recommended).** For: our goods start a movement within one State only in West Bengal. Against: the question comes back when we register in another State.
+- **(b) Every State's own limit now.** Please list them, with each State's notification. For: ready for any State. Against: a long list that the States change from time to time.
+- **(c) Custom.**
+
+**Q1.6** A sale in person to a buyer without a GST number. From ₹50,000 our system asks for the buyer's name and address and the delivery address with its State, and prints them on the invoice (rule 46(e)). It compares the bill total, GST included, while the rule speaks of the value of the taxable supply. Example: a ₹48,000 saree with 5% GST makes a bill of ₹50,400, so our system asks for the address although the value before GST is under ₹50,000. Is ₹50,000 right, and which amount should be compared?
+
+- **(a) ₹50,000, compared with the bill total (Recommended; how our system works today).** For: the address is never missed. Against: a few buyers are asked for an address the rule doesn't require.
+- **(b) ₹50,000, compared with the value before GST, as the rule says.** For: exactly the rule. Against: none, apart from a change in our system.
+- **(c) Custom.**
+
+**Q1.7** Opting into the composition scheme. Our system takes the last day to file form CMP-02 as the day before the financial year starts, 31 March (rule 3(3)). We are not on the scheme and can't be while we sell to other States; this is for any business whose books our system keeps.
+
+- **(a) Confirmed (Recommended, if true; how our system works today).**
+- **(b) Corrections.** Please write them.
+- **(c) Custom.**
+
+---
+
+## S. Company limits and stock counts
+
+**S1.1** Small companies and CARO. For a private company, our system takes a small company to be one whose paid-up capital and turnover are both within these limits: ₹2 crore and ₹20 crore until 14 September 2022; ₹4 crore and ₹40 crore from 15 September 2022; ₹10 crore and ₹100 crore from 1 December 2025 (section 2(85)). A small company or a one person company is outside CARO 2020. Another private company is outside it when its paid-up capital and reserves, its borrowings from banks at any time in the year, and its revenue are within ₹1 crore, ₹1 crore and ₹10 crore. We are a proprietorship, so none of this applies to us today; it is for a company whose books our system keeps. Are the limits and dates right, in particular the change of 1 December 2025?
+
+- **(a) Right (Recommended, if correct; how our system works today).**
+- **(b) Corrections.** Please write them, with the notification.
+- **(c) Custom.**
+
+**S1.2** A stock count near the year end. Our system takes the year-end count between 1 March and 15 April. A count on a day other than 31 March is worked back or forward to 31 March with the movements in between, if it is within 30 days of 31 March. Example: a count on 10 April becomes the 31 March figure by adding back the sales of those 10 days and taking out the purchases. Is 30 days the right limit? (How often to count is round 2, D15.3.)
+
+- **(a) 30 days (Recommended; how our system works today).** For: a count anywhere in the window can be used. Against: up to a month of movements to work through.
+- **(b) A shorter limit, such as 15 days.** For: fewer movements in between, less room for error. Against: an early-March count can't be used.
+- **(c) Another figure.** Please give it.
+- **(d) Custom.**
+
+---
+
+## U. Labour codes
+
+**U1.1** When bonus must be paid. Our payroll sets the last day at 8 months after the accounting year ends: under section 19 of the Payment of Bonus Act until 20 November 2025, and under the Code on Wages from 21 November 2025. Which section of the Code on Wages sets it, and is it still 8 months?
+
+- **(a) Still 8 months; you name the section, and each payroll rule cites it (Recommended).** For: the right source on every rule. Against: none.
+- **(b) A different period or section.** Please write it.
+- **(c) Custom.**
+
+**U1.2** Working ages. Our payroll's figures: nobody younger than 14 may be employed, and a person from 14 to under 18 is an adolescent, who may not do hazardous work (Child and Adolescent Labour (Prohibition and Regulation) Act). Work in a shop or an office is not hazardous.
+
+- **(a) Right, for a West Bengal shop and office too (Recommended, if true).** For: our figures go live as they are. Against: none.
+- **(b) Stricter for shops in West Bengal.** Please give the rule and its source, for example a higher minimum age or limited hours for adolescents.
 - **(c) Custom.**
 
 ---

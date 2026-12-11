@@ -104,8 +104,10 @@
 	}
 }
 
+// Bengali has no italic: its letters stay upright (never a slanted copy), the Latin ones take the serif's italic.
 .gc-face-title {
 	margin-top: 1.5cqw;
+	font-synthesis: none;
 	font:
 		italic 600 3.4cqw/1 Gelasio,
 		Georgia,
@@ -126,6 +128,7 @@
 
 .gc-face-names {
 	margin-top: 1.2cqw;
+	font-synthesis: none;
 	font:
 		italic 500 3cqw/1.2 Gelasio,
 		Georgia,

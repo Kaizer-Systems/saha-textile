@@ -327,6 +327,20 @@ interface TipRow {
 			font-variant-numeric: tabular-nums;
 			font-weight: 700;
 		}
+		/* Dark mode: the dark theme's own dropdown colours (body.dark-only), as other admin panels follow it. */
+		:host-context(body.dark-only) .ord-stock-tip {
+			border-color: #1d3436;
+			background: #1c2128;
+			color: #c9d1d9;
+		}
+		:host-context(body.dark-only) .ord-stock-tip-head,
+		:host-context(body.dark-only) .ord-stock-tip-head span {
+			border-color: #1d3436;
+			color: #98a6ad;
+		}
+		:host-context(body.dark-only) .ord-stock-tip-head b {
+			color: #c9d1d9;
+		}
 		.ord-card-menu {
 			position: fixed;
 			z-index: 1060;

@@ -86,6 +86,12 @@ export interface GridAsk extends AskedLine {
 			background: var(--bs-body-bg, #fff);
 			box-shadow: 0 -6px 18px -10px rgba(0, 0, 0, 0.25);
 		}
+		/* Dark mode: the dark theme's own panel colours (body.dark-only). */
+		:host-context(body.dark-only) .tr-multi-bar {
+			border-color: #1d3436;
+			background: #1c2128;
+			color: #c9d1d9;
+		}
 	`,
 })
 export class StockByLocationPage {

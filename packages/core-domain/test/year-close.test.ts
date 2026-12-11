@@ -21,7 +21,7 @@ import {
 const done: YearCloseFacts = {
 	cashOpen: 0,
 	banks: { total: 2, reconciled: 2 },
-	stockCount: { posted: 3, open: 0 },
+	stockCount: { posted: 3, open: 0, uncounted: 0 },
 	transfersOpen: 0,
 	depreciationDue: 0,
 	payrollOpen: 0,
@@ -98,13 +98,14 @@ describe('the ten checks', () => {
 			of: 3,
 			amountPaise: null,
 		});
-		expect(byKey({ ...done, stockCount: { posted: 3, open: 1 } })['stock_count']).toMatchObject({
+		expect(byKey({ ...done, stockCount: { posted: 3, open: 1, uncounted: 0 } })['stock_count']).toMatchObject({
 			state: 'attention',
 			count: 1,
 			of: 3,
 		});
-		expect(byKey({ ...done, stockCount: { posted: 0, open: 0 } })['stock_count']).toMatchObject({
-			state: 'attention',
+		// A-27: warehouses settled by cycle counts or the owner's not-counted note need no full count.
+		expect(byKey({ ...done, stockCount: { posted: 0, open: 0, uncounted: 0 } })['stock_count']).toMatchObject({
+			state: 'ok',
 			count: 0,
 			of: 0,
 		});
@@ -125,11 +126,6 @@ describe('the ten checks', () => {
 		expect(byKey({ ...done, stockCount: { posted: 1, open: 2, uncounted: 1 } })['stock_count']).toMatchObject({
 			state: 'attention',
 			count: 3,
-		});
-		// No count posted: still wanted, however few warehouses are left.
-		expect(byKey({ ...done, stockCount: { posted: 0, open: 0, uncounted: 0 } })['stock_count']).toMatchObject({
-			state: 'attention',
-			count: 0,
 		});
 		expect(byKey({ ...done, stockCount: { posted: 0, open: 0, uncounted: 2 } })['stock_count']).toMatchObject({
 			state: 'attention',

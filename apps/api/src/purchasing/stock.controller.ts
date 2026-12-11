@@ -14,6 +14,8 @@ import {
 	StockAdjustmentWrite,
 	StockAlertsSeen,
 	StockCountEntry,
+	StockCountFinish,
+	StockCountPost,
 	StockCountListQuery,
 	StockCountRecount,
 	StockCountStart,
@@ -304,8 +306,25 @@ export class StockCountsController {
 	@RequirePermissions('stock_count.post')
 	@Returns(StockCount)
 	@ApiOperation({ operationId: 'finishStockCount', summary: 'Counting done; the count goes to review' })
-	finish(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.counts.finish(id, actorOf(principal), principal);
+	finish(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(StockCountFinish)) body: StockCountFinish,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.counts.finish(id, actorOf(principal), principal, body);
+	}
+
+	@Post(':id/zero-lines')
+	@HttpCode(200)
+	@RequirePermissions('stock_count.count')
+	@Returns(StockCount)
+	@ApiOperation({
+		operationId: 'confirmStockCountZeroLines',
+		summary:
+			'None found for the rest: lines with nothing in the books counted as nought, in one logged step (V-17)',
+	})
+	confirmZeroLines(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
+		return this.counts.confirmZeroLines(id, principal);
 	}
 
 	@Post(':id/recount')
@@ -326,8 +345,12 @@ export class StockCountsController {
 	@RequirePermissions('stock_count.post')
 	@Returns(StockCount)
 	@ApiOperation({ operationId: 'postStockCount', summary: 'Post the differences, or send them for approval' })
-	post(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.counts.post(id, principal);
+	post(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(StockCountPost)) body: StockCountPost,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.counts.post(id, principal, body);
 	}
 }
 

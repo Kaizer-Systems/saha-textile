@@ -66,6 +66,8 @@ export class StockAdjustmentBooks {
 		context: TransactionContext,
 		actor: string | null,
 		at = new Date(),
+		/** A-27: a count's differences booked to the closing year (see BooksPostingService.stockAdjusted). */
+		yearEnd?: { yearEndAdjustment: boolean; inputTaxOn: string; inputTaxNote: string },
 	): Promise<Pick<AdjustmentRequest, 'number' | 'outcome' | 'itcReversedINR' | 'journalNumber'>> {
 		const { journalNumber, itcINR } = await this.books.stockAdjusted(
 			{
@@ -81,8 +83,14 @@ export class StockAdjustmentBooks {
 			},
 			context,
 			actor,
+			yearEnd,
 		);
 		return { number, outcome: adjustment.outcome, itcReversedINR: itcINR, journalNumber };
+	}
+
+	/** A-27: the day an input tax reversal found from one day to another goes into: the first open GST month. */
+	inputTaxDay(fromDay: string, toDay: string, locationId: string | null): Promise<string> {
+		return this.books.inputTaxDay(fromDay, toDay, locationId);
 	}
 
 	/** E3 Reverse, inside its transaction: the opposite adjustment's SA number and the voucher reversing the original's. */

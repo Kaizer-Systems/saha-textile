@@ -69,6 +69,7 @@ import {
 	withoutVoucher,
 	coveredMonths,
 	earlierUnfiledPeriod,
+	periodStateOf,
 	PROFIT_LEDGERS,
 	partnerRole,
 	resolveRole,
@@ -121,6 +122,11 @@ export interface PostingRequest {
 	lines: readonly PostingLine[];
 	source: { type: string; id: string; number?: string | null };
 	idempotencyKey: string;
+	/**
+	 * A-27: a year-end adjustment dated the year's last day, allowed into a month locked for ordinary entries; the
+	 * caller checks the year is open and the person holds the year-close permission.
+	 */
+	yearEndAdjustment?: boolean;
 }
 
 /** A page that stops reporting in for this long lets its lock go (D10: report-ins every 20 seconds). */
@@ -174,7 +180,7 @@ export class LedgerService {
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
-	private async nameOf(userId: string): Promise<string> {
+	async nameOf(userId: string): Promise<string> {
 		const user = await this.admins.findById(userId).catch(() => null);
 		return user?.displayName || user?.email || user?.username || userId;
 	}
@@ -442,7 +448,7 @@ export class LedgerService {
 			reversalOfId?: string | null;
 			idempotencyKey: string;
 		},
-		check: { byHand: boolean; mayPostWhenClosed: boolean },
+		check: { byHand: boolean; mayPostWhenClosed: boolean; yearEndAdjustment?: boolean },
 		by: string | null,
 		context: TransactionContext,
 	): Promise<JournalVoucher> {
@@ -472,6 +478,7 @@ export class LedgerService {
 				mayPostWhenClosed: check.mayPostWhenClosed,
 				sourceType: input.source?.type,
 				booksStartOn: profile?.booksStartOn ?? null,
+				yearEndAdjustment: !!check.yearEndAdjustment,
 				filedGst: filings.flatMap((f) =>
 					filingMonths(f).map((month) => ({
 						gstRegistrationId: f.gstRegistrationId,
@@ -557,9 +564,10 @@ export class LedgerService {
 				};
 			}),
 		);
+		const { yearEndAdjustment, ...voucher } = request;
 		return this.insert(
-			{ ...request, kind: request.kind ?? 'document', lines },
-			{ byHand: false, mayPostWhenClosed: false },
+			{ ...voucher, kind: request.kind ?? 'document', lines },
+			{ byHand: false, mayPostWhenClosed: false, yearEndAdjustment: !!yearEndAdjustment },
 			by,
 			context,
 		);
@@ -892,6 +900,24 @@ export class LedgerService {
 	 * G8 Mark filed: a return filed on the GST portal, entered with its ARN. From then on that month locks for that
 	 * GSTIN in the parts the return covers (GSTR-1: sales; GSTR-3B: sales and purchases). Logged with the ARN.
 	 */
+	/**
+	 * A-27: the months an input tax reversal for a GSTIN can't go into: its return locking purchases filed, or its
+	 * purchases part locked or closed for staff (the first open month after them takes the reversal).
+	 */
+	async closedForInputTax(gstRegistrationId: string | null): Promise<Set<string>> {
+		const [filings, locks] = await Promise.all([this.gstReturns.list(), this.periods.list()]);
+		const closed = new Set(
+			locks.map((lock) => lock.month).filter((month) => periodStateOf(locks, month, 'purchases') !== 'open'),
+		);
+		for (const filing of filings)
+			if (
+				filing.gstRegistrationId === gstRegistrationId &&
+				GST_RETURN_LOCKS[filing.returnType].includes('purchases')
+			)
+				for (const month of filingMonths(filing)) closed.add(month);
+		return closed;
+	}
+
 	async markFiled(
 		write: GstReturnFilingWrite,
 		principal: AuthenticatedPrincipal | undefined,

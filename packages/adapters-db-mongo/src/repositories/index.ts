@@ -84,3 +84,4 @@ export * from './wallet.repository';
 export * from './bill-parcels.repository';
 export * from './sandbox-store';
 export * from './gift-card.repository';
+export * from './stock-events.repository';

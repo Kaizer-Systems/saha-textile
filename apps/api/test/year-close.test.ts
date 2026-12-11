@@ -78,7 +78,10 @@ interface Options {
 	banks?: unknown[];
 	summary?: Record<string, { lastDate: string | null }>;
 	bankLines?: Record<string, { status: string }[]>;
-	counts?: unknown[];
+	/** A-27: what the year-end stock service makes of the year (every warehouse settled by default). */
+	stock?: { stock: unknown; posted: number; open: number; unsettled: number };
+	/** The locations; the bar a warehouse, the shop not, by default. */
+	locations?: unknown[];
 	assets?: unknown[];
 	runs?: unknown[];
 	/** Who is on the books (B13 note 5); one person all year by default. */
@@ -89,9 +92,26 @@ interface Options {
 	moving?: number;
 	vouchers?: Record<string, unknown>;
 	profile?: unknown;
-	/** Settings › Inventory, for the company's year-end count window (V-17). */
-	inventory?: unknown;
+	/** Whether the person is a super admin (the owner). */
+	superAdmin?: boolean;
 }
+
+/** Every month of the year, its payroll posted. */
+const ALL_RUNS = [
+	'2026-04',
+	'2026-05',
+	'2026-06',
+	'2026-07',
+	'2026-08',
+	'2026-09',
+	'2026-10',
+	'2026-11',
+	'2026-12',
+	'2027-01',
+	'2027-02',
+	'2027-03',
+].map((month) => ({ month, status: 'posted' }));
+const SETTLED = { stock: { yearEnd: '2027-03-31', locations: [] }, posted: 1, open: 0, unsettled: 0 };
 
 /** Every check done: banks reconciled, a year-end count posted, March's payroll posted, accruals and suspense settled. */
 function build(options: Options = {}) {
@@ -146,6 +166,12 @@ function build(options: Options = {}) {
 		}),
 		lockPeriods: vi.fn(async () => []),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_made_${role}`),
+		isSuperAdmin: vi.fn(async () => options.superAdmin ?? true),
+		nameOf: vi.fn(async (id: string) => `Name of ${id}`),
+	};
+	const yearEndStock = {
+		evaluate: vi.fn(async (..._args: unknown[]) => options.stock ?? SETTLED),
+		workedBack: vi.fn(async (...args: unknown[]) => ['workedBack', ...args]),
 	};
 	const transactions = {
 		withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
@@ -153,29 +179,36 @@ function build(options: Options = {}) {
 	const service = new YearCloseService(
 		store as never,
 		books as never,
-		{ list: async () => [{ id: 'loc_bar' }, { id: 'loc_shop' }] } as never,
+		{
+			list: async () =>
+				options.locations ?? [
+					{
+						id: 'loc_bar',
+						name: 'Bar',
+						active: true,
+						warehouse: true,
+						createdAt: '2026-01-01T00:00:00.000Z',
+					},
+					{
+						id: 'loc_shop',
+						name: 'Shop',
+						active: true,
+						warehouse: false,
+						createdAt: '2026-02-01T00:00:00.000Z',
+					},
+				],
+		} as never,
 		{
 			unfinishedIn: async (month: string) => (month === '2026-06' ? Array(options.cashOpen ?? 0).fill({}) : []),
 		} as never,
 		{ list: async () => options.banks ?? [{ id: 'bank_1' }, { id: 'bank_2' }] } as never,
 		statements as never,
-		{
-			list: async () => ({
-				items: options.counts ?? [
-					{
-						startedAt: '2027-03-30T10:00:00.000Z',
-						status: 'posted',
-						scope: { kind: 'all' },
-						totals: { skus: 3, counted: 3 },
-					},
-				],
-			}),
-		} as never,
+		yearEndStock as never,
 		{
 			inTransitFrom: async (month: string) => (month === '2027-03' ? Array(options.moving ?? 0).fill({}) : []),
 		} as never,
 		{ list: async () => options.assets ?? [] } as never,
-		{ list: async () => options.runs ?? [{ month: '2027-03', status: 'posted' }] } as never,
+		{ list: async () => options.runs ?? ALL_RUNS } as never,
 		{
 			listRegistrations: async () => options.registrations ?? [],
 			getProfile: async () => options.profile ?? null,
@@ -184,9 +217,8 @@ function build(options: Options = {}) {
 		ledger as never,
 		transactions as never,
 		{ list: async () => options.employees ?? [{ joinedOn: '2025-06-01', leftOn: null }] } as never,
-		options.inventory as never,
 	);
-	return { service, store, books, statements, ledger, transactions, vouchers, saved: () => saved };
+	return { service, store, books, statements, ledger, transactions, vouchers, yearEndStock, saved: () => saved };
 }
 const stateOf = async (service: YearCloseService, key: string) =>
 	(await service.view(YEAR)).checks.find((c) => c.key === key);
@@ -250,25 +282,22 @@ describe('the year’s checks (T3)', () => {
 		expect(await stateOf(build({ banks: [] }).service, 'banks')).toMatchObject({ state: 'not_in_use' });
 	});
 
-	it('counts the year-end stock counts started from 1 March to 15 April', async () => {
-		const count = (startedAt: string, status: string) => ({
-			startedAt: `${startedAt}T10:00:00.000Z`,
-			status,
-			scope: { kind: 'all' },
-			totals: { skus: 3, counted: 3 },
-		});
-		const { service } = build({
-			counts: [
-				count('2027-02-28', 'counting'),
-				count('2027-03-01', 'posted'),
-				count('2027-03-20', 'counting'),
-				count('2027-04-01', 'review'),
-				count('2027-04-15', 'awaiting_approval'),
-				count('2027-04-10', 'cancelled'),
-				count('2027-04-16', 'counting'),
+	it('reads each warehouse’s year-end stock from the year-end stock service, none where no warehouse keeps stock (A-27)', async () => {
+		const { service, yearEndStock } = build({ stock: { stock: null, posted: 1, open: 2, unsettled: 1 } });
+		expect(await stateOf(service, 'stock_count')).toMatchObject({ state: 'attention', count: 3, of: 1 });
+		expect(yearEndStock.evaluate).toHaveBeenCalledWith(
+			expect.objectContaining({ from: '2026-04-01', to: '2027-03-31' }),
+			[{ id: 'loc_bar', name: 'Bar' }],
+			expect.objectContaining({ year: YEAR }),
+		);
+		const none = build({
+			locations: [
+				{ id: 'loc_bar', name: 'Bar', active: true, warehouse: false, createdAt: '2026-01-01T00:00:00.000Z' },
 			],
 		});
-		expect(await stateOf(service, 'stock_count')).toMatchObject({ state: 'attention', count: 3, of: 1 });
+		expect(await stateOf(none.service, 'stock_count')).toMatchObject({ state: 'not_in_use' });
+		expect(none.yearEndStock.evaluate).not.toHaveBeenCalled();
+		expect((await none.service.view(YEAR)).stock).toBeNull();
 	});
 
 	it('counts cash sheets, transfers, assets still to depreciate and March’s payroll', async () => {
@@ -292,46 +321,51 @@ describe('the year’s checks (T3)', () => {
 				asset({ disposedOn: '2027-02-20' }),
 				asset({ accumulatedPaise: 12_000_000 }),
 			],
-			runs: [{ month: '2027-02', status: 'posted' }],
+			runs: ALL_RUNS.filter((r) => r.month !== '2027-03'),
 		});
 		const view = await service.view(YEAR);
 		const of = (key: string) => view.checks.find((c) => c.key === key);
 		expect([of('cash')?.count, of('transfers')?.count, of('depreciation')?.count, of('payroll')?.count]).toEqual([
 			2, 1, 2, 1,
 		]);
-		expect(await stateOf(build({ runs: [] }).service, 'payroll')).toMatchObject({ state: 'not_in_use' });
-		expect(await stateOf(build({ runs: [{ month: '2027-03', status: 'paid' }] }).service, 'payroll')).toMatchObject(
-			{
-				state: 'ok',
-			},
-		);
-		expect(
-			await stateOf(build({ runs: [{ month: '2027-03', status: 'draft' }] }).service, 'payroll'),
-		).toMatchObject({
-			state: 'attention',
-		});
+		// C-19 (second-pass review): staff on the rolls and no run at all never passes.
+		expect(await stateOf(build({ runs: [] }).service, 'payroll')).toMatchObject({ state: 'attention', count: 12 });
+		const paid = ALL_RUNS.map((r) => (r.month === '2027-03' ? { ...r, status: 'paid' } : r));
+		expect(await stateOf(build({ runs: paid }).service, 'payroll')).toMatchObject({ state: 'ok' });
+		const draft = ALL_RUNS.map((r) => (r.month === '2027-03' ? { ...r, status: 'draft' } : r));
+		expect(await stateOf(build({ runs: draft }).service, 'payroll')).toMatchObject({ state: 'attention' });
 	});
 
-	it('wants no run for a month nobody was on the books (B13 note 5), every other month’s (C-19)', async () => {
-		const runs = [{ month: '2027-01', status: 'paid' }];
-		// Everyone left in January, or joins after the year: nothing more to run.
+	it('wants a run for every month someone was on the rolls from the books start, none for a month nobody was (C-19)', async () => {
+		// Everyone left in January, or joins after the year: the months after are not wanted.
 		const gone = build({
-			runs,
+			runs: ALL_RUNS.filter((r) => r.month <= '2027-01'),
 			employees: [
 				{ joinedOn: '2025-06-01', leftOn: '2027-01-31' },
 				{ joinedOn: '2027-04-01', leftOn: null },
 			],
 		});
 		expect(await stateOf(gone.service, 'payroll')).toMatchObject({ state: 'ok' });
-		// Nobody on the books at all since payroll began: not in use.
-		const nobody = build({ runs, employees: [{ joinedOn: '2025-06-01', leftOn: '2026-12-31' }] });
+		// Nobody on the rolls at all: not in use.
+		const nobody = build({ runs: [], employees: [{ joinedOn: '2025-06-01', leftOn: '2026-03-31' }] });
 		expect(await stateOf(nobody.service, 'payroll')).toMatchObject({ state: 'not_in_use' });
 		// One day of March is enough: leaving on 1 March, or joining on 31 March.
 		for (const employees of [
 			[{ joinedOn: '2025-06-01', leftOn: '2027-03-01' }],
 			[{ joinedOn: '2027-03-31', leftOn: null }],
 		])
-			expect(await stateOf(build({ runs, employees }).service, 'payroll')).toMatchObject({ state: 'attention' });
+			expect(await stateOf(build({ runs: ALL_RUNS.slice(0, 11), employees }).service, 'payroll')).toMatchObject({
+				state: 'attention',
+				count: 1,
+			});
+		// Books from 1 January: the months before were outside these books.
+		const lateBooks = build({
+			runs: ALL_RUNS.filter((r) => r.month >= '2027-01'),
+			profile: { kind: 'proprietorship', booksStartOn: '2027-01-01' },
+		});
+		expect(await stateOf(lateBooks.service, 'payroll')).toMatchObject({ state: 'ok' });
+		const view = await lateBooks.service.view(YEAR);
+		expect(view.payroll.map((p) => p.month)).toEqual(['2027-01', '2027-02', '2027-03']);
 	});
 
 	it('needs each active GSTIN’s own returns: GSTR-1 and 3B (quarterly under QRMP), CMP-08, GSTR-6', async () => {
@@ -523,7 +557,7 @@ describe('closing and locking the year (T3)', () => {
 			},
 			ca,
 		);
-		expect(saved()).toMatchObject({ closedBy: 'adm_ca', closedAt: at, updatedAt: at });
+		expect(saved()).toMatchObject({ closedBy: 'adm_ca', closedAt: at, updatedAt: at, stockBasis: [] });
 		expect(view).toMatchObject({ closedAt: at, closedBy: 'adm_ca', canClose: false });
 		const nobody = ready();
 		await nobody.service.close(YEAR, undefined, now);
@@ -671,30 +705,6 @@ describe('the audit fixes at the year’s end (V-15, B-07, DT-06)', () => {
 		).rejects.toMatchObject(refusal('year_closed'));
 	});
 
-	it('takes the company’s own count window from Settings › Inventory, else the dated default (V-17)', async () => {
-		const late = [
-			{
-				startedAt: '2027-05-20T10:00:00.000Z',
-				status: 'posted',
-				scope: { kind: 'all' },
-				totals: { skus: 3, counted: 3 },
-				lines: [],
-			},
-		];
-		// By default a count started on 20 May is not the year's: nothing posted in the window.
-		expect(await stateOf(build({ counts: late }).service, 'stock_count')).toMatchObject({
-			state: 'attention',
-			of: 0,
-		});
-		for (const inventory of [{ get: async () => ({}) }, { get: async () => ({ yearEndCount: undefined }) }])
-			expect(await stateOf(build({ counts: late, inventory }).service, 'stock_count')).toMatchObject({ of: 0 });
-		const sixty = { get: async () => ({ yearEndCount: { fromDayOfLastMonth: 1, daysAfterYearEnd: 60 } }) };
-		expect(await stateOf(build({ counts: late, inventory: sixty }).service, 'stock_count')).toMatchObject({
-			state: 'ok',
-			of: 1,
-		});
-	});
-
 	it('works only on a finished year inside the books (DT-06)', async () => {
 		const open = build({ saved: null });
 		const today = new Date('2026-12-12T06:00:00.000Z');
@@ -720,6 +730,176 @@ describe('the audit fixes at the year’s end (V-15, B-07, DT-06)', () => {
 		]);
 		expect(new Reflector().get(PERMISSIONS_KEY, YearCloseController.prototype.confirmBank)).toEqual([
 			'accounts.post',
+		]);
+	});
+});
+
+describe('the year-end stock and payroll marks (A-27, C-19)', () => {
+	const today = now;
+	const far = {
+		stock: {
+			yearEnd: '2027-03-31',
+			locations: [],
+			farCounts: [
+				{ countId: 'sc_late', number: 'SC/27-28/000004', locationId: 'loc_bar', countedOn: '2027-06-10' },
+			],
+		},
+		posted: 0,
+		open: 0,
+		unsettled: 1,
+	};
+
+	it('keeps the owner’s not-counted note with the reason, name and time, takes it back, and refuses anyone else', async () => {
+		const { service, saved } = build();
+		await service.stockNotCounted(YEAR, { locationId: 'loc_bar', reason: 'Godown flooded in March' }, ca, today);
+		expect(saved()?.stockNotCounted).toEqual({
+			loc_bar: { reason: 'Godown flooded in March', by: 'adm_ca', byName: 'Name of adm_ca', at },
+		});
+		await service.stockNotCounted(
+			YEAR,
+			{ locationId: null, reason: 'Every godown sealed by the court' },
+			undefined,
+			today,
+		);
+		expect(saved()?.stockNotCounted?.['*']).toEqual({
+			reason: 'Every godown sealed by the court',
+			by: null,
+			byName: '',
+			at,
+		});
+		await service.stockNotCounted(YEAR, { locationId: 'loc_bar', reason: null }, ca, today);
+		expect(Object.keys(saved()?.stockNotCounted ?? {})).toEqual(['*']);
+		const fresh = build({ saved: null });
+		await fresh.service.stockNotCounted(YEAR, { locationId: null, reason: null }, ca, today);
+		expect(fresh.saved()?.stockNotCounted).toEqual({});
+		await expect(
+			build({ superAdmin: false }).service.stockNotCounted(YEAR, { locationId: null, reason: null }, ca, today),
+		).rejects.toMatchObject(refusal('stock_not_counted_super_admin_only'));
+		await expect(
+			build({ saved: record({ closedAt: at }) }).service.stockNotCounted(
+				YEAR,
+				{ locationId: null, reason: 'Godown flooded in March' },
+				ca,
+				today,
+			),
+		).rejects.toMatchObject(refusal('year_closed'));
+	});
+
+	it('accepts a full count further than the distance with a reason, takes it back, and only such a count', async () => {
+		const { service, saved } = build({ stock: far });
+		await service.acceptCount(YEAR, 'sc_late', { reason: 'Counted after the Puja rush' }, ca, today);
+		expect(saved()?.stockCountsAccepted?.['sc_late']).toMatchObject({ reason: 'Counted after the Puja rush' });
+		await service.acceptCount(YEAR, 'sc_late', { reason: null }, ca, today);
+		expect(saved()?.stockCountsAccepted).toEqual({});
+		await service.acceptCount(YEAR, 'sc_other', { reason: null }, ca, today);
+		await expect(
+			service.acceptCount(YEAR, 'sc_other', { reason: 'Counted after the Puja rush' }, ca, today),
+		).rejects.toMatchObject(refusal('year_end_count_not_far'));
+		await expect(
+			build({ stock: { ...SETTLED, stock: null } as never }).service.acceptCount(
+				YEAR,
+				'sc_late',
+				{ reason: 'Counted after the Puja rush' },
+				ca,
+				today,
+			),
+		).rejects.toMatchObject(refusal('year_end_count_not_far'));
+		const fresh = build({ saved: null, stock: far });
+		await fresh.service.acceptCount(YEAR, 'sc_late', { reason: null }, ca, today);
+		expect(fresh.saved()?.stockCountsAccepted).toEqual({});
+	});
+
+	it('marks months paid outside the app with the reason, shows them, takes them back, and only the year’s months', async () => {
+		const { service, saved } = build({ runs: ALL_RUNS.filter((r) => r.month > '2026-05') });
+		expect(await stateOf(service, 'payroll')).toMatchObject({ state: 'attention', count: 2 });
+		const view = await service.payrollOutside(
+			YEAR,
+			{ months: ['2026-04', '2026-05'], reason: 'Paid in cash by the owner' },
+			ca,
+			today,
+		);
+		expect(view.checks.find((c) => c.key === 'payroll')).toMatchObject({ state: 'ok' });
+		expect(view.payroll.slice(0, 3)).toEqual([
+			{
+				month: '2026-04',
+				state: 'outside',
+				outside: expect.objectContaining({ reason: 'Paid in cash by the owner' }),
+			},
+			{ month: '2026-05', state: 'outside', outside: expect.objectContaining({ by: 'adm_ca' }) },
+			{ month: '2026-06', state: 'posted', outside: null },
+		]);
+		await service.payrollOutside(YEAR, { months: ['2026-04'], reason: null }, ca, today);
+		expect(Object.keys(saved()?.payrollOutside ?? {})).toEqual(['2026-05']);
+		await expect(
+			service.payrollOutside(YEAR, { months: ['2027-04'], reason: 'Paid in cash by the owner' }, ca, today),
+		).rejects.toMatchObject(refusal('payroll_month_outside_year'));
+		const fresh = build({ saved: null });
+		await fresh.service.payrollOutside(YEAR, { months: ['2026-04'], reason: null }, ca, today);
+		expect(fresh.saved()?.payrollOutside).toEqual({});
+	});
+
+	it('hands a count’s worked-back lines to the year-end stock service with the year’s span', async () => {
+		const { service, yearEndStock } = build();
+		expect(await service.countLines(YEAR, 'sc_1')).toEqual([
+			'workedBack',
+			expect.objectContaining({ from: '2026-04-01', to: '2027-03-31' }),
+			'sc_1',
+		]);
+		expect(yearEndStock.workedBack).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps no stock basis when the year closes with no warehouse keeping stock', async () => {
+		const { service, saved } = build({
+			saved: record({ closingVoucherId: 'jv_c' }),
+			vouchers: { jv_c: { id: 'jv_c', reversedById: null, lines: WANTED } },
+			locations: [
+				{ id: 'loc_bar', name: 'Bar', active: true, warehouse: false, createdAt: '2026-01-01T00:00:00.000Z' },
+			],
+		});
+		await service.close(YEAR, ca, today);
+		expect(saved()).not.toHaveProperty('stockBasis');
+	});
+
+	it('reads the year from the company’s own first month', async () => {
+		const july = build({
+			profile: { kind: 'proprietorship', financialYearStartMonth: 7 },
+			runs: [],
+			employees: [],
+		});
+		expect(await july.service.view(YEAR)).toMatchObject({ from: '2026-07-01', to: '2027-06-30' });
+	});
+
+	it('routes each mark with its permission: reading the lines accounts.index, the marks accounts.lock', () => {
+		const years = new Proxy(
+			{},
+			{
+				get:
+					(_t, name: string) =>
+					(...args: unknown[]) => [name, ...args],
+			},
+		);
+		const c = new YearCloseController(years as never);
+		const note = { locationId: null, reason: 'Godown flooded in March' };
+		const accept = { reason: 'Counted after the Puja rush' };
+		const outside = { months: ['2026-04'], reason: 'Paid in cash by the owner' };
+		expect([
+			c.countLines(YEAR, 'sc_1'),
+			c.acceptCount(YEAR, 'sc_1', accept, ca),
+			c.stockNotCounted(YEAR, note, ca),
+			c.payrollOutside(YEAR, outside, ca),
+		]).toEqual([
+			['countLines', YEAR, 'sc_1'],
+			['acceptCount', YEAR, 'sc_1', accept, ca],
+			['stockNotCounted', YEAR, note, ca],
+			['payrollOutside', YEAR, outside, ca],
+		]);
+		const perm = (m: keyof YearCloseController) =>
+			new Reflector().get(PERMISSIONS_KEY, YearCloseController.prototype[m]);
+		expect([perm('countLines'), perm('acceptCount'), perm('stockNotCounted'), perm('payrollOutside')]).toEqual([
+			['accounts.index'],
+			['accounts.lock'],
+			['accounts.lock'],
+			['accounts.lock'],
 		]);
 	});
 });

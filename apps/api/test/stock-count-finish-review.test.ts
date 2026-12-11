@@ -94,7 +94,7 @@ describe('Done counting (S-10)', () => {
 	it('hands the person to the service from the route', async () => {
 		const counts = { finish: vi.fn(async (...args: unknown[]) => args) };
 		const controller = new StockCountsController(counts as never, {} as never);
-		expect(await controller.finish('sc_1', reviewer)).toEqual(['sc_1', 'adm_1', reviewer]);
+		expect(await controller.finish('sc_1', {}, reviewer)).toEqual(['sc_1', 'adm_1', reviewer, {}]);
 	});
 });
 

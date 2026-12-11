@@ -36,8 +36,12 @@ export interface YearCloseCheck {
 export interface YearCloseFacts {
 	cashOpen: number | null;
 	banks: { total: number; reconciled: number } | null;
-	/** Year-end counts posted and still open, and (SC2) warehouse locations no posted count covers. */
-	stockCount: { posted: number; open: number; uncounted?: number } | null;
+	/**
+	 * Full counts that settle the year, counts around its end still open, and (SC2, A-27) warehouses whose year-end
+	 * stock nothing settles yet (no full count near enough or accepted, no cycle counts covering them, no not-counted
+	 * note). Null where no warehouse keeps stock.
+	 */
+	stockCount: { posted: number; open: number; uncounted: number } | null;
 	transfersOpen: number | null;
 	depreciationDue: number | null;
 	/**
@@ -71,10 +75,10 @@ export function yearCloseChecks(f: YearCloseFacts): YearCloseCheck[] {
 		stock === null
 			? open('stock_count', null)
 			: {
-					// Counts still open, out of the year-end counts posted.
+					// Counts still open and warehouses not settled, beside the full counts that settle the year.
 					key: 'stock_count',
-					state: stock.posted > 0 && stock.open + (stock.uncounted ?? 0) === 0 ? 'ok' : 'attention',
-					count: stock.open + (stock.uncounted ?? 0),
+					state: stock.open + stock.uncounted === 0 ? 'ok' : 'attention',
+					count: stock.open + stock.uncounted,
 					of: stock.posted,
 					amountPaise: null,
 				},
@@ -114,70 +118,6 @@ export function payrollMonths(
 	);
 }
 
-/**
- * V-17: a count the year-end tick takes: of everything (not a list of items, categories or last time's differences),
- * with every line that held stock at the start counted. A stocked line left uncounted was taken as no difference, so
- * the location was not counted in full; a line that held nothing needs no counting (no one types 0 for every empty
- * item of the catalogue). Without its lines read (`lines` empty), only a count with every line counted is full.
- */
-export function fullCount(count: {
-	scope: { kind: string };
-	totals: { skus: number; counted: number };
-	lines: readonly { atStart: number | null; counted: number | null }[];
-}): boolean {
-	if (count.scope.kind !== 'all') return false;
-	if (count.totals.counted >= count.totals.skus) return true;
-	return count.lines.length > 0 && count.lines.every((line) => line.counted !== null || !line.atStart);
-}
-
-/** The year-end count window: from this day of the year's last month to this many days after the year ends. */
-export interface YearEndCountWindow {
-	fromDayOfLastMonth: number;
-	daysAfterYearEnd: number;
-}
-
-/**
- * The year-end count window's default as dated data (owner lock, 12 Dec 2026: company practice with a professional
- * default is a company setting whose default is data). A change is a new entry, never a code change.
- */
-export const YEAR_END_COUNT_DEFAULTS: readonly (YearEndCountWindow & {
-	from: string;
-	to: string | null;
-	source: string;
-})[] = [
-	{
-		from: '2000-04-01',
-		to: null,
-		fromDayOfLastMonth: 1,
-		daysAfterYearEnd: 15,
-		source:
-			'ICAI SA 501 (attendance at the physical count at or near the year end; a count at another date with the ' +
-			'movements worked back) and the company’s practice. To be confirmed by the CA.',
-	},
-];
-
-/**
- * A year's (`2026-27`) count window: the company's own setting (Settings › Inventory) when it has one, else the
- * default in force on the year's last day.
- */
-export function yearEndCountWindow(
-	label: string,
-	setting: YearEndCountWindow | null | undefined,
-	defaults: readonly (YearEndCountWindow & { from: string; to: string | null })[] = YEAR_END_COUNT_DEFAULTS,
-): { from: string; to: string } {
-	const { to, months } = yearSpan(label);
-	const sorted = [...defaults].sort((a, b) => a.from.localeCompare(b.from));
-	const rule =
-		setting ??
-		sorted.find((d) => d.from <= to && (d.to === null || to <= d.to)) ??
-		(sorted[0] as YearEndCountWindow);
-	const after = new Date(Date.parse(`${to}T00:00:00Z`) + rule.daysAfterYearEnd * 86_400_000);
-	return {
-		from: `${months[11] as string}-${String(rule.fromDayOfLastMonth).padStart(2, '0')}`,
-		to: after.toISOString().slice(0, 10),
-	};
-}
-
 /** V-15: how a bank account stands at a year's end. */
 export type BankYearState = 'left_out' | 'reconciled' | 'confirmed' | 'open';
 
@@ -207,13 +147,27 @@ export function bankYearState(input: {
 
 /**
  * DT-06: why a year can't be worked on (its checks confirmed, its closing entries posted, closed): it ended before
- * the books start, or it hasn't reached its last day yet. Null when it may.
+ * the books start, or it hasn't reached its last day (`yearEnd`, from the company's financial-year setting) yet. Null
+ * when it may.
  */
-export function yearRefusal(label: string, booksStartOn: string | null, today: string): string | null {
-	const { to } = yearSpan(label);
-	if (booksStartOn && to < booksStartOn) return 'year_before_books';
-	if (today < to) return 'year_not_over';
+export function yearRefusal(yearEnd: string, booksStartOn: string | null, today: string): string | null {
+	if (booksStartOn && yearEnd < booksStartOn) return 'year_before_books';
+	if (today < yearEnd) return 'year_not_over';
 	return null;
+}
+
+/**
+ * A financial year's first and last day and its months (`2026-27` …), for a year that starts on the 1st of
+ * `startMonth`: the company's own setting (Settings › Company, "Financial year starts in"), never assumed here.
+ */
+export function financialYearSpan(label: string, startMonth: number): { from: string; to: string; months: string[] } {
+	const start = Number(label.slice(0, 4));
+	const months = Array.from({ length: 12 }, (_, i) => {
+		const index = startMonth - 1 + i;
+		return `${start + Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+	});
+	const [y, m] = (months[11] as string).split('-').map(Number) as [number, number];
+	return { from: `${months[0]}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), months };
 }
 
 /**

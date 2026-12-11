@@ -2,16 +2,7 @@ import type { AccountGroup, JournalLine, Ledger } from '@saha-textile/contracts'
 import { describe, expect, it } from 'vitest';
 
 import { beforeBooksStart, movesNothing, voucherProblems } from '../src/ledger/ledger-rules';
-import {
-	YEAR_END_COUNT_DEFAULTS,
-	bankYearState,
-	fullCount,
-	payrollMonths,
-	withoutVoucher,
-	yearEndCountWindow,
-	yearRefusal,
-	yearSpan,
-} from '../src/ledger/year-close';
+import { bankYearState, payrollMonths, withoutVoucher, yearRefusal, yearSpan } from '../src/ledger/year-close';
 
 /**
  * Audit fixes for the year end (FY 2025-26 audit V-14, V-15, V-17, V-18; audit 2 B-07, C-19, DT-03, DT-06): nothing is
@@ -96,6 +87,38 @@ describe('nothing before the books start (V-14, DT-03)', () => {
 	});
 });
 
+describe('a year-end adjustment (A-27 second-pass review)', () => {
+	it('goes into a month locked or closed for ordinary entries, which refuses anything else', () => {
+		const voucher = {
+			kind: 'journal' as const,
+			date: '2027-03-31',
+			lines: [line('rent', 100, 0), line('fees', 0, 100)],
+		};
+		const context = (state: 'locked' | 'closed_for_staff') => ({
+			ledgers: new Map([ledger('rent'), ledger('fees')].map((l) => [l.id, l])),
+			groups: [group],
+			locationIds: new Set(['loc_bar']),
+			locks: [
+				{
+					month: '2027-03',
+					part: 'journal' as const,
+					state,
+					reason: '',
+					by: null,
+					at,
+					closedThrough: null,
+				} as never,
+			],
+			byHand: false,
+			mayPostWhenClosed: false,
+		});
+		expect(voucherProblems(voucher, context('locked'))).toEqual(['period_locked']);
+		expect(voucherProblems(voucher, context('closed_for_staff'))).toEqual(['period_closed_for_staff']);
+		expect(voucherProblems(voucher, { ...context('locked'), yearEndAdjustment: true })).toEqual([]);
+		expect(voucherProblems(voucher, { ...context('closed_for_staff'), yearEndAdjustment: true })).toEqual([]);
+	});
+});
+
 describe('a hand journal that moves nothing (V-18 side point)', () => {
 	const context = {
 		ledgers: new Map([ledger('cash'), ledger('fees')].map((l) => [l.id, l])),
@@ -136,56 +159,6 @@ describe('payroll months that need a run (C-19)', () => {
 		).toEqual(['2026-08', '2026-09', '2026-10', '2027-03']);
 		expect(payrollMonths(months, [{ joinedOn: '2027-04-01', leftOn: null }])).toEqual([]);
 		expect(payrollMonths(months, [])).toEqual([]);
-	});
-});
-
-describe('the year-end count (V-17)', () => {
-	const count = (
-		kind: string,
-		skus: number,
-		counted: number,
-		lines: { atStart: number | null; counted: number | null }[] = [],
-	) => ({
-		scope: { kind },
-		totals: { skus, counted },
-		lines,
-	});
-
-	it('takes only a count of everything with every stocked line counted', () => {
-		expect(fullCount(count('all', 1_985, 1_985))).toBe(true);
-		expect(fullCount(count('all', 1_985, 0))).toBe(false);
-		for (const kind of ['skus', 'categories', 'last_differences']) expect(fullCount(count(kind, 4, 4))).toBe(false);
-	});
-
-	it('needs no count of a line that held nothing at the start, read from the count’s lines', () => {
-		const empty = { atStart: 0, counted: null };
-		const stocked = { atStart: 3, counted: 3 };
-		expect(fullCount(count('all', 3, 1, [stocked, empty, { atStart: null, counted: null }]))).toBe(true);
-		expect(fullCount(count('all', 2, 1, [stocked, { atStart: 2, counted: null }]))).toBe(false);
-		expect(fullCount(count('all', 2, 1, [{ atStart: -1, counted: null }, stocked]))).toBe(false);
-	});
-
-	it('takes the company’s own window, else the dated default in force on the year’s last day', () => {
-		expect(yearEndCountWindow('2026-27', undefined)).toEqual({ from: '2027-03-01', to: '2027-04-15' });
-		expect(yearEndCountWindow('2027-28', { fromDayOfLastMonth: 15, daysAfterYearEnd: 45 })).toEqual({
-			from: '2028-03-15',
-			to: '2028-05-15',
-		});
-		for (const entry of YEAR_END_COUNT_DEFAULTS) expect(entry.source.length).toBeGreaterThan(20);
-	});
-
-	it('follows each dated default either side of a change, and the earliest before them all', () => {
-		const defaults = [
-			{ from: '2000-04-01', to: '2027-03-31', fromDayOfLastMonth: 1, daysAfterYearEnd: 15 },
-			{ from: '2027-04-01', to: null, fromDayOfLastMonth: 10, daysAfterYearEnd: 30 },
-		];
-		// FY 2026-27 ends on 31 March 2027, under the first; FY 2027-28 under the second.
-		expect(yearEndCountWindow('2026-27', null, defaults)).toEqual({ from: '2027-03-01', to: '2027-04-15' });
-		expect(yearEndCountWindow('2027-28', null, defaults)).toEqual({ from: '2028-03-10', to: '2028-04-30' });
-		expect(yearEndCountWindow('1990-91', null, defaults.slice().reverse())).toEqual({
-			from: '1991-03-01',
-			to: '1991-04-15',
-		});
 	});
 });
 
@@ -234,16 +207,16 @@ describe('a bank account at the year’s end (V-15, B-07)', () => {
 
 describe('which years may be worked on (DT-06)', () => {
 	it('refuses a year ended before the books start, and one not over yet', () => {
-		expect(yearRefusal('1990-91', '2025-04-01', '2026-12-12')).toBe('year_before_books');
-		expect(yearRefusal('2024-25', '2025-04-01', '2026-12-12')).toBe('year_before_books');
-		expect(yearRefusal('2026-27', '2025-04-01', '2026-12-12')).toBe('year_not_over');
-		expect(yearRefusal('2099-00', null, '2026-12-12')).toBe('year_not_over');
+		expect(yearRefusal('1991-03-31', '2025-04-01', '2026-12-12')).toBe('year_before_books');
+		expect(yearRefusal('2025-03-31', '2025-04-01', '2026-12-12')).toBe('year_before_books');
+		expect(yearRefusal('2027-03-31', '2025-04-01', '2026-12-12')).toBe('year_not_over');
+		expect(yearRefusal('2100-03-31', null, '2026-12-12')).toBe('year_not_over');
 	});
 
 	it('lets a finished year inside the books through, from its last day', () => {
-		expect(yearRefusal('2025-26', '2025-04-01', '2026-04-20')).toBeNull();
-		expect(yearRefusal('2025-26', '2025-04-01', '2026-03-31')).toBeNull();
-		expect(yearRefusal('2025-26', null, '2026-12-12')).toBeNull();
+		expect(yearRefusal('2026-03-31', '2025-04-01', '2026-04-20')).toBeNull();
+		expect(yearRefusal('2026-03-31', '2025-04-01', '2026-03-31')).toBeNull();
+		expect(yearRefusal('2026-03-31', null, '2026-12-12')).toBeNull();
 	});
 });
 

@@ -115,6 +115,14 @@ export interface YearCloseRecord {
 	postedChoice?: string | null;
 	/** V-15: statement balances on the year's last day as the accountant confirmed them, by bank account. */
 	bankBalances?: Record<string, { paise: number; by: string | null; at: string }>;
+	/** A-27: the owner's notes that a warehouse was not physically counted, by location id ("*": every warehouse). */
+	stockNotCounted?: Record<string, import('@saha-textile/contracts').YearCloseMark>;
+	/** A-27: full counts further from the year's end than the distance, accepted for the year with a reason, by count. */
+	stockCountsAccepted?: Record<string, import('@saha-textile/contracts').YearCloseMark>;
+	/** A-27: how each warehouse's stock was settled, kept when the year closes (the statements' notes read it). */
+	stockBasis?: import('@saha-textile/contracts').YearEndStock['locations'];
+	/** C-19: months the owner paid the staff outside the app, by month. */
+	payrollOutside?: Record<string, import('@saha-textile/contracts').YearCloseMark>;
 	closedBy: string | null;
 	closedAt: string | null;
 	updatedAt: string;

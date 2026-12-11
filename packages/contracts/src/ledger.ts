@@ -627,6 +627,54 @@ export const ProfitPlan = z.object({
 });
 export type ProfitPlan = z.infer<typeof ProfitPlan>;
 
+/** Who made a year-close mark, when, and why (kept on the year-close record). */
+export const YearCloseMark = z.object({
+	reason: z.string(),
+	by: Id.nullable(),
+	byName: z.string(),
+	at: IsoDateTime,
+});
+export type YearCloseMark = z.infer<typeof YearCloseMark>;
+
+/** A-27: how the year-end stock stands. */
+export const YearEndStock = z.object({
+	yearEnd: IsoDate,
+	/** The distance in days a full count may lie from the year's end without a reason (null: none set or in force). */
+	rollDays: z.number().int().nonnegative().nullable(),
+	rollDaysFrom: z.enum(['company', 'rule_data', 'none']),
+	cycleCounts: z.boolean(),
+	locations: z.array(
+		z.object({
+			locationId: Id,
+			name: z.string(),
+			how: z
+				.enum(['counted_on_year_end', 'worked_back', 'worked_forward', 'cycle_counts', 'not_counted'])
+				.nullable(),
+			countId: Id.nullable(),
+			countNumber: z.string().nullable(),
+			countedOn: IsoDate.nullable(),
+			/** Days from the year's end to the count (negative before it). */
+			daysFromYearEnd: z.number().int().nullable(),
+			/** The reason a count further than the distance was accepted, or the not-counted note. */
+			mark: YearCloseMark.nullable(),
+			/** Cycle counts: items held at the year's end that no count of the year counted. */
+			notCountedItems: z.number().int().nonnegative().nullable(),
+		}),
+	),
+	/** Full counts further from the year's end than the distance, which count for the year only with a reason. */
+	farCounts: z.array(
+		z.object({
+			countId: Id,
+			number: z.string(),
+			locationId: Id.nullable(),
+			countedOn: IsoDate,
+			daysFromYearEnd: z.number().int(),
+			accepted: YearCloseMark.nullable(),
+		}),
+	),
+});
+export type YearEndStock = z.infer<typeof YearEndStock>;
+
 export const YearCloseView = z.object({
 	year: z.string(),
 	from: IsoDate,
@@ -663,8 +711,74 @@ export const YearCloseView = z.object({
 			}),
 		)
 		.default([]),
+	/**
+	 * A-27, V-17: how each warehouse's year-end stock is settled (a full count on the year's last day, one worked back
+	 * or forward to it, cycle counts, or the owner's not-counted note), the rules read, and the full counts further
+	 * from the year's end than the distance that may be accepted with a reason. Null where stock isn't kept.
+	 */
+	stock: YearEndStock.nullable().default(null),
+	/**
+	 * C-19 (second-pass review): the months someone was on the rolls, from the books start, with their run's state, or
+	 * the owner's logged "paid outside the app" mark.
+	 */
+	payroll: z
+		.array(
+			z.object({
+				month: YearMonth,
+				state: z.enum(['posted', 'outside', 'open']),
+				outside: YearCloseMark.nullable(),
+			}),
+		)
+		.default([]),
 });
 export type YearCloseView = z.infer<typeof YearCloseView>;
+
+/** A-27: the owner's (or a super admin's) note that a warehouse was not physically counted; null takes it back. */
+export const YearCloseStockNote = z.object({
+	/** The warehouse; null for every warehouse. */
+	locationId: Id.nullable(),
+	reason: z.string().trim().min(10).max(500).nullable(),
+});
+export type YearCloseStockNote = z.infer<typeof YearCloseStockNote>;
+
+/** A-27: a full count further from the year's end than the distance, accepted for the year with a reason; null withdraws. */
+export const YearCloseCountAccept = z.object({ reason: z.string().trim().min(10).max(500).nullable() });
+export type YearCloseCountAccept = z.infer<typeof YearCloseCountAccept>;
+
+/** C-19: months the owner paid the staff outside the app, marked with the reason; null reason takes the mark back. */
+export const YearClosePayrollOutside = z.object({
+	months: z.array(YearMonth).min(1).max(12),
+	reason: z.string().trim().min(10).max(500).nullable(),
+});
+export type YearClosePayrollOutside = z.infer<typeof YearClosePayrollOutside>;
+
+/**
+ * A-27 (SA 501): a count's lines worked to the year's last day from the movements that happened in between (by the
+ * day they happened, the moment recorded for rows that carry no day): what was found, the books' and the physical
+ * quantity at the year's end, and the difference there.
+ */
+export const YearEndCountLines = z.object({
+	countId: Id,
+	number: z.string(),
+	locationId: Id.nullable(),
+	countedOn: IsoDate,
+	yearEnd: IsoDate,
+	direction: z.enum(['back', 'forward', 'none']),
+	lines: z.array(
+		z.object({
+			variantId: Id,
+			sku: z.string(),
+			title: z.string(),
+			soldBy: z.enum(['piece', 'metre']),
+			counted: z.number().int().nullable(),
+			movedBetween: z.number().int(),
+			booksAtYearEnd: z.number().int(),
+			physicalAtYearEnd: z.number().int().nullable(),
+			differenceAtYearEnd: z.number().int().nullable(),
+		}),
+	),
+});
+export type YearEndCountLines = z.infer<typeof YearEndCountLines>;
 
 /**
  * V-15: a bank account's balance on the year's last day as its statement (or the bank's balance confirmation) shows it:

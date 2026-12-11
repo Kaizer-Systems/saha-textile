@@ -24,7 +24,9 @@ import {
 	giftCardSalePosting,
 	giftCardSaleUndonePosting,
 	inputTaxReversalPosting,
+	firstOpenGstMonth,
 	istDay,
+	lastDayOfMonth,
 	purchaseEntryPosting,
 	purchaseReturnPosting,
 	receiptLanding,
@@ -72,6 +74,8 @@ interface Posting {
 	narration: string;
 	source: { type: string; id: string; number?: string | null };
 	key: string;
+	/** A-27: a year-end adjustment allowed into a month locked for ordinary entries (the caller checked who and when). */
+	yearEndAdjustment?: boolean;
 }
 
 type ReceiptOrder = Pick<Order, 'id' | 'orderNumber' | 'shipsFromLocationId'>;
@@ -177,10 +181,28 @@ export class BooksPostingService {
 				source: at.source,
 				idempotencyKey: at.key,
 				lines: rows.map((row) => ({ ...row, locationId })),
+				...(at.yearEndAdjustment ? { yearEndAdjustment: true } : {}),
 			},
 			context,
 			by,
 		);
+	}
+
+	/**
+	 * A-27 (second-pass review): the day an input tax reversal found from `fromDay` to `toDay` is dated: the first GST
+	 * month from `fromDay`'s whose return for the location's GSTIN is not filed and whose purchases are open; that month's
+	 * last day, `fromDay` itself in its own month, or `toDay` in its month. Never a filed month.
+	 */
+	async inputTaxDay(fromDay: string, toDay: string, locationId: string | null): Promise<string> {
+		const place = await this.placeOf(locationId);
+		const registration = (await this.locations.list()).find((l) => l.id === place)?.gstRegistrationId ?? null;
+		const month = firstOpenGstMonth(
+			fromDay.slice(0, 7),
+			toDay.slice(0, 7),
+			await this.ledger.closedForInputTax(registration),
+		);
+		if (!month || month === toDay.slice(0, 7)) return toDay;
+		return month === fromDay.slice(0, 7) ? fromDay : lastDayOfMonth(month);
 	}
 
 	/** Whether documents post to the books now (they do once the books are set up, Settings › Company). */
@@ -209,29 +231,57 @@ export class BooksPostingService {
 		},
 		context: TransactionContext,
 		by: string | null,
+		/**
+		 * A-27: a count's differences booked to the closing year: the stock voucher a year-end adjustment, and the input
+		 * tax taken back as a voucher of its own on `inputTaxOn` (the first open GST month, never a filed one), naming
+		 * the count (`inputTaxNote`).
+		 */
+		yearEnd?: { yearEndAdjustment: boolean; inputTaxOn: string; inputTaxNote: string },
 	): Promise<{ journalNumber: string | null; itcINR: number | null }> {
 		if (!(await this.templates.booksSetUp())) return { journalNumber: null, itcINR: null };
 		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
 			? adjustment.inputTaxINR
 			: null;
-		const rows = [
-			...stockAdjustmentPosting(adjustment.action, adjustment.valueINR),
-			...inputTaxReversalPosting(itcINR ?? 0),
-		].map(({ role, ...amounts }) => ({ ledger: { role }, ...amounts }));
-		if (!rows.length) return { journalNumber: null, itcINR };
-		const voucher = await this.post(
-			rows,
-			{
-				date: istDay(new Date(adjustment.at)),
-				narration: `Stock adjustment ${adjustment.number}${itcINR ? '; input tax reversed, s.17(5)(h)' : ''}`,
-				source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
-				key: `stockAdjustment:${adjustment.id}`,
-			},
-			await this.placeOf(adjustment.locationId),
-			context,
-			by,
-		);
-		return { journalNumber: voucher.number, itcINR };
+		const asRows = (rows: readonly { role: string; debitPaise?: number; creditPaise?: number }[]) =>
+			rows.map(({ role, ...amounts }) => ({ ledger: { role }, ...amounts }));
+		const stockRows = asRows(stockAdjustmentPosting(adjustment.action, adjustment.valueINR));
+		const taxRows = asRows(inputTaxReversalPosting(itcINR ?? 0));
+		const rows = yearEnd ? stockRows : [...stockRows, ...taxRows];
+		const place = await this.placeOf(adjustment.locationId);
+		let journalNumber: string | null = null;
+		if (rows.length)
+			journalNumber = (
+				await this.post(
+					rows,
+					{
+						date: istDay(new Date(adjustment.at)),
+						narration: `Stock adjustment ${adjustment.number}${itcINR && !yearEnd ? '; input tax reversed, s.17(5)(h)' : ''}`,
+						source: { type: 'stockAdjustment', id: adjustment.id, number: adjustment.number },
+						key: `stockAdjustment:${adjustment.id}`,
+						yearEndAdjustment: yearEnd?.yearEndAdjustment,
+					},
+					place,
+					context,
+					by,
+				)
+			).number;
+		if (yearEnd && taxRows.length) {
+			// The purchases part: a GST return filed for the month refuses it, so it is never booked into one.
+			const voucher = await this.post(
+				taxRows,
+				{
+					date: yearEnd.inputTaxOn,
+					narration: `Input tax reversed on stock short at ${yearEnd.inputTaxNote} (adjustment ${adjustment.number}), s.17(5)(h)`,
+					source: { type: 'purchaseItcReversal', id: adjustment.id, number: adjustment.number },
+					key: `stockAdjustment:${adjustment.id}:itc`,
+				},
+				place,
+				context,
+				by,
+			);
+			journalNumber ??= voucher.number;
+		}
+		return { journalNumber, itcINR };
 	}
 
 	/** E3 Reverse: the adjustment's voucher reversed on the day (nothing when it never posted). */

@@ -8,20 +8,24 @@ import {
 	Header,
 	Inject,
 	Injectable,
+	ForbiddenException,
 	NotFoundException,
-	Optional,
 	Param,
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BOOK_PARTS,
+	CompanyProfile,
 	FinancialYear,
 	Id,
 	YearCloseBankConfirm,
 	YearCloseConfirm,
+	YearCloseCountAccept,
+	YearClosePayrollOutside,
+	YearCloseStockNote,
 	type ChartOfAccounts,
-	type CompanyProfile,
+	type YearCloseMark,
 	type JournalVoucher,
 	type Location,
 	type ProfitChoice,
@@ -33,10 +37,10 @@ import {
 	PROFIT_LEDGERS,
 	bankYearState,
 	closingLines,
-	fullCount,
+	coveredMonths,
+	financialYearSpan,
 	istDay,
 	payrollMonths,
-	yearEndCountWindow,
 	yearRefusal,
 	closingStale,
 	partnerRole,
@@ -44,7 +48,6 @@ import {
 	profitChoiceFor,
 	profitPlanLines,
 	shareProfit,
-	yearSpan,
 	resolveRole,
 	rolesOf,
 	returnsFor,
@@ -62,11 +65,9 @@ import {
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
-	type InventorySettingsRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
 	type ShareResult,
-	type StockCountRepository,
 	type TransactionManagerPort,
 	type TransferRepository,
 	type YearCloseRecord,
@@ -85,10 +86,8 @@ import {
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
-	INVENTORY_SETTINGS_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
-	STOCK_COUNT_REPOSITORY,
 	TRANSACTION_MANAGER,
 	TRANSFER_REPOSITORY,
 	YEAR_CLOSE_REPOSITORY,
@@ -96,11 +95,13 @@ import {
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { YearEndStockService } from './year-end-stock';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const dayAfter = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-const QUARTER_ENDS = new Set(['03', '06', '09', '12']);
+/** The financial year's first month when the company has saved none: the contract's own default (data, not code). */
+const YEAR_START_DEFAULT = CompanyProfile.shape.financialYearStartMonth.parse(undefined);
 /** Clearing ledgers that should be empty at the year's end, besides everything under Suspense. */
 const CLEARING_ROLES = ['gateway_clearing', 'upi_card_clearing', 'cod_receivable'] as const;
 const KEEP: ProfitChoice = { option: 'keep', reserveBasis: 'percent', reserveValue: 0 };
@@ -163,7 +164,9 @@ export class YearCloseService {
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'>,
 		@Inject(BANK_STATEMENT_REPOSITORY)
 		private readonly statements: Pick<BankStatementRepository, 'summary' | 'inPeriod'>,
-		@Inject(STOCK_COUNT_REPOSITORY) private readonly counts: Pick<StockCountRepository, 'list' | 'findById'>,
+		/** A-27, V-17: how each warehouse's year-end stock is settled. */
+		@Inject(YearEndStockService)
+		private readonly yearEndStock: Pick<YearEndStockService, 'evaluate' | 'workedBack'>,
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'inTransitFrom'>,
 		@Inject(FIXED_ASSET_REPOSITORY) private readonly assets: Pick<FixedAssetRepository, 'list'>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly payroll: Pick<PayrollRunRepository, 'list'>,
@@ -171,15 +174,20 @@ export class YearCloseService {
 		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'reverse' | 'lockPeriods' | 'ensureRoleLedger'>,
+		private readonly ledger: Pick<
+			LedgerService,
+			'chart' | 'post' | 'reverse' | 'lockPeriods' | 'ensureRoleLedger' | 'isSuperAdmin' | 'nameOf'
+		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
-		/** V-17: the company's year-end count window (Settings › Inventory); last so older callers keep working. */
-		@Optional()
-		@Inject(INVENTORY_SETTINGS_REPOSITORY)
-		private readonly inventory: Pick<InventorySettingsRepository, 'get'> | null = null,
 	) {}
+
+	/** A year's days and months by the company's "Financial year starts in" (owner lock: no April in code). */
+	private async span(year: string): Promise<{ from: string; to: string; months: string[] }> {
+		const profile = await this.company.getProfile();
+		return financialYearSpan(year, profile?.financialYearStartMonth ?? YEAR_START_DEFAULT);
+	}
 
 	private record(year: string, saved: YearCloseRecord | null): YearCloseRecord {
 		return (
@@ -199,7 +207,7 @@ export class YearCloseService {
 
 	/** Each location's balances at the year's end and on its eve (closing lines left out), with the chart. */
 	private async readBooks(year: string): Promise<Books> {
-		const fy = yearSpan(year);
+		const fy = await this.span(year);
 		const chart = await this.ledger.chart();
 		let pl: string;
 		try {
@@ -226,7 +234,7 @@ export class YearCloseService {
 
 	/** A partner's capital through the year from their capital ledger. */
 	private async capitalTrail(ledgerId: string, year: string): Promise<CapitalTrail> {
-		const fy = yearSpan(year);
+		const fy = await this.span(year);
 		const [before, lines] = await Promise.all([
 			this.books.balanceBefore(ledgerId, fy.from, []),
 			this.books.statementLines(ledgerId, fy.from, fy.to, []),
@@ -251,7 +259,7 @@ export class YearCloseService {
 		books: Books,
 		profile: CompanyProfile | null,
 	): Promise<{ plan: ProfitPlan; lines: ClosingLine[]; roles: string[] }> {
-		const fy = yearSpan(year);
+		const fy = await this.span(year);
 		const profits = profitByLocation(books.chart, books.byLocation, books.pl);
 		const profit = Object.values(profits).reduce((sum, p) => sum + p, 0);
 		const owners = ownersLocation(books.locations);
@@ -367,7 +375,7 @@ export class YearCloseService {
 
 	/** T3: the year's checks, how many are done, and whether the closing entries or the close may go ahead. */
 	async view(year: string): Promise<YearCloseView> {
-		const fy = yearSpan(year);
+		const fy = await this.span(year);
 		const record = this.record(year, await this.store.get(year));
 		const march = fy.months[11] as string;
 		const [sheets, moving, banks, summary, assets, runs, registrations, filed, books, suspense, staff] =
@@ -420,10 +428,15 @@ export class YearCloseService {
 			bankRows.push({ bankAccountId: bank.id, name: bank.shortName, state, booksPaise, confirmedPaise });
 		}
 		const counted = bankRows.filter((b) => b.state !== 'left_out');
-		const countWindow = yearEndCountWindow(year, (await this.inventory?.get())?.yearEndCount);
-		const recent = (await this.counts.list({ filter: 'all', page: 1, pageSize: 200 })).items.filter(
-			(c) => c.startedAt.slice(0, 10) >= countWindow.from && c.startedAt.slice(0, 10) <= countWindow.to,
-		);
+		// A-27, V-17: each warehouse's year-end stock (every count read, not only the first page).
+		const warehouses = books.locations.filter((l) => l.active && l.warehouse);
+		const stock = warehouses.length
+			? await this.yearEndStock.evaluate(
+					fy,
+					warehouses.map((l) => ({ id: l.id, name: l.name })),
+					record,
+				)
+			: null;
 		const needed: string[] = [];
 		for (const reg of registrations.filter((r) => r.active !== false)) {
 			for (const month of fy.months) {
@@ -432,29 +445,30 @@ export class YearCloseService {
 				// The returns each kind files (G1–G3): IFF is optional and PMT-06 a payment, so neither is counted.
 				for (const type of returnsFor(terms.kind, terms.scheme)) {
 					if (type === 'IFF' || type === 'PMT-06') continue;
-					const quarterly =
-						type === 'CMP-08' || (terms.scheme === 'qrmp' && (type === 'GSTR-1' || type === 'GSTR-3B'));
-					if (quarterly && !QUARTER_ENDS.has(month.slice(5))) continue;
+					// A quarterly return is filed for its quarter, named by the quarter's last month (the GST module's periods).
+					const period = coveredMonths(type, month, terms.scheme);
+					if (period.length && period[period.length - 1] !== month) continue;
 					needed.push(`${reg.id}:${type}:${month}`);
 				}
 			}
 		}
 		const filedKeys = new Set(filed.map((f) => `${f.gstRegistrationId}:${f.returnType}:${f.month}`));
-		// C-19: every month someone was on the rolls needs its payroll posted (B13 note 5: no one on them, no run), from
-		// the first month payroll was run here (months before it were paid outside these books).
-		const firstRun = runs.map((r) => r.month).sort()[0] ?? '9999-12';
-		const payrollNeeded = payrollMonths(
-			fy.months.filter((month) => month >= firstRun),
+		// C-19 (second-pass review): every month someone was on the rolls needs its payroll posted (B13 note 5: no one
+		// on them, no run), from the books start; a month the owner paid outside the app carries their logged mark.
+		const booksFrom = profile?.booksStartOn?.slice(0, 7) ?? (fy.months[0] as string);
+		const outside = record.payrollOutside ?? {};
+		const payroll = payrollMonths(
+			fy.months.filter((month) => month >= booksFrom),
 			staff,
-		);
-		const runDone = (month: string) =>
-			runs.some((r) => r.month === month && (r.status === 'posted' || r.status === 'paid'));
-		// V-17: a posted count of everything; one with lines left uncounted is read in full to see they held nothing.
-		const full: typeof recent = [];
-		for (const c of recent.filter((one) => one.status === 'posted' && one.scope.kind === 'all')) {
-			const read = c.totals.counted >= c.totals.skus ? c : ((await this.counts.findById(c.id)) ?? c);
-			if (fullCount(read)) full.push(c);
-		}
+		).map((month) => {
+			const posted = runs.some((r) => r.month === month && (r.status === 'posted' || r.status === 'paid'));
+			const mark = outside[month] ?? null;
+			return {
+				month,
+				state: posted ? ('posted' as const) : mark ? ('outside' as const) : ('open' as const),
+				outside: mark,
+			};
+		});
 		let closing: 'none' | 'posted' | 'stale' = 'none';
 		if (record.closingVoucherId) {
 			const voucher = await this.books.getVoucher(record.closingVoucherId);
@@ -473,15 +487,8 @@ export class YearCloseService {
 			banks: counted.length
 				? { total: counted.length, reconciled: counted.filter((b) => b.state !== 'open').length }
 				: null,
-			stockCount: {
-				posted: recent.filter((c) => c.status === 'posted').length,
-				open: recent.filter((c) => ['counting', 'review', 'awaiting_approval'].includes(c.status)).length,
-				// SC2: every warehouse counted, by a count of its own or one of every location; V-17: a full count only.
-				uncounted: full.some((c) => !c.locationId)
-					? 0
-					: books.locations.filter((l) => l.active && l.warehouse && !full.some((c) => c.locationId === l.id))
-							.length,
-			},
+			// SC2, A-27: every warehouse settled; counts around the year's end still open hold it too.
+			stockCount: stock && { posted: stock.posted, open: stock.open, uncounted: stock.unsettled },
 			transfersOpen: moving.flat().length,
 			depreciationDue: assets.filter(
 				(a) =>
@@ -490,7 +497,7 @@ export class YearCloseService {
 					(a.depreciatedThrough ?? '') < march &&
 					a.accumulatedPaise < Math.round((a.costINR - a.residualINR) * 100),
 			).length,
-			payrollOpen: payrollNeeded.length ? payrollNeeded.filter((month) => !runDone(month)).length : null,
+			payrollOpen: payroll.length ? payroll.filter((p) => p.state === 'open').length : null,
 			gst: needed.length ? { needed: needed.length, filed: needed.filter((k) => filedKeys.has(k)).length } : null,
 			suspensePaise: suspense,
 			suspenseCarried: !!record.suspenseNote,
@@ -517,14 +524,110 @@ export class YearCloseService {
 			closedAt: record.closedAt,
 			closedBy: record.closedBy,
 			banks: bankRows,
+			stock: stock?.stock ?? null,
+			payroll,
 		};
 	}
 
 	/** DT-06: a year is worked on only once it is over and only when it lies inside the books. */
 	private async mayWork(year: string, now: Date): Promise<void> {
 		const profile = await this.company.getProfile();
-		const why = yearRefusal(year, profile?.booksStartOn ?? null, istDay(now));
+		const { to } = financialYearSpan(year, profile?.financialYearStartMonth ?? YEAR_START_DEFAULT);
+		const why = yearRefusal(to, profile?.booksStartOn ?? null, istDay(now));
 		if (why) throw refuse(why);
+	}
+
+	/** A mark kept on the year-close record: why, who (their name as the books show it) and when. */
+	private async mark(
+		reason: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<YearCloseMark> {
+		const by = principal?.userId ?? null;
+		return { reason, by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() };
+	}
+
+	/** Saves a change to an open year's record (a closed year is reopened first, C-10). */
+	private async change(
+		year: string,
+		now: Date,
+		next: (record: YearCloseRecord) => Promise<Partial<YearCloseRecord>>,
+	): Promise<YearCloseView> {
+		await this.mayWork(year, now);
+		const record = this.record(year, await this.store.get(year));
+		if (record.closedAt) throw refuse('year_closed');
+		await this.store.save({ ...record, ...(await next(record)), updatedAt: now.toISOString() });
+		return this.view(year);
+	}
+
+	/**
+	 * A-27: the owner's (or a super admin's) note that a warehouse, or every warehouse, was not physically counted, with
+	 * the reason; the statements' notes carry it. Null takes it back.
+	 */
+	async stockNotCounted(
+		year: string,
+		write: YearCloseStockNote,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		if (!(await this.ledger.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('stock_not_counted_super_admin_only'));
+		const key = write.locationId ?? '*';
+		return this.change(year, now, async (record) => {
+			const { [key]: _old, ...others } = record.stockNotCounted ?? {};
+			return {
+				stockNotCounted:
+					write.reason === null
+						? others
+						: { ...others, [key]: await this.mark(write.reason, principal, now) },
+			};
+		});
+	}
+
+	/** A-27: a full count further from the year's end than the distance, accepted for the year with a reason. */
+	async acceptCount(
+		year: string,
+		countId: string,
+		write: YearCloseCountAccept,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		const view = await this.view(year);
+		if (write.reason !== null && !view.stock?.farCounts.some((c) => c.countId === countId))
+			throw refuse('year_end_count_not_far');
+		return this.change(year, now, async (record) => {
+			const { [countId]: _old, ...others } = record.stockCountsAccepted ?? {};
+			return {
+				stockCountsAccepted:
+					write.reason === null
+						? others
+						: { ...others, [countId]: await this.mark(write.reason, principal, now) },
+			};
+		});
+	}
+
+	/** C-19: months the owner paid the staff outside the app, marked with the reason; null takes the marks back. */
+	async payrollOutside(
+		year: string,
+		write: YearClosePayrollOutside,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		const { months } = await this.span(year);
+		if (write.months.some((month) => !months.includes(month))) throw refuse('payroll_month_outside_year');
+		const mark = write.reason === null ? null : await this.mark(write.reason, principal, now);
+		return this.change(year, now, async (record) => {
+			const marks = { ...(record.payrollOutside ?? {}) };
+			for (const month of write.months)
+				if (mark) marks[month] = mark;
+				else delete marks[month];
+			return { payrollOutside: marks };
+		});
+	}
+
+	/** A-27 (SA 501): a count's lines worked to the year's last day. */
+	async countLines(year: string, countId: string) {
+		return this.yearEndStock.workedBack(await this.span(year), countId);
 	}
 
 	/**
@@ -597,7 +700,7 @@ export class YearCloseService {
 		const view = await this.view(year);
 		if (!view.canPostClosing) throw refuse('year_close_checks_open');
 		const record = this.record(year, await this.store.get(year));
-		const fy = yearSpan(year);
+		const fy = await this.span(year);
 		for (const id of [record.closingVoucherId, record.profitVoucherId ?? null]) {
 			const old = id ? await this.books.getVoucher(id) : null;
 			if (old && !old.reversedById)
@@ -680,12 +783,19 @@ export class YearCloseService {
 		if (view.closedAt) throw refuse('year_closed');
 		if (!view.canClose) throw refuse('year_close_checks_open');
 		await this.ledger.lockPeriods(
-			{ months: yearSpan(year).months, parts: [...BOOK_PARTS], state: 'locked', reason: `Year ${year} closed` },
+			{
+				months: (await this.span(year)).months,
+				parts: [...BOOK_PARTS],
+				state: 'locked',
+				reason: `Year ${year} closed`,
+			},
 			principal,
 		);
 		const record = this.record(year, await this.store.get(year));
 		await this.store.save({
 			...record,
+			// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
+			...(view.stock ? { stockBasis: view.stock.locations } : {}),
 			closedBy: principal?.userId ?? null,
 			closedAt: now.toISOString(),
 			updatedAt: now.toISOString(),
@@ -733,6 +843,63 @@ export class YearCloseController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.years.confirmBank(year, bankAccountId, body, principal);
+	}
+
+	@Get(':year/stock-counts/:countId')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'yearCloseCountLines',
+		summary: 'A count’s lines worked to the year’s last day by the day movements happened (A-27)',
+	})
+	countLines(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Param('countId', new ZodValidationPipe(Id)) countId: string,
+	) {
+		return this.years.countLines(year, countId);
+	}
+
+	@Post(':year/stock-counts/:countId/accept')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearCloseCountAccept',
+		summary: 'Accept a full count further from the year’s end than the distance, with a reason (A-27)',
+	})
+	acceptCount(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Param('countId', new ZodValidationPipe(Id)) countId: string,
+		@Body(new ZodValidationPipe(YearCloseCountAccept)) body: YearCloseCountAccept,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.acceptCount(year, countId, body, principal);
+	}
+
+	@Post(':year/stock-not-counted')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearCloseStockNotCounted',
+		summary: 'The owner’s note that a warehouse was not physically counted, with the reason (A-27)',
+	})
+	stockNotCounted(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(YearCloseStockNote)) body: YearCloseStockNote,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.stockNotCounted(year, body, principal);
+	}
+
+	@Post(':year/payroll-outside')
+	@RequirePermissions('accounts.lock')
+	@ApiOperation({
+		operationId: 'yearClosePayrollOutside',
+		summary: 'Mark months the staff were paid outside the app, with the reason (C-19)',
+	})
+	payrollOutside(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Body(new ZodValidationPipe(YearClosePayrollOutside)) body: YearClosePayrollOutside,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.payrollOutside(year, body, principal);
 	}
 
 	@Post(':year/closing-entries')

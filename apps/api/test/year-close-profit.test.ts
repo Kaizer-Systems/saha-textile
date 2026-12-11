@@ -15,9 +15,6 @@ const at = '2027-04-20T06:00:00.000Z';
 const now = new Date(at);
 const refusal = (code: string) => ({ response: { message: code } });
 const ca = { userId: 'adm_ca', permissions: ['accounts.post'] } as never;
-/** V-17: a count of everything, every line counted, as the year-end tick wants. */
-const FULL = { kind: 'all' };
-const ALL_COUNTED = { skus: 3, counted: 3 };
 
 const GROUPS = [
 	{ id: 'g_inc', parentId: null, nature: 'income', systemKey: 'sales_accounts', name: 'Sales' },
@@ -179,8 +176,6 @@ interface Options {
 	locations?: unknown[];
 	records?: Record<string, YearCloseRecord>;
 	vouchers?: Voucher[];
-	/** The year-end stock counts; one posted count of every location by default. */
-	counts?: unknown[];
 	/** Each location's balances on 31 March (BALANCES by default). */
 	balances?: Record<string, Record<string, number>>;
 }
@@ -259,17 +254,10 @@ function build(options: Options = {}) {
 		{ unfinishedIn: async () => [] } as never,
 		{ list: async () => [] } as never,
 		{ summary: async () => ({}), inPeriod: async () => [] } as never,
+		// A-27: every warehouse's year-end stock settled (the year-end stock service's own tests read the counts).
 		{
-			list: async () => ({
-				items: options.counts ?? [
-					{ startedAt: '2027-03-30T10:00:00.000Z', status: 'posted', scope: FULL, totals: ALL_COUNTED },
-				],
-			}),
-			// V-17: a count with lines left uncounted is read whole; the list leaves its lines out.
-			findById: async (id: string) =>
-				((options.counts ?? []) as { id?: string; fullLines?: unknown[] }[])
-					.filter((c) => c.id === id && c.fullLines)
-					.map((c) => ({ ...c, lines: c.fullLines }))[0] ?? null,
+			evaluate: async () => ({ stock: null, posted: 1, open: 0, unsettled: 0 }),
+			workedBack: async () => null,
 		} as never,
 		{ inTransitFrom: async () => [] } as never,
 		{ list: async () => [] } as never,
@@ -676,69 +664,5 @@ describe('choosing where the profit goes', () => {
 			company.service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: toCapital }, ca, now),
 		).rejects.toMatchObject(refusal('profit_choice_not_offered'));
 		expect(company.store.save).not.toHaveBeenCalled();
-	});
-});
-
-describe('the year-end stock counts by location (SC2)', () => {
-	const at = (locationId: string | null, status = 'posted') => ({
-		startedAt: '2027-03-30T10:00:00.000Z',
-		status,
-		locationId,
-		scope: FULL,
-		totals: ALL_COUNTED,
-		// As the list gives a count: its lines left out.
-		lines: [],
-	});
-	const stock = async (counts: unknown[], locations: unknown[] = LOCATIONS) =>
-		(await build({ counts, locations }).service.view(YEAR)).checks.find((c) => c.key === 'stock_count');
-	/** The bar and the shop are warehouses; the old one is closed and the kiosk keeps no stock. */
-	const WITH_KIOSK = [...LOCATIONS, { id: 'loc_kiosk', active: true, warehouse: false, createdAt: '2026-03-01' }];
-
-	it('waits for every active warehouse to be counted, a count still open at one not counting', async () => {
-		expect(await stock([at('loc_bar'), at('loc_shop', 'counting')], WITH_KIOSK)).toMatchObject({
-			state: 'attention',
-			// The shop's count is open, and the shop is not counted yet.
-			count: 2,
-			of: 1,
-		});
-		expect(await stock([at('loc_bar'), at('loc_shop')], WITH_KIOSK)).toMatchObject({
-			state: 'ok',
-			count: 0,
-			of: 2,
-		});
-	});
-
-	it('takes a posted count of every location as covering every warehouse', async () => {
-		expect(await stock([at('loc_bar'), at(null)], WITH_KIOSK)).toMatchObject({ state: 'ok', count: 0 });
-	});
-
-	it('marks a warehouse counted only by a full count: everything, every line counted (V-17)', async () => {
-		const part = (locationId: string | null, kind: string, counted = 3) => ({
-			...at(locationId),
-			scope: { kind },
-			totals: { skus: 3, counted },
-		});
-		// Four items counted at the bar, a category at the shop: neither is the year-end count.
-		expect(await stock([part('loc_bar', 'skus'), part('loc_shop', 'categories')], WITH_KIOSK)).toMatchObject({
-			state: 'attention',
-			count: 2,
-			of: 2,
-		});
-		// A count of everything posted with stocked lines left uncounted counts nowhere, nor for every location.
-		const lines = (atStart: number) => [
-			{ atStart: 5, counted: 5 },
-			{ atStart, counted: null },
-		];
-		expect(
-			await stock(
-				[{ ...part('loc_bar', 'all', 1), id: 'sc_bar', fullLines: lines(2) }, at('loc_shop')],
-				WITH_KIOSK,
-			),
-		).toMatchObject({ state: 'attention', count: 1 });
-		expect(await stock([part(null, 'all', 0)], WITH_KIOSK)).toMatchObject({ state: 'attention', count: 2 });
-		// Lines that held nothing at the start need no counting.
-		expect(await stock([{ ...part(null, 'all', 1), id: 'sc_all', fullLines: lines(0) }], WITH_KIOSK)).toMatchObject(
-			{ state: 'ok', count: 0 },
-		);
 	});
 });

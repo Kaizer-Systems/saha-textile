@@ -40,22 +40,55 @@ be closed once they are posted and up to date.
   statement line imported by mistake (not an accepted one) can be taken out from the bank account
   (`DELETE /admin/accounts/banks/:id/lines/:lineId`, kept in the edit log).
 - **Payroll** (audit 2 C-19): every month in which someone was on the rolls (joined by its last day, not gone before
-  its first) needs a posted or paid run, counted from the first month payroll was run in the app; earlier months were
-  paid outside these books. With nobody on the rolls, the check reads "not in use".
-- **Stock count** (V-17): only a posted count of everything at a warehouse, or of every location, ticks it, with every
-  line counted. Which counts belong to the year, and the other ways a year's stock is settled, are described under
-  [The year-end stock](#the-year-end-stock).
+  its first) needs a posted or paid run, counted from the month the books start; staff on the rolls with no run at
+  all never pass. A month the owner paid outside the app carries a logged mark with the reason
+  (`POST …/payroll-outside`, `months` and `reason`, `accounts.lock`; null takes the marks back). The view lists each
+  month (`payroll[]`: posted, outside or open). With nobody on the rolls, the check reads "not in use".
+- **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
+  named by the quarter's last month, as the GST module's periods give it.
+- **Stock count**: every active warehouse's year-end stock settled (see [The year-end stock](#the-year-end-stock)).
 
 ## Which years can be worked on
 
-Confirming, a bank's confirmation, the closing entries and the close are refused for a year that has not reached its
-last day (`year_not_over`) or that ended before the books start (`year_before_books`, audit 2 DT-06).
+A year's days and months come from the company's "Financial year starts in" (Settings › Company), never a month in
+code. Confirming, a bank's confirmation, the stock and payroll marks, the closing entries and the close are refused
+for a year that has not reached its last day (`year_not_over`) or that ended before the books start
+(`year_before_books`, audit 2 DT-06). The marks are refused once the year is closed (`year_closed`).
 
 ## The year-end stock
 
-A count belongs to the year when it was started inside the year-end count window: from a day of the year's last month
-to a number of days after the year ends. The window is a company practice (Settings › Inventory, `yearEndCount`) whose
-default is dated data (`YEAR_END_COUNT_DEFAULTS`, 1 March to 15 April, ICAI SA 501), read on the year's last day.
+Each active warehouse's stock at the year's end is settled in one of four ways (audit 2 A-27, FY 2025-26 V-17; AS 2
+needs the year-end quantity, ICAI SA 501 accepts a count on another date with the movements in between accounted
+for). The view's `stock` lists each warehouse with how it is settled, the count and its day, and the days from the
+year's end; the check counts the warehouses not settled and the counts around the year's end still open.
+
+- **A full count on the year's last day**, or on another day **worked back** (after the year's end) or **forward**
+  (before it). A full count is a posted count of everything at the warehouse (or of every location) with every line
+  counted: the lines with stock in the books, below nought too, by the counters, and the empty ones confirmed in one
+  logged step ("none found for the rest", see [Purchases and stock](../admin/purchases-and-stock.md#stock-counts-at-the-year-end)).
+  The nearest full count to the year's last day is taken.
+- **The distance.** A full count no further from the year's last day than the company's distance needs no reason. The
+  distance is Settings › Inventory `yearEndCount.rollDays` when set, else RS-STOCK `count_roll_days` in force on the
+  year's last day (dated rule data). The distance is not a hard limit: a full count further away is listed in
+  `stock.farCounts` with its days from the year's end, and settles the warehouse once someone with `accounts.lock`
+  accepts it with a reason (`POST …/stock-counts/:countId/accept`; null takes it back).
+- **Cycle counts**, when the company keeps its stock that way (`yearEndCount.cycleCounts`): the posted counts of the
+  year at a warehouse (or of every location) that together counted every item the warehouse held in the books on the
+  year's last day, by the day movements happened. The view gives how many held items no count of the year counted.
+- **The owner's note** that a warehouse (or every warehouse) was not physically counted, with the reason: only the
+  owner or a super admin (`POST …/stock-not-counted`, `stock_not_counted_super_admin_only` otherwise; null takes it
+  back). It is kept on the year-close record with their name and the time.
+
+When the year closes, how each warehouse was settled is kept on the record (`stockBasis`) for the notes to the
+statements. `GET …/stock-counts/:countId` works a count's lines to the year's last day: the physical quantity there is
+what was counted less what happened between the year end and the count (worked back), or plus what happened from the
+count to the year end (worked forward); the books' quantity there is what is on hand now less everything that
+happened after the year end. Movements count by the day they happened (a document's own day, the moment recorded for
+rows that carry none), the count's own corrections left out. Year close reads every count, page after page.
+
+Where a count's differences go when it was taken after a year's end while that year is open, and the GST month its
+input tax reversal goes into, are described under
+[Purchases and stock](../admin/purchases-and-stock.md#stock-counts-at-the-year-end).
 
 ## Where the year's profit goes
 
@@ -136,10 +169,14 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 
 ## API
 
-| Method | Path                                                    | Does                                                                 |
-| ------ | ------------------------------------------------------- | -------------------------------------------------------------------- |
-| GET    | `/admin/accounts/year-close/:year`                      | The checks, the profit choice in force, the choices and their plan   |
-| POST   | `/admin/accounts/year-close/:year/confirm`              | Confirm accruals, carry suspense with a note, or save `profitChoice` |
-| POST   | `/admin/accounts/year-close/:year/closing-entries`      | Post where the profit goes and the closing entries                   |
-| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId` | Confirm (or take back) a bank account's 31 March statement balance   |
-| POST   | `/admin/accounts/year-close/:year/close`                | Close and lock the year                                              |
+| Method | Path                                                            | Does                                                                       |
+| ------ | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| GET    | `/admin/accounts/year-close/:year`                              | The checks, the profit choice in force, the choices and their plan         |
+| POST   | `/admin/accounts/year-close/:year/confirm`                      | Confirm accruals, carry suspense with a note, or save `profitChoice`       |
+| POST   | `/admin/accounts/year-close/:year/closing-entries`              | Post where the profit goes and the closing entries                         |
+| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | Confirm (or take back) a bank account's 31 March statement balance         |
+| GET    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | A count's lines worked to the year's last day                              |
+| POST   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | Accept (or withdraw) a full count further than the distance, with a reason |
+| POST   | `/admin/accounts/year-close/:year/stock-not-counted`            | The owner's note that a warehouse was not physically counted               |
+| POST   | `/admin/accounts/year-close/:year/payroll-outside`              | Mark months paid outside the app, with the reason                          |
+| POST   | `/admin/accounts/year-close/:year/close`                        | Close and lock the year                                                    |

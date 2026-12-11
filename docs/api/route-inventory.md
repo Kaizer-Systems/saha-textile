@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1178 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1183 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -764,6 +764,7 @@ The bell's two routes need only an admin session: each operator reads and clears
 | `POST`   | `/admin/stock-counts`                                      | `stock_count.create`                                                                                                                                                 | Start a count; the shop keeps selling                                                           |
 | `POST`   | `/admin/stock-counts/:id/entries`                          | `stock_count.count`                                                                                                                                                  | Counted figures from one phone or screen                                                        |
 | `POST`   | `/admin/stock-counts/:id/finish`                           | `stock_count.post`                                                                                                                                                   | Counting done; the count goes to review                                                         |
+| `POST`   | `/admin/stock-counts/:id/zero-lines`                       | `stock_count.count`                                                                                                                                                  | None found for the rest: lines with nothing in the books counted as nought, in one logged step  |
 | `POST`   | `/admin/stock-counts/:id/recount`                          | `stock_count.post`                                                                                                                                                   | Send differing lines back to the counters                                                       |
 | `POST`   | `/admin/stock-counts/:id/post`                             | `stock_count.post`                                                                                                                                                   | Post the differences, or send them for approval                                                 |
 | `GET`    | `/admin/opening-stock`                                     | `stock.opening`                                                                                                                                                      | Posted opening-stock loads                                                                      |
@@ -1048,72 +1049,76 @@ Edit locks on a document, so two people do not change one document at once.
 
 The books: accounts, journals, periods, imports, year close, account templates and the company page.
 
-| Method   | Route                                                   | Access                   | Purpose                                                                                            |
-| -------- | ------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/accounts/templates`                             | `accounts.index`         | Every accounts template, with whether this company's kind unlocks it                               |
-| `GET`    | `/admin/accounts/templates/opens`                       | `accounts.index`         | What a kind of company unlocks                                                                     |
-| `GET`    | `/admin/accounts/templates/:code`                       | `accounts.index`         | One accounts template with every version                                                           |
-| `POST`   | `/admin/accounts/templates`                             | `accounts_template.edit` | Start a new template as a draft                                                                    |
-| `POST`   | `/admin/accounts/templates/import`                      | `accounts_template.edit` | Import a template saved from another deployment                                                    |
-| `PUT`    | `/admin/accounts/templates/:code/draft`                 | `accounts_template.edit` | Save the builder draft                                                                             |
-| `GET`    | `/admin/accounts/templates/:code/changes`               | `accounts.index`         | What the draft changes from the newest version                                                     |
-| `GET`    | `/admin/accounts/templates/:code/impact`                | `accounts.index`         | Documents of open periods a rule set version would change                                          |
-| `POST`   | `/admin/accounts/templates/:code/publish`               | `accounts_template.edit` | Publish the draft as the next version                                                              |
-| `GET`    | `/admin/company`                                        | `setting.index`          | The kind of business, its numbers and its owners                                                   |
-| `PUT`    | `/admin/company`                                        | `setting.index`          | Save the company profile over the copy read                                                        |
-| `GET`    | `/admin/company/books-start`                            | `setting.index`          | The books start day, or the one proposed from the books                                            |
-| `PUT`    | `/admin/company/books-start`                            | `setting.index`          | Confirm or change the books start day; earlier needs the super admin                               |
-| `GET`    | `/admin/company/turnover`                               | `setting.index`          | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
-| `PUT`    | `/admin/company/turnover`                               | `setting.index`          | Confirm a year's turnover for the whole PAN, business and profession                               |
-| `GET`    | `/admin/company/registrations`                          | `setting.index`          | Every GSTIN with its dated terms                                                                   |
-| `POST`   | `/admin/company/registrations`                          | `setting.index`          | Add a GSTIN                                                                                        |
-| `PUT`    | `/admin/company/registrations/:id`                      | `setting.index`          | Add dated terms or change names; earlier terms stay                                                |
-| `GET`    | `/admin/company/features`                               | `setting.index`          | Each feature switch with what uses it                                                              |
-| `PUT`    | `/admin/company/features`                               | `setting.index`          | Switch features on or off                                                                          |
-| `GET`    | `/admin/accounts/lists/:tab`                            | `accounts.index`         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
-| `GET`    | `/admin/accounts/day-book`                              | `accounts.index`         | The Day book: every voucher made in a period, by date                                              |
-| `POST`   | `/admin/accounts/lists/:tab/pdf`                        | `accounts.index`         | The picked documents of one tab as one PDF                                                         |
-| `GET`    | `/admin/accounts/overview`                              | `accounts.index`         | Accounts › Overview: cash, bank, dues, GST, profit, stock                                          |
-| `GET`    | `/admin/accounts/catch-up`                              | `accounts.lock`          | Documents saved before the books took them                                                         |
-| `POST`   | `/admin/accounts/catch-up`                              | `accounts.lock`          | Post them, each on its own date, once                                                              |
-| `GET`    | `/admin/accounts/import`                                | `accounts.index`         | Books brought in so far                                                                            |
-| `POST`   | `/admin/accounts/import/check`                          | `accounts.post`          | Read a file and match its ledgers; nothing saved                                                   |
-| `POST`   | `/admin/accounts/import`                                | `accounts.post`          | Bring the books in as one opening journal                                                          |
-| `POST`   | `/admin/accounts/import/:id/undo`                       | `accounts.lock`          | Undo an import while nothing new is posted                                                         |
-| `GET`    | `/admin/company/convert/preview`                        | `accounts_template.edit` | What converting to another kind would do                                                           |
-| `POST`   | `/admin/company/convert`                                | `accounts_template.edit` | Convert to another kind of business                                                                |
-| `GET`    | `/admin/accounts/chart`                                 | `accounts.index`         | Groups and ledgers, made for the kind of business                                                  |
-| `POST`   | `/admin/accounts/templates/set-up-books`                | `accounts_template.edit` | Install the books from the templates the kind unlocks                                              |
-| `POST`   | `/admin/accounts/chart/groups`                          | `accounts.edit`          | Add a group under another                                                                          |
-| `POST`   | `/admin/accounts/chart/ledgers`                         | `accounts.edit`          | Add a ledger to a group                                                                            |
-| `PUT`    | `/admin/accounts/chart/ledgers/:id`                     | `accounts.edit`          | Rename, move or switch off a ledger over the copy read                                             |
-| `GET`    | `/admin/accounts/balances`                              | `accounts.index`         | Every ledger’s balance on a day, debit positive                                                    |
-| `GET`    | `/admin/accounts/ledgers/:id/statement`                 | `accounts.index`         | Opening, entries with a running balance, closing                                                   |
-| `GET`    | `/admin/accounts/vouchers`                              | `accounts.index`         | Vouchers in a period, newest first                                                                 |
-| `GET`    | `/admin/accounts/vouchers/drafts`                       | `accounts.post`          | Vouchers saved as drafts, newest first                                                             |
-| `GET`    | `/admin/accounts/vouchers/drafts/:id`                   | `accounts.post`          | One draft voucher                                                                                  |
-| `POST`   | `/admin/accounts/vouchers/drafts`                       | `accounts.post`          | Save a voucher as a draft (no number yet)                                                          |
-| `PUT`    | `/admin/accounts/vouchers/drafts/:id`                   | `accounts.post`          | Save a draft over the copy read                                                                    |
-| `DELETE` | `/admin/accounts/vouchers/drafts/:id`                   | `accounts.post`          | Throw a draft away (it was never posted)                                                           |
-| `GET`    | `/admin/accounts/vouchers/:id`                          | `accounts.index`         | One voucher with its lines                                                                         |
-| `POST`   | `/admin/accounts/vouchers`                              | `accounts.post`          | Post a journal, receipt, payment or contra typed by hand                                           |
-| `POST`   | `/admin/accounts/vouchers/:id/reverse`                  | `accounts.post`          | Undo a posted voucher on a date (super admin)                                                      |
-| `GET`    | `/admin/accounts/periods`                               | `accounts.index`         | Months of this year and the last, each part’s state                                                |
-| `POST`   | `/admin/accounts/gst-filings`                           | `accounts.lock`          | Mark a GST return filed with its ARN; locks that month                                             |
-| `GET`    | `/admin/accounts/periods/checks`                        | `accounts.lock`          | What still needs doing in a month before it is locked                                              |
-| `POST`   | `/admin/accounts/periods`                               | `accounts.lock`          | Close or lock months, part by part, with a reason                                                  |
-| `GET`    | `/admin/accounts/money-landing`                         | `accounts.index`         | Where money lands, by each way of paying                                                           |
-| `PUT`    | `/admin/accounts/money-landing`                         | `accounts.edit`          | Set where money lands                                                                              |
-| `GET`    | `/admin/accounts/templates/:code/preview`               | `accounts.index`         | A report template on this company’s books                                                          |
-| `GET`    | `/admin/accounts/roles`                                 | `accounts.index`         | Roles in this company's books                                                                      |
-| `PUT`    | `/admin/accounts/roles/:key`                            | `accounts_template.edit` | Point a role at another ledger (super admin)                                                       |
-| `GET`    | `/admin/accounts/templates/:code/update`                | `accounts.index`         | A newer template version and what it changes                                                       |
-| `POST`   | `/admin/accounts/templates/:code/install`               | `accounts_template.edit` | Install a newer template version                                                                   |
-| `GET`    | `/admin/accounts/year-close/:year`                      | `accounts.index`         | A financial year’s close: its checks and state                                                     |
-| `POST`   | `/admin/accounts/year-close/:year/confirm`              | `accounts.post`          | Confirm accruals, or carry suspense with a note                                                    |
-| `POST`   | `/admin/accounts/year-close/:year/banks/:bankAccountId` | `accounts.post`          | Confirm a bank account’s statement balance on the year’s last day                                  |
-| `POST`   | `/admin/accounts/year-close/:year/closing-entries`      | `accounts.post`          | Post the year’s closing entries                                                                    |
-| `POST`   | `/admin/accounts/year-close/:year/close`                | `accounts.lock`          | Close and lock the year                                                                            |
+| Method   | Route                                                           | Access                   | Purpose                                                                                            |
+| -------- | --------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/accounts/templates`                                     | `accounts.index`         | Every accounts template, with whether this company's kind unlocks it                               |
+| `GET`    | `/admin/accounts/templates/opens`                               | `accounts.index`         | What a kind of company unlocks                                                                     |
+| `GET`    | `/admin/accounts/templates/:code`                               | `accounts.index`         | One accounts template with every version                                                           |
+| `POST`   | `/admin/accounts/templates`                                     | `accounts_template.edit` | Start a new template as a draft                                                                    |
+| `POST`   | `/admin/accounts/templates/import`                              | `accounts_template.edit` | Import a template saved from another deployment                                                    |
+| `PUT`    | `/admin/accounts/templates/:code/draft`                         | `accounts_template.edit` | Save the builder draft                                                                             |
+| `GET`    | `/admin/accounts/templates/:code/changes`                       | `accounts.index`         | What the draft changes from the newest version                                                     |
+| `GET`    | `/admin/accounts/templates/:code/impact`                        | `accounts.index`         | Documents of open periods a rule set version would change                                          |
+| `POST`   | `/admin/accounts/templates/:code/publish`                       | `accounts_template.edit` | Publish the draft as the next version                                                              |
+| `GET`    | `/admin/company`                                                | `setting.index`          | The kind of business, its numbers and its owners                                                   |
+| `PUT`    | `/admin/company`                                                | `setting.index`          | Save the company profile over the copy read                                                        |
+| `GET`    | `/admin/company/books-start`                                    | `setting.index`          | The books start day, or the one proposed from the books                                            |
+| `PUT`    | `/admin/company/books-start`                                    | `setting.index`          | Confirm or change the books start day; earlier needs the super admin                               |
+| `GET`    | `/admin/company/turnover`                                       | `setting.index`          | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
+| `PUT`    | `/admin/company/turnover`                                       | `setting.index`          | Confirm a year's turnover for the whole PAN, business and profession                               |
+| `GET`    | `/admin/company/registrations`                                  | `setting.index`          | Every GSTIN with its dated terms                                                                   |
+| `POST`   | `/admin/company/registrations`                                  | `setting.index`          | Add a GSTIN                                                                                        |
+| `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`          | Add dated terms or change names; earlier terms stay                                                |
+| `GET`    | `/admin/company/features`                                       | `setting.index`          | Each feature switch with what uses it                                                              |
+| `PUT`    | `/admin/company/features`                                       | `setting.index`          | Switch features on or off                                                                          |
+| `GET`    | `/admin/accounts/lists/:tab`                                    | `accounts.index`         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
+| `GET`    | `/admin/accounts/day-book`                                      | `accounts.index`         | The Day book: every voucher made in a period, by date                                              |
+| `POST`   | `/admin/accounts/lists/:tab/pdf`                                | `accounts.index`         | The picked documents of one tab as one PDF                                                         |
+| `GET`    | `/admin/accounts/overview`                                      | `accounts.index`         | Accounts › Overview: cash, bank, dues, GST, profit, stock                                          |
+| `GET`    | `/admin/accounts/catch-up`                                      | `accounts.lock`          | Documents saved before the books took them                                                         |
+| `POST`   | `/admin/accounts/catch-up`                                      | `accounts.lock`          | Post them, each on its own date, once                                                              |
+| `GET`    | `/admin/accounts/import`                                        | `accounts.index`         | Books brought in so far                                                                            |
+| `POST`   | `/admin/accounts/import/check`                                  | `accounts.post`          | Read a file and match its ledgers; nothing saved                                                   |
+| `POST`   | `/admin/accounts/import`                                        | `accounts.post`          | Bring the books in as one opening journal                                                          |
+| `POST`   | `/admin/accounts/import/:id/undo`                               | `accounts.lock`          | Undo an import while nothing new is posted                                                         |
+| `GET`    | `/admin/company/convert/preview`                                | `accounts_template.edit` | What converting to another kind would do                                                           |
+| `POST`   | `/admin/company/convert`                                        | `accounts_template.edit` | Convert to another kind of business                                                                |
+| `GET`    | `/admin/accounts/chart`                                         | `accounts.index`         | Groups and ledgers, made for the kind of business                                                  |
+| `POST`   | `/admin/accounts/templates/set-up-books`                        | `accounts_template.edit` | Install the books from the templates the kind unlocks                                              |
+| `POST`   | `/admin/accounts/chart/groups`                                  | `accounts.edit`          | Add a group under another                                                                          |
+| `POST`   | `/admin/accounts/chart/ledgers`                                 | `accounts.edit`          | Add a ledger to a group                                                                            |
+| `PUT`    | `/admin/accounts/chart/ledgers/:id`                             | `accounts.edit`          | Rename, move or switch off a ledger over the copy read                                             |
+| `GET`    | `/admin/accounts/balances`                                      | `accounts.index`         | Every ledger’s balance on a day, debit positive                                                    |
+| `GET`    | `/admin/accounts/ledgers/:id/statement`                         | `accounts.index`         | Opening, entries with a running balance, closing                                                   |
+| `GET`    | `/admin/accounts/vouchers`                                      | `accounts.index`         | Vouchers in a period, newest first                                                                 |
+| `GET`    | `/admin/accounts/vouchers/drafts`                               | `accounts.post`          | Vouchers saved as drafts, newest first                                                             |
+| `GET`    | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | One draft voucher                                                                                  |
+| `POST`   | `/admin/accounts/vouchers/drafts`                               | `accounts.post`          | Save a voucher as a draft (no number yet)                                                          |
+| `PUT`    | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | Save a draft over the copy read                                                                    |
+| `DELETE` | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | Throw a draft away (it was never posted)                                                           |
+| `GET`    | `/admin/accounts/vouchers/:id`                                  | `accounts.index`         | One voucher with its lines                                                                         |
+| `POST`   | `/admin/accounts/vouchers`                                      | `accounts.post`          | Post a journal, receipt, payment or contra typed by hand                                           |
+| `POST`   | `/admin/accounts/vouchers/:id/reverse`                          | `accounts.post`          | Undo a posted voucher on a date (super admin)                                                      |
+| `GET`    | `/admin/accounts/periods`                                       | `accounts.index`         | Months of this year and the last, each part’s state                                                |
+| `POST`   | `/admin/accounts/gst-filings`                                   | `accounts.lock`          | Mark a GST return filed with its ARN; locks that month                                             |
+| `GET`    | `/admin/accounts/periods/checks`                                | `accounts.lock`          | What still needs doing in a month before it is locked                                              |
+| `POST`   | `/admin/accounts/periods`                                       | `accounts.lock`          | Close or lock months, part by part, with a reason                                                  |
+| `GET`    | `/admin/accounts/money-landing`                                 | `accounts.index`         | Where money lands, by each way of paying                                                           |
+| `PUT`    | `/admin/accounts/money-landing`                                 | `accounts.edit`          | Set where money lands                                                                              |
+| `GET`    | `/admin/accounts/templates/:code/preview`                       | `accounts.index`         | A report template on this company’s books                                                          |
+| `GET`    | `/admin/accounts/roles`                                         | `accounts.index`         | Roles in this company's books                                                                      |
+| `PUT`    | `/admin/accounts/roles/:key`                                    | `accounts_template.edit` | Point a role at another ledger (super admin)                                                       |
+| `GET`    | `/admin/accounts/templates/:code/update`                        | `accounts.index`         | A newer template version and what it changes                                                       |
+| `POST`   | `/admin/accounts/templates/:code/install`                       | `accounts_template.edit` | Install a newer template version                                                                   |
+| `GET`    | `/admin/accounts/year-close/:year`                              | `accounts.index`         | A financial year’s close: its checks and state                                                     |
+| `POST`   | `/admin/accounts/year-close/:year/confirm`                      | `accounts.post`          | Confirm accruals, or carry suspense with a note                                                    |
+| `POST`   | `/admin/accounts/year-close/:year/banks/:bankAccountId`         | `accounts.post`          | Confirm a bank account’s statement balance on the year’s last day                                  |
+| `GET`    | `/admin/accounts/year-close/:year/stock-counts/:countId`        | `accounts.index`         | A count’s lines worked to the year’s last day by the day movements happened                        |
+| `POST`   | `/admin/accounts/year-close/:year/stock-counts/:countId/accept` | `accounts.lock`          | Accept a full count further from the year’s end than the distance, with a reason                   |
+| `POST`   | `/admin/accounts/year-close/:year/stock-not-counted`            | `accounts.lock`          | The owner’s note that a warehouse was not physically counted, with the reason                      |
+| `POST`   | `/admin/accounts/year-close/:year/payroll-outside`              | `accounts.lock`          | Mark months the staff were paid outside the app, with the reason                                   |
+| `POST`   | `/admin/accounts/year-close/:year/closing-entries`              | `accounts.post`          | Post the year’s closing entries                                                                    |
+| `POST`   | `/admin/accounts/year-close/:year/close`                        | `accounts.lock`          | Close and lock the year                                                                            |
 
 ## Admin accounts: banks, cash and transfers routes
 

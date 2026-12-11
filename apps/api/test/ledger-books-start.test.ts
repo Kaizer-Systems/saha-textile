@@ -39,7 +39,11 @@ const CHART: ChartOfAccounts = {
 	})),
 };
 
-function build(profile: unknown, scope = { all: true, ids: [] as string[] }) {
+function build(
+	profile: unknown,
+	scope = { all: true, ids: [] as string[] },
+	options: { locks?: unknown[]; filings?: unknown[] } = {},
+) {
 	const inserted: unknown[] = [];
 	const books = {
 		findVoucherByKey: async () => null,
@@ -49,7 +53,7 @@ function build(profile: unknown, scope = { all: true, ids: [] as string[] }) {
 	const unused = {} as never;
 	const service = new LedgerService(
 		books as never,
-		{ list: async () => [] } as never,
+		{ list: async () => options.locks ?? [] } as never,
 		unused,
 		{ getProfile: async () => profile } as never,
 		{ list: async () => [{ id: 'loc_bar', active: true, gstRegistrationId: null }] } as never,
@@ -62,7 +66,7 @@ function build(profile: unknown, scope = { all: true, ids: [] as string[] }) {
 		unused,
 		unused,
 		unused,
-		{ list: async () => [] } as never,
+		{ list: async () => options.filings ?? [] } as never,
 		{ issue: async () => 'JV/25-26/000001' } as never,
 		{ scope: async () => scope } as never,
 		unused,
@@ -144,5 +148,55 @@ describe('balances with a voucher left out (V-18)', () => {
 		expect(await shop.service.balancesAtLocations('2026-03-31', owner, [], profit)).toMatchObject({
 			led_capital: -100_000,
 		});
+	});
+});
+
+describe('a year-end adjustment into a locked month (A-27 second-pass review)', () => {
+	const lock = (state: string, part = 'stock') => ({ month: '2027-03', part, state });
+
+	it('posts a count’s closing-year differences into a month locked or closed for ordinary entries, nothing else', async () => {
+		const stockAdjustment = (over: Record<string, unknown> = {}) =>
+			request('2027-03-31', { kind: 'document', source: { type: 'stockAdjustment', id: 'sa_1' }, ...over });
+		for (const state of ['locked', 'closed_for_staff']) {
+			const { service, inserted } = build({ booksStartOn: '2025-04-01' }, undefined, { locks: [lock(state)] });
+			await expect(service.post(stockAdjustment(), {} as never)).rejects.toMatchObject({
+				response: { message: `voucher_problem:period_${state === 'locked' ? 'locked' : 'closed_for_staff'}` },
+			});
+			await service.post(
+				stockAdjustment({ yearEndAdjustment: true, idempotencyKey: `sa:${state}` }),
+				{} as never,
+			);
+			expect(inserted).toHaveLength(1);
+		}
+	});
+
+	it('names the months an input tax reversal can’t go into: filed for the GSTIN or purchases not open', async () => {
+		const filing = (gstRegistrationId: string, returnType: string, month: string, months: string[] = []) => ({
+			gstRegistrationId,
+			returnType,
+			month,
+			months,
+		});
+		const { service } = build({ booksStartOn: '2025-04-01' }, undefined, {
+			locks: [
+				lock('locked', 'purchases'),
+				{ month: '2027-05', part: 'purchases', state: 'closed_for_staff' },
+				{ month: '2027-06', part: 'sales', state: 'locked' },
+			],
+			filings: [
+				filing('reg_wb', 'GSTR-3B', '2027-04'),
+				filing('reg_wb', 'GSTR-1', '2027-07'),
+				filing('reg_wb', 'CMP-08', '2027-09', ['2027-07', '2027-08', '2027-09']),
+				filing('reg_od', 'GSTR-3B', '2027-10'),
+			],
+		});
+		expect([...(await service.closedForInputTax('reg_wb'))].sort()).toEqual([
+			'2027-03',
+			'2027-04',
+			'2027-05',
+			'2027-07',
+			'2027-08',
+			'2027-09',
+		]);
 	});
 });

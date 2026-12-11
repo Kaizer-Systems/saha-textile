@@ -1160,13 +1160,18 @@ export const InventorySettings = z.object({
 	 */
 	defaultDeliverToLocationId: Id.nullable().default(null),
 	/**
-	 * V-17 (owner lock, 12 Dec 2026): the year-end count window, a company practice: a count started from this day of
-	 * the year's last month to this many days after the year ends is the year's count. Left out: the dated default.
+	 * A-27 (owner-approved 12 Dec 2026): how the company settles its year-end stock, a company practice whose defaults
+	 * are dated rule data (owner lock: no law value in code).
 	 */
 	yearEndCount: z
 		.object({
-			fromDayOfLastMonth: z.number().int().min(1).max(28),
-			daysAfterYearEnd: z.number().int().min(0).max(90),
+			/**
+			 * The most days between a full count and the year's last day that may be worked back or forward to it. Left
+			 * out: RS-STOCK `count_roll_days` in force on the year's last day.
+			 */
+			rollDays: z.number().int().min(0).max(120).optional(),
+			/** Cycle counts during the year that together count every item held at its end settle a warehouse. */
+			cycleCounts: z.boolean().default(false),
 		})
 		.optional(),
 	/**

@@ -25,6 +25,7 @@ import { BooksImportController, BooksImportService } from './books-import';
 import { TdsController } from './tds.controller';
 import { TdsService } from './tds.service';
 import { YearCloseController, YearCloseService } from './year-close';
+import { YearEndStockService } from './year-end-stock';
 import { AdminPaymentMethodsController } from '../payment-methods/payment-methods.controller';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
@@ -62,6 +63,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		AccountsPrints,
 		AccountsOverviewService,
 		YearCloseService,
+		YearEndStockService,
 		// B13 note 5: the year close asks who was employed in March (the same store payroll provides).
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		BooksImportService,
@@ -75,6 +77,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		BooksPostingService,
 		TdsService,
 		PaymentMethodsService,
+		YearEndStockService,
 	],
 })
 export class LedgerModule {}

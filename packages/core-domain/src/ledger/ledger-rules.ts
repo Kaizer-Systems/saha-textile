@@ -82,6 +82,13 @@ export interface VoucherCheckContext {
 	filedGst?: readonly { gstRegistrationId: string; month: string; parts: readonly BookPart[] }[];
 	/** The company's books start (Settings › Company); nothing is dated before it but the opening on its eve (V-14). */
 	booksStartOn?: string | null;
+	/**
+	 * A-27 (second-pass review): a year-end adjustment (a count's differences booked to the closing year) dated the
+	 * year's last day, posted by a holder of the year-close permission while the year is open: it may go into a month
+	 * locked or closed for ordinary entries. It never carries GST (the input tax goes into the first open GST month as
+	 * a voucher of its own), so the GST filing check still applies to everything else.
+	 */
+	yearEndAdjustment?: boolean;
 }
 
 /** "2025-04-01" → "2025-03-31". */
@@ -173,7 +180,7 @@ export function voucherProblems(
 		monthOf(voucher.date),
 		bookPartOf(voucher.kind, classes, context.sourceType),
 	);
-	if (state === 'locked') problems.add('period_locked');
+	if (state === 'locked' && !context.yearEndAdjustment) problems.add('period_locked');
 	const part = bookPartOf(voucher.kind, classes, context.sourceType);
 	const month = monthOf(voucher.date);
 	if (
@@ -187,7 +194,8 @@ export function voucherProblems(
 		)
 	)
 		problems.add('gst_filed');
-	if (state === 'closed_for_staff' && !context.mayPostWhenClosed) problems.add('period_closed_for_staff');
+	if (state === 'closed_for_staff' && !context.mayPostWhenClosed && !context.yearEndAdjustment)
+		problems.add('period_closed_for_staff');
 	return [...problems];
 }
 

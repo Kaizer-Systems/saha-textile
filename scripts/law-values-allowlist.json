@@ -366,13 +366,6 @@
 			"reason": "LAW, already being removed in builder G's uncommitted work (12 Dec 2026); delete this entry once that lands"
 		},
 		{
-			"path": "packages/core-domain/src/ledger/year-close.ts",
-			"line": 149,
-			"kind": "date",
-			"text": "from: '2000-04-01',",
-			"reason": "LAW, already being removed in builder Y's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
 			"path": "packages/core-domain/src/payroll/state-rules.ts",
 			"line": 55,
 			"kind": "state",

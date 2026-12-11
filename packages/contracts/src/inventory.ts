@@ -662,9 +662,55 @@ export const StockCount = z.object({
 		.nullable()
 		.default(null),
 	updatedBy: Id.nullable().default(null),
+	/**
+	 * V-17: the empty lines (nothing in the books) confirmed in one logged step, "none found for the rest": who, when,
+	 * and how many lines it counted as nought. Null until done.
+	 */
+	zeroLinesConfirmed: z
+		.object({ by: Id.nullable(), byName: z.string(), at: IsoDateTime, lines: z.number().int().nonnegative() })
+		.nullable()
+		.default(null),
+	/** V-17: why a year-end count was finished or posted with lines not counted. */
+	uncountedReason: z.string().nullable().default(null),
+	/**
+	 * A-27: a count taken after a year's end, within the company's distance, while that year is open: where its
+	 * differences go (the closing year as at its last day, the default; or the new year), with the poster's reason.
+	 */
+	yearEnd: z
+		.object({
+			year: z.string().regex(/^\d{4}-\d{2}$/),
+			yearEnd: IsoDay,
+			differencesTo: z.enum(['closing_year', 'new_year']),
+			reason: z.string(),
+			by: Id.nullable(),
+			at: IsoDateTime,
+			/** Booked as a year-end adjustment into a month locked for ordinary entries (the poster held accounts.lock). */
+			mayPostLocked: z.boolean().default(false),
+		})
+		.nullable()
+		.default(null),
+	/** V-17: Finish and Post say how many lines are not counted (left out when every line is). */
+	warning: z.object({ code: z.literal('lines_uncounted'), uncounted: z.number().int().positive() }).optional(),
 	version: z.number().int(),
 });
 export type StockCount = z.infer<typeof StockCount>;
+
+/** V-17: "Counting done", with the reason a year-end count is finished with lines not counted. */
+export const StockCountFinish = z.object({ reason: z.string().trim().min(3).max(500).optional() }).default({});
+export type StockCountFinish = z.infer<typeof StockCountFinish>;
+
+/**
+ * V-17, A-27: Post, with the reason a year-end count goes with lines not counted, and for a count after a year's end
+ * within the distance where its differences go and why.
+ */
+export const StockCountPost = z
+	.object({
+		reason: z.string().trim().min(3).max(500).optional(),
+		differencesTo: z.enum(['closing_year', 'new_year']).optional(),
+		yearEndReason: z.string().trim().min(3).max(500).optional(),
+	})
+	.default({});
+export type StockCountPost = z.infer<typeof StockCountPost>;
 
 export const StockCountStart = z.object({
 	scope: StockCountScope,

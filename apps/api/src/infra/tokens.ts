@@ -200,6 +200,8 @@ export const PAYMENT_VOUCHER_REPOSITORY = Symbol('PaymentVoucherRepository');
 export const MONEY_LANDING_REPOSITORY = Symbol('MoneyLandingRepository');
 export const STOCK_MOVEMENT = Symbol('StockMovementPort');
 export const STOCK_READ_REPOSITORY = Symbol('StockReadRepository');
+/** A-27: stock movements by the day they happened. */
+export const STOCK_EVENTS = Symbol('StockEventsPort');
 export const INVENTORY_COST_LAYER_REPOSITORY = Symbol('InventoryCostLayerRepository');
 /** Business documents as PDF (owner decision 2026-11-17: Chromium through Playwright). */
 export const DOCUMENT_RENDERER = Symbol('DocumentRendererPort');

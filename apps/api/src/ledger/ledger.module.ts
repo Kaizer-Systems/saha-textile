@@ -5,6 +5,7 @@ import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { CompanyModule } from '../company/company.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -31,7 +32,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 
 /** The general ledger (accounts brief Q, T, D10): later documents post through LedgerService.post. */
 @Module({
-	imports: [AccountsTemplatesModule, LocationsModule, OrdersSetupModule, DocumentsModule],
+	imports: [AccountsTemplatesModule, CompanyModule, LocationsModule, OrdersSetupModule, DocumentsModule],
 	controllers: [
 		LedgerController,
 		DocumentLocksController,

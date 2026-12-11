@@ -42,7 +42,7 @@ const CHART: ChartOfAccounts = {
 function build(
 	profile: unknown,
 	scope = { all: true, ids: [] as string[] },
-	options: { locks?: unknown[]; filings?: unknown[] } = {},
+	options: { locks?: unknown[]; filings?: unknown[]; companies?: unknown } = {},
 ) {
 	const inserted: unknown[] = [];
 	const books = {
@@ -51,6 +51,7 @@ function build(
 		balancesAt: vi.fn(async () => ({ led_capital: -100_000, led_pl: 5_000, led_cash: 95_000 })),
 	};
 	const unused = {} as never;
+	const numbers = { issue: vi.fn(async () => 'JV/25-26/000001') };
 	const service = new LedgerService(
 		books as never,
 		{ list: async () => options.locks ?? [] } as never,
@@ -67,12 +68,17 @@ function build(
 		unused,
 		unused,
 		{ list: async () => options.filings ?? [] } as never,
-		{ issue: async () => 'JV/25-26/000001' } as never,
+		numbers as never,
 		{ scope: async () => scope } as never,
 		unused,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		options.companies as never,
 	);
 	vi.spyOn(service, 'chart').mockResolvedValue(CHART);
-	return { service, books, inserted };
+	return { service, books, inserted, numbers };
 }
 
 const request = (date: string, over: Record<string, unknown> = {}) => ({
@@ -198,5 +204,25 @@ describe('a year-end adjustment into a locked month (A-27 second-pass review)', 
 			'2027-08',
 			'2027-09',
 		]);
+	});
+});
+
+describe('the books start a posting reads (DT-03, second pass)', () => {
+	it('is never empty: the company’s proposed day, set at once, when none is saved; and a refused voucher takes no number', async () => {
+		const companies = { booksStartFor: vi.fn(async (_day: string) => '2025-04-01') };
+		const { service, inserted, numbers } = build({ booksStartOn: null }, undefined, { companies });
+		await expect(service.post(request('2021-10-31'), {} as never)).rejects.toMatchObject({
+			response: { message: 'voucher_problem:before_books_start' },
+		});
+		expect(companies.booksStartFor).toHaveBeenCalledWith('2021-10-31');
+		// Refused before a journal number is taken.
+		expect(numbers.issue).not.toHaveBeenCalled();
+		await service.post(request('2025-04-30'), {} as never);
+		expect(inserted).toHaveLength(1);
+		expect(numbers.issue).toHaveBeenCalledTimes(1);
+		// A day saved is read as it is.
+		const saved = build({ booksStartOn: '2025-04-01' }, undefined, { companies });
+		await saved.service.post(request('2025-05-31'), {} as never);
+		expect(companies.booksStartFor).toHaveBeenCalledTimes(2);
 	});
 });

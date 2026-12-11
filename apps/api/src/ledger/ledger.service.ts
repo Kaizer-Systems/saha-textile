@@ -80,6 +80,7 @@ import {
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { CompanyService } from '../company/company.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -177,6 +178,13 @@ export class LedgerService {
 		@Optional()
 		@Inject(PAYROLL_RUN_REPOSITORY)
 		private readonly payroll: Pick<PayrollRunRepository, 'list'> | null = null,
+		/**
+		 * DT-03 (owner-approved, second pass): the books start a posting reads, never empty: the day set, else the one
+		 * proposed from the books, set at once for the owner to confirm (CompanyService.booksStartFor).
+		 */
+		@Optional()
+		@Inject(CompanyService)
+		private readonly companies: Pick<CompanyService, 'booksStartFor'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -477,7 +485,10 @@ export class LedgerService {
 				byHand: check.byHand,
 				mayPostWhenClosed: check.mayPostWhenClosed,
 				sourceType: input.source?.type,
-				booksStartOn: profile?.booksStartOn ?? null,
+				// Nothing is dated before the books start but the opening on its eve; a posting is never refused for want
+				// of a start day (the company's is proposed and set the first time it is read).
+				booksStartOn:
+					profile?.booksStartOn ?? (this.companies ? await this.companies.booksStartFor(input.date) : null),
 				yearEndAdjustment: !!check.yearEndAdjustment,
 				filedGst: filings.flatMap((f) =>
 					filingMonths(f).map((month) => ({
@@ -905,7 +916,9 @@ export class LedgerService {
 	 * purchases part locked or closed for staff (the first open month after them takes the reversal).
 	 */
 	async closedForInputTax(gstRegistrationId: string | null): Promise<Set<string>> {
-		const [filings, locks] = await Promise.all([this.gstReturns.list(), this.periods.list()]);
+		// One read after the other: this runs inside a count's posting transaction (MC-04).
+		const filings = await this.gstReturns.list();
+		const locks = await this.periods.list();
 		const closed = new Set(
 			locks.map((lock) => lock.month).filter((month) => periodStateOf(locks, month, 'purchases') !== 'open'),
 		);

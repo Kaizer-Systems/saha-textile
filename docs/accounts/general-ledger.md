@@ -47,6 +47,19 @@ Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is
 
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 
+**The books start** (FY 2025-26 audit V-14, audit 2 B-01, DT-03): no voucher is dated before the company's books
+start (`before_books_start`), but the opening balances (an opening entry or an import) on its eve. A posting reads the
+day as Settings › Company keeps it; with none saved yet, the day proposed from the books is set at once for the owner
+to confirm (`CompanyService.booksStartFor`), so a posting is never refused for want of it. A voucher refused for its
+date, or for any other reason, takes no number: the journal number is taken only once the voucher passes its checks,
+and a document's own number is taken inside the same transaction, which a refused voucher undoes. A voucher typed by
+hand whose lines cancel out on every ledger at every location is refused (`moves_nothing`, V-18).
+
+**A year-end adjustment** (audit 2 A-27): a count's differences booked to the closing year post dated its last day and
+may go into a month locked or closed for ordinary entries (`PostingRequest.yearEndAdjustment`, given only for a
+person holding `accounts.lock` while the year is open). They carry no GST: the input tax taken back posts on its own
+in the first open GST month.
+
 **Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
 
 ## How documents post

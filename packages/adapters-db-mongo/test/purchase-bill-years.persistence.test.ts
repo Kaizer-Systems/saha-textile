@@ -1,18 +1,25 @@
 import type { PurchaseEntry } from '@saha-textile/contracts';
+import { LAW_YEARS } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEST_DATABASE_NAME } from '../src/config';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { keyPurchaseBillsByYear } from '../src/migrations/purchase-bill-years';
-import { CompanyProfileModel, LIVE_PURCHASE_ENTRY_STATUSES, PurchaseInvoiceModel } from '../src/models/index';
+import {
+	AccountsTemplateModel,
+	CompanyProfileModel,
+	LIVE_PURCHASE_ENTRY_STATUSES,
+	PurchaseInvoiceModel,
+	TemplateInstallModel,
+} from '../src/models/index';
 import { databaseIndexesStep } from '../src/release/database-steps';
 import { MongoPurchaseEntryRepository } from '../src/repositories/purchasing.repository';
 import { hasMongoEnv } from './mongo-test-env';
 
 /**
  * MC-03 (owner, 12 Dec 2026; CGST rule 46(b)) on the real replica set: a supplier's bill number is unique only within a
- * financial year, read by the company's "Financial year starts in". A database of its own, dropped at the end, so the
+ * GST financial year, read from the law's years (RS-YEARS), never the books' own year. A database of its own, dropped at the end, so the
  * company profile this suite saves never reaches another suite.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/purchase-bill-years.persistence.test.ts
@@ -84,16 +91,57 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('purchase bills by financial yea
 		expect((await entries.findByBill('sup_sk', 'SK1', 'pe_again', '2027-06-30')).sameYear).toBeNull();
 	});
 
-	it('reads the year in one place (the company setting until the GST law key lands), and moves the key with the bill date', async () => {
+	it('reads the GST year by law, never the books year, from the installed law years, and moves the key with the date', async () => {
+		// A books year from July changes nothing: rule 46(b)'s year is GST's (RS-YEARS, April).
 		await CompanyProfileModel.updateOne(
 			{ _id: 'company' },
 			{ $set: { financialYearStartMonth: 7 } },
 			{ upsert: true },
 		).exec();
 		await entries.save(entry('pe_july', 'SK/7', '2026-08-01'), null);
-		expect(await stored('pe_july')).toBe('2026-07-01');
-		await entries.save(entry('pe_july', 'SK/7', '2026-06-30', { version: 1 }), 1);
-		expect(await stored('pe_july')).toBe('2025-07-01');
+		expect(await stored('pe_july')).toBe('2026-04-01');
+		await entries.save(entry('pe_july', 'SK/7', '2026-03-31', { version: 1 }), 1);
+		expect(await stored('pe_july')).toBe('2025-04-01');
+		// A bill before any GST year falls back to the books year.
+		await entries.save(entry('pe_july', 'SK/7', '2017-05-01', { version: 2 }), 2);
+		expect(await stored('pe_july')).toBe('2016-07-01');
+		// The version the company installed is what counts (here one whose GST year starts in January).
+		const shipped = LAW_YEARS.entries.map((e) => (e.key === 'gst_financial_year_start' ? { ...e, month: 1 } : e));
+		await AccountsTemplateModel.create({
+			_id: 'tpl_rs_years',
+			code: 'RS-YEARS',
+			kind: 'taxRules',
+			name: 'Law years and dates',
+			description: '',
+			appliesTo: { all: true, kinds: [] },
+			versions: [
+				{
+					version: 1,
+					validFrom: '2026-12-12',
+					validTo: null,
+					source: '',
+					caReview: 'pending',
+					notes: '',
+					content: { kind: 'taxRules', list: 'lawValues', entries: shipped },
+					publishedAt: '2026-12-12T00:00:00.000Z',
+					publishedBy: null,
+				},
+			],
+			draft: null,
+			createdAt: '2026-12-12T00:00:00.000Z',
+			updatedAt: '2026-12-12T00:00:00.000Z',
+		});
+		await TemplateInstallModel.create({
+			_id: 'RS-YEARS',
+			code: 'RS-YEARS',
+			version: 1,
+			installedAt: '2026-12-12T00:00:00.000Z',
+			installedBy: null,
+		});
+		await entries.save(entry('pe_july', 'SK/7', '2026-08-01', { version: 3 }), 3);
+		expect(await stored('pe_july')).toBe('2026-01-01');
+		await AccountsTemplateModel.deleteMany({}).exec();
+		await TemplateInstallModel.deleteMany({}).exec();
 	});
 
 	it('answers the duplicate lookup from the bill index', async () => {

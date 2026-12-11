@@ -45,7 +45,9 @@ import {
 	type FinancialYearBounds,
 	type SameBillByYear,
 	type TransactionContext,
+	LAW_YEARS,
 	financialYearOfDay,
+	gstYearOf,
 	istDay,
 	normalizeBillNumber,
 	sameBillByYear,
@@ -82,6 +84,7 @@ import {
 } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
+import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from './ledger.repository';
 
 /* ------------------------------------------------------------------ shared helpers */
 
@@ -179,15 +182,25 @@ async function versionedSave(
 
 /**
  * MC-03 (CGST rule 46(b)): the financial year a supplier's invoice number must be unique in, by the invoice's date. It
- * is the GST financial year, April to March by law (General Clauses Act s.3(21)), not the books' own year. The one place
- * that answers it: until builder K's law key `gst_financial_year_start` (`gstYearOf`) lands, it reads the company's
- * "Financial year starts in", whose default is April; swap the body for K's reader then.
+ * is the GST financial year by law (General Clauses Act s.3(21)), never the books' own year: RS-YEARS'
+ * `gst_financial_year_start` read with `gstYearOf`, from the version the company installed (the shipped entries until
+ * the set is first read). A bill dated before any GST year (before July 2017) falls back to the books' year.
  */
 export async function supplierInvoiceYears(): Promise<(day: string) => FinancialYearBounds> {
-	const profile = await new MongoCompanyRepository().getProfile();
-	const startMonth = (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
-	return (day) => financialYearOfDay(day, startMonth);
+	const [template, installs, profile] = await Promise.all([
+		new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET),
+		new MongoTemplateInstallRepository().list(),
+		new MongoCompanyRepository().getProfile(),
+	]);
+	const installed = installs.find((install) => install.code === LAW_YEARS_SET)?.version;
+	const content = template?.versions.find((version) => version.version === installed)?.content;
+	const entries = content?.kind === 'taxRules' ? content.entries : LAW_YEARS.entries;
+	const booksMonth = (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
+	return (day) => gstYearOf(entries, day) ?? financialYearOfDay(day, booksMonth);
 }
+
+/** The rule set holding the law's years (builder K's RS-YEARS). */
+const LAW_YEARS_SET = 'RS-YEARS';
 
 /* ------------------------------------------------------------------ suppliers */
 

@@ -4,12 +4,14 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CouponsGateway } from '@core/coupons/coupons.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { OrderCouponPopup } from '@features/order/checkout/order-coupon-popup';
@@ -254,7 +256,13 @@ describe('Create order: cards, variants and coupons (oc02, cp06)', () => {
 	it('draws a card’s price and stock', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
-			providers: [{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'bn' } }],
+			providers: [
+				{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'bn' } },
+				// Part 7 (§8): the card reads its stock panel through these.
+				{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
+				{ provide: AuthStore, useValue: { permissions: () => [] } },
+				{ provide: NotificationService, useValue: notifier },
+			],
 		});
 		TestBed.overrideComponent(OrderProductCard, { set: { imports: [], template: '' } });
 		const fixture = TestBed.createComponent(OrderProductCard);

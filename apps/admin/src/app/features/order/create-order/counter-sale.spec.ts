@@ -240,7 +240,8 @@ describe('the counter’s bill (P1)', () => {
 		input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 		await settle(fixture);
 		expect(page.search()).toBe('tant');
-		expect(orders.cards).toHaveBeenCalledWith({ q: 'tant', page: 1, pageSize: 12, currency: 'INR' });
+		// Part 7 (locations brief §8): the cards count the counter store's own stock.
+		expect(orders.cards).toHaveBeenCalledWith({ q: 'tant', page: 1, pageSize: 12, currency: 'INR', at: 'loc_gar' });
 		expect(fixture.nativeElement.textContent).toContain('counter_found');
 		expect(page.quantityWords(page.lines()[0]!)).toBe('2');
 		expect(page.quantityWords(page.lines()[1]!)).toBe('ord_metres');
@@ -276,6 +277,13 @@ describe('the counter’s bill (P1)', () => {
 		await page.add(card({ isBundle: true, productId: 'p_set' }));
 		await page.add(card({ isBundle: true, productId: 'p_set2' }));
 		expect(instance.start).toHaveBeenCalledTimes(4);
+		// §8: a variant is picked with each variant's stock at this store.
+		expect(instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({ hasVariants: true }),
+			'INR',
+			null,
+			'loc_gar',
+		);
 		expect(page.lines().map((l) => [l.productId, l.variationId, l.quantity, !!l.bundle])).toEqual([
 			['p_tnt', null, 10, false],
 			['p_tnt', 'v_red', 1, false],
@@ -291,6 +299,17 @@ describe('the counter’s bill (P1)', () => {
 		});
 		expect(page.lines()).toHaveLength(4);
 		expect(counterWrites(page.lines()).at(-1)).toMatchObject({ productId: 'p_set', bundle });
+	});
+
+	it('without a store, searches every location’s stock and picks a variant the same way (§8)', async () => {
+		const { fixture, page, orders, instance } = setup({ stores: [], answers: [undefined] });
+		await settle(fixture);
+		expect(page.store()).toBeNull();
+		page.search.set('tant');
+		await settle(fixture);
+		expect(orders.cards).toHaveBeenCalledWith({ q: 'tant', page: 1, pageSize: 12, currency: 'INR' });
+		await page.add(card({ hasVariants: true }));
+		expect(instance.start).toHaveBeenCalledWith(expect.objectContaining({ hasVariants: true }), 'INR', null, null);
 	});
 
 	it('prices the bill with its tax, and lets payment start only for lines the invoice can take', async () => {

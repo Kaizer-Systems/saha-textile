@@ -267,8 +267,8 @@ export class OrderStockPopup {
 	/** The stores asked, each with its quantity. */
 	readonly asking = computed(() =>
 		this.rows()
-			.filter((row) => row.askable && (this.ask()[row.id] ?? 0) > 0)
-			.map((row) => ({ row, quantity: Math.min(row.free, this.ask()[row.id] ?? 0) })),
+			.map((row) => ({ row, quantity: Math.min(row.free, this.ask()[row.id] ?? 0) }))
+			.filter(({ row, quantity }) => row.askable && quantity > 0),
 	);
 	/** "Request 2 from Barasat warehouse", or "Request from 2 stores" (owner, 7 Dec 2026). */
 	readonly requestLabel = computed(() => {

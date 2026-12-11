@@ -144,7 +144,7 @@ Quantities at every location are open to everyone who may see stock, read-only; 
 
 The shop sells only free stock at the active locations that hold stock and ship online orders (Settings › Locations › **Ships online orders**, whose help line says so), the locations online orders are sent from. A saree held only at a store that doesn't ship shows Sold out on the shop.
 
-- **The figure.** Each variant keeps `stock.offWebsite`: its free pieces (on hand less held and kept for orders) at every other location. The shop's free to sell is `quantity − held − reserved − offWebsite` (`websiteFreeToSell` in core), used by cards, the product page, the cart, sets and free items, the late-payment check on a shop order, and the Notify Me email.
+- **The figure.** Each variant keeps `stock.offWebsite`: its free pieces (on hand less held and kept for orders) at every other location. The shop's free to sell is `quantity − held − reserved − offWebsite`, never below nought (`websiteFreeToSell` in core; a shipping location sold below zero means none online, not an error page), used by cards, the product page, the cart, sets and free items, the late-payment check on a shop order, and the Notify Me email.
 - **Kept with every move.** Each stock move says whether its location's stock stays off the website (`LocationStockMovement`, which reads the locations on every move), and the variant's `offWebsite` moves in the same update as its totals.
 - **When a location's switches change.** Turning Ships online orders, Warehouse or Active on or off works every variant's figure out again from its split by location (`StockMovementPort.recountOffWebsite`) and refreshes the changed products' search entries and sets.
 - **Admin orders** count the website's stock too: free at the locations that ship online orders, as the shop counts it. **Counter sales** count only the counter store's own free stock. See [Counter sales](../accounts/counter.md) and [Admin ordering](../business-flows/admin-ordering-and-zones.md#kept-stock).
@@ -177,6 +177,7 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 - **Where it happens.** An adjustment happens at a location (`StockAdjustmentWrite.locationId`): the one named, else the location picked in the header, else the person's first location that holds stock, else the default stock location. A write-off draws the oldest cost layers at that location only (layers placed before locations count as the default stock location's); found pieces come in there; the journal voucher is booked there; a reversal goes back there. A count's corrections do the same at the count's location (every location: the default stock location).
 - **When it applies.** In one transaction: the `SA/…` number is taken first (the stock ledger row and an added cost layer carry it), the stock moves, and one journal voucher posts: stock loss against stock in hand at cost for a write-off (the reverse for an addition), plus the input tax taken back for damage, loss, free samples, recounts and other write-offs (s.17(5)(h)). The tax is the cost at the oldest layers times the item's GST rate for its HSN; an HSN with no rate reverses nothing. Before the books are set up the number is still taken and nothing posts. The adjustment keeps its number, outcome, input tax reversed, journal voucher and what it changed (on hand before and after, and the cost layers drawn or made with their source documents).
 - **Its page.** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
+- **One decision at a time.** Approve, Reject and Reverse first take the request inside their transaction (`AdjustmentRequestRepository.claim`: only while it is still pending, or applied and not reversed). Two people (or a double click) at the same moment get one result; the other is refused `already_decided` or `adjustment_already_reversed`, and the stock moves once.
 - **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
 
 | Route                                       | Permission                      | Does                                   |
@@ -199,6 +200,10 @@ for someone who works at every one. The API refuses a location outside the start
 (`location_out_of_reach`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
 (`?locationId=`). The year-end check "stock counted this year" passes when every location that holds stock has a
 posted count this year, or a count of every location was posted.
+
+Sales during the count are added back to the expected figure, but for a line already counted only what moved before
+it was counted (its `countedAt`): a piece sold after the counter saw the shelf left with the sale, so it is no surplus.
+A line not yet counted adds back everything since the count began.
 
 ## Back in stock
 
@@ -226,7 +231,9 @@ It also never starts for a product's first stock (no units received before) or f
 
 `/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`; empty means today) and Note. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date after today or SKU twice in the sheet, and returns the number the load would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
 
-The received date only places pieces in the ageing bands; the load enters the books on the posting day, so a received date may lie before the books-closed date.
+The received date only places pieces in the ageing bands; the load enters the books on the posting day, so a received date may lie before the books-closed date. The load is placed at the default stock location, on its cost layers and its moves alike.
+
+**Opening stock in the books.** The load's pieces and cost layers come from this page; their value reaches the books only through the opening balances (Accounts › Bring your books in), keyed apart. `GET /admin/opening-stock/books` (`stock.opening` and `stock.cost`) ties the two: every posted load at cost against Stock in hand (every ledger under the Stock-in-hand group) at the end of the day before the books start (`booksStartOn`), with the difference and whether they agree to the paisa. Without a start day nothing is compared.
 
 Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
 

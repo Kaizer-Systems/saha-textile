@@ -51,12 +51,14 @@ describe('shop details (R3-1)', () => {
 		expect(messages(write({ email: 'accounts@' }))).toEqual(['email:email_shape']);
 	});
 
-	it('reads the home State from the GSTIN, West Bengal until one is saved', () => {
-		expect(homeGstStateOf(null)).toBe('19');
-		expect(homeGstStateOf({ gstin: null })).toBe('19');
+	it('reads the home State from the GSTIN and assumes none until one is saved (MC-05)', () => {
+		expect(homeGstStateOf(null)).toBeNull();
+		expect(homeGstStateOf({ gstin: null })).toBeNull();
+		expect(homeGstStateOf({ gstin: '' })).toBeNull();
 		expect(homeGstStateOf({ gstin: gstin('27') })).toBe('27');
+		expect(homeGstStateOf({ gstin: ` ${gstin('19')}` })).toBe('19');
 		// An unknown State code never becomes the home State.
-		expect(homeGstStateOf({ gstin: '99AAPFS4821K1Z5' })).toBe('19');
+		expect(homeGstStateOf({ gstin: '99AAPFS4821K1Z5' })).toBeNull();
 	});
 
 	it('lists what is missing and prints the shop as typed, trade name only when different', () => {

@@ -110,14 +110,17 @@ export function inScope(scope: LocationScope, locationId: string | null | undefi
 	return scope.all || scope.ids.includes(locationId);
 }
 
-/** The first location, made from Shop details when there is none yet (F2 migration). */
+/**
+ * The first location, made from Shop details when there is none yet (F2 migration). Its State is the shop GSTIN's,
+ * never an assumed one (audit MC-05): only a shop with a GSTIN gets a first location.
+ */
 export function firstLocationFromShop(shop: {
 	tradeName: string;
 	legalName: string;
 	address: string;
 	city: string;
 	pin: string;
-	stateCode: string | null;
+	stateCode: string;
 }): Omit<Location, 'id' | 'createdAt' | 'updatedAt' | 'updatedBy' | 'gstRegistrationId' | 'storeLocationId'> {
 	const city = shop.city.trim() || 'Main';
 	// An online business: its place holds stock and ships orders; a counter is added by hand when there is one.
@@ -133,7 +136,7 @@ export function firstLocationFromShop(shop: {
 		address: shop.address,
 		pin: /^\d{6}$/.test(shop.pin) ? shop.pin : '',
 		city: shop.city,
-		stateCode: shop.stateCode ?? '19',
+		stateCode: shop.stateCode,
 		phone: '',
 		openingHours: '',
 		shopsEstablishmentNo: '',

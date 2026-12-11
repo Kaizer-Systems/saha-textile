@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { Gstin, HOME_GST_STATE, gstStateName, panFromGstin } from './gst';
+import { Gstin, gstStateName, panFromGstin } from './gst';
 
 /**
  * Settings › Shop details (purchases brief revision 3, R3-1; owner round 2026-11-18): how the
@@ -9,8 +9,8 @@ import { Gstin, HOME_GST_STATE, gstStateName, panFromGstin } from './gst';
  * challans and tax invoices will. Names and addresses are printed as typed, never translated.
  *
  * One record for the shop. Its GSTIN's State is the home State for purchase tax (CGST + SGST
- * from suppliers in the same State, IGST from others); until a GSTIN is saved it stays
- * `HOME_GST_STATE` (West Bengal, 19).
+ * from suppliers in the same State, IGST from others). Until a GSTIN is saved there is no home
+ * State: nothing assumes one, and purchase tax waits for the GSTIN (audit MC-05).
  */
 export const ShopDetails = z.object({
 	legalName: z.string().trim().max(200).default(''),
@@ -81,9 +81,9 @@ export const ShopDetailsView = ShopDetails.extend({
 	stateCode: z.string().nullable(),
 	stateName: z.string().nullable(),
 	pan: z.string().nullable(),
-	/** The State purchase tax is worked out from (the GSTIN's, or West Bengal while none is saved). */
-	homeStateCode: z.string(),
-	homeStateName: z.string(),
+	/** The State purchase tax is worked out from: the GSTIN's; null while none is saved (MC-05). */
+	homeStateCode: z.string().nullable(),
+	homeStateName: z.string().nullable(),
 	missing: z.array(z.enum(SHOP_DETAILS_REQUIRED)),
 	canEdit: z.boolean(),
 	updatedByName: z.string().nullable(),
@@ -102,7 +102,8 @@ export const ShopDetailsImpact = z.object({
 	problem: z.enum(['shape', 'state', 'check_digit']).nullable(),
 	expectedLastCharacter: z.string().nullable(),
 	pan: z.string().nullable(),
-	stateFrom: z.object({ code: z.string(), name: z.string() }),
+	/** The home State before the change; null while no GSTIN is saved (a first GSTIN sets it). */
+	stateFrom: z.object({ code: z.string(), name: z.string() }).nullable(),
 	stateTo: z.object({ code: z.string(), name: z.string() }).nullable(),
 	stateChanges: z.boolean(),
 	/** Suppliers whose bills move from IGST to CGST + SGST (now in the shop's State). */
@@ -123,10 +124,13 @@ export const ShopOnDocument = z.object({
 });
 export type ShopOnDocument = z.infer<typeof ShopOnDocument>;
 
-/** The home State for purchase tax: the saved GSTIN's, else West Bengal (19). */
-export function homeGstStateOf(details: Pick<ShopDetails, 'gstin'> | null): string {
-	const gstin = details?.gstin?.trim();
-	return gstin && gstin.length >= 2 && gstStateName(gstin.slice(0, 2)) ? gstin.slice(0, 2) : HOME_GST_STATE;
+/**
+ * The home State for purchase tax: the saved GSTIN's. Null while no GSTIN (or none whose State code is known) is
+ * saved: a State is never assumed (owner lock 2026-12-12, audit MC-05); callers that need one refuse in words.
+ */
+export function homeGstStateOf(details: Pick<ShopDetails, 'gstin'> | null): string | null {
+	const state = details?.gstin?.trim().slice(0, 2) ?? '';
+	return gstStateName(state) ? state : null;
 }
 
 /** Which required fields are still empty. */

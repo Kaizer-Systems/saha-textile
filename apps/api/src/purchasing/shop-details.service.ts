@@ -42,7 +42,8 @@ const charge = (count: number) => `${count} ${count === 1 ? 'supplier now charge
  * Anyone with Settings access reads it; only `shop_details.edit` changes it, and a refused change
  * is audited. The GSTIN's State is the home State for purchase tax: when it changes, every
  * supplier's tax type is worked out again at once, draft entries take it on their next save, and
- * posted entries never change.
+ * posted entries never change. Until a GSTIN is saved there is no home State (audit MC-05): the
+ * page shows none, and the first GSTIN sets it.
  */
 @Injectable()
 export class ShopDetailsService {
@@ -63,7 +64,7 @@ export class ShopDetailsService {
 			stateName: stateCode ? gstStateName(stateCode) : null,
 			pan: shopPan(details),
 			homeStateCode: home,
-			homeStateName: stateName(home),
+			homeStateName: home ? stateName(home) : null,
 			missing: shopDetailsMissing(details),
 			canEdit,
 			updatedByName: details.updatedBy ? await this.support.nameOf(details.updatedBy) : null,
@@ -79,7 +80,7 @@ export class ShopDetailsService {
 	async impact(gstin: string): Promise<ShopDetailsImpact> {
 		const value = gstin.replace(/\s+/g, '').toUpperCase();
 		const from = await this.support.homeState();
-		const stateFrom = { code: from, name: stateName(from) };
+		const stateFrom = from ? { code: from, name: stateName(from) } : null;
 		const problem = gstinProblem(value);
 		if (problem) {
 			return {
@@ -94,7 +95,7 @@ export class ShopDetailsService {
 			};
 		}
 		const to = value.slice(0, 2);
-		const moves = from === to ? { toIntraState: [], toInterState: [] } : await this.taxMoves(from, to);
+		const moves = from === to ? { toIntraState: [], toInterState: [] } : await this.taxMoves(to);
 		return {
 			problem: null,
 			expectedLastCharacter: null,
@@ -148,7 +149,8 @@ export class ShopDetailsService {
 		});
 		await this.support.guardStale(() => this.repository.save(next, body.expectedUpdatedAt));
 
-		const toState = homeGstStateOf(next);
+		// `gstinProblem` passed above, so the new GSTIN's first two characters are a known State.
+		const toState = body.gstin.toUpperCase().slice(0, 2);
 		const sentences: string[] = [];
 		const changes: Array<{ field: string; from: string; to: string }> = [];
 		for (const [field, words] of Object.entries(FIELD_WORDS) as Array<[keyof typeof FIELD_WORDS, string]>) {
@@ -163,7 +165,9 @@ export class ShopDetailsService {
 			const state =
 				fromState === toState
 					? `State unchanged (${stateName(toState)}).`
-					: `State ${stateName(fromState)} → ${stateName(toState)}.`;
+					: fromState
+						? `State ${stateName(fromState)} → ${stateName(toState)}.`
+						: `State set to ${stateName(toState)}.`;
 			await this.support.record({
 				actor,
 				action: 'shop_details.update',
@@ -178,8 +182,8 @@ export class ShopDetailsService {
 	}
 
 	/** Every supplier's tax type against the new home State; only those that change are saved. */
-	private async moveSuppliers(from: string, to: string, actor: string | null, name: string): Promise<void> {
-		const moves = await this.taxMoves(from, to);
+	private async moveSuppliers(from: string | null, to: string, actor: string | null, name: string): Promise<void> {
+		const moves = await this.taxMoves(to);
 		const now = new Date().toISOString();
 		for (const supplier of [...moves.toIntraState, ...moves.toInterState]) {
 			await this.suppliers.save({
@@ -195,7 +199,7 @@ export class ShopDetailsService {
 				action: 'shop_details.suppliers_retaxed',
 				entityType: 'shop_details',
 				entityId: 'shop',
-				text: `${name}'s new GSTIN moved the home State from ${stateName(from)} to ${stateName(to)}: ${charge(moves.toIntraState.length)} CGST + SGST, ${charge(moves.toInterState.length)} IGST. Draft entries take this on their next save; posted entries keep their tax.`,
+				text: `${name}'s new GSTIN ${from ? `moved the home State from ${stateName(from)} to` : 'set the home State to'} ${stateName(to)}: ${charge(moves.toIntraState.length)} CGST + SGST, ${charge(moves.toInterState.length)} IGST. Draft entries take this on their next save; posted entries keep their tax.`,
 				facts: {
 					toIntraState: moves.toIntraState.map((supplier) => supplier.id),
 					toInterState: moves.toInterState.map((supplier) => supplier.id),
@@ -204,14 +208,19 @@ export class ShopDetailsService {
 		}
 	}
 
-	/** Registered suppliers whose tax type differs between the two home States. */
-	private async taxMoves(from: string, to: string): Promise<{ toIntraState: Supplier[]; toInterState: Supplier[] }> {
+	/**
+	 * Registered suppliers whose tax type changes under the new home State: the tax each carries now against the one
+	 * the new State gives. Read from the record, so it holds when there was no home State before (MC-05). Composition
+	 * and unregistered suppliers carry no GST whatever the State.
+	 */
+	private async taxMoves(to: string): Promise<{ toIntraState: Supplier[]; toInterState: Supplier[] }> {
 		const toIntraState: Supplier[] = [];
 		const toInterState: Supplier[] = [];
 		for (let page = 1; ; page += 1) {
 			const listed = await this.suppliers.list({ filter: 'all', page, pageSize: PAGE }, new Map());
 			for (const supplier of listed.items) {
-				const before = purchaseTaxType(supplier.kind, supplier.stateCode, from);
+				if (supplier.kind !== 'regular') continue;
+				const before = supplier.taxType;
 				const after = purchaseTaxType(supplier.kind, supplier.stateCode, to);
 				if (before === after) continue;
 				(after === 'intra_state' ? toIntraState : toInterState).push(supplier);

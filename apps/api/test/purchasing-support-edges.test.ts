@@ -12,6 +12,8 @@ interface Parts {
 	roles?: Record<string, { label: string }>;
 	assets?: unknown[];
 	audit?: unknown[];
+	/** The GSTIN kept in the purchases settings while Shop details were never saved. */
+	gstin?: string;
 }
 
 function build(parts: Parts = {}) {
@@ -25,7 +27,7 @@ function build(parts: Parts = {}) {
 		{
 			get: async () => ({
 				stepRules: parts.stepRules ?? {},
-				business: { legalName: '', gstin: null, addressLines: [] },
+				business: { legalName: '', gstin: parts.gstin ?? null, addressLines: [] },
 			}),
 		} as never,
 		admins as never,
@@ -70,6 +72,27 @@ describe('purchasing support: refusals and times', () => {
 
 	it('says nothing for a time it can’t read', () => {
 		expect(shortWhen('not a time')).toBe('');
+	});
+});
+
+describe('purchasing support: the home State (audit MC-05)', () => {
+	it('reads it from the shop GSTIN and refuses purchase tax in words while none is saved', async () => {
+		const none = build().support;
+		expect(await none.homeState()).toBeNull();
+		await expect(none.requireHomeState()).rejects.toMatchObject({
+			response: {
+				message: 'shop_gstin_needed',
+				issues: [
+					{
+						code: 'shop_gstin_needed',
+						message: "Save the shop's GSTIN in Settings › Shop details before entering purchases.",
+					},
+				],
+			},
+		});
+		const saved = build({ gstin: '27AAPFS4821K1ZP' }).support;
+		expect(await saved.homeState()).toBe('27');
+		expect(await saved.requireHomeState()).toBe('27');
 	});
 });
 

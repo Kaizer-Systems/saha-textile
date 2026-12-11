@@ -67,6 +67,9 @@ const STEP_WORDS: Readonly<Record<PurchaseStep, string>> = {
 	payment: 'record a payment',
 };
 
+/** Purchase tax refused while the shop has no GSTIN, so no home State (audit MC-05). */
+export const SHOP_GSTIN_NEEDED = 'shop_gstin_needed';
+
 /**
  * A refusal the admin can show next to the thing it is about. `code` is translated on the
  * screen; `detail` is the English sentence (also what tests and the audit trail read).
@@ -226,9 +229,24 @@ export class PurchasingSupport {
 		});
 	}
 
-	/** The State purchase tax is worked out from: the shop GSTIN's, or West Bengal (19) until one is saved. */
-	async homeState(): Promise<string> {
+	/**
+	 * The State purchase tax is worked out from: the shop GSTIN's; null until one is saved. A State is never assumed
+	 * (owner lock 2026-12-12, audit MC-05): reads that only show it leave it out, and tax refuses (`requireHomeState`).
+	 */
+	async homeState(): Promise<string | null> {
 		return homeGstStateOf(await this.shopDetails());
+	}
+
+	/** The home State where purchase tax needs it: refused in words while the shop has no GSTIN (MC-05). */
+	async requireHomeState(): Promise<string> {
+		const home = await this.homeState();
+		if (!home) {
+			throw refuse(
+				SHOP_GSTIN_NEEDED,
+				"Save the shop's GSTIN in Settings › Shop details before entering purchases.",
+			);
+		}
+		return home;
 	}
 
 	inTransaction<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {

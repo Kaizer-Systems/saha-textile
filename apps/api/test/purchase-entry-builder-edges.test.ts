@@ -90,6 +90,8 @@ interface Parts {
 	places?: PurchaseLocations;
 	/** MC-03: the supplier's same bill number in another financial year. */
 	otherYear?: unknown;
+	/** The shop GSTIN's State, or the refusal while none is saved (audit MC-05). */
+	requireHomeState?: () => Promise<string>;
 }
 
 function build(parts: Parts = {}) {
@@ -114,6 +116,7 @@ function build(parts: Parts = {}) {
 			thumbnails: async () => new Map([['img_1', 'https://cdn.test/img_1.webp']]),
 			attachment: async () => null,
 			buyerUnderComposition: async () => false,
+			requireHomeState: parts.requireHomeState ?? (async () => '19'),
 		} as never,
 		parts.places ?? purchasePlaces(),
 		bills as never,
@@ -191,6 +194,17 @@ describe('purchase entry builder: Received at (brief §1, 7 Dec 2026)', () => {
 			null,
 		);
 		expect(gone.entry.taxType).toBe('intra_state');
+	});
+
+	it('waits for the shop GSTIN where the company’s State decides, never where the location has its own (MC-05)', async () => {
+		const refusal = Object.assign(new Error('shop_gstin_needed'), { response: { message: 'shop_gstin_needed' } });
+		const noGstin = { places: places(), requireHomeState: vi.fn(async () => Promise.reject(refusal)) };
+		await expect(build(noGstin).builder.build(write() as never, null, null)).rejects.toBe(refusal);
+		// Agartala's own registration decides its tax, so nothing waits for the shop GSTIN there.
+		const tripura = build(noGstin);
+		const { entry } = await tripura.builder.build(write({ locationId: 'loc_aga' }) as never, null, null);
+		expect(entry.taxType).toBe('inter_state');
+		expect(noGstin.requireHomeState).toHaveBeenCalledTimes(1);
 	});
 
 	it('notes the supplier’s same bill number from another financial year for whoever posts (MC-03)', async () => {

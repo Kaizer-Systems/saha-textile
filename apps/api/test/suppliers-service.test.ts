@@ -1,6 +1,7 @@
 import { gstinCheckCharacter } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refuse } from '../src/purchasing/purchasing-support';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 
 /** Suppliers (s01–s03), with self-invoices on the statement (accounts brief D). Fakes for every store. */
@@ -62,7 +63,9 @@ const write = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	}) as never;
 
-function setup(options: { hasDocuments?: boolean } = {}) {
+function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
+	// The shop GSTIN's State; null while none is saved, when a save waits for it (audit MC-05).
+	const home = options.home === undefined ? '19' : options.home;
 	const saved: unknown[] = [];
 	const records: { action: string; text: string }[] = [];
 	const repo = {
@@ -131,7 +134,11 @@ function setup(options: { hasDocuments?: boolean } = {}) {
 	};
 	const support = {
 		today: () => '2026-11-24',
-		homeState: async () => '19',
+		homeState: async () => home,
+		requireHomeState: async () => {
+			if (!home) throw refuse('shop_gstin_needed', "Save the shop's GSTIN in Settings › Shop details first.");
+			return home;
+		},
 		nameOf: async (actor: string | null) => actor ?? 'System',
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		activity: vi.fn(async () => ['rows']),
@@ -251,6 +258,19 @@ describe('suppliers', () => {
 		const mine = await service.checkGstin(BOSE, 'sup_bose');
 		expect(mine.sameGstin).toBeNull();
 		expect((await service.checkGstin(SAME_PAN, 'sup_self')).samePan.map((s) => s.id)).toEqual(['sup_bose']);
+	});
+
+	it('waits for the shop GSTIN: the GSTIN line names no tax and a save is refused (MC-05)', async () => {
+		const { service, saved } = setup({ home: null });
+		const check = await service.checkGstin(SAME_PAN, null);
+		expect(check).toMatchObject({ problem: null, stateCode: '10', taxType: null });
+		await expect(service.create(write({ gstin: SAME_PAN, stateCode: '10' }), 'u1')).rejects.toMatchObject({
+			response: { message: 'shop_gstin_needed' },
+		});
+		await expect(service.update('sup_bose', write({ paymentTermsDays: 45 }), 'u1')).rejects.toMatchObject({
+			response: { message: 'shop_gstin_needed' },
+		});
+		expect(saved).toEqual([]);
 	});
 
 	it('adds and changes suppliers, refusing a GSTIN another supplier has', async () => {

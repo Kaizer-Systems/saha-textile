@@ -337,6 +337,12 @@ describe('stock reports: purchase register (i10)', () => {
 			support: { homeState: async () => '00' },
 		});
 		expect((await abroad.service.purchaseRegister('2026-11-01', '2026-11-30')).rows[0]?.placeOfSupply).toBe('00-');
+		// No shop GSTIN saved: no home State, so the column stays blank instead of naming an assumed one (MC-05).
+		const noGstin = build({
+			entries: { postedBetween: async () => [entry] },
+			support: { homeState: async () => null },
+		});
+		expect((await noGstin.service.purchaseRegister('2026-11-01', '2026-11-30')).rows[0]?.placeOfSupply).toBe('');
 	});
 });
 

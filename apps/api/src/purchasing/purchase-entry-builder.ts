@@ -120,8 +120,10 @@ export class PurchaseEntryBuilder {
 		const placeId = write.locationId ?? order?.deliverToLocationId ?? null;
 		if (!placeId) throw refuse('location_required', 'Pick where the goods came in.', 'locationId');
 		const place = await this.places.place(placeId, principal, 'locationId');
-		// The bill's GST follows the receiving location's own registration (Agartala: Tripura), else the company's.
+		// The bill's GST follows the receiving location's own registration (Agartala: Tripura), else the company's: the
+		// supplier's tax type against the shop GSTIN's State, which waits for that GSTIN rather than assuming one (MC-05).
 		const ownState = await this.places.ownState(place);
+		if (ownState === null) await this.support.requireHomeState();
 		const taxType =
 			ownState === null ? supplier.taxType : purchaseTaxType(supplier.kind, supplier.stateCode, ownState);
 

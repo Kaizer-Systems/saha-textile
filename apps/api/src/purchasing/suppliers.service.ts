@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
 import {
+	type PurchaseTaxType,
 	type Supplier,
 	type SupplierAbroad,
 	type SupplierGstinCheck,
@@ -45,8 +46,9 @@ import { PurchasingSupport, missing, refuse } from './purchasing-support';
 const fiscalYearStart = (fiscalYear: string): string => `${fiscalYear.slice(0, 4)}-04-01`;
 
 /**
- * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: West Bengal
- * gives CGST + SGST, any other State IGST, composition and unregistered no GST lines.
+ * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: the shop's own State (its GSTIN's)
+ * gives CGST + SGST, any other State IGST, composition and unregistered no GST lines. With no shop GSTIN saved there
+ * is no home State, so a save is refused in words rather than assuming one (audit MC-05).
  */
 /**
  * Where a supplier is, in words: its State in India (`unknown` for a code the list lacks), or "Outside India · United
@@ -218,7 +220,7 @@ export class SuppliersService {
 			expectedLastCharacter: null,
 			stateCode,
 			pan,
-			taxType: purchaseTaxType('regular', stateCode, await this.support.homeState()),
+			taxType: await this.previewTaxType(stateCode),
 			sameGstin: same && same.id !== excludeId ? { id: same.id, name: same.legalName } : null,
 			samePan: panMatches.flatMap((row) =>
 				row.id !== excludeId && row.gstin && row.gstin !== value
@@ -226,6 +228,12 @@ export class SuppliersService {
 					: [],
 			),
 		};
+	}
+
+	/** s02's line: the tax a registered supplier there would carry; null while the shop has no GSTIN (MC-05). */
+	private async previewTaxType(stateCode: string): Promise<PurchaseTaxType | null> {
+		const home = await this.support.homeState();
+		return home ? purchaseTaxType('regular', stateCode, home) : null;
 	}
 
 	private async refuseDuplicateGstin(body: SupplierWrite, excludeId: string | null): Promise<void> {
@@ -272,7 +280,7 @@ export class SuppliersService {
 
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
-		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.homeState());
+		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
 		await this.suppliers.save(supplier);
 		await this.support.record({
 			actor,
@@ -287,7 +295,7 @@ export class SuppliersService {
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		const previous = await this.get(id);
 		await this.refuseDuplicateGstin(body, id);
-		const next = this.build(id, body, previous, await this.support.homeState());
+		const next = this.build(id, body, previous, await this.support.requireHomeState());
 		// Bills already posted keep the tax they were entered with; only new bills change.
 		await this.suppliers.save(next);
 		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)

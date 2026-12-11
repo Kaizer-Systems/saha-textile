@@ -466,7 +466,19 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	let shantipur = '';
 	let composition = '';
 
+	/** The shop GSTIN kept in the purchases settings before Settings › Shop details is first saved. */
+	const keptGstin = gstin('19', 'AAPFS4821L');
+
 	describe('suppliers (s01–s03)', () => {
+		it('waits for the shop GSTIN before the first supplier, never assuming a State (MC-05)', async () => {
+			expect(await refusalCode(suppliers.create(supplierWrite(), OWNER))).toBe('shop_gstin_needed');
+			expect((await suppliers.checkGstin(gstin('09', 'AAACB1234B'), null)).taxType).toBeNull();
+			// The business's GSTIN, as the purchases settings kept it before Shop details existed.
+			const current = await repos.settings.get();
+			await repos.settings.save({ ...current, business: { ...current.business, gstin: keptGstin } });
+			expect(await support.homeState()).toBe('19');
+		});
+
 		it('works out the tax from the GSTIN and refuses the same GSTIN twice', async () => {
 			const bsw = await suppliers.create(supplierWrite(), OWNER);
 			expect(bsw.taxType).toBe('inter_state');
@@ -1635,11 +1647,12 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		});
 		let saved = '';
 
-		it('reads home State 19 and lists what is missing until the details are saved', async () => {
+		it('reads home State 19 from the kept GSTIN and lists what is missing until the details are saved', async () => {
 			const view = await shop.view(true);
+			expect(view.gstin).toBe(keptGstin);
 			expect(view.homeStateCode).toBe('19');
 			expect(view.homeStateName).toBe('West Bengal');
-			expect(view.missing).toEqual(expect.arrayContaining(['gstin', 'city', 'pin']));
+			expect(view.missing).toEqual(expect.arrayContaining(['legalName', 'city', 'pin']));
 			expect((await shop.view(false)).canEdit).toBe(false);
 		});
 
@@ -1671,7 +1684,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(saved).not.toBe('');
 			const trail = (await support.activity('shop_details', ['shop'])).map((row) => row.text).join('\n');
 			expect(trail).toMatch(
-				/Moulik changed the shop's GSTIN from empty to "19AAPFS4821K1Z."; the shop's legal name/,
+				new RegExp(
+					`Moulik changed the shop's GSTIN from "${keptGstin}" to "19AAPFS4821K1Z."; the shop's legal name`,
+				),
 			);
 			expect(trail).toMatch(/PIN code from empty to "700026".*State unchanged \(West Bengal\)\./);
 			// A second editor still holding the empty page saves late: refused, naming who saved first.

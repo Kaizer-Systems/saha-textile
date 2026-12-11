@@ -109,13 +109,13 @@ describe('locations: the remaining cases', () => {
 		expect(inScope({ ...scope, all: true }, 'b')).toBe(true);
 	});
 
-	it('names the first location from the shop, with fallbacks for a missing city, PIN and State', () => {
-		const shop = { tradeName: 'ST', legalName: 'KR', address: 'a', city: ' ', pin: '12', stateCode: null };
+	it('names the first location from the shop, with fallbacks for a missing city and PIN, in the GSTIN’s State', () => {
+		const shop = { tradeName: 'ST', legalName: 'KR', address: 'a', city: ' ', pin: '12', stateCode: '16' };
 		expect(firstLocationFromShop(shop)).toMatchObject({
 			name: 'Main warehouse',
 			shortCode: 'MAI',
 			pin: '',
-			stateCode: '19',
+			stateCode: '16',
 		});
 		expect(firstLocationFromShop({ ...shop, city: '123' })).toMatchObject({
 			name: '123 warehouse',

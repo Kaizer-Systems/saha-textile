@@ -126,6 +126,3 @@ export const Pan = z
 /** An HSN or SAC code: 4, 6 or 8 digits (the popup's manual entry and every HSN field). */
 export const HsnCode = z.string().regex(/^(\d{4}|\d{6}|\d{8})$/, { message: 'hsn_digits' });
 export type HsnCode = z.infer<typeof HsnCode>;
-
-/** The business's own State: Saha Textile is registered in West Bengal only. */
-export const HOME_GST_STATE = '19';

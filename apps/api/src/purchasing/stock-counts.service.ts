@@ -155,11 +155,18 @@ export class StockCountsService {
 		return count;
 	}
 
-	/** Expected, differences and their value as they stand now (sales during the count added back). */
+	/**
+	 * Expected, differences and their value as they stand now (sales during the count added back). Audit 2 A-64: a line
+	 * already counted adds back only what moved before it was counted; a piece sold after that left the shelf after the
+	 * counter saw it, so it is no surplus.
+	 */
 	private async refreshed(count: StockCount, seeCost: boolean): Promise<StockCount> {
 		const variantIds = count.lines.map((line) => line.variantId);
+		const countedAt = new Map(
+			count.lines.flatMap((line) => (line.countedAt ? [[line.variantId, line.countedAt] as const] : [])),
+		);
 		const [moved, layers] = await Promise.all([
-			this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null),
+			this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null, countedAt),
 			seeCost ? this.stock.openLayers(variantIds) : Promise.resolve([]),
 		]);
 		// §1: a shortage is valued on the oldest pieces where it is corrected, as posting draws them.

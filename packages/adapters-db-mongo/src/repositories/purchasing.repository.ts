@@ -745,6 +745,17 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 		).exec();
 	}
 
+	async claim(id: string, expect: 'pending' | 'unreversed', context?: TransactionContext): Promise<boolean> {
+		const filter =
+			expect === 'pending' ? { _id: id, status: 'pending' } : { _id: id, status: 'applied', reversedBy: null };
+		const done = await StockAdjustmentModel.updateOne(
+			filter,
+			{ $set: { claimedAt: new Date().toISOString() } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return done.matchedCount === 1;
+	}
+
 	async unseenDecisions(requesterId: string): Promise<AdjustmentRequest[]> {
 		const docs = await StockAdjustmentModel.find({
 			requestedBy: requesterId,
@@ -1153,7 +1164,8 @@ export class MongoStockMovement implements StockMovementPort {
 		if (quantity <= 0) return;
 		const updated = await InventoryCostLayerModel.findOneAndUpdate(
 			{ _id: layerId, quantityRemaining: { $gte: quantity } },
-			{ $inc: { quantityRemaining: -quantity } },
+			// Audit V-11: the draw is kept with its moment, for stock value on a past day.
+			{ $inc: { quantityRemaining: -quantity }, $push: { draws: { quantity, at: new Date() } } },
 			{ returnDocument: 'after', session: sessionFrom(context) },
 		)
 			.lean()
@@ -1163,6 +1175,18 @@ export class MongoStockMovement implements StockMovementPort {
 }
 
 /* ------------------------------------------------------------------ stock read side */
+
+/** A cost layer as the valuation reads it: its draws after the day and in all, added up (audit V-11). */
+interface LayerOnDay {
+	variantId: string;
+	receivedAt: Date;
+	quantityReceived: number;
+	quantityRemaining: number;
+	unitCostINR: number;
+	sourceType?: string;
+	drawnAfter: number;
+	drawn: number;
+}
 
 interface ItemRow {
 	_id: string;
@@ -1641,6 +1665,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 		since: string,
 		excludeReferenceId: string | null,
 		locationId: string | null = null,
+		until: ReadonlyMap<string, string> = new Map(),
 	): Promise<Map<string, number>> {
 		const match: FilterQuery<AggregateDoc> = {
 			variantId: { $in: [...variantIds] },
@@ -1648,6 +1673,21 @@ export class MongoStockReadRepository implements StockReadRepository {
 		};
 		if (excludeReferenceId) match.referenceId = { $ne: excludeReferenceId };
 		if (locationId) match.locationId = locationId;
+		if (until.size) {
+			// Audit 2 A-64: each variant up to its own instant (when its count line was counted), the rest to now.
+			const moves = await InventoryLedgerModel.aggregate<{
+				variantId: string;
+				quantityDelta: number;
+				createdAt: Date;
+			}>([{ $match: match }, { $project: { variantId: 1, quantityDelta: 1, createdAt: 1 } }]).exec();
+			const units = new Map<string, number>();
+			for (const move of moves) {
+				const end = until.get(move.variantId);
+				if (end && new Date(move.createdAt).getTime() > new Date(end).getTime()) continue;
+				units.set(move.variantId, (units.get(move.variantId) ?? 0) + move.quantityDelta);
+			}
+			return units;
+		}
 		const rows = await InventoryLedgerModel.aggregate<{ _id: string; units: number }>([
 			{ $match: match },
 			{ $group: { _id: '$variantId', units: { $sum: '$quantityDelta' } } },
@@ -1683,15 +1723,19 @@ export class MongoStockReadRepository implements StockReadRepository {
 	}
 
 	/**
-	 * Stock value on a past day: every layer received by then, less what left it after then is
-	 * not tracked per layer, so the value is rebuilt from the ledger: units on that day per
-	 * variant (current on-hand minus movements after the day), valued at the layers received by
-	 * then, newest kept (FIFO keeps the newest pieces).
+	 * Stock value at the end of a day (audit V-11): units that day per variant from the ledger (on hand now less what moved
+	 * after), valued at what each cost layer still held that day: its pieces left now plus every draw on it after the day
+	 * (`draws`). That is the books' figure, since the books follow the same draws. A variant whose layers were drawn
+	 * before draws were kept, and whose layers then don't add up to its units that day, falls back to re-pricing: the
+	 * layers received by then, newest first (FIFO keeps the newest pieces), leaving out transfer layers, whose pieces are
+	 * the sending layer's own.
 	 */
 	async valuationAsOf(
 		endOfDay: string,
 	): Promise<Array<{ variantId: string; units: number; valueINR: number; uncostedUnits: number }>> {
 		const end = new Date(endOfDay);
+		const sumOf = (draws: unknown) => ({ $sum: { $map: { input: draws, as: 'draw', in: '$$draw.quantity' } } });
+		const draws = { $ifNull: ['$draws', []] };
 		const [after, current, layers] = await Promise.all([
 			InventoryLedgerModel.aggregate<{ _id: string; units: number }>([
 				{ $match: { createdAt: { $gt: end } } },
@@ -1700,29 +1744,56 @@ export class MongoStockReadRepository implements StockReadRepository {
 			ProductVariantModel.find({ 'stock.tracked': { $ne: false } }, { 'stock.quantity': 1 })
 				.lean<Array<{ _id: string; stock?: { quantity?: number } }>>()
 				.exec(),
-			InventoryCostLayerModel.find(
+			InventoryCostLayerModel.aggregate<LayerOnDay>([
 				// Layers as they stood that day: recorded (posted) by its end, so a closed period never changes.
-				{ createdAt: { $lte: end } },
-				{ variantId: 1, receivedAt: 1, quantityReceived: 1, unitCostINR: 1 },
-			)
-				.sort({ createdAt: -1 })
-				.lean()
-				.exec(),
+				{ $match: { createdAt: { $lte: end } } },
+				{
+					$project: {
+						variantId: 1,
+						receivedAt: 1,
+						quantityReceived: 1,
+						quantityRemaining: 1,
+						unitCostINR: 1,
+						sourceType: 1,
+						drawnAfter: sumOf({ $filter: { input: draws, as: 'draw', cond: { $gt: ['$$draw.at', end] } } }),
+						drawn: sumOf(draws),
+					},
+				},
+			]).exec(),
 		]);
 		const moved = new Map(after.map((row) => [row._id, row.units]));
-		const byVariant = new Map<string, Array<{ quantity: number; unitCostINR: number }>>();
-		for (const layer of layers) {
-			const list = byVariant.get(layer.variantId) ?? [];
-			list.push({ quantity: layer.quantityReceived, unitCostINR: layer.unitCostINR });
-			byVariant.set(layer.variantId, list);
-		}
+		const byVariant = new Map<string, LayerOnDay[]>();
+		for (const layer of layers) byVariant.set(layer.variantId, [...(byVariant.get(layer.variantId) ?? []), layer]);
+		const newestFirst = (pool: Array<{ quantity: number; unitCostINR: number; receivedAt: Date }>) =>
+			pool.sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
 		const out: Array<{ variantId: string; units: number; valueINR: number; uncostedUnits: number }> = [];
 		for (const variant of current) {
 			const units = (variant.stock?.quantity ?? 0) - (moved.get(variant._id) ?? 0);
 			if (units <= 0) continue;
+			const own = byVariant.get(variant._id) ?? [];
+			const onDay = own.map((layer) => ({
+				quantity: layer.quantityRemaining + layer.drawnAfter,
+				unitCostINR: layer.unitCostINR,
+				receivedAt: layer.receivedAt,
+			}));
+			const everyDrawKept = own.every(
+				(layer) => layer.quantityReceived - layer.quantityRemaining === layer.drawn,
+			);
+			const agrees = onDay.reduce((sum, layer) => sum + layer.quantity, 0) === units;
+			const pool = newestFirst(
+				everyDrawKept || agrees
+					? onDay
+					: own
+							.filter((layer) => layer.sourceType !== 'transfer')
+							.map((layer) => ({
+								quantity: layer.quantityReceived,
+								unitCostINR: layer.unitCostINR,
+								receivedAt: layer.receivedAt,
+							})),
+			);
 			let left = units;
 			let paise = 0;
-			for (const layer of byVariant.get(variant._id) ?? []) {
+			for (const layer of pool) {
 				if (left <= 0) break;
 				const take = Math.min(left, layer.quantity);
 				paise += Math.round(take * layer.unitCostINR * 100);

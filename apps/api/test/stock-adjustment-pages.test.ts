@@ -55,7 +55,9 @@ const posted = (over: Record<string, unknown> = {}) => ({
 
 const facts = { variantId: 'var_1', productId: 'prd_1', sku: 'PTC-CRM-M', soldBy: 'piece', hsnCode: '5208' };
 
-function setup(options: { rows?: Record<string, unknown>; superAdmin?: boolean; applyFails?: Error } = {}) {
+function setup(
+	options: { rows?: Record<string, unknown>; superAdmin?: boolean; applyFails?: Error; taken?: boolean } = {},
+) {
 	const rows: Record<string, unknown> = options.rows ?? { adj_1: posted() };
 	const saved: Record<string, unknown>[] = [];
 	const records: { action: string; text: string }[] = [];
@@ -88,6 +90,8 @@ function setup(options: { rows?: Record<string, unknown>; superAdmin?: boolean; 
 		{
 			findById: async (id: string) => (rows[id] as never) ?? null,
 			save: async (row: Record<string, unknown>) => void saved.push(row),
+			// Audit 2 B-14: a reversal pressed at the same moment got there first when `taken`.
+			claim: async () => !options.taken,
 		},
 		writer as never,
 		{
@@ -246,6 +250,13 @@ describe('Reverse (E3, super admin)', () => {
 		expect(await code({ adj_1: posted({ reverses: 'adj_0' }) })).toMatchObject({
 			issues: [{ code: 'adjustment_is_a_reversal' }],
 		});
+		// Audit 2 B-14: two presses at the same moment; the second finds it reversed inside its transaction.
+		const raced = setup({ taken: true });
+		const refused = await raced.pages
+			.reverse('adj_1', why, owner)
+			.catch((error: { response: unknown }) => error.response);
+		expect(refused).toMatchObject({ issues: [{ code: 'adjustment_already_reversed' }] });
+		expect(raced.saved).toEqual([]);
 		expect(await code({ adj_1: posted() }, ' no ')).toMatchObject({ issues: [{ code: 'reason_required' }] });
 	});
 

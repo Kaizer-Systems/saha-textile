@@ -40,7 +40,9 @@ const facts = {
 	hsnCode: '5208',
 };
 
-function setup(options: { found?: unknown; applyFails?: Error; books?: boolean; hold?: unknown } = {}) {
+function setup(
+	options: { found?: unknown; applyFails?: Error; books?: boolean; hold?: unknown; taken?: boolean } = {},
+) {
 	const saved: unknown[] = [];
 	const records: { text: string; entityId: string }[] = [];
 	const writer = {
@@ -81,6 +83,8 @@ function setup(options: { found?: unknown; applyFails?: Error; books?: boolean; 
 			list: async () => ({ items: [request()], total: 1 }),
 			findById: async () => (options.found === undefined ? request() : options.found),
 			save: async (row: unknown) => void saved.push(row),
+			// Audit 2 B-14: someone else's decision got there first when `taken`.
+			claim: async () => !options.taken,
 		} as never,
 		writer as never,
 		counts as never,
@@ -119,6 +123,22 @@ describe('the approvals queue (i05)', () => {
 		).rejects.toMatchObject({
 			response: { issues: [{ code: 'own_request' }] },
 		});
+	});
+
+	it('refuses the second of two decisions at the same moment, inside the transaction (audit 2 B-14)', async () => {
+		const taken = setup({ taken: true });
+		await expect(taken.service.approve('adj_1', owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'already_decided' }] },
+		});
+		await expect(taken.service.reject('adj_1', 'Not needed', owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'already_decided' }] },
+		});
+		const count = setup({ taken: true, found: request({ kind: 'count', countId: 'sc_1' }) });
+		await expect(count.service.approve('adj_1', owner)).rejects.toMatchObject({
+			response: { issues: [{ code: 'already_decided' }] },
+		});
+		expect([...taken.saved, ...count.saved]).toEqual([]);
+		expect(taken.writer.apply).not.toHaveBeenCalled();
 	});
 });
 

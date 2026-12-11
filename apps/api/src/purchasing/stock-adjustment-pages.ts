@@ -81,7 +81,7 @@ export function stockAdjustmentData(adjustment: AdjustmentRequest, seller: Docum
 export class StockAdjustmentPages {
 	constructor(
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY)
-		private readonly requests: Pick<AdjustmentRequestRepository, 'findById' | 'save'>,
+		private readonly requests: Pick<AdjustmentRequestRepository, 'findById' | 'save' | 'claim'>,
 		@Inject(StockWriter) private readonly writer: StockWriter,
 		@Inject(PurchasingSupport) private readonly support: PurchasingSupport,
 		@Inject(StockAdjustmentBooks) private readonly books: StockAdjustmentBooks,
@@ -171,6 +171,9 @@ export class StockAdjustmentPages {
 		const at = now.toISOString();
 		try {
 			const reversal = await this.support.inTransaction(async (context) => {
+				// Audit 2 B-14: taken first, so two presses at the same moment can't both put the pieces back.
+				if (!(await this.requests.claim(original.id, 'unreversed', context)))
+					throw refuse('adjustment_already_reversed', 'This adjustment is already reversed.');
 				const done = await this.writer.apply(
 					{
 						variantId: fact.variantId,

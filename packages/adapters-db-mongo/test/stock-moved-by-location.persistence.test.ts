@@ -58,6 +58,29 @@ describe.skipIf(!hasMongoEnv())('stock moved by location (integration, rs0)', ()
 		expect((await stock.movedSince([id('v_saree')], since, null, id('loc_warehouse'))).get(id('v_saree'))).toBe(-3);
 	});
 
+	it('stops each variant at the moment its line was counted, the rest to now (audit 2 A-64)', async () => {
+		// Counted at 10:00: the 09:00 sale is added back; the 11:00 arrival came after the counter saw the shelf.
+		const kolkata = await stock.movedSince(
+			[id('v_saree')],
+			since,
+			id('count'),
+			id('loc_kolkata'),
+			new Map([[id('v_saree'), '2027-03-30T10:00:00.000Z']]),
+		);
+		expect(kolkata.get(id('v_saree'))).toBe(-2);
+		// Counted before anything moved: nothing to add back. Another variant in the map is left alone.
+		const early = await stock.movedSince(
+			[id('v_saree')],
+			since,
+			null,
+			null,
+			new Map([[id('v_saree'), '2027-03-30T08:00:00.000Z']]),
+		);
+		expect(early.size).toBe(0);
+		const other = await stock.movedSince([id('v_saree')], since, null, null, new Map([[id('v_other'), since]]));
+		expect(other.get(id('v_saree'))).toBe(3);
+	});
+
 	it('finds nothing at a location with no movement', async () => {
 		expect((await stock.movedSince([id('v_saree')], since, null, id('loc_siliguri'))).size).toBe(0);
 	});

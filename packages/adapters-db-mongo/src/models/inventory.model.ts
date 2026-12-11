@@ -92,6 +92,12 @@ export interface InventoryCostLayerDoc {
 	createdAt?: Date;
 	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
 	inputTaxRatePct?: number | null;
+	/**
+	 * Audit V-11: every draw on the layer and when (a put-back is negative), written in the same update as
+	 * `quantityRemaining`, so stock value on a past day is what the layers held that day. Layers drawn before this was
+	 * kept have none for those draws.
+	 */
+	draws?: Array<{ quantity: number; at: Date }>;
 }
 
 const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
@@ -108,6 +114,7 @@ const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
 		quantityRemaining: { type: Number, required: true },
 		receivedAt: { type: Date, required: true },
 		inputTaxRatePct: { type: Number, default: null },
+		draws: { type: [{ _id: false, quantity: Number, at: Date }], default: undefined },
 	},
 	{ collection: 'inventoryCostLayers', timestamps: { createdAt: true, updatedAt: false } },
 );

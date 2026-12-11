@@ -244,6 +244,24 @@ describe('stock counts: reading one', () => {
 		});
 	});
 
+	it('adds back only what moved before a line was counted (audit 2 A-64)', async () => {
+		const counted = '2026-11-24T05:00:00.000Z';
+		const { service, stock } = build({
+			found: count({
+				locationId: 'loc_mad',
+				lines: [line({ variantId: 'v1', counted: 3, countedAt: counted }), line({ variantId: 'v2' })],
+			}),
+		});
+		await service.get('sc_1', reviewer);
+		expect(stock.movedSince).toHaveBeenCalledWith(
+			['v1', 'v2'],
+			'2026-11-24T04:00:00.000Z',
+			'sc_1',
+			'loc_mad',
+			new Map([['v1', counted]]),
+		);
+	});
+
 	it('hides expected figures from a counter on a blind count, but not once it is posted', async () => {
 		const blind = build({ found: count({ blind: true, lines: [line({ counted: 4 })] }) });
 		const view = await blind.service.get('sc_1', counter);

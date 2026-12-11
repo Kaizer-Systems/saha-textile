@@ -6,6 +6,7 @@ import {
 	adjustmentRefusal,
 	formatQuantity,
 	formatRupees,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -56,6 +57,15 @@ export class StockApprovalsService {
 		return request;
 	}
 
+	/**
+	 * Audit 2 B-14: a decision takes the request first, inside its transaction, so two approvers (or an approve and a
+	 * reject, or a double click) at the same moment can't both act: the second finds it decided.
+	 */
+	private async claimPending(id: string, context: TransactionContext): Promise<void> {
+		if (!(await this.requests.claim(id, 'pending', context)))
+			throw refuse('already_decided', 'This request has been decided already.');
+	}
+
 	async approve(id: string, principal: AuthenticatedPrincipal | undefined): Promise<AdjustmentRequest> {
 		const actor = actorOf(principal);
 		const request = await this.pending(id, actor);
@@ -71,9 +81,10 @@ export class StockApprovalsService {
 				decidedAt: now,
 			};
 			// The decision commits with the posting, or neither happens.
-			await this.counts.apply(request.countId, request.requestedBy, actor, false, (context) =>
-				this.requests.save(decided, null, context),
-			);
+			await this.counts.apply(request.countId, request.requestedBy, actor, false, async (context) => {
+				await this.claimPending(request.id, context);
+				await this.requests.save(decided, null, context);
+			});
 			return decided;
 		}
 
@@ -93,6 +104,7 @@ export class StockApprovalsService {
 		const requester = request.requestedByName ?? (await this.support.nameOf(request.requestedBy));
 		const decided = await this.support
 			.inTransaction(async (context) => {
+				await this.claimPending(request.id, context);
 				// D5: approved, it takes its SA number and goes to the books with it (E3).
 				const books = this.adjustmentBooks;
 				const number = books ? await books.number(context) : null;
@@ -188,6 +200,7 @@ export class StockApprovalsService {
 			rejectReason: text,
 		};
 		await this.support.inTransaction(async (context) => {
+			await this.claimPending(request.id, context);
 			await this.requests.save(next, null, context);
 			if (request.kind === 'count' && request.countId) await this.counts.reopen(request.countId, actor, context);
 			await this.support.record(

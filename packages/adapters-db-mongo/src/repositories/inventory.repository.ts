@@ -260,7 +260,8 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 
 			const updated = await InventoryCostLayerModel.findOneAndUpdate(
 				{ _id: layer._id, quantityRemaining: { $gte: take } },
-				{ $inc: { quantityRemaining: -take } },
+				// Audit V-11: the draw is kept with its moment, for stock value on a past day.
+				{ $inc: { quantityRemaining: -take }, $push: { draws: { quantity: take, at: new Date() } } },
 				{ returnDocument: 'after', session },
 			)
 				.lean<InventoryCostLayerDoc>()
@@ -291,7 +292,10 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 		for (const allocation of input.allocations) {
 			await InventoryCostLayerModel.updateOne(
 				{ _id: allocation.layerId, variantId: input.variantId },
-				{ $inc: { quantityRemaining: allocation.quantity } },
+				{
+					$inc: { quantityRemaining: allocation.quantity },
+					$push: { draws: { quantity: -allocation.quantity, at: new Date() } },
+				},
 				{ session },
 			).exec();
 		}

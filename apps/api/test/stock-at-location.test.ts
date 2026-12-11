@@ -251,7 +251,7 @@ describe('a write-off’s place and its books', () => {
 		}));
 		const approvals = (found: Record<string, unknown>) =>
 			new StockApprovalsService(
-				{ findById: async () => found, save: async () => undefined } as never,
+				{ findById: async () => found, save: async () => undefined, claim: async () => true } as never,
 				{
 					facts: async () => ({ ...stockFact, held: 0 }),
 					holdById: async () => null,
@@ -317,6 +317,7 @@ describe('a write-off’s place and its books', () => {
 				{
 					findById: async () => found,
 					save: async (row: Record<string, unknown>) => void saved.push(row),
+					claim: async () => true,
 				} as never,
 				{ facts: async () => fact, apply, refreshShop: async () => undefined } as never,
 				{

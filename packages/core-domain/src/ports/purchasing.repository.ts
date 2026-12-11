@@ -212,6 +212,12 @@ export interface AdjustmentRequestRepository {
 	/** A change already made with this request key (a repeated press of the same button). */
 	findByRequestKey(key: string): Promise<AdjustmentRequest | null>;
 	save(request: AdjustmentRequest, requestKey: string | null, context?: TransactionContext): Promise<void>;
+	/**
+	 * Audit 2 B-14: the first write of a decision, inside its transaction: true only while the request still stands as
+	 * `expect` says (`pending`; or `unreversed`: applied and not reversed). Two presses at the same moment both write
+	 * the same record, so one transaction runs again and then finds it taken.
+	 */
+	claim(id: string, expect: 'pending' | 'unreversed', context?: TransactionContext): Promise<boolean>;
 	/** Decisions on a requester's own requests they have not opened yet (the bell, i05b). */
 	unseenDecisions(requesterId: string): Promise<AdjustmentRequest[]>;
 	markSeen(requesterId: string, ids: readonly string[]): Promise<void>;
@@ -459,12 +465,17 @@ export interface StockReadRepository {
 		since: string,
 		locationId?: string | null,
 	): Promise<Map<string, number>>;
-	/** Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named. */
+	/**
+	 * Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named.
+	 * `until` (audit 2 A-64): per variant, only movements up to that instant (when the count's line was counted); a
+	 * variant not in it counts to now.
+	 */
 	movedSince(
 		variantIds: readonly string[],
 		since: string,
 		excludeReferenceId: string | null,
 		locationId?: string | null,
+		until?: ReadonlyMap<string, string>,
 	): Promise<Map<string, number>>;
 	/** Variants with any ledger row at all (opening stock refuses them). */
 	withMovements(variantIds: readonly string[]): Promise<Set<string>>;

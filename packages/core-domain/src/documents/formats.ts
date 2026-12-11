@@ -88,7 +88,7 @@ function startBlock(doc: DocumentKind, item: CoreBlockSpec, fields: string[]): D
 
 /** §9: the blocks a format making this output may hold (a PDF format the PDF blocks, an Excel one the sheet's). */
 const specBlocksFor = (doc: DocumentKind, output: DocumentOutput): CoreBlockSpec[] =>
-	DOCUMENT_SPECS[doc].blocks.filter((item) => (item.output ?? 'pdf') === output);
+	DOCUMENT_SPECS[doc].blocks.filter((item) => item.output === output);
 
 /** Words our tax invoice prints under its lines (F05): the returns note and how sets are billed. */
 const INVOICE_TEXTS: DocumentBlock[] = [
@@ -172,15 +172,14 @@ export function upgradeFormatBlocks(doc: DocumentKind, blocks: readonly Document
  */
 export function upgradeSellerLines(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentBlock[] | null {
 	const spec = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'brand');
-	if (!spec) return null;
+	const ourFields = ourBlocks(doc).find((item) => item.type === 'brand')?.fields;
+	if (!spec || !ourFields) return null;
 	let changed = false;
 	const out = blocks.map((item) => {
 		if (item.type !== 'brand' || !item.fields.some((field) => OLD_PARTY_FIELDS.includes(field))) return item;
 		changed = true;
 		const kept = new Set(item.fields.filter((field) => field === 'logo' || field === 'phone' || field === 'email'));
-		const ours = (spec.ours ?? spec.fields).filter(
-			(field) => field !== 'logo' && field !== 'phone' && field !== 'email',
-		);
+		const ours = ourFields.filter((field) => field !== 'logo' && field !== 'phone' && field !== 'email');
 		const chosen = new Set([...kept, ...ours, ...spec.lockedFields]);
 		return { ...item, fields: spec.fields.filter((field) => chosen.has(field)) };
 	});
@@ -225,7 +224,7 @@ export function checkFormatBlocks(
 			problem('unknown_block', item.id);
 			continue;
 		}
-		if ((allowed.output ?? 'pdf') !== output) {
+		if (allowed.output !== output) {
 			problem('wrong_output', item.id);
 			continue;
 		}

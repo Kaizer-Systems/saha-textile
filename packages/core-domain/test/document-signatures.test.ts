@@ -23,16 +23,24 @@ describe('document rules for contact details, letters and signatures (payroll do
 	const block = (doc: keyof typeof DOCUMENT_SPECS, type: string) =>
 		DOCUMENT_SPECS[doc].blocks.find((item) => item.type === type);
 
-	it('lets every heading leave out its phone or email', () => {
+	it('lets every heading leave out its phone or email (seller lines since §9b; a statement has its company header)', () => {
 		for (const spec of Object.values(DOCUMENT_SPECS)) {
 			const brand = spec.blocks.find((item) => item.type === 'brand');
-			expect(brand?.fields.slice(-2)).toEqual(['phone', 'email']);
+			if (spec.group === 'statements') {
+				expect(brand).toBeUndefined();
+				continue;
+			}
+			expect(brand?.fields).toEqual(expect.arrayContaining(['phone', 'email']));
+			expect(brand?.lockedFields).not.toContain('phone');
+			expect(brand?.lockedFields).not.toContain('email');
 		}
 	});
 
-	it('gives every document a signature block with the computer-made line, the return note included', () => {
+	it('gives every document but a statement a signature block with the computer-made line, the return note included', () => {
 		for (const spec of Object.values(DOCUMENT_SPECS)) {
-			expect(spec.blocks.find((item) => item.type === 'signature')?.fields).toContain('computerMade');
+			const sign = spec.blocks.find((item) => item.type === 'signature');
+			if (spec.group === 'statements') expect(sign).toBeUndefined();
+			else expect(sign?.fields).toContain('computerMade');
 		}
 		expect(block('returnNote', 'signature')?.fields).toEqual(['computerMade']);
 		expect(

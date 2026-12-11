@@ -82,15 +82,21 @@ describe('the payslip’s spec', () => {
 			fields: ['kind', 'taken'],
 			lockedFields: [],
 			required: false,
+			output: 'pdf',
 		});
 	});
 });
 
 describe('our payslip formats', () => {
-	it('carries the leave balance switched off in ours, and nothing else; no other document hides a block', () => {
+	it('carries the leave balance switched off in ours, and nothing else; no other document hides a block but P&L by location its signatures (§9)', () => {
 		const ours = ourBlocks('payslip');
 		expect(ours.filter((b) => b.hidden).map((b) => b.type)).toEqual(['leaveBalance']);
-		for (const doc of KINDS.filter((kind) => kind !== 'payslip'))
+		expect(
+			ourBlocks('plByLocation')
+				.filter((b) => b.hidden)
+				.map((b) => b.type),
+		).toEqual(['caSignatures']);
+		for (const doc of KINDS.filter((kind) => kind !== 'payslip' && kind !== 'plByLocation'))
 			expect(ourBlocks(doc).some((b) => b.hidden)).toBe(false);
 	});
 

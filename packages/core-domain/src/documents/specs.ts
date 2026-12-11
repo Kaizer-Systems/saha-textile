@@ -12,6 +12,8 @@ import type {
  * can't be hidden. The builder offers these and nothing else (F04); the renderer draws only these.
  */
 export interface CoreBlockSpec extends DocumentBlockSpec {
+	/** §9: the output whose formats hold this block; every block of ours names it. */
+	output: DocumentOutput;
 	/** The fields our own format shows; the rest are offered but start off. Defaults to every field. */
 	ours?: string[];
 	/** Our own format carries the block switched off (a payslip's leave balance). */
@@ -26,11 +28,10 @@ export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree' |
 }
 
 /**
- * Payroll documents brief, revisions 4–6 (approved 2 Dec 2026): every document's heading can leave out its phone or
- * email (PD5), and every signature block has the computer-made line, printed when the format isn't signed (PD6).
+ * Payroll documents brief, revisions 4–6 (approved 2 Dec 2026): every signature block has the computer-made line,
+ * printed when the format isn't signed (PD6). (The heading's phone and email of PD5 are seller lines since §9b.)
  */
 function withNewFields(type: DocumentBlockType, fields: string[]): string[] {
-	if (type === 'brand' && !fields.includes('phone')) return [...fields, 'phone', 'email'];
 	if (type === 'signature' && !fields.includes('computerMade')) return [...fields, 'computerMade'];
 	return fields;
 }

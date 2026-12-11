@@ -26,15 +26,19 @@ describe('document formats (bundle builder brief F)', () => {
 		}
 	});
 
-	it('seeds ours for all 20 documents switched on (Form 16 Part B last, revision 6 C6), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
+	it('seeds ours for all 23 documents switched on (the three statements a PDF and an Excel each, §9), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
 		const seeds = seedDocumentFormats();
-		expect(seeds).toHaveLength(23);
+		expect(seeds).toHaveLength(29);
 		// Each seed is checked against the contract in apps/api/test/document-formats.test.ts.
-		expect(KINDS).toHaveLength(20);
+		expect(KINDS).toHaveLength(23);
 		expect(checkFormatBlocks('revisionLetter', ourBlocks('revisionLetter'))).toEqual([]);
 		expect(checkFormatBlocks('form16', ourBlocks('form16'))).toEqual([]);
 		for (const doc of KINDS) {
-			expect(seeds.filter((row) => row.doc === doc && row.active)).toHaveLength(1);
+			for (const output of documentSpec(doc).outputs ?? ['pdf']) {
+				expect(
+					seeds.filter((row) => row.doc === doc && row.active && (row.output ?? 'pdf') === output),
+				).toHaveLength(1);
+			}
 		}
 		const invoice = seeds.filter((row) => row.doc === 'taxInvoice');
 		expect(invoice.map((row) => [row.name, row.paper, row.active])).toEqual([

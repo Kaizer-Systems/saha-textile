@@ -82,9 +82,7 @@
 				[ngModel]="compare()"
 				(ngModelChange)="compare.set($event)"
 			>
-				<option value="yearBefore">
-					{{ sheet() ? dayText(lastYearEnd()) : ('stmt_year_before' | transloco) }}
-				</option>
+				<option value="yearBefore">{{ (sheet() && lastYearEnd()) || ('stmt_year_before' | transloco) }}</option>
 				<option value="none">{{ 'stmt_compare_nothing' | transloco }}</option>
 			</select>
 		</div>

@@ -1,5 +1,6 @@
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
+	CompanyProfile as CompanyProfileSchema,
 	gstStateName,
 	panFromGstin,
 	type CapitalAccount,
@@ -7,6 +8,7 @@ import {
 	type ChartOfAccounts,
 	type CompanyProfile,
 	type FinancialStatement,
+	type FinancialYearSpan,
 	type Location,
 	type PeriodQuery,
 	type PlByLocation,
@@ -23,6 +25,7 @@ import {
 	capitalAccountColumns,
 	capitalAccountPlan,
 	cashFlowStatement,
+	financialYearOfDay,
 	fiscalYearOf,
 	istDay,
 	ratios,
@@ -52,10 +55,13 @@ import { wholeYear } from './statement-documents';
 
 const dayBefore = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-const yearStart = (day: string): string => {
-	const year = Number(day.slice(0, 4));
-	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
-};
+/**
+ * Owner lock (12 Dec 2026, no law value in code): the month the company's financial year starts is its own setting,
+ * Settings › Company's "Financial year starts"; until the profile is saved, that setting's default, read from the
+ * company profile's schema rather than written again here.
+ */
+export const yearStartMonthOf = (profile: Pick<CompanyProfile, 'financialYearStartMonth'> | null): number =>
+	profile?.financialYearStartMonth ?? CompanyProfileSchema.shape.financialYearStartMonth.parse(undefined);
 /** The same day a year before (29 February reads 28 February). */
 export const yearBefore = (day: string): string => {
 	const [y, m, d] = day.split('-').map(Number) as [number, number, number];
@@ -266,10 +272,14 @@ export class StatementsService {
 	): Promise<FinancialStatement> {
 		const layout = await this.layout(kind, principal?.userId ?? null);
 		const sheet = kind === 'balanceSheet';
-		const to = (sheet ? (query.asAt ?? query.to) : (query.to ?? query.asAt)) ?? today;
-		const from = sheet ? to : (query.from ?? yearStart(to));
-		if (from > to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
 		const profile = await this.company.getProfile();
+		// Owner lock (12 Dec 2026): the year's boundaries are the company's own (Settings › Company), never 1 April in code.
+		const startMonth = yearStartMonthOf(profile);
+		const yearOf = (day: string) => financialYearOfDay(day, startMonth);
+		const to = (sheet ? (query.asAt ?? query.to) : (query.to ?? query.asAt)) ?? today;
+		const year = yearOf(to);
+		const from = sheet ? to : (query.from ?? year.from);
+		if (from > to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
 		const booksStartOn = profile?.booksStartOn ?? null;
 		const only = query.locationId ? [query.locationId] : [];
 		const reads = new Map<string, Promise<Record<string, number>>>();
@@ -278,11 +288,11 @@ export class StatementsService {
 			return reads.get(day) as Promise<Record<string, number>>;
 		};
 		// A balance sheet's own column counts from its year's start (the profit carried); the compared one is last year-end.
-		const start = yearStart(to);
+		const start = year.from;
 		const lastEnd = dayBefore(start);
 		const own = sheet ? { from: start, to } : { from, to };
 		const before = sheet
-			? { from: yearStart(lastEnd), to: lastEnd }
+			? { from: yearOf(lastEnd).from, to: lastEnd }
 			: { from: yearBefore(from), to: yearBefore(to) };
 		const compared = (query.compare ?? 'yearBefore') === 'yearBefore' && layout.content.columns === 'thisAndLast';
 		// Nothing to compare with before the books: a balance sheet's opening balances sit on the day before they start.
@@ -341,10 +351,16 @@ export class StatementsService {
 			to,
 			compare,
 			booksStartOn,
+			financialYear: year,
 			location: location && { id: location.id, name: location.name },
 			company,
 			...view,
 		};
+	}
+
+	/** The company's financial year a day falls in, as Settings › Company's year start sets it (owner lock, 12 Dec 2026). */
+	async financialYear(day: string): Promise<FinancialYearSpan> {
+		return financialYearOfDay(day, yearStartMonthOf(await this.company.getProfile()));
 	}
 
 	/** How many notes the profit and loss account for the year to a balance sheet's day has (0 with no layout yet). */
@@ -402,6 +418,7 @@ export class StatementsService {
 			return reportRows(layout.content, chart, { closing, opening }, null);
 		};
 		const [all, ...each] = await Promise.all([run([]), ...locations.map((l) => run([l.id]))]);
+		const profile = await this.company.getProfile();
 		// Every run reads the same layout, so each location's statement has every row the whole one has.
 		const byKey = (statement: typeof all, key: string) =>
 			(statement.rows.find((r) => r.key === key) as (typeof all.rows)[number]).thisYearPaise;
@@ -421,7 +438,8 @@ export class StatementsService {
 				totalPaise: row.thisYearPaise,
 			})),
 			problems: all.problems,
-			company: await this.header(await this.company.getProfile()),
+			company: await this.header(profile),
+			financialYear: financialYearOfDay(query.to, yearStartMonthOf(profile)),
 		};
 	}
 }

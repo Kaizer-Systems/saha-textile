@@ -21,6 +21,7 @@ import type {
 	CapitalAccount,
 	CapitalAccountColumn,
 	FinancialStatement,
+	FinancialYearSpan,
 	StatementCheck,
 	StatementCompany,
 	StatementCompare,
@@ -76,11 +77,6 @@ export function longDate(day: string): string {
 	return dateWords(`${d} ${LONG_MONTHS[m - 1]} ${y}`);
 }
 
-/** The financial year a day falls in starts on 1 April. */
-export const yearStartOf = (day: string): string => {
-	const [y, m] = day.split('-').map(Number) as [number, number];
-	return `${m >= 4 ? y : y - 1}-04-01`;
-};
 const dayBefore = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
@@ -92,12 +88,14 @@ export function wholeYear(from: string, to: string): boolean {
 	return dayBefore(from) === back.toISOString().slice(0, 10);
 }
 
-/** "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026" for one financial year; the days alone for any other period. */
-export function periodText(from: string, to: string): string {
+/**
+ * "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026" when the period is the company's financial year as the API sends it (owner
+ * lock, 12 Dec 2026: the year Settings › Company sets, never 1 April kept here), "FY 2026 · …" for a calendar year;
+ * the days alone for any other period, or before the API has said.
+ */
+export function periodText(from: string, to: string, year?: FinancialYearSpan): string {
 	const days = dateWords(rangeText({ from, to }));
-	const start = yearStartOf(to);
-	const fy = from === start && to === `${Number(start.slice(0, 4)) + 1}-03-31`;
-	return fy ? `FY ${start.slice(0, 4)}-${String(Number(start.slice(2, 4)) + 1).padStart(2, '0')} · ${days}` : days;
+	return from === year?.from && to === year.to ? `FY ${year.label} · ${days}` : days;
 }
 
 /** The words for a statement's own lines (a total, the year's result), by the contract's names. */
@@ -185,7 +183,8 @@ export class StatementPage {
 	readonly indent = indent;
 	readonly capitalRows = capitalRows;
 	readonly presets = ACCOUNTS_PRESETS;
-	readonly periodText = periodText;
+	readonly periodText = (from: string, to: string): string =>
+		periodText(from, to, this.statement.data()?.financialYear);
 	readonly dayText = (from: string) => shortDate(from);
 	readonly kind = toSignal(this.route.paramMap.pipe(map((p) => (p.get('kind') ?? 'balanceSheet') as StatementKind)), {
 		initialValue: 'balanceSheet' as StatementKind,
@@ -216,8 +215,14 @@ export class StatementPage {
 			queryFn: () => firstValueFrom(this.gateway.statement(this.kind(), query)),
 		};
 	});
-	/** The balance sheet's "Compare with" names the day it compares with: last year-end. */
-	readonly lastYearEnd = computed(() => dayBefore(yearStartOf(this.asAt())));
+	/**
+	 * The balance sheet's "Compare with" names the day it compares with: the company's last year-end, from the year the
+	 * API sends ("The year before" until it has).
+	 */
+	readonly lastYearEnd = computed(() => {
+		const year = this.statement.data()?.financialYear;
+		return year ? shortDate(dayBefore(year.from)) : null;
+	});
 
 	/** The page's title: the statement's own name ("Statement of profit and loss" for a company or an LLP). */
 	title(company: StatementCompany | undefined): string {

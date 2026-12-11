@@ -15,7 +15,7 @@ import { openPdf, saveBlob } from '@core/purchasing/purchasing-format';
 import { accountsRange } from '@features/accounts/accounts-period';
 
 import { PlByLocationPage } from './pl-by-location-page';
-import { StatementPage, longDate, periodText, statementAmount, wholeYear, yearStartOf } from './statement-page';
+import { StatementPage, longDate, periodText, statementAmount, wholeYear } from './statement-page';
 
 import type { FinancialStatement, PlByLocation } from '@saha-textile/contracts';
 
@@ -153,6 +153,7 @@ const PROFIT_LOSS = {
 	to: '2026-03-31',
 	compare: { from: '2024-04-01', to: '2025-03-31', blank: true },
 	booksStartOn: '2025-04-01',
+	financialYear: { from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
 	location: null,
 	company: COMPANY,
 	lines: [
@@ -264,9 +265,18 @@ describe('a statement’s words and figures', () => {
 
 	it('reads days, financial years and whole years', () => {
 		expect(longDate('2026-03-31')).toBe('31 March 2026');
-		expect([yearStartOf('2026-03-31'), yearStartOf('2026-04-01')]).toEqual(['2025-04-01', '2026-04-01']);
-		expect(periodText('2025-04-01', '2026-03-31')).toBe('FY 2025-26 · 1 Apr 2025 – 31 Mar 2026');
-		expect(periodText('2026-04-01', '2026-05-02')).toBe('1 Apr – 2 May 2026');
+		// Owner lock (12 Dec 2026): named as the company's own financial year, as the API sends it.
+		const april = { from: '2025-04-01', to: '2026-03-31', label: '2025-26' };
+		expect(periodText('2025-04-01', '2026-03-31', april)).toBe('FY 2025-26 · 1 Apr 2025 – 31 Mar 2026');
+		expect(periodText('2026-04-01', '2026-05-02', april)).toBe('1 Apr – 2 May 2026');
+		expect(periodText('2025-04-01', '2026-03-30', april)).toBe('1 Apr 2025 – 30 Mar 2026');
+		expect(periodText('2025-04-01', '2026-03-31')).toBe('1 Apr 2025 – 31 Mar 2026');
+		expect(periodText('2025-07-01', '2026-06-30', { from: '2025-07-01', to: '2026-06-30', label: '2025-26' })).toBe(
+			'FY 2025-26 · 1 Jul 2025 – 30 Jun 2026',
+		);
+		expect(periodText('2026-01-01', '2026-12-31', { from: '2026-01-01', to: '2026-12-31', label: '2026' })).toBe(
+			'FY 2026 · 1 Jan – 31 Dec 2026',
+		);
 		expect([
 			wholeYear('2025-04-01', '2026-03-31'),
 			wholeYear('2027-03-01', '2028-02-29'),
@@ -341,6 +351,16 @@ describe('the profit and loss account (statements brief v2)', () => {
 		toggle.click();
 		await settle(fixture);
 		expect(all(fixture, 'tbody tr a.txt-primary')).toHaveLength(0);
+	});
+
+	it('names a period that is the company’s financial year by the year the API sends (owner lock, 12 Dec 2026)', async () => {
+		const { fixture, page } = open({
+			...PROFIT_LOSS,
+			financialYear: { from: '2025-07-01', to: '2026-06-30', label: '2025-26' },
+		});
+		await settle(fixture);
+		expect(page.periodText('2025-07-01', '2026-06-30')).toBe('FY 2025-26 · 1 Jul 2025 – 30 Jun 2026');
+		expect(page.periodText('2025-04-01', '2026-03-31')).toBe('1 Apr 2025 – 31 Mar 2026');
 	});
 
 	it('hides the Note column with Show notes off, and asks again for a comparison, a location or a period', async () => {
@@ -454,7 +474,9 @@ describe('the balance sheet (statements brief v2)', () => {
 		expect(text(el(fixture, '#statement_sub'))).toBe(
 			'K.R. Marketing · Barasat warehouse only · as at 31 March 2026 · amounts in ₹',
 		);
-		expect(text(el(fixture, '#statement_compare option'))).toBe(page.dayText(page.lastYearEnd()));
+		// The company's last year-end, from the year the API sent (owner lock, 12 Dec 2026).
+		expect(page.lastYearEnd()).toBe(page.dayText('2025-03-31'));
+		expect(text(el(fixture, '#statement_compare option'))).toBe(page.dayText('2025-03-31'));
 		expect(all(fixture, '#statement_checks .alert').map(text)).toEqual([
 			'Balanced: 17,52,369.27 on both sides.',
 			'Not balanced: the two sides are 1 apart.',
@@ -543,6 +565,13 @@ describe('the balance sheet (statements brief v2)', () => {
 		expect(all(plain.fixture, '#statement_capital_accounts tbody tr')).toHaveLength(5);
 	});
 
+	it('says "the year before" until the API has sent the company’s year', async () => {
+		const { fixture, page } = open({ ...BALANCE_SHEET, financialYear: undefined });
+		await settle(fixture);
+		expect(page.lastYearEnd()).toBeNull();
+		expect(text(el(fixture, '#statement_compare option'))).toBe('stmt_year_before');
+	});
+
 	it('says when the day compared with lies before the books start', async () => {
 		const { fixture } = open({
 			...BALANCE_SHEET,
@@ -594,6 +623,7 @@ const BY_LOCATION = {
 	],
 	problems: [],
 	company: COMPANY,
+	financialYear: { from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
 } as unknown as PlByLocation;
 
 describe('profit and loss by location (statements brief v2)', () => {
@@ -631,6 +661,8 @@ describe('profit and loss by location (statements brief v2)', () => {
 		page.setPeriod({ period: 'custom', from: '2026-04-01', to: '2026-05-02' });
 		await settle(fixture);
 		expect(gateway.plByLocation).toHaveBeenLastCalledWith({ from: '2026-04-01', to: '2026-05-02' });
+		// The company's financial year, as the API sends it, is named as that year (owner lock, 12 Dec 2026).
+		expect(page.periodText('2025-04-01', '2026-03-31')).toBe('FY 2025-26 · 1 Apr 2025 – 31 Mar 2026');
 	});
 
 	it('names a shorter period and makes the files with or without every line', async () => {

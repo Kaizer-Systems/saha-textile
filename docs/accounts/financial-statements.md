@@ -34,8 +34,10 @@ The tool row holds:
 
 - **Period** (profit and loss) or **As at** (balance sheet): the theme's period picker. Profit and loss takes a period
   (the presets or a custom range); the balance sheet picks one day. Profit and loss opens on this financial year to
-  today, the balance sheet on today. A whole financial year reads "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026".
-- **Compare with**: the year before (for a balance sheet, last year-end by its date), or nothing.
+  today, the balance sheet on today. A period that is exactly the company's financial year, as the API sends it with
+  the statement, reads "FY 2025-26 · 1 Apr 2025 – 31 Mar 2026" ("FY 2026 · …" for a year starting in January).
+- **Compare with**: the year before (for a balance sheet, last year-end by its date, "The year before" until the
+  statement has loaded), or nothing.
 - **Location**: **Whole business** is the statutory statement; a location gives that location's own figures.
 - **Show notes**: the Note column and the notes.
 
@@ -65,6 +67,16 @@ section.
 period (the balance on its last day less the balance on the day before it starts); every other ledger counts its
 balance on the day. A balance sheet's own column counts from the start of its financial year, so earlier years'
 profit sits in the profit and loss account.
+
+**The financial year.** Every year boundary comes from the company's own setting, Settings › Company › **Financial
+year starts** (`financialYearStartMonth`; the setting's default applies until the profile is saved), through the
+shared core helper `financialYearOfDay` (`packages/core-domain/src/purchasing/fiscal-year.ts`, which also names the
+year: `2025-26`, or `2026` for a year starting in January). No statement code holds a start month of its own. From
+it come: profit and loss's opening period when no `from` is given, a balance sheet's own column start and its compared
+day (the day before the year starts), the PDF and Excel footer's "FY 2025-26" when the period is exactly that year,
+and the builder preview's P&L by location period (this financial year to today, India's day). Whether a period is a
+whole year ("for the year ended") is any twelve months to its last day. The compared column is blank when it lies
+before the books start, whatever month the year starts in.
 
 **Bank overdraft rule.** A ledger under the cash in hand or bank accounts groups with a credit balance on a column's
 day is a bank overdraft, never negative money. For that column it leaves the line that reads it and is counted on
@@ -134,8 +146,9 @@ Each file goes to the edit log as an accounts export (`accounts.export`).
 | GET    | `/admin/accounts/reports/ageing/:side`             | Customers' or suppliers' outstanding by age, `asAt` a day (today when left out) |
 
 The statement carries the layout's `rows` as before and, for the screens and files, `kind`, `from`, `to`, `compare`
-(`{ from, to, blank }` or null), `booksStartOn`, `location`, `company` (the header), `lines`, `notes` and `checks`.
-A period that ends before it starts is refused with `report_period_backwards`.
+(`{ from, to, blank }` or null), `booksStartOn`, `financialYear` (`{ from, to, label }`, the company's financial year
+its last day falls in), `location`, `company` (the header), `lines`, `notes` and `checks`. Profit and loss by location
+carries `financialYear` too. A period that ends before it starts is refused with `report_period_backwards`.
 
 ### Outstanding with ageing as at a day
 

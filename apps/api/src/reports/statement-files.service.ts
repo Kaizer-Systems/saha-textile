@@ -10,7 +10,7 @@ import type {
 	StatementFileQuery,
 	StatementKind,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository } from '@saha-textile/core-domain';
+import { istDay, type AuditLogRepository } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -54,7 +54,7 @@ const DOC_OF: Record<StatementKind, StatementDocKind> = { profitLoss: 'profitAnd
 export class StatementFilesService implements StatementPrinter {
 	constructor(
 		@Inject(StatementsService)
-		private readonly statements: Pick<StatementsService, 'statement' | 'plByLocation'>,
+		private readonly statements: Pick<StatementsService, 'statement' | 'plByLocation' | 'financialYear'>,
 		@Inject(DocumentFormatsService)
 		private readonly documents: Pick<DocumentFormatsService, 'renderPage' | 'activeFormatOf'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
@@ -115,10 +115,11 @@ export class StatementFilesService implements StatementPrinter {
 		return { html, file: () => this.draw(document, output, blocks) };
 	}
 
+	/** This financial year to today, the year as Settings › Company sets it (owner lock, 12 Dec 2026). */
 	private async previewByLocation(): Promise<StatementDocument> {
-		const today = new Date().toISOString().slice(0, 10);
-		const year = Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) >= 4 ? 0 : 1);
-		const report = await this.statements.plByLocation({ from: `${year}-04-01`, to: today }, undefined);
+		const today = istDay(new Date());
+		const { from } = await this.statements.financialYear(today);
+		const report = await this.statements.plByLocation({ from, to: today }, undefined);
 		return byLocationDocument(report, report.company as StatementCompany, false);
 	}
 

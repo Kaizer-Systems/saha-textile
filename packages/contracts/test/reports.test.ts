@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	FinancialStatement,
+	FinancialYearSpan,
 	PlByLocation,
 	PlByLocationFileQuery,
 	PlByLocationQuery,
@@ -80,6 +81,7 @@ describe('the financial statements', () => {
 			to: '2027-03-31',
 			compare: { from: '2025-04-01', to: '2026-03-31', blank: true },
 			booksStartOn: '2026-04-01',
+			financialYear: { from: '2026-04-01', to: '2027-03-31', label: '2026-27' },
 			location: null,
 			company: {
 				tradeName: 'K.R. Marketing',
@@ -177,6 +179,12 @@ describe('the financial statements', () => {
 			}).success,
 		);
 		refused(FinancialStatement.safeParse({ ...statement, code: undefined }).success);
+		// Owner lock (12 Dec 2026): the company's own financial year comes with every statement, as two days.
+		refused(FinancialStatement.safeParse({ ...statement, financialYear: undefined }).success);
+		refused(FinancialStatement.safeParse({ ...statement, financialYear: { from: '2026-04-01' } }).success);
+		const calendar = { from: '2026-01-01', to: '2026-12-31', label: '2026' };
+		expect(FinancialYearSpan.parse(calendar)).toEqual(calendar);
+		refused(FinancialYearSpan.safeParse({ ...calendar, label: '' }).success);
 	});
 
 	it('sets profit and loss for a period side by side by location, in paise', () => {
@@ -206,6 +214,7 @@ describe('the financial statements', () => {
 				},
 			],
 			problems: ['report_source_unknown:role:freight_in'],
+			financialYear: { from: '2026-04-01', to: '2027-03-31', label: '2026-27' },
 		};
 		// A location with no short code reads an empty one; the business comes with the report.
 		expect(PlByLocation.parse(pl)).toEqual({
@@ -215,6 +224,7 @@ describe('the financial statements', () => {
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], depth: -1 }] }).success);
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], side: 'both' }] }).success);
 		refused(PlByLocation.safeParse({ ...pl, rows: [{ ...pl.rows[0], byLocation: { loc_kolkata: 0.5 } }] }).success);
+		refused(PlByLocation.safeParse({ ...pl, financialYear: null }).success);
 	});
 });
 

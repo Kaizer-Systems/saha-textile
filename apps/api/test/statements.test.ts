@@ -356,7 +356,13 @@ describe('profit and loss by location (U3)', () => {
 			],
 			problems: [],
 			company: { tradeName: '', kind: 'proprietorship', people: [] },
+			// Owner lock (12 Dec 2026): the company's own financial year the period ends in (the setting's default here).
+			financialYear: { from: '2026-04-01', to: '2027-03-31', label: '2026-27' },
 		});
+		const calendar = build({ profile: { financialYearStartMonth: 1 } });
+		expect(
+			(await calendar.service.plByLocation({ from: '2026-01-01', to: '2026-11-30' }, owner)).financialYear,
+		).toEqual({ from: '2026-01-01', to: '2026-12-31', label: '2026' });
 		expect(report.rows.map((r) => [r.key, r.depth, r.side, r.byLocation, r.totalPaise])).toEqual([
 			['income', 0, 'credit', { loc_bar: 200_000, loc_shop: 100_000 }, 300_000],
 			['expenses', 0, 'debit', { loc_bar: 60_000, loc_shop: 10_000 }, 70_000],

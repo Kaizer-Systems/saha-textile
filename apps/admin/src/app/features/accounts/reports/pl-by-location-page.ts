@@ -34,7 +34,7 @@ export class PlByLocationPage {
 	readonly presets = ACCOUNTS_PRESETS;
 	readonly amount = statementAmount;
 	readonly indent = indent;
-	readonly periodText = periodText;
+	readonly periodText = (from: string, to: string): string => periodText(from, to, this.report.data()?.financialYear);
 	readonly range = signal(accountsRange({ period: 'this_fy' }));
 	readonly showNotes = signal(false);
 	readonly busy = signal(false);

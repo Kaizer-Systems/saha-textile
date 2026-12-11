@@ -1,5 +1,10 @@
 import { Reflector } from '@nestjs/core';
-import type { FinancialStatement, PlByLocation, StatementCompany } from '@saha-textile/contracts';
+import {
+	CompanyProfile,
+	type FinancialStatement,
+	type PlByLocation,
+	type StatementCompany,
+} from '@saha-textile/contracts';
 import { ourBlocks } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +28,7 @@ import {
 } from '../src/reports/statement-documents';
 import { StatementFilesService } from '../src/reports/statement-files.service';
 import { StatementsController } from '../src/reports/statements.controller';
-import { StatementsService, yearBefore } from '../src/reports/statements.service';
+import { StatementsService, yearBefore, yearStartMonthOf } from '../src/reports/statements.service';
 
 /**
  * Statements brief v2 (owner, 7 Dec 2026): one company profit and loss for a period, a balance sheet with its checks,
@@ -424,6 +429,68 @@ describe('profit and loss for a period, a balance sheet as at a day (U2)', () =>
 		expect(firm.lines.at(-1)?.words).toBe('profitYearCapital');
 	});
 
+	it('takes the year’s boundaries from Settings › Company, never 1 April in code (owner lock, 12 Dec 2026)', async () => {
+		// Settings › Company's year start; until the profile is saved, the setting's own default.
+		expect(yearStartMonthOf({ financialYearStartMonth: 7 })).toBe(7);
+		expect(yearStartMonthOf(null)).toBe(CompanyProfile.parse({}).financialYearStartMonth);
+		// The profile's own default year until it is saved, and on a saved profile that keeps it.
+		const unsaved = await build({ profile: null }).service.statement('profitLoss', { to: '2026-03-31' }, owner);
+		expect([unsaved.from, unsaved.financialYear]).toEqual([
+			'2025-04-01',
+			{ from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
+		]);
+		// A calendar-year company: profit and loss opens on 1 January, the balance sheet compares with 31 December
+		// and counts its own column from 1 January.
+		const calendar = build({ profile: { ...PROFILE, financialYearStartMonth: 1 } });
+		const pl = await calendar.service.statement('profitLoss', { to: '2026-03-31' }, owner);
+		expect(pl).toMatchObject({
+			from: '2026-01-01',
+			// The same days a year back lie before the books (1 April 2025): blank.
+			compare: { from: '2025-01-01', to: '2025-03-31', blank: true },
+			financialYear: { from: '2026-01-01', to: '2026-12-31', label: '2026' },
+		});
+		const bs = await calendar.service.statement('balanceSheet', { asAt: '2026-03-31' }, owner);
+		expect(bs).toMatchObject({
+			compare: { from: '2025-12-31', to: '2025-12-31', blank: false },
+			lastAsAt: '2025-12-31',
+			financialYear: { from: '2026-01-01', to: '2026-12-31', label: '2026' },
+		});
+		expect(calendar.ledger.balancesAtLocations).toHaveBeenCalledWith('2025-12-31', owner, []);
+		expect(calendar.ledger.balancesAtLocations).toHaveBeenCalledWith('2024-12-31', owner, []);
+		// A year from July whose books start with it: the first year's compared column is blank, and named its own.
+		const july = build({ profile: { ...PROFILE, financialYearStartMonth: 7, booksStartOn: '2025-07-01' } });
+		const first = await july.service.statement('profitLoss', { to: '2026-06-30' }, owner);
+		expect(first).toMatchObject({
+			from: '2025-07-01',
+			compare: { from: '2024-07-01', to: '2025-06-30', blank: true },
+			financialYear: { from: '2025-07-01', to: '2026-06-30', label: '2025-26' },
+		});
+		expect(first.lines.at(-1)?.words).toMatch(/Year/);
+		expect(statementDocument(first, false).footer).toBe('K.R. Marketing · Profit and loss account, FY 2025-26');
+		// Its balance sheet as at the books' first year-end compares with the opening day, which is not blank.
+		const sheet = await july.service.statement('balanceSheet', { asAt: '2026-06-30' }, owner);
+		expect(sheet.compare).toEqual({ from: '2025-06-30', to: '2025-06-30', blank: false });
+		expect(await july.service.financialYear('2026-07-01')).toEqual({
+			from: '2026-07-01',
+			to: '2027-06-30',
+			label: '2026-27',
+		});
+		// A calendar year is named by its one year; the default April year's whole year is not one there.
+		const december = await calendar.service.statement(
+			'profitLoss',
+			{ from: '2026-01-01', to: '2026-12-31' },
+			owner,
+		);
+		expect(statementDocument(december, true)).toMatchObject({
+			title: 'PROFIT AND LOSS ACCOUNT FOR THE YEAR ENDED 31 DECEMBER 2026',
+			footer: 'K.R. Marketing · Profit and loss account, FY 2026',
+		});
+		const april = await calendar.service.statement('profitLoss', { from: '2025-04-01', to: '2026-03-31' }, owner);
+		expect(statementDocument(april, true).footer).toBe(
+			'K.R. Marketing · Profit and loss account, 1 Apr 2025 – 31 Mar 2026',
+		);
+	});
+
 	it('works a year back from 29 February', () => {
 		expect([yearBefore('2028-02-29'), yearBefore('2026-03-31')]).toEqual(['2027-02-28', '2025-03-31']);
 	});
@@ -453,6 +520,7 @@ const STATEMENT = {
 	to: '2026-03-31',
 	compare: { from: '2025-03-31', to: '2025-03-31', blank: false },
 	booksStartOn: '2025-04-01',
+	financialYear: { from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
 	location: null,
 	company: COMPANY,
 	lines: [
@@ -539,11 +607,23 @@ describe('the words a statement document writes', () => {
 			'999.99',
 		]);
 		expect([shortDay('2026-03-31'), longDay('2026-03-31')]).toEqual(['31 Mar 2026', '31 March 2026']);
-		expect([financialYear('2025-04-01', '2026-03-31'), financialYear('2026-04-01', '2026-05-02')]).toEqual([
-			'FY 2025-26',
-			null,
-		]);
-		expect(financialYear('2025-04-02', '2026-03-31')).toBeNull();
+		// Owner lock (12 Dec 2026): named as the company's own year, whatever month it starts in.
+		const april = { from: '2025-04-01', to: '2026-03-31', label: '2025-26' };
+		expect([
+			financialYear('2025-04-01', '2026-03-31', april),
+			financialYear('2026-04-01', '2026-05-02', april),
+		]).toEqual(['FY 2025-26', null]);
+		expect(financialYear('2025-04-02', '2026-03-31', april)).toBeNull();
+		expect(financialYear('2025-04-01', '2026-03-30', april)).toBeNull();
+		expect(
+			financialYear('2025-07-01', '2026-06-30', { from: '2025-07-01', to: '2026-06-30', label: '2025-26' }),
+		).toBe('FY 2025-26');
+		expect(financialYear('2026-01-01', '2026-12-31', { from: '2026-01-01', to: '2026-12-31', label: '2026' })).toBe(
+			'FY 2026',
+		);
+		expect(
+			financialYear('2025-04-01', '2026-03-31', { from: '2026-01-01', to: '2026-12-31', label: '2026' }),
+		).toBeNull();
 		expect([
 			wholeYear('2025-04-01', '2026-03-31'),
 			wholeYear('2025-12-01', '2026-11-30'),
@@ -767,6 +847,7 @@ describe('a statement as a document', () => {
 			},
 		],
 		problems: [],
+		financialYear: { from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
 	};
 
 	it('draws profit and loss by location: a column per location, the top lines or every line, dashes for nothing', () => {
@@ -947,6 +1028,7 @@ describe('the PDF and Excel buttons', () => {
 		const statements = {
 			statement: vi.fn(async () => STATEMENT),
 			plByLocation: vi.fn(async () => ({ ...STATEMENT_PL_BY_LOCATION })),
+			financialYear: vi.fn(async () => ({ from: '2026-07-01', to: '2027-06-30', label: '2026-27' })),
 		};
 		const documents = {
 			renderPage: vi.fn(async (page: { html: (f: string) => string }) =>
@@ -976,6 +1058,7 @@ describe('the PDF and Excel buttons', () => {
 		rows: [{ key: 'income', label: 'Income', depth: 0, side: 'credit', byLocation: {}, totalPaise: 1 }],
 		problems: [],
 		company: COMPANY,
+		financialYear: { from: '2025-04-01', to: '2026-03-31', label: '2025-26' },
 	};
 
 	it('prints the statement through the documents’ renderer and logs the export', async () => {
@@ -1031,20 +1114,18 @@ describe('the PDF and Excel buttons', () => {
 		expect(sheet.html).toContain('class="tabs"');
 		const workbook = await sheet.file();
 		expect(workbook.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-		// P&L by location: this financial year to today, April on; before April the year that began last April.
-		vi.useFakeTimers({ now: new Date('2027-02-10T05:00:00Z'), toFake: ['Date'] });
+		// P&L by location: this financial year to today in India, the year as Settings › Company sets it (owner lock,
+		// 12 Dec 2026): here a company whose year starts in July.
+		vi.useFakeTimers({ now: new Date('2027-02-10T20:00:00Z'), toFake: ['Date'] });
 		try {
 			await service.preview('plByLocation', 'pdf', ourBlocks('plByLocation', 'pdf'));
+			expect(statements.financialYear).toHaveBeenLastCalledWith('2027-02-11');
 			expect(statements.plByLocation).toHaveBeenLastCalledWith(
-				{ from: '2026-04-01', to: '2027-02-10' },
+				{ from: '2026-07-01', to: '2027-02-11' },
 				undefined,
 			);
-			vi.setSystemTime(new Date('2027-05-10T05:00:00Z'));
 			await service.preview('plByLocation', 'xlsx', ourBlocks('plByLocation', 'xlsx'));
-			expect(statements.plByLocation).toHaveBeenLastCalledWith(
-				{ from: '2027-04-01', to: '2027-05-10' },
-				undefined,
-			);
+			expect(statements.plByLocation).toHaveBeenCalledTimes(2);
 		} finally {
 			vi.useRealTimers();
 		}

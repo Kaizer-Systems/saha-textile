@@ -204,6 +204,10 @@ export const StatementCheck = z.object({
 });
 export type StatementCheck = z.infer<typeof StatementCheck>;
 
+/** A company's financial year: its first and last days, and its name (`2025-26`, or `2026` for a calendar year). */
+export const FinancialYearSpan = z.object({ from: IsoDate, to: IsoDate, label: z.string().min(4).max(9) });
+export type FinancialYearSpan = z.infer<typeof FinancialYearSpan>;
+
 export const FinancialStatement = ReportPreview.extend({
 	code: z.string(),
 	name: z.string(),
@@ -219,6 +223,11 @@ export const FinancialStatement = ReportPreview.extend({
 	to: IsoDate,
 	compare: z.object({ from: IsoDate, to: IsoDate, blank: z.boolean() }).nullable(),
 	booksStartOn: IsoDate.nullable(),
+	/**
+	 * Owner lock (12 Dec 2026, no law value in code): the company's financial year the statement's last day falls in,
+	 * as Settings › Company's year start sets it. A period equal to it is named as that year ("FY 2025-26").
+	 */
+	financialYear: FinancialYearSpan,
 	location: z.object({ id: Id, name: z.string() }).nullable(),
 	company: StatementCompany,
 	lines: z.array(StatementViewLine),
@@ -256,6 +265,8 @@ export const PlByLocation = z.object({
 	problems: z.array(z.string()),
 	/** Statements brief v2: the business, for the page's line and the files' header. */
 	company: StatementCompany.optional(),
+	/** The company's financial year the period's last day falls in (owner lock, 12 Dec 2026). */
+	financialYear: FinancialYearSpan,
 });
 export type PlByLocation = z.infer<typeof PlByLocation>;
 

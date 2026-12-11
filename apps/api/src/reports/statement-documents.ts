@@ -4,6 +4,7 @@ import type {
 	DocumentKind,
 	DocumentSheet,
 	FinancialStatement,
+	FinancialYearSpan,
 	PlByLocation,
 	SheetColumn,
 	SheetHeaderRow,
@@ -122,15 +123,12 @@ export const longDay = (day: string): string => {
 };
 const dayBefore = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-const yearStart = (day: string): string => {
-	const [y, m] = parts(day);
-	return `${m >= 4 ? y : y - 1}-04-01`;
-};
-/** "FY 2025-26" when a period is one whole financial year, else null. */
-export function financialYear(from: string, to: string): string | null {
-	const start = yearStart(to);
-	if (from !== start || to !== `${Number(start.slice(0, 4)) + 1}-03-31`) return null;
-	return `FY ${start.slice(0, 4)}-${String(Number(start.slice(2, 4)) + 1).padStart(2, '0')}`;
+/**
+ * "FY 2025-26" when a period is exactly the company's financial year (owner lock, 12 Dec 2026: the year as Settings ›
+ * Company sets it, never 1 April written here; "FY 2026" for a calendar year), else null.
+ */
+export function financialYear(from: string, to: string, year: FinancialYearSpan): string | null {
+	return from === year.from && to === year.to ? `FY ${year.label}` : null;
 }
 /** Whether a period runs a whole year to its last day (1 Apr 2025 to 31 Mar 2026, or 1 Dec to 30 Nov). */
 export function wholeYear(from: string, to: string): boolean {
@@ -257,7 +255,7 @@ export function partnersTable(s: FinancialStatement): PartnersTable | null {
 /** A balance sheet or a profit and loss account as the documents draw it, with or without its notes. */
 export function statementDocument(s: FinancialStatement, withNotes: boolean): StatementDocument {
 	const sheet = s.kind === 'balanceSheet';
-	const fy = financialYear(s.from, s.to);
+	const fy = financialYear(s.from, s.to, s.financialYear);
 	const year = wholeYear(s.from, s.to);
 	const name = sheet ? 'Balance sheet' : profitName(s.company);
 	const span = year
@@ -332,7 +330,7 @@ export function statementDocument(s: FinancialStatement, withNotes: boolean): St
  * the total; the top lines, and every line under them marked `detail` (Show notes adds them). A dash for nothing.
  */
 export function byLocationDocument(r: PlByLocation, company: StatementCompany, withLines: boolean): StatementDocument {
-	const fy = financialYear(r.from, r.to);
+	const fy = financialYear(r.from, r.to, r.financialYear);
 	const span = wholeYear(r.from, r.to)
 		? `for the year ended ${longDay(r.to)}`
 		: `for the period from ${longDay(r.from)} to ${longDay(r.to)}`;

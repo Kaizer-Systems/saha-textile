@@ -1160,8 +1160,6 @@ export const InventorySettings = z.object({
 	 */
 	defaultDeliverToLocationId: Id.nullable().default(null),
 	/**
-	 * The shop's own identity as printed on purchase orders (and later on GST documents). Empty
-	/**
 	 * V-17 (owner lock, 12 Dec 2026): the year-end count window, a company practice: a count started from this day of
 	 * the year's last month to this many days after the year ends is the year's count. Left out: the dated default.
 	 */
@@ -1171,6 +1169,8 @@ export const InventorySettings = z.object({
 			daysAfterYearEnd: z.number().int().min(0).max(90),
 		})
 		.optional(),
+	/**
+	 * The shop's own identity as printed on purchase orders (and later on GST documents). Empty
 	 * until set: the order PDF then prints the Brand Kit's shop name and leaves the GSTIN out.
 	 */
 	business: z

@@ -253,6 +253,16 @@ describe('a gift card in the bag at checkout', () => {
 		await plain.svc.place(place(), principal, 'en', NOW);
 		expect(plain.made[0]).not.toHaveProperty('giftCards');
 	});
+
+	it('places a bag of gift cards alone, which has no shipping quote (found by the gift card browser test, 12 Dec)', async () => {
+		const alone = harness({ lines: [giftLine()] });
+		const handoff = await alone.svc.place(place(), principal, 'en', NOW);
+		expect(handoff.handoff.kind).toBe('redirect');
+		const order = alone.made[0] as Order;
+		expect(order.lines).toEqual([]);
+		expect(order.shipping).toMatchObject({ chargeINR: 0, ruleSets: [], pieces: [] });
+		expect(order).toMatchObject({ totalINR: 5_000, balance: { giftCardsINR: 5_000, totalINR: 5_000 } });
+	});
 });
 
 describe('the gift card balance at Pay', () => {

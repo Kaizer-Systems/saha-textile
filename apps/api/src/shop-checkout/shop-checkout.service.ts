@@ -305,8 +305,8 @@ export class ShopCheckoutService {
 			);
 		}
 		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
-		// Pay is off for an empty cart, the one checkout without a shipping quote, so the quote is here.
-		const shipped = built.shipping as ShippingCartTryResult;
+		// A bag of gift cards alone has no shipping quote (nothing ships); Pay is off for an empty cart.
+		const shipped = built.shipping as ShippingCartTryResult | null;
 		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
 		const money = {
 			lineTotalsINR: lines.map((line) => line.lineTotalINR),
@@ -333,13 +333,13 @@ export class ShopCheckoutService {
 				zone: quote.shipping.zone,
 				deliveryCountry,
 				trace: quote.shipping.reason,
-				ruleSets: shipped.groups.flatMap((group) =>
+				ruleSets: (shipped?.groups ?? []).flatMap((group) =>
 					group.ruleSetId && group.version
 						? [{ id: group.ruleSetId, version: group.version, name: group.ruleSetName ?? '' }]
 						: [],
 				),
 				pending: false,
-				pieces: shipped.lines.map((line) => ({
+				pieces: (shipped?.lines ?? []).map((line) => ({
 					lineId: line.lineId,
 					units: line.units,
 					discounted: line.discounted,

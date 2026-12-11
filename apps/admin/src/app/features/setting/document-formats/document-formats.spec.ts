@@ -9,6 +9,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -76,6 +77,8 @@ function setUp(
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: DocumentFormatService, useValue: { list: () => of(view), ...service } },
+			// The builder's Preview as lists the locations (locations brief §9b), read without the network.
+			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: QueryClient, useValue: client },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },

@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -112,6 +113,8 @@ function setUp(service: Record<string, unknown> = {}, id = 'mine') {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: DocumentFormatService, useValue: fullService },
+			// The builder's Preview as lists the locations (locations brief §9b), read without the network.
+			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of([])) } },
 			{ provide: QueryClient, useValue: queryClient },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: NgbModal, useValue: modal },
@@ -259,7 +262,8 @@ describe('Settings › a document format’s builder (F05)', () => {
 		expect(page.required(page.blocks()[0] as DocumentBlock)).toBe(true);
 		expect(page.specOf(null)).toBeNull();
 		expect(page.specOf(block('page_number' as never))).toBeNull();
-		await h.queryFns.at(-1)?.();
+		// The builder's two reads: the documents' rules and the locations for Preview as.
+		for (const read of h.queryFns.slice(-2)) await read();
 	});
 
 	it('says when the format is gone, and draws nothing without one', async () => {

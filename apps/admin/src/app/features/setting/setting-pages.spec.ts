@@ -58,7 +58,7 @@ const gateway = {
 	adminUserLocations: vi.fn(() => of({})),
 	saveAdminUserLocations: vi.fn((_id: string, _body: unknown) => of({})),
 };
-const company = { registrations: vi.fn(() => of([])) };
+const company = { registrations: vi.fn(() => of([])), profile: vi.fn(() => of({})) };
 const http = { get: vi.fn(() => of({})), put: vi.fn((_url: string, _body: unknown) => of({})) };
 const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 const router = { navigate: vi.fn(async () => true) };

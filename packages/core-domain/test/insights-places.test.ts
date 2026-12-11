@@ -2,6 +2,7 @@ import type { Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+	HSN_RATES,
 	buildSalesRows,
 	cityKey,
 	continentOf,
@@ -76,7 +77,7 @@ const ctx = (over: Partial<InsightRowContext> = {}): InsightRowContext => ({
 	supplierOf: () => null,
 	averageCost: () => null,
 	payment: { method: 'upi', feesINR: 0 },
-	defaultGstPercent: 5,
+	gstRates: HSN_RATES.entries,
 	place: (shipTo) => (shipTo.country === 'IN' ? KOLKATA : shipTo.country === 'GB' ? LONDON : null),
 	...over,
 });

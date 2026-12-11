@@ -1,7 +1,7 @@
 import type { Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { buildSalesRows, INSIGHT_PRICE_BAND_LIMITS, type InsightRowContext } from '../src';
+import { HSN_RATES, buildSalesRows, INSIGHT_PRICE_BAND_LIMITS, type InsightRowContext } from '../src';
 
 /** Business Insights brief, "How the numbers are made": one summary row per sold line. */
 
@@ -52,13 +52,19 @@ const ctx = (over: Partial<InsightRowContext> = {}): InsightRowContext => ({
 	firstOrder: true,
 	categoryPath: (id) => (id === 'katan' ? ['sarees', 'banarasi', 'katan'] : [id]),
 	kindLevel: 2,
-	product: () => ({ soldBy: 'piece', categoryIds: ['katan'], terms: { fabric: 'silk', colour: 'gold' } }),
+	// A silk saree (HSN chapter 50: 5% in RS-HSN-RATES).
+	product: () => ({
+		soldBy: 'piece',
+		categoryIds: ['katan'],
+		terms: { fabric: 'silk', colour: 'gold' },
+		hsn: '5007',
+	}),
 	variantTerms: () => ({ colour: 'red' }),
 	attributeRoles: { fabric: 'fabric', colour: 'colour', occasion: 'occasion' },
 	supplierOf: () => 'sup1',
 	averageCost: () => 2600,
 	payment: { method: 'gateway', feesINR: 200 },
-	defaultGstPercent: 5,
+	gstRates: HSN_RATES.entries,
 	...over,
 });
 
@@ -144,9 +150,32 @@ describe('buildSalesRows', () => {
 		expect(row?.dims).toMatchObject({ customerType: 'returning', saleEventId: 'ev1' });
 	});
 
-	it('uses the line rate, then the default, when there is no tax amount', () => {
+	it('uses the line rate, then the dated rate list, when there is no tax amount', () => {
 		const [row] = buildSalesRows(order({ lines: [line({ tax: { taxINR: null, ratePercent: 12 } })] }), ctx());
 		expect(row?.metrics.gst).toBeCloseTo((9500 * 12) / 112);
+	});
+
+	it('takes a line with no stored rate at the rate in force on the order’s day for its HSN and price (owner lock)', () => {
+		const garment = (placedAt: string, hsn: string | null, soldBy: 'piece' | 'metre' = 'piece') =>
+			buildSalesRows(
+				order({ lines: [line({ tax: { hsn, taxINR: null, ratePercent: null } })] }),
+				ctx({
+					placedAt: new Date(placedAt),
+					product: () => ({ soldBy, categoryIds: ['katan'], terms: {}, hsn: null }),
+				}),
+			)[0]?.metrics.gst;
+		// A ₹9,500 kurta (chapter 62): 12% above ₹1,000 up to 21 Sep 2025, 18% above ₹2,500 from 22 Sep 2025.
+		expect(garment('2025-09-21T06:00:00Z', '6204')).toBeCloseTo((9500 * 12) / 112);
+		expect(garment('2025-09-22T06:00:00Z', '6204')).toBeCloseTo((9500 * 18) / 118);
+		// Fabric is priced by the metre; chapter 50 is 5% at any price.
+		expect(garment('2025-09-22T06:00:00Z', '5007', 'metre')).toBeCloseTo((9500 * 5) / 105);
+		// No HSN anywhere, or none the list covers: no GST taken out.
+		expect(garment('2025-09-22T06:00:00Z', null)).toBe(0);
+		const unknownProduct = buildSalesRows(
+			order({ lines: [line({ tax: { hsn: null, taxINR: null, ratePercent: null } })] }),
+			ctx({ product: () => null }),
+		);
+		expect(unknownProduct[0]?.metrics.gst).toBe(0);
 	});
 
 	it('leaves out a set line, splits shipping by value and counts a metre line as one piece', () => {

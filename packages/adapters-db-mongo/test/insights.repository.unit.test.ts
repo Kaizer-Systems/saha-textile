@@ -1,7 +1,9 @@
+import { HSN_RATES } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import {
 	asDay,
+	installedTaxRules,
 	daysBetween,
 	isoAt,
 	paypalFeeINR,
@@ -15,6 +17,20 @@ import {
 /** Business Insights: the small readers the Mongo adapter leans on, checked without a database. */
 
 describe('insights adapter helpers', () => {
+	it('reads the GST rate list at its installed version, else its newest, and nothing without it (owner lock)', () => {
+		const version = (n: number, kind = 'taxRules') => ({
+			version: n,
+			content: { kind, entries: n === 1 ? HSN_RATES.entries.slice(0, 1) : HSN_RATES.entries },
+		});
+		const template = { code: 'RS-HSN-RATES', versions: [version(1), version(2)] } as never;
+		expect(installedTaxRules(template, [{ code: 'RS-HSN-RATES', version: 1 }])).toHaveLength(1);
+		expect(installedTaxRules(template, [{ code: 'RS-OTHER', version: 1 }])).toEqual(HSN_RATES.entries);
+		expect(installedTaxRules({ code: 'RS-HSN-RATES', versions: [] } as never, [])).toEqual([]);
+		expect(installedTaxRules(null, [])).toEqual([]);
+		const report = { code: 'RS-HSN-RATES', versions: [version(1, 'report')] } as never;
+		expect(installedTaxRules(report, [])).toEqual([]);
+	});
+
 	it('reads days from dates, day strings and timestamps', () => {
 		expect(asDay(new Date('2031-03-01T20:00:00Z'))).toBe('2031-03-02');
 		expect(asDay('2031-03-01')).toBe('2031-03-01');

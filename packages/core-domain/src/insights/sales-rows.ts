@@ -1,6 +1,7 @@
-import type { InsightMarket, Order, OrderLine } from '@saha-textile/contracts';
+import type { InsightMarket, Order, OrderLine, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { indiaDay } from '../catalog/search-analytics';
+import { hsnRateOn } from '../templates/law-values';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
 import { continentOf, type InsightPlaceFacts, type InsightSalesPlace, type InsightShipTo, placeOf } from './places';
 
@@ -78,17 +79,24 @@ export interface InsightRowContext {
 	categoryPath(categoryId: string): string[];
 	/** Which level of the tree is a "kind" (1 = top). */
 	kindLevel: number;
-	product(
-		productId: string,
-	): { soldBy: 'piece' | 'metre'; categoryIds: string[]; terms: Record<string, string> } | null;
+	product(productId: string): {
+		soldBy: 'piece' | 'metre';
+		categoryIds: string[];
+		terms: Record<string, string>;
+		/** The product's HSN, for a line that stored none. */
+		hsn?: string | null;
+	} | null;
 	/** The variant's chosen term per attribute code. */
 	variantTerms(variantId: string): Record<string, string>;
 	attributeRoles: { fabric: string | null; colour: string | null; occasion: string | null };
 	supplierOf(variantId: string): string | null;
 	averageCost(variantId: string): number | null;
 	payment: { method: string; feesINR: number };
-	/** GST assumed while a line has no tax snapshot (sarees: 5%). */
-	defaultGstPercent: number;
+	/**
+	 * Owner lock (12 Dec 2026): RS-HSN-RATES as installed. A line with no stored tax or rate takes the rate in force on
+	 * the order's day for its HSN and price (`hsnRateOn`); none known: no GST is taken out of it.
+	 */
+	gstRates: readonly TaxRuleEntry[];
 	/** The order globe: what the postal-places reference knows about where it ships. */
 	place?: (shipTo: InsightShipTo) => InsightPlaceFacts | null;
 	/** The order globe: the store an order without a delivery address was sold from (a counter sale). */
@@ -135,9 +143,10 @@ function lineNet(line: OrderLine): number {
 	return Math.max(0, line.lineTotalINR - line.couponINR);
 }
 
-function gstOf(line: OrderLine, net: number, defaultPercent: number): number {
+/** A line's GST: its stored tax, else its stored rate, else the dated rate list's (`dataRate`), else none. */
+function gstOf(line: OrderLine, net: number, dataRate: () => number | null): number {
 	if (typeof line.tax?.taxINR === 'number') return line.tax.taxINR;
-	const rate = line.tax?.ratePercent ?? defaultPercent;
+	const rate = line.tax?.ratePercent ?? dataRate() ?? 0;
 	return (net * rate) / (100 + rate);
 }
 
@@ -172,7 +181,9 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 		const share = orderNet > 0 ? net / orderNet : 1 / lines.length;
 		const product = ctx.product(line.productId);
 		const pieces = product?.soldBy === 'metre' ? 1 : line.quantity;
-		const gst = gstOf(line, net, ctx.defaultGstPercent);
+		// The rate list prices a piece, or a metre of fabric (a metre line's quantity, always above nought, is in tenths).
+		const units = product?.soldBy === 'metre' ? line.quantity / 10 : line.quantity;
+		const gst = gstOf(line, net, () => hsnRateOn(ctx.gstRates, line.tax?.hsn ?? product?.hsn, net / units, day));
 		const categoryId = line.mainCategoryId ?? line.categoryIds[0] ?? product?.categoryIds[0] ?? null;
 		const categoryPath = categoryId ? ctx.categoryPath(categoryId) : [];
 		const kindId = categoryPath.length

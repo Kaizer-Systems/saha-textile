@@ -2,6 +2,7 @@ import type { Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+	HSN_RATES,
 	buildSalesRows,
 	customerLanguage,
 	customerMapTally,
@@ -161,7 +162,7 @@ describe('customerMapTally', () => {
 			supplierOf: () => null,
 			averageCost: () => null,
 			payment: { method: 'gateway', feesINR: 0 },
-			defaultGstPercent: 5,
+			gstRates: HSN_RATES.entries,
 		};
 		const address = (city: string, state: string, code: string | null, country: string) => ({
 			name: 'Ananya Roy',

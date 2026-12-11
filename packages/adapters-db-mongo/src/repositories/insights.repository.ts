@@ -16,6 +16,10 @@ import {
 	type SaveInsightBoardRequest,
 	type SaveInsightChartRequest,
 	type SaveInsightSettingsRequest,
+	type AccountsTemplate,
+	type TaxRuleEntry,
+	type TaxRuleSetContent,
+	type TemplateInstall,
 } from '@saha-textile/contracts';
 import {
 	addDays,
@@ -41,6 +45,7 @@ import {
 	type InsightsRepository,
 	indiaDay,
 	insightCustomerKey,
+	latestVersion,
 	priceBandOf,
 } from '@saha-textile/core-domain';
 
@@ -78,8 +83,23 @@ import {
 	WishlistItemModel,
 } from '../models/index';
 import { MongoCompanyRepository } from './company.repository';
+import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from './ledger.repository';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
+
+/** The rule set of GST rates by HSN and SAC (K's RS-HSN-RATES). */
+const HSN_RATES_SET = 'RS-HSN-RATES';
+
+/** A tax rule set's entries at the version installed for the company, else its newest; none without the rule set. */
+export function installedTaxRules(
+	template: Pick<AccountsTemplate, 'code' | 'versions'> | null,
+	installs: readonly Pick<TemplateInstall, 'code' | 'version'>[],
+): readonly TaxRuleEntry[] {
+	if (!template?.versions.length) return [];
+	const version = installs.find((row) => row.code === template.code)?.version ?? latestVersion(template).version;
+	const content = template.versions.find((row) => row.version === version)?.content;
+	return content?.kind === 'taxRules' ? (content as TaxRuleSetContent).entries : [];
+}
 
 /* ------------------------------------------------------------------ fields ---- */
 
@@ -336,6 +356,7 @@ interface ProductRow {
 	_id: string;
 	title?: I18nString;
 	soldBy?: 'piece' | 'metre';
+	hsnCode?: string | null;
 	categoryIds?: string[];
 	attributes?: Array<{ code?: string; terms?: Array<{ code?: string; isBase?: boolean }> }>;
 }
@@ -489,6 +510,18 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	/** Deletes and writes the rows of one batch of orders. */
+	/**
+	 * RS-HSN-RATES as installed (the version Settings installed, else the newest shipped), read only: the GST rate list
+	 * a sold line with no stored rate is valued at. Empty before the rule sets are in the database.
+	 */
+	private async gstRates(): Promise<readonly TaxRuleEntry[]> {
+		const [template, installs] = await Promise.all([
+			new MongoAccountsTemplateRepository().findByCode(HSN_RATES_SET),
+			new MongoTemplateInstallRepository().list(),
+		]);
+		return installedTaxRules(template, installs);
+	}
+
 	private async rewrite(
 		docs: OrderDoc[],
 		categories: Map<string, string[]>,
@@ -503,8 +536,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 				paid.flatMap((order) => order.lines.flatMap((line) => (line.variationId ? [line.variationId] : []))),
 			),
 		];
+		// Owner lock (12 Dec 2026): a line with no stored GST rate takes the dated rate list's, never a fixed 5%.
+		const gstRates = await this.gstRates();
 		const [products, variants, layers, payments, firsts, returns] = await Promise.all([
-			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, categoryIds: 1, attributes: 1 })
+			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, hsnCode: 1, categoryIds: 1, attributes: 1 })
 				.lean<ProductRow[]>()
 				.exec(),
 			ProductVariantModel.find({ _id: { $in: variantIds } }, { optionSelections: 1, productId: 1, sku: 1 })
@@ -586,6 +621,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 									soldBy: product.soldBy ?? 'piece',
 									categoryIds: product.categoryIds ?? [],
 									terms: productTerms(product),
+									hsn: product.hsnCode ?? null,
 								}
 							: null;
 					},
@@ -600,7 +636,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 						method: main?.method === 'gateway' ? (order.gateway ?? 'gateway') : (main?.method ?? unpaidAs),
 						feesINR: mine.reduce((total, payment) => total + paypalFeeINR(payment.paypal), 0),
 					},
-					defaultGstPercent: 5,
+					gstRates,
 					...globe,
 				}),
 			);

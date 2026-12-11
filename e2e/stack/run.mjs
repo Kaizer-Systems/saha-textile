@@ -14,6 +14,11 @@
  * administrator is created fresh on every run and its generated password passes to Playwright
  * through the environment. `--serve` prints it, because the only reason to serve is to sign in
  * by hand; it dies with that throwaway database.
+ *
+ * The specs that pay at a gateway (GATEWAY_SPECS) run once more at the end, in the gateway round: the API restarts on
+ * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator), so
+ * every other spec keeps a stack with no gateway keys. A whole run has the round; a named run has it when it names one
+ * of those specs.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -28,7 +33,11 @@ const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
 if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
 const SEARCH_INDEX = 'products_e2e';
 const ADMIN_EMAIL = 'e2e-admin@example.test';
+const API_ORIGIN = 'https://localhost:4000';
 const STOREFRONT_PORT = '4210';
+const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts'];
+/** The gateway simulator for the gateway round (4734, its default, is often taken by a local audit stack). */
+const GATEWAY_SIMULATOR = 'http://127.0.0.1:4736';
 
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const keep = args.includes('--keep');
@@ -91,6 +100,7 @@ function start(label, command, commandArgs, options = {}) {
 		if (code && !child.killed) fail(`${label} stopped with code ${code}.`);
 	});
 	children.push(child);
+	return child;
 }
 
 async function waitFor(label, url) {
@@ -151,7 +161,7 @@ run('Fill the search index', 'pnpm', ['--filter', '@saha-textile/api', 'search:r
 // The same release steps a deployment runs (legal pages, Today's home page, picture versions…), each once.
 run('Release steps', 'node', ['dist/release-steps.js'], { cwd: resolve(ROOT, 'apps/api') });
 
-start('API', 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api') });
+const api = start('API', 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api') });
 start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
 	cwd: resolve(ROOT, 'apps/storefront'),
 	env: { ...env, PORT: STOREFRONT_PORT },
@@ -167,7 +177,7 @@ start('Admin', 'pnpm', ['exec', 'vite', 'preview', '--host', 'localhost', '--por
 });
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-await waitFor('API', 'https://localhost:4000/health');
+await waitFor('API', `${API_ORIGIN}/health`);
 await waitFor('Storefront', 'https://localhost:4200/en');
 await waitFor('Admin', 'https://localhost:4300/');
 delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
@@ -205,9 +215,46 @@ const tests = spawnSync('pnpm', ['exec', 'playwright', 'test', ...playwrightArgs
 	stdio: 'inherit',
 });
 
+/**
+ * The gateway round: the API again, on the gateways' test settings and the simulator's test-only redirect (the
+ * simulator's own keys, which work only against it), then the gateway specs with the simulator's address.
+ */
+async function gatewayRound() {
+	const { LOCAL_TEST_KEYS, apiSettingsFor, preloadOption } =
+		await import('../../packages/gateway-simulator/src/settings.ts');
+	const port = new URL(GATEWAY_SIMULATOR).port;
+	start('Gateway simulator', 'node', ['packages/gateway-simulator/src/cli.ts', '--port', port, '--api', API_ORIGIN]);
+	await waitFor('Gateway simulator', `${GATEWAY_SIMULATOR}/simulator`);
+	const stopped = new Promise((done) => api.once('exit', done));
+	api.kill('SIGTERM');
+	await stopped;
+	start('API on the gateway simulator', 'node', ['dist/main.js'], {
+		cwd: resolve(ROOT, 'apps/api'),
+		env: {
+			...env,
+			...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
+			NODE_OPTIONS: `${env.NODE_OPTIONS} ${preloadOption(GATEWAY_SIMULATOR)}`,
+		},
+	});
+	process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+	await waitFor('API', `${API_ORIGIN}/health`);
+	delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+	const round = spawnSync('pnpm', ['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin'], {
+		cwd: ROOT,
+		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+		stdio: 'inherit',
+	});
+	return round.status ?? 1;
+}
+
+const namesGatewaySpec = playwrightArgs.some(
+	(arg) => !arg.startsWith('-') && GATEWAY_SPECS.some((spec) => spec.includes(arg.replace(/^\.\//, ''))),
+);
+const gatewayStatus = playwrightArgs.length === 0 || namesGatewaySpec ? await gatewayRound() : 0;
+
 if (keep) {
 	process.stdout.write('Stack left running. Press Ctrl+C to stop.\n');
 	await new Promise(() => {});
 }
 stopAll();
-process.exit(tests.status ?? 1);
+process.exit((tests.status ?? 1) || gatewayStatus);

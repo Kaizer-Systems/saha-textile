@@ -2,6 +2,7 @@ import { devices, type Browser, type BrowserContext, type Page } from '@playwrig
 
 import { GiftCardCodes } from '../apps/api/src/gift-cards/gift-card-codes';
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
+import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
 import { AdminApi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { ADMIN, API_URL, SHOP, expect, test } from './support';
@@ -14,8 +15,9 @@ import { ADMIN, API_URL, SHOP, expect, test } from './support';
  * no gateway; staff cancel that order and the money comes back to her card as a refund lot with its own date.
  *
  * The payment is taken by the gateway simulator (`packages/gateway-simulator`, a test-only stand-in for CCAvenue on this
- * computer), named by `E2E_GATEWAY_SIMULATOR_URL` with the API started on its settings. A stack without it (as
- * `pnpm e2e:stack` is today) skips the paid steps and says so; the page's own checks still run.
+ * computer), named by `E2E_GATEWAY_SIMULATOR_URL`, with the API on CCAvenue's test settings and the simulator's
+ * test-only redirect (`pnpm e2e:stack` runs this spec so in its gateway round). A stack without it skips the paid steps
+ * and says so; the page's own checks still run.
  *
  * Setup through the admin API, each step checked first: the books (a card sale posts a journal), a warehouse that ships
  * online orders (a refund voucher is booked at one), a bank the gateway pays into, CCAvenue switched on, and an occasion
@@ -30,17 +32,31 @@ const RECIPIENT = { email: 'megha.sharma.032@example.com', name: 'Megha' };
 const STOLE = 'handwoven-cotton-stole';
 /**
  * The test gateway, the one place this spec knows how a payment is taken in a browser test: today the gateway simulator
- * at `E2E_GATEWAY_SIMULATOR_URL`, whose payment page has one button per outcome. A change to how the simulator is reached
- * changes only this.
+ * at `E2E_GATEWAY_SIMULATOR_URL`, whose payment page has one button per outcome. The shop sends the browser to CCAvenue's
+ * own billing page, which the shopper's browser routes to the simulator (`testGatewayRoutes`). A change to how the
+ * simulator is reached changes only these.
  */
 const TEST_GATEWAY = process.env['E2E_GATEWAY_SIMULATOR_URL'] ?? '';
 const SIMULATOR = !!TEST_GATEWAY;
 const NEEDS_SIMULATOR =
-	'waits for the gateway simulator: start the API on its settings and set E2E_GATEWAY_SIMULATOR_URL (pnpm e2e:stack starts none yet)';
+	'waits for the gateway simulator: start the API on its settings with its redirect and set E2E_GATEWAY_SIMULATOR_URL (pnpm e2e:stack does, in its gateway round)';
+
+/**
+ * A shopper's browser sends CCAvenue's pages to the simulator. The return comes back to the API's https address; an API
+ * on plain http (a copy on its own ports) is reached there through the same routing.
+ */
+async function testGatewayRoutes(context: BrowserContext): Promise<void> {
+	if (!SIMULATOR) return;
+	const plain = API_URL.startsWith('http:');
+	await routeGatewaysToSimulator(context, {
+		simulator: TEST_GATEWAY,
+		origins: plain ? { [new URL(API_URL.replace(/^http:/, 'https:')).origin]: API_URL } : {},
+	});
+}
 
 /** Pays on the test gateway's page the shop sent the browser to; the browser then comes back to the shop. */
 async function payAtTestGateway(page: Page): Promise<void> {
-	await expect(page).toHaveURL(new RegExp(new URL(TEST_GATEWAY).host));
+	await expect(page).toHaveURL(/^https:\/\/[a-z]+\.ccavenue\.com\//);
 	await page.getByRole('button', { name: 'Pay', exact: true }).click();
 }
 
@@ -71,6 +87,7 @@ async function shopperBrowser(browser: Browser): Promise<{ context: BrowserConte
 	const context = await browser.newContext({ ...devices['Desktop Chrome'], ignoreHTTPSErrors: true });
 	await context.addCookies([CONSENT, { name: 'st_newsletter', value: 'never', domain: 'localhost', path: '/' }]);
 	await context.addInitScript(() => sessionStorage.setItem('st_newsletter_shown', '1'));
+	await testGatewayRoutes(context);
 	return { context, page: await context.newPage() };
 }
 

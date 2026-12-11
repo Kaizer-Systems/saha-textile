@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import type { Faults } from './faults.ts';
 import { wait } from './faults.ts';
 import type { Answer, Incoming } from './http.ts';
-import { formOf, minorOf, objectOf, page, rupeesText, text } from './http.ts';
+import { formOf, linkBases, minorOf, objectOf, page, rupeesText, text } from './http.ts';
 import { choicePage, closedPage, messagePage, postBackPage } from './pages.ts';
 import type { CcavenueKeys } from './settings.ts';
 import type { CcavenueOrder, CcavenueOutcome, PaymentWay, Plan, StateStore } from './state.ts';
@@ -76,6 +76,19 @@ const WAYS: Record<PaymentWay, { mode: string; option: string; card: string }> =
 	wallet: { mode: 'Wallet', option: 'OPTWLT', card: 'Wallet' },
 };
 
+/** What paying a payment request came to. */
+export type InvoicePaid = 'paid' | 'missing' | 'expired';
+
+const DAY_MS = 86_400_000;
+const UNIT_MS: Readonly<Record<string, number>> = { minutes: 60_000, hours: 3_600_000, days: DAY_MS };
+
+/** When a Quick Invoice made at `from` stops being payable (`valid_for` in `valid_type`, days by default); null: never. */
+export function validUntil(from: number, validFor: string | undefined, validType: string | undefined): string | null {
+	const count = Number(validFor);
+	if (!(count > 0)) return null;
+	return new Date(from + count * (UNIT_MS[String(validType)] ?? DAY_MS)).toISOString();
+}
+
 /** The Status API's statuses a refund can be taken from. */
 const REFUNDABLE = new Set(['Successful', 'Shipped', 'Refunded']);
 
@@ -89,7 +102,7 @@ export interface CcavenueDeps {
 	keys: CcavenueKeys;
 	store: StateStore;
 	faults: Faults;
-	/** The simulator's own address, for links it hands out. */
+	/** The simulator's own address, for links it hands out to a call made to it directly. */
 	address: () => string;
 	notifyUrl: () => string | null;
 	post: (url: string, body: string, type: string) => Promise<number>;
@@ -292,12 +305,12 @@ export class CcavenueSimulator {
 		const body = plain ? (objectOf(plain) as Record<string, string> | null) : null;
 		if (!body) return this.#refused('51419');
 		this.#deps.store.log('ccavenue', command, JSON.stringify(body));
-		const answer = this.#command(command, body);
+		const answer = this.#command(command, body, request);
 		this.#deps.store.save();
 		return fault?.loseAnswer ? text(502, 'Bad gateway') : answer;
 	}
 
-	#command(command: string, body: Record<string, string>): Answer {
+	#command(command: string, body: Record<string, string>, request: Incoming): Answer {
 		switch (command) {
 			case 'orderStatusTracker':
 				return this.#status(body);
@@ -306,7 +319,7 @@ export class CcavenueSimulator {
 			case 'getRefundDetails':
 				return this.#refundDetails(body);
 			case 'generateQuickInvoice':
-				return this.#quickInvoice(body);
+				return this.#quickInvoice(body, request);
 			case 'invoiceList':
 				return this.#invoiceList(body);
 			default:
@@ -387,9 +400,11 @@ export class CcavenueSimulator {
 		});
 	}
 
-	#quickInvoice(body: Record<string, string>): Answer {
+	/** A payment request, its link on CCAvenue's payment host when reached through the redirect. */
+	#quickInvoice(body: Record<string, string>, request: Incoming): Answer {
 		const store = this.#deps.store;
 		const id = String(9_100_000_000 + store.next());
+		const now = Date.now();
 		store.state.invoices[id] = {
 			gateway: 'ccavenue',
 			id,
@@ -398,11 +413,12 @@ export class CcavenueSimulator {
 			amount: body['amount'] ?? '0.00',
 			status: 'open',
 			payments: [],
-			createdAt: new Date().toISOString(),
+			createdAt: new Date(now).toISOString(),
+			validUntil: validUntil(now, body['valid_for'], body['valid_type']),
 		};
 		return this.#envelope({
 			invoice_id: id,
-			tiny_url: `${this.#deps.address()}/simulator/ccavenue/invoices/${id}`,
+			tiny_url: `${linkBases(request, this.#deps.address()).browser}/simulator/ccavenue/invoices/${id}`,
 			invoice_status: '0',
 			error_code: '',
 			status: '0',
@@ -427,16 +443,21 @@ export class CcavenueSimulator {
 		});
 	}
 
-	/** The shopper pays a Quick Invoice (its page's button, or a test). */
-	payInvoice(id: string, amount: string | null, status: string | null): 'paid' | 'missing' {
+	/**
+	 * The shopper pays a Quick Invoice (its page's button, or a test), now or at `at`. CCAvenue has no call to cancel one,
+	 * so it is payable until its own validity ends, even after the shop cancelled or ended its request (audit card A-41);
+	 * after that CCAvenue refuses it.
+	 */
+	payInvoice(id: string, amount: string | null, status: string | null, at: number = Date.now()): InvoicePaid {
 		const store = this.#deps.store;
 		const invoice = store.state.invoices[id];
 		if (!invoice || invoice.gateway !== 'ccavenue') return 'missing';
+		if (invoice.validUntil && at > Date.parse(invoice.validUntil)) return 'expired';
 		invoice.payments.push({
 			reference: String(110_000_000_000 + store.next()),
 			amount: amount ?? invoice.amount,
 			status: status ?? 'Successful',
-			at: new Date().toISOString(),
+			at: new Date(at).toISOString(),
 		});
 		invoice.status = 'paid';
 		store.log('ccavenue', 'invoicePaid', id);

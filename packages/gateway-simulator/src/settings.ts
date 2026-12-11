@@ -80,9 +80,15 @@ export function isLoopbackHost(host: string): boolean {
 	return LOOPBACK.has(host);
 }
 
-/** The settings the API reads to use the simulator (local stacks only), for a given address and return URL. */
+/** CCAvenue's test hosts, which the API keeps: the redirect and the browser routing bring them here. */
+export const CCAVENUE_TEST_HOSTS = { baseUrl: 'https://test.ccavenue.com', apiUrl: 'https://apitest.ccavenue.com' };
+
+/**
+ * The gateway settings a local or test API runs with beside the simulator: CCAvenue's test hosts and PayPal's sandbox,
+ * as a test server has them, with the simulator's local test keys. The API reaches the simulator only through the
+ * test-only redirect (`preloadOption`); these settings point nowhere else.
+ */
 export function apiSettingsFor(
-	address: string,
 	settings: Pick<SimulatorSettings, 'ccavenue' | 'paypal'>,
 	ccavenueReturnUrl: string,
 ): Record<string, string> {
@@ -91,12 +97,19 @@ export function apiSettingsFor(
 		CCAVENUE_ACCESS_CODE: settings.ccavenue.accessCode,
 		CCAVENUE_WORKING_KEY: settings.ccavenue.workingKey,
 		CCAVENUE_RETURN_URL: ccavenueReturnUrl,
-		CCAVENUE_BASE_URL: address,
-		CCAVENUE_API_URL: address,
+		CCAVENUE_BASE_URL: CCAVENUE_TEST_HOSTS.baseUrl,
+		CCAVENUE_API_URL: CCAVENUE_TEST_HOSTS.apiUrl,
 		PAYPAL_CLIENT_ID: settings.paypal.clientId,
 		PAYPAL_CLIENT_SECRET: settings.paypal.clientSecret,
 		PAYPAL_ENV: 'sandbox',
 		PAYPAL_WEBHOOK_ID: settings.paypal.webhookId,
-		PAYPAL_API_BASE: address,
 	};
+}
+
+/**
+ * The Node option that loads the test-only redirect to the simulator at `address` into a local or test API:
+ * `--import=file:///…/preload.ts?to=…` (no spaces, so it fits NODE_OPTIONS beside other options as it is).
+ */
+export function preloadOption(address: string): string {
+	return `--import=${new URL('./preload.ts', import.meta.url).href}?to=${encodeURIComponent(address)}`;
 }

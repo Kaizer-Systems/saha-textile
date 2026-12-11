@@ -12,7 +12,19 @@ export interface Fault {
 	/** Do the work, then answer 502 as if the answer was lost on the way back. */
 	loseAnswer: boolean;
 	times: number;
+	/**
+	 * Only calls from this client, or any (null). `sdk`: PayPal's server SDK (`@paypal/paypal-server-sdk`, known by its
+	 * user agent), which the adapter's Orders v2 and refund calls go through and which signs in on its own; `rest`:
+	 * every other caller (the adapter's own REST calls, CCAvenue's merchant API).
+	 */
+	client: Client | null;
 }
+
+export type Client = 'sdk' | 'rest';
+
+/** Who made a gateway call: PayPal's server SDK names itself in its user agent. */
+export const clientOf = (userAgent: string | undefined): Client =>
+	/^PayPal REST API .*SDK/.test(String(userAgent)) ? 'sdk' : 'rest';
 
 export const PAYPAL_OPERATIONS = [
 	'token',
@@ -57,7 +69,9 @@ export function readFault(input: unknown): Fault | string {
 	if (typeof times === 'string') return times;
 	if (typeof status === 'string') return status;
 	if (status !== null && (status < 400 || status > 599)) return 'status must be 400 to 599';
-	return { gateway, operation, delayMs, status, loseAnswer: value['loseAnswer'] === true, times };
+	const client = value['client'] ?? null;
+	if (client !== null && client !== 'sdk' && client !== 'rest') return 'client must be sdk or rest';
+	return { gateway, operation, delayMs, status, loseAnswer: value['loseAnswer'] === true, times, client };
 }
 
 /** The rules a call meets, each counted once; spent rules are dropped. */
@@ -77,9 +91,12 @@ export class Faults {
 	}
 
 	/** The first rule for this call, or null; a rule with times left is counted down. */
-	take(gateway: Fault['gateway'], operation: string): Fault | null {
+	take(gateway: Fault['gateway'], operation: string, client: Client = 'rest'): Fault | null {
 		const at = this.#rules.findIndex(
-			(rule) => rule.gateway === gateway && (rule.operation === '*' || rule.operation === operation),
+			(rule) =>
+				rule.gateway === gateway &&
+				(rule.operation === '*' || rule.operation === operation) &&
+				(rule.client === null || rule.client === client),
 		);
 		if (at < 0) return null;
 		const rule = this.#rules[at] as Fault;

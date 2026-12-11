@@ -1,57 +1,60 @@
 ---
 title: Gateway simulator
-description: A test-only stand-in for CCAvenue and PayPal on this computer, reached by the API through its address settings, for local, throwaway and end-to-end stacks.
+description: A test-only stand-in for CCAvenue and PayPal on this computer. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
 last_verified: '2026-12-12'
-search_keywords: gateway simulator CCAvenue PayPal test e2e local payment outcome refund payout webhook fault latency
+search_keywords: gateway simulator CCAvenue PayPal test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
 source_of_truth:
     - packages/gateway-simulator
-    - packages/adapters-payments/src/ccavenue/ccavenue-config.ts
-    - packages/adapters-payments/src/paypal/paypal-config.ts
-    - packages/adapters-payments/src/paypal/paypal-rest-orders.ts
-    - apps/api/src/infra/payment-gateway-factory.ts
-    - apps/api/src/config/app-config.ts
+    - packages/gateway-simulator/src/redirect.ts
+    - packages/gateway-simulator/src/preload.ts
+    - packages/gateway-simulator/src/gateway-hosts.ts
+    - e2e/stack/run.mjs
 ---
 
 # Gateway simulator
 
-`packages/gateway-simulator` plays CCAvenue and PayPal (Orders v2) on this computer, so a local stack, a throwaway audit stack or a Playwright run can take payments, refunds, late answers and payouts without either gateway, and without changing any code. It is a test tool only: no app or package depends on it, so no image or production install holds it (its own test checks this), and it listens only on `127.0.0.1`, `::1` or `localhost`.
+`packages/gateway-simulator` plays CCAvenue and PayPal (Orders v2, Invoicing v2) on this computer, so a local stack, a throwaway audit stack or a Playwright run can take payments, refunds, late answers and payouts without either gateway. It is a test tool only: no app or package depends on it, no Dockerfile, compose file or deploy script names it, and nothing in the API's build refers to it (`test/never-ships.test.ts` checks all three). It listens only on `127.0.0.1`, `::1` or `localhost`.
 
-The API reaches it through the address settings it already has. Those addresses may name this computer only off a deployment: with `DEPLOY_ENV=local`, or with `DEPLOY_ENV` unset and `NODE_ENV` not `production` (`gatewaysOnThisComputer`, the opposite of `isStrictDeployment`). A development server, staging and production refuse them: CCAvenue stops the boot naming the setting, and PayPal stays off with one startup line.
+The API and the payment adapters know nothing about it. The API runs with the gateways' own test settings (CCAvenue's `test.` and `apitest.ccavenue.com`, PayPal's sandbox), so the code a test runs is the code a server runs, PayPal's server SDK included. Two test-only pieces of the simulator package bring those hosts here:
+
+- **The redirect** (`src/redirect.ts`, loaded by `src/preload.ts`): inside the API's process, every connection to a PayPal or CCAvenue host goes to the simulator.
+- **The browser routing** (`routeGatewaysToSimulator` in `src/gateway-hosts.ts`): in a Playwright browser, CCAvenue's billing page and PayPal's payer pages are answered by the simulator.
 
 ## Starting it
 
 From the repository root (Node 24 runs the TypeScript directly; there is nothing to build):
 
 ```bash
-node packages/gateway-simulator/src/cli.ts --port 4734 --api http://localhost:4000
+node packages/gateway-simulator/src/cli.ts --port 4736 --api http://localhost:4815
 # or
-pnpm --filter @saha-textile/gateway-simulator start -- --port 4734 --api http://localhost:4000
+pnpm --filter @saha-textile/gateway-simulator start -- --port 4736 --api http://localhost:4815
 ```
 
-| Flag        | Meaning                                                                                                                                                            |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--port`    | Where it listens (4734).                                                                                                                                           |
-| `--host`    | `127.0.0.1` (default), `::1` or `localhost`; anything else is refused.                                                                                             |
-| `--api`     | The API's address. The CCAvenue return address, CCAvenue's status notice (`/payments/ccavenue/notify`) and PayPal's webhook (`/payments/paypal/webhook`) go there. |
-| `--state`   | A JSON file the payments are kept in between starts; without it everything is in memory.                                                                           |
-| `--latency` | Milliseconds added to every gateway answer.                                                                                                                        |
+| Flag           | Meaning                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--port`       | Where it listens (4734 by default; local audit stacks often hold 4734, so pick another).                                                    |
+| `--host`       | `127.0.0.1` (default), `::1` or `localhost`; anything else is refused.                                                                      |
+| `--api`        | The API's own address. CCAvenue's status notice (`/payments/ccavenue/notify`) and PayPal's webhook (`/payments/paypal/webhook`) go there.   |
+| `--return-url` | The CCAvenue return address the API registers (https). Default: the API's host on https, `https://localhost:4815/payments/ccavenue/return`. |
+| `--state`      | A JSON file the payments are kept in between starts; without it everything is in memory.                                                    |
+| `--latency`    | Milliseconds added to every gateway answer.                                                                                                 |
 
-It prints the settings for the API. They are local test values that work only against the simulator:
+It prints how to start the API: the redirect to load, and the gateway settings (the gateways' test hosts, with local test keys that work only against the simulator):
 
 ```bash
+NODE_OPTIONS=--import=file:///…/packages/gateway-simulator/src/preload.ts?to=http%3A%2F%2F127.0.0.1%3A4736
 CCAVENUE_MERCHANT_ID=100001
 CCAVENUE_ACCESS_CODE=LOCALGATEWAYSIMULATOR
 CCAVENUE_WORKING_KEY=localgatewaysimulatorworkingkey1
-CCAVENUE_RETURN_URL=http://localhost:4000/payments/ccavenue/return
-CCAVENUE_BASE_URL=http://127.0.0.1:4734
-CCAVENUE_API_URL=http://127.0.0.1:4734
+CCAVENUE_RETURN_URL=https://localhost:4815/payments/ccavenue/return
+CCAVENUE_BASE_URL=https://test.ccavenue.com
+CCAVENUE_API_URL=https://apitest.ccavenue.com
 PAYPAL_CLIENT_ID=local-gateway-simulator-client
 PAYPAL_CLIENT_SECRET=local-gateway-simulator-secret
 PAYPAL_ENV=sandbox
 PAYPAL_WEBHOOK_ID=LOCAL-GATEWAY-SIMULATOR-WEBHOOK
-PAYPAL_API_BASE=http://127.0.0.1:4734
 ```
 
 Checkout also needs a bank chosen for each gateway to pay into (Settings › Payment methods), as it does with the real gateways.
@@ -62,21 +65,53 @@ From code (a Playwright global set-up, a script):
 import { startGatewaySimulator } from '@saha-textile/gateway-simulator';
 
 const simulator = await startGatewaySimulator({ port: 0, ccavenueNotifyUrl: null });
-const settings = simulator.apiSettings('http://localhost:4100/payments/ccavenue/return');
-// … start the API with `settings` in its environment, run the tests …
+const env = {
+	...process.env,
+	...simulator.apiSettings('https://localhost:4100/payments/ccavenue/return'),
+	NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} ${simulator.preload}`,
+};
+// … start the API with `env`, run the tests …
 await simulator.close();
 ```
 
-## What the adapters change, and what they don't
+## Starting the API with the redirect
 
-Nothing in the payment flow changes; only where the adapters send their calls.
+Only a local or test start script loads the redirect, with Node's `--import` (or the same option in `NODE_OPTIONS`, beside any options already there):
 
-- **CCAvenue** (`ccavenue-config.ts`): with `loopbackHosts`, `CCAVENUE_BASE_URL`, `CCAVENUE_API_URL` and `CCAVENUE_RETURN_URL` may be `http` or `https` addresses on this computer. The payment form, the encryption, the Status API, refunds and Quick Invoice are the same calls. CCAvenue's short payment-request links are turned into `https` by the adapter, so a Quick Invoice link from the simulator prints as `https://127.0.0.1:…`; pay it through the control route below.
-- **PayPal** (`paypal-config.ts`, `paypal-rest-orders.ts`): `PAYPAL_API_BASE` replaces PayPal's sandbox address for a local sandbox. PayPal's server SDK can reach only PayPal's two fixed hosts, so on a local base the adapter makes the same Orders v2 and refund calls over REST (the same JSON, the same request ids); sign-in, webhook checks, disputes and Invoicing v2 were REST already. On PayPal itself the SDK is used as before.
+```bash
+node --import "file:///…/packages/gateway-simulator/src/preload.ts?to=http://127.0.0.1:4736" dist/main.js
+```
+
+- The address after `to=` is the simulator's; without it the default `http://127.0.0.1:4734` is used. It must be plain http on this computer.
+- The first line the API prints is `Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at …`.
+- It refuses to start on a deployment (`DEPLOY_ENV` other than `local`), as a second guard: no image holds the package, and the API's production start is `node dist/main.js` with no preload.
+- Other preloads (the audit stacks' clock and storage stand-ins, `--require`) load beside it.
+
+What it changes inside that process, and nothing else:
+
+- **Node's `http` and `https` agents** (PayPal's server SDK talks through axios on them): a connection to a PayPal or CCAvenue host is a plain TCP connection to the simulator. The request is unchanged, its `Host` header, headers, body and time-outs included; only the TLS layer is left out, and only here.
+- **`fetch`** (the adapters' own REST calls, CCAvenue's merchant API): a PayPal or CCAvenue URL is fetched from the simulator at the same path, with the same method, headers, body, time-out signal and redirect rule; the gateway's host travels in `x-forwarded-host`.
+
+The simulator answers on the gateways' terms: links it hands out to a call that came through the redirect are on the gateways' own hosts (PayPal's payer page `https://www.sandbox.paypal.com/checkoutnow?token=…`, CCAvenue's payment-request link on `https://test.ccavenue.com`), as the gateways give them. A call made to the simulator's own address gets links on that address.
+
+## The browser: routing in Playwright
+
+The shop sends the browser to CCAvenue's billing page and to PayPal's payer page at their real addresses. A Playwright test routes them to the simulator on the browser context, before the shop sends the browser there:
+
+```ts
+import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
+
+await routeGatewaysToSimulator(context, { simulator: 'http://127.0.0.1:4736' });
+```
+
+- Every PayPal and CCAvenue address is answered by the simulator at the same path; a redirect it gives (PayPal sending the payer back to the shop) reaches the browser as it is.
+- The simulator's CCAvenue page posts the browser back to the API's https return address. An API that serves https (the e2e stack's `https://localhost:4000`) needs nothing more. An API on plain http is reached through `origins`: `{ 'https://localhost:4815': 'http://localhost:4815' }`.
+- Playwright routes only the first request of a redirect chain, so a redirect from a routed page must land on a real server: the shop, as it does after PayPal's approval and after the API's return page.
+- `src/gateway-hosts.ts` imports nothing of its own, so a spec imports it as it is.
 
 ## How a payment ends
 
-Without a plan, the browser lands on a simulator page with one button per ending (stable labels for Playwright: **Pay**, **Fail (declined)**, **Cancel**, **Pending (Awaited)**, **Paid, status not yet known**, **Time out**, **Paid, high fraud risk**, **Close without returning**; for PayPal **Approve**, **Approve (payment held for review)**, **Approve (card declined at capture)**, **Cancel and return**, **Close without returning**).
+Without a plan, the browser lands on the simulator's page (at CCAvenue's billing address or PayPal's payer address, routed to the simulator) with one button per ending (stable labels for Playwright: **Pay**, **Fail (declined)**, **Cancel**, **Pending (Awaited)**, **Paid, status not yet known**, **Time out**, **Paid, high fraud risk**, **Close without returning**; for PayPal **Approve**, **Approve (payment held for review)**, **Approve (card declined at capture)**, **Cancel and return**, **Close without returning**).
 
 A plan decides it beforehand, so the page finishes on its own:
 
@@ -102,23 +137,34 @@ Plan options for CCAvenue: `returnDelayMs` (the page waits before sending the br
 
 PayPal outcomes: `approve` (captured, with PayPal's fee, rupees received and rate), `approvePending` (the capture is held for review), `approveDeclined` (PayPal refuses the capture), `cancel`, `abandon`.
 
+## Payment requests after the shop is done with them
+
+Two states the audit cards A-41 and A-42 need:
+
+- **A CCAvenue Quick Invoice paid after the shop cancelled or ended its request.** CCAvenue has no call to cancel a Quick Invoice, so the adapter's cancel tells CCAvenue nothing and the link stays payable until CCAvenue's own validity ends (`valid_for` / `valid_type` when it was made, kept as `validUntil`). `POST /simulator/ccavenue/invoices/:id/pay` with `at` (a date and time) pays it at that moment: accepted until its validity ends, then refused (410), as the payer's page says too.
+- **A PayPal invoice paid by e-cheque.** `POST /simulator/paypal/invoices/:id/pay` with `pending: {days, then?, listed?}` records a payment that stays PENDING for `days` (counted from `at`, or now), then turns COMPLETED (`then` default) or FAILED. While it is pending the invoice's status is `PAYMENT_PENDING`; once it clears the invoice is `PAID` (or `PARTIALLY_PAID`), and a bounced e-cheque leaves it `SENT`, payable again. It clears when the invoice is read after its day (a test moves the simulator's clock, or uses `at`), or at once with `POST /simulator/paypal/invoices/:id/clear` (`status` to override how).
+
+PayPal's Invoicing v2 reference gives a payment on an invoice no status of its own (`payment_detail`: type, payment id, date, method, note, amount) and does not say whether a pending payment is listed among the invoice's payments; the invoice's status `PAYMENT_PENDING` ("the invoicer is yet to receive the payment") is the documented sign. So `listed` (default `true`) plays the harder case: the pending payment is listed, and only the status says the money has not arrived. `listed: false` plays the other. Which one PayPal does is to be checked in PayPal's sandbox.
+
 ## Control routes
 
-All JSON, under `/simulator` (`GET /simulator` lists them with the API settings):
+All JSON, under `/simulator` (`GET /simulator` lists them with the API settings and the preload option):
 
-| Route                                                                                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /simulator/plans`, `DELETE /simulator/plans`                                     | Plan a payment's ending; drop all plans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `POST /simulator/faults`, `DELETE /simulator/faults`                                   | `{gateway, operation, delayMs?, status?, loseAnswer?, times?}`: a slow answer, an error status, or the work done and the answer lost (HTTP 502). `operation` is a CCAvenue command (`orderStatusTracker`, `refundOrder`, `getRefundDetails`, `generateQuickInvoice`, `invoiceList`, `paymentPage`), a PayPal operation (`token`, `createOrder`, `getOrder`, `captureOrder`, `refund`, `verifyWebhook`, `invoices`, `disputes`) or `*`. `times: 0` keeps it until cleared. A `delayMs` above the adapters' 15-second limit is a time-out. |
-| `POST /simulator/settings`                                                             | `{latencyMs?, ccavenueRefundStatus?, rates?}`: a slow line for every call; new CCAvenue refunds as `TS-REFC` (done), `TS-REFA` (pending) or `TS-REFF` (failed); PayPal's rupee rates.                                                                                                                                                                                                                                                                                                                                                    |
-| `POST /simulator/ccavenue/orders/:attemptId`                                           | `{status?, reveal?, notify?}`: what the Status API says from now on (a pending payment that clears, a record that appears) and, with `notify`, the status notice sent now.                                                                                                                                                                                                                                                                                                                                                               |
-| `POST /simulator/ccavenue/refunds/:reference`                                          | `{status}`: a refund's status changes (`TS-REFC`, `TS-REFA`, `TS-REFF`, `TS-REFD`).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `POST /simulator/ccavenue/invoices/:id/pay`, `POST /simulator/paypal/invoices/:id/pay` | A payment request is paid (`amount` / `value`, `status` to override). A PayPal invoice is paid in full only, as on PayPal for an invoice that allows no part payment (ours never do), so a smaller `value` is refused (409) unless `status` says how it was recorded (`MARKED_AS_PARTIALLY_PAID`: a part payment entered by hand in PayPal).                                                                                                                                                                                             |
-| `POST /simulator/paypal/captures/:captureId`                                           | `{status, webhook?}`: a held capture is finished (`COMPLETED`, `DECLINED`), optionally with its webhook.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `POST /simulator/paypal/webhooks`                                                      | `{eventType, orderId}`: PayPal sends a webhook about an order (for example `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`); it passes the API's signature check.                                                                                                                                                                                                                                                                                                                                                                 |
-| `POST /simulator/paypal/disputes`                                                      | `{captureId, value?, reason?, chargeback?, webhook?}`: a dispute or chargeback opens; the scheduled dispute check lists it.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `POST /simulator/payouts`, `GET /simulator/payouts/:gateway.csv`                       | A payout file (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `GET /simulator/state`, `GET /simulator/log`, `POST /simulator/reset`                  | What it holds, the last calls, forget everything.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Route                                                                 | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /simulator/plans`, `DELETE /simulator/plans`                    | Plan a payment's ending; drop all plans.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `POST /simulator/faults`, `DELETE /simulator/faults`                  | `{gateway, operation, delayMs?, status?, loseAnswer?, times?, client?}`: a slow answer, an error status, or the work done and the answer lost (HTTP 502). `operation` is a CCAvenue command (`orderStatusTracker`, `refundOrder`, `getRefundDetails`, `generateQuickInvoice`, `invoiceList`, `paymentPage`), a PayPal operation (`token`, `createOrder`, `getOrder`, `captureOrder`, `refund`, `verifyWebhook`, `invoices`, `disputes`) or `*`. `client` limits it to PayPal's server SDK (`sdk`, known by its user agent) or every other caller (`rest`). `times: 0` keeps it until cleared. A `delayMs` above the caller's time-out is a hang. |
+| `POST /simulator/settings`                                            | `{latencyMs?, ccavenueRefundStatus?, rates?}`: a slow line for every call; new CCAvenue refunds as `TS-REFC` (done), `TS-REFA` (pending) or `TS-REFF` (failed); PayPal's rupee rates.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `POST /simulator/ccavenue/orders/:attemptId`                          | `{status?, reveal?, notify?}`: what the Status API says from now on (a pending payment that clears, a record that appears) and, with `notify`, the status notice sent now.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST /simulator/ccavenue/refunds/:reference`                         | `{status}`: a refund's status changes (`TS-REFC`, `TS-REFA`, `TS-REFF`, `TS-REFD`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `POST /simulator/ccavenue/invoices/:id/pay`                           | `{amount?, status?, at?}`: a Quick Invoice is paid, now or at `at`; refused (410) once its own validity ended.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `POST /simulator/paypal/invoices/:id/pay`                             | `{value?, status?, at?, pending?}`: a PayPal invoice is paid in full only, as on PayPal for an invoice that allows no part payment (ours never do), so a smaller `value` is refused (409) unless `status` says how it was recorded (`MARKED_AS_PARTIALLY_PAID`: a part payment entered by hand in PayPal). `pending` makes it an e-cheque (above).                                                                                                                                                                                                                                                                                               |
+| `POST /simulator/paypal/invoices/:id/clear`                           | `{status?}`: the invoice's pending payments clear now.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `POST /simulator/paypal/captures/:captureId`                          | `{status, webhook?}`: a held capture is finished (`COMPLETED`, `DECLINED`), optionally with its webhook.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `POST /simulator/paypal/webhooks`                                     | `{eventType, orderId}`: PayPal sends a webhook about an order (for example `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`); it passes the API's signature check.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `POST /simulator/paypal/disputes`                                     | `{captureId, value?, reason?, chargeback?, webhook?}`: a dispute or chargeback opens; the scheduled dispute check lists it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `POST /simulator/payouts`, `GET /simulator/payouts/:gateway.csv`      | A payout file (below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `GET /simulator/state`, `GET /simulator/log`, `POST /simulator/reset` | What it holds, the last calls (each PayPal API call with its `client`: `sdk` or `rest`), forget everything.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Refunds follow the gateways' rules: never more than is left to refund, CCAvenue refuses a reused refund reference (51309, which the adapter reads as a duplicate), and PayPal answers a repeated request id with the first refund.
 
@@ -132,19 +178,22 @@ Refunds follow the gateways' rules: never more than is left to refund, CCAvenue 
 
 `keptBack: {reference, paise}` holds money back on one row (a reserve), `short: {reference, paise}` pays one row short, and `again: true` pays out payments already paid (a gateway paying twice). Refunds are not netted from a payout file: the import has no refund line.
 
+## PayPal's server SDK, and audit 2 L-12
+
+PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhooks checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
+
+`test/paypal-sdk.test.ts` shows L-12 as it stands: after one refused SDK sign-in, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. Its `it.fails` case states what must hold once L-12 is fixed (the next payment signs in again and works); the fix turns it into a plain test.
+
 ## What it cannot show
 
-- **PayPal's server SDK.** On a local base the Orders v2 and refund calls go over REST, not through
-  `@paypal/paypal-server-sdk`, whose two hosts are fixed. So anything that lives inside the SDK is not exercised:
-  its own sign-in token handling (audit 2 L-12, a failed token fetch kept until a restart), retries and time-outs.
-  Re-check those against PayPal's sandbox itself. The adapter's own sign-in (`/v1/oauth2/token`, used for webhooks,
-  disputes and invoices) does go through the simulator.
-- **The browser's PayPal buttons** (JS SDK) and CCAvenue's real billing page: the simulator's pages are plain HTML.
-- **Real response quirks** beyond those the adapters' tests and HDFC's answers record (the 5–10 minute Status delay is
-  played by `noRecord`; other timings are whatever a test sets).
+- **The browser's PayPal buttons** (JS SDK) and CCAvenue's real billing page: the simulator's pages are plain HTML with one button per ending.
+- **TLS to the gateways**: the redirect leaves it out, so certificate and TLS problems are not exercised.
+- **Real response quirks** beyond those the adapters' tests and HDFC's answers record (the 5–10 minute Status delay is played by `noRecord`; other timings are whatever a test sets), and PayPal's undocumented listing of a pending e-cheque (above).
 
-## In end-to-end tests
+## In the audit runner and end-to-end tests
 
-A Playwright run starts the simulator before the API (or in its global set-up), passes `simulator.apiSettings(<API>/payments/ccavenue/return)` into the API's environment, and steers each test with plans and faults. A shop spec then places an order, presses Pay, and either clicks a button on the simulator's page or relies on a plan made before; the API's sweep and return page see the same answers they would see from the gateway. `POST /simulator/reset` between specs keeps them apart.
+- **`pnpm e2e:stack`** (`e2e/stack/run.mjs`): after the whole suite, a gateway round restarts the API on the gateways' test settings with the redirect to a simulator on 4736 and runs the specs that pay at a gateway (`GATEWAY_SPECS`: `e2e/gift-cards.admin.spec.ts`) with `E2E_GATEWAY_SIMULATOR_URL`. Every other spec keeps a stack with no gateway keys. A named run has the round when it names one of those specs.
+- **A spec that pays**: route the shopper's browser context with `routeGatewaysToSimulator` before Pay (the gift card spec does it in `shopperBrowser`), then press the simulator's button or plan the ending first. `POST /simulator/reset` between specs keeps them apart.
+- **An audit stack**: start the simulator on a free port with `--api` naming the stack's API (and, when payment requests run over days, the stack's clock preload too, so the simulator's days match the API's: `node --require <clock-preload> packages/gateway-simulator/src/cli.ts …`); start the API with the printed settings and `--import` of the preload beside its other preloads; route each browser context in Playwright, with `origins` when the API is plain http. Payout files come from the payout route.
 
-The throwaway audit stacks used `.claude/fy2526-audit/work/audit2/gateway-sim.mjs` with a preload that redirected every `ccavenue.com` and `paypal.com` call; that preload also dropped the adapters' time-out signal. The simulator replaces both: the adapters' own time-outs now apply.
+The throwaway audit stacks used `.claude/fy2526-audit/work/audit2/gateway-sim.mjs` with a preload that rewrote every `ccavenue.com` and `paypal.com` call and dropped the adapters' time-out signal. The simulator's redirect keeps the time-outs, and PayPal's calls go through PayPal's SDK as on a server.

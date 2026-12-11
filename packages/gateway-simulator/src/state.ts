@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
+import type { Client } from './faults.ts';
+
 /** How a CCAvenue payment ends on the simulator's payment page (or in a queued plan). */
 export const CCAVENUE_OUTCOMES = [
 	'success',
@@ -97,8 +99,27 @@ export interface QuickInvoice {
 	currency: string;
 	amount: string;
 	status: string;
-	payments: { reference: string; amount: string; status: string; at: string }[];
+	payments: InvoicePayment[];
 	createdAt: string;
+	/**
+	 * CCAvenue: the end of the link's own validity (`valid_for` / `valid_type` when it was made). CCAvenue has no call to
+	 * cancel a Quick Invoice, so the link stays payable until then whatever the shop did with its request.
+	 */
+	validUntil?: string | null;
+}
+
+/** A payment on a payment request. */
+export interface InvoicePayment {
+	reference: string;
+	amount: string;
+	/** COMPLETED / Successful; PayPal: PENDING while an e-cheque clears, FAILED if it bounced. */
+	status: string;
+	at: string;
+	/** PayPal e-cheque: when a PENDING payment clears, and how (COMPLETED or FAILED). */
+	clearsAt?: string;
+	then?: 'COMPLETED' | 'FAILED';
+	/** PayPal e-cheque: whether PayPal lists the PENDING payment among the invoice's payments (undocumented by PayPal). */
+	listed?: boolean;
 }
 
 export interface Dispute {
@@ -116,6 +137,8 @@ export interface LogEntry {
 	gateway: 'ccavenue' | 'paypal' | 'simulator';
 	operation: string;
 	detail: string;
+	/** Who called, for PayPal's API: its server SDK or a plain REST client (`faults.ts` `clientOf`). */
+	client?: Client;
 }
 
 export interface SimulatorState {
@@ -173,8 +196,8 @@ export class StateStore {
 		return value;
 	}
 
-	log(gateway: LogEntry['gateway'], operation: string, detail: string): void {
-		this.state.log.push({ at: new Date().toISOString(), gateway, operation, detail });
+	log(gateway: LogEntry['gateway'], operation: string, detail: string, client?: Client): void {
+		this.state.log.push({ at: new Date().toISOString(), gateway, operation, detail, client });
 		if (this.state.log.length > LOG_LIMIT) this.state.log.splice(0, this.state.log.length - LOG_LIMIT);
 	}
 

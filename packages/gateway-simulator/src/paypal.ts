@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 
-import type { Faults } from './faults.ts';
-import { wait } from './faults.ts';
+import type { Client, Faults } from './faults.ts';
+import { clientOf, wait } from './faults.ts';
 import type { Answer, Incoming } from './http.ts';
-import { formOf, json, objectOf, page, seeOther, text, withQuery } from './http.ts';
+import { formOf, json, linkBases, objectOf, page, seeOther, text, withQuery } from './http.ts';
 import { choicePage, closedPage, messagePage } from './pages.ts';
 import type { PayPalKeys } from './settings.ts';
-import type { PayPalOrderRecord, PayPalOutcome, Plan, StateStore } from './state.ts';
+import type { InvoicePayment, PayPalOrderRecord, PayPalOutcome, Plan, QuickInvoice, StateStore } from './state.ts';
 
 /**
  * PayPal's REST API as the adapter speaks to it: sign-in, Orders v2 (create, approve on the payer page, read,
@@ -24,10 +24,37 @@ const money = (currency: string, value: number): { currency_code: string; value:
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
+/** The payments PayPal lists on an invoice: those that came through, and a pending one when it is listed. */
+const shown = (payment: InvoicePayment): boolean =>
+	payment.status === 'COMPLETED' || (payment.status === 'PENDING' && payment.listed === true);
+
 const unprocessable = (issue: string): Answer =>
 	json(422, { name: 'UNPROCESSABLE_ENTITY', details: [{ issue }], message: issue });
 
 const notFound = (): Answer => json(404, { name: 'RESOURCE_NOT_FOUND', details: [{ issue: 'INVALID_RESOURCE_ID' }] });
+
+/**
+ * A payment that stays pending, as an e-cheque does while it clears (audit card A-42): PENDING for `days`, then
+ * COMPLETED or FAILED. `listed`: whether PayPal shows it among the invoice's payments while pending. PayPal's Invoicing
+ * v2 documents no status on a payment and does not say; the invoice's own status, PAYMENT_PENDING, is the documented
+ * sign. Listed by default, so a test meets the harder case.
+ */
+export interface PendingPayment {
+	days: number;
+	then: 'COMPLETED' | 'FAILED';
+	listed: boolean;
+}
+
+/** A test's `pending` setting, checked; null when none was given. */
+export function readPending(value: unknown): PendingPayment | string | null {
+	if (value === undefined) return null;
+	const given = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+	const days = given['days'];
+	if (typeof days !== 'number' || !Number.isInteger(days) || days < 0) return 'pending.days must be a whole number';
+	const then = given['then'] ?? 'COMPLETED';
+	if (then !== 'COMPLETED' && then !== 'FAILED') return 'pending.then must be COMPLETED or FAILED';
+	return { days, then, listed: given['listed'] !== false };
+}
 
 interface UnitInput {
 	custom_id?: string;
@@ -59,9 +86,9 @@ export class PayPalSimulator {
 		return !!token && this.#deps.store.state.tokens.includes(token);
 	}
 
-	/** The faults asked for on an operation: waits, then an error answer when one is set. */
-	async #fault(operation: string): Promise<{ answer: Answer | null; loseAnswer: boolean }> {
-		const fault = this.#deps.faults.take('paypal', operation);
+	/** The faults asked for on an operation by this client: waits, then an error answer when one is set. */
+	async #fault(operation: string, client: Client): Promise<{ answer: Answer | null; loseAnswer: boolean }> {
+		const fault = this.#deps.faults.take('paypal', operation, client);
 		if (fault) await wait(fault.delayMs);
 		if (fault?.status) return { answer: json(fault.status, { name: 'INTERNAL_SERVER_ERROR' }), loseAnswer: false };
 		return { answer: null, loseAnswer: fault?.loseAnswer === true };
@@ -69,7 +96,8 @@ export class PayPalSimulator {
 
 	async handle(request: Incoming): Promise<Answer | null> {
 		const { method, path } = request;
-		if (method === 'POST' && path === '/v1/oauth2/token') return this.#token(request);
+		const client = clientOf(request.headers['user-agent']);
+		if (method === 'POST' && path === '/v1/oauth2/token') return this.#token(request, client);
 		const routes: Array<[string, RegExp, string, (match: RegExpExecArray) => Answer]> = [
 			['POST', /^\/v2\/checkout\/orders$/, 'createOrder', () => this.#createOrder(request)],
 			['GET', /^\/v2\/checkout\/orders\/([^/]+)$/, 'getOrder', (m) => this.#getOrder(m[1] as string)],
@@ -101,15 +129,20 @@ export class PayPalSimulator {
 				'invoices',
 				(m) => this.#cancelInvoice(m[1] as string),
 			],
-			['GET', /^\/v2\/invoicing\/invoices\/([^/]+)$/, 'invoices', (m) => this.#getInvoice(m[1] as string)],
+			[
+				'GET',
+				/^\/v2\/invoicing\/invoices\/([^/]+)$/,
+				'invoices',
+				(m) => this.#getInvoice(m[1] as string, request),
+			],
 		];
 		for (const [verb, pattern, operation, run] of routes) {
 			const match = method === verb ? pattern.exec(path) : null;
 			if (!match) continue;
 			if (!this.#signedIn(request)) return json(401, { error: 'invalid_token' });
-			const fault = await this.#fault(operation);
+			const fault = await this.#fault(operation, client);
 			if (fault.answer) return fault.answer;
-			this.#deps.store.log('paypal', operation, path);
+			this.#deps.store.log('paypal', operation, path, client);
 			const answer = run(match);
 			this.#deps.store.save();
 			return fault.loseAnswer ? text(502, 'Bad gateway') : answer;
@@ -117,8 +150,10 @@ export class PayPalSimulator {
 		return null;
 	}
 
-	async #token(request: Incoming): Promise<Answer> {
-		const fault = await this.#fault('token');
+	/** Sign-in: the adapter's own (for webhooks, disputes, invoices) and the server SDK's (for orders and refunds). */
+	async #token(request: Incoming, client: Client): Promise<Answer> {
+		const fault = await this.#fault('token', client);
+		this.#deps.store.log('paypal', 'token', fault.answer ? `refused ${fault.answer.status}` : 'asked', client);
 		if (fault.answer) return fault.answer;
 		const { clientId, clientSecret } = this.#deps.keys;
 		const expected = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
@@ -137,7 +172,8 @@ export class PayPalSimulator {
 		const store = this.#deps.store;
 		const requestId = request.headers['paypal-request-id'] ?? null;
 		const repeat = requestId ? Object.values(store.state.paypal).find((o) => o.requestId === requestId) : undefined;
-		if (repeat) return json(200, this.#minimal(repeat));
+		const links = linkBases(request, this.#deps.address());
+		if (repeat) return json(200, this.#minimal(repeat, links));
 		const body = objectOf(request.body);
 		const unit = (body?.['purchase_units'] as UnitInput[] | undefined)?.[0];
 		const context = (body?.['payment_source'] as { paypal?: { experience_context?: Record<string, string> } })
@@ -161,17 +197,17 @@ export class PayPalSimulator {
 			paidOutIn: null,
 		};
 		store.state.paypal[order.id] = order;
-		return json(201, this.#minimal(order));
+		return json(201, this.#minimal(order, links));
 	}
 
-	#minimal(order: PayPalOrderRecord): Record<string, unknown> {
-		const address = this.#deps.address();
+	/** The order as PayPal answers its creation: its links on PayPal's hosts when reached through the redirect. */
+	#minimal(order: PayPalOrderRecord, links: { api: string; browser: string }): Record<string, unknown> {
 		return {
 			id: order.id,
 			status: order.status,
 			links: [
-				{ rel: 'self', href: `${address}/v2/checkout/orders/${order.id}`, method: 'GET' },
-				{ rel: 'payer-action', href: `${address}/checkoutnow?token=${order.id}`, method: 'GET' },
+				{ rel: 'self', href: `${links.api}/v2/checkout/orders/${order.id}`, method: 'GET' },
+				{ rel: 'payer-action', href: `${links.browser}/checkoutnow?token=${order.id}`, method: 'GET' },
 			],
 		};
 	}
@@ -498,20 +534,22 @@ export class PayPalSimulator {
 		return { status: 204, type: 'application/json', body: '' };
 	}
 
-	#getInvoice(invoiceId: string): Answer {
+	#getInvoice(invoiceId: string, request: Incoming): Answer {
 		const invoice = this.#deps.store.state.invoices[invoiceId];
 		if (!invoice || invoice.gateway !== 'paypal') return notFound();
+		this.#clearDue(invoice, Date.now());
+		const payer = linkBases(request, this.#deps.address()).browser;
 		return json(200, {
 			id: invoice.id,
 			status: invoice.status,
 			detail: {
 				invoice_number: invoice.number,
 				currency_code: invoice.currency,
-				metadata: { recipient_view_url: `${this.#deps.address()}/simulator/paypal/invoices/${invoice.id}` },
+				metadata: { recipient_view_url: `${payer}/simulator/paypal/invoices/${invoice.id}` },
 			},
 			amount: { currency_code: invoice.currency, value: invoice.amount },
 			payments: {
-				transactions: invoice.payments.map((payment) => ({
+				transactions: invoice.payments.filter(shown).map((payment) => ({
 					payment_id: payment.reference,
 					amount: { currency_code: invoice.currency, value: payment.amount },
 					payment_date: payment.at.slice(0, 10),
@@ -522,27 +560,75 @@ export class PayPalSimulator {
 	}
 
 	/**
-	 * The payer pays a PayPal invoice (its page's button, or a test). As on PayPal, a payer pays the whole amount unless
-	 * the invoice allows part payment (ours never does: `paypal-gateway.ts` sends no `partial_payment`); a test that
-	 * wants another state says so with `status` (MARKED_AS_PARTIALLY_PAID: a part payment recorded by hand in PayPal;
-	 * PAYMENT_PENDING).
+	 * The payer pays a PayPal invoice (its page's button, or a test), now or at `at`. As on PayPal, a payer pays the whole
+	 * amount unless the invoice allows part payment (ours never does: `paypal-gateway.ts` sends no `partial_payment`); a
+	 * test that wants another state says so with `status` (MARKED_AS_PARTIALLY_PAID: a part payment recorded by hand in
+	 * PayPal). With `pending` the payment is an e-cheque: the invoice is PAYMENT_PENDING until it clears.
 	 */
-	payInvoice(invoiceId: string, value: string | null, status: string | null): 'paid' | 'missing' | 'wholeOnly' {
+	payInvoice(
+		invoiceId: string,
+		value: string | null,
+		status: string | null,
+		pending: PendingPayment | null = null,
+		at: number = Date.now(),
+	): 'paid' | 'missing' | 'wholeOnly' {
 		const store = this.#deps.store;
 		const invoice = store.state.invoices[invoiceId];
 		if (!invoice || invoice.gateway !== 'paypal') return 'missing';
 		const amount = value ?? invoice.amount;
 		const short = Number(amount) < Number(invoice.amount);
 		if (short && !invoice.partial && !status) return 'wholeOnly';
-		invoice.payments.push({
+		const payment: InvoicePayment = {
 			reference: id('PAYID-', 16),
 			amount,
 			status: 'COMPLETED',
-			at: new Date().toISOString(),
-		});
-		invoice.status = status ?? (short ? 'PARTIALLY_PAID' : 'PAID');
-		store.log('paypal', 'invoicePaid', invoiceId);
+			at: new Date(at).toISOString(),
+		};
+		if (pending)
+			Object.assign(payment, {
+				status: 'PENDING',
+				clearsAt: new Date(at + pending.days * 86_400_000).toISOString(),
+				then: pending.then,
+				listed: pending.listed,
+			});
+		invoice.payments.push(payment);
+		invoice.status = pending ? 'PAYMENT_PENDING' : (status ?? (short ? 'PARTIALLY_PAID' : 'PAID'));
+		store.log('paypal', 'invoicePaid', `${invoiceId} ${payment.status}`);
 		store.save();
 		return 'paid';
+	}
+
+	/** A test clears an invoice's pending payments now (each as it was set to end, or as `status` says). */
+	clearInvoice(invoiceId: string, status: 'COMPLETED' | 'FAILED' | null): QuickInvoice | null {
+		const invoice = this.#deps.store.state.invoices[invoiceId];
+		if (!invoice || invoice.gateway !== 'paypal') return null;
+		for (const payment of invoice.payments.filter((entry) => entry.status === 'PENDING'))
+			Object.assign(payment, { clearsAt: new Date().toISOString(), then: status ?? payment.then });
+		this.#clearDue(invoice, Date.now());
+		return invoice;
+	}
+
+	/**
+	 * Pending payments whose day has come clear or bounce, and the invoice's status follows: still PAYMENT_PENDING while
+	 * one is pending, else PAID, PARTIALLY_PAID, or SENT again (payable) when nothing came through.
+	 */
+	#clearDue(invoice: QuickInvoice, now: number): void {
+		const due = invoice.payments.filter(
+			(payment) => payment.status === 'PENDING' && Date.parse(payment.clearsAt as string) <= now,
+		);
+		if (!due.length) return;
+		for (const payment of due) payment.status = payment.then as string;
+		const received = invoice.payments
+			.filter((payment) => payment.status === 'COMPLETED')
+			.reduce((sum, payment) => sum + Number(payment.amount), 0);
+		invoice.status = invoice.payments.some((payment) => payment.status === 'PENDING')
+			? 'PAYMENT_PENDING'
+			: received >= Number(invoice.amount)
+				? 'PAID'
+				: received > 0
+					? 'PARTIALLY_PAID'
+					: 'SENT';
+		this.#deps.store.log('paypal', 'invoiceCleared', `${invoice.id} ${invoice.status}`);
+		this.#deps.store.save();
 	}
 }

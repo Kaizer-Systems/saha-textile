@@ -4,13 +4,15 @@ import { startGatewaySimulator } from './server.ts';
 import { DEFAULT_SETTINGS } from './settings.ts';
 
 /**
- * Starts the gateway simulator and prints the settings the API needs to use it (local test values only).
+ * Starts the gateway simulator and prints how a local or test API uses it: the test-only redirect to load, and the
+ * gateway settings to run with (the gateways' test hosts, local test keys only).
  *
  *   pnpm --filter @saha-textile/gateway-simulator start -- --port 4734 \
  *     --api http://localhost:4815 --state /tmp/gateway-simulator.json
  *
  * --port            where it listens (4734); always on this computer (--host 127.0.0.1 | ::1 | localhost)
- * --api             the API's address: the CCAvenue return URL, the CCAvenue notice and the PayPal webhook go there
+ * --api             the API's own address: the CCAvenue notice and the PayPal webhook go there
+ * --return-url      the CCAvenue return address the API registers (https; default: the API's host on https)
  * --state           a JSON file the payments are kept in between starts (none: memory only)
  * --latency         milliseconds added to every gateway answer
  */
@@ -21,14 +23,18 @@ export function settingsFromArgs(args: readonly string[]) {
 			host: { type: 'string', default: DEFAULT_SETTINGS.host },
 			port: { type: 'string', default: String(DEFAULT_SETTINGS.port) },
 			api: { type: 'string' },
+			'return-url': { type: 'string' },
 			state: { type: 'string' },
 			latency: { type: 'string', default: '0' },
 		},
 		allowPositionals: true,
 	});
 	const api = values.api?.replace(/\/$/, '') ?? null;
+	const returnUrl =
+		values['return-url'] ?? `https://${api ? new URL(api).host : '<API host>'}/payments/ccavenue/return`;
 	return {
 		api,
+		returnUrl,
 		settings: {
 			host: values.host,
 			port: Number(values.port),
@@ -41,14 +47,18 @@ export function settingsFromArgs(args: readonly string[]) {
 }
 
 export async function main(args: readonly string[], print: (line: string) => void): Promise<() => Promise<void>> {
-	const { api, settings } = settingsFromArgs(args);
+	const { api, returnUrl, settings } = settingsFromArgs(args);
 	const simulator = await startGatewaySimulator(settings);
-	const returnUrl = `${api ?? 'http://localhost:<API port>'}/payments/ccavenue/return`;
 	print(
 		`Gateway simulator on ${simulator.address} (CCAvenue and PayPal; test values only, nothing leaves this computer)`,
 	);
-	print('API settings (a local stack only; a server refuses them):');
+	print('Start the API (a local or test stack only, never a server) with the test-only redirect to here:');
+	print(`NODE_OPTIONS=${simulator.preload}`);
+	print("and these gateway settings (the gateways' test hosts; keys that work only here):");
 	for (const [name, value] of Object.entries(simulator.apiSettings(returnUrl))) print(`${name}=${value}`);
+	print('A browser reaches the payment pages through routeGatewaysToSimulator (src/gateway-hosts.ts) in Playwright.');
+	if (api?.startsWith('http:'))
+		print(`The API answers on http: route ${new URL(returnUrl).origin} to ${api} there too (its origins).`);
 	print(`Control: GET ${simulator.address}/simulator`);
 	return () => simulator.close();
 }

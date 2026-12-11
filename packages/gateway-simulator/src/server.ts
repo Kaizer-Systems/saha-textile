@@ -5,41 +5,44 @@ import { CcavenueSimulator } from './ccavenue.ts';
 import { Faults, readFault, wait } from './faults.ts';
 import { type Answer, type Incoming, json, objectOf, page, text } from './http.ts';
 import { choicePage, messagePage } from './pages.ts';
-import { PayPalSimulator } from './paypal.ts';
+import { PayPalSimulator, readPending } from './paypal.ts';
 import { makePayout, readPayoutRequest } from './payouts.ts';
-import { DEFAULT_SETTINGS, apiSettingsFor, isLoopbackHost, type SimulatorSettings } from './settings.ts';
+import { DEFAULT_SETTINGS, apiSettingsFor, isLoopbackHost, preloadOption, type SimulatorSettings } from './settings.ts';
 import { CCAVENUE_OUTCOMES, PAYMENT_WAYS, PAYPAL_OUTCOMES, type PaymentWay, type Plan, StateStore } from './state.ts';
 
 const MAX_BODY = 1_000_000;
 
 /** The control routes a test uses to steer the simulator (all under /simulator). */
 export const CONTROL_ROUTES = [
-	'GET  /simulator                       this list, and the settings the API reads',
+	'GET  /simulator                       this list, the API gateway settings and its preload',
 	'GET  /simulator/state                 everything the simulator holds',
 	'POST /simulator/reset                 forget everything',
 	'GET  /simulator/log                   the last calls',
 	'POST /simulator/plans                 {gateway, outcome, match?, returnDelayMs?, notifyAfterMs?, paidMinor?, way?}',
 	'DELETE /simulator/plans               drop every plan',
-	'POST /simulator/faults                {gateway, operation, delayMs?, status?, loseAnswer?, times?}',
+	'POST /simulator/faults                {gateway, operation, delayMs?, status?, loseAnswer?, times?, client?}',
 	'DELETE /simulator/faults              drop every fault',
 	'POST /simulator/settings              {latencyMs?, ccavenueRefundStatus?, rates?}',
 	'POST /simulator/ccavenue/orders/:id   {status?, reveal?, notify?}: what the Status API says from now on',
 	'POST /simulator/ccavenue/refunds/:ref {status}: TS-REFC, TS-REFA, TS-REFF, TS-REFD',
-	'POST /simulator/ccavenue/invoices/:id/pay  {amount?, status?}',
+	'POST /simulator/ccavenue/invoices/:id/pay  {amount?, status?, at?}: refused once its own validity ended',
 	'POST /simulator/paypal/captures/:id   {status, webhook?}: finish a capture held for review',
 	'POST /simulator/paypal/webhooks       {eventType, orderId}: send PayPal a webhook to the API',
 	'POST /simulator/paypal/disputes       {captureId, value?, reason?, chargeback?, webhook?}',
-	'POST /simulator/paypal/invoices/:id/pay    {value?, status?}',
+	'POST /simulator/paypal/invoices/:id/pay    {value?, status?, at?, pending?: {days, then?, listed?}}',
+	'POST /simulator/paypal/invoices/:id/clear  {status?}: pending (e-cheque) payments clear now',
 	'POST /simulator/payouts               {gateway: ccavenue|paypal|cod, date?, payoutReference?, keptBack?, short?, rows?, again?}',
 	'GET  /simulator/payouts/:gateway.csv  ?date=&payoutReference=: the payout file itself',
 ];
 
 export interface RunningSimulator {
-	/** `http://127.0.0.1:4734`, the address the API's settings name. */
+	/** `http://127.0.0.1:4734`: the control routes, and where the test-only redirect sends the gateway hosts. */
 	readonly address: string;
 	readonly settings: SimulatorSettings;
 	readonly store: StateStore;
-	/** The API's settings for this simulator, with the API's own CCAvenue return address. */
+	/** The Node option that loads the test-only redirect to this simulator into a local or test API. */
+	readonly preload: string;
+	/** The API's gateway settings beside this simulator, with the API's own (https) CCAvenue return address. */
 	apiSettings(ccavenueReturnUrl: string): Record<string, string>;
 	close(): Promise<void>;
 }
@@ -127,7 +130,8 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 		if (method === 'GET' && path === '/simulator')
 			return json(200, {
 				routes: CONTROL_ROUTES,
-				apiSettings: apiSettingsFor(address, settings, '<API>/payments/ccavenue/return'),
+				apiSettings: apiSettingsFor(settings, 'https://<API>/payments/ccavenue/return'),
+				preload: preloadOption(address),
 			});
 		if (method === 'GET' && path === '/simulator/state')
 			return json(200, { ...store.state, faults: faults.list() });
@@ -197,16 +201,29 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 			const amount = typeof body['amount'] === 'string' ? body['amount'] : null;
 			const value = typeof body['value'] === 'string' ? body['value'] : amount;
 			const status = typeof body['status'] === 'string' ? body['status'] : null;
+			const pending = readPending(body['pending']);
+			if (typeof pending === 'string') return bad(pending);
+			const at = typeof body['at'] === 'string' ? Date.parse(body['at']) : Date.now();
+			if (Number.isNaN(at)) return bad('at must be a date and time');
 			const paid =
 				match[1] === 'ccavenue'
-					? ccavenue.payInvoice(invoiceId, amount, status)
-					: paypal.payInvoice(invoiceId, value, status);
+					? ccavenue.payInvoice(invoiceId, amount, status, at)
+					: paypal.payInvoice(invoiceId, value, status, pending, at);
 			if (paid === 'missing') return json(404, { error: 'No such invoice' });
+			if (paid === 'expired')
+				return json(410, {
+					error: 'The link has run out (CCAvenue’s own validity ended), so CCAvenue refuses it',
+				});
 			if (paid === 'wholeOnly')
 				return json(409, {
 					error: 'PayPal takes the whole amount on this invoice (no part payments). To record a part payment made by hand in PayPal, send status MARKED_AS_PARTIALLY_PAID.',
 				});
 			return json(200, store.state.invoices[invoiceId]);
+		}
+		if (method === 'POST' && (match = /^\/simulator\/paypal\/invoices\/([^/]+)\/clear$/.exec(path))) {
+			const status = body['status'] === 'COMPLETED' || body['status'] === 'FAILED' ? body['status'] : null;
+			const invoice = paypal.clearInvoice(decodeURIComponent(match[1] as string), status);
+			return invoice ? json(200, invoice) : json(404, { error: 'No such invoice' });
 		}
 		if ((match = /^\/simulator\/paypal\/captures\/([^/]+)$/.exec(path))) {
 			const order = paypal.settleCapture(
@@ -288,12 +305,13 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 				match[1] === 'ccavenue'
 					? ccavenue.payInvoice(invoiceId, null, null)
 					: paypal.payInvoice(invoiceId, null, null);
-			return page(
-				messagePage(
-					paid === 'paid' ? 'Paid' : 'Error',
-					paid === 'paid' ? 'The payment request is paid.' : 'No such payment request.',
-				),
-			);
+			const words = {
+				paid: 'The payment request is paid.',
+				missing: 'No such payment request.',
+				expired: 'This payment request has expired.',
+				wholeOnly: 'This payment request takes the whole amount.',
+			};
+			return page(messagePage(paid === 'paid' ? 'Paid' : 'Error', words[paid]));
 		}
 		if (path.startsWith('/simulator')) return control(request);
 		// What the API's adapters and the shopper's browser call, as the gateways would answer.
@@ -345,7 +363,8 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 		address,
 		settings,
 		store,
-		apiSettings: (ccavenueReturnUrl: string) => apiSettingsFor(address, settings, ccavenueReturnUrl),
+		preload: preloadOption(address),
+		apiSettings: (ccavenueReturnUrl: string) => apiSettingsFor(settings, ccavenueReturnUrl),
 		close: () =>
 			new Promise<void>((resolve) => {
 				ccavenue.close();

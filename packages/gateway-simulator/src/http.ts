@@ -1,3 +1,5 @@
+import { browserOrigin, isGatewayHost } from './gateway-hosts.ts';
+
 /** A request as the handlers see it, and the answer they give. */
 export interface Incoming {
 	method: string;
@@ -12,6 +14,19 @@ export interface Answer {
 	type: string;
 	body: string;
 	headers?: Record<string, string>;
+}
+
+/**
+ * Where an answer's links point. A call that came through the test-only redirect (its gateway host in
+ * `x-forwarded-host`, or in `Host` on the agents' path) gets the gateway's own hosts, as the gateway would give them:
+ * the API host it asked, and the payer pages' host (`www.sandbox.paypal.com`, `test.ccavenue.com`). A call made to the
+ * simulator's own address gets that address.
+ */
+export function linkBases(request: Pick<Incoming, 'headers'>, own: string): { api: string; browser: string } {
+	const asked = String(request.headers['x-forwarded-host'] ?? request.headers['host']);
+	return isGatewayHost(asked)
+		? { api: `https://${asked}`, browser: browserOrigin(asked) }
+		: { api: own, browser: own };
 }
 
 export const json = (status: number, body: unknown): Answer => ({

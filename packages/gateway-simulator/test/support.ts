@@ -3,14 +3,32 @@ import type { AddressInfo } from 'node:net';
 
 import { CcavenuePaymentGateway, parsePayPalConfig, PayPalPaymentGateway } from '@saha-textile/adapters-payments';
 
-import { startGatewaySimulator, type RunningSimulator } from '../src/index.ts';
+import { installGatewayRedirect, startGatewaySimulator, type RunningSimulator } from '../src/index.ts';
 import type { SimulatorSettings } from '../src/settings.ts';
 
-export const RETURN_URL = 'http://localhost:4815/payments/ccavenue/return';
+/** The CCAvenue return address the test API registers (https, as CCAvenue's settings require). */
+export const RETURN_URL = 'https://localhost:4815/payments/ccavenue/return';
 
-/** A simulator on a free port, with the real adapters pointed at it by settings alone. */
+/** PayPal's sandbox payer pages and CCAvenue's test billing host, where the redirect hands out links. */
+export const PAYPAL_PAGES = 'https://www.sandbox.paypal.com';
+export const CCAVENUE_PAGES = 'https://test.ccavenue.com';
+
+/**
+ * A simulator on a free port and the real adapters with the settings a test server has (CCAvenue's test hosts, PayPal's
+ * sandbox, so PayPal's orders and refunds go through its server SDK), reaching the simulator only through the test-only
+ * redirect, installed in this process as the preload installs it in an API. `close` stops both.
+ */
 export async function simulatorWithAdapters(settings: Partial<SimulatorSettings> = {}, timeoutMs = 2_000) {
-	const simulator = await startGatewaySimulator({ port: 0, ...settings });
+	const started = await startGatewaySimulator({ port: 0, ...settings });
+	const redirect = installGatewayRedirect(started.address);
+	const simulator: RunningSimulator = {
+		...started,
+		apiSettings: started.apiSettings,
+		close: async () => {
+			redirect.uninstall();
+			await started.close();
+		},
+	};
 	const api = simulator.apiSettings(RETURN_URL);
 	const ccavenue = new CcavenuePaymentGateway({
 		merchantId: api['CCAVENUE_MERCHANT_ID'] as string,
@@ -19,7 +37,6 @@ export async function simulatorWithAdapters(settings: Partial<SimulatorSettings>
 		returnUrl: api['CCAVENUE_RETURN_URL'] as string,
 		baseUrl: api['CCAVENUE_BASE_URL'] as string,
 		apiUrl: api['CCAVENUE_API_URL'] as string,
-		loopbackHosts: true,
 		timeoutMs,
 	});
 	const config = parsePayPalConfig({
@@ -27,12 +44,11 @@ export async function simulatorWithAdapters(settings: Partial<SimulatorSettings>
 		clientSecret: api['PAYPAL_CLIENT_SECRET'],
 		env: api['PAYPAL_ENV'],
 		webhookId: api['PAYPAL_WEBHOOK_ID'],
-		apiBase: api['PAYPAL_API_BASE'],
-		loopbackHosts: true,
 	});
-	if (!config.configured) throw new Error(`PayPal did not take the simulator: ${config.reason}`);
-	const paypal = new PayPalPaymentGateway({ config, timeoutMs });
-	return { simulator, ccavenue, paypal };
+	if (!config.configured) throw new Error(`PayPal did not take the settings: ${config.reason}`);
+	/** Another PayPal adapter on the same settings: its own SDK client, as a second server copy has. */
+	const newPayPal = () => new PayPalPaymentGateway({ config, timeoutMs });
+	return { simulator, ccavenue, paypal: newPayPal(), newPayPal };
 }
 
 /** The hidden fields of the first form on a page (CCAvenue's post back). */

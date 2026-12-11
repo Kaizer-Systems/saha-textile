@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RunningSimulator } from '../src/index.ts';
-import { control, formFields, postForm, RETURN_URL, receiver, simulatorWithAdapters } from './support.ts';
+import {
+	CCAVENUE_PAGES,
+	control,
+	formFields,
+	postForm,
+	RETURN_URL,
+	receiver,
+	simulatorWithAdapters,
+} from './support.ts';
 
 /**
  * The real CCAvenue adapter against the simulator, by settings alone (owner, 6 Dec 2026): the billing page, the
@@ -308,9 +316,9 @@ describe('a CCAvenue payment on the simulator', () => {
 			smsText: null,
 			items: [],
 		});
-		// The adapter turns CCAvenue's http short links into https; on this computer the page is plain http.
-		const link = `${simulator.address}/simulator/ccavenue/invoices/${created.gatewayRequestId}`;
-		expect(created.url).toBe(link.replace('http://', 'https://'));
+		// The link is on CCAvenue's payment host, as CCAvenue hands it out; the redirect brings the page here.
+		const link = `${CCAVENUE_PAGES}/simulator/ccavenue/invoices/${created.gatewayRequestId}`;
+		expect(created.url).toBe(link);
 		await expect(ccavenue.fetchPaymentRequestStatus(created.gatewayRequestId)).resolves.toMatchObject({
 			state: 'open',
 		});

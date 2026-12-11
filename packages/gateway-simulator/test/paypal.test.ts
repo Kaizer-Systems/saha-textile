@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RunningSimulator } from '../src/index.ts';
-import { control, postForm, receiver, simulatorWithAdapters } from './support.ts';
+import { control, PAYPAL_PAGES, postForm, receiver, simulatorWithAdapters } from './support.ts';
 
 /** The real PayPal adapter (Orders v2, refunds, webhooks, disputes, Invoicing v2) against the simulator. */
 
@@ -35,7 +35,8 @@ describe('a PayPal payment on the simulator', () => {
 	it('approves on the payer page, returns to the shop and captures with PayPal’s figures', async () => {
 		const { simulator, paypal } = await setUp();
 		const { approveUrl, orderId } = await start(paypal);
-		expect(approveUrl).toBe(`${simulator.address}/checkoutnow?token=${orderId}`);
+		// PayPal's own payer page, as PayPal links it; the redirect (a browser test: the routing) brings it here.
+		expect(approveUrl).toBe(`${PAYPAL_PAGES}/checkoutnow?token=${orderId}`);
 		await expect(
 			paypal.fetchPaymentStatus({ attemptId: 'ST-PP-1', gatewayReference: orderId }),
 		).resolves.toMatchObject({
@@ -221,6 +222,8 @@ describe('a PayPal payment on the simulator', () => {
 			(await control(simulator, '/simulator/paypal/webhooks', { eventType: 'CHECKOUT.ORDER.APPROVED', orderId }))
 				.body,
 		).toMatchObject({ status: 0 });
+		await simulator.close();
+		running = null;
 		const quiet = await setUp();
 		const second = await start(quiet.paypal);
 		const answer = await control(quiet.simulator, '/simulator/paypal/webhooks', {
@@ -231,7 +234,6 @@ describe('a PayPal payment on the simulator', () => {
 			status: 500,
 			body: { error: expect.stringContaining('No PayPal webhook address') },
 		});
-		await simulator.close();
 	});
 
 	it('drafts, sends, reads, pays and cancels invoices (Invoicing v2)', async () => {
@@ -248,7 +250,7 @@ describe('a PayPal payment on the simulator', () => {
 			items: [{ name: 'Saree', quantity: 2, unitAmountMinor: 1722 }],
 		};
 		const created = await paypal.createPaymentRequest(input);
-		expect(created.url).toBe(`${simulator.address}/simulator/paypal/invoices/${created.gatewayRequestId}`);
+		expect(created.url).toBe(`${PAYPAL_PAGES}/simulator/paypal/invoices/${created.gatewayRequestId}`);
 		await expect(paypal.fetchPaymentRequestStatus(created.gatewayRequestId)).resolves.toMatchObject({
 			state: 'open',
 		});
@@ -322,7 +324,7 @@ describe('a PayPal payment on the simulator', () => {
 	});
 
 	it('refuses wrong keys and missing tokens, and plays faults and slow lines', async () => {
-		const { simulator, paypal } = await setUp({}, 300);
+		const { simulator, paypal, newPayPal } = await setUp({}, 300);
 		const tokenWith = (authorization: string) =>
 			fetch(`${simulator.address}/v1/oauth2/token`, {
 				method: 'POST',
@@ -335,8 +337,10 @@ describe('a PayPal payment on the simulator', () => {
 			(await fetch(`${simulator.address}/v2/checkout/orders/X`, { headers: { authorization: 'Bearer nope' } }))
 				.status,
 		).toBe(401);
+		// A refused sign-in fails the payment. That adapter's SDK keeps the failure (audit 2 L-12, its own test in
+		// paypal-sdk.test.ts), so the faults after it are played on another adapter.
 		await control(simulator, '/simulator/faults', { gateway: 'paypal', operation: 'token', status: 503 });
-		await expect(start(paypal)).rejects.toMatchObject({ failure: 'unavailable' });
+		await expect(start(newPayPal())).rejects.toMatchObject({ failure: 'unavailable' });
 		await control(simulator, '/simulator/faults', {
 			gateway: 'paypal',
 			operation: 'createOrder',

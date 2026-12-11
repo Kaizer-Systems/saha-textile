@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CONTROL_ROUTES, KitCipher, startGatewaySimulator, type RunningSimulator } from '../src/index.ts';
-import { Faults, readFault } from '../src/faults.ts';
+import { clientOf, Faults, readFault } from '../src/faults.ts';
 import { escapeHtml, jsonOf, minorOf, objectOf, withQuery } from '../src/http.ts';
 import { isLoopbackHost } from '../src/settings.ts';
 import { StateStore } from '../src/state.ts';
@@ -27,7 +27,13 @@ describe('the simulator’s own controls', () => {
 	it('lists its routes and the API settings, and reports state and calls', async () => {
 		const sim = await simulator();
 		const list = await control(sim, '/simulator', undefined, 'GET');
-		expect(list.body).toMatchObject({ routes: CONTROL_ROUTES, apiSettings: { PAYPAL_API_BASE: sim.address } });
+		expect(list.body).toMatchObject({
+			routes: CONTROL_ROUTES,
+			apiSettings: { CCAVENUE_BASE_URL: 'https://test.ccavenue.com', PAYPAL_ENV: 'sandbox' },
+			preload: sim.preload,
+		});
+		expect(list.body['apiSettings']).not.toHaveProperty('PAYPAL_API_BASE');
+		expect(sim.preload).toMatch(/^--import=file:\/\/\S+\/src\/preload\.ts\?to=http%3A%2F%2F127\.0\.0\.1%3A\d+$/);
 		expect((await control(sim, '/simulator/state', undefined, 'GET')).body).toMatchObject({
 			plans: [],
 			faults: [],
@@ -75,6 +81,7 @@ describe('the simulator’s own controls', () => {
 			[{ gateway: 'paypal', operation: '*', status: 'x' }, 'status must be a whole number'],
 			[{ gateway: 'paypal', operation: '*', status: 200 }, 'status must be 400 to 599'],
 			[{ gateway: 'paypal', operation: '*', status: 600 }, 'status must be 400 to 599'],
+			[{ gateway: 'paypal', operation: 'token', client: 'adapter' }, 'client must be sdk or rest'],
 		] as const)
 			expect((await control(sim, '/simulator/faults', fault)).body['error']).toContain(error);
 		expect(readFault(null)).toBe('a fault is an object');
@@ -87,6 +94,16 @@ describe('the simulator’s own controls', () => {
 		expect(faults.list()).toHaveLength(1);
 		expect(faults.take('paypal', 'getOrder')).not.toBeNull();
 		expect(faults.list()).toHaveLength(0);
+		// A fault for one client: PayPal's server SDK (known by its user agent) or any other caller.
+		faults.add(readFault({ gateway: 'paypal', operation: 'token', client: 'sdk', times: 0 }) as never);
+		faults.add(readFault({ gateway: 'paypal', operation: 'token', client: 'rest', status: 500 }) as never);
+		expect(faults.take('paypal', 'token', 'sdk')).toMatchObject({ client: 'sdk' });
+		expect(faults.take('paypal', 'token')).toMatchObject({ client: 'rest', status: 500 });
+		expect(faults.take('paypal', 'token')).toBeNull();
+		expect(readFault({ gateway: 'paypal', operation: '*' })).toMatchObject({ client: null });
+		expect(clientOf('PayPal REST API TypeScript SDK, Version: 2.5.0, on OS {os-info}')).toBe('sdk');
+		expect(clientOf('node')).toBe('rest');
+		expect(clientOf(undefined)).toBe('rest');
 	});
 
 	it('changes its settings and forgets everything on reset', async () => {

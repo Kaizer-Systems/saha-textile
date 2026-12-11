@@ -187,6 +187,7 @@ describe('the command line', () => {
 			]),
 		).toEqual({
 			api: 'http://localhost:4815',
+			returnUrl: 'https://localhost:4815/payments/ccavenue/return',
 			settings: {
 				host: '127.0.0.1',
 				port: 4800,
@@ -196,19 +197,38 @@ describe('the command line', () => {
 				paypalWebhookUrl: 'http://localhost:4815/payments/paypal/webhook',
 			},
 		});
-		expect(settingsFromArgs([])).toMatchObject({ api: null, settings: { ccavenueNotifyUrl: null, port: 4734 } });
+		expect(settingsFromArgs([])).toMatchObject({
+			api: null,
+			returnUrl: 'https://<API host>/payments/ccavenue/return',
+			settings: { ccavenueNotifyUrl: null, port: 4734 },
+		});
+		expect(settingsFromArgs(['--return-url', 'https://shop.example.test/payments/ccavenue/return'])).toMatchObject({
+			returnUrl: 'https://shop.example.test/payments/ccavenue/return',
+		});
 	});
 
 	it('starts, prints the API settings, and stops on a signal; does nothing when only imported', async () => {
 		const lines: string[] = [];
 		const close = await main(['--port', '0', '--api', 'http://localhost:4815'], (line) => lines.push(line));
 		expect(lines[0]).toMatch(/^Gateway simulator on http:\/\/127\.0\.0\.1:\d+/);
-		expect(lines).toContain('CCAVENUE_RETURN_URL=http://localhost:4815/payments/ccavenue/return');
+		expect(lines).toContain('CCAVENUE_RETURN_URL=https://localhost:4815/payments/ccavenue/return');
+		expect(lines).toContain('CCAVENUE_BASE_URL=https://test.ccavenue.com');
+		expect(lines.some((line) => /^NODE_OPTIONS=--import=file:.*preload\.ts\?to=/.test(line))).toBe(true);
+		expect(lines.some((line) => line.includes('PAYPAL_API_BASE'))).toBe(false);
+		expect(lines).toContain(
+			'The API answers on http: route https://localhost:4815 to http://localhost:4815 there too (its origins).',
+		);
 		await close();
 		const quiet: string[] = [];
 		const closeQuiet = await main(['--port', '0'], (line) => quiet.push(line));
-		expect(quiet).toContain('CCAVENUE_RETURN_URL=http://localhost:<API port>/payments/ccavenue/return');
+		expect(quiet).toContain('CCAVENUE_RETURN_URL=https://<API host>/payments/ccavenue/return');
+		expect(quiet.some((line) => line.startsWith('The API answers on http'))).toBe(false);
 		await closeQuiet();
+		const secure: string[] = [];
+		const closeSecure = await main(['--port', '0', '--api', 'https://localhost:4000'], (line) => secure.push(line));
+		expect(secure).toContain('CCAVENUE_RETURN_URL=https://localhost:4000/payments/ccavenue/return');
+		expect(secure.some((line) => line.startsWith('The API answers on http'))).toBe(false);
+		await closeSecure();
 		const onStop = vi.fn();
 		await expect(runAsProgram(false, [], () => undefined, onStop)).resolves.toBe(false);
 		await expect(runAsProgram(undefined, [], () => undefined, onStop)).resolves.toBe(false);

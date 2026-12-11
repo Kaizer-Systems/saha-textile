@@ -1,13 +1,23 @@
+import type {
+	ExpenseBill,
+	PaymentVoucher,
+	PurchaseEntry,
+	PurchaseReturn,
+	SelfInvoice,
+	SupplierPayment,
+} from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
 	BOOKS_AUDIT_PREFIXES,
 	type AuditLike,
+	type SupplierBooks,
 	accountDues,
 	ageingBuckets,
 	auditCategories,
 	billOwedAsAt,
 	isBooksAudit,
+	supplierRowsAsAt,
 } from '../src/reports/books-reports';
 
 /** Outstanding with ageing (accounts brief U5) and the audit report's chips (U8). */
@@ -62,6 +72,196 @@ describe('what an account owes as at a day (V-12)', () => {
 		expect(billOwedAsAt(bill, payments, notes, '2026-11-16')).toBe(58_000);
 		expect(billOwedAsAt(bill, payments, notes, '2026-11-11')).toBe(118_000);
 		expect(billOwedAsAt(bill, payments, notes, '2026-11-05')).toBe(98_000);
+	});
+});
+
+describe('what a supplier was owed as at a day, every document the Suppliers ledger carried (V-12, review P5)', () => {
+	const entry = (over: Partial<PurchaseEntry>) =>
+		({
+			id: 'pe_1',
+			status: 'posted',
+			goodsReceivedOn: '2026-03-10',
+			dueOn: '2026-04-09',
+			voidedAt: null,
+			totals: { taxableINR: 1_000, cgstINR: 25, sgstINR: 25, igstINR: 0, totalINR: 1_050 },
+			...over,
+		}) as PurchaseEntry;
+	const bill = (over: Partial<ExpenseBill>) =>
+		({
+			id: 'eb_1',
+			number: 'EB/25-26/000001',
+			status: 'posted',
+			billDate: '2026-03-05',
+			dueOn: '2026-03-20',
+			totalINR: 11_800,
+			cancelledAt: null,
+			...over,
+		}) as ExpenseBill;
+	const selfInvoice = (over: Partial<SelfInvoice>) =>
+		({
+			id: 'si_1',
+			number: 'SI/25-26/000001',
+			status: 'issued',
+			date: '2026-03-15',
+			taxableINR: 2_000,
+			taxINR: 360,
+			cancelledAt: null,
+			expenseBillId: null,
+			...over,
+		}) as SelfInvoice;
+	const voucher = (over: Partial<PaymentVoucher> & Pick<PaymentVoucher, 'against'>) =>
+		({ id: 'pv_1', date: '2026-03-25', amountINR: 1_000, tdsINR: 0, cancelledAt: null, ...over }) as PaymentVoucher;
+	const books = (over: Partial<SupplierBooks>): SupplierBooks => ({
+		entries: [],
+		payments: [],
+		returns: [],
+		expenseBills: [],
+		selfInvoices: [],
+		vouchers: [],
+		accountRows: [],
+		...over,
+	});
+
+	it('holds a purchase entry from the day its goods came until the day it was voided, less payments and debit notes', () => {
+		const held = books({
+			entries: [
+				entry({}),
+				// Billed before the 31st but received after it: not in the ledger that day.
+				entry({ id: 'pe_2', goodsReceivedOn: '2026-04-02', dueOn: '2026-05-02' }),
+				// Voided in April: owed on 31 March.
+				entry({ id: 'pe_3', status: 'void', voidedAt: '2026-04-05T06:00:00.000Z', dueOn: '2026-03-01' }),
+				// Voided in March, or voided with no time kept: never owed on the 31st.
+				entry({ id: 'pe_4', status: 'void', voidedAt: '2026-03-20T06:00:00.000Z' }),
+				entry({ id: 'pe_5', status: 'void', voidedAt: null }),
+				entry({ id: 'pe_6', status: 'draft' }),
+			],
+			payments: [
+				{ purchaseEntryId: 'pe_1', paidOn: '2026-03-20', amountINR: 400, tdsINR: 10, reversedAt: null },
+				{
+					purchaseEntryId: 'pe_1',
+					paidOn: '2026-03-21',
+					amountINR: 100,
+					tdsINR: 0,
+					reversedAt: '2026-03-22T05:00:00.000Z',
+				},
+			] as SupplierPayment[],
+			returns: [
+				{
+					purchaseEntryId: 'pe_1',
+					status: 'sent',
+					sentAt: '2026-03-25T05:00:00.000Z',
+					totalINR: 105,
+					settlements: [
+						{ how: 'refund', date: '2026-03-28', amountINR: 5 },
+						{ how: 'credit_note', date: '2026-03-28', amountINR: 100 },
+					],
+				},
+				{ purchaseEntryId: 'pe_1', status: 'draft', sentAt: null, totalINR: 999, settlements: [] },
+			] as unknown as PurchaseReturn[],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-31')).toEqual([
+			{ dueOn: '2026-04-09', amountPaise: 105_000 - 41_000 - 10_500 + 500 },
+			{ dueOn: '2026-03-01', amountPaise: 105_000 },
+		]);
+		expect(supplierRowsAsAt(held, '2026-04-30').map((r) => r.dueOn)).toEqual(['2026-04-09', '2026-05-02']);
+	});
+
+	it('holds an expense bill until it was cancelled, less its vouchers (TDS and the rate abroad), credit notes and advances set against it', () => {
+		const held = books({
+			expenseBills: [
+				bill({
+					creditNotes: [
+						{ date: '2026-03-28', totalINR: 1_180 },
+						{ date: '2026-04-03', totalINR: 590 },
+					],
+					setOffs: [{ date: '2026-03-06', amountINR: 500, journalVoucherId: 'jv_1' }],
+				} as Partial<ExpenseBill>),
+				// No due day kept (saved before it): due on its bill day.
+				bill({ id: 'eb_2', dueOn: null, billDate: '2026-02-01', totalINR: 300 }),
+				bill({ id: 'eb_3', cancelledAt: '2026-04-02T05:00:00.000Z', totalINR: 700 }),
+				bill({ id: 'eb_4', cancelledAt: '2026-03-30T05:00:00.000Z' }),
+				bill({ id: 'eb_5', number: null, status: 'draft' }),
+				bill({ id: 'eb_6', billDate: '2026-04-01' }),
+			],
+			vouchers: [
+				voucher({
+					against: { kind: 'expenseBill', id: 'eb_1', number: 'x', detail: '' },
+					amountINR: 2_000,
+					tdsINR: 200,
+				}),
+				// Paid abroad: the bill is settled at its own rate (rupees paid plus the exchange difference).
+				voucher({
+					id: 'pv_2',
+					against: { kind: 'expenseBill', id: 'eb_1', number: 'x', detail: '' },
+					amountINR: 980,
+					exchangeINR: 20,
+				}),
+				// Cancelled on 30 March: owed again by the 31st.
+				voucher({
+					id: 'pv_3',
+					against: { kind: 'expenseBill', id: 'eb_1', number: 'x', detail: '' },
+					cancelledAt: '2026-03-30T05:00:00.000Z',
+				}),
+				voucher({ id: 'pv_4', against: { kind: 'purchaseEntry', id: 'eb_1', number: 'x', detail: '' } }),
+			],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-31')).toEqual([
+			{ dueOn: '2026-03-20', amountPaise: 1_180_000 - 220_000 - 100_000 - 118_000 - 50_000 },
+			{ dueOn: '2026-02-01', amountPaise: 30_000 },
+			{ dueOn: '2026-03-20', amountPaise: 70_000 },
+		]);
+		// Before the voucher was cancelled it settled the bill too.
+		expect(supplierRowsAsAt(held, '2026-03-29')[0]).toEqual({
+			dueOn: '2026-03-20',
+			amountPaise: 1_180_000 - 220_000 - 100_000 - 100_000 - 118_000 - 50_000,
+		});
+	});
+
+	it('holds a self-invoice at its taxable value until it was cancelled, less its vouchers; one made by a bill from abroad is the bill’s', () => {
+		const held = books({
+			selfInvoices: [
+				selfInvoice({}),
+				selfInvoice({ id: 'si_2', cancelledAt: '2026-04-10T05:00:00.000Z', taxableINR: 400 }),
+				selfInvoice({ id: 'si_3', cancelledAt: '2026-03-20T05:00:00.000Z' }),
+				selfInvoice({ id: 'si_4', expenseBillId: 'eb_9' }),
+				selfInvoice({ id: 'si_5', number: null, status: 'draft', date: null }),
+				selfInvoice({ id: 'si_6', date: null }),
+			],
+			vouchers: [
+				voucher({
+					against: { kind: 'selfInvoice', id: 'si_1', number: 'x', detail: '' },
+					amountINR: 900,
+					tdsINR: 100,
+				}),
+			],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-31')).toEqual([
+			{ dueOn: '2026-03-15', amountPaise: 100_000 },
+			{ dueOn: '2026-03-15', amountPaise: 40_000 },
+		]);
+	});
+
+	it('takes the business account’s set-offs and their reversals by their day, and they settle the oldest dues first', () => {
+		const held = books({
+			expenseBills: [
+				bill({ billDate: '2026-01-05', dueOn: '2026-01-20', totalINR: 1_000 }),
+				bill({ id: 'eb_2' }),
+			],
+			accountRows: [
+				{ at: '2026-03-01T06:30:00.000Z', amountINR: -1_500 },
+				{ at: '2026-03-10T06:30:00.000Z', amountINR: 200 },
+				{ at: '2026-04-01T06:30:00.000Z', amountINR: -9_000 },
+			],
+		});
+		const rows = supplierRowsAsAt(held, '2026-03-31');
+		expect(rows).toEqual([
+			{ dueOn: '2026-01-20', amountPaise: 100_000 },
+			{ dueOn: '2026-03-20', amountPaise: 1_180_000 },
+			{ dueOn: '2026-03-01', amountPaise: -150_000 },
+			{ dueOn: '2026-03-10', amountPaise: 20_000 },
+		]);
+		// The set-off clears January's bill and the reversed part, then takes the rest off March's bill.
+		expect(accountDues(rows)).toEqual([{ dueOn: '2026-03-20', duePaise: 1_180_000 - 30_000 }]);
 	});
 });
 

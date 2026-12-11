@@ -28,8 +28,11 @@ const bill = (
 	id,
 	supplierId,
 	supplierName,
+	status: 'posted',
 	billDate,
+	goodsReceivedOn: billDate,
 	dueOn,
+	voidedAt: null,
 	totals: { totalINR },
 });
 const BILLS = [
@@ -137,6 +140,11 @@ function build(
 		noSuperRole?: boolean;
 		businessPages?: unknown[];
 		accounts?: Record<string, ReturnType<typeof row>[]>;
+		payable?: Record<string, ReturnType<typeof row>[]>;
+		voided?: unknown[];
+		expenseBills?: { billDate: string }[];
+		selfInvoices?: unknown[];
+		vouchers?: Record<string, unknown[]>;
 	} = {},
 ) {
 	const businessPages = (options.businessPages ?? [
@@ -168,7 +176,7 @@ function build(
 	};
 	const accounts = {
 		list: vi.fn(async (id: string, side: string, range: { to: string; page: number; pageSize: number }) => {
-			const rows = (options.accounts ?? ACCOUNTS)[id] ?? [];
+			const rows = (side === 'payable' ? (options.payable ?? {}) : (options.accounts ?? ACCOUNTS))[id] ?? [];
 			const upTo = rows.filter(
 				(r) => new Date(Date.parse(r.at) + 19_800_000).toISOString().slice(0, 10) <= range.to,
 			);
@@ -176,10 +184,32 @@ function build(
 			return { rows: upTo.slice(start, start + range.pageSize), total: upTo.length, openingINR: 0, side };
 		}),
 	};
+	const voided = options.voided ?? [];
+	const entries = {
+		postedBetween: vi.fn(async (_from: string, to: string) => BILLS.filter((b) => b.billDate <= to)),
+		list: vi.fn(async (filter: { filter: string; page: number; pageSize: number }) => ({
+			items: voided.slice((filter.page - 1) * filter.pageSize, filter.page * filter.pageSize),
+			total: voided.length,
+			counts: {},
+		})),
+	};
+	const selfInvoiceRows = options.selfInvoices ?? [];
+	const selfInvoices = {
+		list: vi.fn(async (query: { page: number; pageSize: number; to: string }) => ({
+			items: selfInvoiceRows.slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
+			total: selfInvoiceRows.length,
+			counts: {},
+		})),
+	};
+	const expenseBills = {
+		list: vi.fn(async (query: { to: string }) =>
+			(options.expenseBills ?? []).filter((b) => b.billDate <= query.to),
+		),
+	};
 	const service = new BooksReportsService(
 		businesses as never,
 		accounts as never,
-		{ postedBetween: async (_from: string, to: string) => BILLS.filter((b) => b.billDate <= to) } as never,
+		entries as never,
 		{ forSupplier: async (id: string) => PAYMENTS[id] ?? [] } as never,
 		{ forSupplier: async (id: string) => RETURNS[id] ?? [] } as never,
 		audit as never,
@@ -188,8 +218,11 @@ function build(
 			listActiveForRole: async (roleId: string) => (roleId === 'role_admin' ? [{ userId: 'adm_super' }] : []),
 		} as never,
 		admins as never,
+		expenseBills as never,
+		selfInvoices as never,
+		{ forSupplier: async (id: string) => options.vouchers?.[id] ?? [] } as never,
 	);
-	return { service, businesses, accounts, audit, admins, roles };
+	return { service, businesses, accounts, audit, admins, roles, entries, selfInvoices, expenseBills };
 }
 
 describe('outstanding with ageing (U5)', () => {
@@ -281,6 +314,99 @@ describe('outstanding with ageing (U5)', () => {
 			['sup_nadia', 0, 100_000],
 			['sup_bose', 50_000, 0],
 		]);
+	});
+
+	it('holds every document the Suppliers ledger carried on 31 March: expense bills, self-invoices, a bill voided later, set-offs (P5)', async () => {
+		const voidedLater = {
+			...bill('pe_v', 'sup_bose', 'Bose Weavers', '2026-10-25', '2026-10-30', 250),
+			status: 'void',
+			voidedAt: '2026-11-03T06:00:00.000Z',
+		};
+		const ca = {
+			id: 'eb_ca',
+			number: 'EB/26-27/000004',
+			status: 'posted',
+			supplierId: 'sup_ca',
+			supplierName: 'Mitra & Co (CA)',
+			billDate: '2026-10-15',
+			dueOn: '2026-10-30',
+			totalINR: 11_800,
+			cancelledAt: null,
+			creditNotes: [],
+			setOffs: [],
+		};
+		const later = { ...ca, id: 'eb_later', billDate: '2026-11-20' };
+		const watchman = {
+			id: 'si_w',
+			number: 'SI/26-27/000002',
+			status: 'issued',
+			supplierId: 'sup_watch',
+			supplierName: 'Ramesh (security)',
+			date: '2026-10-20',
+			taxableINR: 9_000,
+			cancelledAt: null,
+			expenseBillId: null,
+		};
+		const { service, entries, selfInvoices } = build({
+			voided: [voidedLater],
+			expenseBills: [ca, later],
+			selfInvoices: [watchman],
+			vouchers: {
+				sup_ca: [
+					{
+						against: { kind: 'expenseBill', id: 'eb_ca', number: 'EB/26-27/000004', detail: '' },
+						date: '2026-10-28',
+						amountINR: 9_000,
+						tdsINR: 1_000,
+						cancelledAt: null,
+					},
+				],
+			},
+			// Bose's set-off on 1 Nov, after the as-at day of the second look.
+			payable: { sup_bose: [row(-100, '2026-10-31T10:00:00.000Z')] },
+		});
+		const ageing = await service.ageing('suppliers', { asAt: '2026-11-01' }, now);
+		expect(ageing.rows.map((r) => [r.partyId, r.total])).toEqual([
+			['sup_watch', 900_000],
+			['sup_nadia', 218_000],
+			['sup_ca', 180_000],
+			['sup_bose', 15_000],
+		]);
+		// The voided bill (₹250) still owed on 1 Nov, less the ₹100 set-off; Bose's paid bill is settled.
+		expect(ageing.rows.find((r) => r.partyId === 'sup_bose')).toMatchObject({ days1to30: 15_000, total: 15_000 });
+		expect(entries.postedBetween).toHaveBeenCalledWith('2000-01-01', '9999-12-31');
+		expect(entries.list).toHaveBeenCalledWith({ filter: 'void', page: 1, pageSize: 100, today: '2026-11-01' });
+		expect(selfInvoices.list).toHaveBeenCalledWith(
+			expect.objectContaining({ from: '2000-01-01', to: '2026-11-01', filter: 'all', page: 1 }),
+		);
+		// Once voided, the bill is gone and the set-off is Bose's credit: nothing owed.
+		const later5 = await service.ageing('suppliers', { asAt: '2026-11-05' }, now);
+		expect(later5.rows.map((r) => r.partyId)).not.toContain('sup_bose');
+	});
+
+	it('reads voided entries and self-invoices page by page', async () => {
+		const many = Array.from({ length: 101 }, (_, i) => ({
+			...bill(`pe_x${i}`, 'sup_x', 'Many Bills', '2026-01-01', '2026-01-10', 1),
+			status: 'void',
+			voidedAt: '2026-01-02T06:00:00.000Z',
+		}));
+		const issued = Array.from({ length: 101 }, (_, i) => ({
+			id: `si_${i}`,
+			number: `SI/${i}`,
+			status: 'issued',
+			supplierId: 'sup_y',
+			supplierName: 'Many Invoices',
+			date: '2026-01-05',
+			taxableINR: 1,
+			cancelledAt: null,
+			expenseBillId: null,
+		}));
+		const { service, entries, selfInvoices } = build({ voided: many, selfInvoices: issued });
+		const ageing = await service.ageing('suppliers', { asAt: '2026-11-01' }, now);
+		expect(entries.list).toHaveBeenCalledTimes(2);
+		expect(selfInvoices.list).toHaveBeenCalledTimes(2);
+		expect(ageing.rows.find((r) => r.partyId === 'sup_y')?.total).toBe(10_100);
+		expect(ageing.rows.map((r) => r.partyId)).not.toContain('sup_x');
 	});
 
 	it('gives one balance per customer, as at any day: credits kept on the account settle the oldest dues (V-12)', async () => {

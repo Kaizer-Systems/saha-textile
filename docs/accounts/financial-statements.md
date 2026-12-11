@@ -147,8 +147,22 @@ printed after April's entries exist; a day after today is refused with `ageing_a
   day when it has none), and everything taken off the account (receipts, the TDS the customer deducted, credit notes
   kept on the account, set-offs) settles the oldest dues first. So a business's row adds up to its account balance on
   that day, the figure its page and statement show. An account in credit owes nothing and is left out.
-- **Suppliers**: each bill posted with a bill date up to `asAt`, less its payments made by then (with the TDS kept
-  back) that were not reversed by then, and less its debit notes sent by then, net of refunds and claims written off by
-  then.
+- **Suppliers**: every document the Suppliers ledger (`creditors_control`) carried at the end of `asAt`, each by the day
+  its posting is dated, so the creditors schedule as at 31 March adds up to that ledger:
+    - a purchase entry from the day its goods were received (the day its voucher is dated, whatever the bill's own date)
+      until the day it was voided, less its payments made by then (with the TDS kept back) that were not reversed by
+      then, and less its debit notes sent by then, net of refunds and claims written off by then;
+    - an expense bill from its bill day until the day it was cancelled, less its payment vouchers (with TDS; a bill from
+      abroad at its own rate, the rupees paid plus the exchange difference) not cancelled by then, the supplier's credit
+      notes on it and what was set against an advance, each by its date;
+    - a self-invoice from the day it was issued until the day it was cancelled, at its taxable value (the reverse-charge
+      tax is ours to pay), less its payment vouchers with TDS; a self-invoice made by a bill from abroad is that bill's
+      own posting and is counted with the bill;
+    - the business account's set-offs and their reversals, by their day.
 
-The rules are `accountDues` and `billOwedAsAt` in `packages/core-domain/src/reports/books-reports.ts`.
+    A bill paid beyond what it owed, and a set-off, settle the supplier's oldest dues first; a supplier owed nothing
+    overall is left out. Money paid before a bill sits in Advances to suppliers until it is set against a bill, so it is
+    not taken off the creditors schedule.
+
+The rules are `accountDues`, `billOwedAsAt` and `supplierRowsAsAt` in
+`packages/core-domain/src/reports/books-reports.ts`.

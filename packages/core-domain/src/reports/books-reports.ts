@@ -1,6 +1,15 @@
 /**
  * Customer and supplier outstanding with ageing (accounts brief U5) and the audit report's categories (U8). Pure.
  */
+import type {
+	ExpenseBill,
+	PaymentVoucher,
+	PurchaseEntry,
+	PurchaseReturn,
+	SelfInvoice,
+	SupplierPayment,
+} from '@saha-textile/contracts';
+
 import { istDay } from '../purchasing/fiscal-year';
 
 export interface AgeingBuckets {
@@ -83,6 +92,123 @@ export function billOwedAsAt(
 			0,
 		);
 	return bill.totalPaise - paid - credited;
+}
+
+/** The day a posting entered the books and, once it was undone (voided, cancelled), the day its reversal is dated. */
+interface BooksSpan {
+	on: string;
+	undoneOn: string | null;
+}
+
+/** Whether a posting stood in the books at the end of `asAt`: dated by then and not undone by then. */
+const standsAsAt = (span: BooksSpan, asAt: string): boolean =>
+	span.on <= asAt && !(span.undoneOn !== null && span.undoneOn <= asAt);
+
+const toPaise = (inr: number) => Math.round(inr * 100);
+const dayOf = (moment: string | null): string | null => (moment ? istDay(moment) : null);
+
+/** What a supplier's books held on one document: the documents and settlements `supplierRowsAsAt` reads. */
+export interface SupplierBooks {
+	/** Purchase entries (posted or void; drafts are left out). */
+	entries: readonly PurchaseEntry[];
+	payments: readonly SupplierPayment[];
+	returns: readonly PurchaseReturn[];
+	expenseBills: readonly ExpenseBill[];
+	selfInvoices: readonly SelfInvoice[];
+	/** The supplier's payment vouchers (those of expense bills and self-invoices are read here). */
+	vouchers: readonly PaymentVoucher[];
+	/** The business account's payable rows up to the day (set-offs and their reversals). */
+	accountRows: readonly { at: string; amountINR: number }[];
+}
+
+/**
+ * V-12 (audit, 12 Dec 2026; review P5): what a supplier was owed at the end of `asAt`, as signed rows for
+ * `accountDues` (owed is positive), so the creditors schedule holds every document the Suppliers ledger
+ * (`creditors_control`) carried that day, each by the day its posting is dated:
+ * - a purchase entry from the day its goods were received (its voucher's day) until the day it was voided, less its
+ *   payments (with TDS) and debit notes as `billOwedAsAt` reads them;
+ * - an expense bill from its bill day until the day it was cancelled, less its payment vouchers (with TDS, at the
+ *   bill's own rate for a bill from abroad), its supplier credit notes and what was set against an advance;
+ * - a self-invoice from its issue day until the day it was cancelled, its taxable value only (the reverse-charge tax
+ *   is ours to pay), less its payment vouchers with TDS; one an expense bill from abroad made is that bill's own
+ *   posting and is counted with the bill;
+ * - the business account's set-offs and their reversals.
+ * Money paid before a bill (an advance) sits in Advances to suppliers until it is set against a bill, so it is not
+ * taken off here. A bill paid beyond what it owed and an unallocated set-off settle the oldest dues first.
+ */
+export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: string; amountPaise: number }[] {
+	const rows: { dueOn: string; amountPaise: number }[] = [];
+	const settled = (settlements: readonly (BooksSpan & { amountPaise: number })[]) =>
+		settlements.filter((s) => standsAsAt(s, asAt)).reduce((sum, s) => sum + s.amountPaise, 0);
+	const paidBy = (kind: 'expenseBill' | 'selfInvoice', id: string) =>
+		books.vouchers
+			.filter((v) => v.against.kind === kind && v.against.id === id)
+			.map((v) => ({
+				on: v.date,
+				undoneOn: dayOf(v.cancelledAt),
+				amountPaise: toPaise(v.amountINR) + toPaise(v.exchangeINR ?? 0) + toPaise(v.tdsINR),
+			}));
+	for (const entry of books.entries) {
+		if (entry.status !== 'posted' && entry.status !== 'void') continue;
+		const undoneOn = entry.status === 'void' ? (dayOf(entry.voidedAt) ?? entry.goodsReceivedOn) : null;
+		if (!standsAsAt({ on: entry.goodsReceivedOn, undoneOn }, asAt)) continue;
+		rows.push({
+			dueOn: entry.dueOn,
+			amountPaise: billOwedAsAt(
+				{ totalPaise: toPaise(entry.totals.totalINR) },
+				books.payments
+					.filter((p) => p.purchaseEntryId === entry.id)
+					.map((p) => ({
+						paidOn: p.paidOn,
+						amountPaise: toPaise(p.amountINR) + toPaise(p.tdsINR),
+						reversedOn: dayOf(p.reversedAt),
+					})),
+				books.returns
+					.filter((r) => r.purchaseEntryId === entry.id && r.status !== 'draft')
+					.map((r) => ({
+						sentOn: dayOf(r.sentAt),
+						totalPaise: toPaise(r.totalINR),
+						givenBack: r.settlements
+							.filter((g) => g.how === 'refund' || g.how === 'written_off')
+							.map((g) => ({ on: g.date, amountPaise: toPaise(g.amountINR) })),
+					})),
+				asAt,
+			),
+		});
+	}
+	for (const bill of books.expenseBills) {
+		if (!bill.number) continue;
+		if (!standsAsAt({ on: bill.billDate, undoneOn: dayOf(bill.cancelledAt) }, asAt)) continue;
+		rows.push({
+			dueOn: bill.dueOn ?? bill.billDate,
+			amountPaise:
+				toPaise(bill.totalINR) -
+				settled([
+					...paidBy('expenseBill', bill.id),
+					...(bill.creditNotes ?? []).map((n) => ({
+						on: n.date,
+						undoneOn: null,
+						amountPaise: toPaise(n.totalINR),
+					})),
+					...(bill.setOffs ?? []).map((o) => ({
+						on: o.date,
+						undoneOn: null,
+						amountPaise: toPaise(o.amountINR),
+					})),
+				]),
+		});
+	}
+	for (const invoice of books.selfInvoices) {
+		if (!invoice.number || !invoice.date || invoice.expenseBillId) continue;
+		if (!standsAsAt({ on: invoice.date, undoneOn: dayOf(invoice.cancelledAt) }, asAt)) continue;
+		rows.push({
+			dueOn: invoice.date,
+			amountPaise: toPaise(invoice.taxableINR) - settled(paidBy('selfInvoice', invoice.id)),
+		});
+	}
+	for (const row of books.accountRows)
+		if (istDay(row.at) <= asAt) rows.push({ dueOn: istDay(row.at), amountPaise: toPaise(row.amountINR) });
+	return rows;
 }
 
 export type AuditCategory = 'edits' | 'backdated' | 'cancelled' | 'unlocks' | 'takeovers' | 'superAdmin';

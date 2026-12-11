@@ -290,6 +290,22 @@ export const AdminProductCard = z.object({
 	/** A set (bundle builder brief E09): Configure instead of Add, and how many full sets can be made now. */
 	isBundle: z.boolean().default(false),
 	setsPossible: z.number().int().nonnegative().nullable().default(null),
+	/**
+	 * Part 7 (locations brief §8, approved 7 Dec 2026): the variant the card's stock is (a product without variants);
+	 * null for a product with variants and for a set. The stock view and a request read it.
+	 */
+	variantId: Id.nullable().default(null),
+	/** §8: the stock the card counts is at or below the item's low-stock level (its hover panel opens then too). */
+	low: z.boolean().default(false),
+	/**
+	 * §8: free pieces the card does not count. At a counter (`at`), every other location's; on an online order, the
+	 * locations that don't ship online (listed, never counted: "Request to move it first").
+	 */
+	elsewhere: z.number().int().nonnegative().default(0),
+	/** §8, at a counter: pieces asked for or on their way to this store in open transfers ("2 on the way"). */
+	onTheWay: z.number().int().nonnegative().default(0),
+	/** §8, on an online order: the shipping location the piece would go from (the default stock location first). */
+	shipsFrom: z.string().nullable().default(null),
 });
 export type AdminProductCard = z.infer<typeof AdminProductCard>;
 
@@ -300,6 +316,11 @@ export const AdminProductCardQuery = z.object({
 	currency: z.string().length(3).default('INR'),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(60).default(24),
+	/**
+	 * §8 (approved 7 Dec 2026): a counter sale at this store counts only its own stock. Left out, the cards are an
+	 * online order's: the free stock at the locations that ship online orders, as the website sells it (8.3).
+	 */
+	at: Id.optional(),
 });
 export type AdminProductCardQuery = z.infer<typeof AdminProductCardQuery>;
 
@@ -307,6 +328,8 @@ export type AdminProductCardQuery = z.infer<typeof AdminProductCardQuery>;
 export const AdminVariantChoiceQuery = z.object({
 	businessId: Id.optional(),
 	currency: z.string().length(3).default('INR'),
+	/** §8: a counter sale at this store: each variant's stock there. */
+	at: Id.optional(),
 });
 export type AdminVariantChoiceQuery = z.infer<typeof AdminVariantChoiceQuery>;
 
@@ -331,6 +354,51 @@ export const AdminVariantChoices = z.object({
 	items: z.array(AdminVariantChoice),
 });
 export type AdminVariantChoices = z.infer<typeof AdminVariantChoices>;
+
+/** §8: a card's stock in every location; `at` is the counter's store (left out: an online order). */
+export const AdminCardStockQuery = z.object({
+	at: Id.optional(),
+});
+export type AdminCardStockQuery = z.infer<typeof AdminCardStockQuery>;
+
+/**
+ * §8 (approved 7 Dec 2026): "Stock in every location", read-only. Each active location that holds stock, with each
+ * variant's free, held and in-order pieces there; the card's hover panel and the Stock in every location popup read
+ * it, and a request from it goes through Transfers › Request stock.
+ */
+export const AdminCardStock = z.object({
+	productId: Id,
+	title: z.string(),
+	soldBy: z.enum(['piece', 'metre']),
+	/** The counter's store; null on an online order. */
+	at: Id.nullable(),
+	/** Where a request from here asks stock for: the counter's store, else the header's location in reach; null: none. */
+	requestFor: Id.nullable(),
+	variants: z.array(z.object({ variantId: Id, sku: z.string(), label: z.string() })),
+	locations: z.array(
+		z.object({
+			id: Id,
+			name: z.string(),
+			store: z.boolean(),
+			shipsOnline: z.boolean(),
+			/** Another State than `requestFor` (or the counter's store): a move goes on a branch invoice. */
+			otherState: z.string().nullable(),
+			/** The reader works there: All Stock shows it with its actions. */
+			inReach: z.boolean(),
+		}),
+	),
+	/** One row per variant and location that holds anything. */
+	stock: z.array(
+		z.object({
+			variantId: Id,
+			locationId: Id,
+			free: z.number().int(),
+			held: z.number().int().nonnegative(),
+			inOrders: z.number().int().nonnegative(),
+		}),
+	),
+});
+export type AdminCardStock = z.infer<typeof AdminCardStock>;
 
 /** Whose saved addresses the checkout lists. */
 export const AdminOrderBuyerQuery = z.object({

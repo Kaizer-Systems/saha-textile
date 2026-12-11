@@ -205,9 +205,11 @@ export class CounterSalesService {
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const store = (await this.locations.list()).find((l) => l.id === write.locationId);
 		if (!store?.active) throw refuse('location_unknown');
+		// Part 7 (locations brief §8, approved 7 Dec 2026): a counter sells only what this store holds.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
+			write.locationId,
 		);
 		const blocked = priced.lines.find((line) => line.problem && line.problem !== 'limited');
 		if (blocked) throw refuse(`counter_line_problem:${blocked.problem}:${blocked.sku}`);
@@ -315,7 +317,8 @@ export class CounterSalesService {
 		return this.tx.withTransaction(async (context) => {
 			const orderNumber = await this.numbers.orderNumber(context, now);
 			let order = { ...base, id: `ord_${randomUUID()}`, orderNumber } as Order;
-			await this.stock.reserve(order, order.lines, actorId, context, at);
+			// §8: the pieces are taken at the store, and only while the store itself holds them free.
+			await this.stock.reserve(order, order.lines, actorId, context, at, { guardLocation: true });
 			order = { ...order, lines: order.lines.map((line) => ({ ...line, held: line.role !== 'bundle' })) };
 			// The pieces leave at once, costed from the oldest layers; the invoice posts that cost (found by the full
 			// accounts run: without it the counter sale booked no cost of goods and left the stock in the books).

@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
+	BadRequestException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
+import {
+	gstStateName,
 	RETAIL_ZONE_ID,
+	type AdminCardStock,
 	type AdminCartLine,
 	type AdminCartView,
 	type AdminCartWrite,
@@ -12,18 +21,30 @@ import {
 	type AdminVariantChoiceQuery,
 	type AdminVariantChoices,
 	type CatalogProductPage,
+	type Location,
+	type LocationStock,
 	type PriceZone,
+	type ProductVariant,
 	type ZoneLinePrice,
 } from '@saha-textile/contracts';
 import {
 	cartLineTotalINR,
+	defaultStockLocation,
 	foreignAmountFromINR,
 	priceCartLine,
+	SHOP_LOW_STOCK_THRESHOLD,
+	stockShowsOnWebsite,
+	websiteFreeToSell,
 	zoneAddOnPrice,
 	type BusinessRepository,
+	type LocationRepository,
 	type PriceZoneRepository,
 	type PricedCartLine,
 	type ProductRepository,
+	type ProductVariantRepository,
+	type StockMovementPort,
+	type StockReadRepository,
+	type TransferRepository,
 	type ZoneForPricing,
 } from '@saha-textile/core-domain';
 
@@ -31,7 +52,18 @@ import { imageOf as childImage } from '../cart/cart-lines.service';
 import { CatalogPublicService } from '../catalog/catalog-public.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { CurrencyService } from '../currency/currency.service';
-import { BUSINESS_REPOSITORY, PRICE_ZONE_REPOSITORY, PRODUCT_REPOSITORY } from '../infra/tokens';
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	BUSINESS_REPOSITORY,
+	LOCATION_REPOSITORY,
+	PRICE_ZONE_REPOSITORY,
+	PRODUCT_REPOSITORY,
+	PRODUCT_VARIANT_REPOSITORY,
+	STOCK_MOVEMENT,
+	STOCK_READ_REPOSITORY,
+	TRANSFER_REPOSITORY,
+} from '../infra/tokens';
+import { LocationsService } from '../locations/locations.service';
 import { ZonePricingService, retailUnitINR } from '../orders-setup/zone-pricing.service';
 
 const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -51,6 +83,26 @@ interface Rate {
 /** Problems that keep a line out of the subtotal. */
 const UNSELLABLE = new Set<AdminCartLine['problem']>(['unavailable', 'out_of_stock', 'noZonePrice']);
 
+/** Free at a location: on hand less held pieces and pieces kept for orders there. */
+const freeOf = (row: LocationStock | undefined): number => (row ? row.onHand - row.held - row.reserved : 0);
+
+/** A variant's low-stock level: its own, else its product's, else the shop's (as All Stock reads it). */
+const lowLevelOf = (variant: ProductVariant, productLevel: number | null | undefined): number =>
+	variant.stock.lowStockThreshold ?? productLevel ?? SHOP_LOW_STOCK_THRESHOLD;
+
+/**
+ * Part 7 (locations brief §8, approved 7 Dec 2026): what a card counts. At a counter, the store's own free stock and
+ * every other location's beside it; on an online order, the website's (free at the locations that ship online orders),
+ * the free stock sitting at the other locations beside it, and the shipping location it would go from.
+ */
+export interface CardCount {
+	stock: number;
+	low: boolean;
+	elsewhere: number;
+	onTheWay: number;
+	shipsFrom: string | null;
+}
+
 /**
  * The create-order screen's cart and product cards (brief oc01–oc03; owner 2026-11-20: zone cards).
  * Lines are priced exactly as the shop prices them (the same core `priceCartLine`); for a business on
@@ -67,6 +119,25 @@ export class AdminCartService {
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: BusinessRepository,
 		@Inject(PRICE_ZONE_REPOSITORY) private readonly priceZones: PriceZoneRepository,
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
+		// Part 7 (§8): stock by location for counter cards, online cards and Stock in every location.
+		@Optional()
+		@Inject(STOCK_MOVEMENT)
+		private readonly stockSplit: Pick<StockMovementPort, 'locationStock'> | null = null,
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(TRANSFER_REPOSITORY)
+		private readonly transfers: Pick<TransferRepository, 'onTheWayTo'> | null = null,
+		@Optional()
+		@Inject(PRODUCT_VARIANT_REPOSITORY)
+		private readonly variants: Pick<ProductVariantRepository, 'listForProduct'> | null = null,
+		@Optional()
+		@Inject(STOCK_READ_REPOSITORY)
+		private readonly stockRead: Pick<StockReadRepository, 'items'> | null = null,
+		@Optional()
+		@Inject(LocationsService)
+		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 	) {}
 
 	async buyerZone(buyer: AdminOrderBuyerRef | null): Promise<BuyerZone> {
@@ -81,17 +152,24 @@ export class AdminCartService {
 		return { zone, pricing: { retail: false, live: zone.status === 'live', rules: zone.rules } };
 	}
 
-	async price(input: AdminCartWrite, now = new Date()): Promise<AdminCartView> {
+	/**
+	 * `at`: a counter sale at that store (part 7, locations brief §8, approved 7 Dec 2026): each line counts only the
+	 * store's own free stock. Left out, an online order (8.3): the website's free stock, at the locations that ship
+	 * online orders, as the shop counts it.
+	 */
+	async price(input: AdminCartWrite, now = new Date(), at: string | null = null): Promise<AdminCartView> {
 		const rate = await this.rate(input.currency);
 		const { pricing } = await this.buyerZone(input.buyer);
-		// An admin order or a counter sale may be sent or sold from any location: every location's free stock counts, not
-		// only the website's (brief "Locations, refunds and money from abroad" §2, decision 4).
-		const reads = await Promise.all(input.lines.map((line) => this.catalog.cartRead(line.productId, 'everywhere')));
+		// A counter reads every location's stock for what can be sold at all, then narrows it to the store below.
+		const reads = await Promise.all(
+			input.lines.map((line) => this.catalog.cartRead(line.productId, at ? 'everywhere' : 'website')),
+		);
 		const priced = input.lines.map((line, index) => {
 			const page = reads[index]?.page ?? null;
 			const result = page ? priceCartLine(page, line) : null;
 			return { line, page, title: reads[index]?.title ?? '', row: result?.ok ? result.line : null };
 		});
+		if (at) await this.narrowToStore(at, priced);
 		// A set keeps its own price method; zone prices apply to products sold on their own.
 		const zoned = pricing.retail ? [] : priced.filter((entry) => entry.row && !entry.page?.bundle);
 		const facts = zoned.length
@@ -227,8 +305,16 @@ export class AdminCartService {
 		};
 	}
 
-	/** Product cards priced for the chosen buyer; a product the zone doesn't price is greyed. */
-	async cards(query: AdminProductCardQuery, now = new Date()): Promise<{ items: AdminProductCard[]; total: number }> {
+	/**
+	 * Product cards priced for the chosen buyer; a product the zone doesn't price is greyed. Part 7 (§8): with `at`, a
+	 * counter's cards (that store's stock); without, an online order's (the website's stock).
+	 */
+	async cards(
+		query: AdminProductCardQuery,
+		now = new Date(),
+		principal?: AuthenticatedPrincipal,
+	): Promise<{ items: AdminProductCard[]; total: number }> {
+		const at = query.at ? await this.storeInReach(query.at, principal) : null;
 		const rate = await this.rate(query.currency);
 		const { pricing } = await this.buyerZone(
 			query.businessId ? { kind: 'business', businessId: query.businessId } : null,
@@ -256,11 +342,20 @@ export class AdminCartService {
 						async (product) =>
 							[
 								product.id,
-								(await this.catalog.cartRead(product.id, 'everywhere'))?.page?.bundle ?? null,
+								(await this.catalog.cartRead(product.id, at ? 'everywhere' : 'website'))?.page
+									?.bundle ?? null,
 							] as const,
 					),
 			),
 		);
+		// Part 7 (§8): the stock each card counts, for the products without variants.
+		const single = page.items.flatMap((product, index) => {
+			const fact = facts[index];
+			return !sets.has(product.id) && fact && fact.variant.isBaseVariant !== false
+				? [{ product, variant: fact.variant }]
+				: [];
+		});
+		const counts = await this.counts(single, at);
 		const items = page.items.map((product, index) => {
 			const set = sets.get(product.id) ?? null;
 			if (set) {
@@ -279,6 +374,11 @@ export class AdminCartService {
 					zonePrice: null,
 					isBundle: true,
 					setsPossible: set.stock.setsPossible,
+					variantId: null,
+					low: false,
+					elsewhere: 0,
+					onTheWay: 0,
+					shipsFrom: null,
 				};
 			}
 			const fact = facts[index];
@@ -286,25 +386,222 @@ export class AdminCartService {
 			const retailINR = fact ? retailUnitINR(fact.facts) : 0;
 			const zonePrice = pricing.retail || !fact ? null : this.zones.price(pricing, fact.facts, now).price;
 			const priceINR = zonePrice ? (zonePrice.kind === 'priced' ? zonePrice.unitPriceINR : null) : retailINR;
+			const hasVariants = (fact?.variant.isBaseVariant ?? true) === false;
+			const count = fact && !hasVariants ? counts.get(fact.variant.id) : undefined;
 			return {
 				productId: product.id,
 				title: card?.title ?? product.title.en,
 				imageUrl: card?.image?.roles['card']?.[0]?.url ?? null,
 				categoryIds: product.categoryIds,
-				hasVariants: (fact?.variant.isBaseVariant ?? true) === false,
+				hasVariants,
 				soldBy: product.soldBy,
 				shortestCutTenths: product.shortestCutTenths ?? null,
-				stock: fact
-					? Math.max(0, fact.variant.stock.quantity - fact.variant.stock.held - fact.variant.stock.reserved)
-					: null,
+				stock: count ? count.stock : fact ? Math.max(0, this.onlineFree(fact.variant)) : null,
 				retailINR,
 				price: priceINR === null ? null : this.convert(priceINR, rate),
 				zonePrice,
 				isBundle: false,
 				setsPossible: null,
+				variantId: fact && !hasVariants ? fact.variant.id : null,
+				low: count?.low ?? false,
+				elsewhere: count?.elsewhere ?? 0,
+				onTheWay: count?.onTheWay ?? 0,
+				shipsFrom: count?.shipsFrom ?? null,
 			};
 		});
 		return { items, total: page.total };
+	}
+
+	/** The website's free stock of a variant (8.3: an online order counts what the shop counts). */
+	private onlineFree(variant: ProductVariant): number {
+		return websiteFreeToSell(variant.stock);
+	}
+
+	/** §8: a counter's store must be an active location the reader works at. */
+	private async storeInReach(at: string, principal: AuthenticatedPrincipal | undefined): Promise<string> {
+		const all = (await this.locations?.list()) ?? [];
+		if (!all.some((l) => l.id === at && l.active && l.warehouse))
+			throw new BadRequestException(codedRefusal('location_unknown', 'Pick a location that holds stock', 'at'));
+		const scope = this.reach ? await this.reach.scope(principal) : null;
+		if (scope && !scope.all && !scope.ids.includes(at))
+			throw new ForbiddenException(codedRefusal('location_out_of_scope', 'You do not work there', 'at'));
+		return at;
+	}
+
+	/** The active locations that hold stock (§8 reads only these). */
+	private async stockPlaces(): Promise<Location[]> {
+		return ((await this.locations?.list()) ?? []).filter((l) => l.active && l.warehouse);
+	}
+
+	/**
+	 * §8: what each card counts. At a counter: free at the store, free at every other location, and what is on its way
+	 * there. Online: the website's free stock, the free stock at locations that don't ship online, and the shipping
+	 * location it would go from (the one with free stock, the default location first, else the one with most).
+	 */
+	async counts(
+		items: readonly { product: { lowStockThreshold?: number | null }; variant: ProductVariant }[],
+		at: string | null,
+	): Promise<Map<string, CardCount>> {
+		const out = new Map<string, CardCount>();
+		if (!items.length || !this.stockSplit) return out;
+		const ids = items.map((item) => item.variant.id);
+		const [rows, places, coming] = await Promise.all([
+			this.stockSplit.locationStock(ids),
+			this.stockPlaces(),
+			at && this.transfers ? this.transfers.onTheWayTo(at, ids) : Promise.resolve({} as Record<string, number>),
+		]);
+		const home = defaultStockLocation(places);
+		for (const { product, variant } of items) {
+			const freeAt = (id: string) =>
+				freeOf(rows.find((row) => row.variantId === variant.id && row.locationId === id));
+			const level = lowLevelOf(variant, product.lowStockThreshold);
+			if (at) {
+				const stock = Math.max(0, freeAt(at));
+				const elsewhere = places
+					.filter((l) => l.id !== at)
+					.reduce((sum, l) => sum + Math.max(0, freeAt(l.id)), 0);
+				out.set(variant.id, {
+					stock,
+					low: stock > 0 && stock <= level,
+					elsewhere,
+					onTheWay: coming[variant.id] ?? 0,
+					shipsFrom: null,
+				});
+				continue;
+			}
+			const stock = Math.max(0, this.onlineFree(variant));
+			const shipping = places
+				.filter((l) => stockShowsOnWebsite(l) && freeAt(l.id) > 0)
+				.sort((a, b) => Number(b.id === home) - Number(a.id === home) || freeAt(b.id) - freeAt(a.id));
+			out.set(variant.id, {
+				stock,
+				low: stock > 0 && stock <= level,
+				elsewhere: places
+					.filter((l) => !stockShowsOnWebsite(l))
+					.reduce((sum, l) => sum + Math.max(0, freeAt(l.id)), 0),
+				onTheWay: 0,
+				shipsFrom: stock > 0 ? (shipping[0]?.name ?? null) : null,
+			});
+		}
+		return out;
+	}
+
+	/**
+	 * §8, a counter sale: each priced line can take only what the store holds free. A product's own piece and its free
+	 * items, or every piece, free item and extra of a set (whole sets only), are read at the store; made to order has
+	 * no limit.
+	 */
+	private async narrowToStore(
+		at: string,
+		priced: { line: { productId: string }; page: CatalogProductPage | null; row: PricedCartLine | null }[],
+	): Promise<void> {
+		if (!this.stockSplit) return;
+		const key = (productId: string, variantId: string | null) => `${productId}:${variantId ?? ''}`;
+		const wanted = new Map<string, { productId: string; variantId: string | null }>();
+		for (const { line, page, row } of priced) {
+			if (!row || row.available === null) continue;
+			if (!page?.bundle)
+				wanted.set(key(line.productId, row.variationId), {
+					productId: line.productId,
+					variantId: row.variationId,
+				});
+			for (const child of row.children)
+				wanted.set(key(child.productId, child.variantId), {
+					productId: child.productId,
+					variantId: child.variantId,
+				});
+		}
+		if (!wanted.size) return;
+		const variantOf = new Map<string, string>();
+		for (const [k, { productId, variantId }] of wanted) {
+			const id = variantId ?? (await this.baseVariantOf(productId));
+			if (id) variantOf.set(k, id);
+		}
+		const rows = await this.stockSplit.locationStock([...new Set(variantOf.values())]);
+		const freeHere = (productId: string, variantId: string | null): number => {
+			const id = variantOf.get(key(productId, variantId));
+			return id ? Math.max(0, freeOf(rows.find((r) => r.variantId === id && r.locationId === at))) : 0;
+		};
+		for (const entry of priced) {
+			const row = entry.row;
+			if (!row || row.available === null) continue;
+			const limits = row.children.map((child) =>
+				Math.floor(freeHere(child.productId, child.variantId) / Math.max(1, child.quantity)),
+			);
+			if (!entry.page?.bundle) limits.push(freeHere(entry.line.productId, row.variationId));
+			entry.row = { ...row, available: limits.length ? Math.min(...limits) : 0 };
+		}
+	}
+
+	/** A product's base variant, the one its stock sits on when it has no options. */
+	private async baseVariantOf(productId: string): Promise<string | null> {
+		const rows = (await this.variants?.listForProduct(productId, 'admin')) ?? [];
+		return (rows.find((row) => row.isBaseVariant) ?? rows[0])?.id ?? null;
+	}
+
+	/**
+	 * §8 "Stock in every location" (read-only): each active location that holds stock, with each variant's free, held
+	 * and in-order pieces there. `at` is the counter's store; a request from it asks stock for that store, else for the
+	 * header's location when the reader works there.
+	 */
+	async cardStock(
+		productId: string,
+		atId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<AdminCardStock> {
+		const at = atId ? await this.storeInReach(atId, principal) : null;
+		const product = await this.products.findById(productId, 'admin');
+		if (!product || product.type === 'bundle')
+			throw new NotFoundException(codedRefusal('product_missing', 'That product does not exist', 'productId'));
+		const all = (await this.variants?.listForProduct(productId, 'admin')) ?? [];
+		const options = all.filter((row) => row.isBaseVariant === false);
+		const variants = options.length ? options : all.filter((row) => row.isBaseVariant).slice(0, 1);
+		const ids = variants.map((row) => row.id);
+		const [facts, rows, places, scope] = await Promise.all([
+			this.stockRead ? this.stockRead.items(ids) : Promise.resolve(new Map()),
+			this.stockSplit ? this.stockSplit.locationStock(ids) : Promise.resolve([] as LocationStock[]),
+			this.stockPlaces(),
+			this.reach ? this.reach.scope(principal) : Promise.resolve(null),
+		]);
+		const inReach = (id: string) => !scope || scope.all || scope.ids.includes(id);
+		const requestFor =
+			at ??
+			(scope?.current && places.some((l) => l.id === scope.current) && inReach(scope.current)
+				? scope.current
+				: (places.find((l) => inReach(l.id))?.id ?? null));
+		const forState = places.find((l) => l.id === requestFor)?.stateCode ?? null;
+		return {
+			productId,
+			title: product.title['en'] ?? Object.values(product.title)[0] ?? productId,
+			soldBy: product.soldBy,
+			at,
+			requestFor,
+			variants: variants.map((row) => ({
+				variantId: row.id,
+				sku: row.sku,
+				label: facts.get(row.id)?.optionsLabel ?? '',
+			})),
+			locations: [...places]
+				.sort((a, b) => Number(b.id === at) - Number(a.id === at) || a.name.localeCompare(b.name))
+				.map((l) => ({
+					id: l.id,
+					name: l.name,
+					store: l.store,
+					shipsOnline: stockShowsOnWebsite(l),
+					otherState:
+						forState && l.stateCode !== forState ? (gstStateName(l.stateCode) ?? l.stateCode) : null,
+					inReach: inReach(l.id),
+				})),
+			stock: rows
+				.filter((row) => places.some((l) => l.id === row.locationId))
+				.map((row) => ({
+					variantId: row.variantId,
+					locationId: row.locationId,
+					free: freeOf(row),
+					held: Math.max(0, row.held),
+					inOrders: Math.max(0, row.reserved),
+				})),
+		};
 	}
 
 	/**
@@ -315,12 +612,14 @@ export class AdminCartService {
 		productId: string,
 		query: AdminVariantChoiceQuery,
 		now = new Date(),
+		principal?: AuthenticatedPrincipal,
 	): Promise<AdminVariantChoices> {
+		const at = query.at ? await this.storeInReach(query.at, principal) : null;
 		const rate = await this.rate(query.currency);
 		const { pricing } = await this.buyerZone(
 			query.businessId ? { kind: 'business', businessId: query.businessId } : null,
 		);
-		const read = await this.catalog.cartRead(productId, 'everywhere');
+		const read = await this.catalog.cartRead(productId, at ? 'everywhere' : 'website');
 		const page = read?.page;
 		if (!read || !page) {
 			throw new NotFoundException(codedRefusal('product_missing', 'That product is not on sale', 'productId'));
@@ -332,6 +631,11 @@ export class AdminCartService {
 					now,
 				)
 			: [];
+		// Part 7 (§8): a counter counts each variant at its store; an online order, the website's stock.
+		const counts = await this.counts(
+			facts.map((fact) => ({ product: fact.product, variant: fact.variant })),
+			at,
+		);
 		const termLabel = (group: string, term: string): string =>
 			page.optionGroups.find((row) => row.code === group)?.terms.find((row) => row.code === term)?.label ?? term;
 		const items = variants.map((variant, index) => {
@@ -348,7 +652,7 @@ export class AdminCartService {
 						.join(' · ') || variant.sku,
 				imageUrl: imageOf(page, variant.galleryIndex),
 				stock: fact?.variant
-					? Math.max(0, fact.variant.stock.quantity - fact.variant.stock.held - fact.variant.stock.reserved)
+					? (counts.get(fact.variant.id)?.stock ?? Math.max(0, this.onlineFree(fact.variant)))
 					: variant.quantity,
 				retailINR,
 				price: priceINR === null ? null : this.convert(priceINR, rate),

@@ -30,6 +30,7 @@ import type {
 	TransferView,
 } from '@saha-textile/contracts';
 import {
+	addDays,
 	branchInvoice,
 	defaultStockLocation,
 	dispatchBlockers,
@@ -85,6 +86,8 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { transferDocument } from './transfer-print';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+/** Part 7 (locations brief §8b, 8.4, approved 11 Dec 2026): Needed by is from today up to this many days ahead. */
+export const NEEDED_BY_DAYS = 30;
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
 type Scope = { all: boolean; ids: readonly string[]; userId: string | null };
 
@@ -201,6 +204,10 @@ export class TransfersService implements OnModuleInit {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.toLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		// §8b: the picker offers today to 30 days ahead; any other day is refused here too.
+		const today = istDay(now);
+		if (write.neededBy && (write.neededBy < today || write.neededBy > addDays(today, NEEDED_BY_DAYS)))
+			throw refuse('transfer_needed_by_range');
 		return this.start(write, scope, now, 'receiver');
 	}
 

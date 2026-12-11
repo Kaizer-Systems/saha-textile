@@ -118,8 +118,11 @@ export class StockController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
 	@ApiOperation({ operationId: 'listHeldStock', summary: 'Held pieces by reason, overdue past the reminder' })
-	held(@Query(new ZodValidationPipe(StockHoldListQuery)) query: StockHoldListQuery) {
-		return this.stock.heldList(query);
+	held(
+		@Query(new ZodValidationPipe(StockHoldListQuery)) query: StockHoldListQuery,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.stock.heldList(query, principal);
 	}
 
 	@Get('items/:variantId')

@@ -130,14 +130,20 @@ export class OrderStock {
 		).assign;
 	}
 
+	/**
+	 * `guardLocation` (part 7, locations brief §8, approved 7 Dec 2026): a counter sale, and an admin order with a
+	 * ships-from location, keep their pieces only where that location itself holds them free, so two orders can't take
+	 * the same last piece there. Without a ships-from location the default stock location keeps them, as before.
+	 */
 	reserve(
 		order: Order,
 		lines: readonly OrderLine[],
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
+		options: { guardLocation?: boolean } = {},
 	) {
-		return this.move('reserve', order, lines, actorId, context, at);
+		return this.move('reserve', order, lines, actorId, context, at, !!options.guardLocation);
 	}
 
 	release(
@@ -226,6 +232,7 @@ export class OrderStock {
 		actorId: string | null,
 		context: TransactionContext,
 		at: string,
+		guardLocation = false,
 	): Promise<void> {
 		// Bundles holding these pieces work out their stock again once the order's transaction has settled (V3).
 		if (this.bundleStock && lines.length) {
@@ -262,6 +269,7 @@ export class OrderStock {
 						// payment never starts Back in stock (owner, 2026-12-05).
 						checkoutHoldEnded:
 							kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
+						...(guardLocation && order.shipsFromLocationId ? { guardLocation: true } : {}),
 					},
 					context,
 				);

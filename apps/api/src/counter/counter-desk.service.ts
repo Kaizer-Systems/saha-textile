@@ -86,9 +86,11 @@ export class CounterDeskService {
 		if (!scope.all && !scope.ids.includes(write.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		if (!write.lines.length) return { lines: [], taxableINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 0, problems: [] };
+		// Part 7 (§8): the store's own stock only.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
 			now,
+			write.locationId,
 		);
 		const preview = await this.invoices.counterPreview(
 			counterLines(priced.lines, now.toISOString(), null),

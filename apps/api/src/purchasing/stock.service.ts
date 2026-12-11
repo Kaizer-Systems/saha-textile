@@ -602,8 +602,12 @@ export class StockService {
 		};
 	}
 
-	/** i06: held pieces by reason, with a reminder once they pass the setting (21 days). */
-	async heldList(query: StockHoldListQuery) {
+	/**
+	 * i06: held pieces by reason, with a reminder once they pass the setting (21 days). Part 7 (locations brief §8, 8.2,
+	 * approved 7 Dec 2026): for one location, as All Stock's Location choice; `scope.inReach` false shows view only.
+	 */
+	async heldList(query: StockHoldListQuery, principal?: AuthenticatedPrincipal) {
+		const view = await this.viewOf(query.locationId ?? null, principal);
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const variantIds = query.q
@@ -614,6 +618,7 @@ export class StockService {
 			page: query.page,
 			pageSize: query.pageSize,
 			variantIds,
+			...(view.at ? { at: view.at } : {}),
 		});
 		const facts = await this.stock.items(page.items.map((hold) => hold.variantId));
 		const [names, images] = await Promise.all([
@@ -640,7 +645,13 @@ export class StockService {
 				overdue: holdOverdue(hold.since, today, settings.heldReminderDays),
 			};
 		});
-		return { items, total: page.total, counts: page.counts, reminderDays: settings.heldReminderDays };
+		return {
+			items,
+			total: page.total,
+			counts: page.counts,
+			reminderDays: settings.heldReminderDays,
+			scope: { locationId: view.at?.locationId ?? null, inReach: view.inReach },
+		};
 	}
 
 	/** Open holds on one item (the Adjust window's release list); §2: at one location when named. */

@@ -947,6 +947,9 @@ export class MongoStockMovement implements StockMovementPort {
 				: {};
 		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them.
 		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
+		// Part 7 (§8): the location's own share must cover the move too; checked first, inside the caller's transaction.
+		const placedFirst =
+			!!input.guardLocation && !!input.locationId && (await this.guardedAtLocation(input, session));
 		const updated = await ProductVariantModel.findOneAndUpdate(
 			{ _id: input.variantId, ...guard },
 			{
@@ -992,7 +995,7 @@ export class MongoStockMovement implements StockMovementPort {
 			],
 			{ session },
 		);
-		if (input.locationId) {
+		if (input.locationId && !placedFirst) {
 			// The location's share of the variant moves with it, in the same transaction (F4).
 			await LocationStockModel.updateOne(
 				{ _id: `${input.variantId}:${input.locationId}` },
@@ -1009,6 +1012,49 @@ export class MongoStockMovement implements StockMovementPort {
 			).exec();
 		}
 		return { ledgerId, onHandAfter: updated.stock.quantity, heldAfter: updated.stock.held as number };
+	}
+
+	/**
+	 * Part 7 (§8): moves the location's share only when it stays covered there (on hand ≥ held + reserved, neither below
+	 * nought); refuses otherwise. An untracked variant has no limit, as the variant's own guard allows. True once moved.
+	 */
+	private async guardedAtLocation(
+		input: Parameters<StockMovementPort['move']>[0],
+		session: ReturnType<typeof sessionFrom>,
+	): Promise<boolean> {
+		const variant = await ProductVariantModel.findById(input.variantId)
+			.select('stock.tracked')
+			.session(session ?? null)
+			.lean<{ stock?: { tracked?: boolean } }>()
+			.exec();
+		if (variant?.stock?.tracked === false) return false;
+		const reservedDelta = input.reservedDelta ?? 0;
+		const heldAfter = { $add: [{ $ifNull: ['$held', 0] }, input.heldDelta] };
+		const reservedAfter = { $add: [{ $ifNull: ['$reserved', 0] }, reservedDelta] };
+		const moved = await LocationStockModel.updateOne(
+			{
+				_id: `${input.variantId}:${input.locationId as string}`,
+				$expr: {
+					$and: [
+						{ $gte: [heldAfter, 0] },
+						{ $gte: [reservedAfter, 0] },
+						{
+							$gte: [
+								{ $add: [{ $ifNull: ['$onHand', 0] }, input.quantityDelta] },
+								{ $add: [heldAfter, reservedAfter] },
+							],
+						},
+					],
+				},
+			},
+			{
+				$inc: { onHand: input.quantityDelta, held: input.heldDelta, reserved: reservedDelta },
+				$set: { updatedAt: input.at },
+			},
+			{ session },
+		).exec();
+		if (moved.matchedCount === 0) throw new StockMovementRefusedError(input.variantId);
+		return true;
 	}
 
 	async locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {

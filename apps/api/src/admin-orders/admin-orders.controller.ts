@@ -6,6 +6,8 @@ import {
 	AdminCartWrite,
 	AdminOrderCreate,
 	AdminOrderBuyerQuery,
+	AdminCardStock,
+	AdminCardStockQuery,
 	AdminProductCardQuery,
 	AdminVariantChoiceQuery,
 	CouponTryRequest,
@@ -34,6 +36,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { listReach } from '../locations/location-reach.guard';
 import { LocationsService } from '../locations/locations.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService, type CheckoutRights } from './admin-order-create.service';
@@ -103,8 +106,27 @@ export class AdminOrdersController {
 		operationId: 'listAdminProductCards',
 		summary: 'Product cards priced for the buyer; a product the zone does not price is greyed',
 	})
-	cards(@Query(new ZodValidationPipe(AdminProductCardQuery)) query: AdminProductCardQuery) {
-		return this.cart.cards(query);
+	cards(
+		@Query(new ZodValidationPipe(AdminProductCardQuery)) query: AdminProductCardQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.cart.cards(query, new Date(), principal);
+	}
+
+	@Get('cards/:productId/stock')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('order.create')
+	@Returns(AdminCardStock)
+	@ApiOperation({
+		operationId: 'adminCardStock',
+		summary: 'A card’s stock in every location, read-only: free, held and in orders (locations brief §8)',
+	})
+	cardStock(
+		@Param('productId') productId: string,
+		@Query(new ZodValidationPipe(AdminCardStockQuery)) query: AdminCardStockQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.cart.cardStock(productId, query.at ?? null, principal);
 	}
 
 	@Get('cards/:productId/variants')
@@ -117,8 +139,9 @@ export class AdminOrdersController {
 	variantChoices(
 		@Param('productId') productId: string,
 		@Query(new ZodValidationPipe(AdminVariantChoiceQuery)) query: AdminVariantChoiceQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.cart.variantChoices(productId, query);
+		return this.cart.variantChoices(productId, query, new Date(), principal);
 	}
 
 	@Get('customers')

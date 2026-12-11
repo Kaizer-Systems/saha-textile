@@ -319,6 +319,12 @@ export interface StockMovementPort {
 			 * website sells only stock at the locations that ship online orders. The API sets it from the location.
 			 */
 			offWebsite?: boolean;
+			/**
+			 * Part 7 (locations brief §8, approved 7 Dec 2026): the move must also fit the location's own share: on hand
+			 * there stays at least held + reserved there, or it matches nothing and throws. A counter sale takes stock
+			 * only at its store, and an order reserved at its ships-from location can't take a piece another order holds.
+			 */
+			guardLocation?: boolean;
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;

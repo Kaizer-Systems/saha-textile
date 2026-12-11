@@ -165,7 +165,8 @@ export class OpenOrdersService {
 			return [...setLine(own, tree), ...children];
 		});
 		await this.transactions.withTransaction(async (context) => {
-			await this.stock.reserve(order, added, actor.id, context, at);
+			// Part 7 (§8, 8.3): kept where the order ships from, only while that location holds them free.
+			await this.stock.reserve(order, added, actor.id, context, at, { guardLocation: true });
 			const withLines: Order = {
 				...order,
 				lines: [...order.lines, ...added.map((line) => ({ ...line, held: keepsStock(line) }))],

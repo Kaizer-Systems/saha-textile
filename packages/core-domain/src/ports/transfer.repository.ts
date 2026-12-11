@@ -20,6 +20,11 @@ export interface TransferRepository {
 	}): Promise<{ items: StockTransfer[]; total: number; counts: Record<TransferChip, number> }>;
 	/** Pieces on the way per variant (N1's In transit). */
 	inTransit(variantIds: readonly string[]): Promise<Record<string, number>>;
+	/**
+	 * Part 7 (§8): pieces per variant asked for or on their way to one location in open transfers (requested, packing,
+	 * in transit), the counter card's "2 on the way".
+	 */
+	onTheWayTo(locationId: string, variantIds: readonly string[]): Promise<Record<string, number>>;
 	/** Transfers still on the way that left in the month (a month's lock lists them). */
 	inTransitFrom(month: string): Promise<StockTransfer[]>;
 	/** REQUEST-37: transfers whose branch invoice the GSTIN issued between two days, for its GSTR-1. */

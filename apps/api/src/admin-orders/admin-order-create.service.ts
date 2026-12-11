@@ -506,7 +506,8 @@ export class AdminOrderCreateService {
 					const orderNumber = await this.numbers.orderNumber(context, now);
 					let order: Order = { ...base, id: `ord_${randomUUID()}`, orderNumber };
 					order = { ...order, shipsFromLocationId: await this.stock.route(order) };
-					await this.stock.reserve(order, order.lines, actor.id, context, at);
+					// Part 7 (§8, 8.3): kept at the location it ships from, only while that location holds them free.
+					await this.stock.reserve(order, order.lines, actor.id, context, at, { guardLocation: true });
 					const payments: OrderPayment[] = [];
 					if (typed) {
 						// Revision 11 (Q-b): picked where the payment was taken (never where the order ships from), as

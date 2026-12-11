@@ -117,6 +117,31 @@ export class MongoTransferRepository implements TransferRepository {
 		return Object.fromEntries(rows.map((row) => [row._id, row.quantity]));
 	}
 
+	async onTheWayTo(locationId: string, variantIds: readonly string[]): Promise<Record<string, number>> {
+		if (!variantIds.length) return {};
+		// Asked for or packing: what is asked; on the way: what was packed.
+		const rows = await StockTransferModel.aggregate<{ _id: string; quantity: number }>([
+			{
+				$match: {
+					toLocationId: locationId,
+					status: { $in: ['requested', 'packing', 'in_transit'] },
+					'lines.variantId': { $in: [...variantIds] },
+				},
+			},
+			{ $unwind: '$lines' },
+			{ $match: { 'lines.variantId': { $in: [...variantIds] } } },
+			{
+				$group: {
+					_id: '$lines.variantId',
+					quantity: {
+						$sum: { $cond: [{ $eq: ['$status', 'in_transit'] }, '$lines.packed', '$lines.quantity'] },
+					},
+				},
+			},
+		]).exec();
+		return Object.fromEntries(rows.map((row) => [row._id, row.quantity]));
+	}
+
 	async inTransitFrom(month: string): Promise<StockTransfer[]> {
 		const docs = await StockTransferModel.find({
 			status: 'in_transit',

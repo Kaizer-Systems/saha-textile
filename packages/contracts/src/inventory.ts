@@ -575,6 +575,8 @@ export const StockHoldListQuery = z.object({
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(15),
 	q: z.string().trim().max(100).optional(),
+	/** Part 7 (locations brief §8, 8.2): the holds at one location, as All Stock's Location choice; left out, all. */
+	locationId: Id.optional(),
 });
 export type StockHoldListQuery = z.infer<typeof StockHoldListQuery>;
 

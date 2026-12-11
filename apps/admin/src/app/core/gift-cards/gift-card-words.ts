@@ -109,6 +109,19 @@ export function slugOf(name: string): string {
 }
 
 /**
+ * An occasion's name as a design file names it (owner, 11 Dec 2026): apostrophes and anything in brackets left out, so
+ * "Mother's Day" is mothers-day and "Holi (Dol)" is holi.
+ */
+export function fileSlugOf(name: string): string {
+	return slugOf(name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/['’‘`]/g, ''));
+}
+
+/** Does a bulk file's occasion part name this occasion? By its file name ("mothers-day"), or its plain slug. */
+export function fileNamesOccasion(name: string, fileOccasion: string): boolean {
+	return fileSlugOf(name) === fileOccasion || slugOf(name) === fileOccasion;
+}
+
+/**
  * "Add designs in bulk" files a picture by its name: `saha-textile-gift-card-01-durga-puja-2.png` is the second design
  * of the occasion whose English name reads "durga-puja". Null for a name that doesn't follow it.
  */

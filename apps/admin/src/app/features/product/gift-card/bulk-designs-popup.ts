@@ -5,7 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { ArtReader } from '@core/gift-cards/art-reader';
-import { bulkName, checkArt, leftSide, slugOf } from '@core/gift-cards/gift-card-words';
+import { bulkName, checkArt, fileNamesOccasion, leftSide } from '@core/gift-cards/gift-card-words';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 
@@ -57,7 +57,7 @@ export class BulkDesignsPopup {
 		for (const file of Array.from(files ?? [])) {
 			const parsed = bulkName(file.name);
 			const occasion = parsed
-				? (this.occasions().find((o) => slugOf(o.name['en'] ?? '') === parsed.occasion) ?? null)
+				? (this.occasions().find((o) => fileNamesOccasion(o.name['en'] ?? '', parsed.occasion)) ?? null)
 				: null;
 			let problem: string | null = !parsed ? 'gd_bulk_bad_name' : !occasion ? 'gd_bulk_no_occasion' : null;
 			if (!problem) {

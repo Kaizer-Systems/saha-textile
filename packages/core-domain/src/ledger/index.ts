@@ -13,3 +13,4 @@ export * from './tds-statement';
 export * from './capital-account';
 export * from './gateway-clearing';
 export * from './foreign-receipt';
+export * from './gst-filing-order';

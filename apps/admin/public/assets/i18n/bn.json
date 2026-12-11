@@ -8675,6 +8675,7 @@
 	"accounts_mark_filed_lock": "ফাইল হয়েছে লিখে লক করুন",
 	"accounts_gst_filed_saved": "ফাইল হয়েছে বলে লেখা হলো",
 	"accounts_gst_already_filed": "ওই রিটার্ন আগেই ফাইল হয়েছে বলে লেখা আছে।",
+	"accounts_gst_earlier_period_unfiled": "{{month}}-এর রিটার্ন এখনও ফাইল হিসেবে চিহ্নিত হয়নি। মাসগুলো ক্রমানুসারে ফাইল হিসেবে চিহ্নিত করুন।",
 	"accounts_gst_file_failed": "সেভ হয়নি। ARN দেখে আবার চেষ্টা করুন।",
 	"accounts_problem_gst_filed": "এই GSTIN-এর ওই মাসের GST রিটার্ন ফাইল হয়েছে, তাই এই অংশ লক।",
 	"ships_from_title": "কোথা থেকে যাবে",

@@ -154,7 +154,7 @@ Each month has a state per part of the books (sales, purchases, stock, cash, ban
 
 **Lock a month** first lists what still needs doing in that month: draft vouchers dated in it, reversals due, stock counts still open and stock changes waiting for approval. Four more checks cover cash sheets still open or waiting for a manager, transfers still on the way, assets whose depreciation for the month isn't posted, and the month's payroll still to post (from the first payroll month). A lock may go ahead anyway.
 
-**GSTR-3B.** The Periods screen shows whether each month's GSTR-3B is filed. Mark filed takes the ARN, the date and the portal's acknowledgement (`gstReturns`); from then on that month (a quarter's three months for a quarterly return) locks for that GSTIN in the parts the return covers (see [GST returns](./gst-returns.md#locks)), and vouchers there are refused with `gst_filed`.
+**GSTR-3B.** The Periods screen shows whether each month's GSTR-3B is filed. Mark filed takes the ARN, the date and the portal's acknowledgement (`gstReturns`); from then on that month (a quarter's three months for a quarterly return) locks for that GSTIN in the parts the return covers (see [GST returns](./gst-returns.md#locks)), and vouchers there are refused with `gst_filed`. Periods are marked filed in order (audit 2 C-18): a GSTIN's GSTR-1, GSTR-3B, CMP-08 or GSTR-6 for a period is refused (`gst_earlier_period_unfiled:<month>`, the earliest one missing) while an earlier period of the same return is not marked filed, counted from the month the books start; IFF, PMT-06 and the yearly returns are not held to it.
 
 Reopening a month needs a super admin and a reason. Every change is written to the audit log with the state before and after.
 

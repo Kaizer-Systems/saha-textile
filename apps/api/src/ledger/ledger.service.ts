@@ -68,6 +68,7 @@ import {
 	voucherTotals,
 	withoutVoucher,
 	coveredMonths,
+	earlierUnfiledPeriod,
 	PROFIT_LEDGERS,
 	partnerRole,
 	resolveRole,
@@ -897,6 +898,16 @@ export class LedgerService {
 	): Promise<GstReturnFiling> {
 		const registration = await this.company.getRegistration(write.gstRegistrationId);
 		if (!registration) throw new BadRequestException(accountsRefusal('gst_registration_unknown'));
+		// Audit 2 C-18: periods are marked filed in order, never one while an earlier one of the same return is not.
+		const [filings, profile] = await Promise.all([this.gstReturns.list(), this.company.getProfile()]);
+		const earlier = earlierUnfiledPeriod({
+			returnType: write.returnType,
+			month: write.month,
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			termsOn: (month) => termsOn(registration, `${month}-01`),
+			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
+		});
+		if (earlier) throw new BadRequestException(accountsRefusal(`gst_earlier_period_unfiled:${earlier}`));
 		const filing = GstReturnFiling.parse({
 			...write,
 			months: coveredMonths(

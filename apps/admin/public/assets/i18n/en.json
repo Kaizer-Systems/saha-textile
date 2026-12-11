@@ -8675,6 +8675,7 @@
 	"accounts_mark_filed_lock": "Mark filed and lock",
 	"accounts_gst_filed_saved": "Marked filed",
 	"accounts_gst_already_filed": "That return is already marked filed.",
+	"accounts_gst_earlier_period_unfiled": "{{month}}'s return isn't marked filed yet. Mark the periods filed in order.",
 	"accounts_gst_file_failed": "Couldn't save. Check the ARN and try again.",
 	"accounts_problem_gst_filed": "That month's GST return is filed for this GSTIN, so this part is locked.",
 	"ships_from_title": "Ships from",

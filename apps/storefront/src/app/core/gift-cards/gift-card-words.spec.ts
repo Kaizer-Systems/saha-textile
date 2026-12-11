@@ -13,6 +13,7 @@ import {
 	daysLeft,
 	drawChip,
 	lotChip,
+	monthYear,
 	orderGiftWords,
 	refusalParams,
 	rupees2,
@@ -81,6 +82,16 @@ describe('gift card words on the shop', () => {
 		expect(sendMoment('2026-10-21T02:30:00.000Z', 'bn')).toContain('21');
 		expect(clockTime('2026-12-07T05:15:00Z', 'en')).toBe('10:45 am');
 		expect(clockTime('2026-12-07T05:15:00Z', 'bn')).toContain('10');
+	});
+
+	it('writes a card’s last month as its code band does, from a day or a moment', () => {
+		expect(monthYear('2027-12-07', 'en')).toBe('Dec 2027');
+		// A moment late on the last day in India is still that day's month: only the day part is read.
+		expect(monthYear('2027-12-31T23:30:00.000Z', 'en')).toBe('Dec 2027');
+		expect(monthYear('2028-01-01', 'en')).toBe('Jan 2028');
+		// বাংলা: the month by its full Bengali name, with English digits for the year.
+		expect(monthYear('2027-12-07', 'bn')).toContain('ডিসেম্বর');
+		expect(monthYear('2027-12-07', 'bn')).toContain('2027');
 	});
 
 	it('counts days to a lot’s last day and knows today in India', () => {

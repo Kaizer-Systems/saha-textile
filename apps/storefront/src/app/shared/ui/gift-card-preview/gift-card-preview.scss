@@ -89,7 +89,7 @@
 		display: block;
 		width: 22cqw;
 		height: 5cqw;
-		object-fit: cover;
+		object-fit: contain;
 	}
 
 	b {
@@ -139,7 +139,7 @@
 }
 
 .gc-face-dot {
-	margin: 0 1cqw;
+	margin: 0 1.45cqw;
 }
 
 // The frosted code band across the whole bottom, inside the border strips.

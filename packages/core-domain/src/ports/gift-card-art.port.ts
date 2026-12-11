@@ -17,8 +17,24 @@ export interface GiftCardArtPort {
 	/** One size, `width` wide, in AVIF, WebP or JPEG. */
 	size(bytes: Uint8Array, width: number, format: 'avif' | 'webp' | 'jpeg'): Promise<Uint8Array>;
 	/**
-	 * A card put together: the art (or a plain background when there is none) at `width` × `height`, the overlay drawn
-	 * over it (an SVG of the same size), rounded corners cut, as PNG.
+	 * A card put together: the art (or a plain background when there is none) at `width` × `height`; the art under
+	 * `frost` blurred (the face's code band, gift card face brief 11 Dec 2026); the overlay drawn over it (an SVG of the
+	 * same size); the logo fitted into its box on white; rounded corners cut; as PNG.
 	 */
-	compose(input: { art: Uint8Array | null; width: number; height: number; overlaySvg: string }): Promise<Uint8Array>;
+	compose(input: {
+		art: Uint8Array | null;
+		width: number;
+		height: number;
+		overlaySvg: string;
+		frost?: GiftCardArtBox & { radius: number; blur: number };
+		logo?: GiftCardArtBox & { bytes: Uint8Array };
+	}): Promise<Uint8Array>;
+}
+
+/** A box on the card, in pixels. */
+export interface GiftCardArtBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
 }

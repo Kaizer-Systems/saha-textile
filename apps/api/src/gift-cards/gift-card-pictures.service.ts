@@ -27,7 +27,14 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { GIFT_CARD_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
 import { GiftCardCatalogueService } from './gift-card-catalogue.service';
 import type { GiftCardCodes } from './gift-card-codes';
-import { CARD_PICTURE, cardOverlaySvg, printableCardHtml, statementHtml, statementWorkbook } from './gift-card-files';
+import {
+	CARD_PICTURE,
+	cardFaceBoxes,
+	cardOverlaySvg,
+	printableCardHtml,
+	statementHtml,
+	statementWorkbook,
+} from './gift-card-files';
 import { GIFT_CARD_ART, GIFT_CARD_CODES } from './gift-card-tokens';
 
 /** The shapes a design's art may take: the card's 1.585 : 1, within 1%. */
@@ -196,10 +203,17 @@ export class GiftCardPicturesService {
 		const design = card.designId ? await this.catalogue.design(card.designId).catch(() => null) : null;
 		const version = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
 		const bytes = version ? await storage.download(version.masterKey) : null;
+		const brand = await this.documents.brandLogo().catch(() => ({ bytes: null, shopName: 'Saha Textile' }));
+		const boxes = cardFaceBoxes(CARD_PICTURE);
 		return art.compose({
 			art: bytes,
 			...CARD_PICTURE,
-			overlaySvg: cardOverlaySvg(card, code, !bytes),
+			overlaySvg: cardOverlaySvg(card, code, !bytes, CARD_PICTURE, {
+				hasLogo: !!brand.bytes,
+				shopName: brand.shopName,
+			}),
+			...(bytes ? { frost: { ...boxes.band, blur: 1.2 * boxes.unit } } : {}),
+			...(brand.bytes ? { logo: { ...boxes.logo, bytes: brand.bytes } } : {}),
 		});
 	}
 

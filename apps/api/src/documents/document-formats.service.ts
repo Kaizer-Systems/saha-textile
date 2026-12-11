@@ -493,6 +493,12 @@ export class DocumentFormatsService {
 		return this.renderer.renderPdf(request);
 	}
 
+	/** The Brand Kit's full logo (its bytes, or null) and the shop's name: the gift card's woven label carries them. */
+	async brandLogo(): Promise<{ bytes: Uint8Array | null; shopName: string }> {
+		const logo = await this.paperwork.logo();
+		return { bytes: logo.asset?.data ?? null, shopName: logo.shopName };
+	}
+
 	/**
 	 * Statements brief v2 (7 Dec 2026): a page whose layout is drawn by its own code (a financial statement) printed
 	 * the way documents print: through the renderer, with the documents' stylesheet and fonts. `html` is given the

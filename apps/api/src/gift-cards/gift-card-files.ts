@@ -14,40 +14,129 @@ const escapeXml = (text: string): string =>
 		(char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[char] as string,
 	);
 
+/** A box on the card, in pixels. */
+export interface CardBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
 /**
- * The words laid over a sent card's art (brief S1/S4): the wordmark, the occasion, the amount, who it is for and from,
- * and the code; white over dark art, dark over light. Without art, the plain brand card with its dotted borders.
+ * Where the face's two picture parts sit at a size (gift card face brief, approved 11 Dec 2026; the same numbers as the
+ * admin's and the shop's previews, in units of 1% of the card's width): the logo inside the woven label, from 7% (the
+ * right side: 57%) and 7% down, 22 × 5 units; and the frosted code band across the bottom, 4.5 units in from each side
+ * and 3.4 up, 9.3 tall, its corners 1.6.
+ */
+export function cardFaceBoxes(
+	size: { width: number; height: number } = CARD_PICTURE,
+	side: 'left' | 'right' = 'left',
+): { logo: CardBox; band: CardBox & { radius: number }; label: CardBox; x: number; unit: number } {
+	const unit = size.width / 100;
+	const x = (side === 'right' ? 57 : 7) * unit;
+	const label = { left: x, top: 7 * unit, width: 28.4 * unit, height: 7.2 * unit };
+	const bandHeight = 9.3 * unit;
+	return {
+		unit,
+		x,
+		label,
+		logo: { left: x + 3.2 * unit, top: 8.1 * unit, width: 22 * unit, height: 5 * unit },
+		band: {
+			left: 4.5 * unit,
+			top: size.height - 3.4 * unit - bandHeight,
+			width: size.width - 9 * unit,
+			height: bandHeight,
+			radius: 1.6 * unit,
+		},
+	};
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "Dec 2027": the card's last month, as its code band writes it. */
+export const cardMonth = (day: string): string => `${MONTHS[Number(day.slice(5, 7)) - 1] ?? ''} ${day.slice(0, 4)}`;
+
+/**
+ * The face laid over a sent card's art (gift card face brief, approved 11 Dec 2026): the woven label (pure white, two
+ * gold lines, notched ends; the logo itself is laid in by the picture tool at `cardFaceBoxes().logo`, else the shop's
+ * name is written on it), "Gift card" in the soft italic serif, the amount, "For … · from …", and the code band's tint,
+ * line and words (CARD CODE, the code in four spaced groups, Valid till <month>) over the band the picture tool frosts.
+ * No occasion name. Light lettering over dark art and on the plain card (with its dotted borders), dark over light.
  */
 export function cardOverlaySvg(
-	card: Pick<GiftCard, 'amountINR' | 'recipientName' | 'fromName' | 'designName' | 'textTone'>,
+	card: Pick<GiftCard, 'amountINR' | 'recipientName' | 'fromName' | 'textTone' | 'expiresOn'> & {
+		wordsSide?: 'left' | 'right';
+	},
 	code: string | null,
 	plain: boolean,
 	size: { width: number; height: number } = CARD_PICTURE,
+	brand: { hasLogo: boolean; shopName: string } = { hasLogo: false, shopName: 'Saha Textile' },
 ): string {
 	const { width: w, height: h } = size;
-	const ink = plain || card.textTone === 'light' ? '#fff8ee' : '#2b2b2b';
-	const gold = plain || card.textTone === 'light' ? '#f2c14e' : '#7a4b00';
-	const x = Math.round(w * 0.07);
-	const right = Math.round(w * 0.93);
-	const px = (share: number) => Math.round(h * share);
-	const font = "font-family=\"'Public Sans', 'Helvetica Neue', Arial, sans-serif\"";
-	const dots = plain
-		? `<line x1="0" y1="${px(0.06)}" x2="${w}" y2="${px(0.06)}" stroke="${gold}" stroke-width="${px(0.012)}" stroke-dasharray="${px(0.012)} ${px(0.02)}"/><line x1="0" y1="${px(0.94)}" x2="${w}" y2="${px(0.94)}" stroke="${gold}" stroke-width="${px(0.012)}" stroke-dasharray="${px(0.012)} ${px(0.02)}"/>`
-		: '';
+	const light = plain || card.textTone === 'light';
+	const ink = light ? '#fff6e3' : '#3b2412';
+	const tint = light ? 'rgba(20,6,6,0.42)' : 'rgba(255,255,255,0.62)';
+	const line = light ? 'rgba(227,195,122,0.55)' : 'rgba(168,130,42,0.55)';
+	const { unit: u, x, label, band } = cardFaceBoxes(size, card.wordsSide ?? 'left');
+	const n = (value: number) => Math.round(value * 10) / 10;
+	const sans = "font-family=\"'Public Sans', 'Helvetica Neue', Arial, sans-serif\"";
+	const serif = 'font-family="Gelasio, Georgia, \'DejaVu Serif\', serif" font-style="italic"';
 	const background = plain
 		? `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7d1418"/><stop offset="1" stop-color="#c44d1f"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/>`
 		: '';
-	const occasion = card.designName['en'] ?? '';
-	const forLine = card.recipientName
-		? `<text x="${x}" y="${px(0.66)}" ${font} font-size="${px(0.065)}" fill="${ink}">For <tspan font-weight="700">${escapeXml(card.recipientName)}</tspan></text>`
+	const dots = plain
+		? [2.45, h / u - 1.85]
+				.map(
+					(at) =>
+						`<line x1="0" y1="${n(at * u)}" x2="${w}" y2="${n(at * u)}" stroke="#f2c14e" stroke-width="${n(0.9 * u)}" stroke-dasharray="${n(1.1 * u)} ${n(1.1 * u)}"/>`,
+				)
+				.join('')
 		: '';
-	const fromLine = card.fromName
-		? `<text x="${x}" y="${px(0.76)}" ${font} font-size="${px(0.06)}" fill="${ink}" opacity="0.9">with love from ${escapeXml(card.fromName)}</text>`
+	const L = label;
+	const notch = [
+		[0, 0],
+		[L.width, 0],
+		[L.width * 0.965, L.height / 2],
+		[L.width, L.height],
+		[0, L.height],
+		[L.width * 0.035, L.height / 2],
+	]
+		.map(([px, py]) => `${n(L.left + (px as number))},${n(L.top + (py as number))}`)
+		.join(' ');
+	const zari = [0.45 + 0.125, 7.2 - 0.45 - 0.125]
+		.map(
+			(at) =>
+				`<line x1="${n(L.left + 1.7 * u)}" y1="${n(L.top + at * u)}" x2="${n(L.left + L.width - 1.7 * u)}" y2="${n(L.top + at * u)}" stroke="#c9a227" stroke-width="${n(0.25 * u)}"/>`,
+		)
+		.join('');
+	const name = brand.hasLogo
+		? ''
+		: `<text x="${n(L.left + 3.2 * u)}" y="${n(L.top + 5 * u)}" ${sans} font-weight="800" font-size="${n(3.2 * u)}" fill="#b3121a">${escapeXml(brand.shopName)}</text>`;
+	const forPart = card.recipientName ? `For <tspan font-weight="700">${escapeXml(card.recipientName)}</tspan>` : '';
+	const fromPart = card.fromName ? `from ${escapeXml(card.fromName)}` : '';
+	const names =
+		forPart && fromPart
+			? `${forPart}<tspan dx="${n(1.45 * u)}">·</tspan><tspan dx="${n(1.45 * u)}">${fromPart}</tspan>`
+			: forPart || fromPart;
+	const namesLine = names
+		? `<text x="${n(x)}" y="${n(39.7 * u)}" ${serif} font-weight="500" font-size="${n(3 * u)}" fill="${ink}">${names}</text>`
 		: '';
-	const codeLine = code
-		? `<text x="${right}" y="${px(0.86)}" text-anchor="end" font-family="'DejaVu Sans Mono', Menlo, monospace" font-weight="700" font-size="${px(0.052)}" fill="${ink}">${formatCode(code)}</text>`
-		: '';
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${background}${dots}<text x="${x}" y="${px(0.2)}" ${font} font-weight="700" letter-spacing="${px(0.012)}" font-size="${px(0.045)}" fill="${gold}">SAHA TEXTILE · GIFT CARD</text><text x="${right}" y="${px(0.17)}" text-anchor="end" ${font} font-size="${px(0.04)}" fill="${ink}">${escapeXml(occasion)}</text><text x="${x}" y="${px(0.48)}" ${font} font-weight="800" font-size="${px(0.17)}" fill="${ink}">${escapeXml(noticeMoney(card.amountINR, 'INR'))}</text>${forLine}${fromLine}${codeLine}</svg>`;
+	const inner = band.left + 0.2 * u + 2.6 * u;
+	const right = band.left + band.width - 0.2 * u - 2.6 * u;
+	const middle = band.top + band.height / 2;
+	const shownCode = code ? (code.match(/.{1,4}/g) ?? []).join(' ') : 'XXXX XXXX XXXX XXXX';
+	const codeBand =
+		`<rect x="${n(band.left + 0.1 * u)}" y="${n(band.top + 0.1 * u)}" width="${n(band.width - 0.2 * u)}" height="${n(band.height - 0.2 * u)}" rx="${n(band.radius)}" fill="${tint}" stroke="${line}" stroke-width="${n(0.2 * u)}"/>` +
+		`<text x="${n(inner)}" y="${n(middle - 1.6 * u)}" ${sans} font-weight="600" font-size="${n(1.6 * u)}" letter-spacing="${n(0.5 * u)}" fill="${ink}" opacity="0.8">CARD CODE</text>` +
+		`<text x="${n(inner)}" y="${n(middle + 2.4 * u)}" font-family="'DejaVu Sans Mono', Menlo, monospace" font-weight="600" font-size="${n(3.6 * u)}" letter-spacing="${n(u)}" fill="${ink}">${escapeXml(shownCode)}</text>` +
+		`<text x="${n(right)}" y="${n(middle - 0.6 * u)}" text-anchor="end" ${sans} font-weight="500" font-size="${n(1.9 * u)}" fill="${ink}" opacity="0.9">Valid till</text>` +
+		`<text x="${n(right)}" y="${n(middle + 1.95 * u)}" text-anchor="end" ${sans} font-weight="700" font-size="${n(1.9 * u)}" fill="${ink}" opacity="0.9">${cardMonth(card.expiresOn)}</text>`;
+	return (
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${background}${dots}` +
+		`<polygon points="${notch}" fill="#ffffff"/>${zari}${name}` +
+		`<text x="${n(x)}" y="${n(18.6 * u)}" ${serif} font-weight="600" font-size="${n(3.4 * u)}" letter-spacing="${n(0.15 * u)}" fill="${ink}">Gift card</text>` +
+		`<text x="${n(x)}" y="${n(34.4 * u)}" ${sans} font-weight="800" font-size="${n(9 * u)}" letter-spacing="${n(-0.1 * u)}" fill="${ink}">${escapeXml(noticeMoney(card.amountINR, 'INR'))}</text>` +
+		`${namesLine}${codeBand}</svg>`
+	);
 }
 
 /** The printable card (give it yourself): A5, the card, the code as text, until when, and how to add it. */

@@ -1,14 +1,24 @@
-import type { GiftCardArtFacts, GiftCardArtPort } from '@saha-textile/core-domain';
+import type { GiftCardArtBox, GiftCardArtFacts, GiftCardArtPort } from '@saha-textile/core-domain';
 import sharp from 'sharp';
 
 const bytesOf = (buffer: Buffer): Uint8Array => new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 
-/** Rounded corners, as the card is shown: 80 px at 2048 wide, in step at any size. */
-const corners = (width: number, height: number): Buffer => {
-	const radius = Math.round((80 * width) / 2048);
-	return Buffer.from(
+/** A filled rounded rectangle the size of a layer, to cut it with (`dest-in`). */
+const rounded = (width: number, height: number, radius: number): Buffer =>
+	Buffer.from(
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" rx="${radius}" ry="${radius}"/></svg>`,
 	);
+
+/** Rounded corners, as the card is shown: 80 px at 2048 wide, in step at any size. */
+const corners = (width: number, height: number): Buffer => rounded(width, height, Math.round((80 * width) / 2048));
+
+/** A box in whole pixels, kept inside the card; null when nothing of it is left. */
+const box = (area: GiftCardArtBox, width: number, height: number): sharp.Region | null => {
+	const left = Math.max(0, Math.round(area.left));
+	const top = Math.max(0, Math.round(area.top));
+	const right = Math.min(width, Math.round(area.left + area.width));
+	const bottom = Math.min(height, Math.round(area.top + area.height));
+	return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : null;
 };
 
 /**
@@ -50,17 +60,41 @@ export class SharpGiftCardArt implements GiftCardArtPort {
 		width: number;
 		height: number;
 		overlaySvg: string;
+		frost?: GiftCardArtBox & { radius: number; blur: number };
+		logo?: GiftCardArtBox & { bytes: Uint8Array };
 	}): Promise<Uint8Array> {
 		const { width, height } = input;
-		const base = input.art
-			? sharp(input.art, { limitInputPixels: this.options.maxInputPixels }).resize(width, height, {
-					fit: 'cover',
-				})
-			: sharp({ create: { width, height, channels: 4, background: '#8c1c1c' } });
-		const laid = await base
-			.composite([{ input: Buffer.from(input.overlaySvg), top: 0, left: 0 }])
+		const base = await (
+			input.art
+				? sharp(input.art, { limitInputPixels: this.options.maxInputPixels }).resize(width, height, {
+						fit: 'cover',
+					})
+				: sharp({ create: { width, height, channels: 4, background: '#8c1c1c' } })
+		)
 			.png()
 			.toBuffer();
+		const layers: sharp.OverlayOptions[] = [];
+		const frost = input.frost && box(input.frost, width, height);
+		if (frost && input.frost) {
+			// The code band's frosted glass: the art under it blurred, inside the band's rounded shape.
+			const blurred = await sharp(base)
+				.extract(frost)
+				.blur(Math.max(0.3, input.frost.blur))
+				.composite([{ input: rounded(frost.width, frost.height, input.frost.radius), blend: 'dest-in' }])
+				.png()
+				.toBuffer();
+			layers.push({ input: blurred, left: frost.left, top: frost.top });
+		}
+		layers.push({ input: Buffer.from(input.overlaySvg), top: 0, left: 0 });
+		const logoBox = input.logo && box(input.logo, width, height);
+		if (logoBox && input.logo) {
+			const logo = await sharp(input.logo.bytes, { limitInputPixels: this.options.maxInputPixels })
+				.resize(logoBox.width, logoBox.height, { fit: 'contain', background: '#ffffff' })
+				.png()
+				.toBuffer();
+			layers.push({ input: logo, left: logoBox.left, top: logoBox.top });
+		}
+		const laid = await sharp(base).composite(layers).png().toBuffer();
 		const cut = await sharp(laid)
 			.composite([{ input: corners(width, height), blend: 'dest-in' }])
 			.png()

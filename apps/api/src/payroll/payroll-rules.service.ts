@@ -15,7 +15,6 @@ import {
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
 	PAYROLL_STATES_2026,
-	PT_YEAR_CAP_PAISE,
 	ptYearMost,
 	RENT_CITIES_2026,
 	rulesInUse,
@@ -36,6 +35,7 @@ import {
 	type StateRules,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -203,6 +203,10 @@ export class PayrollRulesService {
 		@Optional()
 		@Inject(SHOP_DETAILS_REPOSITORY)
 		private readonly shop: Pick<ShopDetailsRepository, 'get'> | null = null,
+		/** Owner lock (12 Dec 2026): the Constitution's yearly most for professional tax, from RS-LIMITS. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'limitOn'> | null = null,
 	) {}
 
 	/** The company's home State: its GST registration's (the shop's GSTIN's first two digits); null until one is saved. */
@@ -282,8 +286,11 @@ export class PayrollRulesService {
 	async add(write: PayrollRulesWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const closed = (await this.runs.list()).filter((r) => r.status !== 'draft').map((r) => monthEnd(r.month));
 		if (closed.some((end) => write.from <= end)) throw refuse('payroll_rules_before_approved');
-		// Brief 26 PT1: no State's professional tax may pass the Constitution's ₹2,500 a year.
-		if (write.states.some((st) => ptYearMost(st) > PT_YEAR_CAP_PAISE)) throw refuse('pt_over_year_cap');
+		// Brief 26 PT1: no State's professional tax may pass the Constitution's yearly most (Article 276(2)), as RS-LIMITS
+		// holds it for the version's first day; with no such rule installed nothing is guessed.
+		const capINR = await this.templates?.limitOn('professional_tax_year_cap', write.from);
+		if (capINR == null) throw refuse('pt_year_cap_not_installed');
+		if (write.states.some((st) => ptYearMost(st) > Math.round(capINR * 100))) throw refuse('pt_over_year_cap');
 		await this.stillUsed(write, now);
 		const version: PayrollRulesVersion = {
 			...write,

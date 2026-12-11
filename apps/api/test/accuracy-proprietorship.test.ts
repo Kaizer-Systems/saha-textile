@@ -19,6 +19,7 @@ import {
 	MoneyLandingWrite,
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
+	ShopDetailsWrite,
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
@@ -50,6 +51,7 @@ import { StatementsService } from '../src/reports/statements.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseLocations } from '../src/purchasing/purchase-locations';
+import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -168,6 +170,20 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			OWNER_ID,
 		);
 		ids.store = store.id;
+		// Settings › Shop details: its GSTIN is the State purchase tax is worked out from, never assumed (MC-05);
+		// saved after the store, so no first location is made from it.
+		await service(app, ShopDetailsService).update(
+			ShopDetailsWrite.parse({
+				legalName: 'K.R. Marketing',
+				tradeName: 'Saha Textile',
+				gstin: GSTIN,
+				address: '1 Gariahat Road',
+				city: 'Kolkata',
+				pin: '700019',
+			}),
+			OWNER_ID,
+			{ canEdit: true },
+		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 
 		const banks = service(app, BanksService);

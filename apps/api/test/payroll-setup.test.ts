@@ -52,6 +52,7 @@ function rulesBuild(
 		null,
 		null,
 		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
+		{ limitOn: async () => 2_500 } as never,
 	);
 	return { service, store, audit };
 }

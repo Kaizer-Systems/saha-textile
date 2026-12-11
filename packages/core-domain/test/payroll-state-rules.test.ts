@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PAYROLL_STATES_2026 } from '../src/payroll/built-in-states';
+import { PAYROLL_STATES_2026 } from '../src/payroll/pt-starting-sets';
 import { PAYROLL_RULES_2026, monthPay } from '../src/payroll/payroll-rules';
 import { PAYROLL_SCHEMES_2026 } from '../src/payroll/payroll-statutory';
 import { stateDue, stateLwf, statePt, stateRulesFor, stateRulesOf, type StateRules } from '../src/payroll/state-rules';

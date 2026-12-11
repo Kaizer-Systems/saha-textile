@@ -6,6 +6,7 @@ import {
 	TdsChallanWrite,
 	TdsQuoteQuery,
 	type PaymentVoucher,
+	type TaxRuleEntry,
 	type TdsChoice,
 	type TdsDeduction,
 	type TdsOnPayment,
@@ -18,9 +19,13 @@ import {
 import {
 	LATE_PAYMENT_LEDGERS,
 	TDS_DUE_RULE_SET,
+	kindEffects,
+	precedingFinancialYear,
+	tdsEntriesOf,
+	turnoverOf,
+	type ChoiceFacts,
 	deductionsToTie,
 	defaultStockLocation,
-	entriesOn,
 	financialYearMonths,
 	financialYearOf,
 	financialYearStart,
@@ -64,6 +69,8 @@ import { EditLogService } from './edit-log';
 import { LedgerService } from './ledger.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+/** The key of RS-TDS's no-PAN rate entry (206AA): a data key, the rate itself is the entry's. */
+const NO_PAN_RATE = 'no_pan_rate'; // law-values:allow a rule set's entry key, not a rate
 
 /**
  * The first and last days of the quarter a day falls in; the financial year's quarters (April to June…) are the
@@ -101,7 +108,7 @@ export class TdsService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forSupplier'>,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'kind'>,
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries' | 'kind' | 'tdsSectionsOn'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'chart' | 'ensureRoleLedger'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -117,13 +124,65 @@ export class TdsService {
 		return !!(await this.company.getProfile())?.tan;
 	}
 
-	private async entries(day: string) {
-		return entriesOn(await this.templates.ruleSetEntries('RS-TDS', day), await this.templates.kind(), day);
+	/**
+	 * MC-01 (audit, 12 Dec 2026): the sections a payment on a day can deduct under for the company (its kind and deductor
+	 * class), each with whether it has to deduct this year and why (the rule entry's deductor test).
+	 */
+	private async sections(day: string) {
+		return this.templates.tdsSectionsOn(day);
 	}
 
-	/** The sections a payment on this day can deduct under. */
+	private async entries(day: string) {
+		return (await this.sections(day)).map((section) => section.entry);
+	}
+
+	/** What a day's choices read besides their entries: the no-PAN rate in force (206AA) and each section's duty. */
+	private async facts(day: string, sections: Awaited<ReturnType<TdsService['sections']>>): Promise<ChoiceFacts> {
+		const kind = await this.templates.kind();
+		const scope = { kind, deductor: kindEffects(kind).tdsDeductorClass };
+		const noPan = tdsEntriesOf(await this.templates.ruleSetEntries('RS-TDS'), 'higher_rate', day, scope).find(
+			(entry) => entry.key === NO_PAN_RATE,
+		);
+		const duty = new Map(sections.map((section) => [section.entry.key, section.duty]));
+		return { noPanRatePercent: noPan?.ratePercent ?? null, dutyOf: (key) => duty.get(key) };
+	}
+
+	/** The sections a payment on this day can deduct under, each with the company's duty this year (MC-01). */
 	async choices(day: string): Promise<TdsChoice[]> {
-		return tdsChoices(await this.entries(day));
+		const sections = await this.sections(day);
+		return tdsChoices(
+			sections.map((section) => section.entry),
+			await this.facts(day, sections),
+		);
+	}
+
+	/**
+	 * MC-01: whether deducting under an entry is required this year, with what the words need when it is not: the
+	 * preceding year, the turnover confirmed for it, and the limits it was under.
+	 */
+	private async dutyWords(
+		entry: TaxRuleEntry,
+		duty: { liable: boolean; basis: string },
+		day: string,
+	): Promise<NonNullable<TdsQuote['duty']>> {
+		const profile = await this.company.getProfile();
+		const test = entry.tds?.test;
+		const keys = test?.test === 'prev_year_turnover_above' ? test.limits : [];
+		const limits = keys.length
+			? (await this.templates.ruleSetEntries('RS-LIMITS', day))
+					.filter((limit) => keys.includes(limit.key) && limit.limitINR !== null)
+					.map((limit) => ({ code: limit.code, limitINR: limit.limitINR as number }))
+			: [];
+		const financialYear =
+			profile && keys.length ? precedingFinancialYear(day, profile.financialYearStartMonth) : null;
+		const record = profile && financialYear ? turnoverOf(profile, financialYear) : null;
+		return {
+			required: duty.liable,
+			basis: duty.basis,
+			financialYear,
+			turnover: record ? { businessINR: record.businessINR, professionINR: record.professionINR } : null,
+			limits,
+		};
 	}
 
 	/** What was paid to the supplier so far this financial year, and this month, before this day (TDS included). */
@@ -142,17 +201,27 @@ export class TdsService {
 		supplierId: string,
 		day: string,
 	): Promise<TdsWorked & { paid: { year: number; month: number } }> {
-		const choice = tdsChoiceFor(await this.entries(day), tds.key);
+		const sections = await this.sections(day);
+		const choice = tdsChoiceFor(
+			sections.map((section) => section.entry),
+			tds.key,
+			await this.facts(day, sections),
+		);
 		if (!choice) throw refuse('tds_section_unknown');
 		const supplier = await this.suppliers.findById(supplierId);
 		if (!supplier) throw refuse('tds_supplier_unknown');
 		const pan = panOf(supplier);
+		// Owner lock: a payee without a PAN pays the rate the rules give (206AA); with no such rule installed, none is guessed.
+		if (!pan && choice.noPanRatePercent == null) throw refuse('tds_no_pan_rate_not_installed');
 		const paid = await this.paidSoFar(supplierId, day);
+		// MC-01, 194-IB: deducted once, in the income-tax year's last month or with the tenancy's last payment.
+		const yearEnd = financialYearMonths(financialYearOf(day.slice(0, 7))).at(-1) === day.slice(0, 7);
 		const quote = tdsQuote(choice, {
 			baseINR: tds.baseINR,
 			noPan: !pan,
 			paidThisYearINR: paid.year,
 			paidThisMonthINR: paid.month,
+			finalPayment: yearEnd || !!tds.tenancyEnds,
 		});
 		return {
 			choice,
@@ -172,10 +241,20 @@ export class TdsService {
 	}
 
 	async quote(query: TdsQuoteQuery): Promise<TdsQuote> {
-		const worked = await this.work({ key: query.key, baseINR: query.baseINR }, query.supplierId, query.day);
-		const needsTan = tdsNeedsTan(await this.entryOf(query.key, query.day));
+		const worked = await this.work(
+			{ key: query.key, baseINR: query.baseINR, ...(query.tenancyEnds ? { tenancyEnds: true } : {}) },
+			query.supplierId,
+			query.day,
+		);
+		const section = (await this.sections(query.day)).find((s) => s.entry.key === query.key) as {
+			entry: TaxRuleEntry;
+			duty: { liable: boolean; basis: string };
+		};
+		const needsTan = tdsNeedsTan(section.entry);
 		return {
 			...worked.quote,
+			// MC-01: a proprietor under last year's limits need not deduct; deducting stays allowed by choice.
+			duty: await this.dutyWords(section.entry, section.duty, query.day),
 			paidThisYearINR: worked.paid.year,
 			paidThisMonthINR: worked.paid.month,
 			// V-06: deducting is allowed without a TAN (rule 114A gives a month to apply); the pop-up can say so. A
@@ -241,6 +320,8 @@ export class TdsService {
 		keep: (source: TdsDeduction['source'], by: string | null, context: TransactionContext) => Promise<TdsDeduction>;
 	}> {
 		const worked = await this.work(tds, supplierId, day);
+		// MC-01, 194-IB: nothing is deducted before the year's last month or the tenancy's last payment.
+		if (worked.quote.deferred) throw refuse('tds_deducted_at_year_end');
 		if (!worked.quote.applies) throw refuse('tds_under_limit');
 		return {
 			amountINR: worked.amountINR,

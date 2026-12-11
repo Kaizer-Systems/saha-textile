@@ -18,22 +18,37 @@ import { financialYearMonths, financialYearOf } from '../payroll/income-tax';
  * (206AA; 5% for purchases of goods under 194Q).
  */
 
-type Entry = Pick<TaxRuleEntry, 'key' | 'name' | 'code' | 'ratePercent' | 'limitINR' | 'limitPer'>;
+type Entry = Pick<TaxRuleEntry, 'key' | 'name' | 'code' | 'ratePercent' | 'limitINR' | 'limitPer'> &
+	Partial<Pick<TaxRuleEntry, 'tds'>>;
 
-/** Purchases of goods (194Q) are taxed only on the year's purchases above the limit. */
-const ON_EXCESS = 'purchase_of_goods';
+/** What a section's choice reads besides its own entries (owner lock: every figure from the rule data). */
+export interface ChoiceFacts {
+	/** The no-PAN rate in force (RS-TDS's higher-rate entry, 206AA); null when no rule gives one. */
+	noPanRatePercent: number | null;
+	/** MC-01: the company's duty under an entry this year, by its key (the deductor test). */
+	dutyOf?: (key: string) => { liable: boolean; basis: string } | undefined;
+}
 
-export function tdsChoices(entries: readonly Entry[]): TdsChoice[] {
+/**
+ * The sections a payment can deduct under, two entries of one section (194C's payment and year limits) as one choice.
+ * Whether only the excess over the year's limit is taxed (194Q), the no-PAN rate and when it is deducted come from each
+ * entry's TDS terms, never from its key.
+ */
+export function tdsChoices(entries: readonly Entry[], facts: ChoiceFacts = { noPanRatePercent: null }): TdsChoice[] {
 	const byName = new Map<string, TdsChoice>();
 	for (const entry of entries) {
 		const id = `${entry.name}|${entry.code}`;
+		const duty = facts.dutyOf?.(entry.key);
 		const choice = byName.get(id) ?? {
 			key: entry.key,
 			name: entry.name,
 			code: entry.code,
 			ratePercent: entry.ratePercent,
 			limits: [],
-			onExcess: entry.key.startsWith(ON_EXCESS),
+			onExcess: entry.tds?.onExcess ?? false,
+			noPanRatePercent: entry.tds?.noPanRatePercent ?? facts.noPanRatePercent,
+			deductAt: entry.tds?.deductAt ?? 'payment_or_credit',
+			...(duty ? { duty } : {}),
 		};
 		if (entry.limitINR !== null && entry.limitPer)
 			choice.limits.push({ per: entry.limitPer, limitINR: entry.limitINR });
@@ -43,8 +58,12 @@ export function tdsChoices(entries: readonly Entry[]): TdsChoice[] {
 }
 
 /** The choice an entry key belongs to. */
-export function tdsChoiceFor(entries: readonly Entry[], key: string): TdsChoice | null {
-	const choices = tdsChoices(entries);
+export function tdsChoiceFor(
+	entries: readonly Entry[],
+	key: string,
+	facts: ChoiceFacts = { noPanRatePercent: null },
+): TdsChoice | null {
+	const choices = tdsChoices(entries, facts);
 	const byKey = new Map(
 		entries.flatMap((e) =>
 			choices.filter((c) => c.name === e.name && c.code === e.code).map((c) => [e.key, c] as const),
@@ -67,10 +86,21 @@ export function panOf(party: { pan?: string | null; gstin?: string | null }): st
 	return party.pan || (party.gstin ? party.gstin.slice(2, 12) : '');
 }
 
-/** Whether TDS applies to this payment, at what rate and on what. */
+/**
+ * Whether TDS applies to this payment, at what rate and on what. Without the payee's PAN the rate is at least the
+ * choice's no-PAN rate (206AA, or the section's own). A section deducted once a year (194-IB, `year_or_tenancy_end`)
+ * takes nothing until the income-tax year's last month or the tenancy's last payment (`finalPayment`), then the year's
+ * rent at its rate, never more than that payment (MC-01).
+ */
 export function tdsQuote(
 	choice: TdsChoice,
-	input: { baseINR: number; noPan: boolean; paidThisYearINR: number; paidThisMonthINR: number },
+	input: {
+		baseINR: number;
+		noPan: boolean;
+		paidThisYearINR: number;
+		paidThisMonthINR: number;
+		finalPayment?: boolean;
+	},
 ): Omit<TdsQuote, 'paidThisYearINR' | 'paidThisMonthINR'> {
 	const counted = {
 		payment: input.baseINR,
@@ -78,18 +108,23 @@ export function tdsQuote(
 		year: input.paidThisYearINR + input.baseINR,
 	};
 	const crossed = choice.limits.find((l) => counted[l.per] > l.limitINR)?.per ?? null;
+	const floor = choice.noPanRatePercent ?? null;
+	const ratePercent = input.noPan && floor !== null ? Math.max(choice.ratePercent, floor) : choice.ratePercent;
+	const once = choice.deductAt === 'year_or_tenancy_end';
+	if (once && !input.finalPayment)
+		return { applies: false, crossed, ratePercent, taxedINR: 0, amountINR: 0, noPan: input.noPan, deferred: true };
 	const applies = !choice.limits.length || crossed !== null;
-	const floor = choice.onExcess ? 5 : 20;
-	const ratePercent = input.noPan ? Math.max(choice.ratePercent, floor) : choice.ratePercent;
 	const year = choice.limits.find((l) => l.per === 'year');
 	let taxedINR = applies ? input.baseINR : 0;
 	if (applies && choice.onExcess && year) taxedINR = Math.min(input.baseINR, counted.year - year.limitINR);
+	if (applies && once) taxedINR = counted.year;
+	const amountINR = Math.round((taxedINR * ratePercent) / 100);
 	return {
 		applies,
 		crossed,
 		ratePercent,
 		taxedINR,
-		amountINR: Math.round((taxedINR * ratePercent) / 100),
+		amountINR: once ? Math.min(amountINR, input.baseINR) : amountINR,
 		noPan: input.noPan,
 	};
 }

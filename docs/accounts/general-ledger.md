@@ -144,6 +144,22 @@ month's deductions of its section to it, oldest first, as far as that month's ch
 deduction the money left over cannot cover in full waits for the next challan, and a reversed one frees what it held.
 The quarter's 26Q list (`GET /admin/accounts/tds/26q?quarter=`) then shows each deduction's `challanId`.
 
+**Whether the company has to deduct (MC-01).** The sections a payment can deduct under are RS-TDS's entries in force on
+the payment's day for the company's kind and deductor class (Settings › Company's kind: a proprietorship deducts as an
+individual, a partnership or LLP as a firm, a company as a company), each with its duty this year from the entry's
+deductor test (`tdsSectionsOn`): 194C, 194J, 194H, 194-I and 194A always for a firm, LLP or company, and for a
+proprietor only when the preceding year's turnover (Settings › Company, confirmed each year for the whole PAN) crossed
+RS-LIMITS' business or profession limit; 194M and 194-IB only for a proprietor with no duty under those, paid by PAN
+(Forms 26QD and 26QC) with no TAN; 194-IA by PAN for anyone; 194Q from the buyer's own turnover; 194T for firms. A year
+not yet confirmed counts as owed. The TDS quote (`GET /admin/accounts/tds/quote`) gives `duty`: required or not, why,
+and for a proprietor under the limits the preceding year, its confirmed turnover and the limits, for the words "not
+required this year"; deducting by choice stays allowed. 194-IB is deducted once (`deductAt`): nothing before the
+income-tax year's last month (`deferred`, and a payment carrying it is refused `tds_deducted_at_year_end`) unless the
+tenancy ends with the payment (`tenancyEnds`), then the year's rent at its rate, never more than that payment. Only
+the excess over a year's limit is taxed where the entry says so (194Q's `onExcess`), and a payee with no PAN pays the
+section's own no-PAN rate or 206AA's from RS-TDS; with no such rule installed the payment is refused
+(`tds_no_pan_rate_not_installed`). Salary TDS is payroll's and always applies.
+
 **TDS a business customer deducted.** A business that deducts TDS from what it pays us is entered on the receipt: the amount and the section they deducted under (194Q first, then 194C, 194J, 194H, 194-O). The receipt then settles its orders by the money and the TDS together; its voucher adds TDS receivable (made at first use, under Loans and advances) debited and Customers credited by that much (`tdsDeductedPosting`), and the deduction is kept in `tdsReceivables`. Accounts › TDS payable lists the quarter's deductions under **Deducted from us** (`GET /admin/accounts/tds/receivable?from=&to=`), each ticked by hand once our 26AS shows it (`POST …/receivable/:id/26as`, with the day), or from the file: **Import 26AS or AIS file** takes the 26AS text file TRACES exports (unzipped; "^" between fields, Part I's deductors and their transactions) or the AIS's TDS details as CSV (its heading found by the amount and TDS columns), read in the browser (`POST …/receivable/import`, `readTdsStatement`). A row ticks a deduction of the same quarter, the same customer by name (a business keeps no TAN with us), the same section (or section 393 of the 2025 Act) and the same tax within ₹1, each once either way (`matchTdsStatement`); rows 26AS hasn't booked (status U or O), rows with nothing of ours and rows already ticked are listed with why. A file that is neither is refused (`tds_statement_unreadable`).
 
 ## Limitations

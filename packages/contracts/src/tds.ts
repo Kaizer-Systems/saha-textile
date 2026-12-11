@@ -20,8 +20,17 @@ export const TdsChoice = z.object({
 	code: z.string(),
 	ratePercent: z.number().min(0).max(100),
 	limits: z.array(z.object({ per: z.enum(['payment', 'month', 'year']), limitINR: z.number().nonnegative() })),
-	/** 194Q: tax only on the part of the year's purchases above the limit. */
+	/** 194Q: tax only on the part of the year's purchases above the limit (the rule entry's `tds.onExcess`). */
 	onExcess: z.boolean(),
+	/**
+	 * MC-01 (audit, 12 Dec 2026): whether the company has to deduct under the section this year and why (its deductor
+	 * class and the rule's test: `turnover_not_above` = last year's turnover under the limit, deducting is a choice).
+	 */
+	duty: z.object({ liable: z.boolean(), basis: z.string() }).optional(),
+	/** MC-01: deducted once, in the income-tax year's last month or when the tenancy ends (194-IB). */
+	deductAt: z.enum(['payment_or_credit', 'year_or_tenancy_end']).optional(),
+	/** The rate when the payee has no PAN (206AA, or the section's own: 194Q's 5%); null when no rule gives one. */
+	noPanRatePercent: z.number().min(0).max(100).nullable().optional(),
 });
 export type TdsChoice = z.infer<typeof TdsChoice>;
 
@@ -30,6 +39,8 @@ export const TdsQuoteQuery = z.object({
 	baseINR: z.coerce.number().nonnegative(),
 	supplierId: Id,
 	day: IsoDate,
+	/** MC-01, 194-IB: this payment is the tenancy's last month, when its TDS is deducted. */
+	tenancyEnds: z.stringbool().optional(),
 });
 export type TdsQuoteQuery = z.infer<typeof TdsQuoteQuery>;
 
@@ -49,6 +60,22 @@ export const TdsQuote = z.object({
 	 * end of the month of the first deduction to apply), but no challan or Form 16 can be made without one.
 	 */
 	tanMissing: z.boolean().optional(),
+	/**
+	 * MC-01 (audit, 12 Dec 2026): whether deducting is required this year, and why: not required for a proprietor whose
+	 * preceding year's turnover was under the section's limits (the year, the turnover confirmed for it and the limits are
+	 * given for the words "not required this year: last year's turnover ₹X is under ₹1 crore"); deducting stays allowed.
+	 */
+	duty: z
+		.object({
+			required: z.boolean(),
+			basis: z.string(),
+			financialYear: z.string().nullable(),
+			turnover: z.object({ businessINR: PriceINR, professionINR: PriceINR }).nullable(),
+			limits: z.array(z.object({ code: z.string(), limitINR: PriceINR })),
+		})
+		.optional(),
+	/** MC-01, 194-IB: nothing now; the year's TDS is deducted in its last month or when the tenancy ends. */
+	deferred: z.boolean().optional(),
 });
 export type TdsQuote = z.infer<typeof TdsQuote>;
 

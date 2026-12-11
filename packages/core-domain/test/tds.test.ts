@@ -14,7 +14,8 @@ import {
 	tdsPayableRows,
 	tdsQuote,
 	TDS_DUE_DATES,
-	TDS_SECTIONS,
+	TDS_SECTIONS_V2,
+	tdsEntriesOf,
 } from '../src';
 
 /** The TDS due-date rules as shipped (RS-TDS-DUE v1). */
@@ -23,8 +24,13 @@ const dueOn = (month: string) => tdsDueOn(DUE, 'TDS-PAYMENT', month) as string;
 
 /** Brief 26 B2, B3: TDS on payments, from the TDS sections rule set. */
 
-const entries = TDS_SECTIONS.entries.filter((e) => !e.key.endsWith('_1961'));
-const choice = (key: string) => tdsChoiceFor(entries, key) as NonNullable<ReturnType<typeof tdsChoiceFor>>;
+/** RS-TDS v2 for a company on 20 Nov 2026: the sections it deducts under, and 206AA's no-PAN rate (MC-01 shape). */
+const DAY = '2026-11-20';
+const SCOPE = { kind: 'private_limited' as const, deductor: 'company' as const };
+const entries = tdsEntriesOf(TDS_SECTIONS_V2.entries, 'deduct', DAY, SCOPE);
+const NO_PAN = tdsEntriesOf(TDS_SECTIONS_V2.entries, 'higher_rate', DAY, SCOPE).find((e) => e.key === 'no_pan_rate');
+const FACTS = { noPanRatePercent: NO_PAN?.ratePercent ?? null };
+const choice = (key: string) => tdsChoiceFor(entries, key, FACTS) as NonNullable<ReturnType<typeof tdsChoiceFor>>;
 const quote = (key: string, baseINR: number, more: { noPan?: boolean; year?: number; month?: number } = {}) =>
 	tdsQuote(choice(key), {
 		baseINR,
@@ -46,12 +52,27 @@ describe('the sections offered (B2)', () => {
 			{ per: 'payment', limitINR: 30_000 },
 			{ per: 'year', limitINR: 100_000 },
 		]);
-		expect(choice('purchase_of_goods').onExcess).toBe(true);
+		// 194Q taxes only the excess, and has its own no-PAN rate: the entry's terms, never its key.
+		expect(choice('purchase_of_goods')).toMatchObject({ onExcess: true, noPanRatePercent: 5 });
+		expect(choice('professional_fees')).toMatchObject({ noPanRatePercent: 20, deductAt: 'payment_or_credit' });
 		expect(tdsChoiceFor(entries, 'nothing')).toBeNull();
+		// An entry without TDS terms (an older rule set): every figure as it stands, no no-PAN rate unless given.
+		const bare = { key: 'k', name: 'No limit', code: 'X', ratePercent: 1, limitINR: null, limitPer: null };
+		expect(tdsChoices([bare])[0]).toEqual({
+			key: 'k',
+			name: 'No limit',
+			code: 'X',
+			ratePercent: 1,
+			limits: [],
+			onExcess: false,
+			noPanRatePercent: null,
+			deductAt: 'payment_or_credit',
+		});
+		// MC-01: each choice carries the company's duty under it when one is given.
+		const under = { liable: false, basis: 'turnover_not_above' };
 		expect(
-			tdsChoices([{ key: 'k', name: 'No limit', code: 'X', ratePercent: 1, limitINR: null, limitPer: null }])[0]
-				?.limits,
-		).toEqual([]);
+			tdsChoices([bare], { noPanRatePercent: 20, dutyOf: (key) => (key === 'k' ? under : undefined) })[0],
+		).toMatchObject({ duty: under, noPanRatePercent: 20 });
 	});
 
 	it('finds the PAN on the payee, else inside their GSTIN', () => {
@@ -92,6 +113,25 @@ describe('whether TDS applies, and how much (B2)', () => {
 		expect(quote('purchase_of_goods', 1_000_000, { year: 6_000_000 })).toMatchObject({ taxedINR: 1_000_000 });
 	});
 
+	it('deducts once a year (194-IB): nothing before the last payment, then the year’s rent, never more than that payment', () => {
+		const ib = { ...choice('professional_fees'), deductAt: 'year_or_tenancy_end' as const, ratePercent: 2 };
+		const input = { baseINR: 60_000, noPan: false, paidThisYearINR: 540_000, paidThisMonthINR: 0 };
+		expect(tdsQuote(ib, input)).toEqual({
+			applies: false,
+			crossed: 'year',
+			ratePercent: 2,
+			taxedINR: 0,
+			amountINR: 0,
+			noPan: false,
+			deferred: true,
+		});
+		expect(tdsQuote(ib, { ...input, finalPayment: true })).toMatchObject({ taxedINR: 600_000, amountINR: 12_000 });
+		// The year's 2% above the last payment: no more than that payment (the proviso).
+		expect(
+			tdsQuote(ib, { ...input, baseINR: 5_000, paidThisYearINR: 1_000_000, finalPayment: true }).amountINR,
+		).toBe(5_000);
+	});
+
 	it('takes 20% without a PAN (5% for purchases of goods), and always applies a section with no limits', () => {
 		expect(quote('professional_fees', 60_000, { noPan: true })).toMatchObject({
 			ratePercent: 20,
@@ -99,6 +139,11 @@ describe('whether TDS applies, and how much (B2)', () => {
 			noPan: true,
 		});
 		expect(quote('purchase_of_goods', 100_000, { year: 5_000_000, noPan: true }).ratePercent).toBe(5);
+		// No no-PAN rate in the rules: none is guessed here (the API refuses such a payment).
+		const unrated = { ...choice('professional_fees'), noPanRatePercent: null };
+		expect(
+			tdsQuote(unrated, { baseINR: 60_000, noPan: true, paidThisYearINR: 0, paidThisMonthINR: 0 }).ratePercent,
+		).toBe(10);
 		const open = { key: 'k', name: 'Open', code: 'X', ratePercent: 1, limits: [], onExcess: true };
 		expect(tdsQuote(open, { baseINR: 1_000, noPan: false, paidThisYearINR: 0, paidThisMonthINR: 0 })).toMatchObject(
 			{

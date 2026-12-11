@@ -109,12 +109,14 @@ No State is ever assumed in code (owner lock, 12 Dec 2026). A version saved befo
 company-wide professional tax and welfare fund figures as the set of the company's home State: the State of the shop's
 GSTIN (Settings › Shop details). Until a GSTIN is saved such a version lists no States, and a run waits for each
 person's State to be added. The built-in rules carry West Bengal's set as State-keyed data
-(`PAYROLL_STATES_2026`, `packages/core-domain/src/payroll/built-in-states.ts`); a person working in any other State
+(`PAYROLL_STATES_2026`, beside the professional tax starting sets in `packages/core-domain/src/payroll/pt-starting-sets.ts`); a person working in any other State
 waits for that State's set. A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,
 the projected basis, no exemption.
 
-A State's set is refused on saving when one person could pay more than ₹2,500 in a year under it (Article 276 of
-the Constitution); the editor shows the year's most as it is typed. "Add a State" can start from a starting set kept
+A State's set is refused on saving when one person could pay more in a year under it than RS-LIMITS'
+`professional_tax_year_cap` for the version's first day (₹2,500, Article 276(2) of the Constitution); with that rule
+not installed, saving is refused (`pt_year_cap_not_installed`) rather than a cap guessed. The editor shows the year's
+most as it is typed. "Add a State" can start from a starting set kept
 as data in `packages/core-domain/src/payroll/pt-starting-sets.ts` (West Bengal, Maharashtra, Karnataka, and Tamil
 Nadu's half-yearly shape without slabs); once added, the set is the version's own and is edited like any other.
 

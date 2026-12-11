@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { TdsDeduction } from '@saha-textile/contracts';
-import { TDS_DUE_DATES, TDS_DUE_RULE_SET } from '@saha-textile/core-domain';
+import { TDS_DUE_DATES, TDS_DUE_RULE_SET, entriesOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -50,6 +50,8 @@ const ENTRIES = [
 		tds: { form: '26QC', tanNeeded: false, deductAt: 'year_or_tenancy_end' },
 	}),
 ];
+/** 206AA: 20% from a payee with no PAN, RS-TDS's higher-rate entry. */
+const NO_PAN = entry('no_pan_rate', 'No PAN', '206AA', 20, null, null, { tds: { effect: 'higher_rate' } });
 const SUPPLIERS: Record<string, unknown> = {
 	sup_landlord: { id: 'sup_landlord', legalName: 'Sen Properties', pan: 'ABCPS1234K', gstin: null },
 	sup_ca: { id: 'sup_ca', legalName: 'Ghosh & Co', pan: '', gstin: '19AAAFG1234A1Z5' },
@@ -98,6 +100,11 @@ function build(
 		profile?: unknown;
 		deductions?: TdsDeduction[];
 		dueRules?: unknown[];
+		/** MC-01: the duty the deductor test gives each section (every one owed unless given). */
+		duty?: Record<string, { liable: boolean; basis: string }>;
+		/** RS-TDS's other entries (the 206AA no-PAN rate) and RS-LIMITS. */
+		higher?: unknown[];
+		limits?: unknown[];
 	} = {},
 ) {
 	const store = {
@@ -124,10 +131,23 @@ function build(
 			return { id, in26as };
 		}),
 	};
-	// The TDS sections (RS-TDS), and the due-date rules as shipped (RS-TDS-DUE), or none installed.
+	// The TDS sections (RS-TDS) with each one's duty as K's deductor test gives it, the no-PAN rate (206AA), the limits
+	// (RS-LIMITS), and the due-date rules as shipped (RS-TDS-DUE), or none installed.
+	const higher = options.higher ?? [NO_PAN];
 	const templates = {
-		ruleSetEntries: vi.fn(async (code: string) =>
-			code === TDS_DUE_RULE_SET ? (options.dueRules ?? TDS_DUE_DATES.entries) : ENTRIES,
+		ruleSetEntries: vi.fn(async (code: string, _day?: string) =>
+			code === TDS_DUE_RULE_SET
+				? (options.dueRules ?? TDS_DUE_DATES.entries)
+				: code === 'RS-LIMITS'
+					? (options.limits ?? [])
+					: [...ENTRIES, ...higher],
+		),
+		tdsSectionsOn: vi.fn(async (day: string) =>
+			entriesOn(ENTRIES as never, 'proprietorship', day).map((e) => ({
+				entry: e,
+				duty: options.duty?.[e.key] ?? { liable: true, basis: 'always' },
+				ref: null,
+			})),
 		),
 		kind: async () => 'proprietorship',
 	};
@@ -173,7 +193,7 @@ describe('the TDS sections of a day (B2)', () => {
 	it('offers the sections in force for the business, two limits of one section as one choice', async () => {
 		const { service, templates } = build();
 		const choices = await service.choices('2026-11-20');
-		expect(templates.ruleSetEntries).toHaveBeenCalledWith('RS-TDS', '2026-11-20');
+		expect(templates.tdsSectionsOn).toHaveBeenCalledWith('2026-11-20');
 		expect(choices.map((c) => [c.key, c.code, c.limits.map((l) => l.per)])).toEqual([
 			['rent_building', '194-I', ['month']],
 			['professional_fees', '194J', ['year']],
@@ -202,7 +222,92 @@ describe('whether a payment takes TDS (B2)', () => {
 			paidThisYearINR: 74_000,
 			paidThisMonthINR: 30_000,
 			tanMissing: false,
+			// Every class deducts rent here: required, with no turnover test to name.
+			duty: { required: true, basis: 'always', financialYear: null, turnover: null, limits: [] },
 		});
+	});
+
+	it('says a proprietor under last year’s limits need not deduct, names the year, turnover and limits, and still lets them (MC-01)', async () => {
+		const under = { liable: false, basis: 'turnover_not_above' };
+		const tested = {
+			tds: {
+				test: {
+					test: 'prev_year_turnover_above',
+					limits: ['tds_deductor_turnover_business', 'tds_deductor_turnover_profession'],
+				},
+			},
+		};
+		const limits = [
+			{ ...entry('tds_deductor_turnover_business', 'Business', 'business', 0, 10_000_000, 'year'), ...tested },
+			{
+				...entry('tds_deductor_turnover_profession', 'Profession', 'profession', 0, 5_000_000, 'year'),
+				...tested,
+			},
+			entry('tax_audit_turnover', 'Tax audit', '', 0, 10_000_000, 'year'),
+		];
+		const profile = {
+			pan: 'DBYPS6736R',
+			tan: null,
+			financialYearStartMonth: 4,
+			yearTurnovers: [{ financialYear: '2025-26', businessINR: 6_420_000, professionINR: 0 }],
+		};
+		// The rent entry carries the proprietor's turnover test (K's RS-TDS v2 shape).
+		ENTRIES.push({ ...entry('rent_tested', 'Rent, tested', '194-I', 10, 50_000, 'month'), ...tested } as never);
+		try {
+			const { service } = build({ duty: { rent_tested: under }, limits, profile });
+			const query = { key: 'rent_tested', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-20' };
+			const quote = await service.quote(query);
+			expect(quote.duty).toEqual({
+				required: false,
+				basis: 'turnover_not_above',
+				financialYear: '2025-26',
+				turnover: { businessINR: 6_420_000, professionINR: 0 },
+				limits: [
+					{ code: 'business', limitINR: 10_000_000 },
+					{ code: 'profession', limitINR: 5_000_000 },
+				],
+			});
+			expect([quote.applies, quote.amountINR]).toEqual([true, 6_000]);
+			// Deducting by choice is still allowed.
+			expect(
+				(await service.prepare({ key: 'rent_tested', baseINR: 60_000 }, 'sup_landlord', '2026-11-20'))
+					.amountINR,
+			).toBe(6_000);
+			// The year not confirmed: no turnover to name; no profile: no year either.
+			const noYear = build({ duty: { rent_tested: under }, limits, profile: { ...profile, yearTurnovers: [] } });
+			expect((await noYear.service.quote(query)).duty?.turnover).toBeNull();
+			const noProfile = build({ duty: { rent_tested: under }, limits, profile: null });
+			expect((await noProfile.service.quote(query)).duty).toMatchObject({ financialYear: null, turnover: null });
+		} finally {
+			ENTRIES.pop();
+		}
+	});
+
+	it('deducts 194-IB once: nothing before the year’s last month, then the year’s rent, never more than that payment (MC-01)', async () => {
+		const query = { key: 'rent_by_individual', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-20' };
+		const { service } = build({ profile: null });
+		const november = await service.quote(query);
+		expect([november.applies, november.deferred, november.amountINR, november.tanMissing]).toEqual([
+			false,
+			true,
+			0,
+			false,
+		]);
+		await expect(
+			service.prepare({ key: 'rent_by_individual', baseINR: 60_000 }, 'sup_landlord', '2026-11-20'),
+		).rejects.toMatchObject({
+			response: { message: 'tds_deducted_at_year_end' },
+		});
+		// The tenancy ends in November: this payment carries the year's 2%: ₹1,34,000 → ₹2,680.
+		const ends = await service.quote({ ...query, tenancyEnds: true });
+		expect([ends.applies, ends.taxedINR, ends.amountINR]).toEqual([true, 134_000, 2_680]);
+		// March, the income-tax year's last month: the year's rent (₹1,24,000 paid since April and ₹51,000 now) at 2%.
+		const march = await build().service.work(
+			{ key: 'rent_by_individual', baseINR: 51_000 },
+			'sup_landlord',
+			'2027-03-20',
+		);
+		expect([march.quote.crossed, march.quote.taxedINR, march.amountINR]).toEqual(['month', 175_000, 3_500]);
 	});
 
 	it('says when the company has no TAN yet, and still quotes the TDS (V-06, rule 114A)', async () => {
@@ -216,6 +321,17 @@ describe('whether a payment takes TDS (B2)', () => {
 	it('never says a TAN is missing for a section paid by PAN (194-IB, 194M, 194-IA: V-06 with MC-01)', async () => {
 		const query = { key: 'rent_by_individual', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-20' };
 		expect((await build({ profile: null }).service.quote(query)).tanMissing).toBe(false);
+	});
+
+	it('guesses no rate for a payee with no PAN while no 206AA rule is installed (owner lock)', async () => {
+		const query = { key: 'professional_fees', baseINR: 60_000 };
+		await expect(build({ higher: [] }).service.work(query, 'sup_painter', '2026-11-20')).rejects.toMatchObject({
+			response: { message: 'tds_no_pan_rate_not_installed' },
+		});
+		// A payee with a PAN needs none.
+		expect((await build({ higher: [] }).service.work(query, 'sup_landlord', '2026-11-20')).quote.ratePercent).toBe(
+			10,
+		);
 	});
 
 	it('reads the PAN inside a GSTIN, and takes 20% from a payee with no PAN at all', async () => {

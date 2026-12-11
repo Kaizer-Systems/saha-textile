@@ -97,6 +97,9 @@ function build(
 					],
 				} as never),
 		options.calendar === null ? null : (calendar as never),
+		null,
+		// RS-LIMITS' yearly most for professional tax.
+		{ limitOn: async () => 2_500 } as never,
 	);
 	return { service, store, calendar };
 }

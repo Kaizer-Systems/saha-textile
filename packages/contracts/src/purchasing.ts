@@ -856,6 +856,8 @@ export type DraftProductFromLine = z.infer<typeof DraftProductFromLine>;
 export const TdsOnPayment = z.object({
 	key: z.string().trim().min(1).max(60),
 	baseINR: PriceINR.refine((value) => value > 0, { message: 'tds_base_positive' }),
+	/** MC-01, 194-IB: this payment is the tenancy's last month, when the year's TDS is deducted. */
+	tenancyEnds: z.boolean().optional(),
 });
 export type TdsOnPayment = z.infer<typeof TdsOnPayment>;
 

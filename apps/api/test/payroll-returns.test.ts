@@ -433,8 +433,16 @@ describe('the statutory returns (S7)', () => {
 		const ending = TDS_DUE_DATES.entries.map((e) =>
 			e.due?.returnType === 'TDS-RETURN' ? { ...e, to: '2026-11-30' } : e,
 		);
-		expect(await build({ dueRules: ending }).service.returns(at).catch(message)).toBe(
+		// October and November only: their quarter closes in December, when no return rule is in force.
+		const autumn = RUNS.filter((r) => r.month >= '2026-10' && r.month <= '2026-11');
+		expect(await build({ dueRules: ending, runs: autumn }).service.returns(at).catch(message)).toBe(
 			'tds_due_dates_not_installed',
+		);
+	});
+
+	it('lists no 24Q and reads no rules while no payroll is posted', async () => {
+		expect(await build({ runs: [], noRules: true }).service.returns(new Date('2027-01-15T06:00:00.000Z'))).toEqual(
+			[],
 		);
 	});
 

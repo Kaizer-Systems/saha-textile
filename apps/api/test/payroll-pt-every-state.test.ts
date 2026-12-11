@@ -164,9 +164,23 @@ describe('saving rules past the Constitution’s cap (PT1)', () => {
 			{ list: async () => [], insert: vi.fn(async () => undefined) } as never,
 			{ list: async () => [] } as never,
 			{ append: vi.fn(async () => undefined) } as never,
+			null,
+			null,
+			null,
+			null,
+			// RS-LIMITS' yearly most (Article 276(2)), read by the version's first day.
+			{ limitOn: async (key: string) => (key === 'professional_tax_year_cap' ? 2_500 : null) } as never,
 		);
 
-	it('refuses a State whose year’s most is above ₹2,500, and keeps one at it', async () => {
+	it('refuses a State whose year’s most is above RS-LIMITS’ ₹2,500, keeps one at it, and guesses no cap without the rule', async () => {
+		const bare = new PayrollRulesService(
+			{ list: async () => [], insert: vi.fn(async () => undefined) } as never,
+			{ list: async () => [] } as never,
+			{ append: vi.fn(async () => undefined) } as never,
+		);
+		await expect(bare.add(write([MAHARASHTRA]), undefined, now)).rejects.toMatchObject(
+			refusal('pt_year_cap_not_installed'),
+		);
 		const over = state('27', { ptSlabs: [{ upToPaise: null, taxPaise: 25_000 }] });
 		await expect(service().add(write([over]), undefined, now)).rejects.toMatchObject(refusal('pt_over_year_cap'));
 		await expect(service().add(write([MAHARASHTRA]), undefined, now)).resolves.toMatchObject({

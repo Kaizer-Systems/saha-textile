@@ -105,11 +105,16 @@ function setup(options: Options = {}) {
 	const notes: CreditNote[] = [];
 	const setOffs: Array<[number, string]> = [];
 	const debits: DebitNote[] = [];
-	const moves: { quantityDelta: number; heldDelta: number; reasonCode: string | null }[] = [];
+	const moves: { quantityDelta: number; heldDelta: number; reasonCode: string | null; on?: string | null }[] = [];
 	const consumed: string[] = [];
 	const holds = new Map<string, { id: string; status: string }>();
 	const posted: { date: string; source: { type: string }; lines: { ledger: { role?: string } }[] }[] = [];
 	const entries: { kind: string; amountINR: number; documentNumber: string | null; by: string }[] = [];
+	/** Audit V-11: the voucher day each layer was made and drawn by. */
+	const layerDays: { made: (string | null | undefined)[]; drawn: (string | null | undefined)[] } = {
+		made: [],
+		drawn: [],
+	};
 	const audit: string[] = [];
 	const walletMoves: unknown[] = [];
 	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
@@ -214,9 +219,17 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			move: async (m: (typeof moves)[number]) => (moves.push(m), { ledgerId: 'l', onHandAfter: 0, heldAfter: 0 }),
-			consumeLayer: async (id: string) => void consumed.push(id),
+			consumeLayer: async (id: string, _quantity: number, _context: unknown, on?: string | null) => {
+				consumed.push(id);
+				layerDays.drawn.push(on);
+			},
 		} as never,
-		{ createLayer: async (layer: { id: string }) => layer } as never,
+		{
+			createLayer: async (layer: { id: string }, _context: unknown, on?: string | null) => {
+				layerDays.made.push(on);
+				return layer;
+			},
+		} as never,
 		{
 			save: async (hold: { id: string; status: string }) => void holds.set(hold.id, hold),
 			findById: async (id: string) => holds.get(id) ?? null,
@@ -283,6 +296,7 @@ function setup(options: Options = {}) {
 		logged,
 		invoices,
 		entries,
+		layerDays,
 		walletMoves,
 		setOffs,
 	};
@@ -792,7 +806,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		});
 		expect(issued.lines[0]).toMatchObject({ layerId: expect.stringMatching(/^lay_/), holdId: null });
 		expect(made.moves).toEqual([
-			expect.objectContaining({ quantityDelta: 1, heldDelta: 0, reasonCode: 'restock' }),
+			expect.objectContaining({ quantityDelta: 1, heldDelta: 0, reasonCode: 'restock', on: '2026-11-25' }),
 		]);
 		expect(made.posted[0]?.source.type).toBe('creditNote');
 		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('credit_note');
@@ -803,9 +817,11 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const { draft } = await checkedDraft(damaged, 'damaged');
 		const issued = await damaged.service.issue(draft.id, 0, null, NOW);
 		expect(damaged.moves[0]).toMatchObject({ quantityDelta: 1, heldDelta: 1 });
+		// Audit V-11: the piece and its layer come back on the note's voucher day.
 		expect(damaged.holds.get(issued.lines[0]!.holdId!)).toMatchObject({ status: 'open' });
 		const written = setup();
 		const off = await checkedDraft(written, 'write_off');
+		expect(made.layerDays.made).toEqual(['2026-11-25']);
 		await written.service.issue(off.draft.id, 0, null, NOW);
 		expect(written.moves).toEqual([]);
 		const kept = setup({ business: true });
@@ -994,14 +1010,20 @@ describe('undoing an issued credit note (B8, B9)', () => {
 			issued.id,
 			{ reason: 'Made against the wrong invoice' },
 			superAdmin,
-			NOW,
+			new Date('2026-11-28T05:00:00.000Z'),
 		);
 		expect(cancelled).toMatchObject({
 			status: 'cancelled',
 			cancellation: { reason: 'Made against the wrong invoice' },
 		});
-		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: -1, reasonCode: 'undone' });
+		expect(made.moves.at(-1)).toMatchObject({
+			quantityDelta: -1,
+			heldDelta: -1,
+			reasonCode: 'undone',
+			on: '2026-11-25',
+		});
 		expect(made.consumed).toEqual([issued.lines[0]!.layerId]);
+		// Cancelled days later: the pieces leave on the note's own day, the day its opposite posting is dated (V-11).
 		expect(made.holds.get(issued.lines[0]!.holdId!)?.status).toBe('released');
 		expect(made.posted.at(-1)?.source.type).toBe('creditNoteCancel');
 		expect(made.returns.find((r) => r.id === asked.id)).toMatchObject({ status: 'checked', creditNoteId: null });
@@ -1014,6 +1036,8 @@ describe('undoing an issued credit note (B8, B9)', () => {
 		const made = setup();
 		const { draft } = await checkedDraft(made);
 		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		expect(made.layerDays.drawn).toEqual(['2026-11-25']);
+		expect(made.posted.at(-1)?.date).toBe('2026-11-25');
 		const debit = await made.service.debitNote(
 			issued.id,
 			{ reason: 'October already filed' },
@@ -1026,7 +1050,9 @@ describe('undoing an issued credit note (B8, B9)', () => {
 			creditNoteNumber: issued.number,
 			totalINR: 4_680,
 		});
-		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: 0 });
+		// The pieces leave on the debit note's day, as its voucher (V-11).
+		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: 0, on: '2026-12-02' });
+		expect(made.layerDays.drawn).toEqual(['2026-12-02']);
 		expect(made.notes.find((n) => n.id === issued.id)?.debitNoteId).toBe(debit.id);
 		await expect(made.service.debitNote(issued.id, { reason: 'Twice over' }, null, NOW)).rejects.toThrow(
 			'credit_note_not_undoable',

@@ -230,20 +230,21 @@ export class ReturnsService {
 		return order;
 	}
 
-	/** B1: what can still come back, the window and the deadline, and every return and note of the order. */
+	/**
+	 * B1: what can still come back, the window and the deadline, and every return and note of the order. The reads run
+	 * one after the other: the view is also read inside a transaction (a return's start, a set-off), and a session takes
+	 * one operation at a time (MongoDB refuses concurrent first operations on one session; as A-07).
+	 */
 	async view(orderId: string, today = istDay(new Date())): Promise<OrderReturnsView> {
 		const order = await this.order(orderId);
-		const [allInvoices, shipments, returns, creditNotes, debitNotes, settings, payments, refunds] =
-			await Promise.all([
-				this.invoices.listForOrder(orderId),
-				this.shipments.listByOrder(orderId),
-				this.returns.listForOrder(orderId),
-				this.notes.listForOrder(orderId),
-				this.debits.listForOrder(orderId),
-				this.returnSettings(),
-				this.payments.listByOrder(orderId),
-				this.refunds.listForOrder(orderId),
-			]);
+		const allInvoices = await this.invoices.listForOrder(orderId);
+		const shipments = await this.shipments.listByOrder(orderId);
+		const returns = await this.returns.listForOrder(orderId);
+		const creditNotes = await this.notes.listForOrder(orderId);
+		const debitNotes = await this.debits.listForOrder(orderId);
+		const settings = await this.returnSettings();
+		const payments = await this.payments.listByOrder(orderId);
+		const refunds = await this.refunds.listForOrder(orderId);
 		const invoices = allInvoices.filter((i) => i.status === 'issued');
 		const invoice = invoices[0] ?? null;
 		// A counter sale has no parcel: it is handed over at the counter, so it counts as delivered on the day of its bill
@@ -947,7 +948,10 @@ export class ReturnsService {
 		return base.id;
 	}
 
-	/** Puts a returned line's pieces back at the invoice's location: a cost layer at their own cost, held when damaged. */
+	/**
+	 * Puts a returned line's pieces back at the invoice's location: a cost layer at their own cost, held when damaged.
+	 * `on` is the note's voucher day, so stock value on a past day counts them back when the books do (audit V-11).
+	 */
 	private async putBack(
 		note: CreditNote,
 		number: string,
@@ -976,6 +980,7 @@ export class ReturnsService {
 				actorUserId: actorId,
 				approverUserId: null,
 				at,
+		on: string,
 				locationId: note.locationId,
 			},
 			context,
@@ -997,6 +1002,7 @@ export class ReturnsService {
 		);
 		let holdId: string | null = null;
 		if (damaged) {
+				on,
 			holdId = `hold_${randomUUID()}`;
 			await this.holds.save(
 				{
@@ -1015,13 +1021,17 @@ export class ReturnsService {
 					// Held where the return came back (brief "Locations, refunds and money from abroad" §2).
 					locationId: note.locationId,
 				},
+			on,
 				context,
 			);
 		}
 		return { ...line, layerId: layer.id, holdId };
 	}
 
-	/** Takes back out what a note put back (Cancel, or a debit note): the pieces, their layer and any hold. */
+	/**
+	 * Takes back out what a note put back (Cancel, or a debit note): the pieces, their layer and any hold. `on` is the
+	 * day the undoing voucher is dated (the note's own day for Cancel, the debit note's day), as for stock value (V-11).
+	 */
 	private async takeOut(
 		note: CreditNote,
 		number: string,
@@ -1050,11 +1060,12 @@ export class ReturnsService {
 					actorUserId: actorId,
 					approverUserId: null,
 					at,
+		on: string,
 					locationId: note.locationId,
 				},
 				context,
 			);
-			if (line.layerId) await this.stock.consumeLayer(line.layerId, line.quantity, context);
+			if (line.layerId) await this.stock.consumeLayer(line.layerId, line.quantity, context, on);
 			const hold = line.holdId ? await this.holds.findById(line.holdId, context) : null;
 			if (hold) await this.holds.save({ ...hold, status: 'released', closedAt: at, closedBy: actorId }, context);
 		}
@@ -1071,6 +1082,7 @@ export class ReturnsService {
 		const issued = await this.tx.withTransaction(async (context) => {
 			const note = await this.notes.get(id, context);
 			if (!note) throw new NotFoundException('credit_note_not_found');
+					on,
 			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
@@ -1080,7 +1092,9 @@ export class ReturnsService {
 			const lines: CreditNoteLine[] = [];
 			for (const line of note.lines)
 				lines.push(
-					backInStock(line) ? await this.putBack(note, number, line, order, actorId, at, context) : line,
+					backInStock(line)
+						? await this.putBack(note, number, line, order, actorId, at, date, context)
+						: line,
 				);
 			const totals = noteTotals(lines);
 			const voucher = await this.ledger.post(
@@ -1220,6 +1234,7 @@ export class ReturnsService {
 			await this.account(order, note, 'reversal', note.totalINR, actorId, at, context);
 			const next = await this.notes.save(
 				CreditNote.parse({
+				note.date,
 					...note,
 					status: 'cancelled',
 					cancellation: { at, by: actorId, reason: write.reason },
@@ -1247,7 +1262,7 @@ export class ReturnsService {
 				throw new ConflictException(accountsRefusal('credit_note_not_undoable'));
 			const number = await this.numbers.issue('debitNote', context, now, note.gstRegistrationId);
 			const order = await this.order(note.orderId);
-			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, context);
+			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, date, context);
 			const debitId = `dn_${randomUUID()}`;
 			const voucher = await this.ledger.post(
 				{

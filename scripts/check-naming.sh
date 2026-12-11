@@ -20,12 +20,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# Git-ignored working folders (.claude notes and test data, _artwork, .geo-data) are skipped: they never ship,
+# and .claude alone can hold many gigabytes of test data, which made this scan run for hours.
 violations="$(
 	grep -rniI 'saha' . \
 		--exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist \
 		--exclude-dir=build --exclude-dir=.docusaurus \
 		--exclude-dir=.turbo --exclude-dir=.angular --exclude-dir=.nx \
 		--exclude-dir=vendor --exclude-dir=nextjs-context --exclude-dir=.geo-atlas \
+		--exclude-dir=.claude --exclude-dir=_artwork --exclude-dir=.geo-data \
 		--exclude=check-naming.sh \
 		--exclude=country.json --exclude=state.json --exclude=city.json \
 		--exclude=pnpm-lock.yaml \
@@ -51,6 +54,7 @@ bengali_violations="$(
 		--exclude-dir=build --exclude-dir=.docusaurus \
 		--exclude-dir=.turbo --exclude-dir=.angular --exclude-dir=.nx \
 		--exclude-dir=vendor --exclude-dir=nextjs-context --exclude-dir=.geo-atlas \
+		--exclude-dir=.claude --exclude-dir=_artwork --exclude-dir=.geo-data \
 		--exclude=check-naming.sh --exclude=check-i18n-parity.mjs \
 		2>/dev/null |
 		while IFS= read -r file; do

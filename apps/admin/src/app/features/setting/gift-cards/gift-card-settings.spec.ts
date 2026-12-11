@@ -13,7 +13,7 @@ import { GIFT_CARD_KEYS, GiftCardsGateway } from '@core/gift-cards/gift-cards.ga
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { GiftCardSettingsPage, amountsOf, amountsText } from './gift-card-settings';
+import { GiftCardSettingsPage, amountOf } from './gift-card-settings';
 
 import type { AdminGiftCardDesigns, GiftCardSettings } from '@saha-textile/contracts';
 
@@ -82,17 +82,15 @@ async function render(granted = ['setting.index', 'setting.edit'], withData = tr
 
 describe('Settings › Gift cards', () => {
 	it('reads the chips as typed, in any separators, and writes them back', () => {
-		expect(amountsOf('1,000 · 2,500 · 5,000 · 10,000')).toEqual([1000, 2500, 5000, 10000]);
-		expect(amountsOf('1000, 2500;5000  10000')).toEqual([1000, 2500, 5000, 10000]);
-		expect(amountsOf('1,00,000 · abc')).toEqual([100000]);
-		expect(amountsText([1000, 100000])).toBe('1,000 · 1,00,000');
+		expect(amountOf('₹2,500')).toBe(2500);
+		expect(amountOf('abc')).toBeNull();
 	});
 
 	it('fills the form from the saved settings, with the occasions’ names', async () => {
 		const { page, el } = await render();
 		expect(page.sell()).toBe(false);
 		expect(page.months()).toBe(24);
-		expect(page.amounts()).toBe('1,000 · 2,500 · 5,000 · 10,000');
+		expect(page.amounts()).toEqual([1000, 2500, 5000, 10000]);
 		expect(page.occasions()).toEqual(['Durga Puja', 'Birthday', '']);
 		TestBed.inject(TranslocoService).setActiveLang('bn');
 		expect(page.occasions()).toEqual(['দুর্গাপুজো', 'Birthday', '']);
@@ -108,7 +106,7 @@ describe('Settings › Gift cards', () => {
 
 	it('saves the rules and reads them again, or says why not', async () => {
 		const { page, gateway, notifier, queries } = await render();
-		page.amounts.set('500 · 1,000');
+		page.amounts.set([500, 1000]);
 		await page.save();
 		expect(gateway.saveSettings).toHaveBeenCalledWith({
 			sellOnWebsite: false,

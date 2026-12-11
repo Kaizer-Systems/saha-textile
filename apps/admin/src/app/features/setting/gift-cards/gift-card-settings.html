@@ -32,7 +32,7 @@
 			[gridClass]="'col-sm-9'"
 		>
 			<select
-				class="form-select w-auto"
+				class="form-select"
 				id="gc_valid_for"
 				[disabled]="!canEdit()"
 				[ngModel]="months()"
@@ -50,13 +50,36 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control"
-				id="gc_amounts"
-				[disabled]="!canEdit()"
-				[ngModel]="amounts()"
-				(ngModelChange)="amounts.set($event)"
-			/>
+			<div
+				class="form-control d-flex align-items-center flex-wrap gap-2"
+				id="gc_amounts_box"
+			>
+				@for (amount of amounts(); track amount) {
+				<span class="badge bg-light text-dark border px-2 py-2">
+					{{ chip(amount) }} @if (canEdit()) {
+					<a
+						href="javascript:void(0)"
+						class="text-dark ms-1"
+						[title]="'gc_set_amount_remove' | transloco: { amount: chip(amount) }"
+						(click)="removeAmount(amount)"
+					>
+						<i class="ri-close-line"></i>
+					</a>
+					}
+				</span>
+				} @if (canEdit() && amounts().length < maxChips) {
+				<input
+					#box
+					class="form-control w-auto flex-grow-1 border-0 p-0 shadow-none"
+					id="gc_amounts"
+					inputmode="numeric"
+					[placeholder]="'gc_set_amount_add' | transloco"
+					[attr.aria-label]="'gc_set_amount_add' | transloco"
+					(keydown.enter)="addAmount(box); $event.preventDefault()"
+					(blur)="addAmount(box)"
+				/>
+				}
+			</div>
 			<p class="help-text">{{ 'gc_set_amounts_help' | transloco }}</p>
 		</app-form-fields>
 		<app-form-fields
@@ -123,12 +146,12 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control w-auto"
+			<p
+				class="fw-semibold mb-0 pt-2"
 				id="gc_reminders"
-				readonly
-				[value]="'gc_set_reminders_value' | transloco"
-			/>
+			>
+				{{ 'gc_set_reminders_value' | transloco }}
+			</p>
 			<p class="help-text">{{ 'gc_set_reminders_help' | transloco }}</p>
 		</app-form-fields>
 		<app-form-fields
@@ -137,12 +160,12 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control w-auto"
+			<p
+				class="fw-semibold mb-0 pt-2"
 				id="gc_grace"
-				readonly
-				[value]="'gc_set_grace_value' | transloco"
-			/>
+			>
+				{{ 'gc_set_grace_value' | transloco }}
+			</p>
 			<p class="help-text">{{ 'gc_set_grace_help' | transloco }}</p>
 		</app-form-fields>
 		<app-form-fields
@@ -151,13 +174,20 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select w-auto"
+			<p
+				class="mb-0 pt-2"
 				id="gc_promo_who"
-				disabled
 			>
-				<option>{{ 'gc_set_promo_value' | transloco }}</option>
-			</select>
+				{{ 'gc_set_promo_value' | transloco }}
+				<b>{{ 'gc_set_promo_permission' | transloco }}</b>
+				·
+				<a
+					class="txt-primary"
+					routerLink="/role"
+				>
+					{{ 'roles' | transloco }}
+				</a>
+			</p>
 			<p class="help-text">{{ 'gc_set_promo_help' | transloco }}</p>
 		</app-form-fields>
 		@if (problem()) {

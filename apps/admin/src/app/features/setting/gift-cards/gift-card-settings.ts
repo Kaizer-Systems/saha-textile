@@ -21,23 +21,17 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { GiftCardSettingsWrite, GiftCardValidityMonths } from '@saha-textile/contracts';
 
-/** "1,000 · 2,500 · 5,000" → [1000, 2500, 5000]: the chips as typed, in any separators. */
-export function amountsOf(typed: string): number[] {
-	return typed
-		.split(/[·;\s]+|,(?!\d{2,3}\b)/)
-		.map((part) => Number(part.replace(/[^\d]/g, '')))
-		.filter((value) => value > 0);
-}
-
-/** [1000, 2500] → "1,000 · 2,500". */
-export function amountsText(values: readonly number[]): string {
-	return values.map((value) => value.toLocaleString('en-IN')).join(' · ');
+/** "2,500", "₹2,500", "2500" → 2500; null when it isn't a whole number. */
+export function amountOf(typed: string): number | null {
+	const digits = typed.replace(/[₹,\s]/g, '');
+	return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
 /**
  * Settings › Gift cards (brief A4, approved 7 Dec 2026): every rule the cards follow, in one place. Selling on the
  * website, how long a sold card lasts, the chips and the other amount's range are set here; the reminders, the refund
- * grace (the owner's rule) and who may issue promotional cards are shown read-only.
+ * grace (the owner's rule) and who may issue promotional cards are shown as plain text (gift card face brief, 11 Dec
+ 2026: Valid for full width, the amounts as chips with × on each and Add amount, a link to Roles).
  */
 @Component({
 	selector: 'app-gift-card-settings',
@@ -60,7 +54,8 @@ export class GiftCardSettingsPage {
 
 	readonly sell = signal(true);
 	readonly months = signal<GiftCardValidityMonths>(12);
-	readonly amounts = signal('');
+	readonly amounts = signal<readonly number[]>([]);
+	readonly maxChips = 8;
 	readonly minINR = signal(500);
 	readonly maxINR = signal(50_000);
 	readonly busy = signal(false);
@@ -78,18 +73,37 @@ export class GiftCardSettingsPage {
 			untracked(() => {
 				this.sell.set(saved.sellOnWebsite);
 				this.months.set(saved.validityMonths);
-				this.amounts.set(amountsText(saved.amountsINR));
+				this.amounts.set(saved.amountsINR);
 				this.minINR.set(saved.minINR);
 				this.maxINR.set(saved.maxINR);
 			});
 		});
 	}
 
+	/** "₹2,500", as a chip shows it. */
+	chip(amount: number): string {
+		return `₹${amount.toLocaleString('en-IN')}`;
+	}
+
+	/** Enter or leaving the box adds what was typed ("20,000" is one amount; once, in order); the server checks the
+	 * hundreds rule. */
+	addAmount(box: { value: string }): void {
+		const amount = amountOf(box.value);
+		box.value = '';
+		if (amount === null || amount <= 0 || this.amounts().includes(amount) || this.amounts().length >= this.maxChips)
+			return;
+		this.amounts.update((amounts) => [...amounts, amount].sort((a, b) => a - b));
+	}
+
+	removeAmount(amount: number): void {
+		this.amounts.update((amounts) => amounts.filter((value) => value !== amount));
+	}
+
 	async save(): Promise<void> {
 		const write: GiftCardSettingsWrite = {
 			sellOnWebsite: this.sell(),
 			validityMonths: this.months(),
-			amountsINR: amountsOf(this.amounts()),
+			amountsINR: [...this.amounts()],
 			minINR: this.minINR(),
 			maxINR: this.maxINR(),
 		};

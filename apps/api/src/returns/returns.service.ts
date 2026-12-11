@@ -980,6 +980,7 @@ export class ReturnsService {
 		order: Order,
 		actorId: string | null,
 		at: string,
+		on: string,
 		context: TransactionContext,
 	): Promise<CreditNoteLine> {
 		const orderLine = order.lines.find((l) => l.lineId === line.lineId);
@@ -1001,7 +1002,7 @@ export class ReturnsService {
 				actorUserId: actorId,
 				approverUserId: null,
 				at,
-		on: string,
+				on,
 				locationId: note.locationId,
 			},
 			context,
@@ -1020,10 +1021,10 @@ export class ReturnsService {
 				locationId: note.locationId,
 			}),
 			context,
+			on,
 		);
 		let holdId: string | null = null;
 		if (damaged) {
-				on,
 			holdId = `hold_${randomUUID()}`;
 			await this.holds.save(
 				{
@@ -1042,7 +1043,6 @@ export class ReturnsService {
 					// Held where the return came back (brief "Locations, refunds and money from abroad" §2).
 					locationId: note.locationId,
 				},
-			on,
 				context,
 			);
 		}
@@ -1060,6 +1060,7 @@ export class ReturnsService {
 		order: Order,
 		actorId: string | null,
 		at: string,
+		on: string,
 		context: TransactionContext,
 	): Promise<void> {
 		for (const line of note.lines.filter(backInStock)) {
@@ -1081,7 +1082,7 @@ export class ReturnsService {
 					actorUserId: actorId,
 					approverUserId: null,
 					at,
-		on: string,
+					on,
 					locationId: note.locationId,
 				},
 				context,
@@ -1103,7 +1104,6 @@ export class ReturnsService {
 		const issued = await this.tx.withTransaction(async (context) => {
 			const note = await this.notes.get(id, context);
 			if (!note) throw new NotFoundException('credit_note_not_found');
-					on,
 			if (note.status !== 'draft') throw new ConflictException(accountsRefusal('credit_note_not_draft'));
 			if (note.version !== version) throw new ConflictException(accountsRefusal('credit_note_changed'));
 			const invoice = await this.invoice(note.invoiceId);
@@ -1234,6 +1234,7 @@ export class ReturnsService {
 				order,
 				actorId,
 				at,
+				note.date,
 				context,
 			);
 			await this.ledger.post(
@@ -1255,7 +1256,6 @@ export class ReturnsService {
 			await this.account(order, note, 'reversal', note.totalINR, actorId, at, context);
 			const next = await this.notes.save(
 				CreditNote.parse({
-				note.date,
 					...note,
 					status: 'cancelled',
 					cancellation: { at, by: actorId, reason: write.reason },

@@ -14982,5 +14982,9 @@
 	"rf_how_gift_card": "Gift card balance",
 	"rf_reason_gift_card_refunded": "Gift card refunded to its buyer",
 	"ord_method_giftCard": "Gift card",
-	"rf_from_giftCard": "gift card"
+	"rf_from_giftCard": "gift card",
+	"search_hint_gift_cards": "Sold and promotional gift cards: balances, expiry and each card’s statement.",
+	"search_hint_product_gift_card": "The gift card’s occasions and their designs.",
+	"search_hint_setting_gift_cards": "Gift card rules: selling online, validity and the amounts offered.",
+	"gh_designs_one": "1 design"
 }

@@ -6,20 +6,24 @@
 		class="theme-form theme-form-2 mega-form"
 		id="gc_settings"
 	>
-		<div class="form-check form-switch mb-4 ps-0">
-			<label class="switch mb-0 align-middle">
-				<input
-					type="checkbox"
-					id="gc_sell"
-					[attr.aria-label]="'gc_set_sell' | transloco"
-					[disabled]="!canEdit()"
-					[checked]="sell()"
-					(change)="sell.set($any($event.target).checked)"
-				/>
-				<span class="switch-state"></span>
-			</label>
-			<span class="ms-2">{{ 'gc_set_sell' | transloco }}</span>
-			<p class="help-text ms-0 mb-0">{{ 'gc_set_sell_help' | transloco }}</p>
+		<div class="mb-4">
+			<div class="d-flex align-items-center">
+				<div class="form-check form-switch mb-0 ps-0">
+					<label class="switch mb-0">
+						<input
+							type="checkbox"
+							id="gc_sell"
+							[attr.aria-label]="'gc_set_sell' | transloco"
+							[disabled]="!canEdit()"
+							[checked]="sell()"
+							(change)="sell.set($any($event.target).checked)"
+						/>
+						<span class="switch-state"></span>
+					</label>
+				</div>
+				<span class="ms-2">{{ 'gc_set_sell' | transloco }}</span>
+			</div>
+			<p class="small text-muted mb-0">{{ 'gc_set_sell_help' | transloco }}</p>
 		</div>
 		<app-form-fields
 			[label]="'gc_set_valid_for'"

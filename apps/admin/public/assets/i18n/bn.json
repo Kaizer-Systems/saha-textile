@@ -14982,5 +14982,9 @@
 	"rf_how_gift_card": "গিফট কার্ড ব্যালান্স",
 	"rf_reason_gift_card_refunded": "গিফট কার্ডের টাকা ক্রেতাকে ফেরত",
 	"ord_method_giftCard": "গিফট কার্ড",
-	"rf_from_giftCard": "গিফট কার্ড"
+	"rf_from_giftCard": "গিফট কার্ড",
+	"search_hint_gift_cards": "বিক্রি হওয়া আর প্রোমোশনাল গিফট কার্ড: ব্যালান্স, মেয়াদ আর প্রতিটি কার্ডের স্টেটমেন্ট।",
+	"search_hint_product_gift_card": "গিফট কার্ডের উপলক্ষ আর তাদের ডিজাইন।",
+	"search_hint_setting_gift_cards": "গিফট কার্ডের নিয়ম: অনলাইনে বিক্রি, মেয়াদ আর যে পরিমাণগুলো দেওয়া হয়।",
+	"gh_designs_one": "1টি ডিজাইন"
 }

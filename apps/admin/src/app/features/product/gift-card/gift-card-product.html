@@ -118,7 +118,10 @@
 						</span>
 					</td>
 					<td>{{ season(o) }}</td>
-					<td>{{ 'gh_designs_count' | transloco: { count: designsOf(o).length } }}</td>
+					<td>
+						{{ (designsOf(o).length === 1 ? 'gh_designs_one' : 'gh_designs_count') | transloco: { count:
+						designsOf(o).length } }}
+					</td>
 					<td>{{ sold(o) }}</td>
 					<td>
 						<div class="form-check form-switch ps-0">

@@ -659,8 +659,8 @@
 						@for (r of g.rows; track $index) {
 						<tr>
 							<td>{{ r.by }}</td>
-							<td class="text-end">{{ inr(r.paidINR) }}</td>
-							<td class="text-end">{{ inr(r.backINR) }}</td>
+							<td class="text-end">{{ plain(r.paidINR) }}</td>
+							<td class="text-end">{{ plain(r.backINR) }}</td>
 							<td>
 								{{ r.to }} @if (r.until) {
 								<b>{{ r.until }}</b>
@@ -735,7 +735,7 @@
 			<span class="d-block small text-muted mb-3">
 				{{ 'cn_refund_wallet_help' | transloco: { number: n.number } }}
 			</span>
-			} } @else if (split()?.walletINR) {
+			} } @else if (split()?.walletINR && !giftSplit()) {
 			<p class="small text-muted">
 				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(toWallet()), rest: inr(split()?.restINR ?? 0) }
 				}}

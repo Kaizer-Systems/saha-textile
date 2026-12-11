@@ -15,6 +15,7 @@ import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { tableAmount } from '@core/gift-cards/gift-card-words';
 import { giftCardOnly, refundSplitView } from '@core/gift-cards/refund-split-rows';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -155,8 +156,16 @@ export class CreditNotePage {
 	});
 	/** Brief "Gift cards" A3 (7 Dec 2026): the refund split by how the order was paid, when a gift card paid some of it. */
 	readonly giftSplit = computed(() =>
-		refundSplitView(this.split(), this.restTo(), (key, params) => this.transloco.translate(key, params), this.inr),
+		refundSplitView(
+			this.split(),
+			this.restTo(),
+			(key, params) => this.transloco.translate(key, params),
+			// The last line in whole rupees where it can ("₹4,200 of ₹10,500 is 40%").
+			(value) => this.inr(value).replace(/\.00$/, ''),
+		),
 	);
+	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
+	readonly plain = tableAmount;
 	/** All of it goes back to gift cards: no way back to choose. */
 	readonly giftOnly = computed(() => giftCardOnly(this.split()));
 	/** The rest goes to the wallet too, because the buyer asked. */

@@ -16,11 +16,10 @@
 		(keydown.space)="dropdown.toggle()"
 	>
 		{{ label() || ('gd_season_pick' | transloco) }}
-		<i class="ri-arrow-down-s-fill"></i>
 	</a>
 	<div
 		ngbDropdownMenu
-		[style.min-width.px]="290"
+		[style.width.px]="300"
 	>
 		<div class="px-3 pt-2 pb-2">
 			<h6 class="txt-primary mb-1">{{ 'gd_season_title' | transloco }}</h6>

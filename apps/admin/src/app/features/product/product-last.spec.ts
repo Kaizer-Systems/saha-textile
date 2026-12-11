@@ -36,6 +36,8 @@ describe('product screens: the last small cases', () => {
 		const lazy = ROUTES.filter((route) => route.loadComponent);
 		const loaded = await Promise.all(lazy.map((route) => (route.loadComponent as () => Promise<unknown>)()));
 		expect(loaded.map((component) => (component as { name: string }).name)).toEqual([
+			// Products › Gift card (gift cards brief, 7 Dec 2026), then the bundle screens.
+			'GiftCardProduct',
 			'BundleList',
 			'BundleBuilder',
 			'PriceMethodList',

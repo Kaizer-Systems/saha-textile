@@ -179,10 +179,9 @@ export class GiftCardsService {
 	}
 
 	private async usableLots(customerId: string, context?: TransactionContext): Promise<GiftCardLot[]> {
-		const [lots, held] = await Promise.all([
-			this.cards.lotsOfCustomer(customerId, context),
-			this.cards.cardsHeldBy(customerId, context),
-		]);
+		// One after the other: inside a transaction, one session runs one operation at a time (MongoDB refuses a second).
+		const lots = await this.cards.lotsOfCustomer(customerId, context);
+		const held = await this.cards.cardsHeldBy(customerId, context);
 		const stopped = new Set(held.filter((card) => card.blocked || card.refundedAt).map((card) => card.id));
 		return lots.filter((lot) => !stopped.has(lot.cardId));
 	}

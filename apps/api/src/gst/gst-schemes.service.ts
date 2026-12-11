@@ -1,7 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstRegistration, GstReturnDraft, GstReturnPrepare, GstSetOff } from '@saha-textile/contracts';
 import {
-	GST_LAW_SET,
 	cmp08,
 	defaultStockLocation,
 	financialYear,
@@ -44,6 +43,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
 import { Gstr3bInputs } from './gstr3b-inputs';
 
@@ -196,7 +196,7 @@ export class GstSchemesService {
 			case 'IFF': {
 				if (terms.scheme !== 'qrmp' || isQuarterEnd(write.month)) throw refuse('gst_return_not_for_this_gstin');
 				const month = await between(registration, `${write.month}-01`, monthEnd(write.month), write.month);
-				const law = await this.templates.ruleSetEntries(GST_LAW_SET);
+				const law = await gstLaw(this.templates);
 				return plain(
 					iffReturn({
 						gstin: registration.gstin,
@@ -212,10 +212,13 @@ export class GstSchemesService {
 			case 'CMP-08':
 				if (terms.kind !== 'composition') throw refuse('gst_return_not_for_this_gstin');
 				return this.cmp08(registration, write.month, terms.compositionRatePercent ?? 1);
-			case 'GSTR-4':
-				if (terms.kind !== 'composition' || !write.month.endsWith('-03'))
+			case 'GSTR-4': {
+				// GSTR-4 is prepared for the GST year's last month (RS-YEARS).
+				const year = financialYear(write.month, await gstLaw(this.templates));
+				if (terms.kind !== 'composition' || !year || year.lastMonth !== write.month)
 					throw refuse('gst_return_not_for_this_gstin');
-				return this.gstr4(registration, write.month);
+				return this.gstr4(registration, write.month, year);
+			}
 			default:
 				if (terms.kind !== 'isd') throw refuse('gst_return_not_for_this_gstin');
 				return this.gstr6(registration, write, existing);
@@ -248,7 +251,7 @@ export class GstSchemesService {
 			});
 			month3b = { cash: worked.setOff.cash, reverseCharge: worked.reverseChargeCash };
 		}
-		const law = await this.templates.ruleSetEntries(GST_LAW_SET);
+		const law = await gstLaw(this.templates);
 		const result = pmt06({
 			gstin: registration.gstin,
 			month: write.month,
@@ -311,9 +314,12 @@ export class GstSchemesService {
 	}
 
 	/** GSTR-4: the year's CMP-08s as prepared, and its purchases (bills and reverse-charge self-invoices). */
-	private async gstr4(registration: GstRegistration, month: string): Promise<SchemeWork> {
-		const year = financialYear(month);
-		const start = `${Number(year.label.slice(0, 4))}-04-01`;
+	private async gstr4(
+		registration: GstRegistration,
+		month: string,
+		year: { label: string; firstMonth: string },
+	): Promise<SchemeWork> {
+		const start = `${year.firstMonth}-01`;
 		const quarters = [3, 6, 9, 12].map((back) => {
 			const [y, m] = month.split('-').map(Number) as [number, number];
 			return new Date(Date.UTC(y, m - 1 - (12 - back), 1)).toISOString().slice(0, 7);
@@ -388,7 +394,9 @@ export class GstSchemesService {
 				),
 			);
 		// Rule 39: the recipients' turnover in the financial year before the month's: its twelve months.
-		const lastYearEnds = monthsBefore(financialYear(write.month).lastMonth, 12);
+		const thisYear = financialYear(write.month, await gstLaw(this.templates));
+		if (!thisYear) throw refuse('gst_year_not_in_rules');
+		const lastYearEnds = monthsBefore(thisYear.lastMonth, 12);
 		let weights = await turnover(`${monthsBefore(lastYearEnds, 11)}-01`, monthEnd(lastYearEnds));
 		if (weights.some((w) => w <= 0)) {
 			const last = previousQuarterEnd(write.month);
@@ -416,7 +424,7 @@ export class GstSchemesService {
 		// The books hold what the ISD distributes: 6A's invoices are expense bills booked to the ISD (brief 25 EB2).
 		const { here } = await this.places.under(registration.id);
 		// Bills as far back as their credit may still be claimed (s.16(4), RS-GST).
-		const from = oldestOpenYearStart(monthEnd(write.month), await this.templates.ruleSetEntries(GST_LAW_SET));
+		const from = oldestOpenYearStart(monthEnd(write.month), await gstLaw(this.templates));
 		const booked = (await this.expenseBills.list({ status: 'posted', from, to: monthEnd(write.month) }))
 			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin)
 			.map((bill) => ({

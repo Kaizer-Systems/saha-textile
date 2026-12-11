@@ -11,6 +11,10 @@ import {
 	parseGstr2b,
 	reconcile2b,
 } from '../src/gst/gstr2b-rules';
+import { LAW_YEARS } from '../src/templates/law-packs';
+
+/** The GST financial year's rule (RS-YEARS), which bills are matched within. */
+const YEARS = LAW_YEARS.entries;
 
 /**
  * GSTR-2B against our purchases (accounts brief G5), checked against the law: credit only for what the supplier
@@ -293,7 +297,7 @@ describe('2B against our bills', () => {
 		bill('4', 'RT/26-27/0099'),
 		bill('5', 'CN-5'),
 	];
-	const rows = reconcile2b(lines, bills);
+	const rows = reconcile2b(lines, bills, {}, YEARS);
 	const byNumber = (number: string) => rows.find((r) => r.number === number) as Gstr2bRow;
 
 	it('matches a bill by the supplier’s GSTIN and its number, however the number is written', () => {
@@ -351,17 +355,27 @@ describe('2B against our bills', () => {
 	});
 
 	it('names the supplier from our bill when 2B leaves the name out', () => {
-		const [row] = reconcile2b([line('RT/26-27/0041', { supplierName: '' })], [bill('1', 'RT/26-27/0041')]);
+		const [row] = reconcile2b(
+			[line('RT/26-27/0041', { supplierName: '' })],
+			[bill('1', 'RT/26-27/0041')],
+			{},
+			YEARS,
+		);
 		expect(row?.supplierName).toBe('Rang Textiles Pvt Ltd');
 	});
 
 	it('uses what was done on the portal, never a recorded hold', () => {
-		const decided = reconcile2b(lines, bills, {
-			[`${RANG}|invoice|RT26270041`]: 'reject',
-			[`${RANG}|invoice|RT26270043`]: 'held',
-			[`${RANG}|invoice|RT26270044`]: 'accept',
-			'books|4': 'accept',
-		});
+		const decided = reconcile2b(
+			lines,
+			bills,
+			{
+				[`${RANG}|invoice|RT26270041`]: 'reject',
+				[`${RANG}|invoice|RT26270043`]: 'held',
+				[`${RANG}|invoice|RT26270044`]: 'accept',
+				'books|4': 'accept',
+			},
+			YEARS,
+		);
 		const action = (number: string) => decided.find((r) => r.number === number)?.action;
 		expect(action('RT/26-27/0041')).toBe('reject');
 		expect(action('RT/26-27/0043')).toBe('pending');
@@ -381,6 +395,7 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 			[line('A', { igst: 0, cgst: 90_200, sgst: 89_900 })],
 			[bill('1', 'A', { igst: 0, cgst: 90_000, sgst: 90_000 })],
 			{ [`${RANG}|invoice|A`]: 'accept' },
+			YEARS,
 		);
 		expect(rows[0]).toMatchObject({ result: 'different', action: 'accept' });
 		expect(claimFrom2b(rows)).toEqual({ igst: 0, cgst: 90_000, sgst: 89_900 });
@@ -390,6 +405,8 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 		const rows = reconcile2b(
 			[line('A'), line('CN-1', { igst: 18_000 }, 'credit'), line('DN-1', { igst: 9_000 }, 'debit')],
 			[bill('1', 'A')],
+			{},
+			YEARS,
 		);
 		expect(claimFrom2b(rows)).toEqual({ igst: 180_000 - 18_000 + 9_000, cgst: 0, sgst: 0 });
 	});
@@ -417,6 +434,7 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 				[`${RANG}|invoice|NOTAVAILABLE`]: 'accept',
 				[`${RANG}|invoice|ONLY2B`]: 'accept',
 			},
+			YEARS,
 		);
 		expect(rows.map((r) => [r.number, r.result, r.action])).toEqual([
 			['PENDING', 'matched', 'pending'],
@@ -445,16 +463,22 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 		}) as Gstr2bLine;
 
 	it('settles every invoice line but one kept pending or rejected; notes settle nothing', () => {
-		const keys = settledInvoiceKeys([
-			{
-				lines: [line('A'), line('B'), line('C'), line('N', { kind: 'credit', key: `${RANG}|credit|N` })],
-				decisions: { [`${RANG}|invoice|A`]: 'accept', [`${RANG}|invoice|B`]: 'pending' },
-			},
-			// Rejected on the portal, or by default because 2B marks its credit not available: left open.
-			{ lines: [line('D'), line('E', { itcAvailable: false })], decisions: { [`${RANG}|invoice|D`]: 'reject' } },
-			// Not available but accepted all the same: settled.
-			{ lines: [line('F', { itcAvailable: false })], decisions: { [`${RANG}|invoice|F`]: 'accept' } },
-		]);
+		const keys = settledInvoiceKeys(
+			[
+				{
+					lines: [line('A'), line('B'), line('C'), line('N', { kind: 'credit', key: `${RANG}|credit|N` })],
+					decisions: { [`${RANG}|invoice|A`]: 'accept', [`${RANG}|invoice|B`]: 'pending' },
+				},
+				// Rejected on the portal, or by default because 2B marks its credit not available: left open.
+				{
+					lines: [line('D'), line('E', { itcAvailable: false })],
+					decisions: { [`${RANG}|invoice|D`]: 'reject' },
+				},
+				// Not available but accepted all the same: settled.
+				{ lines: [line('F', { itcAvailable: false })], decisions: { [`${RANG}|invoice|F`]: 'accept' } },
+			],
+			YEARS,
+		);
 		// Keyed by the GST financial year of the bill's date too (rule 46(b)).
 		expect([...keys]).toEqual([
 			`${RANG}|invoice|A|2026-27`,
@@ -465,7 +489,7 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 
 	it('settles an amended invoice’s bill by its own number and by the one it amends', () => {
 		const amended = line('G2', { key: `${RANG}|amended|G2`, amends: 'G1' });
-		expect([...settledInvoiceKeys([{ lines: [amended], decisions: {} }])]).toEqual([
+		expect([...settledInvoiceKeys([{ lines: [amended], decisions: {} }], YEARS)]).toEqual([
 			`${RANG}|invoice|G2|2026-27`,
 			`${RANG}|invoice|G1|2026-27`,
 		]);

@@ -1,3 +1,5 @@
+import type { TaxRuleEntry } from '@saha-textile/contracts';
+
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 import { financialYear } from './gst-calendar';
 
@@ -129,8 +131,13 @@ function amounts(doc: Record<string, unknown>): { taxable: number } & TaxHeads {
  * a supplier's numbers need only be unique within a financial year (rule 46(b); audit MC-03): a bill numbered "1" this
  * April is never taken for last year's "1".
  */
-export const billMatchKey = (supplierGstin: string, number: string, day: string): string =>
-	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}|${financialYear(day.slice(0, 7)).label}`;
+export const billMatchKey = (
+	supplierGstin: string,
+	number: string,
+	day: string,
+	law: readonly TaxRuleEntry[],
+): string =>
+	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}|${financialYear(day.slice(0, 7), law)?.label ?? ''}`;
 
 /**
  * The document's line, or null when its number or day can't be read. An amended invoice (`amends`, the number it
@@ -229,12 +236,15 @@ export function defaultAction(result: Gstr2bResult, itcAvailable: boolean): ImsA
 export function reconcile2b(
 	lines: readonly Gstr2bLine[],
 	bills: readonly BooksBill[],
-	decisions: Readonly<Record<string, ImsAction>> = {},
+	decisions: Readonly<Record<string, ImsAction>>,
+	law: readonly TaxRuleEntry[],
 ): Gstr2bRow[] {
-	const byKey = new Map(bills.map((bill) => [billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate), bill]));
+	const byKey = new Map(
+		bills.map((bill) => [billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate, law), bill]),
+	);
 	const used = new Set<string>();
 	const open = (number: string | null | undefined, line: Gstr2bLine) => {
-		const bill = number ? byKey.get(billMatchKey(line.supplierGstin, number, line.date)) : undefined;
+		const bill = number ? byKey.get(billMatchKey(line.supplierGstin, number, line.date, law)) : undefined;
 		return bill && !used.has(bill.entryId) ? bill : undefined;
 	};
 	const rows: Gstr2bRow[] = lines.map((line) => {
@@ -309,6 +319,7 @@ export function claimFrom2b(rows: readonly Gstr2bRow[]): TaxHeads {
  */
 export function settledInvoiceKeys(
 	imports: readonly { lines: readonly Gstr2bLine[]; decisions: Readonly<Record<string, ImsAction>> }[],
+	law: readonly TaxRuleEntry[],
 ): Set<string> {
 	const keys = new Set<string>();
 	for (const doc of imports)
@@ -316,8 +327,8 @@ export function settledInvoiceKeys(
 			const decided = doc.decisions[line.key];
 			if (line.kind !== 'invoice' || decided === 'pending' || decided === 'reject') continue;
 			if (!decided && !line.itcAvailable) continue;
-			keys.add(billMatchKey(line.supplierGstin, line.number, line.date));
-			if (line.amends) keys.add(billMatchKey(line.supplierGstin, line.amends, line.date));
+			keys.add(billMatchKey(line.supplierGstin, line.number, line.date, law));
+			if (line.amends) keys.add(billMatchKey(line.supplierGstin, line.amends, line.date, law));
 		}
 	return keys;
 }
@@ -329,15 +340,16 @@ export function settledInvoiceKeys(
 export function claimedBillKeys(
 	imports: readonly { lines: readonly Gstr2bLine[]; decisions: Readonly<Record<string, ImsAction>> }[],
 	bills: readonly BooksBill[],
+	law: readonly TaxRuleEntry[],
 ): Set<string> {
 	const byId = new Map(bills.map((bill) => [bill.entryId, bill]));
 	const keys = new Set<string>();
 	for (const doc of imports)
-		for (const row of reconcile2b(doc.lines, bills, doc.decisions)) {
+		for (const row of reconcile2b(doc.lines, bills, doc.decisions, law)) {
 			// A bill only in our books is held, never accepted; a note or a line only in 2B has no bill.
 			if (row.action !== 'accept' || !row.itcAvailable || row.reverseCharge) continue;
 			const bill = byId.get(row.entryId ?? '');
-			if (bill) keys.add(billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate));
+			if (bill) keys.add(billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate, law));
 		}
 	return keys;
 }

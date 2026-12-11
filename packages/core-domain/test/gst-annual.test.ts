@@ -11,6 +11,7 @@ import {
 	type AnnualInput,
 	type SummaryRow,
 } from '../src/gst/gst-annual';
+import { LAW_YEARS } from '../src/templates/law-packs';
 
 /**
  * GSTR-9 against the books (accounts brief G9): the year's filed GSTR-1 and GSTR-3B beside the same figures from the
@@ -28,8 +29,8 @@ const lutExports = (...txval: number[]) => ({
 });
 
 describe('the financial year', () => {
-	it('runs April to March', () => {
-		expect(fyMonths('2025-26')).toEqual([
+	it('runs April to March by RS-YEARS today, and has no months for a year no rule gives', () => {
+		expect(fyMonths('2025-26', LAW_YEARS.entries)).toEqual([
 			'2025-04',
 			'2025-05',
 			'2025-06',
@@ -43,7 +44,8 @@ describe('the financial year', () => {
 			'2026-02',
 			'2026-03',
 		]);
-		expect(fyMonths('2099-00').slice(-4)).toEqual(['2099-12', '2100-01', '2100-02', '2100-03']);
+		expect(fyMonths('2099-00', LAW_YEARS.entries).slice(-4)).toEqual(['2099-12', '2100-01', '2100-02', '2100-03']);
+		expect(fyMonths('2025-26', [])).toEqual([]);
 	});
 
 	it('is written YYYY-YY with the second year following the first, across a century too', () => {

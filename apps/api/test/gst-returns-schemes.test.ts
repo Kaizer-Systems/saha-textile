@@ -1,5 +1,5 @@
 import type { GstReturnDraft, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES_V2 } from '@saha-textile/core-domain';
+import { DUE_DATES_V2, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsService } from '../src/gst/gst-returns.service';
@@ -94,7 +94,14 @@ function build(
 		invoices as never,
 		{ listForGstin: async () => [] } as never,
 		{ listForGstin: async () => [] } as never,
-		{ ruleSetEntries: async () => [...(options.rules ?? DUE_DATES_V2.entries)] },
+		{
+			ruleSetEntries: async (code: string) =>
+				code === 'RS-YEARS'
+					? [...LAW_YEARS.entries]
+					: code === 'RS-GST'
+						? [...GST_LAW.entries]
+						: [...(options.rules ?? DUE_DATES_V2.entries)],
+		},
 		{ findById: async () => null } as never,
 		{ collect: vi.fn() },
 		schemes as never,

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Gstr2bImport } from '@saha-textile/contracts';
-import { GST_LAW, locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS, locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -242,7 +242,7 @@ function build(
 					list.map((ret) => ({ ...(ret as object), purchaseEntryId })),
 				),
 		} as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 	);
 	return { service, imports, entries, store, transfers };
 }

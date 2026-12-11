@@ -1,3 +1,7 @@
+import type { TaxRuleEntry } from '@saha-textile/contracts';
+
+import { financialYear } from './gst-calendar';
+
 /**
  * GSTR-9 against the books (accounts brief G9) and the monthly books-to-returns check (G7). Pure: the year's filed
  * returns, as their drafts keep them, beside the same figures worked out from the books. Amounts are paise; a return's
@@ -13,13 +17,21 @@ export interface SummaryRow {
 
 const paise = (inr: number): number => Math.round(inr * 100);
 
-/** The twelve months of a financial year, `2025-26` → `2025-04` … `2026-03`. */
-export function fyMonths(year: string): string[] {
+/**
+ * The twelve months of a GST financial year by its label (`2025-26` → `2025-04` … `2026-03` today), from the RS-YEARS
+ * rule set's `gst_financial_year_start` (owner lock: no fixed month); none when no entry gives that year.
+ */
+export function fyMonths(year: string, law: readonly TaxRuleEntry[]): string[] {
 	const start = Number(year.slice(0, 4));
-	return Array.from({ length: 12 }, (_, i) => {
-		const month = ((3 + i) % 12) + 1;
-		return `${month >= 4 ? start : start + 1}-${String(month).padStart(2, '0')}`;
-	});
+	for (let m = 1; m <= 12; m += 1) {
+		const span = financialYear(`${start}-${String(m).padStart(2, '0')}`, law);
+		if (span?.label === year)
+			return Array.from({ length: 12 }, (_, i) => {
+				const [y, mm] = span.firstMonth.split('-').map(Number) as [number, number];
+				return new Date(Date.UTC(y, mm - 1 + i, 1)).toISOString().slice(0, 7);
+			});
+	}
+	return [];
 }
 
 /** A financial year's label is `YYYY-YY` with the second year following the first. */

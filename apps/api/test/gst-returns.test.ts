@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { GstReturnDraft, TaxInvoice, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES } from '@saha-textile/core-domain';
+import { DUE_DATES, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
@@ -182,7 +182,14 @@ function build(
 	const credit = { listForGstin: vi.fn(async () => options.creditNotes ?? []) };
 	const debit = { listForGstin: vi.fn(async () => options.debitNotes ?? []) };
 	const templates = {
-		ruleSetEntries: vi.fn(async (_code: string, _day: string) => [...(options.rules ?? DUE_DATES.entries)]),
+		// RS-DUE's due dates; RS-YEARS gives the GST year, RS-GST the law values.
+		ruleSetEntries: vi.fn(async (code: string, _day?: string) =>
+			code === 'RS-YEARS'
+				? [...LAW_YEARS.entries]
+				: code === 'RS-GST'
+					? [...GST_LAW.entries]
+					: [...(options.rules ?? DUE_DATES.entries)],
+		),
 	};
 	const inputs = { collect: vi.fn(async (_registration: string, _month: string) => options.books ?? NO_BOOKS) };
 	const heads = (cgst = 0) => ({ igst: 0, cgst, sgst: cgst });
@@ -642,6 +649,25 @@ describe('the returns calendar (G3)', () => {
 			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-05', arn: 'AA1906261234567' },
 		],
 	};
+
+	it('shows a GSTR-9 marked filed with its ARN, by its year’s last month and its own GSTIN (audit 2 C-07)', async () => {
+		const gstr9 = (gstRegistrationId: string, month: string, returnType = 'GSTR-9') => ({
+			gstRegistrationId,
+			returnType,
+			month,
+			arn: 'AA1912269999999',
+		});
+		const { rows } = await calendarOf('all', {
+			filings: [gstr9('reg_tr', '2026-03'), gstr9('reg_qrmp', '2026-02'), gstr9('reg_qrmp', '2026-03', 'GSTR-4')],
+		});
+		expect(rows.find((r) => r.returnType === 'GSTR-9')).toMatchObject({ status: 'not_started', arn: null });
+		const filed = await calendarOf('all', { filings: [gstr9('reg_qrmp', '2026-03')] });
+		expect(filed.rows.find((r) => r.returnType === 'GSTR-9')).toMatchObject({
+			period: '2025-26',
+			status: 'filed',
+			arn: 'AA1912269999999',
+		});
+	});
 
 	it('lists the 12 months before this one in India, newest due first, with each return where it stands', async () => {
 		// 01:30 on 28 Nov in India: November is this month, so November 2025 to October 2026 are looked at; terms start in January.

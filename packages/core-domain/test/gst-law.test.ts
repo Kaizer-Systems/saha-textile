@@ -18,14 +18,15 @@ import {
 	schemeOn,
 	unpaidLimitDay,
 } from '../src/gst/gst-law';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, LAW_YEARS } from '../src/templates/law-packs';
 
 /**
  * GST's law values read from dated rule data (owner lock 12 Dec 2026): each by the date the law tests, every boundary
  * followed by the entry in force on each side of it, and nothing known when no entry is in force.
  */
 
-const LAW = GST_LAW.entries;
+/** RS-GST's entries with RS-YEARS' (the GST financial year), as the API reads them. */
+const LAW = [...GST_LAW.entries, ...LAW_YEARS.entries];
 const entry = (over: Partial<TaxRuleEntry> & Pick<TaxRuleEntry, 'key' | 'from'>): TaxRuleEntry => ({
 	name: over.key,
 	code: '',
@@ -81,8 +82,10 @@ describe('a GSTIN’s scheme and its annual returns', () => {
 			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-9', month: '2027-03', filedOn: '2027-10-15' },
 			{ gstRegistrationId: 'reg_tr', returnType: 'GSTR-9', month: '2027-03', filedOn: '2027-09-01' },
 			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2027-03', filedOn: '2027-04-20' },
+			// A month no GST year covers is left out.
+			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-9', month: '2016-03', filedOn: '2016-10-01' },
 		];
-		const annual = annualFiledOn(filings, 'reg_wb');
+		const annual = annualFiledOn(filings, 'reg_wb', LAW);
 		expect([...annual]).toEqual([['2026-27', '2027-10-15']]);
 		expect(billClaimEndsOn('2026-08-05', LAW, annual)).toBe('2027-10-15');
 		expect(billClaimEndsOn('2027-08-05', LAW, annual)).toBe('2028-11-30');
@@ -123,8 +126,11 @@ describe('how far back bills may still be claimed', () => {
 		expect(oldestOpenYearStart('2027-11-15', LAW)).toBe('2026-04-01');
 		expect(oldestOpenYearStart('2027-12-01', LAW)).toBe('2027-04-01');
 		expect(oldestOpenYearStart('2027-04-10', LAW)).toBe('2026-04-01');
-		// With no entry for the year before, only the day's own year.
-		expect(oldestOpenYearStart('2027-04-10', [])).toBe('2027-04-01');
+		// With no s.16(4) entry, only the day's own year; with no GST year either, only the day.
+		expect(oldestOpenYearStart('2027-04-10', LAW_YEARS.entries)).toBe('2027-04-01');
+		expect(oldestOpenYearStart('2027-04-10', [])).toBe('2027-04-10');
+		// GST's first year has no year before it.
+		expect(oldestOpenYearStart('2017-08-01', LAW)).toBe('2017-04-01');
 	});
 });
 

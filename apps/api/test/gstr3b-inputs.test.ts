@@ -1,5 +1,5 @@
 import { VoucherKind } from '@saha-textile/contracts';
-import { GST_LAW, locationsUnder } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS, locationsUnder } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
@@ -163,7 +163,7 @@ function build(
 		payments as never,
 		{ list: async () => [], get: async (id: string) => options.bills?.[id] ?? null } as never,
 		{ forDocument: async () => [] } as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 	);
 	return { inputs, gstr2b, selfInvoices, ledger, entries, payments };
 }
@@ -348,7 +348,7 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			{ forEntry: async (id: string) => options.payments?.[id] ?? [] } as never,
 			expenseBills as never,
 			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
-			{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		);
 		return { inputs, expenseBills, gstr2b };
 	}

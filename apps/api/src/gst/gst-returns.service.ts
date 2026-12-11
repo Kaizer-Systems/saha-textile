@@ -22,7 +22,6 @@ import type {
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
-	GST_LAW_SET,
 	dueFromRules,
 	earlierUnfiledPeriod,
 	gstRatesOn,
@@ -59,6 +58,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { gstLaw } from './gst-law-entries';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
@@ -176,7 +176,7 @@ export class GstReturnsService {
 			this.debitNotes.listForGstin(registration.gstin, from, to),
 			this.transfers.branchInvoicesFrom(registration.gstin, from, to),
 			// Owner lock 12 Dec 2026: B2CL's floor is RS-GST rule data, read by each invoice's own date.
-			this.templates.ruleSetEntries(GST_LAW_SET),
+			gstLaw(this.templates),
 		]);
 		const invoices = [
 			...sales,
@@ -444,22 +444,23 @@ export class GstReturnsService {
 
 	/** The GST rates a bill line can carry (RS-GST): those in force on a day, or every rate the set lists. */
 	async rates(query: GstRatesQuery): Promise<GstRates> {
-		return { rates: gstRatesOn(query.on ?? null, await this.templates.ruleSetEntries(GST_LAW_SET)) };
+		return { rates: gstRatesOn(query.on ?? null, await gstLaw(this.templates)) };
 	}
 
 	/** G3: each month's returns and each year's annual return, with their due dates and where they stand. */
 	async calendar(query: GstCalendarQuery, now = new Date()): Promise<GstCalendar> {
 		const registration = await this.registration(query.gstRegistrationId);
 		const today = istDay(now);
-		const [drafts, filings, rules] = await Promise.all([
+		const [drafts, filings, rules, law] = await Promise.all([
 			this.drafts.listForRegistration(registration.id),
 			this.filings.list(),
 			this.templates.ruleSetEntries('RS-DUE', today),
+			gstLaw(this.templates),
 		]);
 		if (!rules.length) throw refuse('gst_due_dates_not_installed');
 		const thisMonth = today.slice(0, 7);
 		const rows: GstCalendarRow[] = [];
-		const years = new Set<string>();
+		const years = new Map<string, { label: string; lastMonth: string }>();
 		for (let back = CALENDAR_MONTHS; back >= 1; back--) {
 			const month = addMonths(thisMonth, -back);
 			const terms = termsOn(registration, `${month}-01`);
@@ -480,9 +481,12 @@ export class GstReturnsService {
 					draftId: draft?.id ?? null,
 				});
 			}
-			if (terms.annualReturn && terms.kind !== 'composition' && month.endsWith('-03')) years.add(month);
+			// The GST year's last month (RS-YEARS), when the year's return falls due.
+			const year = financialYear(month, law);
+			const yearEnd = year?.lastMonth === month;
+			if (year && yearEnd && terms.annualReturn && terms.kind !== 'composition') years.set(year.label, year);
 			// G2: a composition GSTIN's yearly GSTR-4, prepared for the year's last month.
-			if (terms.kind === 'composition' && month.endsWith('-03')) {
+			if (terms.kind === 'composition' && yearEnd) {
 				const dueOn = dueFromRules(rules, 'GSTR-4', month, terms.scheme, registration.stateCode);
 				const filing = filings.find(
 					(f) => f.gstRegistrationId === registration.id && f.returnType === 'GSTR-4' && f.month === month,
@@ -499,16 +503,20 @@ export class GstReturnsService {
 					});
 			}
 		}
-		for (const month of years) {
-			const year = financialYear(month);
+		for (const year of years.values()) {
 			const dueOn = dueFromRules(rules, 'GSTR-9', year.lastMonth, 'monthly', registration.stateCode);
 			if (!dueOn) continue;
+			// Audit 2 C-07: a GSTR-9 is marked filed under its year's last month.
+			const filing = filings.find(
+				(f) =>
+					f.gstRegistrationId === registration.id && f.returnType === 'GSTR-9' && f.month === year.lastMonth,
+			);
 			rows.push({
 				returnType: 'GSTR-9',
 				period: year.label,
 				dueOn,
-				status: 'not_started',
-				arn: null,
+				status: filing ? 'filed' : 'not_started',
+				arn: filing?.arn ?? null,
 				draftId: null,
 			});
 		}

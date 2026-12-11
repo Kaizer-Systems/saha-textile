@@ -207,8 +207,9 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick
   the location first.
 
-- The GST financial year is still counted April to March in `financialYear()` (`gst-calendar.ts`); it moves to the
-  RS-YEARS rule set's `gst_financial_year_start` next.
+- The GST financial year (April to March today) is the RS-YEARS rule set's `gst_financial_year_start`: s.16(4) and
+  s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month, and bills are matched within it. A
+  return for a year no entry gives is refused (`gst_year_not_in_rules`).
 
 ## API
 

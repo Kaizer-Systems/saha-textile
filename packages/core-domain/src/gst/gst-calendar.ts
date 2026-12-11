@@ -1,5 +1,7 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
 
+import { gstYearOf } from '../templates/law-values';
+
 /**
  * When GST returns fall due (accounts brief G3), read from the due-date rule set (RS-DUE), which the CA keeps current as
  * CBIC notifications change or extend the dates. Pure: an extension for the period and State wins, whenever it was
@@ -52,9 +54,15 @@ export function dueFromRules(
 	return `${month}-${String(Math.min(rule.due.day, lastDay(month))).padStart(2, '0')}`;
 }
 
-/** The financial year a month falls in (`2025-26`), and its last month, which GSTR-9's rule counts from. */
-export function financialYear(month: string): { label: string; lastMonth: string } {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	const start = m >= 4 ? y : y - 1;
-	return { label: `${start}-${String(start + 1).slice(2)}`, lastMonth: `${start + 1}-03` };
+/**
+ * The GST financial year a month falls in (`2025-26`), its first and last months (GSTR-9's rule counts from the last),
+ * from the RS-YEARS rule set's `gst_financial_year_start` in force on the month's first day (K's `gstYearOf`; never the
+ * company's books year, never a fixed month). Null when no entry is in force (before GST).
+ */
+export function financialYear(
+	month: string,
+	law: readonly TaxRuleEntry[],
+): { label: string; firstMonth: string; lastMonth: string } | null {
+	const year = gstYearOf(law, `${month}-01`);
+	return year ? { label: year.label, firstMonth: year.from.slice(0, 7), lastMonth: year.to.slice(0, 7) } : null;
 }

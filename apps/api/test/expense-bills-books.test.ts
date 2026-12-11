@@ -1,5 +1,5 @@
 import { ExpenseBill, PaymentVoucher } from '@saha-textile/contracts';
-import { GST_LAW, locationsUnder, normalizeBillNumber, rule37 } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS, locationsUnder, normalizeBillNumber, rule37 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr2bService } from '../src/gst/gstr2b.service';
@@ -261,7 +261,7 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 			expenseBills as never,
 			{ branchInvoicesTo: async () => [] } as never,
 			{ forSupplier: async () => [] } as never,
-			{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		);
 		return { service, expenseBills, entries };
 	}
@@ -323,7 +323,7 @@ describe('rule 37 over expense bills (EB2)', () => {
 			{ forEntry: async () => [] } as never,
 			store(bills) as never,
 			{ forDocument } as never,
-			{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+			{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		);
 		return { service, entries, forDocument };
 	}

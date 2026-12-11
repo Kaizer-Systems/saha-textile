@@ -1,5 +1,5 @@
 import type { GstRegistration, GstReturnDraft, GstReturnPrepare } from '@saha-textile/contracts';
-import { GST_LAW } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
@@ -110,6 +110,8 @@ function build(
 		expenseBills?: unknown[];
 		/** Whether any location holds stock (the default stock location for entries before "Received at"). */
 		noStock?: boolean;
+		/** The rule entries read (RS-GST and RS-YEARS by default). */
+		law?: unknown[];
 	} = {},
 ) {
 	const drafts = {
@@ -169,7 +171,7 @@ function build(
 				};
 			},
 		} as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 	);
 	return { service, drafts, invoices, selfInvoices, entries, inputs };
 }
@@ -464,6 +466,11 @@ describe('GSTR-6 for an input service distributor', () => {
 			'gstr6a_other_gstin',
 		);
 		await refused(prepare('GSTR-6', '2026-10', { inward6a: FILE }), 'gstr6a_other_month');
+		// Rule 39's last year needs the GST year (RS-YEARS).
+		const noYear = build({ law: [...GST_LAW.entries] });
+		await expect(
+			noYear.service.work(ISD, prepare('GSTR-6', '2026-11', { inward6a: FILE }), null, between()),
+		).rejects.toMatchObject(refusal('gst_year_not_in_rules'));
 	});
 
 	it('shares the credit among the other regular and casual GSTINs by last year’s turnover', async () => {

@@ -10,7 +10,6 @@ import type {
 	Gstr2bView,
 } from '@saha-textile/contracts';
 import {
-	GST_LAW_SET,
 	annualFiledOn,
 	billClaimEndsOn,
 	billMatchKey,
@@ -52,6 +51,7 @@ import {
 	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { gstLaw } from './gst-law-entries';
 import { GstLocations } from './gst-locations';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -124,16 +124,19 @@ export class Gstr2bService {
 		const to = monthEnd(month);
 		const [registration, law, filings, imports] = await Promise.all([
 			this.company.getRegistration(gstRegistrationId),
-			this.templates.ruleSetEntries(GST_LAW_SET),
+			gstLaw(this.templates),
 			this.filings.list(),
 			this.imports.listForRegistration(gstRegistrationId),
 		]);
 		const scheme = schemeOn(registration, month);
-		const annual = annualFiledOn(filings, gstRegistrationId);
+		const annual = annualFiledOn(filings, gstRegistrationId, law);
 		const open = (billDate: string) => claimableIn(month, scheme, billClaimEndsOn(billDate, law, annual));
 		const from = oldestOpenYearStart(to, law);
-		const seen = settledInvoiceKeys(imports.filter((i) => i.month < month));
-		const unseen = (b: BooksBill) => !seen.has(billMatchKey(b.supplierGstin, b.billNumber, b.billDate));
+		const seen = settledInvoiceKeys(
+			imports.filter((i) => i.month < month),
+			law,
+		);
+		const unseen = (b: BooksBill) => !seen.has(billMatchKey(b.supplierGstin, b.billNumber, b.billDate, law));
 		const [entries, expenseBills, branches] = await Promise.all([
 			this.entries.postedBetween(from, to),
 			this.expenseBills.list({ status: 'posted', from, to }),
@@ -180,9 +183,7 @@ export class Gstr2bService {
 				sgst: paise(e.totals.sgstINR),
 			}))
 			.filter((b) => b.igst + b.cgst + b.sgst > 0);
-		const received = branches
-			.filter((b) => b.receivedOn <= to && open(b.bill.billDate))
-			.map((b) => b.bill);
+		const received = branches.filter((b) => b.receivedOn <= to && open(b.bill.billDate)).map((b) => b.bill);
 		return [...purchases, ...expense, ...received].filter(unseen);
 	}
 
@@ -227,12 +228,13 @@ export class Gstr2bService {
 
 	/** The month's rows (every result), the import they come from, and whether the month is locked. */
 	async rows(gstRegistrationId: string, month: string): Promise<{ doc: Gstr2bImport | null; rows: Gstr2bRow[] }> {
-		const [doc, bills] = await Promise.all([
+		const [doc, bills, law] = await Promise.all([
 			this.imports.find(gstRegistrationId, month),
 			this.booksBills(gstRegistrationId, month),
+			gstLaw(this.templates),
 		]);
 		const decisions = doc?.decisions ?? {};
-		const rows = reconcile2b(doc?.lines ?? [], bills, decisions);
+		const rows = reconcile2b(doc?.lines ?? [], bills, decisions, law);
 		return { doc, rows: await this.notesOnRejectedBills(gstRegistrationId, month, rows, decisions) };
 	}
 
@@ -253,7 +255,8 @@ export class Gstr2bService {
 		);
 		if (!open.size) return rows;
 		const to = monthEnd(month);
-		const from = oldestOpenYearStart(to, await this.templates.ruleSetEntries(GST_LAW_SET));
+		const law = await gstLaw(this.templates);
+		const from = oldestOpenYearStart(to, law);
 		const suppliers = new Set(rows.filter((r) => open.has(r.key)).map((r) => r.supplierGstin));
 		const ofSupplier = (gstin: string | null): gstin is string => !!gstin && suppliers.has(gstin.toUpperCase());
 		const note = (gstin: string, number: string) => `${gstin.toUpperCase()}|credit|${normalizeBillNumber(number)}`;
@@ -292,7 +295,7 @@ export class Gstr2bService {
 					if (settled.how === 'credit_note' && settled.reference)
 						billOf.set(
 							note(e.supplierGstin, settled.reference),
-							billMatchKey(e.supplierGstin, e.billNumber, e.billDate),
+							billMatchKey(e.supplierGstin, e.billNumber, e.billDate, law),
 						);
 			}
 		for (const b of expenseBills)
@@ -301,12 +304,13 @@ export class Gstr2bService {
 				for (const credit of b.creditNotes ?? [])
 					billOf.set(
 						note(b.supplierGstin, credit.number),
-						billMatchKey(b.supplierGstin, b.billNumber, b.billDate),
+						billMatchKey(b.supplierGstin, b.billNumber, b.billDate, law),
 					);
 			}
 		const claimed = claimedBillKeys(
 			imports.filter((doc) => doc.month <= month),
 			bills,
+			law,
 		);
 		return notesOnUnclaimedBills(rows, decisions as Readonly<Record<string, ImsAction>>, billOf, claimed);
 	}

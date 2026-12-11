@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { GstReturnDraft, TaxInvoice } from '@saha-textile/contracts';
-import { GST_LAW, gstr1 } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS, gstr1 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module';
@@ -11,6 +11,7 @@ import { GstAnnualService } from '../src/gst/gst-annual.service';
 import { GstReportsModule } from '../src/gst/gst-reports.module';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstLocations } from '../src/gst/gst-locations';
+import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { GstModule } from '../src/gst/gst.module';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 
@@ -144,6 +145,8 @@ function build(
 		saved?: { notes: Record<string, string>; version: number } | null;
 		credit?: [string, number][];
 		saveFails?: unknown;
+		/** The rule entries read (RS-GST and RS-YEARS by default). */
+		law?: unknown[];
 	} = {},
 ) {
 	let saved = options.saved === undefined ? null : options.saved;
@@ -187,6 +190,7 @@ function build(
 		{ list: async () => FILINGS } as never,
 		notes as never,
 		selfInvoices as never,
+		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 	);
 	return { service, notes, returns, inputs, selfInvoices };
 }
@@ -263,6 +267,12 @@ describe('GSTR-9 against the books (G9)', () => {
 		expect(annual.rows.find((row) => row.table === '6')?.books).toBe(1_080);
 	});
 
+	it('refuses a year no GST year rule (RS-YEARS) gives', async () => {
+		await expect(build({ law: [] }).service.view(query)).rejects.toMatchObject({
+			response: { message: 'gst_year_not_in_rules' },
+		});
+	});
+
 	it('refuses a registration it doesn’t know', async () => {
 		const unknown = build().service.view({ gstRegistrationId: 'reg_gone', year: YEAR } as never);
 		await expect(unknown).rejects.toBeInstanceOf(NotFoundException);
@@ -324,7 +334,7 @@ describe('the GST reports routes and module', () => {
 		const perm = (m: keyof GstAnnualController) =>
 			new Reflector().get(PERMISSIONS_KEY, GstAnnualController.prototype[m]);
 		expect([perm('view'), perm('note')]).toEqual([['accounts.index'], ['accounts.edit']]);
-		expect(Reflect.getMetadata('imports', GstReportsModule)).toEqual([GstModule]);
+		expect(Reflect.getMetadata('imports', GstReportsModule)).toEqual([GstModule, AccountsTemplatesModule]);
 		expect(Reflect.getMetadata('controllers', GstReportsModule)).toEqual([GstAnnualController]);
 		expect(Reflect.getMetadata('providers', GstReportsModule)).toEqual([GstAnnualService]);
 		expect(Reflect.getMetadata('exports', GstModule)).toEqual([GstReturnsService, Gstr3bInputs, GstLocations]);

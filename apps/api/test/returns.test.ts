@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
-import { GST_LAW } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
@@ -287,7 +287,9 @@ function setup(options: Options = {}) {
 				} as never),
 		undefined,
 		// The s.34(2) limit from RS-GST (owner lock 12 Dec 2026).
-		options.law === null ? null : ({ ruleSetEntries: async () => [...GST_LAW.entries] } as never),
+		options.law === null
+			? null
+			: ({ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never),
 	);
 	return {
 		service,

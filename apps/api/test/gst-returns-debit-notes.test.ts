@@ -1,5 +1,5 @@
 import type { TaxInvoice } from '@saha-textile/contracts';
-import { GST_LAW } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsService } from '../src/gst/gst-returns.service';
@@ -80,7 +80,7 @@ function build(creditNotes: unknown[], debitNotes: unknown[]) {
 		invoices as never,
 		{ listForGstin: async () => creditNotes } as never,
 		{ listForGstin: async () => debitNotes } as never,
-		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
 		{} as never,
 		{} as never,
 		// The schemes service (QRMP, composition, ISD): a monthly GSTIN's GSTR-1 never reaches it.

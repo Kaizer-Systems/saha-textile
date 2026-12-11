@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import { GST_LAW } from '@saha-textile/core-domain';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
@@ -23,7 +23,9 @@ describe('the modules that read RS-GST', () => {
 
 describe('the GST rates a bill line can carry', () => {
 	const service = () => {
-		const templates = { ruleSetEntries: vi.fn(async (_code: string) => [...GST_LAW.entries]) };
+		const templates = {
+			ruleSetEntries: vi.fn(async (_code: string) => [...GST_LAW.entries, ...LAW_YEARS.entries]),
+		};
 		const blank = {} as never;
 		const gst = new GstReturnsService(
 			blank,

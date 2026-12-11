@@ -44,7 +44,6 @@ import {
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
-	GST_LAW_SET,
 	annualFiledOn,
 	financialYear,
 	type AdminOrderRepository,
@@ -106,6 +105,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { gstLaw } from '../gst/gst-law-entries';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -233,12 +233,10 @@ export class ReturnsService {
 	 * the day its GSTIN's annual return (GSTR-9) of that year was filed, if earlier. Null with no rule in force.
 	 */
 	private async noteDeadline(invoice: Pick<TaxInvoice, 'date' | 'gstRegistrationId'>): Promise<string | null> {
-		const [law, filings] = await Promise.all([
-			this.templates ? this.templates.ruleSetEntries(GST_LAW_SET) : [],
-			this.filings.list(),
-		]);
-		const annual = annualFiledOn(filings, invoice.gstRegistrationId);
-		return creditNoteDeadline(invoice.date, law, annual.get(financialYear(invoice.date.slice(0, 7)).label) ?? null);
+		const [law, filings] = await Promise.all([this.templates ? gstLaw(this.templates) : [], this.filings.list()]);
+		const annual = annualFiledOn(filings, invoice.gstRegistrationId, law);
+		const year = financialYear(invoice.date.slice(0, 7), law);
+		return creditNoteDeadline(invoice.date, law, (year && annual.get(year.label)) ?? null);
 	}
 
 	async returnSettings(): Promise<ReturnSettings> {

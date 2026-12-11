@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { dueFromRules, financialYear } from '../src/gst/gst-calendar';
+import { LAW_YEARS } from '../src/templates/law-packs';
 import { DUE_DATES, QRMP_22ND_STATES } from '../src/templates/starter-packs';
 
 import type { TaxRuleEntry } from '@saha-textile/contracts';
@@ -149,23 +150,41 @@ describe('quarterly returns under QRMP', () => {
 });
 
 describe('the annual return', () => {
-	it('names the financial year a month falls in, April to March, and its last month', () => {
-		expect(financialYear('2026-02')).toEqual({ label: '2025-26', lastMonth: '2026-03' });
-		expect(financialYear('2026-03')).toEqual({ label: '2025-26', lastMonth: '2026-03' });
-		expect(financialYear('2026-04')).toEqual({ label: '2026-27', lastMonth: '2027-03' });
-		expect(financialYear('2026-12')).toEqual({ label: '2026-27', lastMonth: '2027-03' });
+	const YEARS = LAW_YEARS.entries;
+	it('names the GST financial year a month falls in by RS-YEARS (April to March today), its first and last months', () => {
+		expect(financialYear('2026-02', YEARS)).toEqual({
+			label: '2025-26',
+			firstMonth: '2025-04',
+			lastMonth: '2026-03',
+		});
+		expect(financialYear('2026-03', YEARS)).toEqual({
+			label: '2025-26',
+			firstMonth: '2025-04',
+			lastMonth: '2026-03',
+		});
+		expect(financialYear('2026-04', YEARS)).toEqual({
+			label: '2026-27',
+			firstMonth: '2026-04',
+			lastMonth: '2027-03',
+		});
+		// Before GST, or with no rule set: no GST year.
+		expect(financialYear('2017-03', YEARS)).toBeNull();
+		expect(financialYear('2026-04', [])).toBeNull();
 	});
 
-	it('writes the year across a century as the law does, 1999-00', () => {
-		expect(financialYear('2000-01')).toEqual({ label: '1999-00', lastMonth: '2000-03' });
-		expect(financialYear('2099-04')).toEqual({ label: '2099-00', lastMonth: '2100-03' });
+	it('writes the year across a century as the law does, 2099-00', () => {
+		expect(financialYear('2100-01', YEARS)).toEqual({
+			label: '2099-00',
+			firstMonth: '2099-04',
+			lastMonth: '2100-03',
+		});
 	});
 
 	it('falls GSTR-9 due on 31 December after the year, under either scheme and in every State', () => {
 		for (const month of ['2026-04', '2026-12', '2027-03']) {
-			const year = financialYear(month);
-			expect(dueFromRules(RULES, 'GSTR-9', year.lastMonth, 'monthly', WEST_BENGAL)).toBe('2027-12-31');
-			expect(dueFromRules(RULES, 'GSTR-9', year.lastMonth, 'qrmp', MAHARASHTRA)).toBe('2027-12-31');
+			const lastMonth = financialYear(month, YEARS)?.lastMonth ?? '';
+			expect(dueFromRules(RULES, 'GSTR-9', lastMonth, 'monthly', WEST_BENGAL)).toBe('2027-12-31');
+			expect(dueFromRules(RULES, 'GSTR-9', lastMonth, 'qrmp', MAHARASHTRA)).toBe('2027-12-31');
 		}
 	});
 });

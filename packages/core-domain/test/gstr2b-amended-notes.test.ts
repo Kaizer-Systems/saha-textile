@@ -4,10 +4,15 @@ import {
 	type BooksBill,
 	type Gstr2bLine,
 	type Gstr2bRow,
+	billMatchKey,
 	claimedBillKeys,
 	notesOnUnclaimedBills,
 	reconcile2b,
 } from '../src/gst/gstr2b-rules';
+import { LAW_YEARS } from '../src/templates/law-packs';
+
+/** The GST financial year's rule (RS-YEARS), which bills are matched within. */
+const YEARS = LAW_YEARS.entries;
 
 /**
  * Audit 2 C-15: an amended invoice (2B's B2BA) is matched to the bill it amends, so a bill rejected and then amended by
@@ -54,6 +59,8 @@ describe('an amended invoice against our bills', () => {
 		const rows = reconcile2b(
 			[amended('B2', 'B1'), amended('C1', 'C1'), line('D1'), amended('D1X', 'D1'), amended('Z9', 'Z1')],
 			[bill('pe_b', 'B1'), bill('pe_c', 'C1'), bill('pe_d', 'D1')],
+			{},
+			YEARS,
 		);
 		expect(rows.map((r) => [r.key, r.result, r.entryId, r.action])).toEqual([
 			[`${RANG}|amended|B2`, 'matched', 'pe_b', 'accept'],
@@ -67,15 +74,20 @@ describe('an amended invoice against our bills', () => {
 });
 
 describe('a supplier’s bill numbers, unique only within a financial year (rule 46(b), audit MC-03)', () => {
+	it('keys a bill by its GST year, none before GST', () => {
+		expect(billMatchKey(RANG, 'B/7', '2016-05-01', YEARS)).toBe(`${RANG}|invoice|B7|`);
+		expect(billMatchKey(RANG, 'B/7', '2026-05-01', YEARS)).toBe(`${RANG}|invoice|B7|2026-27`);
+	});
+
 	it('never matches a 2B line to last year’s bill of the same number', () => {
 		const lastYear = { ...bill('pe_old', 'B7'), billDate: '2026-02-10' };
 		const thisYear = bill('pe_new', 'B7');
-		const rows = reconcile2b([line('B7')], [lastYear, thisYear]);
+		const rows = reconcile2b([line('B7')], [lastYear, thisYear], {}, YEARS);
 		expect(rows.map((r) => [r.key, r.entryId])).toEqual([
 			[`${RANG}|invoice|B7`, 'pe_new'],
 			['books|pe_old', 'pe_old'],
 		]);
-		expect(reconcile2b([line('B7')], [lastYear])[0]).toMatchObject({ result: 'only_2b', entryId: null });
+		expect(reconcile2b([line('B7')], [lastYear], {}, YEARS)[0]).toMatchObject({ result: 'only_2b', entryId: null });
 	});
 });
 
@@ -102,6 +114,7 @@ describe('bills whose credit was claimed', () => {
 				},
 			],
 			bills,
+			YEARS,
 		);
 		expect([...keys]).toEqual([`${RANG}|invoice|A1|2026-27`, `${RANG}|invoice|B1|2026-27`]);
 	});
@@ -110,6 +123,7 @@ describe('bills whose credit was claimed', () => {
 		const keys = claimedBillKeys(
 			[{ lines: [line('D1', { igst: 999 })], decisions: { [`${RANG}|invoice|D1`]: 'accept' } }],
 			bills,
+			YEARS,
 		);
 		expect([...keys]).toEqual([`${RANG}|invoice|D1|2026-27`]);
 	});

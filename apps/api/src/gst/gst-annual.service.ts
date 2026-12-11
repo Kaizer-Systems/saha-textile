@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { GstAnnual, GstAnnualNoteWrite, GstAnnualQuery, GstReturnDraft } from '@saha-textile/contracts';
 import {
 	GSTR1_EXPORT_TABLES,
@@ -20,7 +20,9 @@ import {
 	GST_RETURN_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { gstLaw } from './gst-law-entries';
 import { GstReturnsService } from './gst-returns.service';
 import { Gstr3bInputs } from './gstr3b-inputs';
 
@@ -47,6 +49,8 @@ export class GstAnnualService {
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(GST_ANNUAL_NOTE_REPOSITORY) private readonly notes: GstAnnualNoteRepository,
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'issuedForGstin'>,
+		/** The GST financial year's months come from RS-YEARS (owner lock 12 Dec 2026). */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	/**
@@ -63,7 +67,8 @@ export class GstAnnualService {
 	async view(query: GstAnnualQuery): Promise<GstAnnual> {
 		const registration = await this.company.getRegistration(query.gstRegistrationId);
 		if (!registration) throw new NotFoundException(accountsRefusal('gst_registration_unknown'));
-		const months = fyMonths(query.year);
+		const months = fyMonths(query.year, await gstLaw(this.templates));
+		if (months.length !== 12) throw new BadRequestException(accountsRefusal('gst_year_not_in_rules'));
 		const from = `${months[0]}-01`;
 		const to = monthEnd(months[11] as string);
 		const [drafts, filings, saved, credit, reversed, booksYear] = await Promise.all([

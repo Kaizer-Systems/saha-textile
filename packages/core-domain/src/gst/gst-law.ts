@@ -16,6 +16,11 @@ import { financialYear } from './gst-calendar';
 
 /** The rule set's code. */
 export const GST_LAW_SET = 'RS-GST';
+/**
+ * The rule set the GST financial year comes from (`gst_financial_year_start`). Readers here take RS-GST's and RS-YEARS'
+ * entries together (their keys never meet).
+ */
+export const GST_YEAR_SET = 'RS-YEARS';
 
 /** How a GSTIN files GSTR-3B: each month, or each quarter under QRMP. */
 export type ReturnScheme = 'monthly' | 'qrmp';
@@ -33,10 +38,20 @@ const monthEnd = (month: string) => {
 const earlier = (limit: string, annualFiledOn: string | null): string =>
 	annualFiledOn && annualFiledOn < limit ? annualFiledOn : limit;
 
+/** The month the GST financial year starts in, by RS-YEARS on a day, or null with no entry in force. */
+const yearStartMonth = (day: string, entries: readonly TaxRuleEntry[]): number | null =>
+	entryInForce(entries, 'gst_financial_year_start', day)?.month ?? null;
+
+/** A `due` counted from the end of the document's GST financial year, or null without the entry or the year. */
+function afterGstYear(key: string, day: string, entries: readonly TaxRuleEntry[]): string | null {
+	const entry = entryInForce(entries, key, day);
+	const start = yearStartMonth(day, entries);
+	return entry && start ? yearEndLimitDay(entry, day, start) : null;
+}
+
 /** s.16(4): the day by which credit on a bill of `billDate` must be claimed, or null when no entry is in force. */
 export function itcClaimDeadline(billDate: string, entries: readonly TaxRuleEntry[]): string | null {
-	const entry = entryInForce(entries, 'itc_claim_deadline', billDate);
-	return entry ? yearEndLimitDay(entry, billDate) : null;
+	return afterGstYear('itc_claim_deadline', billDate, entries);
 }
 
 /**
@@ -64,11 +79,15 @@ export function schemeOn(registration: Pick<GstRegistration, 'terms'> | null, mo
 export function annualFiledOn(
 	filings: readonly { gstRegistrationId: string; returnType: string; month: string; filedOn: string }[],
 	gstRegistrationId: string,
+	entries: readonly TaxRuleEntry[],
 ): Map<string, string> {
 	return new Map(
 		filings
 			.filter((f) => f.gstRegistrationId === gstRegistrationId && f.returnType === 'GSTR-9')
-			.map((f) => [financialYear(f.month).label, f.filedOn]),
+			.flatMap((f) => {
+				const year = financialYear(f.month, entries);
+				return year ? [[year.label, f.filedOn] as const] : [];
+			}),
 	);
 }
 
@@ -78,7 +97,8 @@ export function billClaimEndsOn(
 	entries: readonly TaxRuleEntry[],
 	annual: ReadonlyMap<string, string>,
 ): string | null {
-	return itcClaimEndsOn(billDate, entries, annual.get(financialYear(billDate.slice(0, 7)).label) ?? null);
+	const year = financialYear(billDate.slice(0, 7), entries);
+	return itcClaimEndsOn(billDate, entries, (year && annual.get(year.label)) ?? null);
 }
 
 /** The return period a month's 2B is claimed in: the month itself, or under QRMP its quarter (named by its last month). */
@@ -110,14 +130,15 @@ export function claimableIn(month: string, scheme: ReturnScheme, endsOn: string 
  * match, rule 37 and the year's books credit read. At least the day's own year.
  */
 export function oldestOpenYearStart(day: string, entries: readonly TaxRuleEntry[]): string {
-	let year = financialYear(day.slice(0, 7));
+	let year = financialYear(day.slice(0, 7), entries);
+	if (!year) return day;
 	for (;;) {
-		const before = financialYear(addMonths(year.lastMonth, -12));
-		const deadline = itcClaimDeadline(monthEnd(before.lastMonth), entries);
-		if (!deadline || deadline < day) break;
+		const before = financialYear(addMonths(year.firstMonth, -1), entries);
+		const deadline = before ? itcClaimDeadline(monthEnd(before.lastMonth), entries) : null;
+		if (!before || !deadline || deadline < day) break;
 		year = before;
 	}
-	return `${addMonths(year.lastMonth, -11)}-01`;
+	return `${year.firstMonth}-01`;
 }
 
 /**
@@ -129,8 +150,7 @@ export function creditNoteDeadline(
 	entries: readonly TaxRuleEntry[],
 	annualFiledOn: string | null = null,
 ): string | null {
-	const entry = entryInForce(entries, 'credit_note_deadline', invoiceDate);
-	const deadline = entry ? yearEndLimitDay(entry, invoiceDate) : null;
+	const deadline = afterGstYear('credit_note_deadline', invoiceDate, entries);
 	return deadline ? earlier(deadline, annualFiledOn) : null;
 }
 

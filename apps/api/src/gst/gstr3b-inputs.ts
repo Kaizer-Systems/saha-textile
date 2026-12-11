@@ -8,7 +8,6 @@ import {
 	type TaxRuleEntry,
 } from '@saha-textile/contracts';
 import {
-	GST_LAW_SET,
 	claimFrom2b,
 	defaultStockLocation,
 	inwardSupplies,
@@ -40,6 +39,7 @@ import {
 	SELF_INVOICE_REPOSITORY,
 	SUPPLIER_PAYMENT_REPOSITORY,
 } from '../infra/tokens';
+import { gstLaw } from './gst-law-entries';
 import { GstLocations, type GstPlaces } from './gst-locations';
 import { Gstr2bService } from './gstr2b.service';
 
@@ -79,10 +79,7 @@ export class Gstr3bInputs {
 		const first = `${month}-01`;
 		const [y, m] = month.split('-').map(Number) as [number, number];
 		const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-		const [places, law] = await Promise.all([
-			this.places.under(gstRegistrationId),
-			this.templates.ruleSetEntries(GST_LAW_SET),
-		]);
+		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
 		const bills = await this.billsUnder(places, oldestOpenYearStart(last, law), last);
 		const [invoices, twoB, books, rule] = await Promise.all([
 			this.selfInvoices.issuedForGstin(gstRegistrationId, first, last),
@@ -139,10 +136,7 @@ export class Gstr3bInputs {
 	 * the day the goods came in (audit V-16). Reverse charge is the self-invoices', read by the caller.
 	 */
 	async creditTaken(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
-		const [places, law] = await Promise.all([
-			this.places.under(gstRegistrationId),
-			this.templates.ruleSetEntries(GST_LAW_SET),
-		]);
+		const [places, law] = await Promise.all([this.places.under(gstRegistrationId), gstLaw(this.templates)]);
 		const [bills, branches] = await Promise.all([
 			this.billsUnder(places, oldestOpenYearStart(from, law), to),
 			this.gstr2b.receivedBranchInvoices(gstRegistrationId, from, to),

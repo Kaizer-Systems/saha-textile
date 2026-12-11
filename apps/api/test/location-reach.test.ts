@@ -161,3 +161,21 @@ describe('AdminOrdersController.list', () => {
 		expect(list).toHaveBeenCalledWith(expect.objectContaining({ filter: 'all' }), expect.any(Date), ['loc_mad']);
 	});
 });
+
+describe('AdminOrdersController.cardStock (part 7, §8)', () => {
+	it('reads a card’s stock in every location, for a counter’s store or an online order', async () => {
+		const cardStock = vi.fn(async () => ({ productId: 'p_1' }));
+		const controller = new AdminOrdersController(
+			{ cardStock } as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			reachOf({ all: true, ids: [] }),
+		);
+		await controller.cardStock('p_1', { at: 'loc_mad' }, principal);
+		expect(cardStock).toHaveBeenLastCalledWith('p_1', 'loc_mad', principal);
+		await controller.cardStock('p_1', {});
+		expect(cardStock).toHaveBeenLastCalledWith('p_1', null, undefined);
+	});
+});

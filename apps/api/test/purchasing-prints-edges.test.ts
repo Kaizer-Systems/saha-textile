@@ -171,23 +171,15 @@ describe('goods receipt, edges', () => {
 		expect(requests[0]?.assets.map((asset) => asset.path)).toContain('logo');
 	});
 
-	it('prints on the document format, with our trade name, GSTIN and phone', async () => {
-		const formats = { renderActive: vi.fn(async () => new Uint8Array([2])) };
-		await build({ formats, shop: named }).service.receiptPdf('pe_1');
-		expect(formats.renderActive).toHaveBeenCalledWith(
-			'purchaseEntry',
-			expect.objectContaining({
-				seller: {
-					name: 'Saha Textile Pvt Ltd',
-					lines: ['Saha Textile', '14 Hazra Road', 'West Bengal', 'GSTIN 19AAPFS4821K1ZM', '9830000000'],
-				},
-			}),
-		);
+	it('prints on the document format with the receiving location’s details (locations brief §9b)', async () => {
+		const seller = { name: 'Saha Textile Pvt Ltd', lines: ['Madhyamgram'] };
+		const formats = { sellerOf: vi.fn(async () => seller), renderActive: vi.fn(async () => new Uint8Array([2])) };
+		await build({ formats, shop: named, entry: entry({ locationId: 'loc_mad' }) }).service.receiptPdf('pe_1');
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'purchaseEntry', id: 'pe_1', locationId: 'loc_mad' });
+		expect(formats.renderActive).toHaveBeenCalledWith('purchaseEntry', expect.objectContaining({ seller }));
+		// An entry from before locations were recorded: the default stock location's.
 		await build({ formats }).service.receiptPdf('pe_1');
-		expect(formats.renderActive).toHaveBeenLastCalledWith(
-			'purchaseEntry',
-			expect.objectContaining({ seller: { name: 'Saha Textile', lines: ['1 Lake Road'] } }),
-		);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'purchaseEntry', id: 'pe_1', locationId: null });
 	});
 });
 
@@ -254,11 +246,20 @@ describe('debit note and challan, edges', () => {
 		const plain = build();
 		expect((await plain.service.returnPdf('pr_1', 'challan')).fileName).toBe('DC-26-27-000009.pdf');
 		expect(plain.requests[0]?.title).toBe('Delivery challan DC/26-27/000009');
-		const formats = { renderActive: vi.fn(async () => new Uint8Array([2])) };
+		const formats = {
+			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: [] })),
+			renderActive: vi.fn(async () => new Uint8Array([2])),
+		};
 		await build({ formats }).service.returnPdf('pr_1', 'challan');
 		expect(formats.renderActive).toHaveBeenLastCalledWith('deliveryChallan', expect.anything());
-		await build({ formats }).service.returnPdf('pr_1', 'debit-note');
+		// Locations brief §9b: our side is where the goods were sent from (none recorded: the default location).
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'deliveryChallan', id: 'pr_1', locationId: null });
+		await build({ formats, ret: purchaseReturn({ locationId: 'loc_gar' }) }).service.returnPdf(
+			'pr_1',
+			'debit-note',
+		);
 		expect(formats.renderActive).toHaveBeenLastCalledWith('debitNote', expect.anything());
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'debitNote', id: 'pr_1', locationId: 'loc_gar' });
 	});
 });
 

@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { GiftCardNotices, cardDay } from '../src/gift-cards/gift-card-notices';
 import {
+	cardFaceBoxes,
+	cardMonth,
 	cardOverlaySvg,
 	entryWords,
 	printableCardHtml,
@@ -85,27 +87,78 @@ const entry = (over: Partial<GiftCardEntry>): GiftCardEntry => ({
 });
 
 describe('the words a sent card and the statement carry', () => {
-	it('lays the words over the art: light or dark, plain with its dotted borders, with or without names and code', () => {
+	it('lays the face over the art: light or dark, plain with its dotted borders, with or without names and code', () => {
 		const light = cardOverlaySvg(card(), 'K9TM4WQ2HX7B3PRS', false);
-		expect(light).toContain('K9TM-4WQ2-HX7B-3PRS');
-		expect(light).toContain('#fff8ee');
-		expect(light).toContain('For <tspan font-weight="700">Riya</tspan>');
+		// Gift card face (11 Dec 2026): the code in four spaced groups on the band, until its month.
+		expect(light).toContain('>K9TM 4WQ2 HX7B 3PRS<');
+		expect(light).toContain('>Valid till<');
+		expect(light).toContain('>Dec 2027<');
+		expect(light).toContain('>CARD CODE<');
+		expect(light).toContain('>Gift card<');
+		expect(light).toContain('>₹5,000<');
+		expect(light).toContain('fill="#fff6e3"');
+		expect(light).toContain('rgba(20,6,6,0.42)');
+		expect(light).toContain(
+			'For <tspan font-weight="700">Riya</tspan><tspan dx="23.2">·</tspan><tspan dx="23.2">from Ananya</tspan>',
+		);
+		// No logo in the Brand Kit: the shop's name on the label. No occasion name anywhere.
+		expect(light).toContain('fill="#b3121a">Saha Textile</text>');
+		expect(light).not.toContain('Durga Puja');
 		expect(light).not.toContain('linearGradient');
 		const dark = cardOverlaySvg(
 			card({ textTone: 'dark', recipientName: '', fromName: '', designName: {} }),
 			null,
 			false,
 		);
-		expect(dark).toContain('#2b2b2b');
+		expect(dark).toContain('fill="#3b2412"');
+		expect(dark).toContain('rgba(255,255,255,0.62)');
 		expect(dark).not.toContain('For ');
-		expect(dark).not.toContain('with love');
-		const plain = cardOverlaySvg(card({ textTone: 'dark', fromName: '<A&B>' }), 'X', true, {
+		expect(dark).not.toContain('from ');
+		// No code yet (a preview): the placeholder.
+		expect(dark).toContain('>XXXX XXXX XXXX XXXX<');
+		const plain = cardOverlaySvg(card({ textTone: 'dark', fromName: '<A&B>', recipientName: '' }), 'X', true, {
 			width: 320,
 			height: 202,
 		});
+		// A plain card is always light lettering on the maroon gradient.
 		expect(plain).toContain('linearGradient');
+		expect(plain).toContain('fill="#fff6e3"');
 		expect(plain).toContain('stroke-dasharray');
-		expect(plain).toContain('&lt;A&amp;B&gt;');
+		expect(plain).toContain('>from &lt;A&amp;B&gt;</text>');
+		expect(plain).not.toContain('For ');
+		// A code that isn't a whole number of groups keeps its last short group.
+		expect(cardOverlaySvg(card(), 'ABCDEF', false)).toContain('>ABCD EF<');
+		const onlyFor = cardOverlaySvg(card({ fromName: '', wordsSide: undefined }), 'X', false);
+		expect(onlyFor).toContain('<text x="112" y="297.6" ');
+		expect(onlyFor).toContain('For <tspan font-weight="700">Riya</tspan></text>');
+		// The Brand Kit's logo is laid in by the picture tool: no name on the label then.
+		const branded = cardOverlaySvg(card(), 'X', false, undefined, { hasLogo: true, shopName: 'Saha Textile' });
+		expect(branded).not.toContain('#b3121a');
+		const named = cardOverlaySvg(card(), 'X', false, undefined, { hasLogo: false, shopName: 'K.R. & Co' });
+		expect(named).toContain('>K.R. &amp; Co</text>');
+	});
+
+	it('places the face on the left or, mirrored, on the right of the card, in units of 1% of its width', () => {
+		const left = cardFaceBoxes();
+		expect(left).toEqual({
+			unit: 16,
+			x: 112,
+			label: { left: 112, top: 112, width: 454.4, height: 115.2 },
+			logo: { left: 163.2, top: 129.6, width: 352, height: 80 },
+			band: { left: 72, top: 1009 - 54.4 - 148.8, width: 1456, height: 148.8, radius: 25.6 },
+		});
+		const right = cardFaceBoxes({ width: 1000, height: 631 }, 'right');
+		expect(right.x).toBe(570);
+		expect(right.logo.left).toBe(602);
+		expect(right.band).toEqual({ left: 45, top: 631 - 34 - 93, width: 910, height: 93, radius: 16 });
+		const svg = cardOverlaySvg(card({ wordsSide: 'right' }), 'X', false, { width: 1000, height: 631 });
+		expect(svg).toContain('<text x="570" y="186" ');
+	});
+
+	it('writes the card’s last month as its band does', () => {
+		expect(cardMonth('2027-12-07')).toBe('Dec 2027');
+		expect(cardMonth('2028-01-31')).toBe('Jan 2028');
+		expect(cardMonth('2028-13-01')).toBe(' 2028');
 	});
 
 	it('makes the printable card page and the statement in words', () => {
@@ -353,6 +406,10 @@ describe('a design’s art and a sent card’s picture', () => {
 			renderPage: vi.fn(async (page: { html: (f: string) => string }) =>
 				new TextEncoder().encode(page.html('/*f*/')),
 			),
+			brandLogo: vi.fn(async (): Promise<{ bytes: Uint8Array | null; shopName: string }> => ({
+				bytes: null,
+				shopName: 'Saha Textile',
+			})),
 		};
 		const art = {
 			inspect: vi.fn(async () => ({ width: 2048, height: 1292, format: 'png' as const })),
@@ -360,7 +417,7 @@ describe('a design’s art and a sent card’s picture', () => {
 			size: vi.fn(async (_b: Uint8Array, width: number, format: string) =>
 				new TextEncoder().encode(`${width}.${format}`),
 			),
-			compose: vi.fn(async () => new Uint8Array([7])),
+			compose: vi.fn(async (_input: unknown) => new Uint8Array([7])),
 		};
 		const storage = {
 			createSignedUploadUrl: vi.fn(async () => ({
@@ -498,9 +555,14 @@ describe('a design’s art and a sent card’s picture', () => {
 		const link = withArt.codes.link('gc_1');
 		expect(await withArt.service.picture(link)).toEqual(new Uint8Array([7]));
 		expect(withArt.storage.download).toHaveBeenCalledWith('m1');
-		expect(withArt.art.compose).toHaveBeenCalledWith(
-			expect.objectContaining({ width: 1600, height: 1009, art: new Uint8Array([1, 2, 3]) }),
-		);
+		// The art under the code band is frosted; with no logo in the Brand Kit there is none to lay in.
+		expect(withArt.art.compose).toHaveBeenCalledWith({
+			art: new Uint8Array([1, 2, 3]),
+			width: 1600,
+			height: 1009,
+			overlaySvg: expect.stringContaining('fill="#b3121a">Saha Textile</text>'),
+			frost: { left: 72, top: 805.8, width: 1456, height: 148.8, radius: 25.6, blur: 19.2 },
+		});
 		const pdf = await withArt.service.printable(link);
 		expect(new TextDecoder().decode(pdf)).toContain('K9TM-4WQ2-HX7B-3PRS');
 		expect(withArt.documents.renderPage).toHaveBeenCalledWith(
@@ -517,6 +579,22 @@ describe('a design’s art and a sent card’s picture', () => {
 		const unversioned = setup();
 		await unversioned.service.picture(unversioned.codes.link('gc_1'));
 		expect(unversioned.art.compose).toHaveBeenCalledWith(expect.objectContaining({ art: null }));
+		expect(unversioned.art.compose.mock.calls[0]?.[0]).not.toHaveProperty('frost');
+	});
+
+	it('lays the Brand Kit’s logo into the label, on the card’s words side, and goes on without it when it can’t be read', async () => {
+		const made = setup();
+		made.documents.brandLogo.mockResolvedValueOnce({ bytes: new Uint8Array([4, 2]), shopName: 'Saha Textile' });
+		made.cards.set('gc_1', card({ wordsSide: 'right' }));
+		await made.service.picture(made.codes.link('gc_1'));
+		const laid = made.art.compose.mock.calls[0]?.[0] as unknown as { logo: unknown; overlaySvg: string };
+		expect(laid.logo).toEqual({ left: 963.2, top: 129.6, width: 352, height: 80, bytes: new Uint8Array([4, 2]) });
+		expect(laid.overlaySvg).not.toContain('#b3121a');
+		made.documents.brandLogo.mockRejectedValueOnce(new Error('no storage'));
+		await made.service.picture(made.codes.link('gc_1'));
+		const plain = made.art.compose.mock.calls[1]?.[0] as unknown as { overlaySvg: string };
+		expect(plain).not.toHaveProperty('logo');
+		expect(plain.overlaySvg).toContain('fill="#b3121a">Saha Textile</text>');
 	});
 
 	it('opens a card only by its own signed link, never a refunded one, never one whose code is lost', async () => {

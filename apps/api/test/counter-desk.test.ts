@@ -94,6 +94,7 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 		subtotalINR: 1250.004,
 	}));
 	const renderActiveCopies = vi.fn(async () => new Uint8Array([37]));
+	const sellerOf = vi.fn(async () => ({ name: 'K.R. Marketing', lines: [] }));
 	const counterPreview = vi.fn(async () => ({
 		totals: { taxableINR: 1190.48, cgstINR: 29.76, sgstINR: 29.76 },
 		problems: [{ sku: 'TNT', problem: 'hsn_missing' }],
@@ -173,9 +174,9 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 			bySku: async (codes: string[]) => new Map(codes.flatMap((c) => (facts.has(c) ? [[c, facts.get(c)]] : []))),
 		} as never,
 		{ findById: async (id: string) => ORDERS[id] ?? null } as never,
-		{ seller: async () => ({ name: 'K.R. Marketing', lines: [] }), renderActiveCopies } as never,
+		{ sellerOf, renderActiveCopies } as never,
 	);
-	return { service, price, counterPreview, renderActiveCopies };
+	return { service, price, counterPreview, renderActiveCopies, sellerOf };
 }
 
 describe('where a person sells over a counter', () => {
@@ -229,9 +230,11 @@ describe('the counter’s items priced with their tax', () => {
 			totalINR: 1250,
 			problems: [{ sku: 'TNT', problem: 'hsn_missing' }],
 		});
+		// Part 7 (locations brief §8): priced and checked against the counter store's own stock.
 		expect(price).toHaveBeenCalledWith(
 			{ buyer: null, currency: 'INR', lines: [{ ...lines[0], addons: [] }] },
 			expect.any(Date),
+			'loc_gar',
 		);
 		expect(counterPreview).toHaveBeenCalledOnce();
 		expect(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined)).toMatchObject({ totalINR: 0 });
@@ -245,10 +248,18 @@ describe('the counter’s items priced with their tax', () => {
 
 describe('a counter sale’s print', () => {
 	it('prints the original on the format’s paper or the roll, only a counter sale at a store in reach', async () => {
-		const { service, renderActiveCopies } = setup({ all: false, ids: ['loc_gar'], current: null });
+		const { service, renderActiveCopies, sellerOf } = setup({ all: false, ids: ['loc_gar'], current: null });
 		expect(await service.print('ord_c', 'roll80', undefined)).toEqual({
 			bytes: new Uint8Array([37]),
 			fileName: 'TI-26-27-000153.pdf',
+		});
+		// Locations brief §9b (audit D-10): the counter store's own details and registration, as on the sale's day.
+		expect(sellerOf).toHaveBeenCalledWith({
+			doc: 'taxInvoice',
+			id: INVOICE.id,
+			locationId: INVOICE.locationId,
+			registrationId: INVOICE.gstRegistrationId,
+			issuedAt: INVOICE.createdAt,
 		});
 		const [kind, copies, paper] = renderActiveCopies.mock.lastCall as unknown as [
 			string,

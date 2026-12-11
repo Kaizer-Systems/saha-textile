@@ -12,7 +12,7 @@ const store = <T>(rows: Record<string, T>) => ({
 
 function setup() {
 	const formats = {
-		seller: vi.fn(async () => seller),
+		sellerOf: vi.fn(async () => seller),
 		renderActiveCopies: vi.fn(async (_kind: string, pages: unknown[]) => new Uint8Array(pages.length)),
 	};
 	const order = {
@@ -39,9 +39,17 @@ function setup() {
 			},
 			pay_2: { id: 'pay_2', orderId: 'ord_gone', receiptNumber: 'RC/26-27/000013' },
 			pay_3: { id: 'pay_3', orderId: 'ord_1', receiptNumber: null },
+			pay_4: { id: 'pay_4', orderId: 'ord_2', receiptNumber: 'RC/26-27/000015', recordedAt: 'x' },
 		}) as never,
-		store({ ord_1: order }) as never,
-		store({ pv_1: { id: 'pv_1' } }) as never,
+		store({ ord_1: order, ord_2: { ...order, id: 'ord_2', shipsFromLocationId: 'loc_gar' } }) as never,
+		store({
+			pv_1: {
+				id: 'pv_1',
+				locationId: 'loc_mad',
+				gstRegistrationId: 'reg_wb',
+				createdAt: '2026-11-20T05:00:00.000Z',
+			},
+		}) as never,
 		store({ cn_1: { id: 'cn_1', number: 'CN/1' }, cn_2: { id: 'cn_2', number: null } }) as never,
 		store({ dn_1: { id: 'dn_1' } }) as never,
 		store({ rf_1: { id: 'rf_1' } }) as never,
@@ -114,6 +122,39 @@ describe('printing the picked documents', () => {
 		expect((await pages('selfInvoices', ['si_1', 'si_2', 'si_x'])).ids).toEqual(['si_1']);
 		const stock = await pages('stockAdjustments', ['sa_1', 'sa_2', 'cnt_1', 'sa_x']);
 		expect([stock.kind, stock.ids]).toEqual(['stockAdjustment', ['SA/1']]);
+	});
+
+	it('prints each picked document with its own location’s details, never the printer’s (locations brief §9b)', async () => {
+		const { prints, formats } = setup();
+		await prints.picked('receipts', ['pay_1']);
+		// A receipt is the order's: its ship-from location (none recorded: the default one).
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'receipt',
+			id: 'pay_1',
+			locationId: null,
+			issuedAt: '2026-11-23T05:00:00.000Z',
+		});
+		await prints.picked('receipts', ['pay_4']);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith(
+			expect.objectContaining({ doc: 'receipt', id: 'pay_4', locationId: 'loc_gar' }),
+		);
+		await prints.picked('paymentVouchers', ['pv_1']);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'paymentVoucher',
+			id: 'pv_1',
+			locationId: 'loc_mad',
+			registrationId: 'reg_wb',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		});
+		// A row that records none of them: the default location, no registration, today.
+		await prints.picked('debitNotes', ['dn_1']);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'debitNote',
+			id: 'dn_1',
+			locationId: null,
+			registrationId: null,
+			issuedAt: null,
+		});
 	});
 
 	it('refuses a tab with no print, and a pick with nothing printable', async () => {

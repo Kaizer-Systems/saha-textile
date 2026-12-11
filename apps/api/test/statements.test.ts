@@ -50,6 +50,14 @@ const BALANCES: Record<string, Record<string, number>> = {
 	'2026-03-31|loc_shop': { led_sales: -100_000, led_rent: 10_000 },
 };
 
+/** A location's own address (locations brief §9b: a location's statement prints it). */
+const PLACE = {
+	address: '11/1A, K.B. Bose Road',
+	city: 'Barasat',
+	pin: '700124',
+	stateCode: '19',
+	gstRegistrationId: null,
+};
 function build(
 	options: {
 		layouts?: unknown[];
@@ -80,9 +88,9 @@ function build(
 	const years = { get: vi.fn(async (_year: string) => options.year ?? null) };
 	const locations = {
 		list: vi.fn(async () => [
-			{ id: 'loc_bar', name: 'Barasat', shortCode: 'BAR', active: true },
-			{ id: 'loc_shop', name: 'Shop', shortCode: 'SHP', active: true },
-			{ id: 'loc_old', name: 'Old godown', shortCode: 'OLD', active: false },
+			{ ...PLACE, id: 'loc_bar', name: 'Barasat', shortCode: 'BAR', active: true },
+			{ ...PLACE, id: 'loc_shop', name: 'Shop', shortCode: 'SHP', active: true },
+			{ ...PLACE, id: 'loc_old', name: 'Old godown', shortCode: 'OLD', active: false },
 		]),
 	};
 	let layouts = options.layouts ?? LAYOUTS;

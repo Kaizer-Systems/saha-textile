@@ -308,6 +308,8 @@ describe('adding a card by its code or its link', () => {
 			message: 'Shubho Bijoya!',
 			designName: 'দুর্গাপূজা',
 			textTone: 'light',
+			// Gift card face (11 Dec 2026): the side the words sit on, as the design says.
+			wordsSide: 'left',
 			sizes: [{ width: 512, format: 'webp', url: 'https://cdn/1.webp', key: 'k1' }],
 			expiresOn: '2027-12-07',
 			added: false,

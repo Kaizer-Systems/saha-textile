@@ -63,6 +63,26 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 		expect(moves[0]).toMatchObject({ referenceType: 'order', referenceNumber: 'ST-2611-482190' });
 	});
 
+	it('guards a counter sale’s or a routed order’s pieces at its own location only (part 7, §8)', async () => {
+		const { helper, moves } = stock();
+		await helper.reserve({ ...order, shipsFromLocationId: 'loc_mad' }, order.lines, 'adm', {} as never, 'now', {
+			guardLocation: true,
+		});
+		expect(moves.map((row) => [row.locationId, row.guardLocation])).toEqual([
+			['loc_mad', true],
+			['loc_mad', true],
+		]);
+		moves.length = 0;
+		// No ships-from location yet: the default stock location keeps them, unguarded, as before.
+		await helper.reserve({ ...order, shipsFromLocationId: null }, order.lines, 'adm', {} as never, 'now', {
+			guardLocation: true,
+		});
+		expect(moves.map((row) => [row.locationId, 'guardLocation' in row])).toEqual([
+			[null, false],
+			[null, false],
+		]);
+	});
+
 	it('releases and sells only the pieces the order keeps, costing them from the oldest layers', async () => {
 		const { helper, moves } = stock();
 		await helper.release(order, order.lines, 'adm', {} as never, 'now');

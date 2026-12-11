@@ -118,8 +118,8 @@ export class ReturnsController {
 		const seller = await this.formats.sellerOf({
 			doc: 'returnNote',
 			id: entry.id,
-			locationId: invoice?.locationId ?? null,
-			registrationId: invoice?.gstRegistrationId ?? null,
+			locationId: invoice.locationId,
+			registrationId: invoice.gstRegistrationId,
 		});
 		const data = returnNoteData(entry, invoice, seller);
 		const pdf = await this.formats.renderActive('returnNote', data);

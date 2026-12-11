@@ -240,7 +240,8 @@ export class DocumentFormatsService {
 			(seed) =>
 				seed.active &&
 				(!only || seed.doc === only) &&
-				!all.some((format) => format.doc === seed.doc && (format.output ?? 'pdf') === (seed.output ?? 'pdf')),
+				// Every seed names its output; a format saved before outputs existed makes a PDF.
+				!all.some((format) => format.doc === seed.doc && (format.output ?? 'pdf') === seed.output),
 		);
 		for (const seed of missing) {
 			try {

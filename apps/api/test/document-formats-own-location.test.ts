@@ -1,0 +1,519 @@
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import type {
+	DocumentBlock,
+	DocumentFormat,
+	DocumentIssuer,
+	DocumentKind,
+	DocumentOutput,
+} from '@saha-textile/contracts';
+import { ourBlocks, seedDocumentFormats } from '@saha-textile/core-domain';
+import { describe, expect, it, vi } from 'vitest';
+
+import { DocumentFormatsController } from '../src/documents/document-formats.controller';
+import { DocumentFormatsService } from '../src/documents/document-formats.service';
+import { STATEMENT_PRINTER } from '../src/documents/statement-printer';
+
+/**
+ * Locations brief §9 and §9b (part 8, 11 Dec 2026) in the document formats service: each document's seller details
+ * from its own location (kept from its first print, as they were on its issue day), formats saved before the seller
+ * lines read with them, a statement's PDF and Excel formats, the builder's preview as a location, and the Brand Kit's
+ * logo for the gift card.
+ */
+
+const LOGO = { name: 'logo', contentType: 'image/png', data: new Uint8Array([1, 2, 3]) };
+const place = (id: string, over: Record<string, unknown> = {}) => ({
+	id,
+	name: `${id} name`,
+	active: true,
+	warehouse: true,
+	shipsOnline: true,
+	createdAt: '2026-01-01',
+	address: `${id} road`,
+	city: 'Kolkata',
+	pin: '700001',
+	stateCode: '19',
+	phone: '',
+	email: '',
+	gstRegistrationId: null,
+	signatureId: null,
+	...over,
+});
+const LOCATIONS = [
+	place('loc_bar', { name: 'Barasat warehouse', gstRegistrationId: 'reg_wb' }),
+	place('loc_aga', {
+		name: 'Agartala store',
+		createdAt: '2026-03-01',
+		stateCode: '16',
+		gstRegistrationId: 'reg_tr',
+		signatureId: 'dsg_aga',
+	}),
+	place('loc_mad', { name: 'Madhyamgram store', createdAt: '2026-02-01' }),
+];
+const REGISTRATIONS: Record<string, unknown> = {
+	reg_wb: { id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', stateCode: '19', legalName: 'Ananya Sen', tradeName: '' },
+	reg_tr: { id: 'reg_tr', gstin: '16DBYPS6736R1Z5', stateCode: '16', legalName: 'Ananya Sen', tradeName: '' },
+};
+const SHOP = {
+	legalName: 'Ananya Sen',
+	tradeName: 'K.R. Marketing',
+	gstin: '19DBYPS6736R1ZZ',
+	address: '11/1A, K.B. Bose Road',
+	city: 'Barasat',
+	pin: '700124',
+	phone: '+91 33 0000 0000',
+	email: 'wecare@saha-textile.test',
+};
+
+interface Options {
+	formats?: DocumentFormat[];
+	places?: unknown[] | null | 'fails';
+	versionAt?: 'none' | 'fails' | ((id: string, at: string) => unknown);
+	shop?: unknown;
+	shopFails?: boolean;
+	company?: 'none' | 'fails';
+	kept?: 'none' | 'findFails' | 'keepFails' | 'keepEmpty';
+	signatures?: 'none' | 'fails' | 'missing';
+	brandFails?: boolean;
+	logo?: boolean;
+	modules?: 'none' | 'empty';
+	signatureFiles?: boolean;
+}
+
+function setup(options: Options = {}) {
+	const store = new Map((options.formats ?? seedDocumentFormats()).map((row) => [row.id, row]));
+	const created: DocumentFormat[] = [];
+	const repo = {
+		list: async () => [...store.values()],
+		findById: async (id: string) => store.get(id) ?? null,
+		findActive: vi.fn(
+			async (doc: DocumentKind, output: DocumentOutput = 'pdf') =>
+				[...store.values()].find((row) => row.doc === doc && row.active && (row.output ?? 'pdf') === output) ??
+				null,
+		),
+		create: async (row: DocumentFormat) => (store.set(row.id, row), created.push(row), row),
+		update: async (row: DocumentFormat) => row,
+		switchOn: async () => null,
+	};
+	const paperwork = {
+		logo: async () => ({ asset: options.logo ? LOGO : null, shopName: 'Saha Textile', themeColor: '#123456' }),
+		brandFacts: async () => {
+			if (options.brandFails) throw new Error('down');
+			return { shopName: 'Brand Shop', logoUrl: null };
+		},
+		loadStatic: async () => [],
+	};
+	const rendered: { html: string; author: string }[] = [];
+	const renderer = {
+		renderPdf: async (request: { html: string; author: string }) => (rendered.push(request), new Uint8Array([37])),
+	};
+	const shop = {
+		get: async () => {
+			if (options.shopFails) throw new Error('down');
+			return options.shop === undefined ? SHOP : options.shop;
+		},
+	};
+	const imageFor = vi.fn(async (_blocks: unknown, _at?: string, own?: string | null) =>
+		own ? `data:image/png;base64,${own}` : null,
+	);
+	const printer = {
+		preview: vi.fn(async (_doc: string, output: string) => ({
+			html: `<statement ${output}>`,
+			file: async () => ({
+				fileName: `pl.${output}`,
+				contentType: output,
+				data: new Uint8Array([output.length]),
+			}),
+		})),
+	};
+	const modules = {
+		get: vi.fn((token: unknown) => (options.modules === 'empty' || token !== STATEMENT_PRINTER ? null : printer)),
+	};
+	const versionAt =
+		options.versionAt === 'fails'
+			? async () => Promise.reject(new Error('down'))
+			: typeof options.versionAt === 'function'
+				? options.versionAt
+				: async () => null;
+	const places =
+		options.places === null
+			? null
+			: {
+					list: async () => {
+						if (options.places === 'fails') throw new Error('down');
+						return (options.places as unknown[] | undefined) ?? LOCATIONS;
+					},
+					...(options.versionAt === 'none' ? {} : { versionAt }),
+				};
+	const company =
+		options.company === 'none'
+			? null
+			: {
+					getProfile: async () => {
+						if (options.company === 'fails') throw new Error('down');
+						return { legalName: 'Ananya Sen', tradeName: 'K.R. Marketing', pan: 'DBYPS6736R' };
+					},
+					getRegistration: vi.fn(async (id: string) => {
+						if (options.company === 'fails') throw new Error('down');
+						return REGISTRATIONS[id] ?? null;
+					}),
+					findRegistrationByGstin: vi.fn(async (gstin: string) => {
+						if (options.company === 'fails') throw new Error('down');
+						return (
+							Object.values(REGISTRATIONS).find((r) => (r as { gstin: string }).gstin === gstin) ?? null
+						);
+					}),
+				};
+	const keptRows = new Map<string, { issuer: DocumentIssuer }>();
+	const kept =
+		options.kept === 'none'
+			? null
+			: {
+					find: vi.fn(async (key: string) => {
+						if (options.kept === 'findFails') throw new Error('down');
+						return keptRows.get(key) ?? null;
+					}),
+					keep: vi.fn(async (key: string, issuer: DocumentIssuer, keptAt: string) => {
+						if (options.kept === 'keepFails') throw new Error('down');
+						if (options.kept === 'keepEmpty') return null;
+						const row = keptRows.get(key) ?? { key, issuer, keptAt };
+						keptRows.set(key, row);
+						return row;
+					}),
+				};
+	const signatures =
+		options.signatures === 'none'
+			? null
+			: {
+					findById: async (id: string) => {
+						if (options.signatures === 'fails') throw new Error('down');
+						return options.signatures === 'missing'
+							? null
+							: { id, name: 'Store manager', title: 'Manager' };
+					},
+				};
+	const service = new DocumentFormatsService(
+		repo as never,
+		{ get: async () => null } as never,
+		paperwork as never,
+		renderer as never,
+		shop as never,
+		options.signatureFiles === false ? null : ({ imageFor } as never),
+		options.modules === 'none' ? null : (modules as never),
+		places as never,
+		company as never,
+		kept as never,
+		signatures as never,
+	);
+	return { service, store, repo, created, kept, keptRows, company, imageFor, printer, rendered };
+}
+
+const issuerOf = (seller: { issuer?: DocumentIssuer }) => seller.issuer as DocumentIssuer;
+
+describe('a document’s seller details from its own location (§9b)', () => {
+	it('prints the document’s location with its registration and signature, and keeps the copy from its first print', async () => {
+		const made = setup();
+		const seller = await made.service.sellerOf({
+			doc: 'taxInvoice',
+			id: 'ti_1',
+			locationId: 'loc_aga',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		});
+		expect(seller.name).toBe('Ananya Sen');
+		expect(issuerOf(seller)).toMatchObject({
+			locationId: 'loc_aga',
+			gstin: '16DBYPS6736R1Z5',
+			stateName: 'Tripura',
+			phone: '+91 33 0000 0000',
+			signature: { id: 'dsg_aga', name: 'Store manager', title: 'Manager' },
+			asOf: '2026-11-20T05:00:00.000Z',
+		});
+		expect(made.kept?.keep).toHaveBeenCalledWith('taxInvoice:ti_1', issuerOf(seller), expect.any(String));
+		// Printed again after the location moved: the kept copy, as issued.
+		made.keptRows.set('taxInvoice:ti_1', { issuer: { ...issuerOf(seller), city: 'Kept city' } });
+		const again = await made.service.sellerOf({ doc: 'taxInvoice', id: 'ti_1', locationId: 'loc_mad' });
+		expect(issuerOf(again).city).toBe('Kept city');
+		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the location as it was on the issue day, and an invoice’s own registration', async () => {
+		const versionAt = vi.fn(async (id: string) => ({ ...LOCATIONS[2], id, city: 'Old Madhyamgram' }));
+		const made = setup({ versionAt });
+		const seller = await made.service.sellerOf({
+			doc: 'creditNote',
+			id: 'cn_1',
+			locationId: 'loc_mad',
+			registrationId: 'reg_wb',
+			issuedAt: '2026-06-01T00:00:00.000Z',
+		});
+		expect(versionAt).toHaveBeenCalledWith('loc_mad', '2026-06-01T00:00:00.000Z');
+		expect(issuerOf(seller)).toMatchObject({ city: 'Old Madhyamgram', gstin: '19DBYPS6736R1ZZ' });
+		// A location saved before versions were kept, or one whose history can't be read: as it is now.
+		const now = await setup({ versionAt: 'fails' }).service.sellerOf({
+			doc: 'receipt',
+			id: null,
+			locationId: 'loc_mad',
+		});
+		expect(issuerOf(now).city).toBe('Kolkata');
+		const noHistory = await setup({ versionAt: 'none' }).service.sellerOf({
+			doc: 'receipt',
+			id: null,
+			locationId: 'loc_mad',
+		});
+		expect(issuerOf(noHistory).city).toBe('Kolkata');
+	});
+
+	it('prints the default stock location for a document that records none, the company for one that is company-wide', async () => {
+		const made = setup();
+		const plain = await made.service.sellerOf({ doc: 'journal', id: null, locationId: null });
+		expect(issuerOf(plain)).toMatchObject({ locationId: 'loc_bar', gstin: '19DBYPS6736R1ZZ', signature: null });
+		// Form 16 (under the TAN): no location; the principal GSTIN's registration from Shop details.
+		const wide = await made.service.sellerOf({ doc: 'form16', id: null, locationId: 'loc_aga', companyWide: true });
+		expect(issuerOf(wide)).toMatchObject({ locationId: null, gstin: '19DBYPS6736R1ZZ', city: 'Barasat' });
+		expect(made.company?.findRegistrationByGstin).toHaveBeenCalledWith('19DBYPS6736R1ZZ');
+		// A location with no registration of its own bills under the principal GSTIN; one that is gone reads as none.
+		const store = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' });
+		expect(issuerOf(store)).toMatchObject({ locationId: 'loc_mad', gstin: '19DBYPS6736R1ZZ', city: 'Kolkata' });
+		const gone = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_gone' });
+		expect(issuerOf(gone)).toMatchObject({ locationId: null, gstin: '19DBYPS6736R1ZZ' });
+	});
+
+	it('goes on with what it can read: no locations, no shop, no company, no signatures, no kept copies', async () => {
+		const blind = setup({
+			places: 'fails',
+			shopFails: true,
+			company: 'fails',
+			kept: 'findFails',
+			brandFails: true,
+		});
+		const seller = await blind.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: null });
+		expect(issuerOf(seller)).toMatchObject({ locationId: null, legalName: 'Saha Textile', gstin: null });
+		const none = setup({ places: null, shop: null, company: 'none', kept: 'none', signatures: 'none' });
+		expect(
+			issuerOf(await none.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: 'loc_aga' })),
+		).toMatchObject({
+			locationId: null,
+			legalName: 'Brand Shop',
+		});
+		// A registration or signature that can't be read, or is gone.
+		const shaky = setup({ signatures: 'fails' });
+		shaky.company?.getRegistration.mockRejectedValueOnce(new Error('down'));
+		expect(
+			issuerOf(await shaky.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_aga' })),
+		).toMatchObject({
+			gstin: null,
+			signature: null,
+		});
+		expect(
+			issuerOf(
+				await setup({ signatures: 'missing' }).service.sellerOf({
+					doc: 'receipt',
+					id: null,
+					locationId: 'loc_aga',
+				}),
+			).signature,
+		).toBeNull();
+		expect(
+			issuerOf(
+				await setup({ signatures: 'none' }).service.sellerOf({
+					doc: 'receipt',
+					id: null,
+					locationId: 'loc_aga',
+				}),
+			).signature,
+		).toBeNull();
+		// Shop details with no GSTIN: nothing to look up; a lookup that fails: no registration.
+		const noGstin = setup({ shop: { ...SHOP, gstin: null } });
+		expect(
+			issuerOf(await noGstin.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' })).gstin,
+		).toBeNull();
+		expect(noGstin.company?.findRegistrationByGstin).not.toHaveBeenCalled();
+		const lookupFails = setup();
+		lookupFails.company?.findRegistrationByGstin.mockRejectedValueOnce(new Error('down'));
+		expect(
+			issuerOf(await lookupFails.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' })).gstin,
+		).toBeNull();
+	});
+
+	it('prints today’s details when the copy can’t be kept', async () => {
+		const failing = setup({ kept: 'keepFails' });
+		expect(
+			issuerOf(await failing.service.sellerOf({ doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' })),
+		).toMatchObject({
+			locationId: 'loc_bar',
+		});
+		const empty = setup({ kept: 'keepEmpty' });
+		expect(
+			issuerOf(await empty.service.sellerOf({ doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' })),
+		).toMatchObject({
+			locationId: 'loc_bar',
+		});
+	});
+
+	it('gives the shop’s own seller as the default stock location’s once the locations are known', async () => {
+		const made = setup();
+		const seller = await made.service.seller({ name: 'Example', lines: [] });
+		expect(issuerOf(seller)).toMatchObject({ locationId: 'loc_bar' });
+	});
+});
+
+describe('formats saved before the seller lines (§9b)', () => {
+	const oldBrand: DocumentBlock = {
+		id: 'brand',
+		type: 'brand',
+		hidden: false,
+		fields: ['logo', 'seller', 'phone'],
+		heading: '',
+		text: '',
+		sizes: {},
+	};
+	const old = (): DocumentFormat => ({
+		...(seedDocumentFormats().find((row) => row.id === 'dfm_taxInvoice_standard') as DocumentFormat),
+		id: 'dfm_old',
+		seeded: false,
+		blocks: [oldBrand, ...ourBlocks('taxInvoice').filter((block) => block.type !== 'brand')],
+	});
+
+	it('reads with the seller lines in place of the party tick, keeping the logo and phone', async () => {
+		const made = setup({ formats: [old()] });
+		const brand = (await made.service.one('dfm_old')).blocks.find((block) => block.type === 'brand');
+		expect(brand?.fields).toEqual(['logo', 'legalName', 'name', 'address', 'state', 'gstin', 'phone', 'pan']);
+		// The active format reads the same way when a document prints.
+		expect((await made.service.activeFormat('taxInvoice')).blocks[0]?.fields).toContain('legalName');
+		// A format that already has the lines reads as saved.
+		const fresh = setup();
+		expect((await fresh.service.one('dfm_taxInvoice_standard')).blocks).toEqual(ourBlocks('taxInvoice'));
+	});
+});
+
+describe('a statement’s PDF and Excel formats (§9)', () => {
+	it('finds the active format of each output, saving ours first when one is missing', async () => {
+		const pdfOnly = seedDocumentFormats().filter((row) => row.id !== 'dfm_profitAndLoss_excel');
+		const made = setup({ formats: pdfOnly });
+		const excel = await made.service.activeFormatOf('profitAndLoss', 'xlsx');
+		expect(excel).toMatchObject({ id: 'dfm_profitAndLoss_excel', output: 'xlsx', active: true });
+		expect(made.created.map((row) => row.id)).toEqual(['dfm_profitAndLoss_excel']);
+		expect(made.repo.findActive).toHaveBeenCalledWith('profitAndLoss', 'xlsx');
+		// A format saved before outputs existed is a PDF: nothing more to save for it.
+		const legacy = seedDocumentFormats().map((row) => {
+			if (row.id !== 'dfm_balanceSheet_standard') return row;
+			const { output: _output, ...rest } = row;
+			return rest as DocumentFormat;
+		});
+		const kept = setup({ formats: legacy });
+		await kept.service.activeFormatOf('balanceSheet', 'pdf');
+		expect(kept.created).toEqual([]);
+	});
+
+	it('makes a new layout as a PDF, or an Excel workbook for a statement only', async () => {
+		const made = setup();
+		const excel = await made.service.create(
+			{ doc: 'balanceSheet', from: 'ours', name: 'Ours, Excel', output: 'xlsx' },
+			'adm',
+		);
+		expect(excel).toMatchObject({ output: 'xlsx', active: false, blocks: ourBlocks('balanceSheet', 'xlsx') });
+		const blank = await made.service.create(
+			{ doc: 'plByLocation', from: 'blank', name: 'Bare', output: 'xlsx' },
+			'adm',
+		);
+		expect(blank.blocks.map((block) => block.type)).toEqual(['sheetHeader', 'sheetHeadings', 'sheetRows']);
+		expect((await made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'A4' }, 'adm')).output).toBe('pdf');
+		await expect(
+			made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'Sheet', output: 'xlsx' }, 'adm'),
+		).rejects.toMatchObject({ response: { code: 'document_format_output_unknown' } });
+		await expect(
+			made.service.create({ doc: 'taxInvoice', from: 'ours', name: 'Sheet', output: 'xlsx' }, 'adm'),
+		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('previews a statement’s format with the real statement, as HTML or the file itself', async () => {
+		const made = setup();
+		expect(await made.service.previewHtml('dfm_profitAndLoss_standard', null)).toBe('<statement pdf>');
+		expect(await made.service.previewHtml('dfm_profitAndLoss_excel', null)).toBe('<statement xlsx>');
+		expect(made.printer.preview).toHaveBeenLastCalledWith(
+			'profitAndLoss',
+			'xlsx',
+			ourBlocks('profitAndLoss', 'xlsx'),
+		);
+		expect(await made.service.previewPdf('dfm_balanceSheet_excel', null)).toEqual({
+			fileName: 'Saha Textile standard - pl.xlsx',
+			contentType: 'xlsx',
+			data: new Uint8Array([4]),
+		});
+		// A statement format saved before outputs existed previews as a PDF.
+		const { output: _made, ...older } = seedDocumentFormats().find(
+			(row) => row.id === 'dfm_profitAndLoss_standard',
+		) as DocumentFormat;
+		const legacy = setup({ formats: [{ ...older, id: 'dfm_pl' }] });
+		expect(await legacy.service.previewHtml('dfm_pl', null)).toBe('<statement pdf>');
+		expect((await legacy.service.previewPdf('dfm_pl', null)).fileName).toBe('Saha Textile standard - pl.pdf');
+		// The statements' printer is part of the reports module: without it there is no preview.
+		await expect(
+			setup({ modules: 'none' }).service.previewHtml('dfm_profitAndLoss_standard', null),
+		).rejects.toBeInstanceOf(ServiceUnavailableException);
+		await expect(
+			setup({ modules: 'empty' }).service.previewPdf('dfm_balanceSheet_standard', null),
+		).rejects.toBeInstanceOf(ServiceUnavailableException);
+	});
+
+	it('sends a PDF preview to open and an Excel one to save', async () => {
+		const formats = {
+			previewPdf: vi
+				.fn()
+				.mockResolvedValueOnce({
+					fileName: 'a/b.pdf',
+					contentType: 'application/pdf',
+					data: new Uint8Array([1]),
+				})
+				.mockResolvedValueOnce({
+					fileName: 'P&L.xlsx',
+					contentType: 'application/x',
+					data: new Uint8Array([2]),
+				}),
+		};
+		const sent: unknown[] = [];
+		const reply = {
+			header: (name: string, value: string) => (sent.push([name, value]), reply),
+			send: (body: unknown) => (sent.push(body), reply),
+		};
+		const controller = new DocumentFormatsController(formats as never, {} as never);
+		await controller.pdf('dfm_1', reply as never);
+		await controller.draftPdf('dfm_1', { paper: 'a4', blocks: [] } as never, reply as never);
+		expect(sent).toEqual([
+			['Content-Type', 'application/pdf'],
+			['Content-Disposition', 'inline; filename="ab.pdf"'],
+			['Cache-Control', 'no-store'],
+			Buffer.from([1]),
+			['Content-Type', 'application/x'],
+			['Content-Disposition', 'attachment; filename="PL.xlsx"'],
+			['Cache-Control', 'no-store'],
+			Buffer.from([2]),
+		]);
+	});
+});
+
+describe('Preview as a location (§9b)', () => {
+	it('fills the seller lines and the signature with the chosen location’s, else the default stock location’s', async () => {
+		const made = setup();
+		const seed = 'dfm_taxInvoice_standard';
+		const blocks = ourBlocks('taxInvoice');
+		const html = await made.service.previewHtml(seed, { paper: 'a4', blocks, as: 'loc_aga' });
+		expect(html).toContain('16DBYPS6736R1Z5');
+		expect(made.imageFor).toHaveBeenLastCalledWith(blocks, undefined, 'dsg_aga');
+		const home = await made.service.previewHtml(seed, null);
+		expect(home).toContain('19DBYPS6736R1ZZ');
+		expect(made.imageFor).toHaveBeenLastCalledWith(blocks, undefined, null);
+		await made.service.previewPdf(seed, { paper: 'a4', blocks, as: 'loc_aga' });
+		expect(made.rendered.at(-1)?.html).toContain('16DBYPS6736R1Z5');
+		await made.service.previewPdf(seed, null);
+		expect(made.rendered.at(-1)?.html).toContain('19DBYPS6736R1ZZ');
+		// Without the signatures' files nothing is stamped.
+		expect(await setup({ signatureFiles: false }).service.previewHtml(seed, null)).toContain('19DBYPS6736R1ZZ');
+	});
+});
+
+describe('the Brand Kit’s logo for the gift card (face build, 11 Dec 2026)', () => {
+	it('gives the full logo’s bytes and the shop’s name, or no bytes when there is no logo', async () => {
+		expect(await setup({ logo: true }).service.brandLogo()).toEqual({ bytes: LOGO.data, shopName: 'Saha Textile' });
+		expect(await setup().service.brandLogo()).toEqual({ bytes: null, shopName: 'Saha Textile' });
+	});
+});

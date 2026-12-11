@@ -561,7 +561,8 @@ describe('formats keep their signatures (PD6)', () => {
 			await service.previewHtml(format.id, { paper: 'a4', blocks: format.blocks, selected: 'signature' }),
 		).toContain('dz-sig-outline');
 		await service.renderActive('payslip', { ...previewDocument('payslip'), issuedAt: '2026-12-02T00:00:00.000Z' });
-		expect(imageFor).toHaveBeenLastCalledWith(format.blocks, '2026-12-02T00:00:00.000Z');
+		// §9b: no location signature on this document (its seller has none of its own).
+		expect(imageFor).toHaveBeenLastCalledWith(format.blocks, '2026-12-02T00:00:00.000Z', null);
 		expect(rendered[0]?.html).toContain('data:image/png;base64,QQ');
 	});
 });

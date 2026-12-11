@@ -369,13 +369,13 @@ const RUNS = [
 	runOf('2027-01', []),
 ];
 const PEOPLE = [
-	{ ...MEERA, id: 'emp_meera', name: 'Meera Das' },
+	{ ...MEERA, id: 'emp_meera', name: 'Meera Das', locationId: 'loc_mad' },
 	{ ...MEERA, id: 'emp_priya', name: 'Priya Sen', pan: '', bankAccount: '' },
 ] as Employee[];
 
 function returns() {
 	const formats = {
-		seller: vi.fn(async (preview: unknown) => ({ ...(preview as object), name: 'K.R. Marketing' })),
+		sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActiveCopies: vi.fn(async (_doc: string, _pages: DocumentData[]) => new Uint8Array([37, 80, 68, 70])),
 	};
 	const service = new PayrollReturnsService(
@@ -414,6 +414,12 @@ describe('payslips as a PDF (PS4)', () => {
 			['Gone', 'Barasat', '99', '', 'Paid 1 Dec 2026'],
 		]);
 		expect(pages(formats).every((p) => p.seller.name === 'K.R. Marketing')).toBe(true);
+		// Locations brief §9b: each payslip prints its person's work location; nobody's on the register: the default.
+		expect(formats.sellerOf.mock.calls.map(([ref]) => ref)).toEqual([
+			{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_mad' },
+			{ doc: 'payslip', id: '2026-11:emp_priya', locationId: null },
+			{ doc: 'payslip', id: '2026-11:emp_gone', locationId: null },
+		]);
 	});
 
 	it('prints one person’s payslip with the year to date from this year’s earlier runs only', async () => {

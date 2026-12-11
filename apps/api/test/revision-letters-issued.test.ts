@@ -98,7 +98,7 @@ const issuedLetter = (ref: string, over: Partial<IssuedDocument> = {}): IssuedDo
 function build(options: { person?: Employee | null; issued?: IssuedDocument[] | null; formats?: boolean } = {}) {
 	const person = options.person === undefined ? PRIYA : options.person;
 	const formats = {
-		seller: vi.fn(async (fallback: unknown) => fallback),
+		sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: ['Kolkata'] })),
 		renderActive: vi.fn(async () => new Uint8Array([1])),
 		activeFormat: vi.fn(async () => LETTERHEAD),
 		renderWith: vi.fn(async () => new Uint8Array([2])),

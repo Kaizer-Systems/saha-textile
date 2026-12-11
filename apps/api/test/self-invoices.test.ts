@@ -632,7 +632,7 @@ describe('prints and routes', () => {
 			NOW,
 		);
 		const formats = {
-			seller: async () => ({ name: 'K', lines: [] }),
+			sellerOf: vi.fn(async (_ref: unknown) => ({ name: 'K', lines: [] })),
 			renderActive: async () => new Uint8Array([37]),
 		};
 		const editLog = { entries: async (type: string, id: string) => [type, id] };
@@ -705,6 +705,39 @@ describe('prints and routes', () => {
 		expect(s.log).toHaveBeenCalledWith(null, 'paymentVoucher.print', 'paymentVoucher', voucher.id, [], {
 			format: 'pdf',
 		});
+		// Locations brief §9b: a self-invoice prints where it is booked and its registration, a voucher its location.
+		expect(formats.sellerOf.mock.calls[0]?.[0]).toEqual({
+			doc: 'selfInvoice',
+			id: issued.id,
+			locationId: latest.locationId,
+			registrationId: latest.gstRegistrationId,
+			issuedAt: latest.createdAt,
+		});
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'paymentVoucher',
+			id: voucher.id,
+			locationId: voucher.locationId,
+			issuedAt: voucher.createdAt,
+		});
+		// Records from before locations were kept: the default stock location's details.
+		const bare = { printed: async () => undefined };
+		await new SelfInvoicesController(
+			{ ...bare, get: async () => ({ ...latest, locationId: undefined, gstRegistrationId: undefined }) } as never,
+			formats as never,
+			editLog as never,
+		).pdf(issued.id, reply as never);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith(
+			expect.objectContaining({ doc: 'selfInvoice', locationId: null, registrationId: null }),
+		);
+		await new PaymentVouchersController(
+			{ ...bare, paymentVoucher: async () => ({ ...voucher, locationId: undefined }) } as never,
+			formats as never,
+			editLog as never,
+			{ ofVoucher },
+		).pdf(voucher.id, reply as never);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith(
+			expect.objectContaining({ doc: 'paymentVoucher', locationId: null }),
+		);
 		const bill = await bills.pay(
 			'pe_31',
 			{ amountINR: 5, paidOn: '2026-11-20', mode: 'upi', reference: null, proofAssetId: null, tds: null },

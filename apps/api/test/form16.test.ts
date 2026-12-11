@@ -113,6 +113,8 @@ const row = (month: string, patch: Record<string, unknown> = {}) => ({
 const run = (month: string, status = 'paid', rows: unknown[] = [row(month)]) => ({ month, status, rows });
 
 function build(options: { employee?: unknown; runs?: unknown[]; profile?: unknown } = {}) {
+	// Locations brief §9b: Form 16 is company-wide, under the TAN, never a location's.
+	const sellerOf = vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] }));
 	const rendered: [string, DocumentData][] = [];
 	const service = new Form16Service(
 		{ get: async (id: string) => (id === 'emp_1' ? (options.employee ?? employee()) : null) } as never,
@@ -123,11 +125,11 @@ function build(options: { employee?: unknown; runs?: unknown[]; profile?: unknow
 				options.profile === undefined ? { pan: 'DBYPS6736R', tan: 'CALK12345E' } : options.profile,
 		} as never,
 		{
-			seller: async () => ({ name: 'K.R. Marketing', lines: [] }),
+			sellerOf,
 			renderActive: async (doc: string, data: DocumentData) => (rendered.push([doc, data]), new Uint8Array([37])),
 		} as never,
 	);
-	return { service, rendered };
+	return { service, rendered, sellerOf };
 }
 
 describe('the years a person’s Part B can be made for', () => {
@@ -159,7 +161,7 @@ describe('the years a person’s Part B can be made for', () => {
 
 describe('making a Part B', () => {
 	it('works the year from every month paid, the TDS by quarter and the earlier employer’s figures', async () => {
-		const { service, rendered } = build({
+		const { service, rendered, sellerOf } = build({
 			runs: [
 				run('2026-04'),
 				run('2026-07'),
@@ -170,6 +172,12 @@ describe('making a Part B', () => {
 		});
 		const file = await service.pdf('emp_1', '2026-27');
 		expect(file).toEqual({ fileName: 'form16-part-b-2026-27-Asha-Basu.pdf', data: new Uint8Array([37]) });
+		expect(sellerOf).toHaveBeenCalledWith({
+			doc: 'form16',
+			id: '2026-27:emp_1',
+			locationId: null,
+			companyWide: true,
+		});
 		const [doc, data] = rendered[0] as [string, DocumentData];
 		const cells = Object.fromEntries(
 			(data.payTables?.taxWorking?.rows ?? []).map((r) => [r.cells['label'], r.cells['value']]),

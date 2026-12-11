@@ -147,6 +147,7 @@ function setup(
 	const issued: [string, string | undefined][] = [];
 	const audit: string[] = [];
 	const printed: [string, unknown][] = [];
+	const sellers: { doc: string; locationId: string | null }[] = [];
 	const free: Record<string, Record<string, number>> = {
 		v_kan: { loc_bar: 5 },
 		v_mul: { loc_bar: 200 },
@@ -240,7 +241,10 @@ function setup(
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{ get: async () => ({ eWayBillThresholdINR: options.threshold ?? 50_000 }) } as never,
 		{
-			seller: async () => ({ name: 'K.R. Marketing', lines: [] }),
+			sellerOf: async (ref: { doc: string; locationId: string | null }) => (
+				sellers.push(ref),
+				{ name: 'K.R. Marketing', lines: [] }
+			),
 			renderActive: vi.fn(
 				async (doc: string, data: unknown) => (printed.push([doc, data]), new Uint8Array([37])),
 			),
@@ -259,7 +263,21 @@ function setup(
 		(options.edocs ?? null) as never,
 	);
 	const principal = { userId: 'adm_meera', permissions: options.permissions ?? ['transfer.manage'] } as never;
-	return { service, store, moves, consumed, created, holds, posted, issued, audit, principal, layers, printed };
+	return {
+		service,
+		store,
+		moves,
+		consumed,
+		created,
+		holds,
+		posted,
+		issued,
+		audit,
+		principal,
+		layers,
+		printed,
+		sellers,
+	};
 }
 
 const ask = (patch: Record<string, unknown> = {}) =>
@@ -295,6 +313,24 @@ async function packing(s: ReturnType<typeof setup>, write = ask()) {
 }
 
 describe('asking for stock (N2)', () => {
+	it('takes a Needed by from today up to 30 days ahead, or none (locations brief §8b)', async () => {
+		const s = setup();
+		// NOW is 24 Nov 2026 in India: 24 Nov and 24 Dec are the ends of the range.
+		await expect(s.service.request(ask({ neededBy: '2026-11-23' }), s.principal, NOW)).rejects.toThrow(
+			'transfer_needed_by_range',
+		);
+		await expect(s.service.request(ask({ neededBy: '2026-12-25' }), s.principal, NOW)).rejects.toThrow(
+			'transfer_needed_by_range',
+		);
+		expect((await s.service.request(ask({ neededBy: '2026-11-24' }), s.principal, NOW)).neededBy).toBe(
+			'2026-11-24',
+		);
+		expect((await s.service.request(ask({ neededBy: '2026-12-24' }), s.principal, NOW)).neededBy).toBe(
+			'2026-12-24',
+		);
+		expect((await s.service.request(ask({ neededBy: null }), s.principal, NOW)).neededBy).toBeNull();
+	});
+
 	it('numbers the request with its items as they are now, for an order or for the location', async () => {
 		const s = setup();
 		const t = await s.service.request(
@@ -899,6 +935,16 @@ describe('the transfer’s print (N7, N8)', () => {
 		const gone = await cross.service.pack(c.id, pack(c), cross.principal, NOW);
 		expect((await cross.service.print(gone.id, cross.principal)).fileName).toBe('TI-26-27-000002.pdf');
 		expect(cross.printed[0]![0]).toBe('taxInvoice');
+		// Locations brief §9b: the sender is the supplier, on the challan and on the branch invoice alike.
+		expect(s.sellers).toEqual([
+			expect.objectContaining({
+				doc: 'deliveryChallan',
+				id: sent.id,
+				locationId: 'loc_bar',
+				issuedAt: sent.createdAt,
+			}),
+		]);
+		expect(cross.sellers).toEqual([expect.objectContaining({ doc: 'taxInvoice', locationId: 'loc_bar' })]);
 		const far = setup({ scope: { all: false, ids: ['loc_nogst'] } });
 		far.store.set('t', gone);
 		await expect(far.service.print('t', far.principal)).rejects.toThrow('location_out_of_scope');

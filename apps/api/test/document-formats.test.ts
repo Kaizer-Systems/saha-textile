@@ -130,9 +130,17 @@ describe('document formats (bundle builder brief F)', () => {
 			response: { code: 'document_format_switch_another' },
 		});
 		const view = await svc.view();
-		expect(view.groups.map((g) => g.group)).toEqual(['sales', 'parcels', 'purchases', 'stock', 'payroll']);
-		// Payroll holds the payslip, the revision letter and Form 16 Part B (revision 6, C6).
-		expect(view.groups.map((g) => g.documents.length)).toEqual([6, 2, 5, 4, 3]);
+		expect(view.groups.map((g) => g.group)).toEqual([
+			'sales',
+			'parcels',
+			'purchases',
+			'stock',
+			'payroll',
+			'statements',
+		]);
+		// Payroll holds the payslip, the revision letter and Form 16 Part B (revision 6, C6); the statements group the
+		// profit and loss, the balance sheet and P&L by location (locations brief §9).
+		expect(view.groups.map((g) => g.documents.length)).toEqual([6, 2, 5, 4, 3, 3]);
 	});
 
 	it('previews unsaved blocks as HTML, refusing blocks the document can’t have', async () => {

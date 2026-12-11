@@ -83,7 +83,7 @@ function setup(
 		nextNumber: vi.fn(async () => 'SA/26-27/0005'),
 	};
 	const formats = {
-		seller: vi.fn(async () => ({ name: 'K.R. Marketing' })),
+		sellerOf: vi.fn(async () => ({ name: 'K.R. Marketing', lines: [] })),
 		renderActive: vi.fn(async () => new Uint8Array([1, 2])),
 	};
 	const pages = new StockAdjustmentPages(
@@ -283,6 +283,31 @@ describe('the adjustment print', () => {
 		);
 		const loose = setup({ rows: { adj_1: posted({ number: undefined }) } });
 		expect((await loose.pages.print('adj_1')).fileName).toBe('stock-adjustment-adj-1.pdf');
+	});
+
+	it('prints with the adjustment’s own location, as on the day it was decided, else asked (locations brief §9b)', async () => {
+		const decided = setup({
+			rows: { adj_1: posted({ locationId: 'loc_gar', decidedAt: '2026-11-23T05:00:00.000Z' }) },
+		});
+		await decided.pages.print('adj_1');
+		expect(decided.formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'stockAdjustment',
+			id: 'adj_1',
+			locationId: 'loc_gar',
+			issuedAt: '2026-11-23T05:00:00.000Z',
+		});
+		const asked = setup({
+			rows: {
+				adj_1: posted({ locationId: undefined, decidedAt: null, requestedAt: '2026-11-22T05:00:00.000Z' }),
+			},
+		});
+		await asked.pages.print('adj_1');
+		expect(asked.formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'stockAdjustment',
+			id: 'adj_1',
+			locationId: null,
+			issuedAt: '2026-11-22T05:00:00.000Z',
+		});
 	});
 
 	it('draws before, change, after and the reason; an addition, an unapplied or unnamed one leaves blanks', () => {

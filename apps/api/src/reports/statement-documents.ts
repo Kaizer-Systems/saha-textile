@@ -2,6 +2,7 @@ import type {
 	CapitalAccountColumn,
 	DocumentBlock,
 	DocumentKind,
+	DocumentSheet,
 	FinancialStatement,
 	PlByLocation,
 	SheetColumn,
@@ -588,21 +589,22 @@ export function sheetLook(kind: StatementDocKind, blocks: readonly DocumentBlock
 	const headings = of('sheetHeadings');
 	const rows = of('sheetRows');
 	const print = shown(blocks, 'printSetup');
+	// Core's starter always gives a statement's header rows and its headings (row, fill and columns).
 	const ours = {
-		header: starterSheet(kind, 'sheetHeader') ?? {},
-		headings: starterSheet(kind, 'sheetHeadings') ?? {},
+		header: starterSheet(kind, 'sheetHeader') as Required<Pick<DocumentSheet, 'rows'>>,
+		headings: starterSheet(kind, 'sheetHeadings') as Required<Pick<DocumentSheet, 'headingRow' | 'columns'>>,
 	};
-	const headerRows = header?.sheet?.rows ?? ours.header.rows ?? [];
+	const headerRows = header?.sheet?.rows ?? ours.header.rows;
 	return {
 		rows: headerRows,
 		merge: header?.sheet?.merge ?? 'data',
 		align: header?.align ?? 'centre',
-		headingRow: Math.max(headings?.sheet?.headingRow ?? ours.headings.headingRow ?? 9, headerRows.length + 1),
+		headingRow: Math.max(headings?.sheet?.headingRow ?? ours.headings.headingRow, headerRows.length + 1),
 		fill: headings?.sheet?.fill ?? null,
 		filters: ticks(headings, 'filters'),
 		freeze: ticks(headings, 'freeze'),
 		headingStyle: ticks(headings, 'headingStyle'),
-		columns: headings?.sheet?.columns ?? ours.headings.columns ?? [],
+		columns: headings?.sheet?.columns ?? ours.headings.columns,
 		numbers: rows?.sheet?.numbers ?? 'brackets',
 		indent: ticks(rows, 'indent'),
 		totalsBold: ticks(rows, 'totalsBold'),
@@ -873,7 +875,7 @@ const letter = (n: number): string =>
 export function sheetPreviewHtml(book: ExcelJS.Workbook, look: SheetLook): string {
 	const sheet = book.worksheets[0] as ExcelJS.Worksheet;
 	const width = sheet.columnCount;
-	const merges = ((sheet.model as { merges?: string[] }).merges ?? []).map((range) => {
+	const merges = sheet.model.merges.map((range) => {
 		const [from = '', to = ''] = range.split(':');
 		const a = sheet.getCell(from);
 		const b = sheet.getCell(to);

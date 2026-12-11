@@ -1,5 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { FinancialStatement, PlByLocation, StatementCompany } from '@saha-textile/contracts';
+import { ourBlocks } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -125,12 +126,32 @@ const SHOP = {
 	pin: '700124',
 };
 const REGISTRATIONS = [
-	{ gstin: '16DBYPS6736R1Z5', stateCode: '16', active: true },
-	{ gstin: '19DBYPS6736R1ZZ', stateCode: '19', active: true },
-	{ gstin: '10DBYPS6736R1ZZ', stateCode: '10', active: false },
+	{ id: 'reg_tr', gstin: '16DBYPS6736R1Z5', stateCode: '16', active: true },
+	{ id: 'reg_wb', gstin: '19DBYPS6736R1ZZ', stateCode: '19', active: true },
+	{ id: 'reg_br', gstin: '10DBYPS6736R1ZZ', stateCode: '10', active: false },
 ];
+/** Locations brief §9b: a location's own details, printed on its statement. */
+const BARASAT = {
+	id: 'loc_bar',
+	name: 'Barasat warehouse',
+	shortCode: 'BAR',
+	active: true,
+	address: '11/1A, K.B. Bose Road\nNear the station',
+	city: 'Barasat',
+	pin: '700124',
+	stateCode: '19',
+	gstRegistrationId: 'reg_wb',
+};
 
-function build(options: { layouts?: unknown[]; profile?: unknown; shop?: unknown; registrations?: unknown[] } = {}) {
+function build(
+	options: {
+		layouts?: unknown[];
+		profile?: unknown;
+		shop?: unknown;
+		registrations?: unknown[];
+		locations?: unknown[];
+	} = {},
+) {
 	const ledger = {
 		chart: async () => CHART,
 		balancesAtLocations: vi.fn(async (day: string) => BALANCES[day] ?? {}),
@@ -142,7 +163,7 @@ function build(options: { layouts?: unknown[]; profile?: unknown; shop?: unknown
 		kind: async () => 'proprietorship',
 	};
 	const locations = {
-		list: vi.fn(async () => [{ id: 'loc_bar', name: 'Barasat warehouse', shortCode: 'BAR', active: true }]),
+		list: vi.fn(async () => options.locations ?? [BARASAT]),
 	};
 	const years = { get: vi.fn(async () => null) };
 	const company = {
@@ -177,7 +198,44 @@ describe('the business on a statement’s header', () => {
 				{ gstin: '19DBYPS6736R1ZZ', state: 'West Bengal' },
 				{ gstin: '16DBYPS6736R1Z5', state: 'Tripura' },
 			],
+			// §9: the shop's phone and email (none saved here); §9b: the whole business, no location of its own.
+			phone: '',
+			email: '',
+			here: null,
 		});
+	});
+
+	it('prints a location’s own address, State and GSTIN on its statement (locations brief §9b)', async () => {
+		const { service } = build({ shop: { ...SHOP, phone: '+91 33 0000 0000', email: 'wecare@saha-textile.test' } });
+		const header = await service.header(PROFILE as never, BARASAT as never);
+		expect(header).toMatchObject({ phone: '+91 33 0000 0000', email: 'wecare@saha-textile.test' });
+		expect(header.here).toEqual({
+			address: '11/1A, K.B. Bose Road, Near the station, Barasat, West Bengal 700124',
+			gstin: '19DBYPS6736R1ZZ',
+			state: 'West Bengal',
+			place: 'Barasat',
+		});
+		const here = async (location: Record<string, unknown>) =>
+			(await service.header(PROFILE as never, { ...BARASAT, ...location } as never)).here;
+		// The city already in its lines is not repeated; a registration in another State names that State.
+		expect(await here({ address: 'Barasat Main Road', gstRegistrationId: 'reg_tr' })).toEqual({
+			address: 'Barasat Main Road, West Bengal 700124',
+			gstin: '16DBYPS6736R1Z5',
+			state: 'Tripura',
+			place: 'Barasat',
+		});
+		// No registration of its own: no GSTIN, the location's State; a State code the list doesn't know reads as is.
+		expect(await here({ gstRegistrationId: null, stateCode: '99', city: '', pin: '' })).toEqual({
+			address: '11/1A, K.B. Bose Road, Near the station, 99',
+			gstin: null,
+			state: '99',
+			place: '',
+		});
+		expect(
+			await (
+				await build({ registrations: [{ id: 'reg_x', gstin: '99X', stateCode: '99', active: true }] })
+			).service.header(PROFILE as never, { ...BARASAT, gstRegistrationId: 'reg_x' } as never),
+		).toMatchObject({ here: { gstin: '99X', state: '99' } });
 	});
 
 	it('starts from Shop details until the company is saved, and from its GSTIN when none is registered', async () => {
@@ -226,6 +284,9 @@ describe('the business on a statement’s header', () => {
 			address: '',
 			place: '',
 			gstins: [],
+			phone: '',
+			email: '',
+			here: null,
 		});
 	});
 
@@ -631,13 +692,13 @@ describe('a statement as a document', () => {
 				{ title: 'Year ended 31 Mar 2025', heading: ['Year ended', '31 Mar 2025'] },
 			],
 			noted: false,
-			notes: [],
 			notesTitle: 'NOTES TO THE PROFIT AND LOSS ACCOUNT',
 			notesUnit: 'All amounts in ₹, year ended 31 March 2026',
 			footer: 'K.R. Marketing · Profit and loss account, FY 2025-26 · Barasat warehouse only',
 			fileName: 'profit-and-loss-2025-04-01-to-2026-03-31',
 		});
-		expect(year.rows[1]?.note).toBeNull();
+		// §9: the document keeps its notes; with Show notes off the PDF draws neither the Note column nor the notes.
+		expect(year.notes.length).toBeGreaterThan(0);
 		const html = statementHtml(year, '');
 		expect(html).not.toContain('class="n"');
 		expect(html).not.toContain('NOTES TO');
@@ -718,13 +779,14 @@ describe('a statement as a document', () => {
 				{ title: 'Total', heading: ['Total', ''] },
 			],
 			footer: 'K.R. Marketing · Profit and loss by location, FY 2025-26',
-			signed: false,
 			landscape: false,
 			fileName: 'pl-by-location-2025-04-01-to-2026-03-31',
 		});
-		expect(top.rows.map((r) => [r.label, r.kind, r.bold, r.values])).toEqual([
-			['Income', 'line', true, [100, 0, 100]],
-			['Profit (loss) for the year', 'grand', true, [-5, 0, -5]],
+		// §9: every line is in the document; the lines under a section are marked, for Show notes (and Excel) to add.
+		expect(top.rows.map((r) => [r.label, r.kind, r.bold, r.detail, r.values])).toEqual([
+			['Income', 'line', true, false, [100, 0, 100]],
+			['Revenue', 'line', false, true, [100, 0, 100]],
+			['Profit (loss) for the year', 'grand', true, false, [-5, 0, -5]],
 		]);
 		const all = byLocationDocument(
 			{
@@ -744,6 +806,8 @@ describe('a statement as a document', () => {
 		expect(all.rows.map((r) => r.kind)).toEqual(['line', 'line', 'grand']);
 		const html = statementHtml(top, '');
 		expect(html).toContain('<tr class="d0 b"><td>Income</td><td>1.00</td><td>—</td><td>1.00</td></tr>');
+		expect(html).not.toContain('<td>Revenue</td>');
+		expect(statementHtml(all, '')).toContain('<tr class="d1"><td>Revenue</td>');
 		expect(html).toContain('<th>Total</th>');
 		expect(html).not.toContain('As per our report');
 		expect(statementHtml(all, '')).toContain('size: A4 landscape');
@@ -804,7 +868,13 @@ describe('a statement as a document', () => {
 			capitalAccount: { ...firm.capitalAccount, columns: [column('A Sen', 0)] },
 		} as never);
 		expect(one?.rows.map((r) => r.label)).not.toContain('Other entries');
-		expect(statementDocument(firm, false).partners).toBeNull();
+		// §9: the document keeps them; with Show notes off the PDF and the workbook leave them out.
+		const quiet = statementDocument(firm, false);
+		expect(quiet.partners).not.toBeNull();
+		expect(statementHtml(quiet, '')).not.toContain('Partners’ capital');
+		const bare = new ExcelJS.Workbook();
+		await bare.xlsx.load(Buffer.from(await statementWorkbook(quiet)) as never);
+		expect(bare.worksheets.map((w) => w.name)).toEqual(['Balance sheet']);
 		expect(partnersTable(STATEMENT)).toBeNull();
 	});
 
@@ -882,6 +952,12 @@ describe('the PDF and Excel buttons', () => {
 			renderPage: vi.fn(async (page: { html: (f: string) => string }) =>
 				new TextEncoder().encode(page.html('@font')),
 			),
+			// §9: each file is drawn with the statement's active format of its output.
+			activeFormatOf: vi.fn(
+				async (doc: 'profitAndLoss' | 'balanceSheet' | 'plByLocation', output: 'pdf' | 'xlsx') => ({
+					blocks: ourBlocks(doc, output),
+				}),
+			),
 		};
 		const audit = { append: vi.fn(async () => undefined) };
 		return {
@@ -934,14 +1010,53 @@ describe('the PDF and Excel buttons', () => {
 		expect(xlsx.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 		expect([...xlsx.data.slice(0, 2)]).toEqual([0x50, 0x4b]);
 		expect(audit.append).toHaveBeenLastCalledWith(expect.objectContaining({ actorUserId: null }));
+		expect(documents.activeFormatOf.mock.calls).toEqual([
+			['balanceSheet', 'pdf'],
+			['balanceSheet', 'xlsx'],
+		]);
+		await service.statement('profitLoss', 'pdf', {}, owner);
+		expect(documents.activeFormatOf).toHaveBeenLastCalledWith('profitAndLoss', 'pdf');
+	});
+
+	it('previews a format being made with the real statement: the first page, or the sheet, and its file (§9)', async () => {
+		const { service, statements, documents } = setup();
+		const pdf = await service.preview('balanceSheet', 'pdf', ourBlocks('balanceSheet', 'pdf'));
+		expect(statements.statement).toHaveBeenLastCalledWith('balanceSheet', {}, undefined);
+		expect(pdf.html).toContain('pv-foot');
+		expect(pdf.html).not.toContain('NOTES TO');
+		expect((await pdf.file()).fileName).toBe('balance-sheet-2026-03-31.pdf');
+		expect(documents.renderPage).toHaveBeenCalledOnce();
+		const sheet = await service.preview('profitAndLoss', 'xlsx', ourBlocks('profitAndLoss', 'xlsx'));
+		expect(statements.statement).toHaveBeenLastCalledWith('profitLoss', {}, undefined);
+		expect(sheet.html).toContain('class="tabs"');
+		const workbook = await sheet.file();
+		expect(workbook.contentType).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+		// P&L by location: this financial year to today, April on; before April the year that began last April.
+		vi.useFakeTimers({ now: new Date('2027-02-10T05:00:00Z'), toFake: ['Date'] });
+		try {
+			await service.preview('plByLocation', 'pdf', ourBlocks('plByLocation', 'pdf'));
+			expect(statements.plByLocation).toHaveBeenLastCalledWith(
+				{ from: '2026-04-01', to: '2027-02-10' },
+				undefined,
+			);
+			vi.setSystemTime(new Date('2027-05-10T05:00:00Z'));
+			await service.preview('plByLocation', 'xlsx', ourBlocks('plByLocation', 'xlsx'));
+			expect(statements.plByLocation).toHaveBeenLastCalledWith(
+				{ from: '2027-04-01', to: '2027-05-10' },
+				undefined,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('makes P&L by location’s files with every line when asked', async () => {
-		const { service, statements } = setup();
+		const { service, statements, documents } = setup();
 		const file = await service.byLocation('pdf', { from: '2025-04-01', to: '2026-03-31', notes: 'yes' }, owner);
 		expect(statements.plByLocation).toHaveBeenCalledWith({ from: '2025-04-01', to: '2026-03-31' }, owner);
 		expect(file.fileName).toBe('pl-by-location-2025-04-01-to-2026-03-31.pdf');
 		expect(new TextDecoder().decode(file.data)).toContain('PROFIT AND LOSS BY LOCATION');
+		expect(documents.activeFormatOf).toHaveBeenLastCalledWith('plByLocation', 'pdf');
 	});
 
 	it('sends each file from its route, with accounts.index', async () => {

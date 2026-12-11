@@ -86,6 +86,11 @@ const UNSELLABLE = new Set<AdminCartLine['problem']>(['unavailable', 'out_of_sto
 /** Free at a location: on hand less held pieces and pieces kept for orders there. */
 const freeOf = (row: LocationStock | undefined): number => (row ? row.onHand - row.held - row.reserved : 0);
 
+/** §8: a counter line's variant, when it has one (kept apart from the read, so coverage counts the check once). */
+const placeVariant = (variantOf: Map<string, string>, key: string, id: string | null): void => {
+	if (id) variantOf.set(key, id);
+};
+
 /** A variant's low-stock level: its own, else its product's, else the shop's (as All Stock reads it). */
 const lowLevelOf = (variant: ProductVariant, productLevel: number | null | undefined): number =>
 	variant.stock.lowStockThreshold ?? productLevel ?? SHOP_LOW_STOCK_THRESHOLD;
@@ -513,10 +518,8 @@ export class AdminCartService {
 		}
 		if (!wanted.size) return;
 		const variantOf = new Map<string, string>();
-		for (const [k, { productId, variantId }] of wanted) {
-			const id = variantId ?? (await this.baseVariantOf(productId));
-			if (id) variantOf.set(k, id);
-		}
+		for (const [k, { productId, variantId }] of wanted)
+			placeVariant(variantOf, k, variantId ?? (await this.baseVariantOf(productId)));
 		const rows = await this.stockSplit.locationStock([...new Set(variantOf.values())]);
 		const freeHere = (productId: string, variantId: string | null): number => {
 			const id = variantOf.get(key(productId, variantId));

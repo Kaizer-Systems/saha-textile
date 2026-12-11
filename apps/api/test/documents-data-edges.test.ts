@@ -224,7 +224,7 @@ describe('an order’s printed documents', () => {
 		return { out, chain: chain as never };
 	};
 	const formats = {
-		seller: vi.fn(async (fallback: unknown) => fallback),
+		sellerOf: vi.fn(async () => seller),
 		renderActive: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
 	};
 	const order = { id: 'ord_1', orderNumber: 'ST-1', lines: [] };
@@ -272,5 +272,36 @@ describe('an order’s printed documents', () => {
 		await controller(order).packingSlip('ord_1', slip.chain);
 		expect(slip.out.headers['Content-Disposition']).toBe('inline; filename="ST-1-P1 packing slip.pdf"');
 		expect(slip.out.headers['Content-Type']).toBe('application/pdf');
+		// Locations brief §9b: an order with no ship-from yet prints the default location's details.
+		expect(formats.sellerOf).toHaveBeenCalledWith({
+			doc: 'receipt',
+			id: 'pay_1',
+			locationId: null,
+			issuedAt: '2026-11-21T06:00:00.000Z',
+		});
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'packingSlip', id: 'ord_1', locationId: null });
+	});
+
+	it('prints the receipt and the packing slip with the order’s ship-from location (locations brief §9b)', async () => {
+		const shipped = { ...order, shipsFromLocationId: 'loc_mad' };
+		const payment = {
+			id: 'pay_2',
+			method: 'cash',
+			amountINR: 100,
+			reference: null,
+			gateway: null,
+			receivedOn: '2026-11-22',
+			receiptNumber: 'RC/26-27/000002',
+			recordedAt: '2026-11-22T06:00:00.000Z',
+		};
+		await controller(shipped, [payment]).receipt('ord_1', 'pay_2', reply().chain);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'receipt',
+			id: 'pay_2',
+			locationId: 'loc_mad',
+			issuedAt: '2026-11-22T06:00:00.000Z',
+		});
+		await controller(shipped).packingSlip('ord_1', reply().chain);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'packingSlip', id: 'ord_1', locationId: 'loc_mad' });
 	});
 });

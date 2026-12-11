@@ -363,15 +363,43 @@ describe('purchase orders: the PDF', () => {
 		expect(document.render).toHaveBeenCalled();
 	});
 
-	it('prints a draft with today’s shop details and a sent order with the ones it went out with', async () => {
+	it('prints our side as the Deliver-to location: a draft as today, a sent order as when it went (locations brief §9b)', async () => {
 		const formats = {
+			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: ['Madhyamgram'] })),
 			seller: vi.fn(async () => ({ name: 'Saha Textile', lines: ['Kolkata'] })),
 			renderActive: vi.fn(async () => new Uint8Array([2])),
 		};
 		const renderer = { renderPdf: vi.fn() };
 		const draft = build({ renderer, formats });
 		await draft.service.pdf('po_1');
-		expect(formats.seller).toHaveBeenCalledWith({ name: 'Saha Textile', lines: [] });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'purchaseOrder',
+			id: null,
+			locationId: 'loc_main',
+			issuedAt: null,
+		});
+		expect(formats.renderActive).toHaveBeenLastCalledWith(
+			'purchaseOrder',
+			expect.objectContaining({ seller: { name: 'Saha Textile', lines: ['Madhyamgram'] } }),
+		);
+		const sentAt = '2026-11-20T05:00:00.000Z';
+		await build({ renderer, formats, found: order({ status: 'sent', sentAt }) }).service.pdf('po_1');
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'purchaseOrder',
+			id: 'po_1',
+			locationId: 'loc_main',
+			issuedAt: sentAt,
+		});
+		expect(formats.seller).not.toHaveBeenCalled();
+	});
+
+	it('keeps an order sent before §9b without a location on the shop details it went out with, else today’s', async () => {
+		const formats = {
+			sellerOf: vi.fn(),
+			seller: vi.fn(async () => ({ name: 'Saha Textile', lines: ['Kolkata'] })),
+			renderActive: vi.fn(async () => new Uint8Array([2])),
+		};
+		const renderer = { renderPdf: vi.fn() };
 		const snapshot = {
 			legalName: 'Saha Textile Pvt Ltd',
 			tradeName: 'Saha Textile',
@@ -380,8 +408,9 @@ describe('purchase orders: the PDF', () => {
 			phone: '9830000000',
 			email: null,
 		};
-		const sent = build({ renderer, formats, found: order({ status: 'sent', shopSnapshot: snapshot }) });
-		await sent.service.pdf('po_1');
+		const old = (over: Record<string, unknown>) =>
+			order({ status: 'sent', deliverToLocationId: null, shopSnapshot: snapshot, ...over });
+		await build({ renderer, formats, found: old({}) }).service.pdf('po_1');
 		expect(formats.renderActive).toHaveBeenLastCalledWith(
 			'purchaseOrder',
 			expect.objectContaining({
@@ -391,16 +420,19 @@ describe('purchase orders: the PDF', () => {
 				},
 			}),
 		);
-		const plain = build({
+		await build({
 			renderer,
 			formats,
-			found: order({ status: 'sent', shopSnapshot: { ...snapshot, tradeName: '', gstin: null, phone: null } }),
-		});
-		await plain.service.pdf('po_1');
+			found: old({ shopSnapshot: { ...snapshot, tradeName: '', gstin: null, phone: null } }),
+		}).service.pdf('po_1');
 		expect(formats.renderActive).toHaveBeenLastCalledWith(
 			'purchaseOrder',
 			expect.objectContaining({ seller: { name: 'Saha Textile Pvt Ltd', lines: ['1 Lake Road', 'Kolkata'] } }),
 		);
+		// No location and nothing kept: today's shop details.
+		await build({ renderer, formats, found: old({ shopSnapshot: null }) }).service.pdf('po_1');
+		expect(formats.seller).toHaveBeenCalledWith({ name: 'Saha Textile', lines: [] });
+		expect(formats.sellerOf).not.toHaveBeenCalled();
 	});
 });
 

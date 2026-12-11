@@ -123,7 +123,8 @@ export function cardOverlaySvg(
 	const inner = band.left + 0.2 * u + 2.6 * u;
 	const right = band.left + band.width - 0.2 * u - 2.6 * u;
 	const middle = band.top + band.height / 2;
-	const shownCode = code ? (code.match(/.{1,4}/g) ?? []).join(' ') : 'XXXX XXXX XXXX XXXX';
+	// The code in groups of four, a space between them.
+	const shownCode = code ? code.replace(/(.{4})(?=.)/g, '$1 ') : 'XXXX XXXX XXXX XXXX';
 	const codeBand =
 		`<rect x="${n(band.left + 0.1 * u)}" y="${n(band.top + 0.1 * u)}" width="${n(band.width - 0.2 * u)}" height="${n(band.height - 0.2 * u)}" rx="${n(band.radius)}" fill="${tint}" stroke="${line}" stroke-width="${n(0.2 * u)}"/>` +
 		`<text x="${n(inner)}" y="${n(middle - 1.6 * u)}" ${sans} font-weight="600" font-size="${n(1.6 * u)}" letter-spacing="${n(0.5 * u)}" fill="${ink}" opacity="0.8">CARD CODE</text>` +

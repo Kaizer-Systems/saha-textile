@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PaymentDispute } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DisputesModule } from '../src/disputes/disputes.module';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
@@ -1041,11 +1041,16 @@ describe('payment dispute routes', () => {
 			},
 		};
 		const formats = {
-			seller: async () => ({ name: 'Saha Textile' }),
+			sellerOf: vi.fn(async () => ({ name: 'Saha Textile', lines: [] })),
 			renderActive: async (doc: string, data: unknown) => (rendered.push([doc, data]), new Uint8Array([37, 80])),
 		};
 		const controller = new PaymentDisputesController(service as never, formats as never);
 		await controller.receipt('pdp_1', '0', reply as never);
+		// Locations brief §9b: the order's ship-from location (none recorded: the default one).
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'receipt', id: 'pdp_1:0', locationId: null });
+		Object.assign(order, { shipsFromLocationId: 'loc_mad' });
+		await controller.receipt('pdp_1', '0', reply as never);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'receipt', id: 'pdp_1:0', locationId: 'loc_mad' });
 		expect(rendered[0]).toEqual([
 			'receipt',
 			expect.objectContaining({

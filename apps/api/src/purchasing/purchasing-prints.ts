@@ -98,28 +98,6 @@ export class PurchasingPrints {
 		@Optional() @Inject(DocumentFormatsService) private readonly formats: DocumentFormatsService | null = null,
 	) {}
 
-	/**
-	 * Our own name, address and GSTIN for a document printed on its format: locations brief §9b, the document's own
-	 * location (received at; sent from), kept from its first print.
-	 */
-	private async seller(ref?: {
-		doc: 'purchaseEntry' | 'debitNote' | 'deliveryChallan';
-		id: string;
-		locationId: string | null;
-	}) {
-		if (this.formats && ref) return this.formats.sellerOf({ ...ref });
-		const shop = shopOnDocument(await this.support.shopDetails(), (await this.orderDocument.brandFacts()).shopName);
-		return {
-			name: shop.legalName,
-			lines: [
-				...(shop.tradeName ? [shop.tradeName] : []),
-				...shop.addressLines,
-				...(shop.gstin ? [`GSTIN ${shop.gstin}`] : []),
-				[shop.phone, shop.email].filter(Boolean).join(' · '),
-			].filter(Boolean),
-		};
-	}
-
 	private async print(
 		build: (brand: Brand, details: ShopDetails) => { html: string; title: string },
 		extra: DocumentAsset[] = [],
@@ -179,7 +157,12 @@ export class PurchasingPrints {
 					goodsReceiptData(
 						entry,
 						supplier,
-						await this.seller({ doc: 'purchaseEntry', id: entry.id, locationId: entry.locationId ?? null }),
+						// Locations brief §9b: our side is where the goods were received, kept from its first print.
+						await this.formats.sellerOf({
+							doc: 'purchaseEntry',
+							id: entry.id,
+							locationId: entry.locationId ?? null,
+						}),
 					),
 				)
 			: await this.print((brand, shop) => ({
@@ -268,7 +251,8 @@ export class PurchasingPrints {
 						doc,
 						entry,
 						supplier,
-						await this.seller({
+						// §9b: our side is the location the goods were sent from.
+						await this.formats.sellerOf({
 							doc: kind === 'challan' ? 'deliveryChallan' : 'debitNote',
 							id: doc.id,
 							locationId: doc.locationId ?? null,

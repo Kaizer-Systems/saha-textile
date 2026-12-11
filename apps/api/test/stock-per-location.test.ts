@@ -221,7 +221,12 @@ describe('All Stock per location (§2–3)', () => {
 			{} as never,
 			{} as never,
 			writer,
-			{ today: () => '2026-12-07', thumbnails: async () => new Map(), names: async () => new Map() } as never,
+			{
+				today: () => '2026-12-07',
+				thumbnails: async () => new Map(),
+				names: async () => new Map(),
+				settings: async () => ({ heldReminderDays: 21 }),
+			} as never,
 			null,
 			places,
 			o.use === false ? null : ({ stockValuePaise: record('value', 30_000) } as never),
@@ -294,6 +299,18 @@ describe('All Stock per location (§2–3)', () => {
 			(await blind.stock.list({ filter: 'all', page: 1, pageSize: 15, locationId: 'loc_aga' }, owner)).tiles
 				.valueAtCostINR,
 		).toBeNull();
+	});
+
+	it('lists the held pieces at one location, view only out of reach (part 7, §8 8.2)', async () => {
+		const { stock, calls } = service({ scope: { all: false, ids: ['loc_aga'] } });
+		const here = await stock.heldList({ page: 1, pageSize: 15, locationId: 'loc_aga' } as never, manager);
+		expect(calls['holds']?.[0]).toMatchObject({ at: { locationId: 'loc_aga' } });
+		expect(here.scope).toEqual({ locationId: 'loc_aga', inReach: true });
+		const there = await stock.heldList({ page: 1, pageSize: 15, locationId: 'loc_main' } as never, manager);
+		expect(there.scope).toEqual({ locationId: 'loc_main', inReach: false });
+		// Every location: no location named, and the reader's reach as it is.
+		const all = await service({}).stock.heldList({ page: 1, pageSize: 15 } as never, owner);
+		expect(all.scope).toEqual({ locationId: null, inReach: true });
 	});
 
 	it('shows one item’s cost layers only at the reader’s own locations', async () => {

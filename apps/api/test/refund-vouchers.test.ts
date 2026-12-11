@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { RefundVoucher } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { refundVoucherData } from '../src/documents/refund-voucher-print';
 import { CancelAndRefundController, RefundVouchersController } from '../src/returns/refund-vouchers.controller';
@@ -415,7 +415,7 @@ describe('refund voucher routes and print', () => {
 		);
 		const rendered: string[] = [];
 		const formats = {
-			seller: async () => ({ name: 'K', lines: [] }),
+			sellerOf: vi.fn(async () => ({ name: 'K', lines: [] })),
 			renderActive: async (doc: string) => (rendered.push(doc), new Uint8Array([37])),
 		};
 		const editLog = { entries: async (type: string, id: string) => [type, id] };
@@ -441,6 +441,24 @@ describe('refund voucher routes and print', () => {
 		await routes.pdf('rf_1', reply as never, principal);
 		await routes.pdf('rf_1', reply as never);
 		expect(headers['Content-Disposition']).toBe('inline; filename="RF-26-27-000003.pdf"');
+		// Locations brief §9b: the voucher's own location, as on its day.
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'refundVoucher',
+			id: 'rf_1',
+			locationId: 'loc_bar',
+			issuedAt: voucher.createdAt,
+		});
+		const { locationId: _here, ...nowhere } = voucher;
+		const own = {
+			sellerOf: vi.fn(async () => ({ name: 'K', lines: [] })),
+			renderActive: async () => new Uint8Array(),
+		};
+		await new RefundVouchersController(
+			{ get: async () => nowhere, printed: async () => undefined } as never,
+			own as never,
+			editLog as never,
+		).pdf('rf_1', reply as never);
+		expect(own.sellerOf).toHaveBeenLastCalledWith(expect.objectContaining({ locationId: null }));
 		await routes.retry('rf_1', principal);
 		await routes.retry('rf_1');
 		await routes.byHand('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' }, principal);

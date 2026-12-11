@@ -1,5 +1,5 @@
 import { CreditNote, DebitNote, OrderReturn } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { creditNoteData, debitNoteData, returnNoteData } from '../src/documents/credit-note-print';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
@@ -214,7 +214,7 @@ describe('returns routes', () => {
 				((...args: unknown[]) => (calls.push([name, ...args]), Promise.resolve(name))),
 		},
 	);
-	const formats = { seller: async () => seller, renderActive: async () => new Uint8Array([37]) };
+	const formats = { sellerOf: vi.fn(async () => seller), renderActive: async () => new Uint8Array([37]) };
 	const routes = new ReturnsController(service as never, formats as never);
 	const principal = { userId: 'adm_1' } as never;
 
@@ -273,6 +273,19 @@ describe('returns routes', () => {
 			['printed', 'orderReturn', 'ret_1', 'adm_1'],
 			['printed', 'orderReturn', 'ret_1', null],
 		]);
+		// Locations brief §9b: the sale's own location and registration (its invoice's).
+		const own = (invoice: unknown) =>
+			new ReturnsController(
+				{ returnNote: async () => ({ entry, invoice }), printed: async () => undefined } as never,
+				formats as never,
+			).returnNotePdf('ret_1', reply as never);
+		await own({ buyer: note.buyer, locationId: 'loc_mad', gstRegistrationId: 'reg_wb' });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'returnNote',
+			id: entry.id,
+			locationId: 'loc_mad',
+			registrationId: 'reg_wb',
+		});
 	});
 });
 
@@ -288,7 +301,7 @@ describe('credit note routes', () => {
 	);
 	const rendered: string[] = [];
 	const formats = {
-		seller: async () => seller,
+		sellerOf: vi.fn(async (_ref: unknown) => seller),
 		renderActive: async (doc: string) => (rendered.push(doc), new Uint8Array([37])),
 	};
 	const editLog = { entries: async (type: string, id: string) => [type, id] };
@@ -358,6 +371,23 @@ describe('credit note routes', () => {
 		await routes.debitNotePdf('dn_1', second as never);
 		expect(second.headers['Content-Type']).toBe('application/pdf');
 		expect(rendered).toEqual(['creditNote', 'creditNote', 'debitNote']);
+		// Locations brief §9b: each note's own location and registration, as on the day it was made.
+		expect(formats.sellerOf.mock.calls.map(([ref]) => ref)).toEqual([
+			...[1, 2].map(() => ({
+				doc: 'creditNote',
+				id: note.id,
+				locationId: 'loc_bar',
+				registrationId: 'reg_wb',
+				issuedAt: '2026-11-25T05:00:00.000Z',
+			})),
+			{
+				doc: 'debitNote',
+				id: debit.id,
+				locationId: 'loc_bar',
+				registrationId: 'reg_wb',
+				issuedAt: '2026-11-25T05:00:00.000Z',
+			},
+		]);
 		expect(await routes.creditNoteLog('cn_1')).toEqual(['creditNote', 'cn_1']);
 	});
 });

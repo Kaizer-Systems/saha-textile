@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { TaxInvoice } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsInvoicesController, InvoicesController } from '../src/invoicing/invoices.controller';
 
@@ -45,6 +45,7 @@ const invoice = TaxInvoice.parse({
 
 function setup(edocs: Record<string, unknown> = {}) {
 	const rendered: { doc: string; copies: { values: Record<string, string>; qrSvg?: string }[] }[] = [];
+	const sellerOf = vi.fn(async () => ({ name: 'K.R. Marketing', lines: [] }));
 	const service = {
 		listForOrder: async () => [invoice],
 		get: async () => invoice,
@@ -53,7 +54,7 @@ function setup(edocs: Record<string, unknown> = {}) {
 	const controller = new InvoicesController(
 		service as never,
 		{
-			seller: async () => ({ name: 'K.R. Marketing', lines: [] }),
+			sellerOf,
 			renderActiveCopies: async (doc: string, copies: never[]) => (
 				rendered.push({ doc, copies }),
 				new Uint8Array([37])
@@ -69,7 +70,7 @@ function setup(edocs: Record<string, unknown> = {}) {
 		},
 		send: () => undefined,
 	};
-	return { controller, rendered, headers, reply, service };
+	return { controller, rendered, headers, reply, service, sellerOf };
 }
 
 describe('invoices controller (D1)', () => {
@@ -93,6 +94,14 @@ describe('invoices controller (D1)', () => {
 		expect(s.rendered.at(-1)?.copies).toHaveLength(3);
 		expect(s.headers['Content-Disposition']).toBe('inline; filename="TI-26-27-000001 all copies.pdf"');
 		expect(s.headers['Content-Type']).toBe('application/pdf');
+		// Locations brief §9b (audit D-10): the invoice's own location and registration, as on its day.
+		expect(s.sellerOf).toHaveBeenCalledWith({
+			doc: 'taxInvoice',
+			id: 'ti_1',
+			locationId: 'loc_bar',
+			registrationId: 'reg_wb',
+			issuedAt: '2026-11-23T10:00:00.000Z',
+		});
 	});
 
 	it('puts the IRN band on with the signed QR, without a QR when only the IRN was typed, and the e-way bill alone', async () => {

@@ -14,10 +14,10 @@ vi.mock('../src/documents/document-previews', () => ({
 
 const seller = { name: 'Saha Textile', lines: [] };
 const formats = {
-	seller: vi.fn(async (fallback: unknown) => fallback),
+	sellerOf: vi.fn(async () => seller),
 	renderActive: vi.fn(async () => new Uint8Array([1])),
 };
-const count = { number: 'SC/26-27/000001' };
+const count = { id: 'sc_1', number: 'SC/26-27/000001', locationId: 'loc_gar' };
 const load = {
 	id: 'os_1',
 	number: 'OS/26-27/000001',
@@ -44,6 +44,15 @@ describe('stock prints', () => {
 		expect(file.fileName).toBe('stock-count-SC-26-27-000001.pdf');
 		expect(stockCountData).toHaveBeenCalledWith(count, seller);
 		expect(formats.renderActive).toHaveBeenLastCalledWith('stockCount', { doc: 'stockCount' });
+		// Locations brief §9b: the count's own location.
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'stockCount', id: 'sc_1', locationId: 'loc_gar' });
+	});
+
+	it('prints an opening-stock load with its own location, or the default one for a load that kept none (§9b)', async () => {
+		await prints([{ ...load, locationId: 'loc_mad' }]).openingStock('os_1', undefined);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'openingStock', id: 'os_1', locationId: 'loc_mad' });
+		await prints().openingStock('os_1', undefined);
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'openingStock', id: 'os_1', locationId: null });
 	});
 
 	it('names each opening-stock item in English, another language or by its SKU, with cost only for stock.cost', async () => {

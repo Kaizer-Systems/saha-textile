@@ -126,8 +126,8 @@ describe('the revision letter data', () => {
 describe('the revision letter PDF', () => {
 	const service = (
 		e: Employee | null,
-		formats: { seller: unknown; renderActive: unknown } | null = {
-			seller: vi.fn(async (fallback: unknown) => fallback),
+		formats: { sellerOf: unknown; renderActive: unknown } | null = {
+			sellerOf: vi.fn(async () => seller),
 			renderActive: vi.fn(async () => new Uint8Array([1, 2])),
 		},
 		locations = [{ id: 'loc_1', name: 'Gariahat store' }],
@@ -144,7 +144,7 @@ describe('the revision letter PDF', () => {
 
 	it('renders the saved revision against the salary before it, on the active format', async () => {
 		const formats = {
-			seller: vi.fn(async (fallback: unknown) => fallback),
+			sellerOf: vi.fn(async () => seller),
 			renderActive: vi.fn(async () => new Uint8Array([1, 2])),
 		};
 		const file = await service(person(), formats).letterPdf('emp_1', '2026-12-01');
@@ -157,19 +157,24 @@ describe('the revision letter PDF', () => {
 		expect(doc).toBe('revisionLetter');
 		expect(data.values.location).toBe('Gariahat store');
 		expect(data.payTables?.revision?.rows.at(-1)?.cells.before).toBe('₹3,60,000.00');
+		// Locations brief §9b: the letter prints the person's work location's details.
+		expect(formats.sellerOf).toHaveBeenCalledWith({ doc: 'revisionLetter', id: null, locationId: 'loc_1' });
+		expect(data.seller).toEqual(seller);
 	});
 
 	it('leaves the store out when the location is gone', async () => {
 		const formats = {
-			seller: vi.fn(async (fallback: unknown) => fallback),
+			sellerOf: vi.fn(async () => seller),
 			renderActive: vi.fn(async () => new Uint8Array([1])),
 		};
-		await service(person(), formats, []).letterPdf('emp_1', '2026-12-01');
+		await service(person({ locationId: undefined }), formats, []).letterPdf('emp_1', '2026-12-01');
 		const [, data] = formats.renderActive.mock.calls[0] as unknown as [
 			string,
 			ReturnType<typeof revisionLetterData>,
 		];
 		expect(data.values.location).toBe('');
+		// No work location: the default stock location's details.
+		expect(formats.sellerOf).toHaveBeenCalledWith({ doc: 'revisionLetter', id: null, locationId: null });
 	});
 
 	it('refuses a day with no revision, the first salary, a person with no history and a missing renderer', async () => {

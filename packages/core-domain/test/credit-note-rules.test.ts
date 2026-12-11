@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	creditLinesFor,
 	creditNoteCancelAllowed,
-	creditNoteDeadline,
 	creditNotePosting,
 	creditNoteProblems,
 	debitNotePosting,
@@ -39,13 +38,8 @@ const line = (patch: Partial<TaxInvoiceLine> = {}): TaxInvoiceLine => ({
 	...patch,
 });
 
-describe('credit note dates (s.34, D4)', () => {
-	it('gives 30 November after the invoice’s financial year', () => {
-		expect(creditNoteDeadline('2026-11-18')).toBe('2027-11-30');
-		expect(creditNoteDeadline('2027-02-10')).toBe('2027-11-30');
-		expect(creditNoteDeadline('2027-04-01')).toBe('2028-11-30');
-	});
-
+// The s.34(2) limit is RS-GST rule data now (owner lock 12 Dec 2026): core `gst-law.ts`, tested in gst-law.test.ts.
+describe('credit note dates (D4)', () => {
 	it('opens the return window for N days after delivery, and not before delivery', () => {
 		expect(returnWindow('2026-11-21', 7, '2026-11-28')).toEqual({ ends: '2026-11-28', open: true });
 		expect(returnWindow('2026-11-21', 7, '2026-11-29')).toEqual({ ends: '2026-11-28', open: false });

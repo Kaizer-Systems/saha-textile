@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Rule37Bill, day180, rule37 } from '../src/gst/gstr3b-rules';
+import { unpaidLimitDay } from '../src/gst/gst-law';
+import { type Rule37Bill, rule37 } from '../src/gst/gstr3b-rules';
+import { GST_LAW } from '../src/templates/law-packs';
+
+/** The day a bill's unpaid limit ends, by the RS-GST rule data (180 days today). */
+const day180 = (billDate: string) => unpaidLimitDay(billDate, GST_LAW.entries) as string;
 
 /**
  * Rule 37(2) as amended from 1 October 2022: credit on the part of a bill unpaid on day 180 is taken back in the
@@ -13,15 +18,19 @@ const heads = (igst: number, cgst = 0, sgst = 0) => ({ igst, cgst, sgst });
 const NONE = { reversed: heads(0), reclaimed: heads(0), entries: [] };
 
 /** ₹11,800 with ₹1,800 IGST, dated 12 December 2025: its 180 days end on 10 June 2026, reversed in July. */
-const bill = (payments: Rule37Bill['payments'], over: Partial<Rule37Bill> = {}): Rule37Bill => ({
-	entryId: 'pe_1',
-	billDate: '2025-12-12',
-	totalPaise: 1_180_000,
-	creditedPaise: 0,
-	tax: heads(180_000),
-	payments,
-	...over,
-});
+const bill = (payments: Rule37Bill['payments'], over: Partial<Rule37Bill> = {}): Rule37Bill => {
+	const billDate = over.billDate ?? '2025-12-12';
+	return {
+		entryId: 'pe_1',
+		billDate,
+		totalPaise: 1_180_000,
+		creditedPaise: 0,
+		tax: heads(180_000),
+		payments,
+		dueOn: day180(billDate),
+		...over,
+	};
+};
 
 describe('when rule 37 takes credit back', () => {
 	it('waits for the month after the one day 180 falls in', () => {

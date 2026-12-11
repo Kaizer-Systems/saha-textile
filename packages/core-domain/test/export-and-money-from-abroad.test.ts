@@ -5,6 +5,7 @@ import { exportDetails, exportEndorsement, invoiceCurrency, lutInForce } from '.
 import { buildInvoiceLines } from '../src/invoicing/tax-invoice-rules';
 import { foreignReceiptPosting } from '../src/ledger/foreign-receipt';
 import { exportOn, isExport, remittanceFigures, rupeesCredited } from '../src/shipping/export';
+import { GST_LAW } from '../src/templates/law-packs';
 
 import type { TaxInvoice } from '@saha-textile/contracts';
 
@@ -205,6 +206,7 @@ describe('GSTR-1 table 6A with the shipping bill', () => {
 		debitNotes: [],
 		originals: new Map(),
 		hsnDigits: 6 as const,
+		law: GST_LAW.entries,
 	};
 
 	it('reports the port and shipping bill for each export that has them', () => {

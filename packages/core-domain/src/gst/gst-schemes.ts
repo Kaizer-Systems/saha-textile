@@ -7,9 +7,10 @@ import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
  * The other kinds of GST taxpayer (accounts brief G1, G2, G3, G7; owner 25 Nov "yes build it"). Pure; amounts are
  * paise, and the summaries and portal files give rupees.
  *
- * - QRMP (turnover up to ₹5 crore): GSTR-1 and GSTR-3B each quarter; in the quarter's first two months an optional
- *   IFF (B2B invoices and their notes, up to ₹50 lakh a month) and the PMT-06 payment, by fixed sum (35% of the last
- *   quarter's cash) or by the month's own tax (self-assessment). The quarter's GSTR-3B uses what PMT-06 deposited.
+ * - QRMP: GSTR-1 and GSTR-3B each quarter; in the quarter's first two months an optional IFF (B2B invoices and their
+ *   notes, up to the month's limit) and the PMT-06 payment, by fixed sum (a share of the last quarter's cash) or by
+ *   the month's own tax (self-assessment). The quarter's GSTR-3B uses what PMT-06 deposited. The IFF limit and the
+ *   fixed-sum share are RS-GST rule data, read by the month (owner lock 12 Dec 2026).
  * - Composition (s.10): bills of supply without tax; tax on turnover at the registration's rate, half CGST and half
  *   SGST, paid from the business's own pocket with CMP-08 each quarter (with any reverse-charge tax); GSTR-4 yearly.
  * - Input service distributor (s.20, rule 39 as from 1 April 2025): the credit on common input services in its
@@ -50,9 +51,6 @@ export const previousQuarterEnd = (month: string): string => addMonths(quarterOf
 
 /* ------------------------------------------------------------------ QRMP: IFF and the quarter's GSTR-1 */
 
-/** IFF's limit: B2B invoices and notes worth up to ₹50 lakh a month (rule 59(2)). */
-export const IFF_LIMIT_PAISE = 50_00_000_00;
-
 interface SummaryRow {
 	table: string;
 	records: number;
@@ -77,10 +75,15 @@ function itemsMoney(doc: unknown): { taxable: number; tax: number } {
 
 /**
  * IFF for a month of a QRMP quarter, from that month's GSTR-1 worked out from the books: only the B2B invoices (4A)
- * and the notes to registered buyers (9B CDNR), with a problem when they pass ₹50 lakh (report them in the quarter's
- * GSTR-1 instead).
+ * and the notes to registered buyers (9B CDNR), with a problem when they pass the month's limit (`limitINR`, RS-GST
+ * `iff_month_limit`, rule 59(2): report them in the quarter's GSTR-1 instead) or when no limit is in force.
  */
-export function iffReturn(month: { gstin: string; month: string; portal: Readonly<Record<string, unknown>> }): {
+export function iffReturn(month: {
+	gstin: string;
+	month: string;
+	portal: Readonly<Record<string, unknown>>;
+	limitINR: number | null;
+}): {
 	summary: SummaryRow[];
 	problems: { table: string; problem: string; document: string }[];
 	portal: Record<string, unknown>;
@@ -100,7 +103,9 @@ export function iffReturn(month: { gstin: string; month: string; portal: Readonl
 	const a = sum(invoiceMoney);
 	const n = sum(noteMoney);
 	const value = invoices.reduce<number>((s, doc) => s + paise(isRecord(doc) ? doc['val'] : null), 0);
-	const problems = value > IFF_LIMIT_PAISE ? [{ table: '4A', problem: 'iff_over_limit', document: month.month }] : [];
+	const problem =
+		month.limitINR === null ? 'iff_limit_missing' : value > paise(month.limitINR) ? 'iff_over_limit' : null;
+	const problems = problem ? [{ table: '4A', problem, document: month.month }] : [];
 	return {
 		summary: [
 			{ table: '4A', records: invoices.length, taxable: rupees(a.taxable), tax: rupees(a.tax) },
@@ -179,9 +184,11 @@ export type Pmt06Method = 'fixed_sum' | 'self_assessment';
 const rupeeUp = (p: number) => Math.ceil(p / 100) * 100;
 
 /**
- * PMT-06 for a QRMP month (rule 61A): by fixed sum, 35% of the cash paid with the last quarter's GSTR-3B (all of the
- * last month's when that quarter was filed monthly), never for a quarter with none; by self-assessment, the month's own
- * tax less the credit it has (its own GSTR-3B worked out, not filed), reverse-charge tax included. Each head apart.
+ * PMT-06 for a QRMP month (rule 61A): by fixed sum, the rule's share (`fixedSumPercent`, RS-GST
+ * `pmt06_fixed_sum_percent`, by the month) of the cash paid with the last quarter's GSTR-3B (all of the last month's
+ * when that quarter was filed monthly), never for a quarter with none nor with no share in force; by self-assessment,
+ * the month's own tax less the credit it has (its own GSTR-3B worked out, not filed), reverse-charge tax included. Each
+ * head apart.
  */
 export function pmt06(input: {
 	gstin: string;
@@ -191,6 +198,8 @@ export function pmt06(input: {
 	lastQuarter: { cash: TaxHeads; monthly: boolean } | null;
 	/** Self-assessment: the month's GSTR-3B cash and reverse-charge tax. */
 	month3b: { cash: TaxHeads; reverseCharge: TaxHeads } | null;
+	/** Fixed sum: the share of a quarter's cash, in per cent, in force for the month; null when none is. */
+	fixedSumPercent: number | null;
 }): {
 	summary: SummaryRow[];
 	problems: { table: string; problem: string; document: string }[];
@@ -200,10 +209,14 @@ export function pmt06(input: {
 	const problems: { table: string; problem: string; document: string }[] = [];
 	let deposit = zero();
 	if (input.method === 'fixed_sum') {
+		// A quarter filed monthly: the whole of its last month's cash; else the rule's share of the quarter's.
+		const percent = input.lastQuarter?.monthly ? null : input.fixedSumPercent;
 		if (!input.lastQuarter || !total(input.lastQuarter.cash))
 			problems.push({ table: 'pmt06', problem: 'pmt06_no_last_quarter', document: input.month });
+		else if (!input.lastQuarter.monthly && percent === null)
+			problems.push({ table: 'pmt06', problem: 'pmt06_share_missing', document: input.month });
 		else {
-			const share = input.lastQuarter.monthly ? 1 : 0.35;
+			const share = percent === null ? 1 : percent / 100;
 			const cash = input.lastQuarter.cash;
 			deposit = {
 				igst: rupeeUp(cash.igst * share),

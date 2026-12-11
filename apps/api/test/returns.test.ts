@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { type CreditNote, type DebitNote, type OrderReturn, TaxInvoice } from '@saha-textile/contracts';
+import { GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
@@ -95,6 +96,8 @@ interface Options {
 	markupPercent?: number;
 	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
 	owed?: number;
+	/** RS-GST's entries; null: no template service (the limit is then unknown). */
+	law?: null;
 	/** The credit note store is down (A-37: an insert error that is not a duplicate is passed on). */
 	insertFails?: boolean;
 }
@@ -282,6 +285,9 @@ function setup(options: Options = {}) {
 						Math.min(amountINR, options.owed as number)
 					),
 				} as never),
+		undefined,
+		// The s.34(2) limit from RS-GST (owner lock 12 Dec 2026).
+		options.law === null ? null : ({ ruleSetEntries: async () => [...GST_LAW.entries] } as never),
 	);
 	return {
 		service,
@@ -402,6 +408,12 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 		]);
 		const none = await setup({ invoices: [], delivered: null, windowDays: 3 }).service.view('ord_1', '2026-11-25');
 		expect(none).toMatchObject({ invoiceId: null, deadline: null, windowOpen: false, returnable: [] });
+		// s.34(2) "or the annual return, if earlier": the GSTIN's GSTR-9 of the invoice's year filed on 1 September.
+		const gstr9 = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-9', month: '2027-03', filedOn: '2027-09-01' };
+		const annual = await setup({ filings: [gstr9] }).service.view('ord_1', '2026-11-25');
+		expect(annual.deadline).toBe('2027-09-01');
+		// With no rule set to read, the limit is not known.
+		expect((await setup({ law: null }).service.view('ord_1', '2026-11-25')).deadline).toBeNull();
 		await expect(setup({ noOrder: true }).service.view('ord_1')).rejects.toBeInstanceOf(NotFoundException);
 	});
 

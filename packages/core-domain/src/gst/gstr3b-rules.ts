@@ -4,7 +4,7 @@ import type { TaxHeads } from './gstr2b-rules';
  * GSTR-3B (accounts brief G6, Q7). Pure: the month's outward supplies come from the filed GSTR-1 (the portal locks
  * them since July 2025; corrections go through GSTR-1A), reverse-charge tax from our self-invoices, input credit from
  * the lines of GSTR-2B accepted on the portal, credit taken back from the books (goods lost or written off, s.17(5)(h);
- * bills unpaid for 180 days, rule 37), then the set-off of s.49 and rule 88A and the cash to pay. Amounts are paise;
+ * bills unpaid past rule 37's limit), then the set-off of s.49 and rule 88A and the cash to pay. Amounts are paise;
  * the summary and the portal file give rupees.
  */
 
@@ -167,7 +167,7 @@ export interface Gstr3bInput {
 	 * claimed in 4(A)(2) or 4(A)(3) with the rest of their tax and taken back in 4(B)(1); the books keep it in the cost.
 	 */
 	blockedReverseCharge?: TaxHeads;
-	/** Bills unpaid 180 days after their date (rule 37, 4B(2)), and credit claimed back on paying them (4D(1)). */
+	/** Bills unpaid past rule 37's limit (4B(2)), and credit claimed back on paying them (4D(1)). */
 	rule37: TaxHeads;
 	reclaimed: TaxHeads;
 	adjustments: readonly Gstr3bAdjustment[];
@@ -194,26 +194,19 @@ export interface InwardSupplies {
 export interface InwardLine {
 	taxable: number;
 	ratePct: number;
-	/** HSN or SAC as billed; '' when none. */
-	code: string;
+	/** Goods outside GST on the bill's day, by its HSN (core `nonGstOn` over the RS-GST rule set). */
+	nonGst: boolean;
 	interState: boolean;
 	/** From a supplier under composition: a bill of supply, the whole of it in table 5. */
 	composition: boolean;
 }
-
-/**
- * Goods outside GST (Article 279A; s.9(2) until notified): crude, petrol, diesel, aviation fuel and natural gas, and
- * alcoholic liquor for human consumption. Only a line with no tax is looked at, so taxed goods sharing a heading (LPG,
- * lubricants) never count.
- */
-const NON_GST_CODES = ['2709', '2710', '2711', '2203', '2204', '2205', '2206', '2207', '2208'];
 
 /** Audit V-04: table 5 from the month's bills: lines with no tax, by kind and by where they come from. */
 export function inwardSupplies(lines: readonly InwardLine[]): InwardSupplies {
 	const out: InwardSupplies = { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } };
 	for (const line of lines) {
 		if (!line.composition && line.ratePct > 0) continue;
-		const nonGst = !line.composition && NON_GST_CODES.some((code) => line.code.startsWith(code));
+		const nonGst = !line.composition && line.nonGst;
 		out[nonGst ? 'nonGst' : 'gst'][line.interState ? 'inter' : 'intra'] += line.taxable;
 	}
 	return out;
@@ -402,13 +395,8 @@ export interface Rule37Bill {
 	creditedPaise: number;
 	tax: TaxHeads;
 	payments: readonly { paidOn: string; paise: number }[];
-}
-
-/** The day 180 days after the bill's date: credit on what is still unpaid then is taken back (rule 37). */
-export function day180(billDate: string): string {
-	const at = new Date(`${billDate}T00:00:00Z`);
-	at.setUTCDate(at.getUTCDate() + 180);
-	return at.toISOString().slice(0, 10);
+	/** The day its unpaid limit ends (core `unpaidLimitDay` over the RS-GST rule set: the bill's date plus its days). */
+	dueOn: string;
 }
 
 /** A part of a bill's tax, in proportion; only called for a bill with a total above zero. */
@@ -425,10 +413,10 @@ function monthAfter(day: string): string {
 }
 
 /**
- * Rule 37(2), as amended from 1 October 2022: a bill not paid in full within 180 days of its date has the credit on
- * the part unpaid on day 180 taken back in the return for the month after the one the 180 days end in (4B(2)).
- * Paying it after day 180 brings that credit back (4A(5), shown in 4D(1)): in the reversal month for what was paid
- * from day 181 to its end, then in the month paid, never more than was taken back.
+ * Rule 37(2), as amended from 1 October 2022: a bill not paid in full by the day its unpaid limit ends (`dueOn`, from
+ * the RS-GST rule set) has the credit on the part unpaid then taken back in the return for the month after the one the
+ * limit ends in (4B(2)). Paying it later brings that credit back (4A(5), shown in 4D(1)): in the reversal month for what
+ * was paid from the day after to its end, then in the month paid, never more than was taken back.
  */
 export function rule37(
 	bills: readonly Rule37Bill[],
@@ -444,7 +432,7 @@ export function rule37(
 	before.setUTCDate(before.getUTCDate() - 1);
 	const lastOfPrevious = before.toISOString().slice(0, 10);
 	for (const bill of bills) {
-		const due = day180(bill.billDate);
+		const due = bill.dueOn;
 		const reverseIn = monthAfter(due);
 		if (reverseIn > month) continue;
 		const paidBy = (day: string, after = '') =>
@@ -453,7 +441,7 @@ export function rule37(
 		if (!owedAtDue) continue;
 		const reversalMonth = reverseIn === month;
 		const taken = reversalMonth ? share(bill.tax, owedAtDue, bill.totalPaise) : zero();
-		// Paid after day 180: up to the end of this month, less what earlier months already brought back.
+		// Paid after the limit: up to the end of this month, less what earlier months already brought back.
 		const paidEarlier = reversalMonth ? 0 : paidBy(lastOfPrevious, due);
 		const paidNow = paidBy(last, reversalMonth ? due : lastOfPrevious);
 		const back = Math.max(0, Math.min(paidNow, owedAtDue - paidEarlier));

@@ -219,6 +219,16 @@ export const GstCalendar = z.object({
 });
 export type GstCalendar = z.infer<typeof GstCalendar>;
 
+/**
+ * Owner lock 12 Dec 2026: the GST rates a bill line can carry, read from the RS-GST rule set (the admin keeps no list
+ * of its own). With `on`, the rates in force that day; without, every rate the set lists.
+ */
+export const GstRatesQuery = z.object({ on: IsoDate.optional() });
+export type GstRatesQuery = z.infer<typeof GstRatesQuery>;
+
+export const GstRates = z.object({ rates: z.array(z.number().min(0).max(100)) });
+export type GstRates = z.infer<typeof GstRates>;
+
 /* GSTR-2B against our purchases (G5). */
 
 export const ImsAction = z.enum(['accept', 'reject', 'pending', 'held']);

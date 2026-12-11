@@ -16,11 +16,16 @@ import type {
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
+	GstRates,
+	GstRatesQuery,
 	ShipmentExport,
 	TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
 	dueFromRules,
+	earlierUnfiledPeriod,
+	gstRatesOn,
 	financialYear,
 	returnsFor,
 	gstr1,
@@ -85,7 +90,7 @@ export class GstReturnsService {
 	constructor(
 		@Inject(GST_RETURN_DRAFT_REPOSITORY) private readonly drafts: GstReturnDraftRepository,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration' | 'getProfile'>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForGstin' | 'get'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'listForGstin'>,
 		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debitNotes: Pick<DebitNoteRepository, 'listForGstin'>,
@@ -165,11 +170,13 @@ export class GstReturnsService {
 		month: string,
 		reportedInIff?: ReadonlySet<string>,
 	) {
-		const [sales, creditNotes, debitNotes, branchTransfers] = await Promise.all([
+		const [sales, creditNotes, debitNotes, branchTransfers, law] = await Promise.all([
 			this.invoices.listForGstin(registration.gstin, from, to),
 			this.creditNotes.listForGstin(registration.gstin, from, to),
 			this.debitNotes.listForGstin(registration.gstin, from, to),
 			this.transfers.branchInvoicesFrom(registration.gstin, from, to),
+			// Owner lock 12 Dec 2026: B2CL's floor is RS-GST rule data, read by each invoice's own date.
+			this.templates.ruleSetEntries(GST_LAW_SET),
 		]);
 		const invoices = [
 			...sales,
@@ -199,6 +206,7 @@ export class GstReturnsService {
 			originals,
 			hsnDigits: termsOn(registration, from)?.hsnDigits ?? 4,
 			reportedInIff,
+			law,
 			...(shippingBills.size ? { shippingBills } : {}),
 		});
 	}
@@ -383,6 +391,8 @@ export class GstReturnsService {
 		if (draft.status !== 'checked') throw refuse('gst_return_wrong_step');
 		if (!principal?.permissions.includes('accounts.lock')) throw refuse('gst_return_approver_only');
 		if (draft.problems.length) throw refuse('gst_return_has_problems');
+		const earlier = await this.earlierUnapproved(draft);
+		if (earlier) throw refuse(`gst_earlier_period_unapproved:${earlier}`);
 		return this.save(
 			{
 				...draft,
@@ -395,6 +405,33 @@ export class GstReturnsService {
 		);
 	}
 
+	/**
+	 * Audit 2 C-18: a return is approved in period order — never while an earlier period of the same return for the same
+	 * GSTIN is neither approved nor marked filed, from the month the books start (core `earlierUnfiledPeriod`, the rule
+	 * Mark filed follows). Drafts can always be prepared and checked.
+	 */
+	private async earlierUnapproved(draft: GstReturnDraft): Promise<string | null> {
+		const [registration, profile, filings, drafts] = await Promise.all([
+			this.registration(draft.gstRegistrationId),
+			this.company.getProfile(),
+			this.filings.list(),
+			this.drafts.listForRegistration(draft.gstRegistrationId),
+		]);
+		const done = [
+			...filings.filter((f) => f.gstRegistrationId === registration.id),
+			...drafts
+				.filter((d) => d.returnType === draft.returnType && d.status === 'approved')
+				.map((d) => ({ returnType: d.returnType, month: d.month, months: [] })),
+		];
+		return earlierUnfiledPeriod({
+			returnType: draft.returnType,
+			month: draft.month,
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			termsOn: (month) => termsOn(registration, `${month}-01`),
+			filings: done,
+		});
+	}
+
 	private async save(draft: GstReturnDraft, expectedVersion: number | null) {
 		try {
 			return await this.drafts.save(draft, expectedVersion);
@@ -403,6 +440,11 @@ export class GstReturnsService {
 				throw new ConflictException(accountsRefusal('gst_draft_changed'));
 			throw error;
 		}
+	}
+
+	/** The GST rates a bill line can carry (RS-GST): those in force on a day, or every rate the set lists. */
+	async rates(query: GstRatesQuery): Promise<GstRates> {
+		return { rates: gstRatesOn(query.on ?? null, await this.templates.ruleSetEntries(GST_LAW_SET)) };
 	}
 
 	/** G3: each month's returns and each year's annual return, with their due dates and where they stand. */

@@ -1,7 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { GstReturnDraft, TaxInvoice } from '@saha-textile/contracts';
-import { gstr1 } from '@saha-textile/core-domain';
+import { GST_LAW, gstr1 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module';
@@ -78,6 +78,7 @@ const booksGstr1 = (from: string, to: string, month: string) =>
 		creditNotes: [],
 		debitNotes: [],
 		originals: new Map(),
+		law: GST_LAW.entries,
 		hsnDigits: 4,
 	});
 

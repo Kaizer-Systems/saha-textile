@@ -1,0 +1,166 @@
+import type { GstRegistration, TaxRuleEntry } from '@saha-textile/contracts';
+
+import { termsOn } from '../company/company-rules';
+
+import { daysAfter, yearEndLimitDay } from '../templates/law-values';
+import { entriesInForce, entryInForce } from '../templates/rule-lookup';
+import { financialYear } from './gst-calendar';
+
+/**
+ * GST's law values as dated rule data (owner lock 12 Dec 2026: no law value in code). They are the RS-GST rule set's
+ * entries (builder K, `lawValues`), each with the dates the law was in force and its source; every reader here takes the
+ * entries the API read and the date the LAW tests — the supplier's invoice date for s.16(4) and rule 37, the original
+ * invoice's date for s.34(2), the time of supply for a rate — and knows no figure, day or heading of its own. A change in
+ * law is a new entry, never a change here.
+ */
+
+/** The rule set's code. */
+export const GST_LAW_SET = 'RS-GST';
+
+/** How a GSTIN files GSTR-3B: each month, or each quarter under QRMP. */
+export type ReturnScheme = 'monthly' | 'qrmp';
+
+const addMonths = (month: string, n: number): string => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+const isQuarterEnd = (month: string) => Number(month.slice(5, 7)) % 3 === 0;
+const monthEnd = (month: string) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+/** A limit, or the annual return's filing day when that came first. */
+const earlier = (limit: string, annualFiledOn: string | null): string =>
+	annualFiledOn && annualFiledOn < limit ? annualFiledOn : limit;
+
+/** s.16(4): the day by which credit on a bill of `billDate` must be claimed, or null when no entry is in force. */
+export function itcClaimDeadline(billDate: string, entries: readonly TaxRuleEntry[]): string | null {
+	const entry = entryInForce(entries, 'itc_claim_deadline', billDate);
+	return entry ? yearEndLimitDay(entry, billDate) : null;
+}
+
+/**
+ * The day credit on a bill can last be claimed: s.16(4)'s day, or the day the annual return (GSTR-9) of the bill's
+ * financial year was filed, if earlier. Null when no entry is in force (no limit is known).
+ */
+export function itcClaimEndsOn(
+	billDate: string,
+	entries: readonly TaxRuleEntry[],
+	annualFiledOn: string | null = null,
+): string | null {
+	const deadline = itcClaimDeadline(billDate, entries);
+	return deadline ? earlier(deadline, annualFiledOn) : null;
+}
+
+/** How a GSTIN files GSTR-3B for a month: QRMP when its terms on the month's first day say so, else monthly. */
+export function schemeOn(registration: Pick<GstRegistration, 'terms'> | null, month: string): ReturnScheme {
+	return registration && termsOn(registration, `${month}-01`)?.scheme === 'qrmp' ? 'qrmp' : 'monthly';
+}
+
+/**
+ * The annual returns (GSTR-9) a GSTIN recorded as filed, by financial year (`2025-26`) → the day filed. A GSTR-9 is
+ * recorded under its year's last month.
+ */
+export function annualFiledOn(
+	filings: readonly { gstRegistrationId: string; returnType: string; month: string; filedOn: string }[],
+	gstRegistrationId: string,
+): Map<string, string> {
+	return new Map(
+		filings
+			.filter((f) => f.gstRegistrationId === gstRegistrationId && f.returnType === 'GSTR-9')
+			.map((f) => [financialYear(f.month).label, f.filedOn]),
+	);
+}
+
+/** s.16(4) for a bill of a GSTIN: its claim's last day, the GSTIN's GSTR-9 of the bill's year counted (null: none). */
+export function billClaimEndsOn(
+	billDate: string,
+	entries: readonly TaxRuleEntry[],
+	annual: ReadonlyMap<string, string>,
+): string | null {
+	return itcClaimEndsOn(billDate, entries, annual.get(financialYear(billDate.slice(0, 7)).label) ?? null);
+}
+
+/** The return period a month's 2B is claimed in: the month itself, or under QRMP its quarter (named by its last month). */
+export function claimPeriodOf(month: string, scheme: ReturnScheme): string {
+	if (scheme === 'monthly') return month;
+	let period = month;
+	while (!isQuarterEnd(period)) period = addMonths(period, 1);
+	return period;
+}
+
+/**
+ * The last return period whose GSTR-3B can still claim credit that ends on `endsOn` (audit 2 C-07): a return is filed
+ * only once its period is over, so the last period that ended before that day — for a monthly filer the month before
+ * (October for 30 November), under QRMP the last quarter that ended before it (July–September).
+ */
+export function lastClaimPeriod(endsOn: string, scheme: ReturnScheme): string {
+	let period = addMonths(endsOn.slice(0, 7), -1);
+	if (scheme === 'qrmp') while (!isQuarterEnd(period)) period = addMonths(period, -1);
+	return period;
+}
+
+/** Whether a month's return may still claim a bill whose credit ends on `endsOn` (null: no limit known). */
+export function claimableIn(month: string, scheme: ReturnScheme, endsOn: string | null): boolean {
+	return endsOn === null || claimPeriodOf(month, scheme) <= lastClaimPeriod(endsOn, scheme);
+}
+
+/**
+ * The first day of the oldest financial year whose bills may still be claimed on `day` (s.16(4)): how far back the 2B
+ * match, rule 37 and the year's books credit read. At least the day's own year.
+ */
+export function oldestOpenYearStart(day: string, entries: readonly TaxRuleEntry[]): string {
+	let year = financialYear(day.slice(0, 7));
+	for (;;) {
+		const before = financialYear(addMonths(year.lastMonth, -12));
+		const deadline = itcClaimDeadline(monthEnd(before.lastMonth), entries);
+		if (!deadline || deadline < day) break;
+		year = before;
+	}
+	return `${addMonths(year.lastMonth, -11)}-01`;
+}
+
+/**
+ * s.34(2): the last day a credit note on an invoice of `invoiceDate` may be declared — the entry's day after the
+ * invoice's financial year, or the annual return's filing day, if earlier. Null when no entry is in force.
+ */
+export function creditNoteDeadline(
+	invoiceDate: string,
+	entries: readonly TaxRuleEntry[],
+	annualFiledOn: string | null = null,
+): string | null {
+	const entry = entryInForce(entries, 'credit_note_deadline', invoiceDate);
+	const deadline = entry ? yearEndLimitDay(entry, invoiceDate) : null;
+	return deadline ? earlier(deadline, annualFiledOn) : null;
+}
+
+/** Rule 37: the day a bill's unpaid limit ends (its date plus the entry's days), or null when no entry is in force. */
+export function unpaidLimitDay(billDate: string, entries: readonly TaxRuleEntry[]): string | null {
+	const entry = entryInForce(entries, 'itc_unpaid_days', billDate);
+	return entry ? daysAfter(entry, billDate) : null;
+}
+
+/** Whether goods of an HSN code were outside GST on a day: an entry in force whose heading the code starts with. */
+export function nonGstOn(code: string, day: string, entries: readonly TaxRuleEntry[]): boolean {
+	return entriesInForce(entries, day).some(
+		(entry) => entry.key === 'non_gst_goods' && !!entry.code && code.startsWith(entry.code),
+	);
+}
+
+/** The GST rates a bill of a day can carry, lowest first; with no day, every rate the set lists. */
+export function gstRatesOn(day: string | null, entries: readonly TaxRuleEntry[]): number[] {
+	const rates = (day ? entriesInForce(entries, day) : entries)
+		.filter((entry) => entry.key === 'gst_rate')
+		.map((entry) => entry.ratePercent);
+	return [...new Set(rates)].sort((a, b) => a - b);
+}
+
+/** A rupee limit of the set in force on a day (`b2cl_invoice_limit`, `iff_month_limit`), or null. */
+export function gstLimitINR(key: string, day: string, entries: readonly TaxRuleEntry[]): number | null {
+	return entryInForce(entries, key, day)?.limitINR ?? null;
+}
+
+/** A percentage of the set in force on a day (`pmt06_fixed_sum_percent`, `interest_wrong_itc`…), or null. */
+export function gstPercent(key: string, day: string, entries: readonly TaxRuleEntry[]): number | null {
+	return entryInForce(entries, key, day)?.ratePercent ?? null;
+}

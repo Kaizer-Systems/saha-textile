@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { gstinCheckCharacter } from '../src/company/gst-identity';
-import { B2CL_ABOVE_PAISE, gstr1, rateItems, saleClass, type Gstr1Input } from '../src/gst/gstr1-rules';
+import { gstr1, rateItems, saleClass, type Gstr1Input } from '../src/gst/gstr1-rules';
+import { GST_LAW } from '../src/templates/law-packs';
 
 import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
 
@@ -184,6 +185,7 @@ const input = (over: Partial<Gstr1Input>): Gstr1Input => ({
 	debitNotes: [],
 	originals: new Map(),
 	hsnDigits: 6,
+	law: GST_LAW.entries,
 	...over,
 });
 
@@ -195,28 +197,31 @@ describe('which table a sale belongs to', () => {
 		totalINR,
 	});
 
-	it('puts B2CL’s floor at ₹1,00,000 in paise', () => {
-		expect(B2CL_ABOVE_PAISE).toBe(10_000_000);
-	});
+	/** B2CL's floor in force on the invoice's date (RS-GST `b2cl_invoice_limit`): ₹1,00,000 from 1 August 2024. */
+	const FLOOR = 100_000;
 
 	it('reports a buyer with a GSTIN in B2B, whatever the place or value', () => {
-		expect(saleClass(sale(RANG_MUMBAI, '27', true, 5_00_000))).toBe('b2b');
-		expect(saleClass(sale(BOUTIQUE_KOLKATA, '19', false, 500))).toBe('b2b');
+		expect(saleClass(sale(RANG_MUMBAI, '27', true, 5_00_000), FLOOR)).toBe('b2b');
+		expect(saleClass(sale(BOUTIQUE_KOLKATA, '19', false, 500), FLOOR)).toBe('b2b');
 	});
 
 	it('reports a sale with place of supply 96 as an export', () => {
-		expect(saleClass(sale(null, '96', true, 6_000))).toBe('exp');
-		expect(saleClass(sale(null, '96', true, 5_00_000))).toBe('exp');
+		expect(saleClass(sale(null, '96', true, 6_000), FLOOR)).toBe('exp');
+		expect(saleClass(sale(null, '96', true, 5_00_000), FLOOR)).toBe('exp');
 	});
 
 	it('reports an unregistered buyer in another State in B2CL only above ₹1,00,000, exactly ₹1,00,000 in B2CS', () => {
-		expect(saleClass(sale(null, '27', true, 100_000.01))).toBe('b2cl');
-		expect(saleClass(sale(null, '27', true, 100_000))).toBe('b2cs');
-		expect(saleClass(sale(null, '27', true, 99_999.99))).toBe('b2cs');
+		expect(saleClass(sale(null, '27', true, 100_000.01), FLOOR)).toBe('b2cl');
+		expect(saleClass(sale(null, '27', true, 100_000), FLOOR)).toBe('b2cs');
+		expect(saleClass(sale(null, '27', true, 99_999.99), FLOOR)).toBe('b2cs');
 	});
 
 	it('keeps a sale in the seller’s own State in B2CS however large', () => {
-		expect(saleClass(sale(null, '19', false, 5_00_000))).toBe('b2cs');
+		expect(saleClass(sale(null, '19', false, 5_00_000), FLOOR)).toBe('b2cs');
+	});
+
+	it('reports nothing in B2CL on a day no floor is in force', () => {
+		expect(saleClass(sale(null, '27', true, 5_00_000), null)).toBe('b2cs');
 	});
 });
 
@@ -719,6 +724,19 @@ describe('the return’s edges', () => {
 			['27', ['TI/1', 'TI/3']],
 			['07', ['TI/2']],
 		]);
+	});
+
+	it('reads B2CL’s floor by each invoice’s own date, and says so when none is in force', () => {
+		// ₹1,50,000 to an unregistered buyer in Maharashtra: B2CS under the ₹2,50,000 floor to 31 July 2024, B2CL above
+		// the ₹1,00,000 floor from 1 August 2024.
+		const sale = (id: string, date: string) =>
+			invoice({ id, number: `TI/${id}`, date, pos: '27', lines: [{ rate: 5, taxable: 14_285_714, igst: 714_286 }] });
+		const out = gstr1(input({ invoices: [sale('1', '2024-07-31'), sale('2', '2024-08-01')] }));
+		expect(out.portal.b2cl.flatMap((group) => group.inv.map((i) => i.inum))).toEqual(['TI/2']);
+		expect(out.problems).toEqual([]);
+		const none = gstr1(input({ invoices: [sale('3', '2026-11-10')], law: [] }));
+		expect(none.portal.b2cl).toEqual([]);
+		expect(none.problems).toEqual([{ table: '5', problem: 'b2cl_limit_missing', document: 'TI/3' }]);
 	});
 
 	it('counts each series apart, numbers in number order, not letter order', () => {

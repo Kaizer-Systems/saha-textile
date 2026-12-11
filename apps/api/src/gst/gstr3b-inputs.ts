@@ -5,16 +5,20 @@ import {
 	type JournalVoucher,
 	type PurchaseEntry,
 	type SelfInvoice,
+	type TaxRuleEntry,
 } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
 	claimFrom2b,
-	day180,
 	defaultStockLocation,
 	inwardSupplies,
+	nonGstOn,
+	oldestOpenYearStart,
 	resolveRole,
 	isdCreditInBooks,
 	reversedInBooks,
 	rule37,
+	unpaidLimitDay,
 	type GeneralLedgerRepository,
 	type Gstr3bInput,
 	type ExpenseBillRepository,
@@ -27,6 +31,7 @@ import {
 	type TaxHeads,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	EXPENSE_BILL_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
@@ -66,19 +71,24 @@ export class Gstr3bInputs {
 		@Inject(SUPPLIER_PAYMENT_REPOSITORY) private readonly payments: Pick<SupplierPaymentRepository, 'forEntry'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list' | 'get'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forDocument'>,
+		/** Owner lock 12 Dec 2026: rule 37's days, the non-GST headings and the s.16(4) look-back are RS-GST rule data. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	async collect(gstRegistrationId: string, month: string): Promise<Gstr3bBooks> {
 		const first = `${month}-01`;
 		const [y, m] = month.split('-').map(Number) as [number, number];
 		const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-		const places = await this.places.under(gstRegistrationId);
-		const bills = await this.billsUnder(places, `${y - 2}-04-01`, last);
+		const [places, law] = await Promise.all([
+			this.places.under(gstRegistrationId),
+			this.templates.ruleSetEntries(GST_LAW_SET),
+		]);
+		const bills = await this.billsUnder(places, oldestOpenYearStart(last, law), last);
 		const [invoices, twoB, books, rule] = await Promise.all([
 			this.selfInvoices.issuedForGstin(gstRegistrationId, first, last),
 			this.gstr2b.rows(gstRegistrationId, month),
 			this.fromBooks(first, last, places.here),
-			this.rule37(month, last, bills),
+			this.rule37(month, last, bills, law),
 		]);
 		return {
 			selfInvoices: invoices.map((s) => ({
@@ -97,7 +107,7 @@ export class Gstr3bInputs {
 			rule37: rule.reversed,
 			reclaimed: rule.reclaimed,
 			isdCredit: books.isd,
-			inward: inwardSupplies(inwardLines(bills, places, first)),
+			inward: inwardSupplies(inwardLines(bills, places, first, law)),
 		};
 	}
 
@@ -124,13 +134,17 @@ export class Gstr3bInputs {
 	/**
 	 * Input credit the books took between two days at a GSTIN's locations, by month (GSTR-9 table 6): purchase entries
 	 * with credit by their bill's day (audit 2 A-04: at the location they were received at), expense bills' claimable
-	 * tax less their credit notes' (audit V-05), and branch invoices received from another GSTIN of the company, on the
-	 * day the goods came in (audit V-16). Reverse charge is the self-invoices', read by the caller.
+	 * tax less their credit notes' (audit V-05) — a note by its own day, on a bill of an earlier year too, as far back as
+	 * credit may still be claimed (review R P10) — and branch invoices received from another GSTIN of the company, on
+	 * the day the goods came in (audit V-16). Reverse charge is the self-invoices', read by the caller.
 	 */
 	async creditTaken(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
-		const places = await this.places.under(gstRegistrationId);
+		const [places, law] = await Promise.all([
+			this.places.under(gstRegistrationId),
+			this.templates.ruleSetEntries(GST_LAW_SET),
+		]);
 		const [bills, branches] = await Promise.all([
-			this.billsUnder(places, from, to),
+			this.billsUnder(places, oldestOpenYearStart(from, law), to),
 			this.gstr2b.receivedBranchInvoices(gstRegistrationId, from, to),
 		]);
 		const byMonth = new Map<string, number>();
@@ -138,11 +152,11 @@ export class Gstr3bInputs {
 			byMonth.set(day.slice(0, 7), (byMonth.get(day.slice(0, 7)) ?? 0) + amount);
 		const tax = (t: { igstINR: number; cgstINR: number; sgstINR: number }) =>
 			paise(t.igstINR + t.cgstINR + t.sgstINR);
-		for (const e of bills.entries) if (e.itcClaimable) add(e.billDate, tax(e.totals));
+		const inYear = (day: string) => day >= from && day <= to;
+		for (const e of bills.entries) if (e.itcClaimable && inYear(e.billDate)) add(e.billDate, tax(e.totals));
 		for (const b of bills.expense.filter((x) => !x.reverseCharge)) {
-			add(b.billDate, tax(b));
-			for (const note of (b.creditNotes ?? []).filter((n) => n.date >= from && n.date <= to))
-				add(note.date, -tax(note));
+			if (inYear(b.billDate)) add(b.billDate, tax(b));
+			for (const note of (b.creditNotes ?? []).filter((n) => inYear(n.date))) add(note.date, -tax(note));
 		}
 		for (const { bill, receivedOn } of branches.filter((b) => b.receivedOn <= to))
 			add(receivedOn, bill.igst + bill.cgst + bill.sgst);
@@ -216,20 +230,29 @@ export class Gstr3bInputs {
 	}
 
 	/**
-	 * Rule 37 over bills whose 180 days have ended by the month's last day: purchase entries and expense bills (brief 25
-	 * EB2) at the GSTIN's locations, on their claimable tax. A bill is paid by what reached the supplier and the TDS
+	 * Rule 37 over bills whose unpaid limit (RS-GST `itc_unpaid_days`, by the bill's date) has ended by the month's last
+	 * day: purchase entries and expense bills (brief 25 EB2) at the GSTIN's locations, on their claimable tax. A bill is paid by what reached the supplier and the TDS
 	 * deducted from it (audit V-03, CA round 4 J1.1 (a): the TDS is paid to the Government on the supplier's behalf),
 	 * by an advance set against it, and lowered by the supplier's credit notes and our debit notes.
 	 */
-	private async rule37(month: string, last: string, bills: GstBills) {
-		const due = bills.entries.filter((e) => e.itcClaimable && e.supplierGstin && day180(e.billDate) <= last);
-		const expense = bills.expense.filter(
-			(b) => !!b.supplierGstin && b.cgstINR + b.sgstINR + b.igstINR > 0 && day180(b.billDate) <= last,
-		);
+	private async rule37(month: string, last: string, bills: GstBills, law: readonly TaxRuleEntry[]) {
+		const dueBy = (billDate: string) => {
+			const dueOn = unpaidLimitDay(billDate, law);
+			return dueOn !== null && dueOn <= last ? dueOn : null;
+		};
+		const due = bills.entries.flatMap((e) => {
+			const dueOn = e.itcClaimable && e.supplierGstin ? dueBy(e.billDate) : null;
+			return dueOn ? [{ e, dueOn }] : [];
+		});
+		const expense = bills.expense.flatMap((b) => {
+			const dueOn = b.supplierGstin && b.cgstINR + b.sgstINR + b.igstINR > 0 ? dueBy(b.billDate) : null;
+			return dueOn ? [{ b, dueOn }] : [];
+		});
 		const expenseBills: Rule37Bill[] = await Promise.all(
-			expense.map(async (b) => ({
+			expense.map(async ({ b, dueOn }) => ({
 				entryId: b.id,
 				billDate: b.billDate,
+				dueOn,
 				totalPaise: paise(b.totalINR),
 				creditedPaise: paise(b.creditedINR ?? 0),
 				tax: { igst: paise(b.igstINR), cgst: paise(b.cgstINR), sgst: paise(b.sgstINR) },
@@ -242,9 +265,10 @@ export class Gstr3bInputs {
 			})),
 		);
 		const entries: Rule37Bill[] = await Promise.all(
-			due.map(async (e) => ({
+			due.map(async ({ e, dueOn }) => ({
 				entryId: e.id,
 				billDate: e.billDate,
+				dueOn,
 				totalPaise: paise(e.totals.totalINR),
 				creditedPaise: paise(e.creditedINR),
 				tax: { igst: paise(e.totals.igstINR), cgst: paise(e.totals.cgstINR), sgst: paise(e.totals.sgstINR) },
@@ -268,23 +292,23 @@ interface GstBills {
 
 /**
  * Audit V-04, table 5: the month's bills' lines with no GST, from the month's first day: a composition supplier's
- * purchase whole, purchase and expense lines at 0% (exempt, nil rated, or outside GST by their code). A bill from abroad
- * is reverse charge, in 3.1(d), not here.
+ * purchase whole, purchase and expense lines at 0% (exempt, nil rated, or outside GST by their code, RS-GST
+ * `non_gst_goods` on the bill's date). A bill from abroad is reverse charge, in 3.1(d), not here.
  */
-function inwardLines(bills: GstBills, places: GstPlaces, first: string): InwardLine[] {
+function inwardLines(bills: GstBills, places: GstPlaces, first: string, law: readonly TaxRuleEntry[]): InwardLine[] {
 	const stateOf = new Map(places.all.map((l) => [l.id, l.stateCode]));
 	const lines: InwardLine[] = [];
 	for (const e of bills.entries.filter((x) => x.billDate >= first)) {
 		const interState = e.supplierStateCode !== stateOf.get(e.locationId);
 		const composition = e.supplierKind === 'composition';
 		if (composition)
-			lines.push({ taxable: paise(e.totals.taxableINR), ratePct: 0, code: '', interState, composition });
+			lines.push({ taxable: paise(e.totals.taxableINR), ratePct: 0, nonGst: false, interState, composition });
 		else
 			for (const l of e.lines)
 				lines.push({
 					taxable: paise(l.taxableINR),
 					ratePct: l.gstRatePct,
-					code: l.hsnOnBill ?? l.productHsn ?? '',
+					nonGst: nonGstOn(l.hsnOnBill ?? l.productHsn ?? '', e.billDate, law),
 					interState,
 					composition,
 				});
@@ -294,7 +318,7 @@ function inwardLines(bills: GstBills, places: GstPlaces, first: string): InwardL
 			lines.push({
 				taxable: paise(l.taxableINR),
 				ratePct: l.gstRatePct,
-				code: l.sac,
+				nonGst: nonGstOn(l.sac, b.billDate, law),
 				interState: b.interState,
 				composition: false,
 			});

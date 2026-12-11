@@ -7,7 +7,6 @@ import {
 	claimFrom2b,
 	countResults,
 	defaultAction,
-	lastClaimMonth,
 	settledInvoiceKeys,
 	parseGstr2b,
 	reconcile2b,
@@ -433,16 +432,6 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 	});
 });
 
-describe('the s.16(4) time limit', () => {
-	it('lets a bill be claimed up to the October return after its financial year ends, the last filed by 30 November (audit 2 C-07)', () => {
-		expect(lastClaimMonth('2026-04-01')).toBe('2027-10');
-		expect(lastClaimMonth('2026-12-31')).toBe('2027-10');
-		expect(lastClaimMonth('2027-01-15')).toBe('2027-10');
-		expect(lastClaimMonth('2027-03-31')).toBe('2027-10');
-		expect(lastClaimMonth('2027-04-01')).toBe('2028-10');
-	});
-});
-
 describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 	const line = (number: string, over: Partial<Gstr2bLine> = {}) =>
 		({
@@ -450,6 +439,7 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 			kind: 'invoice',
 			supplierGstin: RANG,
 			number,
+			date: '2026-11-05',
 			itcAvailable: true,
 			...over,
 		}) as Gstr2bLine;
@@ -465,14 +455,19 @@ describe('bills an earlier 2B settled (audit 2 C-15)', () => {
 			// Not available but accepted all the same: settled.
 			{ lines: [line('F', { itcAvailable: false })], decisions: { [`${RANG}|invoice|F`]: 'accept' } },
 		]);
-		expect([...keys]).toEqual([`${RANG}|invoice|A`, `${RANG}|invoice|C`, `${RANG}|invoice|F`]);
+		// Keyed by the GST financial year of the bill's date too (rule 46(b)).
+		expect([...keys]).toEqual([
+			`${RANG}|invoice|A|2026-27`,
+			`${RANG}|invoice|C|2026-27`,
+			`${RANG}|invoice|F|2026-27`,
+		]);
 	});
 
 	it('settles an amended invoice’s bill by its own number and by the one it amends', () => {
 		const amended = line('G2', { key: `${RANG}|amended|G2`, amends: 'G1' });
 		expect([...settledInvoiceKeys([{ lines: [amended], decisions: {} }])]).toEqual([
-			`${RANG}|invoice|G2`,
-			`${RANG}|invoice|G1`,
+			`${RANG}|invoice|G2|2026-27`,
+			`${RANG}|invoice|G1|2026-27`,
 		]);
 	});
 });

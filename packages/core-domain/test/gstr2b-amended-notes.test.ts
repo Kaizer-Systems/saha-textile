@@ -66,6 +66,19 @@ describe('an amended invoice against our bills', () => {
 	});
 });
 
+describe('a supplier’s bill numbers, unique only within a financial year (rule 46(b), audit MC-03)', () => {
+	it('never matches a 2B line to last year’s bill of the same number', () => {
+		const lastYear = { ...bill('pe_old', 'B7'), billDate: '2026-02-10' };
+		const thisYear = bill('pe_new', 'B7');
+		const rows = reconcile2b([line('B7')], [lastYear, thisYear]);
+		expect(rows.map((r) => [r.key, r.entryId])).toEqual([
+			[`${RANG}|invoice|B7`, 'pe_new'],
+			['books|pe_old', 'pe_old'],
+		]);
+		expect(reconcile2b([line('B7')], [lastYear])[0]).toMatchObject({ result: 'only_2b', entryId: null });
+	});
+});
+
 describe('bills whose credit was claimed', () => {
 	const bills = [bill('pe_a', 'A1'), bill('pe_b', 'B1'), bill('pe_c', 'C1'), bill('pe_d', 'D1'), bill('pe_e', 'E1')];
 
@@ -90,7 +103,7 @@ describe('bills whose credit was claimed', () => {
 			],
 			bills,
 		);
-		expect([...keys]).toEqual([`${RANG}|invoice|A1`, `${RANG}|invoice|B1`]);
+		expect([...keys]).toEqual([`${RANG}|invoice|A1|2026-27`, `${RANG}|invoice|B1|2026-27`]);
 	});
 
 	it('include a different bill accepted by hand, never one only in our books', () => {
@@ -98,7 +111,7 @@ describe('bills whose credit was claimed', () => {
 			[{ lines: [line('D1', { igst: 999 })], decisions: { [`${RANG}|invoice|D1`]: 'accept' } }],
 			bills,
 		);
-		expect([...keys]).toEqual([`${RANG}|invoice|D1`]);
+		expect([...keys]).toEqual([`${RANG}|invoice|D1|2026-27`]);
 	});
 });
 

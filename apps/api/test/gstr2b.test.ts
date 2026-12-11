@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Gstr2bImport } from '@saha-textile/contracts';
-import { locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
+import { GST_LAW, locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -18,9 +18,10 @@ const BOSE = '24AAACB1111C1Z5';
 const NADIA = '19AAACN2222D1Z9';
 const refusal = (code: string) => ({ response: { message: code } });
 
+const MONTHLY = [{ from: '2017-07-01', kind: 'regular', scheme: 'monthly' }];
 const REGISTRATIONS: Record<string, unknown> = {
-	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing' },
-	reg_tr: { id: 'reg_tr', gstin: '16ABCDE1234F1Z5', stateCode: '16', legalName: 'K.R. Marketing' },
+	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing', terms: MONTHLY },
+	reg_tr: { id: 'reg_tr', gstin: '16ABCDE1234F1Z5', stateCode: '16', legalName: 'K.R. Marketing', terms: MONTHLY },
 };
 /** Audit V-02: the GSTIN's locations, by core `locationsUnder`. */
 const placesOf = (all: unknown[]) => ({
@@ -201,6 +202,7 @@ function build(
 		branches?: unknown[];
 		expenseBills?: unknown[];
 		returns?: Record<string, unknown[]>;
+		registrations?: Record<string, unknown>;
 	} = {},
 ) {
 	const store = new Map((options.imports ?? [october]).map((doc) => [`${doc.gstRegistrationId}|${doc.month}`, doc]));
@@ -221,7 +223,7 @@ function build(
 	};
 	const service = new Gstr2bService(
 		imports as never,
-		{ getRegistration: async (id: string) => REGISTRATIONS[id] ?? null } as never,
+		{ getRegistration: async (id: string) => (options.registrations ?? REGISTRATIONS)[id] ?? null } as never,
 		entries as never,
 		placesOf(options.locations ?? LOCATIONS) as never,
 		{ list: async () => options.filings ?? [] } as never,
@@ -240,6 +242,7 @@ function build(
 					list.map((ret) => ({ ...(ret as object), purchaseEntryId })),
 				),
 		} as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
 	);
 	return { service, imports, entries, store, transfers };
 }
@@ -251,7 +254,8 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 	it('takes posted bills with credit and tax, from a supplier with a GSTIN, within the time limit, not seen before', async () => {
 		const { service, entries } = build();
 		const bills = await service.booksBills('reg_wb', '2026-11');
-		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2026-11-30');
+		// As far back as credit may still be claimed in November 2026: 2025-26's bills, to 30 November 2026 (RS-GST).
+		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
 		expect(bills).toEqual([
 			{
 				entryId: 'pe_match',
@@ -268,6 +272,25 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 			expect.objectContaining({ entryId: 'pe_diff', taxable: 20_000, igst: 1_000 }),
 			expect.objectContaining({ entryId: 'pe_books', entryNumber: '', cgst: 250, sgst: 250 }),
 		]);
+	});
+
+	it('looks for a last-year bill until the last return that can claim it: October monthly, July–September quarterly, or before the GSTR-9 (audit 2 C-07)', async () => {
+		// A bill of 10 December 2025: s.16(4) (RS-GST) ends its credit on 30 November 2026.
+		const entries = [entry('pe_old', { billDate: '2025-12-10', billNumber: 'OLD/1' })];
+		const found = async (month: string, over: Parameters<typeof build>[0] = {}) =>
+			(await build({ entries, imports: [], ...over }).service.booksBills('reg_wb', month)).map((b) => b.entryId);
+		expect(await found('2026-10')).toEqual(['pe_old']);
+		expect(await found('2026-11')).toEqual([]);
+		const quarterly = {
+			...REGISTRATIONS,
+			reg_wb: { ...(REGISTRATIONS['reg_wb'] as object), terms: [{ from: '2017-07-01', scheme: 'qrmp' }] },
+		};
+		expect(await found('2026-09', { registrations: quarterly })).toEqual(['pe_old']);
+		expect(await found('2026-10', { registrations: quarterly })).toEqual([]);
+		// The 2025-26 GSTR-9 filed on 15 October 2026 ends it then: September's return is the last.
+		const gstr9 = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-9', month: '2026-03', filedOn: '2026-10-15' };
+		expect(await found('2026-09', { filings: [gstr9] })).toEqual(['pe_old']);
+		expect(await found('2026-10', { filings: [gstr9] })).toEqual([]);
 	});
 
 	it('has none for a GSTIN that isn’t the stock location’s, or when there is no stock location', async () => {
@@ -350,7 +373,7 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 		];
 		const { service, transfers } = build({ entries: [], branches });
 		const bills = await service.booksBills('reg_tr', '2026-11');
-		expect(transfers.branchInvoicesTo).toHaveBeenCalledWith('16ABCDE1234F1Z5', '2024-04-01', '2026-11-30');
+		expect(transfers.branchInvoicesTo).toHaveBeenCalledWith('16ABCDE1234F1Z5', '2025-04-01', '2026-11-30');
 		expect(bills).toEqual([
 			{
 				entryId: 't1',
@@ -657,9 +680,14 @@ describe('a supplier’s credit note on a bill whose credit was never claimed (a
 		],
 	};
 	const expenseBills = [
-		{ supplierGstin: RANG.toLowerCase(), billNumber: 'RM/7', creditNotes: [{ number: 'CN-9' }] },
-		{ supplierGstin: RANG, billNumber: 'RM/8' },
-		{ supplierGstin: null, billNumber: 'X', creditNotes: [{ number: 'CN-9' }] },
+		{
+			supplierGstin: RANG.toLowerCase(),
+			billNumber: 'RM/7',
+			billDate: '2026-10-05',
+			creditNotes: [{ number: 'CN-9' }],
+		},
+		{ supplierGstin: RANG, billNumber: 'RM/8', billDate: '2026-10-06' },
+		{ supplierGstin: null, billNumber: 'X', billDate: '2026-10-07', creditNotes: [{ number: 'CN-9' }] },
 	];
 
 	it('starts it as rejected, so it never takes back credit that was not claimed', async () => {

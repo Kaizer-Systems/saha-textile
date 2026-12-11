@@ -93,8 +93,12 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
 **GSTR-2B** (Accounts › Input credit check) matches the imported file to the GSTIN's bills: purchase entries received
 at its locations, expense bills billed to them, and branch invoices another GSTIN of the company issued to it. A branch
 invoice counts once its goods were received, with the tax on what arrived, as the receipt booked it, so the receiving
-GSTIN claims its input tax in 4(A)(5) once the sender's GSTR-1 shows it. A bill is looked for until the October return
-after its financial year (section 16(4): the last return that can be filed by 30 November). A bill whose line an
+GSTIN claims its input tax in 4(A)(5) once the sender's GSTR-1 shows it. A bill is looked for while the month's return
+may still claim it under section 16(4): the limit is read from the RS-GST rule set by the supplier's invoice date (30
+November after the bill's financial year today), or the day the GSTIN's GSTR-9 of that year was marked filed, if
+earlier; the last return that can claim it is the last period over before that day — October for a monthly filer,
+the July–September quarter under QRMP. How far back bills are read comes from the same rule. Bills are matched by
+supplier, number and GST financial year, since a supplier's numbers need only be unique within a year. A bill whose line an
 earlier month's 2B accepted is not looked for again. One recorded as kept pending, or rejected (recorded so, or by
 default because 2B marks its credit not available), stays open: the portal carries a pending line to a later 2B, and
 the supplier amends a rejected one. An amended invoice (2B's B2BA section) is read like any other invoice and matched
@@ -108,14 +112,42 @@ note stays.
 purchase entries with credit, expense bills' claimable tax less their credit notes, branch invoices received, and
 reverse charge, each at the GSTIN's locations.
 
+## Law values as dated rule data
+
+Every GST law value the returns use is an entry of the RS-GST rule set (Settings › Accounts templates), read by the
+date the law tests (owner lock, 12 December 2026); a change in law is a new dated entry, never a code change:
+
+| Entry                     | Read by                     | Used for                                                        |
+| ------------------------- | --------------------------- | --------------------------------------------------------------- |
+| `itc_claim_deadline`      | the supplier's invoice date | section 16(4): the bills 2B looks for, the look-back            |
+| `credit_note_deadline`    | the original invoice's date | section 34(2): a credit note's `deadline`                       |
+| `itc_unpaid_days`         | the bill's date             | rule 37's reversal month                                        |
+| `non_gst_goods`           | the bill's date             | table 5's non-GST column (untaxed lines only)                   |
+| `gst_rate`                | the bill's date             | `GET /admin/accounts/gst/rates?on=`: the rates a line can carry |
+| `b2cl_invoice_limit`      | the invoice's date          | GSTR-1 table 5 (B2CL)                                           |
+| `iff_month_limit`         | the month                   | IFF's `iff_over_limit`                                          |
+| `pmt06_fixed_sum_percent` | the month                   | PMT-06 by fixed sum                                             |
+
+With no entry in force the return says so instead of guessing (`b2cl_limit_missing`, `iff_limit_missing`,
+`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
+year's last month); its filing day ends the year's credit when it comes before 30 November.
+
+## Approving in period order
+
+A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a period is refused
+(`gst_earlier_period_unapproved:<month>`) while an earlier period of the same return is neither approved nor marked
+filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
+order (`gst_earlier_period_unfiled:<month>`).
+
 ## Quarterly filers (QRMP)
 
 - **IFF** in a quarter's first two months carries the month's B2B invoices and notes to registered buyers, up to
-  ₹50 lakh; above that the problem `iff_over_limit` asks for them to go in the quarter's GSTR-1.
+  the month's limit (`iff_month_limit`); above that the problem `iff_over_limit` asks for them to go in the quarter's
+  GSTR-1.
 - **GSTR-1 for the quarter** leaves out of 4A and 9B whatever a filed IFF reported; its HSN summary and table 13 still
   cover the whole quarter.
 - **PMT-06** is worked out by self-assessment (the month's own tax less its credit, its GSTR-3B worked out but not
-  filed) or by fixed sum (35% of the last quarter's cash, or all of the last month's when that quarter was filed
+  filed) or by fixed sum (the rule's share of the last quarter's cash, 35% today, or all of the last month's when that quarter was filed
   monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
   (a ledger playing `gst_cash_ledger`, made the first time it is needed).
 - **GSTR-3B for the quarter** adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
@@ -175,14 +207,15 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick
   the location first.
 
-- The section 16(4) limit, the non-GST HSN headings, rule 37's 180 days and the credit-note limit are still written in
-  code; under the owner lock of 12 December 2026 they move to dated rule data.
+- The GST financial year is still counted April to March in `financialYear()` (`gst-calendar.ts`); it moves to the
+  RS-YEARS rule set's `gst_financial_year_start` next.
 
 ## API
 
 | Method | Path                                         | Does                                                                             |
 | ------ | -------------------------------------------- | -------------------------------------------------------------------------------- |
 | GET    | `/admin/accounts/gst/returns/calendar`       | A GSTIN's returns with due dates and status                                      |
+| GET    | `/admin/accounts/gst/rates`                  | The GST rates in force on a day (`on`), or every rate RS-GST lists               |
 | POST   | `/admin/accounts/gst/returns`                | Prepare (or prepare again) a return; `pmt06Method`, `inward6a` where they apply  |
 | GET    | `/admin/accounts/gst/returns/:id`            | One return                                                                       |
 | POST   | `/admin/accounts/gst/returns/:id/step`       | Mark checked, or approve                                                         |

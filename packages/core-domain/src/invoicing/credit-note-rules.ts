@@ -20,12 +20,6 @@ const rupees = (p: number): number => p / 100;
 /** The services code for delivery on a note's delivery share line. */
 export const NOTE_DELIVERY_SAC = '996812';
 
-/** CGST Act s.34(2): a credit note goes in a return no later than 30 November after the end of the invoice's year. */
-export function creditNoteDeadline(invoiceDate: string): string {
-	const [year, month] = invoiceDate.split('-').map(Number) as [number, number];
-	return `${month >= 4 ? year + 1 : year}-11-30`;
-}
-
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
 	deliveredOn: string | null,

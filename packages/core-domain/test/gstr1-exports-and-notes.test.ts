@@ -4,6 +4,7 @@ import { annualRows, annualSupplies } from '../src/gst/gst-annual';
 import { exportType, gstr1 } from '../src/gst/gstr1-rules';
 import { extraChargeLine } from '../src/invoicing/credit-note-rules';
 import { saleFromTaxInvoice } from '../src/invoicing/invoice-edoc';
+import { GST_LAW } from '../src/templates/law-packs';
 
 import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice } from '@saha-textile/contracts';
 
@@ -204,6 +205,7 @@ const notes = {
 };
 
 const month = gstr1({
+	law: GST_LAW.entries,
 	gstin: SELLER,
 	month: '2026-11',
 	invoices: [e1, e2, e3, d1],
@@ -359,6 +361,7 @@ describe('an extra delivery charge billed by a debit note (orders Q1 case B, 30 
 		createdBy: null,
 	};
 	const report = gstr1({
+		law: GST_LAW.entries,
 		gstin: SELLER,
 		month: '2026-11',
 		invoices: [withDelivery],

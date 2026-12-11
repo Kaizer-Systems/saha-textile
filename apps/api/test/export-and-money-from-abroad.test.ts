@@ -7,7 +7,7 @@ import {
 	type OrderPayment,
 	type Shipment,
 } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
@@ -532,7 +532,7 @@ describe('GSTR-1 table 6A', () => {
 			{ listForGstin: async () => sales, get: async () => null } as never,
 			{ listForGstin: async () => [] } as never,
 			{ listForGstin: async () => [] } as never,
-			{} as never,
+			{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
 			{} as never,
 			{} as never,
 			{} as never,

@@ -22,13 +22,13 @@ const refused = (input: unknown) => expect(input).toBe(false);
 const RETURNS = ['GSTR-1', 'GSTR-3B', 'IFF', 'PMT-06', 'CMP-08', 'GSTR-4', 'GSTR-6'];
 
 describe('returns filed and what they lock', () => {
-	it('records seven kinds of return', () => {
-		expect(GstReturnType.options).toEqual(RETURNS);
+	it('records eight kinds of return, the annual GSTR-9 too; drafts are worked out for the seven others', () => {
+		expect(GstReturnType.options).toEqual([...RETURNS, 'GSTR-9']);
 		expect(GstDraftType.options).toEqual(RETURNS);
-		refused(GstReturnType.safeParse('GSTR-9').success);
+		refused(GstDraftType.safeParse('GSTR-9').success);
 	});
 
-	it('locks sales for GSTR-1 and IFF, sales and purchases for GSTR-3B and CMP-08, purchases for GSTR-6, nothing for a payment or the year', () => {
+	it('locks sales for GSTR-1 and IFF, sales and purchases for GSTR-3B and CMP-08, purchases for GSTR-6, nothing for a payment or a year', () => {
 		expect(GST_RETURN_LOCKS).toEqual({
 			'GSTR-1': ['sales'],
 			'GSTR-3B': ['sales', 'purchases'],
@@ -37,8 +37,9 @@ describe('returns filed and what they lock', () => {
 			'CMP-08': ['sales', 'purchases'],
 			'GSTR-4': [],
 			'GSTR-6': ['purchases'],
+			'GSTR-9': [],
 		});
-		expect(Object.keys(GST_RETURN_LOCKS)).toEqual(RETURNS);
+		expect(Object.keys(GST_RETURN_LOCKS)).toEqual([...RETURNS, 'GSTR-9']);
 	});
 
 	const filing = {
@@ -61,7 +62,9 @@ describe('returns filed and what they lock', () => {
 		accepted(GstReturnFiling.safeParse({ ...filing, months: Array.from({ length: 12 }, () => '2026-12') }).success);
 		refused(GstReturnFiling.safeParse({ ...filing, months: Array.from({ length: 13 }, () => '2026-12') }).success);
 		refused(GstReturnFiling.safeParse({ ...filing, months: ['2026-13'] }).success);
-		refused(GstReturnFiling.safeParse({ ...filing, returnType: 'GSTR-9' }).success);
+		// The annual return is recorded under its year's last month (audit 2 C-07); an unknown kind is refused.
+		accepted(GstReturnFiling.safeParse({ ...filing, returnType: 'GSTR-9', month: '2027-03' }).success);
+		refused(GstReturnFiling.safeParse({ ...filing, returnType: 'GSTR-2B' }).success);
 	});
 
 	it('marks a return filed without the months, which come from the return itself', () => {

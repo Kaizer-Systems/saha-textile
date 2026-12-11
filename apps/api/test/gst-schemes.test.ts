@@ -1,4 +1,5 @@
 import type { GstRegistration, GstReturnDraft, GstReturnPrepare } from '@saha-textile/contracts';
+import { GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
@@ -168,6 +169,7 @@ function build(
 				};
 			},
 		} as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
 	);
 	return { service, drafts, invoices, selfInvoices, entries, inputs };
 }

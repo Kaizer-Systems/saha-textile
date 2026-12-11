@@ -1,5 +1,5 @@
 import { VoucherKind } from '@saha-textile/contracts';
-import { locationsUnder } from '@saha-textile/core-domain';
+import { GST_LAW, locationsUnder } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
@@ -163,6 +163,7 @@ function build(
 		payments as never,
 		{ list: async () => [], get: async (id: string) => options.bills?.[id] ?? null } as never,
 		{ forDocument: async () => [] } as never,
+		{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
 	);
 	return { inputs, gstr2b, selfInvoices, ledger, entries, payments };
 }
@@ -173,7 +174,7 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 		const books = await inputs.collect('reg_wb', '2026-11');
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_wb', '2026-11-01', '2026-11-30');
 		expect(gstr2b.rows).toHaveBeenCalledWith('reg_wb', '2026-11');
-		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2026-11-30');
+		expect(entries.postedBetween).toHaveBeenCalledWith('2025-04-01', '2026-11-30');
 		expect(payments.forEntry.mock.calls.map(([id]) => id)).toEqual(['pe_due', 'pe_reclaim']);
 		expect(ledger.listVouchers).toHaveBeenCalledTimes(2);
 		expect(ledger.listVouchers).toHaveBeenCalledWith({
@@ -347,6 +348,7 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			{ forEntry: async (id: string) => options.payments?.[id] ?? [] } as never,
 			expenseBills as never,
 			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
+			{ ruleSetEntries: async () => [...GST_LAW.entries] } as never,
 		);
 		return { inputs, expenseBills, gstr2b };
 	}
@@ -478,6 +480,8 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		const { inputs, expenseBills, gstr2b } = wide({
 			entries: [
 				entry('pe_apr', { billDate: '2026-04-10', locationId: 'loc_bar' }),
+				// Counted in last year's figures, not this year's.
+				entry('pe_last_year', { billDate: '2026-03-25', locationId: 'loc_bar' }),
 				entry('pe_none', { billDate: '2026-04-11', itcClaimable: false }),
 				entry('pe_tr', { billDate: '2026-04-12', locationId: 'loc_tr' }),
 			],
@@ -493,6 +497,11 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 				expenseBill('eb_tr', { billDate: '2026-05-04', locationId: 'loc_tr' }),
 				// A bill with no credit notes kept on it.
 				expenseBill('eb_soft', { billDate: '2026-07-01' }),
+				// Last year's bill (counted last year) with a credit note dated this year (review R P10).
+				expenseBill('eb_last_year', {
+					billDate: '2026-02-20',
+					creditNotes: [{ date: '2026-08-10', cgstINR: 45, sgstINR: 45, igstINR: 0 }],
+				}),
 			],
 			branches: [
 				{ bill: { igst: 36_880, cgst: 0, sgst: 0 }, receivedOn: '2026-09-25' },
@@ -500,13 +509,15 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			],
 		});
 		const credit = await inputs.creditTaken('reg_wb', '2026-04-01', '2027-03-31');
-		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2026-04-01', to: '2027-03-31' });
+		// Bills from the year before too, for their credit notes dated in this year (review R P10).
+		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2025-04-01', to: '2027-03-31' });
 		expect(gstr2b.receivedBranchInvoices).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(Object.fromEntries(credit)).toEqual({
 			'2026-04': 18_000,
 			'2026-05': 180_000,
 			'2026-06': -18_000,
 			'2026-07': 180_000,
+			'2026-08': -9_000,
 			'2026-09': 36_880,
 		});
 	});

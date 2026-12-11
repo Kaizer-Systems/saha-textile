@@ -44,6 +44,9 @@ import {
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
+	annualFiledOn,
+	financialYear,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	creditLinesFor,
@@ -101,6 +104,7 @@ import {
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -218,7 +222,24 @@ export class ReturnsService {
 		@Optional()
 		@Inject(GiftCardsService)
 		private readonly giftCards: Pick<GiftCardsService, 'refundToCards' | 'refundPreview'> | null = null,
+		// Owner lock 12 Dec 2026: the s.34(2) credit-note limit is RS-GST rule data, read by the original invoice's date.
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/**
+	 * s.34(2): the last day a credit note on an invoice can be declared, from RS-GST by the original invoice's date, or
+	 * the day its GSTIN's annual return (GSTR-9) of that year was filed, if earlier. Null with no rule in force.
+	 */
+	private async noteDeadline(invoice: Pick<TaxInvoice, 'date' | 'gstRegistrationId'>): Promise<string | null> {
+		const [law, filings] = await Promise.all([
+			this.templates ? this.templates.ruleSetEntries(GST_LAW_SET) : [],
+			this.filings.list(),
+		]);
+		const annual = annualFiledOn(filings, invoice.gstRegistrationId);
+		return creditNoteDeadline(invoice.date, law, annual.get(financialYear(invoice.date.slice(0, 7)).label) ?? null);
+	}
 
 	async returnSettings(): Promise<ReturnSettings> {
 		return ReturnSettings.parse((await this.settings.get('accounts.returns')) ?? {});
@@ -263,7 +284,7 @@ export class ReturnsService {
 			deliveredOn,
 			windowEnds: window.ends,
 			windowOpen: window.open,
-			deadline: invoice ? creditNoteDeadline(invoice.date) : null,
+			deadline: invoice ? await this.noteDeadline(invoice) : null,
 			returnable: invoices.flatMap((inv) =>
 				inv.lines.map((line) => {
 					const orderLine = order.lines.find((l) => l.lineId === line.lineId);
@@ -543,14 +564,14 @@ export class ReturnsService {
 	}
 
 	/** A draft from its invoice (B4): goods or price lines, the ₹0 delivery share, totals and the s.34 deadline. */
-	private draft(
+	private async draft(
 		invoice: TaxInvoice,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
 			Partial<Pick<CreditNote, 'buyerAsked'>>,
 		lines: CreditNoteLine[],
 		actorId: string | null,
 		now: Date,
-	): CreditNote {
+	): Promise<CreditNote> {
 		const all = input.kind === 'price_adjustment' ? lines : [...lines, deliveryShareLine(invoice)];
 		return CreditNote.parse({
 			id: `cn_${randomUUID()}`,
@@ -570,7 +591,7 @@ export class ReturnsService {
 			interState: invoice.interState,
 			lines: all,
 			...noteTotals(all),
-			deadline: creditNoteDeadline(invoice.date),
+			deadline: await this.noteDeadline(invoice),
 			ratesPendingCa: invoice.ratesPendingCa,
 			createdAt: now.toISOString(),
 			createdBy: actorId,
@@ -615,7 +636,7 @@ export class ReturnsService {
 			credited.pieces,
 			credited.taken,
 		);
-		const note = this.draft(
+		const note = await this.draft(
 			invoice,
 			{
 				kind: 'goods_returned',
@@ -651,7 +672,7 @@ export class ReturnsService {
 		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
 		refuseAccountWithoutBusiness(write.refundTo, await this.order(orderId));
 		const lines = priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
-		const note = this.draft(
+		const note = await this.draft(
 			invoice,
 			{
 				kind: 'price_adjustment',
@@ -769,7 +790,7 @@ export class ReturnsService {
 				credited.taken,
 			);
 			const note = {
-				...this.draft(
+				...(await this.draft(
 					invoice,
 					{
 						kind: input.kind,
@@ -781,7 +802,7 @@ export class ReturnsService {
 					lines,
 					actorId,
 					now,
-				),
+				)),
 				// A-37 (audit 2): one draft per parcel and invoice, even for two presses at once: the id is the parcel's
 				// (a cancelled note's parcel gets the next one), so the second insert finds the first and returns it.
 				id: `cn_parcel_${shipmentId}_${invoice.id}_${parcelNotes.length}`,

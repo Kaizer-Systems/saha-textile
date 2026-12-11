@@ -1,4 +1,5 @@
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
+import { financialYear } from './gst-calendar';
 
 /**
  * GSTR-2B against our purchases (accounts brief G5). Pure: the 2B file downloaded from the GST portal is read into
@@ -123,9 +124,13 @@ function amounts(doc: Record<string, unknown>): { taxable: number } & TaxHeads {
 	return { taxable: pick('txval'), igst: pick('igst'), cgst: pick('cgst'), sgst: pick('sgst') };
 }
 
-/** The key our bill of a supplier and number is matched by. */
-const billKey = (supplierGstin: string, number: string) =>
-	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}`;
+/**
+ * The key a supplier's bill is matched by: its GSTIN, its normalized number and the GST financial year of its date, since
+ * a supplier's numbers need only be unique within a financial year (rule 46(b); audit MC-03): a bill numbered "1" this
+ * April is never taken for last year's "1".
+ */
+export const billMatchKey = (supplierGstin: string, number: string, day: string): string =>
+	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}|${financialYear(day.slice(0, 7)).label}`;
 
 /**
  * The document's line, or null when its number or day can't be read. An amended invoice (`amends`, the number it
@@ -226,17 +231,14 @@ export function reconcile2b(
 	bills: readonly BooksBill[],
 	decisions: Readonly<Record<string, ImsAction>> = {},
 ): Gstr2bRow[] {
-	const byKey = new Map(bills.map((bill) => [billKey(bill.supplierGstin, bill.billNumber), bill]));
+	const byKey = new Map(bills.map((bill) => [billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate), bill]));
 	const used = new Set<string>();
-	const open = (number: string | null | undefined, gstin: string) => {
-		const bill = number ? byKey.get(billKey(gstin, number)) : undefined;
+	const open = (number: string | null | undefined, line: Gstr2bLine) => {
+		const bill = number ? byKey.get(billMatchKey(line.supplierGstin, number, line.date)) : undefined;
 		return bill && !used.has(bill.entryId) ? bill : undefined;
 	};
 	const rows: Gstr2bRow[] = lines.map((line) => {
-		const bill =
-			line.kind === 'invoice'
-				? (open(line.number, line.supplierGstin) ?? open(line.amends, line.supplierGstin))
-				: undefined;
+		const bill = line.kind === 'invoice' ? (open(line.number, line) ?? open(line.amends, line)) : undefined;
 		if (bill) used.add(bill.entryId);
 		const twoB = { taxable: line.taxable, igst: line.igst, cgst: line.cgst, sgst: line.sgst };
 		const books = bill ? { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst } : null;
@@ -299,19 +301,6 @@ export function claimFrom2b(rows: readonly Gstr2bRow[]): TaxHeads {
 }
 
 /**
- * s.16(4): credit on a bill of a financial year can be claimed up to 30 November after that year ends. A month's
- * GSTR-3B can only be filed once the month is over, so the last return that can claim it is October's (due 20
- * November, filed by the 30th at the latest); November's is filed in December, too late (audit 2 C-07). The last month
- * whose return may still claim a bill dated `billDate` (`YYYY-MM`); bills past it are no longer looked for in 2B.
- */
-export function lastClaimMonth(billDate: string): string {
-	const year = Number(billDate.slice(0, 4));
-	const month = Number(billDate.slice(5, 7));
-	const fyEnds = month >= 4 ? year + 1 : year;
-	return `${fyEnds}-10`;
-}
-
-/**
  * Audit 2 C-15: the supplier invoices earlier months' 2B settled, so our bills for them are no longer looked for (keys as
  * our bills are matched by). A line recorded as kept pending on the portal (IMS) is not settled: the portal carries it
  * to a later 2B, where it is matched and claimed. Nor is a rejected line (recorded so, or rejected by default because 2B
@@ -327,8 +316,8 @@ export function settledInvoiceKeys(
 			const decided = doc.decisions[line.key];
 			if (line.kind !== 'invoice' || decided === 'pending' || decided === 'reject') continue;
 			if (!decided && !line.itcAvailable) continue;
-			keys.add(billKey(line.supplierGstin, line.number));
-			if (line.amends) keys.add(billKey(line.supplierGstin, line.amends));
+			keys.add(billMatchKey(line.supplierGstin, line.number, line.date));
+			if (line.amends) keys.add(billMatchKey(line.supplierGstin, line.amends, line.date));
 		}
 	return keys;
 }
@@ -348,7 +337,7 @@ export function claimedBillKeys(
 			// A bill only in our books is held, never accepted; a note or a line only in 2B has no bill.
 			if (row.action !== 'accept' || !row.itcAvailable || row.reverseCharge) continue;
 			const bill = byId.get(row.entryId ?? '');
-			if (bill) keys.add(billKey(bill.supplierGstin, bill.billNumber));
+			if (bill) keys.add(billMatchKey(bill.supplierGstin, bill.billNumber, bill.billDate));
 		}
 	return keys;
 }

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -17,7 +18,16 @@ import { ReturnsService } from './returns.service';
 
 /** Returns, credit notes and debit notes (accounts brief B), refund vouchers (C), and refunds made in PayPal (W11). */
 @Module({
-	imports: [LedgerModule, OrdersSetupModule, DocumentsModule, AdminOrdersModule, WalletModule, GiftCardsModule],
+	imports: [
+		LedgerModule,
+		OrdersSetupModule,
+		DocumentsModule,
+		AdminOrdersModule,
+		WalletModule,
+		GiftCardsModule,
+		// The s.34(2) credit-note limit is read from RS-GST.
+		AccountsTemplatesModule,
+	],
 	controllers: [
 		ReturnsController,
 		CreditNotesController,

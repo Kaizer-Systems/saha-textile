@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	IFF_LIMIT_PAISE,
 	type Gstr6aLine,
 	type IsdRecipient,
 	type ThreeBBooks,
@@ -23,8 +22,9 @@ import {
 } from '../src/gst/gst-schemes';
 
 /**
- * The other kinds of GST taxpayer, checked against the law: QRMP (IFF up to ₹50 lakh a month, rule 59(2); PMT-06 at
- * 35% of the last quarter's cash or all of its last month's when filed monthly, or self-assessed, rule 61A);
+ * The other kinds of GST taxpayer, checked against the law: QRMP (IFF up to the month's limit, rule 59(2); PMT-06 at
+ * the rule's share of the last quarter's cash or all of its last month's when filed monthly, or self-assessed, rule
+ * 61A; the limit and the share are RS-GST rule data);
  * composition (CMP-08 at half the rate to CGST and half to SGST with reverse-charge tax, rule 62; GSTR-4 tables 4A–4C,
  * 5 and 6); and the input service distributor (rule 39: credit shared by turnover, IGST as IGST, CGST and SGST kept in
  * the ISD's State and as IGST elsewhere; GSTR-6A in, GSTR-6 out).
@@ -91,7 +91,7 @@ describe('IFF in a QRMP quarter’s first two months', () => {
 	};
 
 	it('reports only the B2B invoices and the notes to registered buyers, credit notes less', () => {
-		expect(iffReturn({ gstin: '19DBYPS6736R1ZZ', month: '2026-11', portal })).toEqual({
+		expect(iffReturn({ gstin: '19DBYPS6736R1ZZ', month: '2026-11', portal, limitINR: 5_000_000 })).toEqual({
 			summary: [
 				{ table: '4A', records: 2, taxable: 3_000, tax: 150 },
 				{ table: '9B', records: 3, taxable: -400, tax: -20 },
@@ -101,16 +101,19 @@ describe('IFF in a QRMP quarter’s first two months', () => {
 		});
 	});
 
-	it('says when the month’s invoices pass ₹50 lakh, to report them in the quarter’s GSTR-1 instead', () => {
-		// ₹50,00,000 in paise.
-		expect(IFF_LIMIT_PAISE).toBe(50_00_000_00);
+	it('says when the month’s invoices pass the month’s limit, to report them in the quarter’s GSTR-1 instead', () => {
+		const limitINR = 5_000_000;
 		const over = { b2b: [{ ctin: 'X', inv: [{ inum: 'TI/9', val: 50_00_000.01 }] }] };
-		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: over }).problems).toEqual([
+		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: over, limitINR }).problems).toEqual([
 			{ table: '4A', problem: 'iff_over_limit', document: '2026-11' },
 		]);
 		const exactly = { b2b: [{ ctin: 'X', inv: [{ inum: 'TI/9', val: 50_00_000 }, 'odd'] }] };
-		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: exactly }).problems).toEqual([]);
-		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: {} }).summary).toEqual([
+		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: exactly, limitINR }).problems).toEqual([]);
+		// With no limit in force for the month, the return says so instead of guessing one.
+		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: exactly, limitINR: null }).problems).toEqual([
+			{ table: '4A', problem: 'iff_limit_missing', document: '2026-11' },
+		]);
+		expect(iffReturn({ gstin: 'G', month: '2026-11', portal: {}, limitINR }).summary).toEqual([
 			{ table: '4A', records: 0, taxable: 0, tax: 0 },
 			{ table: '9B', records: 0, taxable: 0, tax: 0 },
 		]);
@@ -183,13 +186,14 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 		});
 	});
 
-	it('pays 35% of the last quarter’s cash by fixed sum, each head rounded up to a rupee', () => {
+	it('pays the rule’s share (35% today) of the last quarter’s cash by fixed sum, each head rounded up to a rupee', () => {
 		const result = pmt06({
 			gstin: 'G',
 			month: '2026-11',
 			method: 'fixed_sum',
 			lastQuarter: { cash: heads(1_234_567, 100_000, 1), monthly: false },
 			month3b: null,
+			fixedSumPercent: 35,
 		});
 		// 35% of ₹12,345.67 is ₹4,320.98 → ₹4,321; of ₹1,000, ₹350; of a paisa, a rupee.
 		expect(result.deposit).toEqual(heads(432_100, 35_000, 100));
@@ -216,13 +220,33 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			method: 'fixed_sum',
 			lastQuarter: { cash: heads(50_050, 20_000, 20_000), monthly: true },
 			month3b: null,
+			fixedSumPercent: 35,
 		});
 		expect(result.deposit).toEqual(heads(50_100, 20_000, 20_000));
 	});
 
+	it('asks nothing by fixed sum with no share in force, and says so; a quarter filed monthly needs none', () => {
+		const lastQuarter = { cash: heads(1_000), monthly: false };
+		const missing = pmt06({ gstin: 'G', month: '2026-11', method: 'fixed_sum', lastQuarter, month3b: null, fixedSumPercent: null });
+		expect(missing.deposit).toEqual(ZERO);
+		expect(missing.problems).toEqual([{ table: 'pmt06', problem: 'pmt06_share_missing', document: '2026-11' }]);
+		const monthly = { ...lastQuarter, monthly: true };
+		expect(
+			pmt06({ gstin: 'G', month: '2026-11', method: 'fixed_sum', lastQuarter: monthly, month3b: null, fixedSumPercent: null })
+				.deposit,
+		).toEqual(heads(1_000));
+	});
+
 	it('asks nothing by fixed sum after a quarter with no cash paid, and says so', () => {
 		for (const lastQuarter of [null, { cash: ZERO, monthly: false }]) {
-			const result = pmt06({ gstin: 'G', month: '2026-11', method: 'fixed_sum', lastQuarter, month3b: null });
+			const result = pmt06({
+				gstin: 'G',
+				month: '2026-11',
+				method: 'fixed_sum',
+				lastQuarter,
+				month3b: null,
+				fixedSumPercent: 35,
+			});
 			expect(result.deposit).toEqual(ZERO);
 			expect(result.problems).toEqual([
 				{ table: 'pmt06', problem: 'pmt06_no_last_quarter', document: '2026-11' },
@@ -237,6 +261,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			method: 'self_assessment',
 			lastQuarter: null,
 			month3b: { cash: heads(10_000, 5_050, 5_050), reverseCharge: heads(0, 900, 900) },
+			fixedSumPercent: null,
 		});
 		expect(result.deposit).toEqual(heads(10_000, 6_000, 6_000));
 		expect(result.portal['reason']).toBe('SELF_ASSESSMENT');
@@ -246,6 +271,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			method: 'self_assessment',
 			lastQuarter: null,
 			month3b: null,
+			fixedSumPercent: 35,
 		});
 		expect(unworked.deposit).toEqual(ZERO);
 		expect(unworked.problems).toEqual([{ table: 'pmt06', problem: 'pmt06_month_not_worked', document: '2026-11' }]);

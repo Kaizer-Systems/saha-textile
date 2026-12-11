@@ -1,8 +1,9 @@
-import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
+import type { CreditNote, DebitNote, ShipmentExport, TaxInvoice, TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { gstinProblem } from '../company/gst-identity';
 import { DELIVERY_SAC } from '../invoicing/invoice-edoc';
 import { documentQuantity } from '../invoicing/tax-invoice-rules';
+import { gstLimitINR } from './gst-law';
 
 /**
  * GSTR-1 from the books (accounts brief G4, addendum). Pure: a GSTIN's tax invoices, credit and debit notes of a
@@ -10,7 +11,8 @@ import { documentQuantity } from '../invoicing/tax-invoice-rules';
  * paise and given back in rupees, as the portal wants them.
  *
  * - 4A B2B: invoices to a buyer with a GSTIN, item by rate.
- * - 5 B2CL: to an unregistered buyer in another State, invoice value over ₹1,00,000 (from 1 August 2024).
+ * - 5 B2CL: to an unregistered buyer in another State, invoice value over the limit in force on the invoice's date
+ *   (RS-GST `b2cl_invoice_limit`: rule 59(4), changed from 1 August 2024).
  * - 6A exports (place of supply 96): with payment of IGST (WPAY) when the invoice carries IGST, as ours do without a
  *   LUT; under a LUT or bond without it (WOPAY).
  * - 7 B2CS: every other sale to an unregistered buyer, summed by kind of supply, place of supply and rate; credit
@@ -23,8 +25,6 @@ import { documentQuantity } from '../invoicing/tax-invoice-rules';
  * - 13 Documents issued: each series' first and last number, how many, how many cancelled.
  */
 
-/** B2CL's floor: an invoice to an unregistered buyer in another State above this is reported invoice by invoice. */
-export const B2CL_ABOVE_PAISE = 1_00_000_00;
 
 export type Gstr1Table = '4A' | '5' | '6A' | '7' | '9B' | '12' | '13';
 export type SaleClass = 'b2b' | 'b2cl' | 'exp' | 'b2cs';
@@ -51,11 +51,17 @@ export function exportType(doc: Pick<TaxInvoice, 'igstINR'>): 'WPAY' | 'WOPAY' {
 	return paise(doc.igstINR) > 0 ? 'WPAY' : 'WOPAY';
 }
 
-/** Which table a sale belongs to. */
-export function saleClass(invoice: Pick<TaxInvoice, 'buyer' | 'placeOfSupply' | 'interState' | 'totalINR'>): SaleClass {
+/**
+ * Which table a sale belongs to. `b2clAboveINR` is B2CL's floor in force on the invoice's date: an invoice to an
+ * unregistered buyer in another State above it is reported invoice by invoice; null (no rule in force) reports none so.
+ */
+export function saleClass(
+	invoice: Pick<TaxInvoice, 'buyer' | 'placeOfSupply' | 'interState' | 'totalINR'>,
+	b2clAboveINR: number | null,
+): SaleClass {
 	if (invoice.buyer.gstin) return 'b2b';
 	if (invoice.placeOfSupply === '96') return 'exp';
-	return invoice.interState && paise(invoice.totalINR) > B2CL_ABOVE_PAISE ? 'b2cl' : 'b2cs';
+	return invoice.interState && b2clAboveINR !== null && paise(invoice.totalINR) > paise(b2clAboveINR) ? 'b2cl' : 'b2cs';
 }
 
 /**
@@ -171,11 +177,14 @@ export interface Gstr1Input {
 	 * them invoice by invoice; an export without one is reported without them.
 	 */
 	shippingBills?: ReadonlyMap<string, ShipmentExport>;
+	/** The RS-GST rule set's entries: B2CL's floor is read from them by each invoice's own date (owner lock). */
+	law: readonly TaxRuleEntry[];
 }
 
 export interface Gstr1Problem {
 	table: Gstr1Table;
-	problem: 'gstin_invalid' | 'hsn_digits' | 'note_invoice_missing';
+	/** `b2cl_limit_missing`: an inter-State sale to an unregistered buyer on a day no B2CL floor is in force for. */
+	problem: 'gstin_invalid' | 'hsn_digits' | 'note_invoice_missing' | 'b2cl_limit_missing';
 	document: string;
 }
 
@@ -194,7 +203,12 @@ interface NoteRow {
 export function gstr1(input: Gstr1Input) {
 	const problems: Gstr1Problem[] = [];
 	const live = input.invoices.filter((invoice) => invoice.status !== 'cancelled');
-	const byClass = (cls: SaleClass) => live.filter((invoice) => saleClass(invoice) === cls);
+	const floor = (day: string) => gstLimitINR('b2cl_invoice_limit', day, input.law);
+	const classOf = (invoice: TaxInvoice) => saleClass(invoice, floor(invoice.date));
+	for (const invoice of live)
+		if (!invoice.buyer.gstin && invoice.interState && invoice.placeOfSupply !== '96' && floor(invoice.date) === null)
+			problems.push({ table: '5', problem: 'b2cl_limit_missing', document: invoice.number });
+	const byClass = (cls: SaleClass) => live.filter((invoice) => classOf(invoice) === cls);
 	const inIff = (number: string) => input.reportedInIff?.has(number) ?? false;
 	const b2b = byClass('b2b').filter((invoice) => !inIff(invoice.number));
 	for (const invoice of b2b)
@@ -226,7 +240,8 @@ export function gstr1(input: Gstr1Input) {
 	];
 	for (const note of notes)
 		if (!note.original) problems.push({ table: '9B', problem: 'note_invoice_missing', document: note.number });
-	const noteClass = (note: NoteRow): SaleClass => (note.original ? saleClass(note.original) : saleClass(note.doc));
+	const noteClass = (note: NoteRow): SaleClass =>
+		note.original ? classOf(note.original) : saleClass(note.doc, floor(note.date));
 	const cdnr = notes.filter((n) => noteClass(n) === 'b2b' && !inIff(n.number));
 	const cdnur = notes.filter((n) => noteClass(n) === 'b2cl' || noteClass(n) === 'exp');
 	const notesIntoB2cs = notes.filter((n) => noteClass(n) === 'b2cs');
@@ -259,7 +274,7 @@ export function gstr1(input: Gstr1Input) {
 	// 12 HSN summary, registered and unregistered buyers apart.
 	const hsnB2b = new Map<string, HsnRow>();
 	const hsnB2c = new Map<string, HsnRow>();
-	for (const invoice of live) addHsn(saleClass(invoice) === 'b2b' ? hsnB2b : hsnB2c, hsnLines(invoice, 1));
+	for (const invoice of live) addHsn(classOf(invoice) === 'b2b' ? hsnB2b : hsnB2c, hsnLines(invoice, 1));
 	for (const note of notes)
 		addHsn(noteClass(note) === 'b2b' ? hsnB2b : hsnB2c, hsnLines(note.doc, note.sign, note.goods));
 	const hsnRows = (map: Map<string, HsnRow>) =>

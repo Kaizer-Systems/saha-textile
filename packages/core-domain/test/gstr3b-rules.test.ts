@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { unpaidLimitDay } from '../src/gst/gst-law';
+import { GST_LAW } from '../src/templates/law-packs';
 import {
 	ITC_REVERSAL_SOURCES,
 	type Gstr3bInput,
 	type Rule37Bill,
-	day180,
 	gstr3b,
 	inwardSupplies,
 	outwardFromGstr1,
@@ -414,8 +415,9 @@ describe('credit taken back in the books (s.17(5)(h))', () => {
 	});
 });
 
-describe('rule 37: bills unpaid 180 days after their date', () => {
-	it('counts 180 days from the bill’s date, through a leap February', () => {
+describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () => {
+	const day180 = (billDate: string) => unpaidLimitDay(billDate, GST_LAW.entries) as string;
+	it('counts the rule’s days from the bill’s date, through a leap February', () => {
 		expect(day180('2026-01-01')).toBe('2026-06-30');
 		expect(day180('2025-12-12')).toBe('2026-06-10');
 		expect(day180('2026-12-31')).toBe('2027-06-29');
@@ -430,6 +432,7 @@ describe('rule 37: bills unpaid 180 days after their date', () => {
 		creditedPaise: 0,
 		tax: heads(180_000, 0, 0),
 		payments: [{ paidOn: '2026-03-01', paise: 590_000 }],
+		dueOn: '2026-06-10',
 		...over,
 	});
 	const months = (bills: Rule37Bill[], list: string[]) => list.map((m) => rule37(bills, m));
@@ -495,7 +498,7 @@ describe('table 5 and a 4(A)(5) below nil (audit V-04)', () => {
 		const line = (over: Record<string, unknown>) => ({
 			taxable: 10_000,
 			ratePct: 0,
-			code: '',
+			nonGst: false,
 			interState: false,
 			composition: false,
 			...over,
@@ -503,13 +506,13 @@ describe('table 5 and a 4(A)(5) below nil (audit V-04)', () => {
 		expect(
 			inwardSupplies([
 				// Electricity is exempt; a taxed line never counts.
-				line({ code: '27160000' }),
-				line({ ratePct: 18, code: '998313' }),
+				line({}),
+				line({ ratePct: 18 }),
 				// Diesel for the generator and liquor are outside GST, from another State and within it.
-				line({ code: '27101944', taxable: 5_000, interState: true }),
-				line({ code: '2208', taxable: 1_000 }),
-				// A composition supplier's bill of supply counts whole, whatever its rate or code.
-				line({ ratePct: 5, code: '2710', taxable: 2_000, composition: true, interState: true }),
+				line({ nonGst: true, taxable: 5_000, interState: true }),
+				line({ nonGst: true, taxable: 1_000 }),
+				// A composition supplier's bill of supply counts whole, whatever its rate or goods.
+				line({ ratePct: 5, nonGst: true, taxable: 2_000, composition: true, interState: true }),
 			]),
 		).toEqual({ gst: { inter: 2_000, intra: 10_000 }, nonGst: { inter: 5_000, intra: 1_000 } });
 		const result = gstr3b({

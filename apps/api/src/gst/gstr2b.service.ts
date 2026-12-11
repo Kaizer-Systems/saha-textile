@@ -10,16 +10,22 @@ import type {
 	Gstr2bView,
 } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
+	annualFiledOn,
+	billClaimEndsOn,
+	billMatchKey,
 	claimFrom2b,
+	claimableIn,
 	claimedBillKeys,
 	countResults,
 	defaultStockLocation,
 	istDay,
-	lastClaimMonth,
 	normalizeBillNumber,
 	notesOnUnclaimedBills,
 	parseGstr2b,
+	oldestOpenYearStart,
 	reconcile2b,
+	schemeOn,
 	settledInvoiceKeys,
 	type AdminUserRepository,
 	type BooksBill,
@@ -33,6 +39,7 @@ import {
 	type TransferRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -77,6 +84,8 @@ export class Gstr2bService {
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesTo'>,
 		/** Audit 2 C-15: our debit notes, which name the supplier's credit note that settled them. */
 		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forSupplier'>,
+		/** Owner lock 12 Dec 2026: GST's law values (RS-GST), the s.16(4) limit among them, as dated rule data. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	private async registration(id: string) {
@@ -100,8 +109,10 @@ export class Gstr2bService {
 
 	/**
 	 * Our bills that may show in this month's 2B: posted with credit, from a supplier with a GSTIN, dated by the month's
-	 * end and still within the s.16(4) time limit, and not settled in an earlier month's 2B (one kept pending there
-	 * stays open: audit 2 C-15). Each counts at the GSTIN of its location (audit V-02): a purchase at the location it was
+	 * end and still claimable in this month's return under s.16(4) — read from RS-GST by the supplier's invoice date, the
+	 * GSTIN's scheme (a quarterly filer's last return is the July–September quarter) and its GSTR-9 of the bill's year if
+	 * filed earlier (audit 2 C-07) — and not settled in an earlier month's 2B (one kept pending or rejected there stays
+	 * open: audit 2 C-15). Each counts at the GSTIN of its location (audit V-02): a purchase at the location it was
 	 * received at (audit 2 A-04), an expense bill (brief 25 EB2) at the one it is billed to, with its claimable tax only,
 	 * so accepting one never claims the blocked part. A branch invoice another GSTIN of the company sent here counts once
 	 * its goods arrived, with the tax on what arrived, as the receipt booked it (audit V-16).
@@ -110,11 +121,19 @@ export class Gstr2bService {
 		const places = await this.places.under(gstRegistrationId);
 		if (!places.here.size) return [];
 		const stock = defaultStockLocation(places.all);
-		const from = `${Number(month.slice(0, 4)) - 2}-04-01`;
 		const to = monthEnd(month);
-		const earlier = (await this.imports.listForRegistration(gstRegistrationId)).filter((i) => i.month < month);
-		const seen = settledInvoiceKeys(earlier);
-		const unseen = (b: BooksBill) => !seen.has(`${b.supplierGstin}|invoice|${normalizeBillNumber(b.billNumber)}`);
+		const [registration, law, filings, imports] = await Promise.all([
+			this.company.getRegistration(gstRegistrationId),
+			this.templates.ruleSetEntries(GST_LAW_SET),
+			this.filings.list(),
+			this.imports.listForRegistration(gstRegistrationId),
+		]);
+		const scheme = schemeOn(registration, month);
+		const annual = annualFiledOn(filings, gstRegistrationId);
+		const open = (billDate: string) => claimableIn(month, scheme, billClaimEndsOn(billDate, law, annual));
+		const from = oldestOpenYearStart(to, law);
+		const seen = settledInvoiceKeys(imports.filter((i) => i.month < month));
+		const unseen = (b: BooksBill) => !seen.has(billMatchKey(b.supplierGstin, b.billNumber, b.billDate));
 		const [entries, expenseBills, branches] = await Promise.all([
 			this.entries.postedBetween(from, to),
 			this.expenseBills.list({ status: 'posted', from, to }),
@@ -126,7 +145,7 @@ export class Gstr2bService {
 					places.here.has(b.locationId) &&
 					!!b.supplierGstin &&
 					b.cgstINR + b.sgstINR + b.igstINR + b.blockedTaxINR > 0 &&
-					lastClaimMonth(b.billDate) >= month,
+					open(b.billDate),
 			)
 			.map((b) => ({
 				entryId: b.id,
@@ -146,7 +165,7 @@ export class Gstr2bService {
 					places.here.has(e.locationId ?? stock ?? '') &&
 					e.itcClaimable &&
 					!!e.supplierGstin &&
-					lastClaimMonth(e.billDate) >= month,
+					open(e.billDate),
 			)
 			.map((e) => ({
 				entryId: e.id,
@@ -162,7 +181,7 @@ export class Gstr2bService {
 			}))
 			.filter((b) => b.igst + b.cgst + b.sgst > 0);
 		const received = branches
-			.filter((b) => b.receivedOn <= to && lastClaimMonth(b.bill.billDate) >= month)
+			.filter((b) => b.receivedOn <= to && open(b.bill.billDate))
 			.map((b) => b.bill);
 		return [...purchases, ...expense, ...received].filter(unseen);
 	}
@@ -233,12 +252,11 @@ export class Gstr2bService {
 			rows.filter((r) => r.result === 'note' && r.kind === 'credit' && !decisions[r.key]).map((r) => r.key),
 		);
 		if (!open.size) return rows;
-		const from = `${Number(month.slice(0, 4)) - 2}-04-01`;
 		const to = monthEnd(month);
+		const from = oldestOpenYearStart(to, await this.templates.ruleSetEntries(GST_LAW_SET));
 		const suppliers = new Set(rows.filter((r) => open.has(r.key)).map((r) => r.supplierGstin));
 		const ofSupplier = (gstin: string | null): gstin is string => !!gstin && suppliers.has(gstin.toUpperCase());
-		const key = (gstin: string, kind: 'invoice' | 'credit', number: string) =>
-			`${gstin.toUpperCase()}|${kind}|${normalizeBillNumber(number)}`;
+		const note = (gstin: string, number: string) => `${gstin.toUpperCase()}|credit|${normalizeBillNumber(number)}`;
 		const [entries, expenseBills, imports] = await Promise.all([
 			this.entries.postedBetween(from, to),
 			this.expenseBills.list({ status: 'posted', from, to }),
@@ -273,17 +291,17 @@ export class Gstr2bService {
 				for (const settled of ret.settlements)
 					if (settled.how === 'credit_note' && settled.reference)
 						billOf.set(
-							key(e.supplierGstin, 'credit', settled.reference),
-							key(e.supplierGstin, 'invoice', e.billNumber),
+							note(e.supplierGstin, settled.reference),
+							billMatchKey(e.supplierGstin, e.billNumber, e.billDate),
 						);
 			}
 		for (const b of expenseBills)
 			if (ofSupplier(b.supplierGstin)) {
 				bill(b.id, b.supplierGstin, b.billNumber, b.billDate, b);
-				for (const note of b.creditNotes ?? [])
+				for (const credit of b.creditNotes ?? [])
 					billOf.set(
-						key(b.supplierGstin, 'credit', note.number),
-						key(b.supplierGstin, 'invoice', b.billNumber),
+						note(b.supplierGstin, credit.number),
+						billMatchKey(b.supplierGstin, b.billNumber, b.billDate),
 					);
 			}
 		const claimed = claimedBillKeys(

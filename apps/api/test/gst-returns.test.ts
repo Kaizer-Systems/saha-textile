@@ -9,6 +9,7 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstByMonthController } from '../src/gst/gst-by-month.controller';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
 import { GstLocations } from '../src/gst/gst-locations';
+import { GstRatesController } from '../src/gst/gst-rates.controller';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
@@ -152,6 +153,8 @@ function build(
 		books?: typeof NO_BOOKS;
 		/** Stock sent to the company's other GSTINs on a branch invoice (REQUEST-37). */
 		branches?: unknown[];
+		/** The company profile (its books start, for the period order of approvals, audit 2 C-18). */
+		profile?: unknown;
 	} = {},
 ) {
 	const store = new Map((options.drafts ?? []).map((d) => [d.id, d]));
@@ -207,7 +210,10 @@ function build(
 	const service = new GstReturnsService(
 		drafts as never,
 		{ list: async () => options.filings ?? [] } as never,
-		{ getRegistration: async (id: string) => REGISTRATIONS[id] ?? null } as never,
+		{
+			getRegistration: async (id: string) => REGISTRATIONS[id] ?? null,
+			getProfile: async () => options.profile ?? null,
+		} as never,
 		invoices as never,
 		credit as never,
 		debit as never,
@@ -765,6 +771,7 @@ describe('the GST return routes', () => {
 			GstReturnsController,
 			Gstr2bController,
 			GstByMonthController,
+			GstRatesController,
 		]);
 		// Due dates come from the rule sets the templates library keeps.
 		expect(Reflect.getMetadata('imports', GstModule)).toEqual([AccountsTemplatesModule]);

@@ -5,6 +5,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { GstByMonthController } from './gst-by-month.controller';
 import { GstByMonthService } from './gst-by-month.service';
 import { GstLocations } from './gst-locations';
+import { GstRatesController } from './gst-rates.controller';
 import { GstReturnsController } from './gst-returns.controller';
 import { GstReturnsService } from './gst-returns.service';
 import { GstSchemesService } from './gst-schemes.service';
@@ -16,7 +17,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 /** GST returns from the books and GSTR-2B against our purchases (accounts brief G). */
 @Module({
 	imports: [AccountsTemplatesModule],
-	controllers: [GstReturnsController, Gstr2bController, GstByMonthController],
+	controllers: [GstReturnsController, Gstr2bController, GstByMonthController, GstRatesController],
 	providers: [
 		GstReturnsService,
 		GstSchemesService,

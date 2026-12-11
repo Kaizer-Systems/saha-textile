@@ -1,14 +1,18 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstRegistration, GstReturnDraft, GstReturnPrepare, GstSetOff } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
 	cmp08,
 	defaultStockLocation,
 	financialYear,
 	gstr3b,
+	gstLimitINR,
+	gstPercent,
 	gstr4,
 	gstr6,
 	iffReturn,
 	isdBooksProblems,
+	oldestOpenYearStart,
 	isdDistribution,
 	isQuarterEnd,
 	parseGstr6a,
@@ -38,6 +42,7 @@ import {
 	SELF_INVOICE_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { GstLocations } from './gst-locations';
 import { Gstr3bInputs } from './gstr3b-inputs';
@@ -50,6 +55,11 @@ const add = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
 	cgst: a.cgst + b.cgst,
 	sgst: a.sgst + b.sgst,
 });
+/** The month `n` months before a `YYYY-MM` month. */
+const monthsBefore = (month: string, n: number) => {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
+};
 const monthEnd = (month: string) => {
 	const [y, m] = month.split('-').map(Number) as [number, number];
 	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -105,6 +115,8 @@ export class GstSchemesService {
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
 		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
+		/** Owner lock 12 Dec 2026: the IFF limit and PMT-06's fixed-sum share are RS-GST rule data, read by the month. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	private async filed(registrationId: string, returnType: string, month: string) {
@@ -184,11 +196,13 @@ export class GstSchemesService {
 			case 'IFF': {
 				if (terms.scheme !== 'qrmp' || isQuarterEnd(write.month)) throw refuse('gst_return_not_for_this_gstin');
 				const month = await between(registration, `${write.month}-01`, monthEnd(write.month), write.month);
+				const law = await this.templates.ruleSetEntries(GST_LAW_SET);
 				return plain(
 					iffReturn({
 						gstin: registration.gstin,
 						month: write.month,
 						portal: month.portal as Record<string, unknown>,
+						limitINR: gstLimitINR('iff_month_limit', `${write.month}-01`, law),
 					}),
 				);
 			}
@@ -234,12 +248,14 @@ export class GstSchemesService {
 			});
 			month3b = { cash: worked.setOff.cash, reverseCharge: worked.reverseChargeCash };
 		}
+		const law = await this.templates.ruleSetEntries(GST_LAW_SET);
 		const result = pmt06({
 			gstin: registration.gstin,
 			month: write.month,
 			method: write.pmt06Method,
 			lastQuarter,
 			month3b,
+			fixedSumPercent: gstPercent('pmt06_fixed_sum_percent', `${write.month}-01`, law),
 		});
 		return {
 			summary: result.summary,
@@ -371,8 +387,9 @@ export class GstSchemesService {
 						.reduce((s, i) => s + paise(i.taxableINR), 0),
 				),
 			);
-		const yearStart = Number(financialYear(write.month).label.slice(0, 4));
-		let weights = await turnover(`${yearStart - 1}-04-01`, `${yearStart}-03-31`);
+		// Rule 39: the recipients' turnover in the financial year before the month's: its twelve months.
+		const lastYearEnds = monthsBefore(financialYear(write.month).lastMonth, 12);
+		let weights = await turnover(`${monthsBefore(lastYearEnds, 11)}-01`, monthEnd(lastYearEnds));
 		if (weights.some((w) => w <= 0)) {
 			const last = previousQuarterEnd(write.month);
 			weights = await turnover(`${quarterOf(last).months[0]}-01`, monthEnd(last));
@@ -398,13 +415,9 @@ export class GstSchemesService {
 		});
 		// The books hold what the ISD distributes: 6A's invoices are expense bills booked to the ISD (brief 25 EB2).
 		const { here } = await this.places.under(registration.id);
-		const booked = (
-			await this.expenseBills.list({
-				status: 'posted',
-				from: `${yearStart - 2}-04-01`,
-				to: monthEnd(write.month),
-			})
-		)
+		// Bills as far back as their credit may still be claimed (s.16(4), RS-GST).
+		const from = oldestOpenYearStart(monthEnd(write.month), await this.templates.ruleSetEntries(GST_LAW_SET));
+		const booked = (await this.expenseBills.list({ status: 'posted', from, to: monthEnd(write.month) }))
 			.filter((bill) => here.has(bill.locationId) && !!bill.supplierGstin)
 			.map((bill) => ({
 				supplierGstin: bill.supplierGstin as string,

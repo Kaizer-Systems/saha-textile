@@ -394,14 +394,15 @@ export const PeriodChecksQuery = z.object({ month: YearMonth });
 
 /**
  * GST returns recorded as filed (accounts brief G3, G8): monthly GSTR-1 and GSTR-3B (quarterly under QRMP, with IFF
- * and the PMT-06 payment in the quarter's first two months), CMP-08 and GSTR-4 for composition, GSTR-6 for an ISD.
+ * and the PMT-06 payment in the quarter's first two months), CMP-08 and GSTR-4 for composition, GSTR-6 for an ISD, and
+ * the annual GSTR-9 under its year's last month (audit 2 C-07: its filing day can end the year's credit, s.16(4)).
  */
-export const GstReturnType = z.enum(['GSTR-1', 'GSTR-3B', 'IFF', 'PMT-06', 'CMP-08', 'GSTR-4', 'GSTR-6']);
+export const GstReturnType = z.enum(['GSTR-1', 'GSTR-3B', 'IFF', 'PMT-06', 'CMP-08', 'GSTR-4', 'GSTR-6', 'GSTR-9']);
 export type GstReturnType = z.infer<typeof GstReturnType>;
 
 /**
  * The parts of the books a filed return locks for its GSTIN and the months it covers (G8: sales under that GSTIN
- * lock). A payment (PMT-06) and the yearly GSTR-4 lock nothing of their own.
+ * lock). A payment (PMT-06) and the yearly GSTR-4 and GSTR-9 lock nothing of their own.
  */
 export const GST_RETURN_LOCKS: Readonly<Record<GstReturnType, readonly BookPart[]>> = {
 	'GSTR-1': ['sales'],
@@ -411,6 +412,7 @@ export const GST_RETURN_LOCKS: Readonly<Record<GstReturnType, readonly BookPart[
 	'CMP-08': ['sales', 'purchases'],
 	'GSTR-4': [],
 	'GSTR-6': ['purchases'],
+	'GSTR-9': [],
 };
 
 /** The portal's acknowledgement reference number, as printed. */

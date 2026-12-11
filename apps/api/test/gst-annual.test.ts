@@ -130,20 +130,8 @@ const FILINGS = [
 	filing('reg_tr', 'GSTR-1', '2026-10'),
 ];
 
-const LOCATIONS = [
-	{
-		id: 'loc_bar',
-		active: true,
-		warehouse: true,
-		shipsOnline: true,
-		createdAt: '2026-01-01',
-		gstRegistrationId: 'reg_wb',
-	},
-];
-const ENTRIES = [
-	{ id: 'pe_1', itcClaimable: true, billDate: '2026-11-05', totals: { igstINR: 0, cgstINR: 9, sgstINR: 9 } },
-	{ id: 'pe_2', itcClaimable: false, billDate: '2026-11-06', totals: { igstINR: 50, cgstINR: 0, sgstINR: 0 } },
-];
+/** The books' credit by month, paise: ₹18 on a bill with credit in November. */
+const CREDIT: [string, number][] = [['2026-11', 1_800]];
 const SELF_INVOICES = [
 	{ id: 'si_1', date: '2026-11-20', taxINR: 10.8 },
 	{ id: 'si_draft', date: null, taxINR: 99 },
@@ -152,7 +140,7 @@ const SELF_INVOICES = [
 function build(
 	options: {
 		saved?: { notes: Record<string, string>; version: number } | null;
-		locations?: unknown[];
+		credit?: [string, number][];
 		saveFails?: unknown;
 	} = {},
 ) {
@@ -179,8 +167,11 @@ function build(
 			cgst: 100,
 			sgst: 100,
 		})),
+		// Purchases, expense bills and branch invoices received are Gstr3bInputs' (audit V-05, V-16).
+		creditTaken: vi.fn(
+			async (_registration: string, _from: string, _to: string) => new Map(options.credit ?? CREDIT),
+		),
 	};
-	const entries = { postedBetween: vi.fn(async (_from: string, _to: string) => ENTRIES) };
 	const selfInvoices = {
 		issuedForGstin: vi.fn(async (_registration: string, _from: string, _to: string) => SELF_INVOICES),
 	};
@@ -193,18 +184,16 @@ function build(
 		{ listForRegistration: async () => DRAFTS } as never,
 		{ list: async () => FILINGS } as never,
 		notes as never,
-		entries as never,
 		selfInvoices as never,
-		{ list: async () => options.locations ?? LOCATIONS } as never,
 	);
-	return { service, notes, returns, inputs, entries, selfInvoices };
+	return { service, notes, returns, inputs, selfInvoices };
 }
 
 const query = { gstRegistrationId: 'reg_wb', year: YEAR } as never;
 
 describe('GSTR-9 against the books (G9)', () => {
 	it('sets the year’s filed returns beside the books, table by table, with the notes kept', async () => {
-		const { service, returns, inputs, entries, selfInvoices } = build({
+		const { service, returns, inputs, selfInvoices } = build({
 			saved: { notes: { '6': 'A bill entered after its month' }, version: 2 },
 		});
 		const annual = await service.view(query);
@@ -215,7 +204,7 @@ describe('GSTR-9 against the books (G9)', () => {
 			'2027-03',
 		);
 		expect(inputs.reversedFor).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
-		expect(entries.postedBetween).toHaveBeenCalledWith('2026-04-01', '2027-03-31');
+		expect(inputs.creditTaken).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
 		expect(annual).toMatchObject({ gstin: GSTIN, year: YEAR, version: 2 });
 		expect(annual.rows).toEqual([
@@ -264,15 +253,12 @@ describe('GSTR-9 against the books (G9)', () => {
 		});
 	});
 
-	it('has no notes yet, and counts only reverse charge when purchases post at another GSTIN’s stock location', async () => {
-		const elsewhere = build({ locations: [{ ...LOCATIONS[0], gstRegistrationId: 'reg_tr' }] });
+	it('has no notes yet, and counts only reverse charge when the books took no other credit', async () => {
+		const elsewhere = build({ credit: [] });
 		const annual = await elsewhere.service.view(query);
 		expect(annual.version).toBe(0);
 		expect(annual.rows.every((row) => row.note === '')).toBe(true);
-		expect(elsewhere.entries.postedBetween).not.toHaveBeenCalled();
 		expect(annual.rows.find((row) => row.table === '6')?.books).toBe(1_080);
-		const noStock = build({ locations: [] });
-		expect((await noStock.service.view(query)).rows.find((row) => row.table === '6')?.books).toBe(1_080);
 	});
 
 	it('refuses a registration it doesn’t know', async () => {

@@ -216,6 +216,7 @@ export class GstReturnsService {
 		if (termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp')
 			return this.schemes.quarterGstr3b(registration, write, gstr1Portal);
 		const books = await this.inputs.collect(registration.id, write.month);
+		const earlier = await this.lastGstr3b(registration.id, write.month);
 		return {
 			...gstr3b({
 				gstin: registration.gstin,
@@ -223,19 +224,17 @@ export class GstReturnsService {
 				gstr1Portal,
 				...books,
 				adjustments: write.adjustments,
-				carriedIn: await this.carriedInto(registration.id, write.month),
+				carriedIn: await this.carriedInto(registration.id, write.month, earlier),
+				// Audit 2 C-14: output tax the last 3B carried below nil lowers this month's.
+				negativeIn: earlier?.setOff.negativeCarried ?? undefined,
 			}),
 			deposited: null,
 		};
 	}
 
-	/**
-	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
-	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, for their first month only
-	 * (audit V-01); none otherwise.
-	 */
-	private async carriedInto(gstRegistrationId: string, month: string) {
-		const earlier = (await this.drafts.listForRegistration(gstRegistrationId))
+	/** The last approved or filed GSTR-3B before a month, with its set-off. */
+	private async lastGstr3b(gstRegistrationId: string, month: string) {
+		return (await this.drafts.listForRegistration(gstRegistrationId))
 			.filter(
 				(d): d is GstReturnDraft & { setOff: NonNullable<GstReturnDraft['setOff']> } =>
 					d.returnType === 'GSTR-3B' &&
@@ -244,6 +243,18 @@ export class GstReturnsService {
 					(d.status === 'approved' || d.status === 'filed'),
 			)
 			.sort((a, b) => b.month.localeCompare(a.month))[0];
+	}
+
+	/**
+	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
+	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, for their first month only
+	 * (audit V-01); none otherwise.
+	 */
+	private async carriedInto(
+		gstRegistrationId: string,
+		month: string,
+		earlier: Awaited<ReturnType<GstReturnsService['lastGstr3b']>>,
+	) {
 		if (!earlier) return this.opening.forMonth(gstRegistrationId, month);
 		const { igst, cgst, sgst } = earlier.setOff.carried;
 		return { igst, cgst, sgst };

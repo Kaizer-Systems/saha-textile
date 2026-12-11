@@ -8,6 +8,7 @@ import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-temp
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstByMonthController } from '../src/gst/gst-by-month.controller';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
+import { GstLocations } from '../src/gst/gst-locations';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
@@ -758,6 +759,7 @@ describe('the GST return routes', () => {
 			Gstr3bInputs,
 			GstByMonthService,
 			OpeningGstCredit,
+			GstLocations,
 		]);
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,

@@ -3,8 +3,8 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
-search_keywords: gst returns gstr-1 gstr-3b iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn
+last_verified: '2026-12-12'
+search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 tds table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
     - packages/core-domain/src/gst
@@ -18,6 +18,18 @@ Every return belongs to one GSTIN and one period. It is worked out from the book
 marked checked, approved by someone with `accounts.lock` (the CA login or the Administrator role; the preparer needs `accounts.post`), filed on the GST portal, and then
 entered here with its ARN. Entering the ARN locks the period's books for that GSTIN in the parts the return covers.
 The software makes the portal's JSON file; filing itself happens on the portal.
+
+## Which GSTIN a location belongs to
+
+One registration covers every place of business in its State. A location linked to a registration (Settings ›
+Locations) is that registration's. A location with no link falls under the home registration when it is in that
+registration's State, and under none otherwise. The home registration is the one the default stock location is linked
+to, by its id, so editing a GSTIN's text never moves it; only when that location has no link is it the one whose GSTIN
+is on Shop details. The returns' inputs follow this rule (`registrationOfLocation` in `location-gstin.ts`;
+`GstLocations` in the API); sales and transfers already treated such a store as the shop GSTIN's: a store never linked
+to the West Bengal GSTIN still has its stock losses taken back in that GSTIN's GSTR-3B and its bills matched in its
+GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry made before "Received at"
+counts at the default stock location.
 
 ## Which returns a GSTIN files
 
@@ -58,6 +70,35 @@ claimed in 4(A)(2) (an import of services) or 4(A)(3); the part its expense bill
 books keep in the expense's cost, is taken back in 4(B)(1), and the year's reversals for
 GSTR-9 table 7 count it too. The set-off follows
 section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward; Post the set-off posts the journal and the challan's payment.
+
+- **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
+  reached the supplier and the TDS deducted from it (CA round 4 J1.1, recommended reading), by an advance set against
+  it, and lowered by debit notes and the supplier's credit notes.
+- **4(A)(5)** is never below nil: a head where 2B's credit notes take more than its invoices give shows nil, and the
+  rest goes to 4(B)(2) with rule 37's reversals. The net credit is the same.
+- **Table 3.1** is never below nil either. A head whose credit notes beat the month's supplies shows nil and pays
+  nothing; the part below nil is kept on the return (`negativeCarried`) and lowers the next month's tax on the same
+  head, as the portal's negative liability statement does. The set-off then has no challan to post for that head.
+- **Table 5** (inward supplies with no GST) is filled from the month's bills: a composition supplier's purchase whole,
+  and lines at 0% of purchase entries and expense bills, split into exempt or nil rated and non-GST, and into
+  inter-State and within the State; non-GST goods are crude, petrol, diesel, aviation fuel, natural gas and alcoholic
+  liquor, by HSN heading. A bill from abroad is reverse charge and stays in 3.1(d). Table 5.1 (interest) stays nil;
+  see Limitations.
+
+**GSTR-2B** (Accounts › Input credit check) matches the imported file to the GSTIN's bills: purchase entries received
+at its locations, expense bills billed to them, and branch invoices another GSTIN of the company issued to it. A branch
+invoice counts once its goods were received, with the tax on what arrived, as the receipt booked it, so the receiving
+GSTIN claims its input tax in 4(A)(5) once the sender's GSTR-1 shows it. A bill is looked for until the October return
+after its financial year (section 16(4): the last return that can be filed by 30 November). A bill whose line an
+earlier month's 2B settled (accepted or rejected) is not looked for again; one recorded as kept pending stays open
+and is matched when it comes in a later 2B. A supplier's credit note on a bill whose 2B line was rejected (or marked
+not available) starts as rejected, since it would take back credit never claimed: the note is tied to its bill by our
+debit note it settled (the settlement's reference) or by the credit notes recorded on an expense bill. Whatever is
+recorded for a note stays.
+
+**GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
+purchase entries with credit, expense bills' claimable tax less their credit notes, branch invoices received, and
+reverse charge, each at the GSTIN's locations.
 
 ## Quarterly filers (QRMP)
 
@@ -110,6 +151,19 @@ ISD's credited at its own. Recipients' GSTR-3B take the credit in 4A(4).
 | PMT-06, GSTR-4  | nothing             |
 
 A filing stores the months it covers (`months`), so a quarterly return locks all three.
+
+## Limitations
+
+- Table 5.1 (interest) is not worked out. Interest under section 50 on credit taken back under rule 37 waits on how it
+  should be counted (when the credit was used, rule 88B); the accountant enters it on the portal.
+- A supplier's credit note that no debit note or expense bill names is not tied to a bill; check it by hand.
+- A bill posted after its last claim month (section 16(4)) still books its input tax, and credit that never came in
+  2B stays in the input ledgers; both wait (see the audit brief).
+- A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick
+  the location first.
+
+- The section 16(4) limit, the non-GST HSN headings, rule 37's 180 days and the credit-note limit are still written in
+  code; under the owner lock of 12 December 2026 they move to dated rule data.
 
 ## API
 

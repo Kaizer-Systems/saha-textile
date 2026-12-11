@@ -1,5 +1,5 @@
 import { ExpenseBill, PaymentVoucher } from '@saha-textile/contracts';
-import { normalizeBillNumber, rule37 } from '@saha-textile/core-domain';
+import { locationsUnder, normalizeBillNumber, rule37 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr2bService } from '../src/gst/gstr2b.service';
@@ -182,6 +182,11 @@ describe('the unpaid bills report, with expense bills (EB2)', () => {
 	});
 });
 
+/** Audit V-02: the GSTIN's locations, by core `locationsUnder`. */
+const placesOf = (all: unknown[]) => ({
+	under: async (id: string) => ({ all, home: null, here: locationsUnder(id, all as never, null) }),
+});
+
 /** The bar is the stock location under West Bengal's GSTIN; Pune bills under Maharashtra's; Delhi's has no location. */
 const LOCATIONS = [
 	{
@@ -212,6 +217,7 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 					// Found in October's 2B: not looked for again. November's own import doesn't count.
 					{
 						month: '2026-10',
+						decisions: {},
 						lines: [
 							{ kind: 'invoice', key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_seen')}` },
 							{
@@ -222,18 +228,21 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 					},
 					{
 						month: '2026-11',
+						decisions: {},
 						lines: [
 							{ kind: 'invoice', key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_due')}` },
 						],
 					},
 				],
 			} as never,
-			{} as never,
+			{ getRegistration: async () => null } as never,
 			entries as never,
-			{ list: async () => LOCATIONS } as never,
+			placesOf(LOCATIONS) as never,
 			{} as never,
 			{} as never,
 			expenseBills as never,
+			{ branchInvoicesTo: async () => [] } as never,
+			{ forEntry: async () => [] } as never,
 		);
 		return { service, expenseBills, entries };
 	}
@@ -267,8 +276,8 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 			billDate: '2026-05-10',
 			taxable: 20_000_00,
 		});
-		// Maharashtra's GSTIN doesn't hold the stock: no purchase entries.
-		expect(entries.postedBetween).not.toHaveBeenCalled();
+		// Purchases are read, and none came in at a Maharashtra location.
+		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2026-11-30');
 	});
 
 	it('adds the purchase entries at the stock location’s GSTIN, and reads no expense bills for a GSTIN with no location', async () => {
@@ -290,7 +299,7 @@ describe('rule 37 over expense bills (EB2)', () => {
 			{ rows: async () => ({ doc: null, rows: [] }) } as never,
 			{ issuedForGstin: async () => [] } as never,
 			{ chart: async () => ({ groups: [], ledgers: [] }), listVouchers: vi.fn() } as never,
-			{ list: async () => LOCATIONS } as never,
+			placesOf(LOCATIONS) as never,
 			entries as never,
 			{ forEntry: async () => [] } as never,
 			store(bills) as never,
@@ -329,7 +338,7 @@ describe('rule 37 over expense bills (EB2)', () => {
 		expect(books.rule37.igst).toBeGreaterThan(0);
 		expect(books.reclaimed).toEqual(expected.reclaimed);
 		expect(forDocument.mock.calls).toEqual([['expenseBill', 'eb_due']]);
-		// Maharashtra's GSTIN doesn't hold the stock: no purchase entries.
-		expect(entries.postedBetween).not.toHaveBeenCalled();
+		// Purchases are read, and none came in at a Maharashtra location.
+		expect(entries.postedBetween).toHaveBeenCalledWith('2024-04-01', '2026-12-31');
 	});
 });

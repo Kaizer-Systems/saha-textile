@@ -186,3 +186,28 @@ describe('credit carried into a month’s GSTR-3B (B13)', () => {
 		expect(setOff).toMatchObject({ credit: heads(1_000), cash: heads(1_500), carried: heads(0) });
 	});
 });
+
+describe('output tax carried below nil into a month’s GSTR-3B (audit 2 C-14)', () => {
+	it('lowers the month’s tax on the same head by what the latest 3B carried below nil, and carries what is left', async () => {
+		const october = draft('g3b_oct', '2026-10', 'filed', 0);
+		const { service } = build([
+			{ ...october, setOff: { ...october.setOff!, negativeCarried: heads(1_000) } } as GstReturnDraft,
+		]);
+		const { setOff } = await prepare(service);
+		// ₹10 of each went below nil in October: ₹15 of each is paid now.
+		expect(setOff).toMatchObject({ liability: heads(1_500), cash: heads(1_500), negativeCarried: heads(0) });
+	});
+
+	it('takes nothing off when the latest 3B carried nothing below nil, or was worked out before it was kept', async () => {
+		const october = draft('g3b_oct', '2026-10', 'filed', 0);
+		for (const negativeCarried of [null, undefined]) {
+			const { service } = build([
+				{ ...october, setOff: { ...october.setOff!, negativeCarried } } as GstReturnDraft,
+			]);
+			expect((await prepare(service)).setOff).toMatchObject({
+				liability: heads(2_500),
+				negativeCarried: heads(0),
+			});
+		}
+	});
+});

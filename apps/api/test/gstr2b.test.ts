@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Gstr2bImport } from '@saha-textile/contracts';
-import { normalizeBillNumber } from '@saha-textile/core-domain';
+import { locationsUnder, normalizeBillNumber } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -19,9 +19,13 @@ const NADIA = '19AAACN2222D1Z9';
 const refusal = (code: string) => ({ response: { message: code } });
 
 const REGISTRATIONS: Record<string, unknown> = {
-	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19' },
-	reg_tr: { id: 'reg_tr', gstin: '16ABCDE1234F1Z5', stateCode: '16' },
+	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing' },
+	reg_tr: { id: 'reg_tr', gstin: '16ABCDE1234F1Z5', stateCode: '16', legalName: 'K.R. Marketing' },
 };
+/** Audit V-02: the GSTIN's locations, by core `locationsUnder`. */
+const placesOf = (all: unknown[]) => ({
+	under: async (id: string) => ({ all, home: null, here: locationsUnder(id, all as never, null) }),
+});
 const LOCATIONS = [
 	{
 		id: 'loc_bar',
@@ -192,6 +196,10 @@ function build(
 		filings?: unknown[];
 		locations?: unknown[];
 		saveFails?: unknown;
+		entries?: unknown[];
+		branches?: unknown[];
+		expenseBills?: unknown[];
+		returns?: Record<string, unknown[]>;
 	} = {},
 ) {
 	const store = new Map((options.imports ?? [october]).map((doc) => [`${doc.gstRegistrationId}|${doc.month}`, doc]));
@@ -206,12 +214,15 @@ function build(
 			return saved;
 		}),
 	};
-	const entries = { postedBetween: vi.fn(async (_from: string, _to: string) => ENTRIES) };
+	const entries = { postedBetween: vi.fn(async (_from: string, _to: string) => options.entries ?? ENTRIES) };
+	const transfers = {
+		branchInvoicesTo: vi.fn(async (_gstin: string, _from: string, _to: string) => options.branches ?? []),
+	};
 	const service = new Gstr2bService(
 		imports as never,
 		{ getRegistration: async (id: string) => REGISTRATIONS[id] ?? null } as never,
 		entries as never,
-		{ list: async () => options.locations ?? LOCATIONS } as never,
+		placesOf(options.locations ?? LOCATIONS) as never,
 		{ list: async () => options.filings ?? [] } as never,
 		{
 			findById: async (id: string) => {
@@ -219,9 +230,11 @@ function build(
 				return ADMINS[id] ?? null;
 			},
 		} as never,
-		{ list: async () => [] } as never,
+		{ list: async () => options.expenseBills ?? [] } as never,
+		transfers as never,
+		{ forEntry: async (id: string) => options.returns?.[id] ?? [] } as never,
 	);
-	return { service, imports, entries, store };
+	return { service, imports, entries, store, transfers };
 }
 
 const query = (over: Record<string, unknown> = {}) =>
@@ -258,6 +271,117 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 	it('looks only at earlier months’ 2B for bills already found', async () => {
 		const { service } = build({ imports: [{ ...october, month: '2026-12' }] });
 		expect((await service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId)).toContain('pe_seen');
+	});
+
+	it('keeps a bill open whose line an earlier 2B recorded as kept pending on the portal (audit 2 C-15)', async () => {
+		const pending = { ...october, decisions: { [october.lines[0]!.key]: 'pending' as const } };
+		expect(
+			(await build({ imports: [pending] }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId),
+		).toContain('pe_seen');
+		const rejected = { ...october, decisions: { [october.lines[0]!.key]: 'reject' as const } };
+		expect(
+			(await build({ imports: [rejected] }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId),
+		).not.toContain('pe_seen');
+	});
+
+	it('takes a purchase at the GSTIN of the location it was received at (audit 2 A-04)', async () => {
+		const entries = [
+			entry('pe_agartala', { locationId: 'loc_shop' }),
+			entry('pe_barasat', { locationId: 'loc_bar' }),
+		];
+		expect((await build({ entries }).service.booksBills('reg_tr', '2026-11')).map((b) => b.entryId)).toEqual([
+			'pe_agartala',
+		]);
+		expect((await build({ entries }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId)).toEqual([
+			'pe_barasat',
+		]);
+		// With no location that holds stock, an entry from before "Received at" counts nowhere.
+		const shops = [{ ...LOCATIONS[1], gstRegistrationId: 'reg_wb' }];
+		expect(await build({ locations: shops }).service.booksBills('reg_wb', '2026-11')).toEqual([]);
+	});
+
+	it('takes a branch invoice to the GSTIN once its goods arrived, with the tax on what arrived (audit V-16)', async () => {
+		const branch = (id: string, over: Record<string, unknown> = {}) => ({
+			id,
+			number: `TR/25-26/${id}`,
+			valueINR: 7_376,
+			shortValueINR: 0,
+			timeline: [
+				{ status: 'in_transit', at: '2026-11-02T05:00:00.000Z' },
+				{ status: 'received', at: '2026-11-05T05:00:00.000Z' },
+			],
+			branchInvoice: {
+				number: 'TI/26-27/000001',
+				date: '2026-11-02',
+				fromGstin: GSTIN.toLowerCase(),
+				toGstin: '16ABCDE1234F1Z5',
+				taxableINR: 7_376,
+				igstINR: 368.8,
+				cgstINR: 0,
+				sgstINR: 0,
+			},
+			...over,
+		});
+		const branches = [
+			branch('t1'),
+			// A quarter short on arrival: three quarters of the tax, as the receipt booked it.
+			branch('t2', {
+				shortValueINR: 1_844,
+				timeline: [{ status: 'received_short', at: '2026-11-20T05:00:00.000Z' }],
+				branchInvoice: { ...branch('t').branchInvoice, number: 'TI/26-27/000002' },
+			}),
+			// Still on the way, or come in after the month ended (31 Dec, IST): not yet.
+			branch('t3', { timeline: [{ status: 'in_transit', at: '2026-11-25T05:00:00.000Z' }] }),
+			branch('t4', { timeline: [{ status: 'received', at: '2026-11-30T19:00:00.000Z' }] }),
+			// A transfer with nothing sent: no tax.
+			branch('t5', { valueINR: 0, branchInvoice: { ...branch('t').branchInvoice, number: 'TI/26-27/000005' } }),
+		];
+		const { service, transfers } = build({ entries: [], branches });
+		const bills = await service.booksBills('reg_tr', '2026-11');
+		expect(transfers.branchInvoicesTo).toHaveBeenCalledWith('16ABCDE1234F1Z5', '2024-04-01', '2026-11-30');
+		expect(bills).toEqual([
+			{
+				entryId: 't1',
+				entryNumber: 'TR/25-26/t1',
+				supplierGstin: GSTIN,
+				supplierName: 'K.R. Marketing',
+				billNumber: 'TI/26-27/000001',
+				billDate: '2026-11-02',
+				taxable: 737_600,
+				igst: 36_880,
+				cgst: 0,
+				sgst: 0,
+			},
+			expect.objectContaining({ entryId: 't2', igst: 27_660 }),
+			expect.objectContaining({ entryId: 't5', igst: 0 }),
+		]);
+		// Matched to the sender's GSTR-1 line in Tripura's 2B and accepted, it is 4(A)(5)'s credit.
+		const file = twoBFile(
+			{ gstin: '16ABCDE1234F1Z5' },
+			{
+				b2b: [
+					{
+						ctin: GSTIN,
+						trdnm: 'K.R. Marketing',
+						inv: [
+							{ inum: 'TI/26-27/000001', dt: '02-11-2026', txval: 7_376, igst: 368.8, cgst: 0, sgst: 0 },
+						],
+					},
+				],
+				cdnr: [],
+			},
+		);
+		const view = await service.import({ gstRegistrationId: 'reg_tr', file }, person('adm_acc'), now);
+		expect(view.counts).toMatchObject({ matched: 1 });
+		expect(view.claim).toEqual({ igst: 36_880, cgst: 0, sgst: 0 });
+		// A registration no longer found has no branch invoices.
+		expect(
+			await build({
+				entries: [],
+				branches,
+				locations: [{ ...LOCATIONS[1], gstRegistrationId: 'reg_gone' }],
+			}).service.booksBills('reg_gone', '2026-11'),
+		).toEqual([]);
 	});
 });
 
@@ -463,6 +587,94 @@ describe('the 2B routes', () => {
 			['accounts.index'],
 			['accounts.edit'],
 			['accounts.edit'],
+		]);
+	});
+});
+
+describe('a supplier’s credit note on a bill rejected in 2B (audit 2 C-15)', () => {
+	const NADIA_BILL = `${NADIA}|invoice|${normalizeBillNumber('NW/4')}`;
+	/** November's 2B: Rang's CN-9 (on an expense bill) and two of Nadia's notes. */
+	const file = () =>
+		twoBFile(
+			{},
+			{
+				b2b: [],
+				cdnr: [
+					{
+						ctin: RANG,
+						trdnm: 'Rang Mahal',
+						nt: [{ ntnum: 'CN-9', typ: 'C', dt: '25-11-2026', txval: 20, igst: 1 }],
+					},
+					{
+						ctin: NADIA,
+						trdnm: 'Nadia Weavers',
+						nt: [
+							{ ntnum: 'NCN-1', typ: 'C', dt: '20-11-2026', txval: 40, igst: 2 },
+							{ ntnum: 'NCN-2', typ: 'C', dt: '21-11-2026', txval: 60, igst: 3 },
+						],
+					},
+				],
+			},
+		);
+	/** Nadia's NW/4 was rejected in October's 2B; Rang's RM/7 came with credit 2B marks not available. */
+	const rejectedOctober = {
+		...october,
+		lines: [
+			...october.lines,
+			{
+				...october.lines[0]!,
+				key: `${RANG}|invoice|${normalizeBillNumber('RM/7')}`,
+				supplierGstin: RANG,
+				number: 'RM/7',
+				itcAvailable: false,
+			},
+		],
+		decisions: { [NADIA_BILL]: 'reject' as const },
+	};
+	const returns = {
+		pe_seen: [
+			{
+				settlements: [
+					{ how: 'credit_note', reference: 'ncn 1' },
+					{ how: 'refund', reference: 'NCN-2' },
+					{ how: 'credit_note', reference: null },
+				],
+			},
+		],
+	};
+	const expenseBills = [
+		{ supplierGstin: RANG.toLowerCase(), billNumber: 'RM/7', creditNotes: [{ number: 'CN-9' }] },
+		{ supplierGstin: RANG, billNumber: 'RM/8' },
+		{ supplierGstin: null, billNumber: 'X', creditNotes: [{ number: 'CN-9' }] },
+	];
+
+	it('starts it as rejected, so it never takes back credit that was not claimed', async () => {
+		const { service } = build({ imports: [rejectedOctober], returns, expenseBills });
+		const view = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
+		const action = (number: string) => view.rows.find((r) => r.number === number)?.action;
+		// NCN-1 settled our debit note on the rejected NW/4; CN-9 is on RM/7, whose credit 2B never made available.
+		expect([action('NCN-1'), action('CN-9')]).toEqual(['reject', 'reject']);
+		// NCN-2 is tied to no bill: it starts accepted, as IMS deems it.
+		expect(action('NCN-2')).toBe('accept');
+		expect(view.claim).toEqual({ igst: -300, cgst: 0, sgst: 0 });
+		// What someone recorded for a note stays.
+		const decided = await service.decide({
+			gstRegistrationId: 'reg_wb',
+			month: '2026-11',
+			key: `${NADIA}|credit|${normalizeBillNumber('NCN-1')}`,
+			action: 'accept',
+			version: view.version,
+		} as never);
+		expect(decided.rows.find((r) => r.number === 'NCN-1')?.action).toBe('accept');
+	});
+
+	it('leaves notes as they are when no bill was rejected', async () => {
+		const { service } = build({ returns, expenseBills });
+		const view = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
+		expect(view.rows.filter((r) => r.result === 'note').map((r) => r.action)).toEqual([
+			'accept',
+			'accept',
+			'accept',
 		]);
 	});
 });

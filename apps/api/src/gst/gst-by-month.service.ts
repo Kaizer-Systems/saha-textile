@@ -7,12 +7,12 @@ import {
 	type GeneralLedgerRepository,
 	type GstHead,
 	type GstReturnDraftRepository,
-	type LocationRepository,
 	type StatementLine,
 } from '@saha-textile/core-domain';
 
-import { GENERAL_LEDGER_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
+import { GENERAL_LEDGER_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { GstLocations } from './gst-locations';
 import { Gstr2bService } from './gstr2b.service';
 
 /**
@@ -25,16 +25,15 @@ export class GstByMonthService {
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'chart' | 'statementLines' | 'balanceBefore'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly drafts: Pick<GstReturnDraftRepository, 'listForRegistration'>,
 		@Inject(Gstr2bService) private readonly twoB: Pick<Gstr2bService, 'view'>,
 	) {}
 
 	async months(query: GstMonthQuery): Promise<GstMonthRow[]> {
-		const locationIds = (await this.locations.list())
-			.filter((l) => l.gstRegistrationId === query.gstRegistrationId)
-			.map((l) => l.id);
+		const locationIds = [...(await this.places.under(query.gstRegistrationId)).here];
 		// No location bills under the GSTIN: nothing to read (and an empty list would read every location).
 		if (!locationIds.length) throw new BadRequestException(accountsRefusal('gst_registration_no_location'));
 		const months = monthsBetween(query.from, query.to);

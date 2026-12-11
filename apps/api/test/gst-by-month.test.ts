@@ -1,6 +1,7 @@
 import { RequestMethod } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { GstMonthQuery } from '@saha-textile/contracts';
+import { locationsUnder, type HomeRegistration } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -18,10 +19,10 @@ const code = (error: unknown) => (error as { response?: { message?: string } }).
 
 /** Barasat and Gariahat bill under the West Bengal GSTIN; Pune under Maharashtra's; one has no GSTIN yet. */
 const LOCATIONS = [
-	{ id: 'loc_bar', gstRegistrationId: 'gst_wb' },
-	{ id: 'loc_pune', gstRegistrationId: 'gst_mh' },
-	{ id: 'loc_gariahat', gstRegistrationId: 'gst_wb' },
-	{ id: 'loc_new', gstRegistrationId: null },
+	{ id: 'loc_bar', stateCode: '19', gstRegistrationId: 'gst_wb' },
+	{ id: 'loc_pune', stateCode: '27', gstRegistrationId: 'gst_mh' },
+	{ id: 'loc_gariahat', stateCode: '19', gstRegistrationId: 'gst_wb' },
+	{ id: 'loc_new', stateCode: '19', gstRegistrationId: null },
 ];
 /** The GST ledgers by system key or role; no IGST ledgers set up yet. */
 const CHART = {
@@ -72,7 +73,7 @@ const DRAFTS = [
 	{ id: 'g3b_nov', setOffVoucherId: null, challanVoucherId: null },
 ];
 
-function build() {
+function build(home: HomeRegistration | null = null) {
 	const books = {
 		chart: vi.fn(async () => CHART),
 		statementLines: vi.fn(
@@ -93,7 +94,7 @@ function build() {
 	};
 	const service = new GstByMonthService(
 		books as never,
-		{ list: async () => LOCATIONS } as never,
+		{ under: async (id: string) => ({ all: LOCATIONS, home, here: locationsUnder(id, LOCATIONS, home) }) } as never,
 		drafts as never,
 		twoB as never,
 	);
@@ -132,6 +133,16 @@ describe('a GSTIN’s input and output tax by month (B11)', () => {
 			['led_in_s', '2026-10-01', stores],
 		]);
 		expect(drafts.listForRegistration).toHaveBeenCalledWith('gst_wb');
+	});
+
+	it('reads a store in the shop GSTIN’s State with no link of its own under that GSTIN (audit V-02)', async () => {
+		const { service, books } = build({ id: 'gst_wb', stateCode: '19' });
+		await service.months(query());
+		expect(books.balanceBefore.mock.calls[0]).toEqual([
+			'led_in_c',
+			'2026-10-01',
+			['loc_bar', 'loc_gariahat', 'loc_new'],
+		]);
 	});
 
 	it('works out each month: tax charged, credit taken and reversed, set-off told apart, cash paid, credit carried', async () => {

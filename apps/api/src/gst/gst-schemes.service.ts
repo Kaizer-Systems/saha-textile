@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { GstRegistration, GstReturnDraft, GstReturnPrepare, GstSetOff } from '@saha-textile/contracts';
 import {
 	cmp08,
+	defaultStockLocation,
 	financialYear,
 	gstr3b,
 	gstr4,
@@ -22,7 +23,6 @@ import {
 	type CompositionPurchase,
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
-	type LocationRepository,
 	type PurchaseEntryRepository,
 	type SelfInvoiceRepository,
 	type TaxHeads,
@@ -34,12 +34,12 @@ import {
 	EXPENSE_BILL_REPOSITORY,
 	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
-	LOCATION_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { GstLocations } from './gst-locations';
 import { Gstr3bInputs } from './gstr3b-inputs';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -103,7 +103,8 @@ export class GstSchemesService {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'collect'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 	) {}
 
 	private async filed(registrationId: string, returnType: string, month: string) {
@@ -292,19 +293,24 @@ export class GstSchemesService {
 			return new Date(Date.UTC(y, m - 1 - (12 - back), 1)).toISOString().slice(0, 7);
 		});
 		const cmp = await Promise.all(quarters.map((q) => this.drafts.find(registration.id, 'CMP-08', q)));
-		const [entries, rcm] = await Promise.all([
+		const [entries, rcm, places] = await Promise.all([
 			this.entries.postedBetween(start, monthEnd(month)),
 			this.selfInvoices.issuedForGstin(registration.id, start, monthEnd(month)),
+			this.places.under(registration.id),
 		]);
+		// Audit 2 A-04: only purchases received at the GSTIN's locations (before "Received at": the default stock one).
+		const stock = defaultStockLocation(places.all);
 		const purchases: CompositionPurchase[] = [
-			...entries.map((e) => ({
-				supplierGstin: e.supplierGstin,
-				reverseCharge: false,
-				taxable: paise(e.totals.taxableINR),
-				igst: paise(e.totals.igstINR),
-				cgst: paise(e.totals.cgstINR),
-				sgst: paise(e.totals.sgstINR),
-			})),
+			...entries
+				.filter((e) => places.here.has(e.locationId ?? stock ?? ''))
+				.map((e) => ({
+					supplierGstin: e.supplierGstin,
+					reverseCharge: false,
+					taxable: paise(e.totals.taxableINR),
+					igst: paise(e.totals.igstINR),
+					cgst: paise(e.totals.cgstINR),
+					sgst: paise(e.totals.sgstINR),
+				})),
 			...rcm.map((r) => ({
 				supplierGstin: null,
 				reverseCharge: true,
@@ -381,9 +387,7 @@ export class GstSchemesService {
 			distribution,
 		});
 		// The books hold what the ISD distributes: 6A's invoices are expense bills booked to the ISD (brief 25 EB2).
-		const here = new Set(
-			(await this.locations.list()).filter((l) => l.gstRegistrationId === registration.id).map((l) => l.id),
-		);
+		const { here } = await this.places.under(registration.id);
 		const booked = (
 			await this.expenseBills.list({
 				status: 'posted',

@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 
 import { GstByMonthController } from './gst-by-month.controller';
 import { GstByMonthService } from './gst-by-month.service';
+import { GstLocations } from './gst-locations';
 import { GstReturnsController } from './gst-returns.controller';
 import { GstReturnsService } from './gst-returns.service';
 import { GstSchemesService } from './gst-schemes.service';
@@ -16,7 +17,15 @@ import { OpeningGstCredit } from './opening-gst-credit';
 @Module({
 	imports: [AccountsTemplatesModule],
 	controllers: [GstReturnsController, Gstr2bController, GstByMonthController],
-	providers: [GstReturnsService, GstSchemesService, Gstr2bService, Gstr3bInputs, GstByMonthService, OpeningGstCredit],
+	providers: [
+		GstReturnsService,
+		GstSchemesService,
+		Gstr2bService,
+		Gstr3bInputs,
+		GstByMonthService,
+		OpeningGstCredit,
+		GstLocations,
+	],
 	exports: [GstReturnsService, Gstr3bInputs],
 })
 export class GstModule {}

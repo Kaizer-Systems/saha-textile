@@ -4,15 +4,12 @@ import {
 	GSTR1_EXPORT_TABLES,
 	GSTR1_SUPPLY_TABLES,
 	annualRows,
-	defaultStockLocation,
 	fyMonths,
 	tablesTotal,
 	type CompanyRepository,
 	type GstAnnualNoteRepository,
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
-	type LocationRepository,
-	type PurchaseEntryRepository,
 	type SelfInvoiceRepository,
 } from '@saha-textile/core-domain';
 
@@ -21,8 +18,6 @@ import {
 	GST_ANNUAL_NOTE_REPOSITORY,
 	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
-	LOCATION_REPOSITORY,
-	PURCHASE_ENTRY_REPOSITORY,
 	SELF_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -45,29 +40,23 @@ const heads = (t: { igst: number; cgst: number; sgst: number }) => t.igst + t.cg
 export class GstAnnualService {
 	constructor(
 		@Inject(GstReturnsService) private readonly returns: Pick<GstReturnsService, 'gstr1Between'>,
-		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'reversedFor'>,
+		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'reversedFor' | 'creditTaken'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
 		@Inject(GST_RETURN_DRAFT_REPOSITORY)
 		private readonly drafts: Pick<GstReturnDraftRepository, 'listForRegistration'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(GST_ANNUAL_NOTE_REPOSITORY) private readonly notes: GstAnnualNoteRepository,
-		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'issuedForGstin'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 	) {}
 
-	/** Input credit the books took, by month: purchase bills with credit (at the stock location's GSTIN) and reverse charge. */
+	/**
+	 * Input credit the books took, by month: purchases, expense bills and branch invoices received at the GSTIN's
+	 * locations (audit V-05, V-16, audit 2 A-04), and reverse charge.
+	 */
 	private async creditByMonth(gstRegistrationId: string, from: string, to: string): Promise<Map<string, number>> {
-		const all = await this.locations.list();
-		const stock = all.find((l) => l.id === defaultStockLocation(all));
-		const byMonth = new Map<string, number>();
-		const add = (day: string, amount: number) =>
-			byMonth.set(day.slice(0, 7), (byMonth.get(day.slice(0, 7)) ?? 0) + amount);
-		if (stock?.gstRegistrationId === gstRegistrationId)
-			for (const e of await this.entries.postedBetween(from, to))
-				if (e.itcClaimable) add(e.billDate, paise(e.totals.igstINR + e.totals.cgstINR + e.totals.sgstINR));
+		const byMonth = await this.inputs.creditTaken(gstRegistrationId, from, to);
 		for (const s of await this.selfInvoices.issuedForGstin(gstRegistrationId, from, to))
-			if (s.date) add(s.date, paise(s.taxINR));
+			if (s.date) byMonth.set(s.date.slice(0, 7), (byMonth.get(s.date.slice(0, 7)) ?? 0) + paise(s.taxINR));
 		return byMonth;
 	}
 

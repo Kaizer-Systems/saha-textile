@@ -107,6 +107,8 @@ function build(
 		rcmIgst?: number;
 		/** Expense bills booked; by default the ISD's rent bill S1 that GSTR-6A lists. */
 		expenseBills?: unknown[];
+		/** Whether any location holds stock (the default stock location for entries before "Received at"). */
+		noStock?: boolean;
 	} = {},
 ) {
 	const drafts = {
@@ -134,7 +136,38 @@ function build(
 		entries as never,
 		inputs as never,
 		{ list: async () => options.expenseBills ?? [BOOKED_S1] } as never,
-		{ list: async () => [{ id: 'loc_isd', gstRegistrationId: 'reg_isd' }] } as never,
+		{
+			under: async (id: string) => {
+				const all = [
+					{
+						id: 'loc_isd',
+						active: true,
+						warehouse: false,
+						createdAt: '2026-01-01',
+						gstRegistrationId: 'reg_isd',
+					},
+					{
+						id: 'loc_c',
+						active: true,
+						warehouse: !options.noStock,
+						createdAt: '2026-01-02',
+						gstRegistrationId: 'reg_c',
+					},
+					{
+						id: 'loc_kol',
+						active: true,
+						warehouse: !options.noStock,
+						createdAt: '2026-01-03',
+						gstRegistrationId: 'reg_k',
+					},
+				];
+				return {
+					all,
+					home: null,
+					here: new Set(all.filter((l) => l.gstRegistrationId === id).map((l) => l.id)),
+				};
+			},
+		} as never,
 	);
 	return { service, drafts, invoices, selfInvoices, entries, inputs };
 }
@@ -329,14 +362,42 @@ describe('GSTR-4', () => {
 				draft('reg_c', 'CMP-08', '2026-12', { portal: {} }),
 			],
 			entries: [
+				// Received at the composition GSTIN's own location, and (before "Received at") at the default stock one.
 				{
 					supplierGstin: '19AABCG1234A1Z5',
+					locationId: 'loc_c',
 					totals: { taxableINR: 1_000, igstINR: 0, cgstINR: 25, sgstINR: 25 },
+				},
+				{
+					supplierGstin: '19AABCG1234A1Z5',
+					locationId: null,
+					totals: { taxableINR: 2_000, igstINR: 0, cgstINR: 50, sgstINR: 50 },
+				},
+				// Received at another GSTIN's location (audit 2 A-04): not this return's.
+				{
+					supplierGstin: '19AABCG1234A1Z5',
+					locationId: 'loc_kol',
+					totals: { taxableINR: 9_000, igstINR: 0, cgstINR: 225, sgstINR: 225 },
 				},
 			],
 			selfInvoices: [{ taxableINR: 500, igstINR: 90, cgstINR: 0, sgstINR: 0 }],
 		});
 		const work = await service.work(COMPOSITION, prepare('GSTR-4', '2027-03'), null, between());
+		// Table 4A: the two bills received here, ₹3,000 with ₹150 of tax; table 4B the self-invoice.
+		expect(work.summary.find((row) => row.table === 'gstr4_4a')).toMatchObject({ records: 2, taxable: 3_000 });
+		// With no location that holds stock, an entry from before "Received at" counts nowhere.
+		const shops = build({
+			noStock: true,
+			entries: [
+				{
+					supplierGstin: '19AABCG1234A1Z5',
+					locationId: null,
+					totals: { taxableINR: 7_000, igstINR: 0, cgstINR: 175, sgstINR: 175 },
+				},
+			],
+		});
+		const none = await shops.service.work(COMPOSITION, prepare('GSTR-4', '2027-03'), null, between());
+		expect(none.summary.find((row) => row.table === 'gstr4_4a')).toMatchObject({ records: 0, taxable: 0 });
 		expect(drafts.find.mock.calls.map((c) => c[2])).toEqual(['2026-06', '2026-09', '2026-12', '2027-03']);
 		expect(entries.postedBetween).toHaveBeenCalledWith('2026-04-01', '2027-03-31');
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_c', '2026-04-01', '2027-03-31');

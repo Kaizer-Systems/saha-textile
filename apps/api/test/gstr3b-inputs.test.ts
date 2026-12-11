@@ -1,4 +1,5 @@
 import { VoucherKind } from '@saha-textile/contracts';
+import { locationsUnder } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
@@ -85,6 +86,10 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
 	itcClaimable: true,
 	supplierGstin: '27AAKFR1234M1Z2',
+	supplierKind: 'regular',
+	supplierStateCode: '27',
+	locationId: null,
+	lines: [],
 	billDate: '2026-05-20',
 	creditedINR: 0,
 	totals: { taxableINR: 1000, igstINR: 180, cgstINR: 0, sgstINR: 0, totalINR: 1180 },
@@ -105,11 +110,16 @@ const ENTRIES = [
 ];
 const PAYMENTS: Record<string, unknown[]> = {
 	pe_due: [
-		{ paidOn: '2026-06-01', amountINR: 500, reversedAt: null },
-		{ paidOn: '2026-06-02', amountINR: 680, reversedAt: '2026-06-03T06:00:00.000Z' },
+		{ paidOn: '2026-06-01', amountINR: 500, tdsINR: 0, reversedAt: null },
+		{ paidOn: '2026-06-02', amountINR: 680, tdsINR: 0, reversedAt: '2026-06-03T06:00:00.000Z' },
 	],
-	pe_reclaim: [{ paidOn: '2026-11-10', amountINR: 1050, reversedAt: null }],
+	pe_reclaim: [{ paidOn: '2026-11-10', amountINR: 1050, tdsINR: 0, reversedAt: null }],
 };
+
+/** Audit V-02: the GSTIN's locations, by core `locationsUnder`. */
+const placesOf = (all: unknown[], home: { id: string; stateCode: string } | null = null) => ({
+	under: async (id: string) => ({ all, home, here: locationsUnder(id, all as never, home) }),
+});
 
 function build(
 	options: {
@@ -148,7 +158,7 @@ function build(
 		gstr2b as never,
 		selfInvoices as never,
 		ledger as never,
-		{ list: async () => options.locations ?? LOCATIONS } as never,
+		placesOf(options.locations ?? LOCATIONS) as never,
 		entries as never,
 		payments as never,
 		{ list: async () => [], get: async (id: string) => options.bills?.[id] ?? null } as never,
@@ -191,6 +201,8 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			isdCredit: { igst: 0, cgst: 0, sgst: 0 },
 			// No self-invoice from a bill with blocked lines.
 			blockedReverseCharge: { igst: 0, cgst: 0, sgst: 0 },
+			// No bill of the month without tax (table 5).
+			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
 		});
 	});
 
@@ -235,11 +247,11 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 		expect(ledger.listVouchers).toHaveBeenCalledTimes(2);
 	});
 
-	it('takes nothing back before the input tax ledgers are mapped, and runs rule 37 only for the stock location’s GSTIN', async () => {
-		const { inputs, ledger, entries } = build({ chart: { groups: [], ledgers: [] }, doc: null });
+	it('takes nothing back before the input tax ledgers are mapped, and runs rule 37 on purchases received at the GSTIN’s locations', async () => {
+		const { inputs, ledger } = build({ chart: { groups: [], ledgers: [] }, doc: null });
+		// The entries came in at the stock location, which is West Bengal's: none of them is Tripura's.
 		const other = await inputs.collect('reg_tr', '2026-11');
 		expect(ledger.listVouchers).not.toHaveBeenCalled();
-		expect(entries.postedBetween).not.toHaveBeenCalled();
 		expect(other).toMatchObject({
 			twoBImported: false,
 			reversedInBooks: { igst: 0, cgst: 0, sgst: 0 },
@@ -268,6 +280,234 @@ describe('credit the books took back over any days (GSTR-9 table 7)', () => {
 			igst: 0,
 			cgst: 100,
 			sgst: 0,
+		});
+	});
+});
+
+describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, audit 2 A-04)', () => {
+	/** West Bengal (home GSTIN, State 19) with a store never linked to it, and Tripura. */
+	const PLACES = [
+		{ ...LOCATIONS[0], stateCode: '19' },
+		{
+			id: 'loc_hp',
+			active: true,
+			warehouse: true,
+			shipsOnline: false,
+			createdAt: '2026-01-05',
+			stateCode: '19',
+			gstRegistrationId: null,
+		},
+		{ ...LOCATIONS[2], stateCode: '16' },
+	];
+	const HOME = { id: 'reg_wb', stateCode: '19' };
+	const expenseBill = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		locationId: 'loc_hp',
+		supplierGstin: '19AABCK1234A1Z5',
+		billDate: '2026-05-20',
+		interState: false,
+		reverseCharge: false,
+		taxableINR: 10_000,
+		cgstINR: 900,
+		sgstINR: 900,
+		igstINR: 0,
+		blockedTaxINR: 0,
+		totalINR: 11_800,
+		lines: [{ taxableINR: 10_000, gstRatePct: 18, sac: '998212' }],
+		...over,
+	});
+	function wide(
+		options: {
+			entries?: unknown[];
+			payments?: Record<string, unknown[]>;
+			expense?: unknown[];
+			vouchers?: Record<string, unknown[]>;
+			branches?: unknown[];
+			places?: unknown[];
+			pages?: { items: unknown[]; total: number }[];
+		} = {},
+	) {
+		const ledger = {
+			chart: async () => CHART,
+			listVouchers: vi.fn(
+				async (query: { page: number }) => (options.pages ?? [])[query.page - 1] ?? { items: [], total: 0 },
+			),
+		};
+		const expenseBills = { list: vi.fn(async () => options.expense ?? []), get: async () => null };
+		const gstr2b = {
+			rows: async () => ({ doc: { id: 'g2b' }, rows: [] }),
+			receivedBranchInvoices: vi.fn(async () => options.branches ?? []),
+		};
+		const inputs = new Gstr3bInputs(
+			gstr2b as never,
+			{ issuedForGstin: async () => [] } as never,
+			ledger as never,
+			placesOf(options.places ?? PLACES, HOME) as never,
+			{ postedBetween: vi.fn(async () => options.entries ?? []) } as never,
+			{ forEntry: async (id: string) => options.payments?.[id] ?? [] } as never,
+			expenseBills as never,
+			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
+		);
+		return { inputs, expenseBills, gstr2b };
+	}
+
+	it('counts the TDS deducted, an advance set against the bill and credit notes as settling it for rule 37 (V-03, CA J1.1 (a))', async () => {
+		// Rent ₹70,800 on 20 May: ₹64,800 by bank and ₹6,000 TDS, within 180 days. Nothing goes back in December.
+		const settled = wide({
+			expense: [expenseBill('eb_rent', { totalINR: 70_800, cgstINR: 5_400, sgstINR: 5_400, taxableINR: 60_000 })],
+			vouchers: { eb_rent: [{ status: 'paid', date: '2026-06-10', amountINR: 64_800, tdsINR: 6_000 }] },
+		});
+		expect((await settled.inputs.collect('reg_wb', '2026-12')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+		// The same bill paid by bank alone: the TDS part's tax went back before this fix; now only what is truly unpaid.
+		const part = wide({
+			expense: [
+				expenseBill('eb_part', {
+					totalINR: 11_800,
+					creditedINR: 1_180,
+					setOffs: [{ date: '2026-06-01', amountINR: 2_000, journalVoucherId: 'jv_s' }],
+				}),
+			],
+			vouchers: {
+				eb_part: [
+					{ status: 'paid', date: '2026-06-10', amountINR: 5_000, tdsINR: 200 },
+					{ status: 'cancelled', date: '2026-06-11', amountINR: 3_420, tdsINR: 0 },
+				],
+			},
+		});
+		// Owed at day 180: 11,800 − 1,180 credited − 2,000 set off − 5,200 paid = 3,420 → 1,800 × 3,420 / 11,800.
+		expect((await part.inputs.collect('reg_wb', '2026-12')).rule37).toEqual({
+			igst: 0,
+			cgst: 26_085,
+			sgst: 26_085,
+		});
+		// A purchase entry paid ₹1,000 with ₹180 TDS deducted: settled.
+		const entries = [
+			entry('pe_tds', {
+				locationId: 'loc_bar',
+				totals: { taxableINR: 1000, igstINR: 180, cgstINR: 0, sgstINR: 0, totalINR: 1180 },
+			}),
+		];
+		const tds = wide({
+			entries,
+			payments: { pe_tds: [{ paidOn: '2026-06-01', amountINR: 1_000, tdsINR: 180, reversedAt: null }] },
+		});
+		expect((await tds.inputs.collect('reg_wb', '2026-12')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+
+	it('reads a store with no GSTIN link of its own under the shop’s GSTIN in its State (V-02), purchases where received (A-04)', async () => {
+		const reversal = {
+			id: 'jv_loss',
+			source: { type: 'stockAdjustment' },
+			lines: [line('led_cgst', 'loc_hp', 2_755), line('led_sgst', 'loc_hp', 2_755)],
+		};
+		const both = wide({ pages: [{ items: [reversal], total: 1 }] });
+		expect((await both.inputs.collect('reg_wb', '2026-11')).reversedInBooks).toEqual({
+			igst: 0,
+			cgst: 2_755,
+			sgst: 2_755,
+		});
+		expect(await both.inputs.reversedFor('reg_tr', '2026-04-01', '2027-03-31')).toEqual({
+			igst: 0,
+			cgst: 0,
+			sgst: 0,
+		});
+		// An unpaid bill received at Agartala reaches 180 days: Tripura takes it back, West Bengal does not.
+		const agartala = [entry('pe_agt', { locationId: 'loc_tr', billDate: '2026-04-20' })];
+		expect((await wide({ entries: agartala }).inputs.collect('reg_tr', '2026-11')).rule37).toEqual({
+			igst: 18_000,
+			cgst: 0,
+			sgst: 0,
+		});
+		expect((await wide({ entries: agartala }).inputs.collect('reg_wb', '2026-11')).rule37).toEqual({
+			igst: 0,
+			cgst: 0,
+			sgst: 0,
+		});
+		// With no location that holds stock, an entry from before "Received at" counts nowhere.
+		const shops = [{ ...PLACES[2], warehouse: false }];
+		const nowhere = wide({ places: shops, entries: [entry('pe_old', { billDate: '2026-04-20' })] });
+		expect((await nowhere.inputs.collect('reg_tr', '2026-11')).rule37).toEqual({ igst: 0, cgst: 0, sgst: 0 });
+	});
+
+	it('fills table 5 from the month’s bills without tax (V-04)', async () => {
+		const books = await wide({
+			entries: [
+				// A composition supplier from Bihar: the whole bill, inter-State.
+				entry('pe_comp', {
+					billDate: '2026-11-03',
+					supplierKind: 'composition',
+					supplierStateCode: '10',
+					locationId: 'loc_bar',
+					totals: { taxableINR: 2_000, igstINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 2_000 },
+				}),
+				// A West Bengal supplier: its 0% line counts, its 5% line doesn't; the HSN on the bill first, else ours.
+				entry('pe_mixed', {
+					billDate: '2026-11-04',
+					supplierStateCode: '19',
+					lines: [
+						{ taxableINR: 500, gstRatePct: 0, hsnOnBill: null, productHsn: '5208' },
+						{ taxableINR: 900, gstRatePct: 5, hsnOnBill: '5208', productHsn: '5208' },
+						{ taxableINR: 100, gstRatePct: 0, hsnOnBill: null, productHsn: null },
+					],
+				}),
+				// October's bill belongs to October's table 5.
+				entry('pe_october', { billDate: '2026-10-30', supplierKind: 'composition', supplierStateCode: '10' }),
+			],
+			expense: [
+				expenseBill('eb_power', {
+					billDate: '2026-11-07',
+					lines: [{ taxableINR: 4_000, gstRatePct: 0, sac: '27160000' }],
+				}),
+				expenseBill('eb_diesel', {
+					billDate: '2026-11-08',
+					interState: true,
+					lines: [{ taxableINR: 1_500, gstRatePct: 0, sac: '27101944' }],
+				}),
+				// A bill from abroad is reverse charge (3.1(d)), not table 5.
+				expenseBill('eb_abroad', {
+					billDate: '2026-11-09',
+					reverseCharge: true,
+					lines: [{ taxableINR: 9_000, gstRatePct: 0, sac: '998314' }],
+				}),
+			],
+		}).inputs.collect('reg_wb', '2026-11');
+		expect(books.inward).toEqual({ gst: { inter: 200_000, intra: 460_000 }, nonGst: { inter: 150_000, intra: 0 } });
+	});
+
+	it('works out the input credit the books took, by month, for GSTR-9 (V-05, V-16, A-04)', async () => {
+		const { inputs, expenseBills, gstr2b } = wide({
+			entries: [
+				entry('pe_apr', { billDate: '2026-04-10', locationId: 'loc_bar' }),
+				entry('pe_none', { billDate: '2026-04-11', itcClaimable: false }),
+				entry('pe_tr', { billDate: '2026-04-12', locationId: 'loc_tr' }),
+			],
+			expense: [
+				expenseBill('eb_ca', {
+					billDate: '2026-05-02',
+					creditNotes: [
+						{ date: '2026-06-01', cgstINR: 90, sgstINR: 90, igstINR: 0 },
+						{ date: '2027-04-02', cgstINR: 9, sgstINR: 9, igstINR: 0 },
+					],
+				}),
+				expenseBill('eb_abroad', { billDate: '2026-05-03', reverseCharge: true, igstINR: 500 }),
+				expenseBill('eb_tr', { billDate: '2026-05-04', locationId: 'loc_tr' }),
+				// A bill with no credit notes kept on it.
+				expenseBill('eb_soft', { billDate: '2026-07-01' }),
+			],
+			branches: [
+				{ bill: { igst: 36_880, cgst: 0, sgst: 0 }, receivedOn: '2026-09-25' },
+				{ bill: { igst: 1_000, cgst: 0, sgst: 0 }, receivedOn: '2027-04-03' },
+			],
+		});
+		const credit = await inputs.creditTaken('reg_wb', '2026-04-01', '2027-03-31');
+		expect(expenseBills.list).toHaveBeenCalledWith({ status: 'posted', from: '2026-04-01', to: '2027-03-31' });
+		expect(gstr2b.receivedBranchInvoices).toHaveBeenCalledWith('reg_wb', '2026-04-01', '2027-03-31');
+		expect(Object.fromEntries(credit)).toEqual({
+			'2026-04': 18_000,
+			'2026-05': 180_000,
+			'2026-06': -18_000,
+			'2026-07': 180_000,
+			'2026-09': 36_880,
 		});
 	});
 });

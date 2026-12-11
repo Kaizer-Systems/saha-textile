@@ -6,6 +6,8 @@ import {
 	Header,
 	Inject,
 	Injectable,
+	Logger,
+	type OnApplicationBootstrap,
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -13,11 +15,14 @@ import {
 	type BooksCatchUp,
 	type BooksCatchUpResult,
 	type CatchUpKind,
+	type JournalVoucher,
 	OrderListQuery,
 	type PaymentMethod,
 } from '@saha-textile/contracts';
 import {
 	istDay,
+	resolveRole,
+	tdsDeductedPosting,
 	type AdminOrderRepository,
 	type BusinessRepository,
 	type LedgerRepository,
@@ -46,6 +51,23 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { accountsRefusal } from './accounts-refusal';
 import { BooksPostingService, CAME_IN } from './books-posting';
 import { LedgerService } from './ledger.service';
+
+/** F-15 (P11): a business receipt whose voucher left out the TDS the customer deducted. */
+interface MissingTdsLeg {
+	documentId: string;
+	number: string | null;
+	businessName: string;
+	/** The receipt voucher's day and location, which the leg takes. */
+	date: string;
+	locationId: string;
+	tdsINR: number;
+}
+
+/** What the F-15 release step did: the receipts given their TDS leg, and those the books refused, with why. */
+export interface ReceiptTdsLegsResult {
+	posted: (string | null)[];
+	held: { number: string | null; date: string; reason: string }[];
+}
 
 /** One document saved before the books took it: its voucher key, and how to post it on its own date. */
 interface Waiting {
@@ -85,7 +107,9 @@ const none = (): BooksCatchUpResult['posted'] => ({
  * is skipped and listed with why; nothing is unlocked. Super admin only.
  */
 @Injectable()
-export class BooksCatchUpService {
+export class BooksCatchUpService implements OnApplicationBootstrap {
+	private readonly logger = new Logger(BooksCatchUpService.name);
+
 	constructor(
 		private readonly ledger: LedgerService,
 		private readonly books: BooksPostingService,
@@ -233,6 +257,98 @@ export class BooksCatchUpService {
 		const waiting = none();
 		for (const row of await this.waiting()) waiting[row.kind] += 1;
 		return { waiting };
+	}
+
+	/**
+	 * F-15 release step (audit, 12 Dec 2026; review P11), run at every start: a business receipt "Post them" posted
+	 * before the TDS leg was added (09ab5db93) took only the money off Debtors, so Debtors stayed over and TDS
+	 * receivable short by the TDS the customer deducted, and the customer's account (since migration 0026) reads below
+	 * Debtors. Each such receipt gets the missing leg as its own journal on the receipt voucher's day and location (TDS
+	 * receivable debited, Debtors credited, `tdsDeductedPosting`), keyed `businessReceipt:<id>:tds` so a second run posts
+	 * nothing; the receipt's voucher is never edited. The books' own checks decide: a receipt in a locked period, a
+	 * filed month or before the books start is not posted but listed in the log with why, at every start, until a person
+	 * corrects it in an open period. Every leg posted is in the audit trail as a voucher posted by the system.
+	 */
+	async onApplicationBootstrap(): Promise<void> {
+		try {
+			const { posted, held } = await this.releaseReceiptTdsLegs();
+			if (posted.length) this.logger.log(`F-15: the TDS leg posted for receipts ${posted.join(', ')}`);
+			for (const row of held)
+				this.logger.warn(
+					`F-15: receipt ${row.number} of ${row.date} has no TDS leg in the books and was not posted: ${row.reason}`,
+				);
+		} catch (error) {
+			this.logger.error(`F-15: receipts' TDS legs not checked: ${(error as Error).message}`);
+		}
+	}
+
+	/** F-15 (P11): the receipts whose voucher lacks the TDS leg get it; refused ones are listed, never forced. */
+	async releaseReceiptTdsLegs(): Promise<ReceiptTdsLegsResult> {
+		const result: ReceiptTdsLegsResult = { posted: [], held: [] };
+		if (!(await this.templates.booksSetUp())) return result;
+		for (const missing of await this.missingTdsLegs())
+			try {
+				await this.tx.withTransaction(async (context) =>
+					this.ledger.post(
+						{
+							date: missing.date,
+							narration: `TDS deducted by ${missing.businessName} on receipt ${missing.number}, left out of its voucher (audit F-15)`,
+							lines: tdsDeductedPosting(
+								missing.tdsINR,
+								await this.ledger.ensureRoleLedger(
+									'tds_receivable',
+									'TDS receivable',
+									'loans_and_advances',
+									null,
+								),
+							).map((line) => ({ ...line, locationId: missing.locationId })),
+							source: { type: 'businessReceipt', id: missing.documentId, number: missing.number },
+							idempotencyKey: `businessReceipt:${missing.documentId}:tds`,
+						},
+						context,
+						null,
+					),
+				);
+				result.posted.push(missing.number);
+			} catch (error) {
+				result.held.push({ number: missing.number, date: missing.date, reason: (error as Error).message });
+			}
+		return result;
+	}
+
+	/** Receipts with a TDS row on the business account whose posted voucher debits no TDS receivable, nor has its leg. */
+	private async missingTdsLegs(): Promise<MissingTdsLeg[]> {
+		const chart = await this.ledger.chart();
+		let tdsLedger: string | null = null;
+		try {
+			tdsLedger = resolveRole(chart.ledgers, 'tds_receivable').id;
+		} catch {
+			// No TDS receivable yet: no voucher can hold the leg.
+		}
+		const missing: MissingTdsLeg[] = [];
+		const businesses = await this.all((page) => this.businesses.list({ role: 'all', page, pageSize: PAGE }));
+		for (const business of businesses) {
+			const rows = await this.all(async (page) => {
+				const { rows, total } = await this.accounts.list(business.id, 'receivable', { page, pageSize: PAGE });
+				return { items: rows, total };
+			});
+			for (const tds of rows.filter((row) => row.kind === 'tdsDeducted')) {
+				const voucher = await this.ledger.voucherByKey(`businessReceipt:${tds.documentId}`);
+				if (!voucher || voucher.lines.some((line) => line.ledgerId === tdsLedger && line.debitPaise > 0))
+					continue;
+				if (await this.ledger.voucherByKey(`businessReceipt:${tds.documentId}:tds`)) continue;
+				missing.push({
+					documentId: tds.documentId,
+					number: tds.documentNumber,
+					businessName: business.legalName,
+					date: voucher.date,
+					// A posted voucher always has lines (the books refuse one without), all at the receipt's location.
+					locationId: (voucher.lines[0] as JournalVoucher['lines'][number]).locationId,
+					tdsINR: -tds.amountINR,
+				});
+			}
+		}
+		return missing;
 	}
 
 	async run(principal: AuthenticatedPrincipal | undefined): Promise<BooksCatchUpResult> {

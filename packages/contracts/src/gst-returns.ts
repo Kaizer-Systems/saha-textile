@@ -246,6 +246,8 @@ export const Gstr2bLine = Gstr2bMoney.extend({
 	reverseCharge: z.boolean(),
 	itcAvailable: z.boolean(),
 	reason: z.string().nullable(),
+	/** Audit 2 C-15: an amended invoice (2B's B2BA) names the number it amends; null or missing on every other line. */
+	amends: z.string().nullish(),
 });
 export type Gstr2bLine = z.infer<typeof Gstr2bLine>;
 

@@ -43,6 +43,11 @@ export interface Gstr2bLine {
 	/** 2B's own "ITC available" flag; a line marked not available is never claimed. */
 	itcAvailable: boolean;
 	reason: string | null;
+	/**
+	 * Audit 2 C-15: an amended invoice (2B's B2BA) names the number it amends; null for every other line. It is matched
+	 * to our bill by its own number or by the one it amends.
+	 */
+	amends?: string | null;
 }
 
 export interface Gstr2bFile {
@@ -90,7 +95,7 @@ export interface Gstr2bRow {
 	action: ImsAction;
 }
 
-const SECTIONS_NOT_READ = ['b2ba', 'cdnra', 'isd', 'isda', 'impg', 'impgsez', 'ecom', 'ecoma'] as const;
+const SECTIONS_NOT_READ = ['cdnra', 'isd', 'isda', 'impg', 'impgsez', 'ecom', 'ecoma'] as const;
 const TOLERANCE_PAISE = 100;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -118,18 +123,26 @@ function amounts(doc: Record<string, unknown>): { taxable: number } & TaxHeads {
 	return { taxable: pick('txval'), igst: pick('igst'), cgst: pick('cgst'), sgst: pick('sgst') };
 }
 
-/** The document's line, or null when its number or day can't be read. */
+/** The key our bill of a supplier and number is matched by. */
+const billKey = (supplierGstin: string, number: string) =>
+	`${supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(number)}`;
+
+/**
+ * The document's line, or null when its number or day can't be read. An amended invoice (`amends`, the number it
+ * amends) has a key of its own, so it never shares one with an original line of the same file.
+ */
 function lineOf(
 	supplier: Record<string, unknown>,
 	doc: Record<string, unknown>,
 	kind: Gstr2bKind,
 	number: string,
+	amends: string | null = null,
 ): Gstr2bLine | null {
 	const date = isoDay(doc['dt']);
 	const supplierGstin = text(supplier['ctin']).toUpperCase();
 	if (!number || !date || !supplierGstin) return null;
 	return {
-		key: `${supplierGstin}|${kind}|${normalizeBillNumber(number)}`,
+		key: `${supplierGstin}|${amends === null ? kind : 'amended'}|${normalizeBillNumber(number)}`,
 		kind,
 		supplierGstin,
 		supplierName: text(supplier['trdnm']),
@@ -141,6 +154,7 @@ function lineOf(
 		reverseCharge: text(doc['rev']).toUpperCase() === 'Y',
 		itcAvailable: text(doc['itcavl']).toUpperCase() !== 'N',
 		reason: text(doc['rsn']) || null,
+		amends,
 	};
 }
 
@@ -173,6 +187,12 @@ export function parseGstr2b(file: unknown): Gstr2bFile {
 					text(note['ntnum']),
 				),
 			);
+	// Audit 2 C-15: an invoice the supplier amended (B2BA), with the number it amends (the original's when unchanged).
+	for (const supplier of list(docs['b2ba']))
+		for (const invoice of list(supplier['inv'])) {
+			const number = text(invoice['inum']);
+			add(lineOf(supplier, invoice, 'invoice', number, text(invoice['oinum']) || number));
+		}
 	const notRead = SECTIONS_NOT_READ.map((section) => ({
 		section,
 		count: list(docs[section]).reduce(
@@ -196,24 +216,27 @@ export function defaultAction(result: Gstr2bResult, itcAvailable: boolean): ImsA
 }
 
 /**
- * 2B's lines against our bills. Each 2B invoice finds the bill with the same supplier GSTIN and normalized number;
- * bills left over are only in our books. Recorded actions (`decisions`, by row key) replace the defaults; a bill only in
- * our books stays held whatever was recorded.
+ * 2B's lines against our bills. Each 2B invoice finds the bill with the same supplier GSTIN and normalized number (an
+ * amended invoice its own number's, else the one it amends; audit 2 C-15), each bill once; bills left over are only in
+ * our books. Recorded actions (`decisions`, by row key) replace the defaults; a bill only in our books stays held
+ * whatever was recorded.
  */
 export function reconcile2b(
 	lines: readonly Gstr2bLine[],
 	bills: readonly BooksBill[],
 	decisions: Readonly<Record<string, ImsAction>> = {},
 ): Gstr2bRow[] {
-	const byKey = new Map(
-		bills.map((bill) => [
-			`${bill.supplierGstin.toUpperCase()}|invoice|${normalizeBillNumber(bill.billNumber)}`,
-			bill,
-		]),
-	);
+	const byKey = new Map(bills.map((bill) => [billKey(bill.supplierGstin, bill.billNumber), bill]));
 	const used = new Set<string>();
+	const open = (number: string | null | undefined, gstin: string) => {
+		const bill = number ? byKey.get(billKey(gstin, number)) : undefined;
+		return bill && !used.has(bill.entryId) ? bill : undefined;
+	};
 	const rows: Gstr2bRow[] = lines.map((line) => {
-		const bill = line.kind === 'invoice' ? byKey.get(line.key) : undefined;
+		const bill =
+			line.kind === 'invoice'
+				? (open(line.number, line.supplierGstin) ?? open(line.amends, line.supplierGstin))
+				: undefined;
 		if (bill) used.add(bill.entryId);
 		const twoB = { taxable: line.taxable, igst: line.igst, cgst: line.cgst, sgst: line.sgst };
 		const books = bill ? { taxable: bill.taxable, igst: bill.igst, cgst: bill.cgst, sgst: bill.sgst } : null;
@@ -289,18 +312,65 @@ export function lastClaimMonth(billDate: string): string {
 }
 
 /**
- * Audit 2 C-15: the supplier invoices earlier months' 2B settled, so our bills for them are no longer looked for. A line
- * recorded as kept pending on the portal (IMS) is not settled: the portal carries it to a later 2B, where it is matched
- * and claimed, so its bill stays open on our books side.
+ * Audit 2 C-15: the supplier invoices earlier months' 2B settled, so our bills for them are no longer looked for (keys as
+ * our bills are matched by). A line recorded as kept pending on the portal (IMS) is not settled: the portal carries it
+ * to a later 2B, where it is matched and claimed. Nor is a rejected line (recorded so, or rejected by default because 2B
+ * marks its credit not available): the supplier amends it, and the amended record in a later 2B is matched to the same
+ * bill and claimed. An amended record settles its bill by its own number and by the one it amends.
  */
 export function settledInvoiceKeys(
 	imports: readonly { lines: readonly Gstr2bLine[]; decisions: Readonly<Record<string, ImsAction>> }[],
 ): Set<string> {
 	const keys = new Set<string>();
 	for (const doc of imports)
-		for (const line of doc.lines)
-			if (line.kind === 'invoice' && doc.decisions[line.key] !== 'pending') keys.add(line.key);
+		for (const line of doc.lines) {
+			const decided = doc.decisions[line.key];
+			if (line.kind !== 'invoice' || decided === 'pending' || decided === 'reject') continue;
+			if (!decided && !line.itcAvailable) continue;
+			keys.add(billKey(line.supplierGstin, line.number));
+			if (line.amends) keys.add(billKey(line.supplierGstin, line.amends));
+		}
 	return keys;
+}
+
+/**
+ * Audit 2 C-15: the bills whose credit was claimed (keys as our bills are matched by): an invoice line of a 2B, original
+ * or amended, matched to the bill and accepted (recorded so, or by default), credit available and not reverse charge.
+ */
+export function claimedBillKeys(
+	imports: readonly { lines: readonly Gstr2bLine[]; decisions: Readonly<Record<string, ImsAction>> }[],
+	bills: readonly BooksBill[],
+): Set<string> {
+	const byId = new Map(bills.map((bill) => [bill.entryId, bill]));
+	const keys = new Set<string>();
+	for (const doc of imports)
+		for (const row of reconcile2b(doc.lines, bills, doc.decisions)) {
+			// A bill only in our books is held, never accepted; a note or a line only in 2B has no bill.
+			if (row.action !== 'accept' || !row.itcAvailable || row.reverseCharge) continue;
+			const bill = byId.get(row.entryId ?? '');
+			if (bill) keys.add(billKey(bill.supplierGstin, bill.billNumber));
+		}
+	return keys;
+}
+
+/**
+ * Audit 2 C-15: a supplier's credit note on a bill whose credit was never claimed (its 2B line rejected, kept pending or
+ * never there) would cut a claim that was never made, so, unless something was recorded for it, it starts as rejected.
+ * `billOf` ties a note's key to its bill's (by our debit note it settled, or a credit note recorded on an expense bill);
+ * a note tied to no bill keeps its default.
+ */
+export function notesOnUnclaimedBills(
+	rows: readonly Gstr2bRow[],
+	decisions: Readonly<Record<string, ImsAction>>,
+	billOf: ReadonlyMap<string, string>,
+	claimed: ReadonlySet<string>,
+): Gstr2bRow[] {
+	return rows.map((row) => {
+		const bill = billOf.get(row.key);
+		return row.result === 'note' && row.kind === 'credit' && !decisions[row.key] && bill && !claimed.has(bill)
+			? { ...row, action: 'reject' as const }
+			: row;
+	});
 }
 
 /** Each result's count, for the page's chips. */

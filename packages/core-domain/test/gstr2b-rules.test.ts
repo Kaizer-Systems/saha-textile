@@ -93,7 +93,17 @@ const portalFile = () => ({
 					],
 				},
 			],
-			b2ba: [{ ctin: RANG, inv: [{ inum: 'A1' }, { inum: 'A2' }] }],
+			// Audit 2 C-15: amended invoices, one renumbered and one under its own number.
+			b2ba: [
+				{
+					ctin: RANG,
+					trdnm: 'Rang Textiles',
+					inv: [
+						{ oinum: 'RT/26-27/0030', inum: 'RT/26-27/0030A', dt: '10-11-2026', txval: 100, igst: 18 },
+						{ inum: 'RT/26-27/0031', dt: '11-11-2026', itcavl: 'Y', txval: 200, igst: 36 },
+					],
+				},
+			],
 			cdnra: [{ ctin: RANG, nt: [{ ntnum: 'A3' }] }],
 			impg: [{ boenum: '1001' }, { boenum: '1002' }],
 			impgsez: [{ ctin: KANCHI, boe: [{ boenum: '1' }, { boenum: '2' }, { boenum: '3' }] }],
@@ -126,6 +136,7 @@ describe('reading the 2B file', () => {
 			reverseCharge: false,
 			itcAvailable: true,
 			reason: null,
+			amends: null,
 		});
 	});
 
@@ -148,16 +159,22 @@ describe('reading the 2B file', () => {
 	});
 
 	it('reads a debit note by its type D, and any other note as a credit note', () => {
-		expect(read.lines.slice(3).map((l) => [l.kind, l.key])).toEqual([
+		expect(read.lines.slice(3, 6).map((l) => [l.kind, l.key])).toEqual([
 			['credit', `${RANG}|credit|CN5`],
 			['debit', `${RANG}|debit|DN2`],
 			['credit', `${RANG}|credit|N9`],
 		]);
 	});
 
-	it('counts the sections it does not match: amendments, ISD and imports, each document once', () => {
+	it('reads an amended invoice with the number it amends, under a key of its own (audit 2 C-15)', () => {
+		expect(read.lines.slice(6).map((l) => [l.kind, l.key, l.number, l.amends, l.igst])).toEqual([
+			['invoice', `${RANG}|amended|RT26270030A`, 'RT/26-27/0030A', 'RT/26-27/0030', 1_800],
+			['invoice', `${RANG}|amended|RT26270031`, 'RT/26-27/0031', 'RT/26-27/0031', 3_600],
+		]);
+	});
+
+	it('counts the sections it does not match: amended notes, ISD and imports, each document once', () => {
 		expect(read.notRead).toEqual([
-			{ section: 'b2ba', count: 2 },
 			{ section: 'cdnra', count: 1 },
 			{ section: 'impg', count: 2 },
 			{ section: 'impgsez', count: 3 },
@@ -427,12 +444,35 @@ describe('the s.16(4) time limit', () => {
 });
 
 describe('bills an earlier 2B settled (audit 2 C-15)', () => {
-	it('settles every invoice line but one recorded as kept pending; notes settle nothing', () => {
-		const line = (key: string, kind: 'invoice' | 'credit' = 'invoice') => ({ key, kind }) as never;
+	const line = (number: string, over: Partial<Gstr2bLine> = {}) =>
+		({
+			key: `${RANG}|invoice|${number}`,
+			kind: 'invoice',
+			supplierGstin: RANG,
+			number,
+			itcAvailable: true,
+			...over,
+		}) as Gstr2bLine;
+
+	it('settles every invoice line but one kept pending or rejected; notes settle nothing', () => {
 		const keys = settledInvoiceKeys([
-			{ lines: [line('a'), line('b'), line('c'), line('n', 'credit')], decisions: { a: 'accept', b: 'pending' } },
-			{ lines: [line('d')], decisions: { d: 'reject' } },
+			{
+				lines: [line('A'), line('B'), line('C'), line('N', { kind: 'credit', key: `${RANG}|credit|N` })],
+				decisions: { [`${RANG}|invoice|A`]: 'accept', [`${RANG}|invoice|B`]: 'pending' },
+			},
+			// Rejected on the portal, or by default because 2B marks its credit not available: left open.
+			{ lines: [line('D'), line('E', { itcAvailable: false })], decisions: { [`${RANG}|invoice|D`]: 'reject' } },
+			// Not available but accepted all the same: settled.
+			{ lines: [line('F', { itcAvailable: false })], decisions: { [`${RANG}|invoice|F`]: 'accept' } },
 		]);
-		expect([...keys]).toEqual(['a', 'c', 'd']);
+		expect([...keys]).toEqual([`${RANG}|invoice|A`, `${RANG}|invoice|C`, `${RANG}|invoice|F`]);
+	});
+
+	it('settles an amended invoice’s bill by its own number and by the one it amends', () => {
+		const amended = line('G2', { key: `${RANG}|amended|G2`, amends: 'G1' });
+		expect([...settledInvoiceKeys([{ lines: [amended], decisions: {} }])]).toEqual([
+			`${RANG}|invoice|G2`,
+			`${RANG}|invoice|G1`,
+		]);
 	});
 });

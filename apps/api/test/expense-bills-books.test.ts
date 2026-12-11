@@ -219,10 +219,19 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 						month: '2026-10',
 						decisions: {},
 						lines: [
-							{ kind: 'invoice', key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_seen')}` },
+							{
+								kind: 'invoice',
+								key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_seen')}`,
+								supplierGstin: '19AAACK1234A1Z5',
+								number: 'KR/eb_seen',
+								itcAvailable: true,
+							},
 							{
 								kind: 'credit_note',
 								key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_note')}`,
+								supplierGstin: '19AAACK1234A1Z5',
+								number: 'KR/eb_note',
+								itcAvailable: true,
 							},
 						],
 					},
@@ -230,7 +239,13 @@ describe('the bills GSTR-2B looks for, with expense bills (EB2)', () => {
 						month: '2026-11',
 						decisions: {},
 						lines: [
-							{ kind: 'invoice', key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_due')}` },
+							{
+								kind: 'invoice',
+								key: `19AAACK1234A1Z5|invoice|${normalizeBillNumber('KR/eb_due')}`,
+								supplierGstin: '19AAACK1234A1Z5',
+								number: 'KR/eb_due',
+								itcAvailable: true,
+							},
 						],
 					},
 				],

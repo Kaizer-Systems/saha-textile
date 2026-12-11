@@ -11,11 +11,13 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	claimFrom2b,
+	claimedBillKeys,
 	countResults,
 	defaultStockLocation,
 	istDay,
 	lastClaimMonth,
 	normalizeBillNumber,
+	notesOnUnclaimedBills,
 	parseGstr2b,
 	reconcile2b,
 	settledInvoiceKeys,
@@ -25,6 +27,7 @@ import {
 	type ExpenseBillRepository,
 	type GstReturnRepository,
 	type Gstr2bRepository,
+	type ImsAction,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
 	type TransferRepository,
@@ -46,6 +49,8 @@ import { GstLocations } from './gst-locations';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
+/** A bill's taxable value and tax, in rupees. */
+type TaxLike = { taxableINR: number; igstINR: number; cgstINR: number; sgstINR: number };
 const monthEnd = (month: string) => {
 	const [y, m] = month.split('-').map(Number) as [number, number];
 	return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -63,7 +68,7 @@ export class Gstr2bService {
 		@Inject(GSTR2B_REPOSITORY) private readonly imports: Gstr2bRepository,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getRegistration'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
-		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 		@Inject(GST_RETURN_REPOSITORY) private readonly filings: Pick<GstReturnRepository, 'list'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
@@ -71,7 +76,7 @@ export class Gstr2bService {
 		/** Audit V-16: branch invoices another GSTIN of the company issued to this one. */
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesTo'>,
 		/** Audit 2 C-15: our debit notes, which name the supplier's credit note that settled them. */
-		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forEntry'>,
+		@Inject(PURCHASE_RETURN_REPOSITORY) private readonly returns: Pick<PurchaseReturnRepository, 'forSupplier'>,
 	) {}
 
 	private async registration(id: string) {
@@ -213,10 +218,10 @@ export class Gstr2bService {
 	}
 
 	/**
-	 * Audit 2 C-15: a supplier's credit note on a bill whose 2B line was rejected takes back credit that was never
-	 * claimed, so, unless something was recorded for it, it starts as rejected rather than accepted. The note is tied to
-	 * its bill by our debit note it settled (its settlement's reference) or by the credit notes recorded on an expense
-	 * bill.
+	 * Audit 2 C-15: a supplier's credit note on a bill whose credit was never claimed (its 2B line rejected, kept pending
+	 * or never there) would cut a claim never made, so, unless something was recorded for it, it starts as rejected (core
+	 * `notesOnUnclaimedBills`). The note is tied to its bill by our debit note it settled (its settlement's reference) or
+	 * by the credit notes recorded on an expense bill; claims are read from this GSTIN's 2Bs up to the month.
 	 */
 	private async notesOnRejectedBills(
 		gstRegistrationId: string,
@@ -228,44 +233,64 @@ export class Gstr2bService {
 			rows.filter((r) => r.result === 'note' && r.kind === 'credit' && !decisions[r.key]).map((r) => r.key),
 		);
 		if (!open.size) return rows;
-		const rejected = new Set(
-			(await this.imports.listForRegistration(gstRegistrationId)).flatMap((doc) =>
-				doc.lines
-					.filter((l) => l.kind === 'invoice' && (doc.decisions[l.key] === 'reject' || !l.itcAvailable))
-					.map((l) => l.key),
-			),
-		);
-		if (!rejected.size) return rows;
 		const from = `${Number(month.slice(0, 4)) - 2}-04-01`;
 		const to = monthEnd(month);
 		const suppliers = new Set(rows.filter((r) => open.has(r.key)).map((r) => r.supplierGstin));
 		const ofSupplier = (gstin: string | null): gstin is string => !!gstin && suppliers.has(gstin.toUpperCase());
 		const key = (gstin: string, kind: 'invoice' | 'credit', number: string) =>
 			`${gstin.toUpperCase()}|${kind}|${normalizeBillNumber(number)}`;
-		const [entries, expenseBills] = await Promise.all([
+		const [entries, expenseBills, imports] = await Promise.all([
 			this.entries.postedBetween(from, to),
 			this.expenseBills.list({ status: 'posted', from, to }),
+			this.imports.listForRegistration(gstRegistrationId),
 		]);
 		const billOf = new Map<string, string>();
-		for (const e of entries)
-			if (ofSupplier(e.supplierGstin))
-				for (const ret of await this.returns.forEntry(e.id))
-					for (const settled of ret.settlements)
-						if (settled.how === 'credit_note' && settled.reference)
-							billOf.set(
-								key(e.supplierGstin, 'credit', settled.reference),
-								key(e.supplierGstin, 'invoice', e.billNumber),
-							);
+		const bills: BooksBill[] = [];
+		const bill = (id: string, gstin: string, number: string, date: string, tax: TaxLike) =>
+			bills.push({
+				entryId: id,
+				entryNumber: '',
+				supplierGstin: gstin.toUpperCase(),
+				supplierName: '',
+				billNumber: number,
+				billDate: date,
+				taxable: paise(tax.taxableINR),
+				igst: paise(tax.igstINR),
+				cgst: paise(tax.cgstINR),
+				sgst: paise(tax.sgstINR),
+			});
+		const theirs = new Map(
+			entries.flatMap((e) =>
+				ofSupplier(e.supplierGstin) ? [[e.id, { ...e, supplierGstin: e.supplierGstin }]] : [],
+			),
+		);
+		for (const e of theirs.values()) bill(e.id, e.supplierGstin, e.billNumber, e.billDate, e.totals);
+		// Our debit notes, read once per supplier (audit R P9), each tied back to its bill.
+		for (const supplierId of new Set([...theirs.values()].map((e) => e.supplierId)))
+			for (const ret of await this.returns.forSupplier(supplierId)) {
+				const e = theirs.get(ret.purchaseEntryId);
+				if (!e) continue;
+				for (const settled of ret.settlements)
+					if (settled.how === 'credit_note' && settled.reference)
+						billOf.set(
+							key(e.supplierGstin, 'credit', settled.reference),
+							key(e.supplierGstin, 'invoice', e.billNumber),
+						);
+			}
 		for (const b of expenseBills)
-			if (ofSupplier(b.supplierGstin))
+			if (ofSupplier(b.supplierGstin)) {
+				bill(b.id, b.supplierGstin, b.billNumber, b.billDate, b);
 				for (const note of b.creditNotes ?? [])
 					billOf.set(
 						key(b.supplierGstin, 'credit', note.number),
 						key(b.supplierGstin, 'invoice', b.billNumber),
 					);
-		return rows.map((r) =>
-			open.has(r.key) && rejected.has(billOf.get(r.key) ?? '') ? { ...r, action: 'reject' as const } : r,
+			}
+		const claimed = claimedBillKeys(
+			imports.filter((doc) => doc.month <= month),
+			bills,
 		);
+		return notesOnUnclaimedBills(rows, decisions as Readonly<Record<string, ImsAction>>, billOf, claimed);
 	}
 
 	/** G5: the month's 2B against our bills, one chip at a time, with the credit 3B may claim. */

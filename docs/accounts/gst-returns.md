@@ -92,11 +92,14 @@ at its locations, expense bills billed to them, and branch invoices another GSTI
 invoice counts once its goods were received, with the tax on what arrived, as the receipt booked it, so the receiving
 GSTIN claims its input tax in 4(A)(5) once the sender's GSTR-1 shows it. A bill is looked for until the October return
 after its financial year (section 16(4): the last return that can be filed by 30 November). A bill whose line an
-earlier month's 2B settled (accepted or rejected) is not looked for again; one recorded as kept pending stays open
-and is matched when it comes in a later 2B. A supplier's credit note on a bill whose 2B line was rejected (or marked
-not available) starts as rejected, since it would take back credit never claimed: the note is tied to its bill by our
-debit note it settled (the settlement's reference) or by the credit notes recorded on an expense bill. Whatever is
-recorded for a note stays.
+earlier month's 2B accepted is not looked for again. One recorded as kept pending, or rejected (recorded so, or by
+default because 2B marks its credit not available), stays open: the portal carries a pending line to a later 2B, and
+the supplier amends a rejected one. An amended invoice (2B's B2BA section) is read like any other invoice and matched
+to our bill by its own number or by the number it amends, so a bill rejected and then amended is claimed. A
+supplier's credit note on a bill whose credit was never claimed (its line rejected, kept pending or never in a 2B)
+starts as rejected, since it would take back credit never claimed: the note is tied to its bill by our debit note it
+settled (the settlement's reference) or by the credit notes recorded on an expense bill. Whatever is recorded for a
+note stays.
 
 **GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
 purchase entries with credit, expense bills' claimable tax less their credit notes, branch invoices received, and
@@ -162,6 +165,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - Table 5.1 (interest) is not worked out. Interest under section 50 on credit taken back under rule 37 waits on how it
   should be counted (when the credit was used, rule 88B); the accountant enters it on the portal.
 - A supplier's credit note that no debit note or expense bill names is not tied to a bill; check it by hand.
+- An amended invoice of a bill whose original line was already accepted finds no open bill and shows as only in 2B;
+  a change in its tax is entered by hand. Amended notes (2B's CDNRA) are not read.
 - A bill posted after its last claim month (section 16(4)) still books its input tax, and credit that never came in
   2B stays in the input ledgers; both wait (see the audit brief).
 - A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick

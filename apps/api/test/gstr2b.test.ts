@@ -48,6 +48,7 @@ const LOCATIONS = [
 /** A posted purchase bill, rupees as the books keep them. */
 const entry = (id: string, over: Record<string, unknown> = {}) => ({
 	id,
+	supplierId: 'sup_1',
 	number: `PE/26-27/${id}`,
 	itcClaimable: true,
 	supplierGstin: RANG.toLowerCase(),
@@ -232,7 +233,13 @@ function build(
 		} as never,
 		{ list: async () => options.expenseBills ?? [] } as never,
 		transfers as never,
-		{ forEntry: async (id: string) => options.returns?.[id] ?? [] } as never,
+		{
+			// Every return in the store, each tied to the entry it was keyed by; the service keeps its own entries'.
+			forSupplier: async (_supplierId: string) =>
+				Object.entries(options.returns ?? {}).flatMap(([purchaseEntryId, list]) =>
+					list.map((ret) => ({ ...(ret as object), purchaseEntryId })),
+				),
+		} as never,
 	);
 	return { service, imports, entries, store, transfers };
 }
@@ -273,14 +280,19 @@ describe('our bills that may show in a month’s 2B (G5)', () => {
 		expect((await service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId)).toContain('pe_seen');
 	});
 
-	it('keeps a bill open whose line an earlier 2B recorded as kept pending on the portal (audit 2 C-15)', async () => {
+	it('keeps a bill open whose line an earlier 2B recorded as kept pending or rejected on the portal (audit 2 C-15)', async () => {
 		const pending = { ...october, decisions: { [october.lines[0]!.key]: 'pending' as const } };
 		expect(
 			(await build({ imports: [pending] }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId),
 		).toContain('pe_seen');
+		// Rejected: the supplier amends it, and the amended record in a later 2B finds the same bill.
 		const rejected = { ...october, decisions: { [october.lines[0]!.key]: 'reject' as const } };
 		expect(
 			(await build({ imports: [rejected] }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId),
+		).toContain('pe_seen');
+		const accepted = { ...october, decisions: { [october.lines[0]!.key]: 'accept' as const } };
+		expect(
+			(await build({ imports: [accepted] }).service.booksBills('reg_wb', '2026-11')).map((b) => b.entryId),
 		).not.toContain('pe_seen');
 	});
 
@@ -591,7 +603,7 @@ describe('the 2B routes', () => {
 	});
 });
 
-describe('a supplier’s credit note on a bill rejected in 2B (audit 2 C-15)', () => {
+describe('a supplier’s credit note on a bill whose credit was never claimed (audit 2 C-15)', () => {
 	const NADIA_BILL = `${NADIA}|invoice|${normalizeBillNumber('NW/4')}`;
 	/** November's 2B: Rang's CN-9 (on an expense bill) and two of Nadia's notes. */
 	const file = () =>
@@ -632,6 +644,8 @@ describe('a supplier’s credit note on a bill rejected in 2B (audit 2 C-15)', (
 		decisions: { [NADIA_BILL]: 'reject' as const },
 	};
 	const returns = {
+		// A debit note on a bill outside the months read: never looked at.
+		pe_elsewhere: [{ settlements: [{ how: 'credit_note', reference: 'NCN-2' }] }],
 		pe_seen: [
 			{
 				settlements: [
@@ -668,13 +682,14 @@ describe('a supplier’s credit note on a bill rejected in 2B (audit 2 C-15)', (
 		expect(decided.rows.find((r) => r.number === 'NCN-1')?.action).toBe('accept');
 	});
 
-	it('leaves notes as they are when no bill was rejected', async () => {
+	it('leaves a note on a claimed bill as it is, and starts one on a bill never in 2B as rejected', async () => {
 		const { service } = build({ returns, expenseBills });
 		const view = await service.import({ gstRegistrationId: 'reg_wb', file: file() }, person('adm_acc'), now);
-		expect(view.rows.filter((r) => r.result === 'note').map((r) => r.action)).toEqual([
-			'accept',
-			'accept',
-			'accept',
+		// CN-9 is on RM/7, which no 2B ever held; NCN-1's NW/4 was claimed in October; NCN-2 is tied to no bill.
+		expect(view.rows.filter((r) => r.result === 'note').map((r) => [r.number, r.action])).toEqual([
+			['CN-9', 'reject'],
+			['NCN-1', 'accept'],
+			['NCN-2', 'accept'],
 		]);
 	});
 });

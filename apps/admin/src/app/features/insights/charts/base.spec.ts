@@ -273,6 +273,9 @@ describe('fyName', () => {
 	it('writes the financial year from April to March', () => {
 		expect(fyName(2026)).toBe('2026–27');
 		expect(fyName(2099)).toBe('2099–00');
+		// Owner lock (12 Dec 2026): a company whose books year is the calendar year names one year.
+		expect(fyName(2026, 1)).toBe('2026');
+		expect(fyName(2026, 7)).toBe('2026–27');
 	});
 });
 

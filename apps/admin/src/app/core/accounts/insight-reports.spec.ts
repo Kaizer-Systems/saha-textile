@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { setCompanyYear } from '@core/accounts/company-year';
+
 import {
 	aggregatesFor,
 	alignRows,
@@ -120,6 +122,14 @@ describe('the rows behind a number', () => {
 		expect(bucketRange('2026-Q1', 'quarter')).toEqual(['2026-04-01', '2026-06-30']);
 		expect(bucketRange('2026-Q4', 'quarter')).toEqual(['2027-01-01', '2027-03-31']);
 		expect(bucketRange('2026', 'fy')).toEqual(['2026-04-01', '2027-03-31']);
+	});
+
+	it('reads quarters and years by the company’s books year (owner lock, 12 Dec 2026)', () => {
+		expect(bucketRange('2026', 'fy', 7)).toEqual(['2026-07-01', '2027-06-30']);
+		expect(bucketRange('2026-Q3', 'quarter', 7)).toEqual(['2027-01-01', '2027-03-31']);
+		expect(bucketRange('2026', 'fy', 1)).toEqual(['2026-01-01', '2026-12-31']);
+		setCompanyYear({ startMonth: 2, current: { from: '2026-02-01', to: '2027-01-31', label: '2026-27' } });
+		expect(bucketRange('2026-Q4', 'quarter')).toEqual(['2026-11-01', '2027-01-31']);
 	});
 
 	it('keeps rows that read as a group’s value, an empty one, or a date group', () => {

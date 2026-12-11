@@ -55,7 +55,7 @@ export class InsightsGlobeService {
 	) {
 		const viewer = await this.ctx.allow(principal, ['overview']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		return { range, compareRange, refreshedAt, slice: this.ctx.slice(range, withoutGlobe(query)) };
 	}
 

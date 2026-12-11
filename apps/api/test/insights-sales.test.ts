@@ -398,6 +398,24 @@ describe('A, why sales moved', () => {
 		expect(festivals.rows[0]?.abroad).toBeNull();
 	});
 
+	it('rings the season wheel from the company’s own year start (owner lock, 12 Dec 2026)', async () => {
+		const grouped = vi.fn(async () => [day('2024-07', { sales: 7 }), day('2026-11', { sales: 9 })]);
+		const repo = fakeRepo({ grouped });
+		const ctx = context(repo);
+		Object.assign(ctx, { company: { getProfile: async () => ({ financialYearStartMonth: 7 }) } });
+		const wheel = await new InsightsSalesService(ctx).seasonWheel(OWNER);
+		expect(grouped).toHaveBeenCalledWith(
+			{ range: { from: '2024-07-01', to: '2026-11-29' }, filters: {} },
+			'month',
+			null,
+		);
+		expect(wheel.startMonth).toBe(7);
+		expect(wheel.years.map((year) => year.fy)).toEqual([2024, 2025, 2026]);
+		expect([wheel.years[0]?.months[0], wheel.years[2]?.months[4], wheel.years[2]?.months[5]]).toEqual([7, 9, null]);
+		// The default year (the setting's own, April) when the profile is not saved.
+		expect((await service(repo).sales.seasonWheel(OWNER)).startMonth).toBe(4);
+	});
+
 	it('says festival lift needs seasons when none are set', async () => {
 		const repo = fakeRepo({ settings: vi.fn(async () => ({ ...SETTINGS, seasons: [] })) });
 		expect(await service(repo).sales.festivalLift(OWNER)).toEqual({ needsSetting: true, rows: [] });

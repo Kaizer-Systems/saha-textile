@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { companyYear } from '@core/accounts/company-year';
 import {
 	AdminAuthGateway,
 	type AdminMe,
@@ -40,6 +41,7 @@ const ME: AdminMe = {
 		expiresAt: '2026-08-02T10:15:00.000Z',
 		refreshExpiresAt: '2026-08-02T22:00:00.000Z',
 	},
+	financialYear: { startMonth: 7, current: { from: '2026-07-01', to: '2027-06-30', label: '2026-27' } },
 };
 
 const SESSION: AdminSessionResult = {
@@ -177,6 +179,8 @@ describe('admin AuthStore', () => {
 		expect(store.isAuthenticated()).toBe(true);
 		expect(store.permissions()).toEqual(['catalog.product.view']);
 		expect(store.preferredLoginMethod()).toBe('pin');
+		// The company's books year from /me, before any page reads it (owner lock, 12 Dec 2026).
+		expect(companyYear()).toEqual(ME.financialYear);
 	});
 
 	it('rejects a password login the API refuses', async () => {
@@ -316,6 +320,7 @@ describe('admin AuthStore', () => {
 
 		expect(store.isAuthenticated()).toBe(false);
 		expect(navigate).toHaveBeenCalledWith(['/auth/login']);
+		expect(companyYear()).toBeNull();
 	});
 
 	it('writes nothing to browser storage across a full session lifecycle', async () => {

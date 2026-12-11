@@ -1,6 +1,5 @@
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
-	CompanyProfile as CompanyProfileSchema,
 	gstStateName,
 	panFromGstin,
 	type CapitalAccount,
@@ -41,6 +40,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { yearStartMonthOf } from '../common/company-year';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	COMPANY_REPOSITORY,
@@ -55,13 +55,6 @@ import { wholeYear } from './statement-documents';
 
 const dayBefore = (day: string): string =>
 	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-/**
- * Owner lock (12 Dec 2026, no law value in code): the month the company's financial year starts is its own setting,
- * Settings › Company's "Financial year starts"; until the profile is saved, that setting's default, read from the
- * company profile's schema rather than written again here.
- */
-export const yearStartMonthOf = (profile: Pick<CompanyProfile, 'financialYearStartMonth'> | null): number =>
-	profile?.financialYearStartMonth ?? CompanyProfileSchema.shape.financialYearStartMonth.parse(undefined);
 /** The same day a year before (29 February reads 28 February). */
 export const yearBefore = (day: string): string => {
 	const [y, m, d] = day.split('-').map(Number) as [number, number, number];

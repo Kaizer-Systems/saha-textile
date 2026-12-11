@@ -36,15 +36,16 @@ import {
 	type SessionListResponse,
 	type SessionRevokeResponse,
 } from '@saha-textile/contracts';
-import { resolveEffectivePermissions } from '@saha-textile/core-domain';
-import type { RoleRepository, AdminUserRoleAssignmentRepository } from '@saha-textile/core-domain';
+import { financialYearOfDay, istDay, resolveEffectivePermissions } from '@saha-textile/core-domain';
+import type { CompanyRepository, RoleRepository, AdminUserRoleAssignmentRepository } from '@saha-textile/core-domain';
 
 type AdminAuthSessionResponse = { user: AdminUser; session: SessionInfo };
 import type { CsrfTokenResponse, SessionNoticeResponse } from '@saha-textile/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY } from '../infra/tokens';
+import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, COMPANY_REPOSITORY } from '../infra/tokens';
 import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
@@ -93,6 +94,10 @@ export class AdminAuthController {
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
 		// Brief 26 N10: sign-ins, failures, lock-outs and sign-outs in the audit trail (optional for older setups).
 		@Optional() @Inject(SignInAuditService) private readonly signIns: SignInAuditService | null = null,
+		// Owner lock (12 Dec 2026): the company's books year for every admin screen (optional for older setups).
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	/** N10: one sign-in record for this request. */
@@ -502,10 +507,13 @@ export class AdminAuthController {
 		// assignments. Returning only the embedded array hid the system-administrator grant
 		// when first-admin left permissions: [] and assigned the role instead.
 		const permissions = await this.effectivePermissionsFor(authState);
+		// The books year: Settings › Company's start month (its own default until saved), never read from permissions.
+		const startMonth = yearStartMonthOf((await this.company?.getProfile()) ?? null);
 
 		return {
 			user: await this.auth.publicAdminUser(principal.userId),
 			permissions,
+			financialYear: { startMonth, current: financialYearOfDay(istDay(new Date()), startMonth) },
 			session: {
 				audience: 'admin',
 				expiresAt: live?.expiresAt ?? new Date(Date.now() + 15 * 60 * 1000).toISOString(),

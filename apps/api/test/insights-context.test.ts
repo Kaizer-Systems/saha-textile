@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
+import { CompanyProfile } from '@saha-textile/contracts';
 
 import { filtersOf, INSIGHTS_FRESH_MS, InsightsContext } from '../src/insights/insights-context';
 import { runInsightsRefresh } from '../src/insights/insights-refresh';
@@ -98,6 +99,26 @@ describe('InsightsContext', () => {
 		expect((await noRole.viewer(principal())).admin).toBe(false);
 	});
 
+	it('carries the company’s year start: Settings › Company, the setting’s default until it is saved', async () => {
+		const repos = [
+			fakeRepo() as never,
+			{ findByKey: async () => null } as never,
+			{ listActiveForUser: async () => [] } as never,
+			{ findById: async () => null } as never,
+		] as const;
+		const saved = new InsightsContext(...repos, {
+			getProfile: async () => ({ financialYearStartMonth: 1 }),
+		} as never);
+		expect((await saved.viewer(principal())).yearStartMonth).toBe(1);
+		const unsaved = new InsightsContext(...repos, { getProfile: async () => null } as never);
+		expect((await unsaved.viewer(principal())).yearStartMonth).toBe(
+			CompanyProfile.parse({}).financialYearStartMonth,
+		);
+		expect((await new InsightsContext(...repos).viewer(principal())).yearStartMonth).toBe(
+			CompanyProfile.parse({}).financialYearStartMonth,
+		);
+	});
+
 	it('refuses a tab the role does not have, and a figure that needs a permission', async () => {
 		const ctx = context(fakeRepo());
 		await expect(ctx.allow(principal(['insights.index'], 'u-mgr'), ['deep'])).rejects.toBeInstanceOf(
@@ -110,11 +131,17 @@ describe('InsightsContext', () => {
 
 	it('resolves dates, refusing an unknown season and passing other errors on', () => {
 		const ctx = context(fakeRepo());
-		expect(ctx.resolve({ preset: 'this_month', compare: 'none' }, SETTINGS).range).toEqual({
+		const viewer = { settings: SETTINGS, yearStartMonth: 4 };
+		expect(ctx.resolve({ preset: 'this_month', compare: 'none' }, viewer).range).toEqual({
 			from: '2026-11-01',
 			to: '2026-11-29',
 		});
-		expect(() => ctx.resolve({ preset: 'season', season: 'gone', compare: 'none' }, SETTINGS)).toThrow(
+		// Owner lock (12 Dec 2026): the financial years follow the company's year start the viewer carries.
+		expect(ctx.resolve({ preset: 'this_fy', compare: 'none' }, { ...viewer, yearStartMonth: 7 }).range).toEqual({
+			from: '2026-07-01',
+			to: '2026-11-29',
+		});
+		expect(() => ctx.resolve({ preset: 'season', season: 'gone', compare: 'none' }, viewer)).toThrow(
 			BadRequestException,
 		);
 		expect(() => ctx.resolve({ preset: 'season', compare: 'none', season: 'x' }, null as never)).toThrow(TypeError);

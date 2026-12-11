@@ -6,7 +6,7 @@ import type {
 	InsightSeason,
 } from '@saha-textile/contracts';
 
-import { addDays } from '../purchasing/fiscal-year';
+import { addDays, financialYearOfDay } from '../purchasing/fiscal-year';
 
 /** India has no daylight saving, so one fixed offset is exact. */
 const INDIA_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
@@ -56,13 +56,18 @@ export function monthKey(day: string): string {
 	return day.slice(0, 7);
 }
 
-/** The financial year a day falls in, named by the year it starts (April). */
+/**
+ * The financial year a day falls in, named by the year it starts (April), as written into each stored summary row's
+ * `dims.fy`. Owner lock (12 Dec 2026): nothing groups or picks days by it any more (grouping works the books year out
+ * from the month and Settings › Company's year start); it stays only until the stored field goes (end-of-project
+ * clean-up).
+ */
 export function fyOf(day: string): number {
 	const year = Number(day.slice(0, 4));
 	return Number(day.slice(5, 7)) >= 4 ? year : year - 1;
 }
 
-/** Financial-year quarter: Q1 is April to June. */
+/** The stored summary row's `dims.quarter` (Q1 April to June); unused like `fyOf`, kept until the field goes. */
 export function fyQuarterOf(day: string): string {
 	const month = Number(day.slice(5, 7));
 	return `${fyOf(day)}-Q${Math.floor(((month + 8) % 12) / 3) + 1}`;
@@ -103,22 +108,33 @@ export class InsightRangeError extends Error {}
 
 /**
  * Turns the filter bar's date choice into days. Ranges still running end today.
- * A season comes from Settings › Insights; an unknown one is refused.
+ * A season comes from Settings › Insights; an unknown one is refused. This quarter and the financial years follow
+ * the company's year, which starts on the first of `yearStartMonth` (Settings › Company, owner lock 12 Dec 2026).
  */
 export function resolveInsightRange(
 	choice: InsightRangeChoice,
 	today: string,
+	yearStartMonth: number,
 	seasons: readonly InsightSeason[] = [],
 ): { range: InsightRange; compareRange: InsightRange | null } {
-	const range = presetRange(choice, today, seasons);
+	const range = presetRange(choice, today, yearStartMonth, seasons);
 	const compareRange =
 		choice.compare === 'none' ? null : choice.compare === 'last_year' ? lastYear(range) : previousPeriod(range);
 	return { range, compareRange };
 }
 
-function presetRange(choice: InsightRangeChoice, today: string, seasons: readonly InsightSeason[]): InsightRange {
-	const fyStart = `${fyOf(today)}-04-01`;
-	const quarterStart = shiftMonths(monthStart(today), -((Number(today.slice(5, 7)) + 8) % 3));
+function presetRange(
+	choice: InsightRangeChoice,
+	today: string,
+	yearStartMonth: number,
+	seasons: readonly InsightSeason[],
+): InsightRange {
+	const year = financialYearOfDay(today, yearStartMonth);
+	// The year's quarters: three months each from its first month.
+	const quarterStart = shiftMonths(
+		monthStart(today),
+		-(((Number(today.slice(5, 7)) - yearStartMonth + 12) % 12) % 3),
+	);
 	switch (choice.preset) {
 		case 'today':
 			return { from: today, to: today };
@@ -139,9 +155,11 @@ function presetRange(choice: InsightRangeChoice, today: string, seasons: readonl
 		case 'this_quarter':
 			return { from: quarterStart, to: today };
 		case 'this_fy':
-			return { from: fyStart, to: today };
-		case 'last_fy':
-			return { from: `${fyOf(today) - 1}-04-01`, to: `${fyOf(today)}-03-31` };
+			return { from: year.from, to: today };
+		case 'last_fy': {
+			const last = financialYearOfDay(addDays(year.from, -1), yearStartMonth);
+			return { from: last.from, to: last.to };
+		}
 		case 'last_12_months':
 			return { from: shiftMonths(monthStart(today), -11), to: today };
 		case 'season': {

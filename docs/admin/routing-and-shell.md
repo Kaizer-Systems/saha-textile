@@ -59,7 +59,7 @@ Used for full-page screens, such as the error pages, where admin navigation shou
 
 ## Guard behaviour
 
-`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`.
+`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`, and so is the company's books year (`financialYear: { startMonth, current }`, from Settings › Company › **Financial year starts**): `AuthStore` hands it to `core/accounts/company-year.ts` before the first page is drawn and clears it on sign-out, and every financial-year preset and group reads it there (`accountsRange`, `bucketRange`, the Insights year names). Any signed-in admin gets it; the route reads no permissions for it. Reading it before `/me` has answered throws `company_year_not_loaded` rather than guessing a month.
 
 Keep these rules in mind:
 

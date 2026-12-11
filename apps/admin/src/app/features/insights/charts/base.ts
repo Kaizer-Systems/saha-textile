@@ -1,3 +1,5 @@
+import { yearStartMonth } from '@core/accounts/company-year';
+
 import type { ChartTokens } from '@core/insights/chart-tokens';
 
 /**
@@ -163,9 +165,12 @@ export function monthLabel(month: string, w: Words): string {
 	return `${w(`ins_month_${Number(month.slice(5, 7))}`)} ${month.slice(2, 4)}`;
 }
 
-/** `2026–27` from the year a financial year starts. */
-export function fyName(fy: number): string {
-	return `${fy}–${String(fy + 1).slice(2)}`;
+/**
+ * `2026–27` from the year a financial year starts, or `2026` when the company's books year is the calendar year
+ * (owner lock, 12 Dec 2026: Settings › Company's year start as `/me` sent it).
+ */
+export function fyName(fy: number, startMonth = yearStartMonth()): string {
+	return startMonth === 1 ? String(fy) : `${fy}–${String(fy + 1).slice(2)}`;
 }
 
 /** A country's name in the page's language, from its two-letter code. */

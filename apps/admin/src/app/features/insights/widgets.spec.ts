@@ -262,6 +262,7 @@ const SAMPLE: InsightReads = {
 	'sales/bridge': { ...frame, previous: 400_000, volume: 40_000, price: -10_000, mix: 30_000, current: 460_000 },
 	'sales/calendar': { from: '2026-11-01', to: '2026-11-30', days: [{ day: '2026-11-01', sales: 12_000 }] },
 	'sales/season-wheel': {
+		startMonth: 4,
 		years: [
 			{ fy: 2025, months: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120] },
 			{ fy: 2026, months: [15, 25, 35, 45, 55, 65, 75, 85, null, null, null, null] },
@@ -982,7 +983,12 @@ describe('Layer 2 · Deep dive', () => {
 		expect(result.rows).toHaveLength(12);
 		expect(result.rows[0]).toEqual(['ins_month_4', 10, 15]);
 		expect(result.rows[11]).toEqual(['ins_month_3', 120, null]);
-		expect(table('D3', { years: [{ fy: 2026, months: [1] }] }).rows[1]).toEqual(['ins_month_5', null]);
+		expect(table('D3', { startMonth: 4, years: [{ fy: 2026, months: [1] }] }).rows[1]).toEqual([
+			'ins_month_5',
+			null,
+		]);
+		// The company's own first month, sent with the rings (owner lock, 12 Dec 2026).
+		expect(table('D3', { ...(sampleFor('D3') as object), startMonth: 7 }).rows[0]?.[0]).toBe('ins_month_7');
 	});
 
 	it('D4 festival lift waits for seasons', () => {

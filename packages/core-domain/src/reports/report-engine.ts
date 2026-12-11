@@ -493,6 +493,11 @@ export function runReport(
 	limit: number,
 	/** N9: the day the report is run (`YYYY-MM-DD`), for "in the last N days", this month and last month. */
 	today = new Date().toISOString().slice(0, 10),
+	/**
+	 * Owner lock (12 Dec 2026): the month the company's financial year starts (Settings › Company), for quarter and
+	 * financial-year groups; a spec with such a group is refused without it, never grouped by a month written here.
+	 */
+	yearStartMonth: number | null = null,
 ): ReportTable {
 	const problems = specProblems(dataset, spec);
 	if (problems.length) throw new Error(problems[0]);
@@ -517,13 +522,18 @@ export function runReport(
 	const kept = rows.filter((row) => matches(row, where));
 	// B3: a date column grouped by week, month, quarter or financial year reads as its group from here on.
 	const buckets = Object.entries(spec.buckets ?? {});
+	if (yearStartMonth === null && buckets.some(([, bucket]) => bucket === 'quarter' || bucket === 'fy'))
+		throw new Error('report_year_start_missing');
 	const rowsIn = buckets.length
 		? kept.map((row) => ({
 				...row,
 				...Object.fromEntries(
 					buckets.map(([key, bucket]) => {
 						const value = row[key] ?? null;
-						return [key, typeof value === 'string' ? bucketOf(value, bucket) : value];
+						return [
+							key,
+							typeof value === 'string' ? bucketOf(value, bucket, yearStartMonth as number) : value,
+						];
 					}),
 				),
 			}))

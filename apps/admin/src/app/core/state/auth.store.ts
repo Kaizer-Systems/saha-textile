@@ -6,6 +6,7 @@ import { patchState, signalStore, withComputed, withMethods, withState } from '@
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { setCompanyYear } from '@core/accounts/company-year';
 import { AdminAuthGateway, type AdminUser } from '@core/auth/auth-gateway';
 import { forgetMailboxData } from '@core/mailboxes/mailbox.gateway';
 
@@ -113,6 +114,7 @@ export const AuthStore = signalStore(
 					pending: false,
 					sessionLocked: false,
 				});
+				setCompanyYear(null);
 				// Signed out, session over, or about to be someone else: no mail stays behind (S1).
 				if (queries) forgetMailboxData(queries);
 			}
@@ -123,6 +125,8 @@ export const AuthStore = signalStore(
 					applyAnonymous();
 					return false;
 				}
+				// The books year before any page is drawn (the router waits for this bootstrap).
+				setCompanyYear(me.financialYear);
 				patchState(store, {
 					status: 'authenticated',
 					user: me.user,

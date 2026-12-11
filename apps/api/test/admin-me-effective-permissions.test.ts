@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { CompanyProfile } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
@@ -126,6 +127,43 @@ describe('AdminAuthController.me effective permissions', () => {
 
 		const me = await controller.me(principal);
 		expect(me.permissions).toEqual(['role.index']);
+	});
+
+	it('carries the company’s books year for every admin screen (owner lock, 12 Dec 2026)', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-12T20:00:00Z'), toFake: ['Date'] });
+		try {
+			// Before Settings › Company is saved: the setting's own default; no company repository reads the same.
+			const unsaved = (await controller.me(principal)).financialYear;
+			expect(unsaved.startMonth).toBe(CompanyProfile.parse({}).financialYearStartMonth);
+			const july = new AdminAuthController(
+				auth as never,
+				sessions as never,
+				{} as never,
+				{} as never,
+				roles as never,
+				assignments as never,
+				null,
+				{ getProfile: async () => ({ financialYearStartMonth: 7 }) } as never,
+			);
+			// 20:00 UTC on 12 December is 13 December in India: still the year from July 2026.
+			expect((await july.me(principal)).financialYear).toEqual({
+				startMonth: 7,
+				current: { from: '2026-07-01', to: '2027-06-30', label: '2026-27' },
+			});
+			const none = new AdminAuthController(
+				auth as never,
+				sessions as never,
+				{} as never,
+				{} as never,
+				roles as never,
+				assignments as never,
+				null,
+				{ getProfile: async () => null } as never,
+			);
+			expect((await none.me(principal)).financialYear.startMonth).toBe(unsaved.startMonth);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('persists phone on self profile update', async () => {

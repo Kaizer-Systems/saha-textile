@@ -678,7 +678,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 				...d.years.map((year) => ({ label: fyName(year.fy), kind: 'money' as const })),
 			],
 			rows: Array.from({ length: 12 }, (_, index) => [
-				w(`ins_month_${((index + 3) % 12) + 1}`),
+				w(`ins_month_${((index + d.startMonth - 1) % 12) + 1}`),
 				...d.years.map((year) => year.months[index] ?? null),
 			]),
 		}),

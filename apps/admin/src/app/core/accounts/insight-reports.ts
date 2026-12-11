@@ -1,3 +1,4 @@
+import { yearStartMonth } from '@core/accounts/company-year';
 import { BUILDER_DIMENSIONS } from '@core/insights/insights-constants';
 
 import type {
@@ -108,16 +109,20 @@ const dayAfter = (day: string, days: number) => {
 	return date.toISOString().slice(0, 10);
 };
 
-/** The days a date group covers: a day, a week from Monday, a month, a financial-year quarter or year. */
-export function bucketRange(value: string, bucket: ReportBucket): [string, string] {
+/**
+ * The days a date group covers: a day, a week from Monday, a month, or a quarter or year of the company's books year
+ * (owner lock, 12 Dec 2026: from Settings › Company's year start as `/me` sent it; `2026` is the year starting in 2026).
+ */
+export function bucketRange(value: string, bucket: ReportBucket, startMonth = yearStartMonth()): [string, string] {
 	if (bucket === 'day') return [value, value];
 	if (bucket === 'week') return [value, dayAfter(value, 6)];
 	if (bucket === 'month') return [`${value}-01`, dayAfter(`${dayAfter(`${value}-28`, 4).slice(0, 7)}-01`, -1)];
 	const fy = Number(value.slice(0, 4));
-	if (bucket === 'fy') return [`${fy}-04-01`, `${fy + 1}-03-31`];
+	const monthStart = (months: number) =>
+		new Date(Date.UTC(fy, startMonth - 1 + months, 1)).toISOString().slice(0, 10);
+	if (bucket === 'fy') return [monthStart(0), dayAfter(monthStart(12), -1)];
 	const quarter = Number(value.slice(-1));
-	const start = new Date(Date.UTC(fy, 3 + (quarter - 1) * 3, 1)).toISOString().slice(0, 10);
-	return [start, dayAfter(new Date(Date.UTC(fy, 3 + quarter * 3, 1)).toISOString().slice(0, 10), -1)];
+	return [monthStart((quarter - 1) * 3), dayAfter(monthStart(quarter * 3), -1)];
 }
 
 /** A condition that keeps rows whose field reads as a group's value. */

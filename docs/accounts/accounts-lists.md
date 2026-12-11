@@ -45,7 +45,7 @@ Balances come from the posted vouchers (`LedgerService.balances`), found by grou
 
 Every list is one table on the shared admin table, read from the posted documents by one reader (`MongoAccountsListsReader`), so the Vouchers tabs, Sales and purchases and the Day book look and behave the same:
 
-- **Period**: Today, Last 7 days, Last 30 days, This month, Last month, This quarter, Last quarter, This financial year (1 April to 31 March), Last financial year, Last 12 months, or a custom range. Days are Indian days.
+- **Period**: Today, Last 7 days, Last 30 days, This month, Last month, This quarter, Last quarter, This financial year, Last financial year (the company's books year, from Settings › Company › **Financial year starts** as `/auth/admin/me` sends it with the session; the admin keeps no month of its own), Last 12 months, or a custom range. Days are Indian days.
 - **Chips** with a count each, for the period.
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.

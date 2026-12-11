@@ -26,7 +26,7 @@ export class InsightsCustomerMapService {
 	async map(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightCustomerMapResponse> {
 		const viewer = await this.ctx.allow(principal, ['customers']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const facts = await this.ctx.repo.customerMapFacts(this.ctx.slice(range, query), CUSTOMER_MAP_LIMIT);
 		const tally = customerMapTally(facts, INSIGHT_CUSTOMER_MAP_CITIES);
 		const labels = await this.ctx.repo.labels(

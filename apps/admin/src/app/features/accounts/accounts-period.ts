@@ -1,4 +1,6 @@
-import { istDay } from '@saha-textile/core-domain/purchasing';
+import { financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
+
+import { yearStartMonth } from '@core/accounts/company-year';
 
 import type { PeriodChoice, PeriodPreset } from '@shared/ui/period-picker/period-picker';
 
@@ -7,13 +9,18 @@ const dayOf = (year: number, month: number, date: number): string =>
 	new Date(Date.UTC(year, month - 1, date)).toISOString().slice(0, 10);
 
 /**
- * The India days a period covers on the accounts lists (accounts brief A). The financial year runs 1 April to
- * 31 March; quarters follow it (April–June…), which are the calendar's quarters too.
+ * The India days a period covers on the accounts lists (accounts brief A). This and last financial year are the
+ * company's books years, from Settings › Company's year start as `/me` sent it (owner lock, 12 Dec 2026: no month
+ * written here); the quarters are the calendar's.
  */
-export function accountsRange(choice: PeriodChoice, now = new Date()): { from: string; to: string } {
+export function accountsRange(
+	choice: PeriodChoice,
+	now = new Date(),
+	startMonth = yearStartMonth(),
+): { from: string; to: string } {
 	const today = istDay(now);
 	const [y, m, d] = today.split('-').map(Number) as [number, number, number];
-	const fyStart = m >= 4 ? y : y - 1;
+	const year = financialYearOfDay(today, startMonth);
 	const quarter = m - ((m - 1) % 3);
 	switch (choice.period) {
 		case 'custom':
@@ -33,9 +40,12 @@ export function accountsRange(choice: PeriodChoice, now = new Date()): { from: s
 		case 'last_quarter':
 			return { from: dayOf(y, quarter - 3, 1), to: dayOf(y, quarter, 0) };
 		case 'this_fy':
-			return { from: `${fyStart}-04-01`, to: today };
-		case 'last_fy':
-			return { from: `${fyStart - 1}-04-01`, to: `${fyStart}-03-31` };
+			return { from: year.from, to: today };
+		case 'last_fy': {
+			const [fy, fm] = year.from.split('-').map(Number) as [number, number];
+			const last = financialYearOfDay(dayOf(fy, fm, 0), startMonth);
+			return { from: last.from, to: last.to };
+		}
 		default:
 			return { from: dayOf(y - 1, m, d + 1), to: today };
 	}

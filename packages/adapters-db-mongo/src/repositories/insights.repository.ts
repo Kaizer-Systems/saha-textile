@@ -1,4 +1,5 @@
 import {
+	CompanyProfile,
 	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
 	type I18nString,
 	type InsightBoard,
@@ -76,6 +77,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../models/index';
+import { MongoCompanyRepository } from './company.repository';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
 
@@ -103,13 +105,11 @@ const FILTER_FIELDS: Record<Exclude<keyof InsightFilters, 'exclude'>, string> = 
 	supplier: 'dims.supplierId',
 };
 
-/** Grouping → summary field. */
-const DIM_FIELDS: Record<InsightDimension, string> = {
+/** Grouping → summary field; quarter and financial year are worked out from the month (`yearFields`). */
+const DIM_FIELDS: Record<Exclude<InsightDimension, 'quarter' | 'fy'>, string> = {
 	day: '$date',
 	week: '$dims.week',
 	month: '$dims.month',
-	quarter: '$dims.quarter',
-	fy: '$dims.fy',
 	weekday: '$dims.weekday',
 	hour: '$dims.hour',
 	kind: '$dims.kindId',
@@ -132,11 +132,34 @@ const DIM_FIELDS: Record<InsightDimension, string> = {
 };
 
 /** Grouping → summary field for returns: a return belongs to the day and month it came back, not the sale's. */
+const RETURN_MONTH = { $substrBytes: ['$date', 0, 7] };
 const RETURN_DIM_FIELDS: Partial<Record<InsightBuilderDimension, unknown>> = {
 	...DIM_FIELDS,
-	month: { $substrBytes: ['$date', 0, 7] },
+	month: RETURN_MONTH,
 	reason: '$dims.reason',
 };
+
+/**
+ * Owner lock (12 Dec 2026, no year written in code): a summary row's financial year and quarter, worked out when read
+ * from its month (`YYYY-MM`) and the company's year start, Settings › Company's "Financial year starts". The year is
+ * named by the calendar year it starts in; Q1 is its first three months. The April years stored in `dims.fy` and
+ * `dims.quarter` are no longer read (end-of-project clean-up). A row without a month groups as none.
+ */
+export function yearFields(month: unknown, startMonth: number): { fy: unknown; quarter: unknown } {
+	const part = (at: number, size: number) => ({
+		$convert: { input: { $substrBytes: [month, at, size] }, to: 'int', onError: null, onNull: null },
+	});
+	const [year, monthOf] = [part(0, 4), part(5, 2)];
+	const fy = { $toString: { $cond: [{ $gte: [monthOf, startMonth] }, year, { $subtract: [year, 1] }] } };
+	const into = { $mod: [{ $add: [{ $subtract: [monthOf, startMonth] }, 12] }, 12] };
+	const quarter = { $toString: { $add: [{ $toInt: { $floor: { $divide: [into, 3] } } }, 1] } };
+	return { fy, quarter: { $concat: [fy, '-Q', quarter] } };
+}
+
+/** The company's year start: Settings › Company's "Financial year starts", that setting's own default until saved. */
+export async function companyYearStartMonth(): Promise<number> {
+	return ((await new MongoCompanyRepository().getProfile()) ?? CompanyProfile.parse({})).financialYearStartMonth;
+}
 
 const SUM_FIELDS = [
 	'sales',
@@ -389,7 +412,21 @@ export function paypalFeeINR(paypal: Record<string, unknown> | null | undefined)
 
 export class MongoInsightsRepository implements InsightsRepository {
 	/** Orders written per round; small in tests to walk several rounds. */
-	constructor(private readonly batchSize = 400) {}
+	constructor(
+		private readonly batchSize = 400,
+		/** The company's year start, read when a breakdown is by quarter or financial year. */
+		private readonly yearStartMonth: () => Promise<number> = companyYearStartMonth,
+	) {}
+
+	/** Grouping → field, with quarter and financial year from `month` when one of `dims` asks for them. */
+	private async fieldsFor(
+		fields: Partial<Record<InsightBuilderDimension, unknown>>,
+		month: unknown,
+		...dims: Array<InsightBuilderDimension | null>
+	): Promise<Partial<Record<InsightBuilderDimension, unknown>>> {
+		if (!dims.some((dim) => dim === 'quarter' || dim === 'fy')) return fields;
+		return { ...fields, ...yearFields(month, await this.yearStartMonth()) };
+	}
 
 	/* ----- refresh ----- */
 
@@ -670,6 +707,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 	): Promise<InsightGroup[]> {
 		const sums = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$metrics.${field}` }]));
 		const carried = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$${field}` }]));
+		const fields = await this.fieldsFor(DIM_FIELDS, DIM_FIELDS.month, dim, split);
 		const rows = await AnalyticsDailyAggregateModel.aggregate<
 			Record<string, unknown> & { _id: { k: unknown; s: unknown } }
 		>([
@@ -677,8 +715,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{
 				$group: {
 					_id: {
-						k: dim ? { $ifNull: [DIM_FIELDS[dim], null] } : null,
-						s: split ? { $ifNull: [DIM_FIELDS[split], null] } : null,
+						k: dim ? { $ifNull: [fields[dim], null] } : null,
+						s: split ? { $ifNull: [fields[split], null] } : null,
 						o: '$dims.orderId',
 						c: '$dims.customerId',
 						n: '$dims.customerType',
@@ -720,12 +758,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 		slice: InsightSlice,
 		dim: InsightDimension,
 	): Promise<Array<{ key: string | null; amount: number; pieces: number }>> {
-		return this.returnsGroupedBy(slice, DIM_FIELDS[dim]);
+		return this.returnsGroupedBy(slice, (await this.fieldsFor(DIM_FIELDS, DIM_FIELDS.month, dim))[dim]);
 	}
 
 	private async returnsGroupedBy(
 		slice: InsightSlice,
-		field: string,
+		field: unknown,
 	): Promise<Array<{ key: string | null; amount: number; pieces: number }>> {
 		const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: unknown; amount: number; pieces: number }>([
 			{ $match: sliceMatch('returns', slice) },
@@ -749,7 +787,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		dim: InsightBuilderDimension,
 		split: InsightBuilderDimension | null,
 	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>> {
-		const field = (name: InsightBuilderDimension) => ({ $ifNull: [RETURN_DIM_FIELDS[name], null] });
+		const fields = await this.fieldsFor(RETURN_DIM_FIELDS, RETURN_MONTH, dim, split);
+		const field = (name: InsightBuilderDimension) => ({ $ifNull: [fields[name], null] });
 		const rows = await AnalyticsDailyAggregateModel.aggregate<{
 			_id: { k: unknown; s: unknown };
 			amount: number;

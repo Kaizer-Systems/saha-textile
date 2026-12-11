@@ -92,15 +92,25 @@ const rows: ReportRow[] = [
 
 describe('bucketOf', () => {
 	it('groups a day by itself, its week (from Monday), month, financial-year quarter and financial year', () => {
-		expect(bucketOf('2026-11-29T18:30:00Z', 'day')).toBe('2026-11-29');
-		expect(bucketOf('2026-11-29', 'week')).toBe('2026-11-23');
-		expect(bucketOf('2026-11-23', 'week')).toBe('2026-11-23');
-		expect(bucketOf('2026-11-29', 'month')).toBe('2026-11');
-		expect(bucketOf('2026-04-01', 'quarter')).toBe('2026-Q1');
-		expect(bucketOf('2026-12-31', 'quarter')).toBe('2026-Q3');
-		expect(bucketOf('2027-02-10', 'quarter')).toBe('2026-Q4');
-		expect(bucketOf('2027-03-31', 'fy')).toBe('2026');
-		expect(bucketOf('2026-04-01', 'fy')).toBe('2026');
+		expect(bucketOf('2026-11-29T18:30:00Z', 'day', 4)).toBe('2026-11-29');
+		expect(bucketOf('2026-11-29', 'week', 4)).toBe('2026-11-23');
+		expect(bucketOf('2026-11-23', 'week', 4)).toBe('2026-11-23');
+		expect(bucketOf('2026-11-29', 'month', 4)).toBe('2026-11');
+		expect(bucketOf('2026-04-01', 'quarter', 4)).toBe('2026-Q1');
+		expect(bucketOf('2026-12-31', 'quarter', 4)).toBe('2026-Q3');
+		expect(bucketOf('2027-02-10', 'quarter', 4)).toBe('2026-Q4');
+		expect(bucketOf('2027-03-31', 'fy', 4)).toBe('2026');
+		expect(bucketOf('2026-04-01', 'fy', 4)).toBe('2026');
+	});
+
+	it('takes quarters and years from the company’s own year start (owner lock, 12 Dec 2026)', () => {
+		// A year from July: 30 June closes 2025's fourth quarter, 1 July opens 2026's first.
+		expect(bucketOf('2026-06-30', 'quarter', 7)).toBe('2025-Q4');
+		expect(bucketOf('2026-07-01', 'quarter', 7)).toBe('2026-Q1');
+		expect(bucketOf('2027-01-31', 'quarter', 7)).toBe('2026-Q3');
+		expect(bucketOf('2026-06-30', 'fy', 7)).toBe('2025');
+		// A calendar year.
+		expect([bucketOf('2026-12-31', 'fy', 1), bucketOf('2026-12-31', 'quarter', 1)]).toEqual(['2026', '2026-Q4']);
 	});
 });
 
@@ -212,6 +222,28 @@ describe('runReport with B3 choices', () => {
 			['Kolkata', 2000, 0, 1800],
 		]);
 		expect(table.totals).toEqual([null, 1625, 0, 1800]);
+	});
+
+	it('groups dates by the company’s quarters and years, and refuses those groups without its year start', () => {
+		const quarterly = spec({ columns: ['date', 'taxable'], groupBy: ['date'], buckets: { date: 'quarter' } });
+		// A year from May: April's days close the year before, May's open the new one.
+		expect(runReport('invoices', rows, quarterly, 50, '2026-06-01', 5).rows).toEqual([
+			['2025-Q4', 4000],
+			['2026-Q1', 2000],
+			[null, 500],
+		]);
+		expect(runReport('invoices', rows, quarterly, 50, '2026-06-01', 4).rows).toEqual([
+			['2026-Q1', 6000],
+			[null, 500],
+		]);
+		const yearly = spec({ columns: ['date', 'taxable'], groupBy: ['date'], buckets: { date: 'fy' } });
+		expect(runReport('invoices', rows, yearly, 50, '2026-06-01', 5).rows.map((row) => row[0])).toEqual([
+			'2025',
+			'2026',
+			null,
+		]);
+		expect(() => runReport('invoices', rows, quarterly, 50)).toThrow('report_year_start_missing');
+		expect(() => runReport('invoices', rows, yearly, 50)).toThrow('report_year_start_missing');
 	});
 
 	it('groups dates by month, leaving a missing date as it is', () => {

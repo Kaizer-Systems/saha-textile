@@ -73,7 +73,7 @@ describe('compare ranges', () => {
 describe('resolveInsightRange', () => {
 	const today = '2026-11-29';
 	const resolve = (preset: string, extra: Record<string, string> = {}, compare = 'none') =>
-		resolveInsightRange({ preset, compare, ...extra } as never, today, [
+		resolveInsightRange({ preset, compare, ...extra } as never, today, 4, [
 			season('puja', '2026-09-23', '2026-10-21'),
 			season('wed', '2026-11-15', '2027-02-15'),
 		]);
@@ -118,10 +118,26 @@ describe('resolveInsightRange', () => {
 	});
 
 	it('works the quarter out from the first month of a quarter too', () => {
-		expect(resolveInsightRange({ preset: 'this_quarter', compare: 'none' }, '2026-04-10').range.from).toBe(
+		expect(resolveInsightRange({ preset: 'this_quarter', compare: 'none' }, '2026-04-10', 4).range.from).toBe(
 			'2026-04-01',
 		);
-		expect(resolveInsightRange({ preset: 'this_fy', compare: 'none' }, '2026-02-10').range.from).toBe('2025-04-01');
+		expect(resolveInsightRange({ preset: 'this_fy', compare: 'none' }, '2026-02-10', 4).range.from).toBe(
+			'2025-04-01',
+		);
+	});
+
+	it('follows the company’s own year from Settings › Company (owner lock, 12 Dec 2026)', () => {
+		const range = (preset: string, day: string, start: number) =>
+			resolveInsightRange({ preset, compare: 'none' } as never, day, start).range;
+		// A year from July: its quarters run July, October, January, April.
+		expect(range('this_fy', '2026-11-29', 7)).toEqual({ from: '2026-07-01', to: '2026-11-29' });
+		expect(range('last_fy', '2026-11-29', 7)).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+		expect(range('this_fy', '2026-06-30', 7)).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+		expect(range('this_quarter', '2026-11-29', 7)).toEqual({ from: '2026-10-01', to: '2026-11-29' });
+		// A calendar year; and a year from February, whose quarters start in February, May, August, November.
+		expect(range('last_fy', '2026-11-29', 1)).toEqual({ from: '2025-01-01', to: '2025-12-31' });
+		expect(range('this_quarter', '2026-11-29', 2)).toEqual({ from: '2026-11-01', to: '2026-11-29' });
+		expect(range('this_quarter', '2026-01-15', 2)).toEqual({ from: '2025-11-01', to: '2026-01-15' });
 	});
 });
 

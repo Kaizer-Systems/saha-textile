@@ -48,7 +48,7 @@ import {
 	demandScores,
 	emptySums,
 	eachDay,
-	fyOf,
+	financialYearOfDay,
 	granularityFor,
 	growthRate,
 	type InsightGroup,
@@ -201,7 +201,7 @@ export class InsightsSalesService {
 	): Promise<InsightOverviewResponse> {
 		const viewer = await this.ctx.allow(principal, ['overview', 'sales', 'customers']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const cost = viewer.permissions.has('stock.cost');
 		const granularity = granularityFor(range);
@@ -260,7 +260,7 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['overview', 'sales', 'deep', 'boards']);
 		this.checkMeasure(viewer, query.measure);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const granularity = query.granularity ?? granularityFor(range);
 		const [days, compareDays, notes] = await Promise.all([
@@ -311,7 +311,7 @@ export class InsightsSalesService {
 		this.checkMeasure(viewer, query.measure);
 		if (query.conditions) this.ctx.checkConditions('sales', query.conditions);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const split = query.split ?? null;
 		const [groups, total, compareGroups, kindPairs] = await Promise.all([
@@ -372,7 +372,7 @@ export class InsightsSalesService {
 	async bridge(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightBridgeResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const before = compareRange ?? lastYear(range);
 		const slice = this.ctx.slice(range, query);
 		const [now, then] = await Promise.all([
@@ -405,21 +405,21 @@ export class InsightsSalesService {
 	}
 
 	async seasonWheel(principal: AuthenticatedPrincipal | undefined): Promise<InsightSeasonWheelResponse> {
-		await this.ctx.allow(principal, ['deep']);
+		const viewer = await this.ctx.allow(principal, ['deep']);
 		await this.ctx.fresh();
 		const today = this.ctx.today();
-		const fy = fyOf(today);
-		const rows = await this.repo.grouped(
-			{ range: { from: `${fy - 2}-04-01`, to: today }, filters: {} },
-			'month',
-			null,
-		);
+		// Owner lock (12 Dec 2026): the rings are the company's books years (Settings › Company), from their first month.
+		const startMonth = viewer.yearStartMonth;
+		const fy = Number(financialYearOfDay(today, startMonth).from.slice(0, 4));
+		const from = `${fy - 2}-${String(startMonth).padStart(2, '0')}-01`;
+		const rows = await this.repo.grouped({ range: { from, to: today }, filters: {} }, 'month', null);
 		const byMonth = new Map(rows.map((row) => [String(row.key), row.sums.sales]));
 		return {
+			startMonth,
 			years: [fy - 2, fy - 1, fy].map((year) => ({
 				fy: year,
 				months: Array.from({ length: 12 }, (_, index) => {
-					const month = new Date(Date.UTC(year, 3 + index, 1)).toISOString().slice(0, 7);
+					const month = new Date(Date.UTC(year, startMonth - 1 + index, 1)).toISOString().slice(0, 7);
 					return month > today.slice(0, 7) ? null : tidy(byMonth.get(month) ?? 0);
 				}),
 			})),
@@ -609,7 +609,7 @@ export class InsightsSalesService {
 	async abroad(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightAbroadResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'customers', 'money']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const rows = await this.repo.grouped(
 			this.ctx.slice(range, { ...query, market: 'abroad' }),
 			'country',
@@ -668,7 +668,7 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['money', 'deep']);
 		this.ctx.need(viewer, 'stock.cost');
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const [market, all, books] = await Promise.all([
 			this.total({ range, filters: { market: query.market } }),
 			this.total({ range, filters: {} }),
@@ -704,7 +704,7 @@ export class InsightsSalesService {
 		this.ctx.need(viewer, 'stock.cost');
 		this.ctx.need(viewer, 'accounts.index');
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const [sums, returns, books] = await Promise.all([
 			this.total(slice),
@@ -734,7 +734,7 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['money', 'deep']);
 		this.ctx.need(viewer, 'accounts.index');
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const { lines } = await this.books(range, viewer);
 		const groups = new Map<
 			string,
@@ -760,7 +760,7 @@ export class InsightsSalesService {
 	async flow(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightFlowResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const paths = await this.repo.orderPaths(range);
 		const counts = new Map<string, number>();
 		const add = (source: string, target: string) =>
@@ -804,7 +804,7 @@ export class InsightsSalesService {
 	): Promise<InsightDeliveryResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const rows = await this.repo.deliveries(range);
 		const zones: DeliveryZone[] = ['kolkata', 'rest_of_bengal', 'metro', 'rest_of_india', 'north_east', 'abroad'];
 		const byZone = new Map<DeliveryZone, number[]>(zones.map((zone) => [zone, []]));
@@ -827,7 +827,7 @@ export class InsightsSalesService {
 	): Promise<InsightReturnsByStateResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const [sold, returned, lost] = await Promise.all([
 			this.repo.grouped(slice, 'state', null),
@@ -867,7 +867,7 @@ export class InsightsSalesService {
 	): Promise<InsightCountRowsResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const rows = await this.repo.returnReasons(range);
 		const all = rows.reduce((total, row) => total + row.count, 0);
 		return {
@@ -888,7 +888,7 @@ export class InsightsSalesService {
 	async demand(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightDemandResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const half = Math.max(1, Math.floor((daysFrom(range.from, range.to) + 1) / 2));
 		const late = { from: addDays(range.to, 1 - half), to: range.to };
 		const early = { from: addDays(late.from, -half), to: addDays(late.from, -1) };
@@ -956,7 +956,7 @@ export class InsightsSalesService {
 	): Promise<InsightSearchMissesResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const result = await this.repo.searchMisses(range, 12);
 		return { range, compareRange, refreshedAt, ...result };
 	}
@@ -966,7 +966,7 @@ export class InsightsSalesService {
 	async basket(principal: AuthenticatedPrincipal | undefined, query: InsightQuery) {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const orders = await this.repo.orderKinds(this.ctx.slice(range, query));
 		const pairs = basketPairs(orders.map((order) => order.kinds)).slice(0, 20);
 		const kinds = [...new Set(pairs.flatMap((pair) => [pair.a, pair.b]))];
@@ -984,7 +984,7 @@ export class InsightsSalesService {
 	async orderValues(principal: AuthenticatedPrincipal | undefined, query: InsightQuery) {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const orders = await this.repo.orderKinds(this.ctx.slice(range, query));
 		const byKind = new Map<string, number[]>();
 		for (const order of orders)

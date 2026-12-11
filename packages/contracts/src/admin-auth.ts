@@ -4,6 +4,7 @@ import { AdminRole, AdminUserId, AdminUserStatus } from './admin-role';
 import { Password } from './auth';
 import { Id, IsoDateTime } from './common';
 import { PermissionGrant } from './permission';
+import { FinancialYearSpan } from './reports';
 import { SessionInfo } from './session';
 
 export { AdminRole, AdminUserId };
@@ -104,6 +105,12 @@ export const AdminMeResponse = z.object({
 	user: AdminUserProfile,
 	permissions: z.array(z.string()).default([]),
 	session: SessionInfo,
+	/**
+	 * Owner lock (12 Dec 2026, no year written in code): the company's books year, Settings › Company's "Financial year
+	 * starts", and the year it is in today. Every admin screen's financial-year presets and groups read it, so the
+	 * admin never keeps a month of its own; non-sensitive company config, so every signed-in admin gets it.
+	 */
+	financialYear: z.object({ startMonth: z.number().int().min(1).max(12), current: FinancialYearSpan }),
 });
 export type AdminMeResponse = z.infer<typeof AdminMeResponse>;
 

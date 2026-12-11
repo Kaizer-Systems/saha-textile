@@ -113,7 +113,7 @@ export class InsightsStoreService {
 
 	async notes(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightNotesResponse> {
 		const viewer = await this.ctx.viewer(principal);
-		const { range } = this.ctx.resolve(query, viewer.settings);
+		const { range } = this.ctx.resolve(query, viewer);
 		const notes = await this.repo.notes(range);
 		return { items: notes.map(({ createdById, ...note }) => ({ ...note, mine: createdById === viewer.userId })) };
 	}

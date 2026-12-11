@@ -204,6 +204,7 @@ describe('calendar (D2)', () => {
 describe('seasonWheel (D3)', () => {
 	const months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, null];
 	const data: InsightSeasonWheelResponse = {
+		startMonth: 4,
 		years: [
 			{ fy: 2024, months },
 			{ fy: 2025, months },
@@ -223,11 +224,17 @@ describe('seasonWheel (D3)', () => {
 		expect(at(option, 'series.2.data')).toEqual(months);
 	});
 
-	it('starts the year in April', () => {
+	it('starts the year in the month the API sends: April as today, or a company’s own (owner lock, 12 Dec 2026)', () => {
 		const option = seasonWheel(t, w, data);
 		expect(at(option, 'angleAxis.data.0')).toBe('ins_month_4');
 		expect(at(option, 'angleAxis.data.8')).toBe('ins_month_12');
 		expect(at(option, 'angleAxis.data.9')).toBe('ins_month_1');
+		const july = seasonWheel(t, w, { ...data, startMonth: 7 });
+		expect([at(july, 'angleAxis.data.0'), at(july, 'angleAxis.data.5'), at(july, 'angleAxis.data.6')]).toEqual([
+			'ins_month_7',
+			'ins_month_12',
+			'ins_month_1',
+		]);
 	});
 
 	it('tells the month, year and rupees in the tooltip', () => {

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	INSIGHT_CONDITION_FIELDS,
 	type InsightConditionGroup,
@@ -12,6 +12,7 @@ import {
 import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
+	type CompanyRepository,
 	indiaDay,
 	InsightRangeError,
 	type InsightSlice,
@@ -23,9 +24,11 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	COMPANY_REPOSITORY,
 	INSIGHTS_REPOSITORY,
 	ROLE_REPOSITORY,
 } from '../infra/tokens';
@@ -95,6 +98,8 @@ export interface InsightViewer {
 	permissions: ReadonlySet<string>;
 	tabs: InsightTab[];
 	settings: InsightSettings;
+	/** The month the company's books year starts (Settings › Company), for this quarter and the financial years. */
+	yearStartMonth: number;
 }
 
 /**
@@ -111,6 +116,10 @@ export class InsightsContext {
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'listActiveForUser'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly users: Pick<AdminUserRepository, 'findById'>,
+		/** Owner lock (12 Dec 2026): the company's year start; optional, so an older composition still starts. */
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
 
 	now(): Date {
@@ -139,11 +148,12 @@ export class InsightsContext {
 	/** The person asking, their roles, and the tabs open to them. */
 	async viewer(principal: AuthenticatedPrincipal | undefined): Promise<InsightViewer> {
 		if (!principal) throw new ForbiddenException(codedRefusal('insights_closed', 'Sign in to see Insights'));
-		const [settings, roles, administrator, user] = await Promise.all([
+		const [settings, roles, administrator, user, profile] = await Promise.all([
 			this.repo.settings(),
 			this.assignments.listActiveForUser(principal.userId),
 			this.roles.findByKey(SUPER_ADMIN_ROLE_KEY),
 			this.users.findById(principal.userId),
+			this.company?.getProfile() ?? null,
 		]);
 		const roleIds = roles.map((assignment) => assignment.roleId);
 		const admin = !!administrator && roleIds.includes(administrator.id);
@@ -159,6 +169,7 @@ export class InsightsContext {
 			permissions: new Set(principal.permissions),
 			tabs,
 			settings,
+			yearStartMonth: yearStartMonthOf(profile),
 		};
 	}
 
@@ -181,10 +192,10 @@ export class InsightsContext {
 
 	resolve(
 		query: Pick<InsightQuery, 'preset' | 'from' | 'to' | 'season' | 'compare'>,
-		settings: InsightSettings,
+		viewer: Pick<InsightViewer, 'settings' | 'yearStartMonth'>,
 	): { range: InsightRange; compareRange: InsightRange | null } {
 		try {
-			return resolveInsightRange(query, this.today(), settings.seasons);
+			return resolveInsightRange(query, this.today(), viewer.yearStartMonth, viewer.settings.seasons);
 		} catch (error) {
 			if (error instanceof InsightRangeError)
 				throw new BadRequestException(

@@ -768,6 +768,8 @@ export const InsightCalendarResponse = z.object({
 export type InsightCalendarResponse = z.infer<typeof InsightCalendarResponse>;
 
 export const InsightSeasonWheelResponse = z.object({
+	/** The month the company's books year starts (Settings › Company): each ring's first month (owner lock, 12 Dec 2026). */
+	startMonth: z.number().int().min(1).max(12),
 	years: z.array(z.object({ fy: z.number().int(), months: z.array(z.number().nullable()).length(12) })),
 });
 export type InsightSeasonWheelResponse = z.infer<typeof InsightSeasonWheelResponse>;

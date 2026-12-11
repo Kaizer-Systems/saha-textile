@@ -311,7 +311,7 @@ export class InsightsStockService {
 	): Promise<InsightMatrixResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const { fabric, colour } = viewer.settings.attributeRoles;
 		if (!fabric || !colour)
 			return {
@@ -371,7 +371,7 @@ export class InsightsStockService {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		this.ctx.need(viewer, 'stock.cost');
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const [groups, stock] = await Promise.all([
 			this.repo.grouped(this.ctx.slice(range, query), 'kind', null),
 			this.repo.stock(),
@@ -403,7 +403,7 @@ export class InsightsStockService {
 	): Promise<InsightKindValueResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const [rows, stock] = await Promise.all([this.repo.variantDaily(range), this.repo.stock()]);
 		const sales = new Map<string, number>();
 		for (const row of rows) sales.set(row.variantId, (sales.get(row.variantId) ?? 0) + row.sales);
@@ -492,7 +492,7 @@ export class InsightsStockService {
 	): Promise<InsightSupplierResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const cost = viewer.permissions.has('stock.cost');
 		const [facts, opening, received, daily] = await Promise.all([
 			this.repo.suppliers(range),
@@ -532,7 +532,7 @@ export class InsightsStockService {
 	async abc(principal: AuthenticatedPrincipal | undefined, query: InsightQuery): Promise<InsightAbcResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep', 'products']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const slice = this.ctx.slice(range, query);
 		const [byWeek, byProduct] = await Promise.all([
 			this.repo.grouped(slice, 'product', 'week'),
@@ -628,7 +628,7 @@ export class InsightsStockService {
 	): Promise<InsightPortfolioResponse> {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const before = compareRange ?? lastYear(range);
 		const slice = this.ctx.slice(range, query);
 		const cost = viewer.permissions.has('stock.cost');

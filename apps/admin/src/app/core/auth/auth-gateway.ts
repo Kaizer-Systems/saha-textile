@@ -1,5 +1,7 @@
 import { Observable, of } from 'rxjs';
 
+import type { CompanyYear } from '@core/accounts/company-year';
+
 /**
  * The admin application's authentication boundary.
  *
@@ -43,6 +45,8 @@ export interface AdminMe {
 	/** Server-authoritative grants. Used to shape the UI only; the API re-checks each call. */
 	permissions: string[];
 	session: AdminSessionInfo;
+	/** The company's books year (owner lock, 12 Dec 2026): every financial-year preset and group reads it. */
+	financialYear: CompanyYear;
 }
 
 export interface AdminSessionResult {

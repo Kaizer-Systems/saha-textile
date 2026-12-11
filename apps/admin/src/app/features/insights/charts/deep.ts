@@ -163,7 +163,10 @@ export function calendar(t: ChartTokens, w: Words, d: InsightCalendarResponse): 
 	});
 }
 
-/** D3: the twelve months from April around a circle, one ring of bars per financial year. */
+/**
+ * D3: the twelve months around a circle from the books year's first month (Settings › Company, sent with the rings;
+ * owner lock 12 Dec 2026), one ring of bars per financial year.
+ */
 export function seasonWheel(t: ChartTokens, w: Words, d: InsightSeasonWheelResponse): Option {
 	const last = d.years.length - 1;
 	return base(t, {
@@ -176,7 +179,7 @@ export function seasonWheel(t: ChartTokens, w: Words, d: InsightSeasonWheelRespo
 		polar: { radius: ['14%', '78%'], center: ['50%', '56%'] },
 		angleAxis: {
 			type: 'category',
-			data: Array.from({ length: 12 }, (_, index) => w(`ins_month_${((index + 3) % 12) + 1}`)),
+			data: Array.from({ length: 12 }, (_, index) => w(`ins_month_${((index + d.startMonth - 1) % 12) + 1}`)),
 			startAngle: 90,
 			axisLine: { lineStyle: { color: t.axis } },
 			axisLabel: { color: t.ink2, fontSize: 11 },

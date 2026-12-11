@@ -27,7 +27,7 @@ function service(sources: { rows: ReturnType<typeof vi.fn> } | null) {
 	const unused = {} as never;
 	return new ReportBuilderService(
 		unused,
-		unused,
+		{ getProfile: async () => null } as never,
 		unused,
 		unused,
 		unused,

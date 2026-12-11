@@ -31,7 +31,7 @@ function build(pages: unknown[][], audit = true, stored: unknown[] = []) {
 	const definitions = { list: async () => stored, get: async () => null, save: vi.fn(), remove: vi.fn() };
 	const service = new ReportBuilderService(
 		{} as never,
-		{} as never,
+		{ getProfile: async () => null } as never,
 		{} as never,
 		{} as never,
 		definitions as never,

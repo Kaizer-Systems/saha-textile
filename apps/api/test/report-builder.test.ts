@@ -173,6 +173,8 @@ function build(
 		saveFails?: unknown;
 		/** Revision 11 (K9): payments marked against a payment method; left out: not wired. */
 		payments?: unknown[];
+		/** Settings › Company (null: not saved yet). */
+		profile?: unknown;
 	} = {},
 ) {
 	const pages = options.pages ?? [{ items: VOUCHERS, total: 2 }];
@@ -197,7 +199,10 @@ function build(
 	};
 	const service = new ReportBuilderService(
 		books as never,
-		{ listRegistrations: async () => [{ gstin: '19DBYPS6736R1ZZ' }, { gstin: '16ABCDE1234F1Z5' }] } as never,
+		{
+			listRegistrations: async () => [{ gstin: '19DBYPS6736R1ZZ' }, { gstin: '16ABCDE1234F1Z5' }],
+			getProfile: async () => options.profile ?? null,
+		} as never,
 		{ listForGstin: async (gstin: string) => INVOICES[gstin] ?? [] } as never,
 		{ listForGstin: async (gstin: string) => NOTES[gstin] ?? [] } as never,
 		definitions as never,
@@ -243,6 +248,23 @@ describe('the kinds of data a report is made from (V1)', () => {
 		expect(Object.keys(catalogue)).toEqual(Object.keys(REPORT_DATASETS));
 		expect(catalogue.ledgerLines).toContainEqual({ key: 'net', type: 'money', summable: true });
 		expect(catalogue.invoices).toContainEqual({ key: 'marginPercent', type: 'percent', summable: false });
+	});
+});
+
+describe('grouping by the company’s quarters and years (owner lock, 12 Dec 2026)', () => {
+	it('reads the year start from Settings › Company, the setting’s default until it is saved', async () => {
+		const yearly = spec({
+			dataset: 'ledgerLines',
+			columns: ['date', 'net'],
+			groupBy: ['date'],
+			buckets: { date: 'fy' },
+		});
+		// 10 November 2026: the year from April 2026, or (a year from December) the one from December 2025.
+		expect((await build().service.run(runOf(yearly), person('adm_a'))).rows.map((row) => row[0])).toEqual(['2026']);
+		const december = build({ profile: { financialYearStartMonth: 12 } });
+		expect((await december.service.run(runOf(yearly), person('adm_a'))).rows.map((row) => row[0])).toEqual([
+			'2025',
+		]);
 	});
 });
 

@@ -41,6 +41,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { yearStartMonthOf } from '../common/company-year';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -147,7 +148,8 @@ export class ReportBuilderService {
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'listVouchers' | 'chart' | 'getVoucher'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForGstin'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'listForGstin'>,
 		@Inject(REPORT_DEFINITION_REPOSITORY) private readonly definitions: ReportDefinitionRepository,
@@ -455,7 +457,16 @@ export class ReportBuilderService {
 			: await this.rows(dataset, run.from, run.to, await this.visible(principal));
 		// Brief 26 N9: "in the last N days", this month and last month count from India's today.
 		const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
-		return runReport(run.spec.dataset, rows, run.spec, run.preview ? PREVIEW_LIMIT : RUN_LIMIT, today);
+		// Owner lock (12 Dec 2026): quarter and financial-year groups follow the company's books year (Settings › Company).
+		const yearStartMonth = yearStartMonthOf(await this.company.getProfile());
+		return runReport(
+			run.spec.dataset,
+			rows,
+			run.spec,
+			run.preview ? PREVIEW_LIMIT : RUN_LIMIT,
+			today,
+			yearStartMonth,
+		);
 	}
 
 	/** Whether a person may open a saved report: its maker, a holder of one of its roles, or anyone when open to all. */

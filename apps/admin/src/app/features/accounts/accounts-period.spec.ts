@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { setCompanyYear } from '@core/accounts/company-year';
+
 import { accountsHint, accountsRange, rangeText } from './accounts-period';
 
 /** The accounts lists' periods (accounts brief A): India days, the financial year from 1 April. */
@@ -33,6 +35,16 @@ describe('accounts periods', () => {
 		});
 		expect(accountsRange({ period: 'custom' }, nov)).toEqual({ from: '2026-11-23', to: '2026-11-23' });
 		expect(accountsRange({ period: 'this_month' })).toHaveProperty('from');
+	});
+
+	it('takes this and last financial year from the company’s books year (owner lock, 12 Dec 2026)', () => {
+		// The year /me sent (a July year here), or one passed in: a calendar year.
+		setCompanyYear({ startMonth: 7, current: { from: '2026-07-01', to: '2027-06-30', label: '2026-27' } });
+		expect(accountsRange({ period: 'this_fy' }, nov)).toEqual({ from: '2026-07-01', to: '2026-11-23' });
+		expect(accountsRange({ period: 'last_fy' }, nov)).toEqual({ from: '2025-07-01', to: '2026-06-30' });
+		expect(accountsHint('this_fy', nov)).toBe('1 Jul – 23 Nov 2026');
+		expect(accountsRange({ period: 'last_fy' }, feb, 1)).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+		expect(accountsRange({ period: 'this_fy' }, feb, 1)).toEqual({ from: '2027-01-01', to: '2027-02-10' });
 	});
 
 	it('says the days a period covers in the menu', () => {

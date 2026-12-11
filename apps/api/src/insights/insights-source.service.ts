@@ -50,7 +50,7 @@ export class InsightsSourceService {
 		if (INSIGHT_SOURCE_COST_MEASURES.includes(query.measure)) this.ctx.need(viewer, 'stock.cost');
 		if (query.source === 'costs') this.ctx.need(viewer, 'accounts.index');
 		if (query.conditions) this.ctx.checkConditions(query.source, query.conditions);
-		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
+		const { range, compareRange } = this.ctx.resolve(query, viewer);
 		const split = query.split ?? null;
 		const refreshedAt = query.source === 'returns' ? await this.ctx.fresh() : this.ctx.now().toISOString();
 		const groups =

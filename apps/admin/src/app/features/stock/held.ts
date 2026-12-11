@@ -1,18 +1,20 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { ShortDatePipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
+import { escapeHtml, ShortDatePipe, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import { AdjustPopup, HOLD_REASONS } from './adjust-popup';
+import { injectStockPlaces } from './stock-places';
 
 import type { HoldReason, StockHold, StockListRow } from '@saha-textile/contracts';
 
@@ -47,11 +49,15 @@ export function rowFromHold(hold: StockHold): StockListRow {
  * Held stock (i06): pieces on hand and in the stock value but not for sale. Release needs no
  * approval; write-off follows the approval rule; Return to supplier opens a purchase return. A hold
  * older than the reminder setting turns yellow.
+ *
+ * Part 7 (locations brief §8, 8.2, approved 7 Dec 2026): per location, with All Stock's Location choice, starting on
+ * the header's location and changed here only; a location the reader doesn't work at is view only (no actions).
  */
 @Component({
 	selector: 'app-held',
 	templateUrl: './held.html',
 	imports: [
+		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
 		Pagination,
@@ -67,22 +73,46 @@ export class Held {
 	private readonly modals = inject(NgbModal);
 	private readonly queryClient = inject(QueryClient);
 
+	private readonly transloco = inject(TranslocoService);
+
 	readonly reasons = HOLD_REASONS;
 	readonly reason = signal<HoldReason | null>(null);
 	readonly page = signal(1);
 	readonly pageSize = 15;
+	readonly places = injectStockPlaces();
+	/** The location chosen on this page; until then, the header's (8.2, as All Stock). */
+	private readonly picked = signal<string | null>(null);
+	/** '' for All locations. */
+	readonly locationId = computed(() => this.picked() ?? this.places.start());
 	readonly query = injectQuery(() => ({
-		queryKey: [...STOCK_KEYS.held, this.reason(), this.page()],
+		queryKey: [...STOCK_KEYS.held, this.locationId(), this.reason(), this.page()],
 		queryFn: () =>
 			firstValueFrom(
 				this.gateway.held({
+					...(this.locationId() ? { locationId: this.locationId() } : {}),
 					...(this.reason() ? { reason: this.reason() as HoldReason } : {}),
 					page: this.page(),
 					pageSize: this.pageSize,
 				}),
 			),
+		// It starts where the header is, so it waits to know that.
+		enabled: this.places.ready(),
 	}));
 	readonly pill = holdPill;
+	/** 8.2: someone at Madhyamgram acts only on Madhyamgram's held pieces; elsewhere they read them. */
+	readonly viewOnly = computed(() => this.query.data()?.scope?.inReach === false);
+	readonly viewOnlyNote = computed(() =>
+		this.transloco.translate('stock_view_only', {
+			place: escapeHtml(this.places.nameOf(this.query.data()?.scope?.locationId)),
+			action: `<b>${escapeHtml(this.transloco.translate('tr_request_stock'))}</b>`,
+		}),
+	);
+
+	/** 8.2: another location (or All, '') on this page only; the header stays where it is. */
+	setLocation(id: string): void {
+		this.picked.set(id);
+		this.page.set(1);
+	}
 
 	setReason(reason: HoldReason | null): void {
 		this.reason.set(reason);

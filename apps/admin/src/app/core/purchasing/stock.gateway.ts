@@ -184,14 +184,20 @@ export class StockGateway {
 			params: queryParams({ locationId }),
 		});
 	}
-	held(
-		query: Partial<StockHoldListQuery>,
-	): Observable<{ items: StockHold[]; total: number; counts: Record<string, number>; reminderDays: number }> {
+	/** Part 7 (8.2): `locationId` for one location's holds; `scope` says whose, and whether the reader works there. */
+	held(query: Partial<StockHoldListQuery>): Observable<{
+		items: StockHold[];
+		total: number;
+		counts: Record<string, number>;
+		reminderDays: number;
+		scope?: { locationId: string | null; inReach: boolean };
+	}> {
 		return this.http.get<{
 			items: StockHold[];
 			total: number;
 			counts: Record<string, number>;
 			reminderDays: number;
+			scope?: { locationId: string | null; inReach: boolean };
 		}>(this.api('stock/held'), { params: queryParams(query) });
 	}
 	preview(body: StockAdjustmentWrite): Observable<AdjustmentPreview> {

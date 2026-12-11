@@ -30,6 +30,7 @@ interface Payment {
 	id: string;
 	orderId: string;
 	method: string;
+	state: string;
 	reference: string | null;
 	gateway: { id: string; reference: string | null } | null;
 	receivedOn: string | null;
@@ -41,6 +42,7 @@ const payment = (id: string, over: Partial<Payment> = {}): Payment => ({
 	id,
 	orderId: 'ord_1',
 	method: 'gateway',
+	state: 'received',
 	reference: null,
 	gateway: null,
 	receivedOn: '2026-11-10',
@@ -126,6 +128,8 @@ function build(
 		};
 		/** H9: the suppliers who invoice providers' fees, by id. */
 		suppliers?: Record<string, { stateCode: string }>;
+		/** F-23: the orders' payments, when a test needs its own. */
+		payments?: Payment[];
 	} = {},
 ) {
 	const inserted: Settlement[] = [];
@@ -148,7 +152,7 @@ function build(
 			async (gateway: string, reference: string) =>
 				PAYMENTS.find((p) => p.gateway?.id === gateway && p.gateway.reference === reference) ?? null,
 		),
-		listByOrder: async (orderId: string) => PAYMENTS.filter((p) => p.orderId === orderId),
+		listByOrder: async (orderId: string) => (options.payments ?? PAYMENTS).filter((p) => p.orderId === orderId),
 		listGatewayReceived: vi.fn(async (_from: string, _to: string) => options.received ?? []),
 		listCardReceived: vi.fn(async (from: string, to: string) =>
 			CARD_PAYMENTS.filter((p) => (p.receivedOn as string) >= from && (p.receivedOn as string) <= to),
@@ -275,11 +279,48 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 		expect(orders.findByNumber.mock.calls.map(([number]) => number)).toEqual(['ST-1', 'ST-3', 'ST-404']);
 		expect(preview.payouts[0]?.rows.map((r) => [r.reference, r.orderId, r.orderNumber, r.paymentId])).toEqual([
 			['ST-1', 'ord_1', 'ST-1', 'pay_1'],
-			// Paid by UPI, not through the gateway.
-			['ST-3', 'ord_3', 'ST-3', null],
+			// F-23: paid by UPI, which a UPI provider's payout pays out too.
+			['ST-3', 'ord_3', 'ST-3', 'pay_3'],
 			['ST-404', null, null, null],
 		]);
-		expect(preview.payouts[0]?.matched).toBe(1);
+		expect(preview.payouts[0]?.matched).toBe(2);
+	});
+
+	it('pays an order’s UPI or card money, the payment of the row’s amount first, never one not taken (F-23)', async () => {
+		const { service } = build({
+			payments: [
+				payment('upi_waiting', { orderId: 'ord_3', method: 'upi', state: 'pending', amountINR: 1000 }),
+				payment('upi_failed', { orderId: 'ord_3', method: 'upi', state: 'failed', amountINR: 1000 }),
+				payment('cash_1', { orderId: 'ord_3', method: 'cash', amountINR: 1000 }),
+				payment('card_1', { orderId: 'ord_3', method: 'card', amountINR: 600 }),
+				payment('upi_part', { orderId: 'ord_3', method: 'upi', state: 'partRefunded', amountINR: 400 }),
+				payment('cod_1', { orderId: 'ord_2', method: 'cashOnDelivery', state: 'void' }),
+				payment('cod_2', { orderId: 'ord_2', method: 'cashOnDelivery', state: 'refunded' }),
+			],
+		});
+		const gateway = await service.preview(
+			write({
+				provider: 'PhonePe',
+				rows: [row({ reference: 'ST-3', grossPaise: 40_000 }), row({ reference: 'ST-3', grossPaise: 99_900 })],
+			}),
+		);
+		expect(gateway.payouts[0]?.rows.map((r) => r.paymentId)).toEqual(['upi_part', 'card_1']);
+		const cod = await service.preview(
+			write({ kind: 'cod', provider: 'Delhivery', rows: [row({ reference: 'ST-2' })] }),
+		);
+		expect(cod.payouts[0]?.rows.map((r) => r.paymentId)).toEqual(['cod_2']);
+	});
+
+	it('clears UPI money from the ledger its receipt landed in, not the gateway’s clearing (F-23)', async () => {
+		const { service, post } = build({
+			own: { id: 'led_cc_clearing' },
+			receipts: { 'receipt:pay_3': 'led_upi_card_clearing' },
+		});
+		await service.import(write({ provider: 'CCAvenue', rows: [row({ reference: 'ST-3' })] }), poster, now);
+		const credits = (
+			post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }
+		).lines.filter((l) => l.creditPaise);
+		expect(credits.map((l) => l.ledger)).toEqual([{ id: 'led_upi_card_clearing' }]);
 	});
 
 	it('looks up a provider it doesn’t know as a gateway, and a courier’s remittance, by order number only', async () => {

@@ -68,6 +68,19 @@ const shift = (day: string, days: number) =>
 /** The gateway a provider's name means; others are matched by order number only. */
 const GATEWAYS: Record<string, string> = { ccavenue: 'ccavenue', paypal: 'paypal' };
 
+/**
+ * F-23 (audit, 6 Dec 2026): the payments a payout row can pay, by the kind of payout. A gateway or UPI provider
+ * (CCAvenue, PayPal, PhonePe, Razorpay…) pays out money taken through it, by UPI or by card as well as through the
+ * gateway's page; all of it waits in a clearing ledger the payout then clears. A courier remits cash on delivery.
+ */
+const PAID_OUT_BY: Record<'gateway' | 'cod', ReadonlySet<OrderPayment['method']>> = {
+	gateway: new Set(['gateway', 'upi', 'card']),
+	cod: new Set(['cashOnDelivery']),
+};
+
+/** Money that was taken and can be paid out: not a payment still waiting, failed or voided. */
+const TAKEN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
+
 /** Revision 8 (R8-D2): what a payment was expected to cost, its charges and their GST (null: nothing expected). */
 const expectedCost = (payment: Pick<OrderPayment, 'expected'>): number | null =>
 	payment.expected ? payment.expected.chargesPaise + payment.expected.gstPaise : null;
@@ -302,8 +315,12 @@ export class SettlementsService {
 		}
 		const order = await this.orders.findByNumber(row.reference);
 		if (!order) return { ...base, orderId: null, orderNumber: null, paymentId: null };
-		const method = kind === 'gateway' ? 'gateway' : 'cashOnDelivery';
-		const payment = (await this.payments.listByOrder(order.id)).find((p) => p.method === method);
+		// F-23: the order's payment this kind of payout pays, the one for the row's amount first.
+		const paidOut = PAID_OUT_BY[kind === 'gateway' ? 'gateway' : 'cod'];
+		const candidates = (await this.payments.listByOrder(order.id)).filter(
+			(p) => paidOut.has(p.method) && TAKEN.has(p.state),
+		);
+		const payment = candidates.find((p) => Math.round(p.amountINR * 100) === row.grossPaise) ?? candidates[0];
 		return {
 			...base,
 			orderId: order.id,

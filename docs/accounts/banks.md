@@ -118,7 +118,7 @@ Accounts › Settlements (`/accounts/settlements`) lists gateway payouts, courie
 
 **Import payout file** reads the gateway's or courier's CSV in the browser (Excel is saved as CSV first). Columns are guessed from the headings (UTR or settlement id, settlement date, tracking id or order number, amount, fees or TDR, GST) and can be changed; days and amounts are read with the same reader as bank statements (`@saha-textile/core-domain/bank-statement`). Next shows each payout with its rows matched; payouts imported before are skipped.
 
-A gateway payout's row is matched by the gateway's own payment id (`findByGatewayReference`), else by the order number; a COD row by the order number, to the order's cash-on-delivery payment.
+A gateway payout's row is matched by the gateway's own payment id (`findByGatewayReference`), else by the order number; a COD row by the order number, to the order's cash-on-delivery payment. By order number, a gateway or UPI provider's row (CCAvenue, PayPal, PhonePe, Razorpay…) pays the order's money taken through the gateway, by UPI or by card, and a courier's row the order's cash on delivery; only money taken counts (received, refunded or part refunded, never pending, failed or void), and the payment of the row's own amount is taken first. So a UPI payment typed in the admin is cleared from the ledger its receipt landed in (UPI and card clearing), not from the gateway's clearing (audit F-23, 12 Dec 2026).
 
 ### Posting a payout
 

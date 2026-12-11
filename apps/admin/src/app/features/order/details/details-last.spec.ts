@@ -1172,14 +1172,27 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 			}),
 		);
 		const { page } = render();
-		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([
+		expect([page.rupeePaidFrom(), page.walletAskable(), page.giftCardPaid()]).toEqual([
 			[{ method: 'upi', gateway: null, reference: 'UTR1' }],
 			true,
+			false,
 		]);
 		data.set(detail({ buyer: { kind: 'business', customerId: 'cus_1', businessId: null } } as never));
 		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([[], false]);
 		data.set(undefined);
-		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([[], false]);
+		expect([page.rupeePaidFrom(), page.walletAskable(), page.giftCardPaid()]).toEqual([[], false, false]);
+		// Brief "Gift cards" A3: a gift card's share goes back to its cards, never a rupee choice.
+		data.set(
+			detail({} as never, {
+				payments: [
+					pay({ method: 'giftCard', reference: 'BCX4' }),
+					pay({ method: 'giftCard', state: 'failed' }),
+				],
+			}),
+		);
+		expect([page.rupeePaidFrom(), page.giftCardPaid()]).toEqual([[], true]);
+		data.set(detail({} as never, { payments: [pay({ method: 'giftCard', amountINR: 0 })] }));
+		expect(page.giftCardPaid()).toBe(false);
 	});
 
 	it('words a parcel in the history: left, moved on, corrected, split charge, from the courier', () => {

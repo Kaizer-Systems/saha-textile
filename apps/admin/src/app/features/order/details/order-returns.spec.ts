@@ -180,6 +180,23 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		);
 	});
 
+	it('sends a gift card’s money back to the card, with nothing else to choose when cards paid all of it (brief "Gift cards" A3)', () => {
+		const { fixture, card } = setup();
+		fixture.componentRef.setInput('giftCardPaid', true);
+		expect(card.giftCardOnly()).toBe(true);
+		expect(card.returnChoices()).toEqual(['original_payment']);
+		expect(card.refundLabel('original_payment')).toContain('rf_choose_original_plain');
+		expect(card.refundHelp('original_payment')).toBe('ret_original_help_gift_card');
+		// With rupee money too, its choices are as before: the card's share still goes back to the card.
+		fixture.componentRef.setInput('paidFrom', [{ method: 'gateway', gateway: 'ccavenue', reference: '113000123' }]);
+		expect([card.giftCardOnly(), card.returnChoices(), card.refundHelp('original_payment')]).toEqual([
+			false,
+			['original_payment', 'bank_transfer'],
+			'rf_original_help',
+		]);
+		expect(card.refundLabel('original_payment')).toContain('rf_choose_original');
+	});
+
 	it('says why a start or a draft was refused', async () => {
 		const { card, notifier } = setup(true);
 		await card.start();

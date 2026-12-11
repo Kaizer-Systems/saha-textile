@@ -70,6 +70,10 @@ export class OrderReturnsCard {
 	readonly paidFrom = input<readonly RefundPaidFrom[]>([]);
 	/** The order has a customer account, so its wallet can take the rupees when the buyer asks. */
 	readonly walletAskable = input(false);
+	/** Gift card balance paid some of the order: its share always comes back to the cards (brief "Gift cards" A3). */
+	readonly giftCardPaid = input(false);
+	/** Gift cards paid all of it: the money goes back to them, with nothing to choose. */
+	readonly giftCardOnly = computed(() => this.giftCardPaid() && !this.paidFrom().length);
 	/** OD11 A10: the parcel a return was started from (its pieces only, its own window); null = the whole order. */
 	readonly fromParcel = signal<OrderReturnsView['parcels'][number] | null>(null);
 	readonly reasons = RETURN_REASONS;
@@ -142,7 +146,11 @@ export class OrderReturnsCard {
 	});
 	/** Start a return's choices (owner, 7 Dec 2026): the wallet only for rupee money and a customer account. */
 	readonly returnChoices = computed(() =>
-		this.destinations.return.filter((r) => r !== 'wallet' || (this.walletAskable() && this.paidFrom().length > 0)),
+		this.giftCardOnly()
+			? this.destinations.return.filter((r) => r === 'original_payment')
+			: this.destinations.return.filter(
+					(r) => r !== 'wallet' || (this.walletAskable() && this.paidFrom().length > 0),
+				),
 	);
 	/** The form can be sent: pieces picked, and for the wallet how the buyer asked and their words. */
 	readonly startReady = computed(
@@ -154,6 +162,8 @@ export class OrderReturnsCard {
 	/** A Refund to choice in words, as drawn: the way it was paid first, named; the wallet; a bank transfer. */
 	refundLabel(to: RefundTo): string {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		if (to === 'original_payment' && this.giftCardOnly())
+			return t('rf_choose_original_plain', { method: t('rf_from_giftCard') });
 		if (to === 'original_payment')
 			return this.paidFrom().length ? originalChoice(this.paidFrom(), t) : t('ret_refund_original_payment');
 		return t(to === 'wallet' ? 'rf_choose_wallet_asked' : 'rf_choose_bank_transfer');
@@ -162,6 +172,7 @@ export class OrderReturnsCard {
 	/** The help line under each choice. */
 	refundHelp(to: RefundTo): string {
 		if (to === 'wallet') return 'rf_wallet_asked_help';
+		if (to === 'original_payment' && this.giftCardOnly()) return 'ret_original_help_gift_card';
 		if (to === 'original_payment') return this.viaGateway() ? 'rf_original_help' : 'ret_original_help_by_hand';
 		return this.viaGateway() ? 'rf_bank_help' : 'ret_bank_help_by_hand';
 	}

@@ -21,6 +21,16 @@ export function buyerAskedWrite(how: BuyerAskedHow | '', words: string): BuyerAs
 export const walletBound = (payment: Pick<OrderPayment, 'method' | 'gateway'>): boolean =>
 	payment.method === 'wallet' || (payment.method === 'gateway' && payment.gateway?.id === 'paypal');
 
+/**
+ * Money that comes back to the gift card balance whatever is chosen: a gift card payment's share, as new lots on the cards
+ * it was drawn from (brief "Gift cards" A3, 7 Dec 2026). It is never paid by hand, never by the gateway.
+ */
+export const giftCardBound = (payment: Pick<OrderPayment, 'method'>): boolean => payment.method === 'giftCard';
+
+/** A payment whose way back staff choose: not a gift card's, PayPal's or the wallet's own share. */
+export const rupeeChosen = (payment: Pick<OrderPayment, 'method' | 'gateway'>): boolean =>
+	!giftCardBound(payment) && !walletBound(payment);
+
 /** A rupee payment as the first choice names it: its method, its gateway and the reference it was taken with. */
 export function paidFromOf(
 	payment: Pick<OrderPayment, 'method' | 'gateway' | 'reference' | 'receiptNumber'>,

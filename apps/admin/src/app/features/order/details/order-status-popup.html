@@ -468,11 +468,7 @@
 			<div class="row g-2 small">
 				<div class="col-md-4">
 					<span class="text-muted d-block">{{ 'rf_paid' | transloco }}</span>
-					@if (walletRefund()?.paypal; as pp) {
-					<b>{{ 'rf_paid_paypal' | transloco: { amount: moneyIn(pp.paid, pp.currency) } }}</b>
-					} @else {
-					<b>{{ (r.viaGateway ? 'rf_paid_online' : 'rf_paid_other') | transloco: { amount: r.amount } }}</b>
-					}
+					<b>{{ paidText() }}</b>
 				</div>
 				<div class="col-md-4">
 					<span class="text-muted d-block">{{ 'rf_receipt' | transloco }}</span>
@@ -505,6 +501,30 @@
 				{{ walletRefund()?.only ? ('rf_refund' | transloco) : ('rf_refund_amount' | transloco: { amount:
 				refundAmount() }) }}
 			</p>
+			} @if (giftCardRefund(); as g) {
+			<!-- Brief "Gift cards" A3: a gift card payment's share comes back to its cards as new lots, each dated with why. -->
+			<label
+				class="form-check d-block mb-2"
+				for="rf_how_gift_card"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="rf_gift_card"
+					id="rf_how_gift_card"
+					checked
+				/>
+				<span class="form-check-label">
+					{{ 'rf_choose_original_plain' | transloco: { method: ('rf_from_giftCard' | transloco) } }}
+				</span>
+				@for (line of g.lines; track $index) {
+				<small class="help-text d-block">
+					{{ 'rf_gift_card_back' | transloco: { amount: rupees(line.amountINR), last4: line.last4 } }}
+					<b>{{ line.until }}</b>
+				</small>
+				<small class="help-text d-block">{{ line.why }}</small>
+				}
+			</label>
 			} @if (walletRefund(); as w) { @if (!setOffShown() || !w.only) {
 			<!-- Wallet brief W9: a PayPal payment (or the wallet's own share) goes back to the customer's wallet. -->
 			<label class="form-check d-block">
@@ -556,7 +576,7 @@
 					</tbody>
 				</table>
 			</div>
-			} @if (!walletRefund()?.only) {
+			} @if (rupeeShown()) {
 			<!-- Owner, 7 Dec 2026 (brief §4): the way it was paid first, the default; the wallet only when the buyer asked. -->
 			<label
 				class="form-check d-block mb-2"
@@ -695,7 +715,18 @@
 						<span class="d-block">{{ 'so_change_customer_cancel' | transloco }}</span>
 					</div>
 				</li>
-				} @else { @if (walletRefund()?.only || toWalletAsked()) {
+				} @else { @if (giftCardRefund(); as g) {
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="text-muted">· giftCardLots, giftCardEntries</span>
+						<span class="d-block">
+							{{ 'rf_change_gift_card' | transloco: { amount: rupees(g.backINR) } }}
+						</span>
+					</div>
+				</li>
+				} @if (toWalletLine()) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-wallet-3-line"></i>
 					<div>
@@ -708,7 +739,7 @@
 						</span>
 					</div>
 				</li>
-				} @else {
+				} @else if (rupeeShown()) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-bank-card-line"></i>
 					<div>

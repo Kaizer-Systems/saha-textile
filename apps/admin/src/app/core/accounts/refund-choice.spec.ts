@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { BUYER_ASKED_HOWS, buyerAskedWrite, originalChoice, paidFromOf, walletBound } from './refund-choice';
+import {
+	BUYER_ASKED_HOWS,
+	buyerAskedWrite,
+	giftCardBound,
+	originalChoice,
+	paidFromOf,
+	rupeeChosen,
+	walletBound,
+} from './refund-choice';
 
 /** Owner, 7 Dec 2026: the same refund choice in Cancel and refund, Start a return and Refund now. */
 
@@ -22,6 +30,14 @@ describe('the refund choice for rupee money', () => {
 		expect(walletBound({ method: 'gateway', gateway: { id: 'paypal' } } as never)).toBe(true);
 		expect(walletBound({ method: 'gateway', gateway: { id: 'ccavenue' } } as never)).toBe(false);
 		expect(walletBound({ method: 'upi', gateway: null })).toBe(false);
+	});
+
+	it('knows gift card money goes back to its cards, and which payments are left to choose a way for', () => {
+		expect(giftCardBound({ method: 'giftCard' })).toBe(true);
+		expect(giftCardBound({ method: 'upi' })).toBe(false);
+		expect(rupeeChosen({ method: 'giftCard', gateway: null })).toBe(false);
+		expect(rupeeChosen({ method: 'wallet', gateway: null })).toBe(false);
+		expect(rupeeChosen({ method: 'gateway', gateway: { id: 'ccavenue' } } as never)).toBe(true);
 	});
 
 	it('names a payment by its gateway reference, else the reference typed, else its receipt', () => {

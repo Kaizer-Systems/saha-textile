@@ -8,7 +8,7 @@ import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
-import { paidFromOf, walletBound } from '@core/accounts/refund-choice';
+import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
@@ -733,12 +733,16 @@ export class Details {
 
 	/**
 	 * Owner, 7 Dec 2026: what Start a return's "Back to the … it was paid from (…)" names: the received rupee payments
-	 * (PayPal money and the wallet's own share always go back to the wallet).
+	 * (PayPal money and the wallet's own share always go back to the wallet, a gift card's share to its cards).
 	 */
 	readonly rupeePaidFrom = computed(() =>
 		(this.detail()?.payments ?? [])
-			.filter((p) => p.state === 'received' && p.amountINR > 0 && !walletBound(p))
+			.filter((p) => p.state === 'received' && p.amountINR > 0 && rupeeChosen(p))
 			.map(paidFromOf),
+	);
+	/** Brief "Gift cards" A3: the gift card balance paid some of it, so a return's share of that goes back to the cards. */
+	readonly giftCardPaid = computed(() =>
+		(this.detail()?.payments ?? []).some((p) => p.state === 'received' && p.amountINR > 0 && giftCardBound(p)),
 	);
 	/** The wallet can take a return's rupees only when the order has a customer account to hold it. */
 	readonly walletAskable = computed(() => {

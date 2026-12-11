@@ -7,9 +7,17 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { buyerAskedWrite, originalChoice, paidFromOf, walletBound } from '@core/accounts/refund-choice';
+import {
+	buyerAskedWrite,
+	giftCardBound,
+	originalChoice,
+	paidFromOf,
+	rupeeChosen,
+	walletBound,
+} from '@core/accounts/refund-choice';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { giftCardBackLines } from '@core/gift-cards/refund-split-rows';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
@@ -357,15 +365,59 @@ export class OrderStatusPopup {
 	private readonly paidWithReceipt = computed(() =>
 		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber),
 	);
-	/** C1: the received payments with their receipts, what they add up to, and whether all came by the gateway. */
+	/**
+	 * C1: the received payments with their receipts, what they add up to, and whether all came by the gateway. A gift card
+	 * payment is left out of the last: its share always comes back to the cards (brief "Gift cards" A3).
+	 */
 	readonly refunding = computed(() => {
 		const paid = this.paidWithReceipt();
 		const paidINR = sumINR(paid);
+		const other = paid.filter((p) => !giftCardBound(p));
 		return {
 			paidINR,
 			amount: rupees(paidINR),
 			receipts: paid.map((p) => p.receiptNumber).join(', '),
-			viaGateway: paid.length > 0 && paid.every((p) => p.method === 'gateway' && !!p.gateway?.reference),
+			viaGateway: other.length > 0 && other.every((p) => p.method === 'gateway' && !!p.gateway?.reference),
+		};
+	});
+	/**
+	 * "Paid": each way the order was paid, as the refund gives it back: "₹750.00 · Gift card balance", then the rest as
+	 * "₹500.00 · Online", "· paid by hand" or "£106.00 by PayPal".
+	 */
+	readonly paidText = computed(() => {
+		const r = this.refunding();
+		const cardINR = sumINR(this.paidWithReceipt().filter(giftCardBound));
+		const restINR = Math.round((r.paidINR - cardINR) * 100) / 100;
+		const pp = this.walletRefund()?.paypal;
+		const rest = pp
+			? this.t('rf_paid_paypal', { amount: money(pp.paid, pp.currency) })
+			: restINR > 0
+				? this.t(r.viaGateway ? 'rf_paid_online' : 'rf_paid_other', { amount: rupees(restINR) })
+				: '';
+		return [cardINR > 0 ? this.t('rf_paid_gift_card', { amount: rupees(cardINR) }) : '', rest]
+			.filter(Boolean)
+			.join(' + ');
+	});
+	/** Some rupee money whose way back is chosen below; none when gift cards, PayPal or the wallet paid all of it. */
+	readonly rupeeShown = computed(() => this.paidWithReceipt().some(rupeeChosen));
+	/**
+	 * Brief "Gift cards" A3 (approved 7 Dec 2026): a gift card payment's share always comes back to the cards it was drawn
+	 * from, as new lots, each usable until the card's own expiry or 90 days after the refund, whichever is later; the
+	 * server says which and why. Cancelling pieces gives back its share of their value, as the order was paid.
+	 */
+	readonly giftCardRefund = computed(() => {
+		const detail = this.detail();
+		const paid = this.paidWithReceipt();
+		const cards = paid.filter(giftCardBound);
+		if (!detail || !cards.length) return null;
+		const all = sumINR(paid);
+		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
+		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
+		return {
+			backINR: share(sumINR(cards)),
+			lines: cards.flatMap((p) =>
+				giftCardBackLines(detail.giftCardRefunds?.[p.id] ?? [], share(p.amountINR), this.t),
+			),
 		};
 	});
 	/** C1 applies when the order is being cancelled with money to give back. */
@@ -389,13 +441,19 @@ export class OrderStatusPopup {
 		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
 	});
 	/** The rupee money goes to the wallet too, because the buyer asked. */
-	readonly toWalletAsked = computed(() => !this.walletRefund()?.only && this.refundHow() === 'wallet');
-	/** What reaches the wallet when the buyer asked: the rupee money and any PayPal share (its mark-up included). */
+	readonly toWalletAsked = computed(() => this.rupeeShown() && this.refundHow() === 'wallet');
+	/**
+	 * What reaches the wallet when the buyer asked: the rupee money and any PayPal share (its mark-up included); a gift card
+	 * share still goes back to its cards.
+	 */
 	readonly toWalletAskedINR = computed(() => {
 		const wallet = this.walletRefund();
 		const base = this.mode() === 'cancelPieces' ? this.backValue() : this.refunding().paidINR;
-		return Math.round((base - (wallet?.paidINR ?? 0) + (wallet?.backINR ?? 0)) * 100) / 100;
+		const cards = this.giftCardRefund()?.backINR ?? 0;
+		return Math.round((base - cards - (wallet?.paidINR ?? 0) + (wallet?.backINR ?? 0)) * 100) / 100;
 	});
+	/** The customer's wallet gets money: all of what isn't gift card money, or the rupee money too at the buyer's request. */
+	readonly toWalletLine = computed(() => (!!this.walletRefund() && !this.rupeeShown()) || this.toWalletAsked());
 	/**
 	 * Wallet brief W24 (approved 30 Nov): a business account's unpaid invoices that Cancel and refund can set the paid
 	 * money off against, read when the popup opens. Only the whole order's cancel offers it, never cancelled pieces.
@@ -484,7 +542,7 @@ export class OrderStatusPopup {
 	start(detail: AdminOrderDetail): void {
 		this.detail.set(detail);
 		this.to.set(detail.allowedNext.find((option) => option.allowed)?.to ?? null);
-		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+		if (!this.refunding().viaGateway && this.rupeeShown()) void this.chooseRefund('bank_transfer');
 		// W24: only a business account buys on account, so only its money can be set off.
 		if (detail.order.buyer?.businessId && this.refunding().paidINR > 0) void this.readSetOff(detail.order.id);
 	}
@@ -504,7 +562,7 @@ export class OrderStatusPopup {
 	startCancelPieces(detail: AdminOrderDetail): void {
 		this.mode.set('cancelPieces');
 		this.detail.set(detail);
-		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+		if (!this.refunding().viaGateway && this.rupeeShown()) void this.chooseRefund('bank_transfer');
 	}
 
 	/** A4: one parcel moves on, or its courier details are corrected. */
@@ -598,10 +656,10 @@ export class OrderStatusPopup {
 
 	/**
 	 * A bank-transfer refund names the ledger it is paid from and its reference; the wallet for rupee money, how the
-	 * buyer asked and their words.
+	 * buyer asked and their words. Without rupee money there is nothing to choose.
 	 */
 	private refundReady(): boolean {
-		if (!this.refundsOnCancel() || !this.payoutShown() || this.walletRefund()?.only) return true;
+		if (!this.refundsOnCancel() || !this.payoutShown() || !this.rupeeShown()) return true;
 		if (this.refundHow() === 'wallet') return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
 		if (this.refundHow() !== 'bank_transfer') return true;
 		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
@@ -614,8 +672,12 @@ export class OrderStatusPopup {
 	}
 
 	private payoutWrite(): Exclude<RefundHowWrite, { how: 'set_off' }> {
-		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs.
-		if (this.walletRefund()?.only) return { how: 'wallet', buyerAsked: null } as const;
+		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs. Brief
+		// "Gift cards" A3: with gift card money and no rupee money, the gift card balance is the way named.
+		if (!this.rupeeShown())
+			return this.giftCardRefund()
+				? ({ how: 'gift_card' } as const)
+				: ({ how: 'wallet', buyerAsked: null } as const);
 		// Owner, 7 Dec 2026: the rupee part too, because the buyer asked (Save waits until both fields are filled).
 		if (this.refundHow() === 'wallet')
 			return { how: 'wallet', buyerAsked: buyerAskedWrite(this.askedHow(), this.askedWords()) } as const;

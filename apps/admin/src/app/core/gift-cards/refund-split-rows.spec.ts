@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { giftCardOnly, refundSplitView } from './refund-split-rows';
+import { giftCardBackLines, giftCardOnly, refundSplitView } from './refund-split-rows';
 
 import type { CreditNoteRefundSplit } from '@saha-textile/contracts';
 
@@ -110,5 +110,29 @@ describe('a refund split by how it was paid', () => {
 		expect(giftCardOnly(split({ walletINR: 0 }))).toBe(false);
 		expect(giftCardOnly(split({ walletINR: 0, restINR: 0, giftCardINR: 0 }))).toBe(false);
 		expect(giftCardOnly(null)).toBe(false);
+	});
+});
+
+describe('the gift card share of a Cancel and refund', () => {
+	const lot = split().giftCardLots?.[0] as NonNullable<CreditNoteRefundSplit['giftCardLots']>[number];
+	const later = { ...lot, cardId: 'gc2', last4: 'BCX4', backINR: 500, until: '2027-12-12' };
+
+	it('names each card, what it gets back, its new date and why', () => {
+		const [line] = giftCardBackLines([lot], 1200, t);
+		expect(line).toEqual({
+			last4: '7Q4R',
+			amountINR: 1200,
+			until: expect.stringContaining('gc_split_until'),
+			why: expect.stringContaining('gc_why_grace'),
+		});
+	});
+
+	it('spreads a part over the lots as the server does, the latest expiry first, each up to what it takes', () => {
+		expect(giftCardBackLines([later, lot], 800, t).map((l) => [l.last4, l.amountINR])).toEqual([
+			['BCX4', 500],
+			['7Q4R', 300],
+		]);
+		expect(giftCardBackLines([later, lot], 400, t).map((l) => [l.last4, l.amountINR])).toEqual([['BCX4', 400]]);
+		expect(giftCardBackLines([], 400, t)).toEqual([]);
 	});
 });

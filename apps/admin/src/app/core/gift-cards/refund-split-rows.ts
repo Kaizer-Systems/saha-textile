@@ -1,6 +1,6 @@
 import { dayMonth, whyText } from './gift-card-words';
 
-import type { CreditNoteRefundSplit } from '@saha-textile/contracts';
+import type { CreditNoteRefundSplit, GiftCardRefundLot } from '@saha-textile/contracts';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
@@ -73,3 +73,39 @@ export function refundSplitView(
 /** All of the refund goes back to gift cards: nothing to choose. */
 export const giftCardOnly = (split: CreditNoteRefundSplit | null): boolean =>
 	!!split?.giftCardINR && split.walletINR === 0 && split.restINR === 0;
+
+/** One card's share of a Cancel and refund, as the gift card choice's help line says it. */
+export interface GiftCardBackLine {
+	last4: string;
+	amountINR: number;
+	/** "usable until 5 Apr 2027". */
+	until: string;
+	/** Why that date. */
+	why: string;
+}
+
+/**
+ * The gift card share of a Cancel and refund (brief "Gift cards" A3, approved 7 Dec 2026): `shareINR` over the lots the
+ * server says it comes back as, spread as the server spreads it (the latest expiry first, each up to what it can take),
+ * each with its new date and why. Cancelling pieces gives back a part, so fewer lots may take it.
+ */
+export function giftCardBackLines(
+	lots: readonly GiftCardRefundLot[],
+	shareINR: number,
+	t: Translate,
+): GiftCardBackLine[] {
+	let left = Math.round(shareINR * 100);
+	const lines: GiftCardBackLine[] = [];
+	for (const lot of lots) {
+		const take = Math.min(left, Math.round(lot.backINR * 100));
+		if (take <= 0) break;
+		left -= take;
+		lines.push({
+			last4: lot.last4,
+			amountINR: take / 100,
+			until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
+			why: whyText(lot.why, t),
+		});
+	}
+	return lines;
+}

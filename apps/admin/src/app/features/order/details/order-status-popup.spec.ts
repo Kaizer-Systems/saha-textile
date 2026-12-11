@@ -698,6 +698,43 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({ refund: { how: 'wallet' } });
 		});
 
+		it('gives a gift card its share of waiting pieces, over its lots as the server would (brief "Gift cards" A3)', () => {
+			const { popup } = setup();
+			const base = parcelDetail(afterP1);
+			const card = {
+				...gatewayPayment,
+				id: 'pay_gc',
+				method: 'giftCard',
+				amountINR: 1_300,
+				gateway: null,
+				reference: 'AAAA, BBBB',
+			};
+			const lot = (last4: string, backINR: number, until: string) => ({
+				cardId: `gc_${last4}`,
+				last4,
+				paidINR: backINR,
+				backINR,
+				until,
+				why: { rule: 'card_date', cardExpiresOn: until },
+			});
+			popup.startCancelPieces({
+				...base,
+				payments: [card, { ...gatewayPayment, amountINR: 1_300 }],
+				giftCardRefunds: { pay_gc: [lot('BBBB', 300, '2027-12-31'), lot('AAAA', 1_000, '2027-06-30')] },
+			} as unknown as AdminOrderDetail);
+			// ₹1,000 of pieces, half paid by the card: ₹500, the latest expiry first.
+			expect(popup.giftCardRefund()?.backINR).toBe(500);
+			expect(popup.giftCardRefund()?.lines.map((l) => [l.last4, l.amountINR])).toEqual([
+				['BBBB', 300],
+				['AAAA', 200],
+			]);
+			expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([
+				true,
+				true,
+				'gateway',
+			]);
+		});
+
 		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', () => {
 			const { popup } = setup();
 			const detail = parcelDetail(afterP1);
@@ -718,12 +755,17 @@ describe('Cancel and refund a paid order (C1)', () => {
 
 		it('asks for a bank transfer by hand when the money didn’t come by a gateway', () => {
 			const { popup } = setup();
-			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);
+			const upi = { ...gatewayPayment, method: 'upi', gateway: null };
+			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [upi] } as AdminOrderDetail);
 			expect([popup.refundsOnCancel(), popup.refundHow(), popup.canSave()]).toEqual([
-				false,
-				'bank_transfer',
 				true,
+				'bank_transfer',
+				false,
 			]);
+			// With no rupee money there is no way to choose, so nothing is asked.
+			const none = setup().popup;
+			none.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);
+			expect([none.refundsOnCancel(), none.refundHow(), none.canSave()]).toEqual([false, 'gateway', true]);
 		});
 
 		it('says why a parcel was refused, in words', async () => {
@@ -980,5 +1022,108 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 		expect(popup.walletAskable()).toBe(false);
 		popup.detail.set(null);
 		expect(popup.walletAskable()).toBe(false);
+	});
+});
+
+describe('Cancel and refund an order paid with gift card balance (brief "Gift cards" A3)', () => {
+	const card = {
+		...gatewayPayment,
+		id: 'pay_gc',
+		method: 'giftCard',
+		amountINR: 750,
+		gateway: null,
+		reference: 'BCX4',
+		receiptNumber: 'RC/26-27/000004',
+	};
+	const lots = {
+		pay_gc: [
+			{
+				cardId: 'gc_1',
+				last4: 'BCX4',
+				paidINR: 750,
+				backINR: 750,
+				until: '2027-12-12',
+				why: { rule: 'card_date', cardExpiresOn: '2027-12-12' },
+			},
+		],
+	};
+	const paid = (payments: unknown[], giftCardRefunds: unknown = lots) =>
+		({ ...detail({ payments }), giftCardRefunds }) as unknown as AdminOrderDetail;
+
+	it('sends all of it back to the card, chosen, with its date and why, and never asks for a bank', async () => {
+		const { popup, refunds, chart } = setup();
+		expect(popup.giftCardRefund()).toBeNull();
+		popup.start(paid([card]));
+		popup.to.set('cancelled');
+		expect(popup.giftCardRefund()).toEqual({
+			backINR: 750,
+			lines: [{ last4: 'BCX4', amountINR: 750, until: 'en.gc_split_until', why: 'en.gc_why_card_date' }],
+		});
+		expect(popup.paidText()).toBe('en.rf_paid_gift_card');
+		expect([popup.rupeeShown(), popup.refundHow(), popup.toWalletLine(), popup.canSave()]).toEqual([
+			false,
+			'gateway',
+			false,
+			true,
+		]);
+		expect(popup.cancelView()?.button).toBe('en.ord_cancel_and_refund');
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ refund: { how: 'gift_card' } }),
+		);
+		expect(chart).not.toHaveBeenCalled();
+	});
+
+	it('with rupee money too, sends the card its share and asks how the rest goes back', async () => {
+		const { popup, refunds } = setup();
+		popup.start(paid([card, gatewayPayment]));
+		popup.to.set('cancelled');
+		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_online');
+		expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([true, true, 'gateway']);
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ refund: { how: 'gateway' } }),
+		);
+		// At the buyer's request the rupee money goes to the wallet; the card's share still goes to the card.
+		await popup.chooseRefund('wallet');
+		expect([popup.toWalletAsked(), popup.toWalletLine(), popup.toWalletAskedINR()]).toEqual([true, true, 2_600]);
+		const byHand = setup().popup;
+		byHand.start(paid([card, { ...gatewayPayment, method: 'upi', gateway: null }]));
+		expect([byHand.paidText(), byHand.refundHow()]).toEqual([
+			'en.rf_paid_gift_card + en.rf_paid_other',
+			'bank_transfer',
+		]);
+	});
+
+	it('with only the wallet’s share beside it, names the card and the wallet, nothing to choose', async () => {
+		const { popup, refunds } = setup();
+		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 250, gateway: null };
+		popup.start(detail({ payments: [card, wallet] }));
+		popup.to.set('cancelled');
+		expect(popup.giftCardRefund()).toEqual({ backINR: 750, lines: [] });
+		expect([popup.rupeeShown(), popup.toWalletLine(), popup.canSave()]).toEqual([false, true, true]);
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ refund: { how: 'gift_card' } }),
+		);
+	});
+
+	it('names a PayPal share by PayPal beside the card', () => {
+		const { popup } = setup();
+		const paypal = {
+			...gatewayPayment,
+			id: 'pay_pp',
+			amountINR: 1_000,
+			currency: 'GBP',
+			amount: 10,
+			gateway: { ...gatewayPayment.gateway, id: 'paypal' },
+		};
+		popup.start(paid([card, paypal]));
+		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_paypal');
+		popup.start(detail({ payments: [paypal] }));
+		expect(popup.paidText()).toBe('en.rf_paid_paypal');
 	});
 });

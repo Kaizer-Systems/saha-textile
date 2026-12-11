@@ -58,3 +58,102 @@ describe('gift card art with sharp', { timeout: 30_000 }, () => {
 		expect((await sharp(plain).metadata()).width).toBe(320);
 	});
 });
+
+/** The card face (gift card face brief, approved 11 Dec 2026): the frosted code band and the logo on white. */
+describe('the card face put together with sharp', { timeout: 30_000 }, () => {
+	const art = new SharpGiftCardArt();
+	const overlay = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="202"></svg>';
+	const pixel = async (png: Uint8Array, left: number, top: number): Promise<number[]> => [
+		...(await sharp(png).extract({ left, top, width: 1, height: 1 }).raw().toBuffer()),
+	];
+	/** Art with a sharp edge: black on the left half, white on the right. */
+	const halves = async (): Promise<Uint8Array> => {
+		const white = await sharp({ create: { width: 160, height: 202, channels: 3, background: '#ffffff' } })
+			.png()
+			.toBuffer();
+		const made = await sharp({ create: { width: 320, height: 202, channels: 3, background: '#000000' } })
+			.composite([{ input: white, left: 160, top: 0 }])
+			.png()
+			.toBuffer();
+		return new Uint8Array(made);
+	};
+
+	it('blurs the art under the code band inside its rounded shape, and leaves the rest sharp', async () => {
+		const plain = await art.compose({ art: await halves(), width: 320, height: 202, overlaySvg: overlay });
+		const frosted = await art.compose({
+			art: await halves(),
+			width: 320,
+			height: 202,
+			overlaySvg: overlay,
+			frost: { left: 100, top: 120, width: 120, height: 50, radius: 10, blur: 8 },
+		});
+		// At the edge inside the band the black and white run together; above the band they stay apart.
+		const inside = await pixel(frosted, 158, 145);
+		expect(inside[0]).toBeGreaterThan(20);
+		expect(inside[0]).toBeLessThan(250);
+		expect((await pixel(plain, 158, 145))[0]).toBe(0);
+		expect((await pixel(frosted, 158, 60))[0]).toBe(0);
+		// The band's rounded corner keeps the sharp art.
+		expect((await pixel(frosted, 219, 120))[0]).toBe(255);
+	});
+
+	it('keeps the band inside the card, never blurs less than a little, and skips a band wholly off the card', async () => {
+		const reaching = await art.compose({
+			art: await halves(),
+			width: 320,
+			height: 202,
+			overlaySvg: overlay,
+			frost: { left: -20, top: 150, width: 400, height: 80, radius: 0, blur: 0 },
+		});
+		expect(await sharp(reaching).metadata()).toMatchObject({ width: 320, height: 202 });
+		// A blur of 0 is taken as the smallest sharp accepts (0.3), which hardly moves a pixel.
+		expect((await pixel(reaching, 100, 170))[0]).toBe(0);
+		expect((await pixel(reaching, 250, 170))[0]).toBeGreaterThan(250);
+		const away = await art.compose({
+			art: await halves(),
+			width: 320,
+			height: 202,
+			overlaySvg: overlay,
+			frost: { left: 400, top: 10, width: 50, height: 20, radius: 4, blur: 6 },
+		});
+		expect((await pixel(away, 158, 20))[0]).toBe(0);
+		const empty = await art.compose({
+			art: await halves(),
+			width: 320,
+			height: 202,
+			overlaySvg: overlay,
+			frost: { left: 10, top: 300, width: 0, height: 20, radius: 4, blur: 6 },
+		});
+		expect((await pixel(empty, 158, 20))[0]).toBe(0);
+	});
+
+	it('fits the logo whole into its box on white, over the words', async () => {
+		const logo = new Uint8Array(
+			await sharp({ create: { width: 200, height: 20, channels: 3, background: '#2b6cb0' } })
+				.png()
+				.toBuffer(),
+		);
+		const words =
+			'<svg xmlns="http://www.w3.org/2000/svg" width="320" height="202"><rect x="0" y="0" width="320" height="60" fill="#ff0000"/></svg>';
+		const card = await art.compose({
+			art: null,
+			width: 320,
+			height: 202,
+			overlaySvg: words,
+			logo: { left: 20, top: 10, width: 100, height: 40, bytes: logo },
+		});
+		// 200 × 20 fitted into 100 × 40 is 100 × 10, centred: white above it, the logo's blue in the middle.
+		expect((await pixel(card, 70, 12)).slice(0, 3)).toEqual([255, 255, 255]);
+		expect((await pixel(card, 70, 30)).slice(0, 3)).toEqual([43, 108, 176]);
+		// Outside the box the overlay shows.
+		expect((await pixel(card, 200, 30)).slice(0, 3)).toEqual([255, 0, 0]);
+		const off = await art.compose({
+			art: null,
+			width: 320,
+			height: 202,
+			overlaySvg: words,
+			logo: { left: 330, top: 10, width: 100, height: 40, bytes: logo },
+		});
+		expect((await pixel(off, 70, 30)).slice(0, 3)).toEqual([255, 0, 0]);
+	});
+});

@@ -123,17 +123,30 @@ function lineFacts(line: InvoiceLineInput, hsn: string, unitPriceINR: number, ra
 	};
 }
 
-/** A tax-included amount split at a rate into taxable value and CGST + SGST (same State) or IGST, in paise. */
+/**
+ * A tax-included amount split at a rate into taxable value and CGST + SGST (same State) or IGST, in paise. CGST and
+ * SGST are each levied at half the rate on the same value, so within a State each is the half rate's tax to the
+ * nearest paisa and always the same figure; the taxable value is what is left, so the three still add up to the
+ * amount (audit F-13: the odd paisa no longer always goes to SGST).
+ */
 export function splitTax(totalINR: number, rate: number, interState: boolean) {
 	const total = paise(totalINR);
-	const taxable = Math.round((total * 100) / (100 + rate));
-	const tax = total - taxable;
-	const half = Math.floor(tax / 2);
+	if (interState) {
+		const taxable = Math.round((total * 100) / (100 + rate));
+		return {
+			taxableINR: rupees(taxable),
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: rupees(total - taxable),
+			totalINR: rupees(total),
+		};
+	}
+	const half = Math.round((total * rate) / (2 * (100 + rate)));
 	return {
-		taxableINR: rupees(taxable),
-		cgstINR: interState ? 0 : rupees(half),
-		sgstINR: interState ? 0 : rupees(tax - half),
-		igstINR: interState ? rupees(tax) : 0,
+		taxableINR: rupees(total - 2 * half),
+		cgstINR: rupees(half),
+		sgstINR: rupees(half),
+		igstINR: 0,
 		totalINR: rupees(total),
 	};
 }

@@ -10,6 +10,7 @@ import {
 	documentUnitPrice,
 	gstRateFor,
 	invoicePosting,
+	splitTax,
 } from '../src/invoicing/tax-invoice-rules';
 
 describe('tax invoices (accounts brief D1, D3; today’s rates until the CA confirms)', () => {
@@ -50,6 +51,29 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 			sgstINR: 869.05,
 			igstINR: 0,
 			totalINR: 36_500,
+		});
+	});
+
+	it('keeps CGST and SGST the same figure when the tax has an odd paisa, the value taking the paisa (audit F-13)', () => {
+		// ₹10.71 at 5%: ₹0.51 of tax. Each half is ₹0.255, so ₹0.26 each; the value is what is left.
+		expect(splitTax(10.71, 5, false)).toEqual({
+			taxableINR: 10.19,
+			cgstINR: 0.26,
+			sgstINR: 0.26,
+			igstINR: 0,
+			totalINR: 10.71,
+		});
+		// ₹1,499 at 5%: ₹35.69 each, and the three add up to the price.
+		const piece = splitTax(1_499, 5, false);
+		expect(piece).toMatchObject({ taxableINR: 1_427.62, cgstINR: 35.69, sgstINR: 35.69 });
+		expect(Math.round((piece.taxableINR + piece.cgstINR + piece.sgstINR) * 100)).toBe(149_900);
+		// To another State the tax stays one IGST figure.
+		expect(splitTax(10.71, 5, true)).toEqual({
+			taxableINR: 10.2,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: 0.51,
+			totalINR: 10.71,
 		});
 	});
 

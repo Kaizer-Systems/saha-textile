@@ -91,10 +91,11 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 			false,
 		);
 		expect(lowered).toHaveLength(1);
+		// Audit F-13: CGST and SGST are the same figure; the value takes the odd paisa.
 		expect(lowered[0]).toMatchObject({
-			taxableINR: 476.19,
+			taxableINR: 476.2,
 			cgstINR: 11.9,
-			sgstINR: 11.91,
+			sgstINR: 11.9,
 			totalINR: 500,
 			unitPriceINR: 500,
 		});

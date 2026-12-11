@@ -31,9 +31,6 @@ import type {
 	CounterSale as CounterSaleDone,
 } from '@saha-textile/contracts';
 
-/** CGST rule 46: the buyer's address is needed from ₹50,000, or with a GSTIN (repeated from the API's rule). */
-export const ADDRESS_NEEDED_FROM_INR = 50_000;
-
 /** A counter line as the screen keeps it until the sale. */
 export interface CounterLine {
 	key: string;
@@ -145,7 +142,14 @@ export class CounterSale {
 	readonly name = signal('');
 	readonly address = signal('');
 	readonly gstin = signal('');
-	readonly addressNeeded = computed(() => !!this.gstin().trim() || this.total() >= ADDRESS_NEEDED_FROM_INR);
+	/**
+	 * CGST rule 46: the buyer's address is needed with a GSTIN, or from the bill value the API's quote reads from RS-GST
+	 * for today (owner lock 12 Dec 2026: the screen keeps no copy of the limit; none in force, only a GSTIN needs it).
+	 */
+	readonly addressNeeded = computed(() => {
+		const limit = this.quote.data()?.addressLimitINR ?? null;
+		return !!this.gstin().trim() || (limit !== null && this.total() >= limit);
+	});
 
 	/** Take payment waits for priced lines the invoice can take, and the address when the rule needs it. */
 	readonly canPay = computed(() => {

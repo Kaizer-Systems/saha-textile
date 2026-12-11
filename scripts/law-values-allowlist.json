@@ -30,13 +30,6 @@
 			"reason": "LAW: the admin keeps its own GST rate list; read it from the API rule data (builder G, owner lock item 4)"
 		},
 		{
-			"path": "apps/admin/src/app/features/order/create-order/counter-sale.ts",
-			"line": 35,
-			"kind": "limit",
-			"text": "export const ADDRESS_NEEDED_FROM_INR = 50_000;",
-			"reason": "LAW: CGST rule 46's ₹50,000 for a buyer's address on a B2C invoice; move into RS-LIMITS read by the bill date (builder K/G)"
-		},
-		{
 			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
 			"line": 1078,
 			"kind": "date",
@@ -77,13 +70,6 @@
 			"kind": "date",
 			"text": "from: '2000-01-01',",
 			"reason": "open start of a list or report date range: it filters, decides nothing"
-		},
-		{
-			"path": "apps/api/src/counter/counter-sales.service.ts",
-			"line": 59,
-			"kind": "limit",
-			"text": "export const ADDRESS_NEEDED_FROM_INR = 50_000;",
-			"reason": "LAW: CGST rule 46's ₹50,000 for a buyer's address on a B2C invoice; move into RS-LIMITS read by the bill date (builder K/G)"
 		},
 		{
 			"path": "apps/api/src/insights/insights-customer-map.service.ts",

@@ -17,7 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CounterPayment, rupeesTyped, type CounterPaymentStart } from './counter-payment';
-import { ADDRESS_NEEDED_FROM_INR, CounterSale, counterWrites } from './counter-sale';
+import { CounterSale, counterWrites } from './counter-sale';
 
 import type { AdminProductCard } from '@saha-textile/contracts';
 
@@ -320,6 +320,8 @@ describe('the counter’s bill (P1)', () => {
 			sgstINR: 0,
 			totalINR: 30_000 * write.lines.length,
 			problems: [],
+			// Rule 46's limit as the API reads it from RS-GST for today.
+			addressLimitINR: 50_000,
 		}));
 		const { fixture, page } = setup({ quote });
 		await settle(fixture);
@@ -338,9 +340,30 @@ describe('the counter’s bill (P1)', () => {
 		page.gstin.set('');
 		page.addLine({ productId: 'p_b', variationId: null, soldBy: 'piece', scanned: false });
 		await settle(fixture);
-		expect(page.total()).toBeGreaterThanOrEqual(ADDRESS_NEEDED_FROM_INR);
+		expect(page.total()).toBeGreaterThanOrEqual(50_000);
 		expect(page.addressNeeded()).toBe(true);
 		expect(fixture.nativeElement.textContent).toContain('counter_scanned');
+	});
+
+	it('asks for no address by value when the API says no limit is in force (rule 46 from RS-GST)', async () => {
+		const quote = vi.fn((write: { lines: unknown[] }) => ({
+			lines: write.lines.map((_l, i) => priced(`S${i}`, 90_000, null)),
+			taxableINR: 0,
+			cgstINR: 0,
+			sgstINR: 0,
+			totalINR: 90_000 * write.lines.length,
+			problems: [],
+			addressLimitINR: null,
+		}));
+		const { fixture, page } = setup({ quote });
+		await settle(fixture);
+		page.toggle(true);
+		page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
+		await settle(fixture);
+		expect(page.total()).toBe(90_000);
+		expect(page.addressNeeded()).toBe(false);
+		page.gstin.set('19AAAAA0000A1Z5');
+		expect(page.addressNeeded()).toBe(true);
 	});
 
 	it('holds payment back for a line that can’t be sold, a line the invoice can’t take, or prices still coming', async () => {

@@ -67,7 +67,7 @@ function setup() {
 			}),
 		} as never,
 		{ orderNumber: async () => 'ST-2611-000001', issue: async () => 'RC/26-27/000001' } as never,
-		{ limitOn: async () => 200_000 } as never,
+		{ limitOn: async () => 200_000, ruleOn: async () => null } as never,
 		{ access: async () => ({ userId: 'adm_priya', all: true, locationIds: [] }) } as never,
 		{ create: async (order: { lines: CostedLine[] }) => (created.push(order), order) } as never,
 		{ save: async () => undefined } as never,

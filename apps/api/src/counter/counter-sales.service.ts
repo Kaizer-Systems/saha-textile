@@ -18,6 +18,7 @@ import type {
 	OrderPayment,
 } from '@saha-textile/contracts';
 import {
+	GST_LAW_SET,
 	istDay,
 	orderBalance,
 	rolesOf,
@@ -55,8 +56,27 @@ import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-/** CGST rule 46: a buyer's address is needed at ₹50,000 or more, or when the buyer has a GSTIN. */
-export const ADDRESS_NEEDED_FROM_INR = 50_000;
+/**
+ * CGST rule 46: a bill carries the buyer's address when the buyer has a GSTIN, or when its value is at or above the
+ * limit for an unregistered buyer (rule 46(e) proviso). The limit is RS-GST data read by the bill's day
+ * (`CounterSalesService.buyerAddressLimit`; owner lock 12 Dec 2026); null: no limit in force, so only a GSTIN needs it.
+ */
+/** Rule 46(e) proviso's limit from RS-GST `b2c_buyer_address_limit` in force on a bill's day, or null with none. */
+export async function buyerAddressLimitOn(
+	templates: Pick<AccountsTemplatesService, 'ruleOn'>,
+	day: string,
+): Promise<number | null> {
+	const hit = await templates.ruleOn(GST_LAW_SET, 'b2c_buyer_address_limit', day, { testedOn: 'invoice_date' });
+	return hit?.entry.limitINR ?? null;
+}
+
+export function buyerAddressNeeded(
+	gstin: string | null | undefined,
+	totalINR: number,
+	limitINR: number | null,
+): boolean {
+	return !!gstin || (limitINR !== null && totalINR >= limitINR);
+}
 
 /** A priced cart line as the order tree reads it (as Create order does). */
 function treeLine(line: AdminCartLine): TreeLine {
@@ -177,6 +197,14 @@ export class CounterSalesService {
 	 * F3: each payment's method row and machine or QR code, checked for this store, and the clearing of the level that
 	 * holds its bank. Null for a payment sent without a method (the fixed rows): it lands as before.
 	 */
+	/**
+	 * Rule 46(e) proviso: the bill value from which an unregistered buyer's address is needed, from RS-GST
+	 * `b2c_buyer_address_limit` in force on the bill's day (the day the law tests it on); null with none in force.
+	 */
+	buyerAddressLimit(day: string): Promise<number | null> {
+		return buyerAddressLimitOn(this.templates, day);
+	}
+
 	private async picks(write: CounterSaleWrite, by: string | null): Promise<(CounterPick | null)[]> {
 		const methods = this.paymentMethods;
 		const out: (CounterPick | null)[] = [];
@@ -218,7 +246,8 @@ export class CounterSalesService {
 			throw new ConflictException(accountsRefusal('counter_price_changed'));
 		const paidINR = round2(write.payments.reduce((sum, p) => sum + p.amountINR, 0));
 		if (Math.abs(paidINR - totalINR) > 0.005) throw refuse('counter_payments_dont_add_up');
-		if ((write.buyer.gstin || totalINR >= ADDRESS_NEEDED_FROM_INR) && !write.buyer.address)
+		const addressLimit = await this.buyerAddressLimit(istDay(now));
+		if (buyerAddressNeeded(write.buyer.gstin, totalINR, addressLimit) && !write.buyer.address)
 			throw refuse('counter_address_needed');
 		const cashINR = round2(
 			write.payments.filter((p) => p.method === 'cash').reduce((sum, p) => sum + p.amountINR, 0),

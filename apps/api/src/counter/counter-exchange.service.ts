@@ -25,7 +25,7 @@ import { ADMIN_ORDER_REPOSITORY, TAX_INVOICE_REPOSITORY, TRANSACTION_MANAGER } f
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { ReturnsService } from '../returns/returns.service';
-import { ADDRESS_NEEDED_FROM_INR, CounterSalesService } from './counter-sales.service';
+import { CounterSalesService, buyerAddressNeeded } from './counter-sales.service';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -36,10 +36,13 @@ export function phoneOf(mobile: string | { countryCallingCode: string; number: s
 	return typeof mobile === 'string' ? mobile : `+${mobile.countryCallingCode} ${mobile.number}`;
 }
 
-/** The buyer of the first bill carries over; the address only when the first bill needed one. */
-function buyerOf(order: Order) {
+/**
+ * The buyer of the first bill carries over; the address only when the first bill needed one (rule 46, by the limit in
+ * force on that bill's day: `addressLimit`).
+ */
+function buyerOf(order: Order, addressLimit: number | null) {
 	const buyer = order.buyer;
-	const typed = !!buyer?.gstin || order.totalINR >= ADDRESS_NEEDED_FROM_INR;
+	const typed = buyerAddressNeeded(buyer?.gstin, order.totalINR, addressLimit);
 	return {
 		phone: phoneOf(buyer?.mobile),
 		name: buyer?.name && buyer.name !== 'Counter sale' ? buyer.name : '',
@@ -92,11 +95,16 @@ export class CounterExchangeService {
 		return order;
 	}
 
+	/** Rule 46: the address limit in force on the first bill's day (the order's own day; today for one with none). */
+	private firstBillAddressLimit(order: Order, now: Date): Promise<number | null> {
+		return this.sales.buyerAddressLimit(istDay(order.createdAt ?? now));
+	}
+
 	/** The bill as the exchange page reads it: what can still come back, at what was paid. */
 	async bill(orderId: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<CounterBill> {
 		const order = await this.counterOrder(orderId, principal);
 		const view = await this.returns.view(orderId, istDay(now));
-		const buyer = buyerOf(order);
+		const buyer = buyerOf(order, await this.firstBillAddressLimit(order, now));
 		return {
 			orderId: order.id,
 			orderNumber: order.orderNumber,
@@ -119,6 +127,7 @@ export class CounterExchangeService {
 		const order = await this.counterOrder(orderId, principal);
 		const locationId = order.shipsFromLocationId as string;
 		const actorId = principal?.userId ?? null;
+		const addressLimit = await this.firstBillAddressLimit(order, now);
 		return this.tx.withTransaction(async () => {
 			const till = await this.sales.openTill(locationId);
 			const entry = await this.returns.start(
@@ -180,7 +189,7 @@ export class CounterExchangeService {
 					{
 						locationId,
 						lines: write.out,
-						buyer: buyerOf(order),
+						buyer: buyerOf(order, addressLimit),
 						payments,
 						cashHandedINR: payments[0].amountINR,
 						print: 'roll80',

@@ -1,5 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import { TaxInvoice } from '@saha-textile/contracts';
+import { GST_LAW, entryTestedOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -175,6 +176,13 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 		} as never,
 		{ findById: async (id: string) => ORDERS[id] ?? null } as never,
 		{ sellerOf, renderActiveCopies } as never,
+		// RS-GST's rule 46 address limit, as the shipped rule set holds it.
+		{
+			ruleOn: async (_code: string, key: string, day: string, opts: { testedOn: 'invoice_date' }) => {
+				const entry = entryTestedOn(GST_LAW.entries, key, { date: opts.testedOn, day });
+				return entry ? { entry } : null;
+			},
+		} as never,
 	);
 	return { service, price, counterPreview, renderActiveCopies, sellerOf };
 }
@@ -229,6 +237,8 @@ describe('the counter’s items priced with their tax', () => {
 			sgstINR: 29.76,
 			totalINR: 1250,
 			problems: [{ sku: 'TNT', problem: 'hsn_missing' }],
+			// The screen asks for an address from the limit the API reads, never a copy of its own.
+			addressLimitINR: 50_000,
 		});
 		// Part 7 (locations brief §8): priced and checked against the counter store's own stock.
 		expect(price).toHaveBeenCalledWith(
@@ -237,7 +247,15 @@ describe('the counter’s items priced with their tax', () => {
 			'loc_gar',
 		);
 		expect(counterPreview).toHaveBeenCalledOnce();
-		expect(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined)).toMatchObject({ totalINR: 0 });
+		expect(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined)).toMatchObject({
+			totalINR: 0,
+			addressLimitINR: 50_000,
+		});
+		// Before rule 46's limit was in force (the shipped entry starts 1 July 2017) there is none.
+		expect(
+			(await service.quote({ locationId: 'loc_gar', lines: [] }, undefined, new Date('2017-06-30T06:00:00Z')))
+				.addressLimitINR,
+		).toBeNull();
 		await expect(service.quote({ locationId: 'loc_bar', lines }, undefined)).rejects.toThrow(
 			'location_out_of_scope',
 		);

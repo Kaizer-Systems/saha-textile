@@ -49,6 +49,17 @@ const ORDERS: Record<string, unknown> = {
 		totalINR: 10,
 	},
 	ord_far: { id: 'ord_far', orderNumber: 'ST-3', channel: 'counter', shipsFromLocationId: null, totalINR: 10 },
+	// A ₹1,900 bill of 10 Nov whose buyer gave an address the limit then in force asked for.
+	ord_dated: {
+		id: 'ord_dated',
+		orderNumber: 'ST-2611-000012',
+		channel: 'counter',
+		shipsFromLocationId: 'loc_gar',
+		totalINR: 1900,
+		createdAt: '2026-11-09T20:00:00.000Z',
+		buyer: { name: 'Rina Saha', mobile: '+91 98300 00001', gstin: null },
+		addresses: { billing: { line1: '9 Hindustan Park' } },
+	},
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
 
@@ -74,6 +85,8 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 		refund: vi.fn(async () => void steps.push('refund')),
 	};
 	const sales = {
+		// Rule 46's limit on the first bill's day (RS-GST, read by the sales service).
+		buyerAddressLimit: vi.fn(async (_day: string) => 50_000),
 		openTill: vi.fn(async () => (steps.push('till'), 'led_till')),
 		sell: vi.fn(async () => (steps.push('sell'), { orderId: 'ord_new', invoiceNumber: 'TI/26-27/000154' })),
 	};
@@ -203,6 +216,23 @@ describe('an exchange at the counter (P3)', () => {
 			NOW,
 			'cn_1',
 		);
+	});
+
+	it('carries the first bill’s address by the rule 46 limit in force on that bill’s day (owner lock)', async () => {
+		const { service, sales } = setup({ backINR: 1250 });
+		// The limit in force on 10 Nov (India) was below the bill, so its address was needed and carries over.
+		sales.buyerAddressLimit.mockImplementation(async (day: string) => (day === '2026-11-10' ? 1_000 : 50_000));
+		await service.exchange('ord_dated', write({ expectedOutINR: 1250 }), principal, NOW);
+		expect(sales.buyerAddressLimit).toHaveBeenCalledWith('2026-11-10');
+		expect(sales.sell).toHaveBeenCalledWith(
+			expect.objectContaining({ buyer: expect.objectContaining({ address: '9 Hindustan Park' }) }),
+			principal,
+			NOW,
+			'cn_1',
+		);
+		// A bill with no day of its own reads today's limit.
+		await service.bill('ord_c', principal, NOW);
+		expect(sales.buyerAddressLimit).toHaveBeenLastCalledWith('2026-11-24');
 	});
 
 	it('is a plain return when nothing goes out, refunded in cash', async () => {

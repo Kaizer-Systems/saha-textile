@@ -9,6 +9,7 @@ import {
 	istDay,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
@@ -17,7 +18,7 @@ import { ADMIN_ORDER_REPOSITORY, CASH_REPOSITORY, LOCATION_REPOSITORY, STOCK_REA
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
-import { counterLines } from './counter-sales.service';
+import { buyerAddressLimitOn, counterLines } from './counter-sales.service';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -41,6 +42,8 @@ export class CounterDeskService {
 		@Inject(STOCK_READ_REPOSITORY) private readonly stock: Pick<StockReadRepository, 'bySku'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		private readonly formats: DocumentFormatsService,
+		/** Rule 46's address limit for the quote (RS-GST, owner lock 12 Dec 2026). */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleOn'>,
 	) {}
 
 	/** Stores in the person's reach with a day-sheet box: counter mode is offered only there. */
@@ -84,7 +87,9 @@ export class CounterDeskService {
 		const scope = await this.reach.scope(principal);
 		if (!scope.all && !scope.ids.includes(write.locationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		if (!write.lines.length) return { lines: [], taxableINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 0, problems: [] };
+		const addressLimitINR = await buyerAddressLimitOn(this.templates, istDay(now));
+		if (!write.lines.length)
+			return { lines: [], taxableINR: 0, cgstINR: 0, sgstINR: 0, totalINR: 0, problems: [], addressLimitINR };
 		// Part 7 (§8): the store's own stock only.
 		const priced = await this.cart.price(
 			{ buyer: null, currency: 'INR', lines: write.lines.map((l) => ({ ...l, addons: [] })) },
@@ -101,6 +106,7 @@ export class CounterDeskService {
 			...preview.totals,
 			totalINR: round2(priced.subtotalINR),
 			problems: preview.problems,
+			addressLimitINR,
 		};
 	}
 

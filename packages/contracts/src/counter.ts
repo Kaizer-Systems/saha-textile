@@ -108,6 +108,11 @@ export const CounterQuote = z.object({
 	totalINR: z.number(),
 	/** A line the invoice can't take yet (no HSN, or no rate for it), by SKU. */
 	problems: z.array(z.object({ sku: z.string(), problem: z.string() })),
+	/**
+	 * CGST rule 46(e) proviso: the bill value from which a buyer without a GSTIN must give an address, from RS-GST by
+	 * today's date (the screen never keeps its own copy); null: no limit in force, only a GSTIN needs one.
+	 */
+	addressLimitINR: z.number().nonnegative().nullable().default(null),
 });
 export type CounterQuote = z.infer<typeof CounterQuote>;
 

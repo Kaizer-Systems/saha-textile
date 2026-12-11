@@ -1,4 +1,6 @@
 import { Reflector } from '@nestjs/core';
+import type { TaxRuleEntry } from '@saha-textile/contracts';
+import { GST_LAW, entryTestedOn } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -50,6 +52,8 @@ function setup(
 		problem?: string | null;
 		/** Revision 9 (F3): Settings › Payment methods (left out: not wired). */
 		methods?: unknown;
+		/** RS-GST's entries the rule 46 address limit is read from (the shipped ones when left out). */
+		law?: readonly TaxRuleEntry[];
 	} = {},
 ) {
 	const saved: unknown[] = [];
@@ -91,7 +95,13 @@ function setup(
 			}),
 		} as never,
 		{ orderNumber: async () => 'ST-2611-000001', issue: async () => `RC/26-27/00000${++n}` } as never,
-		{ limitOn: async () => (options.limit === undefined ? 200_000 : options.limit) } as never,
+		{
+			limitOn: async () => (options.limit === undefined ? 200_000 : options.limit),
+			ruleOn: vi.fn(async (_code: string, key: string, day: string, opts: { testedOn: 'invoice_date' }) => {
+				const entry = entryTestedOn(options.law ?? GST_LAW.entries, key, { date: opts.testedOn, day });
+				return entry ? { entry } : null;
+			}),
+		} as never,
 		{
 			access: async (principal?: { userId: string }) => ({
 				userId: principal?.userId ?? null,
@@ -185,6 +195,26 @@ describe('a counter sale (P2)', () => {
 			NOW,
 		);
 		expect(result.changeINR).toBe(0);
+	});
+
+	it('asks for the buyer’s address from the rule 46 limit in force on the bill’s day (owner lock: dated rule data)', async () => {
+		const shipped = GST_LAW.entries.find((e) => e.key === 'b2c_buyer_address_limit') as TaxRuleEntry;
+		// The shipped limit (₹50,000): a ₹1,950 bill to a person needs no address.
+		expect(shipped.limitINR).toBe(50_000);
+		await expect(setup().service.sell(sale(), principal, NOW)).resolves.toBeTruthy();
+		// Two dated entries for one rule: ₹1,000 up to 22 Nov, ₹5,000 from 23 Nov; each bill follows its own day.
+		const law = [
+			{ ...shipped, limitINR: 1_000, to: '2026-11-22' },
+			{ ...shipped, limitINR: 5_000, from: '2026-11-23' },
+		];
+		await expect(
+			setup({ law }).service.sell(sale(), principal, new Date('2026-11-22T06:10:00.000Z')),
+		).rejects.toThrow('counter_address_needed');
+		await expect(setup({ law }).service.sell(sale(), principal, NOW)).resolves.toBeTruthy();
+		// With no limit in force only a GSTIN needs the address.
+		const made = setup({ law: [] });
+		await expect(made.service.sell(sale(), principal, NOW)).resolves.toBeTruthy();
+		expect(await made.service.buyerAddressLimit('2026-11-23')).toBeNull();
 	});
 
 	it('refuses what a counter can’t take', async () => {

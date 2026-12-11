@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AgeingSide,
 	AuditReportQuery,
+	OutstandingAgeingQuery,
 	PeriodQuery,
 	PlByLocationFileQuery,
 	PlByLocationQuery,
@@ -45,8 +46,11 @@ export class StatementsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'reportAgeing', summary: 'Customer or supplier outstanding with ageing (U5)' })
-	ageing(@Param('side', new ZodValidationPipe(AgeingSide)) side: AgeingSide) {
-		return this.books.ageing(side);
+	ageing(
+		@Param('side', new ZodValidationPipe(AgeingSide)) side: AgeingSide,
+		@Query(new ZodValidationPipe(OutstandingAgeingQuery)) query: OutstandingAgeingQuery,
+	) {
+		return this.books.ageing(side, query);
 	}
 
 	@Get('audit')

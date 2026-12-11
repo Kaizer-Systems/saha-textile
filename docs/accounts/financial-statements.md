@@ -125,13 +125,30 @@ Each file goes to the edit log as an accounts export (`accounts.export`).
 
 ## API
 
-| Method | Path                                               | Does                                                                          |
-| ------ | -------------------------------------------------- | ----------------------------------------------------------------------------- |
-| GET    | `/admin/accounts/reports/statements/:kind`         | The statement: `asAt` (balance sheet) or `from`–`to`, `compare`, `locationId` |
-| GET    | `/admin/accounts/reports/statements/:kind/:format` | The same as `pdf` or `xlsx`; `notes=no` leaves the notes out                  |
-| GET    | `/admin/accounts/reports/pl-by-location`           | Profit and loss for `from`–`to` by location                                   |
-| GET    | `/admin/accounts/reports/pl-by-location/:format`   | The same as `pdf` or `xlsx`; `notes=yes` adds every line                      |
+| Method | Path                                               | Does                                                                            |
+| ------ | -------------------------------------------------- | ------------------------------------------------------------------------------- |
+| GET    | `/admin/accounts/reports/statements/:kind`         | The statement: `asAt` (balance sheet) or `from`–`to`, `compare`, `locationId`   |
+| GET    | `/admin/accounts/reports/statements/:kind/:format` | The same as `pdf` or `xlsx`; `notes=no` leaves the notes out                    |
+| GET    | `/admin/accounts/reports/pl-by-location`           | Profit and loss for `from`–`to` by location                                     |
+| GET    | `/admin/accounts/reports/pl-by-location/:format`   | The same as `pdf` or `xlsx`; `notes=yes` adds every line                        |
+| GET    | `/admin/accounts/reports/ageing/:side`             | Customers' or suppliers' outstanding by age, `asAt` a day (today when left out) |
 
 The statement carries the layout's `rows` as before and, for the screens and files, `kind`, `from`, `to`, `compare`
 (`{ from, to, blank }` or null), `booksStartOn`, `location`, `company` (the header), `lines`, `notes` and `checks`.
 A period that ends before it starts is refused with `report_period_backwards`.
+
+### Outstanding with ageing as at a day
+
+The ageing report (`customers` or `suppliers`) takes `asAt`, so the 31 March debtors and creditors schedule can be
+printed after April's entries exist; a day after today is refused with `ageing_as_at_future` (audit V-12).
+
+- **Customers** are business accounts. Each account's rows up to the end of `asAt` are aged the oldest due first:
+  every amount owed (an order on account, an opening balance, a refund paid out) is due on its own due day (or its
+  day when it has none), and everything taken off the account (receipts, the TDS the customer deducted, credit notes
+  kept on the account, set-offs) settles the oldest dues first. So a business's row adds up to its account balance on
+  that day, the figure its page and statement show. An account in credit owes nothing and is left out.
+- **Suppliers**: each bill posted with a bill date up to `asAt`, less its payments made by then (with the TDS kept
+  back) that were not reversed by then, and less its debit notes sent by then, net of refunds and claims written off by
+  then.
+
+The rules are `accountDues` and `billOwedAsAt` in `packages/core-domain/src/reports/books-reports.ts`.

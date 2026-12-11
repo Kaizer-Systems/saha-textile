@@ -7,41 +7,81 @@ import { BooksReportsService } from '../src/reports/books-reports.service';
 const now = new Date('2026-11-28T06:00:00.000Z');
 
 const business = (id: string, tradeName: string, legalName: string) => ({ id, tradeName, legalName });
-const order = (dueOn: string | null, dueINR: number, placedAt = '2026-11-01T10:00:00.000Z') => ({
-	dueOn,
-	dueINR,
-	placedAt,
-});
-const OPEN: Record<string, unknown[]> = {
+/** One row of a business's own account (receivable side): owed when positive, taken off when negative. */
+const row = (amountINR: number, at: string, dueOn: string | null = null) => ({ amountINR, at, dueOn });
+const ACCOUNTS: Record<string, ReturnType<typeof row>[]> = {
 	// Due in two days, and one with no due day placed 39 days ago.
-	biz_a: [order('2026-11-30', 1000), order(null, 500, '2026-10-20T10:00:00.000Z')],
+	biz_a: [row(1000, '2026-11-01T10:00:00.000Z', '2026-11-30'), row(500, '2026-10-20T10:00:00.000Z')],
 	// 119 days late.
-	biz_b: [order('2026-08-01', 2000)],
-	biz_c: [],
+	biz_b: [row(2000, '2026-07-02T10:00:00.000Z', '2026-08-01')],
+	// Paid in full: nothing owed, so no row.
+	biz_c: [row(300, '2026-10-01T10:00:00.000Z', '2026-10-31'), row(-300, '2026-10-05T10:00:00.000Z')],
 };
 const bill = (
+	id: string,
 	supplierId: string,
 	supplierName: string,
+	billDate: string,
 	dueOn: string,
 	totalINR: number,
-	paidINR = 0,
-	creditedINR = 0,
 ) => ({
+	id,
 	supplierId,
 	supplierName,
+	billDate,
 	dueOn,
 	totals: { totalINR },
-	paidINR,
-	creditedINR,
 });
-const PAYABLES = [
-	// 18 days late, part paid and part credited.
-	bill('sup_nadia', 'Nadia Weavers', '2026-11-10', 1180, 500, 80),
-	// 74 days late.
-	bill('sup_nadia', 'Nadia Weavers', '2026-09-15', 1000),
-	// Paid in full: nothing owed, so no row.
-	bill('sup_bose', 'Bose Weavers', '2026-11-01', 500, 500),
+const BILLS = [
+	bill('pe_1', 'sup_nadia', 'Nadia Weavers', '2026-11-01', '2026-11-10', 1180),
+	bill('pe_2', 'sup_nadia', 'Nadia Weavers', '2026-09-01', '2026-09-15', 1000),
+	bill('pe_3', 'sup_bose', 'Bose Weavers', '2026-10-20', '2026-11-01', 500),
 ];
+const payment = (
+	purchaseEntryId: string,
+	paidOn: string,
+	amountINR: number,
+	tdsINR = 0,
+	reversedAt: string | null = null,
+) => ({
+	purchaseEntryId,
+	paidOn,
+	amountINR,
+	tdsINR,
+	reversedAt,
+});
+const PAYMENTS: Record<string, unknown[]> = {
+	sup_nadia: [
+		// ₹450 paid and ₹50 TDS kept back on 12 Nov.
+		payment('pe_1', '2026-11-12', 450, 50),
+		// Paid on 5 Nov and reversed the next day.
+		payment('pe_1', '2026-11-05', 200, 0, '2026-11-06T06:00:00.000Z'),
+	],
+	sup_bose: [payment('pe_3', '2026-11-01', 500)],
+};
+const debitNote = (over: Record<string, unknown>) => ({
+	purchaseEntryId: 'pe_1',
+	status: 'settled',
+	sentAt: '2026-11-15T06:00:00.000Z',
+	totalINR: 100,
+	settlements: [],
+	...over,
+});
+const RETURNS: Record<string, unknown[]> = {
+	sup_nadia: [
+		// ₹100 sent on 15 Nov, ₹20 of it refunded on 20 Nov: ₹80 credited; a later bill's take-off keeps it credited.
+		debitNote({
+			settlements: [
+				{ how: 'refund', date: '2026-11-20', amountINR: 20 },
+				{ how: 'credit_note', date: '2026-11-21', amountINR: 80 },
+			],
+		}),
+		debitNote({ status: 'draft', sentAt: null, totalINR: 400 }),
+		debitNote({ status: 'sent', sentAt: null, totalINR: 999 }),
+		debitNote({ purchaseEntryId: 'pe_9' }),
+	],
+	sup_bose: [],
+};
 
 const entry = (id: string, over: Record<string, unknown>) => ({
 	id,
@@ -92,7 +132,12 @@ const ADMINS: Record<string, unknown> = {
 };
 
 function build(
-	options: { pages?: { items: unknown[]; total: number }[]; noSuperRole?: boolean; businessPages?: unknown[] } = {},
+	options: {
+		pages?: { items: unknown[]; total: number }[];
+		noSuperRole?: boolean;
+		businessPages?: unknown[];
+		accounts?: Record<string, ReturnType<typeof row>[]>;
+	} = {},
 ) {
 	const businessPages = (options.businessPages ?? [
 		{
@@ -121,10 +166,22 @@ function build(
 	const roles = {
 		findByKey: vi.fn(async (key: string) => (options.noSuperRole ? null : { id: 'role_admin', key })),
 	};
+	const accounts = {
+		list: vi.fn(async (id: string, side: string, range: { to: string; page: number; pageSize: number }) => {
+			const rows = (options.accounts ?? ACCOUNTS)[id] ?? [];
+			const upTo = rows.filter(
+				(r) => new Date(Date.parse(r.at) + 19_800_000).toISOString().slice(0, 10) <= range.to,
+			);
+			const start = (range.page - 1) * range.pageSize;
+			return { rows: upTo.slice(start, start + range.pageSize), total: upTo.length, openingINR: 0, side };
+		}),
+	};
 	const service = new BooksReportsService(
 		businesses as never,
-		{ listOpenOnAccount: async (id: string) => OPEN[id] ?? [] } as never,
-		{ openPayables: async () => PAYABLES } as never,
+		accounts as never,
+		{ postedBetween: async (_from: string, to: string) => BILLS.filter((b) => b.billDate <= to) } as never,
+		{ forSupplier: async (id: string) => PAYMENTS[id] ?? [] } as never,
+		{ forSupplier: async (id: string) => RETURNS[id] ?? [] } as never,
 		audit as never,
 		roles as never,
 		{
@@ -132,14 +189,19 @@ function build(
 		} as never,
 		admins as never,
 	);
-	return { service, businesses, audit, admins, roles };
+	return { service, businesses, accounts, audit, admins, roles };
 }
 
 describe('outstanding with ageing (U5)', () => {
-	it('ages what each business customer owes on its orders on account, largest first', async () => {
-		const { service, businesses } = build();
-		const ageing = await service.ageing('customers', now);
+	it('ages what each business customer owes on its own account, largest first', async () => {
+		const { service, businesses, accounts } = build();
+		const ageing = await service.ageing('customers', {}, now);
 		expect(businesses.list).toHaveBeenCalledWith({ role: 'all', page: 1, pageSize: 100 });
+		expect(accounts.list).toHaveBeenCalledWith('biz_a', 'receivable', {
+			to: '2026-11-28',
+			page: 1,
+			pageSize: 1_000,
+		});
 		expect(businesses.list).toHaveBeenCalledTimes(2);
 		expect(ageing).toEqual({
 			side: 'customers',
@@ -181,12 +243,12 @@ describe('outstanding with ageing (U5)', () => {
 		const { service, businesses } = build({
 			businessPages: [{ items: [business('biz_b', 'Rang Mahal', 'Rang Mahal Pvt Ltd')], total: 900 }],
 		});
-		expect((await service.ageing('customers', now)).rows.map((r) => r.partyId)).toEqual(['biz_b']);
+		expect((await service.ageing('customers', {}, now)).rows.map((r) => r.partyId)).toEqual(['biz_b']);
 		expect(businesses.list).toHaveBeenCalledTimes(2);
 	});
 
 	it('ages what each supplier is owed on its posted bills, less what was paid and credited, leaving out a bill paid off', async () => {
-		const ageing = await build().service.ageing('suppliers', now);
+		const ageing = await build().service.ageing('suppliers', {}, now);
 		expect(ageing.rows).toEqual([
 			{
 				partyId: 'sup_nadia',
@@ -201,6 +263,66 @@ describe('outstanding with ageing (U5)', () => {
 		]);
 		expect(ageing.totals.total).toBe(160_000);
 		expect((await build().service.ageing('suppliers')).asAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+	});
+
+	it('ages as at an earlier day: only bills by then, less only what was paid and credited by then (V-12)', async () => {
+		const ageing = await build().service.ageing('suppliers', { asAt: '2026-11-11' }, now);
+		expect(ageing.asAt).toBe('2026-11-11');
+		// Bill 1 still whole (its payment came on 12 Nov, its debit note on 15 Nov); bill 2 57 days late.
+		expect(ageing.rows).toEqual([
+			expect.objectContaining({ partyId: 'sup_nadia', days1to30: 118_000, days31to60: 100_000, total: 218_000 }),
+		]);
+		// On 5 Nov the payment reversed the next day still counted, and bill 1 was not yet due.
+		const fifth = await build().service.ageing('suppliers', { asAt: '2026-11-05' }, now);
+		expect(fifth.rows.map((r) => [r.partyId, r.notDue, r.total])).toEqual([['sup_nadia', 98_000, 198_000]]);
+		// On 31 Oct bill 1 was not yet posted and Bose's bill not yet paid.
+		const october = await build().service.ageing('suppliers', { asAt: '2026-10-31' }, now);
+		expect(october.rows.map((r) => [r.partyId, r.notDue, r.days31to60])).toEqual([
+			['sup_nadia', 0, 100_000],
+			['sup_bose', 50_000, 0],
+		]);
+	});
+
+	it('gives one balance per customer, as at any day: credits kept on the account settle the oldest dues (V-12)', async () => {
+		// Pune Ethnic Wear's year: an invoice paid by two receipts and a credit note that was cancelled and made again,
+		// then a March invoice, then April's receipt.
+		const pune = [
+			row(29_600, '2025-05-08T06:00:00.000Z', '2025-06-07'),
+			row(-20_000, '2025-06-01T06:00:00.000Z'),
+			row(-8_550, '2025-06-10T06:00:00.000Z'),
+			row(-1_050, '2025-06-20T06:00:00.000Z'),
+			row(1_050, '2025-12-20T06:00:00.000Z'),
+			row(-1_050, '2025-12-22T06:00:00.000Z'),
+			row(84_800, '2026-03-27T06:00:00.000Z', '2026-04-26'),
+			row(-84_800, '2026-04-20T06:00:00.000Z'),
+		];
+		const { service } = build({
+			businessPages: [{ items: [business('biz_pune', 'Pune Ethnic Wear', 'Pune Ethnic Wear LLP')], total: 1 }],
+			accounts: { biz_pune: pune },
+		});
+		const march = await service.ageing('customers', { asAt: '2026-03-31' }, now);
+		expect(march.rows).toEqual([expect.objectContaining({ partyId: 'biz_pune', notDue: 8_480_000, over90: 0 })]);
+		expect(march.totals.total).toBe(8_480_000);
+		// After April's receipt the account owes nothing, so it leaves the list.
+		expect((await service.ageing('customers', {}, now)).rows).toEqual([]);
+	});
+
+	it('reads a long account page by page', async () => {
+		const many = Array.from({ length: 1_001 }, (_, i) =>
+			row(1, `2026-11-0${(i % 9) + 1}T06:00:00.000Z`, '2026-12-31'),
+		);
+		const { service, accounts } = build({
+			businessPages: [{ items: [business('biz_many', 'Many', 'Many Rows')], total: 1 }],
+			accounts: { biz_many: many },
+		});
+		expect((await service.ageing('customers', {}, now)).totals.notDue).toBe(100_100);
+		expect(accounts.list).toHaveBeenCalledTimes(2);
+	});
+
+	it('refuses a day after today', async () => {
+		await expect(build().service.ageing('customers', { asAt: '2026-11-29' }, now)).rejects.toThrow(
+			'ageing_as_at_future',
+		);
 	});
 });
 

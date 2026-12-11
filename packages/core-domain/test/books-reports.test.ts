@@ -3,12 +3,67 @@ import { describe, expect, it } from 'vitest';
 import {
 	BOOKS_AUDIT_PREFIXES,
 	type AuditLike,
+	accountDues,
 	ageingBuckets,
 	auditCategories,
+	billOwedAsAt,
 	isBooksAudit,
 } from '../src/reports/books-reports';
 
 /** Outstanding with ageing (accounts brief U5) and the audit report's chips (U8). */
+
+describe('what an account owes as at a day (V-12)', () => {
+	it('settles the oldest dues first with everything taken off, and owes nothing when in credit', () => {
+		expect(
+			accountDues([
+				{ dueOn: '2026-03-27', amountPaise: 8_480_000 },
+				{ dueOn: '2025-06-07', amountPaise: 2_960_000 },
+				{ dueOn: '2025-06-01', amountPaise: -2_000_000 },
+				{ dueOn: '2025-06-10', amountPaise: -855_000 },
+				{ dueOn: '2025-06-20', amountPaise: -105_000 },
+				{ dueOn: '2025-12-20', amountPaise: 105_000 },
+				{ dueOn: '2025-12-22', amountPaise: -105_000 },
+			]),
+		).toEqual([{ dueOn: '2026-03-27', duePaise: 8_480_000 }]);
+		// Part of the oldest still owed; nothing taken off a later one.
+		expect(
+			accountDues([
+				{ dueOn: '2026-02-01', amountPaise: 500 },
+				{ dueOn: '2026-01-01', amountPaise: 1_000 },
+				{ dueOn: '2026-01-15', amountPaise: -400 },
+			]),
+		).toEqual([
+			{ dueOn: '2026-01-01', duePaise: 600 },
+			{ dueOn: '2026-02-01', duePaise: 500 },
+		]);
+		expect(
+			accountDues([
+				{ dueOn: '2026-01-01', amountPaise: 1_000 },
+				{ dueOn: '2026-01-02', amountPaise: -1_500 },
+			]),
+		).toEqual([]);
+	});
+
+	it('leaves on a bill what was not yet paid or credited by the day, counting reversals and money given back by then', () => {
+		const bill = { totalPaise: 118_000 };
+		const payments = [
+			{ paidOn: '2026-11-12', amountPaise: 50_000, reversedOn: null },
+			{ paidOn: '2026-11-05', amountPaise: 20_000, reversedOn: '2026-11-06' },
+		];
+		const notes = [
+			{
+				sentOn: '2026-11-15',
+				totalPaise: 10_000,
+				givenBack: [{ on: '2026-11-20', amountPaise: 2_000 }],
+			},
+			{ sentOn: null, totalPaise: 99_900, givenBack: [] },
+		];
+		expect(billOwedAsAt(bill, payments, notes, '2026-11-28')).toBe(60_000);
+		expect(billOwedAsAt(bill, payments, notes, '2026-11-16')).toBe(58_000);
+		expect(billOwedAsAt(bill, payments, notes, '2026-11-11')).toBe(118_000);
+		expect(billOwedAsAt(bill, payments, notes, '2026-11-05')).toBe(98_000);
+	});
+});
 
 describe('outstanding by age', () => {
 	it('sorts what is owed by days past its due day: not due, 1–30, 31–60, 61–90, over 90, each edge in its bucket', () => {

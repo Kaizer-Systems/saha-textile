@@ -37,6 +37,54 @@ export function ageingBuckets(rows: readonly { dueOn: string; duePaise: number }
 	return out;
 }
 
+/**
+ * V-12 (audit, 12 Dec 2026): what an account still owes, the oldest due first. Every amount owed (an order on account,
+ * an opening balance, a refund paid out) is a due on its own day; everything taken off it (receipts, the TDS the
+ * customer deducted, credit notes kept on the account, set-offs) settles the oldest dues first. So the dues add up to
+ * the account's balance, and an account in credit owes nothing.
+ */
+export function accountDues(
+	rows: readonly { dueOn: string; amountPaise: number }[],
+): { dueOn: string; duePaise: number }[] {
+	let credit = rows.reduce((sum, row) => sum + Math.max(0, -row.amountPaise), 0);
+	const dues: { dueOn: string; duePaise: number }[] = [];
+	const debits = rows.filter((row) => row.amountPaise > 0).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+	for (const row of debits) {
+		const settled = Math.min(credit, row.amountPaise);
+		credit -= settled;
+		if (row.amountPaise > settled) dues.push({ dueOn: row.dueOn, duePaise: row.amountPaise - settled });
+	}
+	return dues;
+}
+
+/**
+ * V-12: what a supplier's bill still owed at the end of `asAt`: the bill less its payments made by then (with the
+ * TDS kept back) and not reversed by then, less its debit notes sent by then, less nothing for refunds and claims
+ * written off by then (they put the credit back). Paise.
+ */
+export function billOwedAsAt(
+	bill: { totalPaise: number },
+	payments: readonly { paidOn: string; amountPaise: number; reversedOn: string | null }[],
+	debitNotes: readonly {
+		sentOn: string | null;
+		totalPaise: number;
+		givenBack: readonly { on: string; amountPaise: number }[];
+	}[],
+	asAt: string,
+): number {
+	const paid = payments
+		.filter((p) => p.paidOn <= asAt && !(p.reversedOn && p.reversedOn <= asAt))
+		.reduce((sum, p) => sum + p.amountPaise, 0);
+	const credited = debitNotes
+		.filter((d) => d.sentOn && d.sentOn <= asAt)
+		.reduce(
+			(sum, d) =>
+				sum + d.totalPaise - d.givenBack.filter((g) => g.on <= asAt).reduce((s, g) => s + g.amountPaise, 0),
+			0,
+		);
+	return bill.totalPaise - paid - credited;
+}
+
 export type AuditCategory = 'edits' | 'backdated' | 'cancelled' | 'unlocks' | 'takeovers' | 'superAdmin';
 
 /** The areas whose changes are the books' (U8 "every change across the books"). */

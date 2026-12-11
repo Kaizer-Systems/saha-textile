@@ -433,6 +433,13 @@ export type ReportDefinitionEdit = z.infer<typeof ReportDefinitionEdit>;
 export const AgeingSide = z.enum(['customers', 'suppliers']);
 export type AgeingSide = z.infer<typeof AgeingSide>;
 
+/**
+ * V-12 (audit, 12 Dec 2026): the day the dues are aged on, so the 31 March schedule can be printed after April's
+ * entries exist. Left out: today. A day after today is refused (`ageing_as_at_future`).
+ */
+export const OutstandingAgeingQuery = z.object({ asAt: IsoDate.optional() });
+export type OutstandingAgeingQuery = z.infer<typeof OutstandingAgeingQuery>;
+
 const Buckets = z.object({
 	notDue: z.number().int(),
 	days1to30: z.number().int(),

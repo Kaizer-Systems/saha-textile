@@ -1,6 +1,7 @@
 import type {
 	BusinessKind,
 	CompanyProfile,
+	DeductorClass,
 	FeatureKey,
 	GstRegistration,
 	GstRegistrationTerms,
@@ -89,7 +90,10 @@ export function deedsInOrder(profile: Pick<CompanyProfile, 'deedFrom' | 'earlier
 	return !lastEnd || (profile.deedFrom !== null && profile.deedFrom > lastEnd);
 }
 
-/** What changes with the kind of business (CT6), as the screens and the books read it. */
+/**
+ * What changes with the kind of business (CT6), as the screens and the books read it. The one place kind differences
+ * live (owner lock 12 Dec 2026): a service reads an effect, never `kind === …`; the law's figures stay in rule data.
+ */
 export interface KindEffects {
 	ownersAccounts: 'capital_and_drawings' | 'partner_capital_and_current' | 'share_capital_and_reserves';
 	statements: 'non_corporate' | 'llp' | 'schedule_iii';
@@ -97,6 +101,13 @@ export interface KindEffects {
 	incomeTaxReturn: 'ITR-3' | 'ITR-5' | 'ITR-6';
 	companiesActAuditTrail: boolean;
 	ownersPaidAs: 'drawings' | 'interest_and_remuneration' | 'salary_or_fees';
+	/**
+	 * MC-01: the Income-tax Act's deductor class the RS-TDS entries are read for: a proprietor deducts as an individual,
+	 * a partnership or LLP as a firm, a private limited or one person company as a company.
+	 */
+	tdsDeductorClass: DeductorClass;
+	/** A-27, CARO 2020: whether CARO can apply at all (a company); whether it does comes from RS-CARO (`caroApplies`). */
+	caroMayApply: boolean;
 }
 
 export function kindEffects(kind: BusinessKind): KindEffects {
@@ -109,6 +120,8 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				incomeTaxReturn: 'ITR-3',
 				companiesActAuditTrail: false,
 				ownersPaidAs: 'drawings',
+				tdsDeductorClass: 'individual_huf',
+				caroMayApply: false,
 			};
 		case 'partnership':
 			return {
@@ -118,6 +131,8 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				incomeTaxReturn: 'ITR-5',
 				companiesActAuditTrail: false,
 				ownersPaidAs: 'interest_and_remuneration',
+				tdsDeductorClass: 'firm',
+				caroMayApply: false,
 			};
 		case 'llp':
 			return {
@@ -127,6 +142,8 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				incomeTaxReturn: 'ITR-5',
 				companiesActAuditTrail: false,
 				ownersPaidAs: 'interest_and_remuneration',
+				tdsDeductorClass: 'firm',
+				caroMayApply: false,
 			};
 		case 'private_limited_opc':
 		case 'private_limited':
@@ -137,6 +154,8 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				incomeTaxReturn: 'ITR-6',
 				companiesActAuditTrail: true,
 				ownersPaidAs: 'salary_or_fees',
+				tdsDeductorClass: 'company',
+				caroMayApply: true,
 			};
 	}
 }
@@ -197,50 +216,6 @@ export function appropriate(profile: Pick<CompanyProfile, 'partners'>, profitBef
 		remunerationDisallowedINR: Math.max(0, remunerationTotal - limit),
 		interestDisallowedINR: twoDecimals(interestTotal - allowedInterest),
 	};
-}
-
-/** States with the lower ₹75 lakh composition limit (special category). */
-export const COMPOSITION_LOWER_LIMIT_STATES: ReadonlySet<string> = new Set([
-	'12',
-	'13',
-	'14',
-	'15',
-	'16',
-	'17',
-	'11',
-	'05',
-]);
-
-/** What last year's turnover sets for a registration (G1); the owner or the CA confirms each April. */
-export function turnoverChecks(turnoverINR: number, stateCode: string) {
-	const crore = 10_000_000;
-	return {
-		eInvoice: turnoverINR > 5 * crore,
-		eInvoiceThirtyDays: turnoverINR >= 10 * crore,
-		annualReturn: turnoverINR > 2 * crore,
-		reconciliationStatement: turnoverINR > 5 * crore,
-		// The law asks 6 digits above ₹5 crore and 4 below; the owner chose 6 on every invoice from day one (B2.1).
-		hsnDigits: 6 as 4 | 6,
-		qrmpAllowed: turnoverINR <= 5 * crore,
-		compositionAllowed: turnoverINR <= (COMPOSITION_LOWER_LIMIT_STATES.has(stateCode) ? 7_500_000 : 15_000_000),
-	};
-}
-
-export type TermsProblem =
-	| 'qrmp_over_limit'
-	| 'composition_over_limit'
-	| 'composition_rate_needed'
-	| 'isd_monthly_only'
-	| 'dates_out_of_order';
-
-export function termsProblems(terms: GstRegistrationTerms, stateCode: string): TermsProblem[] {
-	const problems: TermsProblem[] = [];
-	const checks = turnoverChecks(terms.lastYearTurnoverINR, stateCode);
-	if (terms.scheme === 'qrmp' && !checks.qrmpAllowed) problems.push('qrmp_over_limit');
-	if (terms.kind === 'composition' && !checks.compositionAllowed) problems.push('composition_over_limit');
-	if (terms.kind === 'composition' && terms.compositionRatePercent === null) problems.push('composition_rate_needed');
-	if (terms.kind === 'isd' && terms.scheme !== 'monthly') problems.push('isd_monthly_only');
-	return problems;
 }
 
 /** The terms in force on a day: the newest version starting on or before it. */

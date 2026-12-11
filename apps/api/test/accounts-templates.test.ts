@@ -243,22 +243,35 @@ describe('accounts templates library (T2)', () => {
 			['CH-PVT', 3],
 		]);
 		expect(opens.taxRules).toEqual([
+			{ code: 'RS-CARO', name: 'CARO limits', version: 1, entries: 7 },
+			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-LIMITS', name: 'Limits', version: 2, entries: 8 },
+			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 29 },
+			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 17 },
+			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 17 },
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 6 },
-			{ code: 'RS-TDS', name: 'TDS sections', version: 1, entries: 9 },
+			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
+			// A company deducts under every section's company entry (MC-01).
+			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 13 },
+			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
 		]);
 		stores.installs.rows.push({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null });
 		await service.installUnlocked('usr_owner');
 		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy])).toEqual([
 			['CH-COMMON', 1, null],
+			['RS-DOC-FIELDS', 1, 'usr_owner'],
 			['RS-DUE', 2, 'usr_owner'],
-			['RS-LIMITS', 2, 'usr_owner'],
+			['RS-GST', 1, 'usr_owner'],
+			['RS-HSN-RATES', 1, 'usr_owner'],
+			['RS-LIMITS', 3, 'usr_owner'],
 			['RS-RCM', 1, 'usr_owner'],
-			['RS-TDS', 1, 'usr_owner'],
+			['RS-STOCK', 1, 'usr_owner'],
+			['RS-TDS', 2, 'usr_owner'],
+			['RS-TDS-DUE', 1, 'usr_owner'],
 			['CH-PVT', 3, 'usr_owner'],
 			['RP-SCH3-BS', 5, 'usr_owner'],
 			['RP-SCH3-PL', 2, 'usr_owner'],
+			['RS-CARO', 1, 'usr_owner'],
 		]);
 		expect(await service.booksSetUp()).toBe(true);
 		expect((await service.opens('llp')).booksSetUp).toBe(true);

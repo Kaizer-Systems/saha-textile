@@ -19,6 +19,15 @@ import {
 	TDS_DUE_DATES,
 	TDS_SECTIONS,
 } from './starter-packs';
+import {
+	CARO_LIMITS,
+	DOCUMENT_FIELDS,
+	GST_LAW,
+	HSN_RATES,
+	LIMITS_V3,
+	STOCK_COUNT_DEFAULTS,
+	TDS_SECTIONS_V2,
+} from './law-packs';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -108,6 +117,8 @@ export const MARKUP_REFUND_LEDGERS = [added('paypal_markup_refunded', 'PayPal ma
 const COMPANY_LEDGERS = [added('directors_remuneration', "Directors' remuneration", 'indirect_expenses')];
 
 const COMPANIES: readonly BusinessKind[] = ['private_limited_opc', 'private_limited'];
+/** The day the owner-lock rule data (12 Dec 2026) was published: a tax rule set's version date is its publish day (F-01). */
+const PUBLISHED_ON = '2026-12-12';
 const FIRMS_AND_COMPANIES: BusinessKind[] = ['partnership', 'llp', ...COMPANIES];
 const RCM_SOURCE = 'Notification 13/2017-Central Tax (Rate), as amended';
 
@@ -431,6 +442,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		]),
 		template('RS-TDS', 'taxRules', 'TDS sections', { all: true, kinds: [] }, [
 			version(1, TDS_SECTIONS, 'Income-tax Act 1961 and 2025; to be confirmed by the CA.', '2025-04-01'),
+			version(
+				2,
+				TDS_SECTIONS_V2,
+				"Each section's deductor classes and test (an individual deducts only above the preceding year's turnover), the years from 2021-22, 194A, 194-I on plant, 194M, 194-IB, and 206AA, 206AB, 206CCA and 206C(1H) with their end dates (audit MC-01, F-01); to be confirmed by the CA.",
+				PUBLISHED_ON,
+			),
 		]),
 		template('RS-LIMITS', 'taxRules', 'Limits', { all: true, kinds: [] }, [
 			version(
@@ -444,6 +461,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LIMITS_V2,
 				'Adds the transporter cash limit and the cash receipt limit (s.269ST); to be confirmed by the CA.',
 				'2026-11-25',
+			),
+			version(
+				3,
+				LIMITS_V3,
+				"Adds the Income-tax Act 1961's rows to 31 March 2026 (s.40A(3), s.269ST, s.44AB) and the turnover limits TDS and TCS duties read (audit F-01, MC-01); to be confirmed by the CA.",
+				PUBLISHED_ON,
 			),
 		]),
 		// Owner lock 12 Dec 2026: the TDS and TAN dates are rule data like the GST ones.
@@ -468,6 +491,38 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6; to be confirmed by the CA.',
 				'2026-11-25',
 			),
+		]),
+		// Owner lock 12 Dec 2026 (no law value in code): GST's law values, rates by HSN, stock-count defaults, CARO's
+		// limits and the lines GST documents print, each entry dated and sourced.
+		template('RS-GST', 'taxRules', 'GST law values', { all: true, kinds: [] }, [
+			version(
+				1,
+				GST_LAW,
+				'CGST Act and Rules 2017 and the notifications named on each entry; to be confirmed by the CA.',
+				PUBLISHED_ON,
+			),
+		]),
+		template('RS-HSN-RATES', 'taxRules', 'GST rates by HSN', { all: true, kinds: [] }, [
+			version(
+				1,
+				HSN_RATES,
+				'Notifications 1/2017 and 9/2025-Central Tax (Rate); to be confirmed by the CA.',
+				PUBLISHED_ON,
+			),
+		]),
+		template('RS-STOCK', 'taxRules', 'Stock count defaults', { all: true, kinds: [] }, [
+			version(1, STOCK_COUNT_DEFAULTS, 'ICAI SA 501 and AS 2; to be confirmed by the CA.', PUBLISHED_ON),
+		]),
+		template('RS-CARO', 'taxRules', 'CARO limits', { all: false, kinds: [...COMPANIES] }, [
+			version(
+				1,
+				CARO_LIMITS,
+				'CARO 2020 and Companies Act 2013 s.2(85); to be confirmed by the CA.',
+				PUBLISHED_ON,
+			),
+		]),
+		template('RS-DOC-FIELDS', 'taxRules', 'Document lines', { all: true, kinds: [] }, [
+			version(1, DOCUMENT_FIELDS, 'CGST Rules 2017 rule 46; to be confirmed by the CA.', PUBLISHED_ON),
 		]),
 		...STARTER_REPORTS.map((starter) =>
 			template(starter.code, 'report', starter.name, { all: false, kinds: starter.kinds }, [

@@ -13,7 +13,15 @@ const withDue = (over: Record<string, unknown>) => TaxRuleEntry.safeParse({ ...e
 
 describe('due dates in tax rules', () => {
 	it('lists due dates beside the reverse-charge list, TDS sections and limits', () => {
-		expect(TaxRuleList.options).toEqual(['reverseCharge', 'tds', 'limits', 'dueDates']);
+		expect(TaxRuleList.options).toEqual([
+			'reverseCharge',
+			'tds',
+			'limits',
+			'dueDates',
+			'lawValues',
+			'documentFields',
+			'hsnRates',
+		]);
 		expect(TaxRuleSetContent.parse({ kind: 'taxRules', list: 'dueDates' })).toEqual({
 			kind: 'taxRules',
 			list: 'dueDates',

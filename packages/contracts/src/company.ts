@@ -117,6 +117,44 @@ export type Director = z.infer<typeof Director>;
 export const Shareholder = z.object({ id: Id, name: Name, shares: z.number().int().positive() });
 export type Shareholder = z.infer<typeof Shareholder>;
 
+/** A financial year as `2025-26`. */
+export const FinancialYearLabel = z.string().regex(/^\d{4}-\d{2}$/, { message: 'financial_year_shape' });
+export type FinancialYearLabel = z.infer<typeof FinancialYearLabel>;
+
+/**
+ * MC-01: a financial year's income-tax turnover for the whole PAN (every business of the proprietor, here or not), split
+ * into business and profession, as the owner or the CA confirms it each April for the year just ended. The TDS duty of
+ * an individual (194A, 194C, 194H, 194-I, 194J) and 194Q's buyer test read the preceding year's figure.
+ */
+export const YearTurnover = z.object({
+	financialYear: FinancialYearLabel,
+	/** Total sales, gross receipts or turnover from business. */
+	businessINR: Money,
+	/** Gross receipts from a profession. */
+	professionINR: Money.default(0),
+	confirmedAt: IsoDateTime,
+	confirmedBy: Id.nullable().default(null),
+	note: z.string().trim().max(300).default(''),
+});
+export type YearTurnover = z.infer<typeof YearTurnover>;
+
+/** MC-01: the owner or the CA confirms a year's turnover (the worklist asks for the year just ended each April). */
+export const YearTurnoverWrite = YearTurnover.pick({
+	financialYear: true,
+	businessINR: true,
+	professionINR: true,
+	note: true,
+}).extend({ expectedUpdatedAt: z.string().nullable() });
+export type YearTurnoverWrite = z.infer<typeof YearTurnoverWrite>;
+
+/** MC-01: the year a day's TDS duty reads (the one before the day's year), with its confirmed turnover if any. */
+export const TurnoverStatus = z.object({
+	financialYear: FinancialYearLabel,
+	record: YearTurnover.nullable(),
+	years: z.array(YearTurnover),
+});
+export type TurnoverStatus = z.infer<typeof TurnoverStatus>;
+
 export const CompanyProfile = z.object({
 	kind: BusinessKind.default('private_limited'),
 	legalName: z.string().trim().max(200).default(''),
@@ -128,7 +166,17 @@ export const CompanyProfile = z.object({
 	udyam: UdyamNumber.nullable().default(null),
 	/** 4 = April, the Indian financial year. */
 	financialYearStartMonth: z.number().int().min(1).max(12).default(4),
+	/**
+	 * DT-03 (owner-approved 12 Dec 2026): the first day of the books. Required before the first posting (empty only
+	 * on a company not yet set up); once documents are posted it never moves after the earliest of them, and only a
+	 * super admin moves it earlier. Opening balances are dated the day before.
+	 */
 	booksStartOn: IsoDate.nullable().default(null),
+	/** When and by whom the books start day was confirmed (DT-03: a proposed day is confirmed once); absent until then. */
+	booksStartConfirmedAt: IsoDateTime.nullable().optional(),
+	booksStartConfirmedBy: Id.nullable().optional(),
+	/** MC-01: each year's confirmed turnover for the whole PAN, newest first; absent until the first is confirmed. */
+	yearTurnovers: z.array(YearTurnover).max(100).optional(),
 	homeCurrency: z.literal('INR').default('INR'),
 	proprietor: Proprietor.nullable().default(null),
 	otherBusinesses: z.array(OtherBusiness).max(50).default([]),
@@ -153,11 +201,37 @@ export const CompanyProfile = z.object({
 	updatedBy: Id.nullable().default(null),
 });
 export type CompanyProfile = z.infer<typeof CompanyProfile>;
-export const CompanyProfileWrite = CompanyProfile.omit({ updatedAt: true, updatedBy: true });
+/** What Settings › Company saves; who confirmed the books start and the yearly turnovers are kept by their own steps. */
+export const CompanyProfileWrite = CompanyProfile.omit({
+	updatedAt: true,
+	updatedBy: true,
+	booksStartConfirmedAt: true,
+	booksStartConfirmedBy: true,
+	yearTurnovers: true,
+});
 export type CompanyProfileWrite = z.infer<typeof CompanyProfileWrite>;
 
 export const CompanyProfileSave = z.object({ profile: CompanyProfileWrite, expectedUpdatedAt: z.string().nullable() });
 export type CompanyProfileSave = z.infer<typeof CompanyProfileSave>;
+
+/**
+ * DT-03: the books start day as it stands, and for a company with no day yet the one proposed from its books: the day
+ * after the opening balances, or else the first day of the earliest financial year with entries.
+ */
+export const BooksStartState = z.object({
+	booksStartOn: IsoDate.nullable(),
+	confirmedAt: IsoDateTime.nullable(),
+	proposed: IsoDate.nullable(),
+	basis: z.enum(['set', 'opening_balances', 'earliest_entry', 'none']),
+	/** The earliest posted document other than the opening balances: the day can never move after it. */
+	earliestEntryOn: IsoDate.nullable(),
+	openingBalancesOn: IsoDate.nullable(),
+});
+export type BooksStartState = z.infer<typeof BooksStartState>;
+
+/** DT-03: confirm the books start day (the proposed one or another); a move earlier needs a super admin. */
+export const BooksStartConfirm = z.object({ booksStartOn: IsoDate, expectedUpdatedAt: z.string().nullable() });
+export type BooksStartConfirm = z.infer<typeof BooksStartConfirm>;
 
 /** GST taxpayer kinds the software handles (addendum G1, G2; ISD for shared costs, AD8). */
 export const GstTaxpayerKind = z.enum(['regular', 'composition', 'isd', 'casual']);

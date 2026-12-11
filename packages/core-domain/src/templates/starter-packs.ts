@@ -9,6 +9,7 @@ import type {
 	TaxRuleSetContent,
 } from '@saha-textile/contracts';
 
+import { EINVOICE_TURNOVER, GSTR9C_TURNOVER, GSTR9_TURNOVER } from '../company/registration-limits';
 import { PAYROLL_EXPENSE_ROLES } from './first-use-roles';
 
 /**
@@ -248,30 +249,10 @@ export const LIMITS: TaxRuleSetContent = {
 			'LLP Rules 2009 rule 24(8)',
 			['llp'],
 		),
-		limit(
-			'einvoice_turnover',
-			'E-invoice: aggregate turnover in any year since 2017-18',
-			50_000_000,
-			'year',
-			'2023-08-01',
-			'Notification 10/2023-Central Tax',
-		),
-		limit(
-			'gstr9_turnover',
-			'GSTR-9 annual return: aggregate turnover',
-			20_000_000,
-			'year',
-			'2024-04-01',
-			'CGST Rules 2017 rule 80; to be confirmed by the CA.',
-		),
-		limit(
-			'gstr9c_turnover',
-			'GSTR-9C reconciliation: aggregate turnover',
-			50_000_000,
-			'year',
-			'2024-04-01',
-			'CGST Rules 2017 rule 80(3); to be confirmed by the CA.',
-		),
+		// The registration limits live beside their checks (company/registration-limits.ts), with the same figures.
+		EINVOICE_TURNOVER,
+		GSTR9_TURNOVER,
+		GSTR9C_TURNOVER,
 	],
 };
 

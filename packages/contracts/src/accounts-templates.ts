@@ -55,7 +55,109 @@ export const ChartTemplateContent = z.object({
 });
 export type ChartTemplateContent = z.infer<typeof ChartTemplateContent>;
 
-/** One entry of a tax rule set (the reverse-charge list, TDS sections…), dated and sourced. */
+/**
+ * MC-01: the Income-tax Act's classes of deductor. A company's kind maps to one (`kindEffects().tdsDeductorClass`):
+ * a proprietorship deducts as an individual, a partnership or LLP as a firm, a private limited or OPC as a company.
+ */
+export const DeductorClass = z.enum(['individual_huf', 'firm', 'company']);
+export type DeductorClass = z.infer<typeof DeductorClass>;
+
+/**
+ * MC-01: when a deductor of an entry's classes has to deduct. `always`; `prev_year_turnover_above`: only when the
+ * preceding financial year's turnover crossed any of the named limits of the limits rule set (RS-LIMITS; each limit's
+ * `code` says which turnover it measures, `business` or `profession`); `not_liable_under`: only when the deductor has no
+ * duty under any of the named entries of the same set (194M against 194C, 194H and 194J; 194-IB against 194-I).
+ */
+export const DeductorTest = z.discriminatedUnion('test', [
+	z.object({ test: z.literal('always') }),
+	z.object({ test: z.literal('prev_year_turnover_above'), limits: z.array(Key).min(1).max(4) }),
+	z.object({ test: z.literal('not_liable_under'), keys: z.array(Key).min(1).max(30) }),
+]);
+export type DeductorTest = z.infer<typeof DeductorTest>;
+
+/**
+ * MC-01: a TDS or TCS entry's terms (RS-TDS). `deduct` is a section a payment deducts under (offered as a choice);
+ * `collect` is tax collected on a sale (206C(1H)); `higher_rate` raises the rate for a payee (206AA without a PAN,
+ * 206AB and 206CCA for a non-filer) and is never offered as a section.
+ */
+export const TdsTerms = z.object({
+	effect: z.enum(['deduct', 'collect', 'higher_rate']).default('deduct'),
+	/** The deductor classes the entry is for; null = every class. */
+	deductors: z.array(DeductorClass).min(1).max(3).nullable().default(null),
+	test: DeductorTest.default({ test: 'always' }),
+	/** Taxed only on the part of the year's amount above the year's limit (194Q, 206C(1H)). */
+	onExcess: z.boolean().default(false),
+	/** The rate when the payee has no PAN, where the law sets one apart from the general rate (194Q's 5%). */
+	noPanRatePercent: z.number().min(0).max(100).nullable().default(null),
+	/** The statement it goes on: 24Q or 26Q under a TAN, 27EQ for collections, or a challan-cum-statement by PAN. */
+	form: z.enum(['24Q', '26Q', '26QB', '26QC', '26QD', '27EQ']).default('26Q'),
+	/** False: deposited by the deductor's PAN without a TAN (194M on Form 26QD, 194-IB on Form 26QC). */
+	tanNeeded: z.boolean().default(true),
+	/** When it is deducted: on each payment or credit, or once in the year's last month or when the tenancy ends (194-IB). */
+	deductAt: z.enum(['payment_or_credit', 'year_or_tenancy_end']).default('payment_or_credit'),
+});
+export type TdsTerms = z.infer<typeof TdsTerms>;
+
+/**
+ * RS-DOC-FIELDS: how a seller line prints on a family of documents (`gst`: every GST document, tax invoice, bill of
+ * supply, credit and debit notes). `locked`: always printed, the format builder cannot untick it (rule 46); `ticked`: on
+ * in the starter format, a person may untick it. The lines are the document specs' seller lines.
+ */
+export const DocumentFieldRule = z.object({
+	documents: z.enum(['gst']),
+	line: z.enum(['legalName', 'name', 'address', 'state', 'gstin', 'phone', 'email', 'shopsEstablishment', 'pan']),
+	print: z.enum(['locked', 'ticked']),
+});
+export type DocumentFieldRule = z.infer<typeof DocumentFieldRule>;
+
+/**
+ * RS-HSN-RATES: a GST rate's price band for an HSN prefix (the entry's `code`): above `aboveINR` and up to `upToINR`
+ * (null = no bound), on the price `priceBasis` names. Today's basis is a piece's price with tax included (per metre for
+ * fabric); the CA is asked whether the law's value without tax is meant (audit A-09).
+ */
+export const HsnRateBand = z.object({
+	aboveINR: z.number().nonnegative().nullable().default(null),
+	upToINR: z.number().nonnegative().nullable().default(null),
+	priceBasis: z.enum(['tax_included_unit_price']).default('tax_included_unit_price'),
+});
+export type HsnRateBand = z.infer<typeof HsnRateBand>;
+
+/**
+ * F-01 (second pass, 12 Dec 2026): the day the law tests a rule on, which the caller must pass: a GST rate on the time
+ * of supply (CGST s.12–14), s.16(4) and rule 37 on the supplier's invoice date, s.34(2) on the original invoice's
+ * financial year, s.40A(3) and s.269ST on the day the cash moved, TDS on the earlier of credit in the books or payment,
+ * TCS on receipt, a year's test on the year's end, a due date on its return period, interest on each day of delay, and
+ * anything else on the document's own date. Never the posting period, never today unless the event is today.
+ */
+export const RuleTestDate = z.enum([
+	'time_of_supply',
+	'invoice_date',
+	'invoice_year',
+	'cash_moved',
+	'credit_or_payment',
+	'receipt',
+	'year_end',
+	'return_period',
+	'period_of_delay',
+	'document_date',
+]);
+export type RuleTestDate = z.infer<typeof RuleTestDate>;
+
+/**
+ * A window around a financial year's end (RS-STOCK's year-end count window): from this day of the year's last month
+ * to this many days after the year ends.
+ */
+export const YearEndWindow = z.object({
+	fromDayOfLastMonth: z.number().int().min(1).max(31),
+	daysAfterYearEnd: z.number().int().min(0).max(366),
+});
+export type YearEndWindow = z.infer<typeof YearEndWindow>;
+
+/**
+ * One entry of a tax rule set (the reverse-charge list, TDS sections…), dated and sourced. F-01 (owner, 12 Dec 2026):
+ * an entry applies by its own law dates (`from`, `to`) to a document of that date, whatever version holds it, so
+ * entries for the same key (and code, kinds and scope) may co-exist with different boundary dates but never overlap.
+ */
 export const TaxRuleEntry = z.object({
 	key: Key,
 	name: z.string().trim().min(1).max(200),
@@ -119,11 +221,47 @@ export const TaxRuleEntry = z.object({
 		})
 		.nullable()
 		.default(null),
+	/*
+	 * F-01 / owner lock (12 Dec 2026): the values below are optional, so entries written before them stay as they are.
+	 */
+	/** A law value counted in days (rule 37's 180 days; RS-STOCK's most days a count may be worked back or forward). */
+	days: z.number().int().positive().max(3660).nullable().optional(),
+	/** A window around the financial year's end (RS-STOCK's year-end count window). */
+	window: YearEndWindow.nullable().optional(),
+	/** TDS and TCS terms (RS-TDS, MC-01); null on an older entry = a section deducted by every class, always. */
+	tds: TdsTerms.nullable().optional(),
+	/** A document line's rule (RS-DOC-FIELDS). */
+	field: DocumentFieldRule.nullable().optional(),
+	/** A GST rate's price band for the HSN prefix in `code` (RS-HSN-RATES); null = the rate applies at any price. */
+	hsnRate: HsnRateBand.nullable().optional(),
+	/**
+	 * The GST States (codes) a State-wise law value is for (the special-category States' composition limit, a State's
+	 * e-way bill limit); none = every State. A due-date rule keeps its States in `due.states`.
+	 */
+	states: z
+		.array(z.string().regex(/^\d{2}$/))
+		.max(40)
+		.optional(),
+	/** The day the law tests the entry on (see `RuleTestDate`); the caller passes that day. */
+	testedOn: RuleTestDate.optional(),
 });
 export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 
-/** What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. */
-export const TaxRuleList = z.enum(['reverseCharge', 'tds', 'limits', 'dueDates']);
+/**
+ * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
+ * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
+ * (RS-GST, RS-STOCK, RS-CARO); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * of an HSN prefix by price band (RS-HSN-RATES).
+ */
+export const TaxRuleList = z.enum([
+	'reverseCharge',
+	'tds',
+	'limits',
+	'dueDates',
+	'lawValues',
+	'documentFields',
+	'hsnRates',
+]);
 export type TaxRuleList = z.infer<typeof TaxRuleList>;
 
 export const TaxRuleSetContent = z.object({
@@ -171,6 +309,10 @@ export type TemplateContent = z.infer<typeof TemplateContent>;
 
 export const TemplateVersion = z.object({
 	version: z.number().int().positive(),
+	/**
+	 * A chart's or report's first day. For a tax rule set (F-01) the day the version was published ("published on"):
+	 * what applies on a day comes from each entry's own dates, never from this.
+	 */
 	validFrom: IsoDate,
 	validTo: IsoDate.nullable().default(null),
 	/** The law or guidance it follows. */
@@ -277,6 +419,49 @@ export type TemplateDraftWrite = z.infer<typeof TemplateDraftWrite>;
 /** AT3 Publish vN. */
 export const TemplatePublish = z.object({ expectedUpdatedAt: IsoDateTime });
 export type TemplatePublish = z.infer<typeof TemplatePublish>;
+
+/**
+ * F-01: the rule entry a calculated document used, kept on the document: the rule set, the version it was read from,
+ * the entry's position in that version (versions never change once published), and its key, code and first day so a
+ * person can read it. A later version never changes what a document recorded.
+ */
+export const RuleEntryRef = z.object({
+	setCode: TemplateCode,
+	version: z.number().int().positive(),
+	entry: z.number().int().nonnegative(),
+	key: Key,
+	code: z.string().max(20).default(''),
+	from: IsoDate,
+});
+export type RuleEntryRef = z.infer<typeof RuleEntryRef>;
+
+/** F-01: a document in a still-open period whose figures would change under a newer version of a rule set. */
+export const RuleImpactRow = z.object({
+	documentType: z.string().min(1).max(60),
+	documentId: Id,
+	number: z.string().max(60).nullable(),
+	date: IsoDate,
+	used: RuleEntryRef,
+	/** The entry the newer version gives for the document's date and scope; null when it gives none. */
+	wouldUse: RuleEntryRef.nullable(),
+});
+export type RuleImpactRow = z.infer<typeof RuleImpactRow>;
+
+/**
+ * F-01: what a version of a rule set would change once the company uses it: the documents of still-open periods whose
+ * figures would change (nothing is recomputed by itself), and how many documents of filed or locked periods keep theirs.
+ */
+export const RuleImpact = z.object({
+	setCode: TemplateCode,
+	version: z.number().int().positive(),
+	documents: z.array(RuleImpactRow),
+	keptLocked: z.number().int().nonnegative(),
+});
+export type RuleImpact = z.infer<typeof RuleImpact>;
+
+/** AT3 Publish's answer: the template, and for a tax rule set what the new version would change (F-01). */
+export const TemplatePublished = AccountsTemplate.extend({ impact: RuleImpact.nullable() });
+export type TemplatePublished = z.infer<typeof TemplatePublished>;
 
 /** AT3 "Changes from vN": keys added, removed and renamed between the newest version and the draft. */
 export const TemplateChanges = z.object({

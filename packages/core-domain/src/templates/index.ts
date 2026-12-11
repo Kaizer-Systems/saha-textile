@@ -4,3 +4,7 @@ export * from './starter';
 export * from './report-rules';
 export * from './update-rules';
 export * from './starter-packs';
+export * from './rule-lookup';
+export * from './tds-duty';
+export * from './law-values';
+export * from './law-packs';

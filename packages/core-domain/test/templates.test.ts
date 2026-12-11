@@ -78,6 +78,11 @@ describe('accounts templates (T2)', () => {
 			'RS-LIMITS',
 			'RS-TDS-DUE',
 			'RS-DUE',
+			'RS-GST',
+			'RS-HSN-RATES',
+			'RS-STOCK',
+			'RS-CARO',
+			'RS-DOC-FIELDS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -149,6 +154,11 @@ describe('accounts templates (T2)', () => {
 			'RS-LIMITS',
 			'RS-TDS-DUE',
 			'RS-DUE',
+			'RS-GST',
+			'RS-HSN-RATES',
+			'RS-STOCK',
+			'RS-CARO',
+			'RS-DOC-FIELDS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -209,13 +219,19 @@ describe('what a kind opens (AT1)', () => {
 		]);
 		expect(opens.taxRules).toEqual([
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 4 },
-			{ code: 'RS-TDS', name: 'TDS sections', version: 1, entries: 9 },
-			{ code: 'RS-LIMITS', name: 'Limits', version: 2, entries: 8 },
+			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
+			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 15 },
+			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 17 },
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
+			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 29 },
+			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 17 },
+			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
+			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
 		]);
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
-		expect(opens.locked).toBe(10);
+		// RS-CARO is for companies only.
+		expect(opens.locked).toBe(11);
 		expect(whatOpens(templates, 'private_limited', '2026-11-24').taxRules[0]?.entries).toBe(6);
 	});
 });

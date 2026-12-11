@@ -189,7 +189,7 @@ describe('tax rule sets (AT5)', () => {
 		expect(ruleSetProblems(rcm, rules(entry('tds_rent', { expenseRole: null })), library)).toEqual([]);
 	});
 
-	it('refuses a key used twice, an entry ending before it starts, and kinds the set is not for', () => {
+	it('refuses a thing whose dated entries overlap, an entry ending before it starts, and kinds the set is not for', () => {
 		const firmOnly = { code: 'RS-FIRM', appliesTo: { all: false, kinds: ['partnership' as const] } };
 		expect(
 			ruleSetProblems(
@@ -203,8 +203,16 @@ describe('tax rule sets (AT5)', () => {
 				),
 				library,
 			),
-		).toEqual(['template_duplicate_key:a', 'template_entry_dates:b', 'template_entry_kind:c']);
+		).toEqual(['template_entry_overlap:a', 'template_entry_dates:b', 'template_entry_kind:c']);
 		expect(ruleSetProblems(firmOnly, rules(entry('e', { to: '2030-01-01' })), library)).toEqual([]);
+		// F-01: the same key twice with dates that never overlap is two periods of one rule, not a clash.
+		expect(
+			ruleSetProblems(
+				firmOnly,
+				rules(entry('a', { to: '2025-03-31' }), entry('a', { from: '2025-04-01', ratePercent: 12 })),
+				library,
+			),
+		).toEqual([]);
 	});
 
 	it('names an expense role no ledger plays, only for the kinds the entry applies to', () => {

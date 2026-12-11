@@ -8,9 +8,8 @@ import {
 	partnerRemunerationLimitINR,
 	switchRefusals,
 	termsOn,
-	termsProblems,
-	turnoverChecks,
 } from '../src/company/company-rules';
+import { termsProblems, turnoverChecks } from '../src/company/registration-limits';
 
 const profile = (overrides: Partial<CompanyProfile>): CompanyProfile => ({
 	kind: 'private_limited',

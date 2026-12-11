@@ -1,0 +1,120 @@
+import type { YearTurnover } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import {
+	BOOKS_START_NEEDED,
+	booksStartForPosting,
+	booksStartMoveProblem,
+	precedingFinancialYear,
+	proposeBooksStart,
+	turnoverOf,
+	withTurnover,
+	yearStartOf,
+} from '../src/company/books-start';
+import { kindEffects } from '../src/company/company-rules';
+
+/** DT-03 books start and MC-01's yearly turnover record (owner-approved 12 Dec 2026). */
+
+describe('the books start day (DT-03)', () => {
+	it('proposes the day after the opening balances when nothing posted is earlier', () => {
+		expect(proposeBooksStart({ openingBalancesOn: '2025-03-31', earliestEntryOn: '2025-04-01' })).toEqual({
+			proposed: '2025-04-01',
+			basis: 'opening_balances',
+		});
+		expect(proposeBooksStart({ openingBalancesOn: '2025-03-31', earliestEntryOn: null })).toEqual({
+			proposed: '2025-04-01',
+			basis: 'opening_balances',
+		});
+	});
+
+	it('else the first day of the month of the earliest entry (a stray 1990 bill shows up here)', () => {
+		expect(proposeBooksStart({ openingBalancesOn: '2025-03-31', earliestEntryOn: '1990-06-15' })).toEqual({
+			proposed: '1990-06-01',
+			basis: 'earliest_entry',
+		});
+		// A mid-year start stays mid-year: no empty months before it.
+		expect(proposeBooksStart({ openingBalancesOn: null, earliestEntryOn: '2026-02-10' })).toEqual({
+			proposed: '2026-02-01',
+			basis: 'earliest_entry',
+		});
+		expect(proposeBooksStart({ openingBalancesOn: null, earliestEntryOn: null })).toEqual({
+			proposed: null,
+			basis: 'none',
+		});
+	});
+
+	it('is never empty for a posting: the day set, else the proposal, else the posting’s month', () => {
+		const none = { openingBalancesOn: null, earliestEntryOn: null };
+		expect(booksStartForPosting('2025-04-01', none, '2026-01-05')).toBe('2025-04-01');
+		expect(booksStartForPosting(null, { ...none, earliestEntryOn: '2025-07-09' }, '2026-01-05')).toBe('2025-07-01');
+		expect(booksStartForPosting(null, none, '2026-01-05')).toBe('2026-01-01');
+	});
+
+	it('never moves after the earliest posted document, and only the super admin moves it earlier', () => {
+		const at = { current: '2025-04-01', earliestEntryOn: '2025-04-10', superAdmin: false };
+		expect(booksStartMoveProblem({ ...at, next: '2025-04-11' })).toBe('books_start_after_first_entry');
+		expect(booksStartMoveProblem({ ...at, next: '2025-04-10' })).toBeNull();
+		expect(booksStartMoveProblem({ ...at, next: '2025-04-01' })).toBeNull();
+		expect(booksStartMoveProblem({ ...at, next: '2024-04-01' })).toBe('books_start_earlier_super_admin');
+		expect(booksStartMoveProblem({ ...at, next: '2024-04-01', superAdmin: true })).toBeNull();
+		expect(
+			booksStartMoveProblem({ current: null, next: '2030-01-01', earliestEntryOn: null, superAdmin: false }),
+		).toBeNull();
+		expect(BOOKS_START_NEEDED).toBe('books_start_needed');
+	});
+
+	it('knows the financial year’s first day for April and January years', () => {
+		expect(yearStartOf('2026-03-31')).toBe('2025-04-01');
+		expect(yearStartOf('2026-04-01')).toBe('2026-04-01');
+		expect(yearStartOf('2026-07-01', 1)).toBe('2026-01-01');
+	});
+});
+
+describe('last year’s turnover (MC-01)', () => {
+	const record = (financialYear: string, businessINR: number): YearTurnover => ({
+		financialYear,
+		businessINR,
+		professionINR: 0,
+		confirmedAt: '2026-04-02T05:00:00.000Z',
+		confirmedBy: 'usr_owner',
+		note: '',
+	});
+
+	it('reads the year before the payment’s year', () => {
+		expect(precedingFinancialYear('2026-04-01')).toBe('2025-26');
+		expect(precedingFinancialYear('2026-03-31')).toBe('2024-25');
+		expect(precedingFinancialYear('2000-01-15')).toBe('1998-99');
+		expect(precedingFinancialYear('2026-07-01', 1)).toBe('2025');
+	});
+
+	it('keeps one figure a year, newest year first, a later confirmation replacing the earlier', () => {
+		const profile = { yearTurnovers: [record('2024-25', 1)] };
+		const next = withTurnover(profile, record('2025-26', 2));
+		expect(next.map((r) => r.financialYear)).toEqual(['2025-26', '2024-25']);
+		const again = withTurnover({ yearTurnovers: next }, record('2024-25', 3));
+		expect(again.map((r) => [r.financialYear, r.businessINR])).toEqual([
+			['2025-26', 2],
+			['2024-25', 3],
+		]);
+		expect(turnoverOf({ yearTurnovers: again }, '2024-25')?.businessINR).toBe(3);
+		expect(turnoverOf({ yearTurnovers: again }, '2023-24')).toBeNull();
+		expect(turnoverOf({}, '2023-24')).toBeNull();
+		expect(withTurnover({}, record('2025-26', 2))).toHaveLength(1);
+	});
+});
+
+describe('kind effects for TDS and CARO (one place for kind differences)', () => {
+	it('maps each kind to its deductor class, and only companies may fall under CARO', () => {
+		expect(
+			(['proprietorship', 'partnership', 'llp', 'private_limited_opc', 'private_limited'] as const).map(
+				(kind) => [kind, kindEffects(kind).tdsDeductorClass, kindEffects(kind).caroMayApply],
+			),
+		).toEqual([
+			['proprietorship', 'individual_huf', false],
+			['partnership', 'firm', false],
+			['llp', 'firm', false],
+			['private_limited_opc', 'company', true],
+			['private_limited', 'company', true],
+		]);
+	});
+});

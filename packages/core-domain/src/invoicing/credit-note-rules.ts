@@ -39,6 +39,12 @@ export function returnWindow(
 
 export interface NotePick {
 	lineId: string;
+	quantity: number;
+	outcome?: ReturnOutcome | null;
+	unitCostINR?: number | null;
+	note?: string;
+}
+
 /** Money a note gives back on one invoice line, tax head by tax head. */
 export type LineMoney = Pick<CreditNoteLine, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR' | 'totalINR'>;
 
@@ -64,26 +70,20 @@ export function moneyTakenBefore(
 	return taken;
 }
 
-	quantity: number;
-	outcome?: ReturnOutcome | null;
-	unitCostINR?: number | null;
+/**
+ * A credit note's goods lines: each picked line's share of its invoice line, in paise. The whole line gives back
+ * exactly what was invoiced; a part gives back that many pieces' share, the last pieces taking what is left over.
  *
  * V-21 (audit, 12 Dec 2026): with `takenBefore` (the money earlier notes gave back on each line, price adjustments
  * included) a return gives back only what is still invoiced: what is left of the line spread over the pieces left,
  * the last pieces taking the rest. So a return after a price adjustment credits the line less the adjustment
  * (s.34: the notes never add up to more than the invoice) instead of being refused.
-	note?: string;
-}
-
-/**
- * A credit note's goods lines: each picked line's share of its invoice line, in paise. The whole line gives back
-	takenBefore?: ReadonlyMap<string, LineMoney>,
- * exactly what was invoiced; a part gives back that many pieces' share, the last pieces taking what is left over.
  */
 export function creditLinesFor(
 	invoiceLines: readonly TaxInvoiceLine[],
 	picks: readonly NotePick[],
 	creditedBefore: ReadonlyMap<string, number> = new Map(),
+	takenBefore?: ReadonlyMap<string, LineMoney>,
 ): CreditNoteLine[] {
 	const out: CreditNoteLine[] = [];
 	for (const pick of picks) {

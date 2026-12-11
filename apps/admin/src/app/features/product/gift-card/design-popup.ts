@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { languageName } from '@saha-textile/core-domain/languages';
 import { firstValueFrom } from 'rxjs';
 
@@ -36,7 +37,7 @@ export async function saveDesignArt(
 @Component({
 	selector: 'app-design-popup',
 	templateUrl: './design-popup.html',
-	imports: [TranslocoModule, FormsModule, GiftCardPreview],
+	imports: [TranslocoModule, FormsModule, GiftCardPreview, Select2],
 })
 export class DesignPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -65,6 +66,10 @@ export class DesignPopup {
 		const occasion = this.occasions().find((o) => o.id === this.occasionId());
 		return occasion ? occasion.name[this.language()] || occasion.name['en'] || '' : '';
 	});
+	/** The occasions for the theme's search-select (type to filter), named in the form's language. */
+	readonly occasionData = computed<Select2Data>(() =>
+		this.occasions().map((o) => ({ value: o.id, label: o.name[this.language()] || o.name['en'] || '' })),
+	);
 	readonly checks = computed(() => {
 		const reading = this.reading();
 		return reading ? checkArt(reading.facts) : null;
@@ -89,6 +94,10 @@ export class DesignPopup {
 		this.tone.set(design?.textTone ?? 'light');
 		this.side.set(design?.wordsSide ?? 'left');
 		this.live.set(design?.live ?? true);
+	}
+
+	pickOccasion(event: Select2UpdateEvent): void {
+		if (event.value !== null && event.value !== undefined) this.occasionId.set(String(event.value));
 	}
 
 	setName(value: string): void {

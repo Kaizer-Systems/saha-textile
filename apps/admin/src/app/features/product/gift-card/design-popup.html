@@ -120,16 +120,15 @@
 				>
 					{{ 'gd_occasion' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select d-block"
 					id="gd_occasion"
-					[ngModel]="occasionId()"
-					(ngModelChange)="occasionId.set($event)"
-				>
-					@for (o of occasions(); track o.id) {
-					<option [value]="o.id">{{ o.name[language()] || o.name['en'] }}</option>
-					}
-				</select>
+					[data]="occasionData()"
+					[value]="occasionId()"
+					[minCountForSearch]="0"
+					[noResultMessage]="'no_data_found' | transloco"
+					(update)="pickOccasion($event)"
+				/>
 				<p class="help-text mb-0">{{ 'gd_occasion_help' | transloco }}</p>
 			</div>
 			<div class="mb-3">

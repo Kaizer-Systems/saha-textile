@@ -141,6 +141,16 @@ Mongoose lean document
 
 Parsing twice is acceptable at trust boundaries when it prevents drift or leakage.
 
+### Adding a stored field
+
+Rows saved before a field existed do not have its key. When a contract needs the key (required, nullable without `.optional()`, or filled by a `.default()`), add the field in three places:
+
+1. The model declares a default (`default: null` for "none"), so every new or re-saved row carries the key.
+2. The adapter's mapper turns a missing value into that default. A cast such as `doc.media as Variant['media']` does not: the code then receives a value the contract never allowed.
+3. A release step writes the key on the rows saved before (see [Release steps](../deployment/release-steps.md)).
+
+`packages/adapters-db-mongo/test/model-contract-fields.test.ts` walks every model's fields against the contract its rows are read with and fails when a row may lack a key the contract needs. It also lists the `Mixed` fields whose contract expects keys inside, which it cannot check; their adapters map those keys. A variant picture saved before 17 Nov 2026 without `media.primaryVersionId` made the admin product page answer 500 until this rule was applied (audit 2 A-32).
+
 ## Evolution rules
 
 ### Backward-compatible changes

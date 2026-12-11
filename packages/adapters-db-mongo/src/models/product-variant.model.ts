@@ -28,13 +28,34 @@ export interface ProductVariantDoc {
 		lowStockThreshold: number | null;
 		allowBackorder: boolean;
 	};
-	shippingProfile?: Record<string, number | null>;
-	taxProfile?: { hsnCode: string | null; taxClassId: string | null };
-	media?: { primaryAssetId: string | null; primaryVersionId?: string | null };
+	/** Stored free-form; the adapter maps it key by key, a missing key as `null`. */
+	shippingProfile?: {
+		weightGrams?: number | null;
+		lengthCm?: number | null;
+		widthCm?: number | null;
+		heightCm?: number | null;
+	} | null;
+	/** Stored free-form; the adapter maps it key by key, a missing key as `null`. */
+	taxProfile?: { hsnCode?: string | null; taxClassId?: string | null } | null;
+	/**
+	 * The variant's own picture and the version it shows (owner, 17 Nov 2026). A row whose picture was set before
+	 * 17 Nov 2026 (09c04ae34) has no `primaryVersionId` until release step `0027-variant-picture-version` writes it,
+	 * so a read maps a missing key to `null`: none chosen, the picture's own default.
+	 */
+	media?: { primaryAssetId?: string | null; primaryVersionId?: string | null } | null;
 	barcode?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
+
+/** A variant's own picture: a write that names only the picture still stores the version key, as none. */
+const VariantMediaSchema = new Schema(
+	{
+		primaryAssetId: { type: String, default: null },
+		primaryVersionId: { type: String, default: null },
+	},
+	{ _id: false },
+);
 
 const ProductVariantSchema = new Schema<ProductVariantDoc>(
 	{
@@ -43,7 +64,13 @@ const ProductVariantSchema = new Schema<ProductVariantDoc>(
 		sku: { type: String, required: true },
 		status: { type: String, enum: CatalogStatus.options, default: 'draft' },
 		optionSelections: {
-			type: [{ _id: false, attributeCode: String, termCode: String }],
+			type: [
+				{
+					_id: false,
+					attributeCode: { type: String, required: true },
+					termCode: { type: String, required: true },
+				},
+			],
 			default: [],
 		},
 		optionSelectionHash: { type: String, required: true },
@@ -68,7 +95,8 @@ const ProductVariantSchema = new Schema<ProductVariantDoc>(
 		},
 		shippingProfile: { type: Schema.Types.Mixed },
 		taxProfile: { type: Schema.Types.Mixed },
-		media: { type: Schema.Types.Mixed },
+		/** Every new or re-saved picture carries both keys; `null` is none (A-32). */
+		media: { type: VariantMediaSchema },
 		barcode: { type: String, default: null },
 	},
 	{ collection: 'productVariants', timestamps: true },

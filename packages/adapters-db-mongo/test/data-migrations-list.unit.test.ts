@@ -59,6 +59,9 @@ vi.mock('../src/migrations/document-formats-signatures', () => ({
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
+vi.mock('../src/migrations/variant-picture-version', () => ({
+	fillVariantPictureVersions: step('fillVariantPictureVersions'),
+}));
 vi.mock('../src/migrations/website-stock', () => ({
 	keepStoreStockOffTheWebsite: step('keepStoreStockOffTheWebsite'),
 }));
@@ -93,6 +96,7 @@ describe('the release data migrations list', () => {
 			'moveStatementsIntoFormats',
 			'printDocumentsAtTheirLocation',
 			'addReceiptTdsRows',
+			'fillVariantPictureVersions',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

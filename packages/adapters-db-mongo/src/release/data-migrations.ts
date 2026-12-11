@@ -24,6 +24,7 @@ import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
+import { fillVariantPictureVersions } from '../migrations/variant-picture-version';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
 import { keepStoreStockOffTheWebsite } from '../migrations/website-stock';
 
@@ -225,5 +226,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Business receipts with TDS (audit F-15, 12 Dec 2026): each receipt where the customer deducted TDS gets the row that takes the TDS off the customer's account, as the receipt's voucher already took it off Debtors, so the account and its statement stop showing it as owed",
 		half: 'expand',
 		up: () => addReceiptTdsRows(),
+	},
+	{
+		id: '0027-variant-picture-version',
+		description:
+			'Variant pictures (audit 2 A-32, approved 12 Dec 2026): a variant picture set before 17 Nov 2026 gets its version key as "no version chosen", the value a picture saved today without a chosen version stores, so the admin product page opens for it; a version that is set is never changed',
+		half: 'expand',
+		up: () => fillVariantPictureVersions(),
 	},
 ];

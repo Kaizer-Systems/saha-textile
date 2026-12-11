@@ -107,7 +107,6 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'Product.shippingDefaults': 'weights and sizes',
 	'ProductVariant.shippingProfile': 'weights and sizes',
 	'ProductVariant.taxProfile': 'tax codes',
-	'ProductVariant.media': 'photo ids',
 	'AnalyticsDailyAggregate.metrics': 'counts',
 	'AnalyticsDailyAggregate.dims':
 		'ids, codes and numbers a Business Insights chart groups by; names are read from their own records',

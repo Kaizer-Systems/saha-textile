@@ -33,6 +33,31 @@ function statusClause(audience: CatalogAudience = 'public') {
 	return statuses === undefined ? {} : { status: { $in: statuses } };
 }
 
+/**
+ * A variant's own picture as the domain carries it: both keys, always. A row whose picture was set before
+ * 17 Nov 2026 has no version key (A-32); a missing one is `null`, none chosen, which is what a picture saved
+ * today without a chosen version stores. A row without a picture has none.
+ */
+const toVariantMedia = (media: ProductVariantDoc['media']): ProductVariant['media'] =>
+	media
+		? { primaryAssetId: media.primaryAssetId ?? null, primaryVersionId: media.primaryVersionId ?? null }
+		: undefined;
+
+/** The variant's stored dimensions, key by key: the contract carries all four, `null` when not set. */
+const toShippingProfile = (profile: ProductVariantDoc['shippingProfile']): ProductVariant['shippingProfile'] =>
+	profile
+		? {
+				weightGrams: profile.weightGrams ?? null,
+				lengthCm: profile.lengthCm ?? null,
+				widthCm: profile.widthCm ?? null,
+				heightCm: profile.heightCm ?? null,
+			}
+		: undefined;
+
+/** The variant's HSN and tax class, key by key, `null` when not set. */
+const toTaxProfile = (profile: ProductVariantDoc['taxProfile']): ProductVariant['taxProfile'] =>
+	profile ? { hsnCode: profile.hsnCode ?? null, taxClassId: profile.taxClassId ?? null } : undefined;
+
 const toVariant = (doc: ProductVariantDoc): ProductVariant => ({
 	id: doc._id,
 	productId: doc.productId,
@@ -54,9 +79,9 @@ const toVariant = (doc: ProductVariantDoc): ProductVariant => ({
 		lowStockThreshold: doc.stock?.lowStockThreshold ?? null,
 		allowBackorder: doc.stock?.allowBackorder ?? false,
 	},
-	shippingProfile: doc.shippingProfile as ProductVariant['shippingProfile'],
-	taxProfile: doc.taxProfile as ProductVariant['taxProfile'],
-	media: doc.media as ProductVariant['media'],
+	shippingProfile: toShippingProfile(doc.shippingProfile),
+	taxProfile: toTaxProfile(doc.taxProfile),
+	media: toVariantMedia(doc.media),
 	barcode: doc.barcode ?? null,
 	createdAt: iso(doc.createdAt),
 	updatedAt: iso(doc.updatedAt),

@@ -305,7 +305,7 @@ export class StockCountsController {
 	@Returns(StockCount)
 	@ApiOperation({ operationId: 'finishStockCount', summary: 'Counting done; the count goes to review' })
 	finish(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
-		return this.counts.finish(id, actorOf(principal));
+		return this.counts.finish(id, actorOf(principal), principal);
 	}
 
 	@Post(':id/recount')

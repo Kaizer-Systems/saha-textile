@@ -357,9 +357,10 @@ describe('the trial balance’s rows (U4)', () => {
 });
 
 describe('the trial balance page (U4)', () => {
-	function open(balances = vi.fn((on: string) => of(on ? BALANCES : {}))) {
+	// V-18: the page reads the trial balance's own figures, not the raw balances.
+	function open(balances = vi.fn((on: string) => of({ on, balances: on ? BALANCES : {}, beforeClosing: false }))) {
 		const harness = mount(TrialBalancePage, [
-			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)), balances } },
+			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(CHART)), trialBalance: balances } },
 		]);
 		return { ...harness, balances };
 	}

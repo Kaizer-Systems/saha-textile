@@ -80,6 +80,42 @@ export interface VoucherCheckContext {
 	sourceType?: string;
 	/** Returns filed for a GSTIN and month, and the parts of the books each locks (G8). */
 	filedGst?: readonly { gstRegistrationId: string; month: string; parts: readonly BookPart[] }[];
+	/** The company's books start (Settings › Company); nothing is dated before it but the opening on its eve (V-14). */
+	booksStartOn?: string | null;
+}
+
+/** "2025-04-01" → "2025-03-31". */
+const dayBefore = (day: string): string =>
+	new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * V-18 (side point): whether a voucher's lines cancel out on every ledger at every location (cash debited and credited
+ * the same ₹1 at the same place), so it moves nothing. A move between locations on one ledger does move something.
+ */
+export function movesNothing(
+	lines: readonly Pick<JournalLine, 'ledgerId' | 'locationId' | 'debitPaise' | 'creditPaise'>[],
+): boolean {
+	const net = new Map<string, number>();
+	for (const line of lines) {
+		const key = `${line.ledgerId}@${line.locationId}`;
+		net.set(key, (net.get(key) ?? 0) + line.debitPaise - line.creditPaise);
+	}
+	return lines.length > 0 && [...net.values()].every((paise) => paise === 0);
+}
+
+/**
+ * V-14: whether a voucher's date lies before the books start. The opening balances are the one exception: brought in
+ * (an import, or an opening entry) on the books' eve, the day the earlier books closed. Without a start day set, every
+ * date is inside the books.
+ */
+export function beforeBooksStart(
+	voucher: { kind: VoucherKind; date: string },
+	booksStartOn: string | null | undefined,
+	sourceType?: string,
+): boolean {
+	if (!booksStartOn || voucher.date >= booksStartOn) return false;
+	const opening = voucher.kind === 'opening' || sourceType === 'import';
+	return !(opening && voucher.date === dayBefore(booksStartOn));
 }
 
 export function voucherProblems(
@@ -130,6 +166,8 @@ export function voucherProblems(
 	)
 		problems.add('payment_needs_cash_or_bank_credit');
 	if (voucher.reverseOn && voucher.reverseOn <= voucher.date) problems.add('reverse_on_before_date');
+	if (beforeBooksStart(voucher, context.booksStartOn, context.sourceType)) problems.add('before_books_start');
+	if (context.byHand && movesNothing(voucher.lines)) problems.add('moves_nothing');
 	const state = periodStateOf(
 		context.locks,
 		monthOf(voucher.date),

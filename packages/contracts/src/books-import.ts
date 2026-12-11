@@ -95,3 +95,18 @@ export type BooksExportQuery = z.infer<typeof BooksExportQuery>;
 
 export const BooksExportFile = z.object({ fileName: z.string(), text: z.string() });
 export type BooksExportFile = z.infer<typeof BooksExportFile>;
+
+/**
+ * V-18: a trial balance as at a day (accounts brief U4): the year's income and expense, earlier years' profit in the
+ * profit and loss account, and on a year's last day the books before its closing (the profit not yet moved).
+ */
+export const TrialBalanceQuery = z.object({ on: IsoDate, locationId: Id.optional() });
+export type TrialBalanceQuery = z.infer<typeof TrialBalanceQuery>;
+
+/** Each ledger's figure (debit positive), and whether the day is a year's last with its profit moved and left out. */
+export const TrialBalanceView = z.object({
+	on: IsoDate,
+	balances: z.record(z.string(), z.number().int()),
+	beforeClosing: z.boolean(),
+});
+export type TrialBalanceView = z.infer<typeof TrialBalanceView>;

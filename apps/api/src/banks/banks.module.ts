@@ -6,13 +6,14 @@ import { BanksService } from './banks.service';
 import { ReconcileService } from './reconcile.service';
 import { SettlementsController } from './settlements.controller';
 import { SettlementsService } from './settlements.service';
+import { StatementLineRemovalController, StatementLineRemovalService } from './statement-line-removal';
 import { StatementsService } from './statements.service';
 
 /** Bank accounts (accounts brief BA). */
 @Module({
 	imports: [LedgerModule],
-	controllers: [BanksController, SettlementsController],
-	providers: [BanksService, StatementsService, ReconcileService, SettlementsService],
+	controllers: [BanksController, SettlementsController, StatementLineRemovalController],
+	providers: [BanksService, StatementsService, ReconcileService, SettlementsService, StatementLineRemovalService],
 	exports: [BanksService],
 })
 export class BanksModule {}

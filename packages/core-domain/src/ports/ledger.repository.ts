@@ -113,6 +113,8 @@ export interface YearCloseRecord {
 	profitChoice?: import('@saha-textile/contracts').ProfitChoice | null;
 	profitVoucherId?: string | null;
 	postedChoice?: string | null;
+	/** V-15: statement balances on the year's last day as the accountant confirmed them, by bank account. */
+	bankBalances?: Record<string, { paise: number; by: string | null; at: string }>;
 	closedBy: string | null;
 	closedAt: string | null;
 	updatedAt: string;

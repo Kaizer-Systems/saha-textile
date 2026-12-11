@@ -257,16 +257,19 @@ export class StockCountsService {
 				...count,
 				lines: count.lines.map((line) => {
 					const row = byVariant.get(line.variantId);
-					return row
-						? {
-								...line,
-								counted: row.counted,
-								note: row.note,
-								countedBy: actor,
-								countedAt: now,
-								recount: false,
-							}
-						: line;
+					if (!row) return line;
+					// Audit 2 A-64 (review P4): the same figure again, or a note, keeps when and by whom it was counted, so
+					// sales after the first count are never added back; a changed figure is a new count of the line.
+					if (line.countedAt && row.counted === line.counted)
+						return { ...line, note: row.note, recount: false };
+					return {
+						...line,
+						counted: row.counted,
+						note: row.note,
+						countedBy: actor,
+						countedAt: now,
+						recount: false,
+					};
 				}),
 				updatedBy: actor,
 			};
@@ -282,7 +285,11 @@ export class StockCountsService {
 	}
 
 	/** Counting is done: the count goes to review. */
-	async finish(id: string, actor: string | null): Promise<StockCount> {
+	/**
+	 * Counting done: the count goes to review. Audit 2 S-10: the reviewer is shown the differences as they stand now
+	 * (sales during the count added back), as Approve will post them, never the stored lines' empty ones.
+	 */
+	async finish(id: string, actor: string | null, principal?: AuthenticatedPrincipal): Promise<StockCount> {
 		const count = await this.load(id);
 		if (count.status !== 'counting') throw refuse('wrong_status', 'This count is not being counted.');
 		const version = await this.support.guardStale(() =>
@@ -295,7 +302,7 @@ export class StockCountsService {
 			entityId: id,
 			text: `${await this.support.nameOf(actor)} finished counting ${count.number}: ${count.lines.filter((line) => line.counted !== null).length} of ${count.lines.length} SKUs counted.`,
 		});
-		return { ...count, status: 'review', version };
+		return principal ? this.get(id, principal) : { ...count, status: 'review', version };
 	}
 
 	/** c03 Recount: the differing lines go back to the counters, cleared. */

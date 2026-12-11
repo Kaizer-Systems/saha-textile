@@ -95,6 +95,10 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLineModel.replaceOne({ _id: line.id }, docOf(line), { session: sessionFrom(context) }).exec();
 	}
 
+	async removeLine(id: string): Promise<void> {
+		await BankLineModel.deleteOne({ _id: id }).exec();
+	}
+
 	async inPeriod(bankAccountId: string, from: string, to: string): Promise<BankLine[]> {
 		const docs = await BankLineModel.find({ bankAccountId, date: { $gte: from, $lte: to } })
 			.sort({ date: 1, _id: 1 })

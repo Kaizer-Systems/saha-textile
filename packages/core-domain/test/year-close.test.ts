@@ -24,7 +24,7 @@ const done: YearCloseFacts = {
 	stockCount: { posted: 3, open: 0 },
 	transfersOpen: 0,
 	depreciationDue: 0,
-	payrollMarchDone: true,
+	payrollOpen: 0,
 	gst: { needed: 12, filed: 12 },
 	suspensePaise: 0,
 	suspenseCarried: false,
@@ -58,7 +58,7 @@ describe('the ten checks', () => {
 			stockCount: null,
 			transfersOpen: null,
 			depreciationDue: null,
-			payrollMarchDone: null,
+			payrollOpen: null,
 			gst: null,
 		});
 		for (const key of ['cash', 'banks', 'stock_count', 'transfers', 'depreciation', 'payroll', 'gst'])
@@ -138,8 +138,8 @@ describe('the ten checks', () => {
 		});
 	});
 
-	it('wants March’s payroll posted and the accruals confirmed', () => {
-		expect(byKey({ ...done, payrollMarchDone: false })['payroll']).toMatchObject({ state: 'attention', count: 1 });
+	it('wants every month’s payroll posted (C-19) and the accruals confirmed', () => {
+		expect(byKey({ ...done, payrollOpen: 7 })['payroll']).toMatchObject({ state: 'attention', count: 7 });
 		expect(byKey(done)['payroll']).toMatchObject({ state: 'ok', count: 0 });
 		expect(byKey({ ...done, accrualsConfirmed: false })['accruals']).toMatchObject({
 			state: 'attention',

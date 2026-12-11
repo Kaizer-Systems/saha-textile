@@ -71,14 +71,15 @@ export class TrialBalancePage {
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.ledger.chart()),
 	}));
+	/** V-18: the year's figures, earlier years' profit carried, and a year's last day read before its closing. */
 	readonly balances = injectQuery(() => ({
-		queryKey: LEDGER_KEYS.balances(this.asAt()),
-		queryFn: () => firstValueFrom(this.ledger.balances(this.asAt())),
+		queryKey: LEDGER_KEYS.trialBalance(this.asAt()),
+		queryFn: () => firstValueFrom(this.ledger.trialBalance(this.asAt())),
 		enabled: /^\d{4}-\d{2}-\d{2}$/.test(this.asAt()),
 	}));
 	readonly rows = computed(() => {
 		const chart = this.chart.data();
-		const balances = this.balances.data();
+		const balances = this.balances.data()?.balances;
 		return chart && balances ? trialRows(chart, balances, this.level()) : [];
 	});
 	readonly totals = computed(() =>

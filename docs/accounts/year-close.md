@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-12'
 search_keywords: year close capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -25,12 +25,37 @@ began after it.
 
 ## The ten checks
 
-Cash sheets closed, banks reconciled to 31 March, a year-end stock count posted, no transfer in transit,
-depreciation to March, March's payroll posted, every GST return the year needs filed, suspense and clearing ledgers
-empty (or carried with a note), accruals confirmed, and the closing entries posted. A check for a part of the
-software not in use reads "not in use", and so does the payroll check when nobody on the employee list worked any day
-of March (everyone left before 1 March, or joined after the 31st), since there is no March run to make. The closing
-entries may be posted once every other check is done; the year may be closed once they are posted and up to date.
+Cash sheets closed, banks reconciled or confirmed to 31 March, the year-end stock count, no transfer in transit,
+depreciation to March, every month's payroll posted, every GST return the year needs filed, suspense and clearing
+ledgers empty (or carried with a note), accruals confirmed, and the closing entries posted. A check for a part of the
+software not in use reads "not in use". The closing entries may be posted once every other check is done; the year may
+be closed once they are posted and up to date.
+
+- **Banks** (FY 2025-26 audit V-15, audit 2 B-07): each account is reconciled when its statement has lines inside the
+  year, reaches the year's last day and every line of the year is accepted; or confirmed when the accountant's
+  statement balance for that day (`POST …/banks/:bankAccountId`, `statementBalanceINR`, negative when overdrawn; null
+  takes it back) equals the books and every line of the year it has is accepted: an idle account, a fixed deposit or
+  an unused overdraft. An account switched off with nothing in it is left out. The view lists each account
+  (`banks[]`: state, books' balance, confirmed balance); who confirmed and when are kept on the year-close record. A
+  statement line imported by mistake (not an accepted one) can be taken out from the bank account
+  (`DELETE /admin/accounts/banks/:id/lines/:lineId`, kept in the edit log).
+- **Payroll** (audit 2 C-19): every month in which someone was on the rolls (joined by its last day, not gone before
+  its first) needs a posted or paid run, counted from the first month payroll was run in the app; earlier months were
+  paid outside these books. With nobody on the rolls, the check reads "not in use".
+- **Stock count** (V-17): only a posted count of everything at a warehouse, or of every location, ticks it, with every
+  line counted. Which counts belong to the year, and the other ways a year's stock is settled, are described under
+  [The year-end stock](#the-year-end-stock).
+
+## Which years can be worked on
+
+Confirming, a bank's confirmation, the closing entries and the close are refused for a year that has not reached its
+last day (`year_not_over`) or that ended before the books start (`year_before_books`, audit 2 DT-06).
+
+## The year-end stock
+
+A count belongs to the year when it was started inside the year-end count window: from a day of the year's last month
+to a number of days after the year ends. The window is a company practice (Settings › Inventory, `yearEndCount`) whose
+default is dated data (`YEAR_END_COUNT_DEFAULTS`, 1 March to 15 April, ICAI SA 501), read on the year's last day.
 
 ## Where the year's profit goes
 
@@ -94,6 +119,12 @@ Statements and the trial balance export carry every earlier year's profit (incom
 start) into the profit and loss account, where the choice above takes it out again: the balance sheet balances in
 every year, and the trial balance shows income and expense for the year so far.
 
+The trial balance on a year's last day reads the books before its closing (FY 2025-26 audit V-18): the voucher that
+moved the year's profit (read from the year-close record, while it stands) is left out there as the closing entries
+are, so the day never shows the year's income and expense beside a capital that already holds the profit. The export
+(`trial_balance_csv`) and Reports › Trial balance (`GET /admin/accounts/trial-balance?on=&locationId=`, with
+`beforeClosing`) read the same figures.
+
 ## The capital account on the balance sheet
 
 Reports › Balance sheet reads the owners' funds as a capital account (`capitalAccount` on the statement, worked out by core `capitalAccountColumns`), so the year's result never shows as a separate row under a capital that already holds it.
@@ -105,9 +136,10 @@ Reports › Balance sheet reads the owners' funds as a capital account (`capital
 
 ## API
 
-| Method | Path                                               | Does                                                                 |
-| ------ | -------------------------------------------------- | -------------------------------------------------------------------- |
-| GET    | `/admin/accounts/year-close/:year`                 | The checks, the profit choice in force, the choices and their plan   |
-| POST   | `/admin/accounts/year-close/:year/confirm`         | Confirm accruals, carry suspense with a note, or save `profitChoice` |
-| POST   | `/admin/accounts/year-close/:year/closing-entries` | Post where the profit goes and the closing entries                   |
-| POST   | `/admin/accounts/year-close/:year/close`           | Close and lock the year                                              |
+| Method | Path                                                    | Does                                                                 |
+| ------ | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| GET    | `/admin/accounts/year-close/:year`                      | The checks, the profit choice in force, the choices and their plan   |
+| POST   | `/admin/accounts/year-close/:year/confirm`              | Confirm accruals, carry suspense with a note, or save `profitChoice` |
+| POST   | `/admin/accounts/year-close/:year/closing-entries`      | Post where the profit goes and the closing entries                   |
+| POST   | `/admin/accounts/year-close/:year/banks/:bankAccountId` | Confirm (or take back) a bank account's 31 March statement balance   |
+| POST   | `/admin/accounts/year-close/:year/close`                | Close and lock the year                                              |

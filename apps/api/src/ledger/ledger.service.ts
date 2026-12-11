@@ -66,6 +66,7 @@ import {
 	type TransactionManagerPort,
 	voucherProblems,
 	voucherTotals,
+	withoutVoucher,
 	coveredMonths,
 	PROFIT_LEDGERS,
 	partnerRole,
@@ -446,11 +447,12 @@ export class LedgerService {
 	): Promise<JournalVoucher> {
 		const existing = await this.books.findVoucherByKey(input.idempotencyKey, context);
 		if (existing) return existing;
-		const [chart, locks, locationList, filings] = await Promise.all([
+		const [chart, locks, locationList, filings, profile] = await Promise.all([
 			this.chart(),
 			this.periods.list(),
 			this.locationRepo.list(),
 			this.gstReturns.list(),
+			this.company.getProfile(),
 		]);
 		const problems = voucherProblems(
 			{
@@ -468,6 +470,7 @@ export class LedgerService {
 				byHand: check.byHand,
 				mayPostWhenClosed: check.mayPostWhenClosed,
 				sourceType: input.source?.type,
+				booksStartOn: profile?.booksStartOn ?? null,
 				filedGst: filings.flatMap((f) =>
 					filingMonths(f).map((month) => ({
 						gstRegistrationId: f.gstRegistrationId,
@@ -720,25 +723,35 @@ export class LedgerService {
 		});
 	}
 
-	/** Q1: each ledger's balance on a day (debit positive), at the locations the person may see. */
-	async balances(day: string, principal: AuthenticatedPrincipal | undefined): Promise<Record<string, number>> {
+	/**
+	 * Q1: each ledger's balance on a day (debit positive), at the locations the person may see; V-18: with the lines of
+	 * `without` (a year's profit voucher on its last day) left out at those locations.
+	 */
+	async balances(
+		day: string,
+		principal: AuthenticatedPrincipal | undefined,
+		without: readonly JournalLine[] = [],
+	): Promise<Record<string, number>> {
 		const scope = await this.locations.scope(principal);
-		return this.books.balancesAt(day, scope.all ? [] : [...scope.ids]);
+		const ids = scope.all ? [] : [...scope.ids];
+		return withoutVoucher(await this.books.balancesAt(day, ids), without, ids);
 	}
 
 	/**
 	 * Balances on a day at chosen locations (reports by location, R1), never beyond the ones the person may see; an
-	 * empty choice means every location they may see, and a choice of none they may see gives no balances.
+	 * empty choice means every location they may see, and a choice of none they may see gives no balances. Lines in
+	 * `without` are left out where they fall within what is read.
 	 */
 	async balancesAtLocations(
 		day: string,
 		principal: AuthenticatedPrincipal | undefined,
 		only: readonly string[],
+		without: readonly JournalLine[] = [],
 	): Promise<Record<string, number>> {
-		if (!only.length) return this.balances(day, principal);
+		if (!only.length) return this.balances(day, principal, without);
 		const scope = await this.locations.scope(principal);
 		const ids = only.filter((id) => scope.all || scope.ids.includes(id));
-		return ids.length ? this.books.balancesAt(day, ids) : {};
+		return ids.length ? withoutVoucher(await this.books.balancesAt(day, ids), without, ids) : {};
 	}
 
 	/**

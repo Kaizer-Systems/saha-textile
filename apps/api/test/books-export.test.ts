@@ -116,7 +116,7 @@ describe('exporting the books (W4)', () => {
 			balances: { '2026-11-30|': { led_cash: 500_000, led_cap: -500_000, led_odd: 0, led_lost: 2_500 } },
 		});
 		const file = await service.export(query('trial_balance_csv'), owner);
-		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2026-11-30', owner, []);
+		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2026-11-30', owner, [], []);
 		expect(file).toEqual({
 			fileName: 'trial-balance-2026-11-30.csv',
 			text: [

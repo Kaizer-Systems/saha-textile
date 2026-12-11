@@ -20,6 +20,7 @@ import type {
 	PeriodGrid,
 	PeriodLock,
 	PeriodLockWrite,
+	TrialBalanceView,
 	VoucherKind,
 	VoucherDetail,
 	VoucherDraft,
@@ -32,6 +33,7 @@ import type { Observable } from 'rxjs';
 export const LEDGER_KEYS = {
 	chart: ['accounts', 'chart'] as const,
 	balances: (on: string) => ['accounts', 'balances', on] as const,
+	trialBalance: (on: string) => ['accounts', 'trial-balance', on] as const,
 	statement: (id: string) => ['accounts', 'statement', id] as const,
 	vouchers: ['accounts', 'vouchers'] as const,
 	voucher: (id: string) => ['accounts', 'voucher', id] as const,
@@ -52,6 +54,10 @@ export class LedgerGateway {
 	}
 	balances(on: string): Observable<Record<string, number>> {
 		return this.http.get<Record<string, number>>(this.api('/balances'), { params: { on } });
+	}
+	/** V-18: a trial balance's figures as at a day: the year's, and on a year's last day before its closing. */
+	trialBalance(on: string): Observable<TrialBalanceView> {
+		return this.http.get<TrialBalanceView>(this.api('/trial-balance'), { params: { on } });
 	}
 	addGroup(write: AccountGroupWrite): Observable<AccountGroup> {
 		return this.http.post<AccountGroup>(this.api('/chart/groups'), write, QUIET);

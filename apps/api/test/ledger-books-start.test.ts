@@ -1,0 +1,148 @@
+import type { ChartOfAccounts, JournalLine } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { LedgerService } from '../src/ledger/ledger.service';
+
+/**
+ * The general ledger and the books' start (FY 2025-26 audit V-14; audit 2 B-01, DT-03): nothing is posted before the
+ * books start, but the opening balances on their eve; and V-18: balances read with a voucher's lines left out.
+ */
+
+const at = '2026-11-23T00:00:00.000Z';
+const CHART: ChartOfAccounts = {
+	groups: [
+		{
+			id: 'g_exp',
+			systemKey: 'indirect_expenses',
+			roles: [],
+			name: 'Expenses',
+			parentId: null,
+			nature: 'expense',
+			tradingAccount: false,
+			order: 0,
+			createdAt: at,
+			updatedAt: at,
+		},
+	],
+	ledgers: ['led_rent', 'led_fees'].map((id) => ({
+		id,
+		systemKey: null,
+		roles: [],
+		name: id,
+		groupId: 'g_exp',
+		nature: 'expense' as const,
+		handPosting: true,
+		active: true,
+		createdAt: at,
+		updatedAt: at,
+		updatedBy: null,
+	})),
+};
+
+function build(profile: unknown, scope = { all: true, ids: [] as string[] }) {
+	const inserted: unknown[] = [];
+	const books = {
+		findVoucherByKey: async () => null,
+		insertVoucher: vi.fn(async (voucher: unknown) => void inserted.push(voucher)),
+		balancesAt: vi.fn(async () => ({ led_capital: -100_000, led_pl: 5_000, led_cash: 95_000 })),
+	};
+	const unused = {} as never;
+	const service = new LedgerService(
+		books as never,
+		{ list: async () => [] } as never,
+		unused,
+		{ getProfile: async () => profile } as never,
+		{ list: async () => [{ id: 'loc_bar', active: true, gstRegistrationId: null }] } as never,
+		{ withTransaction: (work: (c: object) => Promise<unknown>) => work({}) } as never,
+		{ append: async () => undefined } as never,
+		unused,
+		unused,
+		unused,
+		unused,
+		unused,
+		unused,
+		unused,
+		{ list: async () => [] } as never,
+		{ issue: async () => 'JV/25-26/000001' } as never,
+		{ scope: async () => scope } as never,
+		unused,
+	);
+	vi.spyOn(service, 'chart').mockResolvedValue(CHART);
+	return { service, books, inserted };
+}
+
+const request = (date: string, over: Record<string, unknown> = {}) => ({
+	kind: 'journal' as const,
+	date,
+	narration: 'Depreciation',
+	source: { type: 'depreciation', id: date.slice(0, 7) },
+	idempotencyKey: `dep:${date}`,
+	lines: [
+		{ ledger: { id: 'led_rent' }, locationId: 'loc_bar', debitPaise: 100 },
+		{ ledger: { id: 'led_fees' }, locationId: 'loc_bar', creditPaise: 100 },
+	],
+	...over,
+});
+
+describe('posting and the books’ start (V-14, DT-03)', () => {
+	it('refuses a voucher dated before the books start', async () => {
+		const { service, inserted } = build({ booksStartOn: '2025-04-01' });
+		await expect(service.post(request('2021-10-31'), {} as never)).rejects.toMatchObject({
+			response: { message: 'voucher_problem:before_books_start' },
+		});
+		expect(inserted).toHaveLength(0);
+	});
+
+	it('posts the opening on the books’ eve, any voucher from their first day, and any day with no start set', async () => {
+		const { service, inserted } = build({ booksStartOn: '2025-04-01' });
+		await service.post(request('2025-03-31', { kind: 'opening', idempotencyKey: 'opening:books' }), {} as never);
+		await service.post(request('2025-04-30'), {} as never);
+		await build({ booksStartOn: null }).service.post(request('2021-10-31'), {} as never);
+		await build(null).service.post(request('2021-10-31'), {} as never);
+		expect(inserted).toHaveLength(2);
+	});
+});
+
+describe('balances with a voucher left out (V-18)', () => {
+	const profit: JournalLine[] = [
+		{
+			ledgerId: 'led_pl',
+			locationId: 'loc_bar',
+			debitPaise: 0,
+			creditPaise: 5_000,
+			narration: '',
+			gstRegistrationId: null,
+		},
+		{
+			ledgerId: 'led_capital',
+			locationId: 'loc_bar',
+			debitPaise: 5_000,
+			creditPaise: 0,
+			narration: '',
+			gstRegistrationId: null,
+		},
+	];
+
+	it('takes the lines back out wherever the person reads, and reads as before without any', async () => {
+		const owner = { userId: 'adm_owner' } as never;
+		const everyone = build(null);
+		expect(await everyone.service.balancesAtLocations('2026-03-31', owner, [], profit)).toEqual({
+			led_capital: -105_000,
+			led_pl: 10_000,
+			led_cash: 95_000,
+		});
+		expect(await everyone.service.balancesAtLocations('2026-03-31', owner, ['loc_bar'], profit)).toMatchObject({
+			led_capital: -105_000,
+		});
+		expect(await everyone.service.balances('2026-03-31', owner)).toEqual({
+			led_capital: -100_000,
+			led_pl: 5_000,
+			led_cash: 95_000,
+		});
+		// A manager of another store reads none of the head office's lines.
+		const shop = build(null, { all: false, ids: ['loc_shop'] });
+		expect(await shop.service.balancesAtLocations('2026-03-31', owner, [], profit)).toMatchObject({
+			led_capital: -100_000,
+		});
+	});
+});

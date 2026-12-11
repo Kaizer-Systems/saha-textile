@@ -176,6 +176,10 @@ export const VoucherProblem = z.enum([
 	'payment_needs_cash_or_bank_credit',
 	'already_reversed',
 	'gst_filed',
+	/** V-14: dated before the company's books start (only the opening may sit on their eve). */
+	'before_books_start',
+	/** V-18 side point: a voucher typed by hand whose lines cancel out on every ledger at every location. */
+	'moves_nothing',
 ]);
 export type VoucherProblem = z.infer<typeof VoucherProblem>;
 
@@ -642,8 +646,32 @@ export const YearCloseView = z.object({
 	accrualsConfirmedAt: IsoDateTime.nullable(),
 	closedAt: IsoDateTime.nullable(),
 	closedBy: Id.nullable(),
+	/**
+	 * V-15: each bank account at the year's end: its balance in the books, the statement balance the accountant
+	 * confirmed for that day (null: none), and how it stands (left out: switched off with nothing in it).
+	 */
+	banks: z
+		.array(
+			z.object({
+				bankAccountId: Id,
+				name: z.string(),
+				state: z.enum(['left_out', 'reconciled', 'confirmed', 'open']),
+				booksPaise: z.number().int(),
+				confirmedPaise: z.number().int().nullable(),
+			}),
+		)
+		.default([]),
 });
 export type YearCloseView = z.infer<typeof YearCloseView>;
+
+/**
+ * V-15: a bank account's balance on the year's last day as its statement (or the bank's balance confirmation) shows it:
+ * negative when overdrawn or owed. Null takes a confirmation back.
+ */
+export const YearCloseBankConfirm = z.object({
+	statementBalanceINR: z.number().min(-1e12).max(1e12).nullable(),
+});
+export type YearCloseBankConfirm = z.infer<typeof YearCloseBankConfirm>;
 
 /** T3 actions: confirm accruals and prepaid expenses are in, or carry what is left in suspense with a note. */
 export const YearCloseConfirm = z.object({

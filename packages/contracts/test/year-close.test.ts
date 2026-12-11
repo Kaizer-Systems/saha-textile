@@ -70,7 +70,8 @@ const view = {
 
 describe('the year-close page', () => {
 	it('shows the year, its checks, what may go ahead, and the close once made', () => {
-		expect(YearCloseView.parse(view)).toEqual(view);
+		// V-15: the banks at the year's end, none when left out.
+		expect(YearCloseView.parse(view)).toEqual({ ...view, banks: [] });
 		const closed = {
 			...view,
 			done: 10,
@@ -83,6 +84,15 @@ describe('the year-close page', () => {
 			closedAt: '2027-04-12T05:00:00.000Z',
 			closedBy: 'adm_owner',
 			profitVoucherId: 'vch_profit_2627',
+			banks: [
+				{
+					bankAccountId: 'bank_sbi',
+					name: 'SBI SB',
+					state: 'confirmed',
+					booksPaise: 1_000_000,
+					confirmedPaise: 1_000_000,
+				},
+			],
 		};
 		expect(YearCloseView.parse(closed)).toEqual(closed);
 		refused(YearCloseView.safeParse({ ...view, from: '1 Apr 2026' }).success);

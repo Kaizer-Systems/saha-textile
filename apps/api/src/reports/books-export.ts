@@ -1,21 +1,32 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Controller, Get, Header, Inject, Injectable, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Header, Inject, Injectable, Optional, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { BooksExportQuery, VoucherKind, type BooksExportFile, type JournalVoucher } from '@saha-textile/contracts';
+import {
+	BooksExportQuery,
+	TrialBalanceQuery,
+	VoucherKind,
+	type BooksExportFile,
+	type ChartOfAccounts,
+	type JournalVoucher,
+	type TrialBalanceView,
+} from '@saha-textile/contracts';
 import {
 	TALLY_GROUPS,
 	csvText,
+	fiscalYearOf,
 	tallyXml,
 	yearFigures,
+	yearSpan,
 	type AuditLogRepository,
 	type GeneralLedgerRepository,
+	type YearCloseRepository,
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY, YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
@@ -35,11 +46,55 @@ const PLACED = new Set(Object.values(TALLY_GROUPS));
 export class BooksExportService {
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'listVouchers' | 'balancesAt'>,
+		private readonly books: Pick<GeneralLedgerRepository, 'listVouchers' | 'balancesAt' | 'getVoucher'>,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'chart' | 'balancesAtLocations'>,
 		@Inject(BooksReportsService) private readonly reports: Pick<BooksReportsService, 'auditReport'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** V-18: the year closes, whose profit voucher a year's last day reads without; last so older callers work. */
+		@Optional()
+		@Inject(YEAR_CLOSE_REPOSITORY)
+		private readonly years: Pick<YearCloseRepository, 'get'> | null = null,
 	) {}
+
+	/** V-18: the profit voucher of the year a day ends, while it stands; null on any other day. */
+	private async profitVoucherEnding(day: string): Promise<JournalVoucher | null> {
+		const year = fiscalYearOf(day);
+		if (!this.years || yearSpan(year).to !== day) return null;
+		const id = (await this.years.get(year))?.profitVoucherId;
+		const voucher = id ? await this.books.getVoucher(id) : null;
+		return voucher && !voucher.reversedById ? voucher : null;
+	}
+
+	/**
+	 * A trial balance's figures as at a day (U4, W4; V-18): the year's income and expense, earlier years' profit carried
+	 * into the profit and loss account, and on a year's last day the books as they were before its closing: the profit
+	 * voucher left out as the closing entries are, so the day never mixes before and after.
+	 */
+	async trialFigures(
+		day: string,
+		principal: AuthenticatedPrincipal | undefined,
+		only: readonly string[],
+		chart: Pick<ChartOfAccounts, 'ledgers'>,
+	): Promise<{ balances: Record<string, number>; beforeClosing: boolean }> {
+		const profit = await this.profitVoucherEnding(day);
+		const eve = `${Number(day.slice(0, 4)) - (day.slice(5) < '04-01' ? 1 : 0)}-03-31`;
+		const [closing, opening] = await Promise.all([
+			this.ledger.balancesAtLocations(day, principal, only, profit?.lines ?? []),
+			this.ledger.balancesAtLocations(eve, principal, only),
+		]);
+		// Income and expense for the year so far; earlier years' profit in the profit and loss account.
+		return { balances: yearFigures(chart.ledgers, closing, opening), beforeClosing: !!profit };
+	}
+
+	/** U4 Trial balance on screen (V-18): the same figures as the export. */
+	async trialBalance(
+		query: TrialBalanceQuery,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<TrialBalanceView> {
+		const only = query.locationId ? [query.locationId] : [];
+		const figures = await this.trialFigures(query.on, principal, only, await this.ledger.chart());
+		return { on: query.on, ...figures };
+	}
 
 	private async vouchers(from: string, to: string): Promise<JournalVoucher[]> {
 		const out: JournalVoucher[] = [];
@@ -78,13 +133,7 @@ export class BooksExportService {
 		const inScope = (locationId: string) => !only.length || only.includes(locationId);
 		let file: BooksExportFile;
 		if (query.format === 'trial_balance_csv') {
-			const eve = `${Number(query.to.slice(0, 4)) - (query.to.slice(5) < '04-01' ? 1 : 0)}-03-31`;
-			const [closing, opening] = await Promise.all([
-				this.ledger.balancesAtLocations(query.to, principal, only),
-				this.ledger.balancesAtLocations(eve, principal, only),
-			]);
-			// Income and expense for the year so far; earlier years' profit in the profit and loss account.
-			const balances = yearFigures(chart.ledgers, closing, opening);
+			const { balances } = await this.trialFigures(query.to, principal, only, chart);
 			file = {
 				fileName: `trial-balance-${query.to}.csv`,
 				text: csvText(
@@ -174,6 +223,28 @@ export class BooksExportService {
 			createdAt: new Date().toISOString(),
 		} as never);
 		return file;
+	}
+}
+
+/** Accounts › Reports › Trial balance (U4; V-18). */
+@ApiTags(API_TAGS.accounts)
+@Audience('admin')
+@Controller('admin/accounts/trial-balance')
+export class TrialBalanceController {
+	constructor(private readonly exports: BooksExportService) {}
+
+	@Get()
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'trialBalance',
+		summary: 'A trial balance as at a day: the year’s figures, before closing on a year’s last day (U4)',
+	})
+	trialBalance(
+		@Query(new ZodValidationPipe(TrialBalanceQuery)) query: TrialBalanceQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.exports.trialBalance(query, principal);
 	}
 }
 

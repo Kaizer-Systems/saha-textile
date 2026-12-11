@@ -55,7 +55,7 @@ describe('the trial balance export for a day in a year', () => {
 		const { service, ledger } = build();
 		const file = await service.export(trialBalance('2027-02-15'), owner);
 		expect(ledger.balancesAtLocations.mock.calls).toEqual([
-			['2027-02-15', owner, ['loc_bar']],
+			['2027-02-15', owner, ['loc_bar'], []],
 			['2026-03-31', owner, ['loc_bar']],
 		]);
 		expect(file.text.split('\n')).toEqual([

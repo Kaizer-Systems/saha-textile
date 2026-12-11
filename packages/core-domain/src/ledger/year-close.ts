@@ -40,8 +40,11 @@ export interface YearCloseFacts {
 	stockCount: { posted: number; open: number; uncounted?: number } | null;
 	transfersOpen: number | null;
 	depreciationDue: number | null;
-	/** Null when payroll isn't in use; otherwise whether March is posted. */
-	payrollMarchDone: boolean | null;
+	/**
+	 * Null when payroll isn't in use or nobody was on the rolls; otherwise the months someone was on the rolls whose run
+	 * isn't posted (C-19: every month, not only March).
+	 */
+	payrollOpen: number | null;
 	gst: { needed: number; filed: number } | null;
 	suspensePaise: number;
 	suspenseCarried: boolean;
@@ -77,7 +80,7 @@ export function yearCloseChecks(f: YearCloseFacts): YearCloseCheck[] {
 				},
 		open('transfers', f.transfersOpen),
 		open('depreciation', f.depreciationDue),
-		open('payroll', f.payrollMarchDone === null ? null : f.payrollMarchDone ? 0 : 1),
+		open('payroll', f.payrollOpen),
 		outOf('gst', f.gst && { done: f.gst.filed, of: f.gst.needed }),
 		{
 			key: 'suspense',
@@ -95,6 +98,138 @@ export function yearCloseChecks(f: YearCloseFacts): YearCloseCheck[] {
 			amountPaise: null,
 		},
 	];
+}
+
+/**
+ * C-19: the months of a year (`2026-04` …) in which someone was on the rolls: joined by the month's last day and not
+ * gone before its first.
+ */
+export function payrollMonths(
+	months: readonly string[],
+	staff: readonly { joinedOn: string; leftOn: string | null }[],
+): string[] {
+	// Any real day of a month sorts at or before its "31st".
+	return months.filter((month) =>
+		staff.some((e) => e.joinedOn <= `${month}-31` && (!e.leftOn || e.leftOn >= `${month}-01`)),
+	);
+}
+
+/**
+ * V-17: a count the year-end tick takes: of everything (not a list of items, categories or last time's differences),
+ * with every line that held stock at the start counted. A stocked line left uncounted was taken as no difference, so
+ * the location was not counted in full; a line that held nothing needs no counting (no one types 0 for every empty
+ * item of the catalogue). Without its lines read (`lines` empty), only a count with every line counted is full.
+ */
+export function fullCount(count: {
+	scope: { kind: string };
+	totals: { skus: number; counted: number };
+	lines: readonly { atStart: number | null; counted: number | null }[];
+}): boolean {
+	if (count.scope.kind !== 'all') return false;
+	if (count.totals.counted >= count.totals.skus) return true;
+	return count.lines.length > 0 && count.lines.every((line) => line.counted !== null || !line.atStart);
+}
+
+/** The year-end count window: from this day of the year's last month to this many days after the year ends. */
+export interface YearEndCountWindow {
+	fromDayOfLastMonth: number;
+	daysAfterYearEnd: number;
+}
+
+/**
+ * The year-end count window's default as dated data (owner lock, 12 Dec 2026: company practice with a professional
+ * default is a company setting whose default is data). A change is a new entry, never a code change.
+ */
+export const YEAR_END_COUNT_DEFAULTS: readonly (YearEndCountWindow & {
+	from: string;
+	to: string | null;
+	source: string;
+})[] = [
+	{
+		from: '2000-04-01',
+		to: null,
+		fromDayOfLastMonth: 1,
+		daysAfterYearEnd: 15,
+		source:
+			'ICAI SA 501 (attendance at the physical count at or near the year end; a count at another date with the ' +
+			'movements worked back) and the company’s practice. To be confirmed by the CA.',
+	},
+];
+
+/**
+ * A year's (`2026-27`) count window: the company's own setting (Settings › Inventory) when it has one, else the
+ * default in force on the year's last day.
+ */
+export function yearEndCountWindow(
+	label: string,
+	setting: YearEndCountWindow | null | undefined,
+	defaults: readonly (YearEndCountWindow & { from: string; to: string | null })[] = YEAR_END_COUNT_DEFAULTS,
+): { from: string; to: string } {
+	const { to, months } = yearSpan(label);
+	const sorted = [...defaults].sort((a, b) => a.from.localeCompare(b.from));
+	const rule =
+		setting ??
+		sorted.find((d) => d.from <= to && (d.to === null || to <= d.to)) ??
+		(sorted[0] as YearEndCountWindow);
+	const after = new Date(Date.parse(`${to}T00:00:00Z`) + rule.daysAfterYearEnd * 86_400_000);
+	return {
+		from: `${months[11] as string}-${String(rule.fromDayOfLastMonth).padStart(2, '0')}`,
+		to: after.toISOString().slice(0, 10),
+	};
+}
+
+/** V-15: how a bank account stands at a year's end. */
+export type BankYearState = 'left_out' | 'reconciled' | 'confirmed' | 'open';
+
+/**
+ * V-15, B-07: a bank account at a year's end. An account switched off with nothing in it is left out. It is
+ * reconciled when its statement has lines inside the year, reaches the year's last day, and every line of the year is
+ * accepted; or confirmed when the accountant's statement balance on that day agrees with the books (an idle account,
+ * a fixed deposit, an unused overdraft) and every line of the year it has is accepted. Otherwise it is open.
+ */
+export function bankYearState(input: {
+	active: boolean;
+	/** The bank's ledger on the year's last day, debit positive. */
+	booksPaise: number;
+	/** The statement's last day, and its lines inside the year (read only when they count). */
+	lastStatementOn: string | null;
+	lines: readonly { status: string }[];
+	yearEnd: string;
+	/** The statement balance on the year's last day as the accountant confirmed it (money in the account positive). */
+	confirmedPaise: number | null;
+}): BankYearState {
+	if (!input.active && input.booksPaise === 0) return 'left_out';
+	const accepted = input.lines.every((line) => line.status === 'accepted');
+	if (accepted && input.lines.length > 0 && (input.lastStatementOn ?? '') >= input.yearEnd) return 'reconciled';
+	if (accepted && input.confirmedPaise === input.booksPaise) return 'confirmed';
+	return 'open';
+}
+
+/**
+ * DT-06: why a year can't be worked on (its checks confirmed, its closing entries posted, closed): it ended before
+ * the books start, or it hasn't reached its last day yet. Null when it may.
+ */
+export function yearRefusal(label: string, booksStartOn: string | null, today: string): string | null {
+	const { to } = yearSpan(label);
+	if (booksStartOn && to < booksStartOn) return 'year_before_books';
+	if (today < to) return 'year_not_over';
+	return null;
+}
+
+/**
+ * V-18: balances with a voucher's lines taken back out (debit positive), at the locations read (all when none are
+ * named), so the year's last day reads as before its profit was moved.
+ */
+export function withoutVoucher(
+	balances: Readonly<Record<string, number>>,
+	lines: readonly { ledgerId: string; locationId: string; debitPaise: number; creditPaise: number }[],
+	locationIds: readonly string[],
+): Record<string, number> {
+	const out: Record<string, number> = { ...balances };
+	for (const line of lines)
+		if (!locationIds.length || locationIds.includes(line.locationId))
+			out[line.ledgerId] = (out[line.ledgerId] ?? 0) - line.debitPaise + line.creditPaise;
+	return out;
 }
 
 /** How many of the ten are done: ok, or not in use. */

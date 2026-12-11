@@ -23,12 +23,14 @@ describe('the ledger gateway', () => {
 		]);
 		expect([
 			LEDGER_KEYS.balances('2026-11-25'),
+			LEDGER_KEYS.trialBalance('2027-03-31'),
 			LEDGER_KEYS.statement('led_1'),
 			LEDGER_KEYS.voucher('jv_1'),
 			LEDGER_KEYS.draft('dr_1'),
 			LEDGER_KEYS.checks('2026-10'),
 		]).toEqual([
 			['accounts', 'balances', '2026-11-25'],
+			['accounts', 'trial-balance', '2027-03-31'],
 			['accounts', 'statement', 'led_1'],
 			['accounts', 'voucher', 'jv_1'],
 			['accounts', 'draft', 'dr_1'],
@@ -45,6 +47,7 @@ describe('the ledger gateway', () => {
 		const calls: [() => unknown, string, string, unknown, boolean][] = [
 			[() => gateway.chart(), 'GET', '/chart', null, false],
 			[() => gateway.balances('2026-11-25'), 'GET', '/balances?on=2026-11-25', null, false],
+			[() => gateway.trialBalance('2027-03-31'), 'GET', '/trial-balance?on=2027-03-31', null, false],
 			[() => gateway.addGroup(body), 'POST', '/chart/groups', body, true],
 			[() => gateway.addLedger(body), 'POST', '/chart/ledgers', body, true],
 			[() => gateway.saveLedger('led/1', body), 'PUT', '/chart/ledgers/led%2F1', body, true],

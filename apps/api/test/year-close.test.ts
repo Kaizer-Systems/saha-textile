@@ -89,6 +89,8 @@ interface Options {
 	moving?: number;
 	vouchers?: Record<string, unknown>;
 	profile?: unknown;
+	/** Settings › Inventory, for the company's year-end count window (V-17). */
+	inventory?: unknown;
 }
 
 /** Every check done: banks reconciled, a year-end count posted, March's payroll posted, accruals and suspense settled. */
@@ -159,7 +161,14 @@ function build(options: Options = {}) {
 		statements as never,
 		{
 			list: async () => ({
-				items: options.counts ?? [{ startedAt: '2027-03-30T10:00:00.000Z', status: 'posted' }],
+				items: options.counts ?? [
+					{
+						startedAt: '2027-03-30T10:00:00.000Z',
+						status: 'posted',
+						scope: { kind: 'all' },
+						totals: { skus: 3, counted: 3 },
+					},
+				],
 			}),
 		} as never,
 		{
@@ -175,6 +184,7 @@ function build(options: Options = {}) {
 		ledger as never,
 		transactions as never,
 		{ list: async () => options.employees ?? [{ joinedOn: '2025-06-01', leftOn: null }] } as never,
+		options.inventory as never,
 	);
 	return { service, store, books, statements, ledger, transactions, vouchers, saved: () => saved };
 }
@@ -241,7 +251,12 @@ describe('the year’s checks (T3)', () => {
 	});
 
 	it('counts the year-end stock counts started from 1 March to 15 April', async () => {
-		const count = (startedAt: string, status: string) => ({ startedAt: `${startedAt}T10:00:00.000Z`, status });
+		const count = (startedAt: string, status: string) => ({
+			startedAt: `${startedAt}T10:00:00.000Z`,
+			status,
+			scope: { kind: 'all' },
+			totals: { skus: 3, counted: 3 },
+		});
 		const { service } = build({
 			counts: [
 				count('2027-02-28', 'counting'),
@@ -297,17 +312,20 @@ describe('the year’s checks (T3)', () => {
 		});
 	});
 
-	it('wants no March run when nobody was on the books in March (B13 note 5)', async () => {
+	it('wants no run for a month nobody was on the books (B13 note 5), every other month’s (C-19)', async () => {
 		const runs = [{ month: '2027-01', status: 'paid' }];
-		// Everyone left before March, or joins after it: nothing to run.
+		// Everyone left in January, or joins after the year: nothing more to run.
 		const gone = build({
 			runs,
 			employees: [
-				{ joinedOn: '2025-06-01', leftOn: '2027-02-28' },
+				{ joinedOn: '2025-06-01', leftOn: '2027-01-31' },
 				{ joinedOn: '2027-04-01', leftOn: null },
 			],
 		});
-		expect(await stateOf(gone.service, 'payroll')).toMatchObject({ state: 'not_in_use' });
+		expect(await stateOf(gone.service, 'payroll')).toMatchObject({ state: 'ok' });
+		// Nobody on the books at all since payroll began: not in use.
+		const nobody = build({ runs, employees: [{ joinedOn: '2025-06-01', leftOn: '2026-12-31' }] });
+		expect(await stateOf(nobody.service, 'payroll')).toMatchObject({ state: 'not_in_use' });
 		// One day of March is enough: leaving on 1 March, or joining on 31 March.
 		for (const employees of [
 			[{ joinedOn: '2025-06-01', leftOn: '2027-03-01' }],
@@ -378,9 +396,9 @@ describe('confirming accruals and suspense (T3)', () => {
 			now,
 		);
 		expect(saved()).toMatchObject({ accrualsConfirmedBy: 'adm_ca', suspenseNote: 'Carried to next year' });
-		await service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: null }, ca);
+		await service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: null }, ca, now);
 		expect(saved()?.suspenseNote).toBe('Carried to next year');
-		await service.confirm(YEAR, { accruals: false, suspenseNote: '', profitChoice: null }, ca);
+		await service.confirm(YEAR, { accruals: false, suspenseNote: '', profitChoice: null }, ca, now);
 		expect(saved()?.suspenseNote).toBeNull();
 		const nobody = build({ saved: null });
 		await nobody.service.confirm(YEAR, { accruals: true, suspenseNote: null, profitChoice: null }, undefined, now);
@@ -393,6 +411,7 @@ describe('confirming accruals and suspense (T3)', () => {
 				YEAR,
 				{ accruals: true, suspenseNote: null, profitChoice: null },
 				ca,
+				now,
 			),
 		).rejects.toMatchObject(refusal('year_closed'));
 	});
@@ -432,7 +451,7 @@ describe('posting the closing entries (T3)', () => {
 			saved: record({ closingVoucherId: 'jv_old' }),
 			vouchers: { jv_old: stale },
 		});
-		await service.postClosing(YEAR, undefined);
+		await service.postClosing(YEAR, undefined, now);
 		expect(ledger.reverse).toHaveBeenCalledWith(
 			'jv_old',
 			{
@@ -447,24 +466,26 @@ describe('posting the closing entries (T3)', () => {
 			saved: record({ closingVoucherId: 'jv_old' }),
 			vouchers: { jv_old: { ...stale, reversedById: 'jv_undo' } },
 		});
-		await undone.service.postClosing(YEAR, ca);
+		await undone.service.postClosing(YEAR, ca, now);
 		expect(undone.ledger.reverse).not.toHaveBeenCalled();
 		const gone = build({ saved: record({ closingVoucherId: 'jv_gone' }) });
-		await gone.service.postClosing(YEAR, ca);
+		await gone.service.postClosing(YEAR, ca, now);
 		expect(gone.ledger.reverse).not.toHaveBeenCalled();
 		expect(gone.ledger.post).toHaveBeenCalledTimes(1);
 	});
 
 	it('refuses while checks are open, once posted, and when the year has nothing to close', async () => {
-		await expect(build({ cashOpen: 1 }).service.postClosing(YEAR, ca)).rejects.toMatchObject(
+		await expect(build({ cashOpen: 1 }).service.postClosing(YEAR, ca, now)).rejects.toMatchObject(
 			refusal('year_close_checks_open'),
 		);
 		const posted = build({
 			saved: record({ closingVoucherId: 'jv_c' }),
 			vouchers: { jv_c: { id: 'jv_c', reversedById: null, lines: WANTED } },
 		});
-		await expect(posted.service.postClosing(YEAR, ca)).rejects.toMatchObject(refusal('year_close_checks_open'));
-		await expect(build({ balances: {} }).service.postClosing(YEAR, ca)).rejects.toMatchObject(
+		await expect(posted.service.postClosing(YEAR, ca, now)).rejects.toMatchObject(
+			refusal('year_close_checks_open'),
+		);
+		await expect(build({ balances: {} }).service.postClosing(YEAR, ca, now)).rejects.toMatchObject(
 			refusal('year_close_nothing'),
 		);
 	});
@@ -505,7 +526,7 @@ describe('closing and locking the year (T3)', () => {
 		expect(saved()).toMatchObject({ closedBy: 'adm_ca', closedAt: at, updatedAt: at });
 		expect(view).toMatchObject({ closedAt: at, closedBy: 'adm_ca', canClose: false });
 		const nobody = ready();
-		await nobody.service.close(YEAR, undefined);
+		await nobody.service.close(YEAR, undefined, now);
 		expect(nobody.saved()?.closedBy).toBeNull();
 	});
 
@@ -514,8 +535,8 @@ describe('closing and locking the year (T3)', () => {
 			saved: record({ closingVoucherId: 'jv_c', closedAt: at }),
 			vouchers: { jv_c: { id: 'jv_c', reversedById: null, lines: WANTED } },
 		});
-		await expect(closed.service.close(YEAR, ca)).rejects.toMatchObject(refusal('year_closed'));
-		await expect(build().service.close(YEAR, ca)).rejects.toMatchObject(refusal('year_close_checks_open'));
+		await expect(closed.service.close(YEAR, ca, now)).rejects.toMatchObject(refusal('year_closed'));
+		await expect(build().service.close(YEAR, ca, now)).rejects.toMatchObject(refusal('year_close_checks_open'));
 	});
 });
 
@@ -559,5 +580,146 @@ describe('the year-close routes and wiring', () => {
 		expect(Reflect.getMetadata('controllers', LedgerModule)).toContain(YearCloseController);
 		expect(Reflect.getMetadata('providers', LedgerModule)).toContain(YearCloseService);
 		expect(Reflect.getMetadata('exports', PersistenceModule)).toContain(YEAR_CLOSE_REPOSITORY);
+	});
+});
+
+describe('the audit fixes at the year’s end (V-15, B-07, DT-06)', () => {
+	/** ₹10,000 sits idle in the SBI account all year; the fixed deposit holds ₹2,00,000; the old account is empty. */
+	const IDLE = {
+		...BALANCES,
+		'2027-03-31|loc_bar': { ...BALANCES['2027-03-31|loc_bar'], led_sbi: 1_000_000, led_fd: 20_000_000 },
+	};
+	const BANKS = [
+		{ id: 'bank_sbi', ledgerId: 'led_sbi', shortName: 'SBI savings', active: true },
+		{ id: 'bank_fd', ledgerId: 'led_fd', shortName: 'HDFC FD', active: true },
+		{ id: 'bank_old', ledgerId: 'led_old', shortName: 'Old current', active: false },
+	];
+	const bankView = async (options: Options) => {
+		const view = await build({ balances: IDLE, banks: BANKS, summary: {}, ...options }).service.view(YEAR);
+		return { check: view.checks.find((c) => c.key === 'banks'), banks: view.banks };
+	};
+
+	it('leaves out an account switched off with nothing in it, and waits for an idle one’s balance', async () => {
+		const { check, banks } = await bankView({});
+		expect(check).toMatchObject({ state: 'attention', count: 0, of: 2 });
+		expect(banks).toEqual([
+			{
+				bankAccountId: 'bank_sbi',
+				name: 'SBI savings',
+				state: 'open',
+				booksPaise: 1_000_000,
+				confirmedPaise: null,
+			},
+			{ bankAccountId: 'bank_fd', name: 'HDFC FD', state: 'open', booksPaise: 20_000_000, confirmedPaise: null },
+			{ bankAccountId: 'bank_old', name: 'Old current', state: 'left_out', booksPaise: 0, confirmedPaise: null },
+		]);
+		expect(await stateOf(build({ banks: [BANKS[2]] }).service, 'banks')).toMatchObject({ state: 'not_in_use' });
+	});
+
+	it('takes a confirmed statement balance that agrees with the books, and every line of the year accepted', async () => {
+		const confirmed = (paise: number) => ({ paise, by: 'adm_acc', at });
+		const { check, banks } = await bankView({
+			saved: record({ bankBalances: { bank_sbi: confirmed(1_000_000), bank_fd: confirmed(19_999_900) } }),
+			bankLines: { bank_sbi: [], bank_fd: [] },
+		});
+		expect(check).toMatchObject({ state: 'attention', count: 1, of: 2 });
+		expect(banks.map((b) => [b.bankAccountId, b.state, b.confirmedPaise])).toEqual([
+			['bank_sbi', 'confirmed', 1_000_000],
+			['bank_fd', 'open', 19_999_900],
+			['bank_old', 'left_out', null],
+		]);
+		const unmatched = await bankView({
+			saved: record({ bankBalances: { bank_sbi: confirmed(1_000_000) } }),
+			banks: [BANKS[0]],
+			bankLines: { bank_sbi: [{ status: 'unmatched' }] },
+		});
+		expect(unmatched.check).toMatchObject({ state: 'attention', count: 0, of: 1 });
+	});
+
+	it('never counts a statement that starts after the year as reconciling it (B-07)', async () => {
+		const { check } = await bankView({
+			banks: [BANKS[0]],
+			summary: { bank_sbi: { lastDate: '2027-05-06' } },
+			bankLines: { bank_sbi: [] },
+		});
+		expect(check).toMatchObject({ state: 'attention', count: 0, of: 1 });
+	});
+
+	it('saves a bank’s confirmed balance with who and when, takes it back, and refuses a closed year or a stranger', async () => {
+		const { service, saved } = build({ balances: IDLE, banks: BANKS, summary: {}, bankLines: { bank_sbi: [] } });
+		const view = await service.confirmBank(YEAR, 'bank_sbi', { statementBalanceINR: 10_000 }, ca, now);
+		expect(saved()?.bankBalances).toEqual({ bank_sbi: { paise: 1_000_000, by: 'adm_ca', at } });
+		expect(view.banks[0]).toMatchObject({ state: 'confirmed', confirmedPaise: 1_000_000 });
+		await service.confirmBank(YEAR, 'bank_fd', { statementBalanceINR: -2_500.5 }, undefined, now);
+		expect(saved()?.bankBalances?.['bank_fd']).toEqual({ paise: -250_050, by: null, at });
+		await service.confirmBank(YEAR, 'bank_sbi', { statementBalanceINR: null }, ca, now);
+		expect(Object.keys(saved()?.bankBalances ?? {})).toEqual(['bank_fd']);
+		const fresh = build({ saved: null, banks: BANKS, summary: {} });
+		await fresh.service.confirmBank(YEAR, 'bank_sbi', { statementBalanceINR: null }, ca, now);
+		expect(fresh.saved()?.bankBalances).toEqual({});
+		await expect(service.confirmBank(YEAR, 'bank_gone', { statementBalanceINR: 1 }, ca, now)).rejects.toMatchObject(
+			refusal('bank_account_not_found'),
+		);
+		await expect(
+			build({ saved: record({ closedAt: at }) }).service.confirmBank(
+				YEAR,
+				'bank_1',
+				{ statementBalanceINR: 1 },
+				ca,
+				now,
+			),
+		).rejects.toMatchObject(refusal('year_closed'));
+	});
+
+	it('takes the company’s own count window from Settings › Inventory, else the dated default (V-17)', async () => {
+		const late = [
+			{
+				startedAt: '2027-05-20T10:00:00.000Z',
+				status: 'posted',
+				scope: { kind: 'all' },
+				totals: { skus: 3, counted: 3 },
+				lines: [],
+			},
+		];
+		// By default a count started on 20 May is not the year's: nothing posted in the window.
+		expect(await stateOf(build({ counts: late }).service, 'stock_count')).toMatchObject({
+			state: 'attention',
+			of: 0,
+		});
+		for (const inventory of [{ get: async () => ({}) }, { get: async () => ({ yearEndCount: undefined }) }])
+			expect(await stateOf(build({ counts: late, inventory }).service, 'stock_count')).toMatchObject({ of: 0 });
+		const sixty = { get: async () => ({ yearEndCount: { fromDayOfLastMonth: 1, daysAfterYearEnd: 60 } }) };
+		expect(await stateOf(build({ counts: late, inventory: sixty }).service, 'stock_count')).toMatchObject({
+			state: 'ok',
+			of: 1,
+		});
+	});
+
+	it('works only on a finished year inside the books (DT-06)', async () => {
+		const open = build({ saved: null });
+		const today = new Date('2026-12-12T06:00:00.000Z');
+		const confirm = { accruals: true, suspenseNote: null, profitChoice: null };
+		await expect(open.service.confirm(YEAR, confirm, ca, today)).rejects.toMatchObject(refusal('year_not_over'));
+		await expect(open.service.postClosing(YEAR, ca, today)).rejects.toMatchObject(refusal('year_not_over'));
+		await expect(open.service.close(YEAR, ca, today)).rejects.toMatchObject(refusal('year_not_over'));
+		await expect(
+			open.service.confirmBank(YEAR, 'bank_1', { statementBalanceINR: 0 }, ca, today),
+		).rejects.toMatchObject(refusal('year_not_over'));
+		const early = build({ saved: null, profile: { kind: 'proprietorship', booksStartOn: '2027-04-01' } });
+		await expect(early.service.confirm(YEAR, confirm, ca, now)).rejects.toMatchObject(refusal('year_before_books'));
+		expect(open.store.save).not.toHaveBeenCalled();
+	});
+
+	it('hands a bank’s confirmation to the service with accounts.post', () => {
+		const years = { confirmBank: vi.fn((...args: unknown[]) => ['confirmBank', ...args]) };
+		const c = new YearCloseController(years as never);
+		const body = { statementBalanceINR: 10_000 };
+		expect([c.confirmBank(YEAR, 'bank_sbi', body, ca), c.confirmBank(YEAR, 'bank_sbi', body)]).toEqual([
+			['confirmBank', YEAR, 'bank_sbi', body, ca],
+			['confirmBank', YEAR, 'bank_sbi', body, undefined],
+		]);
+		expect(new Reflector().get(PERMISSIONS_KEY, YearCloseController.prototype.confirmBank)).toEqual([
+			'accounts.post',
+		]);
 	});
 });

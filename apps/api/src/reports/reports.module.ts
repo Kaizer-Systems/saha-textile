@@ -9,7 +9,7 @@ import { LocationsModule } from '../locations/locations.module';
 
 import { ReportBuilderController } from './report-builder.controller';
 import { ReportBuilderService } from './report-builder.service';
-import { BooksExportController, BooksExportService } from './books-export';
+import { BooksExportController, BooksExportService, TrialBalanceController } from './books-export';
 import { CaroStockController, CaroStockService } from './caro-stock';
 import { BooksReportsService } from './books-reports.service';
 import { StatementFilesService } from './statement-files.service';
@@ -19,7 +19,13 @@ import { StatementsService } from './statements.service';
 /** Reports (accounts brief U, V): statements, and the report library and builder. */
 @Module({
 	imports: [LedgerModule, AccountsTemplatesModule, LocationsModule, InsightsModule, DocumentsModule],
-	controllers: [StatementsController, ReportBuilderController, BooksExportController, CaroStockController],
+	controllers: [
+		StatementsController,
+		ReportBuilderController,
+		BooksExportController,
+		TrialBalanceController,
+		CaroStockController,
+	],
 	providers: [
 		StatementsService,
 		StatementFilesService,

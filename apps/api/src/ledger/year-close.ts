@@ -1,10 +1,24 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Body, Controller, Get, Header, Inject, Injectable, Param, Post } from '@nestjs/common';
+import {
+	BadRequestException,
+	Body,
+	Controller,
+	Get,
+	Header,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+	Param,
+	Post,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BOOK_PARTS,
 	FinancialYear,
+	Id,
+	YearCloseBankConfirm,
 	YearCloseConfirm,
 	type ChartOfAccounts,
 	type CompanyProfile,
@@ -17,7 +31,13 @@ import {
 import {
 	PROFIT_CHOICES,
 	PROFIT_LEDGERS,
+	bankYearState,
 	closingLines,
+	fullCount,
+	istDay,
+	payrollMonths,
+	yearEndCountWindow,
+	yearRefusal,
 	closingStale,
 	partnerRole,
 	profitByLocation,
@@ -42,6 +62,7 @@ import {
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
+	type InventorySettingsRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
 	type ShareResult,
@@ -64,6 +85,7 @@ import {
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	INVENTORY_SETTINGS_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	STOCK_COUNT_REPOSITORY,
@@ -141,7 +163,7 @@ export class YearCloseService {
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'>,
 		@Inject(BANK_STATEMENT_REPOSITORY)
 		private readonly statements: Pick<BankStatementRepository, 'summary' | 'inPeriod'>,
-		@Inject(STOCK_COUNT_REPOSITORY) private readonly counts: Pick<StockCountRepository, 'list'>,
+		@Inject(STOCK_COUNT_REPOSITORY) private readonly counts: Pick<StockCountRepository, 'list' | 'findById'>,
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'inTransitFrom'>,
 		@Inject(FIXED_ASSET_REPOSITORY) private readonly assets: Pick<FixedAssetRepository, 'list'>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly payroll: Pick<PayrollRunRepository, 'list'>,
@@ -153,6 +175,10 @@ export class YearCloseService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
+		/** V-17: the company's year-end count window (Settings › Inventory); last so older callers keep working. */
+		@Optional()
+		@Inject(INVENTORY_SETTINGS_REPOSITORY)
+		private readonly inventory: Pick<InventorySettingsRepository, 'get'> | null = null,
 	) {}
 
 	private record(year: string, saved: YearCloseRecord | null): YearCloseRecord {
@@ -368,13 +394,33 @@ export class YearCloseService {
 			{ ...books, byLocation: without(books.byLocation, liveProfit) },
 			profile,
 		);
-		let reconciled = 0;
+		// V-15, B-07: each account reconciled by its statement, or its year-end balance confirmed; one switched off with
+		// nothing in it is left out.
+		const bankRows: YearCloseView['banks'] = [];
 		for (const bank of banks) {
-			const reaches = (summary[bank.id]?.lastDate ?? '') >= fy.to;
-			const lines = reaches ? await this.statements.inPeriod(bank.id, fy.from, fy.to) : [];
-			if (reaches && lines.every((l) => l.status === 'accepted')) reconciled += 1;
+			const booksPaise = Object.values(books.byLocation).reduce(
+				(sum, at) => sum + (at.closing[bank.ledgerId] ?? 0),
+				0,
+			);
+			const confirmedPaise = record.bankBalances?.[bank.id]?.paise ?? null;
+			const lastStatementOn = summary[bank.id]?.lastDate ?? null;
+			// The year's lines are read only where they decide it: a statement reaching the year's end, or a confirmation.
+			const lines =
+				(lastStatementOn ?? '') >= fy.to || confirmedPaise !== null
+					? await this.statements.inPeriod(bank.id, fy.from, fy.to)
+					: [];
+			const state = bankYearState({
+				active: bank.active !== false,
+				booksPaise,
+				lastStatementOn,
+				lines,
+				yearEnd: fy.to,
+				confirmedPaise,
+			});
+			bankRows.push({ bankAccountId: bank.id, name: bank.shortName, state, booksPaise, confirmedPaise });
 		}
-		const countWindow = { from: `${march}-01`, to: dayAfter(fy.to, 15) };
+		const counted = bankRows.filter((b) => b.state !== 'left_out');
+		const countWindow = yearEndCountWindow(year, (await this.inventory?.get())?.yearEndCount);
 		const recent = (await this.counts.list({ filter: 'all', page: 1, pageSize: 200 })).items.filter(
 			(c) => c.startedAt.slice(0, 10) >= countWindow.from && c.startedAt.slice(0, 10) <= countWindow.to,
 		);
@@ -394,9 +440,21 @@ export class YearCloseService {
 			}
 		}
 		const filedKeys = new Set(filed.map((f) => `${f.gstRegistrationId}:${f.returnType}:${f.month}`));
-		const runFor = runs.find((r) => r.month === march);
-		// Someone on the books for any day of March: joined by its last day and not left before its first.
-		const employedInMarch = staff.some((e) => e.joinedOn <= fy.to && (!e.leftOn || e.leftOn >= `${march}-01`));
+		// C-19: every month someone was on the rolls needs its payroll posted (B13 note 5: no one on them, no run), from
+		// the first month payroll was run here (months before it were paid outside these books).
+		const firstRun = runs.map((r) => r.month).sort()[0] ?? '9999-12';
+		const payrollNeeded = payrollMonths(
+			fy.months.filter((month) => month >= firstRun),
+			staff,
+		);
+		const runDone = (month: string) =>
+			runs.some((r) => r.month === month && (r.status === 'posted' || r.status === 'paid'));
+		// V-17: a posted count of everything; one with lines left uncounted is read in full to see they held nothing.
+		const full: typeof recent = [];
+		for (const c of recent.filter((one) => one.status === 'posted' && one.scope.kind === 'all')) {
+			const read = c.totals.counted >= c.totals.skus ? c : ((await this.counts.findById(c.id)) ?? c);
+			if (fullCount(read)) full.push(c);
+		}
 		let closing: 'none' | 'posted' | 'stale' = 'none';
 		if (record.closingVoucherId) {
 			const voucher = await this.books.getVoucher(record.closingVoucherId);
@@ -412,19 +470,17 @@ export class YearCloseService {
 		}
 		const checks = yearCloseChecks({
 			cashOpen: sheets.flat().length,
-			banks: banks.length ? { total: banks.length, reconciled } : null,
+			banks: counted.length
+				? { total: counted.length, reconciled: counted.filter((b) => b.state !== 'open').length }
+				: null,
 			stockCount: {
 				posted: recent.filter((c) => c.status === 'posted').length,
 				open: recent.filter((c) => ['counting', 'review', 'awaiting_approval'].includes(c.status)).length,
-				// SC2: every warehouse counted, by a count of its own or one of every location.
-				uncounted: recent.some((c) => c.status === 'posted' && !c.locationId)
+				// SC2: every warehouse counted, by a count of its own or one of every location; V-17: a full count only.
+				uncounted: full.some((c) => !c.locationId)
 					? 0
-					: books.locations.filter(
-							(l) =>
-								l.active &&
-								l.warehouse &&
-								!recent.some((c) => c.status === 'posted' && c.locationId === l.id),
-						).length,
+					: books.locations.filter((l) => l.active && l.warehouse && !full.some((c) => c.locationId === l.id))
+							.length,
 			},
 			transfersOpen: moving.flat().length,
 			depreciationDue: assets.filter(
@@ -434,8 +490,7 @@ export class YearCloseService {
 					(a.depreciatedThrough ?? '') < march &&
 					a.accumulatedPaise < Math.round((a.costINR - a.residualINR) * 100),
 			).length,
-			payrollMarchDone:
-				runs.length && employedInMarch ? runFor?.status === 'posted' || runFor?.status === 'paid' : null,
+			payrollOpen: payrollNeeded.length ? payrollNeeded.filter((month) => !runDone(month)).length : null,
 			gst: needed.length ? { needed: needed.length, filed: needed.filter((k) => filedKeys.has(k)).length } : null,
 			suspensePaise: suspense,
 			suspenseCarried: !!record.suspenseNote,
@@ -461,7 +516,50 @@ export class YearCloseService {
 			accrualsConfirmedAt: record.accrualsConfirmedAt,
 			closedAt: record.closedAt,
 			closedBy: record.closedBy,
+			banks: bankRows,
 		};
+	}
+
+	/** DT-06: a year is worked on only once it is over and only when it lies inside the books. */
+	private async mayWork(year: string, now: Date): Promise<void> {
+		const profile = await this.company.getProfile();
+		const why = yearRefusal(year, profile?.booksStartOn ?? null, istDay(now));
+		if (why) throw refuse(why);
+	}
+
+	/**
+	 * V-15: a bank account's balance on the year's last day as its statement or the bank's confirmation shows it, for an
+	 * account with no statement lines to reconcile (idle, a fixed deposit, an unused overdraft); null takes it back.
+	 */
+	async confirmBank(
+		year: string,
+		bankAccountId: string,
+		write: YearCloseBankConfirm,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<YearCloseView> {
+		await this.mayWork(year, now);
+		const record = this.record(year, await this.store.get(year));
+		if (record.closedAt) throw refuse('year_closed');
+		if (!(await this.banks.list()).some((b) => b.id === bankAccountId))
+			throw new NotFoundException(accountsRefusal('bank_account_not_found'));
+		const { [bankAccountId]: _old, ...others } = record.bankBalances ?? {};
+		await this.store.save({
+			...record,
+			bankBalances:
+				write.statementBalanceINR === null
+					? others
+					: {
+							...others,
+							[bankAccountId]: {
+								paise: Math.round(write.statementBalanceINR * 100),
+								by: principal?.userId ?? null,
+								at: now.toISOString(),
+							},
+						},
+			updatedAt: now.toISOString(),
+		});
+		return this.view(year);
 	}
 
 	/** Accruals and prepaid expenses confirmed as entered, and what is left in suspense carried with a note. */
@@ -471,6 +569,7 @@ export class YearCloseService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<YearCloseView> {
+		await this.mayWork(year, now);
 		const record = this.record(year, await this.store.get(year));
 		if (record.closedAt) throw refuse('year_closed');
 		if (write.profitChoice) {
@@ -494,6 +593,7 @@ export class YearCloseService {
 	 * voucher of its own; out-of-date ones are reversed and both posted again.
 	 */
 	async postClosing(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		await this.mayWork(year, now);
 		const view = await this.view(year);
 		if (!view.canPostClosing) throw refuse('year_close_checks_open');
 		const record = this.record(year, await this.store.get(year));
@@ -532,7 +632,8 @@ export class YearCloseService {
 					{
 						kind: 'journal',
 						date: fy.to,
-						narration: `Where the profit of ${year} goes`,
+						// Audit 2 B17.1: a year of loss says so.
+						narration: `Where the ${planned.plan.profitPaise < 0 ? 'loss' : 'profit'} of ${year} goes`,
 						source: { type: 'profitShare', id: year, number: null },
 						idempotencyKey: `profitShare:${year}:${randomUUID()}`,
 						lines: planned.lines.map(({ ledgerId, ...line }) => ({
@@ -574,6 +675,7 @@ export class YearCloseService {
 
 	/** T3 Close and lock the year: every month, every part, locked for everyone. */
 	async close(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		await this.mayWork(year, now);
 		const view = await this.view(year);
 		if (view.closedAt) throw refuse('year_closed');
 		if (!view.canClose) throw refuse('year_close_checks_open');
@@ -616,6 +718,21 @@ export class YearCloseController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.years.confirm(year, body, principal);
+	}
+
+	@Post(':year/banks/:bankAccountId')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'yearCloseBankConfirm',
+		summary: 'Confirm a bank account’s statement balance on the year’s last day (T3, V-15)',
+	})
+	confirmBank(
+		@Param('year', new ZodValidationPipe(FinancialYear)) year: string,
+		@Param('bankAccountId', new ZodValidationPipe(Id)) bankAccountId: string,
+		@Body(new ZodValidationPipe(YearCloseBankConfirm)) body: YearCloseBankConfirm,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.years.confirmBank(year, bankAccountId, body, principal);
 	}
 
 	@Post(':year/closing-entries')

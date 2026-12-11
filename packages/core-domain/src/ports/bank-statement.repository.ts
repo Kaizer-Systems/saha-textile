@@ -21,6 +21,8 @@ export interface BankStatementRepository {
 	saveRule(rule: MatchRule): Promise<void>;
 	line(id: string, context?: TransactionContext): Promise<BankLine | null>;
 	saveLine(line: BankLine, context?: TransactionContext): Promise<void>;
+	/** V-15: a statement line taken out (imported by mistake); the books never held it. */
+	removeLine(id: string): Promise<void>;
 	/** Every line of the account in the period, oldest first (BA7 works them all). */
 	inPeriod(bankAccountId: string, from: string, to: string): Promise<BankLine[]>;
 	/** The account's first statement line, where reconciling starts (BA9). */

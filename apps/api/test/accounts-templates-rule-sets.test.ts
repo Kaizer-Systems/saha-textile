@@ -48,11 +48,19 @@ const layout: AccountsTemplate = {
 describe('a tax rule set’s entries on a day', () => {
 	it('reads the starter due-date rules from the version installed, installing the newest the first time', async () => {
 		const { service, stores } = serviceFor();
-		// The newest version (v2, from 25 Nov 2026) adds the other taxpayers' returns.
-		expect(await service.ruleSetEntries('RS-DUE', '2026-11-28')).toEqual(DUE_DATES_V2.entries);
+		// The newest version (v2, published 25 Nov 2026) adds the other taxpayers' returns.
+		expect(await service.ruleSetEntries('RS-DUE')).toEqual(DUE_DATES_V2.entries);
 		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([['RS-DUE', 2]]);
-		expect(await service.ruleSetEntries('RS-DUE', '2026-11-24')).toEqual(DUE_DATES.entries);
-		// A day before the set's first version has none.
+		// F-01: a day before the version's publish day still reads the installed version, entry by entry: v1's rules and
+		// the added returns whose own law dates have begun (IFF and PMT-06 from 2021, CMP-08 from 2019…).
+		expect(await service.ruleSetEntries('RS-DUE', '2026-11-24')).toEqual(DUE_DATES_V2.entries);
+		expect((await service.ruleSetEntries('RS-DUE', '2019-06-01')).map((e) => e.key)).toEqual(
+			DUE_DATES.entries
+				.filter((e) => e.from <= '2019-06-01')
+				.map((e) => e.key)
+				.concat(['cmp08_quarter', 'gstr6_monthly']),
+		);
+		// A day before the entries' law dates has none.
 		expect(await service.ruleSetEntries('RS-DUE', '2017-06-30')).toEqual([]);
 	});
 

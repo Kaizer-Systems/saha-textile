@@ -8,6 +8,7 @@ import {
 	DOCUMENT_FIELDS,
 	GST_LAW,
 	HSN_RATES,
+	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 } from '../src/templates/law-packs';
@@ -17,8 +18,12 @@ import {
 	countWindowFrom,
 	daysAfter,
 	documentFieldsOn,
+	gstYearOf,
 	hsnRateOn,
+	incomeTaxYearOf,
+	lawYearOf,
 	yearEndLimitDay,
+	yearFrom,
 } from '../src/templates/law-values';
 import { entriesInForce, entryInForce } from '../src/templates/rule-lookup';
 
@@ -70,8 +75,8 @@ describe('GST lists and figures by date', () => {
 			entriesInForce(gst, day)
 				.filter((e) => e.key === 'gst_rate')
 				.map((e) => e.ratePercent);
-		expect(rates('2025-09-21')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28]);
-		expect(rates('2025-09-22')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 18, 28, 40]);
+		expect(rates('2025-09-21')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 12, 6, 18, 28]);
+		expect(rates('2025-09-22')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 6, 18, 28, 40]);
 		expect(rates('2017-07-01')).toEqual([0, 0.25, 1.5, 3, 5, 12, 18, 28]);
 	});
 
@@ -215,5 +220,43 @@ describe('the 1961 Act’s limits for FY 2025-26 and earlier (RS-LIMITS v3, F-01
 		expect(limit('tax_audit_turnover_low_cash', '2025-06-01')).toBe(100_000_000);
 		expect(entryInForce(LIMITS_V3.entries, 'cash_payment_one_person', '2026-04-01')?.source).toContain('2025');
 		expect(limit('tcs_206c1h_seller_turnover', '2025-04-01')).toBeNull();
+	});
+});
+
+describe('the years the laws count in (RS-YEARS), apart from the books year', () => {
+	const years = LAW_YEARS.entries;
+	it('counts income tax and GST in April years, whatever the books year', () => {
+		expect(incomeTaxYearOf(years, '2026-03-31')).toEqual({
+			label: '2025-26',
+			from: '2025-04-01',
+			to: '2026-03-31',
+		});
+		expect(incomeTaxYearOf(years, '2026-04-01')?.label).toBe('2026-27');
+		expect(gstYearOf(years, '2025-02-28')).toEqual({ label: '2024-25', from: '2024-04-01', to: '2025-03-31' });
+		expect(gstYearOf(years, '2017-06-30')).toBeNull();
+		expect(lawYearOf(years, 'nothing', '2025-01-01')).toBeNull();
+		expect(yearFrom('2025-02-10', 1)).toEqual({ label: '2025', from: '2025-01-01', to: '2025-12-31' });
+		expect(yearFrom('2024-03-01', 3).to).toBe('2025-02-28');
+	});
+
+	it('holds the day the Code on Wages came into force and a company’s fixed books year', () => {
+		expect(entryInForce(years, 'code_on_wages_in_force', '2025-11-20')).toBeNull();
+		expect(entryInForce(years, 'code_on_wages_in_force', '2025-11-21')).not.toBeNull();
+		expect(entryInForce(years, 'company_books_year_start', '2025-01-01', { kind: 'private_limited' })?.month).toBe(
+			4,
+		);
+		expect(entryInForce(years, 'company_books_year_start', '2025-01-01', { kind: 'proprietorship' })).toBeNull();
+	});
+});
+
+describe('more figures as data', () => {
+	it('has the professional tax cap, a gateway fee’s GST rate and e-invoicing’s earlier limits', () => {
+		expect(entryInForce(LIMITS_V3.entries, 'professional_tax_year_cap', '2025-01-01')?.limitINR).toBe(2_500);
+		expect(hsnRateOn(HSN_RATES.entries, '997158', 100, '2025-01-01')).toBe(18);
+		const einvoice = (day: string) => entryInForce(LIMITS_V3.entries, 'einvoice_turnover', day)?.limitINR ?? null;
+		expect(einvoice('2020-09-30')).toBeNull();
+		expect(einvoice('2020-10-01')).toBe(5_000_000_000);
+		expect(einvoice('2022-10-01')).toBe(100_000_000);
+		expect(einvoice('2023-08-01')).toBe(50_000_000);
 	});
 });

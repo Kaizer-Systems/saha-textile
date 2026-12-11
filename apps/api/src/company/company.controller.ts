@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CompanyProfileSave, FeatureSwitchesSave, GstRegistrationWrite } from '@saha-textile/contracts';
+import {
+	BooksStartConfirm,
+	CompanyProfileSave,
+	FeatureSwitchesSave,
+	GstRegistrationWrite,
+	TurnoverQuery,
+	YearTurnoverWrite,
+} from '@saha-textile/contracts';
 import { type FeatureUsePort, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
@@ -53,6 +60,59 @@ export class CompanyController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.company.saveProfile(body.profile, actor(principal), canEdit(principal), body.expectedUpdatedAt);
+	}
+
+	@Get('books-start')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getBooksStart',
+		summary: 'The books start day, or the one proposed from the books (DT-03)',
+	})
+	booksStart() {
+		return this.company.booksStart();
+	}
+
+	@Put('books-start')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'confirmBooksStart',
+		summary: 'Confirm or change the books start day; earlier needs the super admin (DT-03)',
+	})
+	confirmBooksStart(
+		@Body(new ZodValidationPipe(BooksStartConfirm)) body: BooksStartConfirm,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.confirmBooksStart(
+			body.booksStartOn,
+			actor(principal),
+			canEdit(principal),
+			body.expectedUpdatedAt,
+		);
+	}
+
+	@Get('turnover')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getYearTurnover',
+		summary: "The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed (MC-01)",
+	})
+	turnover(@Query(new ZodValidationPipe(TurnoverQuery)) query: TurnoverQuery) {
+		return this.company.turnoverStatus(query.day ?? istDay(new Date()));
+	}
+
+	@Put('turnover')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'confirmYearTurnover',
+		summary: "Confirm a year's turnover for the whole PAN, business and profession (MC-01)",
+	})
+	confirmTurnover(
+		@Body(new ZodValidationPipe(YearTurnoverWrite)) body: YearTurnoverWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.confirmTurnover(body, actor(principal), canEdit(principal));
 	}
 
 	@Get('registrations')

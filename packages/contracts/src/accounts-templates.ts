@@ -226,6 +226,8 @@ export const TaxRuleEntry = z.object({
 	 */
 	/** A law value counted in days (rule 37's 180 days; RS-STOCK's most days a count may be worked back or forward). */
 	days: z.number().int().positive().max(3660).nullable().optional(),
+	/** A calendar month a law value names (RS-YEARS: the month a law's year starts in, 4 = April). */
+	month: z.number().int().min(1).max(12).optional(),
 	/** A window around the financial year's end (RS-STOCK's year-end count window). */
 	window: YearEndWindow.nullable().optional(),
 	/** TDS and TCS terms (RS-TDS, MC-01); null on an older entry = a section deducted by every class, always. */
@@ -250,7 +252,7 @@ export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 /**
  * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
  * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
- * (RS-GST, RS-STOCK, RS-CARO); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
  * of an HSN prefix by price band (RS-HSN-RATES).
  */
 export const TaxRuleList = z.enum([
@@ -458,6 +460,10 @@ export const RuleImpact = z.object({
 	keptLocked: z.number().int().nonnegative(),
 });
 export type RuleImpact = z.infer<typeof RuleImpact>;
+
+/** F-01: which version's impact to read (none: the draft as it would publish). */
+export const RuleImpactQuery = z.object({ version: z.coerce.number().int().positive().optional() });
+export type RuleImpactQuery = z.infer<typeof RuleImpactQuery>;
 
 /** AT3 Publish's answer: the template, and for a tax rule set what the new version would change (F-01). */
 export const TemplatePublished = AccountsTemplate.extend({ impact: RuleImpact.nullable() });

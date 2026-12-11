@@ -108,6 +108,11 @@ export interface KindEffects {
 	tdsDeductorClass: DeductorClass;
 	/** A-27, CARO 2020: whether CARO can apply at all (a company); whether it does comes from RS-CARO (`caroApplies`). */
 	caroMayApply: boolean;
+	/**
+	 * Whether the law fixes the books year (a company: Companies Act s.2(41)); the month it starts in is RS-YEARS'
+	 * `company_books_year_start`, never a constant. Other kinds choose their own books year.
+	 */
+	booksYearFixedByLaw: boolean;
 }
 
 export function kindEffects(kind: BusinessKind): KindEffects {
@@ -122,6 +127,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				ownersPaidAs: 'drawings',
 				tdsDeductorClass: 'individual_huf',
 				caroMayApply: false,
+				booksYearFixedByLaw: false,
 			};
 		case 'partnership':
 			return {
@@ -133,6 +139,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				ownersPaidAs: 'interest_and_remuneration',
 				tdsDeductorClass: 'firm',
 				caroMayApply: false,
+				booksYearFixedByLaw: false,
 			};
 		case 'llp':
 			return {
@@ -144,6 +151,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				ownersPaidAs: 'interest_and_remuneration',
 				tdsDeductorClass: 'firm',
 				caroMayApply: false,
+				booksYearFixedByLaw: false,
 			};
 		case 'private_limited_opc':
 		case 'private_limited':
@@ -156,6 +164,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				ownersPaidAs: 'salary_or_fees',
 				tdsDeductorClass: 'company',
 				caroMayApply: true,
+				booksYearFixedByLaw: true,
 			};
 	}
 }

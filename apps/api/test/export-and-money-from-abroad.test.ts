@@ -369,6 +369,7 @@ describe('export invoices', () => {
 			{
 				getFeatures: async () => ({ on: { tax_invoices: true } }),
 				getRegistration: async () => registration,
+				findRegistrationByGstin: async () => registration,
 			} as never,
 			{ list: async () => [BARASAT] } as never,
 			{ get: async () => ({ tradeName: 'K.R. Marketing', gstin: REG.gstin }) } as never,
@@ -595,7 +596,7 @@ describe('the LUT on a GST registration', () => {
 		const service = new CompanyService(
 			repo as never,
 			{} as never,
-			{} as never,
+			{ ruleSetEntries: async () => [] } as never,
 			{
 				append: async (row: unknown) => row,
 			} as never,

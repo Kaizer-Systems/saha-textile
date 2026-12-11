@@ -129,3 +129,31 @@ export function documentFieldsOn(
 			: [],
 	);
 }
+
+/** A law's year a day falls in: its first and last day and its label (`2025-26`), for a year starting in `month`. */
+export function yearFrom(day: string, month: number): { label: string; from: string; to: string } {
+	const [year, dayMonth] = day.split('-').map(Number) as [number, number];
+	const start = dayMonth >= month ? year : year - 1;
+	const mm = String(month).padStart(2, '0');
+	const end = new Date(Date.UTC(start + 1, month - 1, 0)).toISOString().slice(0, 10);
+	const label = month === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+	return { label, from: `${start}-${mm}-01`, to: end };
+}
+
+/** The year a law key's entry (RS-YEARS) counts a day in, or null with no entry in force. */
+export function lawYearOf(
+	entries: readonly TaxRuleEntry[],
+	key: string,
+	day: string,
+): { label: string; from: string; to: string } | null {
+	const month = entryInForce(entries, key, day)?.month;
+	return month ? yearFrom(day, month) : null;
+}
+
+/** Income tax's year (previous year, then tax year) a day falls in: TDS, payroll, Form 16, the turnover tests. */
+export const incomeTaxYearOf = (entries: readonly TaxRuleEntry[], day: string) =>
+	lawYearOf(entries, 'income_tax_year_start', day);
+
+/** GST's financial year a day falls in: s.16(4), s.34(2), GSTR-9, turnover checks, rule 46(b), GST number series. */
+export const gstYearOf = (entries: readonly TaxRuleEntry[], day: string) =>
+	lawYearOf(entries, 'gst_financial_year_start', day);

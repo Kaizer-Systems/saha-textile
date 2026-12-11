@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, Param, Post, Put, Query } from '@nestjs/
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AccountsTemplate,
+	RuleImpactQuery,
 	TemplateDraftWrite,
 	TemplateNew,
 	TemplatePublish,
@@ -91,6 +92,17 @@ export class AccountsTemplatesController {
 	})
 	changes(@Param('code') code: string) {
 		return this.templates.changes(code);
+	}
+
+	@Get(':code/impact')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'accountsTemplateImpact',
+		summary: 'Documents of open periods a rule set version would change (F-01)',
+	})
+	impact(@Param('code') code: string, @Query(new ZodValidationPipe(RuleImpactQuery)) query: RuleImpactQuery) {
+		return this.templates.ruleImpact(code, query.version);
 	}
 
 	@Post(':code/publish')

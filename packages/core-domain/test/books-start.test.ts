@@ -5,6 +5,7 @@ import {
 	BOOKS_START_NEEDED,
 	booksStartForPosting,
 	booksStartMoveProblem,
+	booksYearProblem,
 	precedingFinancialYear,
 	proposeBooksStart,
 	turnoverOf,
@@ -12,6 +13,7 @@ import {
 	yearStartOf,
 } from '../src/company/books-start';
 import { kindEffects } from '../src/company/company-rules';
+import { REGISTRATION_LIMITS, registrationLimitsFrom, turnoverChecks } from '../src/company/registration-limits';
 
 /** DT-03 books start and MC-01's yearly turnover record (owner-approved 12 Dec 2026). */
 
@@ -116,5 +118,26 @@ describe('kind effects for TDS and CARO (one place for kind differences)', () =>
 			['private_limited_opc', 'company', true],
 			['private_limited', 'company', true],
 		]);
+	});
+});
+
+describe('registration limits from an older installed set', () => {
+	it('adds the shipped entries of keys the installed version lacks, and keeps the installed ones', () => {
+		const installed = [{ ...REGISTRATION_LIMITS[0], limitINR: 1 } as (typeof REGISTRATION_LIMITS)[number]];
+		const merged = registrationLimitsFrom(installed);
+		expect(merged.filter((e) => e.key === 'einvoice_turnover').map((e) => e.limitINR)).toEqual([1]);
+		expect(merged.some((e) => e.key === 'qrmp_turnover')).toBe(true);
+		expect(turnoverChecks(2, '19', '2026-01-01', merged).eInvoice).toBe(true);
+	});
+});
+
+describe('a books year the law fixes', () => {
+	it('refuses another month only where the law fixes it and names one', () => {
+		expect(booksYearProblem(true, 1, 4)).toBe('books_year_fixed_by_law');
+		expect(booksYearProblem(true, 4, 4)).toBeNull();
+		expect(booksYearProblem(true, 1, null)).toBeNull();
+		expect(booksYearProblem(false, 1, 4)).toBeNull();
+		expect(kindEffects('private_limited').booksYearFixedByLaw).toBe(true);
+		expect(kindEffects('llp').booksYearFixedByLaw).toBe(false);
 	});
 });

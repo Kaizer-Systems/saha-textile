@@ -63,8 +63,23 @@ export const GSTR9C_TURNOVER = limit(
 /** The special-category States whose composition limit is the lower one (GST State codes). */
 const SPECIAL_CATEGORY_STATES = ['05', '11', '12', '13', '14', '15', '16', '17'];
 
-/** RS-LIMITS v3's registration limits: e-invoices within 30 days, QRMP and composition (State-wise). */
+/** E-invoicing's earlier limits, each ending the day before the next began (the last is RS-LIMITS v1's). */
+const EINVOICE_STEPS: [number, string, string, string][] = [
+	[5_000_000_000, '2020-10-01', '2020-12-31', 'Notification 61/2020-Central Tax'],
+	[1_000_000_000, '2021-01-01', '2021-03-31', 'Notification 88/2020-Central Tax'],
+	[500_000_000, '2021-04-01', '2022-03-31', 'Notification 05/2021-Central Tax'],
+	[200_000_000, '2022-04-01', '2022-09-30', 'Notification 01/2022-Central Tax'],
+	[100_000_000, '2022-10-01', '2023-07-31', 'Notification 17/2022-Central Tax'],
+];
+
+/** RS-LIMITS v3's registration limits: e-invoicing's earlier limits, e-invoices within 30 days, QRMP, composition. */
 export const REGISTRATION_LIMITS_V3: TaxRuleEntry[] = [
+	...EINVOICE_STEPS.map(([limitINR, from, to, source]) =>
+		limit('einvoice_turnover', EINVOICE_TURNOVER.name, limitINR, from, `${source}; ${CA}`, {
+			to,
+			testedOn: 'year_end',
+		}),
+	),
 	limit(
 		'einvoice_30_days_turnover',
 		'E-invoice reported within 30 days of its date: aggregate turnover of this or more',
@@ -114,6 +129,16 @@ export const REGISTRATION_LIMITS: readonly TaxRuleEntry[] = [
 	GSTR9C_TURNOVER,
 	...REGISTRATION_LIMITS_V3,
 ];
+
+/**
+ * The registration limits a company's installed limits set gives, with the shipped entries of any key that version does
+ * not have at all yet (an older version installed before the key was added), so a newer key is read from the shipped
+ * data until a person installs the newer version.
+ */
+export function registrationLimitsFrom(installed: readonly TaxRuleEntry[]): TaxRuleEntry[] {
+	const keys = new Set(installed.map((entry) => entry.key));
+	return [...installed, ...REGISTRATION_LIMITS.filter((entry) => !keys.has(entry.key))];
+}
 
 /** The newest law: every entry with no end (what a check with no day reads). */
 const NEWEST = '9999-12-31';

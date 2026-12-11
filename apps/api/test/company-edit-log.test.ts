@@ -48,7 +48,7 @@ class MemoryCompany implements CompanyRepository {
 }
 
 const shop = { get: async () => null, save: async () => undefined } as never;
-const books = { booksSetUp: async () => false } as never;
+const books = { booksSetUp: async () => false, ruleSetEntries: async () => [] } as never;
 const GSTIN = `19AAPFU0939F1Z${gstinCheckCharacter('19AAPFU0939F1Z')}`;
 const terms = {
 	from: '2026-04-01',

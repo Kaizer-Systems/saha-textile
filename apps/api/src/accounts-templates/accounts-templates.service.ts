@@ -1,9 +1,20 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	AccountsTemplate,
 	BusinessKind,
 	ChartTemplateContent,
 	RcmChoice,
+	RuleEntryRef,
+	RuleImpact,
+	RuleTestDate,
+	TemplatePublished,
 	TemplateChanges,
 	TemplateContent,
 	TemplateDraftWrite,
@@ -20,6 +31,19 @@ import type {
 import {
 	type AccountsTemplateRepository,
 	type CompanyRepository,
+	type PeriodLockRepository,
+	type RuleScope,
+	type TdsSection,
+	changedSpan,
+	entriesInForce,
+	entryInForce,
+	entryTestedOn,
+	kindEffects,
+	precedingFinancialYear,
+	ruleImpact,
+	ruleRef,
+	tdsSectionsFor,
+	turnoverOf,
 	latestVersion,
 	lockState,
 	mergeCharts,
@@ -29,7 +53,6 @@ import {
 	unlockedFor,
 	entriesOn,
 	istDay,
-	versionOn,
 	whatOpens,
 	chartChanges,
 	ruleSetChanges,
@@ -38,8 +61,14 @@ import {
 	published,
 } from '@saha-textile/core-domain';
 
-import { ACCOUNTS_TEMPLATE_REPOSITORY, COMPANY_REPOSITORY, TEMPLATE_INSTALL_REPOSITORY } from '../infra/tokens';
+import {
+	ACCOUNTS_TEMPLATE_REPOSITORY,
+	COMPANY_REPOSITORY,
+	PERIOD_LOCK_REPOSITORY,
+	TEMPLATE_INSTALL_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { RuleUseRegistry } from './rule-use-registry';
 
 /** What a new template of each type starts as, when it doesn't start from another. */
 const EMPTY: Record<TemplateKind, TemplateContent> = {
@@ -56,6 +85,19 @@ export interface TemplatePick {
 
 type ChartVersion = TemplateVersion & { content: ChartTemplateContent };
 
+/** A tax rule set as the company uses it: the installed version's number and entries. */
+export interface InstalledRuleSet {
+	code: string;
+	version: number;
+	entries: TaxRuleEntry[];
+}
+
+/** An entry in force for a document, with the reference the document keeps (F-01). */
+export interface RuleHit {
+	entry: TaxRuleEntry;
+	ref: RuleEntryRef;
+}
+
 /**
  * Accounts templates (owner-approved 2026-11-24, step T2): charts of accounts, tax rule sets and report layouts are data
  * with a reference code and dated versions, unlocked by the kind of company. The library starts from the starter
@@ -69,6 +111,12 @@ export class AccountsTemplatesService {
 		@Inject(ACCOUNTS_TEMPLATE_REPOSITORY) private readonly templates: AccountsTemplateRepository,
 		@Inject(TEMPLATE_INSTALL_REPOSITORY) private readonly installs: TemplateInstallRepository,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
+		/** F-01: months locked in the books keep their documents' figures when a newer rule version is weighed. */
+		@Optional()
+		@Inject(PERIOD_LOCK_REPOSITORY)
+		private readonly periods: Pick<PeriodLockRepository, 'list'> | null = null,
+		/** F-01: the areas that report the documents which read a rule set. */
+		@Optional() @Inject(RuleUseRegistry) private readonly uses: Pick<RuleUseRegistry, 'usesOf'> | null = null,
 	) {}
 
 	/**
@@ -246,11 +294,6 @@ export class AccountsTemplatesService {
 		return version;
 	}
 
-	/**
-	 * D2's "What": the reverse-charge list (RS-RCM) in force on the day the supply was received, for this company's
-	 * kind. Each choice names the rule set and version it came from, so a self-invoice keeps the rule it was made with.
-	 */
-	/** Every entry of a tax rule set's installed version on a day; the caller picks by its own dates (RS-DUE). */
 	/** The report layouts installed for the company (statements, R1), each at its installed version. */
 	async installedReports(): Promise<
 		{ code: string; name: string; version: number; content: ReportTemplateContent }[]
@@ -266,29 +309,81 @@ export class AccountsTemplatesService {
 		});
 	}
 
-	async ruleSetEntries(code: string, day: string): Promise<TaxRuleEntry[]> {
+	/**
+	 * F-01: a tax rule set as the company uses it — the version installed (the newest, recorded on first use) — or null.
+	 * Its entries apply by their own law dates; the version's date is only the day it was published.
+	 */
+	async installedRuleSet(code: string): Promise<InstalledRuleSet | null> {
 		await this.ensureLibrary();
 		const template = await this.templates.findByCode(code);
-		if (!template) return [];
+		if (!template?.versions.length) return null;
 		const installed = await this.installedVersion(template);
-		const version = versionOn({ versions: template.versions.filter((v) => v.version <= installed) }, day);
-		return version?.content.kind === 'taxRules' ? (version.content as TaxRuleSetContent).entries : [];
+		const version = template.versions.find((v) => v.version === installed);
+		return version?.content.kind === 'taxRules'
+			? { code, version: version.version, entries: (version.content as TaxRuleSetContent).entries }
+			: null;
 	}
 
-	async rcmChoices(day: string): Promise<RcmChoice[]> {
-		await this.ensureLibrary();
-		const template = await this.templates.findByCode('RS-RCM');
-		if (!template) return [];
-		const installed = await this.installedVersion(template);
-		const version = versionOn({ versions: template.versions.filter((v) => v.version <= installed) }, day);
-		if (version?.content.kind !== 'taxRules') return [];
+	/**
+	 * Every entry of a tax rule set's installed version; with a day, only those in force on it (any kind). A calendar over
+	 * many periods (RS-DUE, RS-TDS-DUE) reads them all and picks by each period's own date.
+	 */
+	async ruleSetEntries(code: string, day?: string): Promise<TaxRuleEntry[]> {
+		const set = await this.installedRuleSet(code);
+		if (!set) return [];
+		return day === undefined ? set.entries : entriesInForce(set.entries, day);
+	}
+
+	/** Who look-ups are for: the company's kind and, from its kind effects, its TDS deductor class. */
+	private async scope(): Promise<RuleScope> {
 		const kind = await this.kind();
-		return entriesOn((version.content as TaxRuleSetContent).entries, kind, day).flatMap((entry) =>
+		return { kind, deductor: kindEffects(kind).tdsDeductorClass };
+	}
+
+	/**
+	 * F-01: the entries of a rule set in force on a document's day for the company (and a State, when given), each with
+	 * the reference the document keeps.
+	 */
+	async rulesOn(code: string, day: string, scope: Pick<RuleScope, 'state'> = {}): Promise<RuleHit[]> {
+		const set = await this.installedRuleSet(code);
+		if (!set) return [];
+		const entries = entriesInForce(set.entries, day, { ...(await this.scope()), ...scope });
+		return entries.map((entry) => ({ entry, ref: ruleRef(code, set.version, set.entries, entry) }));
+	}
+
+	/**
+	 * F-01: one entry of a key in force on a day for the company, with its reference, or null. With `testedOn`, the day
+	 * is the one the law tests the key on and an entry testing another day is refused (`rule_test_date:…`).
+	 */
+	async ruleOn(
+		code: string,
+		key: string,
+		day: string,
+		options: { code?: string; state?: string; testedOn?: RuleTestDate } = {},
+	): Promise<RuleHit | null> {
+		const set = await this.installedRuleSet(code);
+		if (!set) return null;
+		const scope = { ...(await this.scope()), state: options.state ?? null };
+		const entry = options.testedOn
+			? entryTestedOn(set.entries, key, { date: options.testedOn, day }, scope, options.code)
+			: entryInForce(set.entries, key, day, scope, options.code);
+		return entry ? { entry, ref: ruleRef(code, set.version, set.entries, entry) } : null;
+	}
+
+	/**
+	 * D2's "What": the reverse-charge list (RS-RCM) in force on the day the supply was received, for this company's
+	 * kind. Each choice names the rule set and version it came from, so a self-invoice keeps the rule it was made with.
+	 */
+	async rcmChoices(day: string): Promise<RcmChoice[]> {
+		const set = await this.installedRuleSet('RS-RCM');
+		if (!set) return [];
+		const kind = await this.kind();
+		return entriesOn(set.entries, kind, day).flatMap((entry) =>
 			entry.expenseRole
 				? [
 						{
-							templateCode: template.code,
-							templateVersion: version.version,
+							templateCode: set.code,
+							templateVersion: set.version,
 							key: entry.key,
 							name: entry.name,
 							code: entry.code,
@@ -306,15 +401,74 @@ export class AccountsTemplatesService {
 	 * version the company has installed (accounts brief O4: cash paid to one person in a day). Null when there is none.
 	 */
 	async limitOn(key: string, day: string): Promise<number | null> {
-		await this.ensureLibrary();
-		const template = await this.templates.findByCode('RS-LIMITS');
-		if (!template) return null;
-		const installed = await this.installedVersion(template);
-		const version = versionOn({ versions: template.versions.filter((v) => v.version <= installed) }, day);
-		if (version?.content.kind !== 'taxRules') return null;
-		const kind = await this.kind();
-		const entry = entriesOn((version.content as TaxRuleSetContent).entries, kind, day).find((e) => e.key === key);
-		return entry?.limitINR ?? null;
+		return (await this.ruleOn('RS-LIMITS', key, day))?.entry.limitINR ?? null;
+	}
+
+	/**
+	 * MC-01: the TDS sections a payment of a day can deduct under for the company, each with whether it has to deduct
+	 * (its deductor class from its kind, the preceding year's confirmed turnover against RS-LIMITS) and the reference the
+	 * deduction keeps. `day` is TDS's test day: the earlier of credit in the books and payment (core `tdsTestDay`).
+	 */
+	async tdsSectionsOn(day: string): Promise<(TdsSection & { ref: RuleEntryRef })[]> {
+		const set = await this.installedRuleSet('RS-TDS');
+		if (!set) return [];
+		const [profile, limits, scope] = await Promise.all([
+			this.company.getProfile(),
+			this.ruleSetEntries('RS-LIMITS'),
+			this.scope(),
+		]);
+		const year = precedingFinancialYear(day, profile?.financialYearStartMonth ?? 4);
+		const facts = {
+			deductor: scope.deductor as NonNullable<RuleScope['deductor']>,
+			turnover: profile ? turnoverOf(profile, year) : null,
+			limits,
+		};
+		return tdsSectionsFor(set.entries, facts, day, scope).map((section) => ({
+			...section,
+			ref: ruleRef(set.code, set.version, set.entries, section.entry),
+		}));
+	}
+
+	/**
+	 * F-01: what a version of a tax rule set (the draft as it would publish, when none is named) would change against the
+	 * version the company uses: the documents of still-open periods whose figures would differ, and how many documents
+	 * of filed or locked periods keep theirs. Nothing is recomputed.
+	 */
+	async ruleImpact(code: string, version?: number): Promise<RuleImpact> {
+		const template = await this.get(code);
+		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
+		if (version !== undefined && !named) throw new NotFoundException('template_version_not_found');
+		const content = named ? named.content : template.draft?.content;
+		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
+		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);
+		return this.impactOf(template, content.entries, candidateVersion);
+	}
+
+	private async impactOf(
+		template: AccountsTemplate,
+		candidate: TaxRuleEntry[],
+		version: number,
+	): Promise<RuleImpact> {
+		const install = (await this.installs.list()).find((row) => row.code === template.code);
+		const inUse = template.versions.find((v) => v.version === install?.version)?.content;
+		const before = inUse?.kind === 'taxRules' ? inUse.entries : [];
+		const span = changedSpan(before, candidate);
+		const [uses, locks, scope] = await Promise.all([
+			span && this.uses ? this.uses.usesOf(template.code, span) : [],
+			this.periods?.list() ?? [],
+			this.scope(),
+		]);
+		// A rule set's versions are all rule sets (publishing refuses a draft of another type).
+		const versions = new Map(template.versions.map((v) => [v.version, (v.content as TaxRuleSetContent).entries]));
+		return ruleImpact({
+			setCode: template.code,
+			version,
+			candidate,
+			versions,
+			uses,
+			scope,
+			lockedMonths: new Set(locks.filter((lock) => lock.state === 'locked').map((lock) => lock.month)),
+		});
 	}
 
 	/** A save refused because someone saved since: said in words. */
@@ -403,8 +557,17 @@ export class AccountsTemplatesService {
 		return null;
 	}
 
-	/** AT3 Publish vN: every publishing check passes, then the draft becomes the next version (CA review pending). */
-	async publish(code: string, write: TemplatePublish, by: string | null, now = new Date()) {
+	/**
+	 * AT3 Publish vN: every publishing check passes, then the draft becomes the next version (CA review pending). A tax
+	 * rule set's answer carries what the new version would change once the company uses it (F-01): an entry may start
+	 * before the day it is published, and the documents of still-open periods it reaches are listed, never recomputed.
+	 */
+	async publish(
+		code: string,
+		write: TemplatePublish,
+		by: string | null,
+		now = new Date(),
+	): Promise<TemplatePublished> {
 		const template = await this.get(code);
 		const problems = publishProblems(template, await this.templates.list());
 		if (problems.length)
@@ -412,7 +575,13 @@ export class AccountsTemplatesService {
 				message: String(problems[0]),
 				issues: problems.map((problem) => ({ path: 'draft', code: problem, message: problem })),
 			});
-		return this.saveOrConflict(publishDraft(template, by, now.toISOString()), write.expectedUpdatedAt);
+		const saved = await this.saveOrConflict(publishDraft(template, by, now.toISOString()), write.expectedUpdatedAt);
+		const newest = latestVersion(saved);
+		const impact =
+			newest.content.kind === 'taxRules'
+				? await this.impactOf(saved, newest.content.entries, newest.version)
+				: null;
+		return { ...saved, impact };
 	}
 
 	/** AT4 "From template": each installed chart template, as "CH-COMMON v2", with the keys it holds. */

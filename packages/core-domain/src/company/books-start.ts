@@ -91,3 +91,16 @@ export function booksStartMoveProblem(input: {
 	if (input.current && input.next < input.current && !input.superAdmin) return 'books_start_earlier_super_admin';
 	return null;
 }
+
+/**
+ * A company's books year is fixed by law (kind effects' `booksYearFixedByLaw`; the month from RS-YEARS'
+ * `company_books_year_start`): a books year starting in another month is refused. Null when it fits or the law names
+ * no month.
+ */
+export function booksYearProblem(
+	fixedByLaw: boolean,
+	startMonth: number,
+	lawMonth: number | null,
+): 'books_year_fixed_by_law' | null {
+	return fixedByLaw && lawMonth !== null && startMonth !== lawMonth ? 'books_year_fixed_by_law' : null;
+}

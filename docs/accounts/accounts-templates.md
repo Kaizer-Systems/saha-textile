@@ -3,14 +3,15 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
-search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles
+last_verified: '2026-12-12'
+search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS deductor turnover books start
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates
     - packages/core-domain/src/ports/accounts-templates.repository.ts
     - packages/adapters-db-mongo/src/repositories/ledger.repository.ts
     - apps/api/src/accounts-templates
+    - apps/api/src/company
     - apps/api/src/ledger/ledger.service.ts
 ---
 
@@ -45,6 +46,10 @@ The starter charts are split from the starting chart of each kind: what all five
 Settings › Company shows what the kind picked opens: its chart templates with their newest versions, its reports, and each tax rule set with how many entries apply to that kind, and how many templates of other kinds stay locked. The first save sets up the books: the chart is installed from the unlocked chart templates and every unlocked template is recorded as installed at its newest version (`POST /admin/accounts/templates/set-up-books`, `accounts_template.edit`; refused with `books_already_set_up` once done). Reading the chart before that seeds it so documents can post, but never sets the books up: the kind stays open until this save, which adds whatever the chosen kind's charts have that the seeded chart lacks (nothing is renamed, moved or removed). The books count as set up once a chart template is recorded as installed; a tax rule set recorded on its first use doesn't count.
 
 Once the books are set up the kind is kept: the choice is greyed on Settings › Company and the API refuses a different kind with `kind_locked_books_exist`. Changing the kind of a business goes through Convert.
+
+The books start day is never empty (`booksStartOn`). A company without one gets the day proposed from its books set at start-up and on its first posting: the day after the opening balances, or else the first day of the month of the earliest entry; the owner confirms or changes it once (`GET`/`PUT /admin/company/books-start`). It never moves after the earliest posted document other than the opening balances (`books_start_after_first_entry`), and only the super admin moves it earlier (`books_start_earlier_super_admin`). Postings read it through `CompanyService.booksStartFor(day)` and are never refused for want of it.
+
+Each year's turnover for the whole PAN, split into business and profession, is confirmed in April for the year just ended (`GET`/`PUT /admin/company/turnover`); the TDS duty reads the year before a payment's. A company's books year starts in the month `RS-YEARS` gives (`books_year_fixed_by_law` otherwise).
 
 Saving the company profile or a GST registration writes one edit log row (retention tier `books`) naming each field that changed with its value before and after; a save that changed nothing writes none.
 
@@ -84,8 +89,15 @@ The screens: Settings › Accounts templates has **Roles**, **Import** and **New
 The library ships these starter templates, each marked for CA review (`packages/core-domain/src/templates/starter-packs.ts`):
 
 - each kind's chart gains its own items in a later version: a proprietorship's interest on capital and family loans; a firm's and an LLP's partners' drawings, loans from partners and an appropriation group with interest on capital and remuneration (an LLP also gains reserves and surplus); a company's securities premium, general reserve, dividend payable, tax provision and expense, deferred tax, directors' sitting fees and loans, and CSR;
-- `RS-TDS`: TDS sections, each under its 1961 number until 31 March 2026 and section 393 of the 2025 Act from 1 April 2026, with their rates and limits;
-- `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits;
+- `RS-TDS`: TDS sections, each under its 1961 number until 31 March 2026 and section 393 of the 2025 Act from 1 April 2026, with their rates and limits. Version 2 gives each section its deductor classes and test (below) and covers the years from 2021-22, 194A, 194-I on plant, 194M, 194-IB, 194-IA and 206AA, with 206AB, 206CCA and 206C(1H) ending on 31 March 2025;
+- `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits. Version 3 adds the 1961 Act's rows up to 31 March 2026 (s.40A(3), s.269ST, s.44AB), the preceding-year turnover limits TDS and TCS duties read, the professional tax cap, e-invoicing's earlier limits, and the QRMP, composition (with the special-category States' lower limit) and 30-day e-invoice limits that the GST registration checks read;
+- `RS-TDS-DUE`: when a month's TDS is paid, when a quarter's TDS return is filed and by when a TAN is applied for, for both Acts;
+- `RS-GST`: GST's law values: the s.16(4) and s.34(2) time limits, rule 37's days, the goods outside GST by heading, the GST rates a bill may carry, the B2CL and IFF limits, PMT-06's share, s.50's interest rates, rule 46's buyer-address limit, rule 138's e-way bill limit and rule 47A's self-invoice days;
+- `RS-HSN-RATES`: the GST rate by HSN chapter and price band (and by SAC for a payment gateway's fee), with the 22 September 2025 change;
+- `RS-STOCK`: the year-end count window's default and the most days a full count may be worked back or forward to the year end (a company's own setting overrides both);
+- `RS-CARO` (companies): CARO 2020's exemption limits, the one person company exclusion, the small company limits and the 10% stock count threshold;
+- `RS-YEARS`: the month income tax's year, GST's financial year and a company's books year start in, and the day the Code on Wages came into force;
+- `RS-DOC-FIELDS`: the seller lines GST documents print (`locked`: always; `ticked`: on in the starter format);
 - `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6 (see [GST returns](./gst-returns.md));
 - statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 listed only named ledgers, so these were in the profit but on no line above it. The balance sheets' version 4 adds each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines; version 5 adds the payment methods' clearing (below).
 
@@ -113,7 +125,21 @@ Settings › Accounts templates › **Roles** (`/setting/accounts-templates/role
 A template keeps every version. Each has a `validFrom` and optional `validTo` date, its legal `source`, a CA review state and its content. A law change is a new version, never an edit of an old one; documents keep the rule they were made with.
 
 - `latestVersion(template)`: the newest version.
-- `versionOn(template, day)`: the newest version in force on a day, or none.
+- `versionOn(template, day)`: the chart or report version whose dates cover a day, or none.
+
+### Rule dates
+
+A tax rule set is read from the version the company has installed, and each of its entries applies by its own law dates (`from`, `to`) to a document of that date. The version's `validFrom` is only the day it was published: it never decides what applies on a day, and neither does today. So a year still open for correction keeps its own rules while a change from a later date applies from that date, and an entry may start before the day its version is published.
+
+- Entries for the same thing (same key and code, overlapping kinds, deductor classes, States, scheme, months, return, document line or price band) may repeat with different dates but never overlap: publishing refuses `template_entry_overlap:<key>`. Each list's own values stay in it (`template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value`), and a TDS deductor test names limits and sections that exist (`template_entry_test`).
+- An entry says which day the law tests it on (`testedOn`): the time of supply for a GST rate, the supplier's invoice date for s.16(4) and rule 37, the original invoice's year for s.34(2), the day the cash moved for s.40A(3) and s.269ST, the earlier of credit and payment for TDS, the year's end for a year's test. `entryTestedOn` refuses a reader that passes another kind of day (`rule_test_date:<key>:<day>`).
+- A calculated document keeps a `RuleEntryRef` (set, version, entry, key, code, first day) of the entry it used.
+- `GET /admin/accounts/templates/:code/impact?version=` and every publish of a tax rule set answer `RuleImpact`: the documents of still-open periods whose figures the version would change, and how many documents of filed or locked periods keep theirs. Nothing is recomputed. Each area that keeps rule references registers a source with `RuleUseRegistry`.
+- Readers: `ruleSetEntries(code, day?)`, `rulesOn`, `ruleOn`, `limitOn`, `rcmChoices` and `tdsSectionsOn` in the API; `entriesInForce`, `entryInForce`, `entryTestedOn`, `tdsTestDay`, `tdsDuty`, `tdsSectionsFor`, `yearEndLimitDay`, `daysAfter`, `hsnRateOn`, `caroApplies`, `documentFieldsOn`, `incomeTaxYearOf` and `gstYearOf` in the core.
+
+### TDS duty
+
+Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kind gives its class (`kindEffects().tdsDeductorClass`): a proprietorship deducts as an individual, a partnership or LLP as a firm, a private limited or one person company as a company. Firms and companies deduct under 194A, 194C, 194H, 194-I and 194J always; an individual only when the preceding year's turnover crossed `RS-LIMITS`' limits (business or profession). 194M and 194-IB fall to an individual with no duty under those, by PAN without a TAN. A turnover not yet confirmed counts as above the limit until it is.
 
 `CH-COMMON` is at version 11. Each version adds to the one before:
 
@@ -158,7 +184,12 @@ The library row for each template says which version is installed and whether a 
 | `POST /admin/accounts/templates/import`             | Import a template from another deployment                                  | `accounts_template.edit` |
 | `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                 | `accounts_template.edit` |
 | `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                             | `accounts.index`         |
-| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version                                      | `accounts_template.edit` |
+| `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version (a rule set's answer has `impact`)   | `accounts_template.edit` |
+| `GET /admin/accounts/templates/:code/impact`        | documents of open periods a rule set version would change                  | `accounts.index`         |
+| `GET /admin/company/books-start`                    | the books start day, or the one proposed from the books                    | `setting.index`          |
+| `PUT /admin/company/books-start`                    | confirm or change it (`company.edit`; earlier: super admin)                | `setting.index`          |
+| `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed          | `setting.index`          |
+| `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                 | `setting.index`          |
 | `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                  | `accounts.index`         |
 | `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes and what is kept                          | `accounts.index`         |
 | `POST /admin/accounts/templates/:code/install`      | install that version (`{ version }`, the one shown)                        | `accounts_template.edit` |

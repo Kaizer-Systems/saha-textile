@@ -18,6 +18,8 @@ export type TdsDutyBasis =
 	| 'turnover_not_above'
 	/** The preceding year's turnover is not confirmed: the duty is taken as owed until it is. */
 	| 'turnover_unconfirmed'
+	/** The installed limits set has none of the named limits (an older version): the duty is taken as owed. */
+	| 'limit_unknown'
 	| 'liable_under_other'
 	| 'not_liable_under_other';
 
@@ -63,6 +65,8 @@ export function tdsDuty(
 	const test = entry.tds?.test ?? { test: 'always' as const };
 	if (test.test === 'always') return { liable: true, basis: 'always' };
 	if (test.test === 'prev_year_turnover_above') {
+		if (!test.limits.some((key) => facts.limits.some((limit) => limit.key === key)))
+			return { liable: true, basis: 'limit_unknown' };
 		if (!facts.turnover) return { liable: true, basis: 'turnover_unconfirmed' };
 		return crossed(test.limits, facts, day)
 			? { liable: true, basis: 'turnover_above' }

@@ -47,7 +47,7 @@ const shop = (gstin: string | null): ShopDetailsRepository => ({
 	save: async () => undefined,
 });
 /** Whether the books are installed (accounts templates AT-D3). */
-const books = (setUp: boolean) => ({ booksSetUp: async () => setUp }) as never;
+const books = (setUp: boolean) => ({ booksSetUp: async () => setUp, ruleSetEntries: async () => [] }) as never;
 /** The audit log the Features switch writes to (wallet brief W24: the switch is edit-logged). */
 const edits = (rows: AuditLog[] = []) => ({
 	append: async (row: AuditLog) => {

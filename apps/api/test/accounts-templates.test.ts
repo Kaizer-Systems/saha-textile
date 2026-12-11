@@ -246,14 +246,15 @@ describe('accounts templates library (T2)', () => {
 			{ code: 'RS-CARO', name: 'CARO limits', version: 1, entries: 7 },
 			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 29 },
-			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 17 },
-			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 17 },
+			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 30 },
+			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 18 },
+			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 6 },
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A company deducts under every section's company entry (MC-01).
 			{ code: 'RS-TDS', name: 'TDS sections', version: 2, entries: 13 },
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
+			{ code: 'RS-YEARS', name: 'Law years and dates', version: 1, entries: 4 },
 		]);
 		stores.installs.rows.push({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null });
 		await service.installUnlocked('usr_owner');
@@ -268,6 +269,7 @@ describe('accounts templates library (T2)', () => {
 			['RS-STOCK', 1, 'usr_owner'],
 			['RS-TDS', 2, 'usr_owner'],
 			['RS-TDS-DUE', 1, 'usr_owner'],
+			['RS-YEARS', 1, 'usr_owner'],
 			['CH-PVT', 3, 'usr_owner'],
 			['RP-SCH3-BS', 5, 'usr_owner'],
 			['RP-SCH3-PL', 2, 'usr_owner'],

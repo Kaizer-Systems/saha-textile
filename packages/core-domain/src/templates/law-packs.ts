@@ -357,6 +357,7 @@ const LIMIT_TESTED_ON: Record<string, RuleTestDate> = {
 	tds_deductor_turnover_profession: 'credit_or_payment',
 	tds_194q_buyer_turnover: 'credit_or_payment',
 	tcs_206c1h_seller_turnover: 'receipt',
+	professional_tax_year_cap: 'document_date',
 };
 
 const limit = (
@@ -543,6 +544,15 @@ export const LIMITS_V3: TaxRuleSetContent = {
 			'business',
 		),
 		limit(
+			'professional_tax_year_cap',
+			'Professional tax: the most a State may levy on one person in a year',
+			2_500,
+			'year',
+			'1988-12-20',
+			null,
+			`Constitution of India Art. 276(2) (Sixtieth Amendment 1988); a State's slabs are payroll rule data; ${CA}`,
+		),
+		limit(
 			'tcs_206c1h_seller_turnover',
 			'TCS on sale of goods: seller’s business turnover in the preceding year above',
 			100_000_000,
@@ -661,6 +671,7 @@ export const GST_LAW: TaxRuleSetContent = {
 		rate(3, '2017-07-01', null, `${RATES_2017} (gold, silver and jewellery)`),
 		rate(5, '2017-07-01', null, RATES_2017),
 		rate(12, '2017-07-01', '2025-09-21', `${RATES_2017}; ended by Notification 9/2025 from 22 September 2025`),
+		rate(6, '2022-04-01', null, `Notification 1/2022-Central Tax (Rate) (bricks, without input credit); ${CA}`),
 		rate(18, '2017-07-01', null, RATES_2017),
 		rate(
 			28,
@@ -783,6 +794,16 @@ export const HSN_RATES: TaxRuleSetContent = {
 	kind: 'taxRules',
 	list: 'hsnRates',
 	entries: [
+		// Services by SAC: a payment gateway's or bank's fee (financial services), no 18% in code.
+		entry({
+			key: 'gst_rate_by_sac',
+			testedOn: 'time_of_supply',
+			name: 'SAC 997158: services auxiliary to financial services (payment gateway and card fees), GST 18%',
+			code: '997158',
+			ratePercent: 18,
+			from: '2017-07-01',
+			source: `Notification 11/2017-Central Tax (Rate), heading 9971; ${CA}`,
+		}),
 		...['50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '60'].map((chapter) =>
 			hsnRate(chapter, 5, '2017-07-01', null, null, FABRIC),
 		),
@@ -1005,5 +1026,63 @@ export const DOCUMENT_FIELDS: TaxRuleSetContent = {
 			'ticked',
 			`Not a ${RULE_46} line: the PAN is characters 3 to 12 of the GSTIN, printed only by choice; ${CA}`,
 		),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-YEARS v1: the month each law's year starts in (income tax, GST, a company's books)             */
+/* ---------------------------------------------------------------------------------------------- */
+
+/**
+ * The years the laws count in, apart from the company's own books year (Settings › Company "Financial year starts",
+ * which statements, year close and the books' number series follow): income tax's previous year / tax year, GST's
+ * financial year, and a company's financial year, which the Companies Act fixes.
+ */
+/** Also the days laws came into force where a consumer needs the date itself (the Code on Wages). */
+export const LAW_YEARS: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		entry({
+			key: 'income_tax_year_start',
+			name: 'Income tax: the previous year starts in April',
+			month: 4,
+			from: '1989-04-01',
+			to: ACT_1961_END,
+			testedOn: 'document_date',
+			source: `Income-tax Act 1961 s.3 (previous year, uniform from 1989-90); ${CA}`,
+		}),
+		entry({
+			key: 'income_tax_year_start',
+			name: 'Income tax: the tax year starts in April',
+			month: 4,
+			from: ACT_2025_FROM,
+			testedOn: 'document_date',
+			source: `Income-tax Act 2025 (tax year); ${CA}`,
+		}),
+		entry({
+			key: 'gst_financial_year_start',
+			name: 'GST: the financial year starts in April',
+			month: 4,
+			from: '2017-07-01',
+			testedOn: 'document_date',
+			source: `CGST Act 2017 (financial year, General Clauses Act 1897 s.3(21)); ${CA}`,
+		}),
+		entry({
+			key: 'code_on_wages_in_force',
+			name: 'The Code on Wages 2019 is in force (wages, deductions and dues follow it from this day)',
+			from: '2025-11-21',
+			testedOn: 'document_date',
+			source: `Code on Wages 2019, brought into force by notification from 21 November 2025; ${CA}`,
+		}),
+		entry({
+			key: 'company_books_year_start',
+			name: 'A company’s financial year starts in April',
+			kinds: ['private_limited_opc', 'private_limited'],
+			month: 4,
+			from: '2014-04-01',
+			testedOn: 'document_date',
+			source: `Companies Act 2013 s.2(41); ${CA}`,
+		}),
 	],
 };

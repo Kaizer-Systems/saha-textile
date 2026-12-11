@@ -261,6 +261,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			['RS-STOCK', 1],
 			['RS-TDS', 2],
 			['RS-TDS-DUE', 1],
+			['RS-YEARS', 1],
 			['CH-PVT', 3],
 			['RP-SCH3-BS', 5],
 			['RP-SCH3-PL', 2],

@@ -6,10 +6,14 @@ import {
 	ForbiddenException,
 	Inject,
 	Injectable,
+	Logger,
 	NotFoundException,
+	type OnApplicationBootstrap,
+	Optional,
 } from '@nestjs/common';
 import {
 	AuditLog,
+	type BooksStartState,
 	CompanyProfile,
 	type CompanyProfileWrite,
 	FEATURE_KEYS,
@@ -18,21 +22,53 @@ import {
 	FeatureSwitches,
 	type GstRegistration,
 	type GstRegistrationWrite,
+	HAND_VOUCHER_KINDS,
 	type ShopDetails,
+	type TurnoverStatus,
+	type YearTurnover,
+	type YearTurnoverWrite,
 } from '@saha-textile/contracts';
 import {
+	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
+	type BooksFacts,
 	type CompanyRepository,
 	FEATURE_NEEDS,
+	type GeneralLedgerRepository,
+	type RoleRepository,
+	SUPER_ADMIN_ROLE_KEY,
 	type ShopDetailsRepository,
+	booksStartForPosting,
+	booksStartMoveProblem,
+	booksYearProblem,
+	entryInForce,
+	istDay,
+	kindEffects,
 	companyProblems,
+	precedingFinancialYear,
+	proposeBooksStart,
+	registrationLimitsFrom,
 	switchRefusals,
 	termsProblems,
+	turnoverOf,
+	withTurnover,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
+import {
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
+	ROLE_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+
+/** Every posted document but the opening balances (dated the day before the books start). */
+const POSTED_KINDS = [...HAND_VOUCHER_KINDS, 'document'] as const;
+/** The widest span a voucher list takes. */
+const ALL_DAYS = { from: '0001-01-01', to: '9999-12-31', search: '' };
 
 const refuse = (codes: readonly string[]) =>
 	new BadRequestException({
@@ -46,13 +82,180 @@ const refuse = (codes: readonly string[]) =>
  * the page starts from Shop details (legal and trade name, GSTIN), so nothing is typed twice.
  */
 @Injectable()
-export class CompanyService {
+export class CompanyService implements OnApplicationBootstrap {
+	private readonly logger = new Logger(CompanyService.name);
+
 	constructor(
 		@Inject(COMPANY_REPOSITORY) private readonly repository: CompanyRepository,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
-		private readonly templates: AccountsTemplatesService,
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'booksSetUp' | 'ruleSetEntries'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** DT-03: where the books start (the earliest posted document, the opening balances' day). */
+		@Optional()
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'listVouchers'> | null = null,
+		/** DT-03: only the super admin moves the books start earlier (the system Administrator role). */
+		@Optional() @Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'> | null = null,
+		@Optional()
+		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'> | null = null,
 	) {}
+
+	/**
+	 * DT-03 release step (owner-approved 12 Dec 2026, second pass): a company with a profile but no books start gets the
+	 * day proposed from its books set at once, logged and unconfirmed; the worklist asks the owner to confirm it. Runs at
+	 * every start and changes nothing once a day is set.
+	 */
+	async onApplicationBootstrap(): Promise<void> {
+		try {
+			await this.settleBooksStart();
+		} catch (error) {
+			this.logger.error(`books start not settled: ${(error as Error).message}`);
+		}
+	}
+
+	/** Whether a person holds the system Administrator role (memory: super admin is that role, never a coarse role). */
+	async isSuperAdmin(userId: string | null): Promise<boolean> {
+		if (!userId || !this.roles || !this.assignments) return false;
+		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
+		return !!role && !!(await this.assignments.findActive(userId, role.id));
+	}
+
+	/** DT-03: the earliest posted document (opening balances apart) and the newest opening balances' day. */
+	private async booksFacts(): Promise<BooksFacts> {
+		if (!this.books) return { earliestEntryOn: null, openingBalancesOn: null };
+		const posted = { ...ALL_DAYS, kinds: POSTED_KINDS, pageSize: 1 };
+		const [newest, opening] = await Promise.all([
+			this.books.listVouchers({ ...posted, page: 1 }),
+			this.books.listVouchers({ ...ALL_DAYS, kinds: ['opening'], page: 1, pageSize: 1 }),
+		]);
+		// The list runs newest first: its last page of one holds the earliest.
+		const earliest = newest.total ? await this.books.listVouchers({ ...posted, page: newest.total }) : null;
+		return {
+			earliestEntryOn: earliest?.items[0]?.date ?? null,
+			openingBalancesOn: opening.items[0]?.date ?? null,
+		};
+	}
+
+	/** DT-03: the books start as it stands, with the day proposed from the books when none is set. */
+	async booksStart(): Promise<BooksStartState> {
+		const [profile, facts] = await Promise.all([this.repository.getProfile(), this.booksFacts()]);
+		const set = profile?.booksStartOn ?? null;
+		const proposal = set ? { proposed: set, basis: 'set' as const } : proposeBooksStart(facts);
+		return {
+			booksStartOn: set,
+			confirmedAt: profile?.booksStartConfirmedAt ?? null,
+			...proposal,
+			...facts,
+		};
+	}
+
+	/** Sets a day nobody confirmed yet, logged as the system's; another instance setting it first wins. */
+	private async setBooksStart(profile: CompanyProfile, day: string): Promise<string> {
+		const next = CompanyProfile.parse({ ...profile, booksStartOn: day, updatedAt: new Date().toISOString() });
+		try {
+			await this.repository.saveProfile(next, profile.updatedAt);
+		} catch {
+			const theirs = await this.repository.getProfile();
+			if (theirs?.booksStartOn) return theirs.booksStartOn;
+			throw new ConflictException(accountsRefusal('company_profile_changed'));
+		}
+		await this.logChanges('company.books_start.set', 'companyProfile', 'profile', profile, next, null);
+		return day;
+	}
+
+	/** DT-03 release step: sets the proposed day on a saved profile that has none (nothing when the books are empty). */
+	async settleBooksStart(): Promise<string | null> {
+		const profile = await this.repository.getProfile();
+		if (!profile || profile.booksStartOn) return profile?.booksStartOn ?? null;
+		const { proposed } = proposeBooksStart(await this.booksFacts());
+		return proposed ? this.setBooksStart(profile, proposed) : null;
+	}
+
+	/**
+	 * DT-03: the books start a posting of `day` reads — never empty, and nothing is ever refused for want of it. The day
+	 * set; else the one proposed from the books, set at once for the owner to confirm; else (the very first posting) the
+	 * first day of the posting's month. Before Settings › Company is first saved the day is worked out, not stored.
+	 */
+	async booksStartFor(day: string): Promise<string> {
+		const profile = await this.repository.getProfile();
+		if (profile?.booksStartOn) return profile.booksStartOn;
+		const start = booksStartForPosting(null, await this.booksFacts(), day);
+		return profile ? this.setBooksStart(profile, start) : start;
+	}
+
+	/**
+	 * DT-03: a person confirms the books start day (the proposed one or another). Never after the earliest posted document;
+	 * only the super admin moves a set day earlier.
+	 */
+	async confirmBooksStart(
+		day: string,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+	): Promise<BooksStartState> {
+		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		const before = await this.repository.getProfile();
+		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
+		const problem = booksStartMoveProblem({
+			current: before.booksStartOn,
+			next: day,
+			earliestEntryOn: (await this.booksFacts()).earliestEntryOn,
+			superAdmin: await this.isSuperAdmin(actorId),
+		});
+		if (problem) throw new ConflictException(accountsRefusal(problem));
+		const at = new Date().toISOString();
+		const next = CompanyProfile.parse({
+			...before,
+			booksStartOn: day,
+			booksStartConfirmedAt: at,
+			booksStartConfirmedBy: actorId,
+			updatedAt: at,
+			updatedBy: actorId,
+		});
+		await this.repository.saveProfile(next, expectedUpdatedAt);
+		await this.logChanges('company.books_start.confirm', 'companyProfile', 'profile', before, next, actorId);
+		return this.booksStart();
+	}
+
+	/** MC-01: a year's confirmed turnover for the whole PAN, or null while it is not confirmed. */
+	async turnoverFor(financialYear: string): Promise<YearTurnover | null> {
+		const profile = await this.repository.getProfile();
+		return profile ? turnoverOf(profile, financialYear) : null;
+	}
+
+	/** MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far. */
+	async turnoverStatus(day: string): Promise<TurnoverStatus> {
+		const profile = await this.repository.getProfile();
+		const financialYear = precedingFinancialYear(day, profile?.financialYearStartMonth ?? 4);
+		return {
+			financialYear,
+			record: profile ? turnoverOf(profile, financialYear) : null,
+			years: profile?.yearTurnovers ?? [],
+		};
+	}
+
+	/** MC-01: the owner or the CA confirms a year's turnover (a later confirmation of the same year replaces it). */
+	async confirmTurnover(write: YearTurnoverWrite, actorId: string | null, canEdit: boolean): Promise<YearTurnover[]> {
+		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		const before = await this.repository.getProfile();
+		if (!before) throw new ConflictException(accountsRefusal('company_profile_needed'));
+		const at = new Date().toISOString();
+		const record: YearTurnover = {
+			financialYear: write.financialYear,
+			businessINR: write.businessINR,
+			professionINR: write.professionINR,
+			confirmedAt: at,
+			confirmedBy: actorId,
+			note: write.note,
+		};
+		const years = withTurnover(before, record);
+		const next = CompanyProfile.parse({ ...before, yearTurnovers: years, updatedAt: at, updatedBy: actorId });
+		await this.repository.saveProfile(next, write.expectedUpdatedAt);
+		await this.logChanges('company.turnover.confirm', 'companyProfile', 'profile', before, next, actorId);
+		return years;
+	}
 
 	async profile(): Promise<CompanyProfile> {
 		const saved = await this.repository.getProfile();
@@ -65,6 +268,11 @@ export class CompanyService {
 		});
 	}
 
+	/**
+	 * Saves Settings › Company. The books start day is never emptied (DT-03): left out, the stored day stays, or the day
+	 * proposed from the books is set; a changed day follows the books-start rules and counts as confirmed by the person.
+	 * Who confirmed it and the yearly turnovers are kept from the stored profile (they have their own steps).
+	 */
 	async saveProfile(
 		write: CompanyProfileWrite,
 		actorId: string | null,
@@ -72,19 +280,46 @@ export class CompanyService {
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
+		const before = await this.repository.getProfile();
+		const at = new Date().toISOString();
+		const kept = before?.booksStartOn ?? null;
+		const facts = write.booksStartOn || kept ? null : await this.booksFacts();
+		const day = write.booksStartOn ?? kept ?? (facts && proposeBooksStart(facts).proposed);
+		const changed = !!write.booksStartOn && write.booksStartOn !== kept;
+		if (changed && kept) {
+			const problem = booksStartMoveProblem({
+				current: kept,
+				next: write.booksStartOn as string,
+				earliestEntryOn: (await this.booksFacts()).earliestEntryOn,
+				superAdmin: await this.isSuperAdmin(actorId),
+			});
+			if (problem) throw new ConflictException(accountsRefusal(problem));
+		}
 		const next = CompanyProfile.parse({
 			...write,
+			booksStartOn: day,
+			booksStartConfirmedAt: changed ? at : before?.booksStartConfirmedAt,
+			booksStartConfirmedBy: changed ? actorId : before?.booksStartConfirmedBy,
+			yearTurnovers: before?.yearTurnovers,
 			revision: write.revision + 1,
-			updatedAt: new Date().toISOString(),
+			updatedAt: at,
 			updatedBy: actorId,
 		});
 		// AT-D3: once the books are installed, the kind changes only through Convert.
-		const kindBefore = (await this.repository.getProfile())?.kind ?? 'proprietorship';
+		const kindBefore = before?.kind ?? 'proprietorship';
 		if (kindBefore !== next.kind && (await this.templates.booksSetUp()))
 			throw new ConflictException(accountsRefusal('kind_locked_books_exist'));
-		const problems = companyProblems(next);
+		// A company's books year is the law's (Companies Act s.2(41)): the month from RS-YEARS, the rule from kind effects.
+		const years = await this.templates.ruleSetEntries('RS-YEARS');
+		const lawMonth =
+			entryInForce(years, 'company_books_year_start', istDay(at), { kind: next.kind })?.month ?? null;
+		const yearProblem = booksYearProblem(
+			kindEffects(next.kind).booksYearFixedByLaw,
+			next.financialYearStartMonth,
+			lawMonth,
+		);
+		const problems = [...companyProblems(next), ...(yearProblem ? [yearProblem] : [])];
 		if (problems.length) throw refuse(problems);
-		const before = await this.repository.getProfile();
 		await this.repository.saveProfile(next, expectedUpdatedAt);
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
 		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);
@@ -104,7 +339,9 @@ export class CompanyService {
 	): Promise<GstRegistration> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const stateCode = write.gstin.slice(0, 2);
-		const problems = termsProblems(write.terms, stateCode);
+		// Owner lock: the turnover limits come from the company's installed limits rule set (RS-LIMITS).
+		const limits = registrationLimitsFrom(await this.templates.ruleSetEntries('RS-LIMITS'));
+		const problems = termsProblems(write.terms, stateCode, limits);
 		if (problems.length) throw refuse(problems);
 		const now = new Date().toISOString();
 		const existing = id

@@ -24,6 +24,7 @@ import {
 	DOCUMENT_FIELDS,
 	GST_LAW,
 	HSN_RATES,
+	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_SECTIONS_V2,
@@ -518,6 +519,14 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				1,
 				CARO_LIMITS,
 				'CARO 2020 and Companies Act 2013 s.2(85); to be confirmed by the CA.',
+				PUBLISHED_ON,
+			),
+		]),
+		template('RS-YEARS', 'taxRules', 'Law years and dates', { all: true, kinds: [] }, [
+			version(
+				1,
+				LAW_YEARS,
+				'Income-tax Acts 1961 and 2025, CGST Act 2017, Companies Act 2013 s.2(41), Code on Wages 2019; to be confirmed by the CA.',
 				PUBLISHED_ON,
 			),
 		]),

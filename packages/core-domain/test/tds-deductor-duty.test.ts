@@ -194,10 +194,19 @@ describe('the test reads only what is in force, and older entries without terms'
 		const facts: DeductorFacts = {
 			deductor: 'individual_huf',
 			turnover: { businessINR: 1e12, professionINR: 0 },
-			limits: [{ ...e('no_amount', null), limitINR: null }],
+			limits: [
+				{ ...e('no_amount', null), limitINR: null },
+				{ ...e('later', null), from: '2030-01-01', limitINR: 1 },
+			],
 		};
-		const test = terms({ test: { test: 'prev_year_turnover_above', limits: ['missing', 'no_amount'] } });
+		const test = terms({ test: { test: 'prev_year_turnover_above', limits: ['missing', 'no_amount', 'later'] } });
 		expect(tdsDuty(e('x', test), [], facts, '2025-01-01')).toEqual({ liable: false, basis: 'turnover_not_above' });
+	});
+
+	it('an older limits set without any named limit takes the duty as owed', () => {
+		const facts: DeductorFacts = { deductor: 'individual_huf', turnover: null, limits: [] };
+		const test = terms({ test: { test: 'prev_year_turnover_above', limits: ['tds_deductor_turnover_business'] } });
+		expect(tdsDuty(e('x', test), [], facts, '2025-01-01')).toEqual({ liable: true, basis: 'limit_unknown' });
 	});
 
 	it('entries naming each other count as no duty there, and only entries for the same deductor count', () => {

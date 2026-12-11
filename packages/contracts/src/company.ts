@@ -147,6 +147,10 @@ export const YearTurnoverWrite = YearTurnover.pick({
 }).extend({ expectedUpdatedAt: z.string().nullable() });
 export type YearTurnoverWrite = z.infer<typeof YearTurnoverWrite>;
 
+/** MC-01: the day whose preceding year is read (today when left out). */
+export const TurnoverQuery = z.object({ day: IsoDate.optional() });
+export type TurnoverQuery = z.infer<typeof TurnoverQuery>;
+
 /** MC-01: the year a day's TDS duty reads (the one before the day's year), with its confirmed turnover if any. */
 export const TurnoverStatus = z.object({
 	financialYear: FinancialYearLabel,

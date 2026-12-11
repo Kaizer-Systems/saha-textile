@@ -14,6 +14,7 @@ import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { SettingStore } from '@core/state/setting.store';
 import { BlogService } from '@data-access/services/blog.service';
+import { ErrorService } from '@data-access/services/error.service';
 import { FaqService } from '@data-access/services/faq.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PointService } from '@data-access/services/point.service';
@@ -54,9 +55,21 @@ const call = (...getters: (undefined | (() => unknown))[]) => getters.forEach((g
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
-	injectMutation: (build: () => { mutationFn: (vars: unknown) => Promise<unknown>; onSuccess?: () => void }) => {
+	injectMutation: (
+		build: () => {
+			mutationFn: (vars: unknown) => Promise<unknown>;
+			onSuccess?: () => void;
+			onError?: (error: unknown) => void;
+		},
+	) => {
 		const options = build();
-		return { mutate: (vars: unknown) => void options.mutationFn(vars).then(() => options.onSuccess?.()) };
+		return {
+			mutate: (vars: unknown) =>
+				void options.mutationFn(vars).then(
+					() => options.onSuccess?.(),
+					(error: unknown) => options.onError?.(error),
+				),
+		};
 	},
 }));
 vi.mock('@data-access/queries/role.queries', () => ({
@@ -349,18 +362,23 @@ describe('FormAdminUser', () => {
 			revokeRole: vi.fn(() => of({})),
 		};
 		const auth = { createInvite: vi.fn(() => of(undefined)) };
+		const toasts = { showError: vi.fn() };
 		return {
 			...render(
 				FormAdminUser,
 				[
 					{ provide: AdminUsersGateway, useValue: users },
 					{ provide: AdminAuthGateway, useValue: auth },
+					{ provide: NotificationService, useValue: toasts },
+					{ provide: ErrorService, useValue: { getClientErrorMessage: () => 'As the API said.' } },
+					{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
 				],
 				inputs,
 				params,
 			),
 			users,
 			auth,
+			toasts,
 		};
 	};
 
@@ -436,6 +454,23 @@ describe('FormAdminUser', () => {
 		noId.page.roleAssignForm.patchValue({ roleId: 'r1' });
 		noId.page.assignRole();
 		expect(noId.users.assignRole).not.toHaveBeenCalled();
+	});
+
+	it('says in words why a role above the person’s tier was refused, anything else as it came (audit F-02)', async () => {
+		const { page, users, toasts } = setup({ type: 'edit' }, { id: 'u1' });
+		const refused = (code: string) =>
+			throwError(
+				() => new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code, message: code }] } } }),
+			);
+		users.assignRole.mockReturnValueOnce(refused('role_above_user_tier'));
+		page.roleAssignForm.patchValue({ roleId: 'role_system_administrator' });
+		page.assignRole();
+		await settle();
+		users.assignRole.mockReturnValueOnce(refused('something_else'));
+		page.roleAssignForm.patchValue({ roleId: 'r2' });
+		page.assignRole();
+		await settle();
+		expect(toasts.showError.mock.calls).toEqual([['role_above_user_tier'], ['As the API said.']]);
 	});
 
 	it('revokes a role when the user is known', async () => {

@@ -3,18 +3,21 @@ import { Component, PLATFORM_ID, computed, effect, inject, input, signal } from 
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminUsersGateway, type AdminUserRoleSummary } from '@core/admin-users/admin-users.gateway';
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import {
 	injectAdminUsersQuery,
 	injectAdminUserAuthorityQuery,
 	injectRolesForInviteQuery,
 } from '@data-access/queries/admin-users.queries';
+import { ErrorService } from '@data-access/services/error.service';
+import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -32,6 +35,9 @@ export class FormAdminUser {
 	private readonly gateway = inject(AdminUsersGateway);
 	private readonly authGateway = inject(AdminAuthGateway);
 	private readonly queryClient = injectQueryClient();
+	private readonly notifier = inject(NotificationService);
+	private readonly errors = inject(ErrorService);
+	private readonly transloco = inject(TranslocoService);
 
 	readonly type = input<string>(undefined);
 
@@ -83,6 +89,13 @@ export class FormAdminUser {
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-user-authority', this.userId()] });
 			this.roleAssignForm.reset({ roleId: null });
 		},
+		// Audit F-02: a role above the person's tier is refused by its code, said in words; anything else as it came.
+		onError: (error: unknown) =>
+			this.notifier.showError(
+				apiIssues(error)[0]?.code === 'role_above_user_tier'
+					? this.transloco.translate('role_above_user_tier')
+					: this.errors.getClientErrorMessage(error),
+			),
 	}));
 
 	private readonly revokeRoleMutation = injectMutation(() => ({

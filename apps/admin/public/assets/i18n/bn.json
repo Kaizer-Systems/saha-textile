@@ -553,6 +553,7 @@
 	"role_is_required": "ভূমিকা বেছে নেওয়া আবশ্যক",
 	"enter_product_name": "পণ্যের নাম লিখুন",
 	"short_description": "সংক্ষিপ্ত বিবরণ",
+	"role_above_user_tier": "এই ভূমিকাটি এই ব্যক্তির স্তরের চেয়ে উঁচু স্তরের জন্য, তাই এটি দিলে তিনি কিছুই পাবেন না। তাঁর স্তরের একটি ভূমিকা বেছে নিন।",
 	"enter_short_description": "সংক্ষিপ্ত বিবরণ লিখুন",
 	"short_description_is_required": "সংক্ষিপ্ত বিবরণ লেখা আবশ্যক",
 	"description": "বিবরণ",

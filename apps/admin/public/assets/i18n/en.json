@@ -553,6 +553,7 @@
 	"role_is_required": "Role is required",
 	"enter_product_name": "Enter product name",
 	"short_description": "Short Description",
+	"role_above_user_tier": "That role is for a higher level than this person has, so it would give them nothing. Pick a role for their level.",
 	"enter_short_description": "Enter Short Description",
 	"short_description_is_required": "Short description is required",
 	"description": "Description",

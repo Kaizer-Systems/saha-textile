@@ -87,6 +87,20 @@ describe('AdminUsersService', () => {
 			expect(assignments.assign).not.toHaveBeenCalled();
 		});
 
+		/** Audit F-02: the Administrator role on a staff-tier person would grant nothing, so it is refused by its code. */
+		it('refuses a role above the person’s own tier, by its code', async () => {
+			users.findAuthStateById.mockImplementation(async (id: string) =>
+				userFixture(id, { role: id === ACTOR ? 'admin' : 'staff' }),
+			);
+			roles.findById.mockResolvedValue(roleFixture({ id: 'r1', baseRole: 'admin' }));
+
+			const refusal = await service()
+				.assignRole(ACTOR, TARGET, 'r1', null)
+				.catch((error: { getResponse(): unknown }) => error.getResponse());
+			expect(refusal).toMatchObject({ issues: [{ code: 'role_above_user_tier' }] });
+			expect(assignments.assign).not.toHaveBeenCalled();
+		});
+
 		/**
 		 * The subset rule. Without it, a staff administrator could hand out a staff-TIER role
 		 * carrying permissions they do not hold themselves — creating authority from nothing.

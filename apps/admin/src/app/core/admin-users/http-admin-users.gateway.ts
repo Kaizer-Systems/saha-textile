@@ -1,10 +1,11 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import {
 	AdminUsersGateway,
@@ -71,7 +72,9 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 	}
 
 	override assignRole(userId: string, roleId: string): Observable<AdminUserAuthority> {
-		return this.http.post<AdminUserAuthority>(this.url(ROUTES.assignRole(userId)), { roleId }).pipe(
+		// Audit F-02: the user form words a refusal itself (a role above the person's tier), so no second toast.
+		const quiet = { context: new HttpContext().set(QUIET_ERRORS, true) };
+		return this.http.post<AdminUserAuthority>(this.url(ROUTES.assignRole(userId)), { roleId }, quiet).pipe(
 			map((body) => ({
 				...body,
 				permissions: body.effectivePermissions ?? body.permissions ?? [],

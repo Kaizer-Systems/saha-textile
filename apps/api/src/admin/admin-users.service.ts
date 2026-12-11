@@ -20,6 +20,7 @@ import type {
 } from '@saha-textile/core-domain';
 import { AssignmentAlreadyActiveError, isWithinTier, resolveEffectivePermissions } from '@saha-textile/core-domain';
 
+import { domainRefusal } from '../auth/domain-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -117,6 +118,14 @@ export class AdminUsersService {
 
 		if (!isWithinTier(role.baseRole, actor.role)) {
 			throw new ForbiddenException('You cannot grant a role above your own tier');
+		}
+		// Audit F-02: a role above the person's own tier grants them nothing (`resolveEffectivePermissions` drops it), so
+		// handing it out only looks like it worked. Refused by its code, as a decision about this account.
+		if (!isWithinTier(role.baseRole, target.role)) {
+			throw domainRefusal(
+				'role_above_user_tier',
+				'That role needs a higher tier than this person has, so it would give them nothing.',
+			);
 		}
 
 		const actorPermissions = new Set(await this.effectivePermissionsOf(actorUserId));

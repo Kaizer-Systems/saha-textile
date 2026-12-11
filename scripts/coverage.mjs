@@ -67,6 +67,8 @@ const WORKSPACES = {
 	'adapters-mail-gmail': { dir: 'packages/adapters-mail-gmail' },
 	'adapters-pdf-chromium': { dir: 'packages/adapters-pdf-chromium' },
 	'email-templates': { dir: 'packages/email-templates' },
+	// Test-only: plays CCAvenue and PayPal for local and e2e stacks; never shipped (its own test checks that).
+	'gateway-simulator': { dir: 'packages/gateway-simulator' },
 	'release-console-contracts': { dir: 'packages/release-console-contracts' },
 };
 

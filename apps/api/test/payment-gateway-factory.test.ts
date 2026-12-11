@@ -9,6 +9,7 @@ import {
 	buildInrPaymentGateway,
 	buildPayPalGateway,
 	buildPaymentRequestPorts,
+	gatewaysOnThisComputer,
 } from '../src/infra/payment-gateway-factory';
 import { UnavailablePaymentGateway } from '../src/infra/unavailable-payment-gateway.adapter';
 
@@ -67,5 +68,57 @@ describe('the checkout gateways and payment-request ports', () => {
 		expect([...buildPaymentRequestPorts(both).keys()]).toEqual(['ccavenue', 'paypal']);
 		const other = { gateway: 'other' } as never;
 		expect(buildPaymentRequestPorts({ inr: other, paypal: null }).size).toBe(0);
+	});
+});
+
+describe('the gateway simulator by settings alone (owner, 6 Dec: payment simulation without code changes)', () => {
+	const simulator = 'http://127.0.0.1:4734';
+	const ccavenue = {
+		configured: true as const,
+		merchantId: '100001',
+		accessCode: 'LOCALSIMULATOR',
+		workingKey: randomBytes(16).toString('hex'),
+		returnUrl: 'http://localhost:4815/payments/ccavenue/return',
+		baseUrl: simulator,
+		apiUrl: simulator,
+	};
+	const local = (nodeEnv: string, deployEnv: string | undefined, paypal: Record<string, string> = {}) =>
+		({ nodeEnv, deployEnv, payments: { paypal, ccavenue } }) as never;
+
+	it('reaches this computer only off a deployment', () => {
+		expect(gatewaysOnThisComputer({ nodeEnv: 'development', deployEnv: undefined })).toBe(true);
+		expect(gatewaysOnThisComputer({ nodeEnv: 'test', deployEnv: 'local' })).toBe(true);
+		expect(gatewaysOnThisComputer({ nodeEnv: 'production', deployEnv: 'local' })).toBe(true);
+		expect(gatewaysOnThisComputer({ nodeEnv: 'production', deployEnv: undefined })).toBe(false);
+		for (const server of ['development', 'staging', 'production'] as const)
+			expect(gatewaysOnThisComputer({ nodeEnv: 'development', deployEnv: server })).toBe(false);
+	});
+
+	it('plays CCAvenue on a local stack, and stops a server’s boot instead', () => {
+		expect(buildInrPaymentGateway(local('development', 'local'))).toBeInstanceOf(CcavenuePaymentGateway);
+		expect(() => buildInrPaymentGateway(local('production', undefined))).toThrow(
+			'CCAvenue configuration is invalid: baseUrl, apiUrl, returnUrl',
+		);
+		expect(() => buildInrPaymentGateway(local('development', 'staging'))).toThrow(
+			'CCAvenue configuration is invalid',
+		);
+	});
+
+	it('plays PayPal on a local stack, and keeps PayPal off on a server', () => {
+		const paypal = { ...keys, env: 'sandbox', apiBase: simulator };
+		expect(buildPayPalGateway(local('development', undefined, paypal))).toBeInstanceOf(PayPalPaymentGateway);
+		const logger = { warn: vi.fn() };
+		expect(buildPayPalGateway(local('development', 'development', paypal), logger as never)).toBeNull();
+		expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('PAYPAL_API_BASE'));
+	});
+
+	it('reads PAYPAL_API_BASE from the environment', () => {
+		expect(
+			loadConfig({
+				JWT_ACCESS_SECRET: 'a'.repeat(32),
+				JWT_REFRESH_SECRET: 'b'.repeat(32),
+				PAYPAL_API_BASE: simulator,
+			} as NodeJS.ProcessEnv).payments.paypal.apiBase,
+		).toBe(simulator);
 	});
 });

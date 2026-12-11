@@ -1,0 +1,23 @@
+{
+  "name": "@saha-textile/gateway-simulator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test-only stand-in for CCAvenue and PayPal (Orders v2) on this computer. Never a dependency of an app; never in an image.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@saha-textile/adapters-payments": "workspace:*",
+    "@saha-textile/core-domain": "workspace:*",
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "5.0.5"
+  }
+}

@@ -1,0 +1,93 @@
+/**
+ * Faults a test can ask for: a slow answer, an error status, or the work done and its answer lost (a gateway that
+ * refunded but timed out on the way back). Each rule fires `times` times (0: until cleared), first match first.
+ */
+export interface Fault {
+	gateway: 'ccavenue' | 'paypal';
+	/** The call: a CCAvenue command (orderStatusTracker, refundOrder…), `paymentPage`, or a PayPal operation. */
+	operation: string;
+	delayMs: number;
+	/** Answer this HTTP status instead of doing the work. */
+	status: number | null;
+	/** Do the work, then answer 502 as if the answer was lost on the way back. */
+	loseAnswer: boolean;
+	times: number;
+}
+
+export const PAYPAL_OPERATIONS = [
+	'token',
+	'createOrder',
+	'getOrder',
+	'captureOrder',
+	'refund',
+	'verifyWebhook',
+	'invoices',
+	'disputes',
+] as const;
+
+export const CCAVENUE_OPERATIONS = [
+	'paymentPage',
+	'orderStatusTracker',
+	'refundOrder',
+	'getRefundDetails',
+	'generateQuickInvoice',
+	'invoiceList',
+] as const;
+
+export function readFault(input: unknown): Fault | string {
+	if (typeof input !== 'object' || input === null) return 'a fault is an object';
+	const value = input as Record<string, unknown>;
+	const gateway = value['gateway'];
+	if (gateway !== 'ccavenue' && gateway !== 'paypal') return 'gateway must be ccavenue or paypal';
+	const known: readonly string[] = gateway === 'paypal' ? PAYPAL_OPERATIONS : CCAVENUE_OPERATIONS;
+	const operation = value['operation'];
+	if (typeof operation !== 'string' || (operation !== '*' && !known.includes(operation)))
+		return `operation must be * or one of ${known.join(', ')}`;
+	const number = (name: string, fallback: number): number | string => {
+		const given = value[name];
+		if (given === undefined) return fallback;
+		return typeof given === 'number' && Number.isInteger(given) && given >= 0
+			? given
+			: `${name} must be a whole number`;
+	};
+	const delayMs = number('delayMs', 0);
+	const times = number('times', 1);
+	const status = value['status'] === undefined ? null : number('status', 0);
+	if (typeof delayMs === 'string') return delayMs;
+	if (typeof times === 'string') return times;
+	if (typeof status === 'string') return status;
+	if (status !== null && (status < 400 || status > 599)) return 'status must be 400 to 599';
+	return { gateway, operation, delayMs, status, loseAnswer: value['loseAnswer'] === true, times };
+}
+
+/** The rules a call meets, each counted once; spent rules are dropped. */
+export class Faults {
+	#rules: Fault[] = [];
+
+	add(fault: Fault): void {
+		this.#rules.push(fault);
+	}
+
+	clear(): void {
+		this.#rules = [];
+	}
+
+	list(): readonly Fault[] {
+		return this.#rules;
+	}
+
+	/** The first rule for this call, or null; a rule with times left is counted down. */
+	take(gateway: Fault['gateway'], operation: string): Fault | null {
+		const at = this.#rules.findIndex(
+			(rule) => rule.gateway === gateway && (rule.operation === '*' || rule.operation === operation),
+		);
+		if (at < 0) return null;
+		const rule = this.#rules[at] as Fault;
+		if (rule.times === 1) this.#rules.splice(at, 1);
+		else if (rule.times > 1) rule.times -= 1;
+		return rule;
+	}
+}
+
+export const wait = (ms: number): Promise<void> =>
+	ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();

@@ -43,6 +43,65 @@ describe('CCAvenue configuration', () => {
 		expect(build(overrides)).toThrow(`CCAvenue configuration is invalid: ${name}`);
 	});
 
+	describe('hosts on this computer (the gateway simulator, local stacks only)', () => {
+		const local = {
+			baseUrl: 'http://127.0.0.1:4734',
+			apiUrl: 'http://localhost:4734/',
+			returnUrl: 'http://localhost:4815/payments/ccavenue/return',
+		};
+
+		it('refuses them unless the stack says it is local', () => {
+			expect(build({ baseUrl: local.baseUrl })).toThrow('CCAvenue configuration is invalid: baseUrl');
+			expect(build({ apiUrl: 'http://[::1]:4734' })).toThrow('CCAvenue configuration is invalid: apiUrl');
+			expect(build({ returnUrl: local.returnUrl })).toThrow('CCAvenue configuration is invalid: returnUrl');
+			expect(build({ ...local, loopbackHosts: false })).toThrow('CCAvenue configuration is invalid');
+		});
+
+		it('accepts http and https on this computer when it is', () => {
+			expect(build({ ...local, loopbackHosts: true })).not.toThrow();
+			expect(
+				build({ baseUrl: 'https://[::1]:4734', apiUrl: 'http://[::1]:4734', loopbackHosts: true }),
+			).not.toThrow();
+		});
+
+		it.each([
+			['baseUrl', { baseUrl: 'http://192.168.1.5:4734' }],
+			['baseUrl', { baseUrl: 'ftp://127.0.0.1:4734' }],
+			['baseUrl', { baseUrl: 'http://127.0.0.1:4734/transaction' }],
+			['apiUrl', { apiUrl: 'http://simulator.example.test' }],
+			['returnUrl', { returnUrl: 'http://api.example.test/payments/return' }],
+			['returnUrl', { returnUrl: 'http://localhost:4815/payment-return' }],
+		])('still names %s for anything else', (name, overrides) => {
+			expect(build({ ...overrides, loopbackHosts: true })).toThrow(`CCAvenue configuration is invalid: ${name}`);
+		});
+
+		it('sends the payment page and the merchant API to the simulator', async () => {
+			const calls: string[] = [];
+			const gateway = new CcavenuePaymentGateway(
+				options({
+					...local,
+					loopbackHosts: true,
+					fetch: (async (url: string) => {
+						calls.push(url);
+						return new Response('status=1&enc_response=No records&enc_error_code=51419');
+					}) as typeof fetch,
+				}),
+			);
+			const intent = await gateway.createPayment({
+				attemptId: 'attempt-1',
+				amountMinor: 1000,
+				currency: 'INR',
+				returnUrl: local.returnUrl,
+			});
+			expect(intent.handoff).toMatchObject({
+				kind: 'form-post',
+				url: 'http://127.0.0.1:4734/transaction/transaction.do?command=initiateTransaction',
+			});
+			await expect(gateway.fetchPaymentStatus({ attemptId: 'attempt-1' })).resolves.toBeNull();
+			expect(calls).toEqual(['http://localhost:4734/apis/servlet/DoWebTrans']);
+		});
+	});
+
 	it('never repeats a credential in its error', () => {
 		const wrongKey = 'x'.repeat(31);
 		let message = '';

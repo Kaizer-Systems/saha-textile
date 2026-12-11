@@ -79,6 +79,7 @@ const sidebars: SidebarsConfig = {
 				},
 				'payments/razorpay',
 				'payments/paypal',
+				'payments/gateway-simulator',
 			],
 		},
 		{

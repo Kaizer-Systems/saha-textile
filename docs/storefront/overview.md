@@ -61,6 +61,7 @@ The page layer stays thin. A route identifies the customer journey and composes 
 | Checkout        | Signed-in shoppers only; the server prices every step and hands the order to a payment gateway; see [Checkout and payment](#checkout-and-payment)                                |
 | Pay page        | `/pay/<token>` pays a payment request sent by email or SMS; see [Checkout and payment](#checkout-and-payment)                                                                    |
 | Wallet          | **Wallet** in the account lists the shopper's balance and statements; checkout and the pay page can spend it                                                                     |
+| Gift cards      | `/gift-cards` sells cards, `/gift-cards/add/<link>` adds one, and checkout spends the balance; see [Gift cards](/business-flows/gift-cards#on-the-shop)                          |
 | Saved lists     | Wishlist hearts saved to the account (a session cookie for guests), and a compare page                                                                                           |
 | Content         | Blog, launch and sale countdowns with the event popup, and Contact Us with store cards and a message form                                                                        |
 | Authentication  | Verified signup, email or phone sign-in, social sign-in, recovery and guarded account routes                                                                                     |
@@ -152,6 +153,7 @@ The top bar's currency picker changes the currency without reloading the tab (`c
 | Notifications   | `/account/notifications` | JSON file                                                                                                 |
 | Bank details    | `/account/bank-details`  | JSON file (`payment-account.json`)                                                                        |
 | Wallet          | `/account/wallet`        | `GET /storefront/wallet`: why each refund came in, which disputes hold money, and statements for a period |
+| Gift cards      | `/account/gift-cards`    | `GET /storefront/gift-cards`: the balance, each card and refund lot with its day, a statement, add a code |
 | Points          | `/account/point`         | JSON file                                                                                                 |
 | Orders          | `/account/order`         | `GET /orders/mine`; see [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                 |
 | Refunds         | `/account/refund`        | JSON file                                                                                                 |
@@ -167,10 +169,11 @@ The sign-in pages are under `/auth`: `login`, `register`, `otp`, `forgot-passwor
 - **Delivery and billing address**: a saved address or a new one that follows the country's rules, with **Save to my addresses**. An optional **Address in India** step appears only when both addresses are abroad and the server asks for it.
 - **Shipping**: the charge, with the reason line under it. A piece that cannot go to the delivery country shows why and a **Remove** button, and **Pay** stays off until it is gone.
 - **Coupon**: says why a code did or did not apply.
+- **Gift cards**: **Use my gift card balance**, with each card it draws and its day, and a box to add a code. It is off, with the reason, while a gift card is in the bag.
 - **Wallet**: starts ticked when the shopper has a balance. A balance that an open PayPal dispute holds is greyed with the order named.
 - **Payment**: the gateway follows the currency, an INR online gateway for rupees and PayPal for other currencies. Without the gateway keys the page says online payment is not open and offers rupees only.
 
-**Pay** places the order (`POST /storefront/checkout/place`) and sends the browser to the gateway, by redirect or by a signed form post. A wallet that covers the whole order places it with no gateway and lands on the paid view. When the rate has moved since the shopper last saw it, a popup shows the new amount first. A payment that the gateway refuses can open a popup to choose another currency.
+**Pay** places the order (`POST /storefront/checkout/place`) and sends the browser to the gateway, by redirect or by a signed form post. A gift card balance or wallet that covers the whole order places it with no gateway and lands on the paid view. A bag of gift cards alone has no delivery charge and pays at the gateway. When the rate has moved since the shopper last saw it, a popup shows the new amount first. A payment that the gateway refuses can open a popup to choose another currency.
 
 The gateway returns the shopper to `/checkout/payment-return`; see [Routing and rendering](./routing-and-rendering.md#checkout-routes). The pay page, `/pay/<token>`, is described under [Pay links](./routing-and-rendering.md#pay-links).
 

@@ -3,7 +3,7 @@ title: Gift Cards
 description: How gift cards are bought, sent, added and spent, how their dated lots expire and come back on a refund, what the books post, and how the gift card product's occasions and designs are kept.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-11'
+last_verified: '2026-12-12'
 source_of_truth:
     - packages/contracts/src/gift-cards.ts
     - packages/core-domain/src/gift-cards/gift-card-basics.ts
@@ -28,6 +28,9 @@ source_of_truth:
     - apps/api/src/ledger/books-posting.ts
     - apps/storefront/src/app/pages/gift-cards/index.page.ts
     - apps/storefront/src/app/pages/account/gift-cards.page.ts
+    - apps/storefront/src/app/pages/gift-cards/add/[link].page.ts
+    - apps/storefront/src/app/features/shop/checkout/checkout-gift-cards/checkout-gift-cards.ts
+    - e2e/gift-cards.admin.spec.ts
     - apps/admin/src/app/features/gift-cards/gift-cards-list.ts
     - apps/admin/src/app/features/product/gift-card/gift-card-product.ts
     - apps/admin/src/app/features/product/gift-card/gift-card-tabs.ts
@@ -128,6 +131,18 @@ A refund spreads over the payment's draws, the latest expiry first, never more t
 
 The two ledgers come with **CH-COMMON v12**. Books set up earlier get each one the first time it is used, so no migration is needed. A whole-business balance sheet adds a check: the open lots on its day (promotional lots left out) against the Gift cards outstanding ledger, "agrees" or apart by how much. The GST and expiry questions are with the CA in round 2 (B4.1–B4.2, A1.8, A2.1–A2.2).
 
+## On the shop
+
+**The gift card page** (`/<lang>/gift-cards`) draws the card beside the form, with the face described above. Until the buyer types, the card reads **"For Piya · from Shinjan"**, and the name and From boxes show Piya and Shinjan as their placeholders. Each letter typed replaces the sample on the card at once; clearing a box brings the sample back. The code band always shows `XXXX XXXX XXXX XXXX` and the month a card bought today lasts until. On a বাংলা page the card reads "পাবেন Piya · দিচ্ছেন Shinjan" in Bengali letters drawn upright. **Add to Cart** opens the bag; **Buy Now** goes straight to checkout.
+
+**The bag** shows a card as its own line, worded by how it goes: "Gift card · ₹2,500 for Megha, sent once paid", or with the day it is sent, or for the buyer to give. A bag of gift cards alone has no delivery charge, and the balance never pays it, so it is paid at the gateway like any order.
+
+**Adding a card.** The card's link opens `/<lang>/gift-cards/add/<link>`: the card with who sent it, their message and the day it lasts until, and **Add ₹… to my account**. A guest who presses it signs in and comes back to the same page, where the card is added without a second press ("₹2,500 added, usable until 12 Dec 2027"). A card already added, stopped or expired says so instead of the button. A code can also be typed in the account page's **Add a gift card** box or in the checkout's gift card step.
+
+**Paying with cards.** The checkout's gift card step (see Spending) lists the cards it draws. When the gift card balance, with the wallet, pays the whole order, Pay places it at once with no gateway and shows the paid view. The order page then lists what the balance paid and from which cards ("Gift card balance · cards ending 7Q4R ₹750"), what any refund gave back and until when, and the cards bought on the order.
+
+**Gift cards and wallet** (`/<lang>/account/gift-cards`) shows the gift card balance with the next lapse ("₹1,750 expires 12 Dec, in 365 days") beside the wallet. **My gift cards** lists every lot: a card ("Card ending 7Q4R · from Harsh") or a refund lot ("Refund from order ST-…"), a bar of what is left, and its chip: amber "expires …", green "usable until …" for a refund lot, grey once used up, expired or stopped. **Statement** lists every move with the balance after it, can be narrowed to one card, and downloads as PDF or Excel.
+
 ## The admin
 
 | Screen                                                                                                              | Where                                  | Permission                                  |
@@ -165,6 +180,12 @@ The two ledgers come with **CH-COMMON v12**. Books set up earlier get each one t
 | `giftCardWrongCodes`                   | wrong codes tried, removed by themselves after two hours                                                                                    |
 
 The gift card round runs every five minutes. It issues cards for orders paid any other way, sends cards whose moment has come, lapses lots past their last day, sends the 30- and 7-day reminders, and brings card chips that passed their day up to date. Every step is safe to repeat.
+
+## Tests
+
+The shop's gift card code is covered by its unit specs (`apps/storefront/src/app/**/gift-card*.spec.ts`, the checkout, cart, order page and account specs) as part of `pnpm coverage -- storefront`. The browser test `e2e/gift-cards.admin.spec.ts` runs the whole life of one card on the shop and the admin: the page's sample names in English and বাংলা, buying a card for someone and paying at the gateway, the card issued and listed in Customers › Gift cards, the recipient adding it from its link as a guest, spending it on an order the balance pays in full, and staff cancelling that order so the money comes back as a refund lot.
+
+The paid steps need the gateway simulator (`packages/gateway-simulator`): start it with the API's address, start the API with the settings it prints, and give the browser test its address as `E2E_GATEWAY_SIMULATOR_URL`. Without it those steps are skipped with that reason, and only the page's own checks run. The test sets up what it needs through the admin API, each step checked first: the books, a warehouse that ships online orders, a bank for the gateway, CCAvenue switched on, and an occasion with one design. The design's art is a stand-in row, since the test stack has no media storage. The card's link is signed as the API signs it, so the test reads the stack's `CSRF_SECRET` from its environment.
 
 ## Routes
 

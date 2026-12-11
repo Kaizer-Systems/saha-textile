@@ -103,7 +103,7 @@ export class GstSchemesService {
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(Gstr3bInputs) private readonly inputs: Pick<Gstr3bInputs, 'collect'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
-		/** Audit V-02: a GSTIN's locations by the rule sales and transfers follow. */
+		/** Audit V-02: a GSTIN's locations by the one location→registration rule (`GstLocations`). */
 		@Inject(GstLocations) private readonly places: Pick<GstLocations, 'under'>,
 	) {}
 
@@ -133,8 +133,17 @@ export class GstSchemesService {
 		return between(registration, `${quarter.months[0]}-01`, monthEnd(month), month, reported);
 	}
 
-	/** QRMP's quarterly GSTR-3B: the quarter's books added up, set against the quarter's GSTR-1, PMT-06 used first. */
-	async quarterGstr3b(registration: GstRegistration, write: GstReturnPrepare, gstr1Portal: Record<string, unknown>) {
+	/**
+	 * QRMP's quarterly GSTR-3B: the quarter's books added up, set against the quarter's GSTR-1, PMT-06 used first. The
+	 * credit the last 3B carried forward is used before cash (brief 26 B13), and output tax it carried below nil lowers
+	 * this quarter's on the same head (audit 2 C-14), as on a monthly 3B.
+	 */
+	async quarterGstr3b(
+		registration: GstRegistration,
+		write: GstReturnPrepare,
+		gstr1Portal: Record<string, unknown>,
+		carry: { carriedIn?: TaxHeads; negativeIn?: TaxHeads } = {},
+	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
 		const quarter = quarterOf(write.month);
 		const books = quarterBooks(
@@ -146,6 +155,7 @@ export class GstSchemesService {
 			gstr1Portal,
 			...books,
 			adjustments: write.adjustments,
+			...carry,
 		});
 		let deposited = zero();
 		for (const m of quarter.months.slice(0, 2)) {

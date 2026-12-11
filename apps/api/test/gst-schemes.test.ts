@@ -237,6 +237,22 @@ describe('QRMP’s quarterly GSTR-3B', () => {
 		});
 		expect((await two.service.quarterGstr3b(QRMP, prepare('GSTR-3B', '2027-03'), {})).deposited).toEqual(ZERO);
 	});
+
+	it('uses the credit and the negative tax the last 3B carried, as a monthly 3B does (audit 2 C-14)', async () => {
+		const { service } = build({ rcmIgst: 1_800 });
+		const result = await service.quarterGstr3b(
+			QRMP,
+			prepare('GSTR-3B', '2026-12'),
+			{},
+			{
+				carriedIn: { igst: 2_000, cgst: 0, sgst: 0 },
+				negativeIn: { igst: 300, cgst: 0, sgst: 0 },
+			},
+		);
+		// No outward tax: the ₹3 carried below nil is carried again; the ₹20 of IGST credit is carried on unused.
+		expect(result.setOff.negativeCarried).toEqual({ igst: 300, cgst: 0, sgst: 0 });
+		expect(result.setOff.carried).toEqual({ igst: 7_400, cgst: 0, sgst: 0 });
+	});
 });
 
 describe('preparing a scheme’s return', () => {

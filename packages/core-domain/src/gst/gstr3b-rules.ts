@@ -530,6 +530,15 @@ export function setOffPostings(
 	};
 }
 
+/**
+ * Audit 2 C-14: whether a return's set-off posts nothing at all — no credit set against tax, no PMT-06 deposit used,
+ * no cash and no reverse-charge tax to pay. Such a month is settled as it stands, with no voucher and nothing left open.
+ */
+export function setOffPostsNothing(s: SetOff & { reverseChargeCash: TaxHeads; deposited?: TaxHeads | null }): boolean {
+	const posted = setOffPostings(s, s.reverseChargeCash, s.deposited ?? null);
+	return !posted.journal.length && !posted.cashPaise;
+}
+
 /** 4A(4) from the books: input tax an ISD's posted distribution gave a GSTIN's locations (debits less credits). */
 export function isdCreditInBooks(
 	vouchers: readonly VoucherLike[],

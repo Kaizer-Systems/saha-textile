@@ -139,7 +139,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 		...over,
 	});
 
-	it('adds a quarter’s months together, 2B imported only when every month has one', () => {
+	it('adds a quarter’s months together, blocked reverse charge and table 5 too, 2B imported only when every month has one', () => {
 		const october = month({
 			selfInvoices: [{ taxable: 10_000, igst: 0, cgst: 900, sgst: 900 }],
 			itc2b: heads(1_000, 200, 200),
@@ -148,11 +148,15 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			rule37: heads(5),
 			reclaimed: heads(2),
 			isdCredit: heads(300, 40, 40),
+			blockedReverseCharge: heads(0, 45, 45),
+			inward: { gst: { inter: 1_000, intra: 2_000 }, nonGst: { inter: 0, intra: 500 } },
 		});
 		const november = month({ itc2b: heads(500, 100, 100), twoBImported: false });
 		const december = month({
 			selfInvoices: [{ taxable: 5_000, igst: 900, cgst: 0, sgst: 0 }],
 			isdCredit: heads(0, 10, 10),
+			blockedReverseCharge: heads(90),
+			inward: { gst: { inter: 0, intra: 3_000 }, nonGst: { inter: 700, intra: 0 } },
 		});
 		expect(quarterBooks([october, november, december])).toEqual({
 			selfInvoices: [
@@ -166,9 +170,17 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			rule37: heads(5),
 			reclaimed: heads(2),
 			isdCredit: heads(300, 50, 50),
+			// A month's blocked reverse-charge tax and its table 5 inward supplies count in the quarter's 3B too.
+			blockedReverseCharge: heads(90, 45, 45),
+			inward: { gst: { inter: 1_000, intra: 5_000 }, nonGst: { inter: 700, intra: 500 } },
 		});
 		expect(quarterBooks([october, december]).twoBImported).toBe(true);
-		expect(quarterBooks([])).toEqual({ ...month(), isdCredit: ZERO });
+		expect(quarterBooks([])).toEqual({
+			...month(),
+			isdCredit: ZERO,
+			blockedReverseCharge: ZERO,
+			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
+		});
 	});
 
 	it('pays 35% of the last quarter’s cash by fixed sum, each head rounded up to a rupee', () => {

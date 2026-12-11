@@ -79,6 +79,8 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
 - **Table 3.1** is never below nil either. A head whose credit notes beat the month's supplies shows nil and pays
   nothing; the part below nil is kept on the return (`negativeCarried`) and lowers the next month's tax on the same
   head, as the portal's negative liability statement does. The set-off then has no challan to post for that head.
+- **Nothing to set off**: a return whose set-off uses no credit, pays no cash and no reverse-charge tax is marked
+  `nothingToSetOff` when prepared. It is settled as it stands, with no voucher, and is never an open set-off.
 - **Table 5** (inward supplies with no GST) is filled from the month's bills: a composition supplier's purchase whole,
   and lines at 0% of purchase entries and expense bills, split into exempt or nil rated and non-GST, and into
   inter-State and within the State; non-GST goods are crude, petrol, diesel, aviation fuel, natural gas and alcoholic
@@ -110,8 +112,11 @@ reverse charge, each at the GSTIN's locations.
   filed) or by fixed sum (35% of the last quarter's cash, or all of the last month's when that quarter was filed
   monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
   (a ledger playing `gst_cash_ledger`, made the first time it is needed).
-- **GSTR-3B for the quarter** adds the three months' books and pays each head's cash from the quarter's deposits first;
-  the challan pays the rest.
+- **GSTR-3B for the quarter** adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
+  and table 5's inward supplies) and pays each head's cash from the quarter's deposits first; the challan pays the
+  rest. Like a monthly 3B it uses first the credit the last approved or filed 3B carried forward and lowers each head
+  by the output tax that 3B carried below nil; with no earlier 3B, the credit the books brought in when they started
+  in one of the quarter's months.
 
 Filing a quarterly GSTR-1 or GSTR-3B locks all three months.
 

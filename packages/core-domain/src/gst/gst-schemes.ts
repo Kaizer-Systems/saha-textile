@@ -1,7 +1,7 @@
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 
 import type { TaxHeads } from './gstr2b-rules';
-import type { Gstr3bInput } from './gstr3b-rules';
+import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
 
 /**
  * The other kinds of GST taxpayer (accounts brief G1, G2, G3, G7; owner 25 Nov "yes build it"). Pure; amounts are
@@ -134,18 +134,29 @@ const addHeads = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
 	sgst: a.sgst + b.sgst,
 });
 
-/** The quarter's books for its GSTR-3B: its months' figures added; 2B counts as imported only when every month has one. */
+const noInward = (): InwardSupplies => ({ gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } });
+const addInward = (a: InwardSupplies, b: InwardSupplies): InwardSupplies => ({
+	gst: { inter: a.gst.inter + b.gst.inter, intra: a.gst.intra + b.gst.intra },
+	nonGst: { inter: a.nonGst.inter + b.nonGst.inter, intra: a.nonGst.intra + b.nonGst.intra },
+});
+
+/**
+ * The quarter's books for its GSTR-3B: its months' figures added, the blocked reverse-charge tax (4(B)(1)) and table 5's
+ * inward supplies with them; 2B counts as imported only when every month has one.
+ */
 export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
-	return months.reduce<ThreeBBooks & { isdCredit: TaxHeads }>(
+	return months.reduce<ThreeBBooks & { isdCredit: TaxHeads; blockedReverseCharge: TaxHeads; inward: InwardSupplies }>(
 		(sum, m) => ({
 			selfInvoices: [...sum.selfInvoices, ...m.selfInvoices],
 			twoBImported: sum.twoBImported && m.twoBImported,
 			itc2b: addHeads(sum.itc2b, m.itc2b),
 			acceptedNotInBooks: sum.acceptedNotInBooks + m.acceptedNotInBooks,
 			reversedInBooks: addHeads(sum.reversedInBooks, m.reversedInBooks),
+			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
 			rule37: addHeads(sum.rule37, m.rule37),
 			reclaimed: addHeads(sum.reclaimed, m.reclaimed),
 			isdCredit: addHeads(sum.isdCredit, m.isdCredit ?? zero()),
+			inward: addInward(sum.inward, m.inward ?? noInward()),
 		}),
 		{
 			selfInvoices: [],
@@ -153,9 +164,11 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			itc2b: zero(),
 			acceptedNotInBooks: 0,
 			reversedInBooks: zero(),
+			blockedReverseCharge: zero(),
 			rule37: zero(),
 			reclaimed: zero(),
 			isdCredit: zero(),
+			inward: noInward(),
 		},
 	);
 }

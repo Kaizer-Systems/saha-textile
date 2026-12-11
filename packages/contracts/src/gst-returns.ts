@@ -121,6 +121,12 @@ export const GstReturnDraft = z.object({
 	/** GSTR-3B only: the set-off and cash to pay (Q7), and the accountant's changes with their reasons. */
 	setOff: GstSetOff.nullable().default(null),
 	adjustments: z.array(Gstr3bAdjustment).default([]),
+	/**
+	 * Audit 2 C-14: a payable return (GSTR-3B, PMT-06, CMP-08) whose set-off posts nothing — no credit used, no cash, no
+	 * reverse-charge tax. It is settled as prepared: no voucher, and never an open set-off. Missing on a draft prepared
+	 * before it existed: read as false.
+	 */
+	nothingToSetOff: z.boolean().optional(),
 	/** GSTR-3B only: the set-off journal and the challan's payment, once posted (Q7 Post the set-off). */
 	setOffVoucherId: Id.nullable().default(null),
 	challanVoucherId: Id.nullable().default(null),

@@ -26,6 +26,8 @@ import {
 	gstr1,
 	gstr3b,
 	istDay,
+	quarterOf,
+	setOffPostsNothing,
 	termsOn,
 	type AdminUserRepository,
 	type CompanyRepository,
@@ -213,10 +215,19 @@ export class GstReturnsService {
 			string,
 			unknown
 		>;
-		if (termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp')
-			return this.schemes.quarterGstr3b(registration, write, gstr1Portal);
-		const books = await this.inputs.collect(registration.id, write.month);
+		const quarterly = termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp';
 		const earlier = await this.lastGstr3b(registration.id, write.month);
+		const carry = {
+			carriedIn: await this.carriedInto(
+				registration.id,
+				quarterly ? quarterOf(write.month).months : [write.month],
+				earlier,
+			),
+			// Audit 2 C-14: output tax the last 3B carried below nil lowers this month's (or quarter's).
+			negativeIn: earlier?.setOff.negativeCarried ?? undefined,
+		};
+		if (quarterly) return this.schemes.quarterGstr3b(registration, write, gstr1Portal, carry);
+		const books = await this.inputs.collect(registration.id, write.month);
 		return {
 			...gstr3b({
 				gstin: registration.gstin,
@@ -224,9 +235,7 @@ export class GstReturnsService {
 				gstr1Portal,
 				...books,
 				adjustments: write.adjustments,
-				carriedIn: await this.carriedInto(registration.id, write.month, earlier),
-				// Audit 2 C-14: output tax the last 3B carried below nil lowers this month's.
-				negativeIn: earlier?.setOff.negativeCarried ?? undefined,
+				...carry,
 			}),
 			deposited: null,
 		};
@@ -247,17 +256,23 @@ export class GstReturnsService {
 
 	/**
 	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
-	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, for their first month only
-	 * (audit V-01); none otherwise.
+	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, when they started in one of the
+	 * return's months (its month, or a QRMP quarter's three; audit V-01); none otherwise.
 	 */
 	private async carriedInto(
 		gstRegistrationId: string,
-		month: string,
+		months: readonly string[],
 		earlier: Awaited<ReturnType<GstReturnsService['lastGstr3b']>>,
 	) {
-		if (!earlier) return this.opening.forMonth(gstRegistrationId, month);
-		const { igst, cgst, sgst } = earlier.setOff.carried;
-		return { igst, cgst, sgst };
+		if (earlier) {
+			const { igst, cgst, sgst } = earlier.setOff.carried;
+			return { igst, cgst, sgst };
+		}
+		for (const month of months) {
+			const opening = await this.opening.forMonth(gstRegistrationId, month);
+			if (opening) return opening;
+		}
+		return undefined;
 	}
 
 	/** What a return holds once worked out: GSTR-1, GSTR-3B, or one of the other taxpayers' returns. */
@@ -328,6 +343,7 @@ export class GstReturnsService {
 			arn: null,
 			filedOn: null,
 			setOff: result.setOff,
+			nothingToSetOff: !!result.setOff && setOffPostsNothing(result.setOff),
 			adjustments: write.returnType === 'GSTR-3B' ? write.adjustments : [],
 			setOffVoucherId: null,
 			challanVoucherId: null,

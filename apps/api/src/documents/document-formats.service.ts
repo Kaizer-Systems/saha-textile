@@ -36,12 +36,15 @@ import {
 	type ShopDetailsRepository,
 	blankBlocks,
 	checkFormatBlocks,
+	DOCUMENT_FIELDS_RULE_SET,
 	DOCUMENT_SPECS,
 	documentSpec,
+	type DocumentFieldRules,
 	fiscalYearOf,
 	istDay,
 	numberingExamples,
 	ourBlocks,
+	printedBlocks,
 	seedDocumentFormats,
 	deleteRefusal,
 	isStatementDoc,
@@ -60,6 +63,7 @@ import {
 	LOCATION_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
@@ -137,6 +141,10 @@ export class DocumentFormatsService {
 		@Optional()
 		@Inject(DOCUMENT_SIGNATURE_REPOSITORY)
 		private readonly signatures: Pick<DocumentSignatureRepository, 'findById'> | null = null,
+		/** Owner lock (12 Dec 2026): the document-line rules (RS-DOC-FIELDS); optional, so an older composition starts. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly documentLines: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
 
 	/**
@@ -189,9 +197,19 @@ export class DocumentFormatsService {
 	}
 
 	/** §9b: a format saved before the seller lines reads with them (the release step saves them too). */
-	private fresh(format: DocumentFormat): DocumentFormat {
-		const blocks = upgradeSellerLines(format.doc, format.blocks);
+	private fresh(format: DocumentFormat, rules: DocumentFieldRules | null): DocumentFormat {
+		const blocks = upgradeSellerLines(format.doc, format.blocks, rules);
 		return blocks ? { ...format, blocks } : format;
+	}
+
+	/**
+	 * Owner lock (12 Dec 2026, no law value in code): the document-line rules (RS-DOC-FIELDS: CGST rule 46's seller
+	 * lines a GST document always prints, and the PAN ours ticks) the company has installed, read on a day: a
+	 * document's own date when it prints, today in the builder and when a format is made or saved.
+	 */
+	private async lineRules(day = istDay(new Date())): Promise<DocumentFieldRules | null> {
+		if (!this.documentLines) return null;
+		return { entries: await this.documentLines.ruleSetEntries(DOCUMENT_FIELDS_RULE_SET), day };
 	}
 
 	/** §9: the statements' printer (reports module), for a statement format's preview. */
@@ -236,7 +254,7 @@ export class DocumentFormatsService {
 	private async ensureFormats(only: DocumentKind | null = null): Promise<DocumentFormat[]> {
 		const all = await this.formats.list();
 		// §9: a statement needs its PDF format and its Excel format.
-		const missing = seedDocumentFormats().filter(
+		const missing = seedDocumentFormats(await this.lineRules()).filter(
 			(seed) =>
 				seed.active &&
 				(!only || seed.doc === only) &&
@@ -257,11 +275,11 @@ export class DocumentFormatsService {
 	/** The format a document prints with now (§9: of this output), always one saved in the books. */
 	private async activeOf(doc: DocumentKind, output: DocumentOutput = 'pdf'): Promise<DocumentFormat> {
 		const found = await this.formats.findActive(doc, output);
-		if (found) return this.fresh(found);
+		if (found) return this.fresh(found, await this.lineRules());
 		await this.ensureFormats(doc);
 		const made = await this.formats.findActive(doc, output);
 		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
-		return this.fresh(made);
+		return this.fresh(made, await this.lineRules());
 	}
 
 	/** §9: a statement's active PDF or Excel format, for its PDF and Excel buttons. */
@@ -270,7 +288,11 @@ export class DocumentFormatsService {
 	}
 
 	async view(): Promise<DocumentFormatsView> {
-		const [all, settings] = await Promise.all([this.ensureFormats(), this.numbering.get().catch(() => null)]);
+		const [all, settings, rules] = await Promise.all([
+			this.ensureFormats(),
+			this.numbering.get().catch(() => null),
+			this.lineRules(),
+		]);
 		const examples = settings ? numberingExamples(settings, fiscalYearOf(istDay(new Date()))) : {};
 		return {
 			groups: DocumentGroup.options.map((group) => ({
@@ -280,8 +302,8 @@ export class DocumentFormatsService {
 					.map((doc) => ({
 						doc,
 						numberExample: examples[NUMBER_KEY[doc] ?? doc] ?? null,
-						spec: documentSpec(doc),
-						formats: all.filter((format) => format.doc === doc).map((format) => this.fresh(format)),
+						spec: documentSpec(doc, rules),
+						formats: all.filter((format) => format.doc === doc).map((format) => this.fresh(format, rules)),
 					})),
 			})),
 		};
@@ -290,7 +312,7 @@ export class DocumentFormatsService {
 	async one(id: string): Promise<DocumentFormat> {
 		const format = await this.formats.findById(id);
 		if (!format) throw new NotFoundException({ code: 'document_format_not_found' });
-		return this.fresh(format);
+		return this.fresh(format, await this.lineRules());
 	}
 
 	/**
@@ -301,7 +323,9 @@ export class DocumentFormatsService {
 		const output = body.output ?? 'pdf';
 		if (!(DOCUMENT_SPECS[body.doc].outputs ?? ['pdf']).includes(output))
 			throw new BadRequestException({ code: 'document_format_output_unknown' });
-		const blocks = body.from === 'blank' ? blankBlocks(body.doc, output) : ourBlocks(body.doc, output);
+		const rules = await this.lineRules();
+		const blocks =
+			body.from === 'blank' ? blankBlocks(body.doc, output, rules) : ourBlocks(body.doc, output, rules);
 		return this.formats.create(
 			DocumentFormat.parse({
 				id: `dfm_${randomUUID()}`,
@@ -347,7 +371,7 @@ export class DocumentFormatsService {
 	/** Save format (F05): core's checks first; a clash with someone else's save is refused, not overwritten. */
 	async update(id: string, body: DocumentFormatWrite, by: string): Promise<DocumentFormat> {
 		const format = await this.one(id);
-		this.check(format.doc, body.blocks, format.output);
+		await this.check(format.doc, body.blocks, format.output);
 		const saved = await this.formats.update(
 			{
 				...format,
@@ -467,6 +491,10 @@ export class DocumentFormatsService {
 	): Promise<Uint8Array> {
 		if (!this.renderer) throw new ServiceUnavailableException({ code: 'documents_unavailable' });
 		const [data] = copies;
+		// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
+		// was saved with (a document never issued prints by today's rules).
+		const rules = await this.lineRules(istDay(data.issuedAt ?? new Date()));
+		format = rules ? { ...format, blocks: printedBlocks(data.doc, format.blocks, rules) } : format;
 		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
 		const band = eInvoiceBand(format, data);
 		const brand = {
@@ -541,7 +569,7 @@ export class DocumentFormatsService {
 	}> {
 		const format = await this.one(id);
 		if (!draft) return format;
-		this.check(format.doc, draft.blocks, format.output);
+		await this.check(format.doc, draft.blocks, format.output);
 		return { ...format, paper: draft.paper, blocks: draft.blocks };
 	}
 
@@ -554,8 +582,12 @@ export class DocumentFormatsService {
 		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt, own) : Promise.resolve(null);
 	}
 
-	private check(doc: DocumentKind, blocks: readonly DocumentBlock[], output: DocumentOutput = 'pdf'): void {
-		const problems = checkFormatBlocks(doc, blocks, output);
+	private async check(
+		doc: DocumentKind,
+		blocks: readonly DocumentBlock[],
+		output: DocumentOutput = 'pdf',
+	): Promise<void> {
+		const problems = checkFormatBlocks(doc, blocks, output, await this.lineRules());
 		if (problems.length) throw new BadRequestException({ code: 'document_format_invalid', problems });
 	}
 }

@@ -9,7 +9,14 @@ import type {
 	SheetColumnShows,
 } from '@saha-textile/contracts';
 
-import { DOCUMENT_SPECS, OLD_PARTY_FIELDS, PAYSLIP_TAX_ROWS, type CoreBlockSpec } from './specs';
+import {
+	DOCUMENT_SPECS,
+	OLD_PARTY_FIELDS,
+	PAYSLIP_TAX_ROWS,
+	specOn,
+	type CoreBlockSpec,
+	type DocumentFieldRules,
+} from './specs';
 
 /**
  * Document formats' rules (bundle builder brief F01–F05, approved 2026-11-22): our own format for every document,
@@ -87,8 +94,8 @@ function startBlock(doc: DocumentKind, item: CoreBlockSpec, fields: string[]): D
 }
 
 /** §9: the blocks a format making this output may hold (a PDF format the PDF blocks, an Excel one the sheet's). */
-const specBlocksFor = (doc: DocumentKind, output: DocumentOutput): CoreBlockSpec[] =>
-	DOCUMENT_SPECS[doc].blocks.filter((item) => item.output === output);
+const specBlocksFor = (doc: DocumentKind, output: DocumentOutput, rules: DocumentFieldRules | null): CoreBlockSpec[] =>
+	specOn(doc, rules).blocks.filter((item) => item.output === output);
 
 /** Words our tax invoice prints under its lines (F05): the returns note and how sets are billed. */
 const INVOICE_TEXTS: DocumentBlock[] = [
@@ -113,11 +120,18 @@ export const LETTER_WORDS: DocumentBlock = blockOf('letter', [], {
 	heading: 'With best wishes,',
 });
 
-/** Our format's blocks for a document: every block in order with the fields ours shows (F01: "Ours, made for this shop"). */
-export function ourBlocks(doc: DocumentKind, output: DocumentOutput = 'pdf'): DocumentBlock[] {
+/**
+ * Our format's blocks for a document: every block in order with the fields ours shows (F01: "Ours, made for this
+ * shop"); the seller lines the document-line rules lock or tick on the rules' day are among them (owner lock).
+ */
+export function ourBlocks(
+	doc: DocumentKind,
+	output: DocumentOutput = 'pdf',
+	rules: DocumentFieldRules | null = null,
+): DocumentBlock[] {
 	const spec = DOCUMENT_SPECS[doc];
 	const out: DocumentBlock[] = [];
-	for (const item of specBlocksFor(doc, output)) {
+	for (const item of specBlocksFor(doc, output, rules)) {
 		if (item.type === 'text') {
 			if (doc === 'taxInvoice') out.push(...INVOICE_TEXTS);
 			continue;
@@ -170,9 +184,13 @@ export function upgradeFormatBlocks(doc: DocumentKind, blocks: readonly Document
  * ("seller", "buying shop", "payer" or "shop"), which printed the company's name, address and GSTIN. It becomes the
  * seller lines ours ticks (the logo, phone and email stay as they were chosen). Null when the block has no old tick.
  */
-export function upgradeSellerLines(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentBlock[] | null {
-	const spec = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'brand');
-	const ourFields = ourBlocks(doc).find((item) => item.type === 'brand')?.fields;
+export function upgradeSellerLines(
+	doc: DocumentKind,
+	blocks: readonly DocumentBlock[],
+	rules: DocumentFieldRules | null = null,
+): DocumentBlock[] | null {
+	const spec = specOn(doc, rules).blocks.find((item) => item.type === 'brand');
+	const ourFields = ourBlocks(doc, 'pdf', rules).find((item) => item.type === 'brand')?.fields;
 	if (!spec || !ourFields) return null;
 	let changed = false;
 	const out = blocks.map((item) => {
@@ -186,9 +204,34 @@ export function upgradeSellerLines(doc: DocumentKind, blocks: readonly DocumentB
 	return changed ? out : null;
 }
 
+/**
+ * Owner lock (12 Dec 2026): the blocks a document prints with on its own date. A seller line the document-line rules
+ * lock that day prints even when the format was saved before the rule (in the block's own order); every other line
+ * prints as the format ticks it.
+ */
+export function printedBlocks(
+	doc: DocumentKind,
+	blocks: readonly DocumentBlock[],
+	rules: DocumentFieldRules,
+): readonly DocumentBlock[] {
+	const spec = specOn(doc, rules).blocks.find((item) => item.seller === 'gst');
+	const locked = spec?.lockedFields ?? [];
+	if (!spec || !blocks.some((item) => item.type === 'brand' && locked.some((field) => !item.fields.includes(field))))
+		return blocks;
+	return blocks.map((item) => {
+		if (item.type !== 'brand') return item;
+		const shown = new Set([...item.fields, ...locked]);
+		return { ...item, fields: spec.fields.filter((field) => shown.has(field)) };
+	});
+}
+
 /** A blank start (F04 "Blank"): only the blocks the document can't do without, with the fields the law needs. */
-export function blankBlocks(doc: DocumentKind, output: DocumentOutput = 'pdf'): DocumentBlock[] {
-	return specBlocksFor(doc, output)
+export function blankBlocks(
+	doc: DocumentKind,
+	output: DocumentOutput = 'pdf',
+	rules: DocumentFieldRules | null = null,
+): DocumentBlock[] {
+	return specBlocksFor(doc, output, rules)
 		.filter((item) => item.required)
 		.map((item) =>
 			startBlock(doc, item, item.lockedFields.length ? [...item.lockedFields] : [...(item.ours ?? item.fields)]),
@@ -209,8 +252,9 @@ export function checkFormatBlocks(
 	doc: DocumentKind,
 	blocks: readonly DocumentBlock[],
 	output: DocumentOutput = 'pdf',
+	rules: DocumentFieldRules | null = null,
 ): DocumentFormatProblem[] {
-	const spec = DOCUMENT_SPECS[doc];
+	const spec = specOn(doc, rules);
 	const problems: DocumentFormatProblem[] = [];
 	const problem = (code: DocumentFormatProblem['code'], blockId: string | null, field: string | null = null) =>
 		problems.push({ code, blockId, field });
@@ -240,7 +284,7 @@ export function checkFormatBlocks(
 		}
 		if (allowed.required && item.hidden) problem('required_block_hidden', item.id);
 	}
-	for (const item of specBlocksFor(doc, output).filter((row) => row.required)) {
+	for (const item of specBlocksFor(doc, output, rules).filter((row) => row.required)) {
 		if (!blocks.some((row) => row.type === item.type)) problem('required_block_missing', null, item.type);
 	}
 	if (output === 'xlsx') problems.push(...checkSheet(doc, blocks));
@@ -342,9 +386,10 @@ const PAPER_ABOUT: Record<SeedKey, { name: string; about: string; paper: Documen
 
 /**
  * Our formats (F01): "Saha Textile standard" for every document, switched on; the tax invoice also has "Compact"
- * (A5) and "Counter receipt" (80 mm roll), and the payslip "Compact" (A5), switched off, to choose between.
+ * (A5) and "Counter receipt" (80 mm roll), and the payslip "Compact" (A5), switched off, to choose between. The seller
+ * lines follow the document-line rules on the rules' day (owner lock, 12 Dec 2026).
  */
-export function seedDocumentFormats(): DocumentFormat[] {
+export function seedDocumentFormats(rules: DocumentFieldRules | null = null): DocumentFormat[] {
 	const out: DocumentFormat[] = [];
 	const make = (doc: DocumentKind, key: SeedKey, blocks: DocumentBlock[]) =>
 		out.push({
@@ -359,14 +404,14 @@ export function seedDocumentFormats(): DocumentFormat[] {
 			updatedBy: null,
 		});
 	for (const doc of Object.keys(DOCUMENT_SPECS) as DocumentKind[]) {
-		make(doc, 'standard', ourBlocks(doc));
+		make(doc, 'standard', ourBlocks(doc, 'pdf', rules));
 		// §9: a statement's Excel format, on beside its PDF.
-		if (DOCUMENT_SPECS[doc].outputs?.includes('xlsx')) make(doc, 'excel', ourBlocks(doc, 'xlsx'));
+		if (DOCUMENT_SPECS[doc].outputs?.includes('xlsx')) make(doc, 'excel', ourBlocks(doc, 'xlsx', rules));
 	}
 	make(
 		'taxInvoice',
 		'compact',
-		ourBlocks('taxInvoice').map((item) =>
+		ourBlocks('taxInvoice', 'pdf', rules).map((item) =>
 			item.type === 'table' ? { ...item, sizes: { heading: 10, piece: 9, free: 9 } } : item,
 		),
 	);
@@ -374,7 +419,7 @@ export function seedDocumentFormats(): DocumentFormat[] {
 	make(
 		'payslip',
 		'compact',
-		ourBlocks('payslip').map((item) =>
+		ourBlocks('payslip', 'pdf', rules).map((item) =>
 			item.type === 'employerShare' || item.type === 'taxWorking' ? { ...item, hidden: true } : item,
 		),
 	);
@@ -383,7 +428,7 @@ export function seedDocumentFormats(): DocumentFormat[] {
 	make(
 		'taxInvoice',
 		'counter',
-		ourBlocks('taxInvoice').map((item) => {
+		ourBlocks('taxInvoice', 'pdf', rules).map((item) => {
 			if (item.type === 'table') {
 				return { ...item, fields: ['item', 'hsn', 'qty', 'taxable', 'gstRate', 'tax', 'amount'], sizes: {} };
 			}

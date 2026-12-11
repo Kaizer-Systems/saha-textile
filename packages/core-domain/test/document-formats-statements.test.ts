@@ -1,10 +1,11 @@
-import type { DocumentBlock, DocumentFormat, DocumentKind } from '@saha-textile/contracts';
+import type { DocumentBlock, DocumentFormat, DocumentKind, TaxRuleSetContent } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
 	blankBlocks,
 	checkFormatBlocks,
 	deleteRefusal,
+	DOCUMENT_FIELDS_RULE_SET,
 	DOCUMENT_SPECS,
 	documentSpec,
 	isStatementDoc,
@@ -13,11 +14,13 @@ import {
 	SELLER_LINES,
 	seedDocumentFormats,
 	seededFormatId,
+	specOn,
 	starterSheet,
 	switchOffRefusal,
 	switchOnPlan,
 	upgradeSellerLines,
 } from '../src/documents/index';
+import { starterTemplates } from '../src/templates/index';
 
 /**
  * Locations brief §9 (9.1, approved 7 Dec 2026): the financial statements as document formats, a PDF and an Excel
@@ -25,6 +28,15 @@ import {
  */
 
 const STATEMENTS = ['profitAndLoss', 'balanceSheet', 'plByLocation'] as const;
+/** The document-line rules as the library installs them (builder K's RS-DOC-FIELDS), read today. */
+const LINE_RULES = {
+	entries: (
+		starterTemplates('2026-12-12T00:00:00.000Z')
+			.find((template) => template.code === DOCUMENT_FIELDS_RULE_SET)
+			?.versions.at(-1)?.content as TaxRuleSetContent
+	).entries,
+	day: '2026-12-12',
+};
 const types = (blocks: readonly DocumentBlock[]) => blocks.map((item) => item.type);
 const byType = (blocks: readonly DocumentBlock[], type: string) => blocks.find((item) => item.type === type);
 
@@ -272,11 +284,14 @@ describe('one active format per document and output (§9)', () => {
 
 describe('the seller block’s lines (§9b)', () => {
 	it('offers every line, locks what Rule 46 needs on a GST document, and ticks all but the S&E number in ours', () => {
-		const invoice = DOCUMENT_SPECS.taxInvoice.blocks.find((item) => item.type === 'brand');
+		// Owner lock (12 Dec 2026): Rule 46's lines and the PAN come from the dated rules, laid over the spec on a day.
+		const invoice = specOn('taxInvoice', LINE_RULES).blocks.find((item) => item.type === 'brand');
 		expect(invoice?.fields).toEqual(['logo', ...SELLER_LINES]);
 		expect(invoice?.lockedFields).toEqual(['legalName', 'address', 'state', 'gstin']);
 		expect(invoice?.required).toBe(true);
-		expect(byType(ourBlocks('taxInvoice'), 'brand')?.fields).toEqual([
+		expect(DOCUMENT_SPECS.taxInvoice.blocks.find((item) => item.type === 'brand')?.lockedFields).toEqual([]);
+		expect(byType(ourBlocks('taxInvoice'), 'brand')?.fields).not.toContain('pan');
+		expect(byType(ourBlocks('taxInvoice', 'pdf', LINE_RULES), 'brand')?.fields).toEqual([
 			'logo',
 			'legalName',
 			'name',
@@ -290,7 +305,7 @@ describe('the seller block’s lines (§9b)', () => {
 		// A party document: nothing locked, no PAN in ours, the block may be hidden.
 		const slip = DOCUMENT_SPECS.packingSlip.blocks.find((item) => item.type === 'brand');
 		expect(slip).toMatchObject({ lockedFields: [], required: false });
-		expect(byType(ourBlocks('packingSlip'), 'brand')?.fields).not.toContain('pan');
+		expect(byType(ourBlocks('packingSlip', 'pdf', LINE_RULES), 'brand')?.fields).not.toContain('pan');
 		// The payer always names itself; a stock document prints no logo; a payroll document needs its heading.
 		expect(DOCUMENT_SPECS.paymentVoucher.blocks.find((item) => item.type === 'brand')).toMatchObject({
 			lockedFields: ['legalName'],
@@ -311,7 +326,7 @@ describe('the seller block’s lines (§9b)', () => {
 			{ id: 'brand', type: 'brand', hidden: false, fields, heading: '', text: '', sizes: {} },
 			byType(ourBlocks('taxInvoice'), 'title')!,
 		];
-		expect(upgradeSellerLines('taxInvoice', old(['seller', 'phone']))?.[0]?.fields).toEqual([
+		expect(upgradeSellerLines('taxInvoice', old(['seller', 'phone']), LINE_RULES)?.[0]?.fields).toEqual([
 			'legalName',
 			'name',
 			'address',

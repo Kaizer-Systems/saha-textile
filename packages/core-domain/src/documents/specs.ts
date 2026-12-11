@@ -1,10 +1,14 @@
 import type {
 	DocumentBlockSpec,
 	DocumentBlockType,
+	DocumentFieldRule,
 	DocumentKind,
 	DocumentOutput,
 	DocumentSpec,
+	TaxRuleEntry,
 } from '@saha-textile/contracts';
+
+import { documentFieldsOn } from '../templates/law-values';
 
 /**
  * What each document may show (bundle builder brief F, "Fields each document may show", approved 2026-11-22): its
@@ -18,6 +22,26 @@ export interface CoreBlockSpec extends DocumentBlockSpec {
 	ours?: string[];
 	/** Our own format carries the block switched off (a payslip's leave balance). */
 	hiddenInOurs?: boolean;
+	/** A seller block: whose lines it prints (§9b), and so which family of documents the law's line rules name. */
+	seller?: SellerBlockKind;
+}
+
+/** Which documents a seller block belongs to: GST documents, or a party, payer, shop or payroll document's. */
+export type SellerBlockKind = 'gst' | 'party' | 'payer' | 'shop' | 'payroll';
+
+/**
+ * Owner lock (12 Dec 2026, no law value in code): the rule set whose dated entries say which seller lines a family of
+ * documents always prints (`locked`) and which our starter format ticks (`ticked`), CGST rule 46 among them. Builder K's
+ * data (`field` entries); the documents read it by a date.
+ */
+export const DOCUMENT_FIELDS_RULE_SET = 'RS-DOC-FIELDS';
+
+/** The document lines' rule entries the company has installed, and the day they are read on. */
+export interface DocumentFieldRules {
+	/** Every entry of the installed RS-DOC-FIELDS version; the ones in force on `day` apply. */
+	entries: readonly TaxRuleEntry[];
+	/** The document's own date when it prints; today in the builder, when a format is made or saved. */
+	day: string;
 }
 
 export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree' | 'outputs'> {
@@ -51,6 +75,7 @@ const block = (
 		ours?: string[];
 		hiddenInOurs?: boolean;
 		output?: DocumentOutput;
+		seller?: SellerBlockKind;
 	} = {},
 ): CoreBlockSpec => ({
 	type,
@@ -60,6 +85,7 @@ const block = (
 	output: extra.output ?? 'pdf',
 	...(extra.ours ? { ours: extra.ours } : {}),
 	...(extra.hiddenInOurs ? { hiddenInOurs: true } : {}),
+	...(extra.seller ? { seller: extra.seller } : {}),
 });
 
 /**
@@ -84,22 +110,51 @@ export const SELLER_LINES = [
 export const OLD_PARTY_FIELDS: readonly string[] = ['seller', 'buyerShop', 'payer', 'shop'];
 
 /**
- * §9b: a document's seller block. A GST document's (Rule 46: the supplier's name, address, State and GSTIN) keeps
- * those lines always on, as its one seller tick was; ours ticks every line but the Shops & Establishment number, and
- * the PAN only on a GST document.
+ * §9b: a document's seller block. Ours ticks every line but the Shops & Establishment number and the PAN. Owner lock
+ * (12 Dec 2026): which lines a GST document must print (CGST rule 46: the supplier's name, address, State and GSTIN)
+ * and which more ours ticks (the PAN) are dated rule data (`DOCUMENT_FIELDS_RULE_SET`), laid over this block by `specOn`
+ * for the day a document is printed or a format is made, never a list written here.
  */
-function sellerBlock(kind: 'gst' | 'party' | 'payer' | 'shop' | 'payroll'): CoreBlockSpec {
+function sellerBlock(kind: SellerBlockKind): CoreBlockSpec {
 	const logo = kind === 'shop' ? [] : ['logo'];
 	const lines = [...SELLER_LINES];
-	const ours = [
-		...logo,
-		...lines.filter((line) => line !== 'shopsEstablishment' && (kind === 'gst' || line !== 'pan')),
-	];
+	const ours = [...logo, ...lines.filter((line) => line !== 'shopsEstablishment' && line !== 'pan')];
 	return block('brand', [...logo, ...lines], {
-		locked: kind === 'gst' ? ['legalName', 'address', 'state', 'gstin'] : kind === 'payer' ? ['legalName'] : [],
+		locked: kind === 'payer' ? ['legalName'] : [],
 		required: kind === 'gst' || kind === 'payer' || kind === 'payroll',
 		ours,
+		seller: kind,
 	});
+}
+
+/** A seller block with the lines the rules in force lock (always printed) and tick (on in ours) laid over it. */
+function withLines(
+	item: CoreBlockSpec,
+	rules: ReadonlyArray<Pick<DocumentFieldRule, 'line' | 'print'>>,
+): CoreBlockSpec {
+	const named = rules.filter((rule) => item.fields.includes(rule.line));
+	const locked = new Set([
+		...item.lockedFields,
+		...named.filter((rule) => rule.print === 'locked').map((rule) => rule.line),
+	]);
+	// A seller block always names the lines ours ticks (`sellerBlock`).
+	const ours = new Set([...(item.ours as string[]), ...named.map((rule) => rule.line)]);
+	return {
+		...item,
+		lockedFields: item.fields.filter((field) => locked.has(field)),
+		ours: item.fields.filter((field) => ours.has(field)),
+	};
+}
+
+/**
+ * A document's spec on a day: its seller block with the lines the document-line rules in force that day lock and tick
+ * (GST documents, CGST rule 46). Without rules it is the spec alone, locking none of those lines.
+ */
+export function specOn(doc: DocumentKind, rules: DocumentFieldRules | null = null): CoreDocumentSpec {
+	const spec = DOCUMENT_SPECS[doc];
+	const lines = rules ? documentFieldsOn(rules.entries, 'gst', rules.day) : [];
+	if (!lines.length) return spec;
+	return { ...spec, blocks: spec.blocks.map((item) => (item.seller === 'gst' ? withLines(item, lines) : item)) };
 }
 
 /**
@@ -665,14 +720,17 @@ export function computerMadeDefault(doc: DocumentKind): string {
 	return hand ? COMPUTER_MADE_LINE_HAND : COMPUTER_MADE_LINE;
 }
 
-/** The document's spec as the API serves it (the builder's own list of what it may offer). */
-export function documentSpec(doc: DocumentKind): DocumentSpec {
-	const spec = DOCUMENT_SPECS[doc];
+/**
+ * The document's spec as the API serves it (the builder's own list of what it may offer), with the seller lines the
+ * document-line rules lock on the day given (today, for the builder).
+ */
+export function documentSpec(doc: DocumentKind, rules: DocumentFieldRules | null = null): DocumentSpec {
+	const spec = specOn(doc, rules);
 	return {
 		...spec,
 		tree: spec.tree ?? false,
 		outputs: spec.outputs ?? ['pdf'],
-		blocks: spec.blocks.map(({ ours: _ours, hiddenInOurs: _hidden, ...rest }) => rest),
+		blocks: spec.blocks.map(({ ours: _ours, hiddenInOurs: _hidden, seller: _seller, ...rest }) => rest),
 		computerMadeLine: computerMadeDefault(doc),
 	};
 }

@@ -5,8 +5,10 @@ import type {
 	DocumentIssuer,
 	DocumentKind,
 	DocumentOutput,
+	TaxRuleEntry,
+	TaxRuleSetContent,
 } from '@saha-textile/contracts';
-import { ourBlocks, seedDocumentFormats } from '@saha-textile/core-domain';
+import { DOCUMENT_FIELDS_RULE_SET, ourBlocks, seedDocumentFormats, starterTemplates } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormatsController } from '../src/documents/document-formats.controller';
@@ -64,7 +66,17 @@ const SHOP = {
 	email: 'wecare@saha-textile.test',
 };
 
+/** The document-line rules as the library installs them (builder K's RS-DOC-FIELDS: rule 46's lines, the PAN). */
+const LINE_ENTRIES = (
+	starterTemplates('2026-12-12T00:00:00.000Z')
+		.find((template) => template.code === DOCUMENT_FIELDS_RULE_SET)
+		?.versions.at(-1)?.content as TaxRuleSetContent
+).entries;
+const TODAY_RULES = { entries: LINE_ENTRIES, day: '2026-12-12' };
+
 interface Options {
+	/** The installed document-line rules (default: the library's); null: an older composition without them. */
+	lineEntries?: TaxRuleEntry[] | null;
 	formats?: DocumentFormat[];
 	places?: unknown[] | null | 'fails';
 	versionAt?: 'none' | 'fails' | ((id: string, at: string) => unknown);
@@ -80,7 +92,7 @@ interface Options {
 }
 
 function setup(options: Options = {}) {
-	const store = new Map((options.formats ?? seedDocumentFormats()).map((row) => [row.id, row]));
+	const store = new Map((options.formats ?? seedDocumentFormats(TODAY_RULES)).map((row) => [row.id, row]));
 	const created: DocumentFormat[] = [];
 	const repo = {
 		list: async () => [...store.values()],
@@ -191,6 +203,7 @@ function setup(options: Options = {}) {
 							: { id, name: 'Store manager', title: 'Manager' };
 					},
 				};
+	const ruleSetEntries = vi.fn(async () => options.lineEntries ?? LINE_ENTRIES);
 	const service = new DocumentFormatsService(
 		repo as never,
 		{ get: async () => null } as never,
@@ -203,8 +216,9 @@ function setup(options: Options = {}) {
 		company as never,
 		kept as never,
 		signatures as never,
+		options.lineEntries === null ? null : ({ ruleSetEntries } as never),
 	);
-	return { service, store, repo, created, kept, keptRows, company, imageFor, printer, rendered };
+	return { service, store, repo, created, kept, keptRows, company, imageFor, printer, rendered, ruleSetEntries };
 }
 
 const issuerOf = (seller: { issuer?: DocumentIssuer }) => seller.issuer as DocumentIssuer;
@@ -367,10 +381,10 @@ describe('formats saved before the seller lines (§9b)', () => {
 		sizes: {},
 	};
 	const old = (): DocumentFormat => ({
-		...(seedDocumentFormats().find((row) => row.id === 'dfm_taxInvoice_standard') as DocumentFormat),
+		...(seedDocumentFormats(TODAY_RULES).find((row) => row.id === 'dfm_taxInvoice_standard') as DocumentFormat),
 		id: 'dfm_old',
 		seeded: false,
-		blocks: [oldBrand, ...ourBlocks('taxInvoice').filter((block) => block.type !== 'brand')],
+		blocks: [oldBrand, ...ourBlocks('taxInvoice', 'pdf', TODAY_RULES).filter((block) => block.type !== 'brand')],
 	});
 
 	it('reads with the seller lines in place of the party tick, keeping the logo and phone', async () => {
@@ -381,7 +395,104 @@ describe('formats saved before the seller lines (§9b)', () => {
 		expect((await made.service.activeFormat('taxInvoice')).blocks[0]?.fields).toContain('legalName');
 		// A format that already has the lines reads as saved.
 		const fresh = setup();
-		expect((await fresh.service.one('dfm_taxInvoice_standard')).blocks).toEqual(ourBlocks('taxInvoice'));
+		expect((await fresh.service.one('dfm_taxInvoice_standard')).blocks).toEqual(
+			ourBlocks('taxInvoice', 'pdf', TODAY_RULES),
+		);
+	});
+});
+
+describe('the seller lines the law locks, by dated rules (owner lock, 12 Dec 2026)', () => {
+	const entry = (line: string, print: 'locked' | 'ticked', from: string, to: string | null = null) =>
+		({
+			key: `seller_${line}`,
+			name: line,
+			code: '',
+			ratePercent: 0,
+			expenseRole: null,
+			kinds: null,
+			from,
+			to,
+			source: 'test',
+			caReview: 'pending',
+			limitINR: null,
+			limitPer: null,
+			due: null,
+			field: { documents: 'gst', line, print },
+		}) as TaxRuleEntry;
+	/** Rule 46's lines, and the PAN: ticked to 31 December 2026, locked from 1 January 2027 (a made-up change). */
+	const DATED = [
+		...LINE_ENTRIES.filter((row) => row.field?.line !== 'pan'),
+		entry('pan', 'ticked', '2017-07-01', '2026-12-31'),
+		entry('pan', 'locked', '2027-01-01'),
+	];
+	const noPan = (blocks: readonly DocumentBlock[]) =>
+		blocks.map((block) =>
+			block.type === 'brand' ? { ...block, fields: block.fields.filter((field) => field !== 'pan') } : block,
+		);
+	const invoice = (issuedAt?: string, seller: unknown = { name: 'K.R. Marketing', lines: [] }) =>
+		({
+			doc: 'taxInvoice',
+			title: 'Tax invoice',
+			number: 'TI/26-27/000001',
+			date: '31 Dec 2026',
+			seller,
+			...(issuedAt ? { issuedAt } : {}),
+			values: {},
+			parties: {},
+		}) as never;
+
+	it('prints each document by the rules of its own date, whatever its format was saved with', async () => {
+		const saved = {
+			...(seedDocumentFormats(TODAY_RULES).find((row) => row.id === 'dfm_taxInvoice_standard') as DocumentFormat),
+			blocks: noPan(ourBlocks('taxInvoice', 'pdf', TODAY_RULES)),
+		};
+		const made = setup({ formats: [saved], lineEntries: DATED });
+		const seller = await made.service.sellerOf({ doc: 'taxInvoice', id: null, locationId: null });
+		// Issued at 11 pm on 31 December in India (17:29 UTC): the PAN is still only ticked, so as saved.
+		await made.service.renderActive('taxInvoice', invoice('2026-12-31T17:29:00.000Z', seller));
+		expect(made.ruleSetEntries).toHaveBeenLastCalledWith(DOCUMENT_FIELDS_RULE_SET);
+		expect(made.rendered.at(-1)?.html).not.toContain('PAN DBYPS6736R');
+		// Issued on 1 January in India: locked from that day, so it prints.
+		await made.service.renderActive('taxInvoice', invoice('2026-12-31T18:31:00.000Z', seller));
+		expect(made.rendered.at(-1)?.html).toContain('PAN DBYPS6736R');
+	});
+
+	it('locks in the builder, on save and for a new format by today’s rules', async () => {
+		vi.useFakeTimers({ now: new Date('2027-01-02T05:00:00Z'), toFake: ['Date'] });
+		try {
+			const made = setup({ lineEntries: DATED });
+			const view = await made.service.view();
+			const spec = view.groups.flatMap((group) => group.documents).find((row) => row.doc === 'taxInvoice')?.spec;
+			expect(spec?.blocks.find((block) => block.type === 'brand')?.lockedFields).toContain('pan');
+			const standard = await made.service.one('dfm_taxInvoice_standard');
+			await expect(
+				made.service.update(
+					'dfm_taxInvoice_standard',
+					{ ...standard, blocks: noPan(standard.blocks) } as never,
+					'adm_1',
+				),
+			).rejects.toMatchObject({
+				response: {
+					code: 'document_format_invalid',
+					problems: [{ code: 'locked_field_missing', blockId: 'brand', field: 'pan' }],
+				},
+			});
+			const blank = await made.service.create(
+				{ doc: 'taxInvoice', name: 'Bare', from: 'blank' } as never,
+				'adm_1',
+			);
+			expect(blank.blocks.find((block) => block.type === 'brand')?.fields).toContain('pan');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('locks none of the law’s lines in an older composition without the rules', async () => {
+		const made = setup({ lineEntries: null });
+		const created = await made.service.create({ doc: 'taxInvoice', name: 'Ours', from: 'ours' } as never, 'adm_1');
+		expect(created.blocks.find((block) => block.type === 'brand')?.fields).not.toContain('pan');
+		await made.service.renderActive('taxInvoice', invoice());
+		expect(made.rendered).toHaveLength(1);
 	});
 });
 
@@ -495,7 +606,7 @@ describe('Preview as a location (§9b)', () => {
 	it('fills the seller lines and the signature with the chosen location’s, else the default stock location’s', async () => {
 		const made = setup();
 		const seed = 'dfm_taxInvoice_standard';
-		const blocks = ourBlocks('taxInvoice');
+		const blocks = ourBlocks('taxInvoice', 'pdf', TODAY_RULES);
 		const html = await made.service.previewHtml(seed, { paper: 'a4', blocks, as: 'loc_aga' });
 		expect(html).toContain('16DBYPS6736R1Z5');
 		expect(made.imageFor).toHaveBeenLastCalledWith(blocks, undefined, 'dsg_aga');

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { MediaModule } from '../media/media.module';
 import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
@@ -10,7 +11,8 @@ import { OrderDocumentsController } from './order-documents.controller';
 
 /** Document formats and their renderer (bundle builder brief F); other modules print through DocumentFormatsService. */
 @Module({
-	imports: [AuthModule, MediaModule],
+	// Owner lock (12 Dec 2026): the document-line rules (RS-DOC-FIELDS) every format and print reads by a date.
+	imports: [AuthModule, MediaModule, AccountsTemplatesModule],
 	controllers: [DocumentFormatsController, OrderDocumentsController],
 	providers: [DocumentFormatsService, DocumentSignaturesService, PurchaseOrderDocument],
 	exports: [DocumentFormatsService],

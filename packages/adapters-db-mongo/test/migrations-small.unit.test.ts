@@ -49,6 +49,9 @@ vi.mock('../src/models/index', () => ({
 	MediaProfileModel: {},
 	PageLayoutModel: { exists: () => exec(() => world.layoutExists) },
 }));
+vi.mock('../src/migrations/document-line-rules', () => ({
+	documentLineRules: async () => ({ entries: [], day: '2026-12-12' }),
+}));
 vi.mock('../src/repositories/media-profile.repository', () => ({
 	MongoMediaProfileRepository: class {
 		insertMissing = async () => world.insertedProfiles;

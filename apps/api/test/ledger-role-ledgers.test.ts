@@ -22,7 +22,8 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		saveLedger: vi.fn(async () => undefined),
 	};
 	const audit = { append: vi.fn(async () => undefined) };
-	const gstReturns = { insert: vi.fn(async () => undefined) };
+	// C-18: Mark filed reads the GSTIN's earlier filings first (none here).
+	const gstReturns = { list: vi.fn(async () => []), insert: vi.fn(async () => undefined) };
 	const registrations: Record<string, unknown> = {
 		reg_q: { id: 'reg_q', gstin: '19AAACQ1234A1Z5', terms: [terms('2026-04-01', 'qrmp')] },
 		reg_m: { id: 'reg_m', gstin: '19AAACM1234A1Z5', terms: [terms('2026-04-01', 'monthly')] },
@@ -34,7 +35,7 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		books as never,
 		unused,
 		unused,
-		{ getRegistration: async (id: string) => registrations[id] ?? null } as never,
+		{ getRegistration: async (id: string) => registrations[id] ?? null, getProfile: async () => null } as never,
 		unused,
 		unused,
 		audit as never,

@@ -982,6 +982,19 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		// B2C (table 7): 21,961.90 + 2,711.86 - 1,800 returned = 22,873.76 taxable, tax 748.12 x 2 = 1,496.24.
 		expect(gstr1.summary.find((row) => row.table === '7')).toMatchObject({ taxable: 22_873.76, tax: 1_496.24 });
 		expect(gstr1.problems).toEqual([]);
+		// Audit 2 C-18: returns are marked filed in period order, so April to July's nil GSTR-1 come first.
+		for (const month of ['2026-04', '2026-05', '2026-06', '2026-07'])
+			await ledger.markFiled(
+				{
+					gstRegistrationId: 'gst_kr',
+					returnType: 'GSTR-1',
+					month,
+					arn: `AA19${month.slice(5)}26000000N`,
+					filedOn: `${month}-11`,
+					acknowledgement: null,
+				},
+				owner,
+			);
 		await ledger.markFiled(
 			{
 				gstRegistrationId: 'gst_kr',
@@ -1223,7 +1236,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		let serial = 1;
 		for (const month of months)
 			for (const returnType of ['GSTR-1', 'GSTR-3B'] as const) {
-				if (month === '2026-08' && returnType === 'GSTR-1') continue;
+				// April to August's GSTR-1 were marked filed above, in order (C-18).
+				if (month <= '2026-08' && returnType === 'GSTR-1') continue;
 				serial += 1;
 				await ledger.markFiled(
 					{

@@ -161,6 +161,17 @@ export class PurchaseReturnsService {
 						.flatMap((doc) => doc.lines)
 						.filter((row) => row.entryLineId === line.lineId)
 						.reduce((total, row) => total + row.quantity, 0);
+				// Audit F-10: the goods check's own return for this line's damaged pieces, still a draft or sent.
+				const atCheck = (status: 'draft' | 'sent') =>
+					others.filter(
+						(doc) =>
+							doc.id !== excludeReturnId &&
+							doc.origin === 'goods_check' &&
+							(status === 'draft' ? doc.status === 'draft' : doc.status !== 'draft'),
+					);
+				const draftAtCheck = atCheck('draft').find((doc) =>
+					doc.lines.some((row) => row.entryLineId === line.lineId),
+				);
 				const stock = atHere(line.variantId);
 				const layer = layers.find((row) => row.sourceLineId === line.lineId);
 				const remaining = layer?.quantityRemaining ?? 0;
@@ -199,6 +210,11 @@ export class PurchaseReturnsService {
 					unitCostINR: lineUnitCost(line),
 					gstRatePct: line.gstRatePct,
 					capReason: verdict.capReason,
+					keptOutAtCheck: {
+						draft: sum(atCheck('draft')),
+						sent: sum(atCheck('sent')),
+						draftReturnId: draftAtCheck?.id ?? null,
+					},
 				};
 			});
 	}

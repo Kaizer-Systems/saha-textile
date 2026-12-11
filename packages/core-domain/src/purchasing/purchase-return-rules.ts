@@ -38,7 +38,12 @@ export function freeToReturn(
 ): { max: number; capReason: string | null } {
 	if (kind === 'short_supply') {
 		const max = Math.max(0, facts.missing - facts.claimedShortBefore);
-		return { max, capReason: max === 0 ? 'Every missing piece is already claimed.' : null };
+		// Audit F-10: with nothing missing at the goods check, "already claimed" was wrong; say so plainly.
+		const capReason =
+			facts.missing === 0
+				? 'No piece was missing at the goods check.'
+				: 'Every missing piece is already claimed.';
+		return { max, capReason: max === 0 ? capReason : null };
 	}
 	const fromEntry = Math.max(0, facts.accepted - facts.returnedBefore);
 	const inLayer = Math.max(0, facts.layerRemaining);
@@ -59,7 +64,12 @@ export function freeToReturn(
 		if (facts.held > 0) parts.push(`${formatQuantity(facts.held, facts.soldBy)} held`);
 		if (facts.reserved > 0)
 			parts.push(`${formatQuantity(facts.reserved, facts.soldBy)} in paid orders waiting to ship`);
-		capReason = `${formatQuantity(facts.onHand, facts.soldBy)} on hand, but ${parts.join(' and ')}: ${formatQuantity(max, facts.soldBy)} free to return.`;
+		// Audit 2 A-72: nothing held or in orders, so on hand itself is short: the pieces have sold.
+		capReason = parts.length
+			? `${formatQuantity(facts.onHand, facts.soldBy)} on hand, but ${parts.join(' and ')}: ${formatQuantity(max, facts.soldBy)} free to return.`
+			: max > 0
+				? `Only ${formatQuantity(max, facts.soldBy)} is still on hand here; the rest has sold.`
+				: 'None is left on hand here; it has sold.';
 	} else if (inLayer < fromEntry && elsewhere > 0) {
 		capReason = `Only ${formatQuantity(inLayer, facts.soldBy)} from this entry is at this location; ${formatQuantity(elsewhere, facts.soldBy)} is at another.`;
 	} else if (inLayer < fromEntry) {

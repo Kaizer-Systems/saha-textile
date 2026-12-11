@@ -399,6 +399,29 @@ describe('what can go back', () => {
 		const rows = await service.returnable('pe_1', 'return_goods', 'hold_1', null);
 		expect(rows.map((row) => [row.entryLineId, row.freeToReturn])).toEqual([['l1', 3]]);
 	});
+
+	it('names the goods check’s own return for damaged pieces, draft or sent (audit F-10)', async () => {
+		const { service } = setup({
+			returns: [
+				returnOf({ id: 'pr_check', origin: 'goods_check', lines: [{ entryLineId: 'l1', quantity: 3 }] }),
+				returnOf({
+					id: 'pr_check_sent',
+					origin: 'goods_check',
+					status: 'settled',
+					lines: [{ entryLineId: 'l1', quantity: 1 }],
+				}),
+				returnOf({ id: 'pr_manual', lines: [{ entryLineId: 'l1', quantity: 2 }] }),
+			],
+		});
+		const rows = await service.returnable('pe_1', 'return_goods', null, null);
+		expect(rows.map((row) => [row.entryLineId, row.keptOutAtCheck])).toEqual([
+			['l1', { draft: 3, sent: 1, draftReturnId: 'pr_check' }],
+			['l2', { draft: 0, sent: 0, draftReturnId: null }],
+		]);
+		// Editing the goods check's own draft leaves it out.
+		const own = await service.returnable('pe_1', 'return_goods', null, 'pr_check');
+		expect(own[0]?.keptOutAtCheck).toEqual({ draft: 0, sent: 1, draftReturnId: null });
+	});
 });
 
 describe('return drafts', () => {

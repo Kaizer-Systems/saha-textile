@@ -95,6 +95,28 @@ describe('purchase returns: how much is free to return', () => {
 		});
 	});
 
+	it('says no piece was missing when the goods check found none (audit F-10)', () => {
+		expect(freeToReturn(facts({ missing: 0 }), 'short_supply')).toEqual({
+			max: 0,
+			capReason: 'No piece was missing at the goods check.',
+		});
+	});
+
+	it('says the pieces have sold when on hand alone is short, nothing held or in orders (audit 2 A-72)', () => {
+		expect(freeToReturn(facts({ onHand: 5 }), 'return_goods')).toEqual({
+			max: 5,
+			capReason: 'Only 5 is still on hand here; the rest has sold.',
+		});
+		expect(freeToReturn(facts({ onHand: 0 }), 'return_goods')).toEqual({
+			max: 0,
+			capReason: 'None is left on hand here; it has sold.',
+		});
+		expect(freeToReturn(facts({ onHand: 12, soldBy: 'metre' }), 'return_goods').capReason).toBeNull();
+		expect(freeToReturn(facts({ onHand: 5, soldBy: 'metre' }), 'return_goods').capReason).toBe(
+			'Only 0.5 m is still on hand here; the rest has sold.',
+		);
+	});
+
 	it('returns a hold in full, or says why only part of it can go back', () => {
 		expect(freeToReturn(facts(), 'return_goods', { quantity: 4 })).toEqual({ max: 4, capReason: null });
 		expect(freeToReturn(facts({ layerRemaining: 2 }), 'return_goods', { quantity: 4 })).toEqual({

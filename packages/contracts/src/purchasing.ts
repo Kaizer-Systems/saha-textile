@@ -1048,6 +1048,14 @@ export const ReturnableLine = z.object({
 	gstRatePct: z.number(),
 	/** Why the most that can go back is smaller than received less returned (r03), or null. */
 	capReason: z.string().nullable(),
+	/**
+	 * Audit F-10: pieces of this line kept out as damaged at the goods check, on that check's own return: still a draft
+	 * (`draftReturnId` is it, to send that one instead) or already sent. A manual "damaged on arrival" return on top of
+	 * these takes good pieces out of stock, so the screen warns.
+	 */
+	keptOutAtCheck: z
+		.object({ draft: z.number().int(), sent: z.number().int(), draftReturnId: Id.nullable() })
+		.default({ draft: 0, sent: 0, draftReturnId: null }),
 });
 export type ReturnableLine = z.infer<typeof ReturnableLine>;
 

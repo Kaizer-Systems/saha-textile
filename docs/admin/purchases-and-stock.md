@@ -68,9 +68,11 @@ Internal numbers come from `numberCounters`, one counter per series and financia
 
 A supplier's bill number has to be unique only within a financial year (CGST rule 46(b)); many suppliers number from 1
 again each year. A purchase entry is keyed by its supplier, its bill number with spaces, dashes, slashes and case
-ignored (`normalizeBillNumber`), and the financial year its bill date falls in. The year follows Settings › Company,
-"Financial year starts in" (`financialYearStartMonth`; until the profile is first saved, the contract's default), read
-by `financialYearOfDay`; no month is fixed in code.
+ignored (`normalizeBillNumber`), and the GST financial year its bill date falls in: April to March by law (General
+Clauses Act s.3(21)), not the books' own year. One function answers the year, `supplierInvoiceYears` in the Mongo
+adapter, for the unique key, the lookup and the release migration alike. Until the law key `gst_financial_year_start`
+is in the rule data it reads Settings › Company, "Financial year starts in", whose default is April; no month is fixed
+in code.
 
 - **Same year.** A second draft, checked or posted entry with the same key is refused `duplicate_bill`, naming the
   first and linking to it. A voided entry frees its number. The unique index on supplier, number key and
@@ -80,9 +82,9 @@ by `financialYearOfDay`; no month is fixed in code.
   warning `bill_seen_other_year` ("… bill 1 was also entered in 2026-27 as PE/26-27/000014. Suppliers may number their
   bills from 1 again each financial year: check this is a new bill."; values `entryId`, `billNumber`, `number`,
   `financialYear`), the nearest such entry by bill date, and whoever posts must accept it like any other warning.
-- **Lookup.** `PurchaseEntryRepository.findByBill` returns every live entry with the number, latest bill date first,
-  and asks for the index's own statuses so the index answers it; `sameBillByYear` sorts them into the bill's own year
-  and the nearest other year (`SupplierBills.seen` in the API).
+- **Lookup.** `PurchaseEntryRepository.findByBill(supplier, number key, own id, bill date)` reads every live entry
+  with the number, asking for the index's own statuses so the index answers it, and sorts them with `sameBillByYear`
+  into the one in the bill's own year and the nearest from another year (`SupplierBills.seen` in the API).
 - **Old entries.** Release migration `0028-purchase-bills-by-financial-year` gives entries saved before the first day
   of their bill date's year, only where it is missing; the database-indexes step replaces the old
   `{supplierId, billNumberKey}` key. Run both locally with `pnpm local:refresh`.

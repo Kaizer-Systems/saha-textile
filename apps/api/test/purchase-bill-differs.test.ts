@@ -106,7 +106,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		findById: async (id: string) => store.get(id) ?? null,
 		lastPurchases: async () => new Map(),
 		findLookalike: async () => null,
-		findByBill: async () => [],
+		findByBill: async () => ({ year: null, sameYear: null, otherYear: null }),
 		claimRequestKey: async () => 'new',
 		save: vi.fn(async (entry: PurchaseEntry, expected: number | null) => {
 			store.set(entry.id, entry);
@@ -126,7 +126,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Asha',
 	};
-	const bills = new SupplierBills(entries as never, { getProfile: async () => null });
+	const bills = new SupplierBills(entries as never);
 	const builder = new PurchaseEntryBuilder(
 		{ findById: async () => supplier } as never,
 		{ findById: async () => null } as never,

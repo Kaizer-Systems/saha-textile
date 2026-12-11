@@ -1,9 +1,17 @@
 import { ConflictException } from '@nestjs/common';
-import { StaleVersionError, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	StaleVersionError,
+	StockMovementRefusedError,
+	financialYearOfDay,
+	sameBillByYear,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService, entryView } from '../src/purchasing/purchase-entries.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
+
+/** The GST financial year, April to March. */
+const gstYear = (day: string) => financialYearOfDay(day, 4);
 
 /**
  * Purchase entries from draft to posted, voided and paid (p01–p13), with their postings in the books (Postings and
@@ -166,7 +174,9 @@ function setupEntries(o: Options = {}) {
 	const payments = o.payments ?? [];
 	const entryRepo = {
 		findById: async (id: string) => store.get(id) ?? null,
-		findByBill: async () => (o.duplicate ? [o.duplicate] : []),
+		// The store sorts the supplier's same number by GST year (April to March) as the Mongo adapter does.
+		findByBill: async (_supplier: string, _key: string, _id: string | null, billDate: string) =>
+			sameBillByYear(o.duplicate ? [o.duplicate as { billDate: string }] : [], billDate, gstYear),
 		save: async (entry: Row, expected: number | null) => {
 			const failure = saveFails.shift();
 			if (failure) throw failure;
@@ -184,8 +194,8 @@ function setupEntries(o: Options = {}) {
 		openPayables: async () => o.payables ?? [],
 		postedBetween: async () => o.monthly ?? [],
 	};
-	// MC-03: the real check over the stored entries, the company's year left at the contract's default.
-	const bills = new SupplierBills(entryRepo as never, { getProfile: async () => null });
+	// MC-03: the real check over the stored entries.
+	const bills = new SupplierBills(entryRepo as never);
 	const service = new PurchaseEntriesService(
 		entryRepo as never,
 		{
@@ -357,7 +367,11 @@ describe('drafts', () => {
 		let calls = 0;
 		Object.assign(raced.service, {});
 		const findByBill = vi.fn(async () =>
-			calls++ ? [{ id: 'pe_0', billNumber: 'B77', number: null, billDate: '2026-11-02' }] : [],
+			sameBillByYear(
+				calls++ ? [{ id: 'pe_0', billNumber: 'B77', number: null, billDate: '2026-11-02' }] : [],
+				'2026-11-20',
+				gstYear,
+			),
 		);
 		Object.assign((raced.service as unknown as { entries: Row }).entries, { findByBill });
 		const error = await raced.service.create({} as never, owner).catch((e: unknown) => e);

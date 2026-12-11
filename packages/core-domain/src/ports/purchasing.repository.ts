@@ -11,6 +11,7 @@ import type {
 	LocationStock,
 } from '@saha-textile/contracts';
 
+import type { SameBillByYear } from '../purchasing/purchase-rules';
 import type { TransactionContext } from './transaction-manager.port';
 
 /**
@@ -113,16 +114,22 @@ export interface PurchaseEntryRepository {
 	findById(id: string, context?: TransactionContext): Promise<PurchaseEntry | null>;
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseEntry> & { counts: Record<string, number> }>;
 	/**
-	 * Keeps at most one entry that is not void per supplier, normalized bill number and financial year of the bill
-	 * date (the company's "Financial year starts in"); another is refused as a duplicate key (MC-03, rule 46(b)).
+	 * Keeps at most one entry that is not void per supplier, normalized bill number and GST financial year of the bill
+	 * date; another is refused as a duplicate key (MC-03, CGST rule 46(b)).
 	 */
 	save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	remove(id: string): Promise<void>;
 	/**
-	 * Every entry that is not void from the supplier with the same (normalized) bill number, latest bill date first:
-	 * at most one per financial year. `sameBillByYear` says which is this bill again and which only shares the number.
+	 * The supplier's entries that are not void with the same (normalized) bill number, sorted by the GST financial year
+	 * of `billDate` (MC-03, CGST rule 46(b)): the one in that year (this bill again) and the nearest in another year.
+	 * The year is the store's, the same one `save` keys the bill by.
 	 */
-	findByBill(supplierId: string, normalizedBillNumber: string, excludeId: string | null): Promise<PurchaseEntry[]>;
+	findByBill(
+		supplierId: string,
+		normalizedBillNumber: string,
+		excludeId: string | null,
+		billDate: string,
+	): Promise<SameBillByYear<PurchaseEntry>>;
 	/** Same supplier, same total and bill date, another number: a softer warning. */
 	findLookalike(
 		supplierId: string,

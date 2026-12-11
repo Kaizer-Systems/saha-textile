@@ -17,7 +17,6 @@ import {
 	MongoAdminUserRepository,
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
-	MongoCompanyRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
@@ -207,8 +206,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	} as never;
 	// §1 (7 Dec 2026): purchases land at one warehouse, kept in memory; stock moves record it.
 	const places = purchasePlaces();
-	// MC-03: the supplier's same bill number, by the company's financial year.
-	const bills = new SupplierBills(repos.entries, new MongoCompanyRepository());
+	// MC-03: the supplier's same bill number, by GST financial year.
+	const bills = new SupplierBills(repos.entries);
 	const builder = new PurchaseEntryBuilder(
 		repos.suppliers,
 		repos.orders,

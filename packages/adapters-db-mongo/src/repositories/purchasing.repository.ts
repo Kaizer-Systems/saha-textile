@@ -42,9 +42,12 @@ import {
 	type SupplierListFilter,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	type FinancialYearBounds,
+	type SameBillByYear,
 	type TransactionContext,
 	financialYearOfDay,
 	normalizeBillNumber,
+	sameBillByYear,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
 
@@ -174,12 +177,15 @@ async function versionedSave(
 }
 
 /**
- * Settings › Company, "Financial year starts in": the month a purchase bill's financial year is read by (MC-03). Until
- * the profile is first saved, the contract's default.
+ * MC-03 (CGST rule 46(b)): the financial year a supplier's invoice number must be unique in, by the invoice's date. It
+ * is the GST financial year, April to March by law (General Clauses Act s.3(21)), not the books' own year. The one place
+ * that answers it: until builder K's law key `gst_financial_year_start` (`gstYearOf`) lands, it reads the company's
+ * "Financial year starts in", whose default is April; swap the body for K's reader then.
  */
-export async function financialYearStartMonth(): Promise<number> {
+export async function supplierInvoiceYears(): Promise<(day: string) => FinancialYearBounds> {
 	const profile = await new MongoCompanyRepository().getProfile();
-	return (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
+	const startMonth = (profile ?? CompanyProfile.parse({})).financialYearStartMonth;
+	return (day) => financialYearOfDay(day, startMonth);
 }
 
 /* ------------------------------------------------------------------ suppliers */
@@ -415,7 +421,7 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 	 * refuses the same bill twice in a year and lets a supplier's numbering start again the next.
 	 */
 	async save(entry: PurchaseEntry, expectedVersion: number | null, context?: TransactionContext): Promise<number> {
-		const billYear = financialYearOfDay(entry.billDate, await financialYearStartMonth());
+		const billYear = (await supplierInvoiceYears())(entry.billDate);
 		return versionedSave(
 			PurchaseInvoiceModel,
 			'purchase_entry',
@@ -434,7 +440,8 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		supplierId: string,
 		normalizedBillNumber: string,
 		excludeId: string | null,
-	): Promise<PurchaseEntry[]> {
+		billDate: string,
+	): Promise<SameBillByYear<PurchaseEntry>> {
 		// The statuses of the bill index's own filter, so the index answers (a "not void" filter would not use it).
 		const query: FilterQuery<AggregateDoc> = {
 			supplierId,
@@ -443,7 +450,8 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		};
 		if (excludeId) query._id = { $ne: excludeId };
 		const docs = await PurchaseInvoiceModel.find(query).sort({ billDate: -1 }).lean<AggregateDoc[]>().exec();
-		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+		const bills = docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+		return sameBillByYear(bills, billDate, await supplierInvoiceYears());
 	}
 
 	async findLookalike(

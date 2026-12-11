@@ -214,10 +214,10 @@ describe.skipIf(!hasMongoEnv())('purchases repositories: every read and write (i
 		await entries.save(entry('pe_posted', 'posted'), null);
 		await entries.save(entry('pe_draft', 'draft', { billNumber: 'B-draft', totals: { totalINR: 5 } }), null);
 		expect((await entries.findById(id('pe_posted')))?.status).toBe('posted');
-		expect(await entries.findByBill(id('sup'), 'BPEPOSTED', id('pe_posted'))).toEqual([]);
-		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', null)).map((row) => row.id)).toEqual([
+		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', id('pe_posted'), '2026-11-10')).sameYear).toBeNull();
+		expect((await entries.findByBill(id('sup'), 'BPEPOSTED', null, '2026-11-10')).sameYear?.id).toBe(
 			id('pe_posted'),
-		]);
+		);
 		expect(await entries.findLookalike(id('sup'), '2026-11-10', 1180, id('pe_posted'))).toBeNull();
 		expect((await entries.findLookalike(id('sup'), '2026-11-10', 1180, null))?.id).toBe(id('pe_posted'));
 		expect(await entries.lastPurchases([], null)).toEqual(new Map());

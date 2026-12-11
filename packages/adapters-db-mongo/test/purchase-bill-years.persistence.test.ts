@@ -61,29 +61,30 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('purchase bills by financial yea
 		await disconnectMongo();
 	}, 120_000);
 
-	it('takes bill 1 again in April, refuses it twice in one year, and lists both years latest first', async () => {
-		// No company profile saved yet: the contract's default year, April to March.
+	it('takes bill 1 again in April, refuses it twice in one year, and sorts the supplier’s number by year', async () => {
+		// No company profile saved yet: April to March, the GST year.
 		await entries.save(entry('pe_march', 'SK/1', '2027-03-31', { status: 'posted' }), null);
 		await entries.save(entry('pe_april', 'sk 1', '2027-04-01'), null);
 		expect([await stored('pe_march'), await stored('pe_april')]).toEqual(['2026-04-01', '2027-04-01']);
 		await expect(entries.save(entry('pe_twice', 'SK-1', '2027-06-30'), null)).rejects.toMatchObject({
 			code: 11000,
 		});
-		expect((await entries.findByBill('sup_sk', 'SK1', null)).map((row) => row.id)).toEqual([
+		const june = await entries.findByBill('sup_sk', 'SK1', null, '2027-06-30');
+		expect(june.year).toEqual({ from: '2027-04-01', to: '2028-03-31', label: '2027-28' });
+		expect([june.sameYear?.id, june.otherYear?.bill.id, june.otherYear?.year.label]).toEqual([
 			'pe_april',
 			'pe_march',
+			'2026-27',
 		]);
-		expect((await entries.findByBill('sup_sk', 'SK1', 'pe_april')).map((row) => row.id)).toEqual(['pe_march']);
+		const own = await entries.findByBill('sup_sk', 'SK1', 'pe_april', '2027-04-01');
+		expect([own.sameYear, own.otherYear?.bill.id]).toEqual([null, 'pe_march']);
 		// A voided bill frees its number in its year, and the lookup no longer counts it.
 		await PurchaseInvoiceModel.updateOne({ _id: 'pe_april' }, { $set: { status: 'void' } }).exec();
 		await entries.save(entry('pe_again', 'SK 1', '2027-06-30'), null);
-		expect((await entries.findByBill('sup_sk', 'SK1', null)).map((row) => row.id)).toEqual([
-			'pe_again',
-			'pe_march',
-		]);
+		expect((await entries.findByBill('sup_sk', 'SK1', 'pe_again', '2027-06-30')).sameYear).toBeNull();
 	});
 
-	it('keys the year by the company’s own start month, and moves the key when the bill date is changed', async () => {
+	it('reads the year in one place (the company setting until the GST law key lands), and moves the key with the bill date', async () => {
 		await CompanyProfileModel.updateOne(
 			{ _id: 'company' },
 			{ $set: { financialYearStartMonth: 7 } },
@@ -131,9 +132,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('purchase bills by financial yea
 				status: 'draft',
 			},
 		] as never);
-		expect(await keyPurchaseBillsByYear()).toBe(
-			'4 purchase entries keyed by the financial year of the bill date (years starting in month 4)',
-		);
+		expect(await keyPurchaseBillsByYear()).toBe('4 purchase entries keyed by the financial year of the bill date');
 		const years = await PurchaseInvoiceModel.find({}, { billYearFrom: 1 }).sort({ _id: 1 }).lean().exec();
 		expect(years.map((row) => row['billYearFrom'])).toEqual([
 			'2024-04-01',
@@ -152,9 +151,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('purchase bills by financial yea
 			billDate: '2026-12-01',
 			status: 'draft',
 		} as never);
-		expect(await keyPurchaseBillsByYear()).toBe(
-			'1 purchase entry keyed by the financial year of the bill date (years starting in month 4)',
-		);
+		expect(await keyPurchaseBillsByYear()).toBe('1 purchase entry keyed by the financial year of the bill date');
 	});
 
 	it('swaps the old supplier and bill number key for the one with the year at release', async () => {

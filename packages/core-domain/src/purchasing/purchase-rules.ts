@@ -1,4 +1,4 @@
-import { type FinancialYearBounds, addDays, daysBetween, financialYearOfDay } from './fiscal-year';
+import { type FinancialYearBounds, addDays, daysBetween } from './fiscal-year';
 
 /**
  * What a purchase entry, order or payment may do next, and why not. Pure rules: the API
@@ -228,14 +228,14 @@ export interface SameBillByYear<T> {
  * MC-03 (owner, 12 Dec 2026; CGST rule 46(b)): a supplier's invoice number is unique only within a financial year, and
  * many small suppliers start again at 1 each year. Of the supplier's bills with the same normalised number, one dated
  * in the financial year of `billDate` is the same bill; otherwise the one dated nearest `billDate` (the later on a tie)
- * is from another year. `startMonth` is the company's "Financial year starts in".
+ * is from another year. `yearOf` gives a day's financial year in the GST sense (the caller reads it from law data).
  */
 export function sameBillByYear<T extends { billDate: string }>(
 	bills: readonly T[],
 	billDate: string,
-	startMonth: number,
+	yearOf: (day: string) => FinancialYearBounds,
 ): SameBillByYear<T> {
-	const year = financialYearOfDay(billDate, startMonth);
+	const year = yearOf(billDate);
 	const within = (bill: T) => bill.billDate >= year.from && bill.billDate <= year.to;
 	const sameYear = bills.find(within) ?? null;
 	const distance = (bill: T) => Math.abs(daysBetween(billDate, bill.billDate));
@@ -245,6 +245,6 @@ export function sameBillByYear<T extends { billDate: string }>(
 	return {
 		year,
 		sameYear,
-		otherYear: nearest ? { bill: nearest, year: financialYearOfDay(nearest.billDate, startMonth) } : null,
+		otherYear: nearest ? { bill: nearest, year: yearOf(nearest.billDate) } : null,
 	};
 }

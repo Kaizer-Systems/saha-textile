@@ -36,12 +36,32 @@ describe('product screens: the last small cases', () => {
 		const lazy = ROUTES.filter((route) => route.loadComponent);
 		const loaded = await Promise.all(lazy.map((route) => (route.loadComponent as () => Promise<unknown>)()));
 		expect(loaded.map((component) => (component as { name: string }).name)).toEqual([
-			// Products › Gift card (gift cards brief, 7 Dec 2026), then the bundle screens.
-			'GiftCardProduct',
+			// Products › Gift card (gift cards brief, 7 Dec 2026; real tabs 11 Dec), then the bundle screens.
+			'GiftCardTabs',
 			'BundleList',
 			'BundleBuilder',
 			'PriceMethodList',
 			'PriceMethodBuilder',
+		]);
+	});
+
+	it('opens each Gift card tab at its own address, the bare one on the first (gift card face brief)', async () => {
+		const tabs = ROUTES.find((route) => route.path === 'gift-card')?.children ?? [];
+		expect(tabs.map((route) => [route.path, route.redirectTo ?? null, route.data?.['inTab'] ?? false])).toEqual([
+			['', 'occasions', false],
+			['occasions', null, false],
+			['amounts', null, true],
+			['sold', null, true],
+		]);
+		const loaded = await Promise.all(
+			tabs
+				.filter((route) => route.loadComponent)
+				.map((route) => (route.loadComponent as () => Promise<unknown>)()),
+		);
+		expect(loaded.map((component) => (component as { name: string }).name)).toEqual([
+			'GiftCardProduct',
+			'GiftCardSettingsPage',
+			'GiftCardsList',
 		]);
 	});
 

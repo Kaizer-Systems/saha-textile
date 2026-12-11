@@ -8,6 +8,8 @@ import {
 	contrastRatio,
 	dayMonth,
 	entryText,
+	fileNamesOccasion,
+	fileSlugOf,
 	leftSide,
 	lotLabel,
 	luminance,
@@ -163,5 +165,23 @@ describe('gift card words', () => {
 		const busy = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
 		expect(leftSide(busy, 'dark').calm).toBe(false);
 		expect(leftSide(new Uint8ClampedArray(), 'dark').calm).toBe(true);
+	});
+});
+
+describe('an occasion as a design file names it (owner, 11 Dec 2026)', () => {
+	it('leaves out apostrophes and anything in brackets', () => {
+		expect(fileSlugOf("Mother's Day")).toBe('mothers-day');
+		expect(fileSlugOf('Mother’s Day')).toBe('mothers-day');
+		expect(fileSlugOf('Holi (Dol)')).toBe('holi');
+		expect(fileSlugOf('Baby shower (Saadh)')).toBe('baby-shower');
+		expect(fileSlugOf('Eid [ul-Fitr]')).toBe('eid');
+		expect(fileSlugOf('Durga Puja')).toBe('durga-puja');
+	});
+
+	it('matches a file’s occasion by that name or by the plain slug', () => {
+		expect(fileNamesOccasion("Mother's Day", 'mothers-day')).toBe(true);
+		expect(fileNamesOccasion('Holi (Dol)', 'holi')).toBe(true);
+		expect(fileNamesOccasion('Holi (Dol)', 'holi-dol')).toBe(true);
+		expect(fileNamesOccasion('Holi (Dol)', 'dol')).toBe(false);
 	});
 });

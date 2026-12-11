@@ -125,7 +125,14 @@ describe('Add designs in bulk', () => {
 		);
 		gateway.addDesign.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.add();
-		expect(gateway.addDesign).toHaveBeenCalledWith({ occasionId: 'o1', name: {}, textTone: 'dark', live: true });
+		// A bulk add puts the words on the left (gift card face brief, 11 Dec 2026).
+		expect(gateway.addDesign).toHaveBeenCalledWith({
+			occasionId: 'o1',
+			name: {},
+			textTone: 'dark',
+			wordsSide: 'left',
+			live: true,
+		});
 		expect(popup.rows().map((row) => [row.state, row.problem])).toEqual([
 			['waiting', 'gd_bulk_bad_name'],
 			['failed', 'gd_save_failed'],
@@ -135,6 +142,27 @@ describe('Add designs in bulk', () => {
 		expect(popup.ready()).toBe(false);
 		popup.close();
 		expect(modal.close).toHaveBeenCalledWith(true);
+	});
+
+	it('matches an occasion whose name has an apostrophe or brackets by its file name (owner, 11 Dec 2026)', async () => {
+		const { popup } = render();
+		popup.occasions.set([
+			...occasions,
+			{ id: 'o4', name: { en: "Mother's Day" } },
+			{ id: 'o5', name: { en: 'Holi (Dol)' } },
+		] as unknown as GiftCardOccasion[]);
+		await popup.choose(
+			files(
+				'saha-textile-gift-card-01-mothers-day-1.png',
+				'saha-textile-gift-card-02-holi-1.png',
+				'saha-textile-gift-card-03-holi-dol-2.png',
+			),
+		);
+		expect(popup.rows().map((row) => [row.file.name, row.occasion?.id ?? null, row.problem])).toEqual([
+			['saha-textile-gift-card-02-holi-1.png', 'o5', null],
+			['saha-textile-gift-card-03-holi-dol-2.png', 'o5', null],
+			['saha-textile-gift-card-01-mothers-day-1.png', 'o4', null],
+		]);
 	});
 
 	it('closes saying nothing was added', () => {

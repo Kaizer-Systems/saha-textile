@@ -3,9 +3,11 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { BrandGateway, NO_BRAND } from '@core/brand/brand.gateway';
 import { ArtReader, type ArtReading } from '@core/gift-cards/art-reader';
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -51,6 +53,8 @@ function render(languages?: string[]) {
 		artSave: vi.fn(() => of({ id: 'd9', art: {} })),
 	};
 	const reader = { read: vi.fn(async () => reading()), template: vi.fn(async () => new Blob(['png'])) };
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+	queries.setQueryData(['brand'], NO_BRAND);
 	TestBed.configureTestingModule({
 		imports: [
 			DesignPopup,
@@ -61,6 +65,9 @@ function render(languages?: string[]) {
 			}),
 		],
 		providers: [
+			// The card preview reads the Brand Kit's logo (gift card face brief, 11 Dec 2026).
+			provideTanStackQuery(queries),
+			{ provide: BrandGateway, useValue: { brand: () => of(NO_BRAND) } },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: GiftCardsGateway, useValue: gateway },
 			{ provide: ArtReader, useValue: reader },
@@ -190,6 +197,7 @@ describe('Add a design', () => {
 			occasionId: 'o1',
 			name: { en: 'Durga Puja 2' },
 			textTone: 'light',
+			wordsSide: 'left',
 			live: true,
 		});
 		expect(gateway.artUpload).toHaveBeenCalledWith('d9', 'image/png');
@@ -197,7 +205,10 @@ describe('Add a design', () => {
 		const edit = render();
 		edit.popup.prepare(occasions, 'o1', design);
 		await edit.popup.save();
-		expect(edit.gateway.saveDesign).toHaveBeenCalledWith('d1', expect.objectContaining({ occasionId: 'o2' }));
+		expect(edit.gateway.saveDesign).toHaveBeenCalledWith(
+			'd1',
+			expect.objectContaining({ occasionId: 'o2', wordsSide: 'left' }),
+		);
 		expect(edit.gateway.artUpload).not.toHaveBeenCalled();
 		expect(edit.modal.close).toHaveBeenCalledWith({ id: 'd1' });
 	});
@@ -222,5 +233,33 @@ describe('Add a design', () => {
 		await popup.save();
 		expect(popup.problem()).toBe('gd_save_failed');
 		expect(popup.busy()).toBe(false);
+	});
+
+	it('keeps a design’s words side, right when it says so (gift card face brief)', async () => {
+		const { popup, gateway } = render();
+		popup.prepare(occasions, 'o1', { ...design, wordsSide: 'right' } as GiftCardDesign);
+		expect(popup.side()).toBe('right');
+		await popup.save();
+		expect(gateway.saveDesign).toHaveBeenCalledWith('d1', expect.objectContaining({ wordsSide: 'right' }));
+		popup.prepare(occasions, 'o1', null);
+		expect(popup.side()).toBe('left');
+	});
+
+	it('lists the occasions for the search-select in the form’s language, and takes the one picked', () => {
+		const { popup } = render();
+		popup.prepare(occasions, 'o1', null);
+		expect(popup.occasionData()).toEqual([
+			{ value: 'o1', label: 'Durga Puja' },
+			{ value: 'o2', label: 'Wedding' },
+			{ value: 'o3', label: '' },
+		]);
+		popup.language.set('bn');
+		expect(popup.occasionData()[0]).toEqual({ value: 'o1', label: 'দুর্গাপুজো' });
+		expect(popup.occasionData()[1]).toEqual({ value: 'o2', label: 'Wedding' });
+		popup.pickOccasion({ value: 'o2' } as never);
+		expect(popup.occasionId()).toBe('o2');
+		popup.pickOccasion({ value: null } as never);
+		popup.pickOccasion({ value: undefined } as never);
+		expect(popup.occasionId()).toBe('o2');
 	});
 });

@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
@@ -37,7 +37,7 @@ const designs = {
 	sold: {},
 } as unknown as AdminGiftCardDesigns;
 
-async function render(granted = ['setting.index', 'setting.edit'], withData = true) {
+async function render(granted = ['setting.index', 'setting.edit'], withData = true, inTab = false) {
 	TestBed.resetTestingModule();
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 	if (withData) {
@@ -61,6 +61,8 @@ async function render(granted = ['setting.index', 'setting.edit'], withData = tr
 			provideHttpClientTesting(),
 			provideTanStackQuery(queries),
 			provideRouter([]),
+			// Inside Products › Gift card's Amounts and rules tab, the route says so (real tabs, 11 Dec 2026).
+			...(inTab ? [{ provide: ActivatedRoute, useValue: { snapshot: { data: { inTab: true } } } }] : []),
 			{ provide: AuthStore, useValue: { permissions: signal(granted) } },
 			{ provide: GiftCardsGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
@@ -121,5 +123,33 @@ describe('Settings › Gift cards', () => {
 		await page.save();
 		expect(page.problem()).not.toBe('');
 		expect(page.busy()).toBe(false);
+	});
+
+	it('adds a typed amount as a chip once, in order, up to eight, and removes one by its ×', async () => {
+		const { page, fixture, el } = await render();
+		expect(page.chip(2500)).toBe('₹2,500');
+		const box = { value: ' ₹20,000 ' };
+		page.addAmount(box);
+		expect(box.value).toBe('');
+		expect(page.amounts()).toEqual([1000, 2500, 5000, 10000, 20000]);
+		for (const value of ['2500', 'abc', '0', '']) page.addAmount({ value });
+		expect(page.amounts()).toEqual([1000, 2500, 5000, 10000, 20000]);
+		page.addAmount({ value: '500' });
+		page.addAmount({ value: '1500' });
+		page.addAmount({ value: '3000' });
+		expect(page.amounts()).toHaveLength(page.maxChips);
+		page.addAmount({ value: '4000' });
+		expect(page.amounts()).not.toContain(4000);
+		page.removeAmount(20000);
+		expect(page.amounts()).toEqual([500, 1000, 1500, 2500, 3000, 5000, 10000]);
+		fixture.detectChanges();
+		expect(el.textContent).toContain('₹1,500');
+	});
+
+	it('shows the form without its own page inside the Gift card tab', async () => {
+		const { page } = await render(['setting.index', 'setting.edit'], true, true);
+		expect(page.inTab).toBe(true);
+		const standalone = await render();
+		expect(standalone.page.inTab).toBe(false);
 	});
 });

@@ -98,7 +98,12 @@ the balance sheet on screen and after the notes in the PDF; the Excel file has t
 
 ## PDF and Excel
 
-Both come from the API with the screen's choices; with **Show notes** off, they have no Note column and no notes.
+Both come from the API with the screen's choices; with **Show notes** off, they have no Note column and no notes. Each
+is drawn with the statement's active format of its kind in Settings › Document formats (Accounts statements): one PDF
+format and one Excel format per statement, both switched on. What follows is the look of our starter formats; a format
+made in the builder changes the look (header lines, alignment, columns, number style, conditions), never the figures,
+notes or checks. A location's statement prints that location's address, and with "Only the chosen location's GSTIN"
+its own GSTIN.
 
 The PDF prints through the documents' renderer with their fonts, on A4: a centred header with the trade name, then
 the proprietor and PAN (partners for a firm, the LLPIN for an LLP, the CIN for a company), the address, and every active

@@ -21,27 +21,66 @@ source_of_truth:
 
 # Settings › Document formats
 
-A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection (`DocumentFormatModel` in `models/purchasing.model.ts`), so the same record feeds the builder's preview, the PDF and every print.
+A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection (`DocumentFormatModel` in `models/purchasing.model.ts`), so the same record feeds the builder's preview, the PDF and every print. Each format makes one output, set when it is made: a PDF, or (for a financial statement only) an Excel workbook (`output`: `pdf` or `xlsx`; a format saved without one makes a PDF).
 
 ## Documents
 
-Twenty documents, in five groups:
+Twenty-three documents, in six groups:
 
-| Group              | Documents                                                                                                            |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Sales              | Tax invoice, Credit note, Debit note, Receipt voucher, Refund voucher, Delivery challan                              |
-| Orders and parcels | Packing slip, Return note                                                                                            |
-| Purchases          | Purchase order, Goods receipt (purchase entry), Purchase return note, Self-invoice (reverse charge), Payment voucher |
-| Stock and accounts | Stock adjustment, Stock count sheet, Opening stock, Journal voucher                                                  |
-| Payroll            | Payslip, Salary revision letter, Form 16 Part B                                                                      |
+| Group               | Documents                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Sales               | Tax invoice, Credit note, Debit note, Receipt voucher, Refund voucher, Delivery challan                              |
+| Orders and parcels  | Packing slip, Return note                                                                                            |
+| Purchases           | Purchase order, Goods receipt (purchase entry), Purchase return note, Self-invoice (reverse charge), Payment voucher |
+| Stock and accounts  | Stock adjustment, Stock count sheet, Opening stock, Journal voucher                                                  |
+| Payroll             | Payslip, Salary revision letter, Form 16 Part B                                                                      |
+| Accounts statements | Profit and loss, Balance sheet, P&L by location (each with a PDF format and an Excel format)                         |
 
 `DOCUMENT_SPECS` in core lists, for each document, the blocks it may hold and each block's fields. **Locked fields** are the ones the law needs (GSTIN, HSN, the tax split, place of supply, the document number and date); they stay ticked. **Required blocks** (seller, details, lines, totals, signature on GST documents) can't be hidden. A block type appears once per format, except text blocks.
 
 Block types: logo and seller, title and copy label, document details, addresses, e-invoice (IRN, ack, QR), e-way bill, items table, HSN summary, totals and round off, amount in words, payment, notes (a field of the document such as its reason), text (words the shop types), letter wording (the salary revision letter's own words), declaration and signature, footer and page numbers, and the payslip's own tables.
 
+## Each document's own location
+
+A document prints the details of the location it belongs to, never a fixed text in its format and never the location of the person printing it. The seller block (logo and seller) has a tick for each line, each filled when the document prints from its source:
+
+| Line                                                 | Source                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Legal name                                           | the company (Settings › Company, else Shop details)                                                     |
+| Name (as the location says, or always the company's) | the location's **Name on its documents**: the company's trade name, or its own name under the company's |
+| Address, city, PIN; State and State code             | the location                                                                                            |
+| GSTIN and its registered name                        | the location's GST registration                                                                         |
+| Phone, Email                                         | the location; a location without its own prints the company's (Shop details)                            |
+| Shops & Establishment no.                            | the location                                                                                            |
+| PAN                                                  | the company                                                                                             |
+
+On a GST document (tax invoice, credit and debit notes, receipt, refund voucher, delivery challan, self-invoice) the legal name, address, State and GSTIN stay ticked (Rule 46). A payroll document keeps its own phone and email (accounts@ for staff); other documents print their location's. The footer's **Subject to … jurisdiction** tick prints the location's jurisdiction when it has one. A location that names a saved signature in **Signs its documents** stamps it on a signed format, with that signature's name and title.
+
+Which location a document takes:
+
+| Document                                                          | Location                                                  |
+| ----------------------------------------------------------------- | --------------------------------------------------------- |
+| Tax invoice (and the counter's), credit and debit note            | the invoice's or note's own location and GST registration |
+| Receipt, packing slip, dispute receipt                            | the order's ship-from location; a counter sale's store    |
+| Return note                                                       | its invoice's location                                    |
+| Refund voucher, self-invoice, payment voucher                     | their own location (where the bill is booked)             |
+| Purchase order                                                    | the Deliver-to location                                   |
+| Goods receipt; purchase return and its challan                    | received at; sent from                                    |
+| Stock adjustment, count, opening stock                            | their own location                                        |
+| Transfer challan and branch invoice                               | the sender (the receiver prints in the address box)       |
+| Payslip, salary revision letter                                   | the person's work location                                |
+| Form 16 Part B                                                    | the company (under the TAN)                               |
+| Business receipts and journals, anything that records no location | the default stock location                                |
+
+**Kept as issued.** Each save of a location keeps a version (`locationVersions`). The first time a document prints, its details are taken as its location was when the document was issued and kept in `documentIssuers` (key `<document>:<id>`); later prints use that copy, so changing a location's address never changes a document already issued. A document never issued (a draft purchase order, a builder preview) prints today's details. The builder's **Preview as** picks the location whose details fill the preview (empty: the default stock location).
+
+The location form (Settings › Locations › a location, Address and contact) holds **Email on its documents** (blank: the company's), **Jurisdiction** (printed "Subject to Kolkata jurisdiction"), **Signs its documents** (a saved signature, or the company's) and **Name on its documents**.
+
+Release step `0025-documents-at-their-own-location` gives saved formats the seller lines in place of their one seller tick (keeping the logo, phone and email ticks) and the jurisdiction tick, and keeps each location's details as its first version, so documents issued before print as they did.
+
 ## Contact details, letters and signatures
 
-- **Phone and email in the heading.** Every document's logo-and-seller block has a **Phone** and an **Email** tick, each with the format's own value. Left empty, they print the shop's (Settings › Shop details); a payroll document's email starts as `accounts@` at the shop's email domain, since payslips and letters are for staff, not customers. Untick both and the line goes.
+- **Phone and email in the heading.** Every document's logo-and-seller block has a **Phone** and an **Email** tick. They print the document's location's (else the company's); a payroll document's format may hold its own, and its email starts as `accounts@` at the shop's email domain, since payslips and letters are for staff, not customers. Untick both and the line goes.
 - **The payslip's income tax rows.** Each row has its own tick: salary for the year, exemptions and deductions, taxable income, tax by the slabs, the rebate under section 87A, the surcharge, marginal relief, the cess, the tax for the year, what was deducted before this month and the months left. The slab tax, rebate, surcharge, relief and cess print only when not nil; when the year's tax is nil, "No income tax this year" stands in their place. The run keeps these figures, so a reprint never changes. The ESI number prints only for someone who pays ESI that month.
 - **The salary revision letter.** Its title prints "With effect from 1 Apr 2027" (the letter's own date when ticked), the table's new column is headed with that date, and the **Letter wording** block holds the greeting and the sentence before the table, with `{name}` and `{date}` filled in, and the closing printed above the signature.
 - **Signatures.** A document whose type has an authorised signatory place (the tax invoice, the notes and vouchers, the purchase order and return note, the payslip, the letter and Form 16) has the switch **Signed by an authorised signatory**. On, the block takes the signatory's name and designation, a signature image and its size on paper (Small 36 × 12 mm, Standard 45 × 15 mm, Large 54 × 18 mm; four-fifths of that on the 80 mm roll). The image is stamped over the line; without one, a blank line prints to sign by hand. Where the law needs a signature, the switch stays on. Off, the format prints the **computer-made line**, ticked by default, in its own words or ours ("This is a computer-generated document and needs no signature."; "This is a computer-generated document." where people still sign lines by hand). Lines a person signs by hand (Packed by, Received by, Counted by, Checked by, Prepared by, Approved by) never take an image. The return note has a signature block for its computer-made line. The footer prints no sentence of its own.
@@ -50,9 +89,9 @@ Block types: logo and seller, title and copy label, document details, addresses,
 - **Endpoints.** `GET /admin/document-formats/signatures` (the list, signed 10-minute image addresses and `mayChange`), `POST /admin/document-formats/signatures` (`{ png, name, title }`, refused unless it is a 900 × 300 PNG of 600 KB or less), `PUT /admin/document-formats/:id/signature` (`{ blockId, signatureId | null }`).
 - **Stored formats.** The release step `0020-document-formats-signatures` adds to a stored format the phone and email ticks, the payslip's tax row ticks, the computer-made line's tick, the letter's wording block and the return note's signature block, keeping everything else they chose.
 
-## One active format per document
+## One active format per document and output
 
-Exactly one format per document is active. A partial unique index on `doc` where `active: true` enforces it, and switching runs in one transaction: the old format goes off, the new one on.
+Exactly one format per document and output is active: one PDF format for every document, and for a financial statement one PDF format and one Excel format. A partial unique index on `doc` and `output` where `active: true` enforces it, and switching runs in one transaction: the old format of the same output goes off, the new one on.
 
 - **Switch on** (`POST /admin/document-formats/:id/switch-on`) answers with the format that went off, and the page says "Tax invoice now prints with "Compact". "Saha Textile standard" was switched off."
 - **Delete** (`DELETE /admin/document-formats/:id`) removes a format that is not in use. It is refused with `document_format_delete_active` for the active format, `document_format_delete_seeded` for a format Saha Textile seeds (copy it instead) and `document_format_delete_only_format` for the last format a document has. The row's delete icon shows only for a switched-off, non-seeded format on a document with more than one format.
@@ -66,7 +105,9 @@ Every document has a saved format: no format prints from code alone. When a docu
 
 One table per document under its group, with "numbers like TI/26-27/000001" from Settings › Document numbers and "N formats · exactly one active". Each row: name, paper, about, last changed, the switch with an Active or Off pill, and four actions — preview the example as a PDF, edit (opens the builder), make a copy (switched off) and download the example PDF.
 
-**Make New Layout** asks which document (the Payroll group included) and whether to start from our format or blank, then opens the builder on the new, inactive layout. A blank start holds only the required blocks with their locked fields; the builder offers the rest under **More blocks**.
+**Make New Layout** asks which document (the Payroll and Accounts statements groups included), for a statement whether it **Makes** a PDF or an Excel workbook, and whether to start from our format or blank, then opens the builder on the new, inactive layout. A blank start holds only the required blocks with their locked fields; the builder offers the rest under **More blocks**. Making an Excel format of any other document is refused (`document_format_output_unknown`).
+
+The Accounts statements group is one table: each statement's name on its first row, the format's name with a **PDF** or **Excel** badge. The eye and download of an Excel format save the workbook.
 
 Reading needs `setting.index`; every change needs `setting.edit`.
 
@@ -77,7 +118,17 @@ Reading needs `setting.index`; every change needs `setting.edit`.
 - **Right:** the chosen block's settings — its fields in the document's own order (locked ones ticked and disabled), and for the items table of a document that prints sets, the fixed set rows and text sizes for heading rows, piece rows and free items. With no block chosen: the layout's name, about and paper.
 - **Draft / Saved**, **Preview PDF** (the unsaved layout as a PDF) and **Save format** (`PUT /admin/document-formats/:id` with the version it opened; a clash answers `document_format_changed`).
 
-The server checks every save and preview with `checkFormatBlocks`: unknown blocks, fields the document doesn't have, a locked field left off, a required block hidden or missing, a block twice, an id twice.
+The server checks every save and preview with `checkFormatBlocks`: unknown blocks, fields the document doesn't have, a locked field left off, a required block hidden or missing, a block twice, an id twice, a block of the other output (`wrong_output`), and for a workbook the column headings sitting on or above the header rows (`heading_row_overlaps`) and columns that don't start with Particulars or name a thing twice (`columns_invalid`).
+
+### Statements: PDF and Excel formats
+
+A statement's format names what it **Makes** above the chosen block's settings. Its middle shows the real statement (this financial year to today, a balance sheet as at today, the whole business): the PDF's first page, or a live preview of the sheet drawn from the same workbook the file is saved from (column letters, row numbers, merged header rows, fill, lines, the frozen row and the filter buttons, and a strip naming the sheets). **Preview Excel** saves the workbook.
+
+- **PDF blocks:** Company header (the trade name always; the owner line — proprietor and PAN, a firm's partners, a company's CIN, an LLP's LLPIN —, the address with PIN, every GSTIN with its State or only the chosen location's, phone and email; centred or left), Title, period and unit, Statement table, Notes (from a new page), Partners' accounts (firms), Signatures: CA and business (each block and the place line ticked), Footer and page numbers. The notes and partners' accounts always follow the statement's own page.
+- **Excel blocks:** Header rows (any number, each showing the trade name, the owner line, the address, the GSTINs, phone and email, a blank line, the title and period, or the unit, in its style; merged across the data columns or not; centred or left), Column headings (the row, the fill, filters on that row, everything up to it frozen, bold/wrap/lines, each column's width), Data rows (1,234.50 · (1,234.50) · – or a minus for a loss, indented sub-lines, totals bold with a line above, a double line under the final line), Notes sheet (each row carries its note number), Print setup (A4, portrait or landscape — P&L by location: landscape past four locations —, one page wide, the headings repeated).
+- **Conditions** are a fixed list of ticks: leave "Year before" blank in the first year of the books; a notes sheet only when Show notes is on (P&L by location: every line only when Show notes is on).
+
+The starter formats (`dfm_<statement>_standard` for the PDF, `dfm_<statement>_excel` for Excel) reproduce the approved sample files; release step `0024-statements-in-document-formats` marks every stored format as a PDF and installs them.
 
 ## The renderer
 
@@ -88,7 +139,7 @@ The server checks every save and preview with `checkFormatBlocks`: unknown block
 - totals closing with the total, round off just above it;
 - every value escaped; the running header escapes quotes, backslashes and `<` for CSS.
 
-PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts as in-memory files. The shop's own name, address and GSTIN come from Settings › Shop details.
+PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit logo and the shop's fonts as in-memory files. The seller's details come from the document's own location (see above).
 
 ## What prints on it
 
@@ -121,6 +172,7 @@ The packing slip prints the Pack list flat: every piece with a tick box and wher
 ## Limitations
 
 - A receipt voucher prints the place of supply from the delivery State (outside India: 96) and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for `stock.cost`.
-- No document type lets more than one format be switched on at once (`MULTI_ACTIVE_DOCS` is empty).
+- No document lets two formats of the same output be switched on at once (`MULTI_ACTIVE_DOCS` is empty).
+- A document's kept details are written at its first print (not when it is saved); the location's part is as it was on the issue day, the company's (legal and trade name, PAN, its phone and email used as a fallback) as at that first print.
 - The theme's invoice template remains in `purchasing/` as the fallback when no formats are present.
 - HSN codes, rates and the GSTIN in the worked examples are examples.

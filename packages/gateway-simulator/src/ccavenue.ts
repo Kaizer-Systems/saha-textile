@@ -428,10 +428,10 @@ export class CcavenueSimulator {
 	}
 
 	/** The shopper pays a Quick Invoice (its page's button, or a test). */
-	payInvoice(id: string, amount: string | null, status: string | null): boolean {
+	payInvoice(id: string, amount: string | null, status: string | null): 'paid' | 'missing' {
 		const store = this.#deps.store;
 		const invoice = store.state.invoices[id];
-		if (!invoice || invoice.gateway !== 'ccavenue') return false;
+		if (!invoice || invoice.gateway !== 'ccavenue') return 'missing';
 		invoice.payments.push({
 			reference: String(110_000_000_000 + store.next()),
 			amount: amount ?? invoice.amount,
@@ -441,6 +441,6 @@ export class CcavenueSimulator {
 		invoice.status = 'paid';
 		store.log('ccavenue', 'invoicePaid', id);
 		store.save();
-		return true;
+		return 'paid';
 	}
 }

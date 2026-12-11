@@ -201,7 +201,12 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 				match[1] === 'ccavenue'
 					? ccavenue.payInvoice(invoiceId, amount, status)
 					: paypal.payInvoice(invoiceId, value, status);
-			return paid ? json(200, store.state.invoices[invoiceId]) : json(404, { error: 'No such invoice' });
+			if (paid === 'missing') return json(404, { error: 'No such invoice' });
+			if (paid === 'wholeOnly')
+				return json(409, {
+					error: 'PayPal takes the whole amount on this invoice (no part payments). To record a part payment made by hand in PayPal, send status MARKED_AS_PARTIALLY_PAID.',
+				});
+			return json(200, store.state.invoices[invoiceId]);
 		}
 		if ((match = /^\/simulator\/paypal\/captures\/([^/]+)$/.exec(path))) {
 			const order = paypal.settleCapture(
@@ -285,8 +290,8 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 					: paypal.payInvoice(invoiceId, null, null);
 			return page(
 				messagePage(
-					paid ? 'Paid' : 'Error',
-					paid ? 'The payment request is paid.' : 'No such payment request.',
+					paid === 'paid' ? 'Paid' : 'Error',
+					paid === 'paid' ? 'The payment request is paid.' : 'No such payment request.',
 				),
 			);
 		}

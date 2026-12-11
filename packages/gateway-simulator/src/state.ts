@@ -90,6 +90,8 @@ export interface PayPalOrderRecord {
 
 export interface QuickInvoice {
 	gateway: 'ccavenue' | 'paypal';
+	/** PayPal: the invoice lets the payer pay part of it (`configuration.partial_payment.allow_partial_payment`). */
+	partial?: boolean;
 	id: string;
 	number: string;
 	currency: string;

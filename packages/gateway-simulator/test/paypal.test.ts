@@ -255,7 +255,15 @@ describe('a PayPal payment on the simulator', () => {
 		// The same number again: PayPal refuses it, and the adapter tries once more with a suffix.
 		const second = await paypal.createPaymentRequest(input);
 		expect(second.auditRecord['invoice_number']).toMatch(/^ST-INV-1\/Q1-[0-9A-F]{4}$/);
-		await control(simulator, `/simulator/paypal/invoices/${created.gatewayRequestId}/pay`, { value: '10.00' });
+		// Our invoices allow no part payment, so PayPal takes only the whole amount from the payer (A-42's lesson).
+		const short = await control(simulator, `/simulator/paypal/invoices/${created.gatewayRequestId}/pay`, {
+			value: '10.00',
+		});
+		expect(short).toMatchObject({ status: 409, body: { error: expect.stringContaining('whole amount') } });
+		await control(simulator, `/simulator/paypal/invoices/${created.gatewayRequestId}/pay`, {
+			value: '10.00',
+			status: 'MARKED_AS_PARTIALLY_PAID',
+		});
 		await expect(paypal.fetchPaymentRequestStatus(created.gatewayRequestId)).resolves.toMatchObject({
 			state: 'partlyPaid',
 			payments: [{ amountMinor: 1000, currency: 'GBP' }],
@@ -300,6 +308,17 @@ describe('a PayPal payment on the simulator', () => {
 				})
 			).status,
 		).toBe(201);
+		const partial = await post('/v2/invoicing/invoices', {
+			detail: { invoice_number: 'N3', currency_code: 'USD' },
+			items: [{ quantity: '1', unit_amount: { value: '20' } }],
+			configuration: { partial_payment: { allow_partial_payment: true } },
+		});
+		const partialId = ((await partial.json()) as { id: string }).id;
+		expect(
+			(await control(simulator, `/simulator/paypal/invoices/${partialId}/pay`, { value: '5.00' })).body,
+		).toMatchObject({
+			status: 'PARTIALLY_PAID',
+		});
 	});
 
 	it('refuses wrong keys and missing tokens, and plays faults and slow lines', async () => {

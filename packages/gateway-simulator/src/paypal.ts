@@ -454,6 +454,8 @@ export class PayPalSimulator {
 		const body = objectOf(request.body);
 		const detail = body?.['detail'] as { invoice_number?: string; currency_code?: string } | undefined;
 		const items = body?.['items'] as Array<{ quantity?: string; unit_amount?: { value?: string } }> | undefined;
+		const configuration = body?.['configuration'] as
+			{ partial_payment?: { allow_partial_payment?: boolean } } | undefined;
 		const number = detail?.invoice_number ?? '';
 		if (!number || !detail?.currency_code) return json(400, { name: 'INVALID_REQUEST' });
 		if (
@@ -473,6 +475,7 @@ export class PayPalSimulator {
 			number,
 			currency: detail.currency_code,
 			amount: total.toFixed(2),
+			partial: configuration?.partial_payment?.allow_partial_payment === true,
 			status: 'DRAFT',
 			payments: [],
 			createdAt: new Date().toISOString(),
@@ -518,21 +521,28 @@ export class PayPalSimulator {
 		});
 	}
 
-	/** The payer pays a PayPal invoice (its page's button, or a test): PAID, or PARTIALLY_PAID for less. */
-	payInvoice(invoiceId: string, value: string | null, status: string | null): boolean {
+	/**
+	 * The payer pays a PayPal invoice (its page's button, or a test). As on PayPal, a payer pays the whole amount unless
+	 * the invoice allows part payment (ours never does: `paypal-gateway.ts` sends no `partial_payment`); a test that
+	 * wants another state says so with `status` (MARKED_AS_PARTIALLY_PAID: a part payment recorded by hand in PayPal;
+	 * PAYMENT_PENDING).
+	 */
+	payInvoice(invoiceId: string, value: string | null, status: string | null): 'paid' | 'missing' | 'wholeOnly' {
 		const store = this.#deps.store;
 		const invoice = store.state.invoices[invoiceId];
-		if (!invoice || invoice.gateway !== 'paypal') return false;
+		if (!invoice || invoice.gateway !== 'paypal') return 'missing';
 		const amount = value ?? invoice.amount;
+		const short = Number(amount) < Number(invoice.amount);
+		if (short && !invoice.partial && !status) return 'wholeOnly';
 		invoice.payments.push({
 			reference: id('PAYID-', 16),
 			amount,
 			status: 'COMPLETED',
 			at: new Date().toISOString(),
 		});
-		invoice.status = status ?? (Number(amount) < Number(invoice.amount) ? 'PARTIALLY_PAID' : 'PAID');
+		invoice.status = status ?? (short ? 'PARTIALLY_PAID' : 'PAID');
 		store.log('paypal', 'invoicePaid', invoiceId);
 		store.save();
-		return true;
+		return 'paid';
 	}
 }

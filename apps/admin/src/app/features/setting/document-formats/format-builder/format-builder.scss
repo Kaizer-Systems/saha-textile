@@ -132,8 +132,9 @@
 
 	.form-select {
 		min-width: 0;
-		padding-right: 1.4rem;
-		font-size: 13px;
+		padding: 2px 1.1rem 2px 4px;
+		background-position: right 2px center;
+		font-size: 12px;
 	}
 
 	input[type='number'] {

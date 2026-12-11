@@ -15158,5 +15158,15 @@
 	"docf_preview_as": "এই জায়গা হিসেবে দেখুন",
 	"docf_problem_wrong_output": "অন্য ধরনের ফাইলের (PDF বা এক্সেল) অংশ।",
 	"docf_problem_heading_row_overlaps": "কলামের শিরোনাম শিরোনামের সারিগুলির নিচে থাকতে হবে।",
-	"docf_problem_columns_invalid": "কলামগুলি বিবরণ দিয়ে শুরু হবে, আর প্রতিটি জিনিস একবারই দেখাবে।"
+	"docf_problem_columns_invalid": "কলামগুলি বিবরণ দিয়ে শুরু হবে, আর প্রতিটি জিনিস একবারই দেখাবে।",
+	"location_doc_email": "এর নথিতে ইমেল",
+	"location_doc_email_help": "ফাঁকা: কোম্পানির।",
+	"location_jurisdiction": "এক্তিয়ার",
+	"location_jurisdiction_help": "ছাপা হয় “Subject to {{place}} jurisdiction” হিসেবে।",
+	"location_signs": "এর নথিতে সই",
+	"location_signs_company": "কোম্পানির সই",
+	"location_name_on_documents": "এর নথিতে নাম",
+	"location_name_company": "কোম্পানির নাম ({{name}})",
+	"location_name_own": "কোম্পানির নামের নিচে নিজের নাম",
+	"location_name_on_documents_help": "জায়গার সেটিংসে আগেই ছিল; এখন প্রতিটি নথি এটি মেনে চলে।"
 }

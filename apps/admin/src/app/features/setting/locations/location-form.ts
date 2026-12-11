@@ -11,6 +11,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -73,6 +74,7 @@ export class LocationFormPage {
 	private readonly router = inject(Router);
 	private readonly auth = inject(AuthStore);
 	private readonly banksGateway = inject(BanksGateway);
+	private readonly formats = inject(DocumentFormatService);
 
 	readonly states = GST_STATES.filter((s) => !s.retired);
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
@@ -86,6 +88,23 @@ export class LocationFormPage {
 		queryKey: COMPANY_KEYS.registrations,
 		queryFn: () => firstValueFrom(this.company.registrations()),
 	}));
+	/** Locations brief §9b: the company's name for "The company's name (K.R. Marketing)". */
+	private readonly profile = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.profile,
+		queryFn: () => firstValueFrom(this.company.profile()),
+	}));
+	readonly companyName = computed(() => this.profile.data()?.tradeName || this.profile.data()?.legalName || '');
+	/** §9b: the saved signatures (Settings › Document formats) a location's documents may stamp. */
+	private readonly signatureList = injectQuery(() => ({
+		queryKey: ['document-formats', 'signatures'] as const,
+		queryFn: () => firstValueFrom(this.formats.signatures()),
+	}));
+	readonly signatures = computed(() =>
+		(this.signatureList.data()?.signatures ?? []).map((one) => ({
+			id: one.id,
+			label: [one.name, one.title].filter(Boolean).join(' · ') || one.id,
+		})),
+	);
 	readonly form = signal<LocationWrite>(blank());
 	readonly saving = signal(false);
 	readonly current = computed(() =>

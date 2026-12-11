@@ -433,6 +433,91 @@
 							/>
 						</div>
 					</div>
+					<!-- Locations brief §9b (9.2): what this location's documents print: its email, jurisdiction, who signs, its name. -->
+					<div
+						class="row g-3 mt-1"
+						id="location_documents"
+					>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_email"
+							>
+								{{ 'location_doc_email' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_email"
+								type="email"
+								maxlength="120"
+								[disabled]="!canEdit()"
+								[ngModel]="f.email ?? ''"
+								(ngModelChange)="set('email', $event)"
+							/>
+							<small class="help-text d-block">{{ 'location_doc_email_help' | transloco }}</small>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_jurisdiction"
+							>
+								{{ 'location_jurisdiction' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="location_jurisdiction"
+								maxlength="60"
+								[disabled]="!canEdit()"
+								[ngModel]="f.jurisdiction ?? ''"
+								(ngModelChange)="set('jurisdiction', $event)"
+							/>
+							<small class="help-text d-block">
+								{{ 'location_jurisdiction_help' | transloco: { place: f.jurisdiction || f.city || '…' }
+								}}
+							</small>
+						</div>
+						<div class="col-md-4">
+							<label
+								class="form-label-title"
+								for="location_signs"
+							>
+								{{ 'location_signs' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_signs"
+								[disabled]="!canEdit()"
+								[ngModel]="f.signatureId ?? null"
+								(ngModelChange)="set('signatureId', $event)"
+							>
+								@for (one of signatures(); track one.id) {
+								<option [ngValue]="one.id">{{ one.label }}</option>
+								}
+								<option [ngValue]="null">{{ 'location_signs_company' | transloco }}</option>
+							</select>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_identity"
+							>
+								{{ 'location_name_on_documents' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_identity"
+								[disabled]="!canEdit()"
+								[ngModel]="f.invoiceIdentity"
+								(ngModelChange)="set('invoiceIdentity', $event)"
+							>
+								<option value="company">
+									{{ 'location_name_company' | transloco: { name: companyName() } }}
+								</option>
+								<option value="location">{{ 'location_name_own' | transloco }}</option>
+							</select>
+							<small class="help-text d-block">{{ 'location_name_on_documents_help' | transloco }}</small>
+						</div>
+					</div>
 				</div>
 			</div>
 
@@ -463,24 +548,7 @@
 							</select>
 							<small class="help-text d-block">{{ 'location_registration_help' | transloco }}</small>
 						</div>
-						<div class="col-md-6">
-							<label class="form-label-title d-block">
-								{{ 'location_invoice_identity' | transloco }}
-							</label>
-							@for (option of ['company', 'location']; track option) {
-							<label class="form-check d-block">
-								<input
-									class="form-check-input"
-									type="radio"
-									name="location_identity"
-									[disabled]="!canEdit()"
-									[checked]="f.invoiceIdentity === option"
-									(change)="set('invoiceIdentity', $any(option))"
-								/>
-								{{ 'location_identity_' + option | transloco }}
-							</label>
-							}
-						</div>
+						<!-- §9b: the name on its documents moved up beside its email and jurisdiction, as drawn. -->
 						<div class="col-md-6">
 							<label class="form-label-title d-block">{{ 'location_number_series' | transloco }}</label>
 							@for (option of ['gstin', 'location']; track option) {

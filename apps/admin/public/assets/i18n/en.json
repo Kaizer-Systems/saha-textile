@@ -15158,5 +15158,15 @@
 	"docf_preview_as": "Preview as",
 	"docf_problem_wrong_output": "A block of the other kind of file (PDF or Excel).",
 	"docf_problem_heading_row_overlaps": "The column headings must sit below the header rows.",
-	"docf_problem_columns_invalid": "The columns must start with Particulars and show each thing once."
+	"docf_problem_columns_invalid": "The columns must start with Particulars and show each thing once.",
+	"location_doc_email": "Email on its documents",
+	"location_doc_email_help": "Blank: the company’s.",
+	"location_jurisdiction": "Jurisdiction",
+	"location_jurisdiction_help": "Printed as “Subject to {{place}} jurisdiction”.",
+	"location_signs": "Signs its documents",
+	"location_signs_company": "The company’s signature",
+	"location_name_on_documents": "Name on its documents",
+	"location_name_company": "The company’s name ({{name}})",
+	"location_name_own": "Its own name under the company’s",
+	"location_name_on_documents_help": "Already in the location’s settings; now every document follows it."
 }

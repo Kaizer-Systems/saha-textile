@@ -667,7 +667,13 @@ export const GST_LAW: TaxRuleSetContent = {
 			`Notification 40/2017 and 41/2017-Central Tax (Rate) (supplies to merchant exporters); ${CA}`,
 		),
 		rate(0.25, '2017-07-01', null, `${RATES_2017} (rough and cut precious stones)`),
-		rate(1.5, '2017-07-01', null, `${RATES_2017} (a few worked stones and articles)`),
+		// 47th GST Council: cut and polished diamonds moved from 0.25% to 1.5% (CA round 4 Q1.3).
+		rate(
+			1.5,
+			'2022-07-18',
+			null,
+			`Notification 06/2022-Central Tax (Rate), from 18 July 2022 (cut and polished diamonds; 0.25% before); ${CA}`,
+		),
 		rate(3, '2017-07-01', null, `${RATES_2017} (gold, silver and jewellery)`),
 		rate(5, '2017-07-01', null, RATES_2017),
 		rate(12, '2017-07-01', '2025-09-21', `${RATES_2017}; ended by Notification 9/2025 from 22 September 2025`),

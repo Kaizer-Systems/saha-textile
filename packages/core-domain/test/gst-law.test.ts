@@ -187,6 +187,9 @@ describe('goods outside GST and the rates a bill can carry', () => {
 		expect(gstRatesOn('2025-09-21', LAW)).toContain(12);
 		expect(gstRatesOn('2025-09-22', LAW)).not.toContain(12);
 		expect(gstRatesOn('2025-09-22', LAW)).toContain(40);
+		// 1.5% (cut and polished diamonds) from 18 July 2022 only (Notification 06/2022-CT(R)).
+		expect(gstRatesOn('2022-07-17', LAW)).not.toContain(1.5);
+		expect(gstRatesOn('2022-07-18', LAW)).toContain(1.5);
 	});
 });
 

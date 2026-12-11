@@ -4,7 +4,7 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
@@ -15,6 +15,7 @@ source_of_truth:
     - apps/admin/src/app/core/unsaved/unsaved-changes.ts
     - apps/admin/src/app/core/navigation/close-popups-on-history.ts
     - apps/admin/src/app/layout/quick-add/quick-add.ts
+    - apps/admin/src/app/features/product/gift-card/gift-card-tabs.ts
     - apps/admin/src/app/features/auth/accept-invite/accept-invite.ts
     - apps/api/src/auth/admin-invite.service.ts
 ---
@@ -89,7 +90,14 @@ Most feature families follow a recognizable shape:
 | `/feature/create`   | Creation form          |
 | `/feature/edit/:id` | Edit form              |
 
-Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products add `/product/drafts`, `/product/bundles` and `/product/bundle-price-methods`. Blog adds category and tag routes. Settings, Accounts, Cash, Payroll, Stock and Insights (`/insights/:tab`, `/insights/builder`) hold many named screens under their own prefix instead of the list, create and edit shape.
+Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products add `/product/drafts`, `/product/bundles`, `/product/bundle-price-methods` and `/product/gift-card`. Blog adds category and tag routes. Settings, Accounts, Cash, Payroll, Stock and Insights (`/insights/:tab`, `/insights/builder`) hold many named screens under their own prefix instead of the list, create and edit shape.
+
+### Real tabs
+
+When a page's tabs are sections of the same page, each tab is a child route of the page's shell, so refresh, Back and links land on the tab and the tab bar stays. Products › Gift card is built this way: `GiftCardTabs` holds the page wrapper, the tab bar (`routerLink` with `routerLinkActive`) and a `router-outlet`, and its child routes are `occasions`, `amounts` and `sold`. The bare `/product/gift-card` redirects to `occasions`.
+
+- **A section is built once.** The `amounts` tab shows Settings › Gift cards' form and the `sold` tab shows Customers › Gift cards' list. Their routes carry `data: { inTab: true }`, and each component then leaves out its own page wrapper. The same components still open on their own pages from the menu.
+- **Permissions.** A tab is hidden from a person without its permission (`product.index`, `setting.index`, `customer.index`). Opening the address of a hidden tab sends the person to the first tab they may open.
 
 ## Add a route safely
 

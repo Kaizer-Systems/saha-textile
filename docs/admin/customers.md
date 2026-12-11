@@ -1,13 +1,14 @@
 ---
 title: Admin › Customers
 wide: true
-description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, and the Customer Ledger — how staff look after shop customers.
+description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, the Customer Ledger and the gift cards — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger
+    - apps/admin/src/app/features/gift-cards
     - apps/admin/src/app/core/admin-customers
     - apps/api/src/admin/admin-customers.controller.ts
     - apps/api/src/admin/admin-customers.service.ts
@@ -18,7 +19,7 @@ source_of_truth:
 
 # Admin › Customers
 
-Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer** and the **Customer Ledger**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers changing the screens or their API.
+Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer**, the **Customer Ledger** and **Gift cards**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers changing the screens or their API.
 
 ## Screens and routes
 
@@ -28,6 +29,8 @@ Customers are the people who shop on the storefront. **Customers** in the sideba
 | **Add Customer**    | `/customer/create`   | `customer.create`             |
 | Customer page       | `/customer/edit/:id` | `customer.update` for changes |
 | **Customer Ledger** | `/customer-ledger`   | `customer.index`              |
+| **Gift cards**      | `/gift-cards`        | `customer.index`              |
+| A gift card's page  | `/gift-cards/:id`    | `customer.update` for changes |
 
 ## All Customers
 
@@ -70,6 +73,14 @@ Under the customer's page, two cards show the wallet and what the customer still
 ## Customer Ledger
 
 **Customer Ledger** has a **Select Consumer** picker (the first 100 customers) and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range and search. It reads `GET /admin/customers/:customerId/orders`.
+
+## Gift cards
+
+**Gift cards** lists the shop's sold and promotional gift cards. Four tiles show the money outstanding, the cards expiring in 30 days, what lapsed this year and what sold this month. Status filters carry their counts, codes are masked, and **Export** saves the list. **Issue a promotional card** needs the **Issue promotional gift cards** permission (`gift_card.promo`).
+
+A card's page shows the card with its masked code and its last day, its dated lots with why each one ends when it does, and its statement with the vouchers. Its actions are **Resend to holder**, **Block** with a reason and **Refund to buyer** (a bought card within 7 days).
+
+The same list is the **Sold cards** tab of Products › Gift card. The rules, the books and the API are in [Gift cards](/business-flows/gift-cards).
 
 ## API
 

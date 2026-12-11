@@ -158,13 +158,19 @@ export class StockByLocationPage {
 			stores: escapeHtml(t(stores === 1 ? 'tr_multi_store_one' : 'tr_multi_stores', { count: stores })),
 		});
 	});
-	/** "Barasat warehouse 3 · Hindustan Park store (test) 2". */
+	/** "Barasat warehouse 3 · Hindustan Park store (test) 2"; a store asked for pieces and fabric: "3 + 2.5 m". */
 	readonly storesLine = computed(() =>
 		this.askedStores()
 			.map((store) => {
-				const soldBy = store.lines.every((l) => l.soldBy === 'metre') ? 'metre' : 'piece';
-				const sum = store.lines.reduce((total, l) => total + l.quantity, 0);
-				return `${store.name} ${quantityText(sum, soldBy)}`;
+				const sum = (soldBy: 'piece' | 'metre') =>
+					store.lines.filter((l) => l.soldBy === soldBy).reduce((total, l) => total + l.quantity, 0);
+				const pieces = sum('piece');
+				const tenths = sum('metre');
+				const words = [
+					...(pieces || !tenths ? [quantityText(pieces, 'piece')] : []),
+					...(tenths ? [quantityText(tenths, 'metre')] : []),
+				].join(' + ');
+				return `${store.name} ${words}`;
 			})
 			.join(' · '),
 	);

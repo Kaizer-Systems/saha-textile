@@ -52,6 +52,8 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => {
 					version();
 					return h.data.get(keyOf(options().queryKey));
 				}),
+				// The stock screens' locations wait for both reads (part 7: Held starts on the header's location).
+				isPending: () => false,
 			};
 		},
 	};

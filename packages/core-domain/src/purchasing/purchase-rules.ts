@@ -1,4 +1,4 @@
-import { addDays, daysBetween } from './fiscal-year';
+import { type FinancialYearBounds, addDays, daysBetween, financialYearOfDay } from './fiscal-year';
 
 /**
  * What a purchase entry, order or payment may do next, and why not. Pure rules: the API
@@ -212,4 +212,39 @@ export function voidBlockers(input: {
  */
 export function normalizeBillNumber(value: string): string {
 	return value.toUpperCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** The same supplier's other bills with one bill number, sorted by the financial year of the bill in hand. */
+export interface SameBillByYear<T> {
+	/** The financial year the bill in hand falls in. */
+	year: FinancialYearBounds;
+	/** One in that same year: the same bill again, refused. */
+	sameYear: T | null;
+	/** Else the nearest in another year, with that year: allowed, and worth a look. */
+	otherYear: { bill: T; year: FinancialYearBounds } | null;
+}
+
+/**
+ * MC-03 (owner, 12 Dec 2026; CGST rule 46(b)): a supplier's invoice number is unique only within a financial year, and
+ * many small suppliers start again at 1 each year. Of the supplier's bills with the same normalised number, one dated
+ * in the financial year of `billDate` is the same bill; otherwise the one dated nearest `billDate` (the later on a tie)
+ * is from another year. `startMonth` is the company's "Financial year starts in".
+ */
+export function sameBillByYear<T extends { billDate: string }>(
+	bills: readonly T[],
+	billDate: string,
+	startMonth: number,
+): SameBillByYear<T> {
+	const year = financialYearOfDay(billDate, startMonth);
+	const within = (bill: T) => bill.billDate >= year.from && bill.billDate <= year.to;
+	const sameYear = bills.find(within) ?? null;
+	const distance = (bill: T) => Math.abs(daysBetween(billDate, bill.billDate));
+	const [nearest] = bills
+		.filter((bill) => !within(bill))
+		.sort((a, b) => distance(a) - distance(b) || b.billDate.localeCompare(a.billDate));
+	return {
+		year,
+		sameYear,
+		otherYear: nearest ? { bill: nearest, year: financialYearOfDay(nearest.billDate, startMonth) } : null,
+	};
 }

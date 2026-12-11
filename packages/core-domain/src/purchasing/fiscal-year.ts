@@ -20,6 +20,32 @@ export function fiscalYearOf(day: string): string {
 	return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+/** A financial year: its first and last day, and the name it goes by. */
+export interface FinancialYearBounds {
+	/** The first day, `YYYY-MM-DD`. */
+	from: string;
+	/** The last day. */
+	to: string;
+	/** `2026-27` for a year across two calendar years, `2026` for one that starts in January. */
+	label: string;
+}
+
+/**
+ * The financial year a day falls in, for a year that starts on the 1st of `startMonth` (1–12). The month is the
+ * company's own setting (Settings › Company, "Financial year starts in"), so none is assumed here. MC-03 (CGST rule
+ * 46(b)): a supplier's bill number has to be unique only within such a year.
+ */
+export function financialYearOfDay(day: string, startMonth: number): FinancialYearBounds {
+	const year = Number(day.slice(0, 4));
+	const start = Number(day.slice(5, 7)) >= startMonth ? year : year - 1;
+	const month = String(startMonth).padStart(2, '0');
+	return {
+		from: `${start}-${month}-01`,
+		to: addDays(`${start + 1}-${month}-01`, -1),
+		label: startMonth === 1 ? String(start) : `${start}-${String((start + 1) % 100).padStart(2, '0')}`,
+	};
+}
+
 /** The short form printed in numbers: `26-27`. */
 export function shortFiscalYear(fiscalYear: string): string {
 	const [start, end] = fiscalYear.split('-');

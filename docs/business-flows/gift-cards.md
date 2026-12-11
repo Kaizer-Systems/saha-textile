@@ -30,6 +30,11 @@ source_of_truth:
     - apps/storefront/src/app/pages/account/gift-cards.page.ts
     - apps/admin/src/app/features/gift-cards/gift-cards-list.ts
     - apps/admin/src/app/features/product/gift-card/gift-card-product.ts
+    - apps/admin/src/app/features/product/gift-card/gift-card-tabs.ts
+    - apps/admin/src/app/shared/ui/gift-card-preview/gift-card-preview.ts
+    - apps/storefront/src/app/shared/ui/gift-card-preview/gift-card-preview.ts
+    - apps/api/src/gift-cards/gift-card-files.ts
+    - scripts/check-gift-card-words-side.mjs
     - packages/email-templates/src/templates.mjs
 ---
 
@@ -80,7 +85,21 @@ The messages go through the `NotificationPort` as transactional messages:
 | `gift_card_to_give` (email)                   | the buyer              | the card's picture, the printable A5 PDF, the code                   |
 | `gift_card_reminder` (email and text message) | the holder             | the amount, the last four, the day it ends                           |
 
-The card's picture (1600 wide) and its A5 PDF are put together when asked, from the art at the version the card was bought with. They are served behind the card's signed link at `GET /gift-cards/card/<link>.png` and `.pdf`, never at a public address. The shop serves the same addresses on its own origin for emails.
+### The card face
+
+Every card shows the same face: the admin's previews, the shop's pages, the emailed picture and the printed card.
+
+- **The woven label.** The Brand Kit's full logo sits on a pure white label with two thin gold lines and notched ends. The logo is fitted into the label whole, never cropped. Without a logo, the shop's name is written on the label.
+- **"Gift card"** in a soft italic serif (Gelasio, self-hosted by `scripts/self-host-fonts.mjs`), in the card's language: "Gift card" in English, গিফট কার্ড in বাংলা. Bengali letters stay upright.
+- **The amount**, and **"For Piya · from Shinjan"** in the same serif (বাংলা: "পাবেন … · দিচ্ছেন …").
+- All of these sit inside one side's 42 %: from 7 % to 43 % of the width, or mirrored on the right (57 % to 93 %) when the design's **Words on the card** is Right.
+- **The code band.** A frosted strip across the whole bottom shows CARD CODE, the code in four spaced groups, and **Valid till** with the card's last month ("Dec 2027"). Previews and shop pages always show `XXXX XXXX XXXX XXXX`; a card's admin page shows its masked code. Real codes appear only in the email and on the printed card.
+- **No occasion name** is printed on the card.
+- **Colours** follow the design's text colour. Light gives cream lettering (`#fff6e3`) and a dark band. Dark gives brown-black lettering (`#3b2412`) and a light band.
+
+All measures are in units of 1 % of the card's width, so the face reads the same at any size. `cardFaceBoxes()` in `gift-card-files.ts` gives the label, the logo and the band in pixels for the composed picture. The admin's and the shop's `gift-card-preview.scss` use the same numbers. The safe-zone guides in Add a design draw these places. Their corner note reads "Corners are rounded (80 px); keep important things 120 px away": only the four corner arcs are rounded, and nothing is cut to the guides.
+
+The card's picture (1600 wide) and its A5 PDF are put together when asked, from the art at the version the card was bought with. They are served behind the card's signed link at `GET /gift-cards/card/<link>.png` and `.pdf`, never at a public address. The shop serves the same addresses on its own origin for emails. The picture tool (`GiftCardArtPort.compose`, sharp) lays the face's SVG over the art. It blurs the art under the code band inside the band's rounded shape, and fits the Brand Kit logo (fetched by `DocumentFormatsService.brandLogo()`) into the label. The server draws text with the system's fonts. Georgia and DejaVu are the fallbacks.
 
 ## Spending
 
@@ -117,11 +136,22 @@ The two ledgers come with **CH-COMMON v12**. Books set up earlier get each one t
 | One card: its lots with "why that date", its statement with vouchers, Resend, Block, Refund to buyer                | `/gift-cards/:id`                      | `customer.index`; actions `customer.update` |
 | Issue a promotional card                                                                                            | on the list                            | `gift_card.promo`                           |
 | Settings › Gift cards                                                                                               | `/setting/gift-cards`                  | `setting.index` / `setting.edit`            |
-| Products › Gift card: Occasions and designs, Add an occasion (with the season), Add a design, Add designs in bulk   | `/product/gift-card`                   | `product.index` / `product.edit`            |
+| Products › Gift card: Occasions and designs, Add an occasion (with the season), Add a design, Add designs in bulk   | `/product/gift-card/occasions`         | `product.index` / `product.edit`            |
+| Products › Gift card › Amounts and rules (Settings › Gift cards' form)                                              | `/product/gift-card/amounts`           | `setting.index` / `setting.edit`            |
+| Products › Gift card › Sold cards (Customers › Gift cards' list)                                                    | `/product/gift-card/sold`              | `customer.index`                            |
 
-**Occasions and designs.** The gift card product has two levels. An **occasion** has its names in English and বাংলা, its kind (festival, life event or any time), its **First in the shop** window (a first and last day, and **Every year**), its order and whether it is live. A **design** belongs to an occasion. It has its art, an optional name of its own, light or dark text, its order and whether it is live. The shop lists live occasions that have at least one live design with art: those in season first, then the rest, each in the admin's order.
+**Products › Gift card has real tabs.** The tab bar stays, and each tab opens inside the page at its own address, so refresh, Back and links land on the tab. Each tab shows a section built once: the Amounts and rules tab is Settings › Gift cards' own form, and the Sold cards tab is Customers › Gift cards' own list. Those two menu entries still open the same components on their own pages. A tab is hidden from a person without its permission. `/product/gift-card` opens the first tab the person may open.
 
-**A design's art** goes in two steps: `POST /admin/gift-card-designs/designs/:id/art/upload` gives a private upload address, and `POST …/art` checks the file and makes it the design's new art. The checks are: a real PNG or JPG, at most 10 MB, at least 2048 wide, and the card's shape (2048 × 1292, 1.585 : 1) within 1%. A larger picture is scaled down to exactly 2048 × 1292. The original is kept privately and the master at full quality. Sizes are made at once: 1024, 512 and 256 wide in AVIF and WebP, and a 1600-wide JPEG for emails. Each save is a new version. A card keeps the version it was bought with. **Add designs in bulk** files pictures named like `saha-textile-gift-card-01-durga-puja-2.png` under the occasion whose English name matches (`durga-puja`), in that order.
+**Settings › Gift cards.**
+
+- **Valid for** is a full-width choice of 12, 24 or 36 months.
+- **Amounts offered** is a chip field. Each amount is a chip with × to remove it. Add amount takes a typed amount on Enter or when the box loses focus; "20,000" is one amount. There are at most 8 amounts, and Save checks the hundreds rule and the range.
+- **Reminders** (30 and 7 days before a card lapses) and **Refund grace** (90 days, the owner's rule) are fixed rules, shown as plain text.
+- **Who may issue promotional cards** names the permission, Issue promotional gift cards, and links to Roles.
+
+**Occasions and designs.** The gift card product has two levels. An **occasion** has its names in English and বাংলা, its kind (festival, life event or any time), its **First in the shop** window (a first and last day, and **Every year**), its order and whether it is live. A **design** belongs to an occasion. It has its art, an optional name of its own, light or dark text, the side its words sit on (**Words on the card**: Left, the default, or Right for art whose calm space is on the right), its order and whether it is live. The side goes with the design to the shop's page, the bag, the order and the sold card. Edit the design picks the occasion with the theme's search-select. `node scripts/check-gift-card-words-side.mjs [folder] [--all]` reads each design picture's words area on both sides. It lists the designs whose words would sit on busy art (a luminance spread of 0.18 or more, the same rule as Add a design, or dense edges), with the other side's reading. It changes nothing; on 11 Dec 2026 none of the 240 Codex designs was busy on the left. The shop lists live occasions that have at least one live design with art: those in season first, then the rest, each in the admin's order.
+
+**A design's art** goes in two steps: `POST /admin/gift-card-designs/designs/:id/art/upload` gives a private upload address, and `POST …/art` checks the file and makes it the design's new art. The checks are: a real PNG or JPG, at most 10 MB, at least 2048 wide, and the card's shape (2048 × 1292, 1.585 : 1) within 1%. A larger picture is scaled down to exactly 2048 × 1292. The original is kept privately and the master at full quality. Sizes are made at once: 1024, 512 and 256 wide in AVIF and WebP, and a 1600-wide JPEG for emails. Each save is a new version. A card keeps the version it was bought with. **Add designs in bulk** files pictures named like `saha-textile-gift-card-01-durga-puja-2.png` under the occasion whose English name matches (`durga-puja`), in that order. Apostrophes and anything in brackets are left out of the match: `mothers-day` is "Mother's Day", `holi` is "Holi (Dol)".
 
 ## The data
 

@@ -201,6 +201,10 @@ describe('each list’s own values stay in it', () => {
 			'template_entry_value:a',
 		]);
 		expect(check('lawValues', entry('a', { days: 180 }))).toEqual([]);
+		expect(check('limits', entry('a', { count: { value: 72, unit: 'months' } }))).toEqual([
+			'template_entry_value:a',
+		]);
+		expect(check('limits', entry('a', { month: 4 }))).toEqual(['template_entry_value:a']);
 	});
 
 	it('names a deductor test whose limit or section does not exist', () => {

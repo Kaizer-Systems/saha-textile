@@ -749,6 +749,63 @@ export const GST_LAW: TaxRuleSetContent = {
 			source: `CGST Rules 2017 rule 47A (Notification 20/2024-Central Tax, from 1 November 2024); ${CA}`,
 		}),
 		entry({
+			key: 'einvoice_report_days',
+			testedOn: 'invoice_date',
+			name: 'E-invoice reported to the IRP within these days of its date (where the 30-day turnover limit is met)',
+			days: 30,
+			from: '2023-05-01',
+			source: `GSTN advisories of 13 April 2023 and 5 November 2024 (with einvoice_30_days_turnover in RS-LIMITS); ${CA}`,
+		}),
+		entry({
+			key: 'records_keep_months',
+			testedOn: 'year_end',
+			name: 'Books and records kept for these months from the due date of the year’s annual return',
+			count: { value: 72, unit: 'months' },
+			from: '2017-07-01',
+			source: `CGST Act 2017 s.36; ${CA}`,
+		}),
+		entry({
+			key: 'export_goods_months',
+			testedOn: 'invoice_date',
+			name: 'Goods invoiced for export under a LUT leave India within these months of the invoice (or tax is paid)',
+			count: { value: 3, unit: 'months' },
+			from: '2017-07-01',
+			source: `CGST Rules 2017 rule 96A(1)(a) (extendable by the Commissioner); ${CA}`,
+		}),
+		entry({
+			key: 'export_services_payment_months',
+			testedOn: 'invoice_date',
+			name: 'Payment for services exported under a LUT received within these months of the invoice',
+			count: { value: 12, unit: 'months' },
+			from: '2017-07-01',
+			source: `CGST Rules 2017 rule 96A(1)(b); ${CA}`,
+		}),
+		entry({
+			key: 'ewaybill_validity_km',
+			testedOn: 'document_date',
+			name: 'E-way bill valid one day for each so many kilometres (ordinary cargo)',
+			count: { value: 100, unit: 'km_per_day' },
+			from: '2018-04-01',
+			to: '2020-12-31',
+			source: `CGST Rules 2017 rule 138(10) as it stood; ${CA}`,
+		}),
+		entry({
+			key: 'ewaybill_validity_km',
+			testedOn: 'document_date',
+			name: 'E-way bill valid one day for each so many kilometres (ordinary cargo)',
+			count: { value: 200, unit: 'km_per_day' },
+			from: '2021-01-01',
+			source: `CGST Rules 2017 rule 138(10) as amended by Notification 94/2020-Central Tax; ${CA}`,
+		}),
+		entry({
+			key: 'composition_opt_in',
+			testedOn: 'year_end',
+			name: 'Composition opted for (CMP-02) at least this many days before the financial year starts',
+			count: { value: 1, unit: 'days_before_year_start' },
+			from: '2017-07-01',
+			source: `CGST Rules 2017 rule 3(3) (before the year begins); ${CA}`,
+		}),
+		entry({
 			key: 'interest_wrong_itc',
 			testedOn: 'period_of_delay',
 			name: 'Interest on input credit wrongly taken and used, a year',
@@ -1083,6 +1140,64 @@ export const LAW_YEARS: TaxRuleSetContent = {
 			from: '2014-04-01',
 			testedOn: 'document_date',
 			source: `Companies Act 2013 s.2(41); ${CA}`,
+		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
+/* RS-LABOUR v1: labour law values with dates (payroll's own rule versions keep the slabs and rates)  */
+/* ---------------------------------------------------------------------------------------------- */
+
+const WAGES = 'Code on Wages 2019';
+const labour = (over: Partial<TaxRuleEntry> & Pick<TaxRuleEntry, 'key' | 'name' | 'from' | 'source'>) =>
+	entry({ testedOn: 'document_date', ...over });
+
+export const LABOUR_LAW: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'lawValues',
+	entries: [
+		labour({
+			key: 'wage_payment_days',
+			name: 'Monthly wages paid by this day of the next month',
+			days: 7,
+			from: '2025-11-21',
+			source: `${WAGES} s.17(1)(iv); ${CA}`,
+		}),
+		labour({
+			key: 'leaver_dues_working_days',
+			name: 'Wages due to someone who left, was removed or dismissed: paid within these working days',
+			count: { value: 2, unit: 'working_days' },
+			from: '2025-11-21',
+			source: `${WAGES} s.17(2); ${CA}`,
+		}),
+		labour({
+			key: 'bonus_payment_months',
+			name: 'Bonus paid within these months of the accounting year’s end',
+			count: { value: 8, unit: 'months' },
+			from: '1965-05-29',
+			to: '2025-11-20',
+			source: `Payment of Bonus Act 1965 s.19; ${CA}`,
+		}),
+		labour({
+			key: 'bonus_payment_months',
+			name: 'Bonus paid within these months of the accounting year’s end',
+			count: { value: 8, unit: 'months' },
+			from: '2025-11-21',
+			source: `${WAGES}, the bonus chapter (successor to Bonus Act s.19); section ${CA}`,
+		}),
+		labour({
+			key: 'youngest_working_age',
+			name: 'Nobody younger than this may be employed (a child)',
+			count: { value: 14, unit: 'years' },
+			from: '2016-07-30',
+			source: `Child and Adolescent Labour (Prohibition and Regulation) Act 1986 s.2(ii) and s.3, as amended in 2016; ${CA}`,
+		}),
+		labour({
+			key: 'adolescent_age_upto',
+			name: 'An adolescent (from the youngest working age to below this age) may not work in hazardous work',
+			count: { value: 18, unit: 'years' },
+			from: '2016-07-30',
+			source: `Child and Adolescent Labour (Prohibition and Regulation) Act 1986 s.2(i) and s.3A; ${CA}`,
 		}),
 	],
 };

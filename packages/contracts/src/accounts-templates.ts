@@ -226,6 +226,16 @@ export const TaxRuleEntry = z.object({
 	 */
 	/** A law value counted in days (rule 37's 180 days; RS-STOCK's most days a count may be worked back or forward). */
 	days: z.number().int().positive().max(3660).nullable().optional(),
+	/**
+	 * A law value counted in another unit: months (s.36's 72 months, rule 96A's 3 months), years (ages), working days
+	 * (Code on Wages s.17(2)), kilometres a day (rule 138(10)), or days before a year starts (composition's opt-in).
+	 */
+	count: z
+		.object({
+			value: z.number().nonnegative().max(100_000),
+			unit: z.enum(['months', 'years', 'working_days', 'km_per_day', 'days_before_year_start']),
+		})
+		.optional(),
 	/** A calendar month a law value names (RS-YEARS: the month a law's year starts in, 4 = April). */
 	month: z.number().int().min(1).max(12).optional(),
 	/** A window around the financial year's end (RS-STOCK's year-end count window). */
@@ -252,7 +262,7 @@ export type TaxRuleEntry = z.infer<typeof TaxRuleEntry>;
 /**
  * What a tax rule set lists (AT5-D1): its columns follow it, and it is fixed once the set is published. `lawValues`
  * holds dated law values that are not rates of a supply: time limits, day counts, percentages, code lists and windows
- * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
+ * (RS-GST, RS-STOCK, RS-CARO, RS-YEARS, RS-LABOUR); `documentFields` the lines a document prints (RS-DOC-FIELDS); `hsnRates` the GST rate
  * of an HSN prefix by price band (RS-HSN-RATES).
  */
 export const TaxRuleList = z.enum([

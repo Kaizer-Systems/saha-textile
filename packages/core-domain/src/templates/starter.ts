@@ -24,6 +24,7 @@ import {
 	DOCUMENT_FIELDS,
 	GST_LAW,
 	HSN_RATES,
+	LABOUR_LAW,
 	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
@@ -527,6 +528,14 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				1,
 				LAW_YEARS,
 				'Income-tax Acts 1961 and 2025, CGST Act 2017, Companies Act 2013 s.2(41), Code on Wages 2019; to be confirmed by the CA.',
+				PUBLISHED_ON,
+			),
+		]),
+		template('RS-LABOUR', 'taxRules', 'Labour law values', { all: true, kinds: [] }, [
+			version(
+				1,
+				LABOUR_LAW,
+				'Code on Wages 2019, Payment of Bonus Act 1965, Child and Adolescent Labour Act 1986; to be confirmed by the CA.',
 				PUBLISHED_ON,
 			),
 		]),

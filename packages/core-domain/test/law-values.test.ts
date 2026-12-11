@@ -8,6 +8,7 @@ import {
 	DOCUMENT_FIELDS,
 	GST_LAW,
 	HSN_RATES,
+	LABOUR_LAW,
 	LAW_YEARS,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
@@ -258,5 +259,24 @@ describe('more figures as data', () => {
 		expect(einvoice('2020-10-01')).toBe(5_000_000_000);
 		expect(einvoice('2022-10-01')).toBe(100_000_000);
 		expect(einvoice('2023-08-01')).toBe(50_000_000);
+	});
+});
+
+describe('the second pass’s law values (Part 9 brief)', () => {
+	it('holds GST’s record, export, e-way bill and opt-in limits and the labour law values, each dated', () => {
+		const gstOn = (key: string, day: string) => entryInForce(gst, key, day);
+		expect(gstOn('records_keep_months', '2025-01-01')?.count).toEqual({ value: 72, unit: 'months' });
+		expect(gstOn('export_goods_months', '2025-01-01')?.count?.value).toBe(3);
+		expect(gstOn('ewaybill_validity_km', '2020-12-31')?.count?.value).toBe(100);
+		expect(gstOn('ewaybill_validity_km', '2021-01-01')?.count?.value).toBe(200);
+		expect(gstOn('einvoice_report_days', '2025-01-01')?.days).toBe(30);
+		expect(gstOn('composition_opt_in', '2025-01-01')?.count?.unit).toBe('days_before_year_start');
+		const labour = LABOUR_LAW.entries;
+		expect(entryInForce(labour, 'wage_payment_days', '2025-11-20')).toBeNull();
+		expect(entryInForce(labour, 'wage_payment_days', '2025-11-21')?.days).toBe(7);
+		expect(entryInForce(labour, 'bonus_payment_months', '2025-11-20')?.source).toContain('Bonus Act');
+		expect(entryInForce(labour, 'bonus_payment_months', '2025-11-21')?.source).toContain('Code on Wages');
+		expect(entryInForce(labour, 'youngest_working_age', '2025-01-01')?.count).toEqual({ value: 14, unit: 'years' });
+		expect(entryInForce(labour, 'adolescent_age_upto', '2025-01-01')?.count?.value).toBe(18);
 	});
 });

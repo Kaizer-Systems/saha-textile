@@ -178,6 +178,8 @@ function figures(entry: TaxRuleEntry): string {
 		entry.limitPer,
 		entry.due,
 		entry.days,
+		entry.count,
+		entry.month,
 		entry.window,
 		entry.tds,
 		entry.field,

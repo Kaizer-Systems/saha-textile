@@ -256,6 +256,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			['RS-DUE', 2],
 			['RS-GST', 1],
 			['RS-HSN-RATES', 1],
+			['RS-LABOUR', 1],
 			['RS-LIMITS', 3],
 			['RS-RCM', 1],
 			['RS-STOCK', 1],

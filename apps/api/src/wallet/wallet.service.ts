@@ -103,12 +103,14 @@ export class WalletService {
 		return this.wallets.balance(customerId, context);
 	}
 
-	/** What can be spent: the balance less what an open dispute holds (30 Nov 2026). */
+	/**
+	 * What can be spent: the balance less what an open dispute holds (30 Nov 2026). Read one after the other: inside a
+	 * transaction both reads run on its session, which takes one operation at a time (MC-04; a dispute's draft holds
+	 * wallet money as its transaction's first work, where two reads at once were refused).
+	 */
 	async available(customerId: string, context?: TransactionContext): Promise<number> {
-		const [balance, held] = await Promise.all([
-			this.wallets.balance(customerId, context),
-			this.wallets.held(customerId, context),
-		]);
+		const balance = await this.wallets.balance(customerId, context);
+		const held = await this.wallets.held(customerId, context);
 		return Math.max(0, Math.round((balance - held) * 100) / 100);
 	}
 

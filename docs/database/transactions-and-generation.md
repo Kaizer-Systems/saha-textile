@@ -87,7 +87,13 @@ Do not wrap external network calls inside a database transaction. Use durable st
 ## Transaction rules
 
 - Keep the callback bounded and deterministic.
-- Do not run parallel operations inside a transaction with `Promise.all`.
+- Do not run parallel operations inside a transaction with `Promise.all`. This holds for code called from inside one
+  too: every adapter joins the transaction of the async call stack (`sessionFrom()` falls back to it), so a
+  `Promise.all` in a helper puts two operations on the transaction's session. MongoDB refuses two operations sent at
+  once as a transaction's first work (`ConflictingOperationInProgress`, or "Only servers in a sharded cluster can start
+  a new transaction at the active transaction number"); later ones it happens to queue, which the driver does not
+  promise. Await database calls one after the other there. `apps/api/test/transaction-session-replica-set.test.ts`
+  checks the set-off, its reversal and the wallet hold on the replica set.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.

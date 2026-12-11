@@ -132,6 +132,21 @@ function build(
 		payments?: Payment[];
 	} = {},
 ) {
+	// F-23 (review P7): the chart says which ledgers are bank accounts and cash; every other ledger is a clearing.
+	const chart = vi.fn(async () => ({
+		groups: [
+			{ id: 'grp_banks', parentId: null, systemKey: 'bank_accounts' },
+			{ id: 'grp_cash', parentId: null, systemKey: 'cash_in_hand' },
+			{ id: 'grp_current', parentId: null, systemKey: 'current_assets' },
+		],
+		ledgers: [
+			{ id: 'led_bank', groupId: 'grp_banks' },
+			{ id: 'led_hdfc', groupId: 'grp_banks' },
+			{ id: 'led_cash', groupId: 'grp_cash' },
+			{ id: 'led_upi_card_clearing', groupId: 'grp_current' },
+			{ id: 'led_shared', groupId: 'grp_current' },
+		],
+	}));
 	const inserted: Settlement[] = [];
 	const repo = {
 		payoutReferencesIn: vi.fn(
@@ -191,6 +206,7 @@ function build(
 		{ append: audit } as never,
 		{
 			post,
+			chart,
 			voucherByKey: async (key: string) => {
 				const landed = options.receipts?.[key];
 				if (!landed) return null;
@@ -212,7 +228,7 @@ function build(
 			: null) as never,
 		(options.suppliers ? { findById: async (id: string) => options.suppliers?.[id] ?? null } : null) as never,
 	);
-	return { service, repo, payments, orders, audit, post, inserted };
+	return { service, repo, payments, orders, audit, post, inserted, chart };
 }
 
 const refusal = (code: string) => ({ response: { message: code } });
@@ -317,6 +333,85 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 			receipts: { 'receipt:pay_3': 'led_upi_card_clearing' },
 		});
 		await service.import(write({ provider: 'CCAvenue', rows: [row({ reference: 'ST-3' })] }), poster, now);
+		const credits = (
+			post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }
+		).lines.filter((l) => l.creditPaise);
+		expect(credits.map((l) => l.ledger)).toEqual([{ id: 'led_upi_card_clearing' }]);
+	});
+
+	it('never clears a payment whose money landed straight in a bank or cash ledger: it is not part of a payout (F-23, P7)', async () => {
+		const upiInBank = payment('upi_bank', { orderId: 'ord_3', method: 'upi', amountINR: 1000 });
+		const upiInCash = payment('upi_cash', { orderId: 'ord_2', method: 'upi', amountINR: 1000 });
+		const { service, post, chart } = build({
+			own: { id: 'led_cc_clearing' },
+			payments: [upiInBank, upiInCash],
+			receipts: { 'receipt:upi_bank': 'led_hdfc', 'receipt:upi_cash': 'led_cash' },
+		});
+		const preview = await service.preview(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-3' })] }));
+		// The check step still names the order and its payment.
+		expect(preview.payouts[0]?.rows[0]).toMatchObject({ orderNumber: 'ST-3', paymentId: 'upi_bank' });
+		const refusal = await service
+			.import(
+				write({
+					provider: 'PhonePe',
+					rows: [row({ reference: 'tr_x', grossPaise: 1 }), row({ reference: 'ST-3' })],
+				}),
+				poster,
+				now,
+			)
+			.catch((error: unknown) => error);
+		expect(refusal).toBeInstanceOf(BadRequestException);
+		expect((refusal as BadRequestException).getResponse()).toMatchObject({
+			issues: [
+				{
+					code: 'payout_payment_in_hand',
+					path: 'rows',
+					params: { payoutReference: 'UTR_1', orderNumber: 'ST-3' },
+					message:
+						'The payment of order ST-3 was received straight into a bank or cash ledger, so it is not part of payout UTR_1.',
+				},
+			],
+		});
+		await expect(
+			service.import(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-2' })] }), poster, now),
+		).rejects.toThrow(BadRequestException);
+		expect(post).not.toHaveBeenCalled();
+		// The chart is read once for each preview and import.
+		expect(chart).toHaveBeenCalledTimes(3);
+	});
+
+	it('names the row’s reference when a payment in hand has no order left (F-23, P7)', async () => {
+		const { service } = build({ receipts: { 'receipt:pay_gone': 'led_bank' } });
+		const refusal = await service
+			.import(write({ provider: 'PayPal', rows: [row({ reference: 'PP_9' })] }), poster, now)
+			.catch((error: unknown) => error);
+		expect((refusal as BadRequestException).getResponse()).toMatchObject({
+			issues: [{ code: 'payout_payment_in_hand', params: { orderNumber: 'PP_9' } }],
+		});
+	});
+
+	it('picks the order’s payment still waiting in a clearing before one already in the bank, the row’s amount first (F-23, P7)', async () => {
+		const { service, post } = build({
+			payments: [
+				payment('upi_bank', { orderId: 'ord_3', method: 'upi', amountINR: 1000 }),
+				payment('card_wait', { orderId: 'ord_3', method: 'card', amountINR: 600 }),
+				payment('upi_wait', { orderId: 'ord_3', method: 'upi', amountINR: 1000 }),
+			],
+			receipts: {
+				'receipt:upi_bank': 'led_bank',
+				'receipt:upi_wait': 'led_upi_card_clearing',
+				// A ledger the chart no longer holds is not a bank or cash ledger.
+				'receipt:card_wait': 'led_gone',
+			},
+		});
+		const preview = await service.preview(
+			write({
+				provider: 'PhonePe',
+				rows: [row({ reference: 'ST-3' }), row({ reference: 'ST-3', grossPaise: 7 })],
+			}),
+		);
+		expect(preview.payouts[0]?.rows.map((r) => r.paymentId)).toEqual(['upi_wait', 'card_wait']);
+		await service.import(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-3' })] }), poster, now);
 		const credits = (
 			post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }
 		).lines.filter((l) => l.creditPaise);

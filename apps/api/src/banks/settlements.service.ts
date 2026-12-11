@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
+	ChartOfAccounts,
 	MoneyLanding,
 	OrderPayment,
 	PaymentGatewayId,
@@ -22,6 +23,7 @@ import {
 	instrumentsOf,
 	defaultStockLocation,
 	istDay,
+	ledgerClass,
 	payoutExpectation,
 	payoutProblem,
 	payoutsOf,
@@ -44,6 +46,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -236,10 +239,58 @@ export class SettlementsService {
 		return work;
 	}
 
+	/** The ledger a payment's receipt landed in (its first debit line), or null while it has no receipt that says. */
+	private async landedOf(paymentId: string): Promise<string | null> {
+		const receipt = await this.ledger.voucherByKey(`receipt:${paymentId}`);
+		return receipt?.lines.find((line) => line.debitPaise > 0)?.ledgerId ?? null;
+	}
+
+	/**
+	 * F-23 (review P7): whether a payment's receipt landed straight in a bank account or a cash ledger (Where money lands
+	 * lets UPI land in any ledger). That money is already in hand, not waiting in a clearing ledger, so it is not part
+	 * of any payout: a payout clearing it would put the same money in the bank twice.
+	 */
+	private async inHand(paymentId: string, chart: () => Promise<ChartOfAccounts>): Promise<boolean> {
+		const landed = await this.landedOf(paymentId);
+		if (!landed) return false;
+		const { ledgers, groups } = await chart();
+		const ledger = ledgers.find((l) => l.id === landed);
+		return !!ledger && ledgerClass(ledger, groups) !== 'other';
+	}
+
+	/** The chart, read once for every question of one preview or import. */
+	private chartOnce(): () => Promise<ChartOfAccounts> {
+		let read: Promise<ChartOfAccounts> | null = null;
+		return () => (read ??= this.ledger.chart());
+	}
+
+	/**
+	 * F-23 (review P7): a payout is refused while one of its rows pays a payment whose money landed straight in a bank or
+	 * cash ledger, naming the order: that payment is not part of the payout (`payout_payment_in_hand`).
+	 */
+	private async refuseInHand(
+		payoutReference: string,
+		rows: readonly SettlementRow[],
+		chart: () => Promise<ChartOfAccounts>,
+	): Promise<void> {
+		for (const row of rows) {
+			if (!row.paymentId || !(await this.inHand(row.paymentId, chart))) continue;
+			const order = row.orderNumber ?? row.reference;
+			throw new BadRequestException(
+				codedRefusal(
+					'payout_payment_in_hand',
+					`The payment of order ${order} was received straight into a bank or cash ledger, so it is not part of payout ${payoutReference}.`,
+					'rows',
+					{ payoutReference, orderNumber: order },
+				),
+			);
+		}
+	}
+
 	/**
 	 * Brief 26 revision 8: what a gateway payout clears, row by row: the ledger the row's payment landed in (its receipt's
 	 * debit), else the gateway's own clearing once it has a bank, else Where money lands. What a row kept back is not
-	 * cleared again (revision 7, D2).
+	 * cleared again (revision 7, D2). A payment that landed in a bank or cash ledger never reaches here (F-23, P7).
 	 */
 	private async clearingOf(
 		provider: string,
@@ -254,8 +305,7 @@ export class SettlementsService {
 		const otherwise = courier ?? own ?? (receiptLanding('gateway', landing) as LedgerRef);
 		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
 		for (const row of rows) {
-			const receipt = row.paymentId ? await this.ledger.voucherByKey(`receipt:${row.paymentId}`) : null;
-			const landed = receipt?.lines.find((line) => line.debitPaise > 0)?.ledgerId;
+			const landed = row.paymentId ? await this.landedOf(row.paymentId) : null;
 			const ledger: LedgerRef = landed ? { id: landed } : otherwise;
 			const key = JSON.stringify(ledger);
 			const found = byLedger.get(key) ?? { ledger, paise: 0 };
@@ -287,8 +337,17 @@ export class SettlementsService {
 		};
 	}
 
-	/** A row's order payment: by the gateway's own payment id, else by the order number. */
-	private async matchRow(kind: SettlementKind, provider: string, row: SettlementRowWrite): Promise<SettlementRow> {
+	/**
+	 * A row's order payment: by the gateway's own payment id, else by the order number. F-23 (review P7): among the
+	 * order's payments, the one for the row's amount first, and one still waiting in a clearing ledger before one whose
+	 * money landed straight in a bank or cash ledger (which Import then refuses to clear).
+	 */
+	private async matchRow(
+		kind: SettlementKind,
+		provider: string,
+		row: SettlementRowWrite,
+		chart: () => Promise<ChartOfAccounts>,
+	): Promise<SettlementRow> {
 		const base = {
 			reference: row.reference,
 			grossPaise: row.grossPaise,
@@ -320,7 +379,16 @@ export class SettlementsService {
 		const candidates = (await this.payments.listByOrder(order.id)).filter(
 			(p) => paidOut.has(p.method) && TAKEN.has(p.state),
 		);
-		const payment = candidates.find((p) => Math.round(p.amountINR * 100) === row.grossPaise) ?? candidates[0];
+		const ranked = [
+			...candidates.filter((p) => Math.round(p.amountINR * 100) === row.grossPaise),
+			...candidates.filter((p) => Math.round(p.amountINR * 100) !== row.grossPaise),
+		];
+		let payment = ranked[0];
+		for (const candidate of ranked)
+			if (!(await this.inHand(candidate.id, chart))) {
+				payment = candidate;
+				break;
+			}
 		return {
 			...base,
 			orderId: order.id,
@@ -348,7 +416,11 @@ export class SettlementsService {
 	}
 
 	/** Q10 before saving: the file's payouts with their rows matched, each marked when imported already. */
-	async preview(write: SettlementImportWrite): Promise<SettlementPreview> {
+	async preview(
+		write: SettlementImportWrite,
+		/** The chart, read once for the preview and the import that runs it. */
+		chart = this.chartOnce(),
+	): Promise<SettlementPreview> {
 		const payouts = payoutsOf(write.rows);
 		const already = await this.repo.payoutReferencesIn(
 			write.kind,
@@ -363,7 +435,7 @@ export class SettlementsService {
 				? this.matchMachineRow(machines, row, read)
 				: write.kind === 'card_machine'
 					? this.matchCardRow(write.locationId as string, row, read)
-					: this.matchRow(write.kind, write.provider, row);
+					: this.matchRow(write.kind, write.provider, row, chart);
 		return {
 			payouts: await Promise.all(
 				payouts.map(async (payout) => {
@@ -396,13 +468,15 @@ export class SettlementsService {
 		const [landing, locations] = await Promise.all([this.landing.get(), this.locations.list()]);
 		if (write.locationId && !locations.some((l) => l.id === write.locationId && l.active))
 			throw refuse('location_unknown');
-		const preview = await this.preview(write);
+		const chart = this.chartOnce();
+		const preview = await this.preview(write, chart);
 		const card = write.kind === 'card_machine';
 		const unmatched = preview.payouts.filter((p) => card && !p.already && p.matched < p.rows.length);
 		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p));
 		for (const payout of fresh) {
 			const problem = payoutProblem(payout);
 			if (problem) throw refuse(`${problem}:${payout.payoutReference}`);
+			await this.refuseInHand(payout.payoutReference, payout.rows, chart);
 		}
 		const posts = await this.books.willPost();
 		// A card machine's payout books at its store, whose counter took the card sales.

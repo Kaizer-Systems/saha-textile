@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import { AdminApi as Api, ensurePounds, ensureSahaTextileShipping, type Json } from './business-setup';
+import {
+	AdminApi as Api,
+	ensurePounds,
+	ensureSahaTextileShipping,
+	ensureShopDetails,
+	type Json,
+} from './business-setup';
 import { withDatabase } from './database';
 import { ADMIN } from './support';
 
@@ -218,6 +224,8 @@ test.describe('The whole business, end to end', () => {
 		// Shared with the shop checkout rules spec: whichever runs first sets them up.
 		await ensurePounds();
 		await ensureSahaTextileShipping(api, run);
+		// Purchases wait for the shop's GSTIN (MC-05): a warehouse first, then Shop details, when they are missing.
+		await ensureShopDetails(api, gstin('19', 'AAPFS'));
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({

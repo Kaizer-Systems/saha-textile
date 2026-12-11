@@ -41,8 +41,20 @@ export default defineConfig({
 		{
 			name: 'admin',
 			testMatch: /admin\.spec\.ts/,
-			testIgnore: /dark-mode\.admin\.spec\.ts/,
+			testIgnore: [/dark-mode\.admin\.spec\.ts/, /shop-details\.admin\.spec\.ts/],
 			dependencies: ['admin-setup'],
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
+		// Shop details empties its record to test a first fill; purchases wait for the shop's GSTIN (audit MC-05), so it
+		// runs after every other admin spec rather than beside the business flows that buy stock.
+		{
+			name: 'admin-shop-details',
+			testMatch: /shop-details\.admin\.spec\.ts/,
+			dependencies: ['admin'],
 			use: {
 				...devices['Desktop Chrome'],
 				channel: 'chrome',
@@ -54,7 +66,7 @@ export default defineConfig({
 		{
 			name: 'admin-visual',
 			testMatch: /dark-mode\.admin\.spec\.ts/,
-			dependencies: ['admin', 'desktop', 'phone'],
+			dependencies: ['admin', 'admin-shop-details', 'desktop', 'phone'],
 			use: {
 				...devices['Desktop Chrome'],
 				channel: 'chrome',

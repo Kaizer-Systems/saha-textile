@@ -3,12 +3,15 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { addDays } from '@saha-textile/core-domain/purchasing';
 import { firstValueFrom } from 'rxjs';
 
+import { istToday } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 
+import { NEEDED_BY_DAYS } from './request-review-popup';
 import { quantityText } from './transfer-format';
 
 import type { LocationStockView } from '@saha-textile/contracts';
@@ -46,6 +49,9 @@ export class RequestPopup {
 	readonly from = signal('');
 	readonly quantity = signal(1);
 	readonly neededBy = signal('');
+	/** Part 7 (§8b): Needed by from today up to 30 days ahead, as the server takes it. */
+	readonly today = istToday();
+	readonly lastDay = addDays(this.today, NEEDED_BY_DAYS);
 	readonly note = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);

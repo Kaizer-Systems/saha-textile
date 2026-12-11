@@ -274,6 +274,8 @@ export const LocationStockView = z.object({
 			name: z.string(),
 			stateCode: z.string().default(''),
 			gstRegistrationId: Id.nullable().default(null),
+			/** Part 7 (locations brief §8b): a store, else a warehouse (the request review names which). */
+			store: z.boolean().default(false),
 		}),
 	),
 	/** The locations this person works at: Send stock sends from one of them (revision 6, C1). */

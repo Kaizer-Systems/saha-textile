@@ -29,6 +29,24 @@
 			/>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
+			<!-- Part 7 (locations brief §8b, 8.4): ask several stores for several items in one go. -->
+			@if (v.reach.length) {
+			<button
+				*hasPermission="'transfer.create'"
+				type="button"
+				class="btn"
+				id="tr_request_multi"
+				[class.btn-theme]="multi()"
+				[class.btn-outline]="!multi()"
+				[attr.aria-pressed]="multi()"
+				(click)="toggleMulti()"
+			>
+				<i class="ri-stack-line"></i>
+				{{ 'tr_multi_mode' | transloco }} @if (multi()) {
+				<span class="badge bg-light text-dark ms-1">{{ 'tr_multi_on' | transloco }}</span>
+				}
+			</button>
+			}
 			<button
 				*hasPermission="'transfer.create'"
 				type="button"
@@ -53,12 +71,20 @@
 			}
 		</div>
 	</div>
+	@if (multi()) {
+	<p
+		class="small text-muted mb-3"
+		id="tr_multi_sub"
+		[innerHTML]="'tr_multi_sub' | transloco"
+	></p>
+	} @else {
 	<p class="small text-muted mb-3">{{ 'tr_stock_sub' | transloco }}</p>
+	}
 	<div class="table-responsive">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
-					<th>{{ 'counter_item' | transloco }}</th>
+					<th [class.text-start]="multi()">{{ 'counter_item' | transloco }}</th>
 					@for (place of v.locations; track place.id) {
 					<th class="text-end">{{ place.name }}@if (place.id === v.here) { {{ 'tr_you' | transloco }} }</th>
 					}
@@ -70,16 +96,58 @@
 			<tbody>
 				@for (item of v.items; track item.variantId) {
 				<tr>
-					<td>
+					<td [class.text-start]="multi()">
 						{{ item.title }}
 						<small class="d-block text-muted">{{ item.sku }}</small>
 					</td>
-					@for (place of v.locations; track place.id) {
+					@for (place of v.locations; track place.id) { @if (multi()) {
+					<td
+						class="tr-multi-cell text-end"
+						[class.tr-multi-on]="askOf(item, place.id) > 0"
+					>
+						<span
+							class="tr-multi-n"
+							[class.text-muted]="!(item.byLocation[place.id]?.onHand ?? 0)"
+						>
+							{{ text(item.byLocation[place.id]?.onHand ?? 0, item.soldBy) }}
+						</span>
+						@if (place.id === forId()) {
+						<small class="d-block text-muted">{{ 'tr_you_short' | transloco }}</small>
+						} @else if (hasBox(item, place.id)) {
+						<div class="input-group input-group-sm">
+							<button
+								type="button"
+								class="btn btn-outline"
+								[title]="'decrease_quantity' | transloco"
+								(click)="step(item, place.id, -1)"
+							>
+								−
+							</button>
+							<input
+								class="form-control text-center"
+								inputmode="numeric"
+								[attr.aria-label]="'tr_how_many' | transloco"
+								[ngModel]="shown(item, place.id)"
+								(ngModelChange)="type(item, place.id, $event)"
+							/>
+							<button
+								type="button"
+								class="btn btn-outline"
+								[title]="'increase_quantity' | transloco"
+								(click)="step(item, place.id, 1)"
+							>
+								+
+							</button>
+						</div>
+						}
+					</td>
+					} @else {
 					<td class="text-end">{{ text(item.byLocation[place.id]?.onHand ?? 0, item.soldBy) }}</td>
-					}
+					} }
 					<td class="text-end">{{ text(item.inTransit, item.soldBy) }}</td>
 					<td class="text-end">{{ text(item.total, item.soldBy) }}</td>
 					<td class="text-end">
+						@if (!multi()) {
 						<a
 							*hasPermission="'transfer.create'"
 							href="javascript:void(0)"
@@ -88,6 +156,7 @@
 						>
 							<i class="ri-truck-line"></i>
 						</a>
+						}
 					</td>
 				</tr>
 				} @empty {
@@ -103,7 +172,37 @@
 			</tbody>
 		</table>
 	</div>
-	@if (v.total > pageSize) {
+	@if (multi() && asked().length) {
+	<!-- §8b: the running total; its button names how many requests go out. -->
+	<div
+		class="tr-multi-bar"
+		id="tr_multi_bar"
+	>
+		<div>
+			<span [innerHTML]="totalWords()"></span>
+			<small class="d-block text-muted">{{ storesLine() }}</small>
+		</div>
+		<div class="d-flex gap-2">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="clearAsks()"
+			>
+				{{ 'tr_multi_clear' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="tr_multi_review"
+				(click)="review()"
+			>
+				<i class="ri-truck-line"></i>
+				{{ (askedStores().length === 1 ? 'tr_multi_review_one' : 'tr_multi_review') | transloco: { count:
+				askedStores().length } }}
+			</button>
+		</div>
+	</div>
+	} @if (v.total > pageSize) {
 	<nav class="custom-pagination">
 		<app-pagination
 			[total]="v.total"

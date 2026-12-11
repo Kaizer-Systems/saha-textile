@@ -943,6 +943,7 @@ export class TransfersService implements OnModuleInit {
 				name: l.name,
 				stateCode: l.stateCode,
 				gstRegistrationId: l.gstRegistrationId,
+				store: l.store,
 			})),
 			reach: ordered.filter((l) => scope.all || scope.ids.includes(l.id)).map((l) => l.id),
 			ewayBillFromINR: settings.eWayBillThresholdINR,

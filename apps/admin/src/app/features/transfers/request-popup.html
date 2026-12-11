@@ -129,6 +129,8 @@
 				class="form-control"
 				id="tr_needed_by"
 				type="date"
+				[min]="today"
+				[max]="lastDay"
 				[ngModel]="neededBy()"
 				(ngModelChange)="neededBy.set($event)"
 			/>

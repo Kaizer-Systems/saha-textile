@@ -25,7 +25,7 @@ const refused = (input: unknown) => expect(input).toBe(false);
 describe('the payslip among the documents', () => {
 	it('is a document of its own in a payroll group', () => {
 		expect(DocumentKind.options).toContain('payslip');
-		expect(DocumentGroup.options).toEqual(['sales', 'parcels', 'purchases', 'stock', 'payroll']);
+		expect(DocumentGroup.options).toEqual(['sales', 'parcels', 'purchases', 'stock', 'payroll', 'statements']);
 		expect(DocumentFormatCreate.parse({ doc: 'payslip', name: 'Payslip A5' })).toEqual({
 			doc: 'payslip',
 			from: 'ours',
@@ -34,7 +34,9 @@ describe('the payslip among the documents', () => {
 	});
 
 	it('has six blocks of its own beside the shared ones, and the revision letter one more (brief 26 SR2)', () => {
-		expect(DocumentBlockType.options.slice(-8)).toEqual([
+		// Locations brief §9 (7 Dec 2026): the statements' PDF and Excel blocks come after them.
+		const payroll = DocumentBlockType.options.indexOf('attendance');
+		expect(DocumentBlockType.options.slice(payroll, payroll + 8)).toEqual([
 			'attendance',
 			'earnings',
 			'deductions',
@@ -45,8 +47,14 @@ describe('the payslip among the documents', () => {
 			// Payroll documents brief PD3 (2 Dec 2026): a letter's own words.
 			'letter',
 		]);
-		// Revision 6, C6: Form 16 Part B is the newest document.
-		expect(DocumentKind.options.slice(-2)).toEqual(['revisionLetter', 'form16']);
+		// Revision 6, C6: Form 16 Part B is the newest payroll document; the three statements (§9) follow it.
+		expect(DocumentKind.options.slice(-5)).toEqual([
+			'revisionLetter',
+			'form16',
+			'profitAndLoss',
+			'balanceSheet',
+			'plByLocation',
+		]);
 		expect(DocumentBlock.parse({ id: 'earnings', type: 'earnings', fields: ['head', 'thisMonth'] })).toEqual({
 			id: 'earnings',
 			type: 'earnings',

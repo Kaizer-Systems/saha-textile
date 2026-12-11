@@ -77,6 +77,8 @@ describe('gift card occasions and their designs (owner, 7 Dec 2026)', () => {
 			occasionId: 'go_puja',
 			name: {},
 			textTone: 'light',
+			// Gift card face (11 Dec 2026): the words sit on the left unless the design says otherwise.
+			wordsSide: 'left',
 			live: false,
 		});
 		expect(GiftCardDesignWrite.safeParse({ textTone: 'light' }).success).toBe(false);

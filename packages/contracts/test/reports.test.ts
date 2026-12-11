@@ -122,6 +122,8 @@ describe('the financial statements', () => {
 		const parsed = FinancialStatement.parse(statement);
 		expect(parsed).toEqual({
 			...statement,
+			// §9 and §9b: the company's phone and email, and a location's own details (none: the whole business).
+			company: { ...statement.company, phone: '', email: '', here: null },
 			capitalAccount: null,
 			rows: [{ ...statement.rows[0], ledgers: [{ ...statement.rows[0]?.ledgers[0], overdraft: false }] }],
 		});

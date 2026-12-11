@@ -61,4 +61,9 @@ describe('stock for the website (brief "Locations, refunds and money from abroad
 		// Nothing kept off the website, and older rows without held or kept-for-orders figures.
 		expect(websiteFreeToSell({ quantity: 10 })).toBe(10);
 	});
+
+	it('sells none online, never a negative count, when the shipping location went below zero (audit 2 A-13)', () => {
+		// Barasat sold 5 of its 1 by admin order (−4); the stores hold 119 free, kept off the website.
+		expect(websiteFreeToSell({ quantity: 115, offWebsite: 119 })).toBe(0);
+	});
 });

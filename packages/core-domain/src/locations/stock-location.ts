@@ -31,10 +31,12 @@ export function offWebsiteLocations(
 
 /**
  * What the website may sell of a variant (§2, decision 4): free to sell (on hand less held pieces and pieces kept for
- * orders) less the free pieces at locations whose stock stays off the website.
+ * orders) less the free pieces at locations whose stock stays off the website. Never below nothing (audit 2 A-13): a
+ * shipping location sold below zero (an admin order, a counter sale) means none online, not a negative count that
+ * breaks the product page and the bag.
  */
 export function websiteFreeToSell(
 	stock: Pick<VariantStock, 'quantity' | 'offWebsite'> & { held?: number; reserved?: number },
 ): number {
-	return stock.quantity - (stock.held ?? 0) - (stock.reserved ?? 0) - (stock.offWebsite ?? 0);
+	return Math.max(0, stock.quantity - (stock.held ?? 0) - (stock.reserved ?? 0) - (stock.offWebsite ?? 0));
 }

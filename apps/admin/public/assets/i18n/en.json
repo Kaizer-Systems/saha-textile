@@ -14405,6 +14405,8 @@
 	"report_field_method": "Method",
 	"report_field_instrument": "Machine or QR code",
 	"report_field_reference": "Reference",
+	"pm_refused_payment_method_charges_ledger_not_expense": "Charges can go only to an expense ledger a bill could be booked to: choose one from the list.",
+	"pm_refused_payment_method_fee_supplier_unknown": "That supplier is not on the books or is switched off: choose another.",
 	"report_field_payments": "Payments",
 	"report_field_amount": "Amount",
 	"counter_posts_to_method": "(posts to {{name}}'s own bank)",

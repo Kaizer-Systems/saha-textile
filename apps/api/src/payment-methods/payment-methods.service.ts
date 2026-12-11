@@ -25,6 +25,7 @@ import {
 	type PaymentScreen,
 } from '@saha-textile/contracts';
 import {
+	appropriationLedgerIds,
 	bankHolder,
 	bankOn,
 	chainOf,
@@ -49,6 +50,7 @@ import {
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type PaymentMethodRepository,
+	type SupplierRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
@@ -58,6 +60,7 @@ import {
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
 	PAYMENT_METHOD_REPOSITORY,
+	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
@@ -256,13 +259,17 @@ export class PaymentMethodsService {
 		@Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'>,
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'ensureRoleLedger' | 'chart'>,
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
 		@Optional()
 		@Inject(LocationsService)
 		private readonly scopes: Pick<LocationsService, 'chip' | 'scope'> | null = null,
+		/** Audit 2, A-52: who sends a provider's fee invoice must be a supplier on the books. */
+		@Optional()
+		@Inject(SUPPLIER_REPOSITORY)
+		private readonly suppliers: Pick<SupplierRepository, 'findById'> | null = null,
 	) {}
 
 	/** Revision 11 (L3): what this person may set up; without a signed-in person (jobs, tests), everything. */
@@ -637,6 +644,7 @@ export class PaymentMethodsService {
 		if (!who.full) throw refuse('payment_method_owner_only');
 		const rows = await this.rows(undefined, now);
 		const current = this.found(rows, id);
+		await this.checkFees(input);
 		await this.save(
 			{
 				...current,
@@ -652,6 +660,26 @@ export class PaymentMethodsService {
 			chargesLedgerId: input.chargesLedgerId,
 		});
 		return this.view(now, who);
+	}
+
+	/**
+	 * Audit 2, A-52 (12 Dec 2026): the charges go to an expense ledger a bill could book to (never a bank, a control
+	 * ledger or one that does not exist, which booked charges to the bank or broke every payout), and the fee invoice
+	 * comes from an active supplier. Blank keeps the default, as before.
+	 */
+	private async checkFees(input: Pick<PaymentMethodFeesWrite, 'feeInvoicesFrom' | 'chargesLedgerId'>): Promise<void> {
+		if (input.chargesLedgerId) {
+			// The ledgers an expense bill books to (expense-bills.ts `expenseLedgers`, not imported: it would be a cycle).
+			const chart = await this.ledger.chart();
+			const shared = appropriationLedgerIds(chart);
+			const ledger = chart.ledgers.find((candidate) => candidate.id === input.chargesLedgerId);
+			if (!ledger?.active || ledger.nature !== 'expense' || !ledger.handPosting || shared.has(ledger.id))
+				throw refuse('payment_method_charges_ledger_not_expense');
+		}
+		if (input.feeInvoicesFrom && this.suppliers) {
+			const supplier = await this.suppliers.findById(input.feeInvoicesFrom);
+			if (!supplier?.active) throw refuse('payment_method_fee_supplier_unknown');
+		}
 	}
 
 	/** H9: a provider row's fee settings, its own or the nearest level above's. */

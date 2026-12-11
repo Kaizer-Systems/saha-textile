@@ -32,11 +32,14 @@ function setup() {
 	const layouts = [LAYOUT];
 	const inserted: unknown[][] = [];
 	const imports: Record<string, unknown>[] = [];
+	/** Keys the account holds besides any CCAV… line. */
+	const held: string[] = [];
 	const service = new StatementsService(
 		{
 			layouts: async () => layouts,
 			saveLayout: async (l: typeof LAYOUT) => void layouts.push(l),
-			keysIn: async (_id: string, keys: string[]) => new Set(keys.filter((k) => k.includes('CCAV'))),
+			keysIn: async (_id: string, keys: string[]) =>
+				new Set(keys.filter((k) => k.includes('CCAV') || held.includes(k))),
 			insertLines: async (lines: unknown[]) => void inserted.push(lines),
 			insertImport: async (entry: Record<string, unknown>) => void imports.push(entry),
 			lines: vi.fn(async () => ({ items: [], total: 0, counts: {} })),
@@ -44,7 +47,7 @@ function setup() {
 		{ get: async (id: string) => (id === 'bank_1' ? { id } : null) } as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 	);
-	return { service, inserted, imports, layouts };
+	return { service, inserted, imports, layouts, held };
 }
 
 const line = (patch: Record<string, unknown> = {}) => ({
@@ -107,6 +110,23 @@ describe('reading and saving a statement (BA6)', () => {
 		);
 	});
 
+	it('keeps two identical lines of one file, and finds both again when the file comes back (B-08)', async () => {
+		const s = setup();
+		const atm = { reference: '', description: 'ATM CASH WDL BARASAT', outPaise: 50_000, inPaise: 0 };
+		const write = {
+			fileName: 'sbi-12-may.csv',
+			openingPaise: 12_123_400,
+			closingPaise: 12_023_400,
+			lines: [line(atm), line(atm)],
+		};
+		const first = await s.service.save('bank_1', write as never, undefined, NOW);
+		expect(first).toMatchObject({ saved: 2, skipped: 0 });
+		const keys = (s.inserted[0] as { key: string }[]).map((l) => l.key);
+		expect(keys).toEqual(['2026-11-25|50000|0|ATM CASH WDL BARASAT', '2026-11-25|50000|0|ATM CASH WDL BARASAT|#2']);
+		s.held.push(...keys);
+		expect(await s.service.save('bank_1', write as never, undefined, NOW)).toMatchObject({ saved: 0, skipped: 2 });
+	});
+
 	it('saves only when opening plus lines is the closing, each line once, recording the import', async () => {
 		const s = setup();
 		const write = {
@@ -122,8 +142,9 @@ describe('reading and saving a statement (BA6)', () => {
 		};
 		const entry = await s.service.save('bank_1', write as never, { userId: 'adm_owner' } as never, NOW);
 		expect(entry).toMatchObject({
-			saved: 2,
-			skipped: 2,
+			// B-08: the repeated U1 line is a line of its own; only CCAV1, held before, is skipped.
+			saved: 3,
+			skipped: 1,
 			lastDate: '2026-11-27',
 			by: 'adm_owner',
 			fileName: 'Acct_4821.csv',
@@ -135,6 +156,7 @@ describe('reading and saving a statement (BA6)', () => {
 				l.importId === entry.id,
 			]),
 		).toEqual([
+			['U1', 'unmatched', true],
 			['U1', 'unmatched', true],
 			['U2', 'unmatched', true],
 		]);

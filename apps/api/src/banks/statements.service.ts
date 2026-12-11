@@ -12,7 +12,7 @@ import type {
 	StatementSaveWrite,
 } from '@saha-textile/contracts';
 import {
-	lineKey,
+	lineKeys,
 	statementLines,
 	statementTotals,
 	type BankRepository,
@@ -67,9 +67,10 @@ export class StatementsService {
 		const layout = (await this.repo.layouts()).find((l) => l.id === write.layoutId);
 		if (!layout) throw refuse('bank_layout_unknown');
 		const read = statementLines(write.rows, layout);
-		const held = await this.repo.keysIn(id, read.lines.map(lineKey));
+		const keys = lineKeys(read.lines);
+		const held = await this.repo.keysIn(id, keys);
 		return {
-			lines: read.lines.map((line) => ({ ...line, already: held.has(lineKey(line)) })),
+			lines: read.lines.map((line, at) => ({ ...line, already: held.has(keys[at] as string) })),
 			problems: read.problems,
 		};
 	}
@@ -79,15 +80,15 @@ export class StatementsService {
 		await this.account(id);
 		const totals = statementTotals(write.openingPaise, write.lines, write.closingPaise);
 		if (!totals.matches) throw refuse(`statement_totals_differ:${totals.computedPaise}`);
-		const held = await this.repo.keysIn(id, write.lines.map(lineKey));
+		// B-08: a repeat within the file is its own line (numbered key); only lines held from an earlier import are skipped.
+		const keys = lineKeys(write.lines);
+		const held = await this.repo.keysIn(id, keys);
 		const at = now.toISOString();
 		const importId = `imp_${randomUUID()}`;
 		const fresh: BankLine[] = [];
-		const seen = new Set<string>();
-		for (const line of write.lines) {
-			const key = lineKey(line);
-			if (held.has(key) || seen.has(key)) continue;
-			seen.add(key);
+		for (const [index, line] of write.lines.entries()) {
+			const key = keys[index] as string;
+			if (held.has(key)) continue;
 			fresh.push({
 				...line,
 				id: `bl_${randomUUID()}`,

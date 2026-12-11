@@ -71,11 +71,40 @@ const LOCATIONS = [
 	{ id: 'loc_shut', name: 'Old shop', active: false, store: true },
 ];
 
+/** A-52: the chart the charges ledger is checked against, and the suppliers on the books. */
+const ledgerRow = (id: string, over: Record<string, unknown> = {}) => ({
+	id,
+	groupId: 'grp_indirect',
+	active: true,
+	nature: 'expense',
+	handPosting: true,
+	...over,
+});
+const CHART = {
+	groups: [
+		{ id: 'grp_indirect', parentId: null, systemKey: 'indirect_expenses' },
+		{ id: 'grp_app', parentId: null, systemKey: 'appropriation' },
+	],
+	ledgers: [
+		ledgerRow('led_rent'),
+		ledgerRow('led_mdr'),
+		ledgerRow('led_bank', { nature: 'asset' }),
+		ledgerRow('led_old', { active: false }),
+		ledgerRow('led_control', { handPosting: false }),
+		ledgerRow('led_share', { groupId: 'grp_app' }),
+	],
+};
+const SUPPLIERS: Record<string, { active: boolean }> = {
+	sup_other: { active: true },
+	sup_closed: { active: false },
+};
+
 function setup(
 	options: {
 		chip?: { maySeeAll: boolean; choices: { id: string }[] };
 		scope?: { all: boolean; ids: string[]; current: string | null };
 		noScopes?: boolean;
+		noSuppliers?: boolean;
 	} = {},
 ) {
 	let rows = ROWS.map((r) => ({ ...r }));
@@ -99,9 +128,10 @@ function setup(
 		{ list: async () => [] } as never,
 		{ list: async () => LOCATIONS } as never,
 		{ get: async () => ({}) } as never,
-		{ ensureRoleLedger: async () => 'led_x' } as never,
+		{ ensureRoleLedger: async () => 'led_x', chart: async () => CHART } as never,
 		audit as never,
 		(options.noScopes ? null : scopes) as never,
+		(options.noSuppliers ? null : { findById: async (id: string) => SUPPLIERS[id] ?? null }) as never,
 	);
 	// The set-up rows are already there, so no seeding happens.
 	vi.spyOn(service, 'rows').mockImplementation(async () => rows.map((r) => ({ ...r })));
@@ -362,6 +392,26 @@ describe('a provider’s fee invoices and charges (H9)', () => {
 				locationIds: ['loc_g'],
 			}),
 		).rejects.toThrow('payment_method_owner_only');
+	});
+
+	it('takes only an expense ledger a bill could book to, and an active supplier (audit 2, A-52)', async () => {
+		const { service } = setup();
+		const fees = (chargesLedgerId: string | null, feeInvoicesFrom: string | null = null) =>
+			service.setFees('pm_p1', { feeInvoicesFrom, chargesLedgerId, version: 0 }, 'adm_1', NOW);
+		for (const ledger of ['led_bank', 'led_old', 'led_control', 'led_share', 'led_nope'])
+			await expect(fees(ledger)).rejects.toThrow('payment_method_charges_ledger_not_expense');
+		for (const supplier of ['sup_closed', 'sup_nope'])
+			await expect(fees(null, supplier)).rejects.toThrow('payment_method_fee_supplier_unknown');
+		await expect(fees(null, null)).resolves.toBeDefined();
+		const unchecked = setup({ noSuppliers: true });
+		await expect(
+			unchecked.service.setFees(
+				'pm_p1',
+				{ feeInvoicesFrom: 'sup_any', chargesLedgerId: null, version: 0 },
+				null,
+				NOW,
+			),
+		).resolves.toBeDefined();
 	});
 });
 

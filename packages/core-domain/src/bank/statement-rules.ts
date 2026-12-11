@@ -122,6 +122,23 @@ export function lineKey(line: Pick<ParsedLine, 'date' | 'outPaise' | 'inPaise' |
 	return `${line.date}|${line.outPaise}|${line.inPaise}|${text}`;
 }
 
+/**
+ * Audit 2, B-08 (12 Dec 2026): each line's key in one file, a repeat of the same key numbered (`…|#2`, `…|#3`), so two
+ * genuine identical lines (two ATM withdrawals of ₹500 on one day) are both kept, while the same file imported again,
+ * or a later file that holds the same day's lines, still finds every line it already has.
+ */
+export function lineKeys(
+	lines: readonly Pick<ParsedLine, 'date' | 'outPaise' | 'inPaise' | 'reference' | 'description'>[],
+): string[] {
+	const counts = new Map<string, number>();
+	return lines.map((line) => {
+		const key = lineKey(line);
+		const n = (counts.get(key) ?? 0) + 1;
+		counts.set(key, n);
+		return n === 1 ? key : `${key}|#${n}`;
+	});
+}
+
 /** BA6: the statement's opening plus its lines, against its closing. */
 export function statementTotals(
 	openingPaise: number,

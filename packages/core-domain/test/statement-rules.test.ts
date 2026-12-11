@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { lineKey, statementAmount, statementDate, statementLines, statementTotals } from '../src/bank/statement-rules';
+import {
+	lineKey,
+	lineKeys,
+	statementAmount,
+	statementDate,
+	statementLines,
+	statementTotals,
+} from '../src/bank/statement-rules';
 
 /** Reading a bank statement (accounts brief BA4–BA6). */
 
@@ -132,6 +139,13 @@ describe('statement lines', () => {
 		};
 		expect(lineKey(line)).toBe('2026-11-25|0|100|UPI 409912345678 SHREYA');
 		expect(lineKey({ ...line, reference: 'ccav98240' })).toBe('2026-11-25|0|100|CCAV98240');
+		// B-08: repeats within one file are numbered, so both are kept and found again on a re-import.
+		expect(lineKeys([line, { ...line, reference: 'other' }, line, line])).toEqual([
+			'2026-11-25|0|100|UPI 409912345678 SHREYA',
+			'2026-11-25|0|100|OTHER',
+			'2026-11-25|0|100|UPI 409912345678 SHREYA|#2',
+			'2026-11-25|0|100|UPI 409912345678 SHREYA|#3',
+		]);
 		expect(
 			statementTotals(
 				1_000,

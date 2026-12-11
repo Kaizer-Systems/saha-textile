@@ -14405,6 +14405,8 @@
 	"report_field_method": "মাধ্যম",
 	"report_field_instrument": "মেশিন বা QR কোড",
 	"report_field_reference": "রেফারেন্স",
+	"pm_refused_payment_method_charges_ledger_not_expense": "চার্জ শুধু এমন খরচের লেজারে যেতে পারে যেখানে বিল লেখা যায়: তালিকা থেকে একটা বেছে নিন।",
+	"pm_refused_payment_method_fee_supplier_unknown": "সেই সরবরাহকারী খাতায় নেই বা বন্ধ আছে: অন্য একজন বেছে নিন।",
 	"report_field_payments": "পেমেন্ট",
 	"report_field_amount": "পরিমাণ",
 	"counter_posts_to_method": "({{name}}-এর নিজের ব্যাংকে যায়)",

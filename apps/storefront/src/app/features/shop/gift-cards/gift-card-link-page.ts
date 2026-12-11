@@ -62,10 +62,6 @@ export class GiftCardLinkPage {
 		const card = this.card();
 		return card ? shortDay(card.expiresOn, this.locale, true) : '';
 	});
-	readonly fromLine = computed(() => {
-		const from = this.card()?.fromName;
-		return from ? this.transloco.translate('gc_card_from', { name: from }) : '';
-	});
 
 	readonly busy = signal(false);
 	readonly done = signal<string | null>(null);

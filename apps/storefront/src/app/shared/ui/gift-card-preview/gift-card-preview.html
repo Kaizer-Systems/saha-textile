@@ -3,6 +3,7 @@
 	role="img"
 	[class.gc-card-plain]="plain()"
 	[class.gc-card-dark-text]="!plain() && textTone() === 'dark'"
+	[class.gc-card-right]="wordsSide() === 'right'"
 	[class.gc-card-mini]="mini()"
 	[attr.aria-label]="label()"
 >
@@ -38,27 +39,47 @@
 	></div>
 	}
 	<div
-		class="gc-card-words"
+		class="gc-face"
 		aria-hidden="true"
 	>
-		<div class="gc-card-mark">SAHA TEXTILE · GIFT CARD</div>
-		@if (!mini() && occasion()) {
-		<div class="gc-card-occasion">{{ occasion() }}</div>
-		}
-		<div class="gc-card-amount">{{ amount() }}</div>
-		@if (to() || fromLine()) {
-		<div class="gc-card-names">
-			@if (to()) {
-			<div>
-				{{ forWord() }}
-				<b>{{ to() }}</b>
-			</div>
-			} @if (fromLine()) {
-			<div class="gc-card-from">{{ fromLine() }}</div>
+		<span class="gc-face-label">
+			@if (logo(); as logo) {
+			<img
+				[src]="logo.url"
+				[attr.srcset]="logo.srcset"
+				[attr.sizes]="mini() ? '60px' : '300px'"
+				alt=""
+			/>
+			} @else {
+			<b>{{ shopName() }}</b>
 			}
-		</div>
-		} @if (!mini() && code()) {
-		<div class="gc-card-code">{{ code() }}</div>
+		</span>
+		<span class="gc-face-title">{{ 'gc_face_title' | transloco }}</span>
+		<span class="gc-face-amount">{{ amount() }}</span>
+		@if (!mini() && (to() || from())) {
+		<span class="gc-face-names">
+			@if (to()) { {{ 'gc_card_for' | transloco }}
+			<b>{{ to() }}</b>
+			} @if (to() && from()) {
+			<span class="gc-face-dot">·</span>
+			} @if (from()) { {{ 'gc_face_from' | transloco: { name: from() } }} }
+		</span>
 		}
+	</div>
+	<div
+		class="gc-band"
+		aria-hidden="true"
+	>
+		@if (!mini()) {
+		<span>
+			<small>{{ 'gc_face_code' | transloco }}</small>
+			<span class="gc-band-code">{{ code }}</span>
+		</span>
+		@if (until()) {
+		<span class="gc-band-valid">
+			{{ 'gc_face_valid' | transloco }}
+			<b>{{ until() }}</b>
+		</span>
+		} }
 	</div>
 </div>

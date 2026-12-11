@@ -103,7 +103,7 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.priceLine()).toBe('₹ 0.00');
 		expect(page.money(null)).toBe('');
 		expect(page.cardLabel()).toBe('gc_card_label(gc_plain,,—,—)');
-		expect(page.fromLine()).toBe('');
+		expect(page.sampleTo).toBe('Piya');
 		expect(page.choice()).toBeNull();
 	});
 
@@ -203,7 +203,7 @@ describe('the gift card page (brief S1)', () => {
 		pageData.set(PAGE);
 		fill(page);
 		expect(page.cardLabel()).toBe('gc_card_label(Durga Puja,₹5,000, Riya ,Ananya)');
-		expect(page.fromLine()).toBe('gc_card_from(Ananya)');
+		expect(page.sampleFrom).toBe('Shinjan');
 	});
 
 	it('adds the card and opens the bag, or goes straight to checkout with Buy Now', async () => {

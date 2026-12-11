@@ -13,9 +13,8 @@
 						[textTone]="data.textTone"
 						[amount]="amount()"
 						[to]="data.recipientName"
-						[forWord]="'gc_card_for' | transloco"
-						[fromLine]="fromLine()"
-						[occasion]="data.designName"
+						[from]="data.fromName"
+						[validUntil]="data.expiresOn"
 						[label]="'gc_link_card_label' | transloco: { amount: amount(), occasion: data.designName }"
 						[width]="560"
 					/>

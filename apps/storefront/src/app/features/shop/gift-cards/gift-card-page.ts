@@ -157,9 +157,9 @@ export class GiftCardPage {
 		}),
 	);
 
-	readonly fromLine = computed(() =>
-		this.fromName() ? this.transloco.translate('gc_card_from', { name: this.fromName() }) : '',
-	);
+	/** The card shows these until the buyer types (gift card face brief, owner 11 Dec 2026). */
+	readonly sampleTo = 'Piya';
+	readonly sampleFrom = 'Shinjan';
 
 	/** The amount's problem in words, its figures written as money: "try ₹2,500 or ₹2,600", "from ₹500 to ₹50,000". */
 	readonly amountWords = computed(() => {

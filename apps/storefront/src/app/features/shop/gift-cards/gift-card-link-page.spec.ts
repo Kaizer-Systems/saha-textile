@@ -86,7 +86,6 @@ describe('the page a card’s link opens', () => {
 		const { page, linkRead } = render();
 		expect(page.amount()).toBe('₹0');
 		expect(page.until()).toBe('');
-		expect(page.fromLine()).toBe('');
 		const options = (lastOptions as () => Options)();
 		expect(options.queryKey).toEqual(['gift-cards', 'link', 'gc_1.sig', 'en']);
 		expect(options.enabled).toBe(true);
@@ -95,9 +94,6 @@ describe('the page a card’s link opens', () => {
 		cardData.set(CARD);
 		expect(page.amount()).toBe('₹5,000');
 		expect(page.until()).toBe('7 Dec 2027');
-		expect(page.fromLine()).toBe('gc_card_from(Ananya)');
-		cardData.set({ ...CARD, fromName: '' });
-		expect(page.fromLine()).toBe('');
 		render({ link: null });
 		expect((lastOptions as () => Options)().enabled).toBe(false);
 	});

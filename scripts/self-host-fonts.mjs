@@ -25,11 +25,17 @@ const BROWSER =
 const PUBLIC_SANS =
 	'Public+Sans:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900';
 const NOTO_SANS_BENGALI = 'Noto+Sans+Bengali:wght@400;600';
+/**
+ * The gift card's soft italic serif ("Gift card" and "For … · from …", gift card face brief, 11 Dec 2026). Gelasio is
+ * drawn to Georgia's metrics, the serif the approved pictures were drawn in.
+ */
+const GELASIO = 'Gelasio:ital,wght@1,500;1,600;1,700';
 
 /** Licence folder of each family in github.com/google/fonts. */
 const LICENCES = {
 	'Public Sans': 'ofl/publicsans',
 	'Noto Sans Bengali': 'ofl/notosansbengali',
+	Gelasio: 'ofl/gelasio',
 	'Russo One': 'ofl/russoone',
 	'Chakra Petch': 'ofl/chakrapetch',
 	'IBM Plex Mono': 'ofl/ibmplexmono',
@@ -43,12 +49,12 @@ const LICENCES = {
  */
 const APPS = {
 	storefront: {
-		families: [PUBLIC_SANS, NOTO_SANS_BENGALI, 'Russo+One'],
+		families: [PUBLIC_SANS, NOTO_SANS_BENGALI, 'Russo+One', GELASIO],
 		folder: 'assets/fonts/text',
 		css: 'apps/storefront/src/fonts.css',
 	},
 	admin: {
-		families: [PUBLIC_SANS, NOTO_SANS_BENGALI],
+		families: [PUBLIC_SANS, NOTO_SANS_BENGALI, GELASIO],
 		folder: 'assets/fonts/text',
 		css: 'apps/admin/src/fonts.css',
 	},

@@ -12,6 +12,8 @@
 				[occasion]="occasion()"
 				[recipient]="v.card.recipientName"
 				[from]="v.card.fromName"
+				[code]="'•••• •••• •••• ' + v.card.last4"
+				[validUntil]="v.card.expiresOn"
 			/>
 			<div
 				class="small mt-3"

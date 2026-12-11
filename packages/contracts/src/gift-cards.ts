@@ -97,6 +97,10 @@ export type GiftCardOccasionKind = z.infer<typeof GiftCardOccasionKind>;
 export const GiftCardTextTone = z.enum(['light', 'dark']);
 export type GiftCardTextTone = z.infer<typeof GiftCardTextTone>;
 
+/** The side of the card the words sit on (gift card face brief, 11 Dec 2026): the art's calm side; left by default. */
+export const GiftCardWordsSide = z.enum(['left', 'right']);
+export type GiftCardWordsSide = z.infer<typeof GiftCardWordsSide>;
+
 /**
  * "First in the shop": the first and last day, and Every year (the same dates come back every year; off, only that
  * year's dates). Outside it the occasion simply stays among the rest.

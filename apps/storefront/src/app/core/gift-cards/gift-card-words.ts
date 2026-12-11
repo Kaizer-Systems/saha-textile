@@ -83,6 +83,15 @@ export function shortDay(day: string, locale: string, withYear = false): string 
 	}).format(new Date(`${day}T00:00:00Z`));
 }
 
+/** "Dec 2027": a card's last month, as its code band writes it, in the page's language. */
+export function monthYear(day: string, locale: string): string {
+	return new Intl.DateTimeFormat(locale === 'en' ? 'en-IN' : intlLocale(locale), {
+		month: locale === 'bn' ? 'long' : 'short',
+		year: 'numeric',
+		timeZone: 'UTC',
+	}).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+}
+
 /** "10 Jan, 8:00 am": a send moment in India time, for the bag line. */
 export function sendMoment(at: string, locale: string): string {
 	return new Intl.DateTimeFormat(locale === 'en' ? 'en-IN' : intlLocale(locale), {

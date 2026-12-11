@@ -3,6 +3,7 @@ import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
 	InventoryReasonCode,
+	JournalVoucher,
 	MoneyLanding,
 	Order,
 	OrderPayment,
@@ -626,14 +627,14 @@ export class BooksPostingService {
 	private async advanceBalancePaise(orderId: string): Promise<number> {
 		const advances = await this.advancesLedger();
 		if (!advances) return 0;
-		const [payments, invoices, refunds, disputes, debitNotes, cards] = await Promise.all([
-			this.payments.listByOrder(orderId),
-			this.invoices.listForOrder(orderId),
-			this.refunds.listForOrder(orderId),
-			this.disputes?.listForOrder(orderId) ?? [],
-			this.debitNotes?.listForOrder(orderId) ?? [],
-			this.giftCards?.cardsForOrder(orderId) ?? [],
-		]);
+		// One read after the other: this runs inside a posting's transaction, and these reads join its session, which
+		// takes one operation at a time (MC-04).
+		const payments = await this.payments.listByOrder(orderId);
+		const invoices = await this.invoices.listForOrder(orderId);
+		const refunds = await this.refunds.listForOrder(orderId);
+		const disputes = (await this.disputes?.listForOrder(orderId)) ?? [];
+		const debitNotes = (await this.debitNotes?.listForOrder(orderId)) ?? [];
+		const cards = (await this.giftCards?.cardsForOrder(orderId)) ?? [];
 		const keys = [
 			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
 			...invoices.map((i) => `taxInvoice:${i.id}`),
@@ -647,7 +648,8 @@ export class BooksPostingService {
 			// A gift card sold on the order moves its money to Gift cards outstanding, and back if its buyer has it refunded.
 			...cards.flatMap((card) => [`giftCardSale:${card.id}`, `giftCardSale:${card.id}:undone`]),
 		];
-		const vouchers = await Promise.all(keys.map((key) => this.ledger.voucherByKey(key)));
+		const vouchers: Array<JournalVoucher | null> = [];
+		for (const key of keys) vouchers.push(await this.ledger.voucherByKey(key));
 		return vouchers
 			.flatMap((voucher) => voucher?.lines ?? [])
 			.filter((line) => line.ledgerId === advances)

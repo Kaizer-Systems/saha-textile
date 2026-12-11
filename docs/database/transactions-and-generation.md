@@ -93,7 +93,11 @@ Do not wrap external network calls inside a database transaction. Use durable st
   once as a transaction's first work (`ConflictingOperationInProgress`, or "Only servers in a sharded cluster can start
   a new transaction at the active transaction number"); later ones it happens to queue, which the driver does not
   promise. Await database calls one after the other there. `apps/api/test/transaction-session-replica-set.test.ts`
-  checks the set-off, its reversal and the wallet hold on the replica set.
+  checks the set-off, its reversal and the wallet hold on the replica set, and
+  `apps/api/test/no-parallel-session-operations.test.ts` reads every source file of apps/api and packages/* and fails,
+  with the file and line, on a `Promise.all` or `Promise.allSettled` inside a `withTransaction` / `inTransaction`
+  callback, inside a function given a transaction context, or over `sessionFrom()`. A place whose branches provably
+  never reach the session is listed there with its reason.
 - Join through the ambient session when a port exposes no transaction context. Pass the opaque context only through ports that declare it. Never leak a Mongoose session into core.
 - Reserve idempotency and correlation data before unsafe retries.
 - Treat an unknown commit result as a reconciliation problem.

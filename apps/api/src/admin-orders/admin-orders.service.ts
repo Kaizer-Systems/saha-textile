@@ -1853,10 +1853,10 @@ export class AdminOrdersService implements OnModuleInit {
 		context: TransactionContext,
 		entry: Partial<Omit<OrderHistoryEntry, 'at' | 'by' | 'byName'>> & { kind: OrderHistoryEntry['kind'] },
 	): Promise<Order> {
-		const [payments, requests] = await Promise.all([
-			this.payments.listByOrder(order.id),
-			this.requests.listByOrder(order.id),
-		]);
+		// One read after the other: settle runs inside the caller's transaction, and both reads join its session, which
+		// takes one operation at a time (MC-04).
+		const payments = await this.payments.listByOrder(order.id);
+		const requests = await this.requests.listByOrder(order.id);
 		const balance = orderBalance({
 			lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
 			couponINR: order.balance?.couponINR ?? 0,

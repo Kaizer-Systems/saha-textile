@@ -38,7 +38,7 @@ const page = (blocks: DocumentBlock[], data: Partial<DocumentData> = {}, options
 describe('the e-invoice band, edges', () => {
 	it('leaves out facts it has no value for and the page number when the footer has none', () => {
 		const format = { blocks: [block('einvoice', ['irn', 'signedQr']), block('footer', ['formatName'])] };
-		const band = eInvoiceBand(format, { ...base, values: { irn: 'IRN-1', ackNo: '1122' } });
+		const band = eInvoiceBand(format, { ...base, values: { irn: 'IRN-1', ackNo: '1122' }, qrSvg: '<svg ></svg>' });
 		expect(band).toContain('Ack no.');
 		expect(band).not.toContain('Ack date');
 		expect(band).not.toContain('E-way bill');
@@ -46,7 +46,10 @@ describe('the e-invoice band, edges', () => {
 	});
 
 	it('prints no page number without a visible footer', () => {
-		const band = eInvoiceBand({ blocks: [block('einvoice', ['irn'])] }, { ...base, values: { irn: 'IRN-1' } });
+		const band = eInvoiceBand(
+			{ blocks: [block('einvoice', ['irn', 'signedQr'])] },
+			{ ...base, values: { irn: 'IRN-1' }, qrSvg: '<svg ></svg>' },
+		);
 		expect(band).toContain('IRN-1');
 		expect(band).not.toContain('class="pageNumber"');
 	});

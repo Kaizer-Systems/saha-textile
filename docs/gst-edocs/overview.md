@@ -112,7 +112,7 @@ Cancelling an e-invoice isn't offered: it would cancel its tax invoice too.
 
 ## Printing
 
-An invoice with an IRN prints the e-invoice band at the foot of every page: the signed QR (about 31 mm), the IRN, the acknowledgement number and date, and the e-way bill number. The renderer's `footerHtml` carries it (Chromium's footer template). An IRN typed without the signed file prints the band without a QR; the to-do ("QR pending") shows only on the admin's e-invoice card, never on the copy the buyer gets (audit V-08). Invoices without an IRN keep their usual foot.
+An invoice with an IRN prints the e-invoice band at the foot of every page: the signed QR (about 31 mm), the IRN, the acknowledgement number and date, and the e-way bill number. The renderer's `footerHtml` carries it (Chromium's footer template). The band says the invoice is signed by the IRP, which only the signed QR shows (rule 48(4)), so it prints only when the signed QR prints with it: an IRN typed without the signed file, or a format that leaves the QR out, prints no band, and the IRN and acknowledgement stay facts in the e-invoice block of the page. The to-do ("QR pending") shows only on the admin's e-invoice card, never on the copy the buyer gets (audit V-08, review P8). Invoices without an IRN keep their usual foot.
 
 Copies follow CGST Rule 48: Original for recipient, Duplicate for transporter, Triplicate for supplier.
 

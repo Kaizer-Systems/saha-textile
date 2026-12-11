@@ -31,11 +31,25 @@ describe('the e-invoice band (accounts brief addendum 2, EI8–EI9; AE4)', () =>
 		expect(html).toContain('margin:14mm 12mm 16mm');
 	});
 
-	it('prints no to-do on the buyer’s copy when the IRN was typed by hand without the signed file (audit V-08)', () => {
+	it('prints no band, so no “signed by the IRP”, when the IRN was typed by hand without the signed QR (audit V-08, P8)', () => {
 		const data = { ...previewDocument('taxInvoice'), qrSvg: undefined };
-		const band = eInvoiceBand(format, data) as string;
-		expect(band).toContain('E-INVOICE');
-		expect(band).not.toContain('QR pending');
-		expect(band).not.toContain('<svg');
+		expect(eInvoiceBand(format, data)).toBeNull();
+		// The IRN and acknowledgement stay facts in the page; nothing claims a signature or names a to-do.
+		const html = documentHtml(format, data, brand);
+		expect(html).toContain('class="dz-einvoice"');
+		expect(html).toContain('16249c4dea9e9ad1f40245b8d7cf6f48e0a6233a694ee112d578da7e22e24e34');
+		expect(html).not.toContain('SIGNED BY THE IRP');
+		expect(html).not.toContain('QR pending');
+		expect(html).not.toContain('<svg');
+	});
+
+	it('prints no band when the format leaves the signed QR out, since the copy would not carry it (P8)', () => {
+		const withoutQr = {
+			...format,
+			blocks: format.blocks.map((b) =>
+				b.type === 'einvoice' ? { ...b, fields: b.fields.filter((f) => f !== 'signedQr') } : b,
+			),
+		};
+		expect(eInvoiceBand(withoutQr, previewDocument('taxInvoice'))).toBeNull();
 	});
 });

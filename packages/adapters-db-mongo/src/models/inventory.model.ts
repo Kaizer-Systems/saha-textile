@@ -28,6 +28,11 @@ export interface InventoryLedgerDoc {
 	approverUserId?: string | null;
 	/** Where the pieces moved (accounts brief F4). */
 	locationId?: string | null;
+	/**
+	 * Audit V-11: the document's own day (`YYYY-MM-DD`), the day the books date the move by; `createdAt` stays the
+	 * moment it was recorded. Rows recorded before it was kept have none.
+	 */
+	docDate?: string | null;
 	createdAt: Date;
 }
 
@@ -55,6 +60,7 @@ const InventoryLedgerSchema = new Schema<InventoryLedgerDoc>(
 		actorUserId: { type: String, default: null },
 		approverUserId: { type: String, default: null },
 		locationId: { type: String, default: null },
+		docDate: { type: String, default: null },
 	},
 	{ collection: 'inventoryLedger', timestamps: { createdAt: true, updatedAt: false } },
 );
@@ -92,12 +98,15 @@ export interface InventoryCostLayerDoc {
 	createdAt?: Date;
 	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
 	inputTaxRatePct?: number | null;
+	/** Audit V-11: the day the books date the layer's pieces in by; layers recorded before it was kept have none. */
+	docDate?: string | null;
 	/**
 	 * Audit V-11: every draw on the layer and when (a put-back is negative), written in the same update as
-	 * `quantityRemaining`, so stock value on a past day is what the layers held that day. Layers drawn before this was
-	 * kept have none for those draws.
+	 * `quantityRemaining`, so stock value on a past day is what the layers held that day: `at` the moment recorded,
+	 * `on` the day the books date it by. Layers drawn before this was kept have none for those draws, and older draws
+	 * have no `on`.
 	 */
-	draws?: Array<{ quantity: number; at: Date }>;
+	draws?: Array<{ quantity: number; at: Date; on?: string }>;
 }
 
 const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
@@ -114,7 +123,8 @@ const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
 		quantityRemaining: { type: Number, required: true },
 		receivedAt: { type: Date, required: true },
 		inputTaxRatePct: { type: Number, default: null },
-		draws: { type: [{ _id: false, quantity: Number, at: Date }], default: undefined },
+		docDate: { type: String, default: null },
+		draws: { type: [{ _id: false, quantity: Number, at: Date, on: String }], default: undefined },
 	},
 	{ collection: 'inventoryCostLayers', timestamps: { createdAt: true, updatedAt: false } },
 );

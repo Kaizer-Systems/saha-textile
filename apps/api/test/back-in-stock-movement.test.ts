@@ -141,8 +141,9 @@ describe('Back in stock on every stock move (owner, 2026-12-05)', () => {
 
 	it('passes layers, location stock and placing straight through', async () => {
 		const { movement, calls } = setup();
-		await movement.consumeLayer('lay_1', 2, {} as never);
-		expect(calls).toEqual(['consume:lay_1,2,[object Object]']);
+		// Audit V-11: the books' day of the draw passes through too.
+		await movement.consumeLayer('lay_1', 2, {} as never, '2026-03-31');
+		expect(calls).toEqual(['consume:lay_1,2,[object Object],2026-03-31']);
 		expect(await movement.locationStock(['v1'])).toEqual([{ variantId: 'v1' }]);
 		expect(await movement.placeUnlocatedStock('loc_1')).toEqual({ variants: 1, ledgerRows: 2, layers: 3 });
 	});

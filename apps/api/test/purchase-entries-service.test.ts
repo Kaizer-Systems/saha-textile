@@ -230,7 +230,11 @@ function setupEntries(o: Options = {}) {
 			},
 			consumeLayer: async (...args: unknown[]) => void moves.push({ consumed: args }),
 		} as never,
-		{ createLayer: async (layer: Row) => void layers.push(layer) } as never,
+		{
+			// Audit V-11: the day the books take the layer in by rides along as `booksDay`.
+			createLayer: async (layer: Row, _context: unknown, on?: string | null) =>
+				void layers.push({ ...layer, booksDay: on }),
+		} as never,
 		{ next: async () => 7, peek: async () => 8 } as never,
 		{
 			findById: async (id: string) =>
@@ -745,7 +749,7 @@ describe('posting', () => {
 			lines: [lineOf({ accepted: 9, missing: 1 })],
 			warnings: [{ code: 'price_jump', detail: 'Up 30%', values: {}, lineId: 'l1' }],
 		});
-		const { service, audit, productSaves, layers } = setupEntries({
+		const { service, audit, productSaves, layers, moves } = setupEntries({
 			entries: [entry],
 			built: () => entry,
 			variants: { p1: [{ onHand: 9, held: 0 }] },
@@ -755,6 +759,8 @@ describe('posting', () => {
 		});
 		await service.post('pe_1', post(['price_jump:l1']), viewer);
 		expect(layers[0]?.['receivedAt']).toBe('2026-11-21T06:30:00.000Z');
+		// Audit V-11 (reviewer R, P5b): the books take the goods in on the day received, and so does stock value.
+		expect([layers[0]?.['booksDay'], moves[0]?.['on']]).toEqual(['2026-11-21', '2026-11-21']);
 		expect(audit[0]?.text).toContain('across 1 SKU, cost ₹1,000, CGST ₹25, SGST ₹25.');
 		expect(audit[0]?.text).toContain('Accepted 1 warning: SAR-1 Up 30%');
 		expect(audit[0]?.text).toContain('Made 1 return draft for the supplier.');

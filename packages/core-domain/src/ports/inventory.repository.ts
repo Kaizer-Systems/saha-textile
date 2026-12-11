@@ -45,15 +45,30 @@ export interface InventoryRepository {
  */
 export interface InventoryCostLayerRepository {
 	listOpenLayers(variantId: string): Promise<InventoryCostLayer[]>;
-	createLayer(layer: InventoryCostLayer, context?: TransactionContext): Promise<InventoryCostLayer>;
-	/** Draws `quantity` oldest-first, returning each layer consumed and how much came from it. */
+	/**
+	 * `on` (audit V-11): the day the books date the layer's pieces in by, such as a purchase's goods-received day; stock
+	 * value on a past day counts the layer from it. Left out: the India day the layer is recorded.
+	 */
+	createLayer(
+		layer: InventoryCostLayer,
+		context?: TransactionContext,
+		on?: string | null,
+	): Promise<InventoryCostLayer>;
+	/**
+	 * Draws `quantity` oldest-first, returning each layer consumed and how much came from it. `on`: the day the books
+	 * date the draw by (audit V-11); left out, today in India.
+	 */
 	consumeFifo(
-		input: { variantId: string; quantity: number },
+		input: { variantId: string; quantity: number; on?: string | null },
 		context?: TransactionContext,
 	): Promise<Array<{ layerId: string; quantity: number; unitCostINR: number }>>;
-	/** Reverses a consumption (cancellation, restocked return) back onto its layers. */
+	/** Reverses a consumption (cancellation, restocked return) back onto its layers, dated `on` like a draw. */
 	releaseFifo(
-		input: { variantId: string; allocations: Array<{ layerId: string; quantity: number }> },
+		input: {
+			variantId: string;
+			allocations: Array<{ layerId: string; quantity: number }>;
+			on?: string | null;
+		},
 		context?: TransactionContext,
 	): Promise<void>;
 }

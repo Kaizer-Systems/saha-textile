@@ -322,6 +322,11 @@ export interface StockMovementPort {
 			actorUserId: string | null;
 			approverUserId: string | null;
 			at: string;
+			/**
+			 * Audit V-11: the document's own day (`YYYY-MM-DD`), the day the books date this move by, such as a purchase's
+			 * goods-received day. Stock value on a past day reads it. Left out: the India day of `at`.
+			 */
+			on?: string | null;
 			/** Where the pieces move (accounts brief F4); the API fills the default stock location when omitted. */
 			locationId?: string | null;
 			/**
@@ -357,8 +362,11 @@ export interface StockMovementPort {
 	 * become that location's row, and past ledger rows and cost layers without a location get it. Idempotent.
 	 */
 	placeUnlocatedStock(locationId: string): Promise<{ variants: number; ledgerRows: number; layers: number }>;
-	/** Takes units out of one named layer; throws when the layer no longer holds them. */
-	consumeLayer(layerId: string, quantity: number, context?: TransactionContext): Promise<void>;
+	/**
+	 * Takes units out of one named layer; throws when the layer no longer holds them. `on`: the day the books date the
+	 * draw by (audit V-11); left out, today in India.
+	 */
+	consumeLayer(layerId: string, quantity: number, context?: TransactionContext, on?: string | null): Promise<void>;
 }
 
 /** What purchase lines, stock rows and counts need to know about a variant and its product. */

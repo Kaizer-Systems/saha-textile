@@ -46,6 +46,7 @@ import {
 	type SameBillByYear,
 	type TransactionContext,
 	financialYearOfDay,
+	istDay,
 	normalizeBillNumber,
 	sameBillByYear,
 } from '@saha-textile/core-domain';
@@ -1029,6 +1030,8 @@ export class MongoStockMovement implements StockMovementPort {
 					actorUserId: input.actorUserId,
 					approverUserId: input.approverUserId,
 					locationId: input.locationId ?? null,
+					// Audit V-11: the day the books date the move by; `createdAt` stays the moment it was recorded.
+					docDate: input.on ?? istDay(input.at),
 					createdAt: new Date(input.at),
 				},
 			],
@@ -1188,12 +1191,18 @@ export class MongoStockMovement implements StockMovementPort {
 		return { variants: rows.length, ledgerRows: ledger.modifiedCount, layers: layers.modifiedCount };
 	}
 
-	async consumeLayer(layerId: string, quantity: number, context?: TransactionContext): Promise<void> {
+	async consumeLayer(
+		layerId: string,
+		quantity: number,
+		context?: TransactionContext,
+		on?: string | null,
+	): Promise<void> {
 		if (quantity <= 0) return;
+		const at = new Date();
 		const updated = await InventoryCostLayerModel.findOneAndUpdate(
 			{ _id: layerId, quantityRemaining: { $gte: quantity } },
-			// Audit V-11: the draw is kept with its moment, for stock value on a past day.
-			{ $inc: { quantityRemaining: -quantity }, $push: { draws: { quantity, at: new Date() } } },
+			// Audit V-11: the draw is kept with its moment and its books day, for stock value on a past day.
+			{ $inc: { quantityRemaining: -quantity }, $push: { draws: { quantity, at, on: on ?? istDay(at) } } },
 			{ returnDocument: 'after', session: sessionFrom(context) },
 		)
 			.lean()
@@ -1757,24 +1766,32 @@ export class MongoStockReadRepository implements StockReadRepository {
 	 * before draws were kept, and whose layers then don't add up to its units that day, falls back to re-pricing: the
 	 * layers received by then, newest first (FIFO keeps the newest pieces), leaving out transfer layers, whose pieces are
 	 * the sending layer's own.
+	 *
+	 * "That day" is read the way the books date things (reviewer R, P5b): each move, layer and draw by its document day
+	 * (`docDate`, a draw's `on`), so a March bill posted in April is in 31 March's value as it is in the books' Stock in
+	 * hand. Rows recorded before the document day was kept count from the moment they were recorded.
 	 */
 	async valuationAsOf(
 		endOfDay: string,
 	): Promise<Array<{ variantId: string; units: number; valueINR: number; uncostedUnits: number }>> {
 		const end = new Date(endOfDay);
+		const day = istDay(end);
 		const sumOf = (draws: unknown) => ({ $sum: { $map: { input: draws, as: 'draw', in: '$$draw.quantity' } } });
 		const draws = { $ifNull: ['$draws', []] };
+		const drawnAfterTheDay = {
+			$cond: [{ $ifNull: ['$$draw.on', false] }, { $gt: ['$$draw.on', day] }, { $gt: ['$$draw.at', end] }],
+		};
 		const [after, current, layers] = await Promise.all([
 			InventoryLedgerModel.aggregate<{ _id: string; units: number }>([
-				{ $match: { createdAt: { $gt: end } } },
+				{ $match: { $or: [{ docDate: { $gt: day } }, { docDate: null, createdAt: { $gt: end } }] } },
 				{ $group: { _id: '$variantId', units: { $sum: '$quantityDelta' } } },
 			]).exec(),
 			ProductVariantModel.find({ 'stock.tracked': { $ne: false } }, { 'stock.quantity': 1 })
 				.lean<Array<{ _id: string; stock?: { quantity?: number } }>>()
 				.exec(),
 			InventoryCostLayerModel.aggregate<LayerOnDay>([
-				// Layers as they stood that day: recorded (posted) by its end, so a closed period never changes.
-				{ $match: { createdAt: { $lte: end } } },
+				// Layers as the books had them that day: by their document day, else recorded by its end.
+				{ $match: { $or: [{ docDate: { $lte: day } }, { docDate: null, createdAt: { $lte: end } }] } },
 				{
 					$project: {
 						variantId: 1,
@@ -1783,7 +1800,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 						quantityRemaining: 1,
 						unitCostINR: 1,
 						sourceType: 1,
-						drawnAfter: sumOf({ $filter: { input: draws, as: 'draw', cond: { $gt: ['$$draw.at', end] } } }),
+						drawnAfter: sumOf({ $filter: { input: draws, as: 'draw', cond: drawnAfterTheDay } }),
 						drawn: sumOf(draws),
 					},
 				},

@@ -561,6 +561,8 @@ export class PurchaseEntriesService {
 								inputTaxRatePct: built.entry.itcClaimable ? line.gstRatePct : 0,
 							},
 							context,
+							// Audit V-11: the books take the goods in on the day they were received, so stock value does too.
+							entry.goodsReceivedOn,
 						);
 						await this.movement.move(
 							{
@@ -577,6 +579,7 @@ export class PurchaseEntriesService {
 								actorUserId: actor,
 								approverUserId: null,
 								at: now,
+								on: entry.goodsReceivedOn,
 								locationId: built.entry.locationId,
 							},
 							context,

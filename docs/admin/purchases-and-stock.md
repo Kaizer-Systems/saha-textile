@@ -90,6 +90,21 @@ in code.
   `{supplierId, billNumberKey}` key. Run both locally with `pnpm local:refresh`.
 - Expense bills, petty cash, staff claims and self-invoices have no supplier-bill check of their own yet.
 
+## Stock value on a past day
+
+The stock valuation report (`GET /admin/stock/valuation?asOn=`) and the year close read
+`StockReadRepository.valuationAsOf`. A day's units are on hand now less every move dated after the day; their value is
+what each cost layer held that day, its pieces left now plus every draw on it dated after the day (audit V-11). "Dated"
+is the day the books date the thing by, so the report ties to the books' Stock in hand (reviewer R, P5b):
+
+- each stock move keeps `docDate` beside `createdAt` (the moment recorded): the writer's `on`, else the India day of
+  its `at`; a purchase entry passes its goods-received day, as its books voucher does;
+- each cost layer keeps `docDate` (`createLayer(layer, context, on)`), and each draw keeps `on` beside `at`
+  (`consumeLayer`, `consumeFifo`, `releaseFifo`);
+- rows recorded before these were kept count from the moment they were recorded.
+
+A March bill posted in April is therefore in the 31 March value, as it is in the books.
+
 ## Quantities and money
 
 - **Units.** A product is sold by the piece or by the metre (`Product.soldBy`). Every stored quantity is a whole number of its unit: pieces, or tenths of a metre. `2.55 m` is refused; `42.5 m` is stored as `425`.

@@ -60,8 +60,8 @@ export class LocationStockMovement implements StockMovementPort {
 		return this.inner.recountOffWebsite(locationIds);
 	}
 
-	consumeLayer(layerId: string, quantity: number, context?: TransactionContext): Promise<void> {
-		return this.inner.consumeLayer(layerId, quantity, context);
+	consumeLayer(layerId: string, quantity: number, context?: TransactionContext, on?: string | null): Promise<void> {
+		return this.inner.consumeLayer(layerId, quantity, context, on);
 	}
 
 	locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {

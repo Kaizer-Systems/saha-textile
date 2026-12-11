@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import type { InventoryCostLayer, InventoryLedgerEntry, VariantStockSnapshot } from '@saha-textile/contracts';
-import type {
-	InventoryCostLayerRepository,
-	InventoryLedgerFilter,
-	InventoryRepository,
-	Paginated,
-	TransactionContext,
+import {
+	type InventoryCostLayerRepository,
+	type InventoryLedgerFilter,
+	type InventoryRepository,
+	type Paginated,
+	type TransactionContext,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import {
@@ -213,15 +214,22 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 		return docs.map(toCostLayer);
 	}
 
-	async createLayer(layer: InventoryCostLayer, context?: TransactionContext): Promise<InventoryCostLayer> {
+	async createLayer(
+		layer: InventoryCostLayer,
+		context?: TransactionContext,
+		on?: string | null,
+	): Promise<InventoryCostLayer> {
 		const { id, receivedAt, createdAt, ...rest } = layer;
+		const recorded = createdAt ? new Date(createdAt) : new Date();
 		await InventoryCostLayerModel.create(
 			[
 				{
 					_id: id,
 					...rest,
 					receivedAt: new Date(receivedAt),
-					createdAt: createdAt ? new Date(createdAt) : new Date(),
+					createdAt: recorded,
+					// Audit V-11: the day the books count these pieces from.
+					docDate: on ?? istDay(recorded),
 				},
 			],
 			{ session: sessionFrom(context) },
@@ -239,11 +247,13 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 	 * consumed set rolls back together with the movement that triggered it.
 	 */
 	async consumeFifo(
-		input: { variantId: string; quantity: number },
+		input: { variantId: string; quantity: number; on?: string | null },
 		context?: TransactionContext,
 	): Promise<Array<{ layerId: string; quantity: number; unitCostINR: number }>> {
 		if (input.quantity <= 0) return [];
 		const session = sessionFrom(context);
+		const at = new Date();
+		const on = input.on ?? istDay(at);
 
 		const layers = await InventoryCostLayerModel.find({ variantId: input.variantId, quantityRemaining: { $gt: 0 } })
 			.sort({ receivedAt: 1 })
@@ -260,8 +270,8 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 
 			const updated = await InventoryCostLayerModel.findOneAndUpdate(
 				{ _id: layer._id, quantityRemaining: { $gte: take } },
-				// Audit V-11: the draw is kept with its moment, for stock value on a past day.
-				{ $inc: { quantityRemaining: -take }, $push: { draws: { quantity: take, at: new Date() } } },
+				// Audit V-11: the draw is kept with its moment and its books day, for stock value on a past day.
+				{ $inc: { quantityRemaining: -take }, $push: { draws: { quantity: take, at, on } } },
 				{ returnDocument: 'after', session },
 			)
 				.lean<InventoryCostLayerDoc>()
@@ -285,16 +295,22 @@ export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepo
 
 	/** Reverses a consumption (cancellation, restocked return) back onto its own layers. */
 	async releaseFifo(
-		input: { variantId: string; allocations: Array<{ layerId: string; quantity: number }> },
+		input: {
+			variantId: string;
+			allocations: Array<{ layerId: string; quantity: number }>;
+			on?: string | null;
+		},
 		context?: TransactionContext,
 	): Promise<void> {
 		const session = sessionFrom(context);
+		const at = new Date();
+		const on = input.on ?? istDay(at);
 		for (const allocation of input.allocations) {
 			await InventoryCostLayerModel.updateOne(
 				{ _id: allocation.layerId, variantId: input.variantId },
 				{
 					$inc: { quantityRemaining: allocation.quantity },
-					$push: { draws: { quantity: -allocation.quantity, at: new Date() } },
+					$push: { draws: { quantity: -allocation.quantity, at, on } },
 				},
 				{ session },
 			).exec();

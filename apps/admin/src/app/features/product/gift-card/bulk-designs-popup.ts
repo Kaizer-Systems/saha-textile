@@ -87,6 +87,7 @@ export class BulkDesignsPopup {
 						occasionId: (row.occasion as GiftCardOccasion).id,
 						name: {},
 						textTone: leftSide(reading.pixels, 'light').suggested,
+						wordsSide: 'left',
 						live: true,
 					}),
 				);

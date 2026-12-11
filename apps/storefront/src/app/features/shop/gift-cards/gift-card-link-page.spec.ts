@@ -41,6 +41,7 @@ const CARD: ShopGiftCardLink = {
 	message: 'Shubho Bijoya!',
 	designName: 'Durga Puja',
 	textTone: 'light',
+	wordsSide: 'left',
 	sizes: [],
 	expiresOn: '2027-12-07',
 	added: false,

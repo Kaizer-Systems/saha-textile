@@ -37,6 +37,7 @@ const lot = (over: Partial<ShopGiftCardLot> = {}): ShopGiftCardLot => ({
 	orderNumber: null,
 	designName: 'Durga Puja',
 	textTone: 'light',
+	wordsSide: 'left',
 	sizes: [],
 	amountINR: 5000,
 	leftINR: 2000,

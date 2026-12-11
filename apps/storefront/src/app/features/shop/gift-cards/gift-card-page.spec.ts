@@ -45,8 +45,8 @@ const PAGE: ShopGiftCardPage = {
 			kind: 'festival',
 			inSeason: true,
 			designs: [
-				{ id: 'gcd_1', name: '', textTone: 'light', sizes: [] },
-				{ id: 'gcd_2', name: 'Dhunuchi', textTone: 'dark', sizes: [] },
+				{ id: 'gcd_1', name: '', textTone: 'light', wordsSide: 'left', sizes: [] },
+				{ id: 'gcd_2', name: 'Dhunuchi', textTone: 'dark', wordsSide: 'left', sizes: [] },
 			],
 		},
 		{ id: 'occ_birthday', name: 'Birthday', kind: 'any_time', inSeason: false, designs: [] },

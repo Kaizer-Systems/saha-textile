@@ -171,6 +171,7 @@ export const GiftCardDesign = z.object({
 	/** Its own name, in English and বাংলা; empty reads as the occasion's. */
 	name: LocalizedText.default({}),
 	textTone: GiftCardTextTone.default('light'),
+	wordsSide: GiftCardWordsSide.default('left'),
 	live: z.boolean().default(false),
 	position: z.number().int().nonnegative().default(0),
 	/** The current art; null until a picture is added. */
@@ -187,6 +188,7 @@ export const GiftCardDesignWrite = z.object({
 	occasionId: Id,
 	name: z.record(z.string(), z.string().trim().max(60)).default({}),
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	live: z.boolean().default(false),
 });
 export type GiftCardDesignWrite = z.infer<typeof GiftCardDesignWrite>;
@@ -230,6 +232,7 @@ export const ShopGiftCardDesign = z.object({
 	id: Id,
 	name: z.string(),
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	sizes: z.array(GiftCardArtSize),
 });
 export type ShopGiftCardDesign = z.infer<typeof ShopGiftCardDesign>;
@@ -310,6 +313,7 @@ export const CartGiftCard = z.object({
 	/** The occasion's name, with the design's own after it when it has one ("Durga Puja · Dhunuchi"). */
 	designName: z.string(),
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	amount: z.number(),
 	currency: z.string().length(3),
 	amountINR: z.number().nonnegative(),
@@ -335,6 +339,7 @@ export const OrderGiftCard = z.object({
 	/** The occasion's name with the design's own, in each language, as bought. */
 	designName: LocalizedText,
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	/** The rupees the card holds. */
 	amountINR: z.number().positive(),
 	/** As bought: the shop's currency and the amount in it. */
@@ -384,6 +389,7 @@ export const GiftCard = z.object({
 	designVersion: z.number().int().nonnegative().default(0),
 	designName: LocalizedText.default({}),
 	textTone: GiftCardTextTone.default('light'),
+	wordsSide: GiftCardWordsSide.default('left'),
 	orderId: Id.nullable(),
 	orderNumber: z.string().nullable(),
 	lineId: Id.nullable().default(null),
@@ -540,6 +546,7 @@ export const ShopGiftCardLot = z.object({
 	orderNumber: z.string().nullable(),
 	designName: z.string(),
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	sizes: z.array(GiftCardArtSize),
 	amountINR: z.number(),
 	leftINR: z.number(),
@@ -591,6 +598,7 @@ export const ShopGiftCardLink = z.object({
 	message: z.string(),
 	designName: z.string(),
 	textTone: GiftCardTextTone,
+	wordsSide: GiftCardWordsSide.default('left'),
 	sizes: z.array(GiftCardArtSize),
 	expiresOn: IsoDate,
 	/** Already on an account: the page says so instead of offering Add. */

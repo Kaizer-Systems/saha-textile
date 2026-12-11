@@ -27,6 +27,7 @@
 				[localArt]="reading()?.url ?? null"
 				[sizes]="design()?.art?.sizes ?? []"
 				[textTone]="tone()"
+				[wordsSide]="side()"
 				[amountINR]="5000"
 				[occasion]="occasionName()"
 				[sample]="true"
@@ -145,6 +146,22 @@
 					/>
 					{{ 'gd_tone_' + t | transloco }}@if (left()?.suggested === t) { {{ 'gd_tone_suggested' | transloco
 					}} }
+				</label>
+				}
+			</div>
+			<div class="mb-3">
+				<span class="form-label-title d-block">{{ 'gd_words_side' | transloco }}</span>
+				@for (w of ['left', 'right']; track w) {
+				<label class="form-check d-block">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="gd_side"
+						[id]="'gd_side_' + w"
+						[checked]="side() === w"
+						(change)="side.set($any(w))"
+					/>
+					{{ 'gd_side_' + w | transloco }}
 				</label>
 				}
 			</div>

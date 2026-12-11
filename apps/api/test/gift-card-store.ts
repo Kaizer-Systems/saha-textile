@@ -212,6 +212,7 @@ export const orderCard = (over: Partial<OrderGiftCard> = {}): OrderGiftCard => (
 	designVersion: 1,
 	designName: { en: 'Durga Puja', bn: 'দুর্গাপূজা' },
 	textTone: 'light',
+	wordsSide: 'left',
 	amountINR: 5_000,
 	currency: 'INR',
 	amount: 5_000,
@@ -332,6 +333,7 @@ export function giftCardHarness(
 			occasionId: 'gco_1',
 			name: {},
 			textTone: 'light',
+			wordsSide: 'left',
 			live: true,
 			position: 0,
 			art: {

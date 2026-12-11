@@ -187,6 +187,7 @@ export class GiftCardCatalogueService {
 					id: design.id,
 					name: named(design.name, locale),
 					textTone: design.textTone,
+					wordsSide: design.wordsSide,
 					// Only designs with their art reach the shop (`shopOccasions`).
 					sizes: (design.art as NonNullable<GiftCardDesign['art']>).sizes,
 				})),
@@ -237,6 +238,7 @@ export class GiftCardCatalogueService {
 				occasionId: occasion.id,
 				designName: designLabel(occasionName, named(design.name, locale)),
 				textTone: design.textTone,
+				wordsSide: design.wordsSide,
 				amount: choice.amount,
 				currency: choice.currency,
 				amountINR,
@@ -272,6 +274,7 @@ export class GiftCardCatalogueService {
 				]),
 			),
 			textTone: priced.design.textTone,
+			wordsSide: priced.design.wordsSide,
 			amountINR: priced.amountINR,
 			currency: choice.currency,
 			amount: choice.amount,

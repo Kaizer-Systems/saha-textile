@@ -204,7 +204,7 @@ export class GiftCardPicturesService {
 		const version = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
 		const bytes = version ? await storage.download(version.masterKey) : null;
 		const brand = await this.documents.brandLogo().catch(() => ({ bytes: null, shopName: 'Saha Textile' }));
-		const boxes = cardFaceBoxes(CARD_PICTURE);
+		const boxes = cardFaceBoxes(CARD_PICTURE, card.wordsSide);
 		return art.compose({
 			art: bytes,
 			...CARD_PICTURE,

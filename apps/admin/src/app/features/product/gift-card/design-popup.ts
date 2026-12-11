@@ -13,7 +13,7 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { apiIssues, apiProblem, saveBlob } from '@core/purchasing/purchasing-format';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 
-import type { GiftCardDesign, GiftCardOccasion, GiftCardTextTone } from '@saha-textile/contracts';
+import type { GiftCardDesign, GiftCardOccasion, GiftCardTextTone, GiftCardWordsSide } from '@saha-textile/contracts';
 
 /** A design's picture saved: added (or changed), then put in storage and checked and made into its sizes. */
 export async function saveDesignArt(
@@ -51,6 +51,8 @@ export class DesignPopup {
 	readonly language = signal(this.locales[0] ?? 'en');
 	readonly names = signal<Record<string, string>>({});
 	readonly tone = signal<GiftCardTextTone>('light');
+	/** The art's calm side, where the words sit (gift card face brief, 11 Dec 2026). */
+	readonly side = signal<GiftCardWordsSide>('left');
 	readonly live = signal(true);
 	readonly zones = signal(true);
 	readonly file = signal<File | null>(null);
@@ -85,6 +87,7 @@ export class DesignPopup {
 		this.design.set(design);
 		this.names.set({ ...(design?.name ?? {}) });
 		this.tone.set(design?.textTone ?? 'light');
+		this.side.set(design?.wordsSide ?? 'left');
 		this.live.set(design?.live ?? true);
 	}
 
@@ -151,6 +154,7 @@ export class DesignPopup {
 					.filter(([, text]) => text),
 			),
 			textTone: this.tone(),
+			wordsSide: this.side(),
 			live: this.live(),
 		};
 		this.busy.set(true);

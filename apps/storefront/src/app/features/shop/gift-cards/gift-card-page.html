@@ -15,6 +15,7 @@
 						<app-gift-card-preview
 							[sizes]="design()?.sizes ?? []"
 							[textTone]="design()?.textTone ?? 'light'"
+							[wordsSide]="design()?.wordsSide ?? 'left'"
 							[amount]="money(amount())"
 							[to]="recipientName() || sampleTo"
 							[from]="fromName() || sampleFrom"
@@ -116,6 +117,7 @@
 								<app-gift-card-preview
 									[sizes]="d.sizes"
 									[textTone]="d.textTone"
+									[wordsSide]="d.wordsSide"
 									[amount]="money(amount())"
 									[mini]="true"
 									[width]="160"

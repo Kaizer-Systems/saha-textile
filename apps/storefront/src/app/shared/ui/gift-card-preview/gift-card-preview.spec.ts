@@ -25,6 +25,7 @@ describe('the gift card as the shop draws it', () => {
 		const { card, element } = render({
 			sizes: SIZES,
 			textTone: 'dark',
+			wordsSide: 'left',
 			amount: '₹5,000',
 			to: 'Riya',
 			fromLine: 'with love from Ananya',

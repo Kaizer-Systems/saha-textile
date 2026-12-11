@@ -66,6 +66,18 @@ project-context/   nextjs-context/ (superseded — ignore)
   so staging could be deployed while the backlog was tested), so one missed line anywhere fails the workspace;
   only the owner changes it.
 - **No secrets in code, logs, or the browser bundle.** Secrets live in server-side runtime env only; the Angular apps get non-secret config at runtime (not build-time inlining).
+- **No law values, rates, States or legal dates in code (owner lock 2026-12-12).** Owner: "this should not be done at
+  all. no hard coding like that. fix it appropriately immediately and to never repeat such a mistake." Every legal
+  value — time limits (s.16(4)'s 30 November, rule 37's 180 days, rule 114A's month, credit-note limits), tax rates and
+  rate lists, HSN lists, thresholds and slabs, due days, count windows — lives in **dated rule data** (the tax rule sets
+  RS-LIMITS / RS-TDS / HSN rate bands, payroll rule versions, or a new rule set of the same shape), each entry with its
+  own law-effective from/to dates and source, looked up by the **document's own date** (never the publish date or
+  today), so rules for the same thing can co-exist with different boundary dates and a past year still open for
+  correction keeps its own rules. A State is never a constant: it comes from the GST registration, location or
+  employee. Company-type differences go through `kindEffects` / kind-tagged templates, never `if (kind === …)` in a
+  service. The admin never keeps its own copy of a rate or rule list. A law change must be a data change.
+  `pnpm check:law-values` (in `pnpm lint`) fails on a new State code, ISO date, rate or money-limit literal in shipping
+  source; today's known cases sit in `scripts/law-values-allowlist.json`, each with its reason or the builder moving it.
 - **No `mock` in shipping names (owner lock 2026-08-16).** No class, service, function, variable, file, route or CSS class that ships may contain `mock`, `fake`, `dummy` or `stub`. Those words belong only inside `*.test.ts` / `*.spec.ts` and test helpers, where something is genuinely being mocked. Everything written here goes to production; a name that is only defensible because the code is temporary is an argument for **deleting the code**, not labelling it. Name the thing for what it IS — an SSR interceptor returning an empty 200 is `emptyResponse`, not `mockResponse` — and when the honest name would need "mock", delete instead of renaming. Vendor demo JSON under `public/assets/data/` is data, not a name, and is out of scope.
 - **Brand naming law (owner lock 2026-07-24): never bare `saha`.** Every identifier — containers, volumes, DB names, env values, service names, paths, mock-data strings — and all prose uses the full brand: `saha-textile` / `saha_textile` / "Saha Textile". Enforced by `scripts/check-naming.sh` in `pnpm lint`. Exceptions: geography data (Sahara/Saharsa/the town "Saha"), the 6-char TRAI DLT sender `SAHATX`, and compact `st_*` cookie names. See owner-decisions-log §2026-07-24. <!-- naming-law:allow -->
 

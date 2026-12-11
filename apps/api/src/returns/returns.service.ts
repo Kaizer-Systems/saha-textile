@@ -101,6 +101,7 @@ import {
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -153,8 +154,14 @@ const row = (
 	creditNoteId: null,
 });
 
-/** A-78: the steps a return can be withdrawn from (it has no credit note yet). */
-const WITHDRAWABLE: readonly ReturnStatus[] = ['asked', 'pickup_booked', 'received', 'checked'];
+/**
+ * A-78: the steps a return can be withdrawn from: before its pieces arrive. Once they are received they are back in the
+ * shop, and withdrawing would leave them outside stock with nothing recording whether they went back to the buyer or
+ * were kept (the goods choice for a received return waits for the owner's answer on A-78).
+ */
+const WITHDRAWABLE: readonly ReturnStatus[] = ['asked', 'pickup_booked'];
+/** A-78: the steps at which a return's pieces are back in the shop. */
+const ARRIVED: readonly ReturnStatus[] = ['received', 'checked'];
 
 /** Notes still in force against an invoice: issued, not cancelled and not undone by a debit note. */
 const inForce = (note: CreditNote): boolean => note.status === 'issued' && !note.debitNoteId;
@@ -452,10 +459,19 @@ export class ReturnsService {
 	}
 
 	/**
-	 * A-78 (audit, 12 Dec 2026): a return withdrawn before its credit note, with the reason, logged. Nothing had moved
-	 * in stock or the books yet, and its pieces are free to be returned again.
+	 * A-78 (audit, 12 Dec 2026): a return withdrawn before its pieces arrive, with the reason, logged. Nothing has moved
+	 * in stock or the books, nothing is physically back in the shop, and its pieces are free to be returned again. A
+	 * return whose pieces were received is refused `return_withdraw_after_receipt`: it ends with its credit note.
 	 */
 	private async withdraw(entry: OrderReturn, reason: string, actorId: string | null, now: Date) {
+		if (!entry.creditNoteId && ARRIVED.includes(entry.status))
+			throw new ConflictException(
+				codedRefusal(
+					'return_withdraw_after_receipt',
+					'The pieces of this return have arrived, so it can no longer be withdrawn; finish it with its credit note.',
+					'to',
+				),
+			);
 		if (entry.creditNoteId || !WITHDRAWABLE.includes(entry.status))
 			throw new ConflictException(accountsRefusal('return_step_refused'));
 		const next = await this.saveReturn(entry, { status: 'cancelled' }, actorId, now);

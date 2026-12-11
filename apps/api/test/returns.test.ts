@@ -870,9 +870,10 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await expect(
 			made.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), 'adm_1', NOW),
 		).rejects.toThrow('return_nothing_left_to_credit');
-		// A return raised by mistake: withdrawn with its reason, logged, and its pieces free to come back later.
+		// A return raised by mistake: withdrawn before its pieces arrive, with its reason, logged, and its pieces free
+		// to come back later.
 		const mistake = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW);
-		await made.service.step(mistake.id, { to: 'received' }, 'adm_1', NOW);
+		await made.service.step(mistake.id, { to: 'pickup_booked' }, 'adm_1', NOW);
 		const withdrawn = await made.service.step(
 			mistake.id,
 			{ to: 'cancelled', reason: 'Wrong order picked' },
@@ -889,12 +890,42 @@ describe('issuing a credit note (B4 → B5)', () => {
 		);
 		const again = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW);
 		expect(again.lines[0]?.quantity).toBe(2);
+		expect(
+			(await made.service.step(again.id, { to: 'cancelled', reason: 'Buyer kept them' }, 'adm_1', NOW)).status,
+		).toBe('cancelled');
 		// Once its credit note is made, a return is undone by the note, never withdrawn.
 		const noted = setup();
 		const { asked: withNote } = await checkedDraft(noted);
 		await expect(
 			noted.service.step(withNote.id, { to: 'cancelled', reason: 'Too late' }, 'adm_1', NOW),
 		).rejects.toThrow('return_step_refused');
+	});
+
+	it('refuses to withdraw a return whose pieces arrived, received or checked, so no piece is left outside stock (A-78)', async () => {
+		const made = setup();
+		const arrived = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+		await made.service.step(arrived.id, { to: 'received' }, 'adm_1', NOW);
+		const refusedAt = async () => {
+			const refusal = await made.service
+				.step(arrived.id, { to: 'cancelled', reason: 'Buyer changed mind' }, 'adm_1', NOW)
+				.catch((error: unknown) => error);
+			expect(refusal).toBeInstanceOf(ConflictException);
+			expect((refusal as ConflictException).getResponse()).toMatchObject({
+				issues: [
+					{
+						code: 'return_withdraw_after_receipt',
+						path: 'to',
+						message:
+							'The pieces of this return have arrived, so it can no longer be withdrawn; finish it with its credit note.',
+					},
+				],
+			});
+			return (await made.service.getReturn(arrived.id)).status;
+		};
+		expect(await refusedAt()).toBe('received');
+		await made.service.check(arrived.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
+		expect(await refusedAt()).toBe('checked');
+		expect(made.logged.some((r) => r.action === 'returns.withdraw')).toBe(false);
 	});
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {

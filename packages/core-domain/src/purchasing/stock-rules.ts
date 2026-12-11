@@ -268,6 +268,38 @@ export function classifyOpeningRow(input: {
 	return 'ready';
 }
 
+/** The chart as the opening-stock check reads it: groups (with their parents) and the ledgers in them. */
+export interface OpeningStockChart {
+	groups: ReadonlyArray<{ id: string; systemKey?: string | null; parentId?: string | null }>;
+	ledgers: ReadonlyArray<{ id: string; groupId: string }>;
+}
+
+/**
+ * Audit F-05: opening stock at cost (the loads, in paise) against Stock in hand in the books (every ledger under the
+ * Stock-in-hand group, its balance in paise the day before the books start). They are keyed apart, so this is the
+ * only thing that ties them; they must agree to the paisa.
+ */
+export function openingStockInBooks(input: {
+	chart: OpeningStockChart;
+	balancesPaise: Readonly<Record<string, number>>;
+	openingStockPaise: number;
+}): { booksPaise: number; differencePaise: number; agrees: boolean } {
+	const groups = new Map(input.chart.groups.map((group) => [group.id, group]));
+	const underStock = (groupId: string): boolean => {
+		const seen = new Set<string>();
+		for (let group = groups.get(groupId); group && !seen.has(group.id); group = groups.get(group.parentId ?? '')) {
+			if (group.systemKey === 'stock_in_hand') return true;
+			seen.add(group.id);
+		}
+		return false;
+	};
+	const booksPaise = input.chart.ledgers
+		.filter((ledger) => underStock(ledger.groupId))
+		.reduce((sum, ledger) => sum + (input.balancesPaise[ledger.id] ?? 0), 0);
+	const differencePaise = input.openingStockPaise - booksPaise;
+	return { booksPaise, differencePaise, agrees: differencePaise === 0 };
+}
+
 /* ------------------------------------------------------------------ metre quantities */
 
 /** M1: − and + move a metre line by 0.5 m (5 tenths); pieces by 1. */

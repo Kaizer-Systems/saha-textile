@@ -748,6 +748,25 @@ export type OpeningStockCheckResult = z.infer<typeof OpeningStockCheckResult>;
 export const OpeningStockPost = OpeningStockCheck.extend({ requestKey: z.string().min(8).max(80) });
 export type OpeningStockPost = z.infer<typeof OpeningStockPost>;
 
+/**
+ * Audit F-05: opening stock at cost (every posted load) against Stock in hand in the books the day before they start
+ * (the opening balances). The two are keyed apart, so nothing else ties them; a difference means the books' stock
+ * will not match the pieces as they sell.
+ */
+export const OpeningStockBooksCheck = z.object({
+	/** The day the books start (company profile); null when not set, and then nothing is compared. */
+	booksStartOn: IsoDay.nullable(),
+	/** Every posted opening-stock load at cost. */
+	openingStockINR: z.number(),
+	/** Stock in hand (its whole group) in the books at the end of the day before they start; null with no start day. */
+	booksINR: z.number().nullable(),
+	/** Opening stock less the books; null with no start day. */
+	differenceINR: z.number().nullable(),
+	/** True when both agree to the paisa; false when they differ or there is no start day to compare at. */
+	agrees: z.boolean(),
+});
+export type OpeningStockBooksCheck = z.infer<typeof OpeningStockBooksCheck>;
+
 /* ------------------------------------------------------------------ reorder and reports */
 
 export const ReorderRow = z.object({

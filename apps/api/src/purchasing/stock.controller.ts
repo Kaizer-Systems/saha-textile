@@ -30,6 +30,7 @@ import {
 	AdjustmentRequest,
 	StockCount,
 	OpeningStockCheckResult,
+	OpeningStockBooksCheck,
 	InventorySettingsView,
 	ShopDetailsView,
 	ShopDetailsImpact,
@@ -42,6 +43,7 @@ import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
+import { OpeningStockBooks } from './opening-stock-books';
 import { OpeningStockService } from './opening-stock.service';
 import { PurchaseLocations } from './purchase-locations';
 import { actorOf, canSeeCost, refuse } from './purchasing-support';
@@ -334,7 +336,10 @@ export class StockCountsController {
 @Audience('admin')
 @Controller('admin/opening-stock')
 export class OpeningStockController {
-	constructor(private readonly opening: OpeningStockService) {}
+	constructor(
+		private readonly opening: OpeningStockService,
+		private readonly books: OpeningStockBooks,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -342,6 +347,18 @@ export class OpeningStockController {
 	@ApiOperation({ operationId: 'listOpeningStock', summary: 'Posted opening-stock loads' })
 	list(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.opening.list(canSeeCost(principal));
+	}
+
+	@Get('books')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('stock.opening', 'stock.cost')
+	@Returns(OpeningStockBooksCheck)
+	@ApiOperation({
+		operationId: 'openingStockInBooks',
+		summary: 'Opening stock at cost against Stock in hand in the books the day before they start (audit F-05)',
+	})
+	booksCheck() {
+		return this.books.check();
 	}
 
 	@Post('check')

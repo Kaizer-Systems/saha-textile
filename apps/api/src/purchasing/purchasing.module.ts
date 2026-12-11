@@ -5,6 +5,7 @@ import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
+import { OpeningStockBooks } from './opening-stock-books';
 import { OpeningStockService } from './opening-stock.service';
 import {
 	PurchaseEntriesController,
@@ -96,6 +97,7 @@ import { SuppliersService } from './suppliers.service';
 		StockCountsService,
 		StockApprovalsService,
 		OpeningStockService,
+		OpeningStockBooks,
 		StockReportsService,
 		InventorySettingsService,
 		ShopDetailsService,

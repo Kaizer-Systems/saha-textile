@@ -82,7 +82,11 @@ function setup(o: Options = {}) {
 			},
 		} as never,
 		{ next: async () => 3, peek: async () => 4 } as never,
-		{ refreshShop: async (ids: unknown) => void refreshed.push(ids) } as never,
+		{
+			refreshShop: async (ids: unknown) => void refreshed.push(ids),
+			// Audit F-05: the default stock location the load is placed at.
+			placeOf: async (id: string | null) => id ?? 'loc_main',
+		} as never,
 		{
 			today: () => TODAY,
 			settings: async () => ({
@@ -233,6 +237,8 @@ describe('opening stock (o01)', () => {
 			[125, null, 'opening_stock'],
 			[1, null, 'opening_stock'],
 		]);
+		// Audit F-05: layers and moves alike are placed at the default stock location.
+		expect(new Set([...layers, ...moves].map((row) => row['locationId']))).toEqual(new Set(['loc_main']));
 		expect(saved).toEqual([load]);
 		expect(audit[0]?.text).toBe(
 			`Asha posted opening stock ${load.number}: 4 SKUs, 6 pieces and 12.5 m, ₹7,175 at cost.`,

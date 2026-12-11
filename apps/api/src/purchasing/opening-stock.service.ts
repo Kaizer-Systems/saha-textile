@@ -126,6 +126,9 @@ export class OpeningStockService {
 		const facts = await this.stock.bySku(checked.rows.map((row) => row.sku.trim()));
 		const fiscalYear = fiscalYearOf(today);
 		const now = new Date().toISOString();
+		// Audit F-05: the load is placed at the default stock location, on its layers and moves alike, rather than left
+		// unplaced until something next places it (null while the business keeps no locations).
+		const home = await this.writer.placeOf(null);
 
 		const record = await this.support
 			.inTransaction(async (context) => {
@@ -158,6 +161,7 @@ export class OpeningStockService {
 							quantityReceived: units,
 							quantityRemaining: units,
 							receivedAt: new Date(`${receivedOn}T12:00:00+05:30`).toISOString(),
+							locationId: home,
 						},
 						context,
 					);
@@ -176,6 +180,7 @@ export class OpeningStockService {
 							actorUserId: actor,
 							approverUserId: null,
 							at: now,
+							locationId: home,
 						},
 						context,
 					);

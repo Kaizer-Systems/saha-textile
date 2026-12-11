@@ -471,19 +471,38 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await popup.locator('.dropdown-item', { hasText: /^\s*Cancelled/ }).click();
 		await expect(popup.getByRole('heading', { name: `Cancel order ${spentOrder}` })).toBeVisible();
 		await expect(popup).toContainText('Refund ₹750');
-		// The API sends a gift card payment back to its cards whatever is chosen. The popup today shows that payment as
-		// "paid by hand" with "Back to the gift card it was paid from" greyed out, so staff fill in a bank transfer that is
-		// not used (reported 12 Dec, FIX-PLAN "T3 — shop tests owed"); once the card's own way is offered, it is chosen.
-		const toCard = popup.locator('#rf_how_gateway');
-		if (await toCard.isEnabled()) await toCard.check();
-		else {
-			await popup.getByRole('combobox', { name: 'Paid from' }).selectOption({ label: 'Gateway bank e2e' });
-			await popup.getByRole('textbox', { name: 'Reference (UTR)' }).fill('E2E-GIFT-CARD');
-		}
+		// Brief "Gift cards" A3: the payment reads as gift card balance, and its share goes back to the card it came from,
+		// chosen, with the new lot's date and why. Nothing asks for a bank or a UTR, and no other way is offered.
+		await expect(popup).toContainText('₹750 · Gift card balance');
+		await expect(popup).not.toContainText('paid by hand');
+		const toCard = popup.locator('#rf_how_gift_card');
+		await expect(toCard).toBeChecked();
+		await expect(toCard).toBeEnabled();
+		const choice = popup.locator('label[for="rf_how_gift_card"]');
+		await expect(choice).toContainText('Back to the gift card it was paid from');
+		await expect(choice).toContainText(
+			new RegExp(`₹750 to card •••• ${drawn} as a new lot, usable until \\d+ \\w+ \\d{4}`),
+		);
+		await expect(choice).toContainText(
+			/The card’s own \d+ \w+ \(later than the refund grace\)|days from the refund/,
+		);
+		for (const other of [
+			'#rf_how_gateway',
+			'#rf_how_wallet_asked',
+			'#rf_how_bank_transfer',
+			'#rf_ledger',
+			'#rf_reference',
+		])
+			await expect(popup.locator(other)).toHaveCount(0);
 		const save = popup.locator('.modal-footer .right-part button.btn-danger');
 		await expect(save).toHaveText('Cancel and refund ₹750');
 		await expect(save).toBeEnabled();
-		await save.click();
+		// The screen and the API agree: the write names the gift card balance as the way back.
+		const [sent] = await Promise.all([
+			page.waitForRequest((request) => request.url().endsWith(`/admin/orders/${order?.id}/cancel-and-refund`)),
+			save.click(),
+		]);
+		expect(sent.postDataJSON()).toMatchObject({ refund: { how: 'gift_card' } });
 		await expect(popup).toHaveCount(0);
 
 		// The card it was drawn from: the money back as a refund lot from this order, usable until its own date.

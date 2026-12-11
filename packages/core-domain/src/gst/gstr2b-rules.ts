@@ -276,14 +276,31 @@ export function claimFrom2b(rows: readonly Gstr2bRow[]): TaxHeads {
 }
 
 /**
- * s.16(4): credit on a bill of a financial year can be claimed up to 30 November after that year ends. The last
- * month whose return may still claim a bill dated `billDate` (`YYYY-MM`); bills past it are no longer looked for in 2B.
+ * s.16(4): credit on a bill of a financial year can be claimed up to 30 November after that year ends. A month's
+ * GSTR-3B can only be filed once the month is over, so the last return that can claim it is October's (due 20
+ * November, filed by the 30th at the latest); November's is filed in December, too late (audit 2 C-07). The last month
+ * whose return may still claim a bill dated `billDate` (`YYYY-MM`); bills past it are no longer looked for in 2B.
  */
 export function lastClaimMonth(billDate: string): string {
 	const year = Number(billDate.slice(0, 4));
 	const month = Number(billDate.slice(5, 7));
 	const fyEnds = month >= 4 ? year + 1 : year;
-	return `${fyEnds}-11`;
+	return `${fyEnds}-10`;
+}
+
+/**
+ * Audit 2 C-15: the supplier invoices earlier months' 2B settled, so our bills for them are no longer looked for. A line
+ * recorded as kept pending on the portal (IMS) is not settled: the portal carries it to a later 2B, where it is matched
+ * and claimed, so its bill stays open on our books side.
+ */
+export function settledInvoiceKeys(
+	imports: readonly { lines: readonly Gstr2bLine[]; decisions: Readonly<Record<string, ImsAction>> }[],
+): Set<string> {
+	const keys = new Set<string>();
+	for (const doc of imports)
+		for (const line of doc.lines)
+			if (line.kind === 'invoice' && doc.decisions[line.key] !== 'pending') keys.add(line.key);
+	return keys;
 }
 
 /** Each result's count, for the page's chips. */

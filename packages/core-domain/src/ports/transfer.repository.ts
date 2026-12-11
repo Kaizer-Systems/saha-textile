@@ -33,4 +33,10 @@ export interface TransferRepository {
 		from: string,
 		to: string,
 	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>>;
+	/** Audit V-16: transfers whose branch invoice was issued to the GSTIN between two days, its input tax's books side. */
+	branchInvoicesTo(
+		gstin: string,
+		from: string,
+		to: string,
+	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>>;
 }

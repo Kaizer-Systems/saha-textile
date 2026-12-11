@@ -67,6 +67,8 @@ export const GstSetOff = z.object({
 	sgstUsed: z.object({ sgst: z.number().int(), igst: z.number().int() }),
 	cash: GstTaxHeads,
 	carried: GstTaxHeads,
+	/** Audit 2 C-14: output tax below nil, by head, carried to lower the next month's (GSTR-3B; none before it). */
+	negativeCarried: GstTaxHeads.nullish(),
 	/** Reverse-charge tax, always paid in cash. */
 	reverseChargeCash: GstTaxHeads,
 	/** QRMP: what the quarter's PMT-06 payments put in the cash ledger, used before a new challan. */

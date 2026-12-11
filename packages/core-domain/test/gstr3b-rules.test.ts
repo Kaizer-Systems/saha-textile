@@ -6,6 +6,7 @@ import {
 	type Rule37Bill,
 	day180,
 	gstr3b,
+	inwardSupplies,
 	outwardFromGstr1,
 	reversedInBooks,
 	rule37,
@@ -207,6 +208,7 @@ describe('a month’s GSTR-3B', () => {
 			sgstUsed: { sgst: 1_250, igst: 254_542 },
 			cash: ZERO,
 			carried: heads(0, 0, 43_208),
+			negativeCarried: ZERO,
 		});
 		expect(result.reverseChargeCash).toEqual(heads(0, p(90), p(90)));
 	});
@@ -475,5 +477,112 @@ describe('rule 37: bills unpaid 180 days after their date', () => {
 		const around = months([intra], ['2026-06', '2026-07']);
 		expect(around.reduce((s, r) => s + r.reversed.cgst, 0)).toBe(45_000);
 		expect(around.reduce((s, r) => s + r.reversed.sgst, 0)).toBe(45_000);
+	});
+});
+
+describe('table 5 and a 4(A)(5) below nil (audit V-04)', () => {
+	const bare: Gstr3bInput = {
+		...month,
+		gstr1Portal: {},
+		selfInvoices: [],
+		itc2b: ZERO,
+		reversedInBooks: ZERO,
+		rule37: ZERO,
+		reclaimed: ZERO,
+	};
+
+	it('reads table 5 off the bills: no-tax lines as exempt or nil, non-GST goods apart, composition bills whole', () => {
+		const line = (over: Record<string, unknown>) => ({
+			taxable: 10_000,
+			ratePct: 0,
+			code: '',
+			interState: false,
+			composition: false,
+			...over,
+		});
+		expect(
+			inwardSupplies([
+				// Electricity is exempt; a taxed line never counts.
+				line({ code: '27160000' }),
+				line({ ratePct: 18, code: '998313' }),
+				// Diesel for the generator and liquor are outside GST, from another State and within it.
+				line({ code: '27101944', taxable: 5_000, interState: true }),
+				line({ code: '2208', taxable: 1_000 }),
+				// A composition supplier's bill of supply counts whole, whatever its rate or code.
+				line({ ratePct: 5, code: '2710', taxable: 2_000, composition: true, interState: true }),
+			]),
+		).toEqual({ gst: { inter: 2_000, intra: 10_000 }, nonGst: { inter: 5_000, intra: 1_000 } });
+		const result = gstr3b({
+			...bare,
+			inward: { gst: { inter: 2_000, intra: 10_000 }, nonGst: { inter: 5_000, intra: 1_000 } },
+		});
+		expect(result.portal['inward_sup']).toEqual({
+			isup_details: [
+				{ ty: 'GST', inter: 20, intra: 100 },
+				{ ty: 'NONGST', inter: 50, intra: 10 },
+			],
+		});
+	});
+
+	it('moves a head of 4(A)(5) that 2B’s credit notes took below nil to 4(B)(2), leaving the net as it was', () => {
+		const result = gstr3b({ ...bare, itc2b: heads(-500, 2_000, 2_000), rule37: heads(100, 0, 0) });
+		const elg = result.portal['itc_elg'] as {
+			itc_avl: { ty: string; iamt: number; camt: number }[];
+			itc_rev: { ty: string; iamt: number }[];
+			itc_net: { iamt: number; camt: number };
+		};
+		expect(elg.itc_avl.find((row) => row.ty === 'OTH')).toMatchObject({ iamt: 0, camt: 20 });
+		// Rule 37's ₹1 and the ₹5 the notes took beyond the invoices.
+		expect(elg.itc_rev.find((row) => row.ty === 'OTH')).toMatchObject({ iamt: 6 });
+		expect(elg.itc_net).toMatchObject({ iamt: -6, camt: 20 });
+		expect(result.summary.find((row) => row.table === '4A')?.tax).toBe(40);
+		expect(result.summary.find((row) => row.table === '4B')?.tax).toBe(6);
+		expect(result.summary.find((row) => row.table === '4C')?.tax).toBe(34);
+	});
+});
+
+describe('a head whose credit notes beat its sales (audit 2 C-14)', () => {
+	const bare: Gstr3bInput = {
+		...month,
+		gstr1Portal: {},
+		selfInvoices: [],
+		itc2b: ZERO,
+		reversedInBooks: ZERO,
+		rule37: ZERO,
+		reclaimed: ZERO,
+	};
+	const note = (igst: number, cgst: number, txval: number) => ({
+		ntty: 'C',
+		itms: [{ itm_det: { txval, iamt: igst, camt: cgst, samt: cgst } }],
+	});
+
+	it('shows nil, pays nothing and carries the negative part to the next month’s same head', () => {
+		// April: only a ₹100 credit note to a Delhi shopper and one within the State; no sales.
+		const april = gstr3b({
+			...bare,
+			gstr1Portal: {
+				cdnur: [{ ...note(4.76, 0, 95.24), typ: 'B2CL', pos: '07' }],
+				cdnr: [{ nt: [note(0, 44.05, 1_761.9)] }],
+				// An export the same month still shows in 3.1(b) and is paid.
+				exp: [{ exp_typ: 'WPAY', inv: [{ itms: [{ txval: 200, iamt: 10 }] }] }],
+			},
+		});
+		const sup = april.portal['sup_details'] as Record<string, Record<string, number>>;
+		expect(sup['osup_det']).toEqual({ txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 });
+		expect(sup['osup_zero']).toEqual({ txval: 200, iamt: 10, csamt: 0 });
+		expect((april.portal['inter_sup'] as { unreg_details: unknown[] }).unreg_details).toEqual([]);
+		expect(april.summary.find((row) => row.table === '3.1a')).toMatchObject({ taxable: 0, tax: 0 });
+		expect(april.setOff.liability).toEqual(heads(1_000, 0, 0));
+		expect(april.setOff.cash).toEqual(heads(1_000, 0, 0));
+		expect(april.setOff.negativeCarried).toEqual(heads(476, 4_405, 4_405));
+		// May: ₹333.34 of IGST and ₹30 of CGST and SGST, less what April carried.
+		const may = gstr3b({
+			...bare,
+			gstr1Portal: { b2cs: [{ txval: 6_666.8, iamt: 333.34, camt: 30, samt: 30, sply_ty: 'INTER', pos: '07' }] },
+			negativeIn: heads(476, 4_405, 4_405),
+		});
+		expect(may.setOff.liability).toEqual(heads(32_858, 0, 0));
+		expect(may.setOff.negativeCarried).toEqual(heads(0, 1_405, 1_405));
+		expect(may.summary.find((row) => row.table === '3.1a')?.tax).toBe(393.34);
 	});
 });

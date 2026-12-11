@@ -185,4 +185,40 @@ describe.skipIf(!hasMongoEnv())('stock transfers (integration, rs0)', () => {
 		]);
 		expect(await repo.branchInvoicesFrom('19DBYPS6736R1ZZ', '2027-01-01', '2027-01-31')).toEqual([]);
 	});
+
+	it('finds the branch invoices issued to a GSTIN between two days, oldest first (audit V-16)', async () => {
+		const invoice = (number: string, date: string, toGstin = '16DBYPS6736R1Z5') => ({
+			number,
+			date,
+			fromGstin: '19DBYPS6736R1ZZ',
+			toGstin,
+			taxableINR: 7_376,
+			igstINR: 368.8,
+			cgstINR: 0,
+			sgstINR: 0,
+			totalINR: 7_744.8,
+			ratePercent: 5,
+		});
+		await repo.insert(
+			transfer('r1', { status: 'received', branchInvoice: invoice('TI/25-26/000007', '2025-09-20') }),
+		);
+		await repo.insert(
+			transfer('r2', { status: 'in_transit', branchInvoice: invoice('TI/25-26/000004', '2025-09-02') }),
+		);
+		await repo.insert(
+			transfer('r3', { status: 'received', branchInvoice: invoice('TI/25-26/000010', '2025-10-01') }),
+		);
+		await repo.insert(
+			transfer('r4', {
+				status: 'received',
+				branchInvoice: invoice('TI/25-26/000005', '2025-09-10', '21DBYPS6736R1ZX'),
+			}),
+		);
+		const found = await repo.branchInvoicesTo('16DBYPS6736R1Z5', '2025-09-01', '2025-09-30');
+		expect(found.map((t) => [t.id, t.branchInvoice.number])).toEqual([
+			['r2', 'TI/25-26/000004'],
+			['r1', 'TI/25-26/000007'],
+		]);
+		expect(await repo.branchInvoicesTo('16DBYPS6736R1Z5', '2026-01-01', '2026-01-31')).toEqual([]);
+	});
 });

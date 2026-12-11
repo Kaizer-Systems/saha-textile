@@ -162,10 +162,25 @@ export class MongoTransferRepository implements TransferRepository {
 		from: string,
 		to: string,
 	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>> {
-		const docs = await StockTransferModel.find({
-			'branchInvoice.fromGstin': gstin,
-			'branchInvoice.date': { $gte: from, $lte: to },
-		})
+		return this.branchInvoices('branchInvoice.fromGstin', gstin, from, to);
+	}
+
+	async branchInvoicesTo(
+		gstin: string,
+		from: string,
+		to: string,
+	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>> {
+		return this.branchInvoices('branchInvoice.toGstin', gstin, from, to);
+	}
+
+	/** Branch invoices dated between two days whose sending or receiving GSTIN is the one given. */
+	private async branchInvoices(
+		side: 'branchInvoice.fromGstin' | 'branchInvoice.toGstin',
+		gstin: string,
+		from: string,
+		to: string,
+	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>> {
+		const docs = await StockTransferModel.find({ [side]: gstin, 'branchInvoice.date': { $gte: from, $lte: to } })
 			.sort({ 'branchInvoice.date': 1, number: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();

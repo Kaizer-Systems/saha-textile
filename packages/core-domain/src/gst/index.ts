@@ -6,3 +6,4 @@ export * from './gst-annual';
 export * from './gst-calendar';
 export * from './gst-schemes';
 export * from './gst-by-month';
+export * from './location-gstin';

@@ -8,6 +8,7 @@ import {
 	countResults,
 	defaultAction,
 	lastClaimMonth,
+	settledInvoiceKeys,
 	parseGstr2b,
 	reconcile2b,
 } from '../src/gst/gstr2b-rules';
@@ -416,11 +417,22 @@ describe('the credit GSTR-3B may claim from 2B', () => {
 });
 
 describe('the s.16(4) time limit', () => {
-	it('lets a bill be claimed up to the November after its financial year ends', () => {
-		expect(lastClaimMonth('2026-04-01')).toBe('2027-11');
-		expect(lastClaimMonth('2026-12-31')).toBe('2027-11');
-		expect(lastClaimMonth('2027-01-15')).toBe('2027-11');
-		expect(lastClaimMonth('2027-03-31')).toBe('2027-11');
-		expect(lastClaimMonth('2027-04-01')).toBe('2028-11');
+	it('lets a bill be claimed up to the October return after its financial year ends, the last filed by 30 November (audit 2 C-07)', () => {
+		expect(lastClaimMonth('2026-04-01')).toBe('2027-10');
+		expect(lastClaimMonth('2026-12-31')).toBe('2027-10');
+		expect(lastClaimMonth('2027-01-15')).toBe('2027-10');
+		expect(lastClaimMonth('2027-03-31')).toBe('2027-10');
+		expect(lastClaimMonth('2027-04-01')).toBe('2028-10');
+	});
+});
+
+describe('bills an earlier 2B settled (audit 2 C-15)', () => {
+	it('settles every invoice line but one recorded as kept pending; notes settle nothing', () => {
+		const line = (key: string, kind: 'invoice' | 'credit' = 'invoice') => ({ key, kind }) as never;
+		const keys = settledInvoiceKeys([
+			{ lines: [line('a'), line('b'), line('c'), line('n', 'credit')], decisions: { a: 'accept', b: 'pending' } },
+			{ lines: [line('d')], decisions: { d: 'reject' } },
+		]);
+		expect([...keys]).toEqual(['a', 'c', 'd']);
 	});
 });

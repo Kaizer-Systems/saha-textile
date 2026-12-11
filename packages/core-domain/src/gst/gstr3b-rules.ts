@@ -18,6 +18,12 @@ const add = (a: TaxHeads, b: TaxHeads, sign = 1): TaxHeads => ({
 	sgst: a.sgst + sign * b.sgst,
 });
 const total = (t: TaxHeads) => t.igst + t.cgst + t.sgst;
+/** Each head, never below nil. */
+const nilFloor = (t: TaxHeads): TaxHeads => ({
+	igst: Math.max(0, t.igst),
+	cgst: Math.max(0, t.cgst),
+	sgst: Math.max(0, t.sgst),
+});
 
 /** Each credit's use in the set-off, and what is left to pay in cash and to carry forward. */
 export interface SetOff {
@@ -31,6 +37,11 @@ export interface SetOff {
 	sgstUsed: { sgst: number; igst: number };
 	cash: TaxHeads;
 	carried: TaxHeads;
+	/**
+	 * Audit 2 C-14 (GSTR-3B only): output tax below nil, by head, carried to lower the next month's same head, as the
+	 * portal's negative liability statement does.
+	 */
+	negativeCarried?: TaxHeads | null;
 }
 
 /**
@@ -167,6 +178,45 @@ export interface Gstr3bInput {
 	 * without it a month's own credit was all the set-off saw and carried credit was paid again in cash.
 	 */
 	carriedIn?: TaxHeads;
+	/** Audit V-04, table 5: the month's inward supplies with no GST on them (paise); none given, nil. */
+	inward?: InwardSupplies;
+	/** Audit 2 C-14: output tax below nil the last 3B carried (`SetOff.negativeCarried`), which lowers this month's. */
+	negativeIn?: TaxHeads;
+}
+
+/** Table 5: inward supplies from composition suppliers, exempt and nil rated ("GST"), and non-GST, by where from. */
+export interface InwardSupplies {
+	gst: { inter: number; intra: number };
+	nonGst: { inter: number; intra: number };
+}
+
+/** A bill's line as table 5 reads it (paise). */
+export interface InwardLine {
+	taxable: number;
+	ratePct: number;
+	/** HSN or SAC as billed; '' when none. */
+	code: string;
+	interState: boolean;
+	/** From a supplier under composition: a bill of supply, the whole of it in table 5. */
+	composition: boolean;
+}
+
+/**
+ * Goods outside GST (Article 279A; s.9(2) until notified): crude, petrol, diesel, aviation fuel and natural gas, and
+ * alcoholic liquor for human consumption. Only a line with no tax is looked at, so taxed goods sharing a heading (LPG,
+ * lubricants) never count.
+ */
+const NON_GST_CODES = ['2709', '2710', '2711', '2203', '2204', '2205', '2206', '2207', '2208'];
+
+/** Audit V-04: table 5 from the month's bills: lines with no tax, by kind and by where they come from. */
+export function inwardSupplies(lines: readonly InwardLine[]): InwardSupplies {
+	const out: InwardSupplies = { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } };
+	for (const line of lines) {
+		if (!line.composition && line.ratePct > 0) continue;
+		const nonGst = !line.composition && NON_GST_CODES.some((code) => line.code.startsWith(code));
+		out[nonGst ? 'nonGst' : 'gst'][line.interState ? 'inter' : 'intra'] += line.taxable;
+	}
+	return out;
 }
 
 export type Gstr3bTable = '3.1a' | '3.1b' | '3.1d' | '4A' | '4B' | '4C' | '6';
@@ -194,21 +244,29 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	);
 	const imported = input.selfInvoices.filter((s) => s.importOfServices).reduce((sum, s) => add(sum, s), zero());
 	const adjusted4A = adjusted(input.adjustments, '4A');
-	const itcOther = add(add(input.itc2b, input.reclaimed), adjusted4A);
+	// Audit V-04: 4(A)(5) is never below nil; a head where 2B's credit notes beat its invoices goes to 4(B)(2).
+	const otherIn = add(add(input.itc2b, input.reclaimed), adjusted4A);
+	const itcOther = nilFloor(otherIn);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
 	const reversedRules = add(
 		add(input.reversedInBooks, input.blockedReverseCharge ?? zero()),
 		adjusted(input.adjustments, '4B'),
 	);
-	const reversed = add(reversedRules, input.rule37);
+	const reversedOther = add(input.rule37, add(itcOther, otherIn, -1));
+	const reversed = add(reversedRules, reversedOther);
 	const net = add(available, reversed, -1);
+	const inward = input.inward ?? { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } };
 
-	const outputTax: TaxHeads = {
-		igst: outward.taxable.igst + outward.zeroRated.igst,
-		cgst: outward.taxable.cgst,
-		sgst: outward.taxable.sgst,
-	};
+	// Audit 2 C-14: a table whose credit notes beat its supplies shows nil, as the portal can't take less; what it went
+	// below nil, with what earlier months carried, is carried on to lower the next month's tax on the same head.
+	const ownA: TaxHeads = { igst: outward.taxable.igst, cgst: outward.taxable.cgst, sgst: outward.taxable.sgst };
+	const ownB: TaxHeads = { igst: outward.zeroRated.igst, cgst: 0, sgst: 0 };
+	const shownA = nilFloor(ownA);
+	const shownB = nilFloor(ownB);
+	const owed = add(add(shownA, shownB), input.negativeIn ?? zero(), -1);
+	const outputTax = nilFloor(owed);
+	const negativeCarried = add(add(add(shownA, ownA, -1), add(shownB, ownB, -1)), add(outputTax, owed, -1));
 	// Credit that went below nothing (more taken back than claimed) is paid like tax.
 	const liability = add(outputTax, {
 		igst: Math.max(0, -net.igst),
@@ -234,14 +292,14 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		{
 			table: '3.1a',
 			records: outward.taxable.records,
-			taxable: rupees(outward.taxable.taxable),
-			tax: rupees(total(outward.taxable)),
+			taxable: rupees(Math.max(0, outward.taxable.taxable)),
+			tax: rupees(total(shownA)),
 		},
 		{
 			table: '3.1b',
 			records: outward.zeroRated.records,
-			taxable: rupees(outward.zeroRated.taxable),
-			tax: rupees(outward.zeroRated.igst),
+			taxable: rupees(Math.max(0, outward.zeroRated.taxable)),
+			tax: rupees(shownB.igst),
 		},
 		{ table: '3.1d', records: input.selfInvoices.length, taxable: rupees(rcmTaxable), tax: rupees(total(rcm)) },
 		{ table: '4A', records: 0, taxable: 0, tax: rupees(total(available)) },
@@ -255,18 +313,20 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		gstin: input.gstin,
 		ret_period: `${month}${year}`,
 		sup_details: {
-			osup_det: { txval: rupees(outward.taxable.taxable), ...amt(outward.taxable) },
-			osup_zero: { txval: rupees(outward.zeroRated.taxable), iamt: rupees(outward.zeroRated.igst), csamt: 0 },
+			osup_det: { txval: rupees(Math.max(0, outward.taxable.taxable)), ...amt(shownA) },
+			osup_zero: { txval: rupees(Math.max(0, outward.zeroRated.taxable)), iamt: rupees(shownB.igst), csamt: 0 },
 			osup_nil_exmp: { txval: 0 },
 			isup_rev: { txval: rupees(rcmTaxable), ...amt(rcm) },
 			osup_nongst: { txval: 0 },
 		},
 		inter_sup: {
-			unreg_details: outward.unregisteredInterState.map((row) => ({
-				pos: row.pos,
-				txval: rupees(row.taxable),
-				iamt: rupees(row.igst),
-			})),
+			unreg_details: outward.unregisteredInterState
+				.filter((row) => row.taxable > 0 || row.igst > 0)
+				.map((row) => ({
+					pos: row.pos,
+					txval: rupees(Math.max(0, row.taxable)),
+					iamt: rupees(Math.max(0, row.igst)),
+				})),
 			comp_details: [],
 			uin_details: [],
 		},
@@ -280,7 +340,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 			],
 			itc_rev: [
 				{ ty: 'RUL', ...amt(reversedRules) },
-				{ ty: 'OTH', ...amt(input.rule37) },
+				{ ty: 'OTH', ...amt(reversedOther) },
 			],
 			itc_net: amt(net),
 			itc_inelg: [
@@ -290,13 +350,13 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		},
 		inward_sup: {
 			isup_details: [
-				{ ty: 'GST', inter: 0, intra: 0 },
-				{ ty: 'NONGST', inter: 0, intra: 0 },
+				{ ty: 'GST', inter: rupees(inward.gst.inter), intra: rupees(inward.gst.intra) },
+				{ ty: 'NONGST', inter: rupees(inward.nonGst.inter), intra: rupees(inward.nonGst.intra) },
 			],
 		},
 		intr_ltfee: { intr_details: amt(zero()) },
 	};
-	return { summary, problems, setOff: result, reverseChargeCash: rcm, portal };
+	return { summary, problems, setOff: { ...result, negativeCarried }, reverseChargeCash: rcm, portal };
 }
 
 /**

@@ -15,9 +15,12 @@ export type AssetMethod = z.infer<typeof AssetMethod>;
 export const AssetStatus = z.enum(['active', 'disposed']);
 export type AssetStatus = z.infer<typeof AssetStatus>;
 
-/** How the asset reaches the books: its purchase is already posted, or this posts Asset Dr against a ledger. */
+/**
+ * How the asset reaches the books: its purchase is already posted (F-06: in the ledger under Fixed assets that holds
+ * its cost, its kind's ledger when none is named), or this posts Asset Dr against a ledger.
+ */
 export const AssetAcquisition = z.discriminatedUnion('kind', [
-	z.object({ kind: z.literal('books') }),
+	z.object({ kind: z.literal('books'), ledgerId: Id.optional() }),
 	z.object({ kind: z.literal('post'), ledgerId: Id }),
 ]);
 export type AssetAcquisition = z.infer<typeof AssetAcquisition>;
@@ -36,6 +39,12 @@ export const FixedAssetWrite = z.object({
 	inputGst: z.enum(['claimed', 'blocked']).default('claimed'),
 	/** Where it came from, as the owner wrote it (a purchase entry and line, a bill). */
 	reference: z.string().trim().max(120).default(''),
+	/**
+	 * V-14 (CA round 4 K1.1 a): an asset used before the books start comes in at its original cost and date with the
+	 * depreciation the earlier books charged up to the books' eve; these books depreciate it from their first month.
+	 * Left out: none.
+	 */
+	depreciationBeforeBooksINR: z.number().nonnegative().max(100_000_000_000).optional(),
 	acquisition: AssetAcquisition.default({ kind: 'books' }),
 });
 export type FixedAssetWrite = z.infer<typeof FixedAssetWrite>;
@@ -51,6 +60,15 @@ export const FixedAsset = FixedAssetWrite.omit({ acquisition: true }).extend({
 	/** Book depreciation taken so far (paise), and the last month it was taken for. */
 	accumulatedPaise: z.number().int().nonnegative().default(0),
 	depreciatedThrough: YearMonth.nullable().default(null),
+	/**
+	 * Written-down value (audit 2 A-23): the book value (paise) the financial year being depreciated started from,
+	 * kept when the year's first month is charged so every month of the year takes the same twelfth (left out: none
+	 * kept yet).
+	 */
+	yearOpening: z
+		.object({ year: z.string().regex(/^\d{4}-\d{2}$/), paise: z.number().int().nonnegative() })
+		.nullable()
+		.optional(),
 	assetLedgerId: Id,
 	acquisitionVoucherId: Id.nullable().default(null),
 	createdBy: Id.nullable(),
@@ -61,6 +79,8 @@ export const FixedAsset = FixedAssetWrite.omit({ acquisition: true }).extend({
 export type FixedAsset = z.infer<typeof FixedAsset>;
 
 export const FixedAssetEdit = FixedAssetWrite.omit({ acquisition: true, costINR: true, putToUseOn: true }).extend({
+	/** F-06: the ledger under Fixed assets that holds an asset already in the books (left out: unchanged). */
+	assetLedgerId: Id.optional(),
 	version: z.number().int().nonnegative(),
 });
 export type FixedAssetEdit = z.infer<typeof FixedAssetEdit>;
@@ -94,6 +114,66 @@ export const DepreciationRun = z.object({
 	voucherId: Id.nullable(),
 });
 export type DepreciationRun = z.infer<typeof DepreciationRun>;
+
+/** V-14, F-06: the asset register tied to the ledgers under Fixed assets on a day (`on`, left out: today). */
+export const AssetLedgerTieQuery = z.object({ on: IsoDate.optional() });
+export type AssetLedgerTieQuery = z.infer<typeof AssetLedgerTieQuery>;
+
+export const AssetLedgerTie = z.object({
+	on: IsoDate,
+	/**
+	 * Each ledger under Fixed assets but the accumulated depreciation: the cost of the assets the register files in it
+	 * (put to use by the day, sold ones too while a sale posts nothing), its balance in the books (debit positive) and
+	 * the difference; a ledger with no asset shows its balance as the difference.
+	 */
+	ledgers: z.array(
+		z.object({
+			ledgerId: Id,
+			name: z.string(),
+			assets: z.number().int().nonnegative(),
+			registerPaise: z.number().int(),
+			booksPaise: z.number().int(),
+			differencePaise: z.number().int(),
+		}),
+	),
+	/**
+	 * Depreciation taken: the register against the accumulated depreciation ledger (its credit shown positive). Known
+	 * on the books' eve (the earlier books' depreciation, CA round 4 K1.1) and from the last month posted onwards;
+	 * null on a day between, where the register keeps no month-by-month figure.
+	 */
+	accumulated: z
+		.object({
+			ledgerId: Id.nullable(),
+			registerPaise: z.number().int(),
+			booksPaise: z.number().int(),
+			differencePaise: z.number().int(),
+		})
+		.nullable(),
+});
+export type AssetLedgerTie = z.infer<typeof AssetLedgerTie>;
+
+/**
+ * Audit 2 A-23: each asset whose depreciation taken in these books differs from what its method charges for the same
+ * months (the written-down-value months charged before the yearly working), for a one-off correction posted on
+ * purpose after the CA's word; past vouchers are never re-posted.
+ */
+export const AssetMethodCheck = z.object({
+	rows: z.array(
+		z.object({
+			assetId: Id,
+			tag: z.string(),
+			name: z.string(),
+			method: AssetMethod,
+			fromMonth: YearMonth,
+			throughMonth: YearMonth,
+			takenPaise: z.number().int(),
+			byMethodPaise: z.number().int(),
+			/** Positive: the method wants more than was taken. */
+			differencePaise: z.number().int(),
+		}),
+	),
+});
+export type AssetMethodCheck = z.infer<typeof AssetMethodCheck>;
 
 /** R2's presets: each kind's Schedule II life and Income Tax block rate, and the residual % suggested. */
 export const AssetCategories = z.object({

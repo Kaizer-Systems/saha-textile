@@ -1,14 +1,15 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AssetDisposal,
+	AssetLedgerTieQuery,
 	FixedAssetEdit,
 	FixedAssetWrite,
 	RecurringEntryEdit,
 	RecurringEntryWrite,
 	YearMonth,
 } from '@saha-textile/contracts';
-import { ASSET_CATEGORIES, RESIDUAL_PERCENT } from '@saha-textile/core-domain';
+import { assetRulesOn, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -76,7 +77,34 @@ export class AssetsController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'assetsCategories', summary: 'Kinds of asset with their presets (R2)' })
 	categories() {
-		return { categories: ASSET_CATEGORIES, residualPercent: RESIDUAL_PERCENT };
+		// Dated rule data: the presets in force today.
+		const rules = assetRulesOn(istDay(new Date()));
+		return { categories: rules.categories, residualPercent: rules.residualPercent };
+	}
+
+	@Get('ledger-tie')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'assetsLedgerTie',
+		summary: 'The register against the ledgers under Fixed assets on a day (V-14, F-06)',
+	})
+	ledgerTie(
+		@Query(new ZodValidationPipe(AssetLedgerTieQuery)) query: AssetLedgerTieQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.assets.ledgerTie(query.on, principal);
+	}
+
+	@Get('method-check')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'assetsMethodCheck',
+		summary: 'Assets whose depreciation taken differs from their method (A-23)',
+	})
+	methodCheck() {
+		return this.assets.methodCheck();
 	}
 
 	@Get('depreciation/:month')

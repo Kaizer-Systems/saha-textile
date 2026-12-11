@@ -1,0 +1,81 @@
+---
+title: Fixed assets
+description: The asset register, assets the books start with, the ledger each asset sits in, the monthly book depreciation by straight line or written-down value, the asset rules as dated data, and the register's checks against the books.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-12'
+search_keywords: fixed assets register depreciation straight line written down value WDV Schedule II residual books start earlier depreciation accumulated depreciation ledger tie opening balances block rate 180 days
+source_of_truth:
+    - packages/contracts/src/assets.ts
+    - packages/core-domain/src/assets/depreciation-rules.ts
+    - apps/api/src/assets/assets.service.ts
+    - apps/api/src/assets/assets.controller.ts
+---
+
+# Fixed assets
+
+Accounts › Fixed assets (accounts brief R1–R4). Each asset sits in a ledger under Fixed assets. Its book depreciation
+is posted once a month, months in order, as one journal per month: Depreciation Dr, Accumulated depreciation Cr, per
+location.
+
+## Adding an asset
+
+An asset reaches the books in one of two ways (`acquisition`):
+
+- **Already in the books** (`books`): its purchase was posted elsewhere (a purchase entry, an expense bill, the
+  opening balances). It is filed in the ledger that holds its cost when one is named (`ledgerId`, refused unless the
+  ledger sits under Fixed assets or a group within it, `asset_ledger_not_fixed_assets`), else in its kind's ledger.
+- **Post it here** (`post`): Asset Dr against the ledger it was paid from, dated the day it was put to use.
+
+An asset already in the books can be moved to another ledger under Fixed assets by an edit (`assetLedgerId`); one
+whose purchase was posted from the register stays in the ledger it was posted to (`asset_ledger_posted`).
+
+## Assets the books start with
+
+An asset put to use before the books start (Settings › Company) keeps its original cost and date and carries the
+depreciation the earlier books charged up to the books' eve (`depreciationBeforeBooksINR`, CA round 4 K1.1 a). That
+amount is the depreciation taken so far, and these books depreciate it from their own first month. The register
+refuses:
+
+| Code                                     | When                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `books_start_not_set`                    | earlier depreciation is given while the company has no books start                      |
+| `asset_earlier_depreciation_after_books` | earlier depreciation for an asset first used inside the books                           |
+| `asset_earlier_depreciation_above_cost`  | earlier depreciation above cost less residual value                                     |
+| `asset_post_before_books`                | "post it here" for an asset used before the books start (it is in the opening balances) |
+| `asset_depreciation_posted`              | changing the earlier figure once these books have charged depreciation on the asset     |
+| `depreciation_before_books`              | previewing or posting a month before the books start (nothing is depreciated there)     |
+
+## The month's book depreciation
+
+- **Straight line**: (cost − residual) ÷ life in months, every month.
+- **Written-down value** (audit 2 A-23): a twelfth of the yearly rate that brings cost to residual over the life in
+  years (Schedule II note 2), on the book value the financial year started from. In the year of purchase that value is
+  the cost, for the months used. The year's opening is kept on the asset (`yearOpening`) when its first month is
+  charged, so every month of the year takes the same twelfth.
+- Nothing before the month put to use, nothing after the month disposed. The life's last month takes all that is left
+  above the residual, so the asset ends its life at its residual value; a month after the life (a life shortened by an
+  edit, or an asset whose life ended before the books start) takes what is left at once.
+
+`GET /admin/accounts/assets/method-check` lists each asset whose depreciation taken in these books (after the earlier
+books' figure) differs from what its method charges for the same months, for instance months charged before the
+yearly working above. Nothing is re-posted: the accountant posts the difference once, on purpose, after the CA's word.
+
+## The asset rules as dated data
+
+The law's figures (Schedule II useful lives and the residual percentage, the Income-tax block rates, the half rate for
+an asset used under 180 days in its first year) are dated entries (`ASSET_RULE_SETS`, each with its from and to dates
+and its source), read by the asset's own day: the day it was put to use, or the year's first day for tax depreciation.
+A change in law is a new entry. `GET /admin/accounts/assets/categories` gives the presets in force today.
+
+## The register against the books
+
+`GET /admin/accounts/assets/ledger-tie?on=` (left out: today) ties the register to the ledgers on a day (V-14, F-06):
+
+- every ledger under Fixed assets other than the accumulated depreciation ledger, with the cost of the assets filed in
+  it (put to use by that day) beside its balance and the difference; a ledger with no asset, such as an opening import
+  in another ledger, shows its whole balance as the difference. A sold asset stays in the register's figure while a
+  sale posts nothing (audit 2 A-18).
+- the depreciation taken against the accumulated depreciation ledger: on the books' eve the earlier books' figures
+  (the opening check), and from the last month posted onwards everything taken. On a day between, the register keeps
+  no month-by-month figure, so this part is left out.

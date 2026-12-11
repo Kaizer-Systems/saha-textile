@@ -64,6 +64,30 @@ The Stock menu group and its Approvals item show how many requests wait. The bel
 
 Internal numbers come from `numberCounters`, one counter per series and financial year, allocated inside the posting transaction: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). The financial year follows the India date and resets on 1 April. Formats live in `InventorySettings.numberFormats`; the defaults for every document series are in `packages/contracts/src/document-numbering.ts`.
 
+## Supplier bill numbers
+
+A supplier's bill number has to be unique only within a financial year (CGST rule 46(b)); many suppliers number from 1
+again each year. A purchase entry is keyed by its supplier, its bill number with spaces, dashes, slashes and case
+ignored (`normalizeBillNumber`), and the financial year its bill date falls in. The year follows Settings › Company,
+"Financial year starts in" (`financialYearStartMonth`; until the profile is first saved, the contract's default), read
+by `financialYearOfDay`; no month is fixed in code.
+
+- **Same year.** A second draft, checked or posted entry with the same key is refused `duplicate_bill`, naming the
+  first and linking to it. A voided entry frees its number. The unique index on supplier, number key and
+  `billYearFrom` (live statuses only) refuses the same bill saved twice at once; `billYearFrom` is the first day of the
+  bill's year, written by the adapter on every save.
+- **Another year.** The same number from the supplier in another financial year is allowed. The entry carries the
+  warning `bill_seen_other_year` ("… bill 1 was also entered in 2026-27 as PE/26-27/000014. Suppliers may number their
+  bills from 1 again each financial year: check this is a new bill."; values `entryId`, `billNumber`, `number`,
+  `financialYear`), the nearest such entry by bill date, and whoever posts must accept it like any other warning.
+- **Lookup.** `PurchaseEntryRepository.findByBill` returns every live entry with the number, latest bill date first,
+  and asks for the index's own statuses so the index answers it; `sameBillByYear` sorts them into the bill's own year
+  and the nearest other year (`SupplierBills.seen` in the API).
+- **Old entries.** Release migration `0028-purchase-bills-by-financial-year` gives entries saved before the first day
+  of their bill date's year, only where it is missing; the database-indexes step replaces the old
+  `{supplierId, billNumberKey}` key. Run both locally with `pnpm local:refresh`.
+- Expense bills, petty cash, staff claims and self-invoices have no supplier-bill check of their own yet.
+
 ## Quantities and money
 
 - **Units.** A product is sold by the piece or by the metre (`Product.soldBy`). Every stored quantity is a whole number of its unit: pieces, or tenths of a metre. `2.55 m` is refused; `42.5 m` is stored as `425`.

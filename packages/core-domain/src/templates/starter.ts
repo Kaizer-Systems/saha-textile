@@ -16,6 +16,7 @@ import {
 	LIMITS,
 	LIMITS_V2,
 	STARTER_REPORTS,
+	TDS_DUE_DATES,
 	TDS_SECTIONS,
 } from './starter-packs';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
@@ -443,6 +444,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				LIMITS_V2,
 				'Adds the transporter cash limit and the cash receipt limit (s.269ST); to be confirmed by the CA.',
 				'2026-11-25',
+			),
+		]),
+		// Owner lock 12 Dec 2026: the TDS and TAN dates are rule data like the GST ones.
+		template('RS-TDS-DUE', 'taxRules', 'TDS and TAN due dates', { all: true, kinds: [] }, [
+			version(
+				1,
+				TDS_DUE_DATES,
+				'Income-tax Rules 1962 rules 30, 31A and 114A, and the Income-tax Rules 2026; to be confirmed by the CA.',
+				'2010-04-01',
 			),
 		]),
 		template('RS-DUE', 'taxRules', 'GST return due dates', { all: true, kinds: [] }, [

@@ -325,6 +325,81 @@ const dueRule = (
 	due,
 });
 
+/**
+ * RS-TDS-DUE v1 (owner lock 12 Dec 2026: no law value in code): when a month's TDS is paid by challan, when a quarter's
+ * TDS return (24Q, 26Q) is filed, and by when a TAN is applied for after the first deduction. Each rule is entered once
+ * for the 1961 Act's rules (to 31 March 2026) and once for the Income-tax Act 2025's (from 1 April 2026), each with its
+ * source, so a change in either is a new entry.
+ */
+const tdsDue = (
+	key: string,
+	name: string,
+	due: Pick<NonNullable<TaxRuleEntry['due']>, 'returnType' | 'day' | 'monthsAfter' | 'months' | 'fromPeriodEnd'>,
+	source: string,
+	from: string,
+	to: string | null,
+): TaxRuleEntry => ({
+	...dueRule(key, name, { scheme: null, states: [], period: null, ...due }, source, from),
+	to,
+});
+const ACT_1961_TO = '2026-03-31';
+const RULES_2026 = 'Income-tax Act 2025 and the Income-tax Rules 2026, as before; to be confirmed by the CA.';
+const tdsDueRules = (suffix: string, from: string, to: string | null, source: (rule: string) => string) => [
+	tdsDue(
+		`tds_payment_${suffix}`,
+		"A month's TDS, paid by challan by the 7th of the next month",
+		{ returnType: 'TDS-PAYMENT', day: 7, monthsAfter: 1 },
+		source('rule 30(2)(b)'),
+		from,
+		to,
+	),
+	tdsDue(
+		`tds_payment_march_${suffix}`,
+		"March's TDS, paid by challan by 30 April",
+		{ returnType: 'TDS-PAYMENT', day: 30, monthsAfter: 1, months: [3] },
+		source('rule 30(2)(a)'),
+		from,
+		to,
+	),
+	tdsDue(
+		`tds_return_${suffix}`,
+		"A quarter's TDS return (24Q, 26Q), by the last day of the month after the quarter",
+		{ returnType: 'TDS-RETURN', day: 31, monthsAfter: 1, months: [6, 9, 12] },
+		source('rule 31A(2)'),
+		from,
+		to,
+	),
+	tdsDue(
+		`tds_return_q4_${suffix}`,
+		"The January–March quarter's TDS return, by 31 May",
+		{ returnType: 'TDS-RETURN', day: 31, monthsAfter: 2, months: [3] },
+		source('rule 31A(2)'),
+		from,
+		to,
+	),
+	tdsDue(
+		`tan_apply_${suffix}`,
+		'Apply for a TAN within one month from the end of the month tax was first deducted',
+		{ returnType: 'TAN-APPLY', day: 31, monthsAfter: 1, fromPeriodEnd: true },
+		source('rule 114A(1), s.203A'),
+		from,
+		to,
+	),
+];
+export const TDS_DUE_DATES: TaxRuleSetContent = {
+	kind: 'taxRules',
+	list: 'dueDates',
+	entries: [
+		...tdsDueRules(
+			'1961',
+			'2010-04-01',
+			ACT_1961_TO,
+			(rule) => `Income-tax Rules 1962 ${rule}; to be confirmed by the CA.`,
+		),
+		...tdsDueRules('2025', NEW_FROM, null, () => RULES_2026),
+	],
+};
+
 /** QRMP States whose GSTR-3B falls due on the 22nd (the rest on the 24th), by GST State code. */
 export const QRMP_22ND_STATES = ['22', '23', '24', '26', '27', '29', '30', '31', '32', '33', '34', '35', '36', '37'];
 

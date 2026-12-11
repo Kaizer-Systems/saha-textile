@@ -80,7 +80,23 @@ export const TaxRuleEntry = z.object({
 	 */
 	due: z
 		.object({
-			returnType: z.enum(['GSTR-1', 'GSTR-3B', 'GSTR-9', 'IFF', 'PMT-06', 'CMP-08', 'GSTR-4', 'GSTR-6']),
+			/**
+			 * GST returns (RS-DUE), and (owner lock 12 Dec 2026: no law value in code) the TDS and TAN dates of RS-TDS-DUE:
+			 * a month's TDS paid by challan, a quarter's TDS return (24Q, 26Q), applying for a TAN after the first deduction.
+			 */
+			returnType: z.enum([
+				'GSTR-1',
+				'GSTR-3B',
+				'GSTR-9',
+				'IFF',
+				'PMT-06',
+				'CMP-08',
+				'GSTR-4',
+				'GSTR-6',
+				'TDS-PAYMENT',
+				'TDS-RETURN',
+				'TAN-APPLY',
+			]),
 			scheme: z.enum(['monthly', 'qrmp']).nullable().default(null),
 			day: z.number().int().min(1).max(31),
 			monthsAfter: z.number().int().min(1).max(12).default(1),
@@ -93,6 +109,13 @@ export const TaxRuleEntry = z.object({
 				.regex(/^\d{4}-(0[1-9]|1[0-2])$/)
 				.nullable()
 				.default(null),
+			/** The calendar months of the period the rule is for (March's TDS, a quarter's last month); none = every month. */
+			months: z.array(z.number().int().min(1).max(12)).max(12).optional(),
+			/**
+			 * Counted from the period's last day: due `monthsAfter` months after it, on the same day (a shorter month's last
+			 * day), as "within one month from the end of the month" reads; `day` is then not read.
+			 */
+			fromPeriodEnd: z.boolean().optional(),
 		})
 		.nullable()
 		.default(null),

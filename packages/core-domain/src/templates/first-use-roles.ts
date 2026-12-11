@@ -38,4 +38,18 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	'gateway_clearing_paypal',
 	// Revision 9 (F7): every payment method's clearing, made the first time a payment waits in it.
 	'payment_method_clearing',
+	// Audit fix F-19 (12 Dec 2026): interest and damages paid for paying PF, ESI, professional tax, the welfare fund or
+	// TDS late, made the first time one is paid.
+	'late_payment_interest',
+	'late_payment_damages',
 ]);
+
+/** F-19: the ledgers interest and damages on late statutory payments go to, made at first use. */
+export const LATE_PAYMENT_LEDGERS = {
+	interest: {
+		role: 'late_payment_interest',
+		name: 'Interest on late statutory payments',
+		group: 'indirect_expenses',
+	},
+	damages: { role: 'late_payment_damages', name: 'Damages on late statutory payments', group: 'indirect_expenses' },
+} as const;

@@ -50,7 +50,7 @@ describe('a salary structure', () => {
 });
 
 describe('an employee', () => {
-	it('starts on the new tax regime with PF and ESI, West Bengal’s professional tax, and no advance', () => {
+	it('starts on the new tax regime with PF and ESI and no advance, its State left to its work location', () => {
 		expect(EmployeeWrite.parse(employee)).toEqual({
 			name: 'Priya Das',
 			code: '',
@@ -64,7 +64,6 @@ describe('an employee', () => {
 			aadhaar: '',
 			uan: '',
 			esiNumber: '',
-			ptState: '19',
 			taxRegime: 'new',
 			dateOfBirth: null,
 			taxDeclarations: [],
@@ -140,8 +139,10 @@ describe('an employee', () => {
 	});
 
 	it('keeps an employee with its version, shows one masked or whole, and edits one at its version', () => {
+		// The API keeps the State of the work location on every saved person (owner lock, 12 Dec 2026).
 		const saved = {
 			...EmployeeWrite.parse(employee),
+			ptState: '19',
 			id: 'emp_1',
 			createdAt: '2025-06-01T05:00:00.000Z',
 			updatedAt: '2025-06-01T05:00:00.000Z',
@@ -149,6 +150,7 @@ describe('an employee', () => {
 		};
 		expect(Employee.parse(saved)).toEqual(saved);
 		refused(Employee.safeParse({ ...saved, version: -1 }).success);
+		refused(Employee.safeParse({ ...saved, ptState: undefined }).success);
 		expect(EmployeeView.parse({ ...saved, masked: true }).masked).toBe(true);
 		refused(EmployeeView.safeParse(saved).success);
 		expect(EmployeeEdit.parse({ ...employee, version: 3 }).version).toBe(3);

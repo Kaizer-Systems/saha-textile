@@ -140,6 +140,21 @@ describe.skipIf(!hasMongoEnv())('TDS and supplier payments (integration, rs0)', 
 				challan('sep', '2098-09', '2098-10-07'),
 			);
 		});
+
+		it('ties deductions to the challan that paid them, in a transaction or not, never one tied already (C-12)', async () => {
+			await tds.insertDeduction(deduction('tie_a', '2097-04-02'));
+			await tds.insertDeduction(deduction('tie_b', '2097-04-03'));
+			await tds.insertDeduction(deduction('tie_c', '2097-04-04'));
+			await tds.tieChallan([id('tie_a')], id('ch_1'));
+			await tx.withTransaction((context) => tds.tieChallan([id('tie_a'), id('tie_b')], id('ch_2'), context));
+			await tds.tieChallan([], id('ch_3'));
+			const april = await tds.deductions('2097-04-01', '2097-04-30');
+			expect(april.filter((d) => d.id.startsWith(P)).map((d) => [d.id, d.challanId])).toEqual([
+				[id('tie_a'), id('ch_1')],
+				[id('tie_b'), id('ch_2')],
+				[id('tie_c'), null],
+			]);
+		});
 	});
 
 	describe('supplier payments with TDS', () => {

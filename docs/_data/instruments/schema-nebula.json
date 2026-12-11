@@ -2711,6 +2711,19 @@
 			"references": ["payrollRuns"]
 		},
 		{
+			"id": "statutoryPayments",
+			"label": "statutoryPayments",
+			"cluster": "payroll",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "PF, ESI, professional tax and welfare fund returns paid, with the voucher that cleared each payable (audit F-19).",
+			"source": "audit findings brief, 12 Dec 2026",
+			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
+			"references": ["statutoryFilings", "payrollRuns"]
+		},
+		{
 			"id": "payrollAdvances",
 			"label": "payrollAdvances",
 			"cluster": "payroll",

@@ -62,6 +62,24 @@ const version = (id: string, from: string, over: Record<string, unknown> = {}) =
 	esiDueDay: 15,
 	ptDueDay: 21,
 	lwfDueDay: 15,
+	// As the API sends a version: its West Bengal set (an older version's figures as its home State's, owner lock).
+	states: [
+		{
+			stateCode: '19',
+			ptFrequency: 'monthly',
+			ptSlabs: [
+				{ upToPaise: 1_000_000, taxPaise: 0 },
+				{ upToPaise: 1_500_000, taxPaise: 11_000 },
+				{ upToPaise: null, taxPaise: 20_000 },
+			],
+			ptMonths: [],
+			ptDueDay: 21,
+			lwfEmployeePaise: 300,
+			lwfEmployerPaise: 1_500,
+			lwfMonths: [6, 12],
+			lwfDueDay: 15,
+		},
+	],
 	...over,
 });
 const OLD = version('v1', '2017-04-01', { builtIn: true, note: '' });
@@ -152,12 +170,13 @@ describe('a rules version as a form, and back', () => {
 		]);
 		const { id, builtIn, createdBy, createdAt, ...write } = NEW;
 		expect([id, builtIn, createdBy, createdAt]).toBeTruthy();
-		// ST1: a version saved before States reads its company-wide figures as West Bengal's set.
 		expect(toWrite({ ...form, from: NEW.from, note: NEW.note })).toEqual({
 			...write,
 			states: statesOf(NEW as never),
 		});
 		expect(form.states.map((s) => s.stateCode)).toEqual(['19']);
+		// Owner lock (12 Dec 2026): a version the API sends with no States lists none; none is assumed here.
+		expect(toForm(version('v3', '2026-04-01', { states: undefined }) as never, '2026-04-01').states).toEqual([]);
 	});
 
 	it('keeps only months 1 to 12 from what is typed', () => {
@@ -199,9 +218,8 @@ describe('the version in force, and its rules in words', () => {
 		expect(rows[4]?.values).toMatchObject({ ee: '3', er: '15', months: '6, 12' });
 		expect(rows[0]?.from).toBeNull();
 		expect(rows[1]?.from).toBe('2025-04-01');
-		const allTaxed = ruleRows(
-			version('v3', '2026-04-01', { ptSlabs: [{ upToPaise: null, taxPaise: 20_000 }] }) as never,
-		);
+		const taxedSet = { ...NEW.states[0], ptSlabs: [{ upToPaise: null, taxPaise: 20_000 }] };
+		const allTaxed = ruleRows(version('v3', '2026-04-01', { states: [taxedSet] }) as never);
 		expect(allTaxed[3]?.values).toMatchObject({ taxes: '₹200', over: '0' });
 	});
 });

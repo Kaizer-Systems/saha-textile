@@ -271,3 +271,16 @@ export const WEST_BENGAL_LEAVE: readonly LeaveType[] = [
 	},
 	{ key: 'LOP', name: 'Leave without pay', paid: 'unpaid', active: true, rules: [yearRule({ rounding: 'none' })] },
 ];
+
+/**
+ * LV-D2: the leave starting sets by State (State-keyed data, owner lock 12 Dec 2026): a State with a set may start its
+ * leave types from it, for the CA to review; a State without one starts empty.
+ */
+export const LEAVE_STARTING_SETS: readonly { stateCode: string; label: string; types: readonly LeaveType[] }[] = [
+	{ stateCode: '19', label: 'West Bengal', types: WEST_BENGAL_LEAVE },
+];
+
+/** LV-D2: a State's leave starting set, or null when it has none. */
+export function leaveStartFor(stateCode: string): readonly LeaveType[] | null {
+	return LEAVE_STARTING_SETS.find((set) => set.stateCode === stateCode)?.types ?? null;
+}

@@ -200,23 +200,11 @@ describe('a State’s professional tax and welfare fund, as a form and back (ST1
 		expect(monthList('')).toEqual([]);
 	});
 
-	it('reads a version’s own States, or an older version’s company-wide figures as West Bengal’s', () => {
+	it('reads a version’s own States, never a State assumed for one without (owner lock, 12 Dec 2026)', () => {
 		expect(statesOf(TWO_STATES)).toEqual([WEST_BENGAL, KERALA]);
-		const older = version('v1', '2017-04-01', { states: [] });
-		expect(statesOf(older)).toEqual([
-			{
-				stateCode: '19',
-				ptFrequency: 'monthly',
-				ptSlabs: older.ptSlabs,
-				ptMonths: [],
-				ptDueDay: 21,
-				lwfEmployeePaise: 300,
-				lwfEmployerPaise: 1_500,
-				lwfMonths: [6, 12],
-				lwfDueDay: 15,
-			},
-		]);
-		expect(statesOf(version('v0', '2017-04-01', { states: undefined }))[0]?.stateCode).toBe('19');
+		// The API gives an older version's figures as its home State's set; one sent with none lists none.
+		expect(statesOf(version('v1', '2017-04-01', { states: [] }))).toEqual([]);
+		expect(statesOf(version('v0', '2017-04-01', { states: undefined }))).toEqual([]);
 	});
 
 	it('shows money in rupees and months as words, and writes them back in paise', () => {

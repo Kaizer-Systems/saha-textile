@@ -1,5 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import type { TdsDeduction } from '@saha-textile/contracts';
+import { TDS_DUE_DATES, TDS_DUE_RULE_SET } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -44,6 +45,10 @@ const ENTRIES = [
 	entry('contractor_year', 'Contractor, individual or HUF', '194C', 1, 100_000, 'year'),
 	entry('partner_payments', 'Payments to partners', '194T', 10, 20_000, 'year', { kinds: ['partnership'] }),
 	entry('old_rent', 'Rent under the old Act', '194-I', 10, 240_000, 'year', { to: '2026-03-31' }),
+	// MC-01: a proprietor under the limit deducts rent under 194-IB, paid by PAN on Form 26QC with no TAN.
+	entry('rent_by_individual', 'Rent paid by an individual', '194-IB', 2, 50_000, 'month', {
+		tds: { form: '26QC', tanNeeded: false, deductAt: 'year_or_tenancy_end' },
+	}),
 ];
 const SUPPLIERS: Record<string, unknown> = {
 	sup_landlord: { id: 'sup_landlord', legalName: 'Sen Properties', pan: 'ABCPS1234K', gstin: null },
@@ -85,17 +90,30 @@ const deduction = (id: string, date: string, over: Partial<TdsDeduction> = {}): 
 	...over,
 });
 
-function build(options: { found?: TdsDeduction | null; locations?: unknown[]; runs?: unknown[] } = {}) {
+function build(
+	options: {
+		found?: TdsDeduction | null;
+		locations?: unknown[];
+		runs?: unknown[];
+		profile?: unknown;
+		deductions?: TdsDeduction[];
+		dueRules?: unknown[];
+	} = {},
+) {
 	const store = {
 		insertDeduction: vi.fn(async (_d: TdsDeduction, _context?: unknown) => undefined),
-		deductions: vi.fn(async (_from: string, _to: string) => [
-			deduction('tds_1', '2026-11-05'),
-			deduction('tds_2', '2026-11-12', { reversed: true }),
-			deduction('tds_3', '2026-10-20', { code: '194J', amountINR: 5_000 }),
-		]),
+		deductions: vi.fn(
+			async (_from: string, _to: string) =>
+				options.deductions ?? [
+					deduction('tds_1', '2026-11-05'),
+					deduction('tds_2', '2026-11-12', { reversed: true }),
+					deduction('tds_3', '2026-10-20', { code: '194J', amountINR: 5_000 }),
+				],
+		),
 		forSource: vi.fn(async () => (options.found === undefined ? null : options.found)),
 		markReversed: vi.fn(async () => undefined),
 		insertChallan: vi.fn(async () => undefined),
+		tieChallan: vi.fn(async (_ids: readonly string[], _challanId: string, _context?: unknown) => undefined),
 		challans: vi.fn(async () => [
 			{ month: '2026-10', code: '194J', cin: '0510308-07112026-00042', paidOn: '2026-11-07', amountINR: 5_000 },
 		]),
@@ -106,7 +124,13 @@ function build(options: { found?: TdsDeduction | null; locations?: unknown[]; ru
 			return { id, in26as };
 		}),
 	};
-	const templates = { ruleSetEntries: vi.fn(async () => ENTRIES), kind: async () => 'proprietorship' };
+	// The TDS sections (RS-TDS), and the due-date rules as shipped (RS-TDS-DUE), or none installed.
+	const templates = {
+		ruleSetEntries: vi.fn(async (code: string) =>
+			code === TDS_DUE_RULE_SET ? (options.dueRules ?? TDS_DUE_DATES.entries) : ENTRIES,
+		),
+		kind: async () => 'proprietorship',
+	};
 	const ledger = {
 		chart: async () => ({
 			groups: [
@@ -119,6 +143,7 @@ function build(options: { found?: TdsDeduction | null; locations?: unknown[]; ru
 			],
 		}),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_challan' })),
+		ensureRoleLedger: vi.fn(async (role: string) => `led_role_${role}`),
 	};
 	const log = { append: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new TdsService(
@@ -136,6 +161,10 @@ function build(options: { found?: TdsDeduction | null; locations?: unknown[]; ru
 		} as never,
 		log as never,
 		{ list: async () => options.runs ?? [] } as never,
+		{
+			getProfile: async () =>
+				options.profile === undefined ? { pan: 'DBYPS6736R', tan: 'CALK12345E' } : options.profile,
+		} as never,
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -149,6 +178,7 @@ describe('the TDS sections of a day (B2)', () => {
 			['rent_building', '194-I', ['month']],
 			['professional_fees', '194J', ['year']],
 			['contractor_payment', '194C', ['payment', 'year']],
+			['rent_by_individual', '194-IB', ['month']],
 		]);
 	});
 });
@@ -171,7 +201,21 @@ describe('whether a payment takes TDS (B2)', () => {
 			noPan: false,
 			paidThisYearINR: 74_000,
 			paidThisMonthINR: 30_000,
+			tanMissing: false,
 		});
+	});
+
+	it('says when the company has no TAN yet, and still quotes the TDS (V-06, rule 114A)', async () => {
+		const query = { key: 'rent_building', baseINR: 25_000, supplierId: 'sup_landlord', day: '2026-11-20' };
+		for (const profile of [null, { pan: 'DBYPS6736R', tan: null }]) {
+			const quote = await build({ profile }).service.quote(query);
+			expect([quote.applies, quote.amountINR, quote.tanMissing]).toEqual([true, 2_500, true]);
+		}
+	});
+
+	it('never says a TAN is missing for a section paid by PAN (194-IB, 194M, 194-IA: V-06 with MC-01)', async () => {
+		const query = { key: 'rent_by_individual', baseINR: 60_000, supplierId: 'sup_landlord', day: '2026-11-20' };
+		expect((await build({ profile: null }).service.quote(query)).tanMissing).toBe(false);
 	});
 
 	it('reads the PAN inside a GSTIN, and takes 20% from a payee with no PAN at all', async () => {
@@ -290,6 +334,18 @@ describe('TDS payable and its challans (B3)', () => {
 		]);
 	});
 
+	it('reads each month’s due day from the TDS due-date rule in force for it, and says so when none are installed', async () => {
+		const { service, templates } = build();
+		await service.payable();
+		// Every installed entry, read once; each month takes the entry in force for it.
+		expect(templates.ruleSetEntries.mock.calls).toEqual([['RS-TDS-DUE']]);
+		expect(
+			await build({ dueRules: [] })
+				.service.payable()
+				.catch((e: unknown) => code(e)),
+		).toBe('tds_due_dates_not_installed');
+	});
+
 	it('lists a posted payroll run’s salary TDS as section 392 of its month (REQUEST-37)', async () => {
 		const { service } = build({
 			runs: [
@@ -334,6 +390,9 @@ describe('TDS payable and its challans (B3)', () => {
 			'adm_owner',
 		);
 		expect(store.insertChallan).toHaveBeenCalledWith(challan, { session: 'tx' });
+		// Audit 2, C-12: the month's deduction it pays carries its challan, for the 26Q.
+		expect(store.tieChallan).toHaveBeenCalledWith(['tds_1'], challan.id, { session: 'tx' });
+		expect(store.deductions).toHaveBeenCalledWith('2026-11-01', '2026-11-31');
 		expect(log.append).toHaveBeenCalledWith('adm_owner', 'tds.challan.record', 'tdsChallan', challan.id, [
 			{ field: 'amount', before: null, after: 2_000 },
 		]);
@@ -364,10 +423,154 @@ describe('TDS payable and its challans (B3)', () => {
 		expect(unsigned.ledger.post.mock.calls[0]?.[2]).toBeNull();
 	});
 
+	it('refuses a challan while the company has no TAN, and one dated after today (V-06, audit 2 DT-04)', async () => {
+		const write = {
+			month: '2026-11',
+			code: '194-I',
+			amountINR: 2_000,
+			paidOn: '2026-12-05',
+			cin: '0510308-05122026-00007',
+			paidFromLedgerId: 'led_hdfc',
+		};
+		for (const profile of [null, { pan: 'DBYPS6736R', tan: null }]) {
+			const { service, ledger } = build({ profile });
+			expect(await service.challan(write, owner).catch((e: unknown) => code(e))).toBe('tds_tan_missing');
+			expect(ledger.post).not.toHaveBeenCalled();
+		}
+		const now = new Date('2026-12-04T18:29:00.000Z');
+		expect(
+			await build()
+				.service.challan(write, owner, now)
+				.catch((e: unknown) => code(e)),
+		).toBe('paid_in_future');
+		// 5 December in India begins at 18:30 UTC on the 4th.
+		expect((await build().service.challan(write, owner, new Date('2026-12-04T18:30:00.000Z'))).paidOn).toBe(
+			'2026-12-05',
+		);
+	});
+
+	it('takes a challan without a TAN when every deduction it pays is paid by PAN, and only then (V-06)', async () => {
+		const write = {
+			month: '2026-11',
+			code: '194-IB',
+			amountINR: 1_200,
+			paidOn: '2026-12-05',
+			cin: '0510308-05122026-00021',
+			paidFromLedgerId: 'led_hdfc',
+		};
+		const ib = (id: string, over: Partial<TdsDeduction> = {}) =>
+			deduction(id, '2026-11-30', { key: 'rent_by_individual', code: '194-IB', amountINR: 1_200, ...over });
+		const byPan = build({
+			profile: null,
+			deductions: [ib('tds_ib'), ib('tds_gone', { key: 'rent_building', reversed: true })],
+		});
+		expect((await byPan.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))).code).toBe('194-IB');
+		// One deduction of the challan's section under a TAN-based rule, or none at all: the TAN is needed.
+		for (const deductions of [[ib('tds_ib'), ib('tds_tan', { key: 'rent_building' })], []])
+			expect(
+				await build({ profile: null, deductions })
+					.service.challan(write, owner, new Date('2026-12-05T06:00:00.000Z'))
+					.catch((e: unknown) => code(e)),
+			).toBe('tds_tan_missing');
+	});
+
+	it('names the month of the first TDS under a TAN, salary TDS among it, never one paid by PAN (V-06)', async () => {
+		const ib = deduction('tds_ib', '2026-08-30', { key: 'rent_by_individual', code: '194-IB' });
+		const gone = deduction('tds_gone', '2026-07-01', { reversed: true });
+		const fees = deduction('tds_fees', '2026-10-02', { key: 'professional_fees', code: '194J' });
+		expect(await build({ deductions: [ib, gone, fees] }).service.tanDutySince()).toBe('2026-10');
+		expect(await build({ deductions: [ib, gone] }).service.tanDutySince()).toBeNull();
+		const runs = [
+			{
+				month: '2026-09',
+				status: 'posted',
+				rows: [{ employeeId: 'emp_1', name: 'Asha', tdsPaise: 7_345_00 }],
+			},
+		];
+		expect(await build({ deductions: [ib, fees], runs }).service.tanDutySince()).toBe('2026-09');
+	});
+
+	it('books interest paid on the same challan to its own ledger, made at first use, and the bank pays both', async () => {
+		const { service, ledger } = build();
+		const challan = await service.challan(
+			{
+				month: '2026-11',
+				code: '194-I',
+				amountINR: 2_000,
+				paidOn: '2026-12-12',
+				cin: '0510308-12122026-00009',
+				paidFromLedgerId: 'led_hdfc',
+				interestINR: 30,
+			},
+			owner,
+			new Date('2026-12-12T06:00:00.000Z'),
+		);
+		expect(challan.interestINR).toBe(30);
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'late_payment_interest',
+			'Interest on late statutory payments',
+			'indirect_expenses',
+			'adm_owner',
+		);
+		expect((ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
+			{ ledger: { role: 'tds_payable' }, debitPaise: 2_000_00, locationId: 'loc_bar' },
+			{ ledger: { id: 'led_role_late_payment_interest' }, debitPaise: 30_00, locationId: 'loc_bar' },
+			{ ledger: { id: 'led_hdfc' }, creditPaise: 2_030_00, locationId: 'loc_bar' },
+		]);
+	});
+
+	it('ties a challan to the oldest deductions it covers, leaves the rest for the next, and ties none when it covers none (C-12)', async () => {
+		const month = [
+			deduction('tds_a', '2026-11-02', { amountINR: 1_000, challanId: 'tdc_old' }),
+			deduction('tds_b', '2026-11-05', { amountINR: 1_500 }),
+			deduction('tds_c', '2026-11-09', { amountINR: 900 }),
+			deduction('tds_x', '2026-11-10', { amountINR: 700, reversed: true, challanId: 'tdc_old' }),
+		];
+		const write = {
+			month: '2026-11',
+			code: '194-I',
+			amountINR: 1_500,
+			paidOn: '2026-12-05',
+			cin: '0510308-05122026-00011',
+			paidFromLedgerId: 'led_hdfc',
+		};
+		const { service, store } = build({ deductions: month });
+		store.challans.mockResolvedValueOnce([
+			{ month: '2026-11', code: '194-I', cin: 'old', paidOn: '2026-12-01', amountINR: 1_700 },
+		]);
+		// ₹1,700 + ₹1,500 paid, ₹1,000 already tied (the reversed ₹700 frees its share): ₹2,200 covers B, not C.
+		const challan = await service.challan(write, owner);
+		expect(store.tieChallan).toHaveBeenCalledWith(['tds_b'], challan.id, { session: 'tx' });
+		const none = build({ deductions: [deduction('tds_big', '2026-11-05', { amountINR: 9_000 })] });
+		await none.service.challan(write, owner);
+		expect(none.store.tieChallan).not.toHaveBeenCalled();
+	});
+
 	it('gives a quarter’s deductions for the 26Q, leaving out those reversed', async () => {
-		const { service, store } = build();
+		const { service, store, templates } = build();
 		expect((await service.quarter('2026-Q3')).map((d) => d.id)).toEqual(['tds_1', 'tds_3']);
 		expect(store.deductions).toHaveBeenCalledWith('2026-10-01', '2026-12-31');
+		// The quarter's months are the TDS return rules' for the year, read by the year's own first day.
+		expect(templates.ruleSetEntries).toHaveBeenCalledWith('RS-TDS-DUE');
+		await service.quarter('2026-Q4');
+		expect(store.deductions).toHaveBeenLastCalledWith('2027-01-01', '2027-03-31');
+	});
+
+	it('refuses a 26Q quarter the return rules do not give, or with no rules installed (owner lock)', async () => {
+		// Half-yearly returns: a year has two periods, so there is no third.
+		const half = TDS_DUE_DATES.entries.map((e) =>
+			e.due?.returnType === 'TDS-RETURN' ? { ...e, due: { ...e.due, months: [9, 3] } } : e,
+		);
+		expect(
+			await build({ dueRules: half })
+				.service.quarter('2026-Q3')
+				.catch((e: unknown) => code(e)),
+		).toBe('tds_quarter_unknown');
+		expect(
+			await build({ dueRules: [] })
+				.service.quarter('2026-Q1')
+				.catch((e: unknown) => code(e)),
+		).toBe('tds_due_dates_not_installed');
 	});
 });
 

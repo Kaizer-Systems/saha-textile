@@ -2,6 +2,8 @@ import { Body, Controller, Get, Header, Param, Post, Put, Query, Res } from '@ne
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdvanceGive,
+	OverpaymentRecord,
+	OverpaymentSettle,
 	PayrollRulesWrite,
 	SalaryTemplateEdit,
 	SalaryTemplateWrite,
@@ -165,6 +167,46 @@ export class PayrollSetupController {
 	@ApiOperation({ operationId: 'payrollAdvance', summary: 'One person’s advance schedule (S9)' })
 	advance(@Param('employeeId') employeeId: string) {
 		return this.advances.schedule(employeeId);
+	}
+
+	@Get('overpayments')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'payrollOverpayments',
+		summary: 'People paid in a month already run for more days than they were employed (F-20)',
+	})
+	overpayments() {
+		return this.advances.overpayments();
+	}
+
+	@Post('overpayments/:month/:employeeId')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'payrollOverpaymentRecord',
+		summary: 'Record money paid over for a month already run, recovered like an advance (F-20)',
+	})
+	recordOverpayment(
+		@Param('month', new ZodValidationPipe(YearMonth)) month: string,
+		@Param('employeeId') employeeId: string,
+		@Body(new ZodValidationPipe(OverpaymentRecord)) body: OverpaymentRecord,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.advances.recordOverpayment(month, employeeId, body, principal);
+	}
+
+	@Post('overpayments/settle/:employeeId')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'payrollOverpaymentSettle',
+		summary: 'Money paid over to someone who has left: received back, or written off with the reason (F-20)',
+	})
+	settleOverpayment(
+		@Param('employeeId') employeeId: string,
+		@Body(new ZodValidationPipe(OverpaymentSettle)) body: OverpaymentSettle,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.advances.settleOverpayment(employeeId, body, principal);
 	}
 
 	@Post('advances/:employeeId')

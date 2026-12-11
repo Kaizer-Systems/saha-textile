@@ -667,7 +667,12 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 				},
 				previousSalaryPaise: 0,
 				previousTdsPaise: 0,
-				quartersPaise: [2_574_600, 2_574_600, 2_574_500, 2_574_300],
+				quarters: [
+					{ from: '2026-04', to: '2026-06', paise: 2_574_600 },
+					{ from: '2026-07', to: '2026-09', paise: 2_574_600 },
+					{ from: '2026-10', to: '2026-12', paise: 2_574_500 },
+					{ from: '2027-01', to: '2027-03', paise: 2_574_300 },
+				],
 			});
 		case 'payslip':
 			// Brief 25 PS2's example: Priya Sen, November 2026.

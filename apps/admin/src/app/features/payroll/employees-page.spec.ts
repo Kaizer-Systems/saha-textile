@@ -226,7 +226,9 @@ describe('adding and changing an employee', () => {
 		const popup = opened[0] as Opened;
 		const redraw = () => popup.view.detectChanges();
 		expect(page.editing()).toBeNull();
-		expect(page.form()).toMatchObject({ name: '', locationId: 'l1', ptState: '19', taxRegime: 'new', pfOn: true });
+		expect(page.form()).toMatchObject({ name: '', locationId: 'l1', taxRegime: 'new', pfOn: true });
+		// Owner lock (12 Dec 2026): no State is assumed; the API keeps the work location's.
+		expect(page.form()).not.toHaveProperty('ptState');
 		const save = modal('#emp_save') as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
 		enter(modal('#emp_name'), 'Mitali Roy');

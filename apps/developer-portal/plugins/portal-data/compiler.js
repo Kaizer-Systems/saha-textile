@@ -197,6 +197,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['salaryTemplates', 'bank.model.ts'],
 	['incrementPlans', 'bank.model.ts'],
 	['statutoryFilings', 'bank.model.ts'],
+	['statutoryPayments', 'bank.model.ts'],
 	['payrollAdvances', 'bank.model.ts'],
 ]);
 const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([

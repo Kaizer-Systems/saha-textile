@@ -372,6 +372,18 @@ export function financialYearOf(month: string): string {
 	return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+/** The twelve months of a financial year, in order: `2026-27` → `2026-04` … `2027-03` (as `financialYearOf` reads them). */
+export function financialYearMonths(year: string): string[] {
+	const start = Number(year.slice(0, 4));
+	const months: string[] = [];
+	for (let y = start; y <= start + 1; y++)
+		for (let m = 1; m <= 12; m++) {
+			const month = `${y}-${String(m).padStart(2, '0')}`;
+			if (financialYearOf(month) === year) months.push(month);
+		}
+	return months;
+}
+
 const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 
 /**

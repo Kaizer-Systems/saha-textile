@@ -111,10 +111,33 @@ export interface StatutoryFilingRecord {
 	filedAt: string;
 }
 
+/**
+ * F-19 (audit, 12 Dec 2026): a monthly return's money paid to its fund or State, one per return (professional tax and
+ * the welfare fund once per State), with the voucher that cleared its payable.
+ */
+export interface StatutoryPaymentRecord {
+	kind: Exclude<StatutoryKind, 'tds'>;
+	period: string;
+	stateCode: string | null;
+	paidOn: string;
+	reference: string;
+	amountPaise: number;
+	interestPaise: number;
+	damagesPaise: number;
+	paidFromLedgerId: string;
+	voucherId: string;
+	paidBy: string | null;
+	paidAt: string;
+}
+
 export interface StatutoryFilingRepository {
 	list(): Promise<StatutoryFilingRecord[]>;
 	/** Refused with `statutory_already_filed` when that kind and period is already marked. */
-	insert(filing: StatutoryFilingRecord): Promise<void>;
+	insert(filing: StatutoryFilingRecord, context?: TransactionContext): Promise<void>;
+	/** F-19: every payment recorded. */
+	payments(): Promise<StatutoryPaymentRecord[]>;
+	/** Refused with `statutory_already_paid` when that return (and State) is already paid. */
+	insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void>;
 }
 
 /** S9: advances given to employees. */

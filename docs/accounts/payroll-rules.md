@@ -105,8 +105,12 @@ notification, by the admin or the CA.
 | `ptExemptFromAge`, `ptExemptDisability`                          | The age from which the State stops the tax, and whether a disability of 40% or more frees a person                                                          |
 | `lwfEmployeePaise`, `lwfEmployerPaise`, `lwfMonths`, `lwfDueDay` | The welfare fund's shares, the months it is due in, and its day                                                                                             |
 
-A version with no States listed reads its company-wide professional tax and welfare fund figures as West Bengal's
-set (GST State code 19). A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,
+No State is ever assumed in code (owner lock, 12 Dec 2026). A version saved before States were kept reads its
+company-wide professional tax and welfare fund figures as the set of the company's home State: the State of the shop's
+GSTIN (Settings › Shop details). Until a GSTIN is saved such a version lists no States, and a run waits for each
+person's State to be added. The built-in rules carry West Bengal's set as State-keyed data
+(`PAYROLL_STATES_2026`, `packages/core-domain/src/payroll/built-in-states.ts`); a person working in any other State
+waits for that State's set. A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,
 the projected basis, no exemption.
 
 A State's set is refused on saving when one person could pay more than ₹2,500 in a year under it (Article 276 of
@@ -126,8 +130,9 @@ rule sets the type's own year (any start month and length, or from each person's
 (at the year's start, monthly, one day for every n days worked, on request, or not at all), days worked before any
 credit, how joiners are prorated, rounding, how much carries forward and what happens above it (encashed or lapsed),
 how long each credit stays valid, encashment on leaving or on request, and how the leave is taken (half days,
-notice, weekly offs counted between, going below nothing). West Bengal's starting set is data in
-`packages/core-domain/src/payroll/leave.ts`, marked for the CA's review. An employee added mid-year carries their
+notice, weekly offs counted between, going below nothing). The starting sets are State-keyed data
+(`LEAVE_STARTING_SETS` in `packages/core-domain/src/payroll/leave.ts`, West Bengal's so far), marked for the CA's
+review; a State with a set offers it while it has no leave types, any other State starts empty. An employee added mid-year carries their
 opening leave per type: carried from before the type's year (shut for someone who joined in it), credited so far
 (worked out, editable) and taken so far, as on the day they were added.
 
@@ -174,6 +179,43 @@ never folds. On the title row Lock the month first shows its lock alone (named o
 ("Open"), then both month actions move to the top of More. My attendance has its own toolbar: the month (its days list
 shows the month picked) on the left, Ask for leave and My days on the right, which fold into More on a phone. Menus mark
 the current choice.
+
+### The month's payroll sheet: days employed and the leave record
+
+A month's payroll sheet (`GET /admin/payroll/attendance/:month`) not yet saved starts each person on the roll from
+their days employed and the leave record (audit F-20): the days between joining and leaving inside the month; leave
+without pay and days set absent (or half) not paid; paid leave counted as paid days and shown as leave
+(`leaveTaken`, the types in the note); weekly offs and holidays from the month's payroll rules paid; a day nobody
+marked counted as worked, since the sheet is a starting figure (the daily lock above still refuses an unanswered day).
+With no daily attendance kept, the start is the days employed alone. It is never full days for someone who joined or
+left inside the month.
+
+Saving refuses paid days above the days the person was employed that month, or an extra working day outside them
+(`attendance_days_outside_employment`, naming the row in `rows.<n>.paidDays` with the days employed and the joining
+and leaving dates as `params`). Locking the sheet answers with `leaveDifferences`: each row whose paid days or leave
+differ from what the leave record gives, for a check before the run (never kept with the month). A locked sheet is put
+right by someone with `attendance.edit` while the month's run is a draft or not yet prepared
+(`attendance_run_not_draft` after that), and stays locked, as a locked month's days do.
+
+The run checks the locked days again against the employees' dates when it is prepared, since a leaving date is often
+entered after the month was locked: anyone paid beyond their days employed is listed in `paidBeyondEmployment`, and
+approval is refused (`payroll_paid_beyond_employment`) until the month is put right and the run prepared again.
+
+### Months already run: money paid over
+
+A month already run is never worked out again. `GET /admin/payroll/overpayments` (`accounts.index`) lists everyone a
+posted or paid run paid for more days than they were employed, newest month first, with the days paid and employed,
+the net pay, and the month's gross and TDS as Form 16 and the 24Q show them, for the CA to decide any revision of the
+24Q and the year's TDS. `POST /admin/payroll/overpayments/:month/:employeeId` (`accounts.post`; `OverpaymentRecord`:
+the amount, at most the month's net pay, the monthly recovery, a note and the person's version) books it once, on the
+day recorded: Staff advances Dr, Salaries and wages Cr, at the location the run paid the person. The payroll then
+recovers it month by month as it recovers an advance, within the payroll rules' deduction limit (`maxDeductionPct`,
+the Code on Wages' cap kept in each dated version). Someone who has left is paid no later run: what they owe stays due
+from them, and `POST /admin/payroll/overpayments/settle/:employeeId` (`OverpaymentSettle`) records it received back
+into a bank or cash ledger, or written off with its reason to **Salary overpaid, written off** (made at first use).
+Someone still on the roll repays through the payroll instead (`payroll_overpayment_on_roll`); a settlement is never
+more than is owed (`payroll_overpayment_over_due`). A final-settlement run that nets the overpayment against a
+leaver's dues is not built (see Limitations).
 
 ## Attendance calendars
 
@@ -328,15 +370,72 @@ for, the run lists it (`statesMissing`), the run page says so, and approval is r
 PF, ESI and TDS are one return each. Professional tax and the welfare fund are one return per State per month, each
 on its State's due day, with its own file (`PT-<state>-<month>.csv`, `LWF-<state>-<month>.csv`, from
 `GET /admin/payroll/statutory/:kind/:period/file?state=<code>`) and its own filed mark (`stateCode` in the body of
-`POST /admin/payroll/statutory/:kind/:period/filed`). A filing with no State counts as West Bengal's.
+`POST /admin/payroll/statutory/:kind/:period/filed`). A row of a run saved before States were kept takes the State of
+the location it was paid at; a filing or payment kept with no State stands for its month's only State, and with
+several States the State must be named (`statutory_state_needed`). A row with neither a State nor a location prints
+no State on its payslip.
+
+### Paying a return
+
+PF, ESI, professional tax and the welfare fund are paid from a bank with `POST /admin/payroll/statutory/:kind/:period/paid`
+(`accounts.post`; body `StatutoryPaymentWrite`: the day paid, the challan, TRRN or CRN, what it pays of the return
+(`amountINR`), the bank ledger, any interest and damages, and the State for professional tax and the welfare fund).
+Several challans may pay one return: arrears, a supplementary return, interest or damages paid later (`amountINR` 0).
+A challan never pays more than is still payable on the return (`statutory_payment_over_due`), and one challan is kept
+once: a second press with the same reference is refused (`statutory_already_paid`), and the voucher's idempotency key
+is the return and the challan. The payment voucher debits the return's payable (PF payable, ESI payable, Professional
+tax payable, Labour welfare fund payable, the ledgers the run credited) by what the challan pays and credits the bank; interest goes to **Interest on late statutory payments** and damages to
+**Damages on late statutory payments** (both under Indirect expenses, made the first time one is paid; roles
+`late_payment_interest` and `late_payment_damages`), and the bank pays the lot. Interest and damages are typed from the
+challan or the authority's order: PF interest is 12% a year under s.7Q and damages run under s.14B; ESI interest is 12%
+a year (regulation 31A) and damages under regulation 31C. The voucher is booked at the default stock location, as a
+TDS challan is.
+
+The day may not be after today (`paid_in_future`) or before the month began (`statutory_paid_before_period`), and the
+money must leave a bank (`cash_move_needs_bank`). Salary TDS is paid by its challan on TDS payable
+(`statutory_tds_paid_by_challan`). The first challan of a return not yet marked filed also marks it filed, on the day
+paid with the same reference: these portals take the return and the money together (the ECR, the ESIC challan, the
+State's challan). The returns list (`GET /admin/payroll/statutory`) shows each monthly return's `paidPaise` (what its
+challans paid so far), `paidOn` (the day they reached its amount), `paymentReference` (the last challan) and
+`paidLate` (paid in full after its due day).
+
+A month whose payable was already cleared by a hand journal before payments could be recorded is not paid again here:
+that would clear the payable twice.
+
+### Employees' contributions paid late
+
+`GET /admin/payroll/statutory/late?year=2025-26` (`accounts.index`) lists, for a financial year, each month's employees'
+own PF and ESI (`employeesSharePaise`), its due day, the day it was paid and the days late (until today while unpaid).
+The employees' share paid after the due day is never deductible (s.36(1)(va) with s.2(24)(x); _Checkmate Services_, SC
+2022), and the tax audit report's clause 20(b) asks for these rows. A month marked filed before payments were recorded
+counts its filing day as the day paid.
+
+### Statutory dues
+
+`GET /admin/accounts/statutory-dues?within=7` (`accounts.index`) brings every statutory payment and return not yet
+done into one list by due day, each `overdue`, `soon` (within the days asked, 7 by default, at most 90) or `later`:
+
+- each active GSTIN's GST returns not filed, from the GST returns calendar; a GSTIN whose due-day rules (RS-DUE) are not
+  installed is named in `gstSkipped` instead;
+- TDS payable not yet paid by challan, per month and section, with the amount owed;
+- PF, ESI, professional tax and the welfare fund not paid in full (and, before payments were recorded, not marked
+  filed), with what is still owed, and salary TDS's 24Q not filed once its quarter is over.
+
+`tanMissing` names the month TDS was first deducted and the last day to apply for a TAN while the company has none,
+by the TAN-APPLY entry of the TDS due-date rules (RS-TDS-DUE; rule 114A's month today) read for that month. The list is for the worklist's statutory rows, which wait for
+their picture brief.
 
 ## Form 16 Part B
 
-Payroll › Employees has a Form 16 button on each row (people who may read the books). It lists the years whose Part B can be made, newest first: a year is ready once the person's last month in it, March or the month they left, is posted. Download prints Part B on the active "Form 16, Part B" format (Settings › Document formats, group Payroll): the financial year and regime, the employee's name, code, full PAN and designation, the employer's PAN and TAN, then the working: gross salary (and what an earlier employer paid), each exemption and deduction that applies (house rent allowance, standard deduction, professional tax, 80C with own PF, section 126, home loan interest), the taxable income, the tax with rebate, surcharge and cess, the TDS of each quarter and an earlier employer's, the year's TDS, and what is still payable or was deducted above the tax.
+Payroll › Employees has a Form 16 button on each row (people who may read the books). It lists the years whose Part B can be made, newest first: a year is ready once the person's last month in it, the year's last month or the month they left, is posted. Download prints Part B on the active "Form 16, Part B" format (Settings › Document formats, group Payroll): the financial year and regime, the employee's name, code, full PAN and designation, the employer's PAN and TAN, then the working: gross salary (and what an earlier employer paid), each exemption and deduction that applies (house rent allowance, standard deduction, professional tax, 80C with own PF, section 126, home loan interest), the taxable income, the tax with rebate, surcharge and cess, the TDS of each return period of the year (the quarters the TDS return rules of RS-TDS-DUE close on, never quarters written in code) and an earlier employer's, the year's TDS, and what is still payable or was deducted above the tax.
 
-It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it (`taxWorkingFor`). Part A comes from TRACES once the 24Q is filed; give the two to the employee together by 15 June. Routes: `GET /admin/payroll/employees/:id/form16` (the years) and `GET /admin/payroll/employees/:id/form16/:year` (the PDF), both `accounts.index`.
+It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it (`taxWorkingFor`). Part A comes from TRACES once the 24Q is filed; give the two to the employee together by 15 June. A certificate of tax deducted names the deductor's TAN (s.203A), so Part B is refused while Settings › Company has none (`form16_tan_missing`). Routes: `GET /admin/payroll/employees/:id/form16` (the years) and `GET /admin/payroll/employees/:id/form16/:year` (the PDF), both `accounts.index`.
 
 ## Limitations
+
+- No final-settlement (supplementary) run yet: a leaver's overpayment is received back or written off by hand; netting
+  it against the leaver's dues, within the deduction cap and the Code on Wages' two working days, waits for the
+  owner's answer.
 
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the CA.
 

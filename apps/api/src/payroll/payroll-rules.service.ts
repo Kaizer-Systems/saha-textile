@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { PayrollRulesVersion, PayrollRulesWrite } from '@saha-textile/contracts';
+import {
+	gstStateName,
+	type PayrollRulesVersion,
+	type PayrollRulesWrite,
+	type StatePayrollRules,
+} from '@saha-textile/contracts';
 import {
 	BONUS_2026,
 	bonusRulesOn,
@@ -9,6 +14,7 @@ import {
 	INCOME_TAX_2026,
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
+	PAYROLL_STATES_2026,
 	PT_YEAR_CAP_PAISE,
 	ptYearMost,
 	RENT_CITIES_2026,
@@ -26,6 +32,7 @@ import {
 	type PayrollRulesRepository,
 	type PayrollRunRepository,
 	type PayrollSchemes,
+	type ShopDetailsRepository,
 	type StateRules,
 } from '@saha-textile/core-domain';
 
@@ -37,6 +44,7 @@ import {
 	LOCATION_REPOSITORY,
 	PAYROLL_RULES_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
@@ -64,7 +72,18 @@ export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
 	...PAYROLL_SCHEMES_2026,
 	ptSlabs: [...PAYROLL_RULES_2026.ptSlabs],
 	lwfMonths: [...PAYROLL_SCHEMES_2026.lwfMonths],
-	states: [],
+	// Owner lock (12 Dec 2026): the built-in professional tax and welfare fund are a State's set (State-keyed data).
+	states: PAYROLL_STATES_2026.map((st) => ({
+		stateCode: st.stateCode,
+		ptFrequency: st.ptFrequency,
+		ptSlabs: st.ptSlabs.map((slab) => ({ ...slab })),
+		ptMonths: [...st.ptMonths],
+		ptDueDay: st.ptDueDay,
+		lwfEmployeePaise: st.lwfEmployeePaise,
+		lwfEmployerPaise: st.lwfEmployerPaise,
+		lwfMonths: [...st.lwfMonths],
+		lwfDueDay: st.lwfDueDay,
+	})),
 	incomeTax: BUILT_IN_INCOME_TAX,
 	bonus: { ...BONUS_2026 },
 	from: PAYROLL_RULES_2026.from,
@@ -95,8 +114,15 @@ export function builtInRulesOn(day: string): PayrollRulesVersion {
 	};
 }
 
-/** A stored version split into the month's pay rules, the scheme rules and each State's set (brief 25 ST1). */
-export function rulesOf(v: PayrollRulesVersion): {
+/**
+ * A stored version split into the month's pay rules, the scheme rules and each State's set (brief 25 ST1). A version
+ * saved before States were kept has its company-wide figures as the home State's set (`homeState`, from the company's
+ * GST registration), never a fixed State's.
+ */
+export function rulesOf(
+	v: PayrollRulesVersion,
+	homeState: string | null = null,
+): {
 	pay: PayrollRules;
 	schemes: PayrollSchemes;
 	states: StateRules[];
@@ -109,7 +135,7 @@ export function rulesOf(v: PayrollRulesVersion): {
 		from: v.from,
 		// Brief 26 AT1: each store's shift; a store without one works the default shift.
 		shifts: v.shifts ?? [],
-		states: stateRulesOf(v),
+		states: stateRulesOf(v, homeState),
 		// TX2: a version saved before income tax was part of the rules uses the built-in 2026-27 rules.
 		incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
 		// BN1: likewise the built-in bonus figures; brief 26 BN-D2: the law and wage basis follow the version's date.
@@ -173,7 +199,17 @@ export class PayrollRulesService {
 		@Optional()
 		@Inject(CALENDAR_DAY_REPOSITORY)
 		private readonly calendar: Pick<CalendarDayRepository, 'month'> | null = null,
+		/** Owner lock (12 Dec 2026): the home State an older version's company-wide figures stand for. */
+		@Optional()
+		@Inject(SHOP_DETAILS_REPOSITORY)
+		private readonly shop: Pick<ShopDetailsRepository, 'get'> | null = null,
 	) {}
+
+	/** The company's home State: its GST registration's (the shop's GSTIN's first two digits); null until one is saved. */
+	private async homeState(): Promise<string | null> {
+		const code = (await this.shop?.get())?.gstin?.trim().slice(0, 2) ?? '';
+		return gstStateName(code) ? code : null;
+	}
 
 	/**
 	 * B8: a version may not switch off a leave type or drop a penalty set still in use (against the version in force
@@ -224,9 +260,12 @@ export class PayrollRulesService {
 		const [first] = stored;
 		const versions =
 			first && first.from <= BUILT_IN_PAYROLL_RULES.from ? stored : [BUILT_IN_PAYROLL_RULES, ...stored];
-		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules.
+		const home = await this.homeState();
+		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules; one saved
+		// before States were kept shows its figures as the home State's set (owner lock: never a fixed State).
 		return versions.map((v) => ({
 			...v,
+			states: v.states?.length ? v.states : (rulesOf(v, home).states as StatePayrollRules[]),
 			incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
 			bonus: v.bonus ?? { ...BONUS_2026 },
 		}));

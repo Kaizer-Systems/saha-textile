@@ -34,7 +34,9 @@ const version = (from: string, over: Partial<PayrollRulesVersion> = {}): Payroll
 });
 const run = (month: string, status: string) => ({ month, status }) as never;
 
-function rulesBuild(options: { stored?: PayrollRulesVersion[]; runs?: unknown[]; insertFails?: unknown } = {}) {
+function rulesBuild(
+	options: { stored?: PayrollRulesVersion[]; runs?: unknown[]; insertFails?: unknown; shop?: unknown } = {},
+) {
 	const store = {
 		list: async () => [...(options.stored ?? [])],
 		insert: vi.fn(async () => {
@@ -46,6 +48,10 @@ function rulesBuild(options: { stored?: PayrollRulesVersion[]; runs?: unknown[];
 		store as never,
 		{ list: async () => options.runs ?? [] } as never,
 		audit as never,
+		null,
+		null,
+		null,
+		options.shop === undefined ? null : ({ get: async () => options.shop } as never),
 	);
 	return { service, store, audit };
 }
@@ -62,6 +68,36 @@ describe('payroll rule versions (S1)', () => {
 		expect(split.from).toBe('2026-04-01');
 		expect(split.pay).toEqual(PAYROLL_RULES_2026);
 		expect(split.schemes).toEqual(PAYROLL_SCHEMES_2026);
+	});
+
+	it('keeps the built-in professional tax and welfare fund as a State’s set, never a State assumed (owner lock)', () => {
+		expect(BUILT_IN_PAYROLL_RULES.states?.map((st) => [st.stateCode, st.ptDueDay, st.lwfMonths])).toEqual([
+			['19', 21, [6, 12]],
+		]);
+		expect(rulesOf(BUILT_IN_PAYROLL_RULES).states.map((st) => st.stateCode)).toEqual(['19']);
+	});
+
+	it('reads a version saved before States as its home State’s set, from the shop’s GSTIN, and none without one', async () => {
+		const older = version('2026-10-01', { states: [] });
+		const at = async (shop: unknown) =>
+			(await rulesBuild({ stored: [older], shop }).service.list()).find((v) => v.id === older.id)?.states;
+		// Tripura's GSTIN: the older figures are Tripura's set.
+		expect((await at({ gstin: '16DBYPS6736R1ZX' }))?.map((st) => [st.stateCode, st.ptDueDay])).toEqual([
+			['16', 21],
+		]);
+		// No GSTIN, an unknown State code, or no shop details store: no State is made up.
+		for (const shop of [{ gstin: null }, { gstin: '99XXXXX0000X1ZZ' }, null]) expect(await at(shop)).toEqual([]);
+		expect((await rulesBuild({ stored: [older] }).service.list()).at(-1)?.states).toEqual([]);
+		// A version's own States stay its own.
+		const own = version('2026-11-01');
+		expect(
+			(await rulesBuild({ stored: [own], shop: { gstin: '16DBYPS6736R1ZX' } }).service.list()).at(-1)?.states,
+		).toEqual(BUILT_IN_PAYROLL_RULES.states);
+		expect(
+			(await rulesBuild({ stored: [older], shop: { gstin: '16DBYPS6736R1ZX' } }).service.forMonth('2026-11'))
+				.states,
+		).toEqual([expect.objectContaining({ stateCode: '16' })]);
+		expect(rulesOf(older, '27').states.map((st) => st.stateCode)).toEqual(['27']);
 	});
 
 	it('lists every version oldest first with the built-in one, and uses the one in force on a month’s last day', async () => {
@@ -245,6 +281,8 @@ describe('the payroll setup routes', () => {
 		const change = { name: 'Shop staff', version: 1 } as never;
 		const filing = { filedOn: '2026-12-14', reference: 'TRRN-1', stateCode: null };
 		const give = { amountINR: 5_000 } as never;
+		const over = { amountINR: 600 } as never;
+		const settle = { how: 'written_off' } as never;
 		expect([
 			c.listRules(),
 			c.addRules(rules, ca),
@@ -263,6 +301,9 @@ describe('the payroll setup routes', () => {
 			c.advance('emp_1'),
 			c.giveAdvance('emp_1', give, ca),
 			c.giveAdvance('emp_1', give),
+			c.overpayments(),
+			c.recordOverpayment('2027-04', 'emp_1', over, ca),
+			c.settleOverpayment('emp_1', settle),
 		]).toEqual([
 			['rules', 'list'],
 			['rules', 'add', rules, ca],
@@ -281,6 +322,9 @@ describe('the payroll setup routes', () => {
 			['advances', 'schedule', 'emp_1'],
 			['advances', 'give', 'emp_1', give, ca],
 			['advances', 'give', 'emp_1', give, undefined],
+			['advances', 'overpayments'],
+			['advances', 'recordOverpayment', '2027-04', 'emp_1', over, ca],
+			['advances', 'settleOverpayment', 'emp_1', settle, undefined],
 		]);
 		const routes = [
 			'listRules',
@@ -297,6 +341,9 @@ describe('the payroll setup routes', () => {
 			'listAdvances',
 			'advance',
 			'giveAdvance',
+			'overpayments',
+			'recordOverpayment',
+			'settleOverpayment',
 		] as const;
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, PayrollSetupController.prototype[m]);
@@ -314,6 +361,9 @@ describe('the payroll setup routes', () => {
 			['accounts.post'],
 			['accounts.index'],
 			['accounts.index'],
+			['accounts.post'],
+			['accounts.index'],
+			['accounts.post'],
 			['accounts.post'],
 		]);
 	});

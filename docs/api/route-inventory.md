@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1165 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1171 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1331,87 +1331,93 @@ The books: accounts, journals, periods, imports, year close, account templates a
 
 Payroll runs, employees, pay revisions, attendance and the worklist.
 
-| Method   | Route                                                                  | Access                                    | Purpose                                                         |
-| -------- | ---------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
-| `GET`    | `/admin/attendance/calendars/org`                                      | `attendance.index` or `attendance.export` | The organisation calendar’s days (K A)                          |
-| `GET`    | `/admin/attendance/calendars/person/:employeeId`                       | `attendance.index` or `attendance.export` | A person’s calendar (K A)                                       |
-| `GET`    | `/admin/attendance/me/calendar`                                        | `attendance.use`                          | My calendar (K A)                                               |
-| `POST`   | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Ask for a change to one of my past days (K A)                   |
-| `DELETE` | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Withdraw what I asked for on a day (K A)                        |
-| `GET`    | `/admin/attendance/me`                                                 | `attendance.use`                          | My attendance: today, the month and leave left                  |
-| `POST`   | `/admin/attendance/me/in`                                              | `attendance.use`                          | Mark my day in                                                  |
-| `POST`   | `/admin/attendance/me/out`                                             | `attendance.use`                          | Mark my day out                                                 |
-| `GET`    | `/admin/attendance/me/:month`                                          | `attendance.use`                          | My month’s days                                                 |
-| `POST`   | `/admin/attendance/me/leave`                                           | `attendance.use`                          | Ask for leave                                                   |
-| `GET`    | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`                        | Someone’s leave left by type                                    |
-| `POST`   | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`                        | Apply leave for someone, or ask for it                          |
-| `GET`    | `/admin/attendance/grid`                                               | `attendance.index` or `attendance.export` | A store’s month, day by day                                     |
-| `PUT`    | `/admin/attendance/days/:employeeId/:day`                              | `attendance.index`                        | Change a day, or ask for the change                             |
-| `POST`   | `/admin/attendance/lock/:month`                                        | `attendance.edit`                         | Lock a month from the days, for the payroll run                 |
-| `GET`    | `/admin/attendance/stores`                                             | `attendance.index` or `attendance.export` | The stores in my charge                                         |
-| `GET`    | `/admin/attendance/pending`                                            | `attendance.approve`                      | Days waiting on approval                                        |
-| `POST`   | `/admin/attendance/days/:employeeId/:day/approve`                      | `attendance.approve`                      | Approve a waiting change                                        |
-| `POST`   | `/admin/attendance/days/:employeeId/:day/reject`                       | `attendance.approve`                      | Turn down a waiting change                                      |
-| `GET`    | `/admin/attendance/calendar`                                           | `attendance.index` or `attendance.export` | Days marked on a location’s calendar                            |
-| `POST`   | `/admin/attendance/calendar/:day`                                      | `attendance.edit`                         | Mark an extra working day or a closure                          |
-| `DELETE` | `/admin/attendance/calendar/:locationId/:day`                          | `attendance.edit`                         | Take a mark off a calendar day                                  |
-| `POST`   | `/admin/attendance/everyone/:locationId/:day`                          | `attendance.edit`                         | Mark everyone without a mark on a day                           |
-| `POST`   | `/admin/attendance/biometric`                                          | `attendance.edit`                         | Preview, then mark, a month from the biometric machine’s report |
-| `GET`    | `/admin/attendance/penalties`                                          | `attendance.index` or `attendance.export` | A store’s penalties for a month                                 |
-| `POST`   | `/admin/attendance/penalties/:employeeId/:month`                       | `attendance.index`                        | Correct a month’s penalties, or ask to                          |
-| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/approve` | `attendance.approve`                      | Approve a waiting penalty correction                            |
-| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/reject`  | `attendance.approve`                      | Turn down a waiting penalty correction                          |
-| `GET`    | `/admin/payroll/employees/:id/form16`                                  | `accounts.index`                          | The years a person’s Form 16 Part B can be made for             |
-| `GET`    | `/admin/payroll/employees/:id/form16/:year`                            | `accounts.index`                          | A person’s Form 16 Part B for a year, as a PDF                  |
-| `GET`    | `/admin/payroll/increment-plans`                                       | `accounts.index`                          | Increment plans saved by name                                   |
-| `PUT`    | `/admin/payroll/increment-plans`                                       | `accounts.edit`                           | Save an increment plan by its name                              |
-| `DELETE` | `/admin/payroll/increment-plans/:id`                                   | `accounts.edit`                           | Remove an increment plan                                        |
-| `POST`   | `/admin/payroll/increments/preview`                                    | `accounts.edit`                           | Work out an increment cycle                                     |
-| `POST`   | `/admin/payroll/increments/accept`                                     | `accounts.edit`                           | Accept an increment cycle’s rows                                |
-| `GET`    | `/admin/attendance/me/leave/form`                                      | `attendance.use`                          | My leave form: types, balance, requests (L A)                   |
-| `POST`   | `/admin/attendance/me/leave/requests`                                  | `attendance.use`                          | Ask for leave, days apart or together (L A)                     |
-| `DELETE` | `/admin/attendance/me/leave/requests/:day`                             | `attendance.use`                          | Withdraw my waiting leave request (L A)                         |
-| `GET`    | `/admin/attendance/leave/:employeeId/form`                             | `attendance.index`                        | Someone’s leave form (L A)                                      |
-| `POST`   | `/admin/attendance/leave/:employeeId/requests`                         | `attendance.index`                        | Apply leave for someone, or ask for it (L A)                    |
-| `DELETE` | `/admin/attendance/leave/:employeeId/requests/:day`                    | `attendance.index`                        | Withdraw a leave request I asked for (L A)                      |
-| `GET`    | `/admin/payroll/rules`                                                 | `accounts.index`                          | Payroll rule versions, oldest first                             |
-| `POST`   | `/admin/payroll/rules`                                                 | `accounts.lock`                           | Add a dated payroll rule version                                |
-| `GET`    | `/admin/payroll/schemes/:month`                                        | `accounts.index`                          | Which schemes apply in a month                                  |
-| `GET`    | `/admin/payroll/structures`                                            | `accounts.index`                          | Salary structure templates                                      |
-| `POST`   | `/admin/payroll/structures/preview`                                    | `accounts.index`                          | What a structure gives on a monthly pay                         |
-| `POST`   | `/admin/payroll/structures`                                            | `accounts.edit`                           | Add a salary structure template                                 |
-| `PUT`    | `/admin/payroll/structures/:id`                                        | `accounts.edit`                           | Change a salary structure template                              |
-| `GET`    | `/admin/payroll/runs/:month/payslips/:employeeId`                      | `accounts.index`                          | One person’s payslip for a month                                |
-| `GET`    | `/admin/payroll/runs/:month/payslips.pdf`                              | `accounts.index`                          | A run’s payslips, or one person’s, as a PDF                     |
-| `GET`    | `/admin/payroll/statutory`                                             | `accounts.index`                          | Statutory returns due and filed                                 |
-| `GET`    | `/admin/payroll/statutory/:kind/:period/file`                          | `accounts.index`                          | The file a portal takes for a return                            |
-| `POST`   | `/admin/payroll/statutory/:kind/:period/filed`                         | `accounts.post`                           | Mark a statutory return filed                                   |
-| `GET`    | `/admin/payroll/advances`                                              | `accounts.index`                          | Advances given, with their schedules                            |
-| `GET`    | `/admin/payroll/advances/:employeeId`                                  | `accounts.index`                          | One person’s advance schedule                                   |
-| `POST`   | `/admin/payroll/advances/:employeeId`                                  | `accounts.post`                           | Give an advance, paid from cash or bank                         |
-| `GET`    | `/admin/payroll/employees`                                             | `accounts.index`                          | Employees, numbers masked unless the person may see them        |
-| `POST`   | `/admin/payroll/employees`                                             | `accounts.edit`                           | Add an employee                                                 |
-| `PUT`    | `/admin/payroll/employees/:id`                                         | `accounts.edit`                           | Change an employee                                              |
-| `GET`    | `/admin/payroll/employees/:id/income-tax/:month`                       | `accounts.index`                          | An employee’s year of income tax worked both ways               |
-| `GET`    | `/admin/payroll/bonus/:year`                                           | `accounts.index`                          | The year’s statutory bonus per person                           |
-| `POST`   | `/admin/payroll/bonus/:year/pay`                                       | `accounts.post`                           | Pay the year’s statutory bonus                                  |
-| `GET`    | `/admin/payroll/attendance/:month`                                     | `accounts.index`                          | A month’s attendance                                            |
-| `PUT`    | `/admin/payroll/attendance/:month`                                     | `accounts.edit`                           | Save or lock a month’s attendance                               |
-| `GET`    | `/admin/payroll/runs`                                                  | `accounts.index`                          | Payroll runs                                                    |
-| `GET`    | `/admin/payroll/runs/:month`                                           | `accounts.index`                          | A month’s payroll run, or null                                  |
-| `POST`   | `/admin/payroll/runs/:month`                                           | `accounts.edit`                           | Prepare a month’s payroll from its attendance                   |
-| `POST`   | `/admin/payroll/runs/:month/step`                                      | `accounts.post`                           | Approve, post or pay a month’s payroll                          |
-| `POST`   | `/admin/payroll/runs/:month/keep-figures`                              | `accounts.edit`                           | Keep a published run’s edited figures as the salary             |
-| `PUT`    | `/admin/payroll/runs/:month/rows/:employeeId/edits`                    | `accounts.edit`                           | Edit a payslip on a draft run                                   |
-| `POST`   | `/admin/payroll/employees/:id/revision/preview`                        | `accounts.edit`                           | Work out a pay revision                                         |
-| `GET`    | `/admin/payroll/employees/:id/revision/letters`                        | `accounts.index`                          | The revision letters issued to a person                         |
-| `GET`    | `/admin/payroll/employees/:id/revision/letter/:from`                   | `accounts.index`                          | The revision letter for a saved revision, as a PDF              |
-| `POST`   | `/admin/payroll/employees/:id/revision`                                | `accounts.edit`                           | Accept a pay revision                                           |
-| `GET`    | `/admin/worklist`                                                      | Admin session (permission-aware)          | Everything waiting on me                                        |
-| `GET`    | `/admin/worklist/count`                                                | Admin session (permission-aware)          | How many items wait on me, for the bell                         |
-| `POST`   | `/admin/worklist/:id/approve`                                          | Admin session (permission-aware)          | Answer a yes-or-no row with ✓                                   |
-| `POST`   | `/admin/worklist/:id/reject`                                           | Admin session (permission-aware)          | Answer a yes-or-no row with ✕, with a reason                    |
-| `GET`    | `/admin/worklist/mine`                                                 | Admin session (permission-aware)          | What I asked for that still waits                               |
+| Method   | Route                                                                  | Access                                    | Purpose                                                                                |
+| -------- | ---------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/attendance/calendars/org`                                      | `attendance.index` or `attendance.export` | The organisation calendar’s days (K A)                                                 |
+| `GET`    | `/admin/attendance/calendars/person/:employeeId`                       | `attendance.index` or `attendance.export` | A person’s calendar (K A)                                                              |
+| `GET`    | `/admin/attendance/me/calendar`                                        | `attendance.use`                          | My calendar (K A)                                                                      |
+| `POST`   | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Ask for a change to one of my past days (K A)                                          |
+| `DELETE` | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Withdraw what I asked for on a day (K A)                                               |
+| `GET`    | `/admin/attendance/me`                                                 | `attendance.use`                          | My attendance: today, the month and leave left                                         |
+| `POST`   | `/admin/attendance/me/in`                                              | `attendance.use`                          | Mark my day in                                                                         |
+| `POST`   | `/admin/attendance/me/out`                                             | `attendance.use`                          | Mark my day out                                                                        |
+| `GET`    | `/admin/attendance/me/:month`                                          | `attendance.use`                          | My month’s days                                                                        |
+| `POST`   | `/admin/attendance/me/leave`                                           | `attendance.use`                          | Ask for leave                                                                          |
+| `GET`    | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`                        | Someone’s leave left by type                                                           |
+| `POST`   | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`                        | Apply leave for someone, or ask for it                                                 |
+| `GET`    | `/admin/attendance/grid`                                               | `attendance.index` or `attendance.export` | A store’s month, day by day                                                            |
+| `PUT`    | `/admin/attendance/days/:employeeId/:day`                              | `attendance.index`                        | Change a day, or ask for the change                                                    |
+| `POST`   | `/admin/attendance/lock/:month`                                        | `attendance.edit`                         | Lock a month from the days, for the payroll run                                        |
+| `GET`    | `/admin/attendance/stores`                                             | `attendance.index` or `attendance.export` | The stores in my charge                                                                |
+| `GET`    | `/admin/attendance/pending`                                            | `attendance.approve`                      | Days waiting on approval                                                               |
+| `POST`   | `/admin/attendance/days/:employeeId/:day/approve`                      | `attendance.approve`                      | Approve a waiting change                                                               |
+| `POST`   | `/admin/attendance/days/:employeeId/:day/reject`                       | `attendance.approve`                      | Turn down a waiting change                                                             |
+| `GET`    | `/admin/attendance/calendar`                                           | `attendance.index` or `attendance.export` | Days marked on a location’s calendar                                                   |
+| `POST`   | `/admin/attendance/calendar/:day`                                      | `attendance.edit`                         | Mark an extra working day or a closure                                                 |
+| `DELETE` | `/admin/attendance/calendar/:locationId/:day`                          | `attendance.edit`                         | Take a mark off a calendar day                                                         |
+| `POST`   | `/admin/attendance/everyone/:locationId/:day`                          | `attendance.edit`                         | Mark everyone without a mark on a day                                                  |
+| `POST`   | `/admin/attendance/biometric`                                          | `attendance.edit`                         | Preview, then mark, a month from the biometric machine’s report                        |
+| `GET`    | `/admin/attendance/penalties`                                          | `attendance.index` or `attendance.export` | A store’s penalties for a month                                                        |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month`                       | `attendance.index`                        | Correct a month’s penalties, or ask to                                                 |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/approve` | `attendance.approve`                      | Approve a waiting penalty correction                                                   |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/reject`  | `attendance.approve`                      | Turn down a waiting penalty correction                                                 |
+| `GET`    | `/admin/payroll/employees/:id/form16`                                  | `accounts.index`                          | The years a person’s Form 16 Part B can be made for                                    |
+| `GET`    | `/admin/payroll/employees/:id/form16/:year`                            | `accounts.index`                          | A person’s Form 16 Part B for a year, as a PDF                                         |
+| `GET`    | `/admin/payroll/increment-plans`                                       | `accounts.index`                          | Increment plans saved by name                                                          |
+| `PUT`    | `/admin/payroll/increment-plans`                                       | `accounts.edit`                           | Save an increment plan by its name                                                     |
+| `DELETE` | `/admin/payroll/increment-plans/:id`                                   | `accounts.edit`                           | Remove an increment plan                                                               |
+| `POST`   | `/admin/payroll/increments/preview`                                    | `accounts.edit`                           | Work out an increment cycle                                                            |
+| `POST`   | `/admin/payroll/increments/accept`                                     | `accounts.edit`                           | Accept an increment cycle’s rows                                                       |
+| `GET`    | `/admin/attendance/me/leave/form`                                      | `attendance.use`                          | My leave form: types, balance, requests (L A)                                          |
+| `POST`   | `/admin/attendance/me/leave/requests`                                  | `attendance.use`                          | Ask for leave, days apart or together (L A)                                            |
+| `DELETE` | `/admin/attendance/me/leave/requests/:day`                             | `attendance.use`                          | Withdraw my waiting leave request (L A)                                                |
+| `GET`    | `/admin/attendance/leave/:employeeId/form`                             | `attendance.index`                        | Someone’s leave form (L A)                                                             |
+| `POST`   | `/admin/attendance/leave/:employeeId/requests`                         | `attendance.index`                        | Apply leave for someone, or ask for it (L A)                                           |
+| `DELETE` | `/admin/attendance/leave/:employeeId/requests/:day`                    | `attendance.index`                        | Withdraw a leave request I asked for (L A)                                             |
+| `GET`    | `/admin/payroll/rules`                                                 | `accounts.index`                          | Payroll rule versions, oldest first                                                    |
+| `POST`   | `/admin/payroll/rules`                                                 | `accounts.lock`                           | Add a dated payroll rule version                                                       |
+| `GET`    | `/admin/payroll/schemes/:month`                                        | `accounts.index`                          | Which schemes apply in a month                                                         |
+| `GET`    | `/admin/payroll/structures`                                            | `accounts.index`                          | Salary structure templates                                                             |
+| `POST`   | `/admin/payroll/structures/preview`                                    | `accounts.index`                          | What a structure gives on a monthly pay                                                |
+| `POST`   | `/admin/payroll/structures`                                            | `accounts.edit`                           | Add a salary structure template                                                        |
+| `PUT`    | `/admin/payroll/structures/:id`                                        | `accounts.edit`                           | Change a salary structure template                                                     |
+| `GET`    | `/admin/payroll/runs/:month/payslips/:employeeId`                      | `accounts.index`                          | One person’s payslip for a month                                                       |
+| `GET`    | `/admin/payroll/runs/:month/payslips.pdf`                              | `accounts.index`                          | A run’s payslips, or one person’s, as a PDF                                            |
+| `GET`    | `/admin/payroll/statutory`                                             | `accounts.index`                          | Statutory returns due and filed                                                        |
+| `GET`    | `/admin/payroll/statutory/:kind/:period/file`                          | `accounts.index`                          | The file a portal takes for a return                                                   |
+| `POST`   | `/admin/payroll/statutory/:kind/:period/filed`                         | `accounts.post`                           | Mark a statutory return filed                                                          |
+| `GET`    | `/admin/payroll/advances`                                              | `accounts.index`                          | Advances given, with their schedules                                                   |
+| `GET`    | `/admin/payroll/advances/:employeeId`                                  | `accounts.index`                          | One person’s advance schedule                                                          |
+| `GET`    | `/admin/payroll/overpayments`                                          | `accounts.index`                          | People paid in a month already run for more days than they were employed               |
+| `POST`   | `/admin/payroll/overpayments/:month/:employeeId`                       | `accounts.post`                           | Record money paid over for a month already run, recovered like an advance              |
+| `POST`   | `/admin/payroll/overpayments/settle/:employeeId`                       | `accounts.post`                           | Money paid over to someone who has left: received back, or written off with the reason |
+| `POST`   | `/admin/payroll/advances/:employeeId`                                  | `accounts.post`                           | Give an advance, paid from cash or bank                                                |
+| `GET`    | `/admin/payroll/employees`                                             | `accounts.index`                          | Employees, numbers masked unless the person may see them                               |
+| `POST`   | `/admin/payroll/employees`                                             | `accounts.edit`                           | Add an employee                                                                        |
+| `PUT`    | `/admin/payroll/employees/:id`                                         | `accounts.edit`                           | Change an employee                                                                     |
+| `GET`    | `/admin/payroll/employees/:id/income-tax/:month`                       | `accounts.index`                          | An employee’s year of income tax worked both ways                                      |
+| `GET`    | `/admin/payroll/bonus/:year`                                           | `accounts.index`                          | The year’s statutory bonus per person                                                  |
+| `POST`   | `/admin/payroll/bonus/:year/pay`                                       | `accounts.post`                           | Pay the year’s statutory bonus                                                         |
+| `GET`    | `/admin/payroll/attendance/:month`                                     | `accounts.index`                          | A month’s attendance                                                                   |
+| `PUT`    | `/admin/payroll/attendance/:month`                                     | `accounts.edit`                           | Save or lock a month’s attendance                                                      |
+| `GET`    | `/admin/payroll/runs`                                                  | `accounts.index`                          | Payroll runs                                                                           |
+| `GET`    | `/admin/payroll/runs/:month`                                           | `accounts.index`                          | A month’s payroll run, or null                                                         |
+| `POST`   | `/admin/payroll/runs/:month`                                           | `accounts.edit`                           | Prepare a month’s payroll from its attendance                                          |
+| `POST`   | `/admin/payroll/runs/:month/step`                                      | `accounts.post`                           | Approve, post or pay a month’s payroll                                                 |
+| `POST`   | `/admin/payroll/runs/:month/keep-figures`                              | `accounts.edit`                           | Keep a published run’s edited figures as the salary                                    |
+| `PUT`    | `/admin/payroll/runs/:month/rows/:employeeId/edits`                    | `accounts.edit`                           | Edit a payslip on a draft run                                                          |
+| `POST`   | `/admin/payroll/employees/:id/revision/preview`                        | `accounts.edit`                           | Work out a pay revision                                                                |
+| `GET`    | `/admin/payroll/employees/:id/revision/letters`                        | `accounts.index`                          | The revision letters issued to a person                                                |
+| `GET`    | `/admin/payroll/employees/:id/revision/letter/:from`                   | `accounts.index`                          | The revision letter for a saved revision, as a PDF                                     |
+| `POST`   | `/admin/payroll/employees/:id/revision`                                | `accounts.edit`                           | Accept a pay revision                                                                  |
+| `GET`    | `/admin/payroll/statutory/late`                                        | `accounts.index`                          | Employees’ PF and ESI of a year with the day each was paid: the s.36(1)(va) list       |
+| `POST`   | `/admin/payroll/statutory/:kind/:period/paid`                          | `accounts.post`                           | Pay a PF, ESI, professional tax or welfare fund return                                 |
+| `GET`    | `/admin/accounts/statutory-dues`                                       | `accounts.index`                          | GST, TDS and payroll payments and returns due, overdue or soon, and a missing TAN      |
+| `GET`    | `/admin/worklist`                                                      | Admin session (permission-aware)          | Everything waiting on me                                                               |
+| `GET`    | `/admin/worklist/count`                                                | Admin session (permission-aware)          | How many items wait on me, for the bell                                                |
+| `POST`   | `/admin/worklist/:id/approve`                                          | Admin session (permission-aware)          | Answer a yes-or-no row with ✓                                                          |
+| `POST`   | `/admin/worklist/:id/reject`                                           | Admin session (permission-aware)          | Answer a yes-or-no row with ✕, with a reason                                           |
+| `GET`    | `/admin/worklist/mine`                                                 | Admin session (permission-aware)          | What I asked for that still waits                                                      |
 
 ## Admin Insights routes
 

@@ -439,6 +439,33 @@ async function answerRest(service: AttendanceDaysService, month = '2026-11'): Pr
 			await service.markEveryone(accountant, loc, d, { status: 'absent', reason: 'Not worked' });
 }
 
+describe('the payroll sheet’s start from the leave record (F-20)', () => {
+	it('gives each person on the roll their days employed, leave without pay off, paid leave as leave, a day nobody marked worked', async () => {
+		const { service } = build({ access: { maySeeAll: true } });
+		PEOPLE.push(person('left', { leftOn: '2026-11-15' }), person('joined', { joinedOn: '2026-11-23' }));
+		try {
+			await service.change(accountant, 'amit', '2026-11-10', { ...present, status: 'leave', leaveKey: 'SL' });
+			await service.change(accountant, 'amit', '2026-11-11', { ...present, status: 'leave', leaveKey: 'CL' });
+			await service.change(accountant, 'priya', '2026-11-12', { ...present, status: 'leave', leaveKey: 'LOP' });
+			// A change still waiting for approval is not the leave record yet.
+			await service.change(manager, 'left', '2026-11-03', { ...present, status: 'absent' });
+			expect(await service.fromLeaveRecord('2026-11')).toEqual([
+				// Leave without pay is not paid; it is leave all the same.
+				{ employeeId: 'priya', paidDays: 29, leaveTaken: 1, note: 'LOP 1' },
+				// Sick leave at half pay, casual leave in full.
+				{ employeeId: 'amit', paidDays: 29.5, leaveTaken: 2, note: 'SL 1 · CL 1' },
+				// The far store's Tuesdays off are paid days off.
+				{ employeeId: 'far', paidDays: 30, leaveTaken: 0, note: '' },
+				// Left on the 15th: fifteen days; joined on the 23rd: eight.
+				{ employeeId: 'left', paidDays: 15, leaveTaken: 0, note: '' },
+				{ employeeId: 'joined', paidDays: 8, leaveTaken: 0, note: '' },
+			]);
+		} finally {
+			PEOPLE.splice(-2, 2);
+		}
+	});
+});
+
 describe('locking the month from the days (AT2)', () => {
 	it('refuses a month with a day nobody answered (N8)', async () => {
 		const { service } = build({ access: { maySeeAll: true } });

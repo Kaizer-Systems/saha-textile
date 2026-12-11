@@ -79,7 +79,7 @@ const blank = (): EmployeeWriteInput => ({
 	aadhaar: '',
 	uan: '',
 	esiNumber: '',
-	ptState: '19',
+	// Owner lock (12 Dec 2026): the State professional tax follows is the work location's, kept by the API on save.
 	gender: '',
 	disability: false,
 	ptExemptReason: '',

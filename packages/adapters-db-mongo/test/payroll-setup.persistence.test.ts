@@ -2,12 +2,14 @@ import { PayrollAdvance, PayrollRulesVersion, SalaryTemplate } from '@saha-texti
 import { PAYROLL_RULES_2026, PAYROLL_SCHEMES_2026 } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { COLLECTION_NAMES } from '../src/collection-names';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
 	PayrollAdvanceModel,
 	PayrollRulesModel,
 	SalaryTemplateModel,
 	StatutoryFilingModel,
+	StatutoryPaymentModel,
 } from '../src/models/bank.model';
 import {
 	MongoPayrollAdvanceRepository,
@@ -26,12 +28,21 @@ import { hasMongoEnv } from './mongo-test-env';
 describe.skipIf(!hasMongoEnv())('payroll setup stores (integration, rs0)', () => {
 	const at = '2026-12-01T06:00:00.000Z';
 	/** Ids and periods no other suite uses, so only this file's rows are cleared and listed. */
-	const PERIODS = ['pf:2099-01', 'pf:2099-02', 'tds:2099-01', 'pt:2098-12:19', 'pt:2098-12:27', 'lwf:2098-12'];
+	const PERIODS = [
+		'pf:2099-01',
+		'pf:2099-02',
+		'tds:2099-01',
+		'pt:2098-12:19',
+		'pt:2098-12:27',
+		'lwf:2098-12',
+		'esi:2098-11',
+	];
 	const wipe = () =>
 		Promise.all([
 			PayrollRulesModel.deleteMany({ _id: { $regex: /^prs_dbtest_/ } }),
 			SalaryTemplateModel.deleteMany({ _id: { $regex: /^sst_dbtest_/ } }),
 			StatutoryFilingModel.deleteMany({ _id: { $in: PERIODS } }),
+			StatutoryPaymentModel.deleteMany({ _id: { $regex: /^(pf:2099-0[12]|pt:2098-12)(:|$)/ } }),
 			PayrollAdvanceModel.deleteMany({ _id: { $regex: /^adv_dbtest_/ } }),
 		]);
 
@@ -144,6 +155,73 @@ describe.skipIf(!hasMongoEnv())('payroll setup stores (integration, rs0)', () =>
 			expect((await repo.list()).find((f) => f.stateCode === '27')).toEqual(state('27'));
 			await expect(repo.insert(state('19'))).rejects.toThrow('statutory_already_filed');
 			await expect(repo.insert({ ...state(null), kind: 'lwf' })).rejects.toThrow('statutory_already_filed');
+		});
+	});
+
+	describe('returns paid (F-19)', () => {
+		const repo = new MongoStatutoryFilingRepository();
+		const tx = new MongoTransactionManager();
+		const payment = (
+			kind: 'pf' | 'pt' | 'esi',
+			period: string,
+			stateCode: string | null,
+			reference = `TRRN-${period}`,
+		) => ({
+			kind,
+			period,
+			stateCode,
+			paidOn: '2099-03-10',
+			reference,
+			amountPaise: 642_200,
+			interestPaise: 8_250,
+			damagesPaise: 0,
+			paidFromLedgerId: 'led_hdfc',
+			voucherId: `jv_${period}`,
+			paidBy: 'adm_ca',
+			paidAt: at,
+		});
+
+		it('keeps each challan of a return once, in a transaction or not, keyed by its return and reference, newest period first', async () => {
+			expect(COLLECTION_NAMES.StatutoryPayment).toBe('statutoryPayments');
+			await repo.insertPayment(payment('pf', '2099-01', null));
+			await tx.withTransaction(async (context) => {
+				await repo.insertPayment(payment('pt', '2098-12', '19'), context);
+				await repo.insert(
+					{
+						kind: 'esi',
+						period: '2098-11',
+						filedOn: '2099-01-10',
+						reference: 'ESIC',
+						filedBy: null,
+						filedAt: at,
+					},
+					context,
+				);
+			});
+			// A second challan for January's PF (arrears): its own row.
+			await repo.insertPayment(payment('pf', '2099-01', null, 'TRRN-ARREARS'));
+			const mine = (await repo.payments()).filter((p) => p.period.startsWith('2099-') || p.period === '2098-12');
+			expect(mine).toEqual(
+				expect.arrayContaining([
+					payment('pf', '2099-01', null),
+					payment('pf', '2099-01', null, 'TRRN-ARREARS'),
+					payment('pt', '2098-12', '19'),
+				]),
+			);
+			expect(mine.map((p) => p.period)).toEqual(['2099-01', '2099-01', '2098-12']);
+			expect(mine[0]).not.toHaveProperty('_id');
+			const ids = await StatutoryPaymentModel.find({ _id: { $regex: /^(pf:2099-01|pt:2098-12)/ } }, { _id: 1 })
+				.sort({ _id: 1 })
+				.lean()
+				.exec();
+			expect(ids.map((row) => row._id)).toEqual([
+				'pf:2099-01:TRRN-2099-01',
+				'pf:2099-01:TRRN-ARREARS',
+				'pt:2098-12:19:TRRN-2098-12',
+			]);
+			expect((await repo.list()).some((f) => f.period === '2098-11' && f.kind === 'esi')).toBe(true);
+			await expect(repo.insertPayment(payment('pf', '2099-01', null))).rejects.toThrow('statutory_already_paid');
+			await expect(repo.insertPayment(payment('pt', '2098-12', '19'))).rejects.toThrow('statutory_already_paid');
 		});
 	});
 

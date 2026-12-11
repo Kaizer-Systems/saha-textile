@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { PAYROLL_STATES_2026 } from '../src/payroll/built-in-states';
 import { PAYROLL_RULES_2026, monthPay } from '../src/payroll/payroll-rules';
 import { PAYROLL_SCHEMES_2026 } from '../src/payroll/payroll-statutory';
-import {
-	LEGACY_STATE_CODE,
-	stateDue,
-	stateLwf,
-	statePt,
-	stateRulesFor,
-	stateRulesOf,
-	type StateRules,
-} from '../src/payroll/state-rules';
+import { stateDue, stateLwf, statePt, stateRulesFor, stateRulesOf, type StateRules } from '../src/payroll/state-rules';
 
 /** Professional tax and the welfare fund per State (brief 25 ST1, ST2). */
 
@@ -41,22 +34,40 @@ const halfYearly: StateRules = {
 };
 
 describe('a version’s State sets', () => {
-	it('reads an older version’s company-wide figures as one State’s set', () => {
-		const [only] = stateRulesOf(legacy);
+	it('reads an older version’s company-wide figures as the home State’s set, and none without a home State', () => {
+		// Owner lock (12 Dec 2026): the State comes from the company's GST registration, never a fixed one.
+		const [only] = stateRulesOf(legacy, '16');
 		expect(only).toMatchObject({
-			stateCode: LEGACY_STATE_CODE,
+			stateCode: '16',
 			ptFrequency: 'monthly',
 			ptDueDay: 21,
 			lwfMonths: [6, 12],
 		});
-		expect(stateRulesOf({ ...legacy, states: [halfYearly] })).toEqual([halfYearly]);
+		expect(stateRulesOf(legacy, null)).toEqual([]);
+		expect(stateRulesOf({ ...legacy, states: [halfYearly] }, '16')).toEqual([halfYearly]);
 		expect(stateRulesFor([halfYearly], '33')).toBe(halfYearly);
 		expect(stateRulesFor([halfYearly], '16')).toBeNull();
+	});
+
+	it('keeps the built-in rules’ professional tax and welfare fund as West Bengal’s set, State-keyed data', () => {
+		expect(PAYROLL_STATES_2026).toEqual([
+			{
+				stateCode: '19',
+				ptFrequency: 'monthly',
+				ptSlabs: PAYROLL_RULES_2026.ptSlabs,
+				ptMonths: [],
+				ptDueDay: 21,
+				lwfEmployeePaise: 3_00,
+				lwfEmployerPaise: 15_00,
+				lwfMonths: [6, 12],
+				lwfDueDay: 15,
+			},
+		]);
 	});
 });
 
 describe('professional tax by State', () => {
-	const westBengal = stateRulesOf(legacy)[0] as StateRules;
+	const westBengal = PAYROLL_STATES_2026[0] as StateRules;
 
 	it('takes a monthly State’s slab on the month’s gross', () => {
 		expect(statePt('2026-11', 17_400_00, westBengal)).toBe(130_00);
@@ -92,7 +103,7 @@ describe('professional tax by State', () => {
 });
 
 describe('the welfare fund and due days by State', () => {
-	const westBengal = stateRulesOf(legacy)[0] as StateRules;
+	const westBengal = PAYROLL_STATES_2026[0] as StateRules;
 
 	it('takes the fund in its months from someone paid', () => {
 		expect(stateLwf('2026-12', 100, westBengal)).toEqual({ employeePaise: 3_00, employerPaise: 15_00 });
@@ -108,11 +119,12 @@ describe('the welfare fund and due days by State', () => {
 });
 
 describe('State sets at their edges', () => {
-	const westBengal = stateRulesOf(legacy)[0] as StateRules;
+	const westBengal = PAYROLL_STATES_2026[0] as StateRules;
 	const yearly: StateRules = { ...halfYearly, stateCode: '32', ptFrequency: 'yearly', ptMonths: [3] };
 
 	it('reads a version whose States list is empty as the company-wide set, and copies a version’s own list', () => {
-		expect(stateRulesOf({ ...legacy, states: [] })).toEqual([westBengal]);
+		// The company-wide figures here are West Bengal's: for a home State of 19 they are that State's set.
+		expect(stateRulesOf({ ...legacy, states: [] }, '19')).toEqual([westBengal]);
 		expect(westBengal).toEqual({
 			stateCode: '19',
 			ptFrequency: 'monthly',
@@ -125,7 +137,7 @@ describe('State sets at their edges', () => {
 			lwfDueDay: 15,
 		});
 		const states = [halfYearly, yearly];
-		const own = stateRulesOf({ ...legacy, states });
+		const own = stateRulesOf({ ...legacy, states }, null);
 		expect(own).toEqual(states);
 		expect(own).not.toBe(states);
 		expect(stateRulesFor(own, '32')).toBe(yearly);

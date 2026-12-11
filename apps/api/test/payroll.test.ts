@@ -76,6 +76,9 @@ interface Options {
 	employeeFails?: unknown;
 	attendanceFails?: unknown;
 	runFails?: unknown;
+	/** F-20: the leave record's rows (the daily attendance service); none: the days employed alone. */
+	leaveRecord?: Attendance['rows'];
+	locations?: { id: string; stateCode: string }[];
 }
 
 function build(options: Options = {}) {
@@ -155,8 +158,10 @@ function build(options: Options = {}) {
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		audit as never,
 		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
-		{ list: async () => [] } as never,
+		{ list: async () => options.locations ?? [] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
+		null,
+		options.leaveRecord ? ({ fromLeaveRecord: vi.fn(async () => options.leaveRecord) } as never) : null,
 	);
 	return { service, employees, attendance, runs, ledger, audit, people, runStore, chart };
 }
@@ -218,6 +223,24 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 		await expect(refused).rejects.toMatchObject(refusal('payroll_pii_key_missing'));
 	});
 
+	it('keeps the person’s State as their work location’s, the one sent only for a location no longer listed (owner lock)', async () => {
+		const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ptState: _p, ...write } = S5[0] as Employee;
+		const places = [{ id: 'loc_bar', stateCode: '16' }];
+		const added = await build({ employees: [], locations: places }).service.createEmployee(write);
+		expect(added.ptState).toBe('16');
+		const away = await build({ employees: [] }).service.createEmployee({ ...write, ptState: '27' });
+		expect(away.ptState).toBe('27');
+		await expect(build({ employees: [] }).service.createEmployee(write)).rejects.toMatchObject(
+			refusal('employee_state_unknown'),
+		);
+		// A change keeps the State the location gives, else the one already kept.
+		const { id: _i, createdAt: _cc, updatedAt: _uu, ptState: _pp, ...edit } = S5[0] as Employee;
+		const moved = await build({ locations: places }).service.updateEmployee('emp_meera', edit);
+		expect(moved.ptState).toBe('16');
+		const kept = await build().service.updateEmployee('emp_meera', edit);
+		expect(kept.ptState).toBe('19');
+	});
+
 	it('keeps the stored number when its masked form comes back, and takes a new one', async () => {
 		const { service } = build();
 		const { id: _id, createdAt: _c, updatedAt: _u, ...edit } = S5[0] as Employee;
@@ -258,7 +281,7 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 });
 
 describe('attendance (S8)', () => {
-	it('gives full days for everyone on the roll in the month until it is saved', async () => {
+	it('starts a month not yet saved from each person’s days employed, never full days for a joiner or leaver (F-20)', async () => {
 		const { service } = build({
 			employees: [
 				...S5.slice(0, 2),
@@ -271,7 +294,8 @@ describe('attendance (S8)', () => {
 			month: '2026-11',
 			daysInMonth: 30,
 			rows: [
-				{ employeeId: 'emp_leaving', paidDays: 30, leaveTaken: 0, note: '' },
+				// Left on the 15th: fifteen days, not thirty (audit 2 C-09 paid a leaver the whole month).
+				{ employeeId: 'emp_leaving', paidDays: 15, leaveTaken: 0, note: '' },
 				{ employeeId: 'emp_meera', paidDays: 30, leaveTaken: 0, note: '' },
 				{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
 			],
@@ -281,6 +305,93 @@ describe('attendance (S8)', () => {
 		});
 		const saved = build({ attendance: [S5_ATTENDANCE] });
 		expect(await saved.service.getAttendance('2026-11')).toBe(S5_ATTENDANCE);
+	});
+
+	it('starts from the leave record when daily attendance is kept: leave without pay off, paid leave as leave (F-20)', async () => {
+		const leaveRecord = [
+			{ employeeId: 'emp_meera', paidDays: 28, leaveTaken: 3, note: 'EL 1 · LOP 2' },
+			{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
+		];
+		const { service } = build({ leaveRecord });
+		expect((await service.getAttendance('2026-11')).rows).toEqual(leaveRecord);
+	});
+
+	it('refuses paid days or an extra day outside the days employed, naming the row and the dates (F-20)', async () => {
+		const people = [
+			...S5.slice(0, 1),
+			employee('emp_leaving', 'Leaving', 9_000, { leftOn: '2026-11-15' }),
+			employee('emp_joining', 'Joining', 9_000, { joinedOn: '2026-11-23' }),
+		];
+		const row = (employeeId: string, paidDays: number, extra: string[] = []) => ({
+			employeeId,
+			paidDays,
+			leaveTaken: 0,
+			note: '',
+			...(extra.length
+				? {
+						extraDays: extra.map((day) => ({
+							day,
+							reason: 'Sale',
+							pay: { kind: 'multiple', times: 1 },
+							share: 1,
+						})),
+					}
+				: {}),
+		});
+		const save = (rows: unknown[]) =>
+			build({ employees: people })
+				.service.saveAttendance('2026-11', { rows, lock: false, version: 0 } as never, clerk)
+				.catch((e: { response: unknown }) => e.response);
+		expect(await save([row('emp_meera', 30), row('emp_leaving', 16)])).toMatchObject({
+			message: 'attendance_days_outside_employment',
+			issues: [
+				{
+					path: 'rows.1.paidDays',
+					code: 'attendance_days_outside_employment',
+					params: { days: 15, joinedOn: '2025-04-01', leftOn: '2026-11-15' },
+				},
+			],
+		});
+		expect(await save([row('emp_joining', 9)])).toMatchObject({
+			issues: [{ path: 'rows.0.paidDays', params: { days: 8, joinedOn: '2026-11-23', leftOn: '' } }],
+		});
+		// An extra working day before joining is outside employment too; one inside it, or someone unknown, is not refused.
+		expect(await save([row('emp_joining', 8, ['2026-11-22'])])).toMatchObject({
+			message: 'attendance_days_outside_employment',
+		});
+		expect(
+			await save([row('emp_joining', 8, ['2026-11-29']), row('emp_leaving', 15), row('emp_gone', 30)]),
+		).toMatchObject({
+			month: '2026-11',
+			lockedAt: null,
+		});
+	});
+
+	it('says on locking which rows differ from the leave record, and nothing when saving without a lock (F-20)', async () => {
+		const leaveRecord = [
+			{ employeeId: 'emp_meera', paidDays: 28, leaveTaken: 2, note: 'LOP 2' },
+			{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
+		];
+		const rows = [
+			{ employeeId: 'emp_meera', paidDays: 30, leaveTaken: 0, note: '' },
+			{ employeeId: 'emp_priya', paidDays: 30, leaveTaken: 0, note: '' },
+			// Someone no longer on the roll: the leave record gives them nothing.
+			{ employeeId: 'emp_rahul', paidDays: 0, leaveTaken: 1, note: '' },
+		];
+		const open = await build({ leaveRecord }).service.saveAttendance(
+			'2026-11',
+			{ rows, lock: false, version: 0 },
+			clerk,
+		);
+		expect(open).not.toHaveProperty('leaveDifferences');
+		const { service, attendance } = build({ leaveRecord });
+		const locked = await service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, clerk, now);
+		expect(locked.leaveDifferences).toEqual([
+			{ employeeId: 'emp_meera', paidDays: 30, expectedPaidDays: 28, leaveTaken: 0, expectedLeaveTaken: 2 },
+			{ employeeId: 'emp_rahul', paidDays: 0, expectedPaidDays: 0, leaveTaken: 1, expectedLeaveTaken: 0 },
+		]);
+		// The differences are the lock's answer only, never kept with the month.
+		expect(attendance.save.mock.calls.at(-1)?.[0]).not.toHaveProperty('leaveDifferences');
 	});
 
 	it('saves it first, then over its version, and locks it with who and when', async () => {
@@ -297,6 +408,31 @@ describe('attendance (S8)', () => {
 		expect(locked).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', daysInMonth: 30, version: 1 });
 		const nobody = await build().service.saveAttendance('2026-11', { rows, lock: true, version: 0 }, undefined);
 		expect(nobody.lockedBy).toBeNull();
+	});
+
+	it('puts a locked month right only with “Edit attendance” while its run is a draft, and keeps it locked (AT-D2, F-20)', async () => {
+		const editor = { userId: 'adm_hr', permissions: ['accounts.edit', 'attendance.edit'] } as never;
+		const rows = [{ employeeId: 'emp_meera', paidDays: 29, leaveTaken: 1, note: 'LOP 1' }];
+		const write = { rows, lock: false, version: 1 };
+		const put = await build({ attendance: [S5_ATTENDANCE] }).service.saveAttendance('2026-11', write, editor, now);
+		expect(put).toMatchObject({ lockedAt: at, lockedBy: 'adm_clerk', rows });
+		expect(put.leaveDifferences).toEqual([
+			{ employeeId: 'emp_meera', paidDays: 29, expectedPaidDays: 30, leaveTaken: 1, expectedLeaveTaken: 0 },
+		]);
+		const draft = { month: '2026-11', status: 'draft' } as PayrollRun;
+		expect(
+			(
+				await build({ attendance: [S5_ATTENDANCE], runs: [draft] }).service.saveAttendance(
+					'2026-11',
+					write,
+					editor,
+				)
+			).lockedAt,
+		).toBe(at);
+		const approved = { month: '2026-11', status: 'approved' } as PayrollRun;
+		await expect(
+			build({ attendance: [S5_ATTENDANCE], runs: [approved] }).service.saveAttendance('2026-11', write, editor),
+		).rejects.toMatchObject(refusal('attendance_run_not_draft'));
 	});
 
 	it('refuses a locked month, a stale version and more days than the month has', async () => {
@@ -340,6 +476,30 @@ describe('attendance (S8)', () => {
 
 describe('the monthly run (S5)', () => {
 	const netOf = (run: PayrollRun) => Object.fromEntries(run.rows.map((r) => [r.name, r.netPaise]));
+
+	it('checks the locked days again against leaving dates entered after the lock, and holds approval until put right (F-20)', async () => {
+		const people = [
+			...S5,
+			employee('emp_left', 'Left on the 15th', 9_000, { leftOn: '2026-11-15' }),
+			employee('emp_joined', 'Joined on the 23rd', 9_000, { joinedOn: '2026-11-23' }),
+		];
+		const extra = { day: '2026-11-20', reason: 'Sale', pay: { kind: 'multiple', times: 1 }, share: 1 } as never;
+		const attendance = lockedAttendance([
+			...S5_ATTENDANCE.rows,
+			{ employeeId: 'emp_left', paidDays: 30, leaveTaken: 0, note: '' },
+			{ employeeId: 'emp_joined', paidDays: 8, leaveTaken: 0, note: '', extraDays: [extra] },
+		]);
+		const { service } = build({ employees: people, attendance: [attendance] });
+		const run = await service.prepare('2026-11', now);
+		expect(run.paidBeyondEmployment).toEqual(['emp_left', 'emp_joined']);
+		const approve = { to: 'approved', version: 0, bankLedgerId: null, paidOn: null } as const;
+		await expect(service.step('2026-11', approve, ca, now)).rejects.toMatchObject(
+			refusal('payroll_paid_beyond_employment'),
+		);
+		expect(
+			(await build({ attendance: [S5_ATTENDANCE] }).service.prepare('2026-11', now)).paidBeyondEmployment,
+		).toEqual([]);
+	});
 
 	it('pays the approved picture from the locked attendance: Meera ₹30,050, Priya ₹15,095, Rahul ₹14,790, Sudip ₹53,000', async () => {
 		const { service } = build({ attendance: [S5_ATTENDANCE] });

@@ -190,6 +190,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	shopEvents: 'Launch and sale events: setup, schedule, state, popup and the record kept after a sale.',
 	siteSettings: 'Typed site settings, one document per key: home hero layout and the YouTube rail.',
 	statutoryFilings: 'One statutory return marked as filed.',
+	statutoryPayments: 'One statutory return paid: the day, the challan, the bank, interest and damages, the voucher.',
 	stockAdjustments: 'One request to correct the stock of a variant, with who asked and its status.',
 	stockAlerts: 'Back-in-stock requests, one per customer and variant.',
 	stockCounts: 'One physical stock count, with its status and start time.',

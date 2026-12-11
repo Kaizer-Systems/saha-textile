@@ -1,5 +1,6 @@
 import type {
 	PayrollRun,
+	RemittanceRecord,
 	TaxRuleEntry,
 	TdsChallan,
 	TdsChoice,
@@ -7,6 +8,8 @@ import type {
 	TdsPayableRow,
 	TdsQuote,
 } from '@saha-textile/contracts';
+
+import { financialYearMonths, financialYearOf } from '../payroll/income-tax';
 
 /**
  * Brief 26 B2, B3: TDS on payments to suppliers. The sections come from the TDS sections rule set (RS-TDS) in force;
@@ -50,6 +53,15 @@ export function tdsChoiceFor(entries: readonly Entry[], key: string): TdsChoice 
 	return byKey.get(key) ?? null;
 }
 
+/**
+ * V-06 / MC-01 (audit, 12 Dec 2026): whether TDS under a rule entry is deposited under the deductor's TAN. 194M, 194-IB
+ * and 194-IA are paid by PAN on a challan-cum-statement (Forms 26QD, 26QC, 26QB) and need none; an entry without TDS
+ * terms (an older rule set) needs one.
+ */
+export function tdsNeedsTan(entry: Pick<TaxRuleEntry, 'tds'> | null | undefined): boolean {
+	return entry?.tds?.tanNeeded ?? true;
+}
+
 /** The payee's PAN: their own, else the one inside their GSTIN; empty when neither is known. */
 export function panOf(party: { pan?: string | null; gstin?: string | null }): string {
 	return party.pan || (party.gstin ? party.gstin.slice(2, 12) : '');
@@ -82,28 +94,12 @@ export function tdsQuote(
 	};
 }
 
-/** A month's TDS is due on the 7th of the next month; March's by 30 April. */
-export function tdsDueOn(month: string): string {
-	const [year, mon] = month.split('-').map(Number) as [number, number];
-	if (mon === 3) return `${year}-04-30`;
-	const next = mon === 12 ? `${year + 1}-01` : `${year}-${String(mon + 1).padStart(2, '0')}`;
-	return `${next}-07`;
-}
-
-/** The months of a financial year's quarter: `2026-Q3` is October to December 2026, `2026-Q4` January to March 2027. */
-export function quarterMonths(quarter: string): string[] {
-	const [fy, q] = quarter.split('-Q').map(Number) as [number, number];
-	const first = 4 + (q - 1) * 3;
-	return [0, 1, 2].map((i) => {
-		const m = first + i;
-		return m > 12 ? `${fy + 1}-${String(m - 12).padStart(2, '0')}` : `${fy}-${String(m).padStart(2, '0')}`;
-	});
-}
-
-/** The first day of the financial year a day falls in. */
+/**
+ * The first day of the financial year a day falls in (its first month as `financialYearMonths` reads the year): from it
+ * a section's yearly limit is counted.
+ */
 export function financialYearStart(day: string): string {
-	const year = Number(day.slice(0, 4));
-	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
+	return `${financialYearMonths(financialYearOf(day.slice(0, 7)))[0] as string}-01`;
 }
 
 /** Salary TDS's section: 392 of the Income-tax Act 2025 from April 2026, 192 of the 1961 Act before it. */
@@ -129,10 +125,14 @@ export function salaryTdsDeductions(
 		.filter((deduction) => deduction.amountINR > 0);
 }
 
-/** B3: each month and section's TDS, what is due, and the challans that paid it, newest first. */
+/**
+ * B3: each month and section's TDS, what is due, and the challans that paid it, newest first. The due day is the TDS
+ * due-date rules' for the month (`tdsDueOn` of RS-TDS-DUE), never a date written here.
+ */
 export function tdsPayableRows(
 	deductions: readonly Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[],
 	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'cin' | 'paidOn' | 'amountINR'>[],
+	dueOn: (month: string) => string,
 ): TdsPayableRow[] {
 	const rows = new Map<string, TdsPayableRow>();
 	const row = (month: string, code: string) => {
@@ -141,7 +141,7 @@ export function tdsPayableRows(
 			month,
 			code,
 			deductedINR: 0,
-			dueOn: tdsDueOn(month),
+			dueOn: dueOn(month),
 			paidINR: 0,
 			challans: [],
 		};
@@ -157,14 +157,54 @@ export function tdsPayableRows(
 	return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || a.code.localeCompare(b.code));
 }
 
-/** B3: a challan pays TDS payable from the bank. */
+/**
+ * B3: a challan pays TDS payable from the bank. Interest paid on it for paying late (F-19 / V-06, audit 12 Dec 2026) is
+ * an expense on its own ledger, paid from the same bank.
+ */
 export function tdsChallanPosting(
 	amountINR: number,
 	paidFrom: { id: string },
+	interest: { id: string; paise: number } | null = null,
 ): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
 	const paise = Math.round(amountINR * 100);
 	return [
 		{ ledger: { role: 'tds_payable' }, debitPaise: paise },
-		{ ledger: paidFrom, creditPaise: paise },
+		...(interest ? [{ ledger: { id: interest.id }, debitPaise: interest.paise }] : []),
+		{ ledger: paidFrom, creditPaise: paise + (interest?.paise ?? 0) },
 	];
+}
+
+/**
+ * Audit 2, C-12 (12 Dec 2026): the deductions a challan pays, for the 26Q's challan column. The month's challans of
+ * the section (this one too) pay its deductions oldest first; a deduction already tied keeps its challan, a reversed
+ * one frees what it held, and a deduction the money left over cannot cover in full waits for the next challan.
+ */
+export function deductionsToTie(
+	deductions: readonly Pick<TdsDeduction, 'id' | 'date' | 'code' | 'amountINR' | 'reversed' | 'challanId'>[],
+	challans: readonly Pick<TdsChallan, 'month' | 'code' | 'amountINR'>[],
+	month: string,
+	code: string,
+): string[] {
+	const ofMonth = deductions.filter((d) => d.date.slice(0, 7) === month && d.code === code && !d.reversed);
+	const paise = (inr: number) => Math.round(inr * 100);
+	const paid = challans
+		.filter((c) => c.month === month && c.code === code)
+		.reduce((sum, c) => sum + paise(c.amountINR), 0);
+	let free = paid - ofMonth.filter((d) => d.challanId).reduce((sum, d) => sum + paise(d.amountINR), 0);
+	const tie: string[] = [];
+	for (const d of ofMonth.filter((x) => !x.challanId)) {
+		if (paise(d.amountINR) > free) break;
+		free -= paise(d.amountINR);
+		tie.push(d.id);
+	}
+	return tie;
+}
+
+/**
+ * Audit fix F-12 (12 Dec 2026): money paid to a supplier abroad keeps its answer to the remittance rules (s.195 with
+ * rule 37BB): Form 15CA's acknowledgement, the CA's 15CB certificate, or that neither was needed (an exempt purpose, a
+ * card payment). Which one applies is the CA's answer to D12.8; that one is recorded is not a choice.
+ */
+export function remittanceAnswered(record: RemittanceRecord | null | undefined): boolean {
+	return !!record && (record.notNeeded || !!record.form15caAck?.trim() || !!record.form15cbMediaId);
 }

@@ -151,6 +151,8 @@ const KNOWN = new Set([
 	'expense_bill_has_assets',
 	// H3: a recharge whose credits were moved out as used.
 	'expense_bill_prepaid_used',
+	// Audit F-12: a payment to a supplier abroad without Form 15CA, 15CB or "not needed".
+	'expense_bill_remittance_needed',
 ]);
 
 /**

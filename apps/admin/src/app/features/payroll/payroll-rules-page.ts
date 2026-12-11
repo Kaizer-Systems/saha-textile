@@ -13,6 +13,7 @@ import {
 	ptStartingSetsFor,
 	ptYearMost,
 	WEST_BENGAL_LEAVE,
+	leaveStartFor,
 	creditSoFar,
 	penaltiesOf,
 	type LeaveRule as CoreLeaveRule,
@@ -98,9 +99,6 @@ export interface StateForm {
 	lwfDueDay: number;
 }
 
-/** The State whose set an older version's company-wide figures are. */
-const LEGACY_STATE = '19';
-
 /** Payfix (REQUEST-24): a holiday in the admin's dates with its weekday ("Fri, 2 Oct 2026"). */
 export function holidayDay(day: string): string {
 	const weekday = dateWords(
@@ -120,22 +118,12 @@ export function monthList(text: string): number[] {
 		.filter((m) => Number.isInteger(m) && m >= 1 && m <= 12);
 }
 
-/** A version's State sets: its own, or one from the company-wide figures of an older version. */
+/**
+ * A version's State sets. The API gives an older version's company-wide figures as its home State's set (owner lock,
+ * 12 Dec 2026: never a State assumed here); a version with none lists none, and its States are added.
+ */
 export function statesOf(v: PayrollRulesVersion): StatePayrollRules[] {
-	if (v.states?.length) return v.states;
-	return [
-		{
-			stateCode: LEGACY_STATE,
-			ptFrequency: 'monthly',
-			ptSlabs: v.ptSlabs,
-			ptMonths: [],
-			ptDueDay: v.ptDueDay,
-			lwfEmployeePaise: v.lwfEmployeePaise,
-			lwfEmployerPaise: v.lwfEmployerPaise,
-			lwfMonths: v.lwfMonths,
-			lwfDueDay: v.lwfDueDay,
-		},
-	];
+	return v.states ?? [];
 }
 
 type SlabWrite = StatePayrollRules['ptSlabs'][number];
@@ -1095,15 +1083,14 @@ export class PayrollRulesPage {
 		if (st) this.patchState({ leaveTypes: change(st.leaveTypes) });
 	}
 
-	/** LV-D2: the State's starting set (West Bengal's for now), for the CA to review; other States start empty. */
+	/** LV-D2: a State with a leave starting set (State-keyed data) may start from it; other States start empty. */
 	hasLeaveStart(st: StateForm): boolean {
-		return st.stateCode === '19' && !st.leaveTypes.length;
+		return !!leaveStartFor(st.stateCode)?.length && !st.leaveTypes.length;
 	}
 
 	startLeave(): void {
-		this.patchLeaveTypes(
-			() => WEST_BENGAL_LEAVE.map((t) => structuredClone(t)) as unknown as StateForm['leaveTypes'],
-		);
+		const set = leaveStartFor(this.picked()?.stateCode ?? '') ?? [];
+		this.patchLeaveTypes(() => set.map((t) => structuredClone(t)) as unknown as StateForm['leaveTypes']);
 	}
 
 	/** LV1: a new type starts on the company's April-March year, credited nothing until its rules are set. */

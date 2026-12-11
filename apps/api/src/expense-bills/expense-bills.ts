@@ -44,6 +44,7 @@ import {
 	addDays,
 	expenseBillTotals,
 	foreignPaymentPosting,
+	remittanceAnswered,
 	inRupees,
 	inrPerUnitOf,
 	istDay,
@@ -571,6 +572,10 @@ export class ExpenseBillsService {
 				? { currency: bill.currency, amount: write.foreignAmount }
 				: null;
 		if (foreign && write.tds) throw refuse('expense_bill_tds_abroad_waits');
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		// F-12 (audit, 12 Dec 2026): every payment to a supplier abroad (whatever currency it is billed in) says how the
+		// remittance rules (s.195, rule 37BB) were met: Form 15CA, Form 15CB, or that neither was needed.
+		if (supplier?.abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
 		const settledINR = foreign ? Math.round(foreign.amount * Number(bill.rateINR) * 100) / 100 : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
@@ -578,7 +583,6 @@ export class ExpenseBillsService {
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write);
-		const supplier = await this.suppliers.findById(bill.supplierId);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const result = await this.transactions.withTransaction(async (context) => {

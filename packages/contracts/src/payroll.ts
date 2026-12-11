@@ -164,10 +164,14 @@ export const EmployeeWrite = z.object({
 	esiNumber: z.string().trim().max(17).default(''),
 	/** Brief 26 B1: the person's number on the store's biometric machine. */
 	machineId: z.string().trim().max(20).optional(),
+	/**
+	 * The State the person's professional tax follows: their work location's, kept by the server when the person is
+	 * saved (owner lock, 12 Dec 2026: never a State assumed); sent only for a location no longer listed.
+	 */
 	ptState: z
 		.string()
 		.regex(/^\d{2}$/)
-		.default('19'),
+		.optional(),
 	/** Brief 26 PT3: read only where a State's rules ask (separate slabs for women). */
 	gender: z.enum(['', 'woman', 'man', 'other']).optional(),
 	/** PT3: a disability of 40% or more, for a State that exempts it. */
@@ -205,6 +209,7 @@ export type EmployeeWrite = z.infer<typeof EmployeeWrite>;
 export type EmployeeWriteInput = z.input<typeof EmployeeWrite>;
 
 export const Employee = EmployeeWrite.extend({
+	ptState: z.string().regex(/^\d{2}$/),
 	/** Brief 26 WL2: leave types whose opening carried forward above the cap was accepted on the worklist. */
 	openingLeaveAccepted: z.array(z.string()).max(20).optional(),
 	/** SR2: the dated salaries before the one in `structure` (oldest first); none before revisions began. */
@@ -247,6 +252,19 @@ export const AttendanceRow = z.object({
 });
 export type AttendanceRow = z.infer<typeof AttendanceRow>;
 
+/**
+ * F-20 (audit, 12 Dec 2026): a row of a locked month whose paid days or leave differ from what the leave record and the
+ * days employed give (`expected…`), for the person locking it to check before the run.
+ */
+export const AttendanceLeaveDifference = z.object({
+	employeeId: Id,
+	paidDays: z.number(),
+	expectedPaidDays: z.number(),
+	leaveTaken: z.number(),
+	expectedLeaveTaken: z.number(),
+});
+export type AttendanceLeaveDifference = z.infer<typeof AttendanceLeaveDifference>;
+
 export const Attendance = z.object({
 	month: YearMonth,
 	daysInMonth: z.number().int().min(28).max(31),
@@ -254,6 +272,8 @@ export const Attendance = z.object({
 	lockedAt: IsoDateTime.nullable().default(null),
 	lockedBy: Id.nullable().default(null),
 	version: z.number().int().nonnegative().default(0),
+	/** F-20: on the answer to locking the month only (never kept): the rows that differ from the leave record. */
+	leaveDifferences: z.array(AttendanceLeaveDifference).optional(),
 });
 export type Attendance = z.infer<typeof Attendance>;
 
@@ -263,6 +283,63 @@ export const AttendanceWrite = z.object({
 	version: z.number().int().nonnegative(),
 });
 export type AttendanceWrite = z.infer<typeof AttendanceWrite>;
+
+/**
+ * F-20 (audit, 12 Dec 2026): a person paid in a month already run for more days than they were employed in it (joined
+ * later or left earlier than the days paid). A month run is never worked out again: the money paid over is recovered.
+ */
+export const PayrollOverpayment = z.object({
+	month: YearMonth,
+	employeeId: Id,
+	name: z.string(),
+	paidDays: z.number(),
+	daysEmployed: z.number().int().nonnegative(),
+	/** What the run paid the person (net), the most that can be recovered. */
+	netPaise: z.number().int(),
+	/**
+	 * The month's gross and TDS as the run posted them: what Form 16 and the 24Q show for the month, listed for the CA
+	 * (a month run is never worked out again; the CA decides any revision of the 24Q and the year's TDS).
+	 */
+	grossPaise: z.number().int(),
+	tdsPaise: z.number().int(),
+	/** Already recorded for recovery, in paise; null when not yet. */
+	recordedPaise: z.number().int().nullable(),
+	/** Left before the month after this one: nothing more is paid to them to recover from. */
+	hasLeft: z.boolean(),
+});
+export type PayrollOverpayment = z.infer<typeof PayrollOverpayment>;
+
+/**
+ * F-20: the money paid over for a month already run, recorded for recovery through the staff advance: Staff advance Dr,
+ * Salaries and wages Cr, on the day recorded; the payroll then recovers it each month like an advance (within the
+ * deduction limit), or, for someone who has left, it stays due from them.
+ */
+export const OverpaymentRecord = z.object({
+	amountINR: z.number().positive().max(10_000_000),
+	/** How much each later run recovers; ignored for someone who has left. */
+	perMonthINR: z.number().nonnegative().max(10_000_000),
+	note: z.string().trim().min(3).max(300),
+	/** The employee's version, as every change to the person checks. */
+	version: z.number().int().nonnegative(),
+});
+export type OverpaymentRecord = z.infer<typeof OverpaymentRecord>;
+
+/**
+ * F-20: money paid over to someone who has left (no later run recovers it), settled: received back into a bank or cash
+ * (Staff advance Cr), or written off with the reason (an expense of its own). Either way it leaves what they owe.
+ */
+export const OverpaymentSettle = z
+	.object({
+		how: z.enum(['collected', 'written_off']),
+		amountINR: z.number().positive().max(10_000_000),
+		on: IsoDate,
+		/** The bank or cash ledger the money came into; only when collected. */
+		ledgerId: Id.nullable().default(null),
+		reason: z.string().trim().min(3).max(300),
+		version: z.number().int().nonnegative(),
+	})
+	.refine((w) => (w.how === 'collected') === !!w.ledgerId, { message: 'overpayment_ledger', path: ['ledgerId'] });
+export type OverpaymentSettle = z.infer<typeof OverpaymentSettle>;
 
 /* ------------------------------------------------------------------ brief 26 AT: attendance day by day */
 
@@ -656,6 +733,11 @@ export const PayrollRun = z.object({
 	edliPaise: z.number().int().optional(),
 	/** States of people on the run with no rules in the version used (ST1): the run can't be approved. */
 	statesMissing: z.array(z.string()).optional(),
+	/**
+	 * F-20 (audit, 12 Dec 2026): people the locked attendance pays for more days than they were employed in the month (a
+	 * leaving date entered after the month was locked): the run can't be approved until the month is put right.
+	 */
+	paidBeyondEmployment: z.array(Id).optional(),
 	/** Owner, 2 Dec 2026: schemes the law applies this month whose Feature switch is off; nothing of them is taken. */
 	schemesOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
 	voucherId: Id.nullable().default(null),
@@ -1268,8 +1350,103 @@ export const StatutoryReturn = z.object({
 	status: z.enum(['ready', 'later', 'filed']),
 	filedOn: IsoDate.nullable(),
 	reference: z.string(),
+	/**
+	 * F-19 (audit, 12 Dec 2026): the payment that cleared the payable (PF, ESI, professional tax and the welfare fund;
+	 * salary TDS is paid by its challan on TDS payable): the day, the challan or TRRN, and whether it went after the due
+	 * day. Absent on TDS rows.
+	 */
+	paidOn: IsoDate.nullable().optional(),
+	/** What its challans have paid of the amount so far (several may pay one return); the last one's reference. */
+	paidPaise: z.number().int().nonnegative().optional(),
+	paymentReference: z.string().optional(),
+	paidLate: z.boolean().optional(),
 });
 export type StatutoryReturn = z.infer<typeof StatutoryReturn>;
+
+/**
+ * F-19 (audit, 12 Dec 2026): a monthly return's money paid to its fund or State: the payable is cleared from a bank
+ * on the challan's day. The amount is the return's; interest (PF s.7Q, ESI regulation 31A: 12% a year for each day
+ * late) and damages (PF s.14B, ESI regulation 31C) are what the challan or the order shows, each on its own ledger.
+ */
+export const StatutoryPaymentWrite = z
+	.object({
+		paidOn: IsoDate,
+		/** The challan number, TRRN or CRN the portal gave; one challan is kept once (a second press is refused). */
+		reference: z.string().trim().min(1).max(60),
+		/**
+		 * What this challan pays of the return's amount, at most what is still payable; 0 for a challan of interest or
+		 * damages alone (paid later, or on an authority's order).
+		 */
+		amountINR: z.number().finite().nonnegative().max(100_000_000),
+		paidFromLedgerId: Id,
+		interestINR: z.number().finite().nonnegative().max(10_000_000).default(0),
+		damagesINR: z.number().finite().nonnegative().max(10_000_000).default(0),
+		/** Professional tax and the welfare fund: the State paid. */
+		stateCode: z
+			.string()
+			.regex(/^\d{2}$/)
+			.nullable()
+			.default(null),
+	})
+	.refine((w) => w.amountINR + w.interestINR + w.damagesINR > 0, { message: 'amount_positive' });
+export type StatutoryPaymentWrite = z.infer<typeof StatutoryPaymentWrite>;
+export type StatutoryPaymentWriteInput = z.input<typeof StatutoryPaymentWrite>;
+
+/**
+ * F-19: the employees' own PF and ESI money of a month, when it was due and when it reached the fund. Paid after the
+ * due day it is never deductible (s.36(1)(va) with s.2(24)(x); Checkmate Services, SC 2022): the list the tax audit
+ * report's clause 20(b) asks for.
+ */
+export const LateContribution = z.object({
+	kind: z.enum(['pf', 'esi']),
+	period: YearMonth,
+	due: IsoDate,
+	employeesSharePaise: z.number().int(),
+	paidOn: IsoDate.nullable(),
+	/** Days after the due day it was paid (or, unpaid, until today); 0 when on time. */
+	daysLate: z.number().int().nonnegative(),
+});
+export type LateContribution = z.infer<typeof LateContribution>;
+
+export const FinancialYearQuery = z.object({ year: z.string().regex(/^\d{4}-\d{2}$/) });
+export type FinancialYearQuery = z.infer<typeof FinancialYearQuery>;
+
+/**
+ * V-20 (audit, 12 Dec 2026): every statutory payment or return falling due, in one list for the owner and the
+ * accountant: GST returns per GSTIN, TDS payable per month and section, and the payroll returns (PF, ESI, professional
+ * tax, the welfare fund, salary TDS's 24Q). Done ones are left out; `overdue` is past its due day, `soon` within the
+ * days asked (7 unless asked), `later` the rest.
+ */
+export const StatutoryDue = z.object({
+	area: z.enum(['gst', 'tds', 'payroll']),
+	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` (24Q) for payroll. */
+	kind: z.string(),
+	/** A month, a quarter's first month (24Q) or a financial year (GSTR-9). */
+	period: z.string(),
+	/** The GSTIN, the TDS section, or the State of professional tax and the welfare fund. */
+	of: z.string().nullable(),
+	due: IsoDate,
+	/** Money still owed, in paise; null for a return that is only a filing (GST returns, 24Q). */
+	owedPaise: z.number().int().nullable(),
+	status: z.enum(['overdue', 'soon', 'later']),
+});
+export type StatutoryDue = z.infer<typeof StatutoryDue>;
+
+export const StatutoryDues = z.object({
+	rows: z.array(StatutoryDue),
+	/**
+	 * V-06: TDS has been deducted and the company has no TAN: the month of the first deduction and the last day to
+	 * apply by the TDS due-date rules (RS-TDS-DUE, rule 114A; null when no rule covers it). Null when a TAN is set or
+	 * nothing was deducted.
+	 */
+	tanMissing: z.object({ since: YearMonth, applyBy: IsoDate.nullable() }).nullable(),
+	/** GSTINs whose due dates could not be read (no RS-DUE rules installed): left out, named here. */
+	gstSkipped: z.array(z.string()),
+});
+export type StatutoryDues = z.infer<typeof StatutoryDues>;
+
+export const StatutoryDuesQuery = z.object({ within: z.coerce.number().int().min(0).max(90).default(7) });
+export type StatutoryDuesQuery = z.infer<typeof StatutoryDuesQuery>;
 
 export const StatutoryFiling = z.object({
 	filedOn: IsoDate,

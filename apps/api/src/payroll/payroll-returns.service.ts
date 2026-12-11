@@ -16,6 +16,7 @@ import type {
 	StatutoryFiling,
 	StatutoryKind,
 	StatutoryReturn,
+	TaxRuleEntry,
 } from '@saha-textile/contracts';
 import {
 	SALARY_HEADS,
@@ -32,15 +33,19 @@ import {
 	stateRulesFor,
 	statutoryDue,
 	structureTotal,
-	tdsQuarter,
+	TDS_DUE_RULE_SET,
+	tdsDueOn,
+	tdsReturnPeriod,
 	type CompanyRepository,
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
 	type ShopDetailsRepository,
 	type StatutoryFilingRepository,
+	type StatutoryPaymentRecord,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	COMPANY_REPOSITORY,
@@ -65,7 +70,7 @@ const daysIn = (month: string) => {
 	return new Date(Date.UTC(y, m, 0)).getUTCDate();
 };
 const istMonth = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
-const sum = (rows: readonly PayrollRow[], pick: (r: PayrollRow) => number) => rows.reduce((s, r) => s + pick(r), 0);
+const sum = <T>(rows: readonly T[], pick: (r: T) => number) => rows.reduce((s, r) => s + pick(r), 0);
 const structurePaise = (e: Employee) => ({
 	basic: paise(e.structure.basic),
 	da: paise(e.structure.da),
@@ -83,12 +88,13 @@ const MONTHLY: Record<Exclude<StatutoryKind, 'tds'>, (rows: readonly PayrollRow[
 	pt: (rows) => sum(rows, (r) => r.ptPaise),
 	lwf: (rows) => sum(rows, (r) => (r.lwfEmployeePaise ?? 0) + (r.lwfEmployerPaise ?? 0)),
 };
-/** A row's State: the one its run saved, or (runs before States) the State saved on the person then. */
-const LEGACY_STATE = '19';
-const stateOfRow = (r: PayrollRow) => r.stateCode ?? LEGACY_STATE;
-/** A filing's key: professional tax and the welfare fund are filed per State. */
+const perState = (kind: StatutoryKind) => kind === 'pt' || kind === 'lwf';
+/**
+ * A filing's key: professional tax and the welfare fund are filed per State. A filing kept before States were kept
+ * has none (key ending in `:`): it stands for its month's return when that month has only one State.
+ */
 const filingKey = (kind: StatutoryKind, period: string, stateCode: string | null) =>
-	kind === 'pt' || kind === 'lwf' ? `${kind}:${period}:${stateCode ?? LEGACY_STATE}` : `${kind}:${period}`;
+	perState(kind) ? `${kind}:${period}:${stateCode ?? ''}` : `${kind}:${period}`;
 
 /**
  * Payslips (S6), which schemes apply (S2) and the statutory returns (S7): PF ECR, ESI, professional tax and the labour
@@ -110,7 +116,37 @@ export class PayrollReturnsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Owner lock (12 Dec 2026): the 24Q's due day is the TDS due-date rules' (RS-TDS-DUE), never a date in code. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/**
+	 * Owner lock (12 Dec 2026): every installed TDS due-date rule (RS-TDS-DUE); each applies by its own dates to the
+	 * period it is for.
+	 */
+	private async tdsRules(): Promise<TaxRuleEntry[]> {
+		return (await this.templates?.ruleSetEntries(TDS_DUE_RULE_SET)) ?? [];
+	}
+
+	/** The 24Q period (a quarter under today's rules) a month belongs to, by the TDS return rules; never coded quarters. */
+	private async returnPeriod(month: string, rules?: readonly TaxRuleEntry[]): Promise<{ from: string; to: string }> {
+		const period = tdsReturnPeriod(rules ?? (await this.tdsRules()), month);
+		if (!period) throw refuse('tds_due_dates_not_installed');
+		return period;
+	}
+
+	/**
+	 * A row's State: the one its run saved, else (runs before States were kept) the State of the location it was paid
+	 * at, never a fixed State. Null when neither is known.
+	 */
+	private async stateOfRows(rows: readonly PayrollRow[]): Promise<(r: PayrollRow) => string | null> {
+		const missing = [...new Set(rows.filter((r) => !r.stateCode).map((r) => r.locationId))];
+		const located = new Map<string, string | null>();
+		for (const id of missing) located.set(id, (await this.locations.get(id))?.stateCode ?? null);
+		return (r) => r.stateCode ?? located.get(r.locationId) ?? null;
+	}
 
 	/**
 	 * PS4: one person's payslip, or every payslip of the run each on its own page, in the active payslip format. The
@@ -125,8 +161,10 @@ export class PayrollReturnsService {
 		const fyStart = `${year.slice(0, 4)}-04`;
 		const earlier = (await this.runs.list()).filter((r) => r.month >= fyStart && r.month < month);
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
+		// Owner lock (12 Dec 2026): the State its run saved, else its location's; never a fixed State.
+		const stateOfRow = await this.stateOfRows(rows);
 		const page = async (row: PayrollRow) => {
-			const state = row.stateCode ?? '19';
+			const state = stateOfRow(row);
 			// Locations brief §9b: a payslip prints the person's work location.
 			const seller = await this.formats.sellerOf({
 				doc: 'payslip',
@@ -141,7 +179,7 @@ export class PayrollReturnsService {
 				earlier: earlier.flatMap((r) => r.rows.filter((x) => x.employeeId === row.employeeId)),
 				employee: people.get(row.employeeId) ?? null,
 				locationName: (await this.locations.get(row.locationId))?.name ?? '',
-				stateName: GST_STATES.find((s) => s.code === state)?.name ?? state,
+				stateName: state ? (GST_STATES.find((s) => s.code === state)?.name ?? state) : '',
 				daysInMonth: daysIn(month),
 				paidOn: run.paidOn ?? null,
 				rulesFrom: run.rulesFrom,
@@ -273,6 +311,13 @@ export class PayrollReturnsService {
 		const filed = new Map(
 			(await this.filings.list()).map((f) => [filingKey(f.kind, f.period, f.stateCode ?? null), f]),
 		);
+		// F-19 (audit, 12 Dec 2026): each monthly return's payment, when it has one.
+		// F-19: each monthly return's payments, oldest first: several challans may pay one return (arrears, interest).
+		const paid = new Map<string, StatutoryPaymentRecord[]>();
+		for (const p of [...(await this.filings.payments())].sort((a, b) => a.paidOn.localeCompare(b.paidOn))) {
+			const key = filingKey(p.kind, p.period, p.stateCode);
+			paid.set(key, [...(paid.get(key) ?? []), p]);
+		}
 		const out: StatutoryReturn[] = [];
 		const row = (
 			kind: StatutoryKind,
@@ -282,8 +327,18 @@ export class PayrollReturnsService {
 			amount: number,
 			over: boolean,
 			stateCode: string | null = null,
+			alone = true,
 		) => {
-			const filing = filed.get(filingKey(kind, period, stateCode));
+			// A filing or payment kept with no State stands for the month's only State.
+			const kept = <T>(found: Map<string, T>) =>
+				found.get(filingKey(kind, period, stateCode)) ??
+				(perState(kind) && alone ? found.get(filingKey(kind, period, null)) : undefined);
+			const filing = kept(filed);
+			const payments = kept(paid) ?? [];
+			const paidPaise = sum(payments, (p) => p.amountPaise);
+			// Paid on the day the challans reached the return's amount; the last challan names the payment.
+			let reached = 0;
+			const full = payments.find((p) => (reached += p.amountPaise) >= amount);
 			out.push({
 				kind,
 				stateCode,
@@ -294,39 +349,59 @@ export class PayrollReturnsService {
 				status: filing ? 'filed' : over ? 'ready' : 'later',
 				filedOn: filing?.filedOn ?? null,
 				reference: filing?.reference ?? '',
+				// Salary TDS is paid by its challan on TDS payable, not here.
+				...(kind === 'tds'
+					? {}
+					: {
+							paidOn: full?.paidOn ?? null,
+							paidPaise,
+							paymentReference: payments.at(-1)?.reference ?? '',
+							paidLate: !!full && full.paidOn > due,
+						}),
 			});
 		};
 		for (const run of runs) {
 			const { schemes, states } = await this.rules.forMonth(run.month);
+			const stateOfRow = await this.stateOfRows(run.rows);
 			for (const kind of ['pf', 'esi'] as const) {
 				const amount = MONTHLY[kind](run.rows, run);
 				if (amount > 0) row(kind, run.month, run.month, statutoryDue(kind, run.month, schemes), amount, true);
 			}
-			// ST2: professional tax and the welfare fund go to each State, on its own day.
-			for (const stateCode of [...new Set(run.rows.map(stateOfRow))].sort())
-				for (const kind of ['pt', 'lwf'] as const) {
-					const amount = MONTHLY[kind](
-						run.rows.filter((r) => stateOfRow(r) === stateCode),
-						run,
-					);
-					const rules = stateRulesFor(states, stateCode);
+			// ST2: professional tax and the welfare fund go to each State, on its own day (the State's own rules).
+			const inStates = [...new Set(run.rows.map(stateOfRow))].sort();
+			for (const kind of ['pt', 'lwf'] as const) {
+				const owed = inStates
+					.map((stateCode) => ({
+						stateCode,
+						amount: MONTHLY[kind](
+							run.rows.filter((r) => stateOfRow(r) === stateCode),
+							run,
+						),
+					}))
+					.filter((x) => x.amount > 0);
+				for (const { stateCode, amount } of owed) {
+					const rules = stateCode ? stateRulesFor(states, stateCode) : null;
 					const due = rules ? stateDue(kind, run.month, rules) : statutoryDue(kind, run.month, schemes);
-					if (amount > 0) row(kind, run.month, run.month, due, amount, true, stateCode);
+					row(kind, run.month, run.month, due, amount, true, stateCode, owed.length === 1);
 				}
+			}
 		}
-		const quarters = new Map<string, PayrollRun[]>();
+		const dueRules = runs.length ? await this.tdsRules() : [];
+		const quarters = new Map<string, { q: { from: string; to: string }; runs: PayrollRun[] }>();
 		for (const run of runs) {
-			const q = tdsQuarter(run.month).from;
-			quarters.set(q, [...(quarters.get(q) ?? []), run]);
+			const q = await this.returnPeriod(run.month, dueRules);
+			quarters.set(q.from, { q, runs: [...(quarters.get(q.from)?.runs ?? []), run] });
 		}
 		const current = istMonth(now);
-		for (const [from, inQuarter] of quarters) {
-			const q = tdsQuarter(from);
+		for (const { q, runs: inQuarter } of quarters.values()) {
+			// The return's day by the rule in force for the quarter's last month (the period it is for).
+			const due = tdsDueOn(dueRules, 'TDS-RETURN', q.to);
+			if (!due) throw refuse('tds_due_dates_not_installed');
 			row(
 				'tds',
 				q.from,
 				q.to,
-				q.due,
+				due,
 				sum(
 					inQuarter.flatMap((r) => r.rows),
 					(r) => r.tdsPaise,
@@ -344,7 +419,7 @@ export class PayrollReturnsService {
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		const who = (r: PayrollRow) => people.get(r.employeeId);
 		if (kind === 'tds') {
-			const q = tdsQuarter(period);
+			const q = await this.returnPeriod(period);
 			const runs = (await this.runs.list()).filter(
 				(r) => r.month >= q.from && r.month <= q.to && (r.status === 'posted' || r.status === 'paid'),
 			);
@@ -416,10 +491,16 @@ export class PayrollReturnsService {
 				),
 			};
 		}
-		const inState = run.rows.filter((r) => stateOfRow(r) === (stateCode ?? LEGACY_STATE));
+		// The State asked for, else the month's only State; with several, which one must be said.
+		const stateOfRow = await this.stateOfRows(run.rows);
+		const states = [...new Set(run.rows.map(stateOfRow))];
+		if (!stateCode && states.length > 1) throw refuse('statutory_state_needed');
+		const state = stateCode ?? (states[0] as string | null);
+		const inState = run.rows.filter((r) => stateOfRow(r) === state);
+		const name = (prefix: string) => [prefix, state, period].filter(Boolean).join('-');
 		if (kind === 'pt')
 			return {
-				fileName: `PT-${stateCode ?? LEGACY_STATE}-${period}.csv`,
+				fileName: `${name('PT')}.csv`,
 				text: csvText(
 					['Employee', 'PAN', 'Gross salary', 'Professional tax'],
 					inState
@@ -428,7 +509,7 @@ export class PayrollReturnsService {
 				),
 			};
 		return {
-			fileName: `LWF-${stateCode ?? LEGACY_STATE}-${period}.csv`,
+			fileName: `${name('LWF')}.csv`,
 			text: csvText(
 				['Employee', 'Employee share', 'Employer share'],
 				inState
@@ -446,11 +527,12 @@ export class PayrollReturnsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<StatutoryReturn> {
-		const state = kind === 'pt' || kind === 'lwf' ? (write.stateCode ?? LEGACY_STATE) : null;
-		const found = (await this.returns(now)).find(
-			(r) => r.kind === kind && r.period === period && r.stateCode === state,
-		);
+		// The State named, else the month's only return of the kind; several need one named (never a fixed State).
+		const ofPeriod = (await this.returns(now)).filter((r) => r.kind === kind && r.period === period);
+		if (perState(kind) && !write.stateCode && ofPeriod.length > 1) throw refuse('statutory_state_needed');
+		const found = ofPeriod.find((r) => !perState(kind) || !write.stateCode || r.stateCode === write.stateCode);
 		if (!found) throw new NotFoundException(accountsRefusal('statutory_return_not_found'));
+		const state = found.stateCode;
 		if (found.status === 'filed') throw new ConflictException(accountsRefusal('statutory_already_filed'));
 		if (found.status === 'later') throw refuse('statutory_not_due_yet');
 		try {

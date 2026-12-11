@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	AdvanceGive,
+	Attendance,
+	AttendanceLeaveDifference,
+	EmployeeWrite,
+	OverpaymentRecord,
+	OverpaymentSettle,
+	PayrollOverpayment,
+	FinancialYearQuery,
+	LateContribution,
 	AdvanceSchedule,
 	BonusPay,
 	BonusRules,
@@ -25,8 +33,12 @@ import {
 	SchemeLine,
 	StatePayrollRules,
 	StatutoryFile,
+	StatutoryDue,
+	StatutoryDues,
+	StatutoryDuesQuery,
 	StatutoryFiling,
 	StatutoryKind,
+	StatutoryPaymentWrite,
 	StatutoryReturn,
 	StatutoryStateQuery,
 	StructureComponentWrite,
@@ -469,6 +481,75 @@ describe('statutory returns and files', () => {
 		refused(StatutoryFiling.safeParse({ filedOn: '2026-12-14', reference: '   ' }).success);
 		refused(StatutoryFiling.safeParse({ filedOn: '2026-12-14', reference: 'x'.repeat(61) }).success);
 		refused(StatutoryFiling.safeParse({ filedOn: '14-12-2026', reference: 'TRRN' }).success);
+	});
+
+	it('pays a return from a bank with its challan, interest and damages none unless given (F-19)', () => {
+		const paid = { paidOn: '2027-01-10', reference: ' TRRN 1112 ', amountINR: 6_422, paidFromLedgerId: 'led_hdfc' };
+		expect(StatutoryPaymentWrite.parse(paid)).toEqual({
+			paidOn: '2027-01-10',
+			reference: 'TRRN 1112',
+			amountINR: 6_422,
+			paidFromLedgerId: 'led_hdfc',
+			interestINR: 0,
+			damagesINR: 0,
+			stateCode: null,
+		});
+		// A challan of interest alone is taken; one paying nothing at all is not.
+		expect(StatutoryPaymentWrite.parse({ ...paid, amountINR: 0, interestINR: 30 }).interestINR).toBe(30);
+		refused(StatutoryPaymentWrite.safeParse({ ...paid, amountINR: 0 }).success);
+		refused(StatutoryPaymentWrite.safeParse({ ...paid, reference: ' ' }).success);
+		refused(StatutoryPaymentWrite.safeParse({ ...paid, interestINR: -1 }).success);
+		refused(StatutoryPaymentWrite.safeParse({ ...paid, stateCode: 'WB' }).success);
+		const row = {
+			kind: 'pf',
+			period: '2026-11',
+			periodTo: '2026-11',
+			due: '2026-12-15',
+			amountPaise: 1,
+			status: 'filed',
+			filedOn: '2027-01-10',
+			reference: 'TRRN',
+		};
+		expect(StatutoryReturn.parse({ ...row, paidOn: '2027-01-10', paidLate: true })).toMatchObject({
+			paidOn: '2027-01-10',
+			paidLate: true,
+		});
+	});
+
+	it('lists the employees’ contributions paid late, and the statutory dues with a missing TAN (F-19, V-20, V-06)', () => {
+		const late = {
+			kind: 'pf',
+			period: '2026-11',
+			due: '2026-12-15',
+			employeesSharePaise: 1,
+			paidOn: null,
+			daysLate: 3,
+		};
+		expect(LateContribution.parse(late)).toEqual(late);
+		refused(LateContribution.safeParse({ ...late, kind: 'pt' }).success);
+		expect(FinancialYearQuery.parse({ year: '2026-27' })).toEqual({ year: '2026-27' });
+		refused(FinancialYearQuery.safeParse({ year: '2026' }).success);
+		const due = {
+			area: 'tds',
+			kind: 'tds_payment',
+			period: '2026-12',
+			of: '194-I',
+			due: '2027-01-07',
+			owedPaise: 1,
+			status: 'overdue',
+		};
+		expect(
+			StatutoryDues.parse({
+				rows: [due],
+				tanMissing: { since: '2026-12', applyBy: '2027-01-31' },
+				gstSkipped: [],
+			}).rows,
+		).toEqual([due]);
+		refused(StatutoryDue.safeParse({ ...due, status: 'late' }).success);
+		expect([StatutoryDuesQuery.parse({}).within, StatutoryDuesQuery.parse({ within: '30' }).within]).toEqual([
+			7, 30,
+		]);
+		refused(StatutoryDuesQuery.safeParse({ within: 91 }).success);
 	});
 
 	it('gives a portal file as its name and text', () => {
@@ -1031,5 +1112,61 @@ describe('arrears paid with a month (brief 26 SR4)', () => {
 		refused(PayrollRow.safeParse({ ...paid, arrearsPfWagesPaise: -1 }).success);
 		refused(PayrollRow.safeParse({ ...paid, arrearsFor: [{ month: '2026-4', paise: 1 }] }).success);
 		refused(PayrollRow.safeParse({ ...paid, arrearsFor: [{ month: '2026-04', paise: 0.5 }] }).success);
+	});
+});
+
+describe('days employed, overpayments and the State an employee is taxed in (F-20, owner lock)', () => {
+	it('keeps a locked month’s rows that differ from the leave record only on the answer to locking it', () => {
+		const difference = {
+			employeeId: 'emp_1',
+			paidDays: 30,
+			expectedPaidDays: 15,
+			leaveTaken: 0,
+			expectedLeaveTaken: 0,
+		};
+		expect(AttendanceLeaveDifference.parse(difference)).toEqual(difference);
+		const month = { month: '2027-03', daysInMonth: 31, rows: [] };
+		expect(Attendance.parse(month)).not.toHaveProperty('leaveDifferences');
+		expect(Attendance.parse({ ...month, leaveDifferences: [difference] }).leaveDifferences).toEqual([difference]);
+	});
+
+	it('lists a person paid for more days than they were employed, with the month’s figures, and records its recovery', () => {
+		const over = {
+			month: '2027-03',
+			employeeId: 'emp_1',
+			name: 'Ritu',
+			paidDays: 31,
+			daysEmployed: 15,
+			netPaise: 1,
+			grossPaise: 2,
+			tdsPaise: 0,
+			recordedPaise: null,
+			hasLeft: true,
+		};
+		expect(PayrollOverpayment.parse(over)).toEqual(over);
+		const record = { amountINR: 36_129, perMonthINR: 0, note: ' Left on the 15th ', version: 2 };
+		expect(OverpaymentRecord.parse(record).note).toBe('Left on the 15th');
+		refused(OverpaymentRecord.safeParse({ ...record, amountINR: 0 }).success);
+		refused(OverpaymentRecord.safeParse({ ...record, note: 'x' }).success);
+	});
+
+	it('settles a leaver’s overpayment: received into a ledger, or written off with no ledger', () => {
+		const base = { amountINR: 100, on: '2027-04-10', reason: 'Repaid', version: 2 };
+		expect(OverpaymentSettle.parse({ ...base, how: 'collected', ledgerId: 'led_hdfc' }).ledgerId).toBe('led_hdfc');
+		expect(OverpaymentSettle.parse({ ...base, how: 'written_off' }).ledgerId).toBeNull();
+		const wrong = OverpaymentSettle.safeParse({ ...base, how: 'written_off', ledgerId: 'led_hdfc' });
+		expect(wrong.success ? null : wrong.error.issues[0]).toMatchObject({
+			path: ['ledgerId'],
+			message: 'overpayment_ledger',
+		});
+		refused(OverpaymentSettle.safeParse({ ...base, how: 'collected' }).success);
+	});
+
+	it('keeps the State an employee is taxed in as the work location’s: sent only for a location no longer listed', () => {
+		const structure = { basic: 10_000, da: 0, hra: 0, special: 0, conveyance: 0, other: 0 };
+		const person = { name: 'Ritu', locationId: 'loc_1', joinedOn: '2025-04-01', structure };
+		expect(EmployeeWrite.parse(person)).not.toHaveProperty('ptState');
+		expect(EmployeeWrite.parse({ ...person, ptState: '16' }).ptState).toBe('16');
+		refused(EmployeeWrite.safeParse({ ...person, ptState: 'WB' }).success);
 	});
 });

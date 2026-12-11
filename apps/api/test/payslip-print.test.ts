@@ -408,8 +408,8 @@ describe('payslips as a PDF (PS4)', () => {
 			]),
 		).toEqual([
 			['Meera Das', 'Barasat', 'Maharashtra', 'E01', 'Paid 1 Dec 2026'],
-			// No State kept: West Bengal's; her location is gone.
-			['Priya Sen', '', 'West Bengal', 'E01', 'Paid 1 Dec 2026'],
+			// No State kept and her location is gone: no State is assumed (owner lock 12 Dec 2026).
+			['Priya Sen', '', '', 'E01', 'Paid 1 Dec 2026'],
 			// Removed from the register, and a State code the list doesn't know.
 			['Gone', 'Barasat', '99', '', 'Paid 1 Dec 2026'],
 		]);

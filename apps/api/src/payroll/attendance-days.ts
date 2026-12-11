@@ -394,6 +394,37 @@ export class AttendanceDaysService {
 		};
 	}
 
+	/**
+	 * F-20 (audit, 12 Dec 2026): each person on the roll's month as their leave record and the calendar give it, the
+	 * starting figures of a payroll sheet not yet saved: the days between joining and leaving; leave without pay and
+	 * days set absent (or half) not paid; paid leave counted as leave; weekly offs and holidays from the month's payroll
+	 * rules paid. A day nobody marked counts as worked here (the sheet's start), never in the daily lock, which refuses it.
+	 */
+	async fromLeaveRecord(month: string): Promise<AttendanceRow[]> {
+		const [people, days, context] = await Promise.all([
+			this.employees.list(),
+			this.days.month(month, {}),
+			this.monthContext(month),
+		]);
+		return people
+			.filter((e) => onRoll(e, month))
+			.map((e) => {
+				const counted = this.count(
+					month,
+					e,
+					days.filter((d) => d.employeeId === e.id),
+					context,
+				);
+				const leave = Object.entries(counted.leaveByType);
+				return {
+					employeeId: e.id,
+					paidDays: counted.paidDays + counted.unmarked,
+					leaveTaken: leave.reduce((sum, [, n]) => sum + n, 0),
+					note: leave.map(([key, n]) => `${key} ${n}`).join(' · '),
+				};
+			});
+	}
+
 	/** PN3: the month's penalties settled against the person's leave left at the month's end; null without rules. */
 	private async penaltyTaken(
 		e: Employee,

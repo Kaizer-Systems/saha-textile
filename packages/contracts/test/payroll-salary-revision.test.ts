@@ -115,6 +115,7 @@ describe('dated salaries (SR2)', () => {
 	it('keeps up to 200 earlier salaries on an employee, none before revisions began', () => {
 		const kept = {
 			...employee,
+			ptState: '19',
 			id: 'emp_priya',
 			createdAt: '2024-06-01T05:00:00.000Z',
 			updatedAt: '2026-04-01T05:00:00.000Z',

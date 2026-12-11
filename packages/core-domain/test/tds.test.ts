@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	financialYearStart,
 	panOf,
-	quarterMonths,
 	salaryTdsCode,
 	salaryTdsDeductions,
 	supplierPaymentPosting,
@@ -11,10 +10,16 @@ import {
 	tdsChoiceFor,
 	tdsChoices,
 	tdsDueOn,
+	tdsNeedsTan,
 	tdsPayableRows,
 	tdsQuote,
+	TDS_DUE_DATES,
 	TDS_SECTIONS,
 } from '../src';
+
+/** The TDS due-date rules as shipped (RS-TDS-DUE v1). */
+const DUE = TDS_DUE_DATES.entries;
+const dueOn = (month: string) => tdsDueOn(DUE, 'TDS-PAYMENT', month) as string;
 
 /** Brief 26 B2, B3: TDS on payments, from the TDS sections rule set. */
 
@@ -119,20 +124,27 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 		]);
 	});
 
-	it('is due on the 7th of the next month, March’s by 30 April, and quarters run with the financial year', () => {
-		expect([tdsDueOn('2026-11'), tdsDueOn('2026-12'), tdsDueOn('2027-03')]).toEqual([
-			'2026-12-07',
-			'2027-01-07',
-			'2027-04-30',
-		]);
-		expect([quarterMonths('2026-Q1'), quarterMonths('2026-Q4')]).toEqual([
-			['2026-04', '2026-05', '2026-06'],
-			['2027-01', '2027-02', '2027-03'],
-		]);
-		expect([financialYearStart('2026-11-28'), financialYearStart('2027-02-01')]).toEqual([
-			'2026-04-01',
-			'2026-04-01',
-		]);
+	it('is due as the TDS due-date rules say (7th, March’s by 30 April), and a yearly limit counts from the year’s start', () => {
+		expect([
+			tdsDueOn(DUE, 'TDS-PAYMENT', '2026-11'),
+			tdsDueOn(DUE, 'TDS-PAYMENT', '2026-12'),
+			tdsDueOn(DUE, 'TDS-PAYMENT', '2027-03'),
+		]).toEqual(['2026-12-07', '2027-01-07', '2027-04-30']);
+		expect([
+			financialYearStart('2026-11-28'),
+			financialYearStart('2027-02-01'),
+			financialYearStart('2027-04-01'),
+		]).toEqual(['2026-04-01', '2026-04-01', '2027-04-01']);
+	});
+
+	it('deposits under a TAN unless the rule says the section is paid by PAN (194M, 194-IB, 194-IA)', () => {
+		expect([
+			tdsNeedsTan(undefined),
+			tdsNeedsTan(null),
+			tdsNeedsTan({ tds: null }),
+			tdsNeedsTan({ tds: { tanNeeded: true } as never }),
+			tdsNeedsTan({ tds: { tanNeeded: false } as never }),
+		]).toEqual([true, true, true, true, false]);
 	});
 
 	it('lists each month and section with what was deducted, due and paid, newest first', () => {
@@ -145,6 +157,7 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 				{ date: '2026-11-07', code: '194J', amountINR: 100, reversed: false },
 			],
 			[{ month: '2026-10', code: '194J', cin: '0510308', paidOn: '2026-11-06', amountINR: 5_000 }],
+			dueOn,
 		);
 		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR, r.challans.length])).toEqual([
 			['2026-11', '194C', 1_995, '2026-12-07', 0, 0],
@@ -180,9 +193,11 @@ describe('salary TDS on TDS payable (REQUEST-37)', () => {
 			{ date: '2026-09-01', code: '392', amountINR: 7_345, reversed: false },
 		]);
 		expect(
-			tdsPayableRows(deductions, [
-				{ month: '2026-09', code: '392', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 },
-			]),
+			tdsPayableRows(
+				deductions,
+				[{ month: '2026-09', code: '392', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
+				dueOn,
+			),
 		).toEqual([
 			{
 				month: '2026-09',

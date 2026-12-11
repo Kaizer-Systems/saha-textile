@@ -200,7 +200,7 @@ const PEOPLE = [
 	employee('emp_rahul', 'loc_pune'),
 	employee('emp_asha', 'loc_gone'),
 ];
-const PT_WB = statePt('2026-11', lakh(2), stateRulesOf(BUILT_IN_PAYROLL_RULES)[0] as StateRules);
+const PT_WB = statePt('2026-11', lakh(2), stateRulesOf(BUILT_IN_PAYROLL_RULES, null)[0] as StateRules);
 /** ₹4 lakh in May at West Bengal's tax; last year's March, December and the month itself are not "so far". */
 const RUNS = [
 	run('2026-03', [row('emp_meera', { grossPaise: lakh(9), tdsPaise: 99_00 })]),

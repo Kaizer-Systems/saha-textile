@@ -1,5 +1,5 @@
 import type { Attendance, Employee, PayrollRow, PayrollRun, StatePayrollRules } from '@saha-textile/contracts';
-import { statutoryDue } from '@saha-textile/core-domain';
+import { statutoryDue, TDS_DUE_DATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
@@ -198,6 +198,8 @@ const NOVEMBER = {
 		row('emp_old', { ptPaise: 15_000 }),
 		row('emp_rahul', { stateCode: '27', ptPaise: 25_000 }),
 		row('emp_asha', { stateCode: '29', ptPaise: 10_000 }),
+		// Agartala, from before States were kept: Tripura, the location's State (owner lock 12 Dec 2026).
+		row('emp_tripura', { locationId: 'loc_aga', ptPaise: 20_800 }),
 	],
 	rulesFrom: '2026-04-01',
 	voucherId: null,
@@ -209,34 +211,93 @@ const NOVEMBER = {
 	version: 2,
 } as PayrollRun;
 
-function returns(filings: unknown[]) {
+const PLACES: Record<string, { stateCode: string }> = { loc_bar: { stateCode: '19' }, loc_aga: { stateCode: '16' } };
+function returns(filings: unknown[], runs: unknown[] = [NOVEMBER]) {
 	return new PayrollReturnsService(
-		{ list: async () => [NOVEMBER], get: async () => NOVEMBER } as never,
+		{ list: async () => runs, get: async () => runs[0] } as never,
 		{ list: async () => [] } as never,
-		{ list: async () => filings, insert: vi.fn() } as never,
-		{ get: async () => null } as never,
+		{ list: async () => filings, insert: vi.fn(), payments: async () => [] } as never,
+		{ get: async (id: string) => PLACES[id] ?? null } as never,
 		{ get: async () => null } as never,
 		{ forMonth: async () => RULES } as never,
 		{ schedule: async () => ({ rows: [] }) } as never,
 		{ seller: async (f: unknown) => f, renderActiveCopies: async () => new Uint8Array() } as never,
+		null,
+		// The 24Q's due day is the TDS due-date rules' (RS-TDS-DUE), as shipped.
+		{ ruleSetEntries: async () => TDS_DUE_DATES.entries } as never,
 	);
 }
 
 describe('professional tax and the welfare fund returns per State (ST2)', () => {
 	it('give each State its own return on its own day, the schemes’ day where the version has no set, State by State', async () => {
 		const list = await returns([
-			// Filed before returns were per State: West Bengal's.
+			// Filed before returns were per State, in a month of four States: it names none of them.
 			{ kind: 'pt', period: '2026-11', filedOn: '2026-12-18', reference: 'WBPT-1' },
+			{ kind: 'pt', period: '2026-11', stateCode: '27', filedOn: '2026-12-19', reference: 'MHPT-1' },
 		]).returns(new Date('2027-01-10T06:00:00.000Z'));
 		const perState = list.filter((r) => r.kind === 'pt' || r.kind === 'lwf');
+		const other = statutoryDue('pt', '2026-11', RULES.schemes);
 		expect(perState.map((r) => [r.kind, r.stateCode, r.due, r.amountPaise, r.status])).toEqual(
 			[
 				['lwf', '19', '2026-12-15', 1_800, 'ready'],
-				['pt', '19', '2026-12-21', 35_000, 'filed'],
-				['pt', '27', '2026-12-21', 25_000, 'ready'],
-				['pt', '29', statutoryDue('pt', '2026-11', RULES.schemes), 10_000, 'ready'],
-			].sort((a, b) => String(a[2]).localeCompare(String(b[2])) || String(a[0]).localeCompare(String(b[0]))),
+				['pt', '16', other, 20_800, 'ready'],
+				['pt', '19', '2026-12-21', 35_000, 'ready'],
+				['pt', '27', '2026-12-21', 25_000, 'filed'],
+				['pt', '29', other, 10_000, 'ready'],
+			].sort(
+				(a, b) =>
+					String(a[2]).localeCompare(String(b[2])) ||
+					String(a[0]).localeCompare(String(b[0])) ||
+					String(a[1]).localeCompare(String(b[1])),
+			),
 		);
-		expect(perState.find((r) => r.stateCode === '19' && r.kind === 'pt')?.reference).toBe('WBPT-1');
+	});
+
+	it('file professional tax with no State for a row whose State and location are unknown, on the schemes’ day', async () => {
+		const nowhere = { ...NOVEMBER, rows: [row('emp_lost', { locationId: 'loc_gone', ptPaise: 20_000 })] };
+		const list = await returns([], [nowhere]).returns(new Date('2027-01-10T06:00:00.000Z'));
+		expect(list.find((r) => r.kind === 'pt')).toMatchObject({
+			stateCode: null,
+			due: statutoryDue('pt', '2026-11', RULES.schemes),
+			amountPaise: 20_000,
+		});
+	});
+
+	it('read a filing kept with no State as the month’s only State’s, and ask which State when there are several', async () => {
+		const wb = { ...NOVEMBER, rows: NOVEMBER.rows.slice(0, 2) };
+		const list = await returns(
+			[{ kind: 'pt', period: '2026-11', filedOn: '2026-12-18', reference: 'WBPT-1' }],
+			[wb],
+		).returns(new Date('2027-01-10T06:00:00.000Z'));
+		expect(list.find((r) => r.kind === 'pt')).toMatchObject({
+			stateCode: '19',
+			status: 'filed',
+			reference: 'WBPT-1',
+		});
+		const filing = { filedOn: '2026-12-20', reference: 'TRPT-1', stateCode: null };
+		const after = new Date('2027-01-10T06:00:00.000Z');
+		expect(
+			await returns([])
+				.markFiled('pt', '2026-11', filing, undefined, after)
+				.catch((e: unknown) => (e as { response: { message: string } }).response.message),
+		).toBe('statutory_state_needed');
+		expect(
+			await returns([]).markFiled('pt', '2026-11', { ...filing, stateCode: '16' }, undefined, after),
+		).toMatchObject({
+			stateCode: '16',
+			status: 'filed',
+		});
+		// The Tripura file is Tripura's rows alone; with no State named and several States, which one must be said.
+		const file = await returns([]).file('pt', '2026-11', '16');
+		expect([file.fileName, file.text.split('\n').slice(1)]).toEqual([
+			'PT-16-2026-11.csv',
+			['emp_tripura,,16000,208'],
+		]);
+		expect(
+			await returns([])
+				.file('pt', '2026-11')
+				.catch((e: unknown) => (e as { response: { message: string } }).response.message),
+		).toBe('statutory_state_needed');
+		expect((await returns([], [wb]).file('lwf', '2026-11')).fileName).toBe('LWF-19-2026-11.csv');
 	});
 });

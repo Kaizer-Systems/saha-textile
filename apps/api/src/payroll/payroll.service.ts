@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import type {
 	Attendance,
+	AttendanceLeaveDifference,
 	AttendanceWrite,
 	Employee,
 	EmployeeEdit,
@@ -37,6 +38,8 @@ import {
 	CODE_WAGE_HEADS,
 	codeWages,
 	daysOfMonth,
+	daysOnRoll,
+	employedOn,
 	financialYearOf,
 	gratuityProvision,
 	monthPay,
@@ -72,6 +75,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -84,6 +88,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits } from './payslip-edits';
 import { switchedOffSchemes } from './switched-off';
@@ -131,7 +136,40 @@ export const PAYROLL_LEDGERS = {
 	// Brief 26 PE2: lines added to payslips: reimbursements paid beside the wages, and other deductions held.
 	reimbursements: { name: 'Staff reimbursements', group: 'indirect_expenses', role: pay.reimbursements },
 	otherDeductions: { name: 'Other salary deductions payable', group: 'provisions' },
+	// F-20 (audit, 12 Dec 2026): salary paid over to someone who has left and will not be recovered, with its reason.
+	overpaymentWrittenOff: { name: 'Salary overpaid, written off', group: 'indirect_expenses' },
 } as const;
+
+/**
+ * A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. The
+ * run posts to these, and paying a return (F-19, audit 12 Dec 2026) clears the same payable.
+ */
+export async function payrollLedger(
+	ledger: Pick<LedgerService, 'chart' | 'saveLedger' | 'addLedger'>,
+	which: keyof typeof PAYROLL_LEDGERS,
+	by: string | null,
+): Promise<string> {
+	const entry: { name: string; group: string; role?: string } = PAYROLL_LEDGERS[which];
+	const { name, group, role } = entry;
+	const chart = await ledger.chart();
+	// An expense head is found by its role first, so a ledger renamed on Accounts › Ledgers is still the same one.
+	const playing = role && chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+	if (playing) return playing.id;
+	const holder = chart.groups.find((g) => g.systemKey === group);
+	if (!holder) throw refuse('books_not_set_up');
+	const found = chart.ledgers.find((l) => l.groupId === holder.id && l.name === name);
+	if (found) return found.id;
+	// Brief 26 B13: books made before the payables moved to Duties and taxes and Provisions hold the same ledger
+	// straight under Current liabilities, where the balance sheet never read it: move it, balance and all.
+	const before = chart.groups.find((g) => g.systemKey === 'current_liabilities');
+	const old = before && chart.ledgers.find((l) => l.groupId === before.id && l.name === name);
+	if (old) {
+		await ledger.saveLedger(old.id, { name, groupId: holder.id, active: old.active, expectedUpdatedAt: null }, by);
+		return old.id;
+	}
+	const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
+	return (await ledger.addLedger(write, by, role ? [role] : [])).id;
+}
 
 /** One person's pay so far in the financial year, from the runs before this month (TX). */
 export interface YearToDate {
@@ -265,6 +303,10 @@ export class PayrollService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** F-20 (audit, 12 Dec 2026): the leave record a sheet not yet saved starts from, and its lock is checked against. */
+		@Optional()
+		@Inject(AttendanceDaysService)
+		private readonly leaveRecord: Pick<AttendanceDaysService, 'fromLeaveRecord'> | null = null,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -322,9 +364,20 @@ export class PayrollService {
 		});
 	}
 
+	/**
+	 * Owner lock (12 Dec 2026): the State a person's professional tax follows is their work location's, never a State
+	 * assumed; the one kept or sent stands only for a location no longer listed.
+	 */
+	private async stateOfWork(locationId: string, kept: string | undefined): Promise<string> {
+		const state = (await this.locations.list()).find((l) => l.id === locationId)?.stateCode ?? kept;
+		if (!state) throw refuse('employee_state_unknown');
+		return state;
+	}
+
 	async createEmployee(write: EmployeeWrite, now = new Date()): Promise<Employee> {
 		const employee: Employee = {
 			...write,
+			ptState: await this.stateOfWork(write.locationId, write.ptState),
 			id: `emp_${randomUUID()}`,
 			createdAt: now.toISOString(),
 			updatedAt: now.toISOString(),
@@ -339,11 +392,13 @@ export class PayrollService {
 		const current = await this.employee(id);
 		const { version, ...write } = edit;
 		const keep = (sent: string, stored: string) => (sent.startsWith('••••') ? stored : sent);
+		const ptState = await this.stateOfWork(write.locationId, write.ptState ?? current.ptState);
 		return this.keyed(() =>
 			this.employees.save(
 				{
 					...current,
 					...write,
+					ptState,
 					aadhaar: keep(write.aadhaar, current.aadhaar),
 					bankAccount: keep(write.bankAccount, current.bankAccount),
 					updatedAt: now.toISOString(),
@@ -358,21 +413,54 @@ export class PayrollService {
 		return e.joinedOn <= monthEnd(month) && (!e.leftOn || e.leftOn >= `${month}-01`);
 	}
 
-	/** S8: the month's attendance, or full days for everyone on the roll until it is saved. */
+	/**
+	 * F-20 (audit, 12 Dec 2026): what the leave record gives each person on the roll for a month: their days employed
+	 * less leave without pay, paid leave as leave, weekly offs and holidays paid; with no daily attendance kept, the days
+	 * employed alone.
+	 */
+	private async expectedRows(month: string): Promise<Attendance['rows']> {
+		if (this.leaveRecord) return this.leaveRecord.fromLeaveRecord(month);
+		return (await this.employees.list())
+			.filter((e) => this.onRoll(e, month))
+			.map((e) => ({ employeeId: e.id, paidDays: daysOnRoll(month, e), leaveTaken: 0, note: '' }));
+	}
+
+	/**
+	 * S8: the month's attendance; until it is saved, each person on the roll from their days employed and the leave
+	 * record (F-20), never full days for someone who joined or left inside the month or was on leave without pay.
+	 */
 	async getAttendance(month: string): Promise<Attendance> {
 		const saved = await this.attendance.get(month);
 		if (saved) return saved;
-		const days = daysIn(month);
 		return {
 			month,
-			daysInMonth: days,
-			rows: (await this.employees.list())
-				.filter((e) => this.onRoll(e, month))
-				.map((e) => ({ employeeId: e.id, paidDays: days, leaveTaken: 0, note: '' })),
+			daysInMonth: daysIn(month),
+			rows: await this.expectedRows(month),
 			lockedAt: null,
 			lockedBy: null,
 			version: 0,
 		};
+	}
+
+	/** F-20: a locked month's rows whose paid days or leave differ from what the leave record gives. */
+	private async leaveDifferences(month: string, rows: Attendance['rows']): Promise<AttendanceLeaveDifference[]> {
+		const expected = new Map((await this.expectedRows(month)).map((r) => [r.employeeId, r]));
+		return rows.flatMap((r) => {
+			const want = expected.get(r.employeeId);
+			const paidDays = want?.paidDays ?? 0;
+			const leaveTaken = want?.leaveTaken ?? 0;
+			return r.paidDays === paidDays && r.leaveTaken === leaveTaken
+				? []
+				: [
+						{
+							employeeId: r.employeeId,
+							paidDays: r.paidDays,
+							expectedPaidDays: paidDays,
+							leaveTaken: r.leaveTaken,
+							expectedLeaveTaken: leaveTaken,
+						},
+					];
+		});
 	}
 
 	async saveAttendance(
@@ -381,29 +469,54 @@ export class PayrollService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	) {
-		const saved = await this.attendance.get(month);
-		if (saved?.lockedAt) throw refuse('attendance_locked');
-		if (saved && saved.version !== write.version)
+		const before = await this.attendance.get(month);
+		if (before?.lockedAt) {
+			// AT-D2, as for the days themselves: a locked month changes only by someone with "attendance.edit" and only
+			// while its run is a draft (F-20: a leaving date entered after the lock is put right this way). It stays locked.
+			if (!principal?.permissions.includes('attendance.edit')) throw refuse('attendance_locked');
+			const run = await this.runs.get(month);
+			if (run && run.status !== 'draft') throw refuse('attendance_run_not_draft');
+		}
+		if (before && before.version !== write.version)
 			throw new ConflictException(accountsRefusal('attendance_changed'));
 		const days = daysIn(month);
 		if (write.rows.some((r) => r.paidDays > days)) throw refuse('attendance_days_over');
+		// F-20: no one is paid for days they were not employed (joining to leaving), nor for an extra day outside them.
+		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
+		write.rows.forEach((r, at) => {
+			const e = people.get(r.employeeId);
+			if (!e) return;
+			if (r.paidDays > daysOnRoll(month, e) || (r.extraDays ?? []).some((x) => !employedOn(x.day, e)))
+				throw new BadRequestException({
+					...codedRefusal(
+						'attendance_days_outside_employment',
+						'Paid days are more than the days the person was employed this month',
+						`rows.${at}.paidDays`,
+						{ days: daysOnRoll(month, e), joinedOn: e.joinedOn, leftOn: e.leftOn ?? '' },
+					),
+					message: 'attendance_days_outside_employment',
+				});
+		});
+		let saved: Attendance;
 		try {
-			return await this.attendance.save(
+			saved = await this.attendance.save(
 				{
 					month,
 					daysInMonth: days,
 					rows: write.rows,
-					lockedAt: write.lock ? now.toISOString() : null,
-					lockedBy: write.lock ? (principal?.userId ?? null) : null,
-					version: saved?.version ?? 0,
+					lockedAt: before?.lockedAt ?? (write.lock ? now.toISOString() : null),
+					lockedBy: before?.lockedAt ? before.lockedBy : write.lock ? (principal?.userId ?? null) : null,
+					version: before?.version ?? 0,
 				},
-				saved ? saved.version : null,
+				before ? before.version : null,
 			);
 		} catch (error) {
 			if (error instanceof Error && error.message === 'attendance_changed')
 				throw new ConflictException(accountsRefusal('attendance_changed'));
 			throw error;
 		}
+		// F-20: locking (or putting a locked month right) says which rows differ from the leave record, before the run.
+		return saved.lockedAt ? { ...saved, leaveDifferences: await this.leaveDifferences(month, saved.rows) } : saved;
 	}
 
 	/** TX1: one person's year worked both ways, for this month (a full month's pay, the earlier runs so far). */
@@ -641,6 +754,15 @@ export class PayrollService {
 		// ST2: a person's State is their work location's; one not found keeps the State saved on the person.
 		const stateOf = new Map((await this.locations.list()).map((l) => [l.id, l.stateCode]));
 		const missing = new Set<string>();
+		// F-20: the locked days checked again against the employee's dates, which may have changed since the lock.
+		const beyond = attendance.rows
+			.filter((a) => {
+				const e = people.get(a.employeeId);
+				return (
+					!!e && (a.paidDays > daysOnRoll(month, e) || (a.extraDays ?? []).some((x) => !employedOn(x.day, e)))
+				);
+			})
+			.map((a) => a.employeeId);
 		const headcount = attendance.rows.filter((a) => people.has(a.employeeId)).length;
 		const gratuityApplies = headcount >= schemes.gratuityHeadcount && !off.has('gratuity');
 		// BN1: the Bonus Act applies from its headcount; covered people's bonus is provided monthly when the rules say so.
@@ -811,6 +933,7 @@ export class PayrollService {
 			pfAdminPaise: charges.adminPaise,
 			edliPaise: charges.edliPaise,
 			statesMissing: [...missing].sort(),
+			paidBeyondEmployment: beyond,
 			schemesOff: schemesOffThatApply({ headcount, lwfDue }, schemes, off),
 			voucherId: null,
 			payVoucherId: null,
@@ -834,31 +957,8 @@ export class PayrollService {
 	}
 
 	/** A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. */
-	private async ledgerFor(which: keyof typeof PAYROLL_LEDGERS, by: string | null): Promise<string> {
-		const entry: { name: string; group: string; role?: string } = PAYROLL_LEDGERS[which];
-		const { name, group, role } = entry;
-		const chart = await this.ledger.chart();
-		// An expense head is found by its role first, so a ledger renamed on Accounts › Ledgers is still the same one.
-		const playing = role && chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
-		if (playing) return playing.id;
-		const holder = chart.groups.find((g) => g.systemKey === group);
-		if (!holder) throw refuse('books_not_set_up');
-		const found = chart.ledgers.find((l) => l.groupId === holder.id && l.name === name);
-		if (found) return found.id;
-		// Brief 26 B13: books made before the payables moved to Duties and taxes and Provisions hold the same ledger
-		// straight under Current liabilities, where the balance sheet never read it: move it, balance and all.
-		const before = chart.groups.find((g) => g.systemKey === 'current_liabilities');
-		const old = before && chart.ledgers.find((l) => l.groupId === before.id && l.name === name);
-		if (old) {
-			await this.ledger.saveLedger(
-				old.id,
-				{ name, groupId: holder.id, active: old.active, expectedUpdatedAt: null },
-				by,
-			);
-			return old.id;
-		}
-		const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
-		return (await this.ledger.addLedger(write, by, role ? [role] : [])).id;
+	private ledgerFor(which: keyof typeof PAYROLL_LEDGERS, by: string | null): Promise<string> {
+		return payrollLedger(this.ledger, which, by);
 	}
 
 	/** S5: Approve (lock the books permission), Post (one journal per location), Paid (net pay from a bank). */
@@ -872,6 +972,8 @@ export class PayrollService {
 			if (!principal?.permissions.includes('accounts.lock')) throw refuse('payroll_approver_only');
 			// ST1: someone works in a State the rules don't cover yet; add its set, then prepare the run again.
 			if (run.statesMissing?.length) throw refuse('payroll_state_rules_missing');
+			// F-20: nobody is paid for days they were not employed; the month's attendance is put right first.
+			if (run.paidBeyondEmployment?.length) throw refuse('payroll_paid_beyond_employment');
 			// Brief 26 PE-D2: an edited payslip with a blocking check is put right before publishing.
 			if (run.rows.some((r) => r.checks?.some((c) => c.blocking)))
 				throw refuse('payroll_payslip_checks_blocking');

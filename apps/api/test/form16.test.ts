@@ -1,5 +1,5 @@
 import { Reflector } from '@nestjs/core';
-import { INCOME_TAX_2026 } from '@saha-textile/core-domain';
+import { INCOME_TAX_2026, TDS_DUE_DATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -30,6 +30,14 @@ const working = (patch: Record<string, number | string> = {}) =>
 		...patch,
 	}) as never;
 const labels = (data: DocumentData) => (data.payTables?.taxWorking?.rows ?? []).map((r) => r.cells['label']);
+/** A year's four quarters as the TDS return rules give them, with the TDS of each. */
+const quarters = (...paise: number[]) =>
+	[
+		['2026-04', '2026-06'],
+		['2026-07', '2026-09'],
+		['2026-10', '2026-12'],
+		['2027-01', '2027-03'],
+	].map(([from, to], at) => ({ from: from as string, to: to as string, paise: paise[at] ?? 0 }));
 
 describe('the Part B print', () => {
 	const base = {
@@ -39,7 +47,7 @@ describe('the Part B print', () => {
 		year: '2026-27',
 		previousSalaryPaise: 0,
 		previousTdsPaise: 0,
-		quartersPaise: [0, 0, 0, 0] as const,
+		quarters: quarters(),
 	};
 
 	it('names an earlier employer’s salary and TDS, the rebate, surcharge and tax still payable', () => {
@@ -48,7 +56,7 @@ describe('the Part B print', () => {
 			working: working({ salaryPaise: 5_000_00, rebatePaise: 100, surchargePaise: 200, taxPaise: 1_000 }),
 			previousSalaryPaise: 2_000_00,
 			previousTdsPaise: 300,
-			quartersPaise: [100, 100, 100, 100],
+			quarters: quarters(100, 100, 100, 100),
 		});
 		expect(labels(data)).toEqual([
 			'Gross salary',
@@ -77,13 +85,28 @@ describe('the Part B print', () => {
 		const over = form16Data({
 			...base,
 			working: working({ regime: 'old', taxPaise: 100 }),
-			quartersPaise: [500, 0, 0, 0],
+			quarters: quarters(500),
 		});
 		expect(labels(over).at(-1)).toBe('Tax deducted above the tax for the year');
 		expect(over.values['taxRegime']).toBe('Old regime');
 		expect(labels(form16Data({ ...base, working: working() })).at(-1)).toBe('TDS for the year');
 		// The format builder's example is Asha Basu's year.
 		expect(previewDocument('form16').values['employeeName']).toBe('Asha Basu');
+	});
+
+	it('names each return period by its months, one month by its own name (owner lock: periods from the rules)', () => {
+		const monthly = form16Data({
+			...base,
+			working: working(),
+			quarters: [
+				{ from: '2026-04', to: '2026-09', paise: 100 },
+				{ from: '2026-10', to: '2026-10', paise: 50 },
+			],
+		});
+		expect(labels(monthly).filter((l) => l?.startsWith('TDS,'))).toEqual([
+			'TDS, April to September',
+			'TDS, October',
+		]);
 	});
 });
 
@@ -112,10 +135,11 @@ const row = (month: string, patch: Record<string, unknown> = {}) => ({
 });
 const run = (month: string, status = 'paid', rows: unknown[] = [row(month)]) => ({ month, status, rows });
 
-function build(options: { employee?: unknown; runs?: unknown[]; profile?: unknown } = {}) {
+function build(options: { employee?: unknown; runs?: unknown[]; profile?: unknown; dueRules?: unknown[] } = {}) {
 	// Locations brief §9b: Form 16 is company-wide, under the TAN, never a location's.
 	const sellerOf = vi.fn(async (_ref: unknown) => ({ name: 'K.R. Marketing', lines: [] }));
 	const rendered: [string, DocumentData][] = [];
+	const templates = { ruleSetEntries: vi.fn(async (_code: string) => options.dueRules ?? TDS_DUE_DATES.entries) };
 	const service = new Form16Service(
 		{ get: async (id: string) => (id === 'emp_1' ? (options.employee ?? employee()) : null) } as never,
 		{ list: async () => options.runs ?? [] } as never,
@@ -128,8 +152,10 @@ function build(options: { employee?: unknown; runs?: unknown[]; profile?: unknow
 			sellerOf,
 			renderActive: async (doc: string, data: DocumentData) => (rendered.push([doc, data]), new Uint8Array([37])),
 		} as never,
+		// The year's quarters: the TDS return rules (RS-TDS-DUE) as shipped, unless a test gives others.
+		templates as never,
 	);
-	return { service, rendered, sellerOf };
+	return { service, rendered, sellerOf, templates };
 }
 
 describe('the years a person’s Part B can be made for', () => {
@@ -195,7 +221,7 @@ describe('making a Part B', () => {
 		expect(data.values).toMatchObject({ employerPan: 'DBYPS6736R', employerTan: 'CALK12345E' });
 	});
 
-	it('refuses a year not ready and a person unknown; prints with no company profile or declaration', async () => {
+	it('refuses a year not ready and a person unknown; prints with no PAN or declaration', async () => {
 		const { service } = build({ runs: [run('2027-02')] });
 		await expect(service.pdf('emp_1', '2026-27')).rejects.toMatchObject({
 			response: { message: 'form16_not_ready' },
@@ -203,11 +229,37 @@ describe('making a Part B', () => {
 		await expect(service.pdf('emp_x', '2026-27')).rejects.toMatchObject({
 			response: { message: 'employee_not_found' },
 		});
-		const bare = build({ employee: employee({ taxDeclarations: [] }), runs: [run('2027-03')], profile: null });
+		const bare = build({
+			employee: employee({ taxDeclarations: [] }),
+			runs: [run('2027-03')],
+			profile: { pan: null, tan: 'CALK12345E' },
+		});
 		await bare.service.pdf('emp_1', '2026-27');
 		const data = bare.rendered[0]?.[1] as DocumentData;
-		expect(data.values).toMatchObject({ employerPan: '', employerTan: '' });
+		expect(data.values).toMatchObject({ employerPan: '', employerTan: 'CALK12345E' });
 		expect(labels(data)).not.toContain('TDS by an earlier employer');
+	});
+
+	it('splits the year by the TDS return rules in force, and refuses while none are installed', async () => {
+		const { service, templates } = build({ runs: [run('2027-03')] });
+		await service.pdf('emp_1', '2026-27');
+		// Every installed entry; each month of the year takes the one in force for it, never today's.
+		expect(templates.ruleSetEntries).toHaveBeenCalledWith('RS-TDS-DUE');
+		const none = build({ runs: [run('2027-03')], dueRules: [] });
+		await expect(none.service.pdf('emp_1', '2026-27')).rejects.toMatchObject({
+			response: { message: 'tds_due_dates_not_installed' },
+		});
+		expect(none.rendered).toEqual([]);
+	});
+
+	it('refuses a Part B while the company has no TAN, or no profile at all (V-06, s.203A)', async () => {
+		for (const profile of [null, { pan: 'DBYPS6736R', tan: null }]) {
+			const { service, rendered } = build({ runs: [run('2027-03')], profile });
+			await expect(service.pdf('emp_1', '2026-27')).rejects.toMatchObject({
+				response: { message: 'form16_tan_missing' },
+			});
+			expect(rendered).toEqual([]);
+		}
 	});
 });
 

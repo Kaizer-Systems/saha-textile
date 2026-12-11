@@ -227,6 +227,8 @@ export const COLLECTION_NAMES = {
 	/** Brief 26 SR3: increment plans saved by name. */
 	IncrementPlan: 'incrementPlans',
 	StatutoryFiling: 'statutoryFilings',
+	/** F-19 (audit, 12 Dec 2026): monthly returns' payments, keyed like their filings. */
+	StatutoryPayment: 'statutoryPayments',
 	PayrollAdvance: 'payrollAdvances',
 	/** A financial year's close: checks confirmed, the closing voucher, who closed it (accounts brief T3). */
 	YearClose: 'yearCloses',

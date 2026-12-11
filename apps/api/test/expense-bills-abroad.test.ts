@@ -290,29 +290,62 @@ describe('paying a bill from abroad', () => {
 		);
 	});
 
-	it('pays a bill in rupees by its rupees, whatever foreign amount is sent, and keeps no remittance when none is given', async () => {
+	it('refuses paying a bill from abroad with no answer to the remittance rules, and takes any one of them (F-12)', async () => {
+		const { service } = build({ stored: await posted() });
+		for (const remittance of [
+			undefined,
+			null,
+			{ form15caAck: null, form15cbMediaId: null, notNeeded: false },
+			{ form15caAck: '   ', form15cbMediaId: null, notNeeded: false },
+		])
+			await expect(service.pay('eb_do', pay({ remittance }), undefined, now)).rejects.toMatchObject(
+				refusal('expense_bill_remittance_needed'),
+			);
+		for (const remittance of [
+			{ form15caAck: null, form15cbMediaId: null, notNeeded: true },
+			{ form15caAck: null, form15cbMediaId: 'med_15cb', notNeeded: false },
+		]) {
+			const fresh = build({ stored: await posted() });
+			const { voucher } = await fresh.service.pay('eb_do', pay({ remittance }), undefined, now);
+			expect(voucher.remittance).toEqual(remittance);
+		}
+	});
+
+	it('pays a bill in rupees by its rupees; a supplier abroad still answers the remittance rules, one in India never (F-12)', async () => {
 		const rupees = await posted({
 			currency: 'INR',
 			rateINR: null,
 			lines: [{ ...write().lines[0], taxableINR: 4_000 } as never],
 		});
-		const { service } = build({ stored: rupees });
-		const { bill, voucher } = await service.pay(
+		// Money to a supplier abroad is a remittance abroad whatever currency the bill is in.
+		await expect(
+			build({ stored: rupees }).service.pay(
+				'eb_do',
+				pay({ amountINR: 4_000, foreignAmount: 48, remittance: undefined }),
+				undefined,
+				now,
+			),
+		).rejects.toMatchObject(refusal('expense_bill_remittance_needed'));
+		const notNeeded = { form15caAck: null, form15cbMediaId: null, notNeeded: true };
+		const { bill, voucher } = await build({ stored: rupees }).service.pay(
 			'eb_do',
-			pay({ amountINR: 4_000, foreignAmount: 48, remittance: undefined }),
+			pay({ amountINR: 4_000, foreignAmount: 48, remittance: notNeeded }),
 			undefined,
 			now,
 		);
-		expect([bill.paidINR, voucher.remittance]).toEqual([4_000, null]);
+		expect([bill.paidINR, voucher.remittance]).toEqual([4_000, notNeeded]);
 		expect(voucher).not.toHaveProperty('foreign');
 		const india = await posted({
 			supplierId: 'sup_wb',
 			rateINR: null,
 			lines: [{ ...write().lines[0], gstRatePct: 0, taxableINR: 1_000 } as never],
 		});
-		const domestic = build({ stored: india });
-		expect((await domestic.service.pay('eb_do', pay({ amountINR: 1_000 }), undefined, now)).bill.paidINR).toBe(
-			1_000,
+		const domestic = await build({ stored: india }).service.pay(
+			'eb_do',
+			pay({ amountINR: 1_000, remittance: undefined }),
+			undefined,
+			now,
 		);
+		expect([domestic.bill.paidINR, domestic.voucher.remittance]).toEqual([1_000, null]);
 	});
 });

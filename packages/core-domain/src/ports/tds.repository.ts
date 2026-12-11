@@ -16,6 +16,8 @@ export interface TdsRepository {
 	/** Marks the deduction of a reversed or cancelled payment. */
 	markReversed(id: string, context?: TransactionContext): Promise<void>;
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;
+	/** Audit 2, C-12: the challan that paid these deductions (only those not tied to one yet). */
+	tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void>;
 	challans(): Promise<TdsChallan[]>;
 	/** Revision 10, H7: TDS customers deducted from what they paid us. */
 	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;

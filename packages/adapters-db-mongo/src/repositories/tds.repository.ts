@@ -58,6 +58,14 @@ export class MongoTdsRepository implements TdsRepository {
 		await TdsChallanModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
+	async tieChallan(deductionIds: readonly string[], challanId: string, context?: TransactionContext): Promise<void> {
+		await TdsDeductionModel.updateMany(
+			{ _id: { $in: [...deductionIds] }, challanId: null },
+			{ $set: { challanId } },
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async challans(): Promise<TdsChallan[]> {
 		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(challanOf);

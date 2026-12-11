@@ -51,6 +51,19 @@ export function daysOfMonth(month: string): string[] {
 	return Array.from({ length: count }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
 }
 
+/** F-20 (audit, 12 Dec 2026): whether a day falls inside a person's employment (joining to leaving, both counted). */
+export function employedOn(day: string, roll: { joinedOn: string; leftOn: string | null }): boolean {
+	return day >= roll.joinedOn && (!roll.leftOn || day <= roll.leftOn);
+}
+
+/**
+ * F-20: the days of a month a person was employed, joining to leaving. No more days can be paid in that month (Code on
+ * Wages: wages are for the days employed).
+ */
+export function daysOnRoll(month: string, roll: { joinedOn: string; leftOn: string | null }): number {
+	return daysOfMonth(month).filter((day) => employedOn(day, roll)).length;
+}
+
 export interface StoreCalendar {
 	/** The store's weekly offs in the month. */
 	offDays: string[];

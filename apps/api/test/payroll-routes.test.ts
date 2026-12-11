@@ -35,7 +35,9 @@ import {
 	SALARY_TEMPLATE_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../src/infra/tokens';
+import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { DocumentsModule } from '../src/documents/documents.module';
+import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LocationsModule } from '../src/locations/locations.module';
 import { PageBuilderModule } from '../src/page-builder/page-builder.module';
@@ -43,6 +45,12 @@ import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AttendanceCalendarsController, AttendanceCalendarsService } from '../src/payroll/attendance-calendars';
 import { LeaveRequestsController, LeaveRequestsService } from '../src/payroll/leave-requests';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
+import {
+	StatutoryDuesController,
+	StatutoryDuesService,
+	StatutoryPaymentsController,
+	StatutoryPaymentsService,
+} from '../src/payroll/statutory-payments';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
@@ -159,6 +167,9 @@ describe('the payroll module', () => {
 			TransfersModule,
 			CashModule,
 			DisputesModule,
+			// Audit fixes V-20, F-19 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules.
+			GstModule,
+			AccountsTemplatesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,
@@ -174,6 +185,8 @@ describe('the payroll module', () => {
 			IncrementsController,
 			PayslipEditsController,
 			WorklistController,
+			StatutoryPaymentsController,
+			StatutoryDuesController,
 		]);
 		expect(Reflect.getMetadata('providers', PayrollModule)).toEqual([
 			PayrollService,
@@ -192,6 +205,8 @@ describe('the payroll module', () => {
 			PayrollDraftsService,
 			WorklistService,
 			SetupChecksService,
+			StatutoryPaymentsService,
+			StatutoryDuesService,
 			{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
 			{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 			{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },

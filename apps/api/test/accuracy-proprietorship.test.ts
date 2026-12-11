@@ -114,6 +114,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				legalName: 'K.R. Marketing',
 				tradeName: 'Saha Textile',
 				pan: PAN,
+				// V-06 (audit, 12 Dec 2026): TDS is paid by challan under a TAN.
+				tan: 'CALK12345E',
 				booksStartOn: '2026-04-01',
 				proprietor: { name: 'Test Proprietor', pan: PAN, openingCapitalINR: 400_000 },
 			}),
@@ -1157,6 +1159,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			await payment(`${next(month)}-15`, 'PF payable', 7_115, 'EPF challan');
 			await payment(`${next(month)}-15`, 'ESI payable', 720, 'ESIC challan');
 			await payment(`${next(month)}-15`, 'Professional tax payable', 330, 'WB PT challan');
+			// Audit 2 DT-04: a challan is recorded on or after the day it was paid, never ahead of it.
+			clock(`${next(month)}-07T06:00:00Z`);
 			await service(app, TdsService).challan(
 				TdsChallanWrite.parse({
 					month,
@@ -1168,6 +1172,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				}),
 				owner,
 			);
+			vi.useRealTimers();
 			if (lwf) {
 				// The welfare fund's ledgers are made when December posts.
 				await books.load();

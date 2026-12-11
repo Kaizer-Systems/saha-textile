@@ -82,4 +82,15 @@ describe('a TDS challan (B3)', () => {
 			said(TdsChallanWrite.safeParse({ ...challan, amountINR: 0 })),
 		]).toEqual(['ok', ['amountINR: amount_positive']]);
 	});
+
+	it('takes only a real month, and interest paid on it when given (audit 2 DT-05; F-19)', () => {
+		const paying = { ...challan, amountINR: 1_250 };
+		expect([
+			said(TdsChallanWrite.safeParse({ ...paying, month: '2027-99' })),
+			said(TdsChallanWrite.safeParse({ ...paying, month: '2027-13' })),
+			TdsChallanWrite.safeParse({ ...paying, interestINR: -1 }).success,
+		]).toEqual([['month: month_shape'], ['month: month_shape'], false]);
+		expect(TdsChallanWrite.parse({ ...paying, interestINR: 30 }).interestINR).toBe(30);
+		expect(TdsChallanWrite.parse(paying)).not.toHaveProperty('interestINR');
+	});
 });

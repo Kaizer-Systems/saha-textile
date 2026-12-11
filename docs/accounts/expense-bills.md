@@ -72,6 +72,9 @@ ours to pay under reverse charge, always IGST:
   supplier is settled at the bill's rate, the card or bank credited what it charged, and the difference posted to
   Exchange gain or loss; the voucher keeps the currency, amount and rate charged (`foreign`), the gain or loss
   (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
+  Every payment of a bill in another currency carries one of the three, whichever the CA's answer to D12.8 makes it
+  (`remittanceAnswered`); with none it is refused (`expense_bill_remittance_needed`). TDS under s.195 on a payment
+  abroad waits for that answer too (`expense_bill_tds_abroad_waits`).
 
 ## Paying
 

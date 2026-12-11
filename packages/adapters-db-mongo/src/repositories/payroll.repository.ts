@@ -27,6 +27,7 @@ import type {
 	SalaryTemplateRepository,
 	StatutoryFilingRecord,
 	StatutoryFilingRepository,
+	StatutoryPaymentRecord,
 	TransactionContext,
 } from '@saha-textile/core-domain';
 
@@ -43,6 +44,7 @@ import {
 	IncrementPlanModel,
 	SalaryTemplateModel,
 	StatutoryFilingModel,
+	StatutoryPaymentModel,
 } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
@@ -429,12 +431,26 @@ export class MongoStatutoryFilingRepository implements StatutoryFilingRepository
 		return StatutoryFilingModel.find({}, { _id: 0 }).sort({ period: -1 }).lean<StatutoryFilingRecord[]>().exec();
 	}
 
-	async insert(filing: StatutoryFilingRecord): Promise<void> {
+	async insert(filing: StatutoryFilingRecord, context?: TransactionContext): Promise<void> {
 		// One filing per return: professional tax and the welfare fund once per State (brief 25 ST2).
 		const id = filing.stateCode
 			? `${filing.kind}:${filing.period}:${filing.stateCode}`
 			: `${filing.kind}:${filing.period}`;
-		await StatutoryFilingModel.create({ _id: id, ...filing }).catch(duplicate('statutory_already_filed'));
+		await StatutoryFilingModel.create([{ _id: id, ...filing }], { session: sessionFrom(context) ?? null }).catch(
+			duplicate('statutory_already_filed'),
+		);
+	}
+
+	async payments(): Promise<StatutoryPaymentRecord[]> {
+		return StatutoryPaymentModel.find({}, { _id: 0 }).sort({ period: -1 }).lean<StatutoryPaymentRecord[]>().exec();
+	}
+
+	async insertPayment(payment: StatutoryPaymentRecord, context?: TransactionContext): Promise<void> {
+		// F-19: several challans may pay one return; each challan once, keyed by its return and its reference.
+		const id = [payment.kind, payment.period, payment.stateCode, payment.reference].filter(Boolean).join(':');
+		await StatutoryPaymentModel.create([{ _id: id, ...payment }], { session: sessionFrom(context) ?? null }).catch(
+			duplicate('statutory_already_paid'),
+		);
 	}
 }
 

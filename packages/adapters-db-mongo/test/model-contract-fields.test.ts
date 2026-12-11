@@ -127,6 +127,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'ShippingProviderConfig',
 	'SiteSetting',
 	'StockAdjustment',
+	// F-19: a return's payment, read by hand into core-domain's StatutoryPaymentRecord.
+	'StatutoryPayment',
 	'StorageReservation',
 	'SupplierItemCode',
 	'YearClose',

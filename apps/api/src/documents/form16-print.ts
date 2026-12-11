@@ -17,13 +17,21 @@ export interface Form16Input {
 	working: TaxYearWorking;
 	previousSalaryPaise: number;
 	previousTdsPaise: number;
-	/** TDS deducted by this employer in each quarter of the year: April–June to January–March. */
-	quartersPaise: readonly [number, number, number, number];
+	/**
+	 * TDS deducted by this employer in each return period of the year, in order: the quarters the TDS return rules
+	 * (RS-TDS-DUE) give, never quarters written in code (owner lock, 12 Dec 2026).
+	 */
+	quarters: readonly { from: string; to: string; paise: number }[];
 }
 
 const money = (paise: number) =>
 	`₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const QUARTERS = ['April to June', 'July to September', 'October to December', 'January to March'] as const;
+/** A month by its name ("April"), as the calendar names it. */
+const monthName = (month: string) =>
+	new Date(`${month}-01T00:00:00Z`).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+/** A return period's words: "April to June", or one month's name. */
+const periodWords = (q: { from: string; to: string }) =>
+	q.from === q.to ? monthName(q.from) : `${monthName(q.from)} to ${monthName(q.to)}`;
 
 type Row = { cells: { label: string; value: string }; total?: boolean };
 
@@ -35,7 +43,7 @@ export function form16Data(input: Form16Input): DocumentData {
 	});
 	const less = (label: string, paise: number): Row[] =>
 		paise ? [{ cells: { label: `Less: ${label}`, value: `−${money(paise)}` } }] : [];
-	const tds = input.quartersPaise.reduce((sum, q) => sum + q, 0) + input.previousTdsPaise;
+	const tds = input.quarters.reduce((sum, q) => sum + q.paise, 0) + input.previousTdsPaise;
 	const balance = w.taxPaise - tds;
 	const rows: Row[] = [
 		row('Gross salary', w.salaryPaise),
@@ -53,7 +61,7 @@ export function form16Data(input: Form16Input): DocumentData {
 		row('Health and education cess', w.cessPaise),
 		row('Tax for the year, rounded', w.taxPaise, true),
 		...(input.previousTdsPaise ? [row('TDS by an earlier employer', input.previousTdsPaise)] : []),
-		...input.quartersPaise.map((paise, at) => row(`TDS, ${QUARTERS[at] as string}`, paise)),
+		...input.quarters.map((q) => row(`TDS, ${periodWords(q)}`, q.paise)),
 		row('TDS for the year', tds, true),
 		...(balance > 0 ? [row('Tax still payable', balance)] : []),
 		...(balance < 0 ? [row('Tax deducted above the tax for the year', -balance)] : []),

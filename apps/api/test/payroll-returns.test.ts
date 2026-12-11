@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
+import { TDS_DUE_DATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
@@ -136,13 +137,17 @@ function build(
 	options: {
 		runs?: PayrollRun[];
 		filings?: unknown[];
+		payments?: unknown[];
 		shop?: unknown;
 		insertFails?: unknown;
+		dueRules?: unknown[];
+		noRules?: boolean;
 	} = {},
 ) {
 	const runs = options.runs ?? RUNS;
 	const filings = {
 		list: async () => options.filings ?? [],
+		payments: async () => options.payments ?? [],
 		insert: vi.fn(async () => {
 			if (options.insertFails !== undefined) throw options.insertFails;
 		}),
@@ -165,7 +170,8 @@ function build(
 		{ list: async () => runs, get: async (month: string) => runs.find((r) => r.month === month) ?? null } as never,
 		{ list: async () => PEOPLE } as never,
 		filings as never,
-		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat' } : null) } as never,
+		// Barasat is in West Bengal: a row saved before States were kept takes its location's State (owner lock 12 Dec).
+		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat', stateCode: '19' } : null) } as never,
 		{
 			get: async () =>
 				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
@@ -173,6 +179,8 @@ function build(
 		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
 		advances as never,
 		formats as never,
+		null,
+		options.noRules ? null : ({ ruleSetEntries: async () => options.dueRules ?? TDS_DUE_DATES.entries } as never),
 	);
 	return { service, filings, advances, formats };
 }
@@ -353,6 +361,81 @@ describe('the statutory returns (S7)', () => {
 		expect(returns[1]).toMatchObject({ filedOn: '2026-11-14', reference: 'TRRN-9', periodTo: '2026-10' });
 		expect(returns[0]).toMatchObject({ periodTo: '2026-09', filedOn: null, reference: '' });
 		expect(returns.at(-1)).toMatchObject({ periodTo: '2026-12', filedOn: null, reference: '' });
+	});
+
+	it('shows each monthly return’s challans: paid on the day they reach its amount, late after its due day, none on TDS (F-19)', async () => {
+		const all = 1_000_000_00;
+		const payments = [
+			// Two challans for October's PF, given out of order: paid in full by the second.
+			{
+				kind: 'pf',
+				period: '2026-10',
+				stateCode: null,
+				paidOn: '2026-11-14',
+				reference: 'TRRN-9',
+				amountPaise: all,
+			},
+			{
+				kind: 'pf',
+				period: '2026-10',
+				stateCode: null,
+				paidOn: '2026-11-10',
+				reference: 'TRRN-8',
+				amountPaise: 100,
+			},
+			{
+				kind: 'pt',
+				period: '2026-10',
+				stateCode: '19',
+				paidOn: '2026-12-02',
+				reference: 'GRN-77',
+				amountPaise: all,
+			},
+			// Part paid: what it paid, and no day it was paid yet.
+			{
+				kind: 'pf',
+				period: '2026-11',
+				stateCode: null,
+				paidOn: '2026-12-10',
+				reference: 'TRRN-10',
+				amountPaise: 100,
+			},
+		];
+		const returns = await build({ payments }).service.returns(new Date('2027-01-15T06:00:00.000Z'));
+		const pick = (kind: string, period: string) => returns.find((r) => r.kind === kind && r.period === period);
+		expect(pick('pf', '2026-10')).toMatchObject({
+			paidOn: '2026-11-14',
+			paidPaise: all + 100,
+			paymentReference: 'TRRN-9',
+			paidLate: false,
+		});
+		expect(pick('pt', '2026-10')).toMatchObject({
+			paidOn: '2026-12-02',
+			paymentReference: 'GRN-77',
+			paidLate: true,
+		});
+		expect(pick('pf', '2026-11')).toMatchObject({ paidOn: null, paidPaise: 100, paymentReference: 'TRRN-10' });
+		expect(pick('esi', '2026-11')).toMatchObject({
+			paidOn: null,
+			paidPaise: 0,
+			paymentReference: '',
+			paidLate: false,
+		});
+		expect(pick('tds', '2026-07')).not.toHaveProperty('paidOn');
+	});
+
+	it('refuses the 24Q rows without the TDS due-date rules, or when a quarter’s last month has no return day (owner lock)', async () => {
+		const at = new Date('2027-01-15T06:00:00.000Z');
+		const message = (e: unknown) => (e as { response: { message: string } }).response.message;
+		// An older composition with no rule sets at all.
+		expect(await build({ noRules: true }).service.returns(at).catch(message)).toBe('tds_due_dates_not_installed');
+		// A return rule that ends inside the quarter: the quarter is known, its return day is not.
+		const ending = TDS_DUE_DATES.entries.map((e) =>
+			e.due?.returnType === 'TDS-RETURN' ? { ...e, to: '2026-11-30' } : e,
+		);
+		expect(await build({ dueRules: ending }).service.returns(at).catch(message)).toBe(
+			'tds_due_dates_not_installed',
+		);
 	});
 
 	it('waits on a quarter’s TDS until the quarter is over, by the month in India', async () => {

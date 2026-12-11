@@ -16,7 +16,6 @@ import {
 	schemesOffThatApply,
 	statutoryDue,
 	structureFromTemplate,
-	tdsQuarter,
 	wageShortfall,
 	wageTreatment,
 } from '../src/payroll/payroll-statutory';
@@ -304,18 +303,6 @@ describe('when payments and returns fall due', () => {
 
 	it('keeps a due day inside a short month', () => {
 		expect(statutoryDue('pt', '2027-01', { ...S, ptDueDay: 31 })).toBe('2027-02-28');
-	});
-
-	it('files the TDS statement by the end of the month after each quarter, the last by 31 May', () => {
-		expect(tdsQuarter('2026-04')).toEqual({ from: '2026-04', to: '2026-06', due: '2026-07-31' });
-		expect(tdsQuarter('2026-06')).toEqual({ from: '2026-04', to: '2026-06', due: '2026-07-31' });
-		expect(tdsQuarter('2026-07')).toEqual({ from: '2026-07', to: '2026-09', due: '2026-10-31' });
-		expect(tdsQuarter('2026-09')).toEqual({ from: '2026-07', to: '2026-09', due: '2026-10-31' });
-		expect(tdsQuarter('2026-10')).toEqual({ from: '2026-10', to: '2026-12', due: '2027-01-31' });
-		expect(tdsQuarter('2026-12')).toEqual({ from: '2026-10', to: '2026-12', due: '2027-01-31' });
-		expect(tdsQuarter('2027-01')).toEqual({ from: '2027-01', to: '2027-03', due: '2027-05-31' });
-		expect(tdsQuarter('2027-03')).toEqual({ from: '2027-01', to: '2027-03', due: '2027-05-31' });
-		expect(statutoryDue('tds', '2026-11', S)).toBe('2027-01-31');
 	});
 });
 

@@ -242,20 +242,10 @@ const nextMonthDay = (month: string, day: number) => {
 	return `${ny}-${pad(nm)}-${pad(Math.min(day, last))}`;
 };
 
-/** A financial year's quarter for a month: its first and last month and the TDS statement's due day (S7, 24Q). */
-export function tdsQuarter(month: string): { from: string; to: string; due: string } {
-	const [y, m] = month.split('-').map(Number) as [number, number];
-	if (m >= 4 && m <= 6) return { from: `${y}-04`, to: `${y}-06`, due: `${y}-07-31` };
-	if (m >= 7 && m <= 9) return { from: `${y}-07`, to: `${y}-09`, due: `${y}-10-31` };
-	if (m >= 10) return { from: `${y}-10`, to: `${y}-12`, due: `${y + 1}-01-31` };
-	return { from: `${y}-01`, to: `${y}-03`, due: `${y}-05-31` };
-}
-
 export type StatutoryKind = 'pf' | 'esi' | 'pt' | 'lwf' | 'tds';
 
-/** S7: when a month's (or, for TDS, the quarter's) return and payment fall due. */
-export function statutoryDue(kind: StatutoryKind, month: string, s: PayrollSchemes): string {
-	if (kind === 'tds') return tdsQuarter(month).due;
+/** S7: when a month's PF, ESI, professional tax or welfare fund return and payment fall due, by the payroll rules. */
+export function statutoryDue(kind: Exclude<StatutoryKind, 'tds'>, month: string, s: PayrollSchemes): string {
 	const day = { pf: s.pfDueDay, esi: s.esiDueDay, pt: s.ptDueDay, lwf: s.lwfDueDay }[kind];
 	return nextMonthDay(month, day);
 }

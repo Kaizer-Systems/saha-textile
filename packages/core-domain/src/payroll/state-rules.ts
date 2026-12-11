@@ -6,8 +6,8 @@ import type { MinimumWages } from './salary-revision';
 /**
  * Professional tax and the labour welfare fund per State (brief 25 ST1, ST2; approved 2026-11-25). Pure. Each dated
  * payroll-rules version holds a set per State, entered by the admin or the CA from the State's notification; a person
- * is taxed by the State of their work location. Nothing here names a State's figures: West Bengal is only the State
- * whose set the company-wide figures of an older version stand for.
+ * is taxed by the State of their work location. Nothing here names a State (owner lock, 12 Dec 2026): the company-wide
+ * figures of an older version stand for the company's home State, read from its GST registration.
  */
 
 export type PtFrequency = 'monthly' | 'half_yearly' | 'yearly' | 'none';
@@ -51,9 +51,6 @@ export interface StateRules {
 	lwfDueDay: number;
 }
 
-/** The GST State code whose set an older version's company-wide figures are (they were entered for West Bengal). */
-export const LEGACY_STATE_CODE = '19';
-
 /** What a version holds: its States, or (saved before States existed) the company-wide figures. */
 export interface VersionStates {
 	states?: readonly StateRules[];
@@ -65,12 +62,17 @@ export interface VersionStates {
 	lwfDueDay: number;
 }
 
-/** A version's State sets: its own, or one set from the company-wide figures for an older version. */
-export function stateRulesOf(version: VersionStates): StateRules[] {
+/**
+ * A version's State sets: its own; or, for a version saved before States were kept, one set from its company-wide
+ * figures for the State they were entered for: the company's home State (its GST registration's), never a fixed one.
+ * None when no home State is known: every person's State is then missing and the run waits for that State's set.
+ */
+export function stateRulesOf(version: VersionStates, homeState: string | null): StateRules[] {
 	if (version.states?.length) return [...version.states];
+	if (!homeState) return [];
 	return [
 		{
-			stateCode: LEGACY_STATE_CODE,
+			stateCode: homeState,
 			ptFrequency: 'monthly',
 			ptSlabs: version.ptSlabs,
 			ptMonths: [],

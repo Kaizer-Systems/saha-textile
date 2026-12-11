@@ -132,6 +132,18 @@ When the books can't take a posting, the step is refused with a code the admin p
 
 A payment on an order is posted by Record payment and Mark received on the order page, by a payment typed at Create order, by a paid payment link and by shop checkout. A payment through the gateway (shop checkout or a payment link) is the customer's money, already paid, so it is never refused: when the books can't take it, the payment is kept, the reason is logged and **Post them** posts it once the cause is fixed. A payment still on its way (a transfer the bank hasn't received) posts nothing until it is marked received. A business receipt's share of an order on account is recorded on the order as a payment on account, which posts nothing more: the receipt itself was posted.
 
+**TDS payable and challans.** Accounts › TDS payable lists each month and section's TDS, the payments' deductions and
+the posted payroll runs' salary TDS, with its due day and the challans that paid it (`GET /admin/accounts/tds/payable`).
+A challan (`POST /admin/accounts/tds/challans`) debits TDS payable and credits the bank on the day paid; interest paid on
+the same challan for paying late (`interestINR`; s.201(1A) of the 1961 Act, 1.5% a month or part of a month from the
+day deducted) goes to **Interest on late statutory payments**, and the bank pays both. A challan quotes the company's
+TAN, so none is taken while Settings › Company has no TAN (`tds_tan_missing`); TDS may still be deducted, since rule 114A
+gives a month from the end of the month of the first deduction to apply, and the TDS quote says so (`tanMissing`). A
+challan is never dated after today (`paid_in_future`) and its month must be a real one. Saving a challan ties the
+month's deductions of its section to it, oldest first, as far as that month's challans reach (`deductionsToTie`); a
+deduction the money left over cannot cover in full waits for the next challan, and a reversed one frees what it held.
+The quarter's 26Q list (`GET /admin/accounts/tds/26q?quarter=`) then shows each deduction's `challanId`.
+
 **TDS a business customer deducted.** A business that deducts TDS from what it pays us is entered on the receipt: the amount and the section they deducted under (194Q first, then 194C, 194J, 194H, 194-O). The receipt then settles its orders by the money and the TDS together; its voucher adds TDS receivable (made at first use, under Loans and advances) debited and Customers credited by that much (`tdsDeductedPosting`), and the deduction is kept in `tdsReceivables`. Accounts › TDS payable lists the quarter's deductions under **Deducted from us** (`GET /admin/accounts/tds/receivable?from=&to=`), each ticked by hand once our 26AS shows it (`POST …/receivable/:id/26as`, with the day), or from the file: **Import 26AS or AIS file** takes the 26AS text file TRACES exports (unzipped; "^" between fields, Part I's deductors and their transactions) or the AIS's TDS details as CSV (its heading found by the amount and TDS columns), read in the browser (`POST …/receivable/import`, `readTdsStatement`). A row ticks a deduction of the same quarter, the same customer by name (a business keeps no TAN with us), the same section (or section 393 of the 2025 Act) and the same tax within ₹1, each once either way (`matchTdsStatement`); rows 26AS hasn't booked (status U or O), rows with nothing of ours and rows already ticked are listed with why. A file that is neither is refused (`tds_statement_unreadable`).
 
 ## Limitations

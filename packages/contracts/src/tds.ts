@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime, PriceINR } from './common';
+import { YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
 
 /**
@@ -43,6 +44,11 @@ export const TdsQuote = z.object({
 	noPan: z.boolean(),
 	paidThisYearINR: PriceINR,
 	paidThisMonthINR: PriceINR,
+	/**
+	 * V-06 (audit, 12 Dec 2026): the company has no TAN yet. TDS may still be deducted (rule 114A gives a month from the
+	 * end of the month of the first deduction to apply), but no challan or Form 16 can be made without one.
+	 */
+	tanMissing: z.boolean().optional(),
 });
 export type TdsQuote = z.infer<typeof TdsQuote>;
 
@@ -75,13 +81,19 @@ export type TdsDeduction = z.infer<typeof TdsDeduction>;
 
 /** B3: a challan paying a month's TDS of one section to the government. */
 export const TdsChallanWrite = z.object({
-	month: z.string().regex(/^\d{4}-\d{2}$/),
+	/** A real month (audit 2 DT-05: `2027-99` was taken). */
+	month: YearMonth,
 	code: z.string().trim().min(1).max(20),
 	amountINR: PriceINR.refine((value) => value > 0, { message: 'amount_positive' }),
 	paidOn: IsoDate,
 	/** The challan identification number (BSR code, date and serial). */
 	cin: z.string().trim().min(5).max(40),
 	paidFromLedgerId: Id,
+	/**
+	 * F-19 / V-06 (audit, 12 Dec 2026): interest paid on the same challan for paying late (s.201(1A) of the 1961 Act,
+	 * 1.5% a month or part of a month from the day deducted); it goes to its own expense ledger, not TDS payable.
+	 */
+	interestINR: PriceINR.optional(),
 });
 export type TdsChallanWrite = z.infer<typeof TdsChallanWrite>;
 

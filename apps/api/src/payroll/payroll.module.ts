@@ -30,6 +30,8 @@ import { CashModule } from '../cash/cash.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { GstModule } from '../gst/gst.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 import { PageBuilderModule } from '../page-builder/page-builder.module';
@@ -48,6 +50,12 @@ import { IncrementsController, IncrementsService } from './increments';
 import { PayrollDraftsService } from './payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
 import { SetupChecksService } from './setup-checks';
+import {
+	StatutoryDuesController,
+	StatutoryDuesService,
+	StatutoryPaymentsController,
+	StatutoryPaymentsService,
+} from './statutory-payments';
 import { WorklistController, WorklistService } from './worklist';
 import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
@@ -70,6 +78,9 @@ export { employeeStoreFor };
 		CashModule,
 		// Wallet brief W20: the worklist's dispute and write-off rows.
 		DisputesModule,
+		// Audit fix V-20 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules (RS-TDS-DUE).
+		GstModule,
+		AccountsTemplatesModule,
 	],
 	controllers: [
 		PayrollController,
@@ -82,6 +93,8 @@ export { employeeStoreFor };
 		IncrementsController,
 		PayslipEditsController,
 		WorklistController,
+		StatutoryPaymentsController,
+		StatutoryDuesController,
 	],
 	providers: [
 		PayrollService,
@@ -100,6 +113,8 @@ export { employeeStoreFor };
 		PayrollDraftsService,
 		WorklistService,
 		SetupChecksService,
+		StatutoryPaymentsService,
+		StatutoryDuesService,
 		{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
 		{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 		{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },

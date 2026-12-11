@@ -90,6 +90,8 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 				legalName: 'Test Salaries',
 				tradeName: 'Test Salaries',
 				pan: 'AAAPS9876Q',
+				// V-06 (audit, 12 Dec 2026): salary TDS is paid by challan and certified on Form 16 under a TAN.
+				tan: 'CALT98765Q',
 				booksStartOn: '2026-04-01',
 				proprietor: { name: 'Test Proprietor', pan: 'AAAPS9876Q', openingCapitalINR: 5_000_000 },
 			}),
@@ -294,6 +296,8 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 				expect(due?.dueOn).toBe('2027-04-30');
 				continue;
 			}
+			// Audit 2 DT-04: a challan is recorded on or after the day it was paid, never ahead of it.
+			clock(`${next(month)}-07T06:00:00Z`);
 			await tds.challan(
 				TdsChallanWrite.parse({
 					month,
@@ -305,6 +309,7 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 				}),
 				owner,
 			);
+			vi.useRealTimers();
 		}
 		// Hand-worked, the year's tax.
 		// Asha, old regime: salary 18,00,000; rent allowance exempt the least of 4,50,000 received, rent 4,80,000 less

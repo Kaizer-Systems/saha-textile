@@ -139,7 +139,7 @@
 					<h6>{{ unitPrice(item) | currencySymbol }}</h6>
 					} @if (item.line_config) {
 					<app-cart-line-config [config]="item.line_config" />
-					} @else if (item?.variation && !item.gift_card) {
+					} @else if (item?.variation) {
 					<h5 class="gram">{{ item?.variation?.selected_variation }}</h5>
 					} @if (!item.gift_card) {
 					<div class="cart_qty qty-box product-qty">

@@ -1,7 +1,13 @@
 // The gift card (brief S1): the art fills the card, the words sit on its calm left side. Sizes follow the card's width
 // (a container), so the same card reads at 560 px on the gift card page and 110 px in the account list.
-.gc-card {
+// The host is the container, so the card's corners and words follow the card's own width (a container's units never
+// measure the element that declares it).
+:host {
+	display: block;
 	container-type: inline-size;
+}
+
+.gc-card {
 	position: relative;
 	width: 100%;
 	aspect-ratio: 2048 / 1292;

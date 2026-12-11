@@ -77,3 +77,9 @@
 		display: block;
 	}
 }
+
+// A gift card's bag line wraps: the cart's name cells keep product names on one line, but "for Riya, sends 21 Oct" is
+// the point of this one.
+app-gift-card-bag-line span {
+	white-space: normal;
+}

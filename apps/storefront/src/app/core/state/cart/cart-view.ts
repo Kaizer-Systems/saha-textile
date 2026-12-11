@@ -154,7 +154,8 @@ export function cartItem(line: ApiCartLine): ICart {
 		quantity: line.quantity,
 		unit_price: line.unitPriceINR,
 		sub_total: line.lineTotalINR,
-		line_config: lineConfig(line),
+		// A gift card has nothing to edit in the options popup: its own page changes it.
+		line_config: line.giftCard ? undefined : lineConfig(line),
 		children: (line.children ?? []).map(childItem),
 		set_heading: line.setHeading ?? null,
 		problem: line.problem,

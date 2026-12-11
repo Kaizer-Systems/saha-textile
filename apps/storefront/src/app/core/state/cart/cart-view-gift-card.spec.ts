@@ -28,7 +28,12 @@ const line = (over: Partial<ApiCartLine> = {}): ApiCartLine => ({
 describe('a gift card’s line in the bag', () => {
 	it('carries who it is for and when it goes; other lines carry none', () => {
 		const giftCard = { recipientName: 'Riya', amount: 5000, currency: 'INR' } as CartGiftCard;
-		expect(cartItem(line({ giftCard })).gift_card).toBe(giftCard);
-		expect(cartItem(line()).gift_card).toBeNull();
+		const card = cartItem(line({ giftCard }));
+		expect(card.gift_card).toBe(giftCard);
+		// Nothing to edit in the options popup: the design is the line's variation.
+		expect(card.line_config).toBeUndefined();
+		const plain = cartItem(line());
+		expect(plain.gift_card).toBeNull();
+		expect(plain.line_config).toBeDefined();
 	});
 });

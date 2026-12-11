@@ -433,7 +433,8 @@
 								<span>
 									{{ 'gc_fact_valid_lead' | transloco: { months: data.validityMonths } }}
 									<b>{{ validUntil() }}</b>
-									{{ 'gc_fact_valid_tail' | transloco }}
+									<!-- Its own node, so the full stop follows the bold day without a space. -->
+									<ng-container>{{ 'gc_fact_valid_tail' | transloco }}</ng-container>
 								</span>
 							</li>
 							<li>

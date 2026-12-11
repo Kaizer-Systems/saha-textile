@@ -95,6 +95,8 @@ interface Options {
 	markupPercent?: number;
 	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
 	owed?: number;
+	/** The credit note store is down (A-37: an insert error that is not a duplicate is passed on). */
+	insertFails?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -183,7 +185,11 @@ function setup(options: Options = {}) {
 			},
 		} as never,
 		{
-			insert: async (note: CreditNote) => void notes.push(note),
+			insert: async (note: CreditNote) => {
+				if (options.insertFails) throw new Error('db_down');
+				if (notes.some((x) => x.id === note.id)) throw new Error('duplicate_credit_note');
+				notes.push(note);
+			},
 			get: async (id: string) => notes.find((x) => x.id === id) ?? null,
 			listForOrder: async () => [...notes],
 			listForInvoice: async (id: string) => notes.filter((x) => x.invoiceId === id),
@@ -333,7 +339,7 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 		);
 		expect(gone.refund?.method).toBe('paypal');
 		// A note not from a return, on a person's order: no account, no return.
-		const plain = setup();
+		const plain = setup({ delivered: null });
 		const note = await plain.service.undelivered('ord_1', 'shp_1', null, NOW);
 		await plain.service.paidElsewhere(note, refund, null, NOW, {} as never);
 		expect(plain.entries).toEqual([]);
@@ -600,7 +606,7 @@ describe('credit note drafts (B4, B10, B11)', () => {
 	});
 
 	it('drafts a price adjustment with the tax inside, refusing one that lowers nothing', async () => {
-		const made = setup();
+		const made = setup({ business: true });
 		const note = await made.service.priceAdjustment(
 			'ord_1',
 			{
@@ -621,10 +627,35 @@ describe('credit note drafts (B4, B10, B11)', () => {
 				NOW,
 			),
 		).rejects.toThrow('credit_note_problem:nothing_to_credit');
+		// F-17: a buyer with no business account has no account to keep the money on.
+		await expect(
+			setup().service.priceAdjustment(
+				'ord_1',
+				{ lines: [{ lineId: 'b', lowerByINR: 500 }], reason: 'x', refundTo: 'customer_account' },
+				null,
+				NOW,
+			),
+		).rejects.toThrow('refund_customer_account_business_only');
+		await expect(
+			setup({ customerId: 'cus_1' }).service.start(
+				'ord_1',
+				{ ...startWrite([{ lineId: 'a', quantity: 1 }]), refundTo: 'customer_account' },
+				'adm_1',
+				NOW,
+			),
+		).rejects.toThrow('refund_customer_account_business_only');
+		const business = setup({ business: true });
+		const kept = await business.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), refundTo: 'customer_account' },
+			'adm_1',
+			NOW,
+		);
+		expect(kept.refundTo).toBe('customer_account');
 	});
 
 	it('drafts the whole parcel brought back, once, and only for that order’s issued invoice', async () => {
-		const made = setup();
+		const made = setup({ delivered: null });
 		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
 		expect(note).toMatchObject({ kind: 'undelivered', shipmentId: 'shp_1', totalINR: 14_040 });
 		expect(note.lines.filter((l) => !l.delivery).map((l) => [l.lineId, l.quantity, l.outcome])).toEqual([
@@ -638,6 +669,26 @@ describe('credit note drafts (B4, B10, B11)', () => {
 		await expect(cancelledInvoice.service.undelivered('ord_1', 'shp_1', null, NOW)).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
+		// A-37: a parcel the buyer received never came back undelivered (its pieces come back as a return).
+		await expect(setup().service.undelivered('ord_1', 'shp_1', null, NOW)).rejects.toThrow(
+			'credit_note_parcel_delivered',
+		);
+		await expect(
+			setup({
+				shipments: [{ id: 'shp_1', number: 'P1', lineIds: ['a', 'b'], status: 'delivered' }],
+			}).service.undelivered('ord_1', 'shp_1', null, NOW),
+		).rejects.toThrow('credit_note_parcel_delivered');
+		// Two presses at once make one draft: the second finds the first by the parcel's note id.
+		const twice = setup({ delivered: null });
+		const [a, b] = await Promise.all([
+			twice.service.undelivered('ord_1', 'shp_1', null, NOW),
+			twice.service.undelivered('ord_1', 'shp_1', null, NOW),
+		]);
+		expect(a.id).toBe(b.id);
+		expect(twice.notes).toHaveLength(1);
+		await expect(
+			setup({ delivered: null, insertFails: true }).service.undelivered('ord_1', 'shp_1', null, NOW),
+		).rejects.toThrow('db_down');
 	});
 
 	it('credits only the pieces that travelled in the parcel, on the invoice that holds each line (review A3)', async () => {
@@ -682,7 +733,7 @@ describe('credit note drafts (B4, B10, B11)', () => {
 	});
 
 	it('saves fewer pieces or a new reason on a draft, refusing a stale version and an issued note', async () => {
-		const made = setup();
+		const made = setup({ delivered: null });
 		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
 		const saved = await made.service.saveDraft(
 			note.id,
@@ -757,7 +808,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const off = await checkedDraft(written, 'write_off');
 		await written.service.issue(off.draft.id, 0, null, NOW);
 		expect(written.moves).toEqual([]);
-		const kept = setup();
+		const kept = setup({ business: true });
 		const price = await kept.service.priceAdjustment(
 			'ord_1',
 			{ lines: [{ lineId: 'a', lowerByINR: 100 }], reason: 'x', refundTo: 'customer_account' },
@@ -765,6 +816,85 @@ describe('issuing a credit note (B4 → B5)', () => {
 			NOW,
 		);
 		expect((await kept.service.issue(price.id, 0, null, NOW)).refund?.status).toBe('kept');
+	});
+
+	it('credits a return after a price adjustment with only what is left of the line (V-21)', async () => {
+		const made = setup();
+		const price = await made.service.priceAdjustment(
+			'ord_1',
+			{
+				lines: [{ lineId: 'a', lowerByINR: 300 }],
+				reason: 'Agreed after the sale',
+				refundTo: 'original_payment',
+			},
+			null,
+			NOW,
+		);
+		await made.service.issue(price.id, 0, null, NOW);
+		// Both pieces of the line come back: ₹9,360 invoiced, ₹300 already given back, ₹9,060 left.
+		const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW);
+		await made.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
+		await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
+		const draft = await made.service.fromReturn(asked.id, 'adm_1', NOW);
+		expect(draft.totalINR).toBe(9_060);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		expect(issued.status).toBe('issued');
+		const goods = issued.lines.filter((l) => !l.delivery);
+		expect(goods.map((l) => [l.quantity, l.totalINR])).toEqual([[2, 9_060]]);
+		// One piece at a time: the first takes half of what is left, the last the rest.
+		const halves = setup();
+		const lowered = await halves.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'a', lowerByINR: 300 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		await halves.service.issue(lowered.id, 0, null, NOW);
+		const { draft: first } = await checkedDraft(halves);
+		expect(first.totalINR).toBe(4_530);
+		await halves.service.issue(first.id, 0, null, NOW);
+		const { draft: last } = await checkedDraft(halves);
+		expect(last.totalINR).toBe(4_530);
+		await halves.service.issue(last.id, 0, null, NOW);
+	});
+
+	it('refuses a return of pieces whose price was all given back, and withdraws a return before its note (A-78)', async () => {
+		const made = setup();
+		const all = await made.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 4_680 }], reason: 'Given free', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		await made.service.issue(all.id, 0, null, NOW);
+		await expect(
+			made.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), 'adm_1', NOW),
+		).rejects.toThrow('return_nothing_left_to_credit');
+		// A return raised by mistake: withdrawn with its reason, logged, and its pieces free to come back later.
+		const mistake = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW);
+		await made.service.step(mistake.id, { to: 'received' }, 'adm_1', NOW);
+		const withdrawn = await made.service.step(
+			mistake.id,
+			{ to: 'cancelled', reason: 'Wrong order picked' },
+			'adm_1',
+			NOW,
+		);
+		expect(withdrawn.status).toBe('cancelled');
+		expect(made.logged.find((r) => r.action === 'returns.withdraw')?.metadata).toEqual({
+			number: mistake.number,
+			reason: 'Wrong order picked',
+		});
+		await expect(made.service.step(mistake.id, { to: 'cancelled', reason: 'Again' }, 'adm_1', NOW)).rejects.toThrow(
+			'return_step_refused',
+		);
+		const again = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), 'adm_1', NOW);
+		expect(again.lines[0]?.quantity).toBe(2);
+		// Once its credit note is made, a return is undone by the note, never withdrawn.
+		const noted = setup();
+		const { asked: withNote } = await checkedDraft(noted);
+		await expect(
+			noted.service.step(withNote.id, { to: 'cancelled', reason: 'Too late' }, 'adm_1', NOW),
+		).rejects.toThrow('return_step_refused');
 	});
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
@@ -785,7 +915,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow(
 			'credit_note_problem:more_than_invoiced',
 		);
-		const lost = setup({ noVariant: true });
+		const lost = setup({ noVariant: true, delivered: null });
 		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);
 		await expect(lost.service.issue(parcel.id, 0, null, NOW)).rejects.toThrow('variant_missing:COT-1');
 		// An invoice that holds none of the parcel's pieces gives it nothing to credit (review A3: by piece, not invoice).
@@ -936,7 +1066,7 @@ describe('undoing an issued credit note (B8, B9)', () => {
 describe('the parcel brought back and other edges', () => {
 	it('puts back pieces with no option and no cost on the base variant (or the first) at nothing', async () => {
 		for (const options of [{}, { noBase: true }]) {
-			const made = setup(options);
+			const made = setup({ ...options, delivered: null });
 			const parcel = await made.service.undelivered('ord_1', 'shp_1', null, NOW);
 			const issued = await made.service.issue(parcel.id, 0, null, NOW);
 			expect(issued.lines.filter((l) => !l.delivery).map((l) => l.outcome)).toEqual(['restock', 'restock']);
@@ -1752,15 +1882,41 @@ describe('Refund now (B5)', () => {
 			1,
 		);
 		expect((await made.service.refund(note.id, byHand, null, NOW)).refund?.status).toBe('paid');
-		const kept = await made.service.priceAdjustment(
+		const business = setup({ business: true });
+		const kept = await business.service.priceAdjustment(
 			'ord_1',
 			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'customer_account' },
 			null,
 			NOW,
 		);
-		await expect(made.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
-		await made.service.issue(kept.id, 0, null, NOW);
-		await expect(made.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		await expect(business.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		await business.service.issue(kept.id, 0, null, NOW);
+		await expect(business.service.refund(kept.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		// F-17: a note kept on a person's order before that was refused (nothing holds the money) is paid out now.
+		const person = setup();
+		const legacy = await person.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'original_payment' },
+			null,
+			NOW,
+		);
+		const issuedLegacy = await person.service.issue(legacy.id, 0, null, NOW);
+		const at = person.notes.findIndex((n) => n.id === legacy.id);
+		person.notes[at] = {
+			...issuedLegacy,
+			refundTo: 'customer_account',
+			refund: { ...issuedLegacy.refund!, status: 'kept' },
+		};
+		expect((await person.service.refund(legacy.id, byHand, null, NOW)).refund?.status).toBe('paid');
+		// Kept after a set-off (a method recorded), or kept for an order that has gone, stays kept.
+		person.notes[at] = {
+			...issuedLegacy,
+			refundTo: 'customer_account',
+			refund: { ...issuedLegacy.refund!, status: 'kept', method: 'set_off' },
+		};
+		await expect(person.service.refund(legacy.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
+		person.notes[at] = { ...issuedLegacy, refund: { ...issuedLegacy.refund!, status: 'kept' } };
+		await expect(person.service.refund(legacy.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
 		const other = setup();
 		const undone = (await issuedFrom(other)).note;
 		await other.service.debitNote(undone.id, { reason: 'Undo the return' }, null, NOW);
@@ -1819,7 +1975,7 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 	});
 
 	it('refuses a lost-parcel note where the parcel already came back undelivered', async () => {
-		const made = setup();
+		const made = setup({ delivered: null });
 		await made.service.undelivered('ord_1', 'shp_1', null, NOW);
 		await expect(
 			made.service.lostInTransit('ord_1', 'shp_1', { cause: 'lost', outcome: 'write_off', note: '' }, null, NOW),
@@ -1952,7 +2108,7 @@ describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () =>
 	const superAdmin = { userId: 'adm_super' } as never;
 
 	it('logs each changed quantity and the reason, the system’s posting, refused cancels and prints', async () => {
-		const made = setup();
+		const made = setup({ business: true });
 		const asked = await made.service.start(
 			'ord_1',
 			startWrite([

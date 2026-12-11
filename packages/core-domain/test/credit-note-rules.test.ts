@@ -10,6 +10,7 @@ import {
 	debitNotePosting,
 	inputTaxHalves,
 	inputTaxReversalPosting,
+	moneyTakenBefore,
 	oppositePosting,
 	writeOffInputTax,
 	deliveryShareLine,
@@ -78,6 +79,34 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 				{ lineId: 'a', quantity: 0 },
 			]),
 		).toEqual([]);
+	});
+
+	it('credits only what is left of a line after earlier notes, price adjustments included (V-21)', () => {
+		const invoice = [line()];
+		// A ₹300 price adjustment on the line, as a note's line (its tax taken out at 5%).
+		const lowered = [
+			{ ...line(), taxableINR: 285.71, cgstINR: 7.14, sgstINR: 7.15, totalINR: 300, delivery: false },
+		];
+		const taken = moneyTakenBefore([{ lines: [...lowered, deliveryShareLine({ shippingINR: 0 })] }]);
+		expect(taken.get('a')).toEqual({ taxableINR: 285.71, cgstINR: 7.14, sgstINR: 7.15, igstINR: 0, totalINR: 300 });
+		expect(taken.has('delivery')).toBe(false);
+		// One of three pieces: a third of what is left; then the last two take the rest, to the paisa.
+		const first = creditLinesFor(invoice, [{ lineId: 'a', quantity: 1 }], new Map(), taken);
+		expect(first[0]).toMatchObject({ taxableINR: 4_361.91, cgstINR: 109.05, sgstINR: 109.05, totalINR: 4_580 });
+		const after = moneyTakenBefore([{ lines: lowered }, { lines: first }]);
+		const rest = creditLinesFor(invoice, [{ lineId: 'a', quantity: 2 }], new Map([['a', 1]]), after);
+		expect(rest[0]).toMatchObject({ taxableINR: 8_723.81, cgstINR: 218.09, sgstINR: 218.09, totalINR: 9_160 });
+		// Tax head by tax head the three notes add up to the invoice line exactly.
+		const sum = (field: 'taxableINR' | 'sgstINR') =>
+			Math.round((lowered[0]![field] + first[0]![field] + rest[0]![field]) * 100) / 100;
+		expect([sum('taxableINR'), sum('sgstINR')]).toEqual([13_371.43, 334.29]);
+		expect(300 + first[0]!.totalINR + rest[0]!.totalINR).toBe(line().totalINR);
+		// A line given back in full already has nothing left, never less than nothing.
+		const all = moneyTakenBefore([{ lines: [{ ...lowered[0]!, taxableINR: 20_000, totalINR: 21_000 }] }]);
+		expect(creditLinesFor(invoice, [{ lineId: 'a', quantity: 3 }], new Map(), all)[0]).toMatchObject({
+			taxableINR: 0,
+			totalINR: 0,
+		});
 	});
 
 	it('takes the tax out of a price adjustment at the line’s own rate, and skips lines not lowered', () => {

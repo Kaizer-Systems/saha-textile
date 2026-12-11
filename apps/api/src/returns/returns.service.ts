@@ -34,10 +34,12 @@ import {
 	OrderReturn,
 	type OrderReturnsView,
 	type PriceAdjustmentWrite,
+	type RefundTo,
 	type ReturnCheck,
 	type ReturnOutcome,
 	ReturnSettings,
 	type ReturnStart,
+	type ReturnStatus,
 	type ReturnStep,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
@@ -61,6 +63,7 @@ import {
 	istDay,
 	ledgerClass,
 	type LedgerRepository,
+	moneyTakenBefore,
 	noteTotals,
 	oppositePosting,
 	type OrderPaymentRepository,
@@ -150,8 +153,20 @@ const row = (
 	creditNoteId: null,
 });
 
+/** A-78: the steps a return can be withdrawn from (it has no credit note yet). */
+const WITHDRAWABLE: readonly ReturnStatus[] = ['asked', 'pickup_booked', 'received', 'checked'];
+
 /** Notes still in force against an invoice: issued, not cancelled and not undone by a debit note. */
 const inForce = (note: CreditNote): boolean => note.status === 'issued' && !note.debitNoteId;
+
+/**
+ * F-17 (audit, 12 Dec 2026; `DEC-CUSTOMER-CREDIT`): "kept on the customer's account" means a business buyer's own
+ * account (its receivable ledger). A buyer without one has nowhere to keep the money, so it is refused.
+ */
+function refuseAccountWithoutBusiness(refundTo: RefundTo, order: Pick<Order, 'buyer'>): void {
+	if (refundTo === 'customer_account' && !order.buyer?.businessId)
+		throw new BadRequestException(accountsRefusal('refund_customer_account_business_only'));
+}
 
 /**
  * Returns, credit notes and debit notes (accounts brief B1–B11, D4; owner-approved 2026-11-23). A return moves
@@ -375,6 +390,13 @@ export class ReturnsService {
 			});
 		}
 		const order = await this.order(orderId);
+		refuseAccountWithoutBusiness(write.refundTo, order);
+		// A-78: pieces whose price was all given back already (a price adjustment) would come back with nothing to
+		// credit, and the return could never be finished.
+		const credited = await this.credited(invoice!.id, null);
+		const worth = creditLinesFor(invoice!.lines, lines, credited.pieces, credited.taken);
+		if (worth.every((line) => line.totalINR <= 0))
+			throw new BadRequestException(accountsRefusal('return_nothing_left_to_credit'));
 		const at = now.toISOString();
 		// Owner, 7 Dec 2026: the wallet for this refund only when the buyer asked, recorded with how and their words, and
 		// only for an order with a customer account to hold it; checked before anything is saved.
@@ -423,9 +445,22 @@ export class ReturnsService {
 	/** Pickup booked, then Received; a parcel the customer sends goes straight to Received. */
 	async step(id: string, write: ReturnStep, actorId: string | null, now = new Date()): Promise<OrderReturn> {
 		const entry = await this.getReturn(id);
+		if (write.to === 'cancelled') return this.withdraw(entry, write.reason, actorId, now);
 		const allowed = write.to === 'pickup_booked' ? ['asked'] : ['asked', 'pickup_booked'];
 		if (!allowed.includes(entry.status)) throw new ConflictException(accountsRefusal('return_step_refused'));
 		return this.saveReturn(entry, { status: write.to }, actorId, now);
+	}
+
+	/**
+	 * A-78 (audit, 12 Dec 2026): a return withdrawn before its credit note, with the reason, logged. Nothing had moved
+	 * in stock or the books yet, and its pieces are free to be returned again.
+	 */
+	private async withdraw(entry: OrderReturn, reason: string, actorId: string | null, now: Date) {
+		if (entry.creditNoteId || !WITHDRAWABLE.includes(entry.status))
+			throw new ConflictException(accountsRefusal('return_step_refused'));
+		const next = await this.saveReturn(entry, { status: 'cancelled' }, actorId, now);
+		await this.log(actorId, 'returns.withdraw', 'orderReturn', entry.id, { number: entry.number, reason });
+		return next;
 	}
 
 	/** B3: each piece back to stock, damaged and kept, or written off. */
@@ -476,7 +511,12 @@ export class ReturnsService {
 		for (const note of notes.filter((n) => n.kind !== 'price_adjustment'))
 			for (const line of note.lines.filter((l) => !l.delivery))
 				pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + line.quantity);
-		return { pieces, money: notes.reduce((sum, n) => sum + Math.round(n.totalINR * 100), 0) / 100 };
+		return {
+			pieces,
+			money: notes.reduce((sum, n) => sum + Math.round(n.totalINR * 100), 0) / 100,
+			// V-21: each line's money already given back, price adjustments included, so a return credits what is left.
+			taken: moneyTakenBefore(notes),
+		};
 	}
 
 	private async invoice(id: string): Promise<TaxInvoice> {
@@ -556,6 +596,7 @@ export class ReturnsService {
 				note: l.note,
 			})),
 			credited.pieces,
+			credited.taken,
 		);
 		const note = this.draft(
 			invoice,
@@ -591,6 +632,7 @@ export class ReturnsService {
 			inv.lines.some((l) => write.lines.some((w) => w.lineId === l.lineId && w.lowerByINR > 0)),
 		);
 		if (!invoice) throw new BadRequestException(accountsRefusal('credit_note_problem:nothing_to_credit'));
+		refuseAccountWithoutBusiness(write.refundTo, await this.order(orderId));
 		const lines = priceAdjustmentLines(invoice.lines, write.lines, invoice.interState);
 		const note = this.draft(
 			invoice,
@@ -682,11 +724,15 @@ export class ReturnsService {
 			byInvoice.set(invoice.id, group);
 		}
 		if (!byInvoice.size) throw new NotFoundException('invoice_not_found');
+		// A-37 (audit 2): a parcel the buyer received never "came back undelivered"; its pieces come back as a return.
+		if (input.kind === 'undelivered' && (shipment.status === 'delivered' || shipment.deliveredOn))
+			throw new ConflictException(accountsRefusal('credit_note_parcel_delivered'));
 		const notes: CreditNote[] = [];
 		for (const { invoice, pieces } of byInvoice.values()) {
-			const existing = (await this.notes.listForInvoice(invoice.id)).find(
-				(n) => n.shipmentId === shipmentId && n.status !== 'cancelled',
+			const parcelNotes = (await this.notes.listForInvoice(invoice.id)).filter(
+				(n) => n.shipmentId === shipmentId,
 			);
+			const existing = parcelNotes.find((n) => n.status !== 'cancelled');
 			if (existing) {
 				if (existing.kind !== input.kind)
 					throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
@@ -703,16 +749,38 @@ export class ReturnsService {
 					unitCostINR: order.lines.find((o) => o.lineId === l.lineId)?.unitCostINR ?? null,
 				})),
 				credited.pieces,
+				credited.taken,
 			);
-			const note = this.draft(
-				invoice,
-				{ kind: input.kind, reason: input.reason, refundTo: 'original_payment', returnId: null, shipmentId },
-				lines,
-				actorId,
-				now,
-			);
+			const note = {
+				...this.draft(
+					invoice,
+					{
+						kind: input.kind,
+						reason: input.reason,
+						refundTo: 'original_payment',
+						returnId: null,
+						shipmentId,
+					},
+					lines,
+					actorId,
+					now,
+				),
+				// A-37 (audit 2): one draft per parcel and invoice, even for two presses at once: the id is the parcel's
+				// (a cancelled note's parcel gets the next one), so the second insert finds the first and returns it.
+				id: `cn_parcel_${shipmentId}_${invoice.id}_${parcelNotes.length}`,
+			};
 			this.refuseIfProblems(note, invoice, credited, istDay(now));
-			await this.notes.insert(note);
+			const inserted = await this.notes.insert(note).then(
+				() => true,
+				(error: Error) => {
+					if (error.message !== 'duplicate_credit_note') throw error;
+					return false;
+				},
+			);
+			if (!inserted) {
+				notes.push(await this.creditNote(note.id));
+				continue;
+			}
 			await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
 			notes.push(note);
 		}
@@ -819,6 +887,7 @@ export class ReturnsService {
 						note: l.note,
 					})),
 					credited.pieces,
+					credited.taken,
 				),
 				deliveryShareLine(invoice),
 			];
@@ -1012,7 +1081,8 @@ export class ReturnsService {
 				context,
 				actorId,
 			);
-			const refundStatus = note.refundTo === 'customer_account' ? 'kept' : 'due';
+			// F-17: money is kept on the account only for a business buyer (its receivable ledger); a person has none.
+			const refundStatus = note.refundTo === 'customer_account' && order.buyer?.businessId ? 'kept' : 'due';
 			const source = { type: 'creditNoteInputTax', id: note.id, number };
 			await this.inputTax(lines, note.locationId, date, source, false, actorId, context);
 			await this.account(order, { id: note.id, number }, 'creditNote', -totals.totalINR, actorId, at, context);
@@ -1442,6 +1512,16 @@ export class ReturnsService {
 	}
 
 	/**
+	 * Whether Refund now may pay this issued note out: its refund is due, or (F-17) it was "kept on the customer's
+	 * account" for a buyer with no business account before that was refused, so nothing holds it and it is owed.
+	 */
+	private async refundOpen(note: CreditNote): Promise<boolean> {
+		if (note.refund?.status === 'due') return true;
+		if (note.refund?.status !== 'kept' || note.refund.method || note.refundTo !== 'customer_account') return false;
+		return !(await this.order(note.orderId)).buyer?.businessId;
+	}
+
+	/**
 	 * B5 Refund now: back through the order's gateway payment (our own reference, so a retry never refunds twice), or
 	 * recorded as paid by hand from a cash or bank ledger. Posts the customer's credit against where the money went.
 	 */
@@ -1452,7 +1532,7 @@ export class ReturnsService {
 		now = new Date(),
 	): Promise<CreditNote> {
 		const note = await this.creditNote(id);
-		if (note.status !== 'issued' || note.debitNoteId || note.refund?.status !== 'due')
+		if (note.status !== 'issued' || note.debitNoteId || !(await this.refundOpen(note)))
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
 		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
 		const { walletPays, otherPays, giftPays, walletPaise, giftPaise, restPaise, keptPaise } =

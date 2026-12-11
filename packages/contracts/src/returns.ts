@@ -103,8 +103,15 @@ export const ReturnStart = z.object({
 });
 export type ReturnStart = z.infer<typeof ReturnStart>;
 
-/** Pickup booked or Received, one step at a time. */
-export const ReturnStep = z.object({ to: z.enum(['pickup_booked', 'received']) });
+/**
+ * Pickup booked or Received, one step at a time; or (A-78, audit 12 Dec 2026) withdrawn, with the reason, while the
+ * return has no credit note: a return raised by mistake, or one with nothing left to credit, frees its pieces.
+ */
+export const ReturnStep = z.discriminatedUnion('to', [
+	z.object({ to: z.literal('pickup_booked') }),
+	z.object({ to: z.literal('received') }),
+	z.object({ to: z.literal('cancelled'), reason: z.string().trim().min(3).max(300) }),
+]);
 export type ReturnStep = z.infer<typeof ReturnStep>;
 
 export const ReturnCheck = z.object({

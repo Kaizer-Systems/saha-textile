@@ -39,14 +39,45 @@ export function returnWindow(
 
 export interface NotePick {
 	lineId: string;
+/** Money a note gives back on one invoice line, tax head by tax head. */
+export type LineMoney = Pick<CreditNoteLine, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR' | 'totalINR'>;
+
+const MONEY_FIELDS = ['taxableINR', 'cgstINR', 'sgstINR', 'igstINR', 'totalINR'] as const;
+
+/**
+ * What the notes in force already gave back on each invoice line (goods lines and price adjustments alike; the
+ * delivery share is not an invoice line), for `creditLinesFor`.
+ */
+export function moneyTakenBefore(
+	notes: readonly { lines: readonly (LineMoney & Pick<CreditNoteLine, 'lineId' | 'delivery'>)[] }[],
+): Map<string, LineMoney> {
+	const taken = new Map<string, LineMoney>();
+	for (const line of notes.flatMap((n) => n.lines).filter((l) => !l.delivery)) {
+		const sum = taken.get(line.lineId) ?? { taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0, totalINR: 0 };
+		taken.set(
+			line.lineId,
+			Object.fromEntries(
+				MONEY_FIELDS.map((field) => [field, rupees(paise(sum[field]) + paise(line[field]))]),
+			) as LineMoney,
+		);
+	}
+	return taken;
+}
+
 	quantity: number;
 	outcome?: ReturnOutcome | null;
 	unitCostINR?: number | null;
+ *
+ * V-21 (audit, 12 Dec 2026): with `takenBefore` (the money earlier notes gave back on each line, price adjustments
+ * included) a return gives back only what is still invoiced: what is left of the line spread over the pieces left,
+ * the last pieces taking the rest. So a return after a price adjustment credits the line less the adjustment
+ * (s.34: the notes never add up to more than the invoice) instead of being refused.
 	note?: string;
 }
 
 /**
  * A credit note's goods lines: each picked line's share of its invoice line, in paise. The whole line gives back
+	takenBefore?: ReadonlyMap<string, LineMoney>,
  * exactly what was invoiced; a part gives back that many pieces' share, the last pieces taking what is left over.
  */
 export function creditLinesFor(
@@ -60,8 +91,14 @@ export function creditLinesFor(
 		if (!line || pick.quantity <= 0) continue;
 		const before = creditedBefore.get(line.lineId) ?? 0;
 		const last = before + pick.quantity >= line.quantity;
-		const share = (amount: number) => {
-			const whole = paise(amount);
+		const taken = takenBefore?.get(line.lineId);
+		const share = (field: (typeof MONEY_FIELDS)[number]) => {
+			const whole = paise(line[field]);
+			if (taken) {
+				const left = Math.max(0, whole - paise(taken[field]));
+				if (last) return rupees(left);
+				return rupees(Math.round((left * pick.quantity) / (line.quantity - before)));
+			}
 			if (!last) return rupees(Math.round((whole * pick.quantity) / line.quantity));
 			// The last pieces take what the earlier notes left, so the notes add up to the invoice line exactly.
 			return rupees(whole - Math.round((whole * before) / line.quantity));
@@ -69,11 +106,11 @@ export function creditLinesFor(
 		out.push({
 			...line,
 			quantity: pick.quantity,
-			taxableINR: share(line.taxableINR),
-			cgstINR: share(line.cgstINR),
-			sgstINR: share(line.sgstINR),
-			igstINR: share(line.igstINR),
-			totalINR: share(line.totalINR),
+			taxableINR: share('taxableINR'),
+			cgstINR: share('cgstINR'),
+			sgstINR: share('sgstINR'),
+			igstINR: share('igstINR'),
+			totalINR: share('totalINR'),
 			outcome: pick.outcome ?? null,
 			unitCostINR: pick.unitCostINR ?? null,
 			layerId: null,

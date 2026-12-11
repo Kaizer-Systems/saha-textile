@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-09'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -41,6 +41,7 @@ source_of_truth:
     - apps/api/src/exports
     - apps/api/src/fx
     - apps/api/src/geo
+    - apps/api/src/gift-cards
     - apps/api/src/gst
     - apps/api/src/health
     - apps/api/src/insights
@@ -78,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1136 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1160 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -897,6 +898,7 @@ Returns, credit notes, refund vouchers and PayPal refunds.
 
 | Method   | Route                                               | Access                        | Purpose                                                                               |
 | -------- | --------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `POST`   | `/admin/gift-cards/:id/refund-to-buyer`             | `customer.update`             | Give a bought card’s money back to its buyer (within 7 days, nobody having added it)  |
 | `GET`    | `/admin/orders/:id/paypal-refunds`                  | `order.index`                 | Refunds staff recorded as made inside PayPal                                          |
 | `POST`   | `/admin/orders/:id/paypal-refunds`                  | `accounts.post`               | Record a refund, dispute or chargeback made in PayPal                                 |
 | `GET`    | `/admin/orders/:id/set-off`                         | `refund.action`               | Unpaid invoices a refund of this order could settle                                   |
@@ -960,6 +962,36 @@ The wallet balance and its entries, for the customer, a business account and an 
 | `GET`  | `/admin/customers/:id/wallet`      | `customer.index`   | A customer’s wallet: the balance and its entries         |
 | `GET`  | `/admin/businesses/:id/wallet`     | `business.index`   | A business account’s wallet: the balance and its entries |
 | `GET`  | `/admin/orders/:id/wallet-entries` | `order.index`      | An order’s wallet entries, oldest first                  |
+
+## Gift card routes
+
+Gift cards (brief "Gift cards", approved 7 Dec 2026). `GET /storefront/gift-cards/page` and `GET /storefront/gift-cards/link/:link` are public: the gift card page's amounts, occasions and designs, and a card as its own link shows it, never its code. The signed-in shopper reads their balance, lots and statement (also as a PDF or Excel file) and adds a card by its code or its link; adding pauses for 15 minutes after 5 wrong codes in an hour. `GET /gift-cards/card/:file` serves a sent card's picture (PNG) or printable A5 PDF behind the card's own signed link, never cached. The admin's Customers › Gift cards list and a card's page need `customer.index`; Resend, Block and Refund to buyer need `customer.update`; Issue a promotional card needs `gift_card.promo`; Settings › Gift cards needs `setting.index` to read and `setting.edit` to save. The gift card product's occasions and designs (`/admin/gift-card-designs`) need `product.index` to read and `product.edit` to change; a design's picture goes in two steps, a private upload and then the check that makes its sizes.
+
+| Method | Route                                             | Access             | Purpose                                                                                     |
+| ------ | ------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/gift-cards`                               | `customer.index`   | Gift cards: the tiles, counts per filter and a page of cards                                |
+| `GET`  | `/admin/gift-cards/settings`                      | `setting.index`    | Settings › Gift cards                                                                       |
+| `PUT`  | `/admin/gift-cards/settings`                      | `setting.edit`     | Save Settings › Gift cards                                                                  |
+| `POST` | `/admin/gift-cards/promotional`                   | `gift_card.promo`  | Issue a promotional gift card, with its reason                                              |
+| `GET`  | `/admin/gift-cards/:id`                           | `customer.index`   | One gift card: its lots, statement and what may be done                                     |
+| `POST` | `/admin/gift-cards/:id/resend`                    | `customer.update`  | Send the card again to its recipient or its holder                                          |
+| `POST` | `/admin/gift-cards/:id/block`                     | `customer.update`  | Block a lost or misused card at once                                                        |
+| `GET`  | `/admin/gift-card-designs`                        | `product.index`    | The gift card occasions and their designs                                                   |
+| `POST` | `/admin/gift-card-designs/occasions`              | `product.edit`     | Add an occasion                                                                             |
+| `PUT`  | `/admin/gift-card-designs/occasions/order`        | `product.edit`     | Put the occasions in this order                                                             |
+| `PUT`  | `/admin/gift-card-designs/occasions/:id`          | `product.edit`     | Change an occasion                                                                          |
+| `POST` | `/admin/gift-card-designs/designs`                | `product.edit`     | Add a design under an occasion                                                              |
+| `PUT`  | `/admin/gift-card-designs/designs/order`          | `product.edit`     | Put an occasion’s designs in this order                                                     |
+| `PUT`  | `/admin/gift-card-designs/designs/:id`            | `product.edit`     | Change a design                                                                             |
+| `POST` | `/admin/gift-card-designs/designs/:id/art/upload` | `product.edit`     | Where to put a design’s new picture (private, 10 minutes)                                   |
+| `POST` | `/admin/gift-card-designs/designs/:id/art`        | `product.edit`     | Check the uploaded picture and make it the design’s new art (its sizes made, a new version) |
+| `GET`  | `/storefront/gift-cards/page`                     | Public             | The gift card page: amounts, occasions and designs                                          |
+| `GET`  | `/storefront/gift-cards/link/:link`               | Public             | A card as its own link shows it, without its code                                           |
+| `GET`  | `/storefront/gift-cards`                          | Storefront session | Your gift card balance, its lots and your wallet balance                                    |
+| `POST` | `/storefront/gift-cards/add`                      | Storefront session | Add a gift card to your account by its code or its link                                     |
+| `GET`  | `/storefront/gift-cards/statement`                | Storefront session | Your gift card statement, newest first                                                      |
+| `GET`  | `/storefront/gift-cards/statement/:format`        | Storefront session | Your gift card statement as a PDF or Excel file                                             |
+| `GET`  | `/gift-cards/card/:file`                          | Public             | A sent card as a PNG picture or an A5 PDF                                                   |
 
 ## Admin document format routes
 

@@ -308,6 +308,14 @@ file ^wallet/
 
 The wallet balance and its entries, for the customer, a business account and an order.
 
+## Gift card routes
+
+<!-- routes
+path ^/(admin/gift-card|storefront/gift-cards|gift-cards/)
+-->
+
+Gift cards (brief "Gift cards", approved 7 Dec 2026). `GET /storefront/gift-cards/page` and `GET /storefront/gift-cards/link/:link` are public: the gift card page's amounts, occasions and designs, and a card as its own link shows it, never its code. The signed-in shopper reads their balance, lots and statement (also as a PDF or Excel file) and adds a card by its code or its link; adding pauses for 15 minutes after 5 wrong codes in an hour. `GET /gift-cards/card/:file` serves a sent card's picture (PNG) or printable A5 PDF behind the card's own signed link, never cached. The admin's Customers › Gift cards list and a card's page need `customer.index`; Resend, Block and Refund to buyer need `customer.update`; Issue a promotional card needs `gift_card.promo`; Settings › Gift cards needs `setting.index` to read and `setting.edit` to save. The gift card product's occasions and designs (`/admin/gift-card-designs`) need `product.index` to read and `product.edit` to change; a design's picture goes in two steps, a private upload and then the check that makes its sizes.
+
 ## Admin document format routes
 
 <!-- routes

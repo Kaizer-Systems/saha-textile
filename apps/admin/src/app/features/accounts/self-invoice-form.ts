@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { gstStateName } from '@saha-textile/core-domain/company';
 import { istDay } from '@saha-textile/core-domain/purchasing';
-import { selfInvoiceDeadline, selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
+import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -93,10 +93,13 @@ export class SelfInvoiceFormPage {
 		selfInvoiceTax(this.taxableValue() ?? 0, this.choice()?.ratePercent ?? 0, this.interState()),
 	);
 	readonly halfRate = computed(() => (this.choice()?.ratePercent ?? 0) / 2);
-	/** Rule 47A's clock: the last day, and the days left (negative once late). */
+	/**
+	 * Rule 47A's clock: the last day the API reads from RS-GST for the day received (no copy of the days here, owner
+	 * lock), and the days left (negative once late); no last day while no limit is in force.
+	 */
 	readonly clock = computed(() => {
-		const by = selfInvoiceDeadline(this.receivedOn());
-		return { by, left: daysFrom(this.today, by) };
+		const by = this.options.data()?.dueBy ?? null;
+		return { by, left: by ? daysFrom(this.today, by) : 0 };
 	});
 	readonly canPost = computed(() => this.auth.permissions().includes('accounts.post'));
 	readonly ready = computed(

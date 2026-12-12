@@ -62,11 +62,15 @@ describe('the self-invoices list (A7)', () => {
 
 	it('shows the 30-day clock, the last voucher and the day', () => {
 		const { page } = setup();
-		const draft = (receivedOn: string) => ({ receivedOn, date: null, paymentVouchers: [] }) as never;
 		const inDays = (n: number) =>
 			new Date(Date.parse(`${page.today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-		expect(page.clock(draft(inDays(-5)))).toEqual({ key: 'si_clock_due', count: 25, tone: 'pending' });
-		expect(page.clock(draft(inDays(-33)))).toEqual({ key: 'si_clock_late', count: 3, tone: 'danger' });
+		// The last day is the API's (RS-GST rule 47A by the day received); the screen keeps no count of days.
+		const draft = (receivedOn: string, dueBy: string | null = null) =>
+			({ receivedOn, dueBy, date: null, paymentVouchers: [] }) as never;
+		expect(page.clock(draft(inDays(-5), inDays(25)))).toEqual({ key: 'si_clock_due', count: 25, tone: 'pending' });
+		expect(page.clock(draft(inDays(-33), inDays(-3)))).toEqual({ key: 'si_clock_late', count: 3, tone: 'danger' });
+		// No limit in force for its day: no clock.
+		expect(page.clock(draft('2024-10-01'))).toBeNull();
 		expect(page.clock({ receivedOn: '2026-11-01', date: '2026-11-21' } as never)).toEqual({
 			key: 'si_clock_made',
 			count: 20,

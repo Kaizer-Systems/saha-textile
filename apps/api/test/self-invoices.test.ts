@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import type { PaymentVoucher, RcmChoice, SelfInvoice } from '@saha-textile/contracts';
+import type { PaymentVoucher, RcmChoice, SelfInvoice, TaxRuleEntry } from '@saha-textile/contracts';
+import { GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { paymentVoucherData, selfInvoiceData } from '../src/documents/self-invoice-print';
@@ -55,6 +56,10 @@ function setup(
 		/** Revision 10, H3: a supplier's vouchers come from the store, and its posted bills' set-offs. */
 		supplierVouchers?: boolean;
 		bills?: unknown[];
+		/** RS-GST's entries (rule 47A's days); the shipped ones when left out. */
+		law?: readonly TaxRuleEntry[];
+		/** What the store lists. */
+		listed?: unknown[];
 	} = {},
 ) {
 	const invoices = new Map<string, SelfInvoice>();
@@ -128,7 +133,9 @@ function setup(
 			removeDraft: async (id: string) => id !== 'si_gone' && invoices.delete(id),
 			forSupplier: async () => [],
 			issuedForGstin: async () => [],
-			list: vi.fn(async (query: unknown) => ({ items: [], total: 0, counts: {}, query }) as never),
+			list: vi.fn(
+				async (query: unknown) => ({ items: options.listed ?? [], total: 0, counts: {}, query }) as never,
+			),
 		},
 		{
 			get: async (id: string) => vouchers.get(id) ?? null,
@@ -162,6 +169,7 @@ function setup(
 		{
 			rcmChoices: async (day: string) =>
 				day >= '2024-10-10' ? [choice('shop_rent'), choice('goods_transport')] : [choice('goods_transport')],
+			ruleSetEntries: async () => options.law ?? GST_LAW.entries,
 		} as never,
 		{ append: log } as never,
 		purchases as never,
@@ -193,7 +201,39 @@ describe('a reverse-charge supply (D2)', () => {
 			suppliers: [{ id: 'sup_bose', name: 'Bose Properties', stateCode: '19' }],
 			choices: [choice('shop_rent'), choice('goods_transport')],
 			placeOfSupply: '19',
+			// Rule 47A's 30 days (RS-GST, from 1 Nov 2024) from the day received.
+			dueBy: '2026-12-01',
 		});
+		// Received before rule 47A was in force: no last day.
+		expect((await service.form('2024-10-20', owner)).dueBy).toBeNull();
+	});
+
+	it('takes rule 47A’s days from the entry in force on the day received, each dated entry for its own days (owner lock)', async () => {
+		const shipped = GST_LAW.entries.find((e) => e.key === 'self_invoice_days') as TaxRuleEntry;
+		const law = [
+			{ ...shipped, days: 30, to: '2026-10-31' },
+			{ ...shipped, days: 45, from: '2026-11-01' },
+		];
+		const { service } = setup({ law });
+		expect((await service.form('2026-10-31', owner)).dueBy).toBe('2026-11-30');
+		expect((await service.form('2026-11-01', owner)).dueBy).toBe('2026-12-16');
+		// With no limit in force nothing is late, and nothing is "due soon".
+		const none = setup({ law: [] });
+		expect((await issueOne(none, { receivedOn: '2026-01-01' })).late).toBe(false);
+		const listQuery = { from: '2026-04-01', to: '2026-11-30', search: '', page: 1, pageSize: 25 };
+		expect(await none.service.list({ ...listQuery, filter: 'due_soon' }, NOW)).toMatchObject({
+			query: { dueSoonFrom: '2026-11-22' },
+		});
+		// A list carries each one's last day; "due soon" never reaches before the limit began.
+		const draft = { receivedOn: '2026-11-10' } as SelfInvoice;
+		const old = { receivedOn: '2024-10-01' } as SelfInvoice;
+		const listed = setup({ listed: [draft, old] });
+		expect((await listed.service.list({ ...listQuery, filter: 'all' }, NOW)).items.map((i) => i.dueBy)).toEqual([
+			'2026-12-10',
+			null,
+		]);
+		const early = await listed.service.list({ ...listQuery, filter: 'due_soon' }, new Date('2024-11-10T06:00:00Z'));
+		expect(early).toMatchObject({ query: { dueSoonFrom: '2024-11-01' } });
 	});
 
 	it('needs a location with a GSTIN to make one', async () => {

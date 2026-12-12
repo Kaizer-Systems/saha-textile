@@ -60,8 +60,13 @@ export const SelfInvoice = z.object({
 	paidINR: PriceINR,
 	/** The payment vouchers issued with its payments (A7's Paid column). */
 	paymentVouchers: z.array(z.object({ id: Id, number: z.string() })).default([]),
-	/** Issued after the 30 days of Rule 47A. */
+	/** Issued after Rule 47A's last day (`dueBy`). */
 	late: z.boolean(),
+	/**
+	 * Rule 47A's last day (RS-GST `self_invoice_days` in force on the day received), worked out by the API when it lists
+	 * self-invoices; null: no limit in force, or not worked out.
+	 */
+	dueBy: IsoDate.nullable().default(null),
 	journalVoucherId: Id.nullable(),
 	/**
 	 * Brief 26 revision 10, H2: made by posting a bill from a supplier outside India: an import of services, reported in
@@ -106,6 +111,8 @@ export const SelfInvoiceForm = z.object({
 	choices: z.array(RcmChoice),
 	/** Our State, for the place of supply. */
 	placeOfSupply: z.string(),
+	/** Rule 47A's last day for a supply received that day (RS-GST `self_invoice_days`); null: no limit in force. */
+	dueBy: IsoDate.nullable().default(null),
 });
 export type SelfInvoiceForm = z.infer<typeof SelfInvoiceForm>;
 

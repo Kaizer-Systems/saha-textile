@@ -32,6 +32,8 @@ const form = {
 	],
 	choices: [rent],
 	placeOfSupply: '19',
+	// Rule 47A's last day as the API reads it from RS-GST for the day received.
+	dueBy: '2026-12-01',
 };
 const draft = {
 	id: 'si_1',
@@ -44,12 +46,20 @@ const draft = {
 	taxableINR: 60_000,
 };
 
-function setup(options: { id?: string; fail?: string | null; permissions?: string[]; place?: string } = {}) {
+function setup(
+	options: { id?: string; fail?: string | null; permissions?: string[]; place?: string; dueBy?: string | null } = {},
+) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const router = { navigate: vi.fn(async () => true) };
 	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
 	const gateway = {
-		form: vi.fn(() => of({ ...form, placeOfSupply: options.place ?? '19' })),
+		form: vi.fn(() =>
+			of({
+				...form,
+				placeOfSupply: options.place ?? '19',
+				dueBy: 'dueBy' in options ? options.dueBy : form.dueBy,
+			}),
+		),
 		get: vi.fn(() => of(draft)),
 		create: vi.fn(() => (options.fail ? fail() : of({ ...draft, id: 'si_new', version: 0 }))),
 		save: vi.fn(() => (options.fail ? fail() : of({ ...draft, version: 4 }))),
@@ -91,6 +101,18 @@ describe('a reverse-charge supply (D2)', () => {
 		page.receivedOn.set('2026-11-01');
 		expect(page.clock().by).toBe('2026-12-01');
 		expect(page.clock().left).toBe(Math.round((Date.parse('2026-12-01') - Date.parse(page.today)) / 86_400_000));
+		// Received while no rule 47A limit was in force: the API gives no last day, and no clock shows.
+		const noLimit = setup({ dueBy: null });
+		noLimit.fixture.detectChanges();
+		await vi.waitFor(() => expect(noLimit.page.options.data()).toBeTruthy());
+		expect(noLimit.page.clock()).toEqual({ by: null, left: 0 });
+		noLimit.fixture.detectChanges();
+		expect(noLimit.fixture.nativeElement.querySelector('#si_clock')).toBeNull();
+		// A taxable value that doesn't read as rupees holds the form back.
+		noLimit.page.supplierId.set('sup_bose');
+		noLimit.page.ruleKey.set('shop_rent');
+		noLimit.page.taxable.set('abc');
+		expect(noLimit.page.ready()).toBe(false);
 		expect([page.day('2026-11-01'), page.inr(10_800)]).toEqual(['1 Nov 2026', '₹10,800.00']);
 		page.taxable.set('abc');
 		expect([page.tax().taxINR, page.ready()]).toEqual([0, false]);

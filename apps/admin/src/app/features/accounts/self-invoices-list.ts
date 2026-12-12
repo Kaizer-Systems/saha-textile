@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { istDay } from '@saha-textile/core-domain/purchasing';
-import { selfInvoiceDay, selfInvoiceDeadline } from '@saha-textile/core-domain/self-invoice';
+import { selfInvoiceDay } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -67,11 +67,15 @@ export class SelfInvoicesListPage {
 		this.page.set(1);
 	}
 
-	/** The 30-day clock: "Due in 25 days", "Late by 3 days", or the day of the 30 it was made on. */
-	clock(invoice: SelfInvoice): { key: string; count: number; tone: 'pending' | 'danger' | 'success' } {
+	/**
+	 * Rule 47A's clock: "Due in 25 days", "Late by 3 days", or the day it was made on; the last day is the API's, read
+	 * from RS-GST for the day received (`dueBy`). Null for a draft with no last day (no limit in force).
+	 */
+	clock(invoice: SelfInvoice): { key: string; count: number; tone: 'pending' | 'danger' | 'success' } | null {
 		if (invoice.date)
 			return { key: 'si_clock_made', count: selfInvoiceDay(invoice.receivedOn, invoice.date), tone: 'success' };
-		const left = selfInvoiceDay(this.today, selfInvoiceDeadline(invoice.receivedOn));
+		if (!invoice.dueBy) return null;
+		const left = selfInvoiceDay(this.today, invoice.dueBy);
 		return left >= 0
 			? { key: 'si_clock_due', count: left, tone: 'pending' }
 			: { key: 'si_clock_late', count: -left, tone: 'danger' };

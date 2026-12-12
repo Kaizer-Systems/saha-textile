@@ -27,6 +27,8 @@ import {
 	type CompanyRepository,
 	type ExpenseBillRepository,
 	type GstReturnRepository,
+	GST_LAW_SET,
+	entryTestedOn,
 	istDay,
 	ledgerClass,
 	type LocationRepository,
@@ -144,9 +146,36 @@ export class SelfInvoicesService {
 		return voucher;
 	}
 
-	/** A7: self-invoices by the day received; "Due soon" are drafts still inside the 30 days. */
-	list(query: SelfInvoiceListQuery, now = new Date()) {
-		return this.invoices.list({ ...query, dueSoonFrom: addDays(istDay(now), -30) });
+	/**
+	 * Rule 47A's days for a supply received on a day: RS-GST `self_invoice_days` in force then (owner lock, 12 Dec 2026),
+	 * with the day that entry starts; null when no limit is in force.
+	 */
+	private async rule47A(): Promise<(receivedOn: string) => { days: number; from: string } | null> {
+		const entries = await this.templates.ruleSetEntries(GST_LAW_SET);
+		return (receivedOn) => {
+			const entry = entryTestedOn(entries, 'self_invoice_days', { date: 'document_date', day: receivedOn });
+			return entry?.days ? { days: entry.days, from: entry.from } : null;
+		};
+	}
+
+	/**
+	 * A7: self-invoices by the day received, each with Rule 47A's last day (`dueBy`); "Due soon" are drafts received
+	 * inside the days in force today, and never before the limit began.
+	 */
+	async list(query: SelfInvoiceListQuery, now = new Date()) {
+		const today = istDay(now);
+		const ruleOf = await this.rule47A();
+		const rule = ruleOf(today);
+		const window = rule ? addDays(today, -rule.days) : null;
+		const dueSoonFrom = rule && window ? (window > rule.from ? window : rule.from) : addDays(today, 1);
+		const found = await this.invoices.list({ ...query, dueSoonFrom });
+		return {
+			...found,
+			items: found.items.map((invoice) => ({
+				...invoice,
+				dueBy: selfInvoiceDeadline(invoice.receivedOn, ruleOf(invoice.receivedOn)?.days ?? null),
+			})),
+		};
 	}
 
 	/** A6: every payment to a supplier. */
@@ -179,10 +208,11 @@ export class SelfInvoicesService {
 
 	/** D2's choices: suppliers without a GSTIN, and the reverse-charge list for the day received. */
 	async form(receivedOn: string, principal: AuthenticatedPrincipal | undefined): Promise<SelfInvoiceForm> {
-		const [{ state }, page, choices] = await Promise.all([
+		const [{ state }, page, choices, ruleOf] = await Promise.all([
 			this.where(principal),
 			this.suppliers.list({ filter: 'all', page: 1, pageSize: 500 }, new Map()),
 			this.templates.rcmChoices(receivedOn),
+			this.rule47A(),
 		]);
 		return {
 			suppliers: page.items
@@ -190,6 +220,7 @@ export class SelfInvoicesService {
 				.map((s) => ({ id: s.id, name: s.legalName, stateCode: s.stateCode })),
 			choices,
 			placeOfSupply: state,
+			dueBy: selfInvoiceDeadline(receivedOn, ruleOf(receivedOn)?.days ?? null),
 		};
 	}
 
@@ -312,6 +343,8 @@ export class SelfInvoicesService {
 		const draft = await this.draft(id, version);
 		const actor = actorOf(principal);
 		const date = istDay(now);
+		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
+		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
 		const issued = await this.tx.withTransaction(async (context) => {
 			const number = await this.numbers.issue('selfInvoice', context, now);
 			const posted = await this.ledger.post(
@@ -335,7 +368,7 @@ export class SelfInvoicesService {
 				number,
 				status: 'issued',
 				date,
-				late: date > selfInvoiceDeadline(draft.receivedOn),
+				late: dueBy !== null && date > dueBy,
 				journalVoucherId: posted.id,
 				updatedAt: now.toISOString(),
 				updatedBy: actor,

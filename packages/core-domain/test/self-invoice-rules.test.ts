@@ -28,7 +28,9 @@ const rent: RcmChoice = {
 
 describe('self-invoices (D2, D3)', () => {
 	it('gives 30 days from receipt and counts the days used', () => {
-		expect(selfInvoiceDeadline('2026-11-01')).toBe('2026-12-01');
+		// Rule 47A's days come from RS-GST by the day received (owner lock); none in force: no last day.
+		expect(selfInvoiceDeadline('2026-11-01', 30)).toBe('2026-12-01');
+		expect(selfInvoiceDeadline('2024-10-20', null)).toBeNull();
 		expect(selfInvoiceDay('2026-11-01', '2026-11-21')).toBe(20);
 	});
 
@@ -98,11 +100,8 @@ describe('self-invoices (D2, D3)', () => {
 
 	it('cancels a payment voucher only once, by a super admin, while its month is open', () => {
 		expect(paymentVoucherCancelProblems({ status: 'paid' }, { superAdmin: true, monthLocked: false })).toEqual([]);
-		expect(paymentVoucherCancelProblems({ status: 'cancelled' }, { superAdmin: false, monthLocked: true })).toEqual([
-			'payment_voucher_cancelled',
-			'only_super_admin',
-			'month_locked',
-		]);
+		expect(paymentVoucherCancelProblems({ status: 'cancelled' }, { superAdmin: false, monthLocked: true })).toEqual(
+			['payment_voucher_cancelled', 'only_super_admin', 'month_locked'],
+		);
 	});
 });
-

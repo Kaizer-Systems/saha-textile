@@ -92,6 +92,7 @@
 					<td class="text-end text-nowrap">{{ inr(v.taxableINR) }}</td>
 					<td class="text-end text-nowrap">{{ inr(v.taxINR) }}</td>
 					<td>
+						@if (c) {
 						<div
 							[class.status-pending]="c.tone === 'pending'"
 							[class.status-danger]="c.tone === 'danger'"
@@ -99,6 +100,7 @@
 						>
 							<span>{{ c.key | transloco: { count: c.count } }}</span>
 						</div>
+						} @else { — }
 					</td>
 					<td class="text-nowrap">{{ lastVoucher(v) }}</td>
 					<td>

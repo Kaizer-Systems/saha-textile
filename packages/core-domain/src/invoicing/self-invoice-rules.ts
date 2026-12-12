@@ -5,12 +5,13 @@ import { addDays, daysBetween } from '../purchasing/fiscal-year';
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
 
-/** Rule 47A: a self-invoice is made within 30 days of receiving the supply. */
-export const SELF_INVOICE_DAYS = 30;
-
-/** The last day a self-invoice is on time. */
-export function selfInvoiceDeadline(receivedOn: string): string {
-	return addDays(receivedOn, SELF_INVOICE_DAYS);
+/**
+ * Rule 47A: the last day a self-invoice is on time, `days` after the supply was received. The days are RS-GST's
+ * `self_invoice_days` in force on the day received (owner lock, 12 Dec 2026: no law value in code); null days (no
+ * limit in force, as before 1 November 2024): no last day.
+ */
+export function selfInvoiceDeadline(receivedOn: string, days: number | null): string | null {
+	return days === null ? null : addDays(receivedOn, days);
 }
 
 /** "Made on day 20 of 30": the days since the supply was received (D3). */

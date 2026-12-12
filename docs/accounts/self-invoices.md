@@ -21,7 +21,7 @@ source_of_truth:
 
 # Self-invoices and payment vouchers
 
-Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, goods transport, an advocate's fees. For these we make a self-invoice within 30 days of receiving the supply (CGST Rule 47A) and a payment voucher when we pay (Rule 52). Finished goods bought from an unregistered seller are not reverse charge.
+Some purchases put the GST on the buyer: shop rent from a landlord without GST registration, goods transport, an advocate's fees. For these we make a self-invoice within the days CGST Rule 47A allows after receiving the supply and a payment voucher when we pay (Rule 52). The days are RS-GST's `self_invoice_days` in force on the day received (30, from 1 November 2024; before that no limit), never a figure in code: the API gives each self-invoice its last day (`dueBy`, also on the form for the day received), and the screens show the clock from it. Finished goods bought from an unregistered seller are not reverse charge.
 
 ## The reverse-charge list
 
@@ -45,7 +45,7 @@ The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds
 | Step           | What happens                                                                                                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Record (draft) | Supplier without a GSTIN, What, For (month), Received on, Taxable value. The tax is worked out: CGST and SGST at half the rate each within our State, IGST from another State. |
-| Issue          | The SI number (`SI/26-27/000002`), the posting, and the 30-day check: issued after the 30 days it is still made, and marked late.                                              |
+| Issue          | The SI number (`SI/26-27/000002`), the posting, and the Rule 47A check: issued after its last day it is still made, and marked late; with no limit in force it is never late.  |
 | Pay            | Amount (up to what is owed), Paid on (not before the self-invoice, not in the future), Mode, Reference. A payment voucher is issued with it.                                   |
 | Cancel         | A super admin, while nothing is paid and the month's return isn't filed. The posting is reversed; the number is kept.                                                          |
 
@@ -92,7 +92,7 @@ A supplier's page (Purchases › Suppliers) lists their self-invoices and the pa
 
 ## Screens
 
-- Accounts › Self-invoices: chips All, Drafts, Due soon (drafts still inside the 30 days), Unpaid, Paid, each counted; period and search (number, supplier, what); the 30-day clock; Record a reverse-charge supply.
+- Accounts › Self-invoices: chips All, Drafts, Due soon (drafts received within the days in force today, never before the limit began), Unpaid, Paid, each counted; period and search (number, supplier, what); the Rule 47A clock (none for a supply with no last day); Record a reverse-charge supply.
 - Record a reverse-charge supply, and a self-invoice's page with Print, Record payment, Cancel, its payment vouchers, files, edit log and what it changed.
 - Accounts › Payment vouchers: chips All, Reverse charge, Supplier bills, Cancelled; period and search; view, print, Export CSV.
 - A payment voucher's page with its print and edit log.

@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -18,6 +18,8 @@ source_of_truth:
     - apps/api/src/shop-checkout/pay-page-wallet.controller.ts
     - apps/api/src/fx/payment-routing.service.ts
     - packages/contracts/src/wallet.ts
+    - apps/api/src/shop-checkout/shop-payments.service.ts
+    - packages/adapters-db-mongo/src/release/coupon-counts.ts
 ---
 
 # Checkout, pricing, tax, currency, and shipping
@@ -149,6 +151,12 @@ Pay sends what the screen showed (`expected`: the total and what the wallet take
 | `failed` or `cancelled` | Back on the checkout (the return page is replaced in the history), with the popup below or a "didn't go through" line above Pay. |
 
 The return page hands the outcome to the checkout in the browser's history state, never in the URL, and the checkout clears it before opening the popup, so a reload or **Back** never opens it again.
+
+### After the order is placed
+
+More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, each coupon is counted, the gift cards are issued, and Order confirmed is sent. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
+
+A coupon's use is counted with its use row (one per coupon and order) written first and the count raised in the same transaction. A use already counted for the order changes nothing, and a coupon that reached its limit meanwhile writes nothing. The `coupon-counts` release step sets any coupon's stored count back to its use rows ([Release steps](../deployment/release-steps.md#gift-cards-and-coupon-counts)).
 
 ### The currency popups
 

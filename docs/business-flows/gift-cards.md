@@ -21,6 +21,8 @@ source_of_truth:
     - apps/api/src/gift-cards/gift-card-notices.ts
     - apps/api/src/gift-cards/gift-card-codes.ts
     - apps/api/src/gift-cards/gift-card-sweep.ts
+    - packages/adapters-db-mongo/src/models/guarded-indexes.ts
+    - packages/adapters-db-mongo/src/release/gift-card-line-key.ts
     - apps/api/src/returns/gift-card-buyer-refund.ts
     - apps/api/src/shop-checkout/shop-checkout.service.ts
     - apps/api/src/returns/refund-vouchers.service.ts
@@ -76,6 +78,8 @@ The card goes in the bag as its own line: product `gift-card`, its design as the
 ## Issuing and sending
 
 When the order is paid, each bought card is issued: its code, its loaded lot dated by the validity setting, and its sale journal. The shop's payment step issues the cards straight away; the gift card round issues any the shop missed. An order of gift cards alone is then delivered, since there is nothing to ship.
+
+**One card per bought line.** A card is issued once, however many callers reach the order at the same moment: the payment that placed it, or the round in any API copy. An issuer first claims the order for two minutes (`giftCardIssueClaimUntil` on the order) and gives the claim back when it is done; an issuer that finds the order claimed leaves it. The unique key `sold_card_order_line` (order and line, for live sold cards: neither blocked nor refunded) holds even if two issuers meet. Each card is written inside its issue's transaction. An issuer that finds the line's card already made, or that the key refuses, returns that card and marks, sends and books nothing. So there is one code, one message and one sale journal per line. The `gift-card-line-key` release step builds the key once no order line holds two live cards. Until then it lists each such line, with the card the order keeps, in the release's output and in Governance › Audit (`giftCard.issued_twice`). Block the extra card and reverse its sale journal, and the next release builds the key ([Release steps](../deployment/release-steps.md#gift-cards-and-coupon-counts)).
 
 A card to send now goes at once. A card set for a moment goes by a delayed BullMQ job, one per card. The job is kept in Redis, so it survives restarts. Changing the moment replaces the job, and blocking or refunding the card cancels it. The round sends any card a job missed, and a card is never sent twice.
 

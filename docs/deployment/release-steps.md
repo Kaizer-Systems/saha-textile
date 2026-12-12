@@ -13,6 +13,9 @@ source_of_truth:
     - apps/api/src/insights/postal-places-release.ts
     - apps/api/src/accounts-templates/template-installs-release.ts
     - packages/adapters-db-mongo/src/release/postal-places-marker.ts
+    - packages/adapters-db-mongo/src/release/gift-card-line-key.ts
+    - packages/adapters-db-mongo/src/release/coupon-counts.ts
+    - packages/adapters-db-mongo/src/models/guarded-indexes.ts
     - docker/production/bin/deploy.sh
     - package.json
 ---
@@ -23,14 +26,24 @@ One runner does every refresh a release needs, in order, before the new apps tak
 
 ## The steps
 
-| Step (`step`)                                      | Runs          | What it does                                                                                                                                                                                                                                   |
-| -------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| System roles and permissions (`system-roles`)      | every release | Adds missing system roles and permissions, then checks them. Never overwrites changes made in admin.                                                                                                                                           |
-| Database indexes (`database-indexes`)              | when changed  | Creates indexes that the models declare and the database lacks, then checks them.                                                                                                                                                              |
-| Data migrations (`data-migrations`)                | once each     | Runs each migration missing from the `releaseMigrations` ledger and records it there.                                                                                                                                                          |
-| Law rule sets and templates (`accounts-templates`) | every release | Installs new law rule sets and newer law versions that change no recorded document; leaves the others waiting for a person (see [How rule sets and templates install](../accounts/accounts-templates.md#how-rule-sets-and-templates-install)). |
-| Postal places (`postal-places`)                    | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                                                                                                                                                          |
-| Search index (`search-index`)                      | every release | See [Search index](../backend/search-index.md#search-at-release-time).                                                                                                                                                                         |
+| Step (`step`)                                       | Runs          | What it does                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| System roles and permissions (`system-roles`)       | every release | Adds missing system roles and permissions, then checks them. Never overwrites changes made in admin.                                                                                                                                           |
+| Database indexes (`database-indexes`)               | when changed  | Creates indexes that the models declare and the database lacks, then checks them.                                                                                                                                                              |
+| Data migrations (`data-migrations`)                 | once each     | Runs each migration missing from the `releaseMigrations` ledger and records it there.                                                                                                                                                          |
+| One gift card per order line (`gift-card-line-key`) | when changed  | Builds the unique key that keeps a bought gift card to one per order line, only once no line holds two live cards. Lines that do are listed for a person and the release goes on without the key (see below). Never changes a card.            |
+| Coupon use counts (`coupon-counts`)                 | every release | Sets a coupon's stored use count back to the number of its use rows where the two differ, each change logged in Governance › Audit (see below).                                                                                                |
+| Law rule sets and templates (`accounts-templates`)  | every release | Installs new law rule sets and newer law versions that change no recorded document; leaves the others waiting for a person (see [How rule sets and templates install](../accounts/accounts-templates.md#how-rule-sets-and-templates-install)). |
+| Postal places (`postal-places`)                     | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                                                                                                                                                          |
+| Search index (`search-index`)                       | every release | See [Search index](../backend/search-index.md#search-at-release-time).                                                                                                                                                                         |
+
+### Gift cards and coupon counts
+
+These two steps keep a gift card's issue and a coupon's use to once per order (owner decisions MC-11 and MC-12, 12 Dec 2026).
+
+**One gift card per order line.** The key `sold_card_order_line` on `giftCards` is unique on order and line for live sold cards (neither blocked nor refunded). It is a guarded index (`packages/adapters-db-mongo/src/models/guarded-indexes.ts`): no schema declares it, so neither an API start nor the database index step can fail on old rows, and the index step never drops it. The step first lists every order line that already holds more than one live sold card. When there are none, it builds the key. When there are some, it names each line in its output, with the card the order keeps and the extra ones, and writes a warning row per line in Governance › Audit (`giftCard.issued_twice`, on the order). The release then goes on without the key. To clear a line, block the extra card in Customers › Gift cards (reason: issued twice) and reverse its sale journal. The next release builds the key. A second card that the serving release makes while the key is being built is reported the same way.
+
+**Coupon use counts.** The step reads every coupon's stored count and its use rows (one per order that used it) in one transaction, then reads them again two seconds later. Only a difference that holds across both reads counts, because the release still serving may have counted a use a moment before writing its row. Each correction is a conditional write, so a coupon used meanwhile is left for the next release. Each one writes a warning row in Governance › Audit (`coupon.count_corrected`, with the count before and after). The check reports any difference left and never stops the release.
 
 ### Postal places
 

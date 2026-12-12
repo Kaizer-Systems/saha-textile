@@ -1993,6 +1993,71 @@ describe('Refund now (B5)', () => {
 		await other.service.debitNote(undone.id, { reason: 'Undo the return' }, null, NOW);
 		await expect(other.service.refund(undone.id, byHand, null, NOW)).rejects.toThrow('credit_note_refund_not_due');
 	});
+
+	it('lists the notes still kept on account for buyers with no business account, for Refund now (F-17, read-only)', async () => {
+		const person = setup();
+		const adjust = async () =>
+			person.service.issue(
+				(
+					await person.service.priceAdjustment(
+						'ord_1',
+						{ lines: [{ lineId: 'b', lowerByINR: 10 }], reason: 'x', refundTo: 'original_payment' },
+						null,
+						NOW,
+					)
+				).id,
+				0,
+				null,
+				NOW,
+			);
+		const [owed, setOff, undone, due] = [await adjust(), await adjust(), await adjust(), await adjust()];
+		const keep = (note: CreditNote, patch: Partial<CreditNote> = {}) => {
+			const at = person.notes.findIndex((n) => n.id === note.id);
+			person.notes[at] = {
+				...note,
+				refundTo: 'customer_account',
+				refund: { ...note.refund!, status: 'kept' },
+				...patch,
+			};
+		};
+		keep(owed);
+		// Kept after a set-off (a method recorded) or undone by a debit note: nothing is owed. A due note is not "kept".
+		keep(setOff, { refund: { ...setOff.refund!, status: 'kept', method: 'set_off' } });
+		keep(undone, { debitNoteId: 'dn_1' });
+		const before = structuredClone(person.notes);
+		expect((await person.service.personsKeptNotes()).items).toEqual([
+			{
+				id: owed.id,
+				number: owed.number,
+				date: owed.date,
+				orderId: 'ord_1',
+				orderNumber: owed.orderNumber,
+				buyerName: owed.buyer.name,
+				totalINR: owed.totalINR,
+			},
+		]);
+		expect(due.refund?.status).toBe('due');
+		expect(person.notes).toEqual(before);
+		// A business buyer's kept note is held on its account: not listed.
+		const business = setup({ business: true });
+		const held = await business.service.priceAdjustment(
+			'ord_1',
+			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'customer_account' },
+			null,
+			NOW,
+		);
+		await business.service.issue(held.id, 0, null, NOW);
+		expect((await business.service.personsKeptNotes()).items).toEqual([]);
+		// Every issued note is read, a hundred at a time, until the last page.
+		const page = vi.fn(async (query: { page: number }) => ({
+			items: query.page === 1 ? [] : [person.notes.find((n) => n.id === owed.id)!],
+			total: 101,
+		}));
+		const paged = { notes: { list: page }, refundOpen: async () => true };
+		const listed = await ReturnsService.prototype.personsKeptNotes.call(paged as never);
+		expect([page.mock.calls.length, listed.items.map((n) => n.id)]).toEqual([2, [owed.id]]);
+		expect(page).toHaveBeenCalledWith(expect.objectContaining({ status: 'issued', page: 2, pageSize: 100 }));
+	});
 });
 
 describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {

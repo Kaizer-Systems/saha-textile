@@ -81,6 +81,7 @@ An account has one of four statuses: `active`, `pending`, `disabled` or `locked`
 | ------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------- |
 | `GET /admin/users`                          | `admin_user.index`       | Operator list, paged (`page`, `pageSize`).                                        |
 | `GET /admin/users/:userId/authority`        | `admin_user.index`       | The roles held and the resolved `effectivePermissions`.                           |
+| `GET /admin/users/roles-above-tier`         | `admin_user.index`       | Read only: every live role held above its holder's own tier (audit F-02).         |
 | `POST /admin/users/:userId/roles`           | `admin_user_role.assign` | Body `{ roleId }`. Audited.                                                       |
 | `DELETE /admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Audited.                                                                          |
 | `PATCH /admin/users/:userId/status`         | `admin_user.update`      | Body `{ status, reason? }`. Disabling revokes every session of the user. Audited. |
@@ -88,10 +89,15 @@ An account has one of four statuses: `active`, `pending`, `disabled` or `locked`
 The API refuses:
 
 - granting a role whose base role is above the actor's own tier (`403`);
+- granting a role whose base role is above the person's own tier (`role_above_user_tier`): it would give them nothing;
 - granting a role that holds a code the actor does not hold (`403`; the codes are not named in the answer);
 - granting a role the user already holds (`409`);
 - revoking the last administrator's role, or disabling the last administrator (`409`);
 - disabling your own account (`403`).
+
+Roles given above the person's tier before that refusal still show on their account and grant nothing.
+`GET /admin/users/roles-above-tier` lists each one with its holder, holder's tier and who gave it, so it can be revoked;
+it changes nothing (audit F-02). No screen reads it yet.
 
 ### Locations
 

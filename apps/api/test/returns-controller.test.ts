@@ -321,6 +321,7 @@ describe('credit note routes', () => {
 
 	it('lists, reads, saves, deletes, issues, checks, cancels and undoes, with who is acting', async () => {
 		await routes.list({ from: '2026-11-01', to: '2026-11-30', search: '', status: null, page: 1, pageSize: 25 });
+		await routes.keptForPersons();
 		expect(await routes.get('cn_1')).toBe(note);
 		await routes.save('cn_1', { version: 0, lines: [] }, principal);
 		await routes.save('cn_1', { version: 0, lines: [] });
@@ -340,6 +341,7 @@ describe('credit note routes', () => {
 		expect(await routes.getDebitNote('dn_1')).toBe(debit);
 		expect(calls.map((c) => c[0])).toEqual([
 			'listCreditNotes',
+			'personsKeptNotes',
 			'saveDraft',
 			'saveDraft',
 			'deleteDraft',

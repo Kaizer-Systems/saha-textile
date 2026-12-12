@@ -280,4 +280,52 @@ describe('AdminUsersService', () => {
 			expect(result.effectivePermissions).toEqual(['admin_user.index', 'order.index']);
 		});
 	});
+
+	describe('roles above the person’s tier (F-02, read-only)', () => {
+		it('lists each live role held above its holder’s own tier, reading each holder once and changing nothing', async () => {
+			const at = '2026-01-01T00:00:00.000Z';
+			const grant = (userId: string, roleId: string) => ({
+				userId,
+				roleId,
+				assignedAt: at,
+				assignedByUserId: ACTOR,
+				revokedAt: null,
+			});
+			roles.listAll.mockResolvedValue([
+				roleFixture({ id: 'r_admin', key: 'administrator', label: 'Administrator', baseRole: 'admin' }),
+				roleFixture({ id: 'r_staff', label: 'Packer' }),
+				roleFixture({ id: 'r_admin2', key: 'accounts-head', label: 'Accounts head', baseRole: 'admin' }),
+			]);
+			assignments.listActiveForRole.mockImplementation(async (...args: unknown[]) =>
+				args[0] === 'r_admin'
+					? [grant('u_staff', 'r_admin'), grant('u_admin', 'r_admin'), grant('u_gone', 'r_admin')]
+					: [grant('u_staff', String(args[0]))],
+			);
+			users.findAuthStateById.mockImplementation(async (id: string) =>
+				id === 'u_gone'
+					? null
+					: userFixture(id, { role: id === 'u_staff' ? 'staff' : 'admin', email: `${id}@saha-textile.test` }),
+			);
+			const { items } = await service().rolesAboveTier();
+			// The staff-tier person's two admin-tier roles; an admin holding one, a staff role, a lost account: none.
+			expect(items).toEqual([
+				expect.objectContaining({
+					roleId: 'r_admin',
+					key: 'administrator',
+					baseRole: 'admin',
+					userId: 'u_staff',
+					email: 'u_staff@saha-textile.test',
+					userRole: 'staff',
+					userStatus: 'active',
+					assignedAt: at,
+					assignedByUserId: ACTOR,
+				}),
+				expect.objectContaining({ roleId: 'r_admin2', label: 'Accounts head', userId: 'u_staff' }),
+			]);
+			expect(users.findAuthStateById).toHaveBeenCalledTimes(3);
+			expect([assignments.assign, assignments.revoke, audit.append].map((fn) => fn.mock.calls.length)).toEqual([
+				0, 0, 0,
+			]);
+		});
+	});
 });

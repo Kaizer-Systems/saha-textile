@@ -246,6 +246,17 @@ export class CreditNotesController {
 		return this.returns.listCreditNotes(query);
 	}
 
+	@Get('credit-notes/kept-for-persons')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'listPersonsKeptCreditNotes',
+		summary: 'Notes still kept on account for buyers with no business account (F-17, read-only)',
+	})
+	keptForPersons() {
+		return this.returns.personsKeptNotes();
+	}
+
 	@Get('credit-notes/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

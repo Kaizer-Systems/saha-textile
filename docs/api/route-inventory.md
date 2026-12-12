@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1185 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1187 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -233,6 +233,7 @@ Every route needs an admin session and the named permission. Effective permissio
 | Method   | Route                                | Access                   | Purpose                                                                          |
 | -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------- |
 | `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                     |
+| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`       | Roles held above the person’s own tier, which grant nothing (F-02, read-only)    |
 | `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | Roles held and the resolved permission set                                       |
 | `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Grant a role; refused above the actor’s own authority (audited)                  |
 | `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Revoke a role; refused for the last administrator (audited)                      |
@@ -927,6 +928,7 @@ Returns, credit notes, refund vouchers and PayPal refunds.
 | `GET`    | `/admin/accounts/debit-notes/:id`                   | `accounts.index`              | One debit note                                                                        |
 | `GET`    | `/admin/accounts/debit-notes/:id/pdf`               | `accounts.index`              | A debit note as a PDF                                                                 |
 | `GET`    | `/admin/accounts/credit-notes`                      | `accounts.index`              | Credit notes in a period                                                              |
+| `GET`    | `/admin/accounts/credit-notes/kept-for-persons`     | `accounts.index`              | Notes still kept on account for buyers with no business account (F-17, read-only)     |
 | `GET`    | `/admin/accounts/credit-notes/:id`                  | `accounts.index`              | One credit note                                                                       |
 | `PUT`    | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Save a credit note draft                                                              |
 | `DELETE` | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Delete a credit note draft                                                            |

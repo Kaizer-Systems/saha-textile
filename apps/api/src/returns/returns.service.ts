@@ -14,6 +14,7 @@ import {
 	type CourierClaimWrite,
 	CreditNote,
 	type CreditNoteCancel,
+	type PersonsKeptCreditNotes,
 	type CreditNoteCancelChecks,
 	type CreditNoteDraftWrite,
 	type CreditNoteLine,
@@ -166,6 +167,11 @@ const row = (
 const WITHDRAWABLE: readonly ReturnStatus[] = ['asked', 'pickup_booked'];
 /** A-78: the steps at which a return's pieces are back in the shop. */
 const ARRIVED: readonly ReturnStatus[] = ['received', 'checked'];
+
+/** F-17's list reads every issued credit note, a page at a time, between technical bounds (not law dates). */
+const NOTE_PAGE = 100;
+const NOTES_FROM = '2000-01-01'; // law-values:allow open start of a list range: it filters, decides nothing
+const NOTES_TO = '9999-12-31';
 
 /** Notes still in force against an invoice: issued, not cancelled and not undone by a debit note. */
 const inForce = (note: CreditNote): boolean => note.status === 'issued' && !note.debitNoteId;
@@ -893,6 +899,38 @@ export class ReturnsService {
 
 	listCreditNotes(query: Parameters<CreditNoteRepository['list']>[0]) {
 		return this.notes.list(query);
+	}
+
+	/**
+	 * Audit F-17 (option a): the one-time list of issued credit notes still "kept on the customer's account" for a buyer
+	 * with no business account (kept before that was refused), oldest last; Refund now pays each out (`refundOpen`).
+	 * Read-only: it changes nothing.
+	 */
+	async personsKeptNotes(): Promise<PersonsKeptCreditNotes> {
+		const items: PersonsKeptCreditNotes['items'] = [];
+		for (let page = 1; ; page += 1) {
+			const found = await this.notes.list({
+				from: NOTES_FROM,
+				to: NOTES_TO,
+				search: '',
+				status: 'issued',
+				page,
+				pageSize: NOTE_PAGE,
+			});
+			for (const note of found.items) {
+				if (note.refund?.status !== 'kept' || note.debitNoteId || !(await this.refundOpen(note))) continue;
+				items.push({
+					id: note.id,
+					number: note.number,
+					date: note.date,
+					orderId: note.orderId,
+					orderNumber: note.orderNumber,
+					buyerName: note.buyer.name,
+					totalINR: note.totalINR,
+				});
+			}
+			if (page * NOTE_PAGE >= found.total) return { items };
+		}
 	}
 
 	/** B4 Save draft: fewer pieces on a goods line (0 takes it off), or a new reason. */

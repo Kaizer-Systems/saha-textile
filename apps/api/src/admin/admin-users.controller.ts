@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	type AdminUserAuthorityResponse,
 	type AdminUserListResponse,
+	type AdminUserRolesAboveTierResponse,
 	AdminUserListQuery,
 	AdminUserStatusRequest,
 	AssignRoleRequest,
@@ -38,6 +39,16 @@ export class AdminUsersController {
 	@ApiOperation({ operationId: 'listAdminUsers', summary: 'Paginated operator directory' })
 	list(@Query(new ZodValidationPipe(AdminUserListQuery)) query: AdminUserListQuery): Promise<AdminUserListResponse> {
 		return this.users.list(query);
+	}
+
+	@Get('roles-above-tier')
+	@RequirePermissions('admin_user.index')
+	@ApiOperation({
+		operationId: 'listRolesAboveTier',
+		summary: 'Roles held above the person’s own tier, which grant nothing (F-02, read-only)',
+	})
+	rolesAboveTier(): Promise<AdminUserRolesAboveTierResponse> {
+		return this.users.rolesAboveTier();
 	}
 
 	@Get(':userId/authority')

@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type {
+	AdminUserAuthState,
 	AdminUserListResponse,
 	AdminUserAuthorityResponse,
+	AdminUserRolesAboveTierResponse,
 	AuditLog,
 	PageQuery,
 	PermissionCode,
@@ -46,6 +48,36 @@ export class AdminUsersService {
 	/** Paginated operator directory — sanitized public shape only. */
 	list(query: PageQuery): Promise<AdminUserListResponse> {
 		return this.adminUsers.list(query);
+	}
+
+	/**
+	 * Audit F-02 (option a): every live role held above its holder's own tier, given before `assignRole` refused it. Such a
+	 * role grants nothing (`resolveEffectivePermissions` drops it), so the list is for removing them. Read-only.
+	 */
+	async rolesAboveTier(): Promise<AdminUserRolesAboveTierResponse> {
+		const holders = new Map<string, AdminUserAuthState | null>();
+		const items: AdminUserRolesAboveTierResponse['items'] = [];
+		for (const role of await this.roles.listAll()) {
+			for (const assignment of await this.assignments.listActiveForRole(role.id)) {
+				if (!holders.has(assignment.userId))
+					holders.set(assignment.userId, await this.users.findAuthStateById(assignment.userId));
+				const user = holders.get(assignment.userId);
+				if (!user || isWithinTier(role.baseRole, user.role)) continue;
+				items.push({
+					roleId: role.id,
+					key: role.key,
+					label: role.label,
+					baseRole: role.baseRole,
+					assignedAt: assignment.assignedAt,
+					assignedByUserId: assignment.assignedByUserId,
+					userId: user.id,
+					email: user.email,
+					userRole: user.role,
+					userStatus: user.status,
+				});
+			}
+		}
+		return { items };
 	}
 
 	/** A user's roles plus the RESOLVED permission set, so a screen never re-derives the rules. */

@@ -67,9 +67,11 @@ describe('admin user and role routes', () => {
 			assignRole: vi.fn(async () => 'assigned'),
 			revokeRole: vi.fn(async () => 'revoked'),
 			setStatus: vi.fn(async () => 'status'),
+			rolesAboveTier: vi.fn(async () => 'above'),
 		};
 		const controller = new AdminUsersController(users as never);
 		expect(await controller.list({} as never)).toBe('list');
+		expect(await controller.rolesAboveTier()).toBe('above');
 		expect(await controller.authority('u')).toBe('authority');
 		await controller.assign('u', { roleId: 'r' } as never, principal, request());
 		expect(users.assignRole).toHaveBeenCalledWith('adm_1', 'u', 'r', 'req-1');

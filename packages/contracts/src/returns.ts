@@ -393,6 +393,25 @@ export const CreditNoteListQuery = z.object({
 });
 export type CreditNoteListQuery = z.infer<typeof CreditNoteListQuery>;
 
+/**
+ * Audit F-17 (option a): an issued credit note still "kept on the customer's account" for a buyer with no business
+ * account, kept before that was refused (`refund_customer_account_business_only`). Nothing holds the money, so it is
+ * owed back: Refund now pays each out. Read-only, `GET /admin/accounts/credit-notes/kept-for-persons`.
+ */
+export const PersonKeptCreditNote = z.object({
+	id: Id,
+	number: z.string().nullable(),
+	date: IsoDate,
+	orderId: Id,
+	orderNumber: z.string(),
+	buyerName: z.string(),
+	totalINR: z.number().nonnegative(),
+});
+export type PersonKeptCreditNote = z.infer<typeof PersonKeptCreditNote>;
+
+export const PersonsKeptCreditNotes = z.object({ items: z.array(PersonKeptCreditNote) });
+export type PersonsKeptCreditNotes = z.infer<typeof PersonsKeptCreditNotes>;
+
 /** B8's checks: why a credit note may (or may not) be cancelled. */
 export const CreditNoteCancelChecks = z.object({
 	monthFiled: z.boolean(),

@@ -61,6 +61,23 @@ export const AdminUserAuthorityResponse = z.object({
 });
 export type AdminUserAuthorityResponse = z.infer<typeof AdminUserAuthorityResponse>;
 
+/**
+ * Audit F-02 (option a): a live role held above its holder's own tier. It was given before such a grant was refused
+ * (`role_above_user_tier`) and grants nothing, since a role above the account's tier is dropped when permissions are
+ * resolved. Read-only, `GET /admin/users/roles-above-tier`, so each can be removed.
+ */
+export const AdminUserRoleAboveTier = AdminUserRoleSummary.extend({
+	userId: AdminUserId,
+	email: z.string().nullable(),
+	/** The holder's own tier, which the role is above. */
+	userRole: AdminRole,
+	userStatus: AdminUserStatus,
+});
+export type AdminUserRoleAboveTier = z.infer<typeof AdminUserRoleAboveTier>;
+
+export const AdminUserRolesAboveTierResponse = z.object({ items: z.array(AdminUserRoleAboveTier) });
+export type AdminUserRolesAboveTierResponse = z.infer<typeof AdminUserRolesAboveTierResponse>;
+
 /** Query for `GET /admin/users` — coerces string query params from HTTP. */
 export const AdminUserListQuery = z.object({
 	page: z.coerce.number().int().positive().default(1),

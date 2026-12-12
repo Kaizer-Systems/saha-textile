@@ -1067,6 +1067,21 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			['SPW/26-27/0041', 'only_books', 'held'],
 			['STW/118', 'only_books', 'held'],
 		]);
+		// Audit 2 C-18: a GSTR-3B is approved only once every earlier month's is approved or filed, as a user must:
+		// April to July's GSTR-3B claimed nothing (their bills' credit never came in a 2B) and were filed nil on the
+		// portal, each recorded in order.
+		for (const [i, month] of ['2026-04', '2026-05', '2026-06', '2026-07'].entries())
+			await ledger.markFiled(
+				{
+					gstRegistrationId: 'gst_kr',
+					returnType: 'GSTR-3B',
+					month,
+					arn: `AA19${month.slice(5)}26000000B`,
+					filedOn: `2026-0${5 + i}-20`,
+					acknowledgement: null,
+				},
+				owner,
+			);
 		let draft = await returns.prepare(
 			{
 				gstRegistrationId: 'gst_kr',
@@ -1252,8 +1267,9 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		let serial = 1;
 		for (const month of months)
 			for (const returnType of ['GSTR-1', 'GSTR-3B'] as const) {
-				// April to August's GSTR-1 were marked filed above, in order (C-18).
+				// April to August's GSTR-1 and April to July's GSTR-3B were marked filed above, in order (C-18).
 				if (month <= '2026-08' && returnType === 'GSTR-1') continue;
+				if (month <= '2026-07' && returnType === 'GSTR-3B') continue;
 				serial += 1;
 				await ledger.markFiled(
 					{
@@ -1373,6 +1389,17 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		vi.useRealTimers();
 		const years = service(app, YearCloseService);
 		const after = new Date('2027-04-20T06:00:00Z');
+		// C-19: April to August's salaries were paid before the business came to the app (entered on each person), so
+		// the owner marks those months paid outside it, with the reason, as the year close asks.
+		await years.payrollOutside(
+			'2026-27',
+			{
+				months: ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08'],
+				reason: 'Paid before the books came to the app; entered on each person',
+			},
+			owner,
+			after,
+		);
 		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);
 		const view = await years.view('2026-27');
 		expect(view.checks.filter((check) => check.state === 'attention').map((check) => check.key)).toEqual([

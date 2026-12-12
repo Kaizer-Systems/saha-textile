@@ -3,7 +3,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
@@ -226,6 +226,10 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			['rupee', 'en.ord_method_upi', 500, 166.67],
 		]);
 		expect(card.plain(583.33)).toBe('583.33');
+		const translate = vi.spyOn(TestBed.inject(TranslocoService), 'translate');
+		fixture.componentRef.setInput('payments', [pay('u', 'upi', 1_500)]);
+		card.returnTable();
+		expect(translate).toHaveBeenCalledWith('gc_split_share', { back: '₹750', paid: '₹1,500', percent: 50 });
 		card.setQuantity('b', 2);
 		expect(card.pickedINR()).toBe(750);
 	});

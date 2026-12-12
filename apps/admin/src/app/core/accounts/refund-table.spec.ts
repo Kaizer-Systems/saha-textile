@@ -80,6 +80,12 @@ describe('the refund table', () => {
 			['rupee', 'ord_method_upi', 200, ''],
 		]);
 		expect(view?.share).toContain('"percent":50');
+		// A payment that names its cards: the row says which.
+		const drawn = {
+			...pay('gc', 'giftCard', 600),
+			giftCardDraws: [{ last4: 'E7A4' }, { last4: 'K2P9' }, { last4: 'E7A4' }],
+		};
+		expect(table([drawn as OrderPayment])?.rows[0]?.by).toBe('gc_split_by_card {"last4":"E7A4, K2P9"}');
 	});
 
 	it('sends PayPal money to the wallet with its mark-up when it goes back, and the wallet’s own share without', () => {

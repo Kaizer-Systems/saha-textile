@@ -248,7 +248,8 @@ export class OrderReturnsCard {
 			lots: undefined,
 			markup: { percent: 0, ours: false },
 			t: (key, params) => this.transloco.translate(key, params),
-			money: (value) => this.rupees(value),
+			// The last line in whole rupees where it can, as the credit note's ("₹750 of ₹2,250 is 33%").
+			money: (value) => this.rupees(value).replace(/\.00$/, ''),
 		}),
 	);
 	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */

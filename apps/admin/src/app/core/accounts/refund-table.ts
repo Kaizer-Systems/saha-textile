@@ -75,10 +75,13 @@ export function refundTableOf(input: {
 	const rows: RefundTableRow[] = [];
 	for (const p of payments.filter(giftCardBound)) {
 		const lines = giftCardBackLines(input.lots?.[p.id] ?? [], back([p]), t);
+		// No dates from the server (Start a return: they are set when the credit note is refunded): one row, named by the
+		// cards it drew from when the payment says.
+		const cards = [...new Set((p.giftCardDraws ?? []).map((draw) => draw.last4))].join(', ');
 		if (!lines.length)
 			rows.push({
 				kind: 'card',
-				by: t('ord_method_giftCard'),
+				by: cards ? t('gc_split_by_card', { last4: cards }) : t('ord_method_giftCard'),
 				paidINR: p.amountINR,
 				backINR: back([p]),
 				until: '',

@@ -3,7 +3,7 @@ title: Styles, Dark Mode and Fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-05'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss
@@ -26,6 +26,8 @@ source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-gallery/product-gallery.ts
     - scripts/split-icon-font.mjs
     - apps/storefront/public/assets/css/remixicon-shop.css
+    - apps/storefront/public/assets/css/remixicon.css
+    - apps/admin/public/assets/scss/vendor/remixicon/remixicon.scss
     - apps/storefront/src/icon-font.spec.ts
     - scripts/build-fallback-pages.mjs
     - docker/production/nginx/edge.conf.template
@@ -92,14 +94,29 @@ A page reaches a phone in pieces, and Chrome draws what it has read so far. The 
 
 ## The icon font
 
-The theme's icons are Remix Icon, one font of about 2,500 icons (141 KB as WOFF2), while the shop's templates use about a hundred. A preload of the whole font at high priority would compete with the page's first picture on a phone, so the font is split by `unicode-range`, the technique Google Fonts uses for large fonts: the same family is declared twice, each declaration covering different characters, and a browser downloads a file only when the page shows one of its characters.
+The theme's icons are Remix Icon 4.9.1, one font of about 3,200 icons (189 KB as WOFF2), while the shop's templates use about a hundred. A preload of the whole font at high priority would compete with the page's first picture on a phone, so the font is split by `unicode-range`, the technique Google Fonts uses for large fonts: the same family is declared twice, each declaration covering different characters, and a browser downloads a file only when the page shows one of its characters.
 
-- `remixicon-shop.woff` holds the icons the shop names (templates, code and demo data) and the code points the theme's own styles draw: 102 icons, about 9 KB. `index.html` preloads it, so icons still never reflow text.
+- `remixicon-shop.woff` holds the icons the shop names (templates, code and demo data) and the code points the theme's own styles draw: 125 icons, about 11 KB. `index.html` preloads it, so icons still never reflow text.
 - Every other icon is declared from the vendor's own `remixicon.woff2`, unchanged, for the other characters only, so a page fetches it only if it ever shows one of them. Nothing is removed and every icon still works.
 - The small file is the family's default face (no `unicode-range`), declared first, and the vendor font follows with its range: a browser tries the later face first for the characters it covers, so each icon comes from exactly one file. Icons are drawn from CSS `content`, not page text, so a `unicode-range` on the small face would make Beasties judge it unused and leave it out of the critical CSS; the header icons would then draw in a fallback on the first paint and the header would move when the stylesheets arrive. This order avoids that.
 - `index.html` links `public/assets/css/remixicon-shop.css`, which is the vendor's `remixicon.css` with only its `@font-face` replaced; every icon rule is the vendor's, byte for byte. The vendor stylesheet stays in the repository as the source, and the service worker does not precache it.
 
-`node scripts/split-icon-font.mjs` writes the WOFF, the stylesheet and the preload's `?v=` version. It needs HarfBuzz's `hb-subset` (`brew install harfbuzz`) and packs the subset as WOFF 1.0 with Node's zlib. Run it after adding an icon to a template: `src/icon-font.spec.ts` fails until then, and also checks that the stylesheet still matches the vendor file, that every icon belongs to exactly one file and that `index.html` preloads the right address. `e2e/critical-css.spec.ts` checks that Home fetches only the small file and that every icon on it draws.
+`node scripts/split-icon-font.mjs` writes the WOFF, the stylesheet and the preload's `?v=` version. It needs HarfBuzz's `hb-subset` (`brew install harfbuzz`), cuts the subset from the vendor's `remixicon.woff` (unpacked with Node's zlib) and packs it as WOFF 1.0 the same way. Run it after adding an icon to a template: `src/icon-font.spec.ts` fails until then, and also checks that the stylesheet still matches the vendor file, that every icon belongs to exactly one file and that `index.html` preloads the right address. `e2e/critical-css.spec.ts` checks that Home fetches only the small file and that every icon on it draws.
+
+### Version, files and licence
+
+The shop and the admin use the same Remix Icon version, taken from the `remixicon` package on npm and served from each app's own address:
+
+| App   | Stylesheet                                                                 | Font files                                                        |
+| ----- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Shop  | `public/assets/css/remixicon.css` (source of `remixicon-shop.css`)         | `public/assets/fonts/remixicon/remixicon.woff2`, `remixicon.woff` |
+| Admin | `public/assets/scss/vendor/remixicon/remixicon.scss` (in the global sheet) | `public/assets/fonts/remixicon/remixicon.woff2`, `remixicon.woff` |
+
+Each stylesheet is the package's `remixicon.css` with only its `@font-face` changed: it names the two formats browsers load, WOFF2 and then WOFF, at the app's path. The package's other formats (EOT, TTF, SVG) and its glyph, LESS and symbol files are not kept, since no supported browser loads them. The admin's copy stays exactly as the package writes it apart from that rule (Prettier skips `scss/vendor/`); the shop's copy is formatted by Prettier.
+
+To move to a newer version: `npm pack remixicon@<version>` in an empty folder, replace both stylesheets (keeping each app's `@font-face`) and both font files in both apps, check that every `ri-` name the apps use (templates, code, demo data, `{{ icon }}-line` / `-fill` pairs) is still in the new stylesheet, check the code points the theme's styles name directly (`content: '\ea4e'` and the like) still draw the same icon, then run `node scripts/split-icon-font.mjs`. The font file's `?t=` stamp changes with each version, so browsers and the CDN fetch the new file.
+
+Remix Icon 4.9 and later are published under the Remix Icon License v1.0: free for use in websites and apps, with no notice required on the pages; the icons may not be used as a logo or brand mark, or sold as an icon pack. The licence notice stays in each stylesheet's header comment.
 
 ## The language menu's flags
 

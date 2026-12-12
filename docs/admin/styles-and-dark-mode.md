@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -29,6 +29,8 @@ source_of_truth:
 # Admin styles and dark mode
 
 The admin keeps its template theme's look. Its global styles start in `src/styles.scss`, which imports the self-hosted fonts and `public/assets/scss/app.scss` (Bootstrap, the toast and carousel styles, Remix Icon and the theme). Vite compiles that file for `index.html`. Each component keeps its own styles.
+
+Remix Icon is version 4.9.1, the same as the shop's. `public/assets/scss/vendor/remixicon/remixicon.scss` is the package's `remixicon.css` with only its `@font-face` changed, to the two formats browsers load: `public/assets/fonts/remixicon/remixicon.woff2` and `remixicon.woff`. [Styles, Dark Mode and Fonts](../storefront/styles-and-fonts.md#version-files-and-licence) describes the files, the licence and how to move to a newer version.
 
 Dark mode is a file of its own: light pages never download it, and it can only change colours.
 

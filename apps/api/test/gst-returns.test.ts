@@ -448,6 +448,13 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 		);
 		expect(schemes.quarterGstr1).toHaveBeenCalledTimes(1);
 		expect(schemes.quarterGstr3b).toHaveBeenCalledTimes(1);
+		// Audit V-04: the quarter's table 5.1 interest runs to its own return's due date, at RS-GST's rate.
+		expect((schemes.quarterGstr3b.mock.calls[0] as unknown[] | undefined)?.[3]).toMatchObject({
+			interest: {
+				returnDueOn: expect.any(String),
+				law: expect.arrayContaining([expect.objectContaining({ key: 'interest_wrong_itc' })]),
+			},
+		});
 		expect(three.setOff?.deposited).toEqual({ igst: 0, cgst: 100, sgst: 100 });
 	});
 
@@ -485,6 +492,28 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 		expect(gstr3b.setOff).toMatchObject({
 			cash: { igst: 0, cgst: 1_600, sgst: 1_600 },
 			reverseChargeCash: { igst: 0, cgst: 0, sgst: 0 },
+		});
+	});
+
+	it('suggests table 5.1’s interest on rule 37’s reversals, to the return’s due date from RS-DUE (audit V-04)', async () => {
+		const { service } = build({
+			filings: [filedGstr1('reg_wb', '2026-11')],
+			books: {
+				...NO_BOOKS,
+				twoBImported: true,
+				rule37: { igst: 18_000, cgst: 0, sgst: 0 },
+				rule37Reversals: [{ entryId: 'pe_1', dueOn: '2026-10-17', tax: { igst: 18_000, cgst: 0, sgst: 0 } }],
+			} as typeof NO_BOOKS,
+		});
+		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
+		// 18 Oct to 20 Dec 2026 (GSTR-3B's due day): 64 days at 18% on ₹180: ₹5.68.
+		expect(gstr3b.setOff?.interest).toEqual({ igst: 568, cgst: 0, sgst: 0 });
+		expect(gstr3b.portal).toMatchObject({ intr_ltfee: { intr_details: { iamt: 5.68, camt: 0, samt: 0 } } });
+		expect(gstr3b.summary.find((row) => row.table === '5.1')).toEqual({
+			table: '5.1',
+			records: 1,
+			taxable: 0,
+			tax: 5.68,
 		});
 	});
 

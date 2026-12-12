@@ -198,6 +198,8 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			// 680 of 1,180 unpaid: 18,000 × 68,000 / 118,000 paise of IGST.
 			rule37: { igst: 10_373, cgst: 0, sgst: 0 },
 			reclaimed: { igst: 0, cgst: 2_500, sgst: 2_500 },
+			// Audit V-04: the bill rule 37 takes credit back on, for table 5.1's interest.
+			rule37Reversals: [{ entryId: 'pe_due', dueOn: '2026-10-17', tax: { igst: 10_373, cgst: 0, sgst: 0 } }],
 			// No ISD distribution among the month's vouchers.
 			isdCredit: { igst: 0, cgst: 0, sgst: 0 },
 			// No self-invoice from a bill with blocked lines.

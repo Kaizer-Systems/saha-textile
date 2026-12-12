@@ -74,12 +74,14 @@ export const GstSetOff = z.object({
 	reverseChargeCash: GstTaxHeads,
 	/** QRMP: what the quarter's PMT-06 payments put in the cash ledger, used before a new challan. */
 	deposited: GstTaxHeads.nullish(),
+	/** Audit V-04: table 5.1's interest (suggested on rule 37's reversals, as changed), paid in cash with the challan. */
+	interest: GstTaxHeads.nullish(),
 });
 export type GstSetOff = z.infer<typeof GstSetOff>;
 
-/** A change the accountant makes to a GSTR-3B table (G6 "Can change here"), kept with its reason. */
+/** A change the accountant makes to a GSTR-3B table (G6 "Can change here"), kept with its reason; 5.1 is interest. */
 export const Gstr3bAdjustment = GstTaxHeads.extend({
-	table: z.enum(['3.1d', '4A', '4B']),
+	table: z.enum(['3.1d', '4A', '4B', '5.1']),
 	reason: z.string().trim().min(1).max(200),
 });
 export type Gstr3bAdjustment = z.infer<typeof Gstr3bAdjustment>;

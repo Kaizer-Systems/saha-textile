@@ -195,6 +195,7 @@ describe('a month’s GSTR-3B', () => {
 			{ table: '4A', records: 0, taxable: 0, tax: 21_230 },
 			{ table: '4B', records: 0, taxable: 0, tax: 400 },
 			{ table: '4C', records: 0, taxable: 0, tax: 20_830 },
+			{ table: '5.1', records: 0, taxable: 0, tax: 0 },
 			{ table: '6', records: 0, taxable: 0, tax: 180 },
 		]);
 		expect(result.problems).toEqual([]);
@@ -210,6 +211,7 @@ describe('a month’s GSTR-3B', () => {
 			cash: ZERO,
 			carried: heads(0, 0, 43_208),
 			negativeCarried: ZERO,
+			interest: ZERO,
 		});
 		expect(result.reverseChargeCash).toEqual(heads(0, p(90), p(90)));
 	});
@@ -444,6 +446,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 			reversed: heads(0, 0, 0),
 			reclaimed: heads(0, 0, 0),
 			entries: [],
+			reversals: [],
 		});
 	});
 
@@ -472,7 +475,7 @@ describe('rule 37: bills unpaid past their limit (RS-GST: 180 days today)', () =
 		expect(oct?.entries).toEqual([]);
 		// ₹4,000 paid where ₹2,950 was still owed: only that share comes back.
 		expect(nov?.reclaimed).toEqual(heads(45_000, 0, 0));
-		expect(dec).toEqual({ reversed: heads(0, 0, 0), reclaimed: heads(0, 0, 0), entries: [] });
+		expect(dec).toEqual({ reversed: heads(0, 0, 0), reclaimed: heads(0, 0, 0), entries: [], reversals: [] });
 	});
 
 	it('shares the credit across the taxes as the bill does', () => {

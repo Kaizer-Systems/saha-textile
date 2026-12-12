@@ -28,6 +28,7 @@ import {
 	type GstReturnRepository,
 	type PurchaseEntryRepository,
 	type SelfInvoiceRepository,
+	type Gstr3bInput,
 	type TaxHeads,
 	type TaxInvoiceRepository,
 } from '@saha-textile/core-domain';
@@ -154,7 +155,7 @@ export class GstSchemesService {
 		registration: GstRegistration,
 		write: GstReturnPrepare,
 		gstr1Portal: Record<string, unknown>,
-		carry: { carriedIn?: TaxHeads; negativeIn?: TaxHeads } = {},
+		carry: { carriedIn?: TaxHeads; negativeIn?: TaxHeads; interest?: Gstr3bInput['interest'] } = {},
 	) {
 		if (!isQuarterEnd(write.month)) throw refuse('gst_return_quarter_end_only');
 		const quarter = quarterOf(write.month);

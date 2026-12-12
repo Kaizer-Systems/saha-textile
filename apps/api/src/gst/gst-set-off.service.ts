@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { GstDistributionPost, GstReturnDraft, GstSetOffPost } from '@saha-textile/contracts';
 import {
+	GST_INTEREST_LEDGER,
 	defaultStockLocation,
 	quarterOf,
 	setOffPostings,
@@ -121,6 +122,14 @@ export class GstSetOffService {
 		const ids: Record<string, string> = {};
 		if (posted.journal.some((row) => row.role === 'gst_cash_ledger'))
 			ids['gst_cash_ledger'] = await this.ledgerFor('gst_cash_ledger', by);
+		// Audit V-04: table 5.1's interest, paid with the challan, to the GST interest ledger (made when first needed).
+		if (posted.challan.some((row) => row.role === GST_INTEREST_LEDGER.role))
+			ids[GST_INTEREST_LEDGER.role] = await this.ledger.ensureRoleLedger(
+				GST_INTEREST_LEDGER.role,
+				GST_INTEREST_LEDGER.name,
+				GST_INTEREST_LEDGER.groupKey,
+				by,
+			);
 		return { expense: [] as GstPostingRow[], ...posted, ids };
 	}
 

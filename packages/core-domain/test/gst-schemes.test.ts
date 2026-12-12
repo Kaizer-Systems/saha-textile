@@ -176,6 +176,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			// A month's blocked reverse-charge tax and its table 5 inward supplies count in the quarter's 3B too.
 			blockedReverseCharge: heads(90, 45, 45),
 			inward: { gst: { inter: 1_000, intra: 5_000 }, nonGst: { inter: 700, intra: 500 } },
+			rule37Reversals: [],
 		});
 		expect(quarterBooks([october, december]).twoBImported).toBe(true);
 		expect(quarterBooks([])).toEqual({
@@ -183,6 +184,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			isdCredit: ZERO,
 			blockedReverseCharge: ZERO,
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
+			rule37Reversals: [],
 		});
 	});
 
@@ -227,13 +229,26 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 
 	it('asks nothing by fixed sum with no share in force, and says so; a quarter filed monthly needs none', () => {
 		const lastQuarter = { cash: heads(1_000), monthly: false };
-		const missing = pmt06({ gstin: 'G', month: '2026-11', method: 'fixed_sum', lastQuarter, month3b: null, fixedSumPercent: null });
+		const missing = pmt06({
+			gstin: 'G',
+			month: '2026-11',
+			method: 'fixed_sum',
+			lastQuarter,
+			month3b: null,
+			fixedSumPercent: null,
+		});
 		expect(missing.deposit).toEqual(ZERO);
 		expect(missing.problems).toEqual([{ table: 'pmt06', problem: 'pmt06_share_missing', document: '2026-11' }]);
 		const monthly = { ...lastQuarter, monthly: true };
 		expect(
-			pmt06({ gstin: 'G', month: '2026-11', method: 'fixed_sum', lastQuarter: monthly, month3b: null, fixedSumPercent: null })
-				.deposit,
+			pmt06({
+				gstin: 'G',
+				month: '2026-11',
+				method: 'fixed_sum',
+				lastQuarter: monthly,
+				month3b: null,
+				fixedSumPercent: null,
+			}).deposit,
 		).toEqual(heads(1_000));
 	});
 

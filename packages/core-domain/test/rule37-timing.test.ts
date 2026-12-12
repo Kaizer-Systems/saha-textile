@@ -15,7 +15,7 @@ const day180 = (billDate: string) => unpaidLimitDay(billDate, GST_LAW.entries) a
  */
 
 const heads = (igst: number, cgst = 0, sgst = 0) => ({ igst, cgst, sgst });
-const NONE = { reversed: heads(0), reclaimed: heads(0), entries: [] };
+const NONE = { reversed: heads(0), reclaimed: heads(0), entries: [], reversals: [] };
 
 /** ₹11,800 with ₹1,800 IGST, dated 12 December 2025: its 180 days end on 10 June 2026, reversed in July. */
 const bill = (payments: Rule37Bill['payments'], over: Partial<Rule37Bill> = {}): Rule37Bill => {
@@ -41,6 +41,8 @@ describe('when rule 37 takes credit back', () => {
 			reversed: heads(180_000),
 			reclaimed: heads(0),
 			entries: [{ entryId: 'pe_1', reversed: 180_000, reclaimed: 0 }],
+			// Audit V-04: the bill's part, for table 5.1's interest from the day after day 180.
+			reversals: [{ entryId: 'pe_1', dueOn: '2026-06-10', tax: heads(180_000) }],
 		});
 	});
 
@@ -57,6 +59,7 @@ describe('when rule 37 takes credit back', () => {
 			reversed: heads(0, 45_000, 45_000),
 			reclaimed: heads(0),
 			entries: [{ entryId: 'pe_1', reversed: 90_000, reclaimed: 0 }],
+			reversals: [{ entryId: 'pe_1', dueOn: '2026-06-10', tax: heads(0, 45_000, 45_000) }],
 		});
 	});
 });
@@ -69,6 +72,7 @@ describe('when the credit comes back', () => {
 			reversed: heads(180_000),
 			reclaimed: heads(180_000),
 			entries: [{ entryId: 'pe_1', reversed: 180_000, reclaimed: 180_000 }],
+			reversals: [{ entryId: 'pe_1', dueOn: '2026-06-10', tax: heads(180_000) }],
 		});
 		expect(rule37([late], '2026-08')).toEqual(NONE);
 		// Paid in July itself: the same.
@@ -112,6 +116,10 @@ describe('when the credit comes back', () => {
 			entries: [
 				{ entryId: 'pe_1', reversed: 180_000, reclaimed: 0 },
 				{ entryId: 'pe_2', reversed: 180_000, reclaimed: 0 },
+			],
+			reversals: [
+				{ entryId: 'pe_1', dueOn: '2026-06-10', tax: heads(180_000) },
+				{ entryId: 'pe_2', dueOn: '2026-06-29', tax: heads(180_000) },
 			],
 		});
 		expect(rule37([one, two], '2026-08').entries).toEqual([{ entryId: 'pe_2', reversed: 0, reclaimed: 180_000 }]);

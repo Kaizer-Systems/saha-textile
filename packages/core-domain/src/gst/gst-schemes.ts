@@ -1,7 +1,7 @@
 import { normalizeBillNumber } from '../purchasing/purchase-rules';
 
 import type { TaxHeads } from './gstr2b-rules';
-import type { Gstr3bInput, InwardSupplies } from './gstr3b-rules';
+import type { Gstr3bInput, InwardSupplies, Rule37Reversal } from './gstr3b-rules';
 
 /**
  * The other kinds of GST taxpayer (accounts brief G1, G2, G3, G7; owner 25 Nov "yes build it"). Pure; amounts are
@@ -150,7 +150,14 @@ const addInward = (a: InwardSupplies, b: InwardSupplies): InwardSupplies => ({
  * inward supplies with them; 2B counts as imported only when every month has one.
  */
 export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
-	return months.reduce<ThreeBBooks & { isdCredit: TaxHeads; blockedReverseCharge: TaxHeads; inward: InwardSupplies }>(
+	return months.reduce<
+		ThreeBBooks & {
+			isdCredit: TaxHeads;
+			blockedReverseCharge: TaxHeads;
+			inward: InwardSupplies;
+			rule37Reversals: readonly Rule37Reversal[];
+		}
+	>(
 		(sum, m) => ({
 			selfInvoices: [...sum.selfInvoices, ...m.selfInvoices],
 			twoBImported: sum.twoBImported && m.twoBImported,
@@ -160,6 +167,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			blockedReverseCharge: addHeads(sum.blockedReverseCharge, m.blockedReverseCharge ?? zero()),
 			rule37: addHeads(sum.rule37, m.rule37),
 			reclaimed: addHeads(sum.reclaimed, m.reclaimed),
+			rule37Reversals: [...sum.rule37Reversals, ...(m.rule37Reversals ?? [])],
 			isdCredit: addHeads(sum.isdCredit, m.isdCredit ?? zero()),
 			inward: addInward(sum.inward, m.inward ?? noInward()),
 		}),
@@ -172,6 +180,7 @@ export function quarterBooks(months: readonly ThreeBBooks[]): ThreeBBooks {
 			blockedReverseCharge: zero(),
 			rule37: zero(),
 			reclaimed: zero(),
+			rule37Reversals: [],
 			isdCredit: zero(),
 			inward: noInward(),
 		},

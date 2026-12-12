@@ -103,6 +103,8 @@ export class Gstr3bInputs {
 			reversedInBooks: books.reversed,
 			rule37: rule.reversed,
 			reclaimed: rule.reclaimed,
+			// Audit V-04: each bill's part, which table 5.1's interest is suggested on.
+			rule37Reversals: rule.reversals,
 			isdCredit: books.isd,
 			inward: inwardSupplies(inwardLines(bills, places, first, law)),
 		};

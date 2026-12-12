@@ -235,7 +235,20 @@ export class GstReturnsService {
 		>;
 		const quarterly = termsOn(registration, `${write.month}-01`)?.scheme === 'qrmp';
 		const earlier = await this.lastGstr3b(registration.id, write.month);
+		const [dueRules, law] = await Promise.all([this.templates.ruleSetEntries('RS-DUE'), gstLaw(this.templates)]);
 		const carry = {
+			// Audit V-04, table 5.1: interest on rule 37's reversals runs to this return's due date (RS-DUE), at RS-GST's
+			// rate.
+			interest: {
+				returnDueOn: dueFromRules(
+					dueRules,
+					'GSTR-3B',
+					write.month,
+					quarterly ? 'qrmp' : 'monthly',
+					registration.stateCode,
+				),
+				law,
+			},
 			carriedIn: await this.carriedInto(
 				registration.id,
 				quarterly ? quarterOf(write.month).months : [write.month],

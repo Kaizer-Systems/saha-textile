@@ -97,6 +97,7 @@ function build(options: { draft?: GstReturnDraft; locations?: unknown[]; saveFai
 			posted.push(request);
 			return { id: `jv_${posted.length}`, number: `JV/26-27/00000${posted.length}` };
 		}),
+		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 	};
 	const drafts = {
 		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number) => {
@@ -203,6 +204,31 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 			challanVoucherId: 'jv_1',
 			challan: { amountPaise: 1_000, setOffNumber: null, challanNumber: 'JV/26-27/000001' },
 		});
+	});
+
+	it('pays table 5.1’s interest with the challan into the GST interest ledger, made when first needed (audit V-04)', async () => {
+		const withInterest = build({
+			draft: draft({ setOff: { ...setOffOf(heads(0, 500, 500), heads(0, 0, 0)), interest: heads(0, 235, 235) } }),
+		});
+		const posted = await withInterest.service.post('gsr_3b', write(), caPerson);
+		expect(withInterest.ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'gst_interest',
+			'Interest on GST',
+			'indirect_expenses',
+			'adm_ca',
+		);
+		expect(withInterest.ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			kind: 'payment',
+			lines: expect.arrayContaining([
+				{ ledger: { id: 'led_gst_interest' }, locationId: 'loc_bar', debitPaise: 470 },
+				{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: 1_470 },
+			]),
+		});
+		expect(posted.challan).toMatchObject({ amountPaise: 1_470 });
+		// No interest, no interest ledger.
+		const plain = build();
+		await plain.service.post('gsr_3b', write(), caPerson);
+		expect(plain.ledger.ensureRoleLedger).not.toHaveBeenCalled();
 	});
 
 	it('posts at the GSTIN’s first active location when the stock location is another GSTIN’s, or there is none', async () => {

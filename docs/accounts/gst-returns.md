@@ -87,8 +87,15 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
 - **Table 5** (inward supplies with no GST) is filled from the month's bills: a composition supplier's purchase whole,
   and lines at 0% of purchase entries and expense bills, split into exempt or nil rated and non-GST, and into
   inter-State and within the State; non-GST goods are crude, petrol, diesel, aviation fuel, natural gas and alcoholic
-  liquor, by HSN heading. A bill from abroad is reverse charge and stays in 3.1(d). Table 5.1 (interest) stays nil;
-  see Limitations.
+  liquor, by HSN heading. A bill from abroad is reverse charge and stays in 3.1(d).
+- **Table 5.1** (interest) is suggested on rule 37's reversals (section 50(3)): each bill's reversed tax, head by head,
+  at RS-GST's `interest_wrong_itc` rate a year (of 365 days), for each day from the day after its unpaid limit to the
+  return's due date (RS-DUE), a rate change inside the period splitting it. The whole reversal counts; whether the
+  credit was used (rule 88B) is the CA's call, and the accountant may change the figure with a reason (an adjustment
+  to table `5.1`, never below nil). The interest goes into the portal file (`intr_ltfee.intr_details`) and the
+  set-off (`interest`), is paid in cash with the challan and posts to the "Interest on GST" ledger (role
+  `gst_interest`, indirect expenses, made the first time it is needed). With reversals but no due date or no rate for
+  some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`).
 
 **GSTR-2B** (Accounts › Input credit check) matches the imported file to the GSTIN's bills: purchase entries received
 at its locations, expense bills billed to them, and branch invoices another GSTIN of the company issued to it. A branch
@@ -218,8 +225,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 
 ## Limitations
 
-- Table 5.1 (interest) is not worked out. Interest under section 50 on credit taken back under rule 37 waits on how it
-  should be counted (when the credit was used, rule 88B); the accountant enters it on the portal.
+- Table 5.1's interest is a suggestion on the whole of rule 37's reversals; how much of the credit was used (rule
+  88B) is not worked out. A late claim found in the lost-credit list is not reversed in a GSTR-3B by itself.
 - A supplier's credit note that no debit note or expense bill names is not tied to a bill; check it by hand.
 - An amended invoice of a bill whose original line was already accepted finds no open bill and shows as only in 2B;
   a change in its tax is entered by hand. Amended notes (2B's CDNRA) are not read.

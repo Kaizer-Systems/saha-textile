@@ -40,6 +40,9 @@ const june = {
 	version: 0,
 } as unknown as GstReturnDraft;
 
+/** Audit V-04: table 5.1's interest runs to the quarter's GSTR-3B due date, at RS-GST's rate, read with the carry. */
+const interest = { returnDueOn: expect.any(String), law: expect.any(Array) };
+
 function build(earlier: GstReturnDraft[], openingMonth: string | null, cash = heads(0)) {
 	const store = new Map(earlier.map((d) => [d.id, d]));
 	const quarterGstr3b = vi.fn(async (..._args: unknown[]) => ({
@@ -103,7 +106,7 @@ describe('a quarterly GSTR-3B’s carried credit and carried negative tax', () =
 	it('passes what the last 3B carried, credit and negative tax, to the quarter’s working', async () => {
 		const { service, quarterGstr3b, forMonth } = build([june], null);
 		await prepare(service);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(700), negativeIn: heads(250) });
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(700), negativeIn: heads(250), interest });
 		expect(forMonth).not.toHaveBeenCalled();
 	});
 
@@ -111,14 +114,14 @@ describe('a quarterly GSTR-3B’s carried credit and carried negative tax', () =
 		const { service, quarterGstr3b, forMonth } = build([], '2026-08');
 		await prepare(service);
 		expect(forMonth.mock.calls.map(([, month]) => month)).toEqual(['2026-07', '2026-08']);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(400), negativeIn: undefined });
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: heads(400), negativeIn: undefined, interest });
 	});
 
 	it('with no earlier 3B and books started in another quarter, carries nothing in', async () => {
 		const { service, quarterGstr3b, forMonth } = build([], null);
 		await prepare(service);
 		expect(forMonth).toHaveBeenCalledTimes(3);
-		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: undefined, negativeIn: undefined });
+		expect(quarterGstr3b.mock.calls[0]?.[3]).toEqual({ carriedIn: undefined, negativeIn: undefined, interest });
 	});
 
 	it('marks a quarter whose set-off posts nothing as settled, and one with cash to pay as open (audit 2 C-14)', async () => {

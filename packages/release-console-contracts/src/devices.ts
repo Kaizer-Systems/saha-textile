@@ -160,6 +160,12 @@ export type AddDevice = z.infer<typeof addDeviceSchema>;
 /** POST /api/devices/:id/remove: ends its passkey, its sessions and its push at once. */
 export const removeDeviceSchema = z.object({ pin: deviceCheckSchema });
 
+/**
+ * POST /api/devices/:id/seen: a browser that signed in with the PIN says which device it is, with the device check
+ * (review R5 F12). Only a passkey proves a device; this binding is said, not proven.
+ */
+export const deviceSeenSchema = z.object({ pin: deviceCheckSchema });
+
 /** POST /api/devices/passkey/sign-in: the lock screen's passkey. */
 export const passkeySignInSchema = z.object({ ticket: z.string().min(16).max(64), credential: passkeyAssertionSchema });
 export type PasskeySignIn = z.infer<typeof passkeySignInSchema>;
@@ -219,7 +225,10 @@ export const subscribePushSchema = z.object({
 	subscription: pushSubscriptionSchema,
 	mode: pushModeSchema.default('all'),
 });
-export const pushModeChangeSchema = z.object({ mode: pushModeSchema });
+/** A device's push: all, critical only or none, with the device check (review R5 F12). */
+export const pushModeChangeSchema = z.object({ mode: pushModeSchema, pin: deviceCheckSchema });
+/** Forgets a device's push address, with the device check (review R5 F12). */
+export const pushOffSchema = z.object({ pin: deviceCheckSchema });
 /** Lock-screen wording; showing names is a change, so it needs the device check. */
 export const pushWordingSchema = z.object({ showNames: z.boolean(), pin: deviceCheckSchema });
 

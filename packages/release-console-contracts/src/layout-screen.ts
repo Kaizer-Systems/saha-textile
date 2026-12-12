@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import { LAYOUT_DATA_PARTS, layoutEnvironmentSchema, layoutFileSchema, layoutPlanSchema } from './layout.js';
+import { layoutWatchSchema } from './layout-watch.js';
 
 const pin = z.string().min(6).max(200);
 export const layoutDataPartSchema = z.enum(LAYOUT_DATA_PARTS);
@@ -104,6 +105,14 @@ export const layoutMoveRunSchema = z.object({
 	steps: z.array(layoutMoveStepSchema),
 	/** The log's last FAILED line, when the run stopped. */
 	failure: z.string().nullable(),
+	/**
+	 * The run's Put back step (deploy.yml "Move · Put back"), which runs after a failure or a stop: under way, done or
+	 * failed, and when it began; null while it has not run.
+	 */
+	putBack: z
+		.object({ state: z.enum(['now', 'done', 'failed']), at: z.string().nullable() })
+		.nullable()
+		.default(null),
 });
 export type LayoutMoveRun = z.infer<typeof layoutMoveRunSchema>;
 
@@ -148,6 +157,10 @@ export const layoutViewSchema = z.object({
 	shop: z.object({ shop: z.boolean(), checkout: z.boolean() }).nullable().default(null),
 	/** The quietest hour of last week's traffic (`Tue 03:00`, the next one as ISO), or null with no figures yet. */
 	quiet: z.object({ label: z.string(), at: z.string() }).nullable(),
+	/** When the branch's layout file was last saved (its newest commit, ISO), or null without one. */
+	saved: z.string().nullable().default(null),
+	/** The 30-minute watch of the move under way, once its switch has finished (round-7 brief part C). */
+	watch: layoutWatchSchema.nullable().default(null),
 });
 export type LayoutView = z.infer<typeof layoutViewSchema>;
 

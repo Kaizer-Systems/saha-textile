@@ -68,6 +68,12 @@ export const agentContainerSchema = z.object({
 	blkWrite: n,
 	/** Its busiest processes, CPU first (older agents send none; none when /proc could not be read). */
 	processes: z.array(agentProcessSchema).max(AGENT_PROCESSES_PER_CONTAINER).optional(),
+	/**
+	 * How long its last restart took, in whole seconds (round-7 brief Q12 A): from Docker's stop (or its start, for a
+	 * container made new) to its first passing health check (to its start, without a health check), as Docker's own
+	 * start, stop and health-check times say. None until the agent saw that restart through (older agents send none).
+	 */
+	readyS: z.number().int().min(0).max(86_400).nullable().optional(),
 });
 export type AgentContainer = z.infer<typeof agentContainerSchema>;
 
@@ -152,6 +158,16 @@ export const agentRequestsSchema = z.object({
 });
 export type AgentRequests = z.infer<typeof agentRequestsSchema>;
 
+/** MongoDB's slow queries over a span (agentFrameSchema.slowQueries). */
+export const agentSlowQueriesSchema = z.object({
+	seconds: z
+		.number()
+		.positive()
+		.max(AGENT_BACKLOG_MS / 1000),
+	count: z.number().int().min(0),
+});
+export type AgentSlowQueries = z.infer<typeof agentSlowQueriesSchema>;
+
 export const agentFrameSchema = z.object({
 	v: z.literal(1),
 	server: agentNameSchema,
@@ -182,6 +198,12 @@ export const agentFrameSchema = z.object({
 		netTx: n,
 		load1: n,
 		uptimeS: n,
+		/**
+		 * The host's system as /etc/os-release names it ("Ubuntu 24.04"), and Docker's version (its read-only `/version`
+		 * call), for D2.3's title tags (round-7 brief Q6 A). Older agents send neither; null when not readable.
+		 */
+		os: z.string().max(80).nullable().optional(),
+		docker: z.string().max(40).nullable().optional(),
 	}),
 	containers: z.array(agentContainerSchema).max(200),
 	links: z
@@ -207,6 +229,14 @@ export const agentFrameSchema = z.object({
 	 * frame, and from older agents.
 	 */
 	requests: agentRequestsSchema.optional(),
+	/**
+	 * MongoDB's slow queries since the frame before (round-7 brief part C: "slow queries over 100 ms"), on a server that
+	 * runs mongo: how many "Slow query" lines its log wrote (MongoDB's own slowms, 100 ms by default) over the seconds
+	 * they cover. Read through the same read-only logs call as the edge's, for the mongo container only; only the count
+	 * leaves the server, never a query, a collection or a value. None elsewhere, on the agent's first frame, and from
+	 * older agents.
+	 */
+	slowQueries: agentSlowQueriesSchema.optional(),
 });
 export type AgentFrame = z.infer<typeof agentFrameSchema>;
 

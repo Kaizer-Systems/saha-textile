@@ -6,6 +6,7 @@
 import { z } from 'zod';
 
 import { vendorAnswer } from './projects.js';
+import { checkBeatsSchema } from './screen-families.js';
 
 export const toneSchema = z.enum(['ok', 'amber', 'red', 'cy', 'muted']).nullable();
 export type Tone = z.infer<typeof toneSchema>;
@@ -27,6 +28,8 @@ export const productRowSchema = z.object({
 	name: z.string(),
 	cells: z.record(z.string(), productCellSchema),
 	tone: toneSchema.default(null),
+	/** The row's check's last results, oldest first (Uptime's 60 beats, round of 7 Dec G-07), drawn under `beatsUnder`. */
+	beats: checkBeatsSchema.optional(),
 });
 export type ProductRow = z.infer<typeof productRowSchema>;
 
@@ -43,6 +46,8 @@ export const productTableSchema = z.object({
 	 * by its `label` cell, coloured by its `value` cell (a percent), under the group's name.
 	 */
 	hex: z.object({ group: z.string(), label: z.string(), value: z.string() }).optional(),
+	/** The column whose cells carry their row's beats under the words (G-07). */
+	beatsUnder: z.string().optional(),
 });
 export type ProductTable = z.infer<typeof productTableSchema>;
 

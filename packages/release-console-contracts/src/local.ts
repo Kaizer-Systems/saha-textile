@@ -17,6 +17,8 @@ export const macSnapshotSchema = z.object({
 	disk: z.object({ total: z.number(), free: z.number(), used: z.number() }).nullable(),
 	network: z.object({ rx: z.number(), tx: z.number() }),
 	cpus: num,
+	/** Each of the Mac's cores' busy share over the reading's half second, in percent (R2, G-13); none from an older helper. */
+	cores: z.array(z.number()).max(256).optional(),
 });
 export type MacSnapshot = z.infer<typeof macSnapshotSchema>;
 
@@ -239,6 +241,11 @@ export const alertDeliverySchema = z.object({
 	clearedAt: z.string().nullable(),
 	acknowledgedAt: z.string().nullable(),
 	method: z.string().nullable(),
+	/**
+	 * Why it has not been pushed to that device (round-7 brief G-06 "Told"): set to critical alerts only, or it waits for
+	 * quiet hours to end (then it goes, and `sentAt` says when). None once pushed, and from an older console.
+	 */
+	held: z.enum(['critical-only', 'quiet-hours']).nullable().default(null),
 });
 export type AlertDelivery = z.infer<typeof alertDeliverySchema>;
 

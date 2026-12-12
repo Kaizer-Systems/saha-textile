@@ -15,6 +15,8 @@ import {
 	lastClaimPeriod,
 	nonGstOn,
 	oldestOpenYearStart,
+	rateNotInForce,
+	rateNotInForceWords,
 	schemeOn,
 	unpaidLimitDay,
 } from '../src/gst/gst-law';
@@ -190,6 +192,21 @@ describe('goods outside GST and the rates a bill can carry', () => {
 		// 1.5% (cut and polished diamonds) from 18 July 2022 only (Notification 06/2022-CT(R)).
 		expect(gstRatesOn('2022-07-17', LAW)).not.toContain(1.5);
 		expect(gstRatesOn('2022-07-18', LAW)).toContain(1.5);
+	});
+});
+
+describe('a bill line’s rate on the supplier’s invoice date', () => {
+	it('is refused when RS-GST does not put it in force that day, with the rates that would work', () => {
+		expect(rateNotInForce(12, '2025-09-21', LAW)).toBeNull();
+		const problem = rateNotInForce(12, '2025-09-22', LAW);
+		expect(problem).toMatchObject({ rate: 12, day: '2025-09-22' });
+		expect(problem?.inForce).toContain(40);
+		expect(rateNotInForceWords({ rate: 12, day: '2025-09-22', inForce: [0, 5, 18] })).toBe(
+			"12% isn't a GST rate on 2025-09-22. Rates in force that day: 0%, 5%, 18%.",
+		);
+		expect(rateNotInForceWords({ rate: 5, day: '2017-06-30', inForce: [] })).toBe(
+			"5% isn't a GST rate on 2017-06-30. Rates in force that day: none.",
+		);
 	});
 });
 

@@ -37,13 +37,6 @@
 			"reason": "the sample joining date of the payroll rules \"Try it\" box (builder T)"
 		},
 		{
-			"path": "apps/admin/src/app/features/purchasing/purchase-entry/entry-lines.ts",
-			"line": 25,
-			"kind": "rate",
-			"text": "export const GST_RATES: readonly number[] = [0, 5, 12, 18, 28, 40];",
-			"reason": "LAW: the admin keeps its own GST rate list (GST_RATES); read it from the API rule data (builder G, owner lock item 4)"
-		},
-		{
 			"path": "apps/admin/src/app/features/stock/opening-stock.ts",
 			"line": 161,
 			"kind": "date",
@@ -343,20 +336,6 @@
 			"kind": "state",
 			"text": "const state = row.stateCode ?? '19';",
 			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "packages/core-domain/src/gst/gst-schemes.ts",
-			"line": 54,
-			"kind": "limit",
-			"text": "export const IFF_LIMIT_PAISE = 50_00_000_00;",
-			"reason": "LAW, already being removed in builder G's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "packages/core-domain/src/gst/gstr1-rules.ts",
-			"line": 27,
-			"kind": "limit",
-			"text": "export const B2CL_ABOVE_PAISE = 1_00_000_00;",
-			"reason": "LAW, already being removed in builder G's uncommitted work (12 Dec 2026); delete this entry once that lands"
 		},
 		{
 			"path": "packages/core-domain/src/payroll/state-rules.ts",

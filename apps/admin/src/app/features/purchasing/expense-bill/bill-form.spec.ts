@@ -117,6 +117,8 @@ function mount(
 	let current = options.bill === null ? null : (options.bill ?? saved());
 	const keep = (bill: ExpenseBill) => of((current = bill));
 	const gateway = {
+		// The rates in force on the bill's date, from the API (RS-GST).
+		gstRates: vi.fn(() => of({ rates: [0, 5, 12, 18, 28, 40] })),
 		get: vi.fn(() => (current ? of(current) : NEVER)),
 		form: vi.fn(() => of(OPTIONS)),
 		create: vi.fn((write: object) => keep(saved({ ...write, id: 'eb_9', version: 0 }))),

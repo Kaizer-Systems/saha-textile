@@ -408,7 +408,7 @@
 							[ngModel]="line.gstRatePct"
 							(ngModelChange)="setRate(i, $event)"
 						>
-							@for (rate of rates; track rate) {
+							@for (rate of rates(); track rate) {
 							<option [ngValue]="rate">{{ 'gst_rate_pct' | transloco: { rate } }}</option>
 							}
 						</select>

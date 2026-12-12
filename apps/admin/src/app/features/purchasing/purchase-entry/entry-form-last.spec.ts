@@ -177,6 +177,7 @@ function setup(options: Options = {}) {
 		}),
 	};
 	const gateway = {
+		gstRates: vi.fn((_on: string) => of({ rates: [0, 5, 18, 40] })),
 		supplier: vi.fn((id: string) =>
 			id === 'sup_gone' ? throwError(() => new Error('gone')) : of(supplier({ id })),
 		),
@@ -588,6 +589,18 @@ describe('a purchase entry’s form: the last cases', () => {
 				line(28, '1', 'abc'),
 			]),
 		).toBe(5);
+	});
+
+	it('asks the API for the GST rates in force on the bill’s date, never with no date (owner lock)', async () => {
+		const { page, gateway } = setup();
+		const rates = h.queries[1] as () => { queryFn: () => unknown; enabled: boolean };
+		page.billDate.set('2025-09-22');
+		expect(rates().enabled).toBe(true);
+		expect(await rates().queryFn()).toEqual({ rates: [0, 5, 18, 40] });
+		expect(gateway.gstRates).toHaveBeenCalledWith('2025-09-22');
+		page.billDate.set('');
+		expect(rates().enabled).toBe(false);
+		expect(page.rates()).toEqual([]);
 	});
 
 	it('searches suppliers by what is typed, and asks for open orders only with a supplier and the right', async () => {

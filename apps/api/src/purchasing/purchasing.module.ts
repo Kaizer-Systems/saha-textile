@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { MailboxesModule } from '../mailboxes/mailboxes.module';
 import { MediaModule } from '../media/media.module';
@@ -55,6 +56,8 @@ import { SuppliersService } from './suppliers.service';
  */
 @Module({
 	imports: [
+		// The GST rates a purchase line can carry (RS-GST, owner lock 12 Dec 2026).
+		AccountsTemplatesModule,
 		AuthModule,
 		MailboxesModule,
 		MediaModule,

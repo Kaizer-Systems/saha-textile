@@ -20,9 +20,14 @@ import type {
 	PurchaseWarning,
 } from '@saha-textile/contracts';
 
-/** GST rates a bill line can carry; 5% is the example rate until the CA's table (round 2, B2.4). */
-/** GST rates a bill line can carry: 40% since the GST Council's September 2025 change; 12% and 28% stay for earlier bills. */
-export const GST_RATES: readonly number[] = [0, 5, 12, 18, 28, 40];
+/**
+ * Owner lock 12 Dec 2026: the GST rates a bill line can carry come from the API (RS-GST, by the supplier's bill date:
+ * `GET /admin/accounts/gst/rates?on=`); the admin keeps no list of its own. A rate a line already holds stays in the
+ * choices, so a saved bill whose rate is no longer offered never shows blank.
+ */
+export function rateChoices(inForce: readonly number[] | undefined, held: readonly number[]): number[] {
+	return [...new Set([...(inForce ?? []), ...held])].sort((a, b) => a - b);
+}
 export const DEFAULT_GST_PCT = 5;
 
 /** One bill line as the entry form holds it while typing (p06). */

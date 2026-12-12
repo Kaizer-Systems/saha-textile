@@ -50,6 +50,8 @@ import {
 	voidBlockers,
 	linesNeedingReason,
 	supplierItemName,
+	rateNotInForce,
+	rateNotInForceWords,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -69,6 +71,8 @@ import {
 import { BooksPostingService } from '../ledger/books-posting';
 import { TdsService } from '../ledger/tds.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { gstLaw } from '../gst/gst-law-entries';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
 import { SupplierBills } from './supplier-bills';
 
@@ -123,7 +127,27 @@ export class PurchaseEntriesService {
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
+		/** Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/**
+	 * A line whose GST rate RS-GST does not put in force on the supplier's bill date (their time of supply) is refused,
+	 * with the rate, the date and the rates that would work (core `rateNotInForce`).
+	 */
+	private async refuseRatesNotInForce(entry: PurchaseEntry): Promise<void> {
+		if (!this.templates) return;
+		const law = await gstLaw(this.templates);
+		const problems = entry.lines.flatMap((line) => {
+			const problem = rateNotInForce(line.gstRatePct, entry.billDate, law);
+			return problem
+				? [{ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(problem), lineId: line.lineId }]
+				: [];
+		});
+		if (problems.length) throw refuseAll(problems);
+	}
 
 	private async load(id: string): Promise<PurchaseEntry> {
 		const entry = await this.entries.findById(id);
@@ -176,6 +200,7 @@ export class PurchaseEntriesService {
 		await this.refuseStepRole(actor, 'draft');
 		// An empty draft is fine: the header is often typed before the parcel is opened.
 		const { entry } = await this.builder.build(write, null, actor, principal);
+		await this.refuseRatesNotInForce(entry);
 		await this.refuseDuplicate(entry);
 		const saved = await this.saveVersioned({ ...entry, status: 'draft' }, null);
 		await this.support.record({
@@ -204,6 +229,7 @@ export class PurchaseEntriesService {
 		await this.stale(existing, write.version);
 		await this.refuseStepRole(actor, 'draft');
 		const { entry } = await this.builder.build(write, existing, actor, principal);
+		await this.refuseRatesNotInForce(entry);
 		// A changed item or quantity undoes the goods check: the parcel must be counted again.
 		const checkStands = entry.lines.every((line) => line.accepted !== null) && entry.lines.length > 0;
 		const next: PurchaseEntry =

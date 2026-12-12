@@ -175,6 +175,25 @@ export function gstRatesOn(day: string | null, entries: readonly TaxRuleEntry[])
 	return [...new Set(rates)].sort((a, b) => a - b);
 }
 
+/**
+ * A bill line's GST rate that RS-GST does not put in force on the supplier's invoice date (their time of supply):
+ * the rate, the day and the rates that would work; null when the rate is in force. Shared by purchase entries and
+ * expense bills, so each refuses such a line with the same words (owner lock item 4, coordinator's choice c).
+ */
+export function rateNotInForce(
+	ratePercent: number,
+	day: string,
+	entries: readonly TaxRuleEntry[],
+): { rate: number; day: string; inForce: number[] } | null {
+	const inForce = gstRatesOn(day, entries);
+	return inForce.includes(ratePercent) ? null : { rate: ratePercent, day, inForce };
+}
+
+/** The refusal's English sentence for a rate not in force (`gst_rate_not_in_force`). */
+export function rateNotInForceWords(problem: { rate: number; day: string; inForce: readonly number[] }): string {
+	return `${problem.rate}% isn't a GST rate on ${problem.day}. Rates in force that day: ${problem.inForce.map((r) => `${r}%`).join(', ') || 'none'}.`;
+}
+
 /** A rupee limit of the set in force on a day (`b2cl_invoice_limit`, `iff_month_limit`), or null. */
 export function gstLimitINR(key: string, day: string, entries: readonly TaxRuleEntry[]): number | null {
 	return entryInForce(entries, key, day)?.limitINR ?? null;

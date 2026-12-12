@@ -22,7 +22,6 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { DraftProductPopup } from './draft-product-popup';
 import {
-	GST_RATES,
 	dateNotes,
 	entryWrite,
 	lineFromEntry,
@@ -30,6 +29,7 @@ import {
 	lineProblem,
 	mergeSaved,
 	previewEntry,
+	rateChoices,
 	type EntryFormLine,
 	type EntryHeader,
 	warningText,
@@ -101,7 +101,6 @@ export class EntryForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
 
-	readonly rates = GST_RATES;
 	readonly today = istDay(new Date());
 	readonly entry = signal<PurchaseEntry | null>(null);
 	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
@@ -159,6 +158,18 @@ export class EntryForm {
 			),
 		enabled: !!this.supplierId() && this.auth.permissions().includes('purchase_order.index'),
 	}));
+	/** The rates in force on the bill's date (RS-GST via the API), with any a line already holds. */
+	private readonly ratesQuery = injectQuery(() => ({
+		queryKey: ['gst-rates', this.billDate()],
+		queryFn: () => firstValueFrom(this.gateway.gstRates(this.billDate())),
+		enabled: !!this.billDate(),
+	}));
+	readonly rates = computed(() =>
+		rateChoices(
+			this.ratesQuery.data()?.rates,
+			this.lines().map((line) => line.gstRatePct),
+		),
+	);
 	readonly openOrders = computed<PurchaseOrder[]>(() =>
 		(this.openOrdersQuery.data()?.items ?? []).filter(
 			(order) =>

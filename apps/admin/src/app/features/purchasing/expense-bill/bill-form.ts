@@ -21,7 +21,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
-import { GST_RATES } from '@features/purchasing/purchase-entry/entry-lines';
+import { rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -145,8 +145,18 @@ export class ExpenseBillFormPage {
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly today = istDay(new Date());
-	/** The purchase entry's rates, 40% included. */
-	readonly rates = GST_RATES;
+	/** The rates in force on the bill's date (RS-GST via the API), with any a line already holds. */
+	private readonly ratesQuery = injectQuery(() => ({
+		queryKey: ['gst-rates', this.billDate()],
+		queryFn: () => firstValueFrom(this.gateway.gstRates(this.billDate())),
+		enabled: !!this.billDate(),
+	}));
+	readonly rates = computed(() =>
+		rateChoices(
+			this.ratesQuery.data()?.rates,
+			this.lines().map((line) => line.gstRatePct),
+		),
+	);
 	readonly supplierId = signal('');
 	readonly billNumber = signal('');
 	readonly billDate = signal(this.today);

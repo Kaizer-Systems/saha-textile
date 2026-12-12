@@ -6,6 +6,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
+	GstRates,
 	AttachmentLink,
 	DocumentAttachmentsWrite,
 	ExpenseBill,
@@ -49,6 +50,11 @@ export class ExpenseBillsGateway {
 	private readonly http = inject(HttpClient);
 	private readonly base = () => `${runtimeConfig.apiUrl}/admin/expense-bills`;
 	private readonly one = (id: string, rest = '') => `${this.base()}/${encodeURIComponent(id)}${rest}`;
+
+	/** The GST rates in force on a day (RS-GST), for a bill line's rate. */
+	gstRates(on: string): Observable<GstRates> {
+		return this.http.get<GstRates>(`${runtimeConfig.apiUrl}/admin/accounts/gst/rates`, { params: { on } });
+	}
 
 	list(query: ExpenseBillListQuery): Observable<ExpenseBill[]> {
 		const { status, from, to, supplierId } = query;

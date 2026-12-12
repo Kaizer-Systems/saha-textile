@@ -128,6 +128,10 @@ date the law tests (owner lock, 12 December 2026); a change in law is a new date
 | `iff_month_limit`         | the month                   | IFF's `iff_over_limit`                                          |
 | `pmt06_fixed_sum_percent` | the month                   | PMT-06 by fixed sum                                             |
 
+The purchase entry and expense bill forms offer the rates in force on the supplier's bill date, plus any rate a
+saved line already holds; saving a purchase line with a rate not in force that day is refused
+(`gst_rate_not_in_force`, naming the rates that would work; core `rateNotInForce`).
+
 With no entry in force the return says so instead of guessing (`b2cl_limit_missing`, `iff_limit_missing`,
 `pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
 year's last month); its filing day ends the year's credit when it comes before 30 November.

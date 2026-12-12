@@ -204,6 +204,7 @@ describe('Settings › Payment method: each gateway’s bank and charges (brief 
 		expect(page.bankOf('paypal')).toBe('');
 		expect(page.canSwitchOn('paypal')).toBe(false);
 		expect(page.changingBank('paypal')).toBe(false);
-		expect(page.chargeOf('ccavenue', 'card')).toEqual({ percent: 0, flatINR: 0, gstPercent: 18 });
+		// No GST rate of its own: the API takes the law's rate for a payment fee (owner lock), never a screen copy.
+		expect(page.chargeOf('ccavenue', 'card')).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 	});
 });

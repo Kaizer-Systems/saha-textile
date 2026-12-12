@@ -330,8 +330,9 @@ describe('the side card (F2)', () => {
 		page.setTaken('recordPayment', false);
 		page.pickPlaces(['loc_b']);
 		page.setCharge('creditCard', 'percent', 1.8);
-		expect(page.chargeOf('creditCard')).toEqual({ percent: 1.8, flatINR: 0, gstPercent: 18 });
-		expect(page.chargeOf('upi')).toEqual({ percent: 0, flatINR: 0, gstPercent: 18 });
+		// No GST rate agreed: null, the law's rate for a payment fee on the day (read by the API).
+		expect(page.chargeOf('creditCard')).toEqual({ percent: 1.8, flatINR: 0, gstPercent: null });
+		expect(page.chargeOf('upi')).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 		page.patch({ ownCharges: true, bankId: 'bank_hdfc', provider: ' Sodexo ', merchantId: '', terminalId: '' });
 		await page.save();
 		expect(gateway.add).toHaveBeenCalledWith(
@@ -343,7 +344,7 @@ describe('the side card (F2)', () => {
 				usedAt: { online: false, locationIds: ['loc_b'] },
 				provider: 'Sodexo',
 				merchantId: null,
-				charges: { creditCard: { percent: 1.8, flatINR: 0, gstPercent: 18 } },
+				charges: { creditCard: { percent: 1.8, flatINR: 0, gstPercent: null } },
 				firstBank: expect.objectContaining({ bankAccountId: 'bank_hdfc' }),
 			}),
 		);

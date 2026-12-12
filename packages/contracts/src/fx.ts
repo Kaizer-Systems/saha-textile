@@ -145,12 +145,16 @@ const GatewayBanks = z
 export const GatewayCharge = z.object({
 	percent: z.number().min(0).max(100),
 	flatINR: z.number().min(0).max(100_000),
-	gstPercent: z.number().min(0).max(28).default(18),
+	/**
+	 * The GST rate agreed on the charge, when set; null (the default): the rate the law gives the fee's service on the
+	 * payment's day (RS-HSN-RATES, SAC 997158). The bound is technical only; no law rate lives in a contract.
+	 */
+	gstPercent: z.number().min(0).max(100).nullable().default(null),
 });
 export type GatewayCharge = z.infer<typeof GatewayCharge>;
 export const GATEWAY_WAYS_OF_PAYING = ['card', 'upi', 'netBanking', 'wallet'] as const;
 export type GatewayWayOfPaying = (typeof GATEWAY_WAYS_OF_PAYING)[number];
-const NO_CHARGE = { percent: 0, flatINR: 0, gstPercent: 18 };
+const NO_CHARGE = { percent: 0, flatINR: 0, gstPercent: null };
 export const GatewayCharges = z.object({
 	card: GatewayCharge,
 	upi: GatewayCharge,

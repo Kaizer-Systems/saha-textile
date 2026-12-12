@@ -163,9 +163,14 @@ describe('H9 (R10-D6, R10-D7): a provider’s charges by its State and its card 
 	});
 
 	it('expects a row’s charges and GST at its way’s rate; nothing for no MDR, null for no rate', () => {
-		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: 18 }, 'debitCard')).toBe(590);
-		expect(machineRowExpected(100_000, null, 'none')).toBe(0);
-		expect(machineRowExpected(100_000, null, 'creditCard')).toBeNull();
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: 18 }, 'debitCard', null)).toBe(590);
+		// No agreed GST rate: the law's rate for the fee's service on the row's day (SAC 997158), else none.
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, 'debitCard', 18)).toBe(590);
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, 'debitCard', null)).toBe(
+			500,
+		);
+		expect(machineRowExpected(100_000, null, 'none', 18)).toBe(0);
+		expect(machineRowExpected(100_000, null, 'creditCard', 18)).toBeNull();
 	});
 });
 

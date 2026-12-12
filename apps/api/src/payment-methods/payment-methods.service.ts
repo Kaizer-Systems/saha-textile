@@ -62,9 +62,11 @@ import {
 	PAYMENT_METHOD_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
+import { paymentFeeGstRate } from './fee-gst-rate';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 
@@ -270,7 +272,16 @@ export class PaymentMethodsService {
 		@Optional()
 		@Inject(SUPPLIER_REPOSITORY)
 		private readonly suppliers: Pick<SupplierRepository, 'findById'> | null = null,
+		/** Owner lock (12 Dec 2026): the GST on a fee with no agreed rate comes from RS-HSN-RATES. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/** The GST rate on a provider's charge with no agreed rate, on a payment's day (`paymentFeeGstRate`). */
+	feeGstRate(day: string): Promise<number | null> {
+		return paymentFeeGstRate(this.templates, day);
+	}
 
 	/** Revision 11 (L3): what this person may set up; without a signed-in person (jobs, tests), everything. */
 	async who(principal: AuthenticatedPrincipal | undefined): Promise<PaymentMethodsWho> {

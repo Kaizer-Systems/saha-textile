@@ -20,10 +20,12 @@ import {
 	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { adminNames } from '../common/admin-names';
 import { staleSaveRefusal } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
+import { paymentFeeGstRate } from '../payment-methods/fee-gst-rate';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -72,10 +74,19 @@ export class PaymentRoutingService {
 		@Optional()
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'chart'> | null = null,
+		/** Owner lock (12 Dec 2026): the GST on a fee with no agreed rate comes from RS-HSN-RATES. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
 
 	async current(): Promise<PaymentRoutingSettings> {
 		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing')) ?? {});
+	}
+
+	/** The GST rate on a gateway's charge with no agreed rate, on a payment's day (`paymentFeeGstRate`). */
+	feeGstRate(day: string): Promise<number | null> {
+		return paymentFeeGstRate(this.templates, day);
 	}
 
 	/** Whether each gateway's keys are set on the server; the values are never read out. */

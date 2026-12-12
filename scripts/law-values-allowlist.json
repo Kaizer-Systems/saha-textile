@@ -226,13 +226,6 @@
 			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
 		},
 		{
-			"path": "packages/contracts/src/fx.ts",
-			"line": 148,
-			"kind": "rate",
-			"text": "gstPercent: z.number().min(0).max(28).default(18),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
 			"path": "packages/contracts/src/purchasing.ts",
 			"line": 617,
 			"kind": "rate",

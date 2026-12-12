@@ -54,32 +54,56 @@ describe('what a payment should bring into a payout (R8-D2, E3)', () => {
 	it('takes PayPal’s own rupees from its record, the rest being its charges', () => {
 		// The brief's E3: ₹5,040.00 paid, PayPal credits ₹4,833.60.
 		expect(
-			expectedSettlement({ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(4_833.6) }, {}),
+			expectedSettlement(
+				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(4_833.6) },
+				{},
+				'card',
+				18,
+			),
 		).toEqual({ chargesPaise: 20_640, gstPaise: 0, netPaise: 483_360, source: 'gateway' });
 	});
 
 	it('works the agreed charge for the way of paying, card when it isn’t known, with GST on the charge', () => {
 		const payment = { amountINR: 1_180, gateway: gateway('ccavenue'), paypal: null };
-		expect(expectedSettlement(payment, { ccavenue: CCAVENUE })).toEqual({
+		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'card', null)).toEqual({
 			chargesPaise: 2_360,
 			gstPaise: 425,
 			netPaise: 115_215,
 			source: 'agreed',
 		});
-		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'netBanking')).toMatchObject({
+		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'netBanking', null)).toMatchObject({
 			chargesPaise: 1_500,
 			gstPaise: 270,
 			netPaise: 116_230,
 		});
-		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'upi')?.netPaise).toBe(118_000);
+		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'upi', null)?.netPaise).toBe(118_000);
+	});
+
+	it('takes the GST on a charge with no agreed rate from the law’s rate for the fee on the day, else none (owner lock)', () => {
+		const payment = { amountINR: 1_180, gateway: gateway('ccavenue'), paypal: null };
+		const unset = { ...CCAVENUE, card: { ...CCAVENUE.card, gstPercent: null } };
+		// RS-HSN-RATES gives SAC 997158 18%: ₹23.60 of charges carry ₹4.25.
+		expect(expectedSettlement(payment, { ccavenue: unset }, 'card', 18)?.gstPaise).toBe(425);
+		expect(expectedSettlement(payment, { ccavenue: unset }, 'card', null)?.gstPaise).toBe(0);
 	});
 
 	it('has nothing to expect without a gateway, or without agreed charges where the record gives none', () => {
-		expect(expectedSettlement({ amountINR: 500, gateway: null, paypal: null }, { ccavenue: CCAVENUE })).toBeNull();
 		expect(
-			expectedSettlement({ amountINR: 500, gateway: gateway('paypal'), paypal: paypalRecord(null) }, {}),
+			expectedSettlement({ amountINR: 500, gateway: null, paypal: null }, { ccavenue: CCAVENUE }, 'card', null),
 		).toBeNull();
-		expect(expectedSettlement({ amountINR: 500, gateway: gateway('paypal'), paypal: null }, {})).toBeNull();
-		expect(expectedSettlement({ amountINR: 500, gateway: gateway('ccavenue'), paypal: null }, {})).toBeNull();
+		expect(
+			expectedSettlement(
+				{ amountINR: 500, gateway: gateway('paypal'), paypal: paypalRecord(null) },
+				{},
+				'card',
+				null,
+			),
+		).toBeNull();
+		expect(
+			expectedSettlement({ amountINR: 500, gateway: gateway('paypal'), paypal: null }, {}, 'card', null),
+		).toBeNull();
+		expect(
+			expectedSettlement({ amountINR: 500, gateway: gateway('ccavenue'), paypal: null }, {}, 'card', null),
+		).toBeNull();
 	});
 });

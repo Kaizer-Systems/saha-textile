@@ -237,10 +237,13 @@ describe('checking a request', () => {
 
 	it('keeps what a paid request should bring into a payout, at the agreed card charge (revision 8, R8-D2)', async () => {
 		const { svc, posted } = setup({ payments: [{ gatewayReference: 'g1', amountMinor: 50_000 }] });
-		const charge = (percent: number) => ({ percent, flatINR: 0, gstPercent: 18 });
+		// No GST rate agreed on the charge: the law's rate for a payment fee (SAC 997158) on the payment's day.
+		const charge = (percent: number) => ({ percent, flatINR: 0, gstPercent: null });
 		const agreed = { card: charge(2), upi: charge(0), netBanking: charge(1), wallet: charge(2) };
+		const feeGstRate = vi.fn(async (_day: string) => 18);
 		(svc as unknown as { routing: unknown }).routing = {
 			current: async () => ({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
+			feeGstRate,
 		};
 		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
 		await svc.check('ord_1', request.id, actor, NOW);
@@ -248,6 +251,7 @@ describe('checking a request', () => {
 		expect(posted[0]?.[0]).toMatchObject({
 			expected: { chargesPaise: 1_000, gstPaise: 180, netPaise: 48_820, source: 'agreed' },
 		});
+		expect(feeGstRate).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 	});
 
 	it('skips a payment already recorded, and keeps each state the gateway reports', async () => {

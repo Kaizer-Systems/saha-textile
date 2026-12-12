@@ -224,6 +224,8 @@ function build(
 						return ledger ? { id: ledger } : null;
 					},
 					feesOf: vi.fn(async () => options.methods?.fees ?? { supplierId: null, chargesLedgerId: null }),
+					// RS-HSN-RATES' rate for a payment fee (SAC 997158) on the batch's day.
+					feeGstRate: vi.fn(async (_day: string) => 18),
 				}
 			: null) as never,
 		(options.suppliers ? { findById: async (id: string) => options.suppliers?.[id] ?? null } : null) as never,

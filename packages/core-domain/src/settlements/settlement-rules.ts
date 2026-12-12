@@ -171,16 +171,20 @@ export function machineWayOf(
 	return 'debitCard';
 }
 
-/** R10-D7: a machine row's expected charges and GST (paise) at its way's agreed rate; 0 for no MDR, null for no rate. */
+/**
+ * R10-D7: a machine row's expected charges and GST (paise) at its way's agreed rate; 0 for no MDR, null for no rate. The
+ * GST is the agreed rate's when set, else `feeGstRate` (the law's rate for the fee's service on the row's day), else none.
+ */
 export function machineRowExpected(
 	grossPaise: number,
-	rate: { percent: number; flatINR: number; gstPercent: number } | null,
+	rate: { percent: number; flatINR: number; gstPercent: number | null } | null,
 	way: ReturnType<typeof machineWayOf>,
+	feeGstRate: number | null,
 ): number | null {
 	if (way === 'none') return 0;
 	if (!rate) return null;
 	const charges = Math.round((grossPaise * rate.percent) / 100) + Math.round(rate.flatINR * 100);
-	return charges + Math.round((charges * rate.gstPercent) / 100);
+	return charges + Math.round((charges * (rate.gstPercent ?? feeGstRate ?? 0)) / 100);
 }
 
 /** Revision 10, H8: input tax on a provider's charges, IGST from another State, CGST and SGST from ours (R10-D6). */

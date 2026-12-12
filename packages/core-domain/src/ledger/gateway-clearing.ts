@@ -43,12 +43,15 @@ const paise = (inr: number) => Math.round(inr * 100);
 
 /**
  * R8-D2: the gateway's own figures when its record gives them (PayPal's receivable in rupees), else the charges agreed
- * for the way of paying (card when it isn't known), with GST on the charge. Null for a payment that isn't a gateway's.
+ * for the way of paying (card when it isn't known), with GST on the charge: the rate agreed for it when one is set, else
+ * `feeGstRate`, the rate the law gives the fee's service on the payment's day (RS-HSN-RATES, SAC 997158; owner lock:
+ * no rate in code), else none. Null for a payment that isn't a gateway's.
  */
 export function expectedSettlement(
 	payment: Pick<OrderPayment, 'amountINR' | 'gateway' | 'paypal'>,
 	agreed: Partial<Record<PaymentGatewayId, GatewayCharges>>,
-	way: GatewayWayOfPaying = 'card',
+	way: GatewayWayOfPaying,
+	feeGstRate: number | null,
 ): ExpectedSettlement | null {
 	if (!payment.gateway) return null;
 	const gross = paise(payment.amountINR);
@@ -60,6 +63,6 @@ export function expectedSettlement(
 	const rate = agreed[payment.gateway.id]?.[way];
 	if (!rate) return null;
 	const charges = Math.round((gross * rate.percent) / 100) + paise(rate.flatINR);
-	const gst = Math.round((charges * rate.gstPercent) / 100);
+	const gst = Math.round((charges * (rate.gstPercent ?? feeGstRate ?? 0)) / 100);
 	return { chargesPaise: charges, gstPaise: gst, netPaise: gross - charges - gst, source: 'agreed' };
 }

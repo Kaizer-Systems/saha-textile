@@ -93,7 +93,7 @@ export class PaymentRequestsService {
 		/** Brief 26 revision 8 (R8-D2): the gateways' agreed charges; last, as it is optional. */
 		@Optional()
 		@Inject(PaymentRoutingService)
-		private readonly routing: Pick<PaymentRoutingService, 'current'> | null = null,
+		private readonly routing: Pick<PaymentRoutingService, 'current' | 'feeGstRate'> | null = null,
 	) {}
 
 	/**
@@ -320,7 +320,12 @@ export class PaymentRequestsService {
 					reference: paid.gatewayReference,
 					gateway,
 					paypal: null,
-					expected: expectedSettlement({ amountINR, gateway, paypal: null }, agreed),
+					expected: expectedSettlement(
+						{ amountINR, gateway, paypal: null },
+						agreed,
+						'card',
+						(await this.routing?.feeGstRate(paid.at.slice(0, 10))) ?? null,
+					),
 					collector: null,
 					collectedBy: null,
 					receivedOn: paid.at.slice(0, 10),

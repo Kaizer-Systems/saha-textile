@@ -41,7 +41,8 @@ export const WAYS_BY_KIND: Readonly<Partial<Record<PaymentMethodKind, readonly P
 	upi: ['upi'],
 	cashOnDelivery: ['collection'],
 };
-const NO_CHARGE: GatewayCharge = { percent: 0, flatINR: 0, gstPercent: 18 };
+/** No charge agreed; its GST rate is the law's for a payment fee on the day, read by the API (owner lock). */
+const NO_CHARGE: GatewayCharge = { percent: 0, flatINR: 0, gstPercent: null };
 
 export interface MethodForm {
 	id: string | null;

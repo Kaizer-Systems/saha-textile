@@ -148,7 +148,12 @@ export class PaymentRouting {
 	}
 
 	chargeOf(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying): GatewayCharge {
-		return (this.draft()?.expectedCharges[id][way] ?? { percent: 0, flatINR: 0, gstPercent: 18 }) as GatewayCharge;
+		// No GST rate of its own: the API takes the law's rate for a payment fee on the payment's day (owner lock).
+		return (this.draft()?.expectedCharges[id][way] ?? {
+			percent: 0,
+			flatINR: 0,
+			gstPercent: null,
+		}) as GatewayCharge;
 	}
 
 	setCharge(id: 'ccavenue' | 'razorpay', way: GatewayWayOfPaying, field: keyof GatewayCharge, value: number) {

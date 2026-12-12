@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	ChartOfAccounts,
+	GatewayCharge,
 	MoneyLanding,
 	OrderPayment,
 	PaymentGatewayId,
@@ -117,7 +118,10 @@ export class SettlementsService {
 		/** Brief 26 revision 9 (F5): providers, couriers and their machines from Settings › Payment methods. */
 		@Optional()
 		@Inject(PaymentMethodsService)
-		private readonly paymentMethods: Pick<PaymentMethodsService, 'rows' | 'clearingFor' | 'feesOf'> | null = null,
+		private readonly paymentMethods: Pick<
+			PaymentMethodsService,
+			'rows' | 'clearingFor' | 'feesOf' | 'feeGstRate'
+		> | null = null,
 		/** Revision 10, H9: the supplier who invoices a provider's fees, whose State decides their GST. */
 		@Optional()
 		@Inject(SUPPLIER_REPOSITORY)
@@ -178,9 +182,14 @@ export class SettlementsService {
 			(machines.length === 1 && !row.terminalId ? machines[0] : undefined);
 		// Revision 10, R10-D7: the card type the file names sets the row's expected charges (RuPay debit, UPI: none).
 		const way = machineWayOf(row.cardType);
-		const rows = machine && this.paymentMethods ? await this.paymentMethods.rows() : [];
-		const rate = machine && way !== 'none' ? methodChargeFor(rows, machine.id, way) : null;
-		const expected = row.cardType ? machineRowExpected(row.grossPaise, rate, way) : null;
+		// The way's agreed rate, and the GST the law puts on a charge with none agreed, on the batch's day.
+		let rate: GatewayCharge | null = null;
+		let feeGstRate: number | null = null;
+		if (machine && this.paymentMethods && way !== 'none') {
+			rate = methodChargeFor(await this.paymentMethods.rows(), machine.id, way);
+			feeGstRate = await this.paymentMethods.feeGstRate(salesDate);
+		}
+		const expected = row.cardType ? machineRowExpected(row.grossPaise, rate, way, feeGstRate) : null;
 		return {
 			reference: row.reference,
 			grossPaise: row.grossPaise,

@@ -205,6 +205,8 @@ describe('settling an attempt', () => {
 		(h.service as unknown as { routing: unknown }).routing = {
 			gatewayReady: async () => true,
 			current: async () => ({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
+			// RS-HSN-RATES' rate for a payment fee, used only where no rate is agreed.
+			feeGstRate: async () => 18,
 		};
 		const attempt = await start(h);
 		h.setStatus({ state: 'captured', wayOfPaying: 'netBanking' });

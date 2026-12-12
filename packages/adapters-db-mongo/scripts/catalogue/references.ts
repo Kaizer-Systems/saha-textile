@@ -100,6 +100,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'productRelations.targetId': { dependsOn: 'targetType' },
 	'products.crossSellIds': { to: ['products'] },
 	'products.upsellIds': { to: ['products'] },
+	'productVariants.media.primaryVersionId': { outside: 'a version inside the media asset' },
 	'promotions.targetIds': { dependsOn: 'scope' },
 	'purchaseReturns.purchaseEntryId': { to: ['purchaseInvoices'] },
 	'reviews.moderatedByUserId': staff,

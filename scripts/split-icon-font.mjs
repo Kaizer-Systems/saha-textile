@@ -4,7 +4,7 @@
  *
  *   node scripts/split-icon-font.mjs        (needs HarfBuzz's hb-subset: `brew install harfbuzz`)
  *
- * Remix Icon is one 141 KB font of about 2,500 icons, and every page preloaded all of it at high priority, competing
+ * Remix Icon is one 189 KB font of about 3,200 icons, and every page preloaded all of it at high priority, competing
  * with the page's first picture on a phone. The shop's templates use about a hundred. This is the unicode-range
  * technique Google Fonts uses for large fonts: the same font family is declared twice, each declaration covering
  * different characters, and a browser downloads a file only when the page shows one of its characters.
@@ -18,13 +18,16 @@
  * vendor's remixicon.css with only its @font-face replaced; every icon rule is the vendor's, byte for byte), and
  * points index.html's preload at the new file. The vendor files stay as they are. Run it after adding an icon to a
  * template (src/icon-font.spec.ts fails until then) and commit the three files together.
+ *
+ * The small file is cut from the vendor's remixicon.woff (WOFF 1.0, unpacked here with Node's zlib), since the shop
+ * keeps only the two formats browsers load (woff2 and woff) and hb-subset reads neither directly.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 import { format, resolveConfig } from 'prettier';
 
@@ -139,6 +142,48 @@ function toWoff(sfnt) {
 	return Buffer.concat([header, directory, ...bodies]);
 }
 
+/**
+ * A WOFF 1.0 font as TrueType, the reverse of toWoff: each table inflated when it was stored deflated, tables in the
+ * WOFF's (tag) order on 4-byte boundaries, the original checksums kept. hb-subset reads the result.
+ */
+function fromWoff(woff) {
+	if (woff.toString('latin1', 0, 4) !== 'wOFF') throw new Error('remixicon.woff is not a WOFF 1.0 file');
+	const count = woff.readUInt16BE(12);
+	const tables = [];
+	for (let index = 0; index < count; index++) {
+		const at = 44 + 20 * index;
+		const offset = woff.readUInt32BE(at + 4);
+		const stored = woff.readUInt32BE(at + 8);
+		const length = woff.readUInt32BE(at + 12);
+		const data = woff.subarray(offset, offset + stored);
+		tables.push({
+			tag: woff.toString('latin1', at, at + 4),
+			checksum: woff.readUInt32BE(at + 16),
+			data: stored < length ? inflateSync(data) : data,
+		});
+	}
+	const power = 2 ** Math.floor(Math.log2(count));
+	const header = Buffer.alloc(12 + 16 * count);
+	header.writeUInt32BE(woff.readUInt32BE(4), 0);
+	header.writeUInt16BE(count, 4);
+	header.writeUInt16BE(16 * power, 6);
+	header.writeUInt16BE(Math.log2(power), 8);
+	header.writeUInt16BE(16 * (count - power), 10);
+	const bodies = [];
+	let offset = header.length;
+	tables.forEach((table, index) => {
+		const at = 12 + 16 * index;
+		header.write(table.tag, at, 'latin1');
+		header.writeUInt32BE(table.checksum, at + 4);
+		header.writeUInt32BE(offset, at + 8);
+		header.writeUInt32BE(table.data.length, at + 12);
+		const body = Buffer.concat([table.data, Buffer.alloc((4 - (table.data.length % 4)) % 4)]);
+		bodies.push(body);
+		offset += body.length;
+	});
+	return Buffer.concat([header, ...bodies]);
+}
+
 const vendor = readFileSync(VENDOR_CSS, 'utf8');
 const icons = iconCodePoints(vendor);
 const shop = shopCodePoints(icons);
@@ -146,9 +191,11 @@ const rest = [...new Set(icons.values())].filter((point) => !shop.includes(point
 
 const work = mkdtempSync(join(tmpdir(), 'icon-font-'));
 try {
+	const source = join(work, 'remixicon.ttf');
+	writeFileSync(source, fromWoff(readFileSync(join(FONT_DIR, 'remixicon.woff'))));
 	const subset = join(work, 'shop.ttf');
 	execFileSync('hb-subset', [
-		join(FONT_DIR, 'remixicon.ttf'),
+		source,
 		`--unicodes=${shop.map((point) => `U+${point}`).join(',')}`,
 		`--output-file=${subset}`,
 	]);

@@ -257,7 +257,7 @@ describe('what a newer rule set version would change (F-01)', () => {
 			'usr_ca',
 		);
 		expect((await service.ruleImpact('RS-OWN')).version).toBe(1);
-		const routes = new AccountsTemplatesController(service);
+		const routes = new AccountsTemplatesController(service, {} as never);
 		expect((await routes.impact('RS-OWN', {})).setCode).toBe('RS-OWN');
 		const chart = await service.get('CH-COMMON');
 		const latest = chart.versions.at(-1);

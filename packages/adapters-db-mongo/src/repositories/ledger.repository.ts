@@ -6,6 +6,7 @@ import {
 	DocumentLock,
 	GstReturnFiling,
 	JournalVoucher,
+	LawUpdateSettings,
 	Ledger,
 	PeriodLock,
 	TaxInvoice,
@@ -20,6 +21,7 @@ import {
 	type DocumentLockRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
+	type LawUpdatesRepository,
 	type PeriodLockRepository,
 	StaleRevisionError,
 	type StatementLine,
@@ -501,6 +503,28 @@ export class MongoTemplateInstallRepository implements TemplateInstallRepository
 			{ _id: install.code, ...install },
 			{ upsert: true },
 		).exec();
+	}
+}
+
+/** RI: "Law updates that change no recorded document", a single settings document (`_id: 'lawUpdates'`). */
+export class MongoLawUpdatesRepository implements LawUpdatesRepository {
+	async get(): Promise<LawUpdateSettings> {
+		const doc = await LedgerSettingModel.findById('lawUpdates').lean<AggregateDoc>().exec();
+		return LawUpdateSettings.parse(doc ? strip(doc) : {});
+	}
+
+	async save(settings: LawUpdateSettings, expectedUpdatedAt: string | null): Promise<void> {
+		try {
+			const result = await LedgerSettingModel.updateOne(
+				{ _id: 'lawUpdates', updatedAt: expectedUpdatedAt },
+				{ $set: settings },
+				{ upsert: expectedUpdatedAt === null },
+			).exec();
+			if (result.matchedCount + result.upsertedCount !== 1) throw new Error('law_updates_changed');
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000) throw new Error('law_updates_changed', { cause: error });
+			throw error;
+		}
 	}
 }
 

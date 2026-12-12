@@ -230,6 +230,12 @@ export interface RuleUse {
  * a newer version's effect can be listed before anyone recomputes anything.
  */
 export interface RuleUseSource {
+	/**
+	 * RI: the rule sets whose every use this source reports. A release installs a newer version that changes days
+	 * already past only when a source names the set, so name a set only when every area reading it reports through a
+	 * source; absent, the source reports every set.
+	 */
+	readonly sets?: readonly string[];
 	usesOf(setCode: string, span: { from: string; to: string | null }): Promise<RuleUse[]>;
 }
 

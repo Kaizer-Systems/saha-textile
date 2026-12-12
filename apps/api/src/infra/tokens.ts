@@ -157,6 +157,8 @@ export const BILL_PARCELS_REPOSITORY = Symbol('BillParcelsRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');
+/** RI: the company's "Law updates that change no recorded document" setting. */
+export const LAW_UPDATES_REPOSITORY = Symbol('LawUpdatesRepository');
 /** Accounts › Vouchers and the Day book read over every document (accounts brief A). */
 export const ACCOUNTS_LISTS_READER = Symbol('AccountsListsReader');
 /** Self-invoices and payment vouchers (accounts brief D). */

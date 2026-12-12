@@ -30,6 +30,7 @@ import {
 	type PayrollRunRepository,
 } from '@saha-textile/core-domain';
 
+import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
 import { Principal } from '../auth/ownership';
 import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -152,6 +153,13 @@ export class WorklistService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/**
+		 * RI (owner-approved 12 Dec 2026): law updates waiting for a person, newer chart or report versions to install,
+		 * and templates the kind opens that were never installed, for those who may install templates.
+		 */
+		@Optional()
+		@Inject(TemplateInstallsService)
+		private readonly templateInstalls: Pick<TemplateInstallsService, 'worklistRows'> | null = null,
 	) {}
 
 	/**
@@ -383,6 +391,14 @@ export class WorklistService {
 			out.push(
 				...(await this.disputes.worklistRows(principal).catch((error: unknown) => {
 					this.logger.warn(`Dispute rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		// RI: a template read that fails leaves its rows out, never the whole worklist.
+		if (this.templateInstalls)
+			out.push(
+				...(await this.templateInstalls.worklistRows(principal).catch((error: unknown) => {
+					this.logger.warn(`Template rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

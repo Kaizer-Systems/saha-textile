@@ -8,3 +8,4 @@ export * from './rule-lookup';
 export * from './tds-duty';
 export * from './law-values';
 export * from './law-packs';
+export * from './install-plan';

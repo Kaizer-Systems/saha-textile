@@ -9,6 +9,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { runReleaseSteps, type ReleaseStep, type ReleaseStepEvent } from '@saha-textile/core-domain';
 
+import { releaseIdOf, templateInstallsReleaseStep } from './accounts-templates/template-installs-release';
 import { loadConfig } from './config/app-config';
 import { postalPlacesReleaseStep } from './insights/postal-places-release';
 import { releaseLanguages, releaseSearch, searchIndexStep } from './search/search-release';
@@ -30,12 +31,20 @@ const MARK: Record<ReleaseStepEvent['phase'], string> = {
  * - `--without-search` leaves the search step out, for a Mac with no search engine running.
  * - `--postal-places` adds the order globe's postal places, loaded once per map version from the
  *   environment's bucket (`deploy.sh` passes it; local runs and test stacks leave it out).
+ * - `--release <id>` names the release the law rule sets it installs are recorded against (`deploy.sh` passes the
+ *   release folder's name; a run without it is `local-<time>`).
  *
  * Exits 1 at the first failed step; the deploy then stops before the switch.
  */
 async function main(): Promise<void> {
 	const json = process.argv.includes('--json');
-	const steps: ReleaseStep[] = [systemRolesStep(), databaseIndexesStep(), dataMigrationsStep()];
+	const steps: ReleaseStep[] = [
+		systemRolesStep(),
+		databaseIndexesStep(),
+		dataMigrationsStep(),
+		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
+		templateInstallsReleaseStep(releaseIdOf(process.argv)),
+	];
 	if (process.argv.includes('--postal-places')) steps.push(postalPlacesReleaseStep(loadConfig().spaces));
 	const languages = releaseLanguages();
 	if (!process.argv.includes('--without-search')) steps.push(searchIndexStep(releaseSearch(languages)));

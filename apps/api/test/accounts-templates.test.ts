@@ -7,7 +7,7 @@ import { AccountsTemplatesController } from '../src/accounts-templates/accounts-
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 
-import { memoryTemplateStores } from './accounts-templates-memory';
+import { installRow, memoryTemplateStores } from './accounts-templates-memory';
 
 /** Accounts templates (owner-approved 2026-11-24, steps T2 and D4): the library, lock state, what the books start from. */
 
@@ -257,7 +257,7 @@ describe('accounts templates library (T2)', () => {
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 1, entries: 5 },
 			{ code: 'RS-YEARS', name: 'Law years and dates', version: 1, entries: 4 },
 		]);
-		stores.installs.rows.push({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null });
+		stores.installs.rows.push(installRow({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null }));
 		await service.installUnlocked('usr_owner');
 		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy])).toEqual([
 			['CH-COMMON', 1, null],
@@ -283,7 +283,7 @@ describe('accounts templates library (T2)', () => {
 
 	it('serves the library and one template to accounts.index holders', async () => {
 		const { service } = serviceFor(null);
-		const routes = new AccountsTemplatesController(service);
+		const routes = new AccountsTemplatesController(service, {} as never);
 		expect((await routes.opens({ kind: 'proprietorship' })).charts.map((c) => c.code)).toEqual([
 			'CH-COMMON',
 			'CH-PROP',
@@ -308,13 +308,14 @@ describe('limits from the limits rule set (accounts brief O4)', () => {
 	it('records only the statement layouts the kind unlocks, keeping what is installed (audit V-13)', async () => {
 		const { stores, service } = serviceFor('private_limited');
 		const at = new Date().toISOString();
-		stores.installs.rows.push({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null });
-		stores.installs.rows.push({ code: 'RP-SCH3-PL', version: 1, installedAt: at, installedBy: null });
+		stores.installs.rows.push(installRow({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null }));
+		stores.installs.rows.push(installRow({ code: 'RP-SCH3-PL', version: 1, installedAt: at, installedBy: null }));
 		await service.installUnlockedReports('usr_owner');
-		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy])).toEqual([
-			['CH-COMMON', 1, null],
-			['RP-SCH3-PL', 1, null],
-			['RP-SCH3-BS', 5, 'usr_owner'],
+		// RI: recorded as the system's on first use, never as if the person had chosen it.
+		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy, i.actor])).toEqual([
+			['CH-COMMON', 1, null, undefined],
+			['RP-SCH3-PL', 1, null, undefined],
+			['RP-SCH3-BS', 5, null, { by: 'system', reason: 'first_use' }],
 		]);
 	});
 });

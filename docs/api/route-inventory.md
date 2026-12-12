@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1194 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1198 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1060,12 +1060,16 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | -------- | --------------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
 | `GET`    | `/admin/accounts/templates`                                     | `accounts.index`         | Every accounts template, with whether this company's kind unlocks it                               |
 | `GET`    | `/admin/accounts/templates/opens`                               | `accounts.index`         | What a kind of company unlocks                                                                     |
+| `GET`    | `/admin/accounts/templates/attention`                           | `accounts.index`         | Law updates waiting, newer versions to install and templates never installed                       |
+| `GET`    | `/admin/accounts/templates/law-updates`                         | `accounts.index`         | Whether law updates that change no recorded document install with the release                      |
+| `PUT`    | `/admin/accounts/templates/law-updates`                         | `accounts_template.edit` | Law updates that change no recorded document: automatic or always ask                              |
 | `GET`    | `/admin/accounts/templates/:code`                               | `accounts.index`         | One accounts template with every version                                                           |
 | `POST`   | `/admin/accounts/templates`                                     | `accounts_template.edit` | Start a new template as a draft                                                                    |
 | `POST`   | `/admin/accounts/templates/import`                              | `accounts_template.edit` | Import a template saved from another deployment                                                    |
 | `PUT`    | `/admin/accounts/templates/:code/draft`                         | `accounts_template.edit` | Save the builder draft                                                                             |
 | `GET`    | `/admin/accounts/templates/:code/changes`                       | `accounts.index`         | What the draft changes from the newest version                                                     |
 | `GET`    | `/admin/accounts/templates/:code/impact`                        | `accounts.index`         | Documents of open periods a rule set version would change                                          |
+| `POST`   | `/admin/accounts/templates/:code/not-now`                       | `accounts_template.edit` | Put off a newer version until the next release                                                     |
 | `POST`   | `/admin/accounts/templates/:code/publish`                       | `accounts_template.edit` | Publish the draft as the next version                                                              |
 | `GET`    | `/admin/company`                                                | `setting.index`          | The kind of business, its numbers and its owners                                                   |
 | `PUT`    | `/admin/company`                                                | `setting.index`          | Save the company profile over the copy read                                                        |

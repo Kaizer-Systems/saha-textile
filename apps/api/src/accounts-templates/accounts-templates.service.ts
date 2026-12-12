@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
 	BadRequestException,
 	ConflictException,
@@ -10,6 +12,8 @@ import type {
 	AccountsTemplate,
 	BusinessKind,
 	ChartTemplateContent,
+	InstallActor,
+	InstallActorView,
 	RcmChoice,
 	RuleEntryRef,
 	RuleImpact,
@@ -25,11 +29,14 @@ import type {
 	TaxRuleEntry,
 	ReportTemplateContent,
 	TaxRuleSetContent,
+	TemplateInstall,
 	TemplateLibraryRow,
 	TemplateVersion,
 } from '@saha-textile/contracts';
 import {
 	type AccountsTemplateRepository,
+	type AdminUserRepository,
+	type AuditLogRepository,
 	type CompanyRepository,
 	type PeriodLockRepository,
 	type RuleScope,
@@ -38,6 +45,8 @@ import {
 	entriesInForce,
 	entryInForce,
 	entryTestedOn,
+	installActorOf,
+	installedByOf,
 	kindEffects,
 	precedingFinancialYear,
 	ruleImpact,
@@ -63,6 +72,8 @@ import {
 
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	TEMPLATE_INSTALL_REPOSITORY,
@@ -92,6 +103,49 @@ export interface InstalledRuleSet {
 	entries: TaxRuleEntry[];
 }
 
+/**
+ * RI: an install to record: the version, who installed it and, for the audit entry, what it changed. Every install is
+ * written to Governance › Audit (`accounts.template.install`), whoever made it.
+ */
+export interface InstallRecord {
+	code: string;
+	version: number;
+	actor: InstallActor;
+	/** The reason a person gave (optional). */
+	reason?: string;
+	/** A rule set's documents of open periods the version changes, and those kept in filed or locked periods. */
+	documents?: number;
+	keptLocked?: number;
+	/** The chart items added to the books, by name. */
+	added?: readonly string[];
+	/** The person whose action led to a system install (a statement read), named in the audit entry. */
+	causedBy?: string | null;
+}
+
+/** RI: what a version of a rule set would change, and whether every reader of the set reports its documents. */
+export interface RuleWeight {
+	impact: RuleImpact;
+	/** The law days it changes against the installed version; null when no figure changes. */
+	span: { from: string; to: string | null } | null;
+	covered: boolean;
+}
+
+/** RI: an install's mark (waiting, Not now) counts only while that newest version is still to install. */
+function current<T extends { version: number }>(
+	mark: T | null,
+	newest: number | undefined,
+	toInstall: boolean,
+): T | null {
+	return toInstall && mark?.version === newest ? mark : null;
+}
+
+/** RI: the audit entry's words for who installed a version. */
+function actorMetadata(actor: InstallActor): Record<string, string> {
+	if (actor.by === 'release') return { by: 'release', release: actor.release, decision: actor.reason };
+	if (actor.by === 'system') return { by: 'system', decision: actor.reason };
+	return { by: 'person', decision: 'person' };
+}
+
 /** An entry in force for a document, with the reference the document keeps (F-01). */
 export interface RuleHit {
 	entry: TaxRuleEntry;
@@ -116,7 +170,17 @@ export class AccountsTemplatesService {
 		@Inject(PERIOD_LOCK_REPOSITORY)
 		private readonly periods: Pick<PeriodLockRepository, 'list'> | null = null,
 		/** F-01: the areas that report the documents which read a rule set. */
-		@Optional() @Inject(RuleUseRegistry) private readonly uses: Pick<RuleUseRegistry, 'usesOf'> | null = null,
+		@Optional()
+		@Inject(RuleUseRegistry)
+		private readonly uses: Pick<RuleUseRegistry, 'usesOf' | 'covers'> | null = null,
+		/** RI: every install is in Governance › Audit. */
+		@Optional()
+		@Inject(AUDIT_LOG_REPOSITORY)
+		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
+		/** RI: the name of the person who installed a version, for the library. */
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
 
 	/**
@@ -157,11 +221,15 @@ export class AccountsTemplatesService {
 			this.installs.list(),
 			this.kind(),
 		]);
-		const installed = new Map(installs.map((install) => [install.code, install.version]));
+		const installed = new Map(installs.map((install) => [install.code, install]));
+		const names = await this.personNames(installs);
 		return templates.map(({ versions, draft, ...template }) => {
 			// A template made in the builder has no version until it is published.
 			const newest = versions.length ? latestVersion({ versions }) : null;
-			const installedVersion = installed.get(template.code) ?? null;
+			const install = installed.get(template.code) ?? null;
+			const installedVersion = install?.version ?? null;
+			const actor = install ? installActorOf(install) : null;
+			const updateAvailable = (newest?.version ?? 0) > (installedVersion ?? Number.POSITIVE_INFINITY);
 			return {
 				...template,
 				latestVersion: newest?.version ?? null,
@@ -170,9 +238,38 @@ export class AccountsTemplatesService {
 				hasDraft: draft !== null,
 				...lockState(template, kind),
 				installedVersion,
-				updateAvailable: (newest?.version ?? 0) > (installedVersion ?? Number.POSITIVE_INFINITY),
+				updateAvailable,
+				installedAt: install?.installedAt ?? null,
+				installedBy: actor && this.actorView(actor, names),
+				installReason: install?.reason ?? '',
+				waiting: current(install?.waiting ?? null, newest?.version, updateAvailable),
+				notNow: current(install?.notNow ?? null, newest?.version, updateAvailable),
 			};
 		});
+	}
+
+	/** RI: the names of the people who installed versions, by id (a login's display name, else its email or username). */
+	private async personNames(installs: readonly TemplateInstall[]): Promise<Map<string, string | null>> {
+		const ids = new Set(
+			installs.map((install) => installedByOf(installActorOf(install))).filter((id): id is string => id !== null),
+		);
+		const names = new Map<string, string | null>();
+		for (const id of ids) {
+			const user = await this.admins?.findById(id).catch(() => null);
+			names.set(id, user?.displayName || user?.email || user?.username || null);
+		}
+		return names;
+	}
+
+	/** RI: who installed a version as the library shows it. */
+	private actorView(actor: InstallActor, names: ReadonlyMap<string, string | null>): InstallActorView {
+		return actor.by === 'person' ? { ...actor, name: names.get(actor.userId) ?? null } : actor;
+	}
+
+	/** RI: every template in the library with its versions (the starter templates reach it first). */
+	async all(): Promise<AccountsTemplate[]> {
+		await this.ensureLibrary();
+		return this.templates.list();
 	}
 
 	/**
@@ -197,8 +294,11 @@ export class AccountsTemplatesService {
 		return { ...whatOpens(templates, kind, istDay(now)), booksSetUp };
 	}
 
-	/** T3: every template the kind unlocks is recorded as installed at its newest version; installed ones keep theirs. */
-	async installUnlocked(by: string | null): Promise<void> {
+	/**
+	 * T3: every template the kind unlocks is recorded as installed at its newest version, by the person who set up the
+	 * books (or converted them); installed ones keep theirs. RI: each is logged.
+	 */
+	async installUnlocked(by: string | null, now = new Date()): Promise<void> {
 		await this.ensureLibrary();
 		const [templates, installs, kind] = await Promise.all([
 			this.templates.list(),
@@ -206,22 +306,18 @@ export class AccountsTemplatesService {
 			this.kind(),
 		]);
 		const have = new Set(installs.map((install) => install.code));
-		const installedAt = new Date().toISOString();
+		const actor: InstallActor = by ? { by: 'person', userId: by } : { by: 'system', reason: 'set_up' };
 		for (const template of published(unlockedFor(templates, kind)).filter((t) => !have.has(t.code)))
-			await this.installs.save({
-				code: template.code,
-				version: latestVersion(template).version,
-				installedAt,
-				installedBy: by,
-			});
+			await this.recordInstall({ code: template.code, version: latestVersion(template).version, actor }, now);
 	}
 
 	/**
 	 * Audit V-13: the statement layouts the kind unlocks, recorded as installed when none is yet. A layout added to the
 	 * library after the books were set up (P&L and balance sheet, 24 Nov 2026) was otherwise never recorded, so the
-	 * statements could not be printed. Layouts only: they change nothing in the books, unlike a chart.
+	 * statements could not be printed. Layouts only: they change nothing in the books, unlike a chart. RI: recorded as
+	 * the system's on first use, logged with the person whose statement asked for it.
 	 */
-	async installUnlockedReports(by: string | null): Promise<void> {
+	async installUnlockedReports(by: string | null, now = new Date()): Promise<void> {
 		await this.ensureLibrary();
 		const [templates, installs, kind] = await Promise.all([
 			this.templates.list(),
@@ -229,21 +325,64 @@ export class AccountsTemplatesService {
 			this.kind(),
 		]);
 		const have = new Set(installs.map((install) => install.code));
-		const installedAt = new Date().toISOString();
 		for (const template of published(unlockedFor(templates, kind)).filter(
 			(t) => t.kind === 'report' && !have.has(t.code),
 		))
-			await this.installs.save({
-				code: template.code,
-				version: latestVersion(template).version,
-				installedAt,
-				installedBy: by,
-			});
+			await this.recordInstall(
+				{
+					code: template.code,
+					version: latestVersion(template).version,
+					actor: { by: 'system', reason: 'first_use' },
+					causedBy: by,
+				},
+				now,
+			);
 	}
 
-	/** AT7 Install: the company now uses this version of the template (what it adds to the books is done before). */
-	async markInstalled(code: string, version: number, by: string | null, now = new Date()): Promise<void> {
-		await this.installs.save({ code, version, installedAt: now.toISOString(), installedBy: by });
+	/**
+	 * RI: the company now uses this version of the template (what it adds to the books is done before): the install is
+	 * saved with who made it and any waiting mark or "Not now" taken off, and logged in Governance › Audit with the
+	 * version before and after, why, and what it changed.
+	 */
+	async recordInstall(record: InstallRecord, now = new Date()): Promise<void> {
+		const at = now.toISOString();
+		const before = (await this.installs.list()).find((row) => row.code === record.code);
+		const installedBy = installedByOf(record.actor);
+		await this.installs.save({
+			code: record.code,
+			version: record.version,
+			installedAt: at,
+			installedBy,
+			actor: record.actor,
+			reason: record.reason ?? '',
+			waiting: null,
+			notNow: null,
+		});
+		await this.audit?.append({
+			id: `aud_${randomUUID()}`,
+			actorUserId: installedBy ?? record.causedBy ?? null,
+			targetUserId: null,
+			audience: record.actor.by === 'person' ? 'admin' : 'system',
+			action: 'accounts.template.install',
+			entityType: 'accounts_template',
+			entityId: record.code,
+			severity: 'info',
+			retentionTier: 'books',
+			diffs: [
+				{ field: 'version', before: before ? String(before.version) : null, after: String(record.version) },
+			],
+			metadata: {
+				...actorMetadata(record.actor),
+				note: record.reason ?? '',
+				documents: record.documents ?? 0,
+				keptLocked: record.keptLocked ?? 0,
+				added: (record.added ?? []).join(', '),
+			},
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: at,
+		});
 	}
 
 	/** One template with every version, by its reference code. */
@@ -271,26 +410,23 @@ export class AccountsTemplatesService {
 	 * Records what the books were installed from, once. Books seeded before templates existed are recorded as installed
 	 * from the templates that hold the same chart, so nothing is seeded again.
 	 */
-	async recordInstalls(picks: readonly TemplatePick[]): Promise<void> {
+	async recordInstalls(picks: readonly TemplatePick[], now = new Date()): Promise<void> {
 		if ((await this.installs.list()).length) return;
-		const installedAt = new Date().toISOString();
-		for (const pick of picks) await this.installs.save({ ...pick, installedAt, installedBy: null });
+		for (const pick of picks)
+			await this.recordInstall({ ...pick, actor: { by: 'system', reason: 'books_before_templates' } }, now);
 	}
 
 	/**
-	 * The version of a template the company uses: the one installed, or, on first use, the newest (recorded as
-	 * installed). Later versions wait for a person to install them.
+	 * The version of a template the company uses: the one installed, or, on first use, the newest. RI: the release
+	 * installs every law rule set the kind opens, so a first use is only the safety net for a rule set read before any
+	 * release step ran: it is recorded as the system's (`first_use`) and logged like every install, never silently.
+	 * Later versions are weighed by the release or installed by a person.
 	 */
 	private async installedVersion(template: AccountsTemplate): Promise<number> {
 		const install = (await this.installs.list()).find((row) => row.code === template.code);
 		if (install) return install.version;
 		const version = latestVersion(template).version;
-		await this.installs.save({
-			code: template.code,
-			version,
-			installedAt: new Date().toISOString(),
-			installedBy: null,
-		});
+		await this.recordInstall({ code: template.code, version, actor: { by: 'system', reason: 'first_use' } });
 		return version;
 	}
 
@@ -435,20 +571,29 @@ export class AccountsTemplatesService {
 	 * of filed or locked periods keep theirs. Nothing is recomputed.
 	 */
 	async ruleImpact(code: string, version?: number): Promise<RuleImpact> {
+		return (await this.weigh(code, version)).impact;
+	}
+
+	/**
+	 * RI: what a version would change (`ruleImpact`), the law days it changes, and whether every reader of the set
+	 * reports its documents (`RuleUseRegistry.covers`): what the release weighs before installing a newer law version.
+	 */
+	async weigh(code: string, version?: number): Promise<RuleWeight> {
 		const template = await this.get(code);
 		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
 		if (version !== undefined && !named) throw new NotFoundException('template_version_not_found');
 		const content = named ? named.content : template.draft?.content;
 		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
 		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);
-		return this.impactOf(template, content.entries, candidateVersion);
+		const weight = await this.impactOf(template, content.entries, candidateVersion);
+		return { ...weight, covered: this.uses?.covers(code) ?? false };
 	}
 
 	private async impactOf(
 		template: AccountsTemplate,
 		candidate: TaxRuleEntry[],
 		version: number,
-	): Promise<RuleImpact> {
+	): Promise<Omit<RuleWeight, 'covered'>> {
 		const install = (await this.installs.list()).find((row) => row.code === template.code);
 		const inUse = template.versions.find((v) => v.version === install?.version)?.content;
 		const before = inUse?.kind === 'taxRules' ? inUse.entries : [];
@@ -460,7 +605,7 @@ export class AccountsTemplatesService {
 		]);
 		// A rule set's versions are all rule sets (publishing refuses a draft of another type).
 		const versions = new Map(template.versions.map((v) => [v.version, (v.content as TaxRuleSetContent).entries]));
-		return ruleImpact({
+		const impact = ruleImpact({
 			setCode: template.code,
 			version,
 			candidate,
@@ -469,6 +614,7 @@ export class AccountsTemplatesService {
 			scope,
 			lockedMonths: new Set(locks.filter((lock) => lock.state === 'locked').map((lock) => lock.month)),
 		});
+		return { impact, span };
 	}
 
 	/** A save refused because someone saved since: said in words. */
@@ -579,7 +725,7 @@ export class AccountsTemplatesService {
 		const newest = latestVersion(saved);
 		const impact =
 			newest.content.kind === 'taxRules'
-				? await this.impactOf(saved, newest.content.entries, newest.version)
+				? (await this.impactOf(saved, newest.content.entries, newest.version)).impact
 				: null;
 		return { ...saved, impact };
 	}

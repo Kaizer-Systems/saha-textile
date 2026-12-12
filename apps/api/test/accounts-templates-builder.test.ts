@@ -18,7 +18,7 @@ async function setup(installs: { code: string; version: number }[] = []) {
 	);
 	const service = new AccountsTemplatesService(stores.templates, stores.installs, company as never);
 	await service.library();
-	return { service, stores, routes: new AccountsTemplatesController(service) };
+	return { service, stores, routes: new AccountsTemplatesController(service, {} as never) };
 }
 const refusal = (error: unknown) =>
 	(error as { response?: { issues?: { code: string; message: string }[] } }).response?.issues?.map((i) => i.message);
@@ -213,15 +213,22 @@ describe('Import (AT2) and installed charts (AT4)', () => {
 	it('records a newer version installed (AT7), offering no update after', async () => {
 		const { service, stores } = await setup([{ code: 'CH-COMMON', version: 1 }]);
 		expect((await service.library()).find((r) => r.code === 'CH-COMMON')?.updateAvailable).toBe(true);
-		await service.markInstalled('CH-COMMON', 12, 'adm_owner', now);
+		await service.recordInstall(
+			{ code: 'CH-COMMON', version: 12, actor: { by: 'person', userId: 'adm_owner' }, reason: 'CA asked' },
+			now,
+		);
 		expect(stores.installs.rows.find((r) => r.code === 'CH-COMMON')).toEqual({
 			code: 'CH-COMMON',
 			version: 12,
 			installedAt: now.toISOString(),
 			installedBy: 'adm_owner',
+			actor: { by: 'person', userId: 'adm_owner' },
+			reason: 'CA asked',
+			waiting: null,
+			notNow: null,
 		});
 		expect((await service.library()).find((r) => r.code === 'CH-COMMON')?.updateAvailable).toBe(false);
-		await service.markInstalled('RS-RCM', 1, null);
+		await service.recordInstall({ code: 'RS-RCM', version: 1, actor: { by: 'system', reason: 'unrecorded' } });
 		expect(stores.installs.rows.find((r) => r.code === 'RS-RCM')?.installedBy).toBeNull();
 	});
 });

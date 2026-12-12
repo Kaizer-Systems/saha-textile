@@ -245,7 +245,7 @@ redis:workers-stop | redis:workers-start)
 	;;
 search:rebuild)
 	release="$(api_release)"
-	compose_for "$release" run --rm --no-deps -T api node dist/release-steps.js
+	compose_for "$release" run --rm --no-deps -T api node dist/release-steps.js --release "$(basename "$release")"
 	;;
 *) die "$STEP is not a step for $PART." ;;
 esac

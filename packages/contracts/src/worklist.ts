@@ -34,6 +34,12 @@ export const WorklistKind = z.enum([
 	// lost dispute, waiting for a super admin.
 	'dispute_to_confirm',
 	'write_off_to_approve',
+	// How rule sets and templates install (owner-approved 12 Dec 2026, RI): a law update a release left for a person,
+	// a newer chart or report version to install by hand, and a template the company's kind opens that was never
+	// installed.
+	'template_update_waiting',
+	'template_update_available',
+	'template_missing',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

@@ -233,6 +233,27 @@ export const BooksStartState = z.object({
 });
 export type BooksStartState = z.infer<typeof BooksStartState>;
 
+/**
+ * How law updates install (owner-approved 12 Dec 2026, builder RI): a newer version of an installed law rule set that
+ * changes no recorded document installs with the release (`automatic`), or every law update waits for a person
+ * (`always_ask`, for a CA who wants to see each one). A brand-new rule set installs with the release either way, or
+ * the law's checks would run with no data.
+ */
+export const LawUpdateMode = z.enum(['automatic', 'always_ask']);
+export type LawUpdateMode = z.infer<typeof LawUpdateMode>;
+
+export const LawUpdateSettings = z.object({
+	lawUpdates: LawUpdateMode.default('automatic'),
+	revision: z.number().int().nonnegative().default(0),
+	updatedAt: IsoDateTime.nullable().default(null),
+	updatedBy: Id.nullable().default(null),
+});
+export type LawUpdateSettings = z.infer<typeof LawUpdateSettings>;
+
+/** RI: save "Law updates that change no recorded document" over the copy read. */
+export const LawUpdateSettingsSave = z.object({ lawUpdates: LawUpdateMode, expectedUpdatedAt: z.string().nullable() });
+export type LawUpdateSettingsSave = z.infer<typeof LawUpdateSettingsSave>;
+
 /** DT-03: confirm the books start day (the proposed one or another); a move earlier needs a super admin. */
 export const BooksStartConfirm = z.object({ booksStartOn: IsoDate, expectedUpdatedAt: z.string().nullable() });
 export type BooksStartConfirm = z.infer<typeof BooksStartConfirm>;

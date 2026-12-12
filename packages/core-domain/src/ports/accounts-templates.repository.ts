@@ -1,4 +1,4 @@
-import type { AccountsTemplate, TemplateInstall } from '@saha-textile/contracts';
+import type { AccountsTemplate, LawUpdateSettings, TemplateInstall } from '@saha-textile/contracts';
 
 /** The accounts templates library (accounts templates T2): every template with its dated versions. */
 export interface AccountsTemplateRepository {
@@ -14,4 +14,14 @@ export interface AccountsTemplateRepository {
 export interface TemplateInstallRepository {
 	list(): Promise<TemplateInstall[]>;
 	save(install: TemplateInstall): Promise<void>;
+}
+
+/**
+ * RI: the company's "Law updates that change no recorded document" setting (owner-approved 12 Dec 2026). Reads the
+ * defaults (`automatic`) until it is first saved; a save is refused with `law_updates_changed` when someone saved since
+ * `expectedUpdatedAt`.
+ */
+export interface LawUpdatesRepository {
+	get(): Promise<LawUpdateSettings>;
+	save(settings: LawUpdateSettings, expectedUpdatedAt: string | null): Promise<void>;
 }

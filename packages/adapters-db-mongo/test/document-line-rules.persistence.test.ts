@@ -1,4 +1,9 @@
-import type { AccountsTemplate, TaxRuleEntry, TaxRuleSetContent } from '@saha-textile/contracts';
+import {
+	type AccountsTemplate,
+	type TaxRuleEntry,
+	type TaxRuleSetContent,
+	TemplateInstall,
+} from '@saha-textile/contracts';
 import { DOCUMENT_FIELDS_RULE_SET, starterTemplates } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -72,12 +77,13 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)(
 			};
 			await new MongoAccountsTemplateRepository().insert(stored);
 			expect(lines((await documentLineRules(NOW)).entries)).toEqual(['gstin']);
-			await new MongoTemplateInstallRepository().save({
-				code: DOCUMENT_FIELDS_RULE_SET,
-				version: first.version,
-				installedAt: NOW.toISOString(),
-				installedBy: null,
-			});
+			await new MongoTemplateInstallRepository().save(
+				TemplateInstall.parse({
+					code: DOCUMENT_FIELDS_RULE_SET,
+					version: first.version,
+					installedAt: NOW.toISOString(),
+				}),
+			);
 			expect(lines((await documentLineRules(NOW)).entries)).toEqual(lines(newest));
 		});
 	},

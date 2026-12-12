@@ -1,9 +1,13 @@
-import { AccountsTemplate, TemplateInstall } from '@saha-textile/contracts';
+import { AccountsTemplate, LawUpdateSettings, TemplateInstall } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
-import { AccountsTemplateModel, TemplateInstallModel } from '../src/models/ledger.model';
-import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from '../src/repositories/ledger.repository';
+import { AccountsTemplateModel, LedgerSettingModel, TemplateInstallModel } from '../src/models/ledger.model';
+import {
+	MongoAccountsTemplateRepository,
+	MongoLawUpdatesRepository,
+	MongoTemplateInstallRepository,
+} from '../src/repositories/ledger.repository';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -35,7 +39,8 @@ describe.skipIf(!hasMongoEnv())('accounts templates persistence (integration, rs
 		createdAt: at,
 		updatedAt: at,
 	});
-	const wipe = () => Promise.all(models.map((m) => m.deleteMany({})));
+	const wipe = () =>
+		Promise.all([...models.map((m) => m.deleteMany({})), LedgerSettingModel.deleteMany({ _id: 'lawUpdates' })]);
 
 	beforeAll(async () => {
 		await connectMongo();
@@ -76,9 +81,54 @@ describe.skipIf(!hasMongoEnv())('accounts templates persistence (integration, rs
 		await installs.save(install);
 		await installs.save({ ...install, code: 'CH-COMMON' });
 		await installs.save({ ...install, version: 2, installedBy: 'usr_owner' });
+		const plain = { reason: '', waiting: null, notNow: null };
 		expect(await installs.list()).toEqual([
-			{ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null },
-			{ code: 'CH-PROP', version: 2, installedAt: at, installedBy: 'usr_owner' },
+			{ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null, ...plain },
+			{ code: 'CH-PROP', version: 2, installedAt: at, installedBy: 'usr_owner', ...plain },
 		]);
+	});
+
+	it('keeps who installed a version, a waiting law update and a "Not now" (RI)', async () => {
+		const installs = new MongoTemplateInstallRepository();
+		const install = TemplateInstall.parse({
+			code: 'RS-LIMITS',
+			version: 3,
+			installedAt: at,
+			actor: { by: 'release', release: '20261212-090000-abcdef12', reason: 'new_rule_set' },
+			waiting: {
+				version: 4,
+				documents: 2,
+				keptLocked: 1,
+				cause: 'documents',
+				since: at,
+				release: '20261212-090000-abcdef12',
+			},
+			notNow: { version: 4, at, by: 'usr_ca', reason: 'After the CA reads it' },
+		});
+		await installs.save(install);
+		expect((await installs.list()).find((row) => row.code === 'RS-LIMITS')).toEqual(install);
+	});
+
+	it('reads the law updates setting as automatic until saved, and saves only over the copy read (RI)', async () => {
+		const settings = new MongoLawUpdatesRepository();
+		expect(await settings.get()).toEqual(LawUpdateSettings.parse({}));
+		const first = LawUpdateSettings.parse({
+			lawUpdates: 'always_ask',
+			revision: 1,
+			updatedAt: '2026-12-12T10:00:00.000Z',
+			updatedBy: 'usr_ca',
+		});
+		await settings.save(first, null);
+		await expect(settings.save(first, null)).rejects.toThrow('law_updates_changed');
+		const second = {
+			...first,
+			lawUpdates: 'automatic' as const,
+			revision: 2,
+			updatedAt: '2026-12-12T11:00:00.000Z',
+		};
+		await settings.save(second, first.updatedAt);
+		await expect(settings.save(first, first.updatedAt)).rejects.toThrow('law_updates_changed');
+		expect(await settings.get()).toEqual(second);
+		await expect(settings.save({ ...first, updatedAt: { bad: true } as never }, 'x' as never)).rejects.toThrow();
 	});
 });

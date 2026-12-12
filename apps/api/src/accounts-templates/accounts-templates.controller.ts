@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Header, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AccountsTemplate,
+	LawUpdateSettingsSave,
 	RuleImpactQuery,
 	TemplateDraftWrite,
 	TemplateNew,
+	TemplateNotNowWrite,
 	TemplatePublish,
 	TemplatesOpenQuery,
 } from '@saha-textile/contracts';
@@ -14,16 +16,21 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AccountsTemplatesService } from './accounts-templates.service';
+import { TemplateInstallsService } from './template-installs.service';
 
 /**
  * Settings › Accounts templates (accounts templates AT2, AT3): the library, read with accounts.index; New template, Import,
- * Save draft and Publish with accounts_template.edit.
+ * Save draft and Publish with accounts_template.edit. RI (owner-approved 12 Dec 2026): what needs a person, "Not now"
+ * and the "Law updates that change no recorded document" setting, changed by those who may install templates.
  */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/templates')
 export class AccountsTemplatesController {
-	constructor(private readonly templates: AccountsTemplatesService) {}
+	constructor(
+		private readonly templates: AccountsTemplatesService,
+		private readonly installs: TemplateInstallsService,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -42,6 +49,41 @@ export class AccountsTemplatesController {
 	@ApiOperation({ operationId: 'accountsTemplatesOpen', summary: 'What a kind of company unlocks (AT1)' })
 	opens(@Query(new ZodValidationPipe(TemplatesOpenQuery)) query: TemplatesOpenQuery) {
 		return this.templates.opens(query.kind);
+	}
+
+	@Get('attention')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'accountsTemplatesAttention',
+		summary: 'Law updates waiting, newer versions to install and templates never installed',
+	})
+	attention() {
+		return this.installs.attention();
+	}
+
+	@Get('law-updates')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({
+		operationId: 'lawUpdateSettings',
+		summary: 'Whether law updates that change no recorded document install with the release',
+	})
+	lawUpdates() {
+		return this.installs.lawUpdates();
+	}
+
+	@Put('law-updates')
+	@RequirePermissions('accounts_template.edit')
+	@ApiOperation({
+		operationId: 'saveLawUpdateSettings',
+		summary: 'Law updates that change no recorded document: automatic or always ask',
+	})
+	saveLawUpdates(
+		@Body(new ZodValidationPipe(LawUpdateSettingsSave)) body: LawUpdateSettingsSave,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.installs.saveLawUpdates(body, principal?.userId ?? null);
 	}
 
 	@Get(':code')
@@ -103,6 +145,21 @@ export class AccountsTemplatesController {
 	})
 	impact(@Param('code') code: string, @Query(new ZodValidationPipe(RuleImpactQuery)) query: RuleImpactQuery) {
 		return this.templates.ruleImpact(code, query.version);
+	}
+
+	@Post(':code/not-now')
+	@HttpCode(200)
+	@RequirePermissions('accounts_template.edit')
+	@ApiOperation({
+		operationId: 'accountsTemplateNotNow',
+		summary: 'Put off a newer version until the next release',
+	})
+	notNow(
+		@Param('code') code: string,
+		@Body(new ZodValidationPipe(TemplateNotNowWrite)) body: TemplateNotNowWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.installs.notNow(code, body, principal?.userId ?? null);
 	}
 
 	@Post(':code/publish')

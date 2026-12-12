@@ -214,6 +214,14 @@ vi.mock('../src/openapi', () => ({ createOpenApiDocument: (...args: unknown[]) =
 vi.mock('../src/insights/postal-places-release', () => ({
 	postalPlacesReleaseStep: () => fakeStep('postal-places', false),
 }));
+// RI: the law rule sets step, which says which release it records installs against.
+vi.mock('../src/accounts-templates/template-installs-release', () => ({
+	releaseIdOf: (argv: string[]) => (argv.includes('--release') ? argv[argv.indexOf('--release') + 1] : 'local-test'),
+	templateInstallsReleaseStep: (release: string) => ({
+		...fakeStep('accounts-templates', false),
+		needed: async () => ({ needed: false, reason: `release ${release}` }),
+	}),
+}));
 vi.mock('../src/infra/argon2-jwt.auth', () => ({
 	Argon2JwtAuth: class {
 		hashPassword = async (value: string) => `hash:${value}`;
@@ -500,15 +508,21 @@ describe('release-steps', () => {
 		expect(result.out).toContain('– database-indexes: test; fine');
 		expect(result.out).toContain('✓ Search index: products_v1 is built and answering');
 		expect(result.out).toContain('search version 1 unchanged: settings and search words only');
-		expect(result.out).toContain('Release steps done: 2 ran, 2 had nothing to do.');
+		expect(result.out).toContain('– accounts-templates: release local-test; fine');
+		expect(result.out).toContain('Release steps done: 2 ran, 3 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
+	});
+
+	it('records the law rule sets it installs against the release the deploy names (RI)', async () => {
+		const result = await run('releaseSteps', ['--release', '20261212-090000-abcdef12']);
+		expect(result.out).toContain('– accounts-templates: release 20261212-090000-abcdef12; fine');
 	});
 
 	it("adds the order globe's postal places only when the deploy asks for them", async () => {
 		expect((await run('releaseSteps')).out).not.toContain('postal-places');
 		const result = await run('releaseSteps', ['--postal-places']);
 		expect(result.out).toContain('– postal-places: test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 3 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 4 had nothing to do.');
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {

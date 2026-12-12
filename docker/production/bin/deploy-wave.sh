@@ -180,7 +180,8 @@ wave_steps() {
 	runs api || die 'The release steps run on the API server.'
 	sync_link "$RELEASE"
 	say 'Running the release steps'
-	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js --postal-places
+	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js --postal-places \
+		--release "$(basename "$RELEASE")"
 }
 
 wave_apps() {

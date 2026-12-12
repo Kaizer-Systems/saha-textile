@@ -363,12 +363,87 @@ export const AccountsTemplate = z.object({
 });
 export type AccountsTemplate = z.infer<typeof AccountsTemplate>;
 
+/**
+ * How rule sets and templates install (owner-approved 12 Dec 2026, builder RI): a release's own id, as the deploy
+ * names it (`yyyymmdd-hhmmss-<commit>`), or `local-…` for a run on a computer.
+ */
+export const ReleaseId = z.string().regex(/^[A-Za-z0-9._-]{1,80}$/);
+export type ReleaseId = z.infer<typeof ReleaseId>;
+
+/**
+ * RI: who installed a template version. A release installs a brand-new law rule set (`new_rule_set`) and a newer
+ * version that changes no recorded document (`no_documents`) or no figure at all (`no_figures_change`). A person
+ * installs from Settings › Accounts templates. The system records a version on its first use before any release
+ * step ran (`first_use`), at the books' set-up with nobody named (`set_up`), for books kept from before templates
+ * (`books_before_templates`), and `unrecorded` reads an install saved before who installed it was kept.
+ */
+const ReleaseActor = z.object({
+	by: z.literal('release'),
+	release: ReleaseId,
+	reason: z.enum(['new_rule_set', 'no_documents', 'no_figures_change']),
+});
+const PersonActor = z.object({ by: z.literal('person'), userId: Id });
+const SystemActor = z.object({
+	by: z.literal('system'),
+	reason: z.enum(['first_use', 'set_up', 'books_before_templates', 'unrecorded']),
+});
+export const InstallActor = z.discriminatedUnion('by', [ReleaseActor, PersonActor, SystemActor]);
+export type InstallActor = z.infer<typeof InstallActor>;
+
+/** RI: who installed a version, as Settings › Accounts templates shows it: a person by name. */
+export const InstallActorView = z.discriminatedUnion('by', [
+	ReleaseActor,
+	PersonActor.extend({ name: z.string().nullable() }),
+	SystemActor,
+]);
+export type InstallActorView = z.infer<typeof InstallActorView>;
+
+/**
+ * RI: why a newer law version waits for a person: it would change documents of still-open periods (`documents`); the
+ * company asks to see every law update (`always_ask`); or it changes days already past in a rule set whose readers
+ * keep no rule references, so the documents it may change can't be listed (`unlisted`).
+ */
+export const WaitCause = z.enum(['documents', 'always_ask', 'unlisted']);
+export type WaitCause = z.infer<typeof WaitCause>;
+
+/** RI: a newer law rule set version a release left for a person to install, with what it would change. */
+export const TemplateWaiting = z.object({
+	version: z.number().int().positive(),
+	/** Documents of still-open periods whose figures it would change. */
+	documents: z.number().int().nonnegative(),
+	/** Documents of filed or locked periods, which keep their figures whatever is installed. */
+	keptLocked: z.number().int().nonnegative(),
+	cause: WaitCause,
+	/** When a release first left this version waiting, and which release. */
+	since: IsoDateTime,
+	release: ReleaseId,
+});
+export type TemplateWaiting = z.infer<typeof TemplateWaiting>;
+
+/** RI: a person's "Not now" on a newer version: it leaves the worklist until the next release raises it again. */
+export const TemplateNotNow = z.object({
+	version: z.number().int().positive(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	reason: z.string().trim().max(500).default(''),
+});
+export type TemplateNotNow = z.infer<typeof TemplateNotNow>;
+
 /** Which version of a template the company's books were installed from. */
 export const TemplateInstall = z.object({
 	code: TemplateCode,
 	version: z.number().int().positive(),
 	installedAt: IsoDateTime,
+	/** The person's id when a person installed it; null otherwise. */
 	installedBy: Id.nullable().default(null),
+	/** RI: who installed it; absent on installs saved before 12 Dec 2026 (read with `installActorOf`). */
+	actor: InstallActor.optional(),
+	/** RI: the reason a person gave when installing (optional). */
+	reason: z.string().trim().max(500).default(''),
+	/** RI: a newer law version a release left for a person, or null. */
+	waiting: TemplateWaiting.nullable().default(null),
+	/** RI: a person's "Not now" on a newer version, or null. */
+	notNow: TemplateNotNow.nullable().default(null),
 });
 export type TemplateInstall = z.infer<typeof TemplateInstall>;
 
@@ -384,6 +459,15 @@ export const TemplateLibraryRow = AccountsTemplate.omit({ versions: true, draft:
 	lockReason: z.enum(['not_this_kind']).nullable(),
 	installedVersion: z.number().int().positive().nullable(),
 	updateAvailable: z.boolean(),
+	/** RI: when the installed version was installed and by whom (null while none is). */
+	installedAt: IsoDateTime.nullable(),
+	installedBy: InstallActorView.nullable(),
+	/** RI: the reason a person gave when installing it. */
+	installReason: z.string(),
+	/** RI: a newer law version waiting for a person, with what it would change. */
+	waiting: TemplateWaiting.nullable(),
+	/** RI: a person's "Not now" on the newest version, until the next release. */
+	notNow: TemplateNotNow.nullable(),
 });
 export type TemplateLibraryRow = z.infer<typeof TemplateLibraryRow>;
 
@@ -547,20 +631,73 @@ export const KeptChange = z.object({
 });
 export type KeptChange = z.infer<typeof KeptChange>;
 
-/** AT7 "Update available": a newer version than the one installed, what it changes and what of the company's is kept. */
+/**
+ * AT7 "Update available": a newer version than the one installed (or, RI, the first version of a template the kind
+ * opens that was never installed), what it changes and what of the company's is kept.
+ */
 export const TemplateUpdate = z.object({
 	code: TemplateCode,
 	name: z.string(),
 	kind: TemplateKind,
-	installedVersion: z.number().int().positive(),
+	/** Null for a template never installed. */
+	installedVersion: z.number().int().positive().nullable(),
 	version: z.number().int().positive(),
 	/** The day the newer version applies from ("Install from 1 Dec 2026"); documents dated before keep theirs. */
 	validFrom: IsoDate,
 	changes: TemplateChanges,
 	kept: z.array(KeptChange),
+	/** RI: for a tax rule set, the documents of still-open periods it would change, shown before Install; else null. */
+	impact: RuleImpact.nullable(),
+	/** RI: what a release recorded when it left this version waiting, and a person's "Not now" on it. */
+	waiting: TemplateWaiting.nullable(),
+	notNow: TemplateNotNow.nullable(),
 });
 export type TemplateUpdate = z.infer<typeof TemplateUpdate>;
 
-/** AT7 Install: the version the person saw, so a newer one published meanwhile is never installed unseen. */
-export const TemplateInstallWrite = z.object({ version: z.number().int().positive() });
+/**
+ * AT7 Install: the version the person saw, so a newer one published meanwhile is never installed unseen; RI: with an
+ * optional reason, kept on the install and in the audit entry.
+ */
+export const TemplateInstallWrite = z.object({
+	version: z.number().int().positive(),
+	reason: z.string().trim().max(500).default(''),
+});
 export type TemplateInstallWrite = z.infer<typeof TemplateInstallWrite>;
+
+/** RI "Not now": the version the person saw, and why (optional); the next release raises it again. */
+export const TemplateNotNowWrite = z.object({
+	version: z.number().int().positive(),
+	reason: z.string().trim().max(500).default(''),
+});
+export type TemplateNotNowWrite = z.infer<typeof TemplateNotNowWrite>;
+
+/**
+ * RI: a template that needs a person: a law update waiting (`waiting`), a newer version to install by hand
+ * (`available`: a chart or a report, or a rule set no release has weighed yet), or a template the kind opens that was
+ * never installed (`missing`: a tax rule set, or a chart once the books are set up).
+ */
+export const TemplateAttentionRow = z.object({
+	code: TemplateCode,
+	name: z.string(),
+	kind: TemplateKind,
+	state: z.enum(['waiting', 'available', 'missing']),
+	installedVersion: z.number().int().positive().nullable(),
+	version: z.number().int().positive(),
+	validFrom: IsoDate,
+	publishedAt: IsoDateTime,
+	waiting: TemplateWaiting.nullable(),
+	notNow: TemplateNotNow.nullable(),
+});
+export type TemplateAttentionRow = z.infer<typeof TemplateAttentionRow>;
+
+/**
+ * RI: what the templates need from a person, for the bell, the worklist and the Go Live check (which lists the
+ * waiting law updates and the missing templates): every row, and how many of each.
+ */
+export const TemplateAttention = z.object({
+	rows: z.array(TemplateAttentionRow),
+	waiting: z.number().int().nonnegative(),
+	available: z.number().int().nonnegative(),
+	missing: z.number().int().nonnegative(),
+});
+export type TemplateAttention = z.infer<typeof TemplateAttention>;

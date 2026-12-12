@@ -387,10 +387,12 @@ start_apps() {
 	say 'Starting the apps'
 	# Before the switch, from the new release's image, while the old release keeps serving:
 	# system roles (checked), database indexes, data migrations, the order globe's postal places
-	# (loaded once per map version in this environment's bucket) and the search index (built only
-	# when its version is new). The first failed step stops the release before shoppers see it.
+	# (loaded once per map version in this environment's bucket), the law rule sets and templates (new
+	# ones installed, recorded against this release's id) and the search index (built only when its
+	# version is new). The first failed step stops the release before shoppers see it.
 	say 'Running the release steps'
-	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js --postal-places
+	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js --postal-places \
+		--release "$(basename "$RELEASE")"
 	swap_apps "$RELEASE"
 	install_fallback_pages
 	check_running

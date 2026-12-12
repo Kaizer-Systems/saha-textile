@@ -92,15 +92,28 @@ const books = {
 	],
 };
 
-function setup(template: AccountsTemplate, row: { updateAvailable: boolean; installedVersion: number | null }) {
+interface Row {
+	updateAvailable: boolean;
+	installedVersion: number | null;
+	latestVersion?: number | null;
+	locked?: boolean;
+	waiting?: unknown;
+	notNow?: unknown;
+}
+
+function setup(template: AccountsTemplate, row: Row, options: { booksSetUp?: boolean } = {}) {
 	const saved = { groups: [] as unknown[], ledgers: [] as unknown[] };
+	const impact = { setCode: template.code, version: 2, documents: [{ documentId: 'doc_1' }], keptLocked: 3 };
 	const templates = {
 		get: async () => template,
-		library: async () => [{ code: template.code, ...row }],
+		library: async () => [
+			{ code: template.code, latestVersion: 2, locked: false, waiting: null, notNow: null, ...row },
+		],
 		startingChart: async () => ({ chart: v2, picks: [] }),
-		markInstalled: vi.fn(async () => undefined),
+		booksSetUp: async () => options.booksSetUp ?? true,
+		ruleImpact: vi.fn(async () => impact),
+		recordInstall: vi.fn(async () => undefined),
 	};
-	const audit = { append: vi.fn(async () => undefined) };
 	const service = new TemplateUpdatesService(
 		{ chart: async () => books } as never,
 		templates as never,
@@ -108,16 +121,23 @@ function setup(template: AccountsTemplate, row: { updateAvailable: boolean; inst
 			saveGroup: async (g: unknown) => void saved.groups.push(g),
 			saveLedger: async (l: unknown) => void saved.ledgers.push(l),
 		} as never,
-		audit as never,
 	);
-	return { service, templates, audit, saved };
+	return { service, templates, saved, impact };
 }
 
 describe('Update available (AT7)', () => {
 	it('says what a newer chart changes and which of the company’s own changes are kept', async () => {
 		const { service } = setup(common, { updateAvailable: true, installedVersion: 1 });
 		const update = await service.update('CH-COMMON');
-		expect(update).toMatchObject({ code: 'CH-COMMON', installedVersion: 1, version: 2, validFrom: '2026-02-01' });
+		expect(update).toMatchObject({
+			code: 'CH-COMMON',
+			installedVersion: 1,
+			version: 2,
+			validFrom: '2026-02-01',
+			impact: null,
+			waiting: null,
+			notNow: null,
+		});
 		expect(update.changes.added).toEqual([
 			'legal_and_professional',
 			'professional_heads',
@@ -146,21 +166,62 @@ describe('Update available (AT7)', () => {
 		]);
 	});
 
-	it('refuses when nothing newer waits', async () => {
+	it('shows a rule set’s documents of open periods before Install, with what the release recorded (RI)', async () => {
+		const waiting = { version: 2, documents: 1, keptLocked: 3, cause: 'documents' };
+		const notNow = { version: 2, at: '2026-12-12T06:00:00.000Z', by: 'adm_ca', reason: '' };
+		const { service, templates, impact } = setup(rcm, {
+			updateAvailable: true,
+			installedVersion: 1,
+			waiting,
+			notNow,
+		});
+		const update = await service.update('RS-RCM');
+		expect(update).toMatchObject({ impact, waiting, notNow, installedVersion: 1, version: 2 });
+		expect(templates.ruleImpact).toHaveBeenCalledWith('RS-RCM', 2);
+	});
+
+	it('offers the first version of a template the kind opens that was never installed (RI)', async () => {
+		const update = await setup(rcm, { updateAvailable: false, installedVersion: null }).service.update('RS-RCM');
+		expect(update).toMatchObject({ installedVersion: null, version: 2 });
+		expect(update.changes.added).toEqual(['Shop rent']);
+		const chart = await setup(common, { updateAvailable: false, installedVersion: null }).service.update(
+			'CH-COMMON',
+		);
+		expect(chart.installedVersion).toBeNull();
+	});
+
+	it('refuses when nothing newer waits, another kind’s template, a draft only, and a chart before the books (RI)', async () => {
+		const refused = (code: string) => ({ response: { issues: [{ code }] } });
 		await expect(
 			setup(common, { updateAvailable: false, installedVersion: 2 }).service.update('CH-COMMON'),
-		).rejects.toMatchObject({
-			response: { issues: [{ code: 'template_no_update' }] },
-		});
+		).rejects.toMatchObject(refused('template_no_update'));
+		await expect(
+			setup(common, { updateAvailable: false, installedVersion: null, locked: true }).service.update('CH-COMMON'),
+		).rejects.toMatchObject(refused('template_not_this_kind'));
+		await expect(
+			setup(common, { updateAvailable: false, installedVersion: null, latestVersion: null }).service.update(
+				'CH-COMMON',
+			),
+		).rejects.toMatchObject(refused('template_no_update'));
+		await expect(
+			setup(common, { updateAvailable: false, installedVersion: null }, { booksSetUp: false }).service.update(
+				'CH-COMMON',
+			),
+		).rejects.toMatchObject(refused('books_not_set_up'));
 	});
 });
 
 describe('Install (AT7)', () => {
-	it('adds only what the books lack, records the version and logs it', async () => {
-		const { service, templates, audit, saved } = setup(common, { updateAvailable: true, installedVersion: 1 });
+	it('adds only what the books lack, and records the version with the person and their reason', async () => {
+		const { service, templates, saved } = setup(common, { updateAvailable: true, installedVersion: 1 });
 		const now = new Date('2026-11-24T06:30:00.000Z');
-		const library = await service.install('CH-COMMON', { version: 2 }, { userId: 'adm_owner' } as never, now);
-		expect(library).toEqual([{ code: 'CH-COMMON', updateAvailable: true, installedVersion: 1 }]);
+		const library = await service.install(
+			'CH-COMMON',
+			{ version: 2, reason: 'New expense heads' },
+			{ userId: 'adm_owner' } as never,
+			now,
+		);
+		expect(library).toMatchObject([{ code: 'CH-COMMON', updateAvailable: true, installedVersion: 1 }]);
 		expect(
 			saved.groups.map((g) => [(g as { id: string }).id, (g as { parentId: string | null }).parentId]),
 		).toEqual([
@@ -172,32 +233,53 @@ describe('Install (AT7)', () => {
 			{ id: 'led_legal_fees', groupId: 'grp_legal_and_professional', nature: 'expense' },
 			{ id: 'led_freight_inward', groupId: 'grp_direct_expenses' },
 		]);
-		expect(templates.markInstalled).toHaveBeenCalledWith('CH-COMMON', 2, 'adm_owner', now);
-		expect(audit.append).toHaveBeenCalledWith(
-			expect.objectContaining({
-				action: 'accounts.template.install',
-				actorUserId: 'adm_owner',
-				diffs: [{ field: 'version', before: '1', after: '2' }],
-			}),
+		expect(templates.recordInstall).toHaveBeenCalledWith(
+			{
+				code: 'CH-COMMON',
+				version: 2,
+				actor: { by: 'person', userId: 'adm_owner' },
+				reason: 'New expense heads',
+				documents: 0,
+				keptLocked: 0,
+				added: [
+					'legal_and_professional',
+					'professional_heads',
+					'direct_expenses',
+					'Legal and professional fees',
+					'Freight inward',
+				],
+			},
+			now,
 		);
+		expect(templates.ruleImpact).not.toHaveBeenCalled();
 	});
 
-	it('records a rule set without touching the books, and refuses a version other than the one shown', async () => {
+	it('records a rule set without touching the books, with its impact figures, and refuses a version other than the one shown', async () => {
 		const { service, templates, saved } = setup(rcm, { updateAvailable: true, installedVersion: 1 });
-		await expect(service.install('RS-RCM', { version: 3 }, undefined)).rejects.toMatchObject({
+		await expect(service.install('RS-RCM', { version: 3, reason: '' }, undefined)).rejects.toMatchObject({
 			response: { issues: [{ code: 'template_update_changed' }] },
 		});
-		await service.install('RS-RCM', { version: 2 }, undefined);
+		await service.install('RS-RCM', { version: 2, reason: '' }, undefined);
 		expect(saved.groups).toEqual([]);
-		expect(templates.markInstalled).toHaveBeenCalledWith('RS-RCM', 2, null, expect.any(Date));
+		expect(templates.recordInstall).toHaveBeenCalledWith(
+			expect.objectContaining({
+				code: 'RS-RCM',
+				version: 2,
+				actor: { by: 'system', reason: 'unrecorded' },
+				documents: 1,
+				keptLocked: 3,
+				added: [],
+			}),
+			expect.any(Date),
+		);
 	});
 
 	it('answers on its routes', async () => {
 		const updates = { update: vi.fn(async () => ({})), install: vi.fn(async () => []) };
 		const controller = new TemplateUpdatesController(updates as never);
 		await controller.update('RS-RCM');
-		await controller.install('RS-RCM', { version: 2 }, undefined);
+		await controller.install('RS-RCM', { version: 2, reason: '' }, undefined);
 		expect(updates.update).toHaveBeenCalledWith('RS-RCM');
-		expect(updates.install).toHaveBeenCalledWith('RS-RCM', { version: 2 }, undefined);
+		expect(updates.install).toHaveBeenCalledWith('RS-RCM', { version: 2, reason: '' }, undefined);
 	});
 });

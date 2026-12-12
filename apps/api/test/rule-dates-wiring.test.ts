@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 import { RuleUseRegistry } from '../src/accounts-templates/rule-use-registry';
+import { TemplateInstallsService } from '../src/accounts-templates/template-installs.service';
 import { CompanyService } from '../src/company/company.service';
 import {
 	ACCOUNTS_TEMPLATE_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	LAW_UPDATES_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
@@ -17,9 +20,9 @@ import {
 } from '../src/infra/tokens';
 
 /**
- * F-01, DT-03: the rule-set and company services as Nest builds them. Their optional parameters (period locks, the
- * rule-use registry, the ledger, the roles) each name their token, so Nest passes the real provider, never a silent null
- * (memory: nest-pick-injection-and-boot-check).
+ * F-01, DT-03, RI: the rule-set, template installs and company services as Nest builds them. Their optional parameters
+ * (period locks, the rule-use registry, the audit log, the people, the ledger, the roles) each name their token, so Nest
+ * passes the real provider, never a silent null (memory: nest-pick-injection-and-boot-check).
  */
 describe('the rule-set and company services as Nest builds them', () => {
 	it('gets every optional provider it names', async () => {
@@ -28,6 +31,7 @@ describe('the rule-set and company services as Nest builds them', () => {
 			providers: [
 				AccountsTemplatesService,
 				RuleUseRegistry,
+				TemplateInstallsService,
 				CompanyService,
 				{ provide: ACCOUNTS_TEMPLATE_REPOSITORY, useValue: value('templates') },
 				{ provide: TEMPLATE_INSTALL_REPOSITORY, useValue: value('installs') },
@@ -38,11 +42,21 @@ describe('the rule-set and company services as Nest builds them', () => {
 				{ provide: GENERAL_LEDGER_REPOSITORY, useValue: value('ledger') },
 				{ provide: ROLE_REPOSITORY, useValue: value('roles') },
 				{ provide: ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, useValue: value('assignments') },
+				{ provide: ADMIN_USER_REPOSITORY, useValue: value('admins') },
+				{ provide: LAW_UPDATES_REPOSITORY, useValue: value('lawUpdates') },
 			],
 		}).compile();
 		const templates = moduleRef.get(AccountsTemplatesService) as unknown as Record<string, unknown>;
 		expect(templates['periods']).toEqual(value('periods'));
 		expect(templates['uses']).toBe(moduleRef.get(RuleUseRegistry));
+		expect([templates['audit'], templates['admins']]).toEqual([value('audit'), value('admins')]);
+		const installs = moduleRef.get(TemplateInstallsService) as unknown as Record<string, unknown>;
+		expect(installs['templates']).toBe(moduleRef.get(AccountsTemplatesService));
+		expect([installs['installs'], installs['settings'], installs['audit']]).toEqual([
+			value('installs'),
+			value('lawUpdates'),
+			value('audit'),
+		]);
 		const company = moduleRef.get(CompanyService) as unknown as Record<string, unknown>;
 		expect(company['templates']).toBe(moduleRef.get(AccountsTemplatesService));
 		expect([company['books'], company['roles'], company['assignments']]).toEqual([

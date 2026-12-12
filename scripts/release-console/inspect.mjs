@@ -286,6 +286,9 @@ out.collections = d.getCollectionNames().sort().map((c) => {
 });
 const ss = db.serverStatus();
 out.server = { version: ss.version, uptime: ss.uptime, connections: ss.connections, opcounters: ss.opcounters, memMb: ss.mem };
+// The WiredTiger cache's pages asked for and read in from disk since start: the Database page's cache-hit ring.
+const wt = (ss.wiredTiger && ss.wiredTiger.cache) || {};
+out.server.cache = { requested: wt['pages requested from the cache'] ?? 0, read: wt['pages read into cache'] ?? 0 };
 out.ops = db.currentOp({ active: true }).inprog.filter((o) => o.op !== 'none' && o.ns).map((o) => ({ op: o.op, ns: o.ns, secs: o.secs_running ?? 0, plan: o.planSummary ?? '' }));
 out.profile = d.getProfilingStatus();
 // A query's shape only: every value becomes ?, so an email or a token in a filter never leaves.
@@ -294,7 +297,8 @@ out.slow = d.getCollectionNames().includes('system.profile') ? d.system.profile.
 try { out.rs = rs.status().members.map((m) => ({ name: m.name, state: m.stateStr, health: m.health })); } catch (e) { out.rs = []; }
 out.migrations = d.releaseMigrations.find({}, { description: 1, result: 1, ranAt: 1, ms: 1 }).sort({ ranAt: -1 }).limit(100).toArray();
 out.switches = d.communicationSwitches.find({}, { _id: 0 }).limit(200).toArray();
-out.settings = d.siteSettings.find({}, { _id: 0, key: 1, updatedAt: 1 }).limit(100).toArray();
+// A setting's key is its _id (siteSettings' own model); only the key and when it changed leave the container.
+out.settings = d.siteSettings.find({}, { _id: 1, updatedAt: 1 }).limit(100).toArray().map((x) => ({ key: String(x._id), updatedAt: x.updatedAt }));
 const since = new Date(Date.now() - 30 * 86400000);
 
 out.orders = d.orders.aggregate([{ $match: { createdAt: { $gte: since } } }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, n: { $sum: 1 }, inr: { $sum: { $ifNull: ['$totals.grandTotal', { $ifNull: ['$total', 0] }] } } } }, { $sort: { _id: 1 } }]).toArray();

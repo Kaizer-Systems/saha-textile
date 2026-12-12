@@ -91,3 +91,43 @@ test('deploy.yml: the waves are steps, and a failed, hung or cancelled one puts 
 		assert.match(wave.text, new RegExp(`deploy-layout\\.sh wave "\\$TIER" "\\$RELEASE_ID" ${kind}`));
 	}
 });
+
+test('deploy.yml: a move is one step per stage, and a failed or cancelled one is put back (round-7 brief C)', () => {
+	const all = steps(workflow('deploy.yml'));
+	const names = all.map((s) => s.name);
+	// The Release Console reads these names (LAYOUT_MOVE_STEPS' words) from the job's steps while the move runs.
+	const order = ['Check', 'Back up', 'Copy', 'Verify', 'Switch', 'Watch', 'Keep', 'Put back'].map(
+		(w) => `Move · ${w}`,
+	);
+	const at = order.map((name) => names.indexOf(name));
+	assert.ok(
+		at.every((i) => i >= 0),
+		`missing: ${order.filter((_, n) => at[n] < 0).join(', ')}`,
+	);
+	assert.deepEqual(
+		[...at].sort((a, b) => a - b),
+		at,
+		'in this order',
+	);
+	const stages = ['check', 'backup', 'copy', 'verify', 'switch', 'watch', 'keep'];
+	for (const [n, stage] of stages.entries()) {
+		const step = all[at[n]];
+		assert.equal(ifOf(step), "env.ACTION == 'move' && env.PLAN_ONLY != 'true'");
+		assert.match(
+			step.text,
+			new RegExp(`move-part\\.sh "\\$TIER" "\\$PART" "\\$RELEASE_DIR" "\\$(MOVE_ID|id)" --step ${stage}`),
+		);
+	}
+	// The check names the release id every later stage uses.
+	assert.match(all[at[0]].text, /echo "MOVE_ID=\$id" >> "\$GITHUB_ENV"/);
+	const putBack = all[at[7]];
+	assert.equal(ifOf(putBack), "(failure() || cancelled()) && env.ACTION == 'move' && env.PLAN_ONLY != 'true'");
+	assert.match(putBack.text, /--step put-back/);
+	assert.ok(at[7] < names.indexOf('Remove the release folder and keys from the runner'));
+	const other = all[names.indexOf('Undo a move, or remove an old copy')];
+	assert.equal(
+		ifOf(other),
+		"(env.ACTION == 'undo-move' || env.ACTION == 'remove-old-copy') && env.PLAN_ONLY != 'true'",
+	);
+	assert.ok(!names.includes('Move the part'));
+});

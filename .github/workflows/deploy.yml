@@ -429,9 +429,98 @@ jobs:
           ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh rollback "$TIER"
 
-      # Moving a data part (brief A6): its own run and approval, before the deploy of the layout that moves it.
-      - name: Move the part
-        if: (env.ACTION == 'move' || env.ACTION == 'undo-move' || env.ACTION == 'remove-old-copy') && env.PLAN_ONLY != 'true'
+      # Moving a data part (brief A6): its own run and approval, before the deploy of the layout that moves it. One step
+      # per stage (round-7 brief part C), so the Release Console follows the move live from this job's steps: check,
+      # back up, copy, verify, switch, watch, keep (scripts/deploy/move-part.sh --step). A stage that fails leaves nothing
+      # half-moved itself; one that is stopped (the console's Stop and put back, or its Undo move while the watch runs,
+      # both cancel the run) exits at once, and Put back, which runs after a failure or a cancel, removes the new copy
+      # (before the switch) or puts the part back on its old server (from the switch on). Each stage's own requests keep
+      # their bounds (MOVE_LONG_SECONDS, MOVE_LOOK_SECONDS); the step's limit is only the last guard.
+      - name: Move · Check
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 60
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          id="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}"
+          echo "MOVE_ID=$id" >> "$GITHUB_ENV"
+          WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$id" --step check
+
+      - name: Move · Back up
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 420
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step backup
+
+      - name: Move · Copy
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 420
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step copy
+
+      - name: Move · Verify
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 120
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step verify
+
+      - name: Move · Switch
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 420
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step switch
+
+      - name: Move · Watch
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 60
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step watch
+
+      - name: Move · Keep
+        if: env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 60
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$MOVE_ID" --step keep
+
+      - name: Move · Put back
+        if: (failure() || cancelled()) && env.ACTION == 'move' && env.PLAN_ONLY != 'true'
+        timeout-minutes: 120
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "${MOVE_ID:-00000000-000000-00000000}" --step put-back
+
+      - name: Undo a move, or remove an old copy
+        if: (env.ACTION == 'undo-move' || env.ACTION == 'remove-old-copy') && env.PLAN_ONLY != 'true'
         timeout-minutes: 420
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -442,7 +531,6 @@ jobs:
           id="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}"
           export WORK="$RUNNER_TEMP/layout"
           case "$ACTION" in
-            move) bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$id" ;;
             undo-move) bash scripts/deploy/move-part.sh "$TIER" "$PART" --undo "$RELEASE_DIR" "$id" ;;
             remove-old-copy) bash scripts/deploy/move-part.sh "$TIER" "$PART" --remove-old ;;
           esac

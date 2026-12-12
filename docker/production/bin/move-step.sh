@@ -6,10 +6,15 @@
 # database's name, never a secret: passwords stay in the containers' own secret files.
 #
 #   every part   backup · stop (the old copy stops and is kept, with its data, for 7 days) · start-old (undo after
-#                that) · remove-old (only after 7 days) · health (the API's readiness through this server's edge)
+#                that) · remove-old (only after 7 days) · health (the API's readiness through this server's edge) ·
+#                ready (this copy's own health check passes: the new search server before the switch) · drop (a new
+#                copy that is not kept stops, after a put back or a stop before the switch: no 7-day marker, and any
+#                marker left here for this part goes) · forget (this server runs the part now: a marker left here for
+#                it is stale and goes, so Undo can never start an old copy from it)
 #   mongo        add=<member> · caught-up=<member> · counts=<database> · handover=<member> · demote=<member> ·
 #                remove=<member> · primary
-#   redis        follow=<member> · synced · pause · unpause · offset · promote · keys · workers-stop · workers-start
+#   redis        follow=<member> · synced · pause · unpause · offset · promote · keys · master (whether this copy is
+#                the master, as a put back checks before it stops the new one) · workers-stop · workers-start
 #   search       rebuild (on the API's server: the release steps build the new index from the database)
 #
 # Prints names, counts and states only.
@@ -78,6 +83,20 @@ case "$PART:$STEP" in
 		jq -e "[.dependencies[] | select(.name != \"search\") | .status] | all(. == \"up\")" >/dev/null' \
 		sh "$ca" "$(release_value "$release" API_URL)"
 	say 'healthy'
+	;;
+*:ready)
+	[[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$(running)")" == healthy ]] ||
+		die "The new $PART copy is not healthy yet."
+	say 'ready'
+	;;
+*:drop)
+	docker stop --time 30 "$(running)" >/dev/null
+	rm -f "$MOVES/$PART"
+	say "The new $PART copy is stopped and not kept."
+	;;
+*:forget)
+	rm -f "$MOVES/$PART"
+	say "No old $PART copy is kept here."
 	;;
 *:stop)
 	container="$(running)"
@@ -209,6 +228,9 @@ redis:offset)
 redis:promote)
 	redis_cli REPLICAOF NO ONE >/dev/null
 	say 'promoted'
+	;;
+redis:master)
+	say "master $([[ "$(redis_info role)" == master ]] && echo yes || echo no)"
 	;;
 redis:keys)
 	say "keys $(redis_cli DBSIZE | tr -d '\r')"

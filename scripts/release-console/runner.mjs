@@ -10,6 +10,7 @@
 import {
 	InspectError,
 	commandList,
+	coreShares,
 	cores,
 	dockerDisk,
 	links,
@@ -31,11 +32,13 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
 	containerStats,
+	cpuTicks,
 	jsonLines,
 	lifeOf,
 	memoryUsed,
@@ -125,10 +128,12 @@ export function shared(key, ttl, read) {
 	return value;
 }
 
-/** The Mac now: CPU, memory, swap, load, start-up disk and network byte counters. */
+/** The Mac now: CPU (in all and per core), memory, swap, load, start-up disk and network byte counters. */
 export async function macNow() {
+	// Each core's busy share over the half second the readings take (R2, G-13): Node reads the Mac's own cores.
+	const before = cpuTicks(cpus());
 	const [vmText, top, memsize, swap, loadavg, df, netstat, ncpu] = await Promise.all([
-		sh('vm_stat', []),
+		new Promise((resolve) => setTimeout(resolve, 500)).then(() => sh('vm_stat', [])),
 		sh('top', ['-l', '1', '-n', '0']),
 		sh('sysctl', ['-n', 'hw.memsize']),
 		sh('sysctl', ['-n', 'vm.swapusage']),
@@ -152,6 +157,7 @@ export async function macNow() {
 		disk: parseDf(df),
 		network: parseNetstat(netstat),
 		cpus: Number(ncpu.trim()) || null,
+		cores: coreShares(before, cpuTicks(cpus())),
 	};
 }
 
@@ -541,7 +547,7 @@ export async function devServers() {
 }
 
 /**
- * Reads this computer's stack API's operations address (`/ops/jobs` or `/ops/messages`) with the key
+ * Reads this computer's stack API's operations address (`/ops/jobs`, `/ops/messages` or `/ops/switches`) with the key
  * the console API hands over for this one call (brief 26gq3NbcbBESea6abRtsa3, Q1 A). Local only, so the
  * stack's own certificate is accepted; the key is never logged or kept.
  */
@@ -549,7 +555,7 @@ export async function localOps(body, root = ROOT) {
 	const kind = String(body.kind ?? '');
 	const token = String(body.token ?? '');
 	const hours = Math.min(Math.max(Number(body.hours) || 24, 1), 168);
-	if (kind !== 'jobs' && kind !== 'messages')
+	if (kind !== 'jobs' && kind !== 'messages' && kind !== 'switches')
 		throw Object.assign(new Error('Unknown operations read.'), { status: 400 });
 	if (!/^[a-f0-9]{64}$/.test(token)) throw Object.assign(new Error('No operations key.'), { status: 400 });
 	const file = join(root, 'docker/stack/env/stack.env');

@@ -233,4 +233,41 @@ test('move-step: values are names, each step for its own part, and the old copy 
 	assert.ok(!existsSync(join(s.root, 'moves', 'mongo')));
 	assert.match(s.run(step, ['redis', 'synced']).stderr, /No redis runs here|Not in step yet/);
 	assert.match(s.run(step, ['mongo', 'add=db-2.mongo.production.internal:27017']).stdout, /exec-ok/);
+	// ready: the new copy's own health check (the new search server, before the switch).
+	assert.match(s.run(step, ['mongo', 'ready']).stderr, /The new mongo copy is not healthy yet/);
+	writeFileSync(
+		join(s.dir, 'bin', 'docker'),
+		`#!/bin/sh\ncase "$*" in\n*"service=mongo"*) echo c0ffee ;;\ninspect*) echo healthy ;;\nesac\n`,
+	);
+	const ready = s.run(step, ['mongo', 'ready']);
+	assert.equal(ready.status, 0, ready.stderr);
+	assert.equal(ready.stdout, 'ready\n');
+});
+
+test('move-step (review R6 A9, A2): drop stops a new copy without the kept marker; forget clears one; master says so', () => {
+	const s = server();
+	const step = join(BIN, 'move-step.sh');
+	mkdirSync(join(s.root, 'moves'), { recursive: true });
+	// A stale marker left here: dropping this server's copy stops it and takes the marker away, never writes one.
+	writeFileSync(join(s.root, 'moves', 'mongo'), 'stopped=1\ncontainer=old\n');
+	const dropped = s.run(step, ['mongo', 'drop']);
+	assert.equal(dropped.status, 0, dropped.stderr);
+	assert.equal(dropped.stdout, 'The new mongo copy is stopped and not kept.\n');
+	assert.match(s.log(), /docker stop --time 30 c0ffee/);
+	assert.ok(!existsSync(join(s.root, 'moves', 'mongo')));
+	// forget: this server runs the part now, so a marker here is stale.
+	writeFileSync(join(s.root, 'moves', 'redis'), 'stopped=1\ncontainer=old\n');
+	assert.equal(s.run(step, ['redis', 'forget']).stdout, 'No old redis copy is kept here.\n');
+	assert.ok(!existsSync(join(s.root, 'moves', 'redis')));
+	// master: whether this Redis is the master (a put back checks it before it stops the new copy).
+	writeFileSync(
+		join(s.dir, 'bin', 'docker'),
+		`#!/bin/sh\ncase "$*" in\n*"service=redis"*) echo beef ;;\n*"INFO replication"*) printf 'role:master\\r\\nconnected_slaves:0\\r\\n' ;;\nesac\n`,
+	);
+	assert.equal(s.run(step, ['redis', 'master']).stdout, 'master yes\n');
+	writeFileSync(
+		join(s.dir, 'bin', 'docker'),
+		`#!/bin/sh\ncase "$*" in\n*"service=redis"*) echo beef ;;\n*"INFO replication"*) printf 'role:slave\\r\\n' ;;\nesac\n`,
+	);
+	assert.equal(s.run(step, ['redis', 'master']).stdout, 'master no\n');
 });

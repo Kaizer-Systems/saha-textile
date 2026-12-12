@@ -223,6 +223,8 @@ test('nginx error lines lose the request query and keep only the referrer host',
 test('the operations read takes only jobs or messages, with a 64-hex key', async () => {
 	await assert.rejects(localOps({ kind: 'users', token: 'a'.repeat(64) }), /Unknown operations read/);
 	await assert.rejects(localOps({ kind: 'jobs', token: 'short' }), /No operations key/);
+	// The message switches are an operations read too (round 7 Dec, G-11): past the kind check to the key's.
+	await assert.rejects(localOps({ kind: 'switches', token: 'short' }), /No operations key/);
 });
 
 test('a payment link token is masked anywhere in a line, plain or URL-encoded', () => {

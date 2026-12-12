@@ -11,6 +11,17 @@ export function parseTopCpu(text) {
 	return { user, sys, idle, used: Math.round((100 - idle) * 100) / 100 };
 }
 
+/**
+ * Node's `os.cpus()` → `[busy, total]` milliseconds per core, in core order (the Mac's own cores, as Activity Monitor
+ * counts them: idle is the only time not busy). Two of these, apart, give each core's busy share (R2, G-13).
+ */
+export function cpuTicks(list) {
+	return list.map(({ times: t }) => {
+		const total = t.user + t.nice + t.sys + t.idle + t.irq;
+		return [total - t.idle, total];
+	});
+}
+
 /** `vm_stat` → bytes by kind; `pageSize` from its first line. */
 export function parseVmStat(text) {
 	const size = Number(/page size of (\d+) bytes/.exec(text)?.[1] ?? 16384);

@@ -40,6 +40,11 @@ describe.skipIf(!hasMongoEnv())('stock movements by the day they happened (integ
 			// The count's own correction, and a move at another location.
 			row('count', v1, 2, '2027-04-20T07:00:00.000Z', { referenceId: 'sc_late' }),
 			row('shop', v2, 4, '2027-04-10T06:00:00.000Z', { locationId: 'loc_shop' }),
+			row('bought', v2, 6, '2027-04-11T06:00:00.000Z', {
+				source: 'purchase_invoice',
+				docDate: '2027-04-09',
+				locationId: 'loc_shop',
+			}),
 		])
 			await insertRaw(InventoryLedgerModel, doc);
 	});
@@ -66,7 +71,7 @@ describe.skipIf(!hasMongoEnv())('stock movements by the day they happened (integ
 			locationId: null,
 			excludeReferenceId: null,
 		});
-		expect(Object.fromEntries(everywhere)).toEqual({ [v1]: 7, [v2]: 4 });
+		expect(Object.fromEntries(everywhere)).toEqual({ [v1]: 7, [v2]: 10 });
 		const perVariant = await repo.movedBetween({
 			variantIds: [v1, v2],
 			after: yearEnd,
@@ -75,6 +80,35 @@ describe.skipIf(!hasMongoEnv())('stock movements by the day they happened (integ
 			excludeReferenceId: null,
 		});
 		// v1 up to 2 April; v2 has no instant, so up to now.
-		expect(Object.fromEntries(perVariant)).toEqual({ [v1]: 12, [v2]: 4 });
+		expect(Object.fromEntries(perVariant)).toEqual({ [v1]: 12, [v2]: 10 });
+		const only = await repo.movedBetween({
+			variantIds: [v1, v2],
+			after: yearEnd,
+			until: null,
+			locationId: null,
+			excludeReferenceId: null,
+			sources: { only: ['purchase_invoice'] },
+		});
+		expect(Object.fromEntries(only)).toEqual({ [v2]: 6 });
+		const except = await repo.movedBetween({
+			variantIds: [v1, v2],
+			after: yearEnd,
+			until: null,
+			locationId: null,
+			excludeReferenceId: null,
+			sources: { except: ['purchase_invoice'] },
+		});
+		expect(Object.fromEntries(except)).toEqual({ [v1]: 7, [v2]: 4 });
+	});
+
+	it('sums each variant’s moves of the year by source, units in and out apart, by the day they happened', async () => {
+		const rows = (await repo.movedBySource({ after: yearEnd, until: '2027-04-30T18:29:59.999Z' })).filter(
+			(r) => r.variantId === v1 || r.variantId === v2,
+		);
+		expect(rows).toEqual([
+			{ variantId: v1, source: 'manual_adjustment', inUnits: 14, outUnits: 7 },
+			{ variantId: v2, source: 'manual_adjustment', inUnits: 4, outUnits: 0 },
+			{ variantId: v2, source: 'purchase_invoice', inUnits: 6, outUnits: 0 },
+		]);
 	});
 });

@@ -161,19 +161,27 @@ const posted = (id: string, locationId: string | null | undefined) => ({
 });
 
 describe('the CARO stock report by location (SC2)', () => {
-	const service = new CaroStockService({
-		list: async (query: { page: number }) => ({
-			items:
-				query.page === 1
-					? [
-							posted('shop', 'loc_shop'),
-							posted('bar', 'loc_bar'),
-							posted('all', null),
-							posted('old', undefined),
-						]
-					: [],
-		}),
-	} as never);
+	// A company CARO applies to (no limits in the rule data to keep it out), its counts read whole by id.
+	const service = new CaroStockService(
+		{
+			list: async (query: { page: number }) => ({
+				items:
+					query.page === 1
+						? [
+								posted('shop', 'loc_shop'),
+								posted('bar', 'loc_bar'),
+								posted('all', null),
+								posted('old', undefined),
+							]
+						: [],
+			}),
+			findById: async () => null,
+		} as never,
+		{ getProfile: async () => ({ kind: 'private_limited' }) } as never,
+		{ ruleSetEntries: async () => [] } as never,
+		{ chart: async () => ({ groups: [], ledgers: [] }) } as never,
+		{ balancesAt: async () => ({}), balanceBefore: async () => 0, statementLines: async () => [] } as never,
+	);
 
 	it('keeps only the location’s own counts, leaving out counts of every location', async () => {
 		const report = await service.report({ from: '2026-04-01', to: '2027-03-31', locationId: 'loc_shop' });

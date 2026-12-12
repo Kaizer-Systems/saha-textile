@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { CompanyModule } from '../company/company.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { STATEMENT_PRINTER } from '../documents/statement-printer';
 import { InsightsModule } from '../insights/insights.module';
@@ -11,6 +12,7 @@ import { ReportBuilderController } from './report-builder.controller';
 import { ReportBuilderService } from './report-builder.service';
 import { BooksExportController, BooksExportService, TrialBalanceController } from './books-export';
 import { CaroStockController, CaroStockService } from './caro-stock';
+import { TaxAuditQuantitiesController, TaxAuditQuantitiesService } from './tax-audit-quantities';
 import { BooksReportsService } from './books-reports.service';
 import { StatementFilesService } from './statement-files.service';
 import { StatementsController } from './statements.controller';
@@ -18,13 +20,14 @@ import { StatementsService } from './statements.service';
 
 /** Reports (accounts brief U, V): statements, and the report library and builder. */
 @Module({
-	imports: [LedgerModule, AccountsTemplatesModule, LocationsModule, InsightsModule, DocumentsModule],
+	imports: [LedgerModule, AccountsTemplatesModule, CompanyModule, LocationsModule, InsightsModule, DocumentsModule],
 	controllers: [
 		StatementsController,
 		ReportBuilderController,
 		BooksExportController,
 		TrialBalanceController,
 		CaroStockController,
+		TaxAuditQuantitiesController,
 	],
 	providers: [
 		StatementsService,
@@ -35,6 +38,7 @@ import { StatementsService } from './statements.service';
 		BooksReportsService,
 		BooksExportService,
 		CaroStockService,
+		TaxAuditQuantitiesService,
 	],
 })
 export class ReportsModule {}

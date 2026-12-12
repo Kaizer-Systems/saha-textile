@@ -566,5 +566,59 @@ export const CaroStockReport = z.object({
 		}),
 	),
 	reportable: z.number().int(),
+	/**
+	 * Whether CARO 2020 applies to the financial year the period ends in (RS-CARO on its last day, only for a kind whose
+	 * effects say it may), why not, and the line in force; null when it was not worked out. Where it does not apply the
+	 * report lists no counts.
+	 */
+	caro: z
+		.object({
+			yearEnd: IsoDate,
+			applies: z.boolean(),
+			basis: z.enum(['not_a_company', 'excluded_kind', 'small_company', 'private_within_limits', 'applies']),
+			linePercent: z.number().nullable(),
+		})
+		.nullable()
+		.default(null),
 });
 export type CaroStockReport = z.infer<typeof CaroStockReport>;
+
+/** Form 3CD clause 35: the quantities of goods traded in a financial year (`2026-27`). */
+export const Clause35Query = z.object({ year: z.string().regex(/^\d{4}-\d{2}$/, { message: 'financial_year_shape' }) });
+export type Clause35Query = z.infer<typeof Clause35Query>;
+
+export const Clause35Report = z.object({
+	year: z.string(),
+	from: IsoDate,
+	to: IsoDate,
+	/**
+	 * Whether a tax audit applies (RS-LIMITS on the year's last day): on the year's turnover, the owner's confirmed one
+	 * for the whole PAN when there is one, else the books' sales; between the two limits it turns on the cash share.
+	 */
+	taxAudit: z.object({
+		turnoverINR: z.number(),
+		turnoverFrom: z.enum(['confirmed', 'books']),
+		limitINR: z.number().nullable(),
+		lowCashLimitINR: z.number().nullable(),
+		applies: z.enum(['yes', 'no', 'depends_on_cash_share', 'no_rule_data']),
+	}),
+	/** Each item's quantities (pieces, or tenths of a metre for fabric), by the day each movement happened. */
+	items: z.array(
+		z.object({
+			productId: Id,
+			title: z.string(),
+			soldBy: z.enum(['piece', 'metre']),
+			opening: z.number().int(),
+			openingLoaded: z.number().int(),
+			purchases: z.number().int(),
+			purchaseReturns: z.number().int(),
+			sales: z.number().int(),
+			salesReturns: z.number().int(),
+			shortage: z.number().int(),
+			excess: z.number().int(),
+			other: z.number().int(),
+			closing: z.number().int(),
+		}),
+	),
+});
+export type Clause35Report = z.infer<typeof Clause35Report>;

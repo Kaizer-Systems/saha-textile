@@ -90,6 +90,28 @@ Where a count's differences go when it was taken after a year's end while that y
 input tax reversal goes into, are described under
 [Purchases and stock](../admin/purchases-and-stock.md#stock-counts-at-the-year-end).
 
+## Reports for the auditor
+
+Two reports follow the kind of business and its situation, from dated rule data:
+
+- **CARO 2020 clause 3(ii)(a)** (`GET /admin/accounts/reports/caro-stock?from=&to=&locationId=`): stock counts posted in
+  the period, each class (pieces; fabric by the metre) with book against counted quantity, the net difference and its
+  share, flagged at RS-CARO `caro_inventory_discrepancy`'s line (10% today). Whether CARO applies is read for the
+  financial year the period ends in, on its last day (`caro`: `applies`, `basis`, `linePercent`): never for a kind
+  whose effects say it may not (`kindEffects().caroMayApply`: a proprietorship, a firm, an LLP: `not_a_company`), not
+  for a one person company (`excluded_kind`), a small company (`small_company`) or a private company within the
+  paid-up, borrowing and revenue limits (`private_within_limits`), each limit dated data. The figures come from the
+  books: paid-up capital (Share capital), with reserves and surplus and every year's profit, the most owed on any day
+  of the year on the loan groups and bank overdrafts, the year's income, and the year before's sales. Where CARO does
+  not apply, no counts are listed. Each count's classes are worked out from the count read whole.
+- **Form 3CD clause 35** (`GET /admin/accounts/reports/form-3cd-quantities?year=`): each item's opening stock, opening
+  stock brought in during the year, purchases, purchase returns, sales, sales returns, shortages, excesses and closing
+  stock for the year (pieces, or tenths of a metre), by the day each movement happened; holds, reservations and moves
+  between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the owner's
+  confirmed one for the whole PAN, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
+  `tax_audit_turnover_low_cash` read on the year's last day: `yes`, `no`, `depends_on_cash_share` between the two, or
+  `no_rule_data`.
+
 ## Where the year's profit goes
 
 The year-close page asks where the profit goes before the closing entries post. The choices follow the kind of

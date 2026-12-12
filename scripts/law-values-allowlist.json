@@ -205,13 +205,6 @@
 			"reason": "LAW: Companies Act 2013 Schedule II from 1 Apr 2014; move into dated rule data (builder K)"
 		},
 		{
-			"path": "packages/core-domain/src/edocs/edoc-rules.ts",
-			"line": 385,
-			"kind": "date",
-			"text": "if (sale.date < '2025-04-01') problems.push('doc_date_too_old');",
-			"reason": "LAW: the e-document date floor; move into dated rule data (builder G/K)"
-		},
-		{
 			"path": "packages/core-domain/src/invoicing/tax-invoice-rules.ts",
 			"line": 11,
 			"kind": "date",

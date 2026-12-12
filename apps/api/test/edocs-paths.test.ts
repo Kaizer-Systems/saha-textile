@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
 /** Every path through the e-document settings, records and the order page's Generate (addendum 2, D1). */
 
@@ -82,6 +83,8 @@ interface Options {
 	generate?: () => Promise<EInvoiceResult>;
 	byDocument?: () => Promise<EInvoiceResult | null>;
 	invoices?: TaxInvoice[];
+	/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
+	turnoverINR?: number;
 	locations?: unknown[];
 	shop?: Record<string, unknown> | null;
 }
@@ -143,7 +146,15 @@ function setup(options: Options = {}) {
 		build: (): AnyEDocGateway | null =>
 			options.noGateway ? null : ({ kind: options.gatewayKind ?? 'eInvoice', gateway } as AnyEDocGateway),
 	} as unknown as EDocGatewayFactory;
-	const service = new EDocsService(repo, keys, shop, orderRepo, factory);
+	const service = new EDocsService(
+		repo,
+		keys,
+		shop,
+		orderRepo,
+		factory,
+		EINVOICE_LAW as never,
+		companyWithTurnover(options.turnoverINR) as never,
+	);
 	const bridge = new EDocsOrderBridge(
 		service,
 		{ listForOrder: async () => options.invoices ?? [] },
@@ -314,9 +325,10 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		expect(await wrong.bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'notConnected' });
 	});
 
-	it('cites the shipped invoice when none waits, and refuses before e-invoicing is enabled', async () => {
+	it('cites the shipped invoice when none waits, and refuses where the law asks for no e-invoices', async () => {
 		const shipped = { ...INVOICE, shipmentId: 'shp_1' };
-		const { bridge, connect, calls } = setup({ invoices: [shipped] });
+		// ₹3 crore of PAN turnover: below RS-LIMITS' e-invoice limit on the invoice's date.
+		const { bridge, connect, calls } = setup({ invoices: [shipped], turnoverINR: 30_000_000 });
 		await connect('irpDirect', null);
 		expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'refused', message: 'einvoice_not_enabled' });
 		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_not_enabled' });

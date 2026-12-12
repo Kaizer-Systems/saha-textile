@@ -1,4 +1,8 @@
-import type { EDocDocumentType, EWayBillPartB } from '@saha-textile/contracts';
+import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
+
+import { turnoverChecks } from '../company/registration-limits';
+import { entryInForce } from '../templates/rule-lookup';
+import { gstYearOf } from '../templates/law-values';
 
 import { istDay } from '../purchasing/fiscal-year';
 
@@ -372,17 +376,48 @@ const daysBetween = (fromIsoDay: string, toIsoDay: string): number =>
 			86_400_000,
 	);
 
-/** Before an e-invoice is sent (or its portal file made): what the IRP would refuse. */
+/**
+ * Owner lock (12 Dec 2026): what the law asks of e-invoices on a document's day, from the company's PAN turnover of
+ * each confirmed year (`turnovers`) and the dated rule data: e-invoicing applies when the turnover of any GST financial
+ * year before the day's (RS-YEARS) is above RS-LIMITS' `einvoice_turnover` in force that day; and a document must
+ * reach the IRP within RS-GST's `einvoice_report_days` when that turnover meets `einvoice_30_days_turnover` (null days:
+ * no such limit). No turnover confirmed yet: the law can't be read as applying.
+ */
+export function eInvoiceDuty(input: {
+	day: string;
+	turnovers: readonly { financialYear: string; turnoverINR: number }[];
+	limits: readonly TaxRuleEntry[];
+	law: readonly TaxRuleEntry[];
+}): { applies: boolean; reportWithinDays: number | null } {
+	const year = gstYearOf(input.law, input.day);
+	const before = input.turnovers.filter((t) => year !== null && t.financialYear < year.label);
+	const highest = Math.max(0, ...before.map((t) => t.turnoverINR));
+	const checks = turnoverChecks(highest, '', input.day, input.limits);
+	const days = entryInForce(input.law, 'einvoice_report_days', input.day)?.days ?? null;
+	return {
+		applies: before.length > 0 && checks.eInvoice,
+		reportWithinDays: before.length > 0 && checks.eInvoiceThirtyDays ? days : null,
+	};
+}
+
+/**
+ * Before an e-invoice is sent (or its portal file made): what the IRP would refuse. E-invoicing must apply by law on
+ * the document's day (`lawApplies`, `eInvoiceDuty`) and, when the date the portal enabled the GSTIN is recorded, the
+ * document must not be dated before it (the later governs); a document older than the IRP's reporting days for the
+ * company (`reportWithinDays`) is refused. No date floor lives in code.
+ */
 export function eInvoiceProblems(
 	sale: EDocSale,
-	context: { enabledFrom: string | null; todayIst: string },
+	context: { lawApplies: boolean; enabledFrom: string | null; reportWithinDays: number | null; todayIst: string },
 ): EDocProblem[] {
 	const problems: EDocProblem[] = [];
-	if (!context.enabledFrom || sale.date < context.enabledFrom) problems.push('einvoice_not_enabled');
+	if (!context.lawApplies || (context.enabledFrom !== null && sale.date < context.enabledFrom))
+		problems.push('einvoice_not_enabled');
 	if (!GOV_DOC_TYPE[sale.documentType]) problems.push('einvoice_document_type');
 	if (sale.supplyType === 'B2B' && !sale.buyer.gstin) problems.push('einvoice_buyer_needs_gstin');
 	if (!DOC_NUMBER.test(sale.number)) problems.push('doc_number_shape');
-	if (sale.date < '2025-04-01') problems.push('doc_date_too_old');
+	if (context.reportWithinDays !== null && daysBetween(sale.date, context.todayIst) > context.reportWithinDays)
+		problems.push('doc_date_too_old');
 	if (sale.date > context.todayIst) problems.push('doc_date_in_future');
 	for (const p of [sale.seller, ...(sale.supplyType.startsWith('EXP') ? [] : [sale.buyer])])
 		if (p.gstin && p.gstin.slice(0, 2) !== p.stateCode) problems.push('gstin_state_mismatch');

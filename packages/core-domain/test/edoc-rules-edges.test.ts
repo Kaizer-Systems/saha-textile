@@ -203,7 +203,7 @@ describe('the e-way bill JSON', () => {
 });
 
 describe('what the IRP and the e-way bill system would refuse', () => {
-	const today = { enabledFrom: '2025-04-01', todayIst: '2026-11-23' };
+	const today = { lawApplies: true, enabledFrom: '2025-04-01', reportWithinDays: null, todayIst: '2026-11-23' };
 
 	it('lists every e-invoice problem once', () => {
 		const problems = eInvoiceProblems(
@@ -215,7 +215,7 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 				seller: { ...seller, stateCode: '27' },
 				lines: [line({ hsn: '12', unit: '', qty: 0, totalINR: 1 })],
 			}),
-			{ enabledFrom: null, todayIst: '2026-11-23' },
+			{ lawApplies: false, enabledFrom: null, reportWithinDays: 30, todayIst: '2026-11-23' },
 		);
 		expect(problems).toEqual(
 			expect.arrayContaining([

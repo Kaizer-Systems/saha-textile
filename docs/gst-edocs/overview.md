@@ -32,6 +32,8 @@ An e-way bill (EWB) is a separate document for goods on the move: Part A describ
 
 An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill only through the e-invoice system (with the IRN or later by IRN); the e-way bill API refuses it.
 
+**When e-invoicing applies** comes from the law, never a fixed date or a free setting (owner lock, 12 Dec 2026): on a document's day it applies when the company's confirmed PAN turnover (Settings › Company › Turnover, `GET`/`PUT /admin/company/turnover`) of any GST financial year before that day's is above RS-LIMITS' `einvoice_turnover` in force on the day (₹500 crore from October 2020 down to ₹5 crore from August 2023, each by its dates). When the date the portal enabled the GSTIN is recorded (`eInvoiceEnabledFrom`), e-invoices start on the later of the two; empty, the law alone decides. A document must reach the IRP within RS-GST's `einvoice_report_days` (30) when the turnover meets `einvoice_30_days_turnover` on its day (₹100 crore to March 2025, ₹10 crore from April 2025); an older one is refused `doc_date_too_old`. Core `eInvoiceDuty` works it out; `EDocsService.eInvoiceDuty` and `eInvoiceEnabled` (an IRN is needed before Shipped) read it.
+
 ## Five paths, one set of buttons
 
 Settings › E-invoice and e-way bill chooses a path per document for the business's GSTIN. The order page shows **Generate e-invoice** and **Generate e-way bill** in every path; once done, they turn into the printed result.

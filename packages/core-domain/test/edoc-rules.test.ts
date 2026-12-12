@@ -4,6 +4,7 @@ import {
 	buildEInvoiceJson,
 	buildEWayBillJson,
 	decodeSignedQr,
+	eInvoiceDuty,
 	eInvoiceProblems,
 	eWayBillProblems,
 	eWayBillValidUntil,
@@ -13,6 +14,7 @@ import {
 	withinGovTolerance,
 	type EDocSale,
 } from '../src/edocs/edoc-rules';
+import { GST_LAW, LAW_YEARS, LIMITS_V3 } from '../src/templates/law-packs';
 
 const sale = (): EDocSale => ({
 	documentType: 'taxInvoice',
@@ -130,16 +132,55 @@ describe('e-invoice JSON (INV-01 v1.1)', () => {
 	});
 });
 
+describe('what the law asks of e-invoices on a day (owner lock: PAN turnover against the dated limits)', () => {
+	const law = [...GST_LAW.entries, ...LAW_YEARS.entries];
+	const duty = (day: string, turnovers: { financialYear: string; turnoverINR: number }[]) =>
+		eInvoiceDuty({ day, turnovers, limits: LIMITS_V3.entries, law });
+	const crore = 10_000_000;
+
+	it('applies when any earlier year’s turnover is above the limit in force on the day', () => {
+		// ₹8 crore in 2023-24: above the ₹5 crore limit from 1 August 2023.
+		expect(duty('2024-06-01', [{ financialYear: '2023-24', turnoverINR: 8 * crore }])).toEqual({
+			applies: true,
+			reportWithinDays: null,
+		});
+		// The same ₹8 crore was below the ₹10 crore limit in force on 15 July 2023.
+		expect(duty('2023-07-15', [{ financialYear: '2022-23', turnoverINR: 8 * crore }]).applies).toBe(false);
+		// Only years before the day's year count; none confirmed: the law can't be read as applying.
+		expect(duty('2024-06-01', [{ financialYear: '2024-25', turnoverINR: 80 * crore }]).applies).toBe(false);
+		expect(duty('2024-06-01', [])).toEqual({ applies: false, reportWithinDays: null });
+	});
+
+	it('asks for reporting within the days in force when the turnover meets the 30-day limit of the day', () => {
+		// ₹12 crore: not ₹100 crore before 1 April 2025, ₹10 crore and more from then.
+		const twelve = [{ financialYear: '2023-24', turnoverINR: 12 * crore }];
+		expect(duty('2025-03-31', twelve)).toEqual({ applies: true, reportWithinDays: null });
+		expect(duty('2025-04-01', twelve)).toEqual({ applies: true, reportWithinDays: 30 });
+		// Before GST's years (no RS-YEARS entry), nothing applies.
+		expect(duty('2017-06-30', twelve).applies).toBe(false);
+	});
+
+	it('refuses a document older than the reporting days, and none without them', () => {
+		const at = { lawApplies: true, enabledFrom: null, todayIst: '2026-11-23' };
+		const old = sale();
+		expect(eInvoiceProblems({ ...old, date: '2026-10-23' }, { ...at, reportWithinDays: 30 })).toEqual([]);
+		expect(eInvoiceProblems({ ...old, date: '2026-10-22' }, { ...at, reportWithinDays: 30 })).toContain(
+			'doc_date_too_old',
+		);
+		expect(eInvoiceProblems({ ...old, date: '2026-01-01' }, { ...at, reportWithinDays: null })).toEqual([]);
+	});
+});
+
 describe('checks before sending', () => {
-	it('refuses a GSTIN that is not enabled, and a shopper without a GSTIN', () => {
-		expect(eInvoiceProblems(sale(), { enabledFrom: null, todayIst: '2026-11-23' })).toContain(
-			'einvoice_not_enabled',
-		);
+	it('refuses where the law does not ask for e-invoices or before the portal enabled the GSTIN, and a shopper without a GSTIN', () => {
+		const at = { lawApplies: true, enabledFrom: null, reportWithinDays: null, todayIst: '2026-11-23' };
+		expect(eInvoiceProblems(sale(), { ...at, lawApplies: false })).toContain('einvoice_not_enabled');
+		// The portal enabled the GSTIN later than the document: the later governs.
+		expect(eInvoiceProblems(sale(), { ...at, enabledFrom: '2026-12-01' })).toContain('einvoice_not_enabled');
 		const b2c = { ...sale(), buyer: { ...sale().buyer, gstin: null } };
-		expect(eInvoiceProblems(b2c, { enabledFrom: '2026-04-01', todayIst: '2026-11-23' })).toContain(
-			'einvoice_buyer_needs_gstin',
-		);
-		expect(eInvoiceProblems(sale(), { enabledFrom: '2026-04-01', todayIst: '2026-11-23' })).toEqual([]);
+		expect(eInvoiceProblems(b2c, at)).toContain('einvoice_buyer_needs_gstin');
+		expect(eInvoiceProblems(sale(), at)).toEqual([]);
+		expect(eInvoiceProblems(sale(), { ...at, enabledFrom: '2026-04-01' })).toEqual([]);
 	});
 	it('uses the government tolerance (one rupee either side of the rounded value)', () => {
 		expect(withinGovTolerance(2344, 2345.04)).toBe(true);
@@ -147,9 +188,14 @@ describe('checks before sending', () => {
 		expect(withinGovTolerance(2343.99, 2345.04)).toBe(false);
 		const bad = sale();
 		bad.lines[0]!.igstINR = 650;
-		expect(eInvoiceProblems(bad, { enabledFrom: '2026-04-01', todayIst: '2026-11-23' })).toContain(
-			'item_value_mismatch',
-		);
+		expect(
+			eInvoiceProblems(bad, {
+				lawApplies: true,
+				enabledFrom: '2026-04-01',
+				reportWithinDays: null,
+				todayIst: '2026-11-23',
+			}),
+		).toContain('item_value_mismatch');
 	});
 	it('sends an enabled GSTIN’s business invoice through the IRN path for its e-way bill', () => {
 		const ctx = { thresholdINR: 50_000, todayIst: '2026-11-23', eInvoiceEnabled: true, viaIrn: false };

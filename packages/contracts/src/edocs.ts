@@ -81,7 +81,10 @@ export const EDocSettings = z.object({
 	eWayBillPath: EWayBillPath.default('manual'),
 	/** Business invoices of an enabled GSTIN make their e-way bill through the e-invoice path (NIC requires it). */
 	eWayBillWithEInvoice: z.boolean().default(true),
-	/** Empty: the GSTIN is not e-invoice enabled and Generate e-invoice doesn't show. */
+	/**
+	 * The day the portal enabled the GSTIN for e-invoicing, when recorded: e-invoices then start on the later of it and the
+	 * day the law asks for them (PAN turnover against RS-LIMITS' dated limits). Empty: the law alone decides.
+	 */
 	eInvoiceEnabledFrom: IsoDate.nullable().default(null),
 	eWayBillThresholdINR: z.number().int().nonnegative().default(50_000),
 	keys: z.array(EDocKeysView).default([]),

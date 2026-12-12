@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
 	type AutomaticEDocPath,
 	type EDocCall,
@@ -16,7 +16,9 @@ import {
 import {
 	EDocRefusedError,
 	EDocUnavailableError,
+	eInvoiceDuty,
 	istDay,
+	type CompanyRepository,
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
@@ -25,7 +27,15 @@ import {
 	type ShopDetailsRepository,
 } from '@saha-textile/core-domain';
 
-import { EDOC_KEY_STORE, EDOC_REPOSITORY, ORDER_SETTINGS_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { gstLaw } from '../gst/gst-law-entries';
+import {
+	COMPANY_REPOSITORY,
+	EDOC_KEY_STORE,
+	EDOC_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
+	SHOP_DETAILS_REPOSITORY,
+} from '../infra/tokens';
 import { type AnyEDocGateway, EDocGatewayFactory } from './edoc-gateways';
 
 const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
@@ -78,7 +88,33 @@ export class EDocsService {
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly orderSettings: OrderSettingsRepository,
 		private readonly gateways: EDocGatewayFactory,
+		/** Owner lock (12 Dec 2026): e-invoicing applies by law, from the PAN turnover and the dated limits. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 	) {}
+
+	/**
+	 * What the law asks of e-invoices on a day (core `eInvoiceDuty`): the company's confirmed PAN turnovers (Settings ›
+	 * Company › Turnover) against RS-LIMITS' dated e-invoice limits, and RS-GST's reporting days. With no rule data or
+	 * company to read, the law can't be read as applying.
+	 */
+	async eInvoiceDuty(day: string): Promise<{ applies: boolean; reportWithinDays: number | null }> {
+		if (!this.templates || !this.company) return { applies: false, reportWithinDays: null };
+		const [limits, law, profile] = await Promise.all([
+			this.templates.ruleSetEntries('RS-LIMITS'),
+			gstLaw(this.templates),
+			this.company.getProfile(),
+		]);
+		const turnovers = (profile?.yearTurnovers ?? []).map((t) => ({
+			financialYear: t.financialYear,
+			turnoverINR: t.businessINR + t.professionINR,
+		}));
+		return eInvoiceDuty({ day, turnovers, limits, law });
+	}
 
 	/** One business per deployment: its GSTIN is the shop's (Settings › Shop details). */
 	async gstin(): Promise<string | null> {
@@ -93,12 +129,15 @@ export class EDocsService {
 		return EDocSettings.parse({ gstin, eWayBillThresholdINR: order.eWayBillThresholdINR });
 	}
 
-	/** Whether this business's GSTIN is e-invoice enabled today: only then is an IRN needed. */
+	/**
+	 * Whether this business must e-invoice on a day, so an IRN is needed: by law (`eInvoiceDuty`) and, when the date the
+	 * portal enabled its GSTIN is recorded, from that date (the later governs). Never a free setting on its own.
+	 */
 	async eInvoiceEnabled(day: string = istDay(new Date())): Promise<boolean> {
 		const gstin = await this.gstin();
 		if (!gstin) return false;
 		const from = (await this.settingsFor(gstin)).eInvoiceEnabledFrom;
-		return !!from && from <= day;
+		return (await this.eInvoiceDuty(day)).applies && (from === null || from <= day);
 	}
 
 	async view(): Promise<EDocSettingsView> {

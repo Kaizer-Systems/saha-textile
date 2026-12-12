@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongoEDocKeyStore, MongoEDocRepository, UnavailableEDocKeyStore } from '@saha-textile/adapters-db-mongo';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { EDOC_KEY_STORE, EDOC_REPOSITORY } from '../infra/tokens';
 import { EDocGatewayFactory } from './edoc-gateways';
@@ -23,6 +24,7 @@ export function edocKeyStoreFor(config: Pick<AppConfig, 'edocs'>): MongoEDocKeyS
 
 /** E-invoice and e-way bill: five paths, one set of buttons (accounts brief addendum 2). */
 @Module({
+	imports: [AccountsTemplatesModule],
 	controllers: [EDocsController, EWayBillActionsController],
 	providers: [
 		EDocsService,

@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
 const GSTIN = '19DBYPS6736R1ZZ';
 const BARASAT = {
@@ -134,6 +135,8 @@ function setup(
 		testFails?: boolean;
 		invoices?: TaxInvoice[];
 		generate?: () => Promise<EInvoiceResult>;
+		/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
+		turnoverINR?: number;
 	} = {},
 ) {
 	const repo = new MemoryEDocs();
@@ -163,7 +166,15 @@ function setup(
 		},
 	};
 	const factory = { build: (): AnyEDocGateway => ({ kind: 'eInvoice', gateway }) } as unknown as EDocGatewayFactory;
-	const service = new EDocsService(repo, keys, shop, orderRepo, factory);
+	const service = new EDocsService(
+		repo,
+		keys,
+		shop,
+		orderRepo,
+		factory,
+		EINVOICE_LAW as never,
+		companyWithTurnover(options.turnoverINR) as never,
+	);
 	const sent: Record<string, unknown>[] = [];
 	const bridge = new EDocsOrderBridge(
 		service,
@@ -308,9 +319,28 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		});
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'manualEntry', ok: true });
 	});
-	it('needs an IRN only once the GSTIN is e-invoice enabled (K.R. Marketing isn’t)', async () => {
+	it('needs an IRN only where the law asks for e-invoices, from the portal’s date when recorded (owner lock)', async () => {
+		// K.R. Marketing's ₹3 crore is below RS-LIMITS' ₹5 crore: no e-invoices, whatever is recorded.
+		expect(await setup({ turnoverINR: 30_000_000 }).service.eInvoiceEnabled('2026-11-23')).toBe(false);
+		// Above it, the law alone decides while no portal date is recorded.
 		const { service } = setup();
-		expect(await service.eInvoiceEnabled('2026-11-23')).toBe(false);
+		expect(await service.eInvoiceEnabled('2026-11-23')).toBe(true);
+		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({ applies: true, reportWithinDays: null });
+		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
+		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
+		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({ applies: false, reportWithinDays: null });
+		const noProfile = new EDocsService(
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			EINVOICE_LAW as never,
+			{
+				getProfile: async () => null,
+			} as never,
+		);
+		expect((await noProfile.eInvoiceDuty('2026-11-23')).applies).toBe(false);
 		await service.saveSettings(
 			{
 				eInvoicePath: 'manual',

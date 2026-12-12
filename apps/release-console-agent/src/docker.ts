@@ -6,23 +6,26 @@ import type { AgentContainer, AgentVolume } from '@saha-textile/release-console-
 /**
  * The agent's fixed list of read-only Docker calls (brief D1: "a fixed list of read-only Docker calls
  * built into it; no socket proxy"): the containers, one container's facts, one container's figures, the
- * volumes' sizes (Run › Layout's data sizes, layouts brief), and the edge's request log (LOG_CALL). Anything else is
- * refused before it reaches the socket.
+ * volumes' sizes (Run › Layout's data sizes, layouts brief), Docker's version (round-7 brief Q6 A: D2.3's title tag),
+ * and the log call (LOG_CALL: the edge's request log, MongoDB's slow-query log). Anything else is refused before it
+ * reaches the socket.
  */
 const JSON_CALLS = [
 	/^\/containers\/json\?all=1$/,
 	/^\/containers\/[0-9a-f]{12,64}\/json$/,
 	/^\/containers\/[0-9a-f]{12,64}\/stats\?stream=false&one-shot=true$/,
 	/^\/system\/df\?type=volume$/,
+	/^\/version$/,
 ];
 /**
- * The fifth call (owner, 7 Dec 2026, msg 53 decision 7): one container's standard output since a time, with
- * Docker's timestamps, at most `tail` lines from its end. The agent asks it only of the edge (edge-log.ts), whose
- * standard output is its JSON request log; standard error (Nginx's error log) is never read.
+ * The log call (owner, 7 Dec 2026, msg 53 decision 7): one container's standard output since a time, with Docker's
+ * timestamps, at most `tail` lines from its end. The agent asks it only of the edge (edge-log.ts), whose standard output
+ * is its JSON request log (standard error, Nginx's error log, is never read), and of mongo (slow-log.ts), whose
+ * standard output is MongoDB's JSON log, of which only the "Slow query" lines are counted.
  */
 export const LOG_CALL =
 	/^\/containers\/[0-9a-f]{12,64}\/logs\?stdout=1&stderr=0&timestamps=1&since=\d{1,12}\.\d{9}&tail=\d{1,5}$/;
-/** The whole list: five read-only calls. */
+/** The whole list: six read-only calls. */
 export const ALLOWED: readonly RegExp[] = [...JSON_CALLS, LOG_CALL];
 
 export class DockerRefused extends Error {}
@@ -148,7 +151,7 @@ export class LogLines {
 }
 
 /**
- * The fifth call (LOG_CALL): one container's log lines, handed to `each` as they arrive, never all held at once. It
+ * The log call (LOG_CALL): one container's log lines, handed to `each` as they arrive, never all held at once. It
  * stops taking more after LOG_MAX_BYTES; answers how many lines came.
  */
 export function dockerLogLines(

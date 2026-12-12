@@ -26,7 +26,7 @@ function collect(): { lines: string[]; reader: LogLines } {
 
 describe('Docker’s fifth call: the edge’s log', () => {
 	it('is on the fixed list exactly, and only as the log call', async () => {
-		expect(ALLOWED).toHaveLength(5);
+		expect(ALLOWED).toHaveLength(6);
 		expect(LOG_CALL.test(PATH)).toBe(true);
 		for (const bad of [
 			PATH.replace('stderr=0', 'stderr=1'),

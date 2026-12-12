@@ -4,10 +4,13 @@
 #     a secret hidden, CPU, memory). No `pid: host`, on purpose: it would also list every `docker exec` command;
 #   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
 #   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
-#   - Docker's socket, read only, for five GET calls built into the agent (containers, facts, figures, volume sizes,
-#     and the edge's request log: its standard output only, from where the last read ended; the agent keeps each
-#     request's service, status and time, and sends counts, p95 and error share, never an address or a path);
-#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure.
+#   - Docker's socket, read only, for six GET calls built into the agent (containers, facts, figures, volume sizes,
+#     Docker's version, and a container's log: the edge's request log, its standard output only, from where the last
+#     read ended, of which the agent keeps each request's service, status and time and sends counts, p95 and error
+#     share, never an address or a path; and mongo's JSON log the same way, of which it sends only how many "Slow
+#     query" lines came, never a query);
+#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure;
+#   - the host's /etc/os-release, read only: the system's name and version for the Server page's title.
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
 # place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console
 # oldest first whenever the console was away: the Mac asleep, or the console moving between its server and the Mac).
@@ -45,6 +48,8 @@ services:
       # The nightly backup's state (first-boot part backup): last-backup, and last-backup-failed until the next
       # backup works. Read only; a server without the part shows an empty folder, and the agent sends nothing.
       - /opt/saha-textile/status:/host/status:ro
+      # The host's system name and version ("Ubuntu 24.04"), read only: a text file, no Docker call.
+      - /etc/os-release:/host/os-release:ro
       - backlog:/var/lib/release-console-agent
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true

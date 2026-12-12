@@ -145,6 +145,8 @@ describe('a container’s figures from its cgroup v2 files', () => {
 				if (path === `/containers/${B}/json`) return { State: { Status: 'running', Pid: 47 } };
 				// The volumes' sizes (Run › Layout) are not a container's figures.
 				if (path === '/system/df?type=volume') return { Volumes: [] };
+				// Nor is Docker's version (the Server page's title).
+				if (path === '/version') return { Version: '29.1.2' };
 				stats.push(path);
 				return { memory_stats: { usage: 300, limit: 900 } };
 			},

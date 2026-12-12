@@ -7,6 +7,9 @@ import { EdgeReader } from './edge-log.js';
 import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 import { type ProcTicks, readProcesses } from './processes.js';
+import { ReadyMemory } from './ready.js';
+import { SlowQueryReader } from './slow-log.js';
+import { dockerVersion, osName } from './system.js';
 
 import type { Buffered } from './buffer.js';
 
@@ -35,11 +38,15 @@ export interface AgentConfig {
 	cgroupRoot: string;
 	/** Where the host's /opt/saha-textile/status is mounted (read only): the nightly backup's state. */
 	statusDir?: string;
+	/** Where the host's /etc/os-release is mounted (read only): the system D2.3's title names. */
+	osRelease?: string;
 }
 
 const isId = (id: string) => /^[0-9a-f]{12,64}$/.test(id);
 /** Docker walks every file to size a volume, so the sizes are read this often at most. */
 export const VOLUMES_EVERY_MS = 10 * 60_000;
+/** The system and Docker's version change only with an upgrade: read this often at most. */
+export const SYSTEM_EVERY_MS = 10 * 60_000;
 
 /**
  * One server's agent: reads the machine and its containers and signs each frame; the console link (link.ts)
@@ -57,6 +64,12 @@ export class Agent {
 	private readonly edge: EdgeReader;
 	/** The volumes' sizes as last read, and when. */
 	private volumes: { at: number; list: AgentVolume[] } | null = null;
+	/** MongoDB's slow-query log, read on from where the last frame's read ended. */
+	private readonly slow: SlowQueryReader;
+	/** Each container's last restart, measured once Docker's times say it (Q12). */
+	private readonly ready = new ReadyMemory();
+	/** The system and Docker's version as last read, and when. */
+	private system: { at: number; os: string | null; docker: string | null } | null = null;
 
 	constructor(
 		private readonly cfg: AgentConfig,
@@ -67,6 +80,7 @@ export class Agent {
 	) {
 		this.seq = firstSeq;
 		this.edge = new EdgeReader((path, each) => this.io.dockerLogs(path, each));
+		this.slow = new SlowQueryReader((path, each) => this.io.dockerLogs(path, each));
 	}
 
 	private read(file: string): Promise<string> {
@@ -98,6 +112,7 @@ export class Agent {
 		const nextTicks = new Map<string, CpuTicks>();
 		const nextProcs = new Map<number, ProcTicks>();
 		const edges: string[] = [];
+		let mongo: string | null = null;
 		for (const l of Array.isArray(listed) ? listed : []) {
 			const id = idOf(l);
 			if (!isId(id)) continue;
@@ -108,9 +123,13 @@ export class Agent {
 			const c = containerOf(l, facts, figures);
 			// Only names the console accepts travel (Compose names are lower-case words).
 			if (!agentNameSchema.safeParse(c.name).success) continue;
+			const ready = this.ready.of(id, facts);
+			if (ready !== null) c.readyS = ready;
 			containers.push(c);
 			// The edge's request log is read only from the edge (its Compose service), only while it runs.
 			if (c.service === 'edge' && c.state === 'running') edges.push(id);
+			// MongoDB's slow-query log only from mongo (its Compose service), only while it runs.
+			if (c.service === 'mongo' && c.state === 'running') mongo ??= id;
 			for (const ip of addressesOf(facts)) ips.set(ip, c.name);
 			if (pid) {
 				tables.push({
@@ -131,7 +150,10 @@ export class Agent {
 		this.usage = nextUsage;
 		this.ticks = nextTicks;
 		this.procTicks = nextProcs;
+		this.ready.turn();
 		const requests = await this.edge.read(edges, () => this.io.now());
+		const slowQueries = await this.slow.read(mongo, () => this.io.now());
+		const system = await this.systemFacts();
 		const volumes = await this.volumeSizes();
 		const backup = this.cfg.statusDir
 			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
@@ -153,18 +175,31 @@ export class Agent {
 				netTx: net.tx,
 				load1: load1(loadavg),
 				uptimeS: upS,
+				os: system.os,
+				docker: system.docker,
 			},
 			containers,
 			links: linksOf(tables, ips),
 			...(volumes ? { volumes } : {}),
 			...(backup ? { backup } : {}),
 			...(requests ? { requests } : {}),
+			...(slowQueries ? { slowQueries } : {}),
 		});
 	}
 
 	/** One of the status files, or null when it is not there. */
 	private status(name: string): Promise<string | null> {
 		return this.io.readFile(`${this.cfg.statusDir}/${name}`).catch(() => null);
+	}
+
+	/** The system (the host's os-release) and Docker's version: read again every 10 minutes; null where unreadable. */
+	private async systemFacts(): Promise<{ os: string | null; docker: string | null }> {
+		const now = this.io.now();
+		if (this.system && now - this.system.at < SYSTEM_EVERY_MS) return this.system;
+		const text = this.cfg.osRelease ? await this.io.readFile(this.cfg.osRelease).catch(() => '') : '';
+		const answer = await this.io.docker('/version').catch(() => null);
+		this.system = { at: now, os: osName(text), docker: dockerVersion(answer) };
+		return this.system;
 	}
 
 	/** The volumes' sizes: read again every 10 minutes; kept from the last read meanwhile; none when Docker refuses. */

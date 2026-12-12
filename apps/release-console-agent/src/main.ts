@@ -33,6 +33,8 @@ export const agentEnvSchema = z.object({
 	DISK_PATH: z.string().default('/host/disk'),
 	/** The host's /opt/saha-textile/status, mounted read-only: the nightly backup's state (first-boot part backup). */
 	STATUS_DIR: z.string().default('/host/status'),
+	/** The host's /etc/os-release, mounted read-only: the system D2.3's title names (round-7 brief Q6 A). */
+	OS_RELEASE: z.string().default('/host/os-release'),
 	DOCKER_SOCKET: z.string().default('/var/run/docker.sock'),
 	/** The agent's own small volume: its durable backlog (7 days of 30-second frames), the only place it writes. */
 	BACKLOG_DIR: z.string().default('/var/lib/release-console-agent'),
@@ -104,6 +106,7 @@ export async function run(env: AgentEnv, io: AgentIo & LinkIo, clock: Clock, sto
 			hostProc: env.HOST_PROC,
 			cgroupRoot: env.CGROUP_ROOT.replace(/\/+$/, ''),
 			statusDir: env.STATUS_DIR.replace(/\/+$/, ''),
+			osRelease: env.OS_RELEASE,
 		},
 		io,
 		signer(env.AGENT_KEY),

@@ -42,7 +42,7 @@ export class BanksController {
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'bankMatchRules', summary: 'How statement lines are matched (BA10)' })
 	matchRules() {
-		return this.reconcile.rules();
+		return this.reconcile.rulesShown();
 	}
 
 	@Put('matching-rules')

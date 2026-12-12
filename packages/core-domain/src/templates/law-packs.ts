@@ -875,6 +875,16 @@ export const HSN_RATES: TaxRuleSetContent = {
 			from: '2017-07-01',
 			source: `Notification 11/2017-Central Tax (Rate), heading 9971; ${CA}`,
 		}),
+		// A bank's own charges (SMS alerts, account and transaction charges): financial services, heading 9971.
+		entry({
+			key: 'gst_rate_by_sac',
+			testedOn: 'time_of_supply',
+			name: 'SAC heading 9971: financial and related services (a bank’s charges), GST 18%',
+			code: '9971',
+			ratePercent: 18,
+			from: '2017-07-01',
+			source: `Notification 11/2017-Central Tax (Rate), heading 9971 (financial and related services); ${CA}`,
+		}),
 		...['50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '60'].map((chapter) =>
 			hsnRate(chapter, 5, '2017-07-01', null, null, FABRIC),
 		),

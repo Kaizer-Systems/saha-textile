@@ -18,8 +18,10 @@ import type {
 	ReconcileView,
 } from '@saha-textile/contracts';
 import {
+	BANK_CHARGE_SAC,
 	BUILT_IN_RULES,
 	defaultStockLocation,
+	hsnRateOn,
 	istDay,
 	rateNotInForce,
 	rateNotInForceWords,
@@ -56,6 +58,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { hsnRates } from '../gst/gst-law-entries';
 import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -74,6 +77,20 @@ const shift = (day: string, days: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 type Found = Suggestion | { kind: 'entries'; voucherIds: string[]; why: string; sure: boolean; ruleId: null };
+
+/**
+ * Owner lock (12 Dec 2026, no rate in code): a bank charge whose rule has no rate of its own takes the one RS-HSN-RATES
+ * (`rates`) gives a bank's charges (SAC heading 9971) on the line's day; none in force leaves it without GST.
+ */
+function withChargeRate<T extends Suggestion | null | undefined>(
+	suggestion: T,
+	day: string,
+	rates: Parameters<typeof hsnRateOn>[0],
+): T {
+	return suggestion?.kind === 'new' && suggestion.entry === 'bank_charge' && suggestion.gstPercent === null
+		? { ...suggestion, gstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) }
+		: suggestion;
+}
 
 function matchOf(found: Found, by: string | null, at: string | null): NonNullable<BankLine['match']> {
 	return found.kind === 'entries'
@@ -150,6 +167,20 @@ export class ReconcileService {
 		const own = await this.postings?.gatewayClearing(gateway, by);
 		if (own) return own;
 		return this.landing ? (receiptLanding('gateway', await this.landing.get()) as LedgerRef) : undefined;
+	}
+
+	/**
+	 * BA10, as the page shows them: an app rule's bank charge with no rate of its own shows the rate RS-HSN-RATES gives
+	 * a bank's charges today; each line still takes the rate of its own day.
+	 */
+	async rulesShown(now = new Date()): Promise<MatchRule[]> {
+		const rates = this.templates ? await hsnRates(this.templates) : [];
+		const day = istDay(now);
+		return (await this.rules()).map((rule) =>
+			rule.then === 'bank_charge' && rule.gstPercent === null
+				? { ...rule, gstPercent: hsnRateOn(rates, BANK_CHARGE_SAC, 0, day) }
+				: rule,
+		);
 	}
 
 	/** BA10: the app's rules (as changed, where they were), then the ones people added, in order. */
@@ -306,8 +337,9 @@ export class ReconcileService {
 		candidates.push(...(await this.clearing(amounts, period)));
 		const taken = new Set(held);
 		const found = new Map<string, Suggestion | null>();
+		const rates = this.templates ? await hsnRates(this.templates) : [];
 		for (const line of open) {
-			const suggestion = suggestMatch(line, candidates, rules, taken);
+			const suggestion = withChargeRate(suggestMatch(line, candidates, rules, taken), line.date, rates);
 			if (suggestion?.kind === 'entries') suggestion.voucherIds.forEach((id) => taken.add(id));
 			// A counter payment a UPI settlement would clear is offered to one line only.
 			if (suggestion?.kind === 'new' && suggestion.settles) taken.add(suggestion.settles);

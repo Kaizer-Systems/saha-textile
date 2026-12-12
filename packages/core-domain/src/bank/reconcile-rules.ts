@@ -40,6 +40,12 @@ export type Suggestion =
 
 type Rule = Omit<MatchRule, 'updatedAt'>;
 
+/**
+ * Financial and related services (SAC heading 9971): what a bank's charge is rated by in RS-HSN-RATES (owner lock
+ * 12 Dec 2026, no rate in code). A code, not a rate.
+ */
+export const BANK_CHARGE_SAC = '9971';
+
 /** The app's own rules (BA10), tried first and in this order; each can be turned off, not removed. */
 export const BUILT_IN_RULES: readonly Rule[] = [
 	{
@@ -86,7 +92,8 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		words: ['SMS ALERT', 'CHG'],
 		onlyIn: false,
 		then: 'bank_charge',
-		gstPercent: 18,
+		// No rate of its own: each line takes the one RS-HSN-RATES gives BANK_CHARGE_SAC on its day (a person may set one).
+		gstPercent: null,
 		gateway: null,
 		on: true,
 	},

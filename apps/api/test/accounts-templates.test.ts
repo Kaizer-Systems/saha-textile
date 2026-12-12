@@ -247,7 +247,7 @@ describe('accounts templates library (T2)', () => {
 			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
 			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
 			{ code: 'RS-GST', name: 'GST law values', version: 1, entries: 37 },
-			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 18 },
+			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
 			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
 			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 1, entries: 6 },

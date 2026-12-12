@@ -84,10 +84,11 @@ describe('a line’s suggested match', () => {
 
 	it('makes bank charges on money out and interest on money in from the words, and leaves the rest', () => {
 		const sms = line({ description: 'SMS ALERT CHG', inPaise: 0, outPaise: 5_900 });
+		// The app's rule has no rate of its own (owner lock): the API reads RS-HSN-RATES on the line's day.
 		expect(suggestMatch(sms, [], rules)).toEqual({
 			kind: 'new',
 			entry: 'bank_charge',
-			gstPercent: 18,
+			gstPercent: null,
 			why: 'rule:SMS ALERT',
 			ruleId: 'rule_bank_charges',
 		});

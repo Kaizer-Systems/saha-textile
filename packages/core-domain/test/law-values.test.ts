@@ -268,6 +268,9 @@ describe('more figures as data', () => {
 	it('has the professional tax cap, a gateway fee’s GST rate and e-invoicing’s earlier limits', () => {
 		expect(entryInForce(LIMITS_V3.entries, 'professional_tax_year_cap', '2025-01-01')?.limitINR).toBe(2_500);
 		expect(hsnRateOn(HSN_RATES.entries, '997158', 100, '2025-01-01')).toBe(18);
+		// A bank's own charges: SAC heading 9971 (financial services), 18% from GST's start; nothing before it.
+		expect(hsnRateOn(HSN_RATES.entries, '9971', 0, '2025-01-01')).toBe(18);
+		expect(hsnRateOn(HSN_RATES.entries, '9971', 0, '2017-06-30')).toBeNull();
 		const einvoice = (day: string) => entryInForce(LIMITS_V3.entries, 'einvoice_turnover', day)?.limitINR ?? null;
 		expect(einvoice('2020-09-30')).toBeNull();
 		expect(einvoice('2020-10-01')).toBe(5_000_000_000);

@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { BankLine, MatchRule, TaxRuleEntry } from '@saha-textile/contracts';
-import { GST_LAW } from '@saha-textile/core-domain';
+import { GST_LAW, HSN_RATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -61,8 +61,10 @@ function build(
 		locationId?: string | null;
 		locations?: unknown[];
 		rules?: MatchRule[];
-		/** RS-GST's entries a bank charge's rate is checked against (left out: no check). */
+		/** RS-GST's entries a bank charge's rate is checked against (left out: RS-GST as shipped). */
 		law?: readonly TaxRuleEntry[];
+		/** No templates service at all: no rate is read or checked. */
+		noTemplates?: boolean;
 		openingVoucherId?: string | null;
 		openingPaise?: number;
 	} = {},
@@ -153,7 +155,13 @@ function build(
 		} as never,
 		undefined,
 		undefined,
-		(options.law ? { ruleSetEntries: async () => options.law } : undefined) as never,
+		// RS-HSN-RATES as shipped (a bank's charges, SAC heading 9971: 18%) and RS-GST's rates.
+		(options.noTemplates
+			? undefined
+			: {
+					ruleSetEntries: async (code: string) =>
+						code === 'RS-HSN-RATES' ? HSN_RATES.entries : (options.law ?? GST_LAW.entries),
+				}) as never,
 	);
 	return { service, store, posted, audit, repo };
 }
@@ -221,6 +229,34 @@ const LINES = () => [
 	}),
 	line('l_other_account', { bankAccountId: 'bank_2' }),
 ];
+
+describe('a bank charge’s GST rate from the law (owner lock 12 Dec 2026)', () => {
+	it('takes RS-HSN-RATES’ rate for a bank’s charges on the line’s day, and shows today’s on the app’s rule', async () => {
+		const { service } = build(LINES(), BOOKS);
+		const view = await service.view('bank_1', { ...period, tab: 'suggested' });
+		expect(view.items.find((i) => i.id === 'l_sms')?.match).toMatchObject({ entry: 'bank_charge', gstPercent: 18 });
+		const shown = await service.rulesShown(new Date('2026-12-01T06:00:00Z'));
+		expect(shown.find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBe(18);
+		// The rule as stored keeps no rate of its own; one a person sets stands.
+		expect((await service.rules()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBeNull();
+		const own = build(LINES(), BOOKS, {
+			rules: [
+				{ ...(await service.rules()).find((r) => r.id === 'rule_bank_charges'), gstPercent: 12 } as MatchRule,
+			],
+		});
+		expect((await own.service.rulesShown()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBe(12);
+	});
+
+	it('leaves the charge without GST when no rate can be read', async () => {
+		const { service } = build(LINES(), BOOKS, { noTemplates: true });
+		const view = await service.view('bank_1', { ...period, tab: 'suggested' });
+		expect(view.items.find((i) => i.id === 'l_sms')?.match).toMatchObject({
+			entry: 'bank_charge',
+			gstPercent: null,
+		});
+		expect((await service.rulesShown()).find((r) => r.id === 'rule_bank_charges')?.gstPercent).toBeNull();
+	});
+});
 
 describe('the matching rules (BA10)', () => {
 	it('lists the app’s rules then the ones added, changes a rule’s switch and words, and adds one at the end', async () => {
@@ -528,7 +564,7 @@ describe('the reconcile routes', () => {
 			c.linkLine('b', 'l', { voucherIds: ['v'], topUp: null }, p),
 			c.unmatchLine('b', 'l', p),
 		]).toEqual([
-			['rules'],
+			['rulesShown'],
 			['saveRule', { when: 'words' }, p],
 			['view', 'b', period],
 			['findEntries', 'b', 'nila'],

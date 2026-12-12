@@ -45,11 +45,20 @@ describe('the session guard and the Mac’s Fleet reads', () => {
 			'The console is locked.',
 		);
 		expect(() => guard.canActivate(context(Routes.prototype.projects, fromTheMac))).toThrow(
-			'The console is locked.',
+			'The Fleet reader’s token only reads Fleet.',
 		);
 		expect(
 			guard.canActivate(context(Routes.prototype.projects, someoneElse, { 'x-console-session': 'good' })),
 		).toBe(true);
 		expect(guard.canActivate(context(Routes.prototype.health, someoneElse))).toBe(true);
+	});
+
+	it('refuses the reader on an open route, the PIN unlock included, so it cannot lock the owner out (review R5)', () => {
+		expect(() => guard.canActivate(context(Routes.prototype.health, fromTheMac))).toThrow(
+			expect.objectContaining({ status: 403 }),
+		);
+		expect(() =>
+			guard.canActivate(context(Routes.prototype.projects, fromTheMac, { 'x-console-session': 'good' })),
+		).toThrow('The Fleet reader’s token only reads Fleet.');
 	});
 });

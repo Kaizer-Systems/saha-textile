@@ -12,7 +12,10 @@ const req = { headers: { authorization: 'Bearer session-1' } } as never;
 
 describe('the server routes', () => {
 	it('confirms the PIN with words for Finish setup and for Renew token', async () => {
-		const jobs = { startFix: vi.fn(async () => ({ id: 'job' })) } as unknown as DropletJobs;
+		const jobs = {
+			startFix: vi.fn(async () => ({ id: 'job' })),
+			refuseOnServer: vi.fn(),
+		} as unknown as DropletJobs;
 		const c = new ServersController(jobs, lock);
 		const words = () => (lock.confirm.mock.calls.at(-1) as unknown[])[2];
 		await c.fix('acme', 'shop', 'do1', { pin: '123456', environment: 'staging', kind: 'finish' }, req);

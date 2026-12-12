@@ -95,7 +95,21 @@ const world = (): Route[] => [
 	[
 		/\/custom_hostnames/,
 		200,
-		[{ id: 'ch1', hostname: 'shop.partner.example', ssl: { status: 'active', method: 'http' } }],
+		// One live and one still pending: the table marks only the pending one amber.
+		[
+			{
+				id: 'ch1',
+				hostname: 'shop.partner.example',
+				status: 'active',
+				ssl: { status: 'active', method: 'http' },
+			},
+			{
+				id: 'ch2',
+				hostname: 'new.partner.example',
+				status: 'pending',
+				ssl: { status: 'pending', method: 'txt' },
+			},
+		],
 	],
 	[
 		/\/firewall\/ua_rules/,

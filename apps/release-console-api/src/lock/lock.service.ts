@@ -15,6 +15,12 @@ export const PASSKEY_HOURS = 12;
 /** A passkey device check gives a one-time code that the change sends in place of the PIN, within 2 minutes. */
 export const CHECK_SECONDS = 120;
 
+/** Whether two codes are the same, in constant time. */
+function same(given: string, code: string): boolean {
+	const a = Buffer.from(given);
+	return a.length === code.length && timingSafeEqual(a, Buffer.from(code));
+}
+
 /** How a session was opened, and on which device when the device is known. */
 export type SignInWay = 'pin' | 'passkey';
 interface Session {
@@ -22,6 +28,8 @@ interface Session {
 	last: number;
 	way: SignInWay;
 	device: string | null;
+	/** The device's own passkey proved it (a passkey sign-in, check or new passkey); a PIN browser only says it. */
+	proven: boolean;
 }
 
 /**
@@ -37,6 +45,8 @@ export class LockService {
 	private readonly sessions = new Map<string, Session>();
 	/** Per session, the one-time code its last passkey check gave, until it is used or expires. */
 	private readonly checks = new Map<string, { code: string; until: number }>();
+	/** Per session, a passkey code a project setting used: good for that save's other requests until it expires. */
+	private readonly settingCodes = new Map<string, { code: string; until: number }>();
 	/** Told of every confirmed change: the device it came from (when known) and what it was. */
 	private readonly confirmed: ((device: string | null, what: string) => void)[] = [];
 
@@ -142,6 +152,7 @@ export class LockService {
 		if (lockedUntil) {
 			this.sessions.clear();
 			this.checks.clear();
+			this.settingCodes.clear();
 		}
 		this.store.audit(
 			null,
@@ -169,6 +180,7 @@ export class LockService {
 		if (session) {
 			this.sessions.delete(session);
 			this.checks.delete(session);
+			this.settingCodes.delete(session);
 		}
 		this.store.audit(null, 'lock', 'The console was locked');
 	}
@@ -187,6 +199,7 @@ export class LockService {
 		if (over) {
 			this.sessions.delete(session);
 			this.checks.delete(session);
+			this.settingCodes.delete(session);
 			return false;
 		}
 		s.last = now;
@@ -197,7 +210,13 @@ export class LockService {
 	open(way: SignInWay = 'pin', device: string | null = null): string {
 		const session = randomBytes(32).toString('hex');
 		const now = Date.now();
-		this.sessions.set(session, { since: now, last: now, way, device });
+		this.sessions.set(session, {
+			since: now,
+			last: now,
+			way,
+			device,
+			proven: way === 'passkey' && device !== null,
+		});
 		return session;
 	}
 
@@ -206,10 +225,23 @@ export class LockService {
 		return (session && this.valid(session) && this.sessions.get(session)?.device) || null;
 	}
 
-	/** Ties an open session to the device it runs on (a PIN sign-in on a listed device, or a device just added). */
-	bind(session: string, device: string): void {
+	/**
+	 * Ties an open session to the device it runs on (a PIN sign-in on a listed device, or a device just added). `proven`
+	 * when that device's own passkey was made or checked on this session; a device only said is not (review R5 F12).
+	 */
+	bind(session: string, device: string, proven = false): void {
 		const s = this.sessions.get(session);
-		if (s) s.device = device;
+		if (s) {
+			s.device = device;
+			s.proven = proven;
+		}
+	}
+
+	/** The session's device when its own passkey proved it: only that device is left out of a change's push. */
+	provenDeviceOf(session: string | undefined): string | null {
+		const device = this.deviceOf(session);
+		// A device is known only for a session that is open, so the session is there.
+		return device && (this.sessions.get(session as string) as Session).proven ? device : null;
 	}
 
 	/** Ends every session of a removed device at once (brief D4: removing a device ends its sessions). */
@@ -218,6 +250,7 @@ export class LockService {
 			if (s.device === device) {
 				this.sessions.delete(token);
 				this.checks.delete(token);
+				this.settingCodes.delete(token);
 			}
 		}
 	}
@@ -232,12 +265,26 @@ export class LockService {
 	/** Uses the session's one-time code, once: true when `secret` is that code and still within its time. */
 	private takeCheck(session: string, secret: string): boolean {
 		const c = this.checks.get(session);
-		if (!c) return false;
-		const given = Buffer.from(secret);
-		const same = given.length === c.code.length && timingSafeEqual(given, Buffer.from(c.code));
-		if (!same) return false;
+		if (!c || !same(secret, c.code)) return false;
 		this.checks.delete(session);
 		return Date.now() <= c.until;
+	}
+
+	/**
+	 * The device check for a project setting on the console's server (owner msg 66): the PIN or the password, or a
+	 * passkey's one-time code, which then also covers the same save's other requests (a key and its slots) until it
+	 * expires, so one Face ID answers one save.
+	 */
+	confirmSetting(session: string | undefined, secret: string, what: string): void {
+		const kept = session ? this.settingCodes.get(session) : undefined;
+		if (kept && Date.now() <= kept.until && this.valid(session) && same(secret, kept.code)) {
+			const device = this.sessions.get(session as string)?.device ?? null;
+			for (const tell of this.confirmed) tell(device, what);
+			return;
+		}
+		const check = session ? this.checks.get(session) : undefined;
+		this.confirm(session, secret, what);
+		if (check && same(secret, check.code)) this.settingCodes.set(session as string, check);
 	}
 
 	/** Calls `tell` after every confirmed change, with the session's device (or null) and what the change was. */

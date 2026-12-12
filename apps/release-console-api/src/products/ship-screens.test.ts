@@ -255,12 +255,12 @@ const BUSY: Array<[RegExp, number, unknown]> = [
 	],
 	[/\/contents\//, 404, { message: 'Not Found' }],
 	[
-		/\/tags/,
+		/\/git\/matching-refs\/tags\//,
 		200,
 		[
-			{ name: TAG, commit: { sha: 'abc' } },
-			{ name: 'staging-20261124-090000-abc12345', commit: { sha: 'abc' } },
-			{ name: 'v1.0.0', commit: { sha: 'zzz' } },
+			{ ref: `refs/tags/${TAG}`, object: { type: 'commit', sha: 'abc' } },
+			{ ref: 'refs/tags/staging-20261124-090000-abc12345', object: { type: 'commit', sha: 'abc' } },
+			{ ref: 'refs/tags/v1.0.0', object: { type: 'commit', sha: 'zzz' } },
 		],
 	],
 	[/^(POST|PUT|PATCH|DELETE) /, 204, null],

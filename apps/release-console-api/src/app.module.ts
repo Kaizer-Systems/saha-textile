@@ -1,20 +1,28 @@
 import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 
 import { AgentRegistry } from './agents/agent-registry.js';
 import { AgentSockets } from './agents/agent-sockets.js';
+import { AgentPinController } from './agents/agent-pin.controller.js';
 import { AgentsController } from './agents/agents.controller.js';
+import { PinOffers } from './agents/pin-offers.js';
 import { AppFilesController } from './app-files/app-files.controller.js';
 import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
 import { FamiliesController } from './families/families.controller.js';
 import { FamiliesService } from './families/families.service.js';
+import { FamiliesG2Controller } from './families/families-g2.controller.js';
+import { FamiliesG2Service } from './families/families-g2.service.js';
+import { FamilyChecks } from './families/family-checks.js';
+import { FamilyReads } from './families/family-reads.js';
+import { FamilyReadsController } from './families/family-reads.controller.js';
 import { ConsoleMoveController } from './console-move/console-move.controller.js';
 import { ConsoleMove } from './console-move/console-move.service.js';
 import { LayoutsController } from './layouts/layouts.controller.js';
 import { LayoutsService } from './layouts/layouts.service.js';
 import { LayoutPlanner } from './layouts/layout-planner.js';
 import { LayoutSettle } from './layouts/layout-settle.js';
+import { MoveWatch } from './layouts/move-watch.js';
 import { DevicesStore } from './devices/devices-store.js';
 import { DeviceJoins } from './devices/device-joins.js';
 import { DeviceJoinsController } from './devices/device-joins.controller.js';
@@ -28,6 +36,9 @@ import { RequestLog } from './local/request-log.js';
 import { LocalController } from './local/local.controller.js';
 import { StatsCollector } from './local/stats-collector.js';
 import { LocalStackService } from './local-stack/local-stack.service.js';
+import { CloudChangeController } from './lock/cloud-change.controller.js';
+import { CloudChangeInterceptor, CloudConfirm } from './lock/cloud-confirm.js';
+import { CloudDescriber } from './lock/cloud-describe.js';
 import { LockController } from './lock/lock.controller.js';
 import { LockService } from './lock/lock.service.js';
 import { SessionGuard } from './lock/session.guard.js';
@@ -98,6 +109,14 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		PushInboxController,
 		// The screen families' live pictures (Servers Anywhere brief R2).
 		FamiliesController,
+		// The remaining screen families' reads (round 7 Dec, part G, G1).
+		FamilyReadsController,
+		// Spaces sizes, alert policies' checks, security events and the bill (round 7 Dec, part G, G2).
+		FamiliesG2Controller,
+		// What a cloud change does before it is confirmed on the console's server (round 7 Dec, part A).
+		CloudChangeController,
+		// An agent's key made on the Mac, its public half pinned on the console's server (round 7 Dec, Q10 A).
+		AgentPinController,
 	],
 	providers: [
 		CoverageService,
@@ -133,6 +152,8 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		LayoutsService,
 		LayoutPlanner,
 		LayoutSettle,
+		// The 30-minute watch after a data move's switch, which puts a worse move back (round-7 brief part C).
+		MoveWatch,
 		RequestLog,
 		DropletJobs,
 		// Devices, passkeys and push alerts (Servers Anywhere brief D4, D5, D2.8).
@@ -143,8 +164,16 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		// Pushes that are not alerts: deploy runs, certificates, the weekly list of accepted layout warnings (D2.8).
 		PushEvents,
 		FamiliesService,
+		FamiliesG2Service,
+		FamilyChecks,
+		FamilyReads,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },
 		{ provide: APP_GUARD, useClass: SessionGuard },
+		// On the console's server a cloud change waits 5 s, for its own request only, and is pushed (round 7 Dec, A).
+		CloudDescriber,
+		CloudConfirm,
+		PinOffers,
+		{ provide: APP_INTERCEPTOR, useClass: CloudChangeInterceptor },
 	],
 })
 export class AppModule {}

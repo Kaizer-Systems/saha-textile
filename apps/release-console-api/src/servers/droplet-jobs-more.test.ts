@@ -768,3 +768,67 @@ describe('droplet jobs: the rarer paths', () => {
 		expect(await setup(w).jobs.updateSshList('acme')).toHaveLength(1);
 	});
 });
+
+describe('review R5 F1: Renew never leaves a rotated token unsaved', () => {
+	const renew = async (jobs: DropletJobs) =>
+		done(jobs, (await jobs.startFix('acme', 'shop', 'do1', { environment: 'staging', kind: 'renew' })).id);
+
+	it('tries a step once for a count that is not above one, so its retry loop always ends', async () => {
+		const { jobs } = setup();
+		const tries = (
+			jobs as unknown as { tries: (n: number, w: () => Promise<unknown>) => Promise<unknown> }
+		).tries.bind(jobs);
+		for (const count of [Number.NaN, 0, -2, 1]) {
+			const work = vi.fn(async () => Promise.reject(new Error('no')));
+			await expect(tries(count, work)).rejects.toThrow('no');
+			expect(work).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it('checks the save path first, and rotates nothing when GitHub cannot be reached', async () => {
+		const { jobs } = setup();
+		const rotate = vi.fn(async () => ({ id: 'st1', clientId: 'c', clientSecret: 's' }));
+		jobs.deps.cf = { ...jobs.deps.cf, rotateServiceToken: rotate };
+		jobs.deps.helper = (async () => {
+			throw Object.assign(new Error('The Mac helper is not answering.'), { status: 503 });
+		}) as JobDeps['helper'];
+		const job = await renew(jobs);
+		expect(job.error).toBe(
+			'Nothing was rotated: GitHub cannot be reached through the Mac helper (The Mac helper is not answering.).',
+		);
+		expect(rotate).not.toHaveBeenCalled();
+	});
+
+	it('tries the save three times, and says plainly when the new secret is still unsaved', async () => {
+		const { jobs } = setup();
+		let calls = 0;
+		jobs.deps.helper = (async (_path: string, body: Record<string, unknown>) => {
+			calls++;
+			if (body['secrets']) throw new Error('gh refused');
+			return { environmentMade: false, set: [] };
+		}) as JobDeps['helper'];
+		const job = await renew(jobs);
+		expect(calls).toBe(4);
+		expect(job.error).toBe(
+			'Cloudflare made a new secret for acme-staging deploy, but GitHub did not save it (Unexpected: gh refused). Deploys over SSH stop until Renew token runs again from the Mac.',
+		);
+	});
+
+	it('saves on a second try', async () => {
+		const { jobs } = setup();
+		let failed = false;
+		jobs.deps.helper = (async (_path: string, body: Record<string, unknown>) => {
+			if (body['secrets'] && !failed) {
+				failed = true;
+				throw new Error('once');
+			}
+			return {
+				environmentMade: false,
+				set: body['secrets'] ? ['CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] : [],
+			};
+		}) as JobDeps['helper'];
+		const job = await renew(jobs);
+		expect(job.state).toBe('done');
+		expect(step(job, 'github')?.detail).toContain('set CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET');
+	});
+});

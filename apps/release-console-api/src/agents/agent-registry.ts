@@ -157,6 +157,15 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		this.live.delete(keyOf(environment, server));
 	}
 
+	/** The agent a server already has, if any: when it was enrolled and last sent (review R5 F4, a key it replaces). */
+	enrolled(environment: string, server: string): { enrolledAt: string; lastAt: string | null } | null {
+		const row = this.store
+			.db()
+			.prepare('SELECT enrolled_at, last_at FROM agents WHERE environment = ? AND server = ?')
+			.get(environment, server) as { enrolled_at: string; last_at: string | null } | undefined;
+		return row ? { enrolledAt: row.enrolled_at, lastAt: row.last_at } : null;
+	}
+
 	/** Forgets a server's agent: its key stops working and its open alerts end. Its history stays until it ages out. */
 	revoke(environment: string, server: string, now = Date.now()): void {
 		const gone = this.store

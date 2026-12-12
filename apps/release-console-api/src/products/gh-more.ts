@@ -563,6 +563,26 @@ export const ROLLBACK_EXTRA: ScreenExtra = {
 
 /* ===== Actions variables ===== */
 
+/**
+ * A GitHub Actions variable as its send reads it: where, its name, whether it exists, and its new value or its removal.
+ * Variables steer deploys (SERVER_SSH_HOST, API_HOST), so the cloud-change safeguard describes this same reading.
+ */
+export function variableOf(
+	ctx: ProductCtx,
+	w: ProductWrite,
+): { scope: string; name: string; existing: boolean; remove: boolean; value: string; base: string } {
+	const id = w.id ?? ctx.id;
+	const existing = id && id !== 'new' ? id.split(':') : null;
+	// A split always has its first part (the scope; empty for the repository's own variables).
+	const scope = existing ? (existing[0] as string) : opt(w, 'scope');
+	const name = existing ? (existing[1] ?? '') : text(w, 'name').toUpperCase();
+	if (!/^[A-Z_][A-Z0-9_]{0,99}$/.test(name)) throw new VendorError('Name: capitals, digits and _.', 400);
+	const base = scope ? `/environments/${encodeURIComponent(scope)}/variables` : '/actions/variables';
+	const remove = bool(w, 'delete');
+	if (remove && !existing) throw new VendorError('Choose a variable to delete.', 400);
+	return { scope, name, existing: !!existing, remove, value: remove ? '' : opt(w, 'value'), base };
+}
+
 const variablesForm: ProductFormSpec = {
 	async read(ctx) {
 		const [repoVars, envs] = await Promise.all([
@@ -624,22 +644,14 @@ const variablesForm: ProductFormSpec = {
 	},
 	async send(ctx, w) {
 		const key = await ctx.writeKey();
-		const id = w.id ?? ctx.id;
-		const existing = id && id !== 'new' ? id.split(':') : null;
-		// A split always has its first part (the scope; empty for the repository's own variables).
-		const scope = existing ? (existing[0] as string) : opt(w, 'scope');
-		const name = existing ? (existing[1] ?? '') : text(w, 'name').toUpperCase();
-		if (!/^[A-Z_][A-Z0-9_]{0,99}$/.test(name)) throw new VendorError('Name: capitals, digits and _.', 400);
-		const base = scope ? `/environments/${encodeURIComponent(scope)}/variables` : '/actions/variables';
-		if (bool(w, 'delete')) {
-			if (!existing) throw new VendorError('Choose a variable to delete.', 400);
-			await send(ctx, key, 'DELETE', `${base}/${name}`);
-			return { message: `${name} deleted`, productId: null, follow: [] };
+		const v = variableOf(ctx, w);
+		if (v.remove) {
+			await send(ctx, key, 'DELETE', `${v.base}/${v.name}`);
+			return { message: `${v.name} deleted`, productId: null, follow: [] };
 		}
-		const value = opt(w, 'value');
-		if (existing) await send(ctx, key, 'PATCH', `${base}/${name}`, { name, value });
-		else await send(ctx, key, 'POST', base, { name, value });
-		return { message: `${name} saved (${scope || 'repository'})`, productId: null, follow: [] };
+		if (v.existing) await send(ctx, key, 'PATCH', `${v.base}/${v.name}`, { name: v.name, value: v.value });
+		else await send(ctx, key, 'POST', v.base, { name: v.name, value: v.value });
+		return { message: `${v.name} saved (${v.scope || 'repository'})`, productId: null, follow: [] };
 	},
 };
 

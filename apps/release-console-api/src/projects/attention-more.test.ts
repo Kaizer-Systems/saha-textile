@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { keyAttention, runAttention } from './attention.js';
 import { AttentionService } from './attention.service.js';
 import { ProjectsController } from './projects.controller.js';
+import { readServerEnv } from '../server-mode/server-env.js';
 
 import type { ProjectsService } from './projects.service.js';
 import type { VendorReadsService } from './vendor-reads.service.js';
@@ -186,11 +187,23 @@ describe('the project routes', () => {
 			{ forget } as unknown as AttentionService,
 			{} as never,
 			{} as never,
+			{} as never,
+			readServerEnv({}),
 		);
-		expect(await c.storeKey('acme', { id: 'k', kind: 'do-read', label: 'DO' })).toEqual({ id: 'k' });
+		// On the Mac a project setting takes no device check (owner msg 66 asks it on the console's server only).
+		expect(await c.storeKey({ headers: {} }, 'acme', { id: 'k', kind: 'do-read', label: 'DO' })).toEqual({
+			id: 'k',
+		});
 		expect(forget).toHaveBeenCalledWith('acme');
 		await c.ops('acme', 'shop', 'staging', 'messages');
-		expect(ops).toHaveBeenCalledWith('acme', 'shop', 'staging', 'messages');
+		expect(ops).toHaveBeenCalledWith('acme', 'shop', 'staging', 'messages', 24);
+		// Messages of the last 1 to 168 hours (G-19's last 7 days); anything else reads 24.
+		await c.ops('acme', 'shop', 'staging', 'messages', { hours: '168' });
+		expect(ops).toHaveBeenLastCalledWith('acme', 'shop', 'staging', 'messages', 168);
+		await c.ops('acme', 'shop', 'staging', 'messages', { hours: '500' });
+		expect(ops).toHaveBeenLastCalledWith('acme', 'shop', 'staging', 'messages', 24);
+		await c.ops('acme', 'shop', 'staging', 'jobs', { hours: '2.5' });
+		expect(ops).toHaveBeenLastCalledWith('acme', 'shop', 'staging', 'jobs', 24);
 		expect(() => c.ops('acme', 'shop', 'staging', 'other')).toThrow();
 	});
 });

@@ -164,6 +164,7 @@ describe('local alerts over time', () => {
 				clearedAt: null,
 				acknowledgedAt: new Date(2_000).toISOString(),
 				method: 'Face ID',
+				held: null,
 			},
 			{
 				device: 'MacBook',
@@ -171,6 +172,7 @@ describe('local alerts over time', () => {
 				clearedAt: null,
 				acknowledgedAt: null,
 				method: null,
+				held: null,
 			},
 		]);
 		// Already acknowledged: a second device's press records nothing new.

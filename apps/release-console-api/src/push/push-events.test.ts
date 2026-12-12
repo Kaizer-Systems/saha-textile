@@ -483,6 +483,41 @@ describe('the events the console pushes', () => {
 		});
 		await t.events.tick(MONDAY);
 		expect(kept(t).map((e) => e.body)).toEqual(['1 accepted layout warning is still open (Production 1).']);
+		// With names on, the list itself: the server, the warning in the pictures' words and when it was accepted.
+		const wording = 'mongo, redis and search on db-1 would sit on a server with no attached volume.';
+		const named = world({
+			layouts: [
+				{
+					state: 'ok',
+					readAt: '',
+					data: {
+						plan: {
+							layout: { servers: { 'db-1': { parts: ['mongo', 'redis', 'search'] } } },
+							plan: {
+								findings: [
+									{
+										check: 'data-volume',
+										level: 'warn',
+										wording,
+										accepted: { date: '2026-12-07', reason: 'Until launch.', by: 'owner' },
+									},
+								],
+							},
+						},
+					},
+				} as never,
+			],
+		});
+		await named.events.tick(MONDAY);
+		expect(
+			(
+				named.store.db().prepare("SELECT named FROM push_events WHERE id = 'accepted-2026-12-07'").get() as {
+					named: string;
+				}
+			).named,
+		).toBe(
+			'Accepted layout warnings still open: Production · db-1: mongo, redis and search with no attached volume · accepted 7 Dec.',
+		);
 		const broken = world();
 		broken.layouts.view.mockRejectedValue(new Error('helper down'));
 		await broken.events.tick(MONDAY);

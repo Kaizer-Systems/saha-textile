@@ -13,6 +13,7 @@ import {
 import { ProjectsService } from './projects.service.js';
 import { NotReady, serverEnvironment } from './server-deploy.controller.js';
 import { parseBody } from '../common/parse.js';
+import { CloudChange } from '../lock/cloud-routes.js';
 import { LockService } from '../lock/lock.service.js';
 import { sessionOf } from '../lock/session.guard.js';
 import { HelperError } from '../runner/runner-client.js';
@@ -54,6 +55,8 @@ export class ServerRestartController {
 	/** Starts the restart after the device check; the answer's request id finds its run (review R1 #2). */
 	@Post()
 	@HttpCode(202)
+	// On the console's server it waits 5 s after showing what changes, and is pushed (round 7 Dec, A; msg 62).
+	@CloudChange()
 	async start(
 		@Req() req: Req,
 		@Param('p') p: string,
@@ -80,6 +83,8 @@ export class ServerRestartController {
 	/** Approves or rejects a restart that waits on its GitHub environment, after the device check. */
 	@Post('review')
 	@HttpCode(200)
+	// On the console's server it waits 5 s after showing what changes, and is pushed (round 7 Dec, A; msg 62).
+	@CloudChange()
 	async review(
 		@Req() req: Req,
 		@Param('p') p: string,

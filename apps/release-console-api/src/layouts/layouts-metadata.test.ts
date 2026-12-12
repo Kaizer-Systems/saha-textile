@@ -16,6 +16,7 @@ vi.mock('../server-mode/infisical-identity.js', async (load) => ({
 	InfisicalIdentity: undefined,
 }));
 vi.mock('../push/push-events.js', async (load) => ({ ...(await load<object>()), PushEvents: undefined }));
+vi.mock('../keys/key-source.js', async (load) => ({ ...(await load<object>()), KeySourceService: undefined }));
 
 describe('Run › Layout’s metadata without what it is given', () => {
 	it('declares Object for each missing type', async () => {
@@ -28,5 +29,7 @@ describe('Run › Layout’s metadata without what it is given', () => {
 		expect(types(LayoutPlanner)).toEqual([Object, Object]);
 		const { LayoutSettle } = await import('./layout-settle.js');
 		expect(types(LayoutSettle)).toEqual([Object, Object]);
+		const { MoveWatch } = await import('./move-watch.js');
+		expect(types(MoveWatch)).toEqual([Object, Object, Object, Object, Object]);
 	});
 });

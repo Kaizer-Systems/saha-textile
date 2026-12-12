@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import {
 	type CanActivate,
 	type ExecutionContext,
+	ForbiddenException,
 	Injectable,
 	SetMetadata,
 	UnauthorizedException,
@@ -37,7 +38,8 @@ export const sessionOf = (req: HeaderRequest): string | undefined => {
 
 /**
  * Every route needs an unlocked session unless it is marked `@Open()`, or it is marked `@ReaderMay()` and the request
- * came with the Mac's Fleet service token (never on the Mac itself, where there is no Access check).
+ * came with the Mac's Fleet service token (never on the Mac itself, where there is no Access check). That token reaches
+ * only the `@ReaderMay()` routes: elsewhere, `@Open()` ones included, it is refused.
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
@@ -49,10 +51,15 @@ export class SessionGuard implements CanActivate {
 
 	canActivate(ctx: ExecutionContext): boolean {
 		const targets = [ctx.getHandler(), ctx.getClass()];
-		if (this.reflector.getAllAndOverride<boolean>(OPEN, targets)) return true;
 		const req = ctx.switchToHttp().getRequest<GuardRequest>();
+		const readerMay = this.reflector.getAllAndOverride<boolean>(READER, targets) === true;
+		// The Mac's Fleet service token reads Fleet and offers an agent's key, nothing else: every other route refuses it,
+		// the PIN unlock included, so it cannot lock the owner out with wrong tries (review R5).
+		if (!readerMay && this.access.isReader(req.raw))
+			throw new ForbiddenException('The Fleet reader’s token only reads Fleet.');
+		if (this.reflector.getAllAndOverride<boolean>(OPEN, targets)) return true;
 		if (this.lock.valid(sessionOf(req))) return true;
-		if (this.reflector.getAllAndOverride<boolean>(READER, targets) && this.access.isReader(req.raw)) return true;
+		if (readerMay && this.access.isReader(req.raw)) return true;
 		throw new UnauthorizedException('The console is locked.');
 	}
 }

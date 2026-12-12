@@ -15,6 +15,7 @@ import {
 import { DropletJobs } from './droplet-jobs.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { parseBody } from '../common/parse.js';
+import { CloudChange } from '../lock/cloud-routes.js';
 import { LockService } from '../lock/lock.service.js';
 import { sessionOf } from '../lock/session.guard.js';
 
@@ -44,6 +45,7 @@ export class ServersController {
 
 	@Post('reachable/:env/fix')
 	@HttpCode(200)
+	@CloudChange()
 	async fixReachable(
 		@Param('p') p: string,
 		@Param('r') r: string,
@@ -77,12 +79,15 @@ export class ServersController {
 		@Req() req: Req,
 	): Promise<DropletJob> {
 		const input = parseBody(startDropletCreateSchema, body);
+		// On the console's server it is refused before the PIN and before any cloud write (review R5 F1).
+		this.jobs.refuseOnServer('create');
 		this.lock.confirm(sessionOf(req), input.pin, `create the ${input.draft.environment} server`);
 		return this.jobs.startCreate(p, r, slot, input);
 	}
 
 	@Post('destroy')
 	@HttpCode(202)
+	@CloudChange()
 	async destroy(
 		@Param('p') p: string,
 		@Param('r') r: string,
@@ -106,6 +111,7 @@ export class ServersController {
 		@Req() req: Req,
 	): Promise<DropletJob> {
 		const input = parseBody(startServerFixSchema, body);
+		this.jobs.refuseOnServer(input.kind);
 		this.lock.confirm(
 			sessionOf(req),
 			input.pin,
@@ -125,6 +131,7 @@ export class SshListController {
 	) {}
 
 	@Put()
+	@CloudChange()
 	async set(
 		@Param('p') p: string,
 		@Body() body: unknown,

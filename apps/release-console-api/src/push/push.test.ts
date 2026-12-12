@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PushController } from './push.controller.js';
 import { ACT_HOURS, PushService, TICK_MS, topicOf } from './push.service.js';
 import { makeVapidKeys } from './web-push.js';
-import { DevicesStore } from '../devices/devices-store.js';
+import { type DeviceRow, DevicesStore } from '../devices/devices-store.js';
 import { LockService } from '../lock/lock.service.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { SAHA_TEXTILE } from '../projects/saha-textile.fixture.js';
@@ -441,6 +441,70 @@ describe('one-off pushes', () => {
 		expect(t.said().at(-1)).toMatchObject({ to: b.id, title: 'Release Console · critical', level: 'critical' });
 		expect(await setUp(null).push.deviceAdded(a)).toBe(0);
 	});
+
+	it('tells every other device of a cloud change made on the server: generic words, or with names on (A-P2)', async () => {
+		const t = setUp();
+		const a = t.addPhone();
+		const b = t.addPhone('critical');
+		t.addPhone('none');
+		const change = {
+			vendor: 'Cloudflare',
+			generic: 'A DNS record was changed from another device.',
+			named: 'ftp.sahatextile.com: proxy off',
+			url: '/p/saha-textile/r/saha-textile/audit',
+		};
+		expect(await t.push.changeMade(change, a.id, a.id)).toBe(1);
+		expect(t.said().at(-1)).toMatchObject({
+			to: b.id,
+			title: 'Cloudflare · change made',
+			body: 'A DNS record was changed from another device.',
+			level: 'critical',
+			url: change.url,
+		});
+		expect(t.said().at(-1)?.tag).toMatch(/^change-[a-f0-9]{12}$/);
+		t.devices.setShowNames(true);
+		await t.push.changeMade(change, b.id, b.id);
+		expect(t.said().at(-1)).toMatchObject({ to: a.id, body: 'ftp.sahatextile.com: proxy off, from Phone 2' });
+		expect(await t.push.changeMade(change, null, null)).toBe(2);
+		expect(t.said().at(-1)?.body).toBe('ftp.sahatextile.com: proxy off, from a browser not listed in Devices');
+		await t.push.changeMade(change, 'a-removed-device', null);
+		expect(t.said().at(-1)?.body).toBe('ftp.sahatextile.com: proxy off, from a browser not listed in Devices');
+		// Review R5 F12: a device a PIN browser only said it is still hears of the change; only a proven one is left out.
+		expect(await t.push.changeMade(change, a.id, null)).toBe(2);
+		expect(
+			t
+				.said()
+				.slice(-2)
+				.map((x) => x.to),
+		).toEqual([a.id, b.id]);
+	});
+
+	it('tells a device its push changed from another device: that device alone, whatever its choice (R5 F12)', async () => {
+		const t = setUp();
+		const a = t.addPhone();
+		const quiet = t.addPhone('none');
+		expect(
+			await t.push.deviceChanged(t.devices.get(quiet.id) as DeviceRow, 'Push for Phone 2: set to none', a.id),
+		).toBe(1);
+		expect(t.said().at(-1)).toMatchObject({
+			to: quiet.id,
+			title: 'Release Console · device changed',
+			body: 'Push for Phone 2: set to none. If it was not you, remove that device.',
+			level: 'critical',
+			url: '/console/devices',
+		});
+		expect(t.said().at(-1)?.tag).toMatch(/^device-changed-[a-f0-9]{12}$/);
+		t.devices.setShowNames(true);
+		await t.push.deviceChanged(t.devices.get(a.id) as DeviceRow, 'Push for Phone 1: turned off', quiet.id);
+		expect(t.said().at(-1)).toMatchObject({
+			to: a.id,
+			body: 'Push for Phone 1: turned off, from Phone 2. If it was not you, remove that device.',
+		});
+		await t.push.deviceChanged(t.devices.get(a.id) as DeviceRow, 'x', null);
+		expect(t.said().at(-1)?.body).toBe(
+			'x, from a browser not listed in Devices. If it was not you, remove that device.',
+		);
+	});
 });
 
 describe('a notification’s buttons (P14)', () => {
@@ -460,6 +524,7 @@ describe('a notification’s buttons (P14)', () => {
 				clearedAt: null,
 				acknowledgedAt: new Date(NOON).toISOString(),
 				method: 'notification',
+				held: null,
 			},
 		]);
 		const other = t.raise();
@@ -523,10 +588,47 @@ describe('the push controller', () => {
 
 	it('sets what a device receives, turns its push off, and changes the wording with the device check', async () => {
 		const t = controllerSetUp();
-		expect(t.c.mode(t.phone.id, { mode: 'critical' })).toEqual({ ok: true });
+		// Review R5 F12: each takes the device check, is audited, and the device is told first, while push reaches it.
+		await expect(t.c.mode(t.req, t.phone.id, { mode: 'none', pin: '000000' })).rejects.toThrow(/Wrong PIN/);
+		await expect(t.c.mode(t.req, t.phone.id, { mode: 'none' })).rejects.toThrow();
+		expect(t.devices.get(t.phone.id)?.pushMode).toBe('all');
+		const before = t.said().length;
+		expect(await t.c.mode(t.req, t.phone.id, { mode: 'critical', pin: '482913' })).toEqual({ ok: true });
 		expect(t.devices.get(t.phone.id)?.pushMode).toBe('critical');
-		expect(t.c.off(t.phone.id)).toEqual({ ok: true });
+		expect(t.said().slice(before)).toEqual([
+			expect.objectContaining({
+				to: t.phone.id,
+				body: expect.stringMatching(/^Push for Phone 1: set to critical only\./),
+			}),
+		]);
+		expect(t.store.auditEntries(null)[0]).toMatchObject({
+			action: 'push-changed',
+			detail: 'Push for Phone 1: set to critical only · from a browser not listed in Devices',
+		});
+		await expect(t.c.off(t.req, t.phone.id, { pin: '000000' })).rejects.toThrow(/Wrong PIN/);
+		expect(t.devices.get(t.phone.id)?.push).not.toBeNull();
+		expect(await t.c.off(t.req, t.phone.id, { pin: '482913' })).toEqual({ ok: true });
 		expect(t.devices.get(t.phone.id)).toMatchObject({ push: null, pushMode: 'critical' });
+		expect(t.said().at(-1)).toMatchObject({ to: t.phone.id, title: 'Release Console · device changed' });
+		expect(t.store.auditEntries(null)[0]?.detail).toBe(
+			'Push for Phone 1: turned off · from a browser not listed in Devices',
+		);
+		// A device changing its own push is not told of it; it is still checked and audited.
+		const own = controllerSetUp();
+		own.lock.bind(own.session, own.phone.id);
+		const said = own.said().length;
+		await own.c.mode(own.req, own.phone.id, { mode: 'critical', pin: '482913' });
+		expect(own.said().length).toBe(said);
+		expect(own.store.auditEntries(null)[0]?.detail).toBe('Push for Phone 1: set to critical only · from Phone 1');
+		// Another listed device changing it: the phone is told, naming that device.
+		const mac = own.addPhone();
+		own.lock.bind(own.session, mac.id);
+		own.devices.setShowNames(true);
+		await own.c.off(own.req, own.phone.id, { pin: '482913' });
+		expect(own.said().at(-1)).toMatchObject({
+			to: own.phone.id,
+			body: 'Push for Phone 1: turned off, from Phone 2. If it was not you, remove that device.',
+		});
 		expect(() => t.c.wording(t.req, { showNames: true, pin: '000000' })).toThrow(/Wrong PIN/);
 		expect(t.c.wording(t.req, { showNames: true, pin: '482913' })).toEqual({ ok: true });
 		expect(t.devices.showNames()).toBe(true);

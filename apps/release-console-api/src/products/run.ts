@@ -773,7 +773,9 @@ interface MongoReport {
 	orders: Array<{ _id: string; n: number; inr: number }>;
 }
 export async function mongo(ctx: ProductCtx): Promise<MongoReport | null> {
-	const c = (await named(ctx, /mongo/))[0];
+	// The shop's own MongoDB before another stack's (the FY 2025-26 audit copy also runs one on this Mac).
+	const all = await named(ctx, /mongo/);
+	const c = all.find((x) => !/audit/.test(x.name)) ?? all[0];
 	if (!c) return null;
 	return ctx.helper<MongoReport>('GET', `/inspect/mongo?container=${c.name}&db=${LOCAL_DB}`);
 }

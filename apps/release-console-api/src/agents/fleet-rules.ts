@@ -148,6 +148,9 @@ export function frameRows(frame: AgentFrame, prev: AgentFrame | null): Row[] {
 	add('server', 'load1', h.load1);
 	add('server', 'net_rx_rate', rate(prev?.host.netRx, h.netRx, seconds));
 	add('server', 'net_tx_rate', rate(prev?.host.netTx, h.netTx, seconds));
+	// MongoDB's slow queries a second (round-7 brief part C), over the seconds its log read covered.
+	const slow = frame.slowQueries;
+	if (slow) add('server', 'slow_rate', slow.count / slow.seconds);
 	const r = frame.requests;
 	if (r) {
 		const none = { count: 0, e5: 0, e4: 0, buckets: r.buckets.map(() => 0) };

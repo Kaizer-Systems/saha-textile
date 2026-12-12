@@ -11,6 +11,7 @@ import {
 
 import { ProjectsService } from './projects.service.js';
 import { parseBody } from '../common/parse.js';
+import { CloudChange } from '../lock/cloud-routes.js';
 import { LockService } from '../lock/lock.service.js';
 import { sessionOf } from '../lock/session.guard.js';
 import { HelperError } from '../runner/runner-client.js';
@@ -22,6 +23,21 @@ type Req = Parameters<typeof sessionOf>[0];
 
 /** Why an environment's server deploy cannot be read or started, in words the screen shows. */
 export class NotReady extends Error {}
+
+/**
+ * What a Live deploy start does, in the words its audit line and the cloud-change safeguard both use (review R5 F3):
+ * a rollback, an older version, or a deploy (with rotation, and the database restart).
+ */
+export function deployWhat(input: {
+	action: 'deploy' | 'rollback';
+	tag?: string | undefined;
+	rotate: boolean;
+	restartDatabase: boolean;
+}): string {
+	if (input.action === 'rollback') return 'roll back to the previous release';
+	if (input.tag) return `deploy the older version ${input.tag}`;
+	return `deploy${input.rotate ? ` with rotation${input.restartDatabase ? ' and a database restart' : ''}` : ''}`;
+}
 
 /**
  * A repository environment that runs on a server, with its deploy.yml target and the GitHub key: what a server deploy,
@@ -91,6 +107,8 @@ export class ServerDeployController {
 	/** Starts deploy.yml for this environment after the PIN; the deploy job then waits for approval. */
 	@Post()
 	@HttpCode(202)
+	// A deploy, a rollback or an older version changes the servers: on the console's server it waits 5 s (msg 64).
+	@CloudChange()
 	async start(
 		@Req() req: Req,
 		@Param('p') p: string,
@@ -134,12 +152,7 @@ export class ServerDeployController {
 				...this.projects.rotation(p, r, env),
 				requestedAt: new Date().toISOString(),
 			});
-		const what =
-			action === 'rollback'
-				? 'roll back to the previous release'
-				: tag
-					? `deploy the older version ${tag}`
-					: `deploy${rotate ? ` with rotation${restartDatabase ? ' and a database restart' : ''}` : ''}`;
+		const what = deployWhat({ action, tag, rotate, restartDatabase });
 		this.store.audit(
 			c.project.id,
 			action === 'rollback' ? 'server-rollback-started' : 'server-deploy-started',
@@ -151,6 +164,8 @@ export class ServerDeployController {
 	/** Approves or rejects the deploy job waiting on this environment, after the PIN. */
 	@Post('review')
 	@HttpCode(200)
+	// On the console's server it waits 5 s after showing what changes, and is pushed (round 7 Dec, A; msg 62).
+	@CloudChange()
 	async review(
 		@Req() req: Req,
 		@Param('p') p: string,

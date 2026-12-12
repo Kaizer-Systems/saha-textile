@@ -37,6 +37,14 @@ export class RunnerClient {
 		return this.mode === 'mac' && this.token() !== null;
 	}
 
+	/**
+	 * Refuses at once on the console's server, before anything else runs: a job that needs the Mac helper is On the Mac
+	 * only there, and must not make its cloud writes first (review R5 F1).
+	 */
+	refuseOnServer(why: string): void {
+		if (this.mode === 'server') throw new HelperError(`On the Mac only. ${why}`, 409);
+	}
+
 	async call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeout = 30_000): Promise<T> {
 		if (this.mode === 'server') throw new HelperError('On the Mac only.', 409);
 		const token = this.token();

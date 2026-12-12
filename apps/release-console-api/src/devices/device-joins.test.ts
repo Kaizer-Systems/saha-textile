@@ -101,7 +101,8 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		// Nothing is listed before the approval.
 		expect(t.devices.all()).toHaveLength(1);
 		expect(t.joins.approve(t.session, started.id, PIN).state).toBe('approved');
-		const added = t.devices.all()[1];
+		// By its name: the list is in the order the devices were made, and the asking Mac's time is today's real one.
+		const added = t.devices.all().find((d) => d.name === phone.name);
 		expect(added).toMatchObject({ name: phone.name, rpId: 'console.sahatextile.com' });
 		expect(t.push.deviceAdded).toHaveBeenCalledWith(expect.objectContaining({ id: added?.id }));
 		expect(t.store.auditEntries(null)[0]?.detail).toMatch(/approved by MacBook Pro/);
@@ -109,6 +110,8 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		const first = t.joins.visit(token);
 		expect(first).toMatchObject({ state: 'approved', device: added?.id });
 		expect(t.lock.deviceOf(first.session as string)).toBe(added?.id);
+		// Its own passkey proves it (review R5 F12).
+		expect(t.lock.provenDeviceOf(first.session as string)).toBe(added?.id);
 		expect(() => t.joins.visit(token)).toThrow(/used or has ended/);
 	});
 
@@ -140,6 +143,8 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		const answer = t.joins.visit(token);
 		expect(t.devices.get(answer.device as string)).toMatchObject({ credentialId: null, rpId: null });
 		expect(t.lock.deviceOf(answer.session as string)).toBe(answer.device);
+		// Joined with the PIN only: said, not proven (review R5 F12).
+		expect(t.lock.provenDeviceOf(answer.session as string)).toBeNull();
 	});
 
 	it('refuses: nothing is listed, and a PIN session it opened ends', () => {

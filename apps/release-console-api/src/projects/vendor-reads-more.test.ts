@@ -107,6 +107,31 @@ describe('operations reads', () => {
 		fetchStub.mockRejectedValueOnce('offline');
 		expect(said(await s.ops('p', 'r', 'staging', 'jobs'))).toBe('The operations address did not answer.');
 	});
+
+	it('reads messages of the hours asked for, and the message switches (round 7 Dec, G-11 and G-19)', async () => {
+		const { s, call } = make();
+		call.mockResolvedValueOnce({ at: 'now', since: 'then', channels: [], recent: [] });
+		expect((await s.ops('p', 'r', 'local', 'messages', 168)).state).toBe('ok');
+		expect(call).toHaveBeenLastCalledWith('POST', '/ops', { kind: 'messages', token: 'example-ops', hours: 168 });
+		const SWITCHES = {
+			at: 'now',
+			switches: [{ channel: 'sms', category: 'marketing', enabled: false, updatedAt: null }],
+		};
+		const fetchStub = vi.fn(async (): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> => ({
+			ok: true,
+			status: 200,
+			json: async () => SWITCHES,
+		}));
+		vi.stubGlobal('fetch', fetchStub);
+		expect(await s.ops('p', 'r', 'staging', 'switches')).toMatchObject({ state: 'ok', data: SWITCHES });
+		expect(fetchStub).toHaveBeenCalledWith('https://api-staging.example.com/ops/switches', expect.anything());
+		fetchStub.mockResolvedValueOnce({ ok: true, status: 200, json: async () => JOBS });
+		await s.ops('p', 'r', 'staging', 'messages', 72).catch(() => null);
+		expect(fetchStub).toHaveBeenLastCalledWith(
+			'https://api-staging.example.com/ops/messages?hours=72',
+			expect.anything(),
+		);
+	});
 });
 
 describe('branches, releases and the repository file', () => {

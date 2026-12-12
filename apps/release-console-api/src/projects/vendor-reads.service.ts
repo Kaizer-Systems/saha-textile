@@ -25,6 +25,7 @@ import {
 	opsJobsSchema,
 	opsKeyName,
 	opsMessagesSchema,
+	opsSwitchesSchema,
 } from '@saha-textile/release-console-contracts';
 
 import { ProjectsService, githubCliToken } from './projects.service.js';
@@ -49,11 +50,18 @@ export class VendorReadsService {
 	) {}
 
 	/**
-	 * One environment's operations address (`/ops/jobs` or `/ops/messages`), read with that
+	 * One environment's operations address (`/ops/jobs`, `/ops/messages` or `/ops/switches`), read with that
 	 * environment's console key: this computer's stack through the Mac helper, a server over https on
-	 * its API domain. The key never leaves this process except to the helper on 127.0.0.1.
+	 * its API domain. The key never leaves this process except to the helper on 127.0.0.1. Messages cover the last
+	 * `hours` (1 to 168).
 	 */
-	async ops(p: string, r: string, envName: string, kind: 'jobs' | 'messages'): Promise<VendorAnswer<unknown>> {
+	async ops(
+		p: string,
+		r: string,
+		envName: string,
+		kind: 'jobs' | 'messages' | 'switches',
+		hours = 24,
+	): Promise<VendorAnswer<unknown>> {
 		const { repo } = this.projects.repository(p, r);
 		const env = repo.environments.find((e) => e.name === envName);
 		if (!env) return { state: 'error', message: `${repo.name} has no environment ${envName}.` };
@@ -65,14 +73,14 @@ export class VendorReadsService {
 				state: 'not-connected',
 				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_TOKEN, then run pnpm console:env.`,
 			};
-		const schema = kind === 'jobs' ? opsJobsSchema : opsMessagesSchema;
+		const schema = kind === 'jobs' ? opsJobsSchema : kind === 'messages' ? opsMessagesSchema : opsSwitchesSchema;
 		try {
 			let raw: unknown;
-			if (env.cloudId === null) raw = await this.helper.call('POST', '/ops', { kind, token, hours: 24 });
+			if (env.cloudId === null) raw = await this.helper.call('POST', '/ops', { kind, token, hours });
 			else {
 				const host = env.domains.find((d) => /^api[.-]/.test(d));
 				if (!host) return { state: 'not-connected', message: `${env.label} names no api… domain to read.` };
-				const res = await fetch(`https://${host}/ops/${kind}${kind === 'messages' ? '?hours=24' : ''}`, {
+				const res = await fetch(`https://${host}/ops/${kind}${kind === 'messages' ? `?hours=${hours}` : ''}`, {
 					headers: { authorization: `Bearer ${token}` },
 					signal: AbortSignal.timeout(10_000),
 				});

@@ -238,6 +238,17 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		const level = levelOf(a);
 		const version = `${a.level}|${a.title}`;
 		const seen = !!a.acknowledgedAt || (!!a.snoozedUntil && Date.parse(a.snoozedUntil) > at.now);
+		// Round-7 brief G-06 "Told": a device this alert is held from says why (critical only, or quiet hours), and one no
+		// longer held (its push switched to none) stops saying so (review R7 L3).
+		const held =
+			level === 'critical'
+				? null
+				: d.pushMode === 'critical'
+					? 'critical-only'
+					: d.pushMode === 'all' && at.quiet
+						? 'quiet-hours'
+						: null;
+		if (!seen && !sent && (d.pushSince === null || a.firedAt >= d.pushSince)) this.deliveries.held(a.id, d, held);
 		if (
 			!wants(d.pushMode, level) ||
 			(d.pushSince !== null && a.firedAt < d.pushSince) ||
@@ -334,6 +345,63 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 				quiet: false,
 			},
 			d.id,
+		);
+	}
+
+	/**
+	 * Round 7 Dec part A (Q2 A): a cloud change made on the console's server, critical, to every device with push on
+	 * but the one that made it. Lock screens read generic words ("A DNS record was changed from another device."); with
+	 * names on, "<record>: <change>, from <device>". A tap opens the audit, where the change is listed with its device.
+	 * Only a device its passkey proved (`proven`) is left out (review R5 F12): one a browser only said it is hears too.
+	 */
+	changeMade(
+		change: { vendor: string; generic: string; named: string; url: string },
+		device: string | null,
+		proven: string | null,
+	): Promise<number> {
+		const kind = pushKind('change-made');
+		const from = (device && this.devices.get(device)?.name) || 'a browser not listed in Devices';
+		return this.toAll(
+			{
+				v: 1,
+				kind: 'show',
+				tag: `change-${randomBytes(6).toString('hex')}`,
+				title: `${change.vendor} · ${kind.title as string}`,
+				body: this.devices.showNames() ? `${change.named}, from ${from}` : change.generic,
+				level: kind.level,
+				url: change.url,
+				actions: ['open'],
+				token: null,
+				badge: 0,
+				quiet: false,
+			},
+			proven,
+		);
+	}
+
+	/**
+	 * Review R5 F12: a device's push changed or turned off from another device. Critical, to
+	 * that device alone and whatever its push choice, sent before the change so a push about to stop still arrives.
+	 */
+	deviceChanged(target: DeviceRow, what: string, from: string | null): Promise<number> {
+		const kind = pushKind('device-changed');
+		const by = (from && this.devices.get(from)?.name) || 'a browser not listed in Devices';
+		return this.send(
+			{
+				v: 1,
+				kind: 'show',
+				tag: `device-changed-${randomBytes(6).toString('hex')}`,
+				title: `Release Console · ${kind.title as string}`,
+				body: `${what}${this.devices.showNames() ? `, from ${by}` : ''}. If it was not you, remove that device.`,
+				level: kind.level,
+				url: '/console/devices',
+				actions: ['open'],
+				token: null,
+				badge: 0,
+				quiet: false,
+			},
+			(d) => d.id === target.id,
+			null,
 		);
 	}
 

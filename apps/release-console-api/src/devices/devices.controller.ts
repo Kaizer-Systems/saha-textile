@@ -12,6 +12,7 @@ import {
 	addOptionsSchema,
 	checkOptionsSchema,
 	deviceIdSchema,
+	deviceSeenSchema,
 	passkeyCheckSchema,
 	passkeySignInSchema,
 	removeDeviceSchema,
@@ -81,8 +82,8 @@ export class DevicesController {
 
 	@Post(':id/seen')
 	@HttpCode(200)
-	seen(@Req() req: Req, @Param('id') id: string): { ok: true } {
-		this.devices.seen(session(req), parseBody(deviceIdSchema, id));
+	seen(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): { ok: true } {
+		this.devices.seen(session(req), parseBody(deviceIdSchema, id), parseBody(deviceSeenSchema, body).pin);
 		return { ok: true };
 	}
 

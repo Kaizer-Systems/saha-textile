@@ -222,7 +222,8 @@ export class DevicesService {
 			lastUsedAt: now,
 			rpId,
 		});
-		this.lock.bind(session, row.id);
+		// A passkey made here proves this browser is the device; one added with the PIN only says so (review R5 F12).
+		this.lock.bind(session, row.id, passkey !== null);
 		this.store.audit(null, 'device-added', `${row.name} · ${row.proof}`);
 		void this.push.deviceAdded(row);
 		return DevicesStore.view(row, row.id);
@@ -308,11 +309,22 @@ export class DevicesService {
 		this.store.audit(null, 'device-removed', `${d.name} · its passkey, sessions and push ended`);
 	}
 
-	/** A device that signed in with the PIN says which it is: its session is tied to it and it shows as used. */
-	seen(session: string, id: string): void {
-		if (!this.devices.get(id)) throw new NotFoundException('No such device.');
+	/**
+	 * A device that signed in with the PIN says which it is: its session is tied to it and it shows as used. Said, not
+	 * proven (review R5 F12): it takes the device check and is audited. A cloud change from this session still reaches
+	 * that device's push, since only a passkey proves a device, so the claim changes nothing about who is told.
+	 */
+	seen(session: string, id: string, pin: string): void {
+		const d = this.devices.get(id);
+		if (!d) throw new NotFoundException('No such device.');
+		this.lock.confirm(session, pin, `say this browser is ${d.name}`);
 		this.lock.bind(session, id);
 		this.devices.touch(id, null);
+		this.store.audit(
+			null,
+			'device-seen',
+			`A browser signed in with the PIN says it is ${d.name} (not proven by its passkey)`,
+		);
 	}
 
 	/**
@@ -396,7 +408,8 @@ export class DevicesService {
 			}),
 		);
 		this.devices.counted(d.id, signCount);
-		this.lock.bind(session, d.id);
+		// Its own passkey answered on this session: the browser is that device (review R5 F12).
+		this.lock.bind(session, d.id, true);
 		return this.lock.grantCheck(session);
 	}
 }

@@ -4,7 +4,7 @@
  * experience (Cloudflare Web Analytics), uptime and a shopper journey, service goals, the business
  * dashboard, payments, who has access, the audit log and privacy requests.
  */
-import { LATENCY_BUCKETS_MS } from '@saha-textile/release-console-contracts';
+import { LATENCY_BUCKETS_MS, LOCAL_STACK_CHECK, uptimeCheckId } from '@saha-textile/release-console-contracts';
 
 import type { ProductCtx, ProductFormSpec, ProductScreen } from './kit.js';
 import {
@@ -29,6 +29,7 @@ import {
 import { cfCacheScreen } from './cf-zone.js';
 import { accountOf, cfAll, graph, traffic, zoneOf, seriesOf, noAnalytics } from './cf-kit.js';
 import { mongo } from './run.js';
+import { shopWords, stackBeat, uptimeBeat } from '../families/check-history.js';
 import { checkHost } from '../vendors/tls-check.js';
 import { VendorError, arr, num, rec, str } from '../vendors/http.js';
 
@@ -727,7 +728,7 @@ export const healthMoreScreen: ProductScreen = {
 
 /* ===== Uptime and journeys ===== */
 
-async function probe(url: string): Promise<{ status: number; ms: number; size: number; error: string }> {
+export async function probe(url: string): Promise<{ status: number; ms: number; size: number; error: string }> {
 	const t0 = performance.now();
 	try {
 		const r = await fetch(url, {
@@ -757,47 +758,60 @@ export const uptimeScreen: ProductScreen = {
 				targets.map(async (t) => ({ ...t, r: await probe(t.url), tls: await checkHost(new URL(t.url).host) })),
 			);
 			const h = await ctx.helper<Record<string, unknown>>('GET', '/shop-health').catch(() => null);
+			// Each check joins the console's own history: 60 beats under each address (round of 7 Dec, G-07).
+			for (const x of results) ctx.history?.record(uptimeCheckId(x.url), uptimeBeat(x.r));
+			const stack = h?.['stack'] as { status?: number; body: unknown } | null | undefined;
+			const stackWords = shopWords(stack);
+			ctx.history?.record(LOCAL_STACK_CHECK, stackBeat(stack));
+			const beats = (id: string) => ctx.history?.beats(id).beats;
 			return view({
 				tables: [
-					table(
-						'Checked now from this Mac',
-						[
-							col('env', 'Where'),
-							col('url', 'Address', true),
-							col('status', 'Answer', true),
-							col('ms', 'Time', true),
-							col('cert', 'Certificate until', true),
-						],
-						[
-							...results.map((x) =>
-								row(
-									x.url,
-									x.url,
-									{
-										env: x.env,
-										url: x.url,
-										status: x.r.status || x.r.error,
-										ms: `${x.r.ms} ms`,
-										cert: when(x.tls.expiresOn),
-									},
-									x.r.status >= 200 && x.r.status < 400 ? 'ok' : 'red',
-								),
-							),
-							row(
-								'local',
-								'local',
+					{
+						...table(
+							'Checked now from this Mac',
+							[
+								col('env', 'Where'),
+								col('url', 'Address', true),
+								col('status', 'Answer', true),
+								col('ms', 'Time', true),
+								col('cert', 'Certificate until', true),
+							],
+							[
+								...results.map((x) => ({
+									...row(
+										x.url,
+										x.url,
+										{
+											env: x.env,
+											url: x.url,
+											status: x.r.status || x.r.error,
+											ms: `${x.r.ms} ms`,
+											cert: when(x.tls.expiresOn),
+										},
+										x.r.status >= 200 && x.r.status < 400 ? 'ok' : 'red',
+									),
+									beats: beats(uptimeCheckId(x.url)),
+								})),
 								{
-									env: 'Local',
-									url: 'api-local…/health/ready',
-									status: str(rec(h?.['stack'])['status']) || 'not running',
-									ms: '',
-									cert: '',
+									...row(
+										'local',
+										'local',
+										{
+											env: 'Local',
+											url: 'api-local…/health/ready',
+											status: stackWords,
+											ms: '',
+											cert: '',
+										},
+										stackWords === 'ok' ? 'ok' : 'muted',
+									),
+									beats: beats(LOCAL_STACK_CHECK),
 								},
-								str(rec(h?.['stack'])['status']) === 'ok' ? 'ok' : 'muted',
-							),
-						],
-						'Nothing to check.',
-					),
+							],
+							'Nothing to check.',
+						),
+						beatsUnder: 'url',
+					},
 				],
 				notes: [
 					note(

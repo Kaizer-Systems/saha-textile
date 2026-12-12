@@ -208,6 +208,9 @@ describe('the products service: reading', () => {
 		expect((await make().service.send('p', 'r', 'test-local', 'quiet', write())).state).toBe('done');
 		const github = await make().service.tab('p', 'r', 'test-github', 'key', null, undefined);
 		expect(JSON.stringify(github)).toContain('gh-key');
+		// The cloud-change safeguard's own read of a vendor, with its read key (round 7 Dec, part A; R5 F3).
+		const read = await make().service.readContext('p', 'r', 'github');
+		expect(read.state === 'ok' && read.data.key).toBe('gh-key');
 	});
 });
 

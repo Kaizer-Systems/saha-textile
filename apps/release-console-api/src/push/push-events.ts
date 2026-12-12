@@ -8,6 +8,8 @@ import {
 	type Repository,
 	SERVER_TARGETS,
 	type ServerTarget,
+	acceptedTitle,
+	acceptedWarningsOf,
 	serverTargetOf,
 } from '@saha-textile/release-console-contracts';
 
@@ -203,7 +205,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 
 	/** Keeps an event once; answers whether it is new. */
 	note(e: PushEvent, now: number): boolean {
-		const title = `${e.where} · ${pushKind(e.kind).level}`;
+		const kind = pushKind(e.kind);
+		const title = `${e.where} · ${kind.title ?? kind.level}`;
 		return (
 			Number(
 				this.db()
@@ -467,6 +470,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		const id = `accepted-${week}`;
 		if (!due || this.db().prepare('SELECT 1 FROM push_events WHERE id = ?').get(id)) return;
 		const counts: string[] = [];
+		// With names on, the list itself (round-7 brief B): each server's accepted warning and when it was accepted.
+		const listed: string[] = [];
 		let total = 0;
 		let url = '/';
 		for (const { project, repo } of this.repositories()) {
@@ -478,6 +483,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 				if (open === 0) continue;
 				total += open;
 				counts.push(`${e.label} ${open}`);
+				for (const [server, warnings] of acceptedWarningsOf(view.data.plan))
+					for (const a of warnings) listed.push(`${e.label} · ${server}: ${acceptedTitle(a)}`);
 				url = `/p/${project.id}/r/${repo.id}/layout`;
 			}
 		}
@@ -488,6 +495,9 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 				kind: 'accepted-warnings',
 				where: 'Layouts',
 				body: `${total} accepted layout warning${total === 1 ? ' is' : 's are'} still open (${counts.join(', ')}).`,
+				...(listed.length
+					? { named: `Accepted layout warnings still open: ${listed.join('; ')}.`.slice(0, 240) }
+					: {}),
 				url,
 			},
 			now,

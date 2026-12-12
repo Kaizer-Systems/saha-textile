@@ -16,6 +16,7 @@ import {
 
 import { LayoutsService } from './layouts.service.js';
 import { parseBody } from '../common/parse.js';
+import { CloudChange } from '../lock/cloud-routes.js';
 import { sessionOf } from '../lock/session.guard.js';
 
 type Req = Parameters<typeof sessionOf>[0];
@@ -47,6 +48,8 @@ export class LayoutsController {
 
 	@Post('save')
 	@HttpCode(200)
+	// It tags droplets and changes Cloud Firewalls: on the console's server it waits 5 s and is pushed (owner, msg 64).
+	@CloudChange()
 	save(
 		@Req() req: Req,
 		@Param('p') p: string,
@@ -86,6 +89,8 @@ export class LayoutsController {
 
 	@Post('move')
 	@HttpCode(202)
+	// Changes servers: on the console's server, the 5-second wait and the change-made push (round-7 brief part A).
+	@CloudChange()
 	move(
 		@Req() req: Req,
 		@Param('p') p: string,
@@ -110,6 +115,8 @@ export class LayoutsController {
 
 	@Post('undo')
 	@HttpCode(202)
+	// Changes servers: on the console's server, the 5-second wait and the change-made push (round-7 brief part A).
+	@CloudChange()
 	undo(
 		@Req() req: Req,
 		@Param('p') p: string,
@@ -122,6 +129,8 @@ export class LayoutsController {
 
 	@Post('remove-old')
 	@HttpCode(202)
+	// Changes servers: on the console's server, the 5-second wait and the change-made push (round-7 brief part A).
+	@CloudChange()
 	removeOld(
 		@Req() req: Req,
 		@Param('p') p: string,

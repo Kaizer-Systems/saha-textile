@@ -4,6 +4,7 @@
  * network, traffic and the smaller lists. Plan-locked settings are shown, never sent.
  */
 import type { ProductCtx, ProductFormSpec, ProductScreen } from './kit.js';
+import type { ProductWrite } from '@saha-textile/release-console-contracts';
 import {
 	action,
 	ago,
@@ -409,6 +410,28 @@ const RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA'];
 const recordLabel = (r: Record<string, unknown>) =>
 	`${str(r['type'])} ${str(r['name'])} → ${str(r['content']).slice(0, 60)}`;
 
+/**
+ * A record as Edit and Add send it to Cloudflare. The cloud-change safeguard describes this same reading, so its table,
+ * audit line and push say exactly what is sent (review R5 F5). A required box is refused when empty.
+ */
+export function dnsRecordOf(w: ProductWrite): {
+	type: string;
+	name: string;
+	content: string;
+	proxied: boolean;
+	ttl: number;
+} {
+	const type = text(w, 'type');
+	if (!RECORD_TYPES.includes(type)) throw new VendorError('Choose a record type.', 400);
+	return {
+		type,
+		name: text(w, 'name'),
+		content: text(w, 'content'),
+		proxied: ['A', 'AAAA', 'CNAME'].includes(type) && w.values['proxied'] === true,
+		ttl: int(w, 'ttl', 1, 86_400),
+	};
+}
+
 const dnsEdit: ProductFormSpec = {
 	async read(ctx) {
 		const z = await zoneOf(ctx);
@@ -453,15 +476,8 @@ const dnsEdit: ProductFormSpec = {
 		const z = await zoneOf(ctx, k);
 		const id = w.id ?? ctx.id;
 		if (!id) throw new VendorError('Choose a record.', 400);
-		const type = text(w, 'type');
-		if (!RECORD_TYPES.includes(type)) throw new VendorError('Choose a record type.', 400);
-		const body = {
-			type,
-			name: text(w, 'name'),
-			content: text(w, 'content'),
-			proxied: ['A', 'AAAA', 'CNAME'].includes(type) && w.values['proxied'] === true,
-			ttl: int(w, 'ttl', 1, 86_400),
-		};
+		const body = dnsRecordOf(w);
+		const type = body.type;
 		await cfSend('PUT', `/zones/${z.id}/dns_records/${id}`, k, body);
 		return {
 			message: `${type} ${body.name} → ${body.content}${body.proxied ? ' (proxied)' : ''}`,
@@ -495,16 +511,8 @@ const dnsAdd: ProductFormSpec = {
 	async send(ctx, w) {
 		const k = await ctx.writeKey();
 		const z = await zoneOf(ctx, k);
-		const type = text(w, 'type');
-		if (!RECORD_TYPES.includes(type)) throw new VendorError('Choose a record type.', 400);
-		const body = {
-			type,
-			// A required box: text() refuses an empty name.
-			name: text(w, 'name'),
-			content: text(w, 'content'),
-			proxied: ['A', 'AAAA', 'CNAME'].includes(type) && w.values['proxied'] === true,
-			ttl: int(w, 'ttl', 1, 86_400),
-		};
+		const body = dnsRecordOf(w);
+		const type = body.type;
 		const r = rec(await cfSend('POST', `/zones/${z.id}/dns_records`, k, body));
 		return { message: `${type} ${body.name} → ${body.content} added`, productId: str(r['id']), follow: [] };
 	},

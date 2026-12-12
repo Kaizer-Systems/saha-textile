@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetDeployed, forgetLogs } from './layout-github.js';
 import { LayoutPlanner } from './layout-planner.js';
 import { LayoutsController } from './layouts.controller.js';
-import { LayoutsService, acceptedWords, keptOf } from './layouts.service.js';
+import { LayoutsService, acceptedWords, keptOf, moveUnderWay, switchedMove } from './layouts.service.js';
+import { movesNow, saveWatch } from './move-watch-store.js';
 import { HelperError } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
 import { VendorError } from '../vendors/http.js';
@@ -54,7 +55,7 @@ interface World {
 	previous?: string | null;
 	tags?: string[];
 	runs?: Record<string, unknown>[];
-	jobs?: Record<number, { id: number; status: string }[]>;
+	jobs?: Record<number, { id: number; status: string; steps?: Record<string, unknown>[] }[]>;
 	logs?: Record<number, string>;
 	dispatch?: number;
 	cancel?: number;
@@ -62,6 +63,8 @@ interface World {
 	/** The layout file at a deploy run's commit. */
 	atSha?: Record<string, string>;
 	runsStatus?: number;
+	/** The layout file's newest commit time on its branch. */
+	saved?: string;
 }
 function github(w: World) {
 	const sent: string[] = [];
@@ -77,12 +80,17 @@ function github(w: World) {
 			if (url.includes('/parts/search.yaml'))
 				return answer(200, B64('    image: getmeili/meilisearch:v1.16.0\n'));
 			if (url.includes('/parts/')) return answer(404);
-			if (url.endsWith('/tags?per_page=100'))
+			if (url.endsWith('/git/matching-refs/tags/production-'))
 				return answer(
 					w.tagsStatus ?? 200,
-					(w.tags ?? []).map((name) => ({ name })),
+					(w.tags ?? []).map((name) => ({
+						ref: `refs/tags/${name}`,
+						object: { sha: 'abc', type: 'commit' },
+					})),
 				);
 			if (url.includes('deploy.yml/runs')) return answer(w.runsStatus ?? 200, { workflow_runs: w.runs ?? [] });
+			if (url.includes('/commits?path=docker%2Fproduction%2Flayouts%2Fproduction.yaml&sha=main'))
+				return w.saved ? answer(200, [{ commit: { committer: { date: w.saved } } }]) : answer(404);
 			const job = /\/runs\/(\d+)\/jobs/.exec(url);
 			if (job)
 				return answer(200, {
@@ -879,6 +887,284 @@ describe('Run › Layout', () => {
 		});
 	});
 
+	it('follows a move stage by stage from its job, with its watch and the file’s saved date (round-7 C)', async () => {
+		const step = (name: string, status: string, conclusion: string | null, started_at: string | null) => ({
+			name: `Move · ${name}`,
+			status,
+			conclusion,
+			started_at,
+		});
+		const STAGES = [
+			step('Check', 'completed', 'success', '2026-12-07T05:02:00Z'),
+			step('Back up', 'completed', 'success', '2026-12-07T05:03:00Z'),
+			step('Copy', 'completed', 'success', '2026-12-07T05:04:00Z'),
+			step('Verify', 'completed', 'success', '2026-12-07T05:05:00Z'),
+			step('Switch', 'completed', 'success', '2026-12-07T05:06:00Z'),
+			step('Watch', 'in_progress', null, '2026-12-07T09:50:00Z'),
+			step('Keep', 'queued', null, null),
+		];
+		const w: World = {
+			...LIVE,
+			saved: '2026-12-07T04:00:00Z',
+			runs: [run(7, 'Move production · redis · main', { status: 'in_progress', conclusion: null })],
+			jobs: { 7: [{ id: 71, status: 'in_progress', steps: STAGES }] },
+		};
+		const { s, store, gh } = service(w);
+		const read = async () => {
+			const a = await s.view('saha-textile', 'saha-textile', 'production');
+			if (a.state !== 'ok') throw new Error(a.message);
+			return a.data;
+		};
+		const v = await read();
+		expect(v.saved).toBe('2026-12-07T04:00:00Z');
+		expect(v.moves[0]?.steps.map((x) => [x.key, x.state, x.at])).toEqual([
+			['check', 'done', '2026-12-07T05:02:00Z'],
+			['backup', 'done', '2026-12-07T05:03:00Z'],
+			['copy', 'done', '2026-12-07T05:04:00Z'],
+			['verify', 'done', '2026-12-07T05:05:00Z'],
+			['switch', 'done', '2026-12-07T05:06:00Z'],
+			['watch', 'now', '2026-12-07T09:50:00Z'],
+			['keep', 'todo', null],
+		]);
+		expect(v.moves[0]?.putBack).toBeNull();
+		// The watch is followed closely from now on; before its first minute it has no lines.
+		expect(movesNow.has('saha-textile/saha-textile/production')).toBe(true);
+		expect(v.watch).toBeNull();
+		const watch = {
+			runId: 7,
+			since: '2026-12-07T09:50:00Z',
+			done: 12,
+			left: 18,
+			lines: [],
+			readAt: '2026-12-07T09:59:30Z',
+			worse: null,
+			putBackAt: null,
+		};
+		saveWatch(store.db(), watch, NOW);
+		expect((await read()).watch).toEqual(watch);
+
+		// Undo move during the watch: the run stops, and its Put back step puts redis back.
+		await expect(
+			s.undo('s1', 'saha-textile', 'saha-textile', 'production', { pin: '000000', part: 'redis' }),
+		).rejects.toThrow(ForbiddenException);
+		expect(await s.undo('s1', 'saha-textile', 'saha-textile', 'production', { pin: PIN, part: 'redis' })).toEqual({
+			message:
+				'Putting redis back on its old server: the move stops and its Put back step puts it back, losing nothing.',
+			url: 'https://github.com/o/r/actions/runs/7',
+		});
+		expect(vi.mocked(gh.http.post).mock.calls.at(-1)?.[0]).toBe(
+			'https://api.github.com/repos/o/r/actions/runs/7/cancel',
+		);
+		expect(store.auditEntries(null, 1)[0]).toMatchObject({
+			action: 'layout-undo-move',
+			detail: 'Production · redis back on its old server during the watch · run 7',
+		});
+
+		// Put back under way, then a run whose stages and put back ended, read once.
+		const backing = service({
+			...w,
+			runs: [run(8, 'Move production · redis · main', { status: 'in_progress', conclusion: null })],
+			jobs: {
+				8: [
+					{
+						id: 81,
+						status: 'in_progress',
+						steps: [
+							...STAGES.slice(0, 5),
+							step('Watch', 'completed', 'cancelled', '2026-12-07T05:07:00Z'),
+							step('Keep', 'completed', 'skipped', null),
+							step('Put back', 'in_progress', null, '2026-12-07T05:19:30Z'),
+						],
+					},
+				],
+			},
+		});
+		const b = await backing.s.view('saha-textile', 'saha-textile', 'production');
+		if (b.state !== 'ok') throw new Error(b.message);
+		expect(b.data.moves[0]?.steps.map((x) => x.state)).toEqual([
+			'done',
+			'done',
+			'done',
+			'done',
+			'done',
+			'failed',
+			'todo',
+		]);
+		expect(b.data.moves[0]?.putBack).toEqual({ state: 'now', at: '2026-12-07T05:19:30Z' });
+		// No file on the branch: no saved date.
+		const none = await service({}).s.view('saha-textile', 'saha-textile', 'production');
+		expect(none.state === 'ok' && none.data.saved).toBeNull();
+	});
+
+	it('runs one move at a time, and Undo never stops a move once Keep or Put back has begun (review R6 A6, A7)', async () => {
+		const step = (name: string, status: string, conclusion: string | null, started_at: string | null = null) => ({
+			name: `Move · ${name}`,
+			status,
+			conclusion,
+			started_at,
+		});
+		const ok = (name: string) => step(name, 'completed', 'success', '2026-12-07T09:30:00Z');
+		const SWITCHED = ['Check', 'Back up', 'Copy', 'Verify', 'Switch'].map(ok);
+		const moving = (steps: Record<string, unknown>[], extra: Record<string, unknown> = {}) =>
+			service({
+				...LIVE,
+				runs: [
+					// A newer move run waiting behind the one whose job runs (A6).
+					run(9, 'Move production · search · main', { status: 'queued', conclusion: null }),
+					run(7, 'Move production · redis · main', { status: 'in_progress', conclusion: null, ...extra }),
+				],
+				jobs: { 7: [{ id: 71, status: 'in_progress', steps }] },
+			});
+		const undo = (s: LayoutsService, part: 'redis' | 'search' = 'redis') =>
+			s.undo('s1', 'saha-textile', 'saha-textile', 'production', { pin: PIN, part });
+
+		// A6: the screen's watch is the running move's, not the newer run's waiting behind it.
+		const watching = moving([...SWITCHED, step('Watch', 'in_progress', null, '2026-12-07T09:50:00Z')]);
+		const watch = {
+			runId: 7,
+			since: '2026-12-07T09:50:00Z',
+			done: 10,
+			left: 20,
+			lines: [],
+			readAt: '2026-12-07T10:00:00Z',
+			worse: null,
+			putBackAt: null,
+		};
+		saveWatch(watching.store.db(), watch, NOW);
+		const v = await watching.s.view('saha-textile', 'saha-textile', 'production');
+		expect(v.state === 'ok' && v.data.watch).toEqual(watch);
+		// A6: a second move of any part is refused while one runs, and a move waiting for its quiet hour does not start.
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const one = service({
+			...LIVE,
+			runs: [run(7, 'Move production · redis · main', { status: 'in_progress', conclusion: null })],
+		});
+		await expect(
+			one.s.move('s1', 'saha-textile', 'saha-textile', 'production', {
+				pin: PIN,
+				part: 'search',
+				to: 'db-2',
+				when: 'now',
+			}),
+		).rejects.toThrow('A move of redis is running: move search once it has finished.');
+		one.store
+			.db()
+			.prepare(
+				"INSERT INTO runs (id, kind, started_at, finished_at, status, json) VALUES ('q', 'layout-move', '', NULL, 'scheduled', ?)",
+			)
+			.run(
+				JSON.stringify({
+					project: 'saha-textile',
+					repo: 'saha-textile',
+					env: 'production',
+					part: 'search',
+					to: 'db-2',
+					at: '2026-12-07T10:00:00.000Z',
+				}),
+			);
+		one.s.onModuleInit();
+		await vi.advanceTimersByTimeAsync(10);
+		one.s.onModuleDestroy();
+		vi.useRealTimers();
+		expect(one.store.auditEntries('saha-textile')[0]).toMatchObject({
+			action: 'layout-move-failed',
+			detail: 'production · search → db-2 · a move of redis was still running',
+		});
+		expect(one.gh.sent).toEqual([]);
+
+		// A7: once Keep has begun the move is never stopped, and no put back is claimed.
+		const keeping = moving([...SWITCHED, ok('Watch'), step('Keep', 'in_progress', null, '2026-12-07T10:20:00Z')]);
+		await expect(undo(keeping.s)).rejects.toMatchObject({
+			status: 409,
+			message: 'The move of redis is being kept: Undo move starts its old copy once the run has finished.',
+		});
+		// A1: nor in the watch's last minute, when a stop could land in Keep.
+		const late = moving([...SWITCHED, step('Watch', 'in_progress', null, '2026-12-07T09:30:30Z')]);
+		await expect(undo(late.s)).rejects.toMatchObject({ status: 409, message: /is being kept/ });
+		// A7: a put back under way is not started again.
+		const backing = moving([
+			...SWITCHED,
+			step('Watch', 'completed', 'failure', '2026-12-07T09:50:00Z'),
+			step('Keep', 'completed', 'skipped'),
+			step('Put back', 'in_progress', null, '2026-12-07T09:58:00Z'),
+		]);
+		await expect(undo(backing.s)).rejects.toMatchObject({
+			status: 409,
+			message: 'redis is being put back already: its run says how far it has come.',
+		});
+		for (const x of [keeping, late, backing])
+			expect(vi.mocked(x.gh.http.post).mock.calls.some(([url]) => String(url).endsWith('/cancel'))).toBe(false);
+		// Before its switch, the move is no Undo's business: only a kept old copy is.
+		const early = moving([ok('Check'), step('Back up', 'in_progress', null, '2026-12-07T09:58:00Z')]);
+		await expect(undo(early.s)).rejects.toThrow('No old redis copy is kept.');
+		// A7: a run cancelled after its Keep finished is kept, so Undo starts its old copy.
+		const keptThenCancelled = service({
+			...LIVE,
+			runs: [run(7, 'Move production · redis · main', { conclusion: 'cancelled' })],
+			jobs: {
+				7: [
+					{
+						id: 71,
+						status: 'completed',
+						steps: [...SWITCHED, ok('Watch'), ok('Keep'), step('Push', 'completed', 'cancelled')],
+					},
+				],
+			},
+			logs: { 71: 'Check: db-2 answers. redis moves db-1 → db-2.' },
+		});
+		expect((await undo(keptThenCancelled.s)).message).toBe(
+			'Undoing the move of redis once you approve the production environment in GitHub.',
+		);
+	});
+
+	it('picks the move under way and the move Undo may stop (review R6 A1, A6, A7)', () => {
+		const m = (id: number, part: string, status: string, steps: [string, string, string | null][] = []) => ({
+			id,
+			url: '',
+			action: 'move' as const,
+			part: part as 'redis',
+			status,
+			conclusion: null,
+			createdAt: '2026-12-07T09:00:00Z',
+			waiting: false,
+			from: 'db-1',
+			to: 'db-2',
+			steps: steps.map(([key, state, at]) => ({ key: key as 'watch', state: state as 'now', words: key, at })),
+			failure: null,
+			putBack: null,
+		});
+		expect(moveUnderWay([])).toBeNull();
+		expect(moveUnderWay([m(3, 'redis', 'completed')])).toBeNull();
+		expect(moveUnderWay([m(9, 'search', 'queued'), m(7, 'redis', 'in_progress')])?.id).toBe(7);
+		expect(moveUnderWay([m(9, 'search', 'queued'), m(8, 'redis', 'waiting')])?.id).toBe(9);
+		const watching = (at: string) =>
+			m(7, 'redis', 'in_progress', [
+				['switch', 'done', null],
+				['watch', 'now', at],
+				['keep', 'todo', null],
+			]);
+		const now = Date.parse('2026-12-07T10:00:00Z');
+		expect(switchedMove([watching('2026-12-07T09:40:00Z')], 'redis', now)?.id).toBe(7);
+		expect(switchedMove([watching('2026-12-07T09:31:00Z')], 'redis', now)).toBeNull();
+		expect(switchedMove([watching('2026-12-07T09:40:00Z')], 'search', now)).toBeNull();
+		expect(
+			switchedMove(
+				[
+					m(7, 'redis', 'in_progress', [
+						['switch', 'now', null],
+						['watch', 'todo', null],
+						['keep', 'todo', null],
+					]),
+				],
+				'redis',
+				now,
+			)?.id,
+		).toBe(7);
+		expect(
+			switchedMove([{ ...watching('2026-12-07T09:40:00Z'), putBack: { state: 'now', at: null } }], 'redis', now),
+		).toBeNull();
+	});
+
 	it('undoes a kept move, and removes its old copy only from day 7', async () => {
 		const w: World = {
 			...LIVE,
@@ -916,6 +1202,7 @@ describe('Run › Layout', () => {
 			action: 'move' | 'undo-move' | 'remove-old-copy',
 			conclusion: string | null,
 			from: string | null = 'a',
+			keep: 'done' | 'failed' | 'todo' = 'todo',
 		) => ({
 			id: 1,
 			url: '',
@@ -927,8 +1214,9 @@ describe('Run › Layout', () => {
 			waiting: false,
 			from,
 			to: 'b',
-			steps: [],
+			steps: [{ key: 'keep' as const, state: keep, words: 'Keep', at: null }],
 			failure: null,
+			putBack: null,
 		});
 		expect(
 			keptOf(
@@ -942,6 +1230,24 @@ describe('Run › Layout', () => {
 				(k) => (k.from === 'a' ? 1.5 : null),
 			).map((k) => [k.part, k.sizeGb]),
 		).toEqual([['search', 1.5]]);
+		// A run cancelled or failed after its Keep step finished is kept all the same (review R6 A7); one stopped
+		// before Keep finished is not, and an undo run's own Keep-named step never counts.
+		expect(
+			keptOf(
+				[
+					m('search', 'move', 'cancelled', 'a', 'done'),
+					m('redis', 'move', 'cancelled', 'a', 'failed'),
+					m('redis', 'move', 'success'),
+					m('mongo', 'undo-move', 'failure', 'a', 'done'),
+					m('mongo', 'move', 'failure', 'a', 'done'),
+				],
+				() => 2,
+			).map((k) => [k.part, k.sizeGb]),
+		).toEqual([
+			['search', 2],
+			['redis', 2],
+			['mongo', 2],
+		]);
 	});
 
 	it('adds Cloud Firewall allowances at Save only where a firewall already guards the droplet', async () => {
@@ -1013,6 +1319,47 @@ describe('Run › Layout', () => {
 		const row = JSON.parse(broken.s.waitingFollowUps()[0]?.json ?? '{}') as { env: string; firewall: unknown[] };
 		expect(row.env).toBe('production');
 		expect(row.firewall).toHaveLength(1);
+	});
+
+	it('says what Save would change at the edges, read only, with the steps Save runs (review R5 F2)', async () => {
+		const guarded = service(LIVE);
+		const edges = edgesFor([
+			{ id: 'job', name: 'web-1', inbound_rules: [], outbound_rules: [], droplet_ids: [1], tags: [] },
+		]);
+		guarded.s.edges = edges;
+		const a = await guarded.s.view('saha-textile', 'saha-textile', 'production');
+		if (a.state !== 'ok') throw new Error(a.message);
+		const layout = a.data.plan.layout as LayoutFile;
+		const seen = await guarded.s.saveEffects('saha-textile', 'saha-textile', 'production', layout);
+		expect(seen.answer.plan).not.toBeNull();
+		expect(
+			Object.fromEntries(
+				(seen.steps ?? []).map((x) => [x.server, [x.droplet?.id ?? null, x.tagNow, x.body !== null]]),
+			),
+		).toEqual({
+			'web-1': [1, true, true],
+			'app-1': [4, true, false],
+			'db-1': [null, false, false],
+			'db-2': [2, false, false],
+		});
+		// Nothing was written: the same steps run only at Save.
+		expect(edges.writes).toEqual([]);
+		// Without the full-access key, or without a plan, Save changes no firewall.
+		const read = service(LIVE, { doRead: true });
+		expect((await read.s.saveEffects('saha-textile', 'saha-textile', 'production', layout)).steps).toBeNull();
+		read.planner.plan = vi.fn(async () => ({
+			environment: 'production',
+			source: 'file',
+			committed: null,
+			layout: null,
+			problems: ['servers: missing.'],
+			previous: null,
+			plan: null,
+			firewall: [],
+			text: '',
+		}));
+		const broken = await read.s.saveEffects('saha-textile', 'saha-textile', 'production', layout);
+		expect(broken).toMatchObject({ steps: null, answer: { problems: ['servers: missing.'] } });
 	});
 
 	it('settles a saved layout once its deploy has finished on every server', async () => {

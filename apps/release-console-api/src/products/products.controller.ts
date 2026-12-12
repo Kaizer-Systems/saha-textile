@@ -8,6 +8,7 @@ import {
 
 import { ProductsService } from './products.service.js';
 import { parseBody } from '../common/parse.js';
+import { CloudChange } from '../lock/cloud-routes.js';
 import { LockService } from '../lock/lock.service.js';
 import { sessionOf } from '../lock/session.guard.js';
 
@@ -54,6 +55,8 @@ export class ProductsController {
 
 	@Post('projects/:p/repos/:r/products/:screen/form/:form')
 	@HttpCode(202)
+	// On the console's server a DigitalOcean or Cloudflare change waits 5 s and is pushed (round 7 Dec, part A).
+	@CloudChange()
 	send(
 		@Param('p') p: string,
 		@Param('r') r: string,

@@ -60,11 +60,12 @@ const WORLD: Array<[RegExp, unknown]> = [
 	[/\/deployments\/\d+\/statuses/, [{ state: 'success' }]],
 	[/\/deployments/, DEPLOYMENTS],
 	[
-		/\/tags/,
+		/\/git\/matching-refs\/tags\/production-/,
 		[
-			{ name: 'production-20261201-120000-0dd11111', commit: { sha: 'older' } },
-			{ name: 'production-20261206-120000-aaa11111', commit: { sha: LIVE } },
-			{ name: 'v1', commit: { sha: 'x' } },
+			{ ref: 'refs/tags/production-20261201-120000-0dd11111', object: { type: 'commit', sha: 'older' } },
+			{ ref: 'refs/tags/production-20261206-120000-aaa11111', object: { type: 'commit', sha: LIVE } },
+			// An annotated tag points at a tag object, not a commit: never a release.
+			{ ref: 'refs/tags/production-20261207-120000-fff11111', object: { type: 'tag', sha: 'x' } },
 		],
 	],
 	[/\/compare\//, { ahead_by: 3, commits: [], files: [{ filename: 'a.ts' }] }],

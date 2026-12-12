@@ -10,9 +10,11 @@ import {
 	Req,
 } from '@nestjs/common';
 import {
+	type PushMode,
 	deviceIdSchema,
 	pushActSchema,
 	pushModeChangeSchema,
+	pushOffSchema,
 	pushWordingSchema,
 	quietHoursChangeSchema,
 	subscribePushSchema,
@@ -26,6 +28,9 @@ import { Open, sessionOf } from '../lock/session.guard.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 type Req = Parameters<typeof sessionOf>[0];
+
+/** A push choice in the Devices page's words. */
+const MODE_WORDS: Record<PushMode, string> = { all: 'all', critical: 'critical only', none: 'none' };
 
 /** Push alerts (brief D5): each device turns its own push on, any device sets what each receives. */
 @Controller('api/push')
@@ -58,19 +63,37 @@ export class PushController {
 		return { ok: true };
 	}
 
+	/**
+	 * Review R5 F12: changing a device's push silences its critical pushes, so it takes the device check, is audited,
+	 * and, changed from another device, the device is told first, while its push still reaches it.
+	 */
+	private async changePush(req: Req, device: DeviceRow, pin: string, words: string): Promise<void> {
+		const session = sessionOf(req);
+		this.lock.confirm(session, pin, `${words} for ${device.name}`);
+		const from = this.lock.deviceOf(session);
+		// Told when the change comes from another device; a device changing its own push is not told of it.
+		if (from !== device.id) await this.push.deviceChanged(device, `Push for ${device.name}: ${words}`, from);
+		const name = (from && this.devices.get(from)?.name) || 'a browser not listed in Devices';
+		this.store.audit(null, 'push-changed', `Push for ${device.name}: ${words} · from ${name}`);
+	}
+
 	/** All, critical only, or none; the device keeps its push address. */
 	@Post('devices/:id/mode')
 	@HttpCode(200)
-	mode(@Param('id') id: string, @Body() body: unknown): { ok: true } {
-		this.devices.setPushMode(this.device(id).id, parseBody(pushModeChangeSchema, body).mode);
+	async mode(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<{ ok: true }> {
+		const device = this.device(id);
+		const { mode, pin } = parseBody(pushModeChangeSchema, body);
+		await this.changePush(req, device, pin, `set to ${MODE_WORDS[mode]}`);
+		this.devices.setPushMode(device.id, mode);
 		return { ok: true };
 	}
 
 	/** Forgets the device's push address (the device also drops it on its side). */
 	@Post('devices/:id/off')
 	@HttpCode(200)
-	off(@Param('id') id: string): { ok: true } {
+	async off(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<{ ok: true }> {
 		const device = this.device(id);
+		await this.changePush(req, device, parseBody(pushOffSchema, body).pin, 'turned off');
 		this.devices.setPush(device.id, null, device.pushMode);
 		this.push.forget(device.id);
 		return { ok: true };

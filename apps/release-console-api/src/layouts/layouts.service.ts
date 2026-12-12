@@ -16,6 +16,7 @@ import {
 	type LayoutServerKeysAnswer,
 	type LayoutStop,
 	type LayoutView,
+	MOVE_WATCH_MINUTES,
 	type Project,
 	type ServerTarget,
 	SERVER_TARGETS,
@@ -26,10 +27,12 @@ import {
 } from '@saha-textile/release-console-contracts';
 
 import {
+	type AllowanceStep,
 	type DnsMove,
 	type EdgeDroplet,
 	type WantedFirewall,
 	addAllowances,
+	allowanceSteps,
 	liveEdges,
 	settleDns,
 	settleFirewalls,
@@ -44,10 +47,12 @@ import {
 	liveRelease,
 	moveRuns,
 	partImages,
+	savedAt,
 	startDeploy,
 } from './layout-github.js';
 import { versionWords } from './layout-facts.js';
 import { LayoutPlanner } from './layout-planner.js';
+import { envKey, movesNow, watchOf } from './move-watch-store.js';
 import { AgentRegistry } from '../agents/agent-registry.js';
 import { commitFiles } from '../code/code-writes.js';
 import { LockService } from '../lock/lock.service.js';
@@ -71,7 +76,7 @@ const FOLLOW_UP = 'layout-follow-up';
 /** A saved layout not deployed within this long is let go; what Save added stays. */
 const FOLLOW_UP_DAYS = 30;
 
-interface Context {
+export interface Context {
 	project: Project;
 	repository: string;
 	envName: string;
@@ -101,6 +106,8 @@ interface Gathered {
 	dataGb: Record<string, number>;
 	/** Whether the shop and checkout answer, from the agents' containers; null when no agent sends. */
 	shop: { shop: boolean; checkout: boolean } | null;
+	/** When the branch's layout file was last saved (its newest commit), or null. */
+	saved: string | null;
 }
 interface ScheduledRow {
 	id: string;
@@ -239,6 +246,9 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			const c = await this.context(p, r, envName);
 			const g = await this.gather(c, `${p}/${r}/${envName}`, true);
 			const plan = await this.planWith(c, g, null);
+			// A move under way is followed closely by the watch (MoveWatch), wherever it was started.
+			if (g.moves.some((m) => m.action === 'move' && m.status !== 'completed'))
+				movesNow.add(envKey(p, r, envName));
 			return { state: 'ok', readAt: new Date(this.now()).toISOString(), data: this.viewOf(c, g, plan, p, r) };
 		} catch (err) {
 			if (err instanceof NotReady) return { state: 'not-connected', message: err.message };
@@ -253,6 +263,26 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		const c = await this.ready(p, r, envName);
 		const g = await this.gather(c, `${p}/${r}/${envName}`, false);
 		return this.planWith(c, g, layout);
+	}
+
+	/**
+	 * What Save would change at the edges, read only, for the cloud-change safeguard's table (review R5 F2): the plan of
+	 * this layout and each server's tag and Cloud Firewall step, decided by the allowanceSteps Save runs. No steps
+	 * without the DigitalOcean full-access key, as Save then changes no firewall.
+	 */
+	async saveEffects(
+		p: string,
+		r: string,
+		envName: string,
+		layout: LayoutFile,
+	): Promise<{ answer: LayoutPlanAnswer; steps: AllowanceStep[] | null }> {
+		const c = await this.ready(p, r, envName);
+		const g = await this.gather(c, `${p}/${r}/${envName}`, false);
+		const answer = await this.planWith(c, g, layout);
+		if (!answer.plan || !c.doChange) return { answer, steps: null };
+		const firewalls = await this.edges.do.firewalls(c.doChange);
+		const wanted = await this.bodiesOf(answer.firewall);
+		return { answer, steps: allowanceSteps(firewalls, wanted, (name) => this.dropletOf(c, g, name)) };
 	}
 
 	/**
@@ -540,8 +570,15 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				`${c.branch}'s layout puts ${body.part} on ${where ?? 'no server'}: save the layout with ${body.part} on ${body.to} and merge it first.`,
 				409,
 			);
-		if (g.moves.some((m) => m.part === body.part && m.status !== 'completed'))
-			throw new HelperError(`A move of ${body.part} is already running.`, 409);
+		// One move at a time, whatever its part (review R6 A6): a second would wait behind it in the deploy's queue.
+		const running = g.moves.find((m) => m.action === 'move' && m.status !== 'completed');
+		if (running)
+			throw new HelperError(
+				running.part === body.part
+					? `A move of ${body.part} is already running.`
+					: `A move of ${running.part} is running: move ${body.part} once it has finished.`,
+				409,
+			);
 		if (body.when === 'quiet' && (body.part !== 'redis' || !g.quiet))
 			throw new HelperError('Only Redis waits for the quietest hour, once last week has figures.', 409);
 		this.lock.confirm(session, body.pin, `move ${body.part} to ${body.to} on ${c.envName}`);
@@ -573,6 +610,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			startDeploy(c.repository, c.target, c.key, c.branch, { action: 'move', part: body.part }, this.http),
 		);
 		this.gathered.delete(`${p}/${r}/${envName}`);
+		movesNow.add(envKey(p, r, envName));
 		this.store.audit(c.project.id, 'layout-move-started', `${c.label} · ${body.part} → ${body.to}`);
 		return {
 			message: `The move of ${body.part} to ${body.to} starts once you approve the ${c.target} environment in GitHub.`,
@@ -604,9 +642,54 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		};
 	}
 
-	/** Undo move · PIN: the Deploy workflow starts the kept old copy and points the part's name back. */
-	undo(session: string | undefined, p: string, r: string, envName: string, body: LayoutCopy): Promise<LayoutDone> {
-		return this.copyAction(session, p, r, envName, body, 'undo-move');
+	/**
+	 * Undo move · PIN. While the move's 30-minute watch runs (its switch has begun), the move run is stopped and its Put
+	 * back step puts the part back on its old server, losing nothing; once the old copy is kept, the Deploy workflow's
+	 * undo-move action starts that copy and points the part's name back.
+	 */
+	async undo(
+		session: string | undefined,
+		p: string,
+		r: string,
+		envName: string,
+		body: LayoutCopy,
+	): Promise<LayoutDone> {
+		const c = await this.ready(p, r, envName);
+		const g = await this.gather(c, `${p}/${r}/${envName}`, true);
+		const run = switchedMove(g.moves, body.part, this.now());
+		if (!run) {
+			// A move being put back, or being kept (review R6 A1, A7): never stopped, so nothing is claimed.
+			const busy = g.moves.find((m) => {
+				const sw = m.steps.find((s) => s.key === 'switch');
+				return (
+					m.action === 'move' &&
+					m.part === body.part &&
+					m.status !== 'completed' &&
+					!!sw &&
+					sw.state !== 'todo'
+				);
+			});
+			if (busy)
+				throw new HelperError(
+					busy.putBack
+						? `${body.part} is being put back already: its run says how far it has come.`
+						: `The move of ${body.part} is being kept: Undo move starts its old copy once the run has finished.`,
+					409,
+				);
+			return this.copyAction(session, p, r, envName, body, 'undo-move');
+		}
+		this.lock.confirm(session, body.pin, `undo the move of ${body.part}`);
+		await this.vendor(() => cancelRun(c.repository, c.key, run.id, this.http));
+		this.gathered.delete(`${p}/${r}/${envName}`);
+		this.store.audit(
+			c.project.id,
+			'layout-undo-move',
+			`${c.label} · ${body.part} back on ${run.from ?? 'its old server'} during the watch · run ${run.id}`,
+		);
+		return {
+			message: `Putting ${body.part} back on ${run.from ?? 'its old server'}: the move stops and its Put back step puts it back, losing nothing.`,
+			url: run.url,
+		};
 	}
 
 	/** Remove old copy · PIN, from day 7. */
@@ -689,6 +772,9 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				c.doKey ? this.droplets(c.doKey).catch(() => []) : Promise.resolve([]),
 			]),
 		);
+		const saved = text
+			? await savedAt(c.repository, c.key, `docker/production/layouts/${c.target}.yaml`, c.branch, this.http)
+			: null;
 		const previousText = liveRel
 			? await this.vendor(() =>
 					fileAt(
@@ -761,6 +847,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				...(agents.size ? { running, peaksMb: peaks, dataSizeGb: dataGb } : {}),
 			},
 			quiet: quietestHour(edge, this.now()),
+			saved,
 			dataGb,
 			shop: agents.size
 				? {
@@ -838,6 +925,11 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			scheduled,
 			quiet: g.quiet,
 			shop: g.shop,
+			saved: g.saved,
+			watch: (() => {
+				const run = moveUnderWay(g.moves);
+				return run ? watchOf(this.store.db(), run.id) : null;
+			})(),
 		};
 	}
 
@@ -871,16 +963,21 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		const timer = setTimeout(
 			() => {
 				void this.context(move.project, move.repo, move.env)
-					.then((c) =>
-						startDeploy(
+					.then(async (c) => {
+						// One move at a time (review R6 A6): a move still running holds this one back.
+						const busy = (await moveRuns(c.repository, c.target, c.key, this.http)).find(
+							(m) => m.action === 'move' && m.status !== 'completed',
+						);
+						if (busy) throw new Error(`a move of ${busy.part} was still running`);
+						await startDeploy(
 							c.repository,
 							c.target,
 							c.key,
 							c.branch,
 							{ action: 'move', part: move.part },
 							this.http,
-						),
-					)
+						);
+					})
 					.then(
 						() => finish('started', 'started at its hour'),
 						(err: unknown) => finish('failed', err instanceof Error ? err.message : 'it could not start'),
@@ -893,9 +990,34 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 	}
 }
 
+/** The move under way: the one whose job runs, else the newest not completed (review R6 A6). */
+export function moveUnderWay(moves: LayoutMoveRun[]): LayoutMoveRun | null {
+	const open = moves.filter((m) => m.action === 'move' && m.status !== 'completed');
+	return open.find((m) => m.status === 'in_progress') ?? open[0] ?? null;
+}
+
+/** How long before the end of its watch a move may still be stopped (a stop then lands in Watch, never in Keep). */
+const STOPPABLE_MS = (MOVE_WATCH_MINUTES - 1) * 60_000;
+
 /**
- * The old copies kept after moves, newest first: a move that succeeded and was neither undone nor had its old copy
- * removed since. Removable from 7 days after the move.
+ * Undo move's choice, in one place for the route and for the cloud-change safeguard's description (review R5 F10): a
+ * running move of the part whose switch has begun, while it can still be stopped and put back — Keep and Put back not
+ * begun, and not in its watch's last minute (review R6 A1, A7) — is stopped (its Put back step puts the part back);
+ * otherwise the kept old copy is started again.
+ */
+export function switchedMove(moves: LayoutMoveRun[], part: string, now = Date.now()): LayoutMoveRun | null {
+	const run = moves.find((m) => m.action === 'move' && m.part === part && m.status !== 'completed');
+	if (!run || run.putBack) return null;
+	const state = (key: string) => run.steps.find((s) => s.key === key);
+	const watch = state('watch');
+	if (state('switch')?.state === 'todo' || state('keep')?.state !== 'todo') return null;
+	if (watch?.state === 'now' && watch.at && now - Date.parse(watch.at) >= STOPPABLE_MS) return null;
+	return run;
+}
+
+/**
+ * The old copies kept after moves, newest first: a move whose Keep step finished (even if its run was cancelled after
+ * that, review R6 A7) and was neither undone nor had its old copy removed since. Removable from 7 days after the move.
  */
 export function keptOf(
 	moves: LayoutMoveRun[],
@@ -904,7 +1026,9 @@ export function keptOf(
 	const out: LayoutKept[] = [];
 	const settled = new Set<string>();
 	for (const m of moves) {
-		if (m.conclusion !== 'success' || settled.has(m.part)) continue;
+		if (settled.has(m.part)) continue;
+		const keepDone = m.steps.find((s) => s.key === 'keep')?.state === 'done';
+		if (m.conclusion !== 'success' && !(m.action === 'move' && keepDone)) continue;
 		settled.add(m.part);
 		if (m.action !== 'move' || !m.from || !m.to) continue;
 		const copy = {

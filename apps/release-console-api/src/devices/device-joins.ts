@@ -258,7 +258,8 @@ export class DeviceJoins {
 		let newSession: string;
 		if (made.pinSession) {
 			newSession = made.pinSession;
-			this.lock.bind(newSession, row.id);
+			// Its new passkey, made on it, proves the device; a device joining with the PIN only says so (review R5 F12).
+			this.lock.bind(newSession, row.id, made.passkey !== null);
 		} else newSession = this.lock.open('passkey', row.id);
 		j.result = { session: newSession, device: row.id };
 		j.state = 'approved';

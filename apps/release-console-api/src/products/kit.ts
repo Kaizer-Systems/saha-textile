@@ -22,6 +22,7 @@ import type {
 	Tone,
 } from '@saha-textile/release-console-contracts';
 
+import type { CheckHistory } from '../families/check-history.js';
 import { ACCOUNT_REFUSAL } from '../vendors/digitalocean.adapter.js';
 import { VendorError, getJson, sendJson } from '../vendors/http.js';
 
@@ -62,6 +63,8 @@ export interface ProductCtx {
 	helper<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
 	/** This console's audit log for the project, newest first. */
 	auditLog(limit: number): Array<{ at: string; action: string; detail: string }>;
+	/** The console's own history of its checks (Uptime's beats, round 7 Dec G-07); none in a bare context. */
+	history?: CheckHistory;
 }
 
 /** One step of a change the console follows after sending it. */

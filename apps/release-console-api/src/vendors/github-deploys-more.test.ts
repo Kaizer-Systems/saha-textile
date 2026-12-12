@@ -107,11 +107,12 @@ describe('a server deploy as GitHub sees it', () => {
 				[
 					/tags/,
 					200,
+					// Its own refs (git/matching-refs/tags/staging-): a name that is no release, or with no commit, is left out.
 					[
-						{ name: 'staging-20261123-142210-08ac015c', commit: { sha: 'abc' } },
-						{ name: 'production-20261123-142210-08ac015c' },
-						{ name: 'v1' },
-						{ name: 'staging-20261124-142210-08ac015c' },
+						{ ref: 'refs/tags/staging-20261123-142210-08ac015c', object: { sha: 'abc', type: 'commit' } },
+						{ ref: 'refs/tags/staging-notarelease', object: { sha: 'abc', type: 'commit' } },
+						{ ref: 'refs/tags/staging-20261122-142210-08ac015c' },
+						{ ref: 'refs/tags/staging-20261124-142210-08ac015c', object: { sha: 'def', type: 'commit' } },
 					],
 				],
 				[/./, 200, {}],
@@ -210,5 +211,48 @@ describe('starting a server deploy', () => {
 		expect(ok.send.mock.calls[0]?.[3]).toMatchObject({ state: 'rejected' });
 		await expect(reviewServerDeploy(REPO, 8, [3], false, 'k', sending(500))).rejects.toThrow('reject the deploy');
 		await expect(reviewServerDeploy(REPO, 8, [3], true, 'k', sending(500))).rejects.toThrow('approve the deploy');
+	});
+});
+
+describe('release tags however many another environment has (review R7 M3)', () => {
+	it('finds production’s release tags when the repository holds a hundred staging tags', async () => {
+		const stamp = (i: number) => `202611${String(1 + (i % 28)).padStart(2, '0')}-${String(100000 + i)}`;
+		// GitHub's tags list, by name, highest first: one page of 100 staging tags hides every production tag.
+		const staging = Array.from({ length: 100 }, (_, i) => ({
+			name: `staging-${stamp(i)}-08ac015c`,
+			commit: { sha: 'a'.repeat(40) },
+		}));
+		const ref = (name: string, type = 'commit') => ({
+			ref: `refs/tags/${name}`,
+			object: { sha: `c71d03a${'0'.repeat(33)}`, type },
+		});
+		const gh = http([
+			[
+				/git\/matching-refs\/tags\/production-$/,
+				200,
+				[
+					ref('production-20261206-120000-4b1c9e2a'),
+					ref('production-20261201-120000-0123abcd'),
+					// An annotated tag points at a tag object, not a commit: not one of deploy.yml's.
+					ref('production-20261130-120000-0123abcd', 'tag'),
+					ref('production-notarelease'),
+				],
+			],
+			[/tags\?per_page=100$/, 200, staging],
+			[/workflows\/deploy\.yml\/runs/, 404, {}],
+			[/contents/, 404, {}],
+			[/./, 200, {}],
+		]);
+		const view = await serverDeployView(REPO, 'production', 'production', 'k', gh);
+		expect(view.tags).toEqual([
+			{ name: 'production-20261206-120000-4b1c9e2a', commit: 'c71d03a', at: '2026-12-06T12:00:00Z' },
+			{ name: 'production-20261201-120000-0123abcd', commit: 'c71d03a', at: '2026-12-01T12:00:00Z' },
+		]);
+		// Only that environment's refs are asked for.
+		expect(gh.get).toHaveBeenCalledWith(
+			'https://api.github.com/repos/example/shop/git/matching-refs/tags/production-',
+			'k',
+			expect.anything(),
+		);
 	});
 });

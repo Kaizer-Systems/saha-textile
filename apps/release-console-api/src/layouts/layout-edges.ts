@@ -80,39 +80,68 @@ const tagOf = (w: WantedFirewall) => String(list(w.body['tags'])[0] ?? w.body['n
 const covers = (f: DoFirewall, d: EdgeDroplet) =>
 	f.droplet_ids.includes(d.id) || f.tags.some((t) => d.tags.includes(t));
 
+/** What Save's firewall step does to one server: addAllowances runs it, the cloud-change safeguard shows it (R5 F2). */
+export interface AllowanceStep {
+	server: string;
+	/** The server's droplet; none yet holds the step until the deploy has finished. */
+	droplet: EdgeDroplet | null;
+	/** The layout's tag for the server. */
+	tag: string;
+	/** The droplet gets the tag now. */
+	tagNow: boolean;
+	/** The layout's firewall as DigitalOcean holds it now, when there is one. */
+	existing: DoFirewall | null;
+	/** The firewall as the layout wants it. */
+	wanted: Record<string, unknown>;
+	/** What Save writes: the union with the firewall it has, or a new one; null when it is held. */
+	body: Record<string, unknown> | null;
+}
+
 /**
  * At Save: each server whose droplet a firewall already guards gets its layout tag and its layout firewall gains the
  * new allowances (made when missing). A droplet with no firewall at all is held until the deploy has finished,
  * because a first firewall would close everything else it serves; it still gets its tag when no firewall uses that
  * tag yet, so the other servers' new allowances (named by tag) already let it in.
  */
+export function allowanceSteps(
+	firewalls: DoFirewall[],
+	wanted: WantedFirewall[],
+	dropletOf: (server: string) => EdgeDroplet | undefined,
+): AllowanceStep[] {
+	return wanted.map((w) => {
+		const d = dropletOf(w.server) ?? null;
+		const tag = tagOf(w);
+		const existing = firewalls.find((f) => f.name === w.body['name']) ?? null;
+		const guarded = d !== null && firewalls.some((f) => covers(f, d));
+		return {
+			server: w.server,
+			droplet: d,
+			tag,
+			tagNow: d !== null && !d.tags.includes(tag) && (guarded || !firewalls.some((f) => f.tags.includes(tag))),
+			existing,
+			wanted: w.body,
+			body: guarded ? (existing ? unionOf(existing, w.body) : w.body) : null,
+		};
+	});
+}
+
+/** Save's firewall step, as allowanceSteps decides it. */
 export async function addAllowances(
 	key: string,
 	wanted: WantedFirewall[],
 	dropletOf: (server: string) => EdgeDroplet | undefined,
 	deps: EdgeDeps,
 ): Promise<{ added: string[]; held: string[] }> {
-	const firewalls = await deps.do.firewalls(key);
 	const added: string[] = [];
 	const held: string[] = [];
-	for (const w of wanted) {
-		const d = dropletOf(w.server);
-		if (!d) {
-			held.push(w.server);
-			continue;
+	for (const s of allowanceSteps(await deps.do.firewalls(key), wanted, dropletOf)) {
+		if (s.tagNow) await deps.do.tagDroplet(key, s.tag, (s.droplet as EdgeDroplet).id);
+		if (!s.body) held.push(s.server);
+		else {
+			if (s.existing) await deps.do.updateFirewall(key, s.existing.id, s.body);
+			else await deps.do.createFirewall(key, s.body);
+			added.push(s.server);
 		}
-		const tag = tagOf(w);
-		const guarded = firewalls.some((f) => covers(f, d));
-		if (!d.tags.includes(tag) && (guarded || !firewalls.some((f) => f.tags.includes(tag))))
-			await deps.do.tagDroplet(key, tag, d.id);
-		if (!guarded) {
-			held.push(w.server);
-			continue;
-		}
-		const existing = firewalls.find((f) => f.name === w.body['name']);
-		if (existing) await deps.do.updateFirewall(key, existing.id, unionOf(existing, w.body));
-		else await deps.do.createFirewall(key, w.body);
-		added.push(w.server);
 	}
 	return { added, held };
 }

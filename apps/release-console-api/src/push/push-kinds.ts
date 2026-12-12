@@ -10,6 +10,11 @@ export interface PushKind {
 	id: string;
 	level: PushLevel;
 	words: string;
+	/**
+	 * The title's second half when it is not the level: "Staging · move put back" (round-7 brief C-D2), "Cloudflare ·
+	 * change made" (A-P2).
+	 */
+	title?: string;
 }
 
 export const PUSH_KINDS = [
@@ -24,6 +29,39 @@ export const PUSH_KINDS = [
 	{ id: 'key-failing', level: 'critical', words: 'a key expired or failing its check' },
 	{ id: 'errors-high', level: 'critical', words: 'errors over 20% of requests' },
 	{ id: 'helper-silent', level: 'critical', words: 'the Mac helper silent over 1 min' },
+	{
+		id: 'move-put-back',
+		level: 'critical',
+		words: 'a data move put back by its 30-minute watch',
+		title: 'move put back',
+	},
+	// Review R6: a move kept as its watch found it worse (too late to stop safely), and a put back that failed.
+	{
+		id: 'move-watch-late',
+		level: 'critical',
+		words: 'a data move kept as its watch found it worse',
+		title: 'move kept, watch found it worse',
+	},
+	{
+		id: 'move-put-back-failed',
+		level: 'critical',
+		words: 'a data move’s put back failed',
+		title: 'put back failed',
+	},
+	// Round 7 Dec part A (Q2 A): a change made on the console's server, to every device but the one that made it.
+	{
+		id: 'change-made',
+		level: 'critical',
+		words: 'a change to servers, DNS, Cloudflare or secrets made from another device',
+		title: 'change made',
+	},
+	// Review R5 F12: this device's push changed or turned off from another device.
+	{
+		id: 'device-changed',
+		level: 'critical',
+		words: 'this device’s push changed or turned off from another device',
+		title: 'device changed',
+	},
 	// Warning: waits for the end of quiet hours.
 	{ id: 'memory', level: 'warning', words: 'memory over 90%' },
 	{ id: 'disk', level: 'warning', words: 'disk over 85%' },

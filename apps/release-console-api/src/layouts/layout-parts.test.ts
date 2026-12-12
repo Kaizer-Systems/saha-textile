@@ -9,6 +9,7 @@ import {
 	liveRelease,
 	moveRuns,
 	partImages,
+	savedAt,
 	startDeploy,
 } from './layout-github.js';
 import { readMoveLog } from './move-log.js';
@@ -207,6 +208,11 @@ function github(answers: Record<string, { status: number; body?: unknown }>, log
 	};
 	return { http, calls };
 }
+/** A release tag's ref as git/matching-refs lists it: deploy.yml pushes plain refs on the deployed commit. */
+const ref = (name: string, type = 'commit') => ({
+	ref: `refs/tags/${name}`,
+	object: { sha: '4b1c9e2a0000000000000000000000000000beef', type },
+});
 const R = 'o/r';
 
 describe('the layout’s GitHub side', () => {
@@ -226,15 +232,19 @@ describe('the layout’s GitHub side', () => {
 				body: { content: Buffer.from('services:\n  mongo:\n    image: mongo:9.0.4\n').toString('base64') },
 			},
 			'parts/redis.yaml?ref=main': { status: 200, body: { content: Buffer.from('nothing').toString('base64') } },
-			'tags?per_page=100': {
+			// Only production's refs are asked for; an annotated tag (no plain commit ref) or a name that is no release of
+			// production is left out.
+			'git/matching-refs/tags/production-': {
 				status: 200,
 				body: [
-					{ name: 'production-20261202-091200-4b1c9e2a' },
-					{ name: 'production-20261203-091200-4b1c9e2a' },
-					{ name: 'staging-20261204-091200-4b1c9e2a' },
-					{ name: 'v1' },
+					ref('production-20261202-091200-4b1c9e2a'),
+					ref('production-20261203-091200-4b1c9e2a'),
+					ref('production-20261204-091200-4b1c9e2a', 'tag'),
+					ref('production-eu-20261205-091200-4b1c9e2a'),
+					ref('production-notes'),
 				],
 			},
+			'git/matching-refs/tags/development-': { status: 200, body: [] },
 		});
 		expect(await fileAt(R, 'k', 'docker/production/layouts/production.yaml', 'main', http)).toBe('version: 1\n');
 		expect(await fileAt(R, 'k', 'docker/production/layouts/staging.yaml', 'main', http)).toBeNull();
@@ -245,11 +255,34 @@ describe('the layout’s GitHub side', () => {
 		});
 		expect(await liveRelease(R, 'development', 'k', http)).toBeNull();
 		expect(await partImages(R, 'k', 'main', http)).toEqual({ mongo: 'mongo:9.0.4' });
-		const refused = github({ 'x.yaml?ref=main': { status: 401 }, 'tags?per_page=100': { status: 500 } }).http;
+		const refused = github({
+			'x.yaml?ref=main': { status: 401 },
+			'git/matching-refs/tags/production-': { status: 500 },
+		}).http;
 		await expect(fileAt(R, 'k', 'x.yaml', 'main', refused)).rejects.toThrow(/refused the key/);
 		await expect(liveRelease(R, 'production', 'k', refused)).rejects.toThrow(
 			/answered 500 when asked to list the release tags/,
 		);
+	});
+
+	it('finds an environment’s live release however many tags another environment has (review R7 M3)', async () => {
+		// GitHub's tags list is one page of 100 by name: a hundred staging releases fill it, and production's are only
+		// found by asking for production's own refs.
+		const staging = Array.from({ length: 100 }, (_, i) => ({
+			name: `staging-202612${String(10 + (i % 20)).padStart(2, '0')}-0${i % 10}0000-4b1c9e2a`,
+		}));
+		const { http, calls } = github({
+			'tags?per_page=100': { status: 200, body: staging },
+			'git/matching-refs/tags/production-': {
+				status: 200,
+				body: [ref('production-20261201-091200-4b1c9e2a'), ref('production-20261130-091200-4b1c9e2a')],
+			},
+		});
+		expect(await liveRelease(R, 'production', 'k', http)).toEqual({
+			release: 'production-20261201-091200-4b1c9e2a',
+			at: '2026-12-01T09:12:00Z',
+		});
+		expect(calls).toEqual([`https://api.github.com/repos/${R}/git/matching-refs/tags/production-`]);
 	});
 
 	it('follows the move runs with their steps, reading an ended run’s log once', async () => {
@@ -329,6 +362,62 @@ describe('the layout’s GitHub side', () => {
 		expect((await moveRuns(R, 'production', 'k', failed.http))[0]).toMatchObject({
 			failure: 'The copy did not complete.',
 		});
+	});
+
+	it('reads a staged move from its job’s steps, stages not listed yet as to come, and the file’s saved date', async () => {
+		const { http } = github({
+			'deploy.yml/runs?per_page=50': {
+				status: 200,
+				body: {
+					workflow_runs: [
+						{
+							id: 12,
+							display_title: 'Move production · mongo · main',
+							status: 'in_progress',
+							conclusion: null,
+						},
+					],
+				},
+			},
+			'/runs/12/jobs?per_page=100': {
+				status: 200,
+				body: {
+					jobs: [
+						{
+							id: 121,
+							name: 'Deploy to production',
+							status: 'in_progress',
+							steps: [
+								{ name: 'Set up job', status: 'completed', conclusion: 'success' },
+								{
+									name: 'Move · Check',
+									status: 'in_progress',
+									conclusion: null,
+									started_at: '2026-12-07T05:02:00Z',
+								},
+							],
+						},
+					],
+				},
+			},
+		});
+		const [run] = await moveRuns(R, 'production', 'k', http);
+		expect(run?.steps.map((s) => s.state)).toEqual(['now', 'todo', 'todo', 'todo', 'todo', 'todo', 'todo']);
+		expect(run?.steps[0]?.at).toBe('2026-12-07T05:02:00Z');
+		expect(run?.putBack).toBeNull();
+		const saved = github({
+			'commits?path=docker%2Fproduction%2Flayouts%2Fproduction.yaml&sha=main&per_page=1': {
+				status: 200,
+				body: [{ commit: { committer: { date: '2026-12-07T04:00:00Z' } } }],
+			},
+		});
+		expect(await savedAt(R, 'k', 'docker/production/layouts/production.yaml', 'main', saved.http)).toBe(
+			'2026-12-07T04:00:00Z',
+		);
+		// GitHub has nothing, or would not say: no date, and the view goes on.
+		expect(await savedAt(R, 'k', 'x.yaml', 'main', github({}).http)).toBeNull();
+		const empty = github({ 'per_page=1': { status: 200, body: [] } });
+		expect(await savedAt(R, 'k', 'x.yaml', 'main', empty.http)).toBeNull();
 	});
 
 	it('starts the Deploy workflow’s actions and stops a run, saying why GitHub would not', async () => {

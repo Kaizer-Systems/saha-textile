@@ -26,6 +26,7 @@ function setUp(keys: { publicKey: string } | null = null) {
 	const push = {
 		keys: vi.fn(() => keys),
 		deviceAdded: vi.fn(async () => 0),
+		deviceChanged: vi.fn(async () => 1),
 		forget: vi.fn(),
 	};
 	const service = new DevicesService(
@@ -262,6 +263,11 @@ describe('the device check for a change', () => {
 		const code = t.service.check(t.session, ticket, auth.assert(options.challenge));
 		expect(() => t.lock.confirm(t.session, code, 'restart a container')).not.toThrow();
 		expect(t.service.view(t.session).devices[0]).toMatchObject({ lastWhat: 'restart a container' });
+		// A passkey check on a PIN session proves that session's device (review R5 F12).
+		const pinSession = t.lock.unlock(PIN);
+		const again = t.service.checkOptions(pinSession, added.id);
+		t.service.check(pinSession, again.ticket, auth.assert(again.options.challenge));
+		expect(t.lock.provenDeviceOf(pinSession)).toBe(added.id);
 	});
 
 	it('refuses a device without a passkey, another device’s passkey, and a bad or unreadable signature', () => {
@@ -313,11 +319,34 @@ describe('removing a device, and a PIN device saying who it is', () => {
 		const t = setUp();
 		const linux = t.service.add(t.session, { ...phone, platform: 'linux', pin: PIN, passkey: null });
 		const later = t.lock.unlock(PIN);
-		expect(() => t.service.seen(later, 'unknown-device-id-x')).toThrow(/No such device/);
-		t.service.seen(later, linux.id);
+		expect(() => t.service.seen(later, 'unknown-device-id-x', PIN)).toThrow(/No such device/);
+		// Review R5 F12: saying which device a browser is takes the device check and is audited.
+		expect(() => t.service.seen(later, linux.id, '000000')).toThrow(/Wrong PIN/);
+		expect(t.lock.deviceOf(later)).toBeNull();
+		t.service.seen(later, linux.id, PIN);
 		expect(t.lock.deviceOf(later)).toBe(linux.id);
+		expect(t.store.auditEntries(null)[0]).toMatchObject({
+			action: 'device-seen',
+			detail: `A browser signed in with the PIN says it is ${phone.name} (not proven by its passkey)`,
+		});
+		// Said, not proven: a cloud change from this session still reaches that device's push, so nobody is pushed now.
+		expect(t.lock.provenDeviceOf(later)).toBeNull();
+		expect(t.push.deviceChanged).not.toHaveBeenCalled();
+		// A device added with the PIN only is not proven either.
+		expect(t.lock.provenDeviceOf(t.session)).toBeNull();
 		// A change made on a session with no device is still confirmed, and no device is marked.
 		expect(() => t.lock.confirm(t.lock.unlock(PIN), PIN, 'x')).not.toThrow();
+		// Its own passkey proves a device: one made on this session, or a passkey sign-in.
+		const auth = new SoftAuthenticator();
+		const fresh = t.lock.unlock(PIN);
+		const keyed = addWithPasskey(t, auth, fresh);
+		expect(t.lock.provenDeviceOf(fresh)).toBe(keyed.id);
+		const r = t.service.signInOptions(keyed.id);
+		const signedIn = t.service.signIn(r.ticket, auth.assert(r.options.challenge)).session;
+		expect(t.lock.provenDeviceOf(signedIn)).toBe(keyed.id);
+		// Then said to be another device, the session is no longer proven.
+		t.service.seen(signedIn, linux.id, PIN);
+		expect(t.lock.provenDeviceOf(signedIn)).toBeNull();
 	});
 });
 
@@ -515,7 +544,7 @@ describe('the page a passkey request comes from', () => {
 });
 
 describe('the devices controller', () => {
-	it('reads each request with the shared contracts and hands it to the service', () => {
+	it('reads each request with the shared contracts and hands it to the service', async () => {
 		const service = {
 			view: vi.fn(() => 'view'),
 			hint: vi.fn(() => 'hint'),
@@ -549,7 +578,9 @@ describe('the devices controller', () => {
 		expect(service.addOptions).toHaveBeenLastCalledWith('s', 'iPhone', PUBLIC);
 		expect(c.add(req, { ...phone, pin: PIN, passkey: null })).toBe('added');
 		expect(c.remove(req, id, { pin: PIN })).toEqual({ ok: true });
-		expect(c.seen(req, id)).toEqual({ ok: true });
+		expect(c.seen(req, id, { pin: PIN })).toEqual({ ok: true });
+		expect(service.seen).toHaveBeenLastCalledWith('s', id, PIN);
+		expect(() => c.seen(req, id, {})).toThrow();
 		expect(c.signInOptions(req, undefined)).toBe('sign-in-options');
 		expect(service.signInOptions).toHaveBeenLastCalledWith(null, null);
 		c.signInOptions({ headers: { referer: `${PUBLIC}/console` } }, { device: id });

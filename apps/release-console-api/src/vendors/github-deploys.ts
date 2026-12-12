@@ -98,17 +98,21 @@ async function runsOf(http: GithubHttp, repository: string, target: ServerTarget
 	);
 }
 
-/** This environment's release tags (deploy.yml pushes one after each healthy deploy), newest first. */
+/**
+ * This environment's release tags (deploy.yml pushes one after each healthy deploy: a plain ref on the deployed commit),
+ * newest first. Only that environment's refs are asked for (`git/matching-refs/tags/<target>-`), so another
+ * environment's many tags never push them off a page (review R7 M3: GitHub's tags list is one page of 100, by name).
+ */
 async function tagsOf(http: GithubHttp, repository: string, target: ServerTarget, key: string): Promise<ReleaseTag[]> {
-	const a = await http.get(`${API}/repos/${repository}/tags?per_page=100`, key, GH);
+	const a = await http.get(`${API}/repos/${repository}/git/matching-refs/tags/${target}-`, key, GH);
 	if (a.status >= 400) return [];
 	return arr(a.body)
 		.map(rec)
-		.map((t) => ({
-			name: str(t['name']),
-			commit: str(rec(t['commit'])['sha']).slice(0, 7),
-			at: releaseTagTime(str(t['name'])),
-		}))
+		.filter((r) => str(rec(r['object'])['type']) === 'commit')
+		.map((r) => {
+			const name = str(r['ref']).replace(/^refs\/tags\//, '');
+			return { name, commit: str(rec(r['object'])['sha']).slice(0, 7), at: releaseTagTime(name) };
+		})
 		.filter((t): t is ReleaseTag => t.at !== null && RELEASE_TAG.exec(t.name)?.[1] === target)
 		.sort((a, b) => b.name.localeCompare(a.name))
 		.slice(0, 30);

@@ -208,7 +208,7 @@ export class DropletJobs {
 	constructor(
 		private readonly projects: ProjectsService,
 		private readonly store: ConsoleStore,
-		runner: RunnerClient,
+		private readonly runner: RunnerClient,
 		@Optional() @Inject(LayoutsService) layouts?: LayoutsService,
 		@Optional() @Inject(LayoutPlanner) planner?: LayoutPlanner,
 		@Optional() @Inject(PublicAddress) address?: PublicAddress,
@@ -248,6 +248,18 @@ export class DropletJobs {
 				? { agents: agentDepsOf(address, (path, body) => runner.call('POST', path, body, 240_000)) }
 				: {}),
 		};
+	}
+
+	/**
+	 * On the console's server, Create, Finish setup and Renew token are On the Mac only: each needs the Mac helper (the
+	 * first-boot file, the GitHub environment), so it is refused before its first cloud write (review R5 F1).
+	 */
+	refuseOnServer(kind: 'create' | 'finish' | 'renew'): void {
+		this.runner.refuseOnServer(
+			kind === 'create'
+				? 'Create fills in the droplet’s first-boot file on the Mac, with the Mac’s own Infisical sign-in. Open the console on the Mac to create it.'
+				: 'Finish setup and Renew token save the server’s deploy token in GitHub through the Mac helper. Open the console on the Mac to run them.',
+		);
 	}
 
 	list(projectId: string, repoId: string): DropletJob[] {
@@ -1732,7 +1744,20 @@ export class DropletJobs {
 			const sshHost = sshHostOf(o.environment, zone.name);
 			job.sshHost = sshHost;
 			let token: { clientId: string; clientSecret: string } | null = null;
+			// The new secret is saved in GitHub through the Mac helper. That path is checked before Cloudflare rotates, and
+			// the save is tried three times, so a rotated secret is never left unsaved without saying so (review R5 F1).
+			const save = (body: Record<string, unknown>) =>
+				deps.helper<{ environmentMade: boolean; set: string[] }>('/github/environment', {
+					repository: o.repository,
+					environment: o.target,
+					...body,
+				});
 			await this.step(job, 'token', async () => {
+				await save({}).catch((err: unknown) => {
+					throw new Stop(
+						`Nothing was rotated: GitHub cannot be reached through the Mac helper (${this.reason(err)}).`,
+					);
+				});
 				const found = await deps.cf.serviceTokenOf(keys.cfKey, zone.accountId, `${job.name} deploy`);
 				if (!found)
 					throw new Stop(
@@ -1744,9 +1769,7 @@ export class DropletJobs {
 			const t = token as unknown as { clientId: string; clientSecret: string };
 			const apiHost = o.domains.find((h) => /^api[.-]/.test(h)) ?? null;
 			await this.step(job, 'github', async () => {
-				const r = await deps.helper<{ environmentMade: boolean; set: string[] }>('/github/environment', {
-					repository: o.repository,
-					environment: o.target,
+				const body = {
 					...(o.kind === 'finish'
 						? {
 								variables: { SERVER_SSH_HOST: sshHost, ...(apiHost ? { API_HOST: apiHost } : {}) },
@@ -1754,6 +1777,11 @@ export class DropletJobs {
 							}
 						: {}),
 					secrets: { CF_ACCESS_CLIENT_ID: t.clientId, CF_ACCESS_CLIENT_SECRET: t.clientSecret },
+				};
+				const r = await this.tries(3, () => save(body)).catch((err: unknown) => {
+					throw new Stop(
+						`Cloudflare made a new secret for ${job.name} deploy, but GitHub did not save it (${this.reason(err)}). Deploys over SSH stop until Renew token runs again from the Mac.`,
+					);
 				});
 				return `${o.repository} · environment ${o.target} · set ${r.set.join(', ')}`;
 			});
@@ -1923,6 +1951,21 @@ export class DropletJobs {
 		job.error = error;
 		job.finishedAt = new Date().toISOString();
 		for (const s of job.steps) if (s.state === 'queued' && !error) s.state = 'skipped';
+	}
+
+	/**
+	 * `work`, tried up to `times` times, two seconds apart; the last refusal is thrown. Anything but a count above
+	 * one tries once, so the loop always ends (a count that is not a number once kept it waiting forever).
+	 */
+	private async tries<T>(times: number, work: () => Promise<T>): Promise<T> {
+		for (let left = times - 1; ; left--) {
+			try {
+				return await work();
+			} catch (err) {
+				if (!(left > 0)) throw err;
+				await this.deps.sleep(2_000);
+			}
+		}
 	}
 
 	private reason(err: unknown): string {

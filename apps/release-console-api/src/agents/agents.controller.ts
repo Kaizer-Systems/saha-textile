@@ -30,11 +30,11 @@ import {
 	enrolAgentSchema,
 	requestsViewSchema,
 	revokeAgentSchema,
-	secretsSourceOf,
 	seriesListSchema,
 } from '@saha-textile/release-console-contracts';
 
 import { AgentRegistry } from './agent-registry.js';
+import { agentKeyPlace } from './key-place.js';
 import { parseBody } from '../common/parse.js';
 import { LockService } from '../lock/lock.service.js';
 import { Open, ReaderMay, sessionOf } from '../lock/session.guard.js';
@@ -153,16 +153,9 @@ export class AgentsController {
 		return { publicKey: pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'), folder };
 	}
 
-	/** The Infisical place the environment reads its secrets from (its repository's setting, never the browser's). */
+	/** The Infisical place the server's key is saved in (key-place.ts: the environment's own, or the tools project). */
 	private placeOf(projectId: string, repositoryId: string, environment: string) {
-		const { repo } = this.projects.repository(projectId, repositoryId);
-		const source = secretsSourceOf(repo, environment);
-		if (source.kind !== 'infisical')
-			throw new HttpException(
-				`${repo.name} · ${environment} does not read its secrets from Infisical, so its key can only be shown once.`,
-				409,
-			);
-		return source.place;
+		return agentKeyPlace(this.projects.repository(projectId, repositoryId).repo, environment);
 	}
 
 	@Post('agents/revoke')

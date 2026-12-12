@@ -1,4 +1,17 @@
-import { NotFoundException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import {
+	NotFoundException,
+	Body,
+	Controller,
+	Delete,
+	Get,
+	HttpCode,
+	Inject,
+	Param,
+	Post,
+	Put,
+	Query,
+	Req,
+} from '@nestjs/common';
 import {
 	type AttentionCount,
 	type AttentionItem,
@@ -23,16 +36,26 @@ import {
 	repositorySchema,
 	slotKeysSchema,
 	linkKeySchema,
+	settingCheckSchema,
 	type VendorAnswer,
 	type WorkflowRun,
 } from '@saha-textile/release-console-contracts';
+import { z } from 'zod';
 
 import { AttentionService } from './attention.service.js';
 import { ProjectsService } from './projects.service.js';
 import { VendorReadsService } from './vendor-reads.service.js';
 import { parseBody } from '../common/parse.js';
 import { KeySourceService } from '../keys/key-source.js';
+import { LockService } from '../lock/lock.service.js';
+import { sessionOf } from '../lock/session.guard.js';
+import { ServerSettings } from '../server-mode/server-env.js';
 import { ConsoleStore } from '../store/console-store.js';
+
+type Req = Parameters<typeof sessionOf>[0];
+
+/** How many hours of messages an operations read covers: a whole number from 1 to 168, else 24. */
+const opsHoursSchema = z.object({ hours: z.coerce.number().int().min(1).max(168).catch(24) }).catch({ hours: 24 });
 
 @Controller('api')
 export class ProjectsController {
@@ -42,7 +65,21 @@ export class ProjectsController {
 		private readonly attention: AttentionService,
 		private readonly store: ConsoleStore,
 		private readonly keyFile: KeySourceService,
+		@Inject(LockService) private readonly lock: LockService,
+		@Inject(ServerSettings) private readonly settings: ServerSettings,
 	) {}
+
+	/**
+	 * Owner msg 66: on the console's server a project setting decides where a later confirmed change lands (which key,
+	 * repository, environment or domain), so it takes the device check first and is audited once made. On the Mac
+	 * nothing changes. Answers what records the change once it is made.
+	 */
+	private check(req: Req, body: unknown, what: string): (project: string) => void {
+		if (this.settings.mode !== 'server') return () => undefined;
+		const { pin } = parseBody(settingCheckSchema, body ?? {});
+		this.lock.confirmSetting(sessionOf(req), pin, what);
+		return (project) => this.store.audit(project, 'setting-changed', `${what} · on the console’s server`);
+	}
 
 	@Get('projects')
 	view(): ConsoleView {
@@ -50,22 +87,31 @@ export class ProjectsController {
 	}
 
 	@Post('projects')
-	add(@Body() body: unknown): Project {
-		return this.projects.add(parseBody(newProjectSchema, body));
+	add(@Req() req: Req, @Body() body: unknown): Project {
+		const input = parseBody(newProjectSchema, body);
+		const done = this.check(req, body, `add the project ${input.name}`);
+		const project = this.projects.add(input);
+		done(project.id);
+		return project;
 	}
 
 	@Delete('projects/:id')
 	@HttpCode(200)
-	async remove(@Param('id') id: string): Promise<{ ok: true }> {
+	async remove(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<{ ok: true }> {
+		const done = this.check(req, body, `remove the project ${id}`);
 		await this.projects.remove(id);
 		this.attention.forget(id);
+		done(id);
 		return { ok: true };
 	}
 
 	@Post('projects/:id/keys')
-	async storeKey(@Param('id') id: string, @Body() body: unknown): Promise<KeyRef> {
-		const ref = await this.projects.linkKey(id, parseBody(linkKeySchema, body));
+	async storeKey(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Promise<KeyRef> {
+		const input = parseBody(linkKeySchema, body);
+		const done = this.check(req, body, `link the key ${input.label} (${input.id})`);
+		const ref = await this.projects.linkKey(id, input);
 		this.attention.forget(id);
+		done(id);
 		return ref;
 	}
 
@@ -79,38 +125,67 @@ export class ProjectsController {
 
 	@Delete('projects/:id/keys/:keyId')
 	@HttpCode(200)
-	async removeKey(@Param('id') id: string, @Param('keyId') keyId: string): Promise<{ ok: true }> {
+	async removeKey(
+		@Req() req: Req,
+		@Param('id') id: string,
+		@Param('keyId') keyId: string,
+		@Body() body: unknown,
+	): Promise<{ ok: true }> {
+		const done = this.check(req, body, `unlink the key ${keyId}`);
 		await this.projects.removeKey(id, keyId);
 		this.attention.forget(id);
+		done(id);
 		return { ok: true };
 	}
 
 	@Put('projects/:id/slots')
-	slots(@Param('id') id: string, @Body() body: unknown): Project {
-		const project = this.projects.setSlotKeys(id, parseBody(slotKeysSchema, body));
+	slots(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Project {
+		const input = parseBody(slotKeysSchema, body);
+		const keys = input.keyIds.join(', ') || 'no key';
+		const done = this.check(req, body, `set ${input.repositoryId}’s ${input.slot} to ${keys}`);
+		const project = this.projects.setSlotKeys(id, input);
 		this.attention.forget(id);
+		done(id);
 		return project;
 	}
 
 	@Post('projects/:id/repositories')
-	addRepository(@Param('id') id: string, @Body() body: unknown): Project {
-		const project = this.projects.addRepository(id, parseBody(repositorySchema, body));
+	addRepository(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Project {
+		const input = parseBody(repositorySchema, body);
+		const done = this.check(req, body, `add the repository ${input.name}`);
+		const project = this.projects.addRepository(id, input);
 		this.attention.forget(id);
+		done(id);
 		return project;
 	}
 
 	@Put('projects/:id/repositories/:repoId')
-	updateRepository(@Param('id') id: string, @Param('repoId') repoId: string, @Body() body: unknown): Project {
-		const project = this.projects.updateRepository(id, repoId, parseBody(repositorySchema, body));
+	updateRepository(
+		@Req() req: Req,
+		@Param('id') id: string,
+		@Param('repoId') repoId: string,
+		@Body() body: unknown,
+	): Project {
+		const input = parseBody(repositorySchema, body);
+		const done = this.check(req, body, `change the repository ${repoId} (its keys, environments and domains)`);
+		const project = this.projects.updateRepository(id, repoId, input);
 		this.attention.forget(id);
+		done(id);
 		return project;
 	}
 
 	@Delete('projects/:id/repositories/:repoId')
 	@HttpCode(200)
-	removeRepository(@Param('id') id: string, @Param('repoId') repoId: string): Project {
+	removeRepository(
+		@Req() req: Req,
+		@Param('id') id: string,
+		@Param('repoId') repoId: string,
+		@Body() body: unknown,
+	): Project {
+		const done = this.check(req, body, `remove the repository ${repoId}`);
 		const project = this.projects.removeRepository(id, repoId);
 		this.attention.forget(id);
+		done(id);
 		return project;
 	}
 
@@ -195,9 +270,10 @@ export class ProjectsController {
 		@Param('r') r: string,
 		@Param('env') env: string,
 		@Param('kind') kind: string,
+		@Query() q?: unknown,
 	): Promise<VendorAnswer<unknown>> {
 		if (kind !== 'jobs' && kind !== 'messages') throw new NotFoundException();
-		return this.reads.ops(p, r, env, kind);
+		return this.reads.ops(p, r, env, kind, opsHoursSchema.parse(q).hours);
 	}
 
 	@Get('projects/:p/repos/:r/edge/:slot/certificates')

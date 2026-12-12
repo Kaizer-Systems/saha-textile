@@ -17,6 +17,7 @@ import {
 import type { Follow, ProductCtx, ProductScreen } from './kit.js';
 import { PRODUCT_SCREENS } from './registry.js';
 import { KeySourceService } from '../keys/key-source.js';
+import { CHECKS } from '../families/check-history.js';
 import { RequestLog } from '../local/request-log.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { ProjectsService } from '../projects/projects.service.js';
@@ -118,6 +119,7 @@ export class ProductsService {
 			helper: <T>(method: 'GET' | 'POST', path: string, body?: unknown) =>
 				this.helper.call<T>(method, path, body, 60_000),
 			auditLog: (limit: number) => this.store.auditEntries(p, limit),
+			history: CHECKS,
 		};
 		if (s.vendor === 'local') {
 			const cf = repo.edge.find((e) => e.vendor === 'cloudflare');
@@ -168,7 +170,11 @@ export class ProductsService {
 	}
 
 	/** One vendor's read context, with the same keys as its screens (the screen families' pictures read through it). */
-	readContext(p: string, r: string, vendor: 'digitalocean' | 'cloudflare'): Promise<VendorAnswer<ProductCtx>> {
+	readContext(
+		p: string,
+		r: string,
+		vendor: 'digitalocean' | 'cloudflare' | 'github',
+	): Promise<VendorAnswer<ProductCtx>> {
 		return this.context(p, r, { vendor, tabs: {} }, null, '1h');
 	}
 

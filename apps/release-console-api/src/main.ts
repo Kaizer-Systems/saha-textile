@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { CLOUD_CONFIRM_HEADER } from '@saha-textile/release-console-contracts';
 
 import { AppModule } from './app.module.js';
 import { SESSION_HEADER } from './lock/session.guard.js';
@@ -24,7 +25,8 @@ async function bootstrap(): Promise<void> {
 	app.enableCors({
 		origin: [process.env['CONSOLE_ORIGIN'] ?? 'http://localhost:4400'],
 		methods: ['GET', 'POST', 'PUT', 'DELETE'],
-		allowedHeaders: ['content-type', SESSION_HEADER],
+		// A cloud change's confirm token on the console's server (round 7 Dec, part A).
+		allowedHeaders: ['content-type', SESSION_HEADER, CLOUD_CONFIRM_HEADER],
 	});
 	const port = Number(process.env['CONSOLE_API_PORT'] ?? 4410);
 	const host = process.env['CONSOLE_HOST'] ?? '127.0.0.1';

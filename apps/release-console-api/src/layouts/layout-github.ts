@@ -1,8 +1,10 @@
 import {
 	DEPLOY_WORKFLOW,
 	LAYOUT_MOVE_ACTIONS,
+	LAYOUT_MOVE_STEPS,
 	type LayoutDataPart,
 	type LayoutMoveRun,
+	type LayoutMoveStep,
 	RELEASE_TAG,
 	releaseTagTime,
 } from '@saha-textile/release-console-contracts';
@@ -64,17 +66,40 @@ export async function fileAt(
 	return Buffer.from(str(rec(a.body)['content']), 'base64').toString('utf8');
 }
 
-/** The newest live release of an environment: deploy.yml tags each healthy deploy `<environment>-<time>-<sha8>`. */
+/** When a file was last saved on a branch (its newest commit's time, ISO); null when GitHub gives none. */
+export async function savedAt(
+	repository: string,
+	key: string,
+	path: string,
+	ref: string,
+	http: LayoutHttp = live,
+): Promise<string | null> {
+	const a = await http.get(
+		`${API}/repos/${repository}/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(ref)}&per_page=1`,
+		key,
+		GH,
+	);
+	if (a.status >= 400) return null;
+	return nul(rec(rec(rec(arr(a.body)[0])['commit'])['committer'])['date']);
+}
+
+/**
+ * The newest live release of an environment: deploy.yml tags each healthy deploy `<environment>-<time>-<sha8>`, a plain
+ * ref on the deployed commit. Only that environment's refs are asked for (`git/matching-refs/tags/<target>-`), so
+ * another environment's many tags never push them off a page (review R7 M3: GitHub's tags list is one page of 100).
+ */
 export async function liveRelease(
 	repository: string,
 	target: string,
 	key: string,
 	http: LayoutHttp = live,
 ): Promise<{ release: string; at: string } | null> {
-	const a = await http.get(`${API}/repos/${repository}/tags?per_page=100`, key, GH);
+	const a = await http.get(`${API}/repos/${repository}/git/matching-refs/tags/${target}-`, key, GH);
 	if (a.status >= 400) throw refused('list the release tags', a.status);
 	const tags = arr(a.body)
-		.map((t) => str(rec(t)['name']))
+		.map(rec)
+		.filter((r) => str(rec(r['object'])['type']) === 'commit')
+		.map((r) => str(r['ref']).replace(/^refs\/tags\//, ''))
 		.filter((name) => RELEASE_TAG.exec(name)?.[1] === target)
 		.sort()
 		.reverse();
@@ -107,8 +132,48 @@ const TITLES: Record<(typeof LAYOUT_MOVE_ACTIONS)[number], string> = {
 	'remove-old-copy': 'Remove an old copy',
 };
 
-/** Logs of runs that have ended never change: read once. */
-const LOGS = new Map<number, string | null>();
+/** Logs and steps of runs that have ended never change: read once. */
+const LOGS = new Map<number, { log: string | null; job: Record<string, unknown> | null }>();
+
+/** deploy.yml's step for each stage of a move (round-7 brief part C): "Move · Check" … "Move · Keep", then its put back. */
+const STAGE_OF = new Map<string, LayoutMoveStep['key']>(LAYOUT_MOVE_STEPS.map((s) => [`Move · ${s.word}`, s.key]));
+const PUT_BACK = 'Move · Put back';
+const nul = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+/** A workflow step's state as a move's step: finished well, under way, failed or stopped, or not begun. */
+function stateOf(step: Record<string, unknown>): LayoutMoveStep['state'] {
+	const status = str(step['status']);
+	if (status === 'in_progress') return 'now';
+	if (status !== 'completed') return 'todo';
+	const conclusion = str(step['conclusion']);
+	return conclusion === 'success' ? 'done' : conclusion === 'skipped' ? 'todo' : 'failed';
+}
+
+/**
+ * A move's steps live from its job's own steps (deploy.yml runs one step per stage), with the log's words once the
+ * run has ended; a run from before the stages were steps is read from its log alone. The put back, once it ran.
+ */
+function stepsOf(
+	job: Record<string, unknown> | null,
+	read: ReturnType<typeof readMoveLog>,
+): Pick<LayoutMoveRun, 'steps' | 'putBack'> {
+	const live = arr(job?.['steps']).map(rec);
+	const staged = new Map(
+		live.flatMap((s) => (STAGE_OF.has(str(s['name'])) ? [[STAGE_OF.get(str(s['name'])), s]] : [])),
+	);
+	const back = live.find((s) => str(s['name']) === PUT_BACK);
+	const backState = back ? stateOf(back) : 'todo';
+	return {
+		steps: staged.size
+			? read.steps.map((s) => {
+					const step = staged.get(s.key);
+					return step
+						? { ...s, state: stateOf(step), at: nul(step['started_at']) ?? s.at }
+						: { ...s, state: 'todo' as const };
+				})
+			: read.steps,
+		putBack: back && backState !== 'todo' ? { state: backState, at: nul(back['started_at']) } : null,
+	};
+}
 
 /**
  * The Deploy workflow's move runs for one environment, newest first (at most ten), each with its seven steps read
@@ -142,21 +207,25 @@ export async function moveRuns(
 			const status = str(run['status']);
 			const conclusion = typeof run['conclusion'] === 'string' ? run['conclusion'] : null;
 			const ended = status === 'completed';
-			let log: string | null = LOGS.get(id) ?? null;
-			if (!LOGS.has(id)) {
+			let kept = LOGS.get(id);
+			if (!kept) {
 				const jobs = arr(
 					rec((await http.get(`${base}/actions/runs/${id}/jobs?per_page=100`, key, GH)).body)['jobs'],
 				)
 					.map(rec)
 					.filter((j) => str(j['name']).startsWith('Deploy to '));
-				const job = jobs[0];
-				log =
-					job && str(job['status']) === 'completed'
-						? await http.log(`${base}/actions/jobs/${num(job['id'])}/logs`, key)
-						: null;
-				if (ended) LOGS.set(id, log);
+				const job = jobs[0] ?? null;
+				kept = {
+					log:
+						job && str(job['status']) === 'completed'
+							? await http.log(`${base}/actions/jobs/${num(job['id'])}/logs`, key)
+							: null,
+					job,
+				};
+				if (ended) LOGS.set(id, kept);
 			}
-			const read = readMoveLog(log, !ended ? 'running' : conclusion === 'success' ? 'success' : 'failed');
+			const read = readMoveLog(kept.log, !ended ? 'running' : conclusion === 'success' ? 'success' : 'failed');
+			const { steps, putBack } = stepsOf(kept.job, read);
 			return {
 				id,
 				url: str(run['html_url']),
@@ -168,8 +237,9 @@ export async function moveRuns(
 				waiting: status === 'waiting',
 				from: read.from,
 				to: read.to,
-				steps: read.steps,
+				steps,
 				failure: read.failure,
+				putBack,
 			};
 		}),
 	);

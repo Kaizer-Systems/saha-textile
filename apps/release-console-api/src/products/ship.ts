@@ -12,6 +12,7 @@ import {
 } from '@saha-textile/release-console-contracts';
 
 import type { Follow, ProductCtx, ProductScreen } from './kit.js';
+import type { ProductWrite } from '@saha-textile/release-console-contracts';
 import {
 	action,
 	ago,
@@ -398,6 +399,32 @@ const failedRun = async (ctx: ProductCtx) => {
 	);
 };
 
+/**
+ * Pipeline › Start as its send reads it: the workflow (read from GitHub), the ref, and for deploy.yml the environment.
+ * Every workflow changes a server (deploy-tools.yml redeploys the console itself), so the safeguard describes this same
+ * reading (review R5 F3).
+ */
+export async function pipelineStartOf(
+	ctx: ProductCtx,
+	w: ProductWrite,
+): Promise<{ workflow: string; name: string; path: string; isDeploy: boolean; env: string; ref: string }> {
+	const workflow = text(w, 'workflow');
+	const flow = rec(await gh(`/repos/${ctx.repository}/actions/workflows/${workflow}`, ctx.key));
+	const path = str(flow['path']);
+	const isDeploy = path.endsWith(DEPLOY_WORKFLOW);
+	const env = text(w, 'environment');
+	if (isDeploy && !['staging', 'development', 'production'].includes(env))
+		throw new VendorError('Choose an environment.', 400);
+	return { workflow, name: str(flow['name']), path, isDeploy, env, ref: text(w, 'ref') };
+}
+
+/** Pipeline › Run again as its send reads it: the run whose failed jobs start again. */
+export function rerunOf(ctx: ProductCtx, w: ProductWrite): string {
+	const id = w.id ?? ctx.id;
+	if (!id) throw new VendorError('Choose a run.', 400);
+	return id;
+}
+
 export const pipelineScreen: ProductScreen = {
 	vendor: 'github',
 	tabs: { start: startForm, failed: failedRun },
@@ -406,19 +433,17 @@ export const pipelineScreen: ProductScreen = {
 			read: startForm,
 			async send(ctx, w) {
 				const key = await ctx.writeKey();
-				const wf = text(w, 'workflow');
-				const flow = rec(await gh(`/repos/${ctx.repository}/actions/workflows/${wf}`, key));
-				const isDeploy = str(flow['path']).endsWith(DEPLOY_WORKFLOW);
-				const env = text(w, 'environment');
-				if (isDeploy && !['staging', 'development', 'production'].includes(env))
-					throw new VendorError('Choose an environment.', 400);
-				await write('GitHub', 'POST', `${GH}/repos/${ctx.repository}/actions/workflows/${wf}/dispatches`, key, {
-					ref: text(w, 'ref'),
-					...(isDeploy ? { inputs: { environment: env } } : {}),
-				});
+				const s = await pipelineStartOf({ ...ctx, key }, w);
+				await write(
+					'GitHub',
+					'POST',
+					`${GH}/repos/${ctx.repository}/actions/workflows/${s.workflow}/dispatches`,
+					key,
+					{ ref: s.ref, ...(s.isDeploy ? { inputs: { environment: s.env } } : {}) },
+				);
 				return {
-					message: `${str(flow['name'])} started on ${text(w, 'ref')}${isDeploy ? ` for ${env}` : ''}`,
-					productId: wf,
+					message: `${s.name} started on ${s.ref}${s.isDeploy ? ` for ${s.env}` : ''}`,
+					productId: s.workflow,
 					follow: [],
 				};
 			},
@@ -435,8 +460,7 @@ export const pipelineScreen: ProductScreen = {
 				),
 			async send(ctx, w) {
 				const key = await ctx.writeKey();
-				const id = w.id ?? ctx.id;
-				if (!id) throw new VendorError('Choose a run.', 400);
+				const id = rerunOf(ctx, w);
 				await write(
 					'GitHub',
 					'POST',
@@ -527,10 +551,28 @@ export const logsScreen: ProductScreen = {
  * so a restart's or a plan's GitHub deployment record never counts as a release (review R1 #10).
  */
 async function lastRelease(ctx: ProductCtx, env: string): Promise<string | null> {
-	const newest = (await ghSoft(ctx, '/tags?per_page=100'))
-		.filter((t) => RELEASE_TAG.exec(str(t['name']))?.[1] === env)
-		.sort((a, b) => str(b['name']).localeCompare(str(a['name'])))[0];
-	return newest ? str(rec(newest['commit'])['sha']) : null;
+	return (await releaseTagsOf(ctx, env))[0]?.sha ?? null;
+}
+
+/**
+ * An environment's release tags (<environment>-<yyyymmdd-hhmmss>-<sha8>), newest first: one read of its own refs,
+ * commit refs only, as Live deploy and Run › Layout read them, so a hundred tags of one environment never hide another's.
+ */
+async function releaseTagsOf(
+	ctx: ProductCtx,
+	env: string,
+): Promise<{ name: string; sha: string; env: string; at: string }[]> {
+	return (await ghSoft(ctx, `/git/matching-refs/tags/${env}-`))
+		.filter((r) => str(rec(r['object'])['type']) === 'commit')
+		.map((r) => {
+			const name = str(r['ref']).replace(/^refs\/tags\//, '');
+			return { name, sha: str(rec(r['object'])['sha']), env, at: releaseTagTime(name) };
+		})
+		.filter(
+			(t): t is { name: string; sha: string; env: string; at: string } =>
+				t.at !== null && RELEASE_TAG.exec(t.name)?.[1] === env,
+		)
+		.sort((a, b) => b.name.localeCompare(a.name));
 }
 
 /** Whether a GitHub deployment record was made by a restart run's environment approval (deploy.yml `restart`). */
@@ -566,6 +608,27 @@ async function waiting(ctx: ProductCtx) {
 		})),
 	);
 	return pending.filter((x) => x.envs.length);
+}
+
+/**
+ * Ship › Approvals' decision as its send reads it: the waiting run, every environment it waits on, and approve or
+ * reject. The cloud-change safeguard describes this same reading (review R5 F11).
+ */
+export async function approvalOf(
+	ctx: ProductCtx,
+	w: ProductWrite,
+): Promise<{ id: string; label: string; envs: { id: number; name: string }[]; state: 'approved' | 'rejected' }> {
+	const id = w.id ?? ctx.id;
+	const c = (await waiting(ctx)).find((x) => String(num(x.r['id'])) === id);
+	if (!c) throw new VendorError('That release is no longer waiting.', 400);
+	const state = text(w, 'state');
+	if (state !== 'approved' && state !== 'rejected') throw new VendorError('Approve or reject.', 400);
+	return {
+		id: id as string,
+		label: runLabel(c.r),
+		envs: c.envs.map((e) => ({ id: num(rec(e['environment'])['id']), name: str(rec(e['environment'])['name']) })),
+		state,
+	};
 }
 
 const approvalCard = async (ctx: ProductCtx) => {
@@ -708,25 +771,22 @@ export const approvalsScreen: ProductScreen = {
 			read: approvalForm,
 			async send(ctx, w) {
 				const key = await ctx.writeKey();
-				const id = w.id ?? ctx.id;
-				const c = (await waiting({ ...ctx, key })).find((x) => String(num(x.r['id'])) === id);
-				if (!c) throw new VendorError('That release is no longer waiting.', 400);
-				const env = str(rec(c.envs[0]?.['environment'])['name']);
+				const a = await approvalOf({ ...ctx, key }, w);
+				// A waiting run always waits on at least one environment (waiting() keeps only those).
+				const env = (a.envs[0] as { name: string }).name;
 				confirmed(w, env);
-				const state = text(w, 'state');
-				if (!['approved', 'rejected'].includes(state)) throw new VendorError('Approve or reject.', 400);
 				await write(
 					'GitHub',
 					'POST',
-					`${GH}/repos/${ctx.repository}/actions/runs/${id}/pending_deployments`,
+					`${GH}/repos/${ctx.repository}/actions/runs/${a.id}/pending_deployments`,
 					key,
 					{
-						environment_ids: c.envs.map((e) => num(rec(e['environment'])['id'])),
-						state,
-						comment: text(w, 'comment', false) || `${state} in the Release Console`,
+						environment_ids: a.envs.map((e) => e.id),
+						state: a.state,
+						comment: text(w, 'comment', false) || `${a.state} in the Release Console`,
 					},
 				);
-				return { message: `Release to ${env} ${state}`, productId: id, follow: [] };
+				return { message: `Release to ${env} ${a.state}`, productId: a.id, follow: [] };
 			},
 		},
 	},
@@ -961,16 +1021,21 @@ export const impactScreen: ProductScreen = {
 /* ===== Rollback (Release Path brief F16, approved 23 Nov: both rollbacks) ===== */
 
 async function releases(ctx: ProductCtx) {
-	const [tags, all] = await Promise.all([ghSoft(ctx, '/tags?per_page=100'), ghSoft(ctx, '/deployments?per_page=30')]);
+	const [tags, all] = await Promise.all([
+		Promise.all(RELEASE_ENVS.map((env) => releaseTagsOf(ctx, env))),
+		ghSoft(ctx, '/deployments?per_page=30'),
+	]);
 	const deps = await releaseDeployments(ctx, all);
-	// Release tags deploy.yml pushes after each healthy deploy: <environment>-<yyyymmdd-hhmmss>-<sha8>.
+	// Release tags deploy.yml pushes after each healthy deploy, each environment's read on its own.
 	const releaseTags = tags
-		.map((t) => ({ name: str(t['name']), sha: str(rec(t['commit'])['sha']).slice(0, 7) }))
-		.map((t) => ({ ...t, env: RELEASE_TAG.exec(t.name)?.[1] ?? '', at: releaseTagTime(t.name) }))
-		.filter((t) => t.env && t.at)
+		.flat()
+		.map((t) => ({ ...t, sha: t.sha.slice(0, 7) }))
 		.sort((a, b) => b.name.localeCompare(a.name));
 	return { releaseTags, deps };
 }
+
+/** The environments deploy.yml tags its releases for. */
+const RELEASE_ENVS = ['staging', 'production', 'development'];
 
 const SERVER_ENVS: ServerTarget[] = ['staging', 'production'];
 
@@ -994,10 +1059,7 @@ const rollbackChoose = async (ctx: ProductCtx) => {
 			table(
 				'Versions you can deploy again (release tags)',
 				[col('name', 'Tag', true), col('env', 'Where'), col('at', 'Made', true), col('sha', 'Commit', true)],
-				releaseTags.map((t) =>
-					// releases() keeps only tags with a time.
-					row(t.name, t.name, { name: t.name, env: t.env, at: when(t.at as string), sha: t.sha }),
-				),
+				releaseTags.map((t) => row(t.name, t.name, { name: t.name, env: t.env, at: when(t.at), sha: t.sha })),
 				'No release tags yet: each healthy deploy now gets one (staging-…, production-…).',
 			),
 		],
@@ -1067,6 +1129,21 @@ const rollbackForm = async (ctx: ProductCtx) => {
 	);
 };
 
+/** Roll back (fast) as its send reads it: where. The safeguard describes this same reading (review R5 F3). */
+export function rollbackFastOf(w: ProductWrite): ServerTarget {
+	const env = text(w, 'environment') as ServerTarget;
+	if (!SERVER_ENVS.includes(env)) throw new VendorError('Choose where.', 400);
+	return env;
+}
+
+/** Deploy an older version as its send reads it: the release tag and the environment it names. */
+export function rollbackTagOf(w: ProductWrite): { tag: string; env: ServerTarget } {
+	const tag = text(w, 'tag');
+	const env = RELEASE_TAG.exec(tag)?.[1] as ServerTarget | undefined;
+	if (!env || !SERVER_ENVS.includes(env)) throw new VendorError('Choose a release tag.', 400);
+	return { tag, env };
+}
+
 export const rollbackScreen: ProductScreen = {
 	vendor: 'github',
 	tabs: { choose: rollbackChoose, confirm: rollbackForm, fast: rollbackFast },
@@ -1076,8 +1153,7 @@ export const rollbackScreen: ProductScreen = {
 			async send(ctx, w) {
 				const key = await ctx.writeKey();
 				confirmed(w, 'rollback');
-				const env = text(w, 'environment') as ServerTarget;
-				if (!SERVER_ENVS.includes(env)) throw new VendorError('Choose where.', 400);
+				const env = rollbackFastOf(w);
 				await startServerDeploy(ctx.repository, env, key, undefined, undefined, [], { action: 'rollback' });
 				return { message: `Rolling ${env} back to its previous release`, productId: env, follow: [] };
 			},
@@ -1087,9 +1163,7 @@ export const rollbackScreen: ProductScreen = {
 			async send(ctx, w) {
 				const key = await ctx.writeKey();
 				confirmed(w, 'rollback');
-				const tag = text(w, 'tag');
-				const env = RELEASE_TAG.exec(tag)?.[1] as ServerTarget | undefined;
-				if (!env || !SERVER_ENVS.includes(env)) throw new VendorError('Choose a release tag.', 400);
+				const { tag, env } = rollbackTagOf(w);
 				await startServerDeploy(ctx.repository, env, key, undefined, undefined, [], { tag });
 				return { message: `Deploying ${tag} to ${env}`, productId: tag, follow: [] };
 			},

@@ -238,48 +238,6 @@
 			"kind": "date",
 			"text": "from: '2026-04-01',",
 			"reason": "LAW-ADJACENT: the built-in payroll rule version dates (builder T: payroll rule versions)"
-		},
-		{
-			"path": "apps/admin/src/app/features/payroll/employees-page.ts",
-			"line": 82,
-			"kind": "state",
-			"text": "ptState: '19',",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
-			"line": 102,
-			"kind": "state",
-			"text": "const LEGACY_STATE = '19';",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "apps/admin/src/app/features/payroll/payroll-rules-page.ts",
-			"line": 1100,
-			"kind": "state",
-			"text": "return st.stateCode === '19' && !st.leaveTypes.length;",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "apps/api/src/payroll/payroll-returns.service.ts",
-			"line": 87,
-			"kind": "state",
-			"text": "const LEGACY_STATE = '19';",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "apps/api/src/payroll/payroll-returns.service.ts",
-			"line": 129,
-			"kind": "state",
-			"text": "const state = row.stateCode ?? '19';",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
-		},
-		{
-			"path": "packages/core-domain/src/payroll/state-rules.ts",
-			"line": 55,
-			"kind": "state",
-			"text": "export const LEGACY_STATE_CODE = '19';",
-			"reason": "LAW, already being removed in builder T's uncommitted work (12 Dec 2026); delete this entry once that lands"
 		}
 	]
 }

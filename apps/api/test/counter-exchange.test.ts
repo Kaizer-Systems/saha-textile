@@ -57,7 +57,7 @@ const ORDERS: Record<string, unknown> = {
 		shipsFromLocationId: 'loc_gar',
 		totalINR: 1900,
 		createdAt: '2026-11-09T20:00:00.000Z',
-		buyer: { name: 'Rina Saha', mobile: '+91 98300 00001', gstin: null },
+		buyer: { name: 'Rina Sen', mobile: '+91 98300 00001', gstin: null },
 		addresses: { billing: { line1: '9 Hindustan Park' } },
 	},
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },

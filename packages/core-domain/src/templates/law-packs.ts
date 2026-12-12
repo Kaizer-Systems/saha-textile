@@ -819,6 +819,14 @@ export const GST_LAW: TaxRuleSetContent = {
 			from: '2017-07-01',
 			source: `CGST Act 2017 s.50(3) as substituted by the Finance Act 2022 with effect from 1 July 2017; ${CA}`,
 		}),
+		entry({
+			key: 'composition_default_rate',
+			testedOn: 'return_period',
+			name: 'Composition tax for a trader (the rate used when a registration names none), CGST and SGST half each',
+			ratePercent: 1,
+			from: '2017-07-01',
+			source: `CGST Rules 2017 rule 7 (traders), as amended by Notification 3/2018-Central Tax; a registration's own rate wins; ${CA}`,
+		}),
 	],
 };
 

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ExpenseBill as ExpenseBillSchema, type ExpenseBill, type ExpenseBillWrite } from '@saha-textile/contracts';
-import { expenseBillPosting, expenseBillTotals } from '@saha-textile/core-domain';
+import { expenseBillPosting, expenseBillTotals, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -16,6 +16,7 @@ import { FeeInvoicesController, FeeInvoicesService } from '../src/expense-bills/
 import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
+import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 
 /**
  * Purchases › Expense bills (brief 25 EB1): a registered supplier's bill for something that isn't stock, saved as a
@@ -136,6 +137,8 @@ interface Options {
 	original?: unknown;
 	/** TDS deducted with a payment: worked out at this amount (none without it). */
 	tdsINR?: number;
+	/** The RS-GST and RS-YEARS entries the rate check reads (no check without them). */
+	law?: unknown[];
 }
 
 function build(options: Options = {}) {
@@ -178,10 +181,32 @@ function build(options: Options = {}) {
 		transactions as never,
 		vouchers as never,
 		log as never,
-		...(options.tdsINR === undefined ? [] : [tds as never]),
+		...(options.tdsINR === undefined && !options.law ? [] : [(options.tdsINR === undefined ? null : tds) as never]),
+		...(options.law ? [null, null, null, { ruleSetEntries: async () => options.law } as never] : []),
 	);
 	return { service, bills, ledger, numbers, transactions, company, vouchers, log, tds, keep };
 }
+
+describe('an expense bill line’s GST rate on the bill date (owner lock)', () => {
+	const law = [...GST_LAW.entries, ...LAW_YEARS.entries];
+	it('saves a rate in force that day and refuses one that is not, naming the rates that would work', async () => {
+		const now = new Date('2026-11-20T06:00:00.000Z');
+		await expect(build({ law }).service.create(write(), now)).resolves.toMatchObject({ billNumber: 'KR/1123' });
+		const twelve = write({ lines: [{ ...write().lines[0]!, gstRatePct: 12 }] });
+		await expect(build({ law }).service.create(twelve, now)).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({
+						code: 'gst_rate_not_in_force',
+						message: expect.stringContaining("12% isn't a GST rate on 2026-11-20"),
+					}),
+				],
+			},
+		});
+		// TDS on payments still comes with the check.
+		await expect(build({ law, tdsINR: 100 }).service.create(write(), now)).resolves.toBeTruthy();
+	});
+});
 
 describe('reading expense bills', () => {
 	it('lists them as the store finds them, and refuses one it doesn’t have', async () => {
@@ -773,6 +798,7 @@ describe('the expense bill routes', () => {
 			LedgerModule,
 			OrdersSetupModule,
 			AssetsModule,
+			AccountsTemplatesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', ExpenseBillsModule)).toEqual([
 			ExpenseBillsController,

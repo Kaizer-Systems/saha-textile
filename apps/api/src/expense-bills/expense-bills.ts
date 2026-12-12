@@ -61,12 +61,18 @@ import {
 	type SelfInvoiceRepository,
 	type SupplierRepository,
 	type TransactionManagerPort,
+	rateNotInForce,
+	rateNotInForceWords,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { gstLaw } from '../gst/gst-law-entries';
 import {
 	COMPANY_REPOSITORY,
 	CURRENCY_REPOSITORY,
@@ -139,6 +145,10 @@ export class ExpenseBillsService {
 		@Optional()
 		@Inject(AssetsService)
 		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill'> | null = null,
+		/** Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
 
 	/** B2: a payment's TDS, worked out now and kept with its voucher. */
@@ -223,6 +233,12 @@ export class ExpenseBillsService {
 		if (currency !== 'INR' && !write.rateINR) throw refuse('expense_bill_rate_needed');
 		const lines = currency === 'INR' ? booked : inRupees(booked, Number(write.rateINR));
 		if (!abroad && !supplier.gstin && lines.some((l) => l.gstRatePct > 0)) throw refuse('use_self_invoice');
+		// A line's rate must be one RS-GST puts in force on the supplier's bill date (core `rateNotInForce`).
+		const law = this.templates ? await gstLaw(this.templates) : null;
+		const offRate = law
+			? lines.map((l) => rateNotInForce(l.gstRatePct, write.billDate, law)).find((problem) => problem !== null)
+			: undefined;
+		if (offRate) throw new BadRequestException(codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate)));
 		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
 			const registration = (await this.company.listRegistrations()).find(
 				(r) => r.id === location.gstRegistrationId,
@@ -928,7 +944,8 @@ export class SupplierPrepaymentsController {
 }
 
 @Module({
-	imports: [LedgerModule, OrdersSetupModule, AssetsModule],
+	// The GST rates a bill line can carry come from RS-GST (owner lock 12 Dec 2026).
+	imports: [LedgerModule, OrdersSetupModule, AssetsModule, AccountsTemplatesModule],
 	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
 	providers: [ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
 })

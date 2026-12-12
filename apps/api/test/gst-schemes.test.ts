@@ -347,7 +347,13 @@ describe('CMP-08', () => {
 		).rejects.toMatchObject(refusal('gst_return_quarter_end_only'));
 	});
 
-	it('taxes the quarter’s live bills at the rate (1% when none is set) and pays the reverse-charge tax', async () => {
+	it('needs a rate: the registration’s own, else RS-GST’s trader rate in force for the quarter', async () => {
+		await expect(
+			build({ law: [] }).service.work(COMPOSITION, prepare('CMP-08', '2026-12'), null, between()),
+		).rejects.toMatchObject(refusal('composition_rate_missing'));
+	});
+
+	it('taxes the quarter’s live bills at the rate (RS-GST’s 1% when none is set) and pays the reverse-charge tax', async () => {
 		const { service, selfInvoices, invoices } = build({
 			invoices: BILLS,
 			selfInvoices: [{ taxableINR: 1_000, igstINR: 0, cgstINR: 25, sgstINR: 25 }],

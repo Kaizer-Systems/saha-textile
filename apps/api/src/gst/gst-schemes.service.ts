@@ -209,9 +209,15 @@ export class GstSchemesService {
 			case 'PMT-06':
 				if (terms.scheme !== 'qrmp' || isQuarterEnd(write.month)) throw refuse('gst_return_not_for_this_gstin');
 				return this.pmt06(registration, write, between);
-			case 'CMP-08':
+			case 'CMP-08': {
 				if (terms.kind !== 'composition') throw refuse('gst_return_not_for_this_gstin');
-				return this.cmp08(registration, write.month, terms.compositionRatePercent ?? 1);
+				// The registration's own rate, else RS-GST's trader rate in force for the quarter (owner lock).
+				const rate =
+					terms.compositionRatePercent ??
+					gstPercent('composition_default_rate', `${write.month}-01`, await gstLaw(this.templates));
+				if (rate === null) throw refuse('composition_rate_missing');
+				return this.cmp08(registration, write.month, rate);
+			}
 			case 'GSTR-4': {
 				// GSTR-4 is prepared for the GST year's last month (RS-YEARS).
 				const year = financialYear(write.month, await gstLaw(this.templates));

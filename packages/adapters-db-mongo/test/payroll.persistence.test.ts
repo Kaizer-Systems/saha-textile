@@ -41,6 +41,8 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			name,
 			locationId: 'loc_bar',
 			joinedOn: '2025-04-01',
+			// The API keeps the work location's State on every saved person (owner lock, 12 Dec 2026).
+			ptState: '19',
 			structure: { basic: 16_000, special: 16_000 },
 			createdAt: at,
 			updatedAt: at,

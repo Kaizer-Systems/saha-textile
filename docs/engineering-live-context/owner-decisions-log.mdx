@@ -3295,3 +3295,40 @@ findings of the Ubuntu research to be done.
 - **The console's server, set up in one go (7 Dec):** "let Create fill the tools GitHub environment too so that its not
   by hand and its automated with one-click through approval". Create's single approval also fills the `tools` GitHub
   environment that Deploy tools reads, as Create already does for staging and production.
+
+## Owner decision (2026-12-07) — Release Console round-7 picture brief approved in full
+
+Brief "The last pictures" (artifact `Nwt7mYhAWFbnLBdesaJ9XK`, `.claude/round-7dec-brief/`). The owner: "Round 7 December
+brief fully approved. all the screens i saw there in the brief should be there in the release console code and
+properly functional. and whatever questions you have asked in it, going with your recommendations on those."
+
+- **Q1 A:** the cloud-change safeguard (what changes, a 5-second wait the API enforces, the push) applies only when the
+  console runs on its own server; on the Mac changes confirm as before. **Q2 A:** "change made" is a critical push to
+  every device except the one that made the change.
+- **Q3 A:** Watch mode is a chip on Fleet, Live map and Live deploy, per device and screen. **Q4 A:** the admin's
+  "background jobs paused" banner shows on every admin page during a Redis move. **Q5 A:** the R2 families take the
+  same pieces on the phone, one per row.
+- **Q6 A:** the server agent reads the host's `/etc/os-release` and one more read-only Docker call, `/version`. **Q7 A:**
+  the region tag comes from DigitalOcean's droplet list. **Q8 A:** no "logs" figure in the phone's disk line. **Q9 A:**
+  the phone's "Roll back production" asks for "production" typed, then the device check.
+- **Q10 A:** linking an agent while the console runs on its server: the Mac makes the key and saves it in Infisical; the
+  server console pins only the public key with the device check. **Q11 A:** the tools server is a fourth "Tools" entry
+  in the top bar's environment switch. **Q12 A:** Restart may restart mongo, redis and search, saying the shop pauses.
+- **The 5-second safeguard's reach (owner, 7 Dec, after asking):** it also covers starting and approving a restart on a
+  server and approving or rejecting a deploy in the console; it leaves out saving a layout (a repository file) and the
+  move watch's automatic undo (nobody presses anything). The owner: "cover restarts and deploy approvals and leave out
+  the layout save and automatic undo. So fine."
+- **The safeguard covers every pressed cloud change (owner, 11 Dec: "Cover them all"):** after a review found that
+  saving a layout on the server also tags droplets and changes DigitalOcean firewalls, the 5-second wait also covers
+  saving a layout, starting a deploy, rollbacks, starting or re-running a pipeline, and saving GitHub variables. Only
+  the move watch's automatic undo and Stop stay without it.
+- **Project settings need the device check on the server (owner, 12 Dec: "Then yes, require it. Go ahead."):** when
+  the console runs on its own server, changing key links, vendor slots, repositories, environments or domains, and
+  enrolling or revoking a server's agent, ask for the device check and are audited; on the Mac they are unchanged.
+- **The move watch needs enough traffic to judge (owner, 12 Dec: "Yes, add minimums"):** after a review showed a quiet
+  night hour could read "worse" (3 errors in 40 requests), the errors line needs at least 200 requests since the
+  switch and the job-failures line at least 20 finished jobs before either can read worse; below that it says "too
+  few to judge" and never puts a move back.
+- **R1 A, R2 A, R3 A:** the R2 families keep their pictures' title row; Droplets, Analytics and Pipelines get phone
+  versions; Networking keeps "N open" until the agent times each link. **Part I:** everything built differently from
+  the approved pictures is accepted as built.

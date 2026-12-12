@@ -208,6 +208,18 @@ requests), and moves a data part with `bin/move-step.sh` (`move` requests), both
   user data from `first-boot.yaml` with only the parts it needs (below, "A layout's servers").
 - **A data move by hand:** `pnpm layout:move -- <environment> <part> <release folder> <release id>` (or `--undo …`
   / `--remove-old`) runs `move-part.sh` by hand.
+- **A move's stages:** `move-part.sh … --step <stage>` runs one stage (`check`, `backup`, `copy`, `verify`, `switch`,
+  `watch`, `keep`), as `deploy.yml` runs each as its own step (**Move · Check** … **Move · Keep**); `put-back` runs
+  after a failed stage or a cancel (**Move · Put back**). The stages share `WORK/move.state`: the two servers and how
+  far the move has come. `MOVE_READY_SECONDS` (600) bounds how long a new search server has to pass its own health
+  check (`move search ready`).
+- **Putting a move back:** before the switch, put-back removes the new copy (`move <part> drop`) and the old copy goes
+  on serving. From the switch on, it stops the new copy only once the old server has taken the part over
+  (`move mongo primary`, `move redis master`, or search's `ready`) and the part's name points back at it; otherwise
+  it leaves the new copy running and fails, saying what to check over SSH. A put back that was stopped resumes where
+  it left off. Once Keep has begun, nothing is put back: put-back finishes Keep, or names what is left to do over SSH.
+  A copy that is not kept stops without the 7-day marker (`drop`), and Keep clears a stale marker on the new server
+  (`forget`), so `--undo` never starts a copy from it.
 
 ### A layout's servers
 

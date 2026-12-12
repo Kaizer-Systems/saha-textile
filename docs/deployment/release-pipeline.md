@@ -3,7 +3,7 @@ title: Release Pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-12'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
@@ -86,6 +86,9 @@ flowchart TB
     6. checks `/health/live` through Cloudflare, and tags the commit `<environment>-<release id>`.
 5. **Rolling back** is the same workflow with `action: rollback`. The server's live release runs `bin/rollback.sh` and swaps the previous release back from images already on disk. With several servers, every server on the newest release goes back, in reverse order, so the layout goes back with the code. Deploying an older tag is the other way back.
 6. **Other runs of the same workflow.** `plan_only` prints the layout's plan (where each part runs, what changes and the checks) and deploys nothing. `action: move` moves the database, Redis or search to the server the commit's layout names, before the deploy of that layout (`scripts/deploy/move-part.sh`); `undo-move` and `remove-old-copy` act on the copy a move kept. Each run waits for its own approval. See [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several).
+    - **A move runs as live steps**, one per stage (`move-part.sh --step`), so GitHub and the Release Console follow it stage by stage: **Move · Check** (both servers answer, room for 1.5 × the data, the same version), **Move · Back up**, **Move · Copy**, **Move · Verify**, **Move · Switch**, **Move · Watch** (30 minutes) and **Move · Keep** (the old copy stopped and kept for 7 days). Each step's own requests keep their time limits; the step's limit is only the last guard.
+    - **Move · Put back** runs only after a failed step or a cancel (the console's **Stop and put back** before the switch, its **Undo move** during the watch, or a watch line it found worse). Before the switch it removes the new copy, and the old copy goes on serving. From the switch on it puts the part back on the old server, stopping the new copy only once the old server has taken the part over and the part's name points there; otherwise the new copy keeps running and the step fails, saying why. A put back that was stopped resumes where it left off. Once Keep has begun, nothing puts the move back: Put back finishes Keep instead, or names what is left to do over SSH, and `undo-move` then starts the kept old copy.
+    - The Release Console starts one move at a time, whatever its part, and a Redis move waiting for its quiet hour does not start while another runs.
 7. **The Release Console's own server** has its own workflow, `deploy-tools.yml`, which starts or stops the console there, in the `tools` GitHub Environment.
 
 Deploys for one environment never run at the same time (the workflow's concurrency group).

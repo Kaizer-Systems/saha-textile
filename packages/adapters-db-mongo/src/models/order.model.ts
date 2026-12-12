@@ -33,6 +33,10 @@ export interface OrderDoc {
 	/** Gift cards bought on the order (7 Dec 2026). */
 	giftCards?: unknown[];
 	shipsFromLocationId?: string | null;
+	/** MC-12: when the after-placing steps were claimed (never part of the record). */
+	placedEffectsAt?: string | null;
+	/** MC-11: the gift card round's claim, until then. */
+	giftCardIssueClaimUntil?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -87,6 +91,13 @@ const OrderSchema = new Schema<OrderDoc>(
 		parcelState: { type: Schema.Types.Mixed, default: null },
 		/** Gift cards bought on the order (brief "Gift cards", 7 Dec 2026); declared so the issuing sweep's filter stays. */
 		giftCards: { type: [Schema.Types.Mixed], default: undefined },
+		/**
+		 * MC-12 (owner, 12 Dec 2026): when the after-placing steps were claimed, by one conditional write, so they run
+		 * once. Kept beside the record, never part of it; declared so the claim's filter stays under strictQuery.
+		 */
+		placedEffectsAt: { type: String },
+		/** MC-11: the gift card round's claim on the order until then, so two API copies never issue its cards at once. */
+		giftCardIssueClaimUntil: { type: String },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );

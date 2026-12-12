@@ -87,3 +87,4 @@ export * from './insights.model';
 export * from './postal-place.model';
 export * from './bill-parcels.model';
 export * from './gift-card.model';
+export * from './guarded-indexes';

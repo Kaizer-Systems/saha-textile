@@ -802,7 +802,7 @@ describe('the admin', () => {
 		expect(promoDetail).toMatchObject({ sizes: [], can: { resend: false } });
 		made.store.lots.set('only', lot({ id: 'only', cardId: 'gc_refundonly', kind: 'refund' }));
 		await made.store.insertCard(
-			{ ...card, id: 'gc_refundonly', designVersion: 9 },
+			{ ...card, id: 'gc_refundonly', designVersion: 9, lineId: 'line_refundonly' },
 			{ codeHash: 'h', codeSealed: 's' },
 		);
 		expect((await made.service.detail('gc_refundonly', NOW)).remindOn).toEqual([]);

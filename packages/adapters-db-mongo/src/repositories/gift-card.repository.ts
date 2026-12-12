@@ -9,13 +9,14 @@ import {
 	GiftCardOccasion,
 	GiftCardSettings,
 } from '@saha-textile/contracts';
-import type {
-	GiftCardDesignRepository,
-	GiftCardListQuery,
-	GiftCardRepository,
-	GiftCardSecret,
-	GiftCardTileSums,
-	TransactionContext,
+import {
+	GiftCardLineIssuedError,
+	type GiftCardDesignRepository,
+	type GiftCardListQuery,
+	type GiftCardRepository,
+	type GiftCardSecret,
+	type GiftCardTileSums,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
@@ -55,6 +56,12 @@ function entryOf(doc: AggregateDoc): GiftCardEntry {
 	return GiftCardEntry.parse({ ...rest, id: _id });
 }
 
+/** MongoDB's refusal of a second live sold card for one order line (`SOLD_CARD_LINE_KEY`, MC-11). */
+function lineKeyClash(error: unknown): boolean {
+	const refusal = error as { code?: number; keyPattern?: Record<string, unknown> };
+	return refusal.code === 11000 && 'lineId' in (refusal.keyPattern ?? {});
+}
+
 /** A typed search, matched as plain text. */
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -88,9 +95,18 @@ const FILTERS: readonly AdminGiftCardFilter[] = [
  * card always reads the sum of its lots.
  */
 export class MongoGiftCardRepository implements GiftCardRepository {
+	/** A second live sold card for one order line breaks `SOLD_CARD_LINE_KEY` (MC-11) and is refused by name. */
 	async insertCard(card: GiftCard, secret: GiftCardSecret, context?: TransactionContext): Promise<GiftCard> {
 		const { id, leftINR: _left, ...rest } = card;
-		await GiftCardModel.create([{ _id: id, ...rest, leftPaise: 0, ...secret }], { session: sessionFrom(context) });
+		try {
+			await GiftCardModel.create([{ _id: id, ...rest, leftPaise: 0, ...secret }], {
+				session: sessionFrom(context),
+			});
+		} catch (error) {
+			// A sold card always names its order and line, which is what the key holds.
+			if (lineKeyClash(error)) throw new GiftCardLineIssuedError(card.orderId as string, card.lineId as string);
+			throw error;
+		}
 		return { ...card, leftINR: 0 };
 	}
 

@@ -42,6 +42,7 @@ import {
 	type AdminOrderRepository,
 	type CustomerRepository,
 	type GeneralLedgerRepository,
+	GiftCardLineIssuedError,
 	type GiftCardRepository,
 	type GiftCardSendQueuePort,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
@@ -96,6 +97,12 @@ const OUT: ReadonlySet<GiftCardEntryKind> = new Set(['spent', 'expired', 'refund
 
 /** An order's bought gift cards (none on an older order). */
 const giftCardLines = (order: Pick<Order, 'giftCards'>): OrderGiftCard[] => order.giftCards ?? [];
+
+/**
+ * How long one issuer holds an order while it makes its cards (MC-11). A claim that ends unreleased (the copy stopped)
+ * is taken over by the next round.
+ */
+const ISSUE_CLAIM_MS = 2 * 60_000;
 
 /** The end of an Indian day, as an instant: a lapse is booked on the lot's last day. */
 const endOfIndianDay = (day: string): string => new Date(Date.parse(`${day}T23:59:59.999+05:30`)).toISOString();
@@ -216,34 +223,61 @@ export class GiftCardsService {
 	 * hash and a sealed copy, its loaded lot dated by the validity setting, its sale journal posted (customer advance to
 	 * Gift cards outstanding, no GST), and the order marked. An order of gift cards alone is then delivered. Cards to
 	 * send now or to give go out at once.
+	 *
+	 * MC-11 (owner, 12 Dec 2026): one issuer at a time per order (the payment that placed it, or a round in any API
+	 * copy) by a claim on the order; the store's one-card-per-line key holds even when two meet anyway, and the one that
+	 * finds the card already made returns it without marking, sending or booking anything.
 	 */
 	async issueForOrder(orderId: string, now = new Date()): Promise<GiftCard[]> {
 		const order = await this.orders.findById(orderId);
 		if (!order || !PURCHASED.has(order.status)) return [];
 		const waiting = giftCardLines(order).filter((line) => !line.cardId && !line.refundedAt);
 		if (!waiting.length) return [];
-		const settings = await this.catalogue.settings();
-		const ledgerId = await this.outstandingLedger();
-		const made = new Map<string, GiftCard>();
-		const existing = await this.cards.cardsForOrder(order.id);
-		for (const line of waiting) {
-			const card =
-				existing.find((candidate) => candidate.lineId === line.lineId) ??
-				(await this.makeSoldCard(order, line, settings.validityMonths, ledgerId, now));
-			made.set(line.lineId, card);
+		const until = new Date(now.getTime() + ISSUE_CLAIM_MS).toISOString();
+		if (!(await this.orders.claimGiftCardIssue(order.id, until, now.toISOString()))) return [];
+		try {
+			return await this.issueClaimed(order, waiting, now);
+		} finally {
+			await this.orders.releaseGiftCardIssue(order.id, until);
 		}
-		await this.markOrder(order.id, made, now);
-		for (const card of made.values()) await this.sendIfDue(card, now);
-		return [...made.values()];
 	}
 
+	/** `issueForOrder` once the order is claimed. */
+	private async issueClaimed(order: Order, waiting: readonly OrderGiftCard[], now: Date): Promise<GiftCard[]> {
+		const settings = await this.catalogue.settings();
+		const ledgerId = await this.outstandingLedger();
+		// The cards this call marks on the order and sends: those it made, and any made before for a line the order
+		// doesn't name yet (a save that failed after the card was made).
+		const mine = new Map<string, GiftCard>();
+		const cards: GiftCard[] = [];
+		const existing = await this.cards.cardsForOrder(order.id);
+		for (const line of waiting) {
+			const found = existing.find((candidate) => candidate.lineId === line.lineId);
+			const { card, ours } = found
+				? { card: found, ours: true }
+				: await this.makeSoldCard(order, line, settings.validityMonths, ledgerId, now);
+			cards.push(card);
+			if (ours) mine.set(line.lineId, card);
+		}
+		if (mine.size) {
+			await this.markOrder(order.id, mine, now);
+			for (const card of mine.values()) await this.sendIfDue(card, now);
+		}
+		return cards;
+	}
+
+	/**
+	 * One line's card, made inside its own transaction. `ours` is false when another issuer made the line's card first:
+	 * found inside the transaction, or refused by the store's key when both wrote at once. That card is returned and
+	 * nothing more is made, booked or sent.
+	 */
 	private async makeSoldCard(
 		order: Order,
 		line: OrderGiftCard,
 		months: number,
 		ledgerId: string,
 		now: Date,
-	): Promise<GiftCard> {
+	): Promise<{ card: GiftCard; ours: boolean }> {
 		const at = now.toISOString();
 		const soldOn = indianDay(now);
 		const expiresOn = soldCardExpiry(soldOn, months);
@@ -288,59 +322,69 @@ export class GiftCardsService {
 			createdAt: at,
 			updatedAt: at,
 		};
-		return this.tx.withTransaction(async (context) => {
-			await this.cards.insertCard(
-				card,
-				{ codeHash: this.codes.hash(code), codeSealed: this.codes.seal(code) },
-				context,
-			);
-			const lotId = `gcl_${randomUUID()}`;
-			await this.cards.insertLot(
-				{
-					id: lotId,
-					cardId: id,
-					customerId: null,
-					kind: 'loaded',
-					amountINR: line.amountINR,
-					leftINR: line.amountINR,
-					expiresOn,
-					addedOn: soldOn,
-					why: { rule: 'validity', months },
-					source: { orderId: order.id, orderNumber: order.orderNumber, document: null },
-					lapsedOn: null,
-					reminded: [],
-					createdAt: at,
-				},
-				context,
-			);
-			const voucher = await this.books.giftCardSold(
-				{ id, last4: card.last4, amountINR: line.amountINR, orderNumber: order.orderNumber },
-				order.shipsFromLocationId ?? null,
-				{ id: ledgerId },
-				context,
-			);
-			await this.entry(
-				{
-					cardId: id,
-					last4: card.last4,
-					lotId,
-					customerId: null,
-					kind: 'sold',
-					amountINR: line.amountINR,
-					cardBalanceINR: line.amountINR,
-					balanceINR: 0,
-					orderId: order.id,
-					orderNumber: order.orderNumber,
-					document: voucher ? { type: 'journalVoucher', id: voucher.id, number: voucher.number } : null,
-					voucherNumber: voucher?.number ?? null,
-					party: boughtBy.name,
-					key: `card:${id}:sold`,
-					at,
-				},
-				context,
-			);
-			return { ...card };
-		});
+		const lineCard = async (context?: TransactionContext): Promise<GiftCard | undefined> =>
+			(await this.cards.cardsForOrder(order.id, context)).find((candidate) => candidate.lineId === line.lineId);
+		try {
+			return await this.tx.withTransaction(async (context) => {
+				const other = await lineCard(context);
+				if (other) return { card: other, ours: false };
+				await this.cards.insertCard(
+					card,
+					{ codeHash: this.codes.hash(code), codeSealed: this.codes.seal(code) },
+					context,
+				);
+				const lotId = `gcl_${randomUUID()}`;
+				await this.cards.insertLot(
+					{
+						id: lotId,
+						cardId: id,
+						customerId: null,
+						kind: 'loaded',
+						amountINR: line.amountINR,
+						leftINR: line.amountINR,
+						expiresOn,
+						addedOn: soldOn,
+						why: { rule: 'validity', months },
+						source: { orderId: order.id, orderNumber: order.orderNumber, document: null },
+						lapsedOn: null,
+						reminded: [],
+						createdAt: at,
+					},
+					context,
+				);
+				const voucher = await this.books.giftCardSold(
+					{ id, last4: card.last4, amountINR: line.amountINR, orderNumber: order.orderNumber },
+					order.shipsFromLocationId ?? null,
+					{ id: ledgerId },
+					context,
+				);
+				await this.entry(
+					{
+						cardId: id,
+						last4: card.last4,
+						lotId,
+						customerId: null,
+						kind: 'sold',
+						amountINR: line.amountINR,
+						cardBalanceINR: line.amountINR,
+						balanceINR: 0,
+						orderId: order.id,
+						orderNumber: order.orderNumber,
+						document: voucher ? { type: 'journalVoucher', id: voucher.id, number: voucher.number } : null,
+						voucherNumber: voucher?.number ?? null,
+						party: boughtBy.name,
+						key: `card:${id}:sold`,
+						at,
+					},
+					context,
+				);
+				return { card: { ...card }, ours: true };
+			});
+		} catch (error) {
+			if (!(error instanceof GiftCardLineIssuedError)) throw error;
+			// Refused by the key, so the line's card exists: the other issuer's.
+			return { card: (await lineCard()) as GiftCard, ours: false };
+		}
 	}
 
 	/** The order's gift card lines get their cards; an order of gift cards alone is delivered, there being nothing to ship. */

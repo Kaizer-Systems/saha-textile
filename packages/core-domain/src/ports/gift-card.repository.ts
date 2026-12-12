@@ -26,6 +26,21 @@ export interface GiftCardListQuery {
 	pageSize: number;
 }
 
+/**
+ * MC-11 (owner, 12 Dec 2026): a bought gift card is made once per order line. A second sold card for the same order and
+ * line is refused with this, by the store's unique key, so the issuer reads the card already made instead of making
+ * two codes and booking the money twice.
+ */
+export class GiftCardLineIssuedError extends Error {
+	constructor(
+		readonly orderId: string,
+		readonly lineId: string,
+	) {
+		super(`Order ${orderId} line ${lineId} already has its gift card`);
+		this.name = 'GiftCardLineIssuedError';
+	}
+}
+
 /** Sums for the admin's tiles, from the statement entries since each instant. */
 export interface GiftCardTileSums {
 	lapsedPaise: number;
@@ -40,6 +55,10 @@ export interface GiftCardTileSums {
  * rupee. Money is kept in paise inside the store.
  */
 export interface GiftCardRepository {
+	/**
+	 * Saves a new card. A sold card is one per bought order line: one for an order line that already has a live sold
+	 * card (neither blocked nor refunded) is refused with `GiftCardLineIssuedError`.
+	 */
 	insertCard(card: GiftCard, secret: GiftCardSecret, context?: TransactionContext): Promise<GiftCard>;
 	getCard(id: string, context?: TransactionContext): Promise<GiftCard | null>;
 	findByCodeHash(hash: string, context?: TransactionContext): Promise<GiftCard | null>;

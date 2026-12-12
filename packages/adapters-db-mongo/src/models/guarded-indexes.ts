@@ -1,0 +1,32 @@
+import { COLLECTION_NAMES } from '../collection-names';
+
+/**
+ * A unique index MongoDB can only build once the data allows it, so it is never declared on a schema: neither an API
+ * start (`autoIndex`) nor the release's index step may fail on rows a person still has to put right. Its own release
+ * step lists those rows first and builds the index only when there are none; until then the release goes on without
+ * it. The index step neither builds nor drops a guarded index.
+ */
+export interface GuardedIndex {
+	collection: string;
+	name: string;
+	key: Readonly<Record<string, 1>>;
+	partialFilterExpression: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * MC-11 (owner, 12 Dec 2026): one live sold gift card per order line. A blocked or refunded card no longer counts, so
+ * cancelling the extra card of a line issued twice (Customers › Gift cards › Block) lets the key be built.
+ */
+export const SOLD_CARD_LINE_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.GiftCard,
+	name: 'sold_card_order_line',
+	key: { orderId: 1, lineId: 1 },
+	partialFilterExpression: { kind: 'sold', blocked: null, refundedAt: null },
+};
+
+export const GUARDED_INDEXES: readonly GuardedIndex[] = [SOLD_CARD_LINE_KEY];
+
+/** The guarded index names of one collection. */
+export function guardedIndexNames(collection: string, list: readonly GuardedIndex[] = GUARDED_INDEXES): Set<string> {
+	return new Set(list.filter((index) => index.collection === collection).map((index) => index.name));
+}

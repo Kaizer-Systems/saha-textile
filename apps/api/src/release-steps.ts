@@ -2,9 +2,11 @@ import 'dotenv/config';
 
 import {
 	connectMongo,
+	couponCountsStep,
 	dataMigrationsStep,
 	databaseIndexesStep,
 	disconnectMongo,
+	giftCardLineKeyStep,
 	systemRolesStep,
 } from '@saha-textile/adapters-db-mongo';
 import { runReleaseSteps, type ReleaseStep, type ReleaseStepEvent } from '@saha-textile/core-domain';
@@ -42,6 +44,10 @@ async function main(): Promise<void> {
 		systemRolesStep(),
 		databaseIndexesStep(),
 		dataMigrationsStep(),
+		// MC-11 and MC-12 (owner-approved 12 Dec 2026): the one-gift-card-per-order-line key, built once no line holds two
+		// (lines that do are listed for a person, never a stop), and coupon use counts set back to their use rows.
+		giftCardLineKeyStep(),
+		couponCountsStep(),
 		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
 		templateInstallsReleaseStep(releaseIdOf(process.argv)),
 	];

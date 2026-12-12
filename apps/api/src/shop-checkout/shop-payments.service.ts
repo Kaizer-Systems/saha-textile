@@ -240,10 +240,7 @@ export class ShopPaymentsService {
 			});
 		});
 		const after = await this.orders.get(order.id);
-		if (after.status === 'placed') {
-			await this.afterPlaced(after);
-			await this.orders.tell(order, after);
-		}
+		if (after.status === 'placed') await this.placedOnce(order, after, now);
 		return after;
 	}
 
@@ -640,11 +637,7 @@ export class ShopPaymentsService {
 		if (placedBefore && after.paymentReview?.reason !== 'paidTwice' && (after.balance?.paidAheadINR ?? 0) > 0) {
 			await this.flag(order.id, attempt.id, 'paidTwice', now);
 		}
-		if (!placedBefore && after.status === 'placed') {
-			await this.afterPlaced(after);
-			// Placed by its payment: Order confirmed, once the change is saved.
-			await this.orders.tell(order, after);
-		}
+		if (!placedBefore && after.status === 'placed') await this.placedOnce(order, after, now);
 		return saved;
 	}
 
@@ -692,6 +685,18 @@ export class ShopPaymentsService {
 		return { ...payment, expected: expectedSettlement(payment, agreed, status.wayOfPaying ?? 'card', feeGstRate) };
 	}
 
+	/**
+	 * MC-12 (owner, 12 Dec 2026): the order is placed, by this settler or by another at the same moment (CCAvenue's return
+	 * and its server notice, a second API copy). The one whose conditional write marks the order runs the after-placing
+	 * steps and sends Order confirmed; every other stops here, so each runs once.
+	 */
+	private async placedOnce(before: Order, after: Order, now: Date): Promise<void> {
+		if (!(await this.orderRepo.markPlacedEffects(after.id, now.toISOString()))) return;
+		await this.afterPlaced(after);
+		// Placed by its payment: Order confirmed, once the change is saved.
+		await this.orders.tell(before, after);
+	}
+
 	/** The order is placed: its pieces leave the shopper's bag and its coupons count as used. */
 	private async afterPlaced(order: Order): Promise<void> {
 		const customerId = order.buyer?.customerId ?? order.userId;
@@ -708,7 +713,10 @@ export class ShopPaymentsService {
 		}
 		for (const coupon of order.coupons) {
 			try {
-				await this.coupons.recordUse(coupon.couponId, `customer:${customerId ?? 'unknown'}`, order.id);
+				// The order's use row and the count in one transaction: a use already counted for it changes nothing.
+				await this.transactions.withTransaction((context) =>
+					this.coupons.recordUse(coupon.couponId, `customer:${customerId ?? 'unknown'}`, order.id, context),
+				);
 			} catch (error) {
 				// The money is taken; a coupon that reached its limit meanwhile stays on this order.
 				if (!(error instanceof CouponUsedUpError)) throw error;

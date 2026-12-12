@@ -16,6 +16,7 @@ const GiftCardSchema = new Schema<AggregateDoc>(
 GiftCardSchema.index({ codeHash: 1 }, { unique: true });
 GiftCardSchema.index({ status: 1, nextExpiresOn: 1 });
 GiftCardSchema.index({ orderId: 1 });
+// One live sold card per order line (MC-11) is `SOLD_CARD_LINE_KEY` (guarded-indexes.ts), built by its release step.
 GiftCardSchema.index({ 'heldBy.customerId': 1 });
 GiftCardSchema.index({ createdAt: -1 });
 export const GiftCardModel: Model<AggregateDoc> =

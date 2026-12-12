@@ -8,7 +8,12 @@ import type {
 	OrderPayment,
 } from '@saha-textile/contracts';
 import { GiftCardSettings } from '@saha-textile/contracts';
-import type { GiftCardListQuery, GiftCardRepository, GiftCardSecret } from '@saha-textile/core-domain';
+import {
+	GiftCardLineIssuedError,
+	type GiftCardListQuery,
+	type GiftCardRepository,
+	type GiftCardSecret,
+} from '@saha-textile/core-domain';
 import { vi } from 'vitest';
 
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
@@ -35,6 +40,15 @@ export class MemoryGiftCards implements GiftCardRepository {
 
 	async insertCard(card: GiftCard, secret: GiftCardSecret): Promise<GiftCard> {
 		if ([...this.cards.values()].some((row) => row.secret.codeHash === secret.codeHash)) throw new Error('E11000');
+		// One live sold card per order line, as the Mongo store's key (MC-11).
+		const live = (other: GiftCard) => other.kind === 'sold' && !other.blocked && !other.refundedAt;
+		if (
+			live(card) &&
+			[...this.cards.values()].some(
+				(row) => live(row.card) && row.card.orderId === card.orderId && row.card.lineId === card.lineId,
+			)
+		)
+			throw new GiftCardLineIssuedError(card.orderId as string, card.lineId as string);
 		this.cards.set(card.id, { card: { ...card, leftINR: 0 }, secret });
 		return { ...card, leftINR: 0 };
 	}
@@ -276,7 +290,18 @@ export function giftCardHarness(
 ) {
 	const store = new MemoryGiftCards();
 	const orders = new Map((options.orders ?? [giftOrder()]).map((order) => [order.id, order]));
+	// The issue claims (MC-11): one issuer per order until its claim ends or is given back.
+	const claims = new Map<string, string>();
 	const orderRepo = {
+		claimGiftCardIssue: vi.fn(async (id: string, until: string, now: string) => {
+			const held = claims.get(id);
+			if (held && held > now) return false;
+			claims.set(id, until);
+			return true;
+		}),
+		releaseGiftCardIssue: vi.fn(async (id: string, until: string) => {
+			if (claims.get(id) === until) claims.delete(id);
+		}),
 		findById: vi.fn(async (id: string) => orders.get(id) ?? null),
 		update: vi.fn(async (order: Order, revision: number) => {
 			const current = orders.get(order.id) as Order;
@@ -392,6 +417,7 @@ export function giftCardHarness(
 		service,
 		store,
 		orders,
+		claims,
 		orderRepo,
 		payments,
 		books,

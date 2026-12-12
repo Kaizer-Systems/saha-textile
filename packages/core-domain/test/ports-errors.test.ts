@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EDocRefusedError, EDocUnavailableError } from '../src/ports/edocs.port';
+import { GiftCardLineIssuedError } from '../src/ports/gift-card.repository';
 import {
 	CouponUsedUpError,
 	DuplicateCouponCodeError,
@@ -56,6 +57,12 @@ describe('the errors ports raise', () => {
 			message: 'Duplicate IRN',
 		});
 		expect(new EDocUnavailableError('timeout')).toMatchObject({ name: 'EDocUnavailableError', message: 'timeout' });
+		expect(new GiftCardLineIssuedError('ord_1', 'line_1')).toMatchObject({
+			name: 'GiftCardLineIssuedError',
+			orderId: 'ord_1',
+			lineId: 'line_1',
+			message: 'Order ord_1 line line_1 already has its gift card',
+		});
 	});
 
 	it('answer “not connected” while no e-document service is', async () => {

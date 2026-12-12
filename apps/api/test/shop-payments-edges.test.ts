@@ -101,7 +101,9 @@ function harness(options: Options = {}) {
 	};
 	let status: Partial<PaymentReport> | null = options.status === undefined ? { state: 'captured' } : options.status;
 
+	const placedEffects = new Set<string>();
 	const orderRepo = {
+		markPlacedEffects: async (id: string) => !placedEffects.has(id) && Boolean(placedEffects.add(id)),
 		findById: async (id: string) => orders.get(id) ?? null,
 		update: async (order: Order, revision: number) => {
 			const current = orders.get(order.id);

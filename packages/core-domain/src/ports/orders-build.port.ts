@@ -113,6 +113,19 @@ export interface AdminOrderRepository {
 	listUnpaidShopOrders(cutoff: Date, limit: number, after?: string | null): Promise<Order[]>;
 	/** Paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026), oldest first. */
 	listGiftCardsToIssue?(limit: number): Promise<Order[]>;
+	/**
+	 * MC-11: the gift card round's claim on one order until `until`, so two API copies never issue its cards at the same
+	 * moment. True for the one caller that took it; false while another copy's claim runs (an ended claim is taken over).
+	 */
+	claimGiftCardIssue(orderId: string, until: string, now: string): Promise<boolean>;
+	/** Gives the claim back once its cards are issued, only while it is still the one taken until `until`. */
+	releaseGiftCardIssue(orderId: string, until: string): Promise<void>;
+	/**
+	 * MC-12 (owner, 12 Dec 2026): marks that the after-placing steps of an order (bag cleared, coupons counted, gift cards
+	 * issued, Order confirmed) are being run, with one conditional write. True only for the first caller; every other
+	 * settler of the same payment (the gateway's return and its server notice, a second API copy) gets false.
+	 */
+	markPlacedEffects(orderId: string, at: string): Promise<boolean>;
 }
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */
@@ -203,8 +216,12 @@ export interface CouponRepository {
 	save(coupon: Coupon, expectedRevision: number | null): Promise<Coupon>;
 	setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]>;
 	delete(ids: readonly string[]): Promise<string[]>;
-	/** Counts a use when an order is placed; refuses past the total limit atomically. */
-	recordUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * Counts a use when an order is placed (MC-12): the order's use row is written first and the count raised in the same
+	 * transaction, so a use already counted for this order changes nothing and answers false. Refuses past the total
+	 * limit with `CouponUsedUpError`, writing nothing.
+	 */
+	recordUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<boolean>;
 	usesBy(couponId: string, buyerKey: string): Promise<number>;
 	usedOnOrders(couponId: string): Promise<boolean>;
 }

@@ -132,6 +132,8 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		systemRolesStep: () => fakeStep('system-roles'),
 		databaseIndexesStep: () => fakeStep('database-indexes', false),
 		dataMigrationsStep: () => fakeStep('data-migrations', false),
+		giftCardLineKeyStep: () => fakeStep('gift-card-line-key', false),
+		couponCountsStep: () => fakeStep('coupon-counts', false),
 	};
 });
 /** A release step that does nothing, or fails when `h.failStep` names it. */
@@ -508,8 +510,10 @@ describe('release-steps', () => {
 		expect(result.out).toContain('– database-indexes: test; fine');
 		expect(result.out).toContain('✓ Search index: products_v1 is built and answering');
 		expect(result.out).toContain('search version 1 unchanged: settings and search words only');
+		expect(result.out).toContain('– gift-card-line-key: test; fine');
+		expect(result.out).toContain('– coupon-counts: test; fine');
 		expect(result.out).toContain('– accounts-templates: release local-test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 3 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 5 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
@@ -522,7 +526,7 @@ describe('release-steps', () => {
 		expect((await run('releaseSteps')).out).not.toContain('postal-places');
 		const result = await run('releaseSteps', ['--postal-places']);
 		expect(result.out).toContain('– postal-places: test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 4 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 6 had nothing to do.');
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {

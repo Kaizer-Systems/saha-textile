@@ -132,7 +132,14 @@ export function harness(options: Options = {}) {
 	};
 	let status: Partial<PaymentReport> | null = options.status === undefined ? { state: 'captured' } : options.status;
 
+	// The after-placing steps' mark (MC-12): set once per order.
+	const placedEffects = new Set<string>();
 	const orderRepo = {
+		markPlacedEffects: async (id: string) => {
+			if (placedEffects.has(id)) return false;
+			placedEffects.add(id);
+			return true;
+		},
 		findById: async (id: string) => orders.get(id) ?? null,
 		update: async (order: Order, revision: number) => {
 			if (options.updateFails) throw new Error('stale');
@@ -344,6 +351,7 @@ export function harness(options: Options = {}) {
 	return {
 		service,
 		orders,
+		placedEffects,
 		attempts,
 		payments,
 		calls,

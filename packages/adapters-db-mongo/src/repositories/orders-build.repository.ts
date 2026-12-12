@@ -57,7 +57,7 @@ import {
 	type OrderDoc,
 	type OrdersBuildDoc,
 } from '../models/index';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 type FilterQuery<T> = QueryFilter<T>;
 
@@ -414,6 +414,35 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			.lean<OrderDoc[]>()
 			.exec();
 		return docs.map(toOrder);
+	}
+
+	/** MC-11: a conditional write, so of two rounds reaching one order at once only one gets it. */
+	async claimGiftCardIssue(orderId: string, until: string, now: string): Promise<boolean> {
+		const result = await OrderModel.updateOne(
+			{ _id: orderId, $or: [{ giftCardIssueClaimUntil: null }, { giftCardIssueClaimUntil: { $lte: now } }] },
+			{ $set: { giftCardIssueClaimUntil: until } },
+		).exec();
+		return result.matchedCount === 1;
+	}
+
+	async releaseGiftCardIssue(orderId: string, until: string): Promise<void> {
+		await OrderModel.updateOne(
+			{ _id: orderId, giftCardIssueClaimUntil: until },
+			{ $set: { giftCardIssueClaimUntil: null } },
+		).exec();
+	}
+
+	/**
+	 * MC-12: set once, by a conditional write beside the record (never part of it, so no save of the order clears it).
+	 * Joins the caller's transaction when there is one.
+	 */
+	async markPlacedEffects(orderId: string, at: string): Promise<boolean> {
+		const result = await OrderModel.updateOne(
+			{ _id: orderId, placedEffectsAt: null },
+			{ $set: { placedEffectsAt: at } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.matchedCount === 1;
 	}
 
 	async countPlacedByCustomer(customerId: string): Promise<number> {
@@ -1143,8 +1172,27 @@ export class MongoCouponRepository implements CouponRepository {
 		return found;
 	}
 
-	async recordUse(couponId: string, buyerKey: string, orderId: string, context?: TransactionContext): Promise<void> {
+	/**
+	 * MC-12: the order's use row first, then the count, in one transaction (the caller's, else one of its own). A use
+	 * already counted for this order is found by its row and changes nothing; two settlers writing the row at the same
+	 * moment conflict, and the one MongoDB retries finds the other's row. Past the limit, the error undoes the row.
+	 */
+	async recordUse(
+		couponId: string,
+		buyerKey: string,
+		orderId: string,
+		context?: TransactionContext,
+	): Promise<boolean> {
 		const session = sessionFrom(context);
+		if (!session)
+			return new MongoTransactionManager().withTransaction((own) =>
+				this.recordUse(couponId, buyerKey, orderId, own),
+			);
+		const id = `${couponId}:${orderId}`;
+		if (await CouponUseModel.exists({ _id: id }).session(session).exec()) return false;
+		await CouponUseModel.create([{ _id: id, couponId, buyerKey, orderId, at: new Date().toISOString() }], {
+			session,
+		});
 		const updated = await CouponModel.findOneAndUpdate(
 			{ _id: couponId, $or: [{ totalUses: null }, { $expr: { $lt: ['$usedCount', '$totalUses'] } }] },
 			{ $inc: { usedCount: 1 } },
@@ -1153,12 +1201,7 @@ export class MongoCouponRepository implements CouponRepository {
 			.lean()
 			.exec();
 		if (!updated) throw new CouponUsedUpError(couponId);
-		await CouponUseModel.create(
-			[{ _id: `${couponId}:${orderId}`, couponId, buyerKey, orderId, at: new Date().toISOString() }],
-			{
-				session,
-			},
-		);
+		return true;
 	}
 
 	async usesBy(couponId: string, buyerKey: string): Promise<number> {

@@ -13,7 +13,7 @@ import {
 	viewChild,
 } from '@angular/core';
 
-import { QueryClient } from '@tanstack/angular-query-experimental';
+import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { partOf, serviceName } from './fleet-pages';
 import { type RestartHost, ServerRestartFlow } from './server-restart';
@@ -22,7 +22,10 @@ import { ConsoleContext } from '../data/console-context';
 import { ThisDevice } from '../devices/this-device';
 import { KitDialog } from '../kit/dialog';
 import { Viewport } from '../kit/viewport';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
+
+import type { ServerRestartRun } from '@saha-textile/release-console-contracts';
 
 /**
  * How this device makes the check, as the tablet's and P8's Restart buttons name it: its own passkey's word ("Face ID",
@@ -43,7 +46,7 @@ export function checkWord(device: ThisDevice): string {
  */
 @Component({
 	selector: 'rc-fleet-restart',
-	imports: [NgTemplateOutlet, KitDialog, PinBoxes],
+	imports: [NgTemplateOutlet, KitDialog, PinBoxes, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { '(document:keydown.escape)': 'escape()' },
 	template: `
@@ -68,9 +71,11 @@ export function checkWord(device: ThisDevice): string {
 						{{ name() }} stops and starts again. {{ meanwhile() }} Recorded in the audit trail.
 					</span>
 					<ng-container [ngTemplateOutlet]="waitingCard" />
+					<!-- On the console's server: what the restart (or its approval) changes, then 5 seconds (msg 62). -->
+					<rc-cloud-wait [wait]="wait" />
 					<rc-pin-boxes
 						[label]="pinLabel()"
-						[disabled]="working()"
+						[disabled]="working() || !wait.ready()"
 						(changed)="pin.set($event)"
 						(complete)="restart()"
 					/>
@@ -106,6 +111,7 @@ export function checkWord(device: ThisDevice): string {
 						{{ name() }} stops and starts again. {{ meanwhile() }}
 					</div>
 					<ng-container [ngTemplateOutlet]="waitingCard" />
+					<rc-cloud-wait [wait]="wait" />
 					<div class="fld">
 						<label>PIN</label>
 						<rc-pin-boxes
@@ -132,9 +138,9 @@ export function checkWord(device: ThisDevice): string {
 						<button
 							type="submit"
 							class="btn d"
-							[disabled]="pin().length !== pinLength || working()"
+							[disabled]="pin().length !== pinLength || working() || !wait.ready()"
 						>
-							{{ working() ? 'Restarting…' : flow.waiting() ? 'Approve' : 'Restart' }}
+							{{ working() ? 'Restarting…' : wait.label(flow.waiting() ? 'Approve' : 'Restart') }}
 						</button>
 					</div>
 				</form>
@@ -211,6 +217,31 @@ export class FleetRestart {
 	protected readonly pinLabel = computed(() =>
 		this.flow.waiting() ? 'Console PIN to approve the restart' : 'Console PIN to restart this container',
 	);
+	/**
+	 * On the console's server, starting a restart and approving it each show what they change and wait 5 seconds
+	 * (owner msg 62, part A's safeguard): bound to the very request ConsoleApi sends, without the PIN. On the Mac, and
+	 * for this Mac's own containers, nothing waits.
+	 */
+	protected readonly wait = injectCloudWait(() => {
+		const h = this.host();
+		const state = this.flow.state();
+		if (!h || (state !== null && state !== 'waiting' && state !== 'failed')) return null;
+		const at = `/api/projects/${this.ctx.projectId() ?? ''}/repos/${this.ctx.repoId() ?? ''}/server-restart/${h.environment}`;
+		// Waiting for approval means its run is listed.
+		if (state === 'waiting')
+			return {
+				method: 'POST',
+				path: `${at}/review`,
+				body: {
+					runId: (this.flow.run() as ServerRestartRun).id,
+					approve: true,
+					server: h.server,
+					part: this.short(),
+					request: this.flow.request(),
+				},
+			};
+		return { method: 'POST', path: at, body: { server: h.server, part: this.short() } };
+	});
 	/** Set once the sheet or dialog is closed. */
 	private gone = false;
 	/** P10: a phone with its own passkey. */
@@ -224,15 +255,37 @@ export class FleetRestart {
 		if (this.sheet()) this.closed.emit();
 	}
 
+	/** The server's agents, as Fleet read them (shared), for the container's last restart time. */
+	private readonly agents = injectQuery(() => {
+		const env = this.host()?.environment ?? null;
+		return {
+			queryKey: ['agents', env],
+			queryFn: () => this.api.agents(env as string),
+			enabled: env !== null,
+			staleTime: 30_000,
+		};
+	});
 	/**
-	 * What happens meanwhile. A data service (the database, Redis, search) pauses the whole shop while it restarts: said
-	 * plainly until the owner decides whether Restart may touch them at all.
+	 * How long the container's last restart took, in seconds, as its server's agent measured it from Docker's own start
+	 * and health-check times (round-7 brief Q12 A); none on this Mac, or before the agent measured one.
 	 */
-	protected readonly meanwhile = computed(() =>
-		partOf(this.name()) === 'data'
-			? 'The shop pauses while it restarts: every page and order that needs it fails until it is back.'
-			: 'Requests to it fail for a few seconds meanwhile.',
-	);
+	protected readonly readyS = computed(() => {
+		const h = this.host();
+		if (!h) return null;
+		const frame = (this.agents.data()?.agents ?? []).find(
+			(a) => a.environment === h.environment && a.server === h.server,
+		)?.frame;
+		return frame?.containers.find((c) => c.name === this.name())?.readyS ?? null;
+	});
+	/**
+	 * What happens meanwhile. A data service (the database, Redis, search) pauses the whole shop while it restarts (Q12
+	 * A: "The shop pauses while mongo restarts (about N s)", N from its last restart, or without it while unmeasured).
+	 */
+	protected readonly meanwhile = computed(() => {
+		if (partOf(this.name()) !== 'data') return 'Requests to it fail for a few seconds meanwhile.';
+		const n = this.readyS();
+		return `The shop pauses while ${this.short()} restarts${n === null ? '' : ` (about ${n} s)`}.`;
+	});
 
 	constructor() {
 		inject(DestroyRef).onDestroy(() => {
@@ -247,7 +300,7 @@ export class FleetRestart {
 	}
 
 	protected async restart(): Promise<void> {
-		if (this.working() || this.pin().length !== PIN_LENGTH) return;
+		if (this.working() || this.pin().length !== PIN_LENGTH || !this.wait.ready()) return;
 		if (this.host()) return this.onServer();
 		this.busy.set(true);
 		this.message.set('');

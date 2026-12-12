@@ -7,6 +7,7 @@ import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
+import { DatabaseFamily } from './families/database-family';
 
 /**
  * Watch › Database monitor on an environment that runs on a server (Release Path brief Q9, approved
@@ -16,13 +17,15 @@ import { Loading } from '../shared/loading';
  */
 @Component({
 	selector: 'rc-db-monitor',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, DatabaseFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the database report with the read-only monitor login…" />
 		}
+		<!-- R2 (G-08, and the Database monitor): connections, cache and the replica set as rings. -->
+		<rc-database-family [environment]="envName()" />
 		<rc-k-blocks
 			icon="tabler/database-search"
 			[blocks]="blocks()"
@@ -33,7 +36,7 @@ export class DbMonitorScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly state = inject(ConsoleState);
-	private readonly envName = computed(() => this.state.environment());
+	protected readonly envName = computed(() => this.state.environment());
 	protected readonly onServer = computed(
 		() => (this.ctx.repo()?.environments.find((e) => e.name === this.envName())?.cloudId ?? null) !== null,
 	);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { type Locator, type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, type Route, expect, test } from '@playwright/test';
 
 /**
  * The console in a browser, against its own API with an empty data folder and no Mac helper
@@ -363,6 +363,82 @@ test('a server deploy reads blank values on opening and can allow them (screen 1
 	for (const n of ['SPACES_BUCKET', 'SPACES_KEY', 'SPACES_SECRET']) await expect(chip(n)).toBeVisible();
 });
 
+test('On the console’s server, Live deploy’s start shows what changes, waits 5 seconds, then sends its confirm token (msg 64)', async ({
+	page,
+}, info) => {
+	await sampleServerDeploy(page, 'staging');
+	// This browser is told the console runs on its server; what the start changes, and its token, come from the API.
+	await answerWith(page, '**/api/console/mode', {
+		mode: 'server',
+		helper: false,
+		infisical: true,
+		infisicalWrites: false,
+		access: true,
+		fleetFromServer: false,
+	});
+	const cors = (route: Route) => ({
+		'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
+		'access-control-allow-credentials': 'true',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-confirm',
+		'access-control-allow-methods': 'GET, POST, OPTIONS',
+	});
+	const previews: unknown[] = [];
+	await page.route('**/api/cloud-change', async (route) => {
+		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(route) });
+		previews.push(route.request().postDataJSON());
+		await route.fulfill({
+			headers: cors(route),
+			json: {
+				applies: true,
+				token: 'e'.repeat(64),
+				waitMs: 5000,
+				rows: [
+					{
+						label: 'Release',
+						now: { text: 'staging-20261206', chip: null },
+						after: { text: 'this commit', chip: 'c' },
+					},
+				],
+				where: 'staging · deploy.yml',
+				means: 'the servers take this commit',
+				askedFrom: 'a browser',
+			},
+		});
+	});
+	const started: { token: string | undefined; body: Record<string, unknown> }[] = [];
+	await page.route('**/server-deploy/staging', async (route) => {
+		const method = route.request().method();
+		if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(route) });
+		if (method !== 'POST') return route.fallback();
+		started.push({ token: route.request().headers()['x-console-confirm'], body: route.request().postDataJSON() });
+		await route.fulfill({ headers: cors(route), json: { ok: true } });
+	});
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/deploy`);
+	await pickEnvironment(page, 'Staging');
+	await expect(page.getByText('5 required values are blank in saha-textile-staging · staging')).toBeVisible();
+	// Nothing is asked before the PIN is typed.
+	expect(previews).toEqual([]);
+	await page.getByRole('textbox', { name: 'PIN digit 1 of 6' }).first().click();
+	await page.keyboard.type(PIN);
+	await expect
+		.poll(() => previews)
+		.toEqual([
+			{ method: 'POST', path: expect.stringMatching(/\/server-deploy\/staging$/), body: { allowBlank: [] } },
+		]);
+	await expect(page.getByText('the servers take this commit')).toBeVisible();
+	const start = page.getByRole('button', { name: /^Start the deploy · / }).last();
+	await expect(start).toBeDisabled();
+	await expect(start).toHaveText(/Start the deploy · \d s/);
+	await expect(start).toHaveText('Start the deploy · PIN', { timeout: 10_000 });
+	await expect(start).toBeEnabled();
+	await start.click();
+	await expect
+		.poll(() => started)
+		.toEqual([{ token: 'e'.repeat(64), body: expect.objectContaining({ pin: PIN, allowBlank: [] }) }]);
+	await page.screenshot({ path: info.outputPath('deploy-start-wait.png'), fullPage: true });
+});
+
 test('Settings in a repository is Console settings; on the phone Ship is P9, Watch opens Alerts, Run opens Fleet', async ({
 	page,
 }, info) => {
@@ -449,6 +525,26 @@ test('Settings in a repository is Console settings; on the phone Ship is P9, Wat
 	await ship.getByRole('button', { name: /^Approve with / }).click();
 	await expect(page.getByRole('dialog', { name: 'Approve the deploy' })).toBeVisible();
 	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	// Roll back production (round-7 brief Q9 A): its own sheet here, production typed, then the device check.
+	const rolled: unknown[] = [];
+	await page.route('**/server-deploy/production', async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		rolled.push(route.request().postDataJSON());
+		await route.fulfill({
+			json: { ok: true },
+			headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*' },
+		});
+	});
+	await ship.getByRole('button', { name: /^Roll back production · / }).click();
+	const sheet = page.getByRole('dialog', { name: 'Roll back production' });
+	await expect(sheet.getByText(/The server swaps the previous release back in; production serves it/)).toBeVisible();
+	await sheet.getByRole('textbox', { name: 'Type production to roll back' }).fill('production');
+	await sheet.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await expect
+		.poll(() => rolled)
+		.toEqual([expect.objectContaining({ pin: PIN, confirm: 'production', action: 'rollback' })]);
+	await expect(sheet).toHaveCount(0);
 	await tabs.getByRole('tab', { name: /Watch/ }).click();
 	await expect(page).toHaveURL(/\/r\/saha-textile\/alerts$/);
 	await tabs.getByRole('tab', { name: 'Run' }).click();
@@ -2626,7 +2722,11 @@ test('Restart on a server: the device check starts the Deploy workflow’s resta
  * Run › Layout's answers (layouts brief D1–D5, P1–P2): the brief's four servers, search moving from db-1 to the new
  * db-2, one warning; a save sends the layout with its acceptance. No GitHub, helper or server is reached.
  */
-async function sampleLayout(page: Page, db2Droplet = true): Promise<unknown[]> {
+async function sampleLayout(
+	page: Page,
+	db2Droplet = true,
+	edit: (view: Record<string, unknown>) => void = () => undefined,
+): Promise<unknown[]> {
 	const server = (name: string, parts: string[], more: Record<string, unknown> = {}) => ({
 		name,
 		region: 'blr1',
@@ -2739,6 +2839,7 @@ async function sampleLayout(page: Page, db2Droplet = true): Promise<unknown[]> {
 		scheduled: [],
 		quiet: null,
 	};
+	edit(view);
 	const saved: unknown[] = [];
 	await page.route('**/api/projects/*/repos/*/layout/production', (route) =>
 		route.fulfill({ json: { state: 'ok', readAt: new Date().toISOString(), data: view } }),
@@ -2751,6 +2852,208 @@ async function sampleLayout(page: Page, db2Droplet = true): Promise<unknown[]> {
 	});
 	return saved;
 }
+
+/** A server's agent frame for the round-7 pieces (its system and Docker's version, a data part). */
+function round7Frame(server: string, environment: string, at: string) {
+	const box = (service: string) => ({
+		name: `saha-textile-${service}`,
+		service,
+		image: `ghcr.io/example/${service}`,
+		digest: 'sha256:a',
+		state: 'running',
+		health: 'healthy',
+		restarts: 0,
+		startedAt: at,
+		release: null,
+		oomKilled: false,
+		cpu: 2,
+		mem: 100_000_000,
+		memLimit: null,
+		netRx: 0,
+		netTx: 0,
+		blkRead: 0,
+		blkWrite: 0,
+	});
+	return {
+		v: 1,
+		server,
+		environment,
+		at,
+		seq: 1,
+		host: {
+			cores: [10, 20],
+			cpu: 15,
+			memTotal: 4e9,
+			memUsed: 1.9e9,
+			diskTotal: 8e10,
+			diskUsed: 2e10,
+			netRx: 0,
+			netTx: 0,
+			load1: 0.1,
+			uptimeS: 3 * 86_400,
+			os: 'Ubuntu 24.04',
+			docker: '29.1.2',
+		},
+		containers: environment === 'tools' ? [box('release-console'), box('portal')] : [box('search')],
+		links: [],
+	};
+}
+
+test('Round 7: Fleet keeps an accepted warning in sight, Watch mode, Tools in the switch, and RECONNECTING', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	// The saved layout accepts db-2's memory warning in writing (part B).
+	await sampleLayout(page, true, (view) => {
+		const findings = (view['plan'] as { plan: { findings: { wording: string; accepted: unknown }[] } }).plan
+			.findings;
+		const f = findings[0] as { wording: string; accepted: unknown };
+		f.accepted = {
+			check: 'server-memory',
+			by: 'owner',
+			date: '2026-12-07',
+			reason: 'Search on its own small server for two days.',
+			warning: f.wording,
+		};
+	});
+	// The agents' live stream stays shut (this test's API has none): the console reads them every 2 s instead.
+	await page.route('**/api/agents/stream**', (route) => route.abort());
+	const agent = (environment: string, server: string) => ({
+		environment,
+		server,
+		enrolledAt: at,
+		lastAt: at,
+		silent: false,
+		frame: round7Frame(server, environment, at),
+	});
+	await answerWith(page, '**/api/agents?environment=production', {
+		everyMs: 2000,
+		agents: [agent('production', 'db-2')],
+	});
+	await answerWith(page, '**/api/agents?environment=tools', {
+		everyMs: 2000,
+		agents: [agent('tools', 'saha-textile-tools')],
+	});
+	// A browser that grants the screen wake lock (a headless page is never visible, so Chrome refuses one).
+	await page.addInitScript(() =>
+		Object.defineProperty(navigator, 'wakeLock', {
+			configurable: true,
+			value: { request: async () => ({ release: async () => undefined, addEventListener: () => undefined }) },
+		}),
+	);
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	await page.goto(`${repo}/fleet`);
+	await expect(page.getByRole('heading', { name: /^Fleet/ })).toBeVisible();
+	await pickEnvironment(page, isPhone(page) ? 'Prod' : 'Production');
+	// B-D2, B-P1: the server card's amber pill; its hover says which warning and when.
+	const pill = page.getByText('ACCEPTED WARNING', { exact: true }).first();
+	await expect(pill).toBeVisible();
+	await expect(pill).toHaveAttribute(
+		'title',
+		'db-2 has 1 GB; its parts used 1.1 GB at peak last week · accepted 7 Dec',
+	);
+	if (isPhone(page)) await expect(page.getByText('1 accepted', { exact: true })).toBeVisible();
+	else await expect(page.getByText('1 accepted warning')).toBeVisible();
+	// D-P2, D-D1: Watch mode, on this screen only.
+	const watch = page.getByRole('switch', { name: /Watch mode/ });
+	await expect(watch).toHaveText(/Watch mode · off/);
+	await watch.click();
+	await expect(watch).toHaveText(/Watch mode · on/);
+	await expect(watch).toHaveAttribute('aria-checked', 'true');
+	// Q11-A1, Q11-A2: Tools, after Production, once its agent is linked.
+	await pickEnvironment(page, 'Tools');
+	if (!isPhone(page)) await expect(page.getByRole('heading', { name: /Tools · saha-textile-tools/ })).toBeVisible();
+	await expect(page.getByText('saha-textile-tools').first()).toBeVisible();
+	await page.screenshot({ path: info.outputPath('fleet-tools.png'), fullPage: true });
+	// D-P1, D-D1: the console stops answering: RECONNECTING, the time last seen, the figures held.
+	const silence = (route: Route) => route.abort();
+	await page.route('**/api/**', silence);
+	await expect(page.getByText(/^\s*RECONNECTING/)).toBeVisible({ timeout: 25_000 });
+	await expect(
+		page.getByText(
+			isPhone(page)
+				? /Reconnecting · last seen \d\d:\d\d:\d\d · figures held, not stored/
+				: /The console stopped answering at \d\d:\d\d:\d\d\./,
+		),
+	).toBeVisible();
+	await page.screenshot({ path: info.outputPath('fleet-reconnecting.png'), fullPage: true });
+	// It answers again: LIVE on its first answer.
+	await page.unroute('**/api/**', silence);
+	await expect(page.getByText(/^\s*RECONNECTING/)).toHaveCount(0, { timeout: 45_000 });
+	// Review R7 L5: Cloudflare Access answers instead of the console (its sign-in ended): say so and offer Reload.
+	await page.route('**/api/**', silence);
+	const accessRefuses = (route: Route) =>
+		route.fulfill({
+			status: 403,
+			headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*' },
+		});
+	await page.route('**/api/lock/status', accessRefuses);
+	await expect(page.getByText(/^\s*SIGN IN AGAIN/)).toBeVisible({ timeout: 25_000 });
+	await expect(page.getByRole('button', { name: 'Reload to sign in again' })).toBeVisible();
+	await page.unroute('**/api/lock/status', accessRefuses);
+	await page.unroute('**/api/**', silence);
+	await expect(page.getByText(/^\s*SIGN IN AGAIN/)).toHaveCount(0, { timeout: 45_000 });
+	if (isPhone(page)) return;
+	// B-D3: the Live map's box takes the amber outline and its pill; the pill opens the warning and Open Layout.
+	await page.goto(`${repo}/livemap`);
+	await pickEnvironment(page, 'Production');
+	await page.getByRole('button', { name: 'Show the accepted warning on DATA · DB-2' }).click();
+	await expect(valueOf(page, 'reason')).toHaveText('Search on its own small server for two days.');
+	await expect(valueOf(page, 'accepted')).toHaveText('7 Dec, in writing');
+	await page.getByRole('button', { name: 'Open Layout' }).click();
+	await expect(page).toHaveURL(/\/layout$/);
+});
+
+test('Round 7: an alert says on each device what happened there (Told)', async ({ page }, info) => {
+	const at = new Date().toISOString();
+	const told = (device: string, sentAt: string | null, more: Record<string, unknown> = {}) => ({
+		device,
+		sentAt,
+		clearedAt: null,
+		acknowledgedAt: null,
+		method: null,
+		held: null,
+		...more,
+	});
+	await answerWith(page, '**/api/local/alerts', {
+		checkedAt: at,
+		rules: [],
+		firing: [
+			{
+				id: 25,
+				rule: 'disk',
+				subject: 'start-up disk',
+				level: 'amber',
+				title: 'Start-up disk 89% full',
+				detail: '101.1 GB free of 926.4 GB.',
+				firedAt: at,
+				resolvedAt: null,
+				acknowledgedAt: null,
+				snoozedUntil: null,
+				deliveries: [
+					told('iPhone 16 Pro', at),
+					told('Windows PC', null, { held: 'critical-only' }),
+					told('Ubuntu desktop', null, { held: 'quiet-hours' }),
+				],
+			},
+		],
+		recent: [],
+	});
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/alerts?alert=25`);
+	await expect(page.getByText(/pushed to iPhone 16 Pro · 1 device told/)).toBeVisible();
+	await expect(page.getByText('Told', { exact: true })).toBeVisible();
+	if (isPhone(page)) {
+		await expect(page.getByText('critical only, not sent')).toBeVisible();
+		await expect(page.getByText('quiet hours, waits')).toBeVisible();
+	} else {
+		await expect(page.getByText('iPhone 16 Pro · shown')).toBeVisible();
+		await expect(page.getByText('Windows PC · critical only, not sent')).toBeVisible();
+		await expect(page.getByText('Ubuntu desktop · quiet hours, waits')).toBeVisible();
+	}
+	await page.screenshot({ path: info.outputPath('alert-told.png'), fullPage: true });
+});
 
 test('Run › Layout: the servers and their parts, a warning accepted in writing, Move… and the plan', async ({
 	page,
@@ -2914,6 +3217,188 @@ test('Run › Layout’s Create this server opens Create droplet set for that se
 	await expect(page.getByRole('button', { name: 'First deploy ›' })).toHaveCount(0);
 });
 
+/** Round 7 (B-D1, C-D1, C-D2, C-P1): Run › Layout's move in its 30-minute watch, as its answer gives it. */
+function inWatch(worse: string | null) {
+	return (view: Record<string, unknown>) => {
+		const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+		const keys = ['check', 'backup', 'copy', 'verify', 'switch', 'watch', 'keep'];
+		const line = (key: string, name: string, since: string, before: string, verdict: string) => ({
+			key,
+			name,
+			since,
+			before,
+			verdict,
+		});
+		view['moves'] = [
+			{
+				id: 77,
+				url: 'https://github.com/o/r/actions/runs/77',
+				action: 'move',
+				part: 'search',
+				status: 'in_progress',
+				conclusion: null,
+				createdAt: at(20),
+				waiting: false,
+				from: 'db-1',
+				to: 'db-2',
+				steps: keys.map((key, i) => ({
+					key,
+					state: i < 5 ? 'done' : i === 5 ? (worse ? 'failed' : 'now') : 'todo',
+					words: '',
+					at: i <= 5 ? at(17 - i) : null,
+				})),
+				failure: null,
+				putBack: worse ? { state: 'now', at: at(0.3) } : null,
+			},
+		];
+		view['shop'] = { shop: true, checkout: true };
+		view['watch'] = {
+			runId: 77,
+			since: at(12),
+			done: 12,
+			left: 18,
+			lines: [
+				line('errors', 'Errors (5xx)', '0.04%', '0.05%', 'same'),
+				line('slow', 'Slow queries (over 100 ms)', '2', '3 per half hour', 'same'),
+				line(
+					'failures',
+					'Job failures',
+					worse ? '7 of 88' : '0 of 96',
+					'1 of 210 per half hour',
+					worse ? 'worse' : 'same',
+				),
+				line('waiting', 'Jobs waiting', worse ? '41' : '3', '4 on average', worse ? 'higher' : 'same'),
+			],
+			readAt: new Date().toISOString(),
+			worse,
+			putBackAt: worse ? at(0.3) : null,
+		};
+	};
+}
+
+test('Run › Layout, round 7: an accepted warning in sight, the move’s watch with Undo move, and a worse one put back', async ({
+	page,
+}, info) => {
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	// B-D1: the warning accepted in writing keeps its server amber, with its chip and its line.
+	await sampleLayout(page, true, (view) => {
+		const plan = view['plan'] as { plan: { findings: Record<string, unknown>[] } };
+		const finding = plan.plan.findings[0] as Record<string, unknown>;
+		finding['accepted'] = {
+			check: 'server-memory',
+			by: 'owner',
+			date: '2026-12-07',
+			reason: 'Search on its own small server for two days.',
+			warning: finding['wording'],
+		};
+	});
+	await unlock(page);
+	await page.goto(`${repo}/layout`);
+	await pickEnvironment(page, 'Production');
+	if (!isPhone(page)) {
+		await expect(figure(page, 'Checks')).toContainText('1 accepted in writing');
+		const chip = page.locator('.card.hot .ch .chipg.a', { hasText: 'accepted warning' });
+		await expect(chip).toHaveAttribute(
+			'title',
+			'db-2 has 1 GB; its parts used 1.1 GB at peak last week · accepted 7 Dec',
+		);
+		await expect(
+			page.getByText(
+				'Accepted in writing on 7 Dec: db-2 has 1 GB; its parts used 1.1 GB at peak last week. Reason: “Search on its own small server for two days.” It ends on its own once its parts fit its memory.',
+			),
+		).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Accept…' })).toHaveCount(0);
+	}
+
+	// C-D1, C-P1: step 6 watching, the four lines against the hour before, Undo move · PIN at hand.
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+	await sampleLayout(page, true, inWatch(null));
+	const undone: unknown[] = [];
+	await page.route('**/api/projects/*/repos/*/layout/production/undo', async (route) => {
+		undone.push(route.request().postDataJSON());
+		await route.fulfill({ json: { message: 'Putting search back on db-1', url: null } });
+	});
+	await page.reload();
+	// On the phone a move under way takes the whole top (P3), so the switch goes once Production is picked.
+	if (isPhone(page))
+		await page
+			.getByRole('tablist', { name: 'Environment' })
+			.getByRole('tab', { name: 'Production', exact: true })
+			.click();
+	else await pickEnvironment(page, 'Production');
+	if (isPhone(page)) {
+		await expect(page.getByText('Since the switch, against the hour before')).toBeVisible();
+		await expect(page.locator('.plist .li', { hasText: 'Job failures' })).toContainText(
+			'0 of 96 · before 1 of 210 per half hour',
+		);
+		await expect(page.locator('.plist .li', { hasText: /Watch/ })).toContainText(/30 minutes · 1\d done, 1\d left/);
+		await expect(
+			page.getByText('Clearly worse on any line, and the console puts search back on its own.'),
+		).toBeVisible();
+	} else {
+		await expect(page.getByText(/watching · 1\d min left/)).toBeVisible();
+		await expect(page.getByText('step 6 of 7')).toBeVisible();
+		await expect(page.locator('table.tb tr', { hasText: 'Errors (5xx)' })).toContainText('0.04%0.05%same');
+		await expect(page.getByText('Shop up · checkout up · background jobs running')).toBeVisible();
+	}
+	await page.getByRole('button', { name: 'Undo move · PIN' }).click();
+	const undo = page.getByRole('dialog', { name: 'Undo move · search' });
+	await expect(undo.getByText(/Stops the move during its watch: search goes back on db-1/)).toBeVisible();
+	await undo.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await undo.getByRole('button', { name: 'Undo move · PIN' }).click();
+	await expect(page.getByText('Putting search back on db-1')).toBeVisible();
+	expect(undone).toEqual([{ pin: PIN, part: 'search' }]);
+	await page.screenshot({ path: info.outputPath('layout-watch.png'), fullPage: true });
+
+	// C-D2: worse — putting it back on its own, no Undo.
+	await page.unrouteAll({ behavior: 'ignoreErrors' });
+	await sampleLayout(page, true, inWatch('job failures up'));
+	await page.reload();
+	// On the phone a move under way takes the whole top (P3), so the switch goes once Production is picked.
+	if (isPhone(page))
+		await page
+			.getByRole('tablist', { name: 'Environment' })
+			.getByRole('tab', { name: 'Production', exact: true })
+			.click();
+	else await pickEnvironment(page, 'Production');
+	if (isPhone(page)) {
+		await expect(page.locator('.plist .li', { hasText: /Watch/ })).toContainText(
+			'job failures up · putting it back',
+		);
+		await expect(
+			page.getByText('The watch found job failures up: the console puts search back on its own.'),
+		).toBeVisible();
+	} else {
+		await expect(page.getByText('putting it back', { exact: true })).toBeVisible();
+		await expect(page.getByText('Watch 30 minutes: job failures up · putting it back')).toBeVisible();
+		await expect(page.getByText('Shop up · checkout up · search goes back to db-1')).toBeVisible();
+	}
+	await expect(page.getByRole('button', { name: 'Undo move · PIN' })).toHaveCount(0);
+});
+
+test('Run › Layout on the console’s server: saving a new server is On the Mac only (E-D3)', async ({ page }, info) => {
+	await sampleLayout(page);
+	await page.route('**/api/console/mode', (route) =>
+		route.fulfill({
+			json: {
+				mode: 'server',
+				helper: false,
+				infisical: false,
+				infisicalWrites: false,
+				access: true,
+				fleetFromServer: false,
+			},
+		}),
+	);
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/layout`);
+	await pickEnvironment(page, 'Production');
+	await expect(page.getByText(/db-2 is new\. Its SSH keys and its four names in Infisical/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Save layout · device check' })).toBeDisabled();
+	await expect(page.getByText('On the Mac only', { exact: true })).toBeVisible();
+});
+
 test('Console settings › Where the console runs: hand the data over, save the copy, bring it in again', async ({
 	page,
 }, info) => {
@@ -3014,4 +3499,766 @@ test('Devices and alerts: another device joins by its code with its own passkey,
 	await expect(quiet).toBeHidden();
 	await expect(page.getByText(/22:30 – 07:00 · warnings and info wait until morning/)).toBeVisible();
 	await page.screenshot({ path: info.outputPath('devices-joined-and-quiet-hours.png') });
+});
+
+/** Answers one console API read with a sample body (a glob or a pattern), as the tests above do. */
+async function sampleRead(page: Page, url: string | RegExp, body: unknown): Promise<void> {
+	await page.route(url, (route) => {
+		const origin = route.request().headers()['origin'] ?? '*';
+		const headers = {
+			'access-control-allow-origin': origin,
+			'access-control-allow-credentials': 'true',
+			'access-control-allow-headers': 'content-type, x-console-session',
+			'access-control-allow-methods': 'GET, POST, OPTIONS',
+		};
+		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+		return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
+	});
+}
+
+test('R2 (G-21, G-P3): a wrong PIN turns the six boxes red and shakes them, says so over them, then empties them', async ({
+	page,
+}) => {
+	await unlock(page);
+	await lockNow(page);
+	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
+	await page.keyboard.type('000000');
+	await expect(page.getByText('Wrong PIN. Try again.')).toBeVisible();
+	const first = page.locator('.pinbox i').first();
+	await expect(first).toHaveCSS('border-top-color', 'rgb(255, 79, 109)');
+	// Then the boxes empty, lose their red and take the next try.
+	await expect(first).not.toHaveCSS('border-top-color', 'rgb(255, 79, 109)');
+	await expect(page.locator('.pinbox i.f')).toHaveCount(0);
+	await page.keyboard.type(PIN);
+	await expect(page.getByText('Wrong PIN. Try again.')).toBeHidden();
+});
+
+test('R2 families (G-13 to G-24): per-core bars, bucket rings, policy rows, security events, deliveries, audit, costs, crawl bars, the wizard ring', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	const ok = (data: unknown) => ({ state: 'ok', readAt: at, data });
+	const GB = 1024 ** 3;
+	await sampleRead(page, '**/api/local/helper', { reachable: true, root: '/repo', message: '', devServers: {} });
+	await sampleRead(page, '**/api/local/mac', {
+		at,
+		cpu: { user: 50, sys: 27, idle: 23, used: 77 },
+		memory: { total: 48 * GB, used: 31 * GB, compressed: 0, wired: 0 },
+		swapUsed: 0,
+		load: null,
+		disk: { total: 926 * GB, free: 87 * GB, used: 839 * GB },
+		network: { rx: 0, tx: 0 },
+		cpus: 4,
+		cores: [90, 40, 70, 20],
+	});
+	await sampleRead(
+		page,
+		'**/families/spaces',
+		ok({
+			buckets: [
+				{
+					name: 'saha-textile-media',
+					region: 'sgp1',
+					cdn: true,
+					bytes: 3.1 * GB,
+					objects: 40,
+					partial: false,
+					error: '',
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/policies',
+		ok({
+			policies: [
+				{
+					uuid: 'u1',
+					description: 'CPU over 80% for 5 min',
+					rule: 'CPU > 80% for 5m',
+					on: 'saha-textile-staging',
+					tell: 'email',
+					enabled: true,
+					beats: Array(60).fill('ok'),
+					note: '',
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/security',
+		ok({
+			zone: 'sahatextile.com',
+			threats: 24,
+			events: [
+				{
+					at,
+					country: 'SG',
+					action: 'block',
+					ip: '203.0.113.7',
+					method: 'GET',
+					path: '/wp-login.php',
+					source: 'firewallManaged',
+					rule: 'WordPress login',
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/costs',
+		ok({
+			month: { period: '2026-12', amount: 36 },
+			parts: [
+				{ name: 'Droplets', amount: 24 },
+				{ name: 'Volumes', amount: 7 },
+				{ name: 'Spaces', amount: 5 },
+			],
+			months: [{ period: '2026-11', amount: 5 }],
+		}),
+	);
+	await sampleRead(
+		page,
+		/\/ops\/local\/messages/,
+		ok({
+			at,
+			since: at,
+			channels: [{ channel: 'sms', total: 1248, sent: 1212, delivered: 0, failed: 36, suppressed: 0, queued: 0 }],
+			recent: [],
+		}),
+	);
+	await sampleRead(page, '**/api/local/client-builds**', {
+		source: 'edge',
+		since: at,
+		apps: [
+			{
+				service: 'storefront',
+				builds: [{ build: 'c71d03aa', requests: 30, installed: 3, lastHour: 2, firstAt: at, lastAt: at }],
+			},
+		],
+	});
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	// G-13: the Mac's cores by load and its start-up disk.
+	await page.goto(`${repo}/server`);
+	await expect(page.getByText('CPU per core · now')).toBeVisible();
+	await expect(
+		page.getByText('the Server page reads 77% in all right now · each core read from this Mac'),
+	).toBeVisible();
+	await expect(page.getByText('839.0 GB used · 87.0 GB free · read from this Mac')).toBeVisible();
+	await expect(page.locator('rc-k-bars rect')).toHaveCount(4);
+	// G-14: a ring per bucket against the plan.
+	await page.goto(`${repo}/spaces`);
+	await expect(page.getByText('sgp1 · CDN on · 3.1 GB of the 250 GB the plan includes')).toBeVisible();
+	// G-16: a row of 60 checks per policy.
+	await page.goto(`${repo}/domonitoring`);
+	await expect(page.getByText('CPU over 80% for 5 min')).toBeVisible();
+	await expect(page.locator('rc-k-beats i')).toHaveCount(60);
+	// G-17: the event stream and the countries.
+	await page.goto(`${repo}/cfwaf`);
+	await expect(
+		page.getByText(
+			/SG\s+BLOCK\s+\d\d:\d\d:\d\d 203\.0\.113\.7 GET \/wp-login\.php · managed rule: WordPress login/,
+		),
+	).toBeVisible();
+	await expect(page.getByText('24 threats · Cloudflare')).toBeVisible();
+	// G-19: deliveries over 7 days beside the client builds.
+	await page.goto(`${repo}/messages`);
+	await expect(page.getByText('1,212 sent · 36 failed')).toBeVisible();
+	await expect(page.getByText('1 build · 24 h')).toBeVisible();
+	// G-20: the audit as a timeline.
+	await page.goto(`${repo}/audit`);
+	await expect(page.getByText('What changed · as a timeline')).toBeVisible();
+	await expect(page.locator('rc-audit-family .xev').first()).toBeVisible();
+	// G-23: the crawl bars' place and why they are empty.
+	await page.goto(`${repo}/seo`);
+	await expect(page.getByText(/Search Console’s API does not give this figure/)).toBeVisible();
+	// G-24: this month by service and month by month.
+	await page.goto(`${repo}/costs`);
+	await expect(page.getByText('Droplets 67%')).toBeVisible();
+	await expect(page.getByText('Dec · $36')).toBeVisible();
+	// G-22: the wizard's ring.
+	await page.goto('/console/add');
+	await expect(page.getByRole('img', { name: '1/8 STEP' })).toBeVisible();
+	await page.screenshot({ path: info.outputPath('r2-families-g13-g24.png') });
+});
+
+test('R2 families (G-01 to G-11): the orb and environment cards, job minutes, the dependency honeycomb, images, APM flags, uptime beats, database rings, the traffic map, backups and queues, switches', async ({
+	page,
+}, info) => {
+	const phone = isPhone(page);
+	const at = new Date().toISOString();
+	const now = Date.now();
+	const ok = (data: unknown) => ({ state: 'ok', readAt: at, data });
+	const beats = (last: string) => [...Array(59).fill('none'), last];
+	const view = (picker: unknown, tables: unknown[] = []) =>
+		ok({
+			type: 'view',
+			picker,
+			view: { head: null, stats: [], notes: [], facts: [], tables, links: [], actions: [] },
+		});
+	await sampleRead(
+		page,
+		'**/families/overview',
+		ok({
+			readAt: at,
+			orb: { up: 7, total: 7, warnings: 0, unread: false, note: null },
+			requests: { perSecond: null, p95: null, errorShare: null },
+			containers: { up: 7, total: 7, where: 'this Mac', beats: beats('ok') },
+			alerts: { open: 6, line: 'mac-test’s agent is silent', tone: 'a', beats: beats('slow') },
+			mac: { ram: 73, cpu: 58, disk: 91 },
+			environments: [
+				{
+					name: 'local',
+					label: 'Local',
+					state: 'live',
+					who: 'this Mac',
+					ram: 73,
+					cpu: 58,
+					disk: 91,
+					domain: null,
+					silentSince: null,
+					shop: 'ok',
+					beats: beats('ok'),
+				},
+				{
+					name: 'production',
+					label: 'Production',
+					state: 'none',
+					who: 'no server yet',
+					ram: null,
+					cpu: null,
+					disk: null,
+					domain: 'sahatextile.com',
+					silentSince: null,
+					shop: null,
+					beats: beats('none'),
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/products/logs/tab/finished**',
+		view({ label: 'Job', value: '123', options: [{ value: '123', label: '#74 CI › Tests at 100% coverage' }] }),
+	);
+	await sampleRead(
+		page,
+		'**/families/job-log?job=123',
+		ok({
+			run: 74,
+			conclusion: 'failure',
+			lines: 559,
+			bins: [{ t: Date.parse('2026-12-05T19:59:00Z'), lines: 559, errors: 1 }],
+			errors: [
+				{
+					step: 'Tests and coverage',
+					at: '2026-12-05T20:00:17.000Z',
+					text: '##[error]Process completed with exit code 1.',
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/outdated**',
+		ok({
+			readAt: at,
+			ref: 'feat/combined-after-pr6',
+			packages: [{ name: 'h3', current: '1.15.11', latest: '2.0.8', behind: 'major' }],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/images',
+		ok({
+			images: [
+				{
+					name: 'api',
+					tag: 'c71d03aa',
+					digest: 'sha256:91f2abcd',
+					bytes: 412_000_000,
+					updatedAt: at,
+					url: 'u',
+				},
+			],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/releases?env=local',
+		ok({
+			environment: 'local',
+			flags: [
+				{
+					name: 'local-20261207-0512',
+					at: new Date(now - 30 * 60_000).toISOString(),
+					commit: '',
+					changes: 'a local pipeline passed',
+				},
+			],
+		}),
+	);
+	await sampleRead(page, '**/api/local/requests?minutes=1440', {
+		source: 'edge',
+		note: null,
+		minutes: 1440,
+		readAt: at,
+		services: [],
+		routes: [],
+		series: Array.from({ length: 120 }, (_, i) => [now - (119 - i) * 60_000, 180, 0, 12]),
+	});
+	await sampleRead(
+		page,
+		'**/products/uptime/tab/checks**',
+		view(null, [
+			{
+				title: 'Checked now from this Mac',
+				columns: [
+					{ key: 'env', label: 'Where', mono: false },
+					{ key: 'url', label: 'Address', mono: true },
+				],
+				rows: [
+					{
+						id: 'u',
+						name: 'u',
+						cells: { env: 'Production', url: 'https://sahatextile.com/' },
+						tone: 'ok',
+						beats: beats('slow'),
+					},
+				],
+				empty: 'Nothing to check.',
+				opens: false,
+				beatsUnder: 'url',
+			},
+		]),
+	);
+	await sampleRead(
+		page,
+		'**/families/database?env=local',
+		ok({
+			environment: 'local',
+			where: 'this Mac',
+			version: '9.0.4',
+			open: 37,
+			free: 204_369,
+			cacheHit: 98,
+			members: [{ name: '127.0.0.1:27017', state: 'PRIMARY', healthy: true }],
+			upSeconds: 313_200,
+		}),
+	);
+	await sampleRead(page, '**/api/local/docker', {
+		at,
+		reachable: true,
+		version: '29.10.1',
+		cpus: 4,
+		memoryTotal: 48 * 1024 ** 3,
+		containers: [{ name: 'saha-textile-mongo', image: 'mongo', state: 'running', status: 'Up', ports: '' }],
+		stats: [
+			{
+				name: 'saha-textile-mongo',
+				cpuPercent: 1,
+				memoryBytes: 1,
+				memoryLimitBytes: 1,
+				netRxBytes: 7.5 * 1024 ** 3,
+				netTxBytes: 23 * 1024 ** 3,
+				blockReadBytes: 0,
+				blockWriteBytes: 0,
+				pids: 1,
+			},
+		],
+	});
+	await sampleRead(page, '**/families/backups?env=local', ok({ environment: 'local', servers: [] }));
+	await sampleRead(
+		page,
+		/\/ops\/local\/jobs/,
+		ok({
+			at,
+			queues: [{ queue: 'saha-textile-media', waiting: 3, active: 0, delayed: 0, failed: 0, completed: 42 }],
+		}),
+	);
+	await sampleRead(
+		page,
+		'**/families/switches?env=local',
+		ok({
+			at,
+			switches: [
+				{ channel: 'sms', category: 'marketing', enabled: false, updatedAt: null },
+				{ channel: 'email', category: 'marketing', enabled: false, updatedAt: null },
+			],
+		}),
+	);
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	// G-01 and G-P1: the orb first; on a desktop the five figures and the environment cards.
+	await page.goto(`${repo}/overview`);
+	await expect(
+		page
+			.getByRole('img')
+			.filter({ has: page.locator('text') })
+			.first(),
+	).toBeVisible();
+	if (phone) await expect(page.getByText('this Mac · RAM 73% · CPU 58% · 6 open alerts')).toBeVisible();
+	else {
+		await expect(page.getByText('mac-test’s agent is silent')).toBeVisible();
+		await expect(page.getByText('RAM 73% · CPU 58% · disk 91% · Shop API ok')).toBeVisible();
+		await expect(page.getByText('sahatextile.com · its agent comes with its server')).toBeVisible();
+	}
+	// G-02: the picked job's minutes and its error line with its step.
+	await page.goto(`${repo}/logs`);
+	await expect(page.getByText('#74 · failed')).toBeVisible();
+	// India time: 20:00:17 UTC is 01:30:17.
+	await expect(page.getByText(/Tests and coverage\s+ERR\s+01:30:17 ##\[error\]Process completed/)).toBeVisible();
+	// G-03: the honeycomb by distance, read for the branch CI last ran.
+	await page.goto(`${repo}/deps`);
+	await expect(page.getByText('1 major', { exact: true })).toBeVisible();
+	await expect(page.getByText(/feat\/combined-after-pr6 against the npm registry/)).toBeVisible();
+	// G-04: our images on GHCR.
+	await page.goto(`${repo}/images`);
+	await expect(page.getByText('412 MB · the ring compares it with the largest image')).toBeVisible();
+	// G-05: the day's charts with a violet flag.
+	await page.goto(`${repo}/apm`);
+	await expect(page.getByText('p95 response · Local')).toBeVisible();
+	await expect(page.getByText('1 release').first()).toBeVisible();
+	// G-07: 60 beats under the address.
+	await page.goto(`${repo}/uptime`);
+	await expect(page.locator('rc-k-beats').first().locator('i')).toHaveCount(60);
+	// G-08: connections, cache and the replica set.
+	await page.goto(`${repo}/database`);
+	await expect(page.getByText('cache hit 98%')).toBeVisible();
+	await expect(page.getByText('127.0.0.1:27017 PRIMARY · up 87 h')).toBeVisible();
+	// G-09: the live map of the containers' traffic.
+	await page.goto(`${repo}/network`);
+	await expect(page.getByText('in 7.5 GB · out 23.0 GB')).toBeVisible();
+	await expect(page.locator('path.xflow')).toHaveCount(1);
+	// G-10: no backups on this computer, and the queue's ring and bar.
+	await page.goto(`${repo}/queues`);
+	await expect(page.getByText(/This computer keeps no nightly backup/)).toBeVisible();
+	await expect(page.getByText('42 done · 3 waiting · 0 failed · kept now')).toBeVisible();
+	// G-11: the switches, an on chip glowing.
+	await page.goto(`${repo}/flags`);
+	await expect(page.getByRole('switch', { name: 'Transactional messages' })).toHaveAttribute('aria-checked', 'true');
+	await expect(page.getByRole('switch', { name: 'Marketing messages' })).toHaveAttribute('aria-checked', 'false');
+	await page.screenshot({ path: info.outputPath('r2-families-g01-g11.png') });
+});
+
+/** The console's mode as a server answers it (round 7 Dec, parts A and E), for the page only. */
+async function onTheServer(page: Page): Promise<void> {
+	await page.route('**/api/console/mode', (route) =>
+		route.fulfill({
+			headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*' },
+			json: {
+				mode: 'server',
+				helper: false,
+				infisical: false,
+				infisicalWrites: false,
+				access: true,
+				fleetFromServer: false,
+			},
+		}),
+	);
+}
+
+test('on the console’s server a cloud change shows what changes, waits 5 s, then sends its token (A-D1, A-D2)', async ({
+	page,
+}, info) => {
+	const base = `browser-test-${info.project.name}`;
+	const at = new Date().toISOString();
+	const token = 'f'.repeat(64);
+	const form = {
+		type: 'form',
+		picker: null,
+		form: {
+			key: 'create',
+			title: 'Create a volume',
+			submit: 'Create volume',
+			fields: [
+				{
+					key: 'name',
+					label: 'Name',
+					type: 'text',
+					options: [],
+					value: 'example-new',
+					help: '',
+					required: true,
+					min: null,
+					max: null,
+					readOnly: false,
+				},
+			],
+			cost: null,
+			notes: [],
+			confirmName: null,
+			danger: false,
+			blocked: null,
+		},
+	};
+	let confirm: string | undefined;
+	const cors = (origin: string | undefined) => ({
+		'access-control-allow-origin': origin ?? '*',
+		'access-control-allow-credentials': 'true',
+		'access-control-allow-headers': 'content-type, x-console-session, x-console-confirm',
+		'access-control-allow-methods': 'GET, POST, OPTIONS',
+	});
+	await page.route('**/products/volumes/**', (route) => {
+		const headers = cors(route.request().headers()['origin']);
+		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+		if (route.request().method() === 'POST') {
+			confirm = route.request().headers()['x-console-confirm'];
+			return route.fulfill({
+				status: 202,
+				headers,
+				json: {
+					id: 'cloud-job',
+					screen: 'volumes',
+					form: 'create',
+					target: 'Creating volume example-new',
+					startedAt: at,
+					finishedAt: at,
+					state: 'done',
+					message: 'Done.',
+					productId: null,
+					steps: [],
+				},
+			});
+		}
+		if (route.request().url().includes('/jobs')) return route.fulfill({ headers, json: [] });
+		return route.fulfill({ headers, json: { state: 'ok', readAt: at, data: form } });
+	});
+	await page.route('**/api/cloud-change', (route) => {
+		const headers = cors(route.request().headers()['origin']);
+		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+		return route.fulfill({
+			headers,
+			json: {
+				applies: true,
+				token,
+				waitMs: 5000,
+				rows: [{ label: 'Name', now: { text: '—', chip: null }, after: { text: 'example-new', chip: null } }],
+				where: 'DigitalOcean · Create a volume',
+				means: 'Name changes on DigitalOcean; everything else stays as it is',
+				askedFrom: 'a browser not listed in Devices · localhost',
+				title: null,
+			},
+		});
+	});
+	await onTheServer(page);
+	await unlock(page);
+	await page.goto(`/p/${base}/r/saha-textile/volumes`);
+	await page.getByRole('tab', { name: 'New volume' }).click();
+	await page.getByRole('button', { name: 'Create volume', exact: true }).last().click();
+	const box = page.getByRole('dialog', { name: 'Create a volume' });
+	await expect(box.getByText('Confirm opens in', { exact: false })).toBeVisible();
+	await expect(box.getByRole('columnheader', { name: 'After' })).toBeVisible();
+	await expect(box.getByText('Name changes on DigitalOcean; everything else stays as it is')).toBeVisible();
+	const waiting = box.getByRole('button', { name: /^Create volume · \d s$/ });
+	await expect(waiting).toBeDisabled();
+	await box.getByLabel('PIN digit 1 of 6').click();
+	await page.keyboard.type(PIN);
+	await expect(box.getByText('Read it? Confirm with your device check.')).toBeVisible({ timeout: 8000 });
+	await page.screenshot({ path: info.outputPath('cloud-change-ready.png') });
+	await box.getByRole('button', { name: 'Create volume · PIN' }).click();
+	await expect(box).toBeHidden();
+	expect(confirm).toBe(token);
+});
+
+test('on the console’s server Write a secret and the GitHub CLI sign-in are On the Mac only (E-D1, E-P1, E-D4)', async ({
+	page,
+}, info) => {
+	const base = `browser-test-${info.project.name}`;
+	const at = new Date().toISOString();
+	await answerWith(page, '**/products/secrets/**', {
+		state: 'ok',
+		readAt: at,
+		data: {
+			type: 'form',
+			picker: null,
+			form: {
+				key: 'write',
+				title: 'Write a secret into a GitHub environment',
+				submit: 'Write secret',
+				fields: [],
+				cost: null,
+				notes: [],
+				confirmName: null,
+				danger: false,
+				blocked: null,
+			},
+		},
+	});
+	await onTheServer(page);
+	await unlock(page);
+	await page.goto(`/p/${base}/r/saha-textile/secrets`);
+	await page.getByRole('tab', { name: 'Write a secret' }).click();
+	await expect(page.getByText(/Open the console on the Mac to write it\./).first()).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Write secret', exact: true }).last()).toBeDisabled();
+	await expect(page.getByText('On the Mac only', { exact: true }).first()).toBeVisible();
+	await page.goto(`/p/${base}/settings`);
+	await expect(page.getByRole('radio', { name: /GitHub CLI sign-in on this computer/ })).toBeDisabled();
+	await expect(page.getByText(/the GitHub CLI’s sign-in \(gh auth login\) lives on the Mac/)).toBeVisible();
+});
+
+test('Pin this agent’s key: the Mac’s link opens it here, by its fingerprint, and the device check pins it (Q10-A2)', async ({
+	page,
+}, info) => {
+	const base = `browser-test-${info.project.name}`;
+	await unlock(page);
+	// The Mac offers only a key's public half (here made in this test); the offer's id travels in the fragment.
+	const offer = () =>
+		page.evaluate(async (projectId) => {
+			const pair = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, [
+				'sign',
+				'verify',
+			])) as CryptoKeyPair;
+			const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+			// The console's API beside the page, as in development (consoleApiBase: the page's port plus 10).
+			const res = await fetch(`http://127.0.0.1:${Number(location.port) + 10}/api/agents/pin-offers`, {
+				method: 'POST',
+				headers: {
+					'content-type': 'application/json',
+					'x-console-session': sessionStorage.getItem('release-console-session') ?? '',
+				},
+				// Bound to this project's repository (review R5 F4).
+				body: JSON.stringify({
+					projectId,
+					repositoryId: 'saha-textile',
+					environment: 'staging',
+					server: 'saha-textile-staging',
+					publicKey: btoa(String.fromCharCode(...spki)),
+					madeOn: 'MacBook Pro',
+					savedIn: '/servers/saha-textile-staging/AGENT_KEY',
+				}),
+			});
+			return ((await res.json()) as { id: string }).id;
+		}, base);
+	const id = await offer();
+	await page.goto(`/p/${base}/r/saha-textile/agents#pin=${id}`);
+	const box = page.getByRole('dialog', { name: 'Pin this agent’s key' });
+	await expect(box.getByText(/A key was made for saha-textile-staging/)).toBeVisible();
+	await expect(box.getByText(/^ed25519 · SHA256:.{8}….{4} · the same on the Mac$/)).toBeVisible();
+	// What the Mac says, not proven here (review R5 F4).
+	await expect(
+		box.getByText('in Infisical /servers/saha-textile-staging/AGENT_KEY · said by the Mac · never here'),
+	).toBeVisible();
+	await expect(box.getByText(/MacBook Pro · .* · said by the Mac/)).toBeVisible();
+	expect(new URL(page.url()).hash).toBe('');
+	await box.getByLabel('PIN digit 1 of 6').click();
+	await page.keyboard.type(PIN);
+	await box.getByRole('button', { name: 'Pin the key · PIN' }).click();
+	await expect(box).toBeHidden();
+	const state = await page.evaluate(
+		async (offer) =>
+			(await (
+				await fetch(`http://127.0.0.1:${Number(location.port) + 10}/api/agents/pin-offers/${offer}/state`, {
+					headers: { 'x-console-session': sessionStorage.getItem('release-console-session') ?? '' },
+				})
+			).json()) as { state: string },
+		id,
+	);
+	expect(state.state).toBe('pinned');
+	// A new key for the same server says plainly that pinning replaces the key its agent runs with (review R5 F4).
+	const again = await offer();
+	// The link opens a fresh page, as it does from the Mac (only the fragment differs from the one open now).
+	await page.goto('about:blank');
+	await page.goto(`/p/${base}/r/saha-textile/agents#pin=${again}`);
+	await expect(box.getByText(/saha-textile-staging already has an agent \(last heard/)).toBeVisible();
+	await expect(box.getByText(/Pinning replaces its key: the key it runs with stops working at once\./)).toBeVisible();
+	await expect(box.getByText(/^ed25519 · SHA256:.{8}….{4} · the same on the Mac$/)).toBeVisible();
+	await page.screenshot({ path: info.outputPath('pin-replaces.png') });
+	await box.getByRole('button', { name: 'Refuse' }).click();
+	await expect(box).toBeHidden();
+});
+
+test('on the console’s server a project setting asks the device check in its own dialog (owner msg 66)', async ({
+	page,
+}, info) => {
+	const base = `browser-test-${info.project.name}`;
+	const sent: unknown[] = [];
+	await page.route('**/api/projects/*/repositories/*', async (route) => {
+		if (route.request().method() === 'PUT') sent.push(route.request().postDataJSON());
+		await route.fallback();
+	});
+	await onTheServer(page);
+	await unlock(page);
+	await page.goto(`/p/${base}/settings?tab=repositories`);
+	await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+	await page.getByRole('button', { name: 'Save saha-textile' }).click();
+	const box = page.getByRole('dialog', { name: 'Save saha-textile' });
+	await expect(box.getByText(/a project setting decides where later changes land/)).toBeVisible();
+	const save = box.getByRole('button', { name: 'Save', exact: true });
+	await expect(save).toBeDisabled();
+	await box.getByLabel('PIN digit 1 of 6').click();
+	await page.keyboard.type(PIN);
+	await page.screenshot({ path: info.outputPath('setting-device-check.png') });
+	await save.click();
+	await expect(box).toBeHidden();
+	await expect.poll(() => sent).toEqual([expect.objectContaining({ id: 'saha-textile', pin: PIN })]);
+	await expect(page.getByText('saha-textile saved.')).toBeVisible();
+});
+
+test('on the console’s server a device’s push changes only with the device check (review R5 F12)', async ({
+	page,
+}, info) => {
+	const sent: unknown[] = [];
+	await page.route('**/api/push/devices/*/mode', async (route) => {
+		sent.push(route.request().postDataJSON());
+		await route.fulfill({
+			json: { ok: true },
+			headers: { 'access-control-allow-origin': route.request().headers()['origin'] ?? '*' },
+		});
+	});
+	await answerWith(page, '**/api/devices', {
+		devices: [
+			{
+				id: 'p'.repeat(22),
+				name: 'iPhone · installed app',
+				proof: 'Face ID · passkey',
+				platform: 'iphone',
+				passkey: true,
+				// This device: on the phone only this device's own push is changed here (Push here).
+				current: true,
+				push: { on: true, mode: 'all' },
+				createdAt: '2026-12-01T10:00:00.000Z',
+				lastUsedAt: null,
+				lastWhat: null,
+			},
+			{
+				id: 'm'.repeat(22),
+				name: 'MacBook Pro · Safari, in the Dock',
+				proof: 'Touch ID · passkey',
+				platform: 'mac',
+				passkey: true,
+				current: false,
+				push: { on: true, mode: 'all' },
+				createdAt: '2026-12-01T10:00:00.000Z',
+				lastUsedAt: null,
+				lastWhat: null,
+			},
+		],
+		push: {
+			available: true,
+			publicKey: null,
+			showNames: false,
+			quiet: { from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' },
+			pushed: [],
+		},
+	});
+	await unlock(page);
+	await page.goto('/console/devices');
+	// On the desktop another device's push, which is told first; on the phone this device's own, which is not.
+	const phone = isPhone(page);
+	if (phone) await page.getByRole('button', { name: 'Push here: ON · ALL' }).click();
+	else await page.locator('tbody tr').nth(1).locator('.xpill').click();
+	const name = phone ? 'iPhone · installed app' : 'MacBook Pro · Safari, in the Dock';
+	const box = page.getByRole('dialog', { name: `Push for ${name}` });
+	await expect(box.getByText(`${name} gets critical pushes only.`, { exact: false })).toBeVisible();
+	await expect(box.getByText('It is told first, with a critical push.', { exact: false })).toHaveCount(phone ? 0 : 1);
+	await box.getByLabel('PIN digit 1 of 6').click();
+	await page.keyboard.type(PIN);
+	await page.screenshot({ path: info.outputPath('push-device-check.png') });
+	await box.getByRole('button', { name: 'Set to CRITICAL ONLY' }).click();
+	await expect.poll(() => sent).toEqual([{ mode: 'critical', pin: PIN }]);
+	await expect(box).toBeHidden();
 });

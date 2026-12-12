@@ -379,6 +379,13 @@ export const INLINE_ICONS = [
 	'tabler/bell',
 	'tabler/moon',
 	'tabler/fingerprint',
+	// The R2 cards of the round of 7 Dec (G-05 APM's flagged charts, G-09 the live map of the traffic).
+	'tabler/chart-area',
+	'tabler/topology-star',
+	// The R2 cards of the round of 7 Dec (G-19 client versions, G-24 the cost donut, G-23 the crawl bars).
+	'tabler/device-mobile',
+	'tabler/chart-donut',
+	'tabler/brand-google',
 ];
 
 /** Every one-colour icon the console can show. */

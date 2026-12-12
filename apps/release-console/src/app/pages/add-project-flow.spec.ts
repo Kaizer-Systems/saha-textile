@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AddProject, STEPS, branchProblem, edgeProblem, placeNote, secretsProblem, suggestBranch } from './add-project';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { SettingsCheck } from '../shared/setting-check';
 
 /** The wizard's own members these tests use (they are protected on the component). */
 interface Wizard {
@@ -346,6 +347,29 @@ describe('add project: environments, platforms, menus and the steps', () => {
 		expect(c.nextLabel()).toMatch(/^Next: /);
 	});
 
+	it('on the console’s server, adds the project only with the device check, and links with it (owner msg 66)', async () => {
+		const { c, api } = make();
+		const check = vi.spyOn(TestBed.inject(SettingsCheck), 'check').mockResolvedValueOnce(null);
+		c.name.set('Acme');
+		c.workspace.set('Saha Textile');
+		c.addRepo(box('own/shop'), box(''));
+		c.connect('own/shop');
+		await c.afterSignIn();
+		await vi.waitFor(() => expect(c.listOf('own/shop')).toBeTruthy());
+		c.at.set(STEPS.length - 1);
+		await c.next();
+		expect(check).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Add Acme', body: '1 repository join it.' }),
+		);
+		expect(api.addProject).not.toHaveBeenCalled();
+		c.addRepo(box('own/docs'), box(''));
+		check.mockResolvedValueOnce({ pin: '135790' });
+		await c.next();
+		expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ body: '2 repositories join it.' }));
+		expect(api.addProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'Acme' }), { pin: '135790' });
+		expect(api.linkKey).toHaveBeenCalledWith('acme', expect.anything(), { pin: '135790' });
+	});
+
 	it('adds the project, links the GitHub sign-in to its GitHub repositories, and opens Connections', async () => {
 		const { c, api, router, queries } = make();
 		c.name.set('Acme');
@@ -363,7 +387,8 @@ describe('add project: environments, platforms, menus and the steps', () => {
 		expect(draft.repositories[1]?.environments[0]?.branch).toBe('');
 		if (api.addProject.mock.calls.length) {
 			expect(api.linkKey).toHaveBeenCalled();
-			expect(api.setSlotKeys).toHaveBeenCalledWith('acme', expect.objectContaining({ repositoryId: 'shop' }));
+			// On the Mac a project setting carries no device check (owner msg 66 asks it on the console's server only).
+			expect(api.setSlotKeys).toHaveBeenCalledWith('acme', expect.objectContaining({ repositoryId: 'shop' }), {});
 			expect(queries.invalidateQueries).toHaveBeenCalled();
 			expect(router.navigate).toHaveBeenCalledWith(['/p', 'acme', 'settings'], {
 				queryParams: { tab: 'connections' },

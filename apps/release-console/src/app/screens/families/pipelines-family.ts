@@ -6,6 +6,7 @@ import { laneEvent, laneHead, pipelineRings, runningCount } from './family-figur
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
 import { KitRing } from '../../kit/ring';
+import { Viewport } from '../../kit/viewport';
 
 /**
  * GitHub › Pipelines, live (Servers Anywhere brief R2, desktop frame 11): how many runs are going, the job lane of the
@@ -57,7 +58,7 @@ import { KitRing } from '../../kit/ring';
 				}
 				@if (v.rings.length) {
 					<div
-						class="xrow c3"
+						[class]="vp.phone() ? 'xrow' : 'xrow c3'"
 						style="gap: 8px"
 					>
 						@for (c of v.rings; track c.key) {
@@ -80,6 +81,8 @@ import { KitRing } from '../../kit/ring';
 	`,
 })
 export class PipelinesFamily {
+	/** The phone draws the same pieces one per row (round 7 Dec, R2 A: P-R2a to P-R2c). */
+	protected readonly vp = inject(Viewport);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly q = injectQuery(() => ({

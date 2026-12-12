@@ -1,21 +1,25 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
 	ChangeDetectionStrategy,
 	Component,
 	type Signal,
 	computed,
+	inject,
 	input,
 	output,
 	signal,
 	viewChild,
 } from '@angular/core';
 
-import { PART_WORDS, understand } from './layout-model';
+import { PART_WORDS, acceptedLayout, understand } from './layout-model';
 import { KitDialog } from '../kit/dialog';
 import { KitIconDirective } from '../kit/ic';
 import { KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
-import type { LayoutFile, LayoutFinding } from '@saha-textile/release-console-contracts';
+import type { CloudRequest, LayoutFile, LayoutFinding } from '@saha-textile/release-console-contracts';
 
 /** The device check's answer to a dialog: what it asked for, sent; a refusal comes back as words. */
 export type CheckRun = (pin: string) => Promise<void>;
@@ -51,7 +55,7 @@ abstract class Checked {
  */
 @Component({
 	selector: 'rc-layout-accept',
-	imports: [KitDialog, KitIconDirective, KitPickDirective, PinBoxes],
+	imports: [NgTemplateOutlet, KitDialog, KitIconDirective, KitPickDirective, PinBoxes, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -108,6 +112,8 @@ abstract class Checked {
 					</button>
 				</div>
 				@if (last()) {
+					<!-- On the console's server, what Save changes and the 5-second wait (owner, msg 64). -->
+					<rc-cloud-wait [wait]="wait" />
 					<div class="fld">
 						<label>PIN</label>
 						<rc-pin-boxes
@@ -120,13 +126,22 @@ abstract class Checked {
 						}
 					</div>
 				}
-				<div
-					class="row"
-					style="justify-content: flex-end"
-				>
+				<!-- The phone's sheet stacks its buttons full width while a cloud change waits (A-P1). -->
+				@if (vp.phone() && wait.applies()) {
+					<ng-container [ngTemplateOutlet]="acceptButtons" />
+				} @else {
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<ng-container [ngTemplateOutlet]="acceptButtons" />
+					</div>
+				}
+				<ng-template #acceptButtons>
 					<button
 						type="button"
 						class="btn p"
+						style="justify-content: center"
 						(click)="closed.emit()"
 					>
 						Change the layout
@@ -134,11 +149,20 @@ abstract class Checked {
 					<button
 						type="submit"
 						class="btn"
-						[disabled]="!ready() || busy()"
+						style="justify-content: center"
+						[disabled]="!ready() || busy() || !wait.ready()"
 					>
-						{{ busy() ? 'Saving…' : last() ? 'Accept and save · PIN' : 'Accept · next warning' }}
+						{{
+							busy()
+								? 'Saving…'
+								: !last()
+									? 'Accept · next warning'
+									: wait.applies()
+										? wait.label('Accept and save')
+										: 'Accept and save · PIN'
+						}}
 					</button>
-				</div>
+				</ng-template>
 			</form>
 		</rc-k-dialog>
 	`,
@@ -149,9 +173,12 @@ export class LayoutAccept extends Checked {
 	readonly warnings = input.required<LayoutFinding[]>();
 	readonly layout = input.required<LayoutFile | null>();
 	/** Saves the layout with every acceptance written here, after the device check. */
-	readonly save =
-		input.required<(accepted: { finding: LayoutFinding; reason: string }[], pin: string) => Promise<void>>();
+	/** Saves the layout as sent here, with every acceptance written in, after the device check. */
+	readonly save = input.required<(layout: LayoutFile, pin: string) => Promise<void>>();
+	/** The layout's routes (`/api/projects/<p>/repos/<r>/layout/<env>`), for the wait on the console's server. */
+	readonly base = input('');
 	readonly closed = output<void>();
+	protected readonly vp = inject(Viewport);
 	protected readonly at = signal(0);
 	protected readonly reason = signal('');
 	protected readonly ticked = signal(false);
@@ -166,18 +193,36 @@ export class LayoutAccept extends Checked {
 	protected readonly ready = computed(
 		() => this.reason().trim().length >= 3 && this.ticked() && (!this.last() || this.pin().length === PIN_LENGTH),
 	);
+	/** The day the acceptances are written with, fixed while the sheet is open. */
+	private readonly today = new Date().toISOString().slice(0, 10);
+	/** The layout Save sends: once the last warning has its reason and tick, with every acceptance written in. */
+	protected readonly sent = computed(() =>
+		this.last() && this.reason().trim().length >= 3 && this.ticked()
+			? acceptedLayout(
+					this.layout() as LayoutFile,
+					[...this.given, { finding: this.warning(), reason: this.reason().trim() }],
+					this.today,
+				)
+			: null,
+	);
+	/** On the console's server, Save shows what it changes and waits 5 seconds (owner, msg 64). */
+	protected readonly wait = injectCloudWait(() => {
+		const layout = this.sent();
+		return layout ? { method: 'POST', path: `${this.base()}/save`, body: { layout } } : null;
+	});
 
 	protected async accept(): Promise<void> {
 		if (!this.ready()) return;
-		const item = { finding: this.warning(), reason: this.reason().trim() };
 		if (!this.last()) {
-			this.given.push(item);
+			this.given.push({ finding: this.warning(), reason: this.reason().trim() });
 			this.at.set(this.at() + 1);
 			this.reason.set('');
 			this.ticked.set(false);
 			return;
 		}
-		await this.send((pin) => this.save()([...this.given, item], pin));
+		const layout = this.sent() as LayoutFile;
+		if (!this.wait.ready()) return;
+		await this.send((pin) => this.save()(layout, pin));
 	}
 }
 
@@ -195,7 +240,7 @@ export interface MoveTarget {
  */
 @Component({
 	selector: 'rc-layout-move',
-	imports: [KitDialog, KitPickDirective, PinBoxes],
+	imports: [NgTemplateOutlet, KitDialog, KitPickDirective, PinBoxes, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -317,6 +362,8 @@ export interface MoveTarget {
 					Check · back up · copy · verify · switch · watch 30 minutes (a failure puts it back on its own) ·
 					keep the old copy on {{ server() }}, stopped, for 7 days.
 				</div>
+				<!-- On the console's server, what the move changes and the 5-second wait (round-7 brief part A). -->
+				<rc-cloud-wait [wait]="wait" />
 				<div class="fld">
 					<label>PIN</label>
 					<rc-pin-boxes
@@ -328,13 +375,22 @@ export interface MoveTarget {
 						<span class="err">{{ error() }}</span>
 					}
 				</div>
-				<div
-					class="row"
-					style="justify-content: flex-end"
-				>
+				<!-- The phone's sheet stacks its buttons full width while a cloud change waits (A-P1). -->
+				@if (vp.phone() && wait.applies()) {
+					<ng-container [ngTemplateOutlet]="moveButtons" />
+				} @else {
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<ng-container [ngTemplateOutlet]="moveButtons" />
+					</div>
+				}
+				<ng-template #moveButtons>
 					<button
 						type="button"
 						class="btn"
+						style="justify-content: center"
 						(click)="closed.emit()"
 					>
 						Cancel
@@ -342,11 +398,12 @@ export interface MoveTarget {
 					<button
 						type="submit"
 						class="btn p"
-						[disabled]="!!refusal() || !to() || pin().length !== pinLength || busy()"
+						style="justify-content: center"
+						[disabled]="!!refusal() || !to() || pin().length !== pinLength || busy() || !wait.ready()"
 					>
-						{{ busy() ? 'Starting…' : 'Move · PIN' }}
+						{{ busy() ? 'Starting…' : wait.applies() ? wait.label('Move') : 'Move · PIN' }}
 					</button>
-				</div>
+				</ng-template>
 			</form>
 		</rc-k-dialog>
 	`,
@@ -365,7 +422,10 @@ export class LayoutMove extends Checked {
 	readonly quiet = input<{ label: string } | null>(null);
 	readonly run = input.required<(part: string, to: string, when: 'now' | 'quiet', pin: string) => Promise<void>>();
 	readonly first = input<string | null>(null);
+	/** The layout's routes (`/api/projects/<p>/repos/<r>/layout/<env>`), for the wait on the console's server. */
+	readonly base = input('');
 	readonly closed = output<void>();
+	protected readonly vp = inject(Viewport);
 	protected readonly grid = PICK_GRID;
 	protected readonly column = 'display:grid;gap:10px';
 	protected readonly words = PART_WORDS;
@@ -387,6 +447,18 @@ export class LayoutMove extends Checked {
 		return this.part() === 'redis' ? `${q.label} · from last week` : `${q.label} · for Redis only`;
 	});
 	protected readonly refusal = computed(() => (this.to() ? this.refusalOf()(this.part(), this.to()) : null));
+	/** When it runs, as sent: the quietest hour only for Redis. */
+	private readonly sentWhen = computed(() => (this.quietOk() ? this.when() : 'now'));
+	/** On the console's server, the move as the API will take it (part, server, when), and its 5-second wait. */
+	protected readonly wait = injectCloudWait(() =>
+		this.to() && !this.refusal()
+			? {
+					method: 'POST',
+					path: `${this.base()}/move`,
+					body: { part: this.part(), to: this.to(), when: this.sentWhen() },
+				}
+			: null,
+	);
 
 	protected choosePart(part: string): void {
 		this.chosen.set(part);
@@ -399,8 +471,8 @@ export class LayoutMove extends Checked {
 	}
 
 	protected async move(): Promise<void> {
-		if (this.refusal() || !this.to()) return;
-		const when = this.quietOk() ? this.when() : 'now';
+		if (this.refusal() || !this.to() || !this.wait.ready()) return;
+		const when = this.sentWhen();
 		await this.send((pin) => this.run()(this.part(), this.to(), when, pin));
 	}
 }
@@ -411,7 +483,7 @@ export class LayoutMove extends Checked {
  */
 @Component({
 	selector: 'rc-layout-check',
-	imports: [KitDialog, PinBoxes],
+	imports: [NgTemplateOutlet, KitDialog, PinBoxes, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -422,7 +494,7 @@ export class LayoutMove extends Checked {
 		>
 			<form
 				style="display: contents"
-				(submit)="$event.preventDefault(); send(run())"
+				(submit)="$event.preventDefault(); wait.ready() && send(run())"
 			>
 				<div
 					class="t m"
@@ -430,6 +502,8 @@ export class LayoutMove extends Checked {
 				>
 					{{ text() }}
 				</div>
+				<!-- On the console's server, a change of servers shows what changes and waits 5 seconds (part A). -->
+				<rc-cloud-wait [wait]="wait" />
 				<div class="fld">
 					<label>PIN</label>
 					<rc-pin-boxes
@@ -441,25 +515,35 @@ export class LayoutMove extends Checked {
 						<span class="err">{{ error() }}</span>
 					}
 				</div>
-				<div
-					class="row"
-					style="justify-content: flex-end"
-				>
+				<!-- The phone's sheet stacks its buttons full width while a cloud change waits (A-P1). -->
+				@if (vp.phone() && wait.applies()) {
+					<ng-container [ngTemplateOutlet]="checkButtons" />
+				} @else {
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<ng-container [ngTemplateOutlet]="checkButtons" />
+					</div>
+				}
+				<ng-template #checkButtons>
 					<button
 						type="button"
 						class="btn"
+						style="justify-content: center"
 						(click)="closed.emit()"
 					>
 						Cancel
 					</button>
 					<button
 						type="submit"
+						style="justify-content: center"
 						[class]="danger() ? 'btn d' : 'btn p'"
-						[disabled]="pin().length !== pinLength || busy()"
+						[disabled]="pin().length !== pinLength || busy() || !wait.ready()"
 					>
-						{{ busy() ? 'Working…' : confirm() + ' · PIN' }}
+						{{ busy() ? 'Working…' : wait.applies() ? wait.label(confirm()) : confirm() + ' · PIN' }}
 					</button>
-				</div>
+				</ng-template>
 			</form>
 		</rc-k-dialog>
 	`,
@@ -471,7 +555,11 @@ export class LayoutCheck extends Checked {
 	readonly confirm = input.required<string>();
 	readonly danger = input(false);
 	readonly run = input.required<CheckRun>();
+	/** The change's request when it changes servers (Undo move, Remove old copy): it waits 5 s on the console's server. */
+	readonly cloud = input<CloudRequest | null>(null);
 	readonly closed = output<void>();
+	protected readonly vp = inject(Viewport);
+	protected readonly wait = injectCloudWait(() => this.cloud());
 }
 
 /**

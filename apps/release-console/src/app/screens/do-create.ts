@@ -1093,6 +1093,22 @@ export class DropletDrafts {
 								<ng-container [ngTemplateOutlet]="nameCards" />
 							}
 						}
+						<!-- On the console's server Create waits for the Mac (round 7 Dec, part E, as E-P1 draws it). -->
+						@if (onServer() && lastStep()) {
+							<div
+								class="pcard"
+								style="grid-template-columns: auto minmax(0, 1fr); align-items: start"
+							>
+								<span class="chipg m">On the Mac only</span>
+								<span
+									class="t"
+									style="font-size: 13.5px"
+								>
+									Create fills in the first-boot file with the Mac’s own Infisical sign-in. Open the
+									console on the Mac to create it.
+								</span>
+							</div>
+						}
 						@if (showBar()) {
 							<div
 								class="pcard"
@@ -1143,7 +1159,7 @@ export class DropletDrafts {
 								<button
 									type="button"
 									class="btn p"
-									[disabled]="lastStep() && (problems().length > 0 || !!stop())"
+									[disabled]="lastStep() && (problems().length > 0 || !!stop() || onServer())"
 									(click)="phoneNext()"
 								>
 									{{ lastStep() ? 'Create Droplet' : 'Next ›' }}
@@ -1194,6 +1210,9 @@ export class DropletDrafts {
 								<div class="ch">
 									Summary
 									<span class="sp"></span>
+									@if (onServer()) {
+										<span class="chipg m">On the Mac only</span>
+									}
 								</div>
 								<div class="row">
 									<i
@@ -1251,21 +1270,34 @@ export class DropletDrafts {
 									type="button"
 									class="btn p"
 									style="justify-content: center"
-									[disabled]="!!stop()"
+									[disabled]="!!stop() || onServer()"
 									(click)="go('confirm')"
 								>
 									Create Droplet
 								</button>
-								<div
-									class="t m"
-									style="font-size: 13px"
-								>
-									<i
-										class="ic s"
-										rcIc="tabler/key"
-									></i>
-									{{ createNote() }}
-								</div>
+								<!-- E-D2: everything can be chosen anywhere; Create waits for the Mac. -->
+								@if (onServer()) {
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										<b class="tc">On the Mac only.</b>
+										Create fills in the droplet’s first-boot file on the Mac, with the Mac’s own
+										Infisical sign-in. Open the console on the Mac to create it; everything else
+										here can be chosen from any device.
+									</div>
+								} @else {
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										<i
+											class="ic s"
+											rcIc="tabler/key"
+										></i>
+										{{ createNote() }}
+									</div>
+								}
 								<details>
 									<summary
 										class="t m"
@@ -1700,6 +1732,14 @@ export class DoCreateScreen {
 	protected readonly layoutNoteWhy = computed(() => layoutNote(this.draft(), this.layoutChoice()));
 	/** What keeps Create dimmed: the console's volume (tools) or a layout server's region (LS2 A). */
 	protected readonly stop = computed(() => this.toolsVolume()?.stop || this.layoutStopWhy());
+	/** The console's mode, read before anything is pressed: on its server Create is On the Mac only (part E). */
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	protected readonly onServer = computed(() => this.mode.data()?.mode === 'server');
 
 	protected readonly imageTab = signal<ImageKind>('os');
 	protected readonly appSearch = signal('');

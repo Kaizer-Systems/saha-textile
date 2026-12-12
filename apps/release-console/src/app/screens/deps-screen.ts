@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, viewChild } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
@@ -7,6 +7,7 @@ import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
+import { DepsFamily } from './families/deps-family';
 
 /** Hourly while open (GitHub updates alerts on its own schedule), and at once on opening. */
 export const DEPS_REFRESH_MS = 60 * 60 * 1000;
@@ -28,13 +29,15 @@ export function bySeverity(alerts: { severity: string }[]): { severity: string; 
  */
 @Component({
 	selector: 'rc-deps-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, DepsFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data()) {
 			<rc-loading [what]="reading" />
 		}
+		<!-- G-03 (round of 7 Dec): dependency risk as a honeycomb, above the alerts. -->
+		<rc-deps-family />
 		<rc-k-blocks
 			[icon]="icon"
 			[blocks]="blocks()"
@@ -60,7 +63,15 @@ export class DepsScreen {
 			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 			: 'reading…',
 	);
-	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	private readonly family = viewChild(DepsFamily);
+	private readonly again: KitButton = {
+		t: 'Check again',
+		primary: true,
+		run: () => {
+			void this.view.refetch();
+			this.family()?.again();
+		},
+	};
 	constructor() {
 		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
 		usePageNote(() => '');

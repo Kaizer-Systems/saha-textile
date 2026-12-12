@@ -175,10 +175,11 @@ describe('Fleet on a server, from its agent', () => {
 			ram: 75,
 			disk: 40,
 			cpu: 20,
-			sub: 'RAM 75% · disk 40% · CPU 20%',
+			sub: 'RAM 75% · disk 40% · CPU 20% · up 0 min',
 			trouble: null,
 		});
-		const blank = { ...frame.host, cpu: null, memUsed: null, diskTotal: null };
+		// B-D2, Q11-A1: how long it has been up, when its agent knows.
+		const blank = { ...frame.host, cpu: null, memUsed: null, diskTotal: null, uptimeS: null };
 		expect(agentCard({ ...frame, host: blank }).sub).toBe('RAM 0% · disk 0% · CPU 0%');
 		expect(MAC_ONLY).toBe('read on this Mac only');
 	});

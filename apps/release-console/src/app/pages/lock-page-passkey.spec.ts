@@ -178,7 +178,7 @@ describe('the lock screen with this device’s passkey (D4, round 1 d-lock and p
 		expect(t.c.lastSignIn()).toBe('');
 		t.c.pin.set('482913');
 		await t.c.submit();
-		await vi.waitFor(() => expect(t.api['deviceSeen']).toHaveBeenCalledWith(ID));
+		await vi.waitFor(() => expect(t.api['deviceSeen']).toHaveBeenCalledWith(ID, '482913'));
 	});
 
 	it('says "On this computer only" for a device it does not know', async () => {

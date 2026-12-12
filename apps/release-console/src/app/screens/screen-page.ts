@@ -17,6 +17,9 @@ import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
 import { AnalyticsFamily } from './families/analytics-family';
 import { NetworkFamily } from './families/network-family';
+import { OverviewOrb } from './families/overview-family';
+import { ProductFamilies } from './families/product-families';
+import { ProductFigures } from './families/product-figures';
 import { FleetAlerts } from './fleet-alerts';
 import { FleetLogs } from './fleet-logs';
 import { FleetMap } from './fleet-map';
@@ -107,6 +110,8 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 export interface TitleButton extends KitButton {
 	icon?: string;
 	title?: boolean;
+	/** A grey chip drawn just before the button (round-7 brief part E: "On the Mac only" by a dimmed button). */
+	mark?: string;
 }
 
 /** One repository screen: its place in that repository's menu, its tabs and its body. */
@@ -161,6 +166,9 @@ const TITLE_VERB =
 		CoverageScreen,
 		AnalyticsFamily,
 		NetworkFamily,
+		ProductFamilies,
+		OverviewOrb,
+		ProductFigures,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [PageAction, PhoneTop],
@@ -176,6 +184,10 @@ const TITLE_VERB =
 			>
 				{{ title() }}
 			</h1>
+			@if (screen() === 'overview') {
+				<!-- G-P1 (round 7 Dec, Q5 A): the orb first on the phone. -->
+				<rc-overview-orb />
+			}
 			@if (envDependent() && !phoneTop.bare()) {
 				<div
 					class="pseg"
@@ -326,6 +338,9 @@ const TITLE_VERB =
 					<span class="chipg v">appears when built</span>
 				}
 				@for (a of titleActions(); track a.t) {
+					@if (a.mark) {
+						<span class="chipg m">{{ a.mark }}</span>
+					}
 					<button
 						type="button"
 						[class]="a.primary ? 'btn p' : a.tone ? 'btn ' + a.tone : 'btn'"
@@ -575,15 +590,24 @@ const TITLE_VERB =
 				<!-- Database monitor on a server tab: observe.sh db-report (Release Path brief Q9). -->
 				<rc-db-monitor />
 			} @else if (product()) {
-				<!-- The live pictures of these screen families (Servers Anywhere brief R2, frames 10 and 13); desktop only. -->
-				@if (!vp.phone()) {
-					@if (screen() === 'cfanalytics') {
-						<rc-analytics-family />
-					}
-					@if (screen() === 'cloudnet' && (tabKey() === 'firewalls' || tabKey() === 'vpc')) {
-						<rc-network-family />
-					}
+				<!-- The live pictures of these screen families (Servers Anywhere brief R2, frames 10 and 13). Analytics is on the
+				phone too (round 7 Dec, R2 A: P-R2b); Networking keeps its approved phone frame. -->
+				@if (screen() === 'cfanalytics') {
+					<rc-analytics-family />
 				}
+				@if (!vp.phone() && screen() === 'cloudnet' && (tabKey() === 'firewalls' || tabKey() === 'vpc')) {
+					<rc-network-family />
+				}
+				<!-- R2 cards over a product screen's own panels (round 7 Dec: G-14, G-16, G-17, G-20). -->
+				<rc-product-families
+					[screen]="screen()"
+					[tab]="tabKey()"
+				/>
+				<!-- R2 cards over a product screen's own panels (round 7 Dec: G-02, G-04, G-08, G-09, G-11). -->
+				<rc-product-figures
+					[screen]="screen()"
+					[tab]="tabKey()"
+				/>
 				<rc-product
 					[screen]="screen()"
 					[tab]="tabKey()"

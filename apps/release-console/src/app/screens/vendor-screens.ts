@@ -12,7 +12,6 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, type KitRow, toneOf } from '../kit/blocks';
 import { usePageActions } from '../kit/page-action';
-import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 
@@ -91,10 +90,8 @@ const ok = <T>(a: VendorAnswer<T> | undefined): T | null => (a?.state === 'ok' ?
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<!-- The live job lane and branch rings (Servers Anywhere brief R2, frame 11); the phone has no picture of it. -->
-			@if (!vp.phone()) {
-				<rc-pipelines-family />
-			}
+			<!-- The live job lane and branch rings (Servers Anywhere brief R2, frame 11; the phone's P-R2c, round 7 Dec R2 A). -->
+			<rc-pipelines-family />
 			<rc-k-blocks
 				icon="tabler/route-2"
 				[blocks]="blocks()"
@@ -103,7 +100,6 @@ const ok = <T>(a: VendorAnswer<T> | undefined): T | null => (a?.state === 'ok' ?
 	`,
 })
 export class PipelinesScreen {
-	protected readonly vp = inject(Viewport);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly when = when;
@@ -185,10 +181,8 @@ function cfSlot(ctx: ConsoleContext) {
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<!-- The droplets on the honeycomb with their rings (Servers Anywhere brief R2, frame 9); desktop only. -->
-			@if (!vp.phone()) {
-				<rc-droplets-family [droplets]="rows()" />
-			}
+			<!-- The droplets on the honeycomb with their rings (Servers Anywhere brief R2, frame 9; the phone's P-R2a). -->
+			<rc-droplets-family [droplets]="rows()" />
 			<rc-k-blocks
 				icon="tabler/droplet"
 				[blocks]="blocks()"
@@ -207,7 +201,6 @@ function cfSlot(ctx: ConsoleContext) {
 	`,
 })
 export class DropletsScreen {
-	protected readonly vp = inject(Viewport);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly when = when;
@@ -483,7 +476,9 @@ export class DnsScreen {
 								? { t: '—' }
 								: {
 										t: r.proxied ? 'proxied' : 'DNS only',
-										pill: r.proxied ? ('a' as const) : ('c' as const),
+										// R2 (G-18): proxied glows orange, DNS only turns grey.
+										pill: r.proxied ? ('a' as const) : ('m' as const),
+										glow: r.proxied,
 									},
 							{ t: r.ttl === 1 ? 'auto' : String(r.ttl) },
 							{ t: this.envOfRecord(r.type, r.name) },

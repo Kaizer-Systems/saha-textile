@@ -4,6 +4,7 @@ import { VENDOR_NAMES, type Vendor } from '@saha-textile/release-console-contrac
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { injectEnvTags } from './env-tag-dialog';
+import { CostsFamily } from './families/shop-families';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, firstCardButtons, type KitButton } from '../kit/blocks';
@@ -20,13 +21,15 @@ export const COSTS_REFRESH_MS = 24 * 60 * 60 * 1000;
  */
 @Component({
 	selector: 'rc-costs-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, CostsFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (bills.isPending()) {
 			<rc-loading what="Reading DigitalOcean's billing…" />
 		}
+		<!-- R2 (G-24): this month by service and month by month, from DigitalOcean's invoices. -->
+		<rc-costs-family />
 		<rc-k-blocks
 			icon="tabler/receipt"
 			[blocks]="blocks()"

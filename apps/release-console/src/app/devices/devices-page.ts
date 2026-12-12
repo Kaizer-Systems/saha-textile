@@ -35,6 +35,17 @@ export function pushWords(d: Pick<Device, 'push'>): { t: string; tone: Tone } {
 const NEXT: Record<PushMode, PushMode> = { all: 'critical', critical: 'none', none: 'all' };
 export const nextMode = (mode: PushMode): PushMode => NEXT[mode];
 
+/**
+ * What a push choice means, said in the device check's dialog (review R5 F12: it can silence a device). Another
+ * device's push is changed only after that device is told; this device's own is not told of.
+ */
+export function pushModeText(mode: PushMode, name: string, another: boolean): string {
+	const told = another ? ' It is told first, with a critical push.' : '';
+	if (mode === 'all') return `${name} gets every push: critical ones at once, the rest after quiet hours.${told}`;
+	if (mode === 'critical') return `${name} gets critical pushes only.${told}`;
+	return `${name} gets no pushes at all, critical ones included.${told}`;
+}
+
 /** D2.8's Last used: "10:00 · acknowledged A-1042", "yesterday", "2 days ago", or — when never. */
 export function lastUsed(d: Pick<Device, 'lastUsedAt' | 'lastWhat'>, now = Date.now()): string {
 	if (!d.lastUsedAt) return '—';
@@ -531,6 +542,54 @@ export const ZERO_TRUST_URL = 'https://one.dash.cloudflare.com/';
 				</form>
 			</rc-k-dialog>
 		}
+		@if (pushing(); as p) {
+			<rc-k-dialog
+				[title]="'Push for ' + p.device.name"
+				(closed)="pushing.set(null)"
+			>
+				<form
+					style="display: contents"
+					(submit)="$event.preventDefault(); setPushMode(p.device, p.mode)"
+				>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						{{ pushText(p.mode, p.device.name, !p.device.current) }}
+					</div>
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							label="Console PIN to change this device’s push"
+							[disabled]="busy()"
+							(changed)="pin.set($event)"
+						/>
+						@if (message()) {
+							<span class="err">{{ message() }}</span>
+						}
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<button
+							type="button"
+							class="btn"
+							(click)="pushing.set(null)"
+						>
+							Cancel
+						</button>
+						<button
+							type="submit"
+							class="btn p"
+							[disabled]="pin().length !== pinLength || busy()"
+						>
+							{{ busy() ? 'Saving…' : 'Set to ' + pushOf({ push: { on: true, mode: p.mode } }).t }}
+						</button>
+					</div>
+				</form>
+			</rc-k-dialog>
+		}
 	`,
 })
 export class DevicesPage {
@@ -589,6 +648,9 @@ export class DevicesPage {
 	protected readonly removing = signal<Device | null>(null);
 	/** The wording dialog: true to show names, false to go back to generic words. */
 	protected readonly wording = signal<boolean | null>(null);
+	/** A device's next push choice, waiting for the device check (review R5 F12). */
+	protected readonly pushing = signal<{ device: Device; mode: PushMode } | null>(null);
+	protected readonly pushText = pushModeText;
 	protected readonly name = signal('');
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
@@ -790,10 +852,30 @@ export class DevicesPage {
 				if (!push?.publicKey)
 					throw new Error('Push has no key pair yet: add CONSOLE_PUSH_* to Infisical /tools.');
 				await this.api.pushSubscribe(d.id, await subscribeHere(push.publicKey, this.place), 'all');
-			} else await this.api.pushMode(d.id, nextMode(d.push.mode));
-			await this.queries.invalidateQueries({ queryKey: ['devices'] });
+				await this.queries.invalidateQueries({ queryKey: ['devices'] });
+			} else {
+				// Its next choice can silence it, so it takes the device check (review R5 F12).
+				this.pin.set('');
+				this.message.set('');
+				this.pushing.set({ device: d, mode: nextMode(d.push.mode) });
+			}
 		} catch (err) {
 			this.note.set((err as Error).message);
+		}
+	}
+
+	protected async setPushMode(d: Device, mode: PushMode): Promise<void> {
+		this.busy.set(true);
+		this.message.set('');
+		try {
+			await this.api.pushMode(d.id, mode, this.pin());
+			this.pushing.set(null);
+			await this.queries.invalidateQueries({ queryKey: ['devices'] });
+		} catch (err) {
+			this.message.set((err as Error).message);
+			this.pins()?.clear();
+		} finally {
+			this.busy.set(false);
 		}
 	}
 

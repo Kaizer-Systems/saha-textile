@@ -8,6 +8,7 @@ import { ConsoleContext } from '../../data/console-context';
 import { KitArea } from '../../kit/area';
 import { KitBeats } from '../../kit/beats';
 import { KIT_COLOURS } from '../../kit/ring';
+import { Viewport } from '../../kit/viewport';
 
 /**
  * Cloudflare › Analytics, live (Servers Anywhere brief R2, desktop frame 10): the three figures that matter over the
@@ -36,7 +37,7 @@ import { KIT_COLOURS } from '../../kit/ring';
 					<span class="xlive">LIVE</span>
 				</div>
 				<div
-					class="xrow c3"
+					[class]="vp.phone() ? 'xrow' : 'xrow c3'"
 					style="gap: 8px"
 				>
 					<div class="xp">
@@ -106,6 +107,8 @@ import { KIT_COLOURS } from '../../kit/ring';
 	`,
 })
 export class AnalyticsFamily {
+	/** The phone draws the same pieces one per row (round 7 Dec, R2 A: P-R2a to P-R2c). */
+	protected readonly vp = inject(Viewport);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly q = injectQuery(() => ({

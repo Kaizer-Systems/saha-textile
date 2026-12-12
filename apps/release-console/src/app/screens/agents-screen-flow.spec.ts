@@ -92,10 +92,13 @@ describe('Server agents’ rows (D5, P-d)', () => {
 			['web-1', 'Staging'],
 			['saha-textile-production', 'Production'],
 			['x-1', 'elsewhere'],
+			// The tools server is linked like any other once servers are in use (round 7 Dec, Q10 A).
+			['saha-textile-tools', 'Tools'],
 		]);
 		expect(agentRows(undefined, ENVS).map((r) => r.server)).toEqual([
 			'saha-textile-staging',
 			'saha-textile-production',
+			'saha-textile-tools',
 		]);
 		expect(agentRows({ agents: [seen({})], everyMs: 2000 }, []).map((r) => r.pill)).toEqual(['LIVE · 2 S']);
 	});
@@ -177,10 +180,14 @@ describe('Run › Servers › Server agents (D5)', { timeout: 20_000 }, () => {
 	it('draws a row a server with its actions, and how agents work', async () => {
 		const f = draw(false);
 		await settle(f, () =>
-			expect(texts(f, '.xtbl tbody tr td:first-child')).toEqual(['mac-test', 'saha-textile-production']),
+			expect(texts(f, '.xtbl tbody tr td:first-child')).toEqual([
+				'mac-test',
+				'saha-textile-production',
+				'saha-textile-tools',
+			]),
 		);
 		expect(texts(f, '.xtitle')).toEqual(['Server agents Saha Textile · one a server · they only send']);
-		expect(texts(f, '.xtbl tbody .xpill')).toEqual(['LIVE · 2 S', 'NOT LINKED']);
+		expect(texts(f, '.xtbl tbody .xpill')).toEqual(['LIVE · 2 S', 'NOT LINKED', 'NOT LINKED']);
 		expect(texts(f, '.xrow.c3 .xh')).toEqual(['How it reaches the console', 'What it reads', 'States']);
 		expect(api.agents).toHaveBeenCalledWith();
 		// Re-key, Revoke and Link open their dialogs; each closes.
@@ -242,12 +249,18 @@ describe('Server agents on the phone (P-d)', { timeout: 20_000 }, () => {
 		});
 		const f = draw(true);
 		await settle(f, () =>
-			expect(texts(f, '.xcard .nm')).toEqual(['mac-test', 'new', 'quiet', 'saha-textile-production']),
+			expect(texts(f, '.xcard .nm')).toEqual([
+				'mac-test',
+				'new',
+				'quiet',
+				'saha-textile-production',
+				'saha-textile-tools',
+			]),
 		);
-		expect(texts(f, '.xcard .xpill')).toEqual(['LIVE', 'WAITING', 'SILENT', 'LINK ›']);
+		expect(texts(f, '.xcard .xpill')).toEqual(['LIVE', 'WAITING', 'SILENT', 'LINK ›', 'LINK ›']);
 		expect(
 			[...el(f).querySelectorAll('.xcard > span:first-child')].map((d) => [...d.classList].sort().join(' ')),
-		).toEqual(['xdot', 'm xdot', 'r xdot', 'a xdot']);
+		).toEqual(['xdot', 'm xdot', 'r xdot', 'a xdot', 'a xdot']);
 		const rows = () => [...el(f).querySelectorAll('.xpb > div')] as HTMLElement[];
 		const card = (i: number) => rows()[i]?.querySelector('.xcard');
 		const open = (i: number) => rows()[i]?.style.gridTemplateColumns;

@@ -29,6 +29,7 @@ import { InstallCard } from '../pwa/install-card';
 import { Pwa } from '../pwa/pwa';
 import { serviceName } from '../screens/fleet-pages';
 import { FleetRestart } from '../screens/fleet-restart';
+import { TOOLS_ENV, TOOLS_PAGES, injectToolsLinked } from '../screens/fleet-source';
 import { injectPlanFeatures } from '../screens/product-screen';
 import { type Restartable, restartHost } from '../screens/server-restart';
 import { ConfirmHost } from '../shared/confirm-dialog';
@@ -239,11 +240,22 @@ export class Shell {
 	protected readonly envSwitch = computed(
 		() => this.ctx.level() === 'repository' && usesEnvironment(this.menu(), this.ctx.page()),
 	);
-	/** The switch's three places; before a project is open it shows the usual three, dimmed. */
+	/** The tools server's agent is linked (round-7 brief Q11 A). */
+	private readonly toolsLinked = injectToolsLinked();
+	/** Tools is a fourth entry, after Production, on Fleet and the Live map once its agent is linked (Q11-A1). */
+	private readonly showsTools = computed(
+		() =>
+			this.toolsLinked() &&
+			this.ctx.level() === 'repository' &&
+			TOOLS_PAGES.includes(this.ctx.page()) &&
+			this.ctx.environments().length > 0,
+	);
+	/** The switch's three places (and Tools); before a project is open it shows the usual three, dimmed. */
 	protected readonly envs = computed(() => {
 		const envs = this.ctx.environments();
+		const tools = this.showsTools() ? [{ name: TOOLS_ENV.name, label: TOOLS_ENV.label }] : [];
 		return envs.length
-			? envs.map((e) => ({ name: e.name, label: e.label }))
+			? [...envs.map((e) => ({ name: e.name, label: e.label })), ...tools]
 			: [
 					{ name: 'local', label: 'Local' },
 					{ name: 'staging', label: 'Staging' },
@@ -626,10 +638,12 @@ export class Shell {
 	});
 
 	constructor() {
-		// Keep the chosen environment one that the current repository or project has.
+		// Keep the chosen environment one that the current repository or project has (Tools only where it shows).
 		effect(() => {
 			const envs = this.ctx.environments();
-			if (envs.length && !envs.some((e) => e.name === this.state.environment()))
+			const chosen = this.state.environment();
+			if (chosen === TOOLS_ENV.name && this.showsTools()) return;
+			if (envs.length && !envs.some((e) => e.name === chosen))
 				this.state.setEnvironment((envs[0] as { name: string }).name);
 		});
 		// Opening the palette puts the cursor in its box.

@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 
-import { LATENCY_BUCKETS_MS, type RequestRoute } from '@saha-textile/release-console-contracts';
+import { LATENCY_BUCKETS_MS, type RequestRoute, type RequestsView } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
+import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
+import { ApmFlags, injectReleaseFlags } from './families/apm-flags';
+import { releaseMarks } from './families/screen-family-figures';
 
 const WINDOWS: [number, string][] = [
 	[15, '15 min'],
@@ -28,12 +31,16 @@ const routeKey = (r: RequestRoute) => `${r.service} ${r.method} ${r.route}`;
  */
 @Component({
 	selector: 'rc-apm-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, ApmFlags],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the request log…" />
+		}
+		@if (tab() === 'services') {
+			<!-- G-05 (round of 7 Dec): the environment's last 24 hours with its releases' violet flags. -->
+			<rc-apm-flags />
 		}
 		<rc-k-blocks
 			icon="tabler/activity"
@@ -43,7 +50,19 @@ const routeKey = (r: RequestRoute) => `${r.service} ${r.method} ${r.route}`;
 })
 export class ApmScreen {
 	private readonly api = inject(ConsoleApi);
+	private readonly ctx = inject(ConsoleContext);
 	readonly tab = input('services');
+	/** This computer's releases (its passed local pipelines): the flags on this request log's own charts (G-05). */
+	private readonly localFlags = injectReleaseFlags(
+		() => this.ctx.repo()?.environments.find((e) => e.cloudId === null)?.name ?? '',
+	);
+	/** The flags of the releases inside a chart's minutes. */
+	private marks(series: RequestsView['series']) {
+		return releaseMarks(
+			this.localFlags(),
+			series.map(([t]) => t),
+		);
+	}
 	protected readonly windows = WINDOWS;
 	protected readonly minutes = signal(60);
 	protected readonly choice = signal<string | null>(null);
@@ -176,6 +195,7 @@ export class ApmScreen {
 						k: 'chart',
 						series: [{ colour: '#5ed6ff', values: this.p95Values() }],
 						max: Math.max(1, ...this.p95Values()) * 1.15,
+						marks: this.marks(v.series),
 					},
 				],
 			},
@@ -188,6 +208,7 @@ export class ApmScreen {
 						k: 'chart',
 						series: [{ colour: '#ff4f6d', values: this.errorValues() }],
 						max: Math.max(1, ...this.errorValues()) * 1.15,
+						marks: this.marks(v.series),
 					},
 				],
 			},

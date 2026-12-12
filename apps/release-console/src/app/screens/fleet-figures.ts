@@ -255,9 +255,11 @@ export function orbSvg(
 	const share = (n: number) => (total > 0 ? Math.max(0, Math.min(1, n / total)) : 0);
 	// Containers that could not be read are not "all healthy".
 	// A note (a server's agent gone silent) says what the counts are; else what they show.
-	const words =
+	// Written as text: a note may carry a server's or a container's name (review R7 L6).
+	const words = (
 		note ??
-		(unread ? 'not answering' : warnings ? `${warnings} warning${warnings === 1 ? '' : 's'}` : 'all healthy');
+		(unread ? 'not answering' : warnings ? `${warnings} warning${warnings === 1 ? '' : 's'}` : 'all healthy')
+	).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? '&#39;');
 	const count = unread ? '—' : `${up}/${total}`;
 	return `<svg viewBox="0 0 160 160" width="150" height="150"><defs><linearGradient id="orbg" x1="0" x2="1"><stop offset="0" stop-color="#5ed6ff"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs><circle cx="80" cy="80" r="66" fill="none" stroke="rgba(94,214,255,.12)" stroke-width="12"/><circle cx="80" cy="80" r="66" fill="none" stroke="url(#orbg)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${(outer * share(up)).toFixed(0)} ${outer.toFixed(0)}" transform="rotate(-90 80 80)" style="filter:drop-shadow(0 0 8px #5ed6ff)"/><circle cx="80" cy="80" r="48" fill="none" stroke="rgba(255,181,71,.15)" stroke-width="8"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffb547" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(inner * share(warnings)).toFixed(0)} ${inner.toFixed(0)}" transform="rotate(-90 80 80)"/><g class="xorb"><circle cx="80" cy="14" r="3" fill="#ff4fd8"/></g><text x="80" y="78" text-anchor="middle" font-family="Chakra Petch, sans-serif" font-size="30" font-weight="600" fill="#e2f6ff">${count}</text><text x="80" y="98" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="10" fill="${warnings || note ? '#ffb547' : '#86a7bb'}">${words}</text></svg>`;
 }
@@ -298,6 +300,8 @@ export interface FleetEvent {
 	at: string;
 	tone: 'r' | 'a' | 'g' | 'c' | 'v';
 	text: string;
+	/** The day in place of the time, for an event of a whole day ("7 Dec": a warning accepted in writing, B-D2). */
+	day?: string;
 }
 /**
  * Docker's events as D2.1 lists them, from each container's last start: restarted (by running out of memory, when it

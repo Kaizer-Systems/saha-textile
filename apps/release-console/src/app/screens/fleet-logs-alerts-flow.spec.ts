@@ -863,3 +863,69 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		expect(TestBed.inject(ConsoleState).environment()).toBe('staging');
 	});
 });
+
+describe('Told on an alert’s page (round-7 brief G-06, G-P2)', { timeout: 20_000 }, () => {
+	afterEach(() => {
+		api = makeApi();
+		envs = [
+			{ name: 'local', label: 'Local', cloudId: null },
+			{ name: 'staging', label: 'Staging', cloudId: 'do-1' },
+		];
+	});
+	const delivery = (device: string, sentAt: string | null, over: Record<string, unknown> = {}) => ({
+		device,
+		sentAt,
+		clearedAt: null,
+		acknowledgedAt: null,
+		method: null,
+		held: null,
+		...over,
+	});
+	const told = alert({
+		deliveries: [
+			delivery('iPhone 16 Pro', iso(120_000), { acknowledgedAt: iso(60_000), method: 'Face ID' }),
+			delivery('MacBook Pro', iso(120_000)),
+			delivery('Windows PC', null, { held: 'critical-only' }),
+			delivery('Ubuntu desktop', null, { held: 'quiet-hours' }),
+		],
+		acknowledgedAt: iso(60_000),
+	} as Partial<Alert>);
+
+	it('a chip a device under the timeline on the desktop, a row a device on the phone', async () => {
+		api.alerts.mockResolvedValue({ checkedAt: null, rules: [], firing: [told], recent: [] } as never);
+		const f = draw(FleetAlerts, false, { alert: '1' });
+		await settle(f, () => expect(texts(f, '.xrow.c11 .xh')).toContain('Told'));
+		expect(texts(f, '.xrow.c11 .xev span:last-child')).toContain(
+			'pushed to iPhone 16 Pro, MacBook Pro · 2 devices told',
+		);
+		expect(texts(f, '.xrow.c11 .row .chipg')).toEqual([
+			'iPhone 16 Pro · shown · acknowledged',
+			'MacBook Pro · shown',
+			// Acknowledged before those two were told (review R7 L3): they never will be.
+			'Windows PC · not sent: critical only, acknowledged first',
+			'Ubuntu desktop · not sent: quiet hours, acknowledged first',
+		]);
+		expect(
+			[...el(f).querySelectorAll('.xrow.c11 .row .chipg')].map((c) =>
+				['g', 'c', 'm'].find((t) => c.classList.contains(t)),
+			),
+		).toEqual(['g', 'c', 'm', 'm']);
+		const p = draw(FleetAlerts, true, { alert: '1' });
+		await settle(p, () => expect(texts(p, '.pgh')).toContain('Told'));
+		expect(texts(p, '.plist .li small')).toEqual([
+			`acknowledged ${new Date(iso(60_000)).toTimeString().slice(0, 5)} · Face ID`,
+			`shown ${new Date(iso(120_000)).toTimeString().slice(0, 5)}`,
+			'not sent: critical only, acknowledged first',
+			'not sent: quiet hours, acknowledged first',
+		]);
+		expect(texts(p, '.plist .li .chipg')).toEqual(['acknowledged', 'shown', 'not sent', 'not sent']);
+		// An alert no device was told about has no Told.
+		api.alerts.mockResolvedValue({ checkedAt: null, rules: [], firing: [alert()], recent: [] } as never);
+		const none = draw(FleetAlerts, false, { alert: '1' });
+		await settle(none, () => expect(el(none).querySelector('.xrow.c11')).not.toBeNull());
+		expect(texts(none, '.xrow.c11 .xh')).not.toContain('Told');
+		const nonePhone = draw(FleetAlerts, true, { alert: '1' });
+		await settle(nonePhone, () => expect(el(nonePhone).querySelector('.xlt')).not.toBeNull());
+		expect(el(nonePhone).querySelector('.pgh')).toBeNull();
+	});
+});

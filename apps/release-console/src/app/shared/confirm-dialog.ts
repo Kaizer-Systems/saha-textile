@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injectable, effect, inject, signal, untracked } from '@angular/core';
 
+import { PIN_LENGTH, PinBoxes } from './pin-boxes';
 import { KitDialog } from '../kit/dialog';
 
 /** One question for the owner: a title, what happens, and the words on the confirming button. */
@@ -17,24 +18,37 @@ export interface ConfirmRequest {
  */
 @Injectable({ providedIn: 'root' })
 export class ConfirmDialog {
-	readonly open = signal<(ConfirmRequest & { answer: (yes: boolean) => void }) | null>(null);
+	/** The open question; `check` asks the device check in it too, and answers its PIN (or passkey code), or null. */
+	readonly open = signal<(ConfirmRequest & { check: boolean; answer: (pin: string | null) => void }) | null>(null);
 
 	ask(request: ConfirmRequest): Promise<boolean> {
-		this.open()?.answer(false);
-		return new Promise((resolve) => this.open.set({ ...request, answer: resolve }));
+		return this.asked(request, false).then((pin) => pin !== null);
 	}
 
-	reply(yes: boolean): void {
+	/**
+	 * The same question with the device check in it (owner msg 66: a project setting on the console's server): the
+	 * kit dialog's own PIN boxes, which are the device's passkey where it has one. Answers the PIN or code, or null.
+	 */
+	askCheck(request: ConfirmRequest): Promise<string | null> {
+		return this.asked(request, true);
+	}
+
+	private asked(request: ConfirmRequest, check: boolean): Promise<string | null> {
+		this.open()?.answer(null);
+		return new Promise((resolve) => this.open.set({ ...request, check, answer: resolve }));
+	}
+
+	reply(yes: boolean, pin = ''): void {
 		const current = this.open();
 		this.open.set(null);
-		current?.answer(yes);
+		current?.answer(yes ? pin : null);
 	}
 }
 
 /** Draws the open question in the kit's dialog (a glass card on a desktop, a bottom sheet on the phone), once, in the shell. */
 @Component({
 	selector: 'rc-confirm-host',
-	imports: [KitDialog],
+	imports: [KitDialog, PinBoxes],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -45,7 +59,7 @@ export class ConfirmDialog {
 			>
 				<form
 					style="display: contents"
-					(submit)="$event.preventDefault(); dialog.reply(true)"
+					(submit)="$event.preventDefault(); send(q.check)"
 				>
 					<div
 						class="t m"
@@ -53,6 +67,15 @@ export class ConfirmDialog {
 					>
 						{{ q.body }}
 					</div>
+					@if (q.check) {
+						<div class="fld">
+							<label>PIN</label>
+							<rc-pin-boxes
+								[label]="'Console PIN to ' + q.confirm.toLowerCase()"
+								(changed)="pin.set($event)"
+							/>
+						</div>
+					}
 					<div
 						class="row"
 						style="justify-content: flex-end"
@@ -67,6 +90,7 @@ export class ConfirmDialog {
 						<button
 							type="submit"
 							[class]="q.danger ? 'btn d' : 'btn p'"
+							[disabled]="q.check && pin().length !== pinLength"
 						>
 							{{ q.confirm }}
 						</button>
@@ -78,4 +102,19 @@ export class ConfirmDialog {
 })
 export class ConfirmHost {
 	protected readonly dialog = inject(ConfirmDialog);
+	protected readonly pin = signal('');
+	protected readonly pinLength = PIN_LENGTH;
+
+	constructor() {
+		// Each question starts with empty boxes: a PIN typed for one never answers another.
+		effect(() => {
+			this.dialog.open();
+			untracked(() => this.pin.set(''));
+		});
+	}
+
+	protected send(check: boolean): void {
+		if (check && this.pin().length !== PIN_LENGTH) return;
+		this.dialog.reply(true, this.pin());
+	}
 }

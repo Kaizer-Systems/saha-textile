@@ -14,9 +14,10 @@ import { CONSOLE_MENU } from '../menu/console-menu.data';
 
 /**
  * Run › Layout's title row (layouts brief D1): Plan only with its icon and Save layout · device check, both drawn by
- * the title as the frame draws them; other screens keep the one button the frames repeat.
+ * the title as the frame draws them; other screens keep the one button the frames repeat. The first test builds the
+ * whole screen page for the first time (several seconds on a busy machine), so it has the heavy specs' 20 seconds.
  */
-describe('the title row of Run › Layout', () => {
+describe('the title row of Run › Layout', { timeout: 20_000 }, () => {
 	it('draws every button a screen marks, with its icon, and otherwise the one main button', async () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
@@ -59,6 +60,17 @@ describe('the title row of Run › Layout', () => {
 		expect(buttons[1]?.className).toBe('btn p');
 		buttons[0]?.click();
 		expect(plan).toHaveBeenCalled();
+		// E-D3: on the console's server, a grey "On the Mac only" chip just before the dimmed Save layout.
+		expect((fixture.nativeElement as HTMLElement).querySelector('.ph .chipg')).toBeNull();
+		page.actions.set([
+			actions[0] as TitleButton,
+			{ ...(actions[1] as TitleButton), disabled: true, mark: 'On the Mac only' },
+		]);
+		fixture.detectChanges();
+		const chip = (fixture.nativeElement as HTMLElement).querySelector('.ph .chipg.m');
+		expect(chip?.textContent?.trim()).toBe('On the Mac only');
+		expect((chip?.nextElementSibling as HTMLButtonElement).textContent?.trim()).toBe('Save layout · device check');
+		expect((chip?.nextElementSibling as HTMLButtonElement).disabled).toBe(true);
 		page.actions.set([
 			{ t: 'Start something', run: vi.fn() },
 			{ t: 'Other', run: vi.fn() },

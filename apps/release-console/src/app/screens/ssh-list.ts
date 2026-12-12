@@ -6,6 +6,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { KitDialog } from '../kit/dialog';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -16,7 +17,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 @Component({
 	selector: 'rc-ssh-list',
-	imports: [PinBoxes, KitBlocks, KitDialog],
+	imports: [PinBoxes, KitBlocks, KitDialog, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -60,6 +61,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 							(blur)="add($any($event.target))"
 						/>
 					</div>
+					<!-- On the console's server: who is added or removed, then 5 seconds (round 7 Dec, part A). -->
+					<rc-cloud-wait [wait]="wait" />
 					<div class="fld">
 						<label>PIN</label>
 						<rc-pin-boxes
@@ -86,9 +89,9 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 						<button
 							type="submit"
 							class="btn p"
-							[disabled]="!draft().length || pin().length !== pinLength || busy()"
+							[disabled]="!draft().length || pin().length !== pinLength || busy() || !wait.ready()"
 						>
-							{{ busy() ? 'Saving…' : 'Save' }}
+							{{ busy() ? 'Saving…' : wait.label('Save') }}
 						</button>
 					</div>
 				</form>
@@ -107,6 +110,16 @@ export class SshList {
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
+	/** On the console's server, the list as it would be saved waits 5 s after it is shown (part A). */
+	protected readonly wait = injectCloudWait(() =>
+		this.editing() && this.draft().length
+			? {
+					method: 'PUT',
+					path: `/api/projects/${this.ctx.projectId() ?? ''}/ssh-emails`,
+					body: { emails: this.draft() },
+				}
+			: null,
+	);
 	/** The approved frame: the card, its empty state until someone is added, and the way to change it. */
 	protected readonly blocks = computed<KitBlock[]>(() => {
 		const saved = this.saved();

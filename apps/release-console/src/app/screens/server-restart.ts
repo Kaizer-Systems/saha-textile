@@ -40,6 +40,8 @@ export class ServerRestartFlow {
 	readonly waiting = computed(() => this.state() === 'waiting');
 	/** The restart's run on GitHub, once it is listed (for a sheet that can no longer read it). */
 	readonly runUrl = computed(() => this.run()?.url ?? null);
+	/** The restart's own id once started: its approval names it (and so does the approval's 5-second wait, part A). */
+	readonly request = signal<string | null>(null);
 	/** The restart as it was started: its target and its own id (review R1 #2). */
 	private started: { target: RestartTarget; request: string } | null = null;
 	private timer: ReturnType<typeof setTimeout> | null = null;
@@ -68,6 +70,7 @@ export class ServerRestartFlow {
 			});
 			if (this.closed) return;
 			this.started = { target, request };
+			this.request.set(request);
 			this.failures = 0;
 			this.state.set('starting');
 			this.follow(0);

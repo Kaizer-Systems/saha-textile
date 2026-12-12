@@ -331,7 +331,7 @@ describe('Fleet’s Servers card while agents are not linked or not sending (D1,
 			expect(texts(f, '.xcard .nm')).toEqual(['app-1', 'later WAITING', 'new WAITING', 'quiet SILENT']),
 		);
 		expect(texts(f, '.xcard .sub')).toEqual([
-			'RAM 90% · disk 25% · CPU 15%',
+			'RAM 90% · disk 25% · CPU 15% · up 0 min',
 			'Linked: waiting for its next frame.',
 			'Linked: waiting for its first frame.',
 			`Silent since ${new Date(iso(600_000)).toTimeString().slice(0, 8)}.`,

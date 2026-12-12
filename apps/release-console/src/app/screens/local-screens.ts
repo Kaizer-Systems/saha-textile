@@ -15,6 +15,8 @@ import {
 } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
+import { HealthBeats } from './families/health-beats';
+import { ServerCores } from './families/server-cores';
 import { formatBytes } from './format';
 import { KIT_COLOUR, LocalGate, Ring, formatRate, levelTone, percent } from './local-parts';
 import { TROUBLE_STEPS, type Trouble, TroubleSteps, troubleFor } from './trouble';
@@ -89,11 +91,13 @@ interface Chart {
  */
 @Component({
 	selector: 'rc-server-screen',
-	imports: [NgTemplateOutlet, LocalGate, KitBlocks, KitPanel, Ring],
+	imports: [NgTemplateOutlet, LocalGate, KitBlocks, KitPanel, Ring, ServerCores],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
+			<!-- R2 (G-13): per-core bars and the start-up disk, above the Mac's rings. -->
+			<rc-server-cores where="mac" />
 			@if (mac.data(); as m) {
 				@if (vp.phone()) {
 					<rc-k-panel title="This Mac · now">
@@ -330,11 +334,13 @@ export class ServerScreen {
 /** Run › Infrastructure: every Saha Textile container on this Mac with its live figures and history. */
 @Component({
 	selector: 'rc-infra-screen',
-	imports: [LocalGate, KitBlocks],
+	imports: [LocalGate, KitBlocks, ServerCores],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
+			<!-- R2 (G-13, also on Infrastructure): per-core bars and the start-up disk. -->
+			<rc-server-cores where="mac" />
 			<rc-k-blocks
 				icon="tabler/topology-star-3"
 				[blocks]="blocks()"
@@ -750,11 +756,13 @@ export class TailScreen {
 /** Watch › Health for this Mac: one tile per part, green, amber or red. */
 @Component({
 	selector: 'rc-health-screen',
-	imports: [LocalGate, KitBlocks],
+	imports: [LocalGate, KitBlocks, HealthBeats],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
+			<!-- R2 (G-07, and Health): each part's last 60 checks. -->
+			<rc-health-beats />
 			<rc-k-blocks
 				icon="tabler/heartbeat"
 				[blocks]="blocks()"

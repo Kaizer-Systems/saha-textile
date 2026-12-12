@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AgentLink } from './agent-link';
+import { acceptedEvent, acceptedHover, injectAccepted } from './fleet-accepted';
 import {
 	type FleetFigure,
 	type HexMode,
@@ -31,13 +32,18 @@ import {
 	alertsHere,
 	dockerOfAgent,
 	dockersOf,
+	environmentNamed,
 	injectServerSource,
+	injectToolsLinked,
 	livePill,
 	releaseTag,
 	silentSince,
+	withTools,
 } from './fleet-source';
+import { FleetWatch, injectWatchMode } from './fleet-watch';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { injectConsoleLink } from '../data/console-link';
 import { ConsoleState } from '../data/console-state';
 import { type AreaMark, KitArea } from '../kit/area';
 import { type Beat, KitBeats } from '../kit/beats';
@@ -45,7 +51,7 @@ import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS, KitRing } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
 
-import type { AgentSeen, Alert, DockerSnapshot, Environment, Series } from '@saha-textile/release-console-contracts';
+import type { AgentSeen, Alert, DockerSnapshot, Series } from '@saha-textile/release-console-contracts';
 
 const EVERY_MS = 5000;
 const CONTAINER_RULES = new Set<Alert['rule']>([
@@ -78,6 +84,8 @@ export interface ServerCardView {
 	beats: Beat[];
 	/** NO AGENT, WAITING or SILENT (agent linking brief), with its pill's tone. */
 	pill: { t: string; tone: string } | null;
+	/** ACCEPTED WARNING (round-7 brief B-D2, B-P1): its hover says which warning and when; none without one. */
+	accepted: string | null;
 }
 
 /** The words of a server's card on the phone (P1): its containers running and its CPU. */
@@ -95,7 +103,7 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
  */
 @Component({
 	selector: 'rc-fleet-home',
-	imports: [KitArea, KitBeats, KitHex, KitRing, AgentLink],
+	imports: [KitArea, KitBeats, KitHex, KitRing, AgentLink, FleetWatch],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -113,7 +121,23 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						>
 							Fleet
 						</h1>
-						@switch (live()) {
+						@switch (pill()) {
+							@case ('reconnecting') {
+								<span
+									class="ta xpill"
+									style="padding: 6px 9px; font-size: 10.5px"
+								>
+									RECONNECTING
+								</span>
+							}
+							@case ('signin') {
+								<span
+									class="ta xpill"
+									style="padding: 6px 9px; font-size: 10.5px"
+								>
+									SIGN IN AGAIN
+								</span>
+							}
 							@case ('live') {
 								<span class="xlive">LIVE</span>
 							}
@@ -135,9 +159,11 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							"
 						>
 							@for (e of envs(); track e.name) {
+								<!-- Four entries (Tools, Q11-A2) sit closer, each on one line. -->
 								<span
 									role="tab"
 									tabindex="0"
+									[style]="envs().length > 3 ? 'white-space: nowrap; padding-inline: 2px' : null"
 									[class.on]="state.environment() === e.name"
 									[attr.aria-selected]="state.environment() === e.name"
 									(click)="state.setEnvironment(e.name)"
@@ -148,9 +174,42 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							}
 						</div>
 					}
+					@if (pill() === 'reconnecting') {
+						<div
+							class="xm ta"
+							style="text-align: center"
+						>
+							Reconnecting · last seen {{ consoleLink.lastSeenWords() }} · figures held, not stored
+						</div>
+					} @else if (pill() === 'signin') {
+						<!-- Review R7 L5: an ended Access sign-in does not come back by itself. -->
+						<div
+							class="xm ta"
+							style="text-align: center"
+						>
+							Signed out of the console’s server · last seen {{ consoleLink.lastSeenWords() }} · figures
+							held, not stored
+						</div>
+						<span
+							class="xbtn"
+							role="button"
+							tabindex="0"
+							style="justify-content: center"
+							(click)="consoleLink.reload()"
+							(keydown.enter)="consoleLink.reload()"
+						>
+							Reload to sign in again
+						</span>
+					} @else {
+						<rc-fleet-watch
+							[mode]="watch"
+							[phone]="true"
+						/>
+					}
 					<div
 						class="xp"
 						style="justify-items: center; padding: 14px"
+						[style.opacity]="held()"
 					>
 						<span [innerHTML]="orb()"></span>
 						<div
@@ -174,6 +233,7 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							[attr.role]="c.route ? 'link' : null"
 							[attr.tabindex]="c.route ? 0 : null"
 							[style.cursor]="c.route ? 'pointer' : null"
+							[style.opacity]="held()"
 							[class]="c.hot ? 'xcard hot' : 'xcard'"
 							(click)="open(c)"
 							(keydown.enter)="open(c)"
@@ -192,6 +252,15 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 											[class]="'xpill ' + p.tone"
 										>
 											{{ p.t }}
+										</span>
+									}
+									@if (c.accepted; as why) {
+										<span
+											class="ta xpill"
+											style="margin-left: 4px"
+											[attr.title]="why"
+										>
+											ACCEPTED WARNING
 										</span>
 									}
 								</div>
@@ -261,7 +330,24 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 							</span>
 						}
 					</span>
-					@switch (live()) {
+					<rc-fleet-watch [mode]="watch" />
+					@switch (pill()) {
+						@case ('reconnecting') {
+							<span
+								class="ta xpill"
+								style="padding: 6px 9px; font-size: 10.5px"
+							>
+								RECONNECTING · LAST SEEN {{ consoleLink.lastSeenWords() }}
+							</span>
+						}
+						@case ('signin') {
+							<span
+								class="ta xpill"
+								style="padding: 6px 9px; font-size: 10.5px"
+							>
+								SIGN IN AGAIN · LAST SEEN {{ consoleLink.lastSeenWords() }}
+							</span>
+						}
 						@case ('live') {
 							<span class="xlive">LIVE · {{ pace().every }}</span>
 						}
@@ -273,7 +359,38 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						}
 					}
 				</div>
-				<div class="xrow c5">
+				@if (pill() === 'reconnecting') {
+					<div class="xm ta">
+						The console stopped answering at {{ consoleLink.lastSeenWords() }}. These are the figures as
+						they were then; nothing is stored on this device. It tries again by itself.
+					</div>
+				}
+				@if (pill() === 'signin') {
+					<div
+						class="row"
+						style="justify-content: space-between; align-items: center"
+					>
+						<span class="xm ta">
+							Your sign-in to the console’s server (Cloudflare Access) has ended: the console stopped
+							answering at
+							{{ consoleLink.lastSeenWords() }}. These are the figures as they were then; nothing is
+							stored on this device.
+						</span>
+						<span
+							class="xbtn"
+							role="button"
+							tabindex="0"
+							(click)="consoleLink.reload()"
+							(keydown.enter)="consoleLink.reload()"
+						>
+							Reload to sign in again
+						</span>
+					</div>
+				}
+				<div
+					class="xrow c5"
+					[style.opacity]="held()"
+				>
 					@for (f of figures(); track f.label) {
 						<div [class]="f.tone === 'a' || f.tone === 'r' ? 'xp hot' : 'xp'">
 							<div class="xk">
@@ -302,7 +419,10 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						</div>
 					}
 				</div>
-				<div class="xrow c2">
+				<div
+					class="xrow c2"
+					[style.opacity]="held()"
+				>
 					<div class="xp">
 						<div class="xh">
 							Container map
@@ -373,6 +493,15 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 												{{ p.t }}
 											</span>
 										}
+										@if (c.accepted; as why) {
+											<span
+												class="ta xpill"
+												style="margin-left: 6px"
+												[attr.title]="why"
+											>
+												ACCEPTED WARNING
+											</span>
+										}
 									</div>
 									<div [class]="c.hot ? 'sub ta' : 'sub'">{{ c.sub }}</div>
 									<rc-k-beats
@@ -426,9 +555,12 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						}
 					</div>
 				</div>
-				<div class="xrow c2">
+				<div
+					class="xrow c2"
+					[style.opacity]="held()"
+				>
 					<div class="xp">
-						@if (byServer().length) {
+						@if (byServer().length > 1) {
 							<div class="xh">
 								CPU by server
 								<small>% · {{ rangeWords() }}</small>
@@ -457,7 +589,7 @@ export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: numbe
 						</div>
 						@for (e of events(); track $index) {
 							<div class="xev">
-								<time>{{ clock(e.at) }}</time>
+								<time>{{ e.day ?? clock(e.at) }}</time>
 								<span
 									[class]="e.tone === 'a' || e.tone === 'r' ? 'xdot ' + e.tone : 'xdot'"
 									[style]="dotStyle(e.tone)"
@@ -491,6 +623,12 @@ export class FleetHome {
 	protected readonly state = inject(ConsoleState);
 	private readonly sanitizer = inject(DomSanitizer);
 	protected readonly vp = inject(Viewport);
+	/** The console's live state (round-7 brief part D): RECONNECTING with the time last seen, figures held. */
+	protected readonly consoleLink = injectConsoleLink();
+	/** Watch mode on this screen (D-P2, D-D1; Q3 A). */
+	protected readonly watch = injectWatchMode();
+	/** The tools server's agent is linked: Tools joins the switch (Q11 A). */
+	private readonly toolsLinked = injectToolsLinked();
 	/** A server's card opens its Server page (`mac` for this Mac); a honeycomb cell opens its container. */
 	readonly server = output<string>();
 	readonly container = output<{ server: string; name: string }>();
@@ -506,6 +644,8 @@ export class FleetHome {
 	/** The environment runs on a server: its figures from its agents, else its observer and DigitalOcean. */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
+	/** The warnings the environment's saved layout accepts in writing, by server (round-7 brief part B). */
+	private readonly accepted = injectAccepted(() => this.onServer());
 	/** The servers whose agents send, by name (an environment may run on several, D2.1). */
 	private readonly servers = this.source.servers;
 	/**
@@ -577,7 +717,7 @@ export class FleetHome {
 	});
 	/** "Saha Textile · Local · this Mac" under the title (D2.1's "Saha Textile · production · blr1"). */
 	protected readonly where = computed(() => {
-		const env = this.ctx.environments().find((e) => e.name === this.state.environment());
+		const env = environmentNamed(this.ctx.environments(), this.state.environment());
 		const n = this.servers().length;
 		return [this.ctx.project()?.name, env?.label, n > 1 ? `${n} servers` : this.machine()]
 			.filter(Boolean)
@@ -588,11 +728,16 @@ export class FleetHome {
 			? 'every container, grouped by server · colour = load'
 			: `every container on ${this.machine()} · colour = load`,
 	);
-	protected readonly envs = computed(() => this.ctx.environments());
+	protected readonly envs = computed(() => withTools(this.ctx.environments(), this.toolsLinked()));
 	protected readonly figures = computed<FleetFigure[]>(() => {
+		const containers = containerFigure(this.docker.data());
+		// B-D2: "1 accepted warning" where the containers are otherwise all healthy.
+		const n = this.accepted.all().length;
 		const figures = [
 			...requestFigures(this.requests.data(), this.span().span),
-			containerFigure(this.docker.data()),
+			n && containers.sub === 'all healthy'
+				? { ...containers, sub: `${n} accepted warning${n === 1 ? '' : 's'}`, subTone: 'm' as const }
+				: containers,
 			alertFigure(this.alertList().filter((a) => a.resolvedAt === null)),
 		];
 		if (this.onServer() === null) return figures;
@@ -670,6 +815,11 @@ export class FleetHome {
 	});
 	/** The agents of the environment have been read (until then, nothing is said about them). */
 	private readonly known = this.source.known;
+	/** The ACCEPTED WARNING pill's hover for a server, or none (B-D2). */
+	private acceptedOn(server: string): string | null {
+		const list = this.accepted.of(server);
+		return list.length ? acceptedHover(list) : null;
+	}
 	/** What the Servers card offers under its cards: linking (no agent), or how a linked one starts. */
 	protected readonly link = computed<'none' | 'waiting' | null>(() => {
 		if (this.onServer() === null || !this.known()) return null;
@@ -679,8 +829,9 @@ export class FleetHome {
 	});
 	protected readonly waitingWords = computed(() => {
 		// A server's environment is one of the repository's, by definition.
-		const env = this.ctx.environments().find((e) => e.name === this.onServer()) as Environment;
-		return `It starts with ${env.label}’s next deploy, which reads the key from Infisical.`;
+		// A server's environment is the repository's, or Tools.
+		const env = environmentNamed(this.ctx.environments(), this.onServer());
+		return `It starts with ${env?.label}’s next deploy, which reads the key from Infisical.`;
 	});
 
 	/** This Mac's card, or the environment's server read through its observer. */
@@ -702,6 +853,7 @@ export class FleetHome {
 			cpu: this.cpu(),
 			beats: this.allBeats(),
 			pill,
+			accepted: null,
 		};
 	}
 	/** A server drawn from its agent's latest frame; trouble on it (P1's "worker near limit") makes it hot. */
@@ -721,6 +873,7 @@ export class FleetHome {
 			cpu: this.cpuOf(i),
 			beats: this.beatsFor(undefined, alerts, this.lines()[i] ?? []),
 			pill: s.silent ? { t: 'SILENT', tone: 'tr' } : null,
+			accepted: this.acceptedOn(s.name),
 		};
 	}
 	/**
@@ -744,6 +897,7 @@ export class FleetHome {
 			cpu: [],
 			beats: Array<Beat>(40).fill('none'),
 			pill: a.silent ? { t: 'SILENT', tone: 'tr' } : { t: 'WAITING', tone: 'tc' },
+			accepted: this.acceptedOn(a.server),
 		};
 	}
 
@@ -754,7 +908,12 @@ export class FleetHome {
 	private readonly releaseEvents = computed(() => agentEvents(this.servers().map((s) => s.frame)));
 	protected readonly events = computed(() => {
 		const local = this.onServer() === null;
-		const more = [...dockerEvents(this.docker.data()), ...(local ? [] : this.releaseEvents())];
+		const more = [
+			...dockerEvents(this.docker.data()),
+			...(local ? [] : this.releaseEvents()),
+			// B-D2: each warning accepted in writing, on its day.
+			...this.accepted.all().map(acceptedEvent),
+		];
 		return fleetEvents(this.alertList(), local ? (this.jobs.data() ?? []) : [], 6, more);
 	});
 	/**
@@ -787,10 +946,11 @@ export class FleetHome {
 		// A server whose linked agents went silent says so: its last reading, or none at all.
 		const silent = this.quiet();
 		const unread = d ? !d.reachable : silent;
+		// B-P1: "1 accepted" in amber where nothing else is wrong.
+		const n = this.accepted.all().length;
+		const note = silent ? 'agent silent' : !warn && !unread && n ? `${n} accepted` : null;
 		// Drawn from three counts only.
-		return this.sanitizer.bypassSecurityTrustHtml(
-			orbSvg(up, all.length, warn, unread, silent ? 'agent silent' : null),
-		);
+		return this.sanitizer.bypassSecurityTrustHtml(orbSvg(up, all.length, warn, unread, note));
 	});
 	/**
 	 * The containers on screen are silent agents' last reading, or nothing read while every linked agent is silent (an
@@ -809,6 +969,13 @@ export class FleetHome {
 			this.source.read.data()?.containers.state === 'ok',
 		),
 	);
+	/** The title row's pill: RECONNECTING while the console does not answer (part D), else LIVE, SILENT or —. */
+	protected readonly pill = computed(() => {
+		const s = this.consoleLink.state();
+		return s === 'live' ? this.live() : s;
+	});
+	/** The figures as they were last seen, dimmed (the kit's .45) while the console does not answer. */
+	protected readonly held = computed(() => (this.consoleLink.state() === 'live' ? null : '.45'));
 	private cells(d: DockerSnapshot) {
 		return hexCells(d, this.mode()).map((c) => ({ label: c.label, value: c.value, title: c.title }));
 	}

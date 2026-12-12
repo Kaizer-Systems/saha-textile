@@ -25,6 +25,8 @@ export interface AreaLimit {
 export interface AreaMark {
 	at: number;
 	label: string;
+	/** What hovering the flag says (APM's release: its commits since the one before, G-05); none draws no hover. */
+	title?: string;
 }
 /** What else the D2 drawer draws: lines stacked on each other, a limit line, flags. */
 export interface AreaExtras {
@@ -37,6 +39,8 @@ let uid = 0;
 const f = (n: number) => n.toFixed(1);
 /** Text for inside the SVG: never markup. */
 const text = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** A hover's words inside the SVG: every character that could start markup or end an attribute is escaped. */
+const hoverText = (t: string) => text(t.slice(0, 300)).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const RED = '#ff4f6d';
 const VIOLET = '#9b7bff';
 
@@ -93,7 +97,9 @@ export function areaSvg(
 	for (const m of extras.marks ?? []) {
 		const mx = x(m.at);
 		const wd = m.label.length * 5.6 + 8;
-		extra += `<line x1="${f(mx)}" x2="${f(mx)}" y1="0" y2="${H}" stroke="${VIOLET}" stroke-dasharray="2 3"/><rect x="${f(Math.min(mx + 2, W - wd))}" y="2" width="${f(wd)}" height="13" rx="3" fill="rgba(155,123,255,.28)" stroke="${VIOLET}" stroke-width=".8"/><text x="${f(Math.min(mx + 6, W - wd + 4))}" y="12" fill="#e9e1ff">${text(m.label)}</text>`;
+		const flag = `<line x1="${f(mx)}" x2="${f(mx)}" y1="0" y2="${H}" stroke="${VIOLET}" stroke-dasharray="2 3"/><rect x="${f(Math.min(mx + 2, W - wd))}" y="2" width="${f(wd)}" height="13" rx="3" fill="rgba(155,123,255,.28)" stroke="${VIOLET}" stroke-width=".8"/><text x="${f(Math.min(mx + 6, W - wd + 4))}" y="12" fill="#e9e1ff">${text(m.label)}</text>`;
+		// A hover's words come from GitHub (commit messages): escaped as text and cut at 300 characters.
+		extra += m.title ? `<g><title>${hoverText(m.title)}</title>${flag}</g>` : flag;
 	}
 	return `<svg class="xsvg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}</defs>${grid}${body}${extra}</svg>`;
 }

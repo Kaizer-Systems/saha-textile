@@ -7,6 +7,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LayoutAccept, LayoutCheck, LayoutMove, LayoutMoveTo } from './layout-dialogs';
+import { acceptedLayout, type PartChip } from './layout-model';
 import { PhoneTop } from './layout-phone-top';
 import { LayoutScreen, shortWhen, stepTime } from './layout-screen';
 import { ConsoleApi } from '../data/console-api';
@@ -15,9 +16,9 @@ import { ConsoleState } from '../data/console-state';
 import { PageAction } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
 
-import type { PartChip } from './layout-model';
 import type { TitleButton } from './screen-page';
 import type {
+	LayoutWatch,
 	LayoutFile,
 	LayoutFinding,
 	LayoutMoveRun,
@@ -34,7 +35,7 @@ interface Screen {
 	accepting: WritableSignal<boolean>;
 	moving: WritableSignal<{ server: string; part: string | null } | null>;
 	movingTo: WritableSignal<{ part: string; server: string } | null>;
-	check: () => { title: string; run: (pin: string) => Promise<unknown> } | null;
+	check: () => { title: string; run: (pin: string) => Promise<unknown>; cloud?: unknown } | null;
 	canSave: () => boolean;
 	changes: () => string[];
 	checksChip: () => { t: string; tone: string };
@@ -43,12 +44,15 @@ interface Screen {
 	targetsOf: (part: string) => { name: string; sub: string; off: string | null }[];
 	refusalOf: (part: string, to: string) => string | null;
 	startMove: (part: string, to: string, when: 'now' | 'quiet', pin: string) => Promise<void>;
-	acceptAndSave: (accepted: { finding: LayoutFinding; reason: string }[], pin: string) => Promise<void>;
+	acceptAndSave: (layout: LayoutFile, pin: string) => Promise<void>;
 	runCheck: (pin: string) => Promise<void>;
 	partsOn(server: string): string[];
 	wordsOf(key: string, part: string, from: string, to: string): string;
 	timeOf(state: string, at: string | null): string;
-	during(part: string): string;
+	during: () => { words: string; alert: boolean };
+	openUndoWatch(): void;
+	watching: () => unknown;
+	macOnly: () => string | null;
 	ripe(at: string): boolean;
 	removable(at: string): string;
 	openLink(url: string): void;
@@ -174,6 +178,7 @@ const run = (over: Partial<LayoutMoveRun> = {}): LayoutMoveRun => ({
 	to: 'db-2',
 	steps: steps(2),
 	failure: null,
+	putBack: null,
 	...over,
 });
 const view = (over: Partial<LayoutView> = {}): LayoutView => ({
@@ -214,11 +219,22 @@ const view = (over: Partial<LayoutView> = {}): LayoutView => ({
 	scheduled: [],
 	quiet: { label: 'Tue 03:00', at: '2026-12-08T03:00:00.000Z' },
 	shop: { shop: true, checkout: true },
+	saved: null,
+	watch: null,
 	...over,
 });
 const done = { message: 'Pull request #42 opened', url: 'https://github.test/pull/42' };
 
-async function make(options: { answer?: unknown; phone?: boolean; tab?: string; ids?: boolean } = {}) {
+async function make(
+	options: {
+		answer?: unknown;
+		phone?: boolean;
+		tab?: string;
+		ids?: boolean;
+		mode?: 'mac' | 'server';
+		writes?: boolean;
+	} = {},
+) {
 	const api = {
 		layout: vi.fn(async () => options.answer ?? { state: 'ok', readAt: '2026-12-07T10:00:00Z', data: view() }),
 		planLayout: vi.fn(async (..._a: unknown[]) => answer() as unknown),
@@ -227,6 +243,15 @@ async function make(options: { answer?: unknown; phone?: boolean; tab?: string; 
 		layoutAction: vi.fn(async (..._a: unknown[]) => done),
 		// The PIN boxes ask once whether a phone's passkey is there (devices brief 2 · C).
 		phonePasskey: vi.fn(async () => ({ available: false, name: null })),
+		consoleMode: vi.fn(async () => ({
+			mode: options.mode ?? 'mac',
+			helper: options.mode !== 'server',
+			infisical: false,
+			infisicalWrites: !!options.writes,
+			access: false,
+			fleetFromServer: false,
+		})),
+		cloudChange: vi.fn(async () => ({ applies: false })),
 	};
 	const router = { navigate: vi.fn(async () => true) };
 	TestBed.resetTestingModule();
@@ -325,8 +350,8 @@ describe('Run › Layout', () => {
 		c.openLink('https://github.test/pull/42');
 		expect(open).toHaveBeenCalledWith('https://github.test/pull/42', '_blank', 'noopener');
 		expect([c.moveChip(), c.checksChip()]).toEqual(['1 move', { t: '1 warning', tone: 'a' }]);
-		expect(c.during('redis')).toMatch(/^Background jobs run/);
-		expect(c.during('portal')).toBe('');
+		expect(c.during()).toEqual({ words: '', alert: false });
+		expect(c.watching()).toBeNull();
 	});
 
 	it('moves an app part by dragging, refuses data parts and moves that stop the plan', async () => {
@@ -406,6 +431,12 @@ describe('Run › Layout', () => {
 		c.startSave();
 		await render();
 		expect(c.check()?.title).toBe('Save layout · Production');
+		// On the console's server, Save waits 5 seconds bound to the layout it sends (owner, msg 64).
+		expect(c.check()?.cloud).toEqual({
+			method: 'POST',
+			path: '/api/projects/saha-textile/repos/saha-textile/layout/production/save',
+			body: { layout: DRAFT },
+		});
 		expect(text()).toContain("Writes each new server's names to Infisical");
 		await c.runCheck('135790');
 		await render();
@@ -415,20 +446,22 @@ describe('Run › Layout', () => {
 		// With a warning: the sheet, then the save with the acceptance in the owner's name.
 		const warned = await make();
 		const w = finding('data-volume', 'search on db-2 would sit on a server with no attached volume.');
-		await warned.c.acceptAndSave([{ finding: w, reason: 'Backups for now.' }], '135790');
-		const sent = warned.api.saveLayout.mock.calls[0]?.[4] as LayoutFile;
-		expect(sent.accepted).toEqual([
-			expect.objectContaining({
-				check: 'data-volume',
-				by: 'owner',
-				reason: 'Backups for now.',
-				warning: w.wording,
-			}),
+		// The sheet sends the layout with its acceptances written in (acceptedLayout); Save passes it on as it is.
+		const withIt = acceptedLayout(DRAFT, [{ finding: w, reason: 'Backups for now.' }], '2026-12-07');
+		await warned.c.acceptAndSave(withIt, '135790');
+		expect(warned.api.saveLayout).toHaveBeenCalledWith(
+			'saha-textile',
+			'saha-textile',
+			'production',
+			'135790',
+			withIt,
+		);
+		expect(withIt.accepted).toEqual([
+			{ check: 'data-volume', by: 'owner', date: '2026-12-07', reason: 'Backups for now.', warning: w.wording },
 		]);
 		// A layout file without its accepted list.
-		warned.c.draft.set(answer({ layout: { ...DRAFT, accepted: undefined } as unknown as LayoutFile }));
-		await warned.c.acceptAndSave([{ finding: w, reason: 'Backups.' }], '135790');
-		expect((warned.api.saveLayout.mock.calls[1]?.[4] as LayoutFile).accepted).toHaveLength(1);
+		const bare = { ...DRAFT, accepted: undefined } as unknown as LayoutFile;
+		expect(acceptedLayout(bare, [{ finding: w, reason: 'Backups.' }], '2026-12-07').accepted).toHaveLength(1);
 		warned.api.planOnlyLayout.mockRejectedValueOnce(new Error('deploy.yml does not take plan_only yet.'));
 		await warned.c.planOnly();
 		await warned.render();
@@ -734,5 +767,286 @@ describe('Run › Layout', () => {
 		});
 		idle.c.openMove('db-1');
 		expect(idle.c.moving()).toEqual({ server: 'db-1', part: null });
+	});
+});
+
+describe('Run › Layout, round 7 (accepted warnings, the move watch, On the Mac only)', () => {
+	const VOL = 'mongo, redis and search on db-1 would sit on a server with no attached volume.';
+	const accepted = (): LayoutFinding =>
+		({
+			check: 'data-volume',
+			level: 'warn',
+			wording: VOL,
+			why: 'Rebuilding the server would lose its data.',
+			accepted: {
+				check: 'data-volume',
+				by: 'owner',
+				date: '2026-12-07',
+				reason: 'Staging keeps its data on the droplet until launch.',
+				warning: VOL,
+			},
+		}) as LayoutFinding;
+	const ONE = file({ 'db-1': ['mongo', 'redis', 'search', 'api', 'worker', 'shop', 'admin'] });
+
+	it('keeps an accepted warning in sight on its server’s card, with the file’s saved date (B-D1)', async () => {
+		const data = view({
+			live: null,
+			saved: '2026-12-07T05:00:00Z',
+			kept: [],
+			plan: answer({ committed: ONE, layout: ONE, previous: null, plan: plan([accepted()], [S('db-1', [])]) }),
+		});
+		const { text, fixture } = await make({ answer: { state: 'ok', readAt: '', data } });
+		const t = text();
+		expect(t).toContain(
+			'layouts/production.yaml · saved 7 Dec · names only go to git; addresses stay in Infisical',
+		);
+		expect(t).toContain('all met');
+		expect(t).toContain('1 accepted in writing');
+		expect(t).toContain(
+			'Accepted in writing on 7 Dec: mongo, redis and search sit on the server’s own disk, with no attached volume. Reason: “Staging keeps its data on the droplet until launch.” It ends on its own once a volume is attached.',
+		);
+		expect(t).not.toContain('New: its first part arrives');
+		const chip = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.card.hot .ch .chipg')].find((e) =>
+			e.textContent?.includes('accepted warning'),
+		);
+		expect([...(chip?.classList ?? [])].sort()).toEqual(['a', 'chipg']);
+		expect(chip?.getAttribute('title')).toBe('mongo, redis and search with no attached volume · accepted 7 Dec');
+		expect(t).not.toContain('Accept…');
+	});
+
+	it('marks Save layout On the Mac only on the console’s server when a server is new (E-D3), not for moves', async () => {
+		const server = await make({ mode: 'server' });
+		await vi.waitFor(() => {
+			server.fixture.detectChanges();
+			if (!server.c.macOnly()) throw new Error('mode not read yet');
+		});
+		await server.render();
+		expect(server.text()).toContain(
+			'On the Mac only: db-2 is new. Its SSH keys and its four names in Infisical (SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP, DEPLOY_SSH_KEY) are made on the Mac. Moving parts between servers that already exist saves from here, with your device check.',
+		);
+		const save = (server.page.actions() as TitleButton[])[1];
+		expect([save?.disabled, save?.mark]).toEqual([true, 'On the Mac only']);
+		server.c.startSave();
+		expect(server.c.accepting()).toBe(false);
+		// Two new servers.
+		const two = await make({
+			mode: 'server',
+			answer: {
+				state: 'ok',
+				readAt: '',
+				data: view({
+					plan: answer({
+						layout: { ...DRAFT, servers: { ...DRAFT.servers, 'db-3': DRAFT.servers['db-2'] as never } },
+					}),
+				}),
+			},
+		});
+		await vi.waitFor(() => {
+			if (!two.c.macOnly()) throw new Error('mode not read yet');
+		});
+		expect(two.c.macOnly()).toMatch(/^db-2 and db-3 are new\. Their SSH keys and their four names/);
+		// The phone: the chip and its line in a card above the dimmed button (E-P1's way).
+		const phone = await make({ mode: 'server', phone: true });
+		await vi.waitFor(() => {
+			phone.fixture.detectChanges();
+			if (!phone.c.macOnly()) throw new Error('mode not read yet');
+		});
+		await phone.render();
+		expect(phone.text()).toContain('On the Mac only db-2 is new.');
+		const button = [...(phone.fixture.nativeElement as HTMLElement).querySelectorAll('button')].find((b) =>
+			b.textContent?.includes('Save layout · device check'),
+		);
+		expect(button?.disabled).toBe(true);
+		// Writes to /servers from the server, the Mac, or no new server: Save as before.
+		const writes = await make({ mode: 'server', writes: true });
+		await writes.render();
+		expect(writes.c.macOnly()).toBeNull();
+		const mac = await make();
+		await mac.render();
+		expect(mac.c.macOnly()).toBeNull();
+		const moves = await make({
+			mode: 'server',
+			answer: { state: 'ok', readAt: '', data: view({ plan: answer({ layout: LIVE, committed: LIVE }) }) },
+		});
+		await moves.render();
+		expect(moves.c.macOnly()).toBeNull();
+		expect(((moves.page.actions() as TitleButton[])[1] as TitleButton).mark).toBeUndefined();
+	});
+
+	/** A move in its watch: steps 1-5 done, step 6 since `minutes` ago. */
+	const watched = (minutes: number, over: Partial<LayoutMoveRun> = {}) => {
+		const since = new Date(Date.now() - minutes * 60_000 - 5_000).toISOString();
+		return run({
+			waiting: false,
+			steps: steps(5).map((s) => (s.key === 'watch' ? { ...s, at: since } : s)),
+			...over,
+		});
+	};
+	const WATCH = (worse: string | null): LayoutWatch => ({
+		runId: 9,
+		since: '2026-12-07T05:06:00Z',
+		done: 12,
+		left: 18,
+		lines: [
+			{
+				key: 'errors' as const,
+				name: 'Errors (5xx)',
+				since: '0.04%',
+				before: '0.05%',
+				verdict: 'same' as const,
+				hover: null,
+				few: false,
+			},
+			{
+				key: 'slow' as const,
+				name: 'Slow queries (over 100 ms)',
+				since: '2',
+				before: '3 per half hour',
+				verdict: 'same' as const,
+				hover: null,
+				few: false,
+			},
+			{
+				key: 'failures' as const,
+				name: 'Job failures',
+				since: worse ? '7 of 88' : '0 of 96',
+				before: '1 of 210 per half hour',
+				verdict: worse ? ('worse' as const) : ('same' as const),
+				hover: 'Counted from media; documents left out: its finished jobs are not kept long enough to count.',
+				few: false,
+			},
+			{
+				key: 'waiting' as const,
+				name: 'Jobs waiting',
+				since: worse ? '41' : '3',
+				before: '4 on average',
+				verdict: worse ? ('higher' as const) : ('same' as const),
+				hover: null,
+				few: false,
+			},
+		],
+		readAt: '2026-12-07T05:18:00Z',
+		worse,
+		putBackAt: worse ? new Date(Date.now() - 21_000).toISOString() : null,
+	});
+
+	it('watches the move for 30 minutes after its switch, with Undo move at hand (C-D1)', async () => {
+		const data = view({ moves: [watched(12)], watch: WATCH(null) });
+		const { c, api, text, render, fixture } = await make({ answer: { state: 'ok', readAt: '', data } });
+		const t = text();
+		expect(t).toContain('layouts/production.yaml · redis moves to db-2 in this release');
+		expect(t).toContain('step 6 of 7');
+		expect(t).toContain('watching · 18 min left');
+		expect(t).toContain('Watch 30 minutes 12 of 30 min');
+		expect(t).toContain(
+			'Watching the shop since the switch, against the hour before it. Clearly worse on any line, and the console puts redis back on its own.',
+		);
+		expect(t).toContain('Since the switchThe hour before');
+		expect(t).toContain('Errors (5xx)0.04%0.05%same');
+		expect(t).toContain('Slow queries (over 100 ms)23 per half hoursame');
+		expect(t).toContain('Job failures0 of 961 of 210 per half hoursame');
+		const failuresRow = [...(fixture.nativeElement as HTMLElement).querySelectorAll('table.tb tr')].find((r) =>
+			r.textContent?.includes('Job failures'),
+		);
+		expect(failuresRow?.getAttribute('title')).toBe(
+			'Counted from media; documents left out: its finished jobs are not kept long enough to count.',
+		);
+		expect(t).toContain('Jobs waiting34 on averagesame');
+		expect(t).toContain('Shop up · checkout up · background jobs running');
+		expect(t).not.toContain('Stop and put back');
+		expect(t).not.toContain('safe until step 5');
+		const undo = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+			(b) => b.textContent?.trim() === 'Undo move · PIN',
+		) as HTMLButtonElement;
+		undo.click();
+		await render();
+		expect(c.check()?.title).toBe('Undo move · redis');
+		expect(text()).toContain(
+			'Stops the move during its watch: redis goes back on db-1 as it was, losing nothing, and the copy on db-2 is stopped.',
+		);
+		await c.runCheck('135790');
+		expect(api.layoutAction).toHaveBeenLastCalledWith('saha-textile', 'saha-textile', 'production', 'undo', {
+			pin: '135790',
+			part: 'redis',
+		});
+		// Before the watch's first minute of figures: the four lines with the kit's "—".
+		const first = await make({ answer: { state: 'ok', readAt: '', data: view({ moves: [watched(0)] }) } });
+		expect(first.text()).toContain('Errors (5xx)———');
+		expect(first.text()).toContain('watching · 30 min left');
+	});
+
+	it('puts a worse move back on its own and says so (C-D2)', async () => {
+		const back = watched(13, { putBack: { state: 'now', at: new Date(Date.now() - 21_000).toISOString() } });
+		back.steps = back.steps.map((s) => (s.key === 'watch' ? { ...s, state: 'failed' } : s));
+		const data = view({ moves: [back], watch: WATCH('job failures up'), kept: [] });
+		const { text, fixture } = await make({ answer: { state: 'ok', readAt: '', data } });
+		const t = text();
+		expect(t).toContain('putting it back');
+		expect(t).not.toContain('step 6 of 7');
+		expect(t).toContain('Watch 30 minutes: job failures up · putting it back');
+		expect(t).toContain(
+			'The watch found job failures up: the console puts redis back on db-1 on its own (Undo move), as the move promised.',
+		);
+		expect(t).toContain('Job failures7 of 881 of 210 per half hourworse');
+		expect(t).toContain('Jobs waiting414 on averagehigher');
+		expect(t).toMatch(/Shop up · checkout up · background jobs paused 0:2\d while redis goes back/);
+		expect(t).not.toContain('Undo move · PIN');
+		const el = fixture.nativeElement as HTMLElement;
+		expect(el.querySelector('.xmeter.a')).not.toBeNull();
+		expect(el.querySelector('.card .card .ic.r')).not.toBeNull();
+	});
+
+	it('shows the watch on the phone as P3’s move list with its four rows (C-P1)', async () => {
+		const data = view({ moves: [watched(12)], watch: WATCH(null) });
+		const { text, fixture, c, render } = await make({ phone: true, answer: { state: 'ok', readAt: '', data } });
+		const t = text();
+		expect(t).toContain('Moving redis → db-2 ');
+		expect(t).not.toContain('step 6 of 7');
+		expect(t).toContain('✓ Switch');
+		expect(t).toContain('◐ Watch 30 minutes · 12 done, 18 left now');
+		expect(t).toContain('Keep the old copy on db-1 for 7 days');
+		expect(t).not.toContain('Check:');
+		expect(t).toContain('Since the switch, against the hour before');
+		expect(t).toContain('Errors (5xx)0.04% · before 0.05%same');
+		expect(t).toContain('Job failures0 of 96 · before 1 of 210 per half hoursame');
+		expect(
+			[...(fixture.nativeElement as HTMLElement).querySelectorAll('.plist .li')]
+				.find((r) => r.textContent?.includes('Job failures'))
+				?.getAttribute('title'),
+		).toMatch(/^Counted from media; documents left out/);
+		expect(t).toContain('Clearly worse on any line, and the console puts redis back on its own.');
+		expect(t).not.toContain('Shop up');
+		const undo = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')].find(
+			(b) => b.textContent?.trim() === 'Undo move · PIN',
+		) as HTMLButtonElement;
+		expect(undo.style.width).toBe('100%');
+		undo.click();
+		await render();
+		expect(c.check()?.title).toBe('Undo move · redis');
+		// Put back: the watch row fails, no Undo.
+		const back = watched(13);
+		back.steps = back.steps.map((s) => (s.key === 'watch' ? { ...s, state: 'failed' } : s));
+		const worse = await make({
+			phone: true,
+			answer: {
+				state: 'ok',
+				readAt: '',
+				data: view({ moves: [back], watch: WATCH('job failures up'), kept: [] }),
+			},
+		});
+		expect(worse.text()).toContain('✗ Watch job failures up · putting it back failed');
+		expect(worse.text()).toContain('The watch found job failures up: the console puts redis back on its own.');
+		expect(worse.text()).not.toContain('Undo move · PIN');
+	});
+
+	it('counts the paused background jobs while Redis switches (A6)', async () => {
+		const switching = run({
+			waiting: false,
+			steps: steps(4).map((s) =>
+				s.key === 'switch' ? { ...s, at: new Date(Date.now() - 38_000).toISOString() } : s,
+			),
+		});
+		const { text } = await make({ answer: { state: 'ok', readAt: '', data: view({ moves: [switching] }) } });
+		expect(text()).toMatch(/Shop up · checkout up · background jobs paused 0:3\d/);
 	});
 });

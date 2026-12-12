@@ -17,6 +17,7 @@ import { KitPanel } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
 import { PROJECT_PAGE_ICONS, SETTINGS_TAB_ICONS } from '../shared/icons';
+import { SettingsCheck } from '../shared/setting-check';
 import { PROJECT_PAGES, SETTINGS_TABS } from '../shell/shell';
 
 import type { Project, Repository } from '@saha-textile/release-console-contracts';
@@ -224,6 +225,7 @@ export function attentionTone(kind: string): Tone {
 export class ProjectPage {
 	private readonly router = inject(Router);
 	private readonly api = inject(ConsoleApi);
+	private readonly settingsCheck = inject(SettingsCheck);
 	private readonly queries = inject(QueryClient);
 	private readonly pageAction = inject(PageAction);
 	protected readonly ctx = inject(ConsoleContext);
@@ -512,8 +514,16 @@ export class ProjectPage {
 			this.removeMessage.set(`Type the project name exactly: ${p.name}`);
 			return;
 		}
+		// On the console's server removing a project takes the device check too (owner msg 66).
+		const check = await this.settingsCheck.check({
+			title: `Remove ${p.name}`,
+			body: 'Its repositories and key links go; the keys stay in Infisical.',
+			confirm: 'Remove',
+			danger: true,
+		});
+		if (!check) return;
 		try {
-			await this.api.removeProject(p.id);
+			await this.api.removeProject(p.id, check);
 			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			void this.router.navigate(['/console', 'projects']);
 		} catch (err) {

@@ -729,3 +729,43 @@ describe('⌘K actions (brief D2.7)', () => {
 		expect(a.actionRows()).toEqual([]);
 	});
 });
+
+describe('Tools in the top bar’s switch (round-7 brief Q11-A1)', () => {
+	it('is a fourth entry after Production on Fleet and the Live map once its agent is linked; elsewhere it goes', async () => {
+		const { c, ctx, state, fixture } = make();
+		ctx.page.set('fleet');
+		const names = () => c.envs().map((e) => e.name);
+		expect(names()).toEqual(ENVS.map((e) => e.name));
+		// The tools server's agent is linked (its environment, `tools`, reads like any other).
+		await vi.waitFor(() =>
+			expect(TestBed.inject(QueryClient).getQueryState(['agents', 'tools'])?.status).toBe('success'),
+		);
+		TestBed.inject(QueryClient).setQueryData(['agents', 'tools'], {
+			everyMs: 30_000,
+			agents: [{ environment: 'tools', server: 'saha-textile-tools' }],
+		});
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(c.envs().at(-1)).toEqual({ name: 'tools', label: 'Tools' });
+		});
+		expect(names()).toEqual([...ENVS.map((e) => e.name), 'tools']);
+		c.openEnv('tools');
+		TestBed.tick();
+		expect(state.environment()).toBe('tools');
+		ctx.page.set('livemap');
+		TestBed.tick();
+		expect(state.environment()).toBe('tools');
+		// Another screen has no Tools: the switch goes back to the repository's first environment.
+		ctx.page.set('deploy');
+		TestBed.tick();
+		expect(names()).toEqual(ENVS.map((e) => e.name));
+		expect(state.environment()).toBe(ENVS[0]?.name);
+		// A project page, or a repository without environments, shows no Tools.
+		ctx.page.set('fleet');
+		ctx.level.set('project');
+		expect(names()).not.toContain('tools');
+		ctx.level.set('repository');
+		ctx.environments.set([]);
+		expect(names()).toEqual(['local', 'staging', 'production']);
+	});
+});

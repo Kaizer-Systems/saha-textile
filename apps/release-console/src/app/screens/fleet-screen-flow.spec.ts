@@ -210,6 +210,7 @@ function draw<T>(
 					environments: () => envs,
 					projectId: () => 'p1',
 					repoId: () => 'r1',
+					repo: () => null,
 				},
 			},
 		],
@@ -349,7 +350,7 @@ describe('Fleet › this Mac (D2.3, P3) and its containers (P4)', { timeout: 20_
 			expect(texts(f, '.xtop .xtag')).toEqual([
 				'this computer',
 				'10 cores · 16 GB',
-				'Docker 29.1',
+				'Docker 29',
 				'3 of 4 running',
 				'load 1.50',
 			]),

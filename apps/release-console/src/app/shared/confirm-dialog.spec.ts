@@ -47,4 +47,38 @@ describe('the in-console confirm dialog', () => {
 		fixture.detectChanges();
 		expect(el.querySelector('[role=dialog]')).toBeNull();
 	});
+
+	it('asks the device check in the same dialog: its PIN boxes, the button only with six digits (owner msg 66)', async () => {
+		TestBed.resetTestingModule();
+		const fixture = TestBed.createComponent(ConfirmHost);
+		const dialog = TestBed.inject(ConfirmDialog);
+		const el = fixture.nativeElement as HTMLElement;
+		const host = fixture.componentInstance as unknown as { pin: { set(v: string): void; (): string } };
+		const asked = dialog.askCheck({ title: 'Link DO read', body: 'Acme uses it.', confirm: 'Link' });
+		fixture.detectChanges();
+		expect(el.querySelector('rc-pin-boxes')).not.toBeNull();
+		const send = () => el.querySelector('button[type=submit]') as HTMLButtonElement;
+		expect(send().disabled).toBe(true);
+		(el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+		expect(dialog.open()).not.toBeNull();
+		host.pin.set('135790');
+		fixture.detectChanges();
+		expect(send().disabled).toBe(false);
+		send().click();
+		expect(await asked).toBe('135790');
+		// A new question starts with empty boxes; closing it answers nothing.
+		const again = dialog.askCheck({ title: 'Unlink?', body: '', confirm: 'Unlink', danger: true });
+		fixture.detectChanges();
+		expect(host.pin()).toBe('');
+		(el.querySelector('button.btn:not([type=submit])') as HTMLButtonElement).click();
+		expect(await again).toBeNull();
+		// A plain question has no boxes, and a new one answers an open check with nothing.
+		const open = dialog.askCheck({ title: 'x', body: '', confirm: 'Go' });
+		const plain = dialog.ask({ title: 'Add?', body: '', confirm: 'Add' });
+		expect(await open).toBeNull();
+		fixture.detectChanges();
+		expect(el.querySelector('rc-pin-boxes')).toBeNull();
+		dialog.reply(true);
+		expect(await plain).toBe(true);
+	});
 });

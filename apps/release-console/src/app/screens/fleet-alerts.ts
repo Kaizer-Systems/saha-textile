@@ -135,15 +135,17 @@ export function alertMarks(a: Alert, times: number[]): AreaMark[] {
 		.filter((m) => m.at >= 0);
 }
 
-/** An alert's timeline (D2.6): raised, acknowledged, snoozed until, ended. Newest last. */
-export function alertTimeline(a: Alert, phone = false): { at: string; tone: string; text: string }[] {
-	// Which devices were told (D2.6 "pushed to iPhone, MacBook, Windows PC"; P8 "raised · 3 devices told").
+/**
+ * An alert's timeline (D2.6): raised, pushed, acknowledged, snoozed until, ended. Newest last. The desktop and the
+ * phone read the same lines (round-7 brief G-06, G-P2: "pushed to iPhone 16 Pro, MacBook Pro · 2 devices told").
+ */
+export function alertTimeline(a: Alert): { at: string; tone: string; text: string }[] {
+	// Which devices were told.
 	const told = (a.deliveries ?? []).filter((d) => d.sentAt !== null);
 	const first = told.map((d) => d.sentAt as string).sort()[0];
 	const count = `${told.length} device${told.length === 1 ? '' : 's'} told`;
-	const raised = phone && first ? count : a.detail || a.title;
-	const out = [{ at: a.firedAt, tone: a.level === 'red' ? 'r' : 'a', text: `raised · ${raised}` }];
-	if (!phone && first) out.push({ at: first, tone: 'c', text: `pushed to ${told.map((d) => d.device).join(', ')}` });
+	const out = [{ at: a.firedAt, tone: a.level === 'red' ? 'r' : 'a', text: `raised · ${a.detail || a.title}` }];
+	if (first) out.push({ at: first, tone: 'c', text: `pushed to ${told.map((d) => d.device).join(', ')} · ${count}` });
 	// Where it was acknowledged and how (D2.6 "acknowledged on iPhone · Face ID"), when the console knows.
 	const on = (a.deliveries ?? []).find((d) => d.acknowledgedAt !== null);
 	const where = on
@@ -153,6 +155,77 @@ export function alertTimeline(a: Alert, phone = false): { at: string; tone: stri
 	if (a.snoozedUntil) out.push({ at: a.snoozedUntil, tone: 'c', text: 'snoozed until this time' });
 	if (a.resolvedAt) out.push({ at: a.resolvedAt, tone: 'g', text: 'ended' });
 	return out.sort((x, y) => x.at.localeCompare(y.at));
+}
+
+/** One device's line in Told (G-06's chip, G-P2's row): what happened there, and its chip's tone and word. */
+export interface ToldRow {
+	device: string;
+	/** G-06's chip: "iPhone 16 Pro · shown · acknowledged". */
+	chip: string;
+	/** G-P2's row: "acknowledged 08:41 · Face ID", "shown 08:39", "critical only, not sent". */
+	meta: string;
+	/** G-P2's chip at the row's right. */
+	word: string;
+	tone: 'g' | 'c' | 'm';
+}
+
+/**
+ * Told (round-7 brief G-06, G-P2): one line per device the alert concerned, from its deliveries: shown there (and
+ * acknowledged there, with how), set to critical alerts only so not sent, or waiting for quiet hours to end.
+ */
+export function toldRows(a: Alert, clock: (iso: string) => string): ToldRow[] {
+	return (a.deliveries ?? []).flatMap((d): ToldRow[] => {
+		const shown = d.sentAt !== null ? 'shown' : null;
+		if (d.acknowledgedAt !== null) {
+			const how = d.method ? ` · ${d.method}` : '';
+			return [
+				{
+					device: d.device,
+					chip: [d.device, shown, 'acknowledged'].filter(Boolean).join(' · '),
+					meta: `acknowledged ${clock(d.acknowledgedAt)}${how}`,
+					word: 'acknowledged',
+					tone: 'g',
+				},
+			];
+		}
+		if (d.sentAt !== null)
+			return [
+				{
+					device: d.device,
+					chip: `${d.device} · shown`,
+					meta: `shown ${clock(d.sentAt)}`,
+					word: 'shown',
+					tone: 'c',
+				},
+			];
+		// Ended or acknowledged before it went out: it never will (review R7 L3), so it no longer waits.
+		const over = a.resolvedAt !== null ? 'ended' : a.acknowledgedAt !== null ? 'acknowledged' : null;
+		if (d.held !== null && over !== null) {
+			const words = `not sent: ${d.held === 'critical-only' ? 'critical only' : 'quiet hours'}, ${over} first`;
+			return [{ device: d.device, chip: `${d.device} · ${words}`, meta: words, word: 'not sent', tone: 'm' }];
+		}
+		if (d.held === 'critical-only')
+			return [
+				{
+					device: d.device,
+					chip: `${d.device} · critical only, not sent`,
+					meta: 'critical only, not sent',
+					word: 'not sent',
+					tone: 'm',
+				},
+			];
+		if (d.held === 'quiet-hours')
+			return [
+				{
+					device: d.device,
+					chip: `${d.device} · quiet hours, waits`,
+					meta: 'quiet hours, waits',
+					word: 'waits',
+					tone: 'm',
+				},
+			];
+		return [];
+	});
 }
 
 /** A container's life as Docker tells it: when it last started and stopped, whether out of memory, how often again. */
@@ -348,6 +421,35 @@ export class AlertLine {
 								<span>{{ e.text }}</span>
 							</div>
 						}
+						@if (told(a); as rows) {
+							@if (rows.length) {
+								<div class="pgh">Told</div>
+								<div class="plist">
+									@for (t of rows; track $index) {
+										<div
+											class="li"
+											style="grid-template-columns: minmax(0, 1fr) auto"
+										>
+											<span>
+												<span
+													class="clamp"
+													style="-webkit-line-clamp: 2"
+												>
+													{{ t.device }}
+												</span>
+												<small
+													class="clamp"
+													style="-webkit-line-clamp: 1"
+												>
+													{{ t.meta }}
+												</small>
+											</span>
+											<span [class]="'chipg ' + t.tone">{{ t.word }}</span>
+										</div>
+									}
+								</div>
+							}
+						}
 						@if (state(a) !== 'closed') {
 							<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
 								<span
@@ -509,6 +611,19 @@ export class AlertLine {
 											></span>
 											<span>{{ e.text }}</span>
 										</div>
+									}
+									@if (told(a); as rows) {
+										@if (rows.length) {
+											<div class="xh">Told</div>
+											<div
+												class="row"
+												style="flex-wrap: wrap; gap: 6px"
+											>
+												@for (t of rows; track $index) {
+													<span [class]="'chipg ' + t.tone">{{ t.chip }}</span>
+												}
+											</div>
+										}
 									}
 								</div>
 								<div>
@@ -754,7 +869,11 @@ export class FleetAlerts {
 	protected timeline(a: Alert) {
 		const life = this.life.data();
 		const lines = life?.id === a.id ? lifeLines(a, life.life, this.now(), this.vp.phone()) : [];
-		return [...alertTimeline(a, this.vp.phone()), ...lines].sort((x, y) => x.at.localeCompare(y.at));
+		return [...alertTimeline(a), ...lines].sort((x, y) => x.at.localeCompare(y.at));
+	}
+	/** Told: what happened on each device (round-7 brief G-06, G-P2). */
+	protected told(a: Alert): ToldRow[] {
+		return toldRows(a, (iso) => this.clock(iso));
 	}
 	protected hasLine(a: Alert): boolean {
 		return alertMetric(a) !== null;

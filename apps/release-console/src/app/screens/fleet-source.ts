@@ -15,10 +15,50 @@ import type {
 	Alert,
 	AlertsView,
 	DockerSnapshot,
+	Environment,
 	Series,
 	ServerLogs,
 	ServerState,
 } from '@saha-textile/release-console-contracts';
+
+/**
+ * The console's own tools server (round-7 brief Q11 A): its agent reports as environment `tools`
+ * (scripts/release-console/tools-agent.mjs). It is no repository's environment, so Fleet adds it to the switch (after
+ * Production) once that agent is linked, and reads it like any environment on a server.
+ */
+export const TOOLS_ENV: Environment = {
+	name: 'tools',
+	label: 'Tools',
+	cloudId: 'tools',
+	domains: [],
+	secretsId: null,
+	secretsPath: '',
+	branch: '',
+};
+/** The pages that read an environment's agents and so offer Tools in the switch: Fleet and the Live map. */
+export const TOOLS_PAGES: readonly string[] = ['fleet', 'livemap'];
+
+/** The repository's environments, then Tools once its agent is linked. */
+export function withTools(environments: Environment[], toolsLinked: boolean): Environment[] {
+	return toolsLinked ? [...environments, TOOLS_ENV] : environments;
+}
+
+/** An environment by its name: the repository's, or Tools. */
+export function environmentNamed(environments: Environment[], name: string | null): Environment | null {
+	if (name === TOOLS_ENV.name) return TOOLS_ENV;
+	return environments.find((e) => e.name === name) ?? null;
+}
+
+/** Whether the tools server's agent is linked (enrolled), read every minute (and live while Fleet shows Tools). */
+export function injectToolsLinked() {
+	const api = inject(ConsoleApi);
+	const read = injectQuery(() => ({
+		queryKey: ['agents', TOOLS_ENV.name],
+		queryFn: () => api.agents(TOOLS_ENV.name),
+		refetchInterval: 60_000,
+	}));
+	return computed(() => (read.data()?.agents ?? []).some((a) => a.environment === TOOLS_ENV.name));
+}
 
 /**
  * Fleet on an environment that runs on a server (owner, 5 Dec: "built for when we are not on this mac
@@ -86,7 +126,8 @@ export function dockerOfAgent(f: AgentFrame): DockerSnapshot {
 	return {
 		at: f.at,
 		reachable: true,
-		version: null,
+		// Docker's version, from agents that send it (round-7 brief Q6 A).
+		version: f.host.docker ?? null,
 		cpus: f.host.cores.length || null,
 		memoryTotal: f.host.memTotal,
 		containers: f.containers.map((c) => ({
@@ -149,7 +190,15 @@ export function agentCard(f: AgentFrame): {
 	const ram = share(f.host.memUsed, f.host.memTotal);
 	const disk = share(f.host.diskUsed, f.host.diskTotal);
 	const cpu = Math.round(f.host.cpu ?? 0);
-	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%`, trouble: troubleOf(f) };
+	// B-D2, Q11-A1: "RAM 60% · disk 22% · CPU 9% · up 3 d", how long the server has been up when its agent knows.
+	const up = upWords(f);
+	return {
+		ram,
+		disk,
+		cpu,
+		sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%${up ? ` · ${up}` : ''}`,
+		trouble: troubleOf(f),
+	};
 }
 
 /** The release a server runs: its containers' newest release folder ("production-20261202-0912"), or none. */
@@ -346,14 +395,16 @@ export function injectServerSource(named: () => string | null = () => null) {
 	const ctx = inject(ConsoleContext);
 	const state = inject(ConsoleState);
 	const ids = () => [ctx.projectId() ?? '', ctx.repoId() ?? ''] as const;
-	const server = computed(
-		() => ctx.environments().find((e) => e.name === state.environment() && e.cloudId)?.name ?? null,
-	);
+	const server = computed(() => {
+		const env = environmentNamed(ctx.environments(), state.environment());
+		return env?.cloudId ? env.name : null;
+	});
 	const read = injectQuery(() => ({
 		queryKey: ['server-state', ...ids(), server()],
 		queryFn: () => api.serverState(...ids(), server() as string),
 		refetchInterval: 15_000,
-		enabled: server() !== null,
+		// The tools server is no repository's environment: it has no observer, only its agent.
+		enabled: server() !== null && server() !== TOOLS_ENV.name,
 	}));
 	const agents = injectAgents(server);
 	/** Every agent linked on the environment, by its server's name. */
@@ -395,7 +446,7 @@ export function injectServerSource(named: () => string | null = () => null) {
 	const machine = computed(() => {
 		const f = agent();
 		if (f) return f.server;
-		const env = ctx.environments().find((e) => e.name === server());
+		const env = environmentNamed(ctx.environments(), server());
 		return env ? `${env.label} server` : 'this Mac';
 	});
 	const logs = (service: string): Promise<ServerLogs> => api.serverLogs(...ids(), server() as string, service);

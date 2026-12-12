@@ -9,6 +9,7 @@ import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { PageAction } from '../kit/page-action';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
+import { SettingsCheck } from '../shared/setting-check';
 
 import type { KitBlock, KitButton } from '../kit/blocks';
 import type { Repository } from '@saha-textile/release-console-contracts';
@@ -279,13 +280,24 @@ describe('the project page', () => {
 		expect(c.actions()).toEqual([link]);
 	});
 
+	it('on the console’s server, removes the project only with the device check (owner msg 66)', async () => {
+		const { c, api } = make({ page: 'settings', tab: 'remove' });
+		const check = vi.spyOn(TestBed.inject(SettingsCheck), 'check').mockResolvedValueOnce(null);
+		await c.remove(submit(), 'Saha Textile');
+		expect(api.removeProject).not.toHaveBeenCalled();
+		check.mockResolvedValueOnce({ pin: '135790' });
+		await c.remove(submit(), 'Saha Textile');
+		expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Remove Saha Textile', danger: true }));
+		expect(api.removeProject).toHaveBeenCalledWith('proj_1', { pin: '135790' });
+	});
+
 	it('removes the project only when its name is typed, and says why it could not', async () => {
 		const { c, api, router } = make({ page: 'settings', tab: 'remove' });
 		await c.remove(submit(), 'Wrong name');
 		expect(c.removeMessage()).toBe('Type the project name exactly: Saha Textile');
 		expect(api.removeProject).not.toHaveBeenCalled();
 		await c.remove(submit(), ' Saha Textile ');
-		expect(api.removeProject).toHaveBeenCalledWith('proj_1');
+		expect(api.removeProject).toHaveBeenCalledWith('proj_1', {});
 		expect(router.navigate).toHaveBeenCalledWith(['/console', 'projects']);
 		api.removeProject.mockRejectedValueOnce(new Error('Not allowed'));
 		await c.remove(submit(), 'Saha Textile');

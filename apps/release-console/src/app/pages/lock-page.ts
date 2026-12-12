@@ -14,7 +14,7 @@ import { Router } from '@angular/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { when } from './format-time';
-import { ConsoleApi } from '../data/console-api';
+import { ApiError, ConsoleApi } from '../data/console-api';
 import { ConsoleSession } from '../data/session';
 import { passkeyRefusal } from '../devices/passkey-browser';
 import { ThisDevice } from '../devices/this-device';
@@ -184,11 +184,13 @@ export { fillDigits } from '../shared/pin-boxes';
 						</div>
 					}
 					<div
-						class="t m"
 						id="pin-help"
-						[hidden]="passkeyHere() && !vp.phone()"
+						[class]="wrongPin() ? 't tr' : 't m'"
+						[hidden]="passkeyHere() && !vp.phone() && !wrongPin()"
 					>
-						@if (!s.pinSet) {
+						@if (wrongPin()) {
+							Wrong PIN. Try again.
+						} @else if (!s.pinSet) {
 							{{
 								confirming()
 									? 'Type the same 6 digits again.'
@@ -268,7 +270,7 @@ export { fillDigits } from '../shared/pin-boxes';
 							[passkey]="false"
 							[autofocus]="!passkeyHere() || vp.phone()"
 							[disabled]="busy()"
-							(changed)="pin.set($event)"
+							(changed)="typed($event)"
 							(complete)="submit()"
 						/>
 						@if (message(); as m) {
@@ -327,6 +329,8 @@ export class LockPage {
 	private ticket: Promise<RequestTicket> | null = null;
 	private readonly passwordBox = viewChild<ElementRef<HTMLInputElement>>('passwordBox');
 	protected readonly pin = signal('');
+	/** The last PIN was wrong (R2, G-21): the line over the boxes says so in red until a digit is typed again. */
+	protected readonly wrongPin = signal(false);
 	protected readonly first = signal<string | null>(null);
 	protected readonly confirming = computed(() => this.first() !== null);
 	protected readonly message = signal('');
@@ -395,6 +399,12 @@ export class LockPage {
 		}
 	}
 
+	/** A digit typed (or the boxes emptied): a new try ends the wrong PIN's line. */
+	protected typed(value: string): void {
+		this.pin.set(value);
+		if (value) this.wrongPin.set(false);
+	}
+
 	/** Empties the PIN boxes and puts the keyboard back in the first one. */
 	private clear(): void {
 		this.pins()?.clear();
@@ -451,11 +461,15 @@ export class LockPage {
 		this.busy.set(true);
 		try {
 			this.session.set((await this.api.unlock(given)).session);
-			// A listed device that used the PIN says which it is, for its row in Devices and alerts.
-			void this.device.seen();
+			// A listed device that used the PIN says which it is, for its row in Devices and alerts, with the same check.
+			void this.device.seen('pin' in given ? given.pin : given.password);
 			void this.router.navigateByUrl(this.session.take());
 		} catch (err) {
-			this.message.set((err as Error).message);
+			// A wrong PIN: the boxes turn red and shake, then empty; the tries left are re-read (G-21).
+			if ('pin' in given && err instanceof ApiError && err.status === 401 && !/locked/i.test(err.message)) {
+				this.wrongPin.set(true);
+				this.pins()?.wrong();
+			} else this.message.set((err as Error).message);
 			this.password.set('');
 			void this.status.refetch();
 		} finally {

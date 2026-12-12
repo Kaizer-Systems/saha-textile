@@ -147,9 +147,16 @@
 			>
 				{{ rowMeta(li.row) }}
 			</small>
+			@if (rowBeats(li.row); as b) {
+			<rc-k-beats
+				style="height: 10px; margin-top: 5px"
+				[beats]="b"
+				[seed]="11"
+			/>
+			}
 		</span>
 		@if (rowPill(li.row); as p) {
-		<span [class]="'chipg ' + p.pill">{{ chipText({ t: p.t, tone: p.pill }) }}</span>
+		<span [class]="'chipg ' + p.pill" [style.box-shadow]="p.glow ? '0 0 16px -4px var(--' + p.pill + ')' : null">{{ chipText({ t: p.t, tone: p.pill }) }}</span>
 		} @else if (!acts.length) {
 		<span class="chev">›</span>
 		} @for (a of acts; track $index) {
@@ -481,7 +488,7 @@
 					>
 						<div class="clamp">
 							@if (cell.pill) {
-							<span [class]="'chipg ' + cell.pill">{{ chipText({ t: cell.t, tone: cell.pill }) }}</span>
+							<span [class]="'chipg ' + cell.pill" [style.box-shadow]="cell.glow ? '0 0 16px -4px var(--' + cell.pill + ')' : null">{{ chipText({ t: cell.t, tone: cell.pill }) }}</span>
 							} @else if (cell.act) {
 							<button
 								type="button"
@@ -504,6 +511,15 @@
 							<b>{{ cell.t }}</b>
 							} @else { {{ cell.t }} }
 						</div>
+						@if (cell.beats) {
+						<div style="margin-top: 6px">
+							<rc-k-beats
+								style="height: 12px; min-width: 200px"
+								[beats]="cell.beats"
+								[seed]="11"
+							/>
+						</div>
+						}
 					</td>
 					}
 				</tr>
@@ -620,6 +636,7 @@
 	<rc-k-area
 		[series]="i.series"
 		[max]="i.max ?? 100"
+		[marks]="i.marks ?? []"
 	/>
 	@if (i.from || i.to) {
 	<div

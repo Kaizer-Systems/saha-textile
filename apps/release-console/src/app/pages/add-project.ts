@@ -19,7 +19,7 @@ import {
 import { QueryClient } from '@tanstack/angular-query-experimental';
 
 import { PageHead } from './page-head';
-import { ConsoleApi } from '../data/console-api';
+import { ConsoleApi, type SettingCheck } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
@@ -27,6 +27,7 @@ import { Viewport } from '../kit/viewport';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
 import { BranchPicker } from '../shared/branch-picker';
 import { GithubSignIn } from '../shared/github-sign-in';
+import { SettingsCheck } from '../shared/setting-check';
 
 export const STEPS = [
 	'Name and workspace',
@@ -271,6 +272,7 @@ interface EnvDraft {
 			[tabs]="stepTabs"
 			[tab]="'' + at()"
 			[fixed]="true"
+			[progress]="{ at: at() + 1, of: stepTabs.length }"
 		/>
 		@switch (at()) {
 			@case (0) {
@@ -1062,6 +1064,7 @@ interface EnvDraft {
 })
 export class AddProject {
 	private readonly api = inject(ConsoleApi);
+	private readonly settingsCheck = inject(SettingsCheck);
 	private readonly router = inject(Router);
 	private readonly queries = inject(QueryClient);
 	private readonly ctx = inject(ConsoleContext);
@@ -1592,27 +1595,30 @@ export class AddProject {
 	 * the sign-in is linked as the project's key and set on each GitHub repository's source code.
 	 * A failure here leaves the repositories for the Connections screen, which opens next.
 	 */
-	private async linkCliSignIn(projectId: string): Promise<void> {
+	private async linkCliSignIn(projectId: string, check: SettingCheck): Promise<void> {
 		const github = this.repos().filter((r) => r.vendor === 'github' && r.link === 'connected');
 		if (!github.length) return;
 		try {
-			await this.api.linkKey(projectId, {
-				id: 'github-cli',
-				kind: 'github-cli',
-				label: 'GitHub CLI sign-in on this computer',
-				envNames: [],
-				expiresAt: null,
-				note: '',
-				target: '',
-			});
+			await this.api.linkKey(
+				projectId,
+				{
+					id: 'github-cli',
+					kind: 'github-cli',
+					label: 'GitHub CLI sign-in on this computer',
+					envNames: [],
+					expiresAt: null,
+					note: '',
+					target: '',
+				},
+				check,
+			);
 			for (const r of github) {
 				const short = this.shortName(r.repository);
-				await this.api.setSlotKeys(projectId, {
-					repositoryId: slugOf(short),
-					slot: 'source-code',
-					slotId: '',
-					keyIds: ['github-cli'],
-				});
+				await this.api.setSlotKeys(
+					projectId,
+					{ repositoryId: slugOf(short), slot: 'source-code', slotId: '', keyIds: ['github-cli'] },
+					check,
+				);
 			}
 		} catch {
 			// Connections shows the repository without a key, with its Link a key button.
@@ -1632,10 +1638,17 @@ export class AddProject {
 			this.message.set(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
 			return;
 		}
+		// On the console's server a new project takes the device check, once for the project and its links (msg 66).
+		const check = await this.settingsCheck.check({
+			title: `Add ${parsed.data.name}`,
+			body: `${parsed.data.repositories.length} repositor${parsed.data.repositories.length === 1 ? 'y' : 'ies'} join it.`,
+			confirm: 'Add',
+		});
+		if (!check) return;
 		this.busy.set(true);
 		try {
-			const project = await this.api.addProject(parsed.data);
-			await this.linkCliSignIn(project.id);
+			const project = await this.api.addProject(parsed.data, check);
+			await this.linkCliSignIn(project.id, check);
 			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			void this.router.navigate(['/p', project.id, 'settings'], { queryParams: { tab: 'connections' } });
 		} catch (err) {

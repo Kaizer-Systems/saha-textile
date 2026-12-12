@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RepositoryEditor, newRepository, toggleSecretsSlot } from './repository-editor';
 import { ConsoleApi } from '../data/console-api';
 import { ConfirmDialog } from '../shared/confirm-dialog';
+import { SettingsCheck } from '../shared/setting-check';
 
 import type { Project, Repository } from '@saha-textile/release-console-contracts';
 
@@ -219,6 +220,22 @@ describe('repository editor: one repository at a time', () => {
 		expect(c.draft()).toBeNull();
 	});
 
+	it('on the console’s server, saves and adds a repository only with the device check (owner msg 66)', async () => {
+		const { c, api } = make('shop');
+		const check = vi.spyOn(TestBed.inject(SettingsCheck), 'check').mockResolvedValue(null);
+		await c.save();
+		await c.add(box('own/new'), box(''));
+		expect(api.updateRepository).not.toHaveBeenCalled();
+		expect(api.addRepository).not.toHaveBeenCalled();
+		check.mockResolvedValue({ pin: '135790' });
+		await c.save();
+		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), {
+			pin: '135790',
+		});
+		await c.add(box('own/new'), box(''));
+		expect(api.addRepository).toHaveBeenCalledWith('proj_1', expect.anything(), { pin: '135790' });
+	});
+
 	it('asks for an address before saving a manager that needs one, names the draft’s problems, and saves', async () => {
 		const { c, api, queries } = make('shop');
 		c.toggleSecrets('vault');
@@ -231,7 +248,7 @@ describe('repository editor: one repository at a time', () => {
 		expect(c.message()).toContain(':');
 		c.patch({ name: 'shop' });
 		await c.save();
-		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }));
+		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), {});
 		expect(c.message()).toBe('shop saved.');
 		expect(queries.invalidateQueries).toHaveBeenCalled();
 		api.updateRepository.mockRejectedValueOnce(new Error('Stale project'));
@@ -249,7 +266,7 @@ describe('repository editor: one repository at a time', () => {
 		await c.remove();
 		expect(api.removeRepository).not.toHaveBeenCalled();
 		await c.remove();
-		expect(api.removeRepository).toHaveBeenCalledWith('proj_1', 'docs');
+		expect(api.removeRepository).toHaveBeenCalledWith('proj_1', 'docs', {});
 		expect(c.draft()).toBeNull();
 	});
 
@@ -263,6 +280,7 @@ describe('repository editor: one repository at a time', () => {
 		expect(api.addRepository).toHaveBeenCalledWith(
 			'proj_1',
 			expect.objectContaining({ menus: ['overview'], role: 'api' }),
+			{},
 		);
 		expect(c.message()).toContain('with its own menus from .release-console.json');
 		expect(name.value).toBe('');
@@ -277,7 +295,7 @@ describe('repository editor: one repository at a time', () => {
 		const calls = api.repositoryFile.mock.calls.length;
 		await c.add(box('own/lab'), box(''));
 		expect(api.repositoryFile.mock.calls.length).toBe(calls);
-		expect(api.addRepository).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ menus: [] }));
+		expect(api.addRepository).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ menus: [] }), {});
 	});
 });
 

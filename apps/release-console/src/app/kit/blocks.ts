@@ -1,7 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 
-import { type AreaSeries, KitArea } from './area';
+import { type AreaMark, type AreaSeries, KitArea } from './area';
+import { type Beat, KitBeats } from './beats';
 import { type HexGroup, KitHex } from './hex';
 import { KitIconDirective, iconifySrc } from './ic';
 import { Viewport } from './viewport';
@@ -28,12 +29,16 @@ export interface KitCell {
 	t: string;
 	/** Drawn as a status chip in that tone. */
 	pill?: Tone;
+	/** The chip glows in its tone (R2's proxied DNS records, G-18). */
+	glow?: boolean;
 	/** Opens a provider's page in a new tab. */
 	href?: string;
 	/** A button in the cell (round 1's "Open ›"). */
 	act?: () => void;
 	/** The button's full name for screen readers when its words are short ("staging" → "Tag the environment of web-1"). */
 	label?: string;
+	/** The cell's check's last results, drawn as heartbeat bars under its words (Uptime's 60 beats, G-07). */
+	beats?: Beat[];
 }
 export interface KitRow {
 	id: string;
@@ -80,7 +85,7 @@ export type KitItem =
 	/** The container honeycomb (desktop only, as the generator draws it above a table). */
 	| { k: 'hex'; groups: HexGroup[] }
 	/** The kit's area chart over a span, its first and last times under it. */
-	| { k: 'chart'; series: AreaSeries[]; max?: number; from?: string; to?: string };
+	| { k: 'chart'; series: AreaSeries[]; max?: number; from?: string; to?: string; marks?: AreaMark[] };
 /** One block of a screen's body. */
 export type KitBlock =
 	/** A figure: its label, number and, as in the D2 tiles, an optional line under the number (`.d`). */
@@ -187,6 +192,8 @@ export function rowMeta(row: KitRow): string {
 }
 /** A row's cells that are buttons: the phone draws them at the row's right. */
 export const rowActs = (row: KitRow): KitCell[] => row.cells.filter((c) => !!c.act);
+/** A row's heartbeat bars, if a cell carries them: the phone draws them under the row's line. */
+export const rowBeats = (row: KitRow): Beat[] | undefined => row.cells.find((c) => c.beats)?.beats;
 /** A card's chips that choose something (open / closed and merged): the phone keeps these under the heading. */
 export const switchChips = (card: KitCard): KitChip[] => (card.chips ?? []).filter((ch) => !!ch.run);
 /** A card has something to show on the phone (cards of only status chips or figures are left out there). */
@@ -256,7 +263,7 @@ export function splitSentence(text: string): [string, string] {
  */
 @Component({
 	selector: 'rc-k-blocks',
-	imports: [NgTemplateOutlet, KitIconDirective, KitArea, KitHex],
+	imports: [NgTemplateOutlet, KitIconDirective, KitArea, KitHex, KitBeats],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	templateUrl: './blocks.html',
@@ -286,6 +293,7 @@ export class KitBlocks {
 	protected readonly phoneLis = phoneLis;
 	protected readonly switchChips = switchChips;
 	protected readonly rowActs = rowActs;
+	protected readonly rowBeats = rowBeats;
 	/** A phone row's columns: its words, then its status chip and buttons (or the chevron). */
 	protected liColumns(row: KitRow): string {
 		const right = (rowPill(row) ? 1 : 0) + rowActs(row).length;

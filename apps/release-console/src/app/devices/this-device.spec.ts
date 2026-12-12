@@ -36,6 +36,7 @@ const view = (devices: Device[]): DevicesView => ({
 		publicKey: null,
 		quiet: { from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' },
 		showNames: false,
+		pushed: [],
 	},
 });
 
@@ -142,11 +143,12 @@ describe('this device', () => {
 
 	it('says which it is after a PIN sign-in, and never fails the sign-in for it', async () => {
 		const quiet = make({ deviceSeen: vi.fn(async () => Promise.reject(new Error('down'))) });
-		await quiet.d.seen();
+		await quiet.d.seen('482913');
 		expect(quiet.api.deviceSeen).not.toHaveBeenCalled();
 		quiet.d.remember({ id: ID, passkey: false, word: 'Passkey' });
-		await quiet.d.seen();
-		expect(quiet.api.deviceSeen).toHaveBeenCalledWith(ID);
+		await quiet.d.seen('482913');
+		// With the same device check it signed in with (review R5 F12).
+		expect(quiet.api.deviceSeen).toHaveBeenCalledWith(ID, '482913');
 	});
 
 	it('signs in with its passkey, learning its id when the passkey was another listed one', async () => {
@@ -187,7 +189,10 @@ describe('this device', () => {
 		d.loadPhone();
 		expect(phonePasskey).toHaveBeenCalledTimes(2);
 		expect(await d.phoneCheck()).toBe('654321');
-		expect(api.phoneCheck).toHaveBeenCalledWith('p'.repeat(20), expect.objectContaining({ id: 'AQ' }));
+		expect((api as Record<string, unknown>)['phoneCheck']).toHaveBeenCalledWith(
+			'p'.repeat(20),
+			expect.objectContaining({ id: 'AQ' }),
+		);
 	});
 
 	it('adds itself with a new passkey, or as a PIN device when it has no way to check you', async () => {

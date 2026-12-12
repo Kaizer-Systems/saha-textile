@@ -120,6 +120,14 @@ import {
 	networkMapAnswerSchema,
 	type PipelinesView,
 	pipelinesViewAnswerSchema,
+	type BillingView,
+	billingAnswerSchema,
+	type PoliciesView,
+	policiesAnswerSchema,
+	type SecurityEvents,
+	securityEventsAnswerSchema,
+	type SpacesUsage,
+	spacesUsageAnswerSchema,
 	type EdgeZone,
 	type KeyRef,
 	type LockStatus,
@@ -184,6 +192,16 @@ import {
 	seriesListSchema,
 	agentsViewSchema,
 	consoleModeSchema,
+	CLOUD_CONFIRM_HEADER,
+	type PinOffer,
+	type PinOfferStateName,
+	type ServerLink,
+	pinOfferSchema,
+	pinOfferStateSchema,
+	serverLinkSchema,
+	type CloudChangePreview,
+	type CloudRequest,
+	cloudChangePreviewSchema,
 	type ConsoleMoveAddress,
 	type ConsoleMoveStatus,
 	type MoveCopy,
@@ -289,6 +307,7 @@ import {
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { z } from 'zod';
 
+import { CloudTokens } from './cloud-tokens';
 import { SecretDrafts } from './secret-drafts';
 import { ConsoleSession } from './session';
 
@@ -340,12 +359,21 @@ export class ApiError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
+/** A project setting's device check on the console's server (owner msg 66); on the Mac there is none. */
+export interface SettingCheck {
+	pin?: string;
+}
+/** A removal's body: its device check when it has one, else no body at all (as on the Mac). */
+const bodyOf = (check: SettingCheck): SettingCheck | undefined => (check.pin ? check : undefined);
+
 @Injectable({ providedIn: 'root' })
 export class ConsoleApi {
 	private readonly session = inject(ConsoleSession);
 	private readonly drafts = inject(SecretDrafts);
 	private readonly router = inject(Router);
 	private readonly queries = inject(QueryClient);
+	/** Cloud changes' confirm tokens on the console's server (round 7 Dec, part A). */
+	private readonly cloudTokens = inject(CloudTokens);
 
 	private async call<T>(
 		method: Method,
@@ -358,6 +386,8 @@ export class ConsoleApi {
 		const token = this.session.token();
 		if (token) headers['x-console-session'] = token;
 		if (body !== undefined) headers['content-type'] = 'application/json';
+		const confirm = method === 'GET' ? undefined : this.cloudTokens.get(method, path);
+		if (confirm) headers[CLOUD_CONFIRM_HEADER] = confirm;
 		const res = await fetch(`${CONSOLE_API}${path}`, {
 			method,
 			headers,
@@ -371,6 +401,8 @@ export class ConsoleApi {
 				detail && typeof detail === 'object' ? (detail as Record<string, unknown>)['message'] : null;
 			throw new ApiError(typeof message === 'string' ? message : `${path} answered ${res.status}`, res.status);
 		}
+		// A cloud change went through: its token is spent.
+		if (confirm) this.cloudTokens.drop(method, path);
 		return schema.parse(await res.json());
 	}
 
@@ -414,33 +446,37 @@ export class ConsoleApi {
 	projects(): Promise<ConsoleView> {
 		return this.call('GET', '/api/projects', consoleViewSchema);
 	}
-	addProject(project: NewProject): Promise<Project> {
-		return this.call('POST', '/api/projects', projectSchema, project);
+	/* A project setting carries `check`: the device check on the console's server (owner msg 66), else nothing. */
+	addProject(project: NewProject, check: SettingCheck): Promise<Project> {
+		return this.call('POST', '/api/projects', projectSchema, { ...project, ...check });
 	}
-	removeProject(id: string): Promise<unknown> {
-		return this.call('DELETE', `/api/projects/${id}`, okAnswerSchema);
+	removeProject(id: string, check: SettingCheck): Promise<unknown> {
+		return this.call('DELETE', `/api/projects/${id}`, okAnswerSchema, bodyOf(check));
 	}
 	/** Links a key to its Infisical names; no value is sent. */
-	linkKey(projectId: string, key: LinkKey): Promise<KeyRef> {
-		return this.call('POST', `/api/projects/${projectId}/keys`, keyRefSchema, key, 40_000);
+	linkKey(projectId: string, key: LinkKey, check: SettingCheck): Promise<KeyRef> {
+		return this.call('POST', `/api/projects/${projectId}/keys`, keyRefSchema, { ...key, ...check }, 40_000);
 	}
 	checkKey(projectId: string, keyId: string): Promise<KeyRef> {
 		return this.call('POST', `/api/projects/${projectId}/keys/${keyId}/check`, keyRefSchema, {}, 40_000);
 	}
-	removeKey(projectId: string, keyId: string): Promise<unknown> {
-		return this.call('DELETE', `/api/projects/${projectId}/keys/${keyId}`, okAnswerSchema);
+	removeKey(projectId: string, keyId: string, check: SettingCheck): Promise<unknown> {
+		return this.call('DELETE', `/api/projects/${projectId}/keys/${keyId}`, okAnswerSchema, bodyOf(check));
 	}
-	setSlotKeys(projectId: string, slot: SlotKeys): Promise<Project> {
-		return this.call('PUT', `/api/projects/${projectId}/slots`, projectSchema, slot);
+	setSlotKeys(projectId: string, slot: SlotKeys, check: SettingCheck): Promise<Project> {
+		return this.call('PUT', `/api/projects/${projectId}/slots`, projectSchema, { ...slot, ...check });
 	}
-	addRepository(projectId: string, repo: Repository): Promise<Project> {
-		return this.call('POST', `/api/projects/${projectId}/repositories`, projectSchema, repo);
+	addRepository(projectId: string, repo: Repository, check: SettingCheck): Promise<Project> {
+		return this.call('POST', `/api/projects/${projectId}/repositories`, projectSchema, { ...repo, ...check });
 	}
-	updateRepository(projectId: string, repo: Repository): Promise<Project> {
-		return this.call('PUT', `/api/projects/${projectId}/repositories/${repo.id}`, projectSchema, repo);
+	updateRepository(projectId: string, repo: Repository, check: SettingCheck): Promise<Project> {
+		return this.call('PUT', `/api/projects/${projectId}/repositories/${repo.id}`, projectSchema, {
+			...repo,
+			...check,
+		});
 	}
-	removeRepository(projectId: string, repoId: string): Promise<Project> {
-		return this.call('DELETE', `/api/projects/${projectId}/repositories/${repoId}`, projectSchema);
+	removeRepository(projectId: string, repoId: string, check: SettingCheck): Promise<Project> {
+		return this.call('DELETE', `/api/projects/${projectId}/repositories/${repoId}`, projectSchema, bodyOf(check));
 	}
 	/** A repository's own menus from its `.release-console.json`, read through the GitHub CLI sign-in. */
 	repositoryFile(q: RepositoryFileQuery): Promise<VendorAnswer<RepositoryFileFound>> {
@@ -653,6 +689,39 @@ export class ConsoleApi {
 	}
 	pipelinesView(p: string, r: string): Promise<VendorAnswer<PipelinesView>> {
 		return this.call('GET', `/api/projects/${p}/repos/${r}/families/pipelines`, pipelinesViewAnswerSchema);
+	}
+	/** The remaining families' reads (round of 7 Dec, part G, G1): `what` is the read, `query` its `?…` part. */
+	familyRead<T>(p: string, r: string, what: string, schema: z.ZodType<T>, query = ''): Promise<T> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/${what}${query}`, schema, undefined, 60_000);
+	}
+	/* the R2 pictures of the round of 7 December (G-14, G-16, G-17, G-24) */
+	spacesUsage(p: string, r: string): Promise<VendorAnswer<SpacesUsage>> {
+		return this.call(
+			'GET',
+			`/api/projects/${p}/repos/${r}/families/spaces`,
+			spacesUsageAnswerSchema,
+			undefined,
+			120_000,
+		);
+	}
+	alertPolicies(p: string, r: string): Promise<VendorAnswer<PoliciesView>> {
+		return this.call(
+			'GET',
+			`/api/projects/${p}/repos/${r}/families/policies`,
+			policiesAnswerSchema,
+			undefined,
+			60_000,
+		);
+	}
+	securityEvents(p: string, r: string): Promise<VendorAnswer<SecurityEvents>> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/security`, securityEventsAnswerSchema);
+	}
+	billing(p: string, r: string): Promise<VendorAnswer<BillingView>> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/costs`, billingAnswerSchema);
+	}
+	/** DigitalOcean's own certificates, in the Domains screen's shape (G-15's rings on DigitalOcean › Certificates). */
+	doCertificates(p: string, r: string): Promise<VendorAnswer<DomainsView>> {
+		return this.call('GET', `/api/projects/${p}/repos/${r}/families/certificates`, domainsAnswerSchema);
 	}
 	/* product screens (DigitalOcean and Cloudflare lifecycle, brief v7) */
 	productScreens(): Promise<z.infer<typeof productScreensSchema>> {
@@ -966,6 +1035,33 @@ export class ConsoleApi {
 		});
 	}
 	/** Where the console runs and which server-only parts are on (yes or no only). */
+	/**
+	 * Links a server's agent while this Mac reads Fleet from the console on its server (round 7 Dec, Q10 A): the key is
+	 * made and saved here, its public half offered there; the answer is the server console's link to pin it.
+	 */
+	linkForServer(body: EnrolAgent): Promise<ServerLink> {
+		return this.call('POST', '/api/agents/link-for-server', serverLinkSchema, body, 200_000);
+	}
+	/** Whether an offered key was pinned on the console's server yet. */
+	pinOfferState(id: string): Promise<{ state: PinOfferStateName }> {
+		return this.call('GET', `/api/agents/pin-offers/${id}/state`, pinOfferStateSchema);
+	}
+	/** Pin this agent's key: the offer's fingerprint and where its private half is (never the key). */
+	pinOffer(id: string): Promise<PinOffer> {
+		return this.call('GET', `/api/agents/pin-offers/${id}`, pinOfferSchema);
+	}
+	/** Pins the offered key after the device check. */
+	/** Pins from this repository's page only: the offer names the one it was made for (review R5 F4). */
+	pinAgentKey(id: string, pin: string, projectId: string, repositoryId: string): Promise<PinOffer> {
+		return this.call('POST', `/api/agents/pin-offers/${id}/pin`, pinOfferSchema, { pin, projectId, repositoryId });
+	}
+	refusePinOffer(id: string): Promise<unknown> {
+		return this.call('POST', `/api/agents/pin-offers/${id}/refuse`, z.object({ refused: z.literal(true) }), {});
+	}
+	/** What a cloud change does, and on the console's server its confirm token, taken 5 s later (round 7 Dec, A). */
+	cloudChange(request: CloudRequest): Promise<CloudChangePreview> {
+		return this.call('POST', '/api/cloud-change', cloudChangePreviewSchema, request, 60_000);
+	}
 	consoleMode(): Promise<ConsoleMode> {
 		return this.call('GET', '/api/console/mode', consoleModeSchema);
 	}
@@ -1026,10 +1122,11 @@ export class ConsoleApi {
 		);
 	}
 	/** One environment's sent messages of the last 24 hours, from `/ops` (Messages). */
-	opsMessages(p: string, r: string, env: string): Promise<VendorAnswer<OpsMessagesView>> {
+	/** The shop's messages per channel over the last `hours` (24 by default; R2's delivery rings read 168). */
+	opsMessages(p: string, r: string, env: string, hours = 24): Promise<VendorAnswer<OpsMessagesView>> {
 		return this.call(
 			'GET',
-			`/api/projects/${p}/repos/${r}/ops/${env}/messages`,
+			`/api/projects/${p}/repos/${r}/ops/${env}/messages${hours === 24 ? '' : `?hours=${hours}`}`,
 			opsMessagesAnswerSchema,
 			undefined,
 			30_000,
@@ -1276,9 +1373,9 @@ export class ConsoleApi {
 	removeDevice(id: string, pin: string): Promise<{ ok: true }> {
 		return this.call('POST', `/api/devices/${encodeURIComponent(id)}/remove`, okAnswerSchema, { pin });
 	}
-	/** A device that signed in with the PIN says which it is. */
-	deviceSeen(id: string): Promise<{ ok: true }> {
-		return this.call('POST', `/api/devices/${encodeURIComponent(id)}/seen`, okAnswerSchema, {});
+	/** A device that signed in with the PIN says which it is, with the device check (review R5 F12). */
+	deviceSeen(id: string, pin: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/devices/${encodeURIComponent(id)}/seen`, okAnswerSchema, { pin });
 	}
 	signInOptions(device: string | null): Promise<RequestTicket> {
 		return this.call('POST', '/api/devices/passkey/sign-in-options', requestTicketSchema, { device });
@@ -1300,11 +1397,12 @@ export class ConsoleApi {
 			mode,
 		});
 	}
-	pushMode(id: string, mode: PushMode): Promise<{ ok: true }> {
-		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/mode`, okAnswerSchema, { mode });
+	/** A device's push choice and turning its push off take the device check (review R5 F12). */
+	pushMode(id: string, mode: PushMode, pin: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/mode`, okAnswerSchema, { mode, pin });
 	}
-	pushOff(id: string): Promise<{ ok: true }> {
-		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/off`, okAnswerSchema, {});
+	pushOff(id: string, pin: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/off`, okAnswerSchema, { pin });
 	}
 	pushWording(showNames: boolean, pin: string): Promise<{ ok: true }> {
 		return this.call('POST', '/api/push/wording', okAnswerSchema, { showNames, pin });

@@ -1,13 +1,14 @@
-import { type WritableSignal } from '@angular/core';
+import { type Type, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LayoutAccept, LayoutCheck, LayoutMove, LayoutMoveTo, type MoveTarget } from './layout-dialogs';
 import { ConsoleApi } from '../data/console-api';
 import { Viewport } from '../kit/viewport';
 
-import type { LayoutFile, LayoutFinding } from '@saha-textile/release-console-contracts';
+import type { CloudChangePreview, LayoutFile, LayoutFinding } from '@saha-textile/release-console-contracts';
 
 interface Checked {
 	pin: WritableSignal<string>;
@@ -53,12 +54,41 @@ const LAYOUT = {
 	servers: { 'db-2': { region: 'blr1', size: 's-1vcpu-1gb', parts: ['search'] } },
 } as unknown as LayoutFile;
 
-function mount<T>(type: new (...a: never[]) => T, inputs: Record<string, unknown>, phone = false) {
+/** On the console's server, what a move or an undo changes (round-7 brief part A), as the API answers it. */
+const TOLD: CloudChangePreview = {
+	applies: true,
+	token: 'a'.repeat(64),
+	waitMs: 5000,
+	rows: [{ label: 'redis', now: { text: 'db-1', chip: null }, after: { text: 'db-2', chip: 'c' } }],
+	where: 'Layout · Production',
+	means: 'background jobs pause for about a minute at the switch',
+	askedFrom: 'iPhone · console.sahatextile.com',
+	title: null,
+};
+let api: {
+	phonePasskey: ReturnType<typeof vi.fn>;
+	consoleMode: ReturnType<typeof vi.fn>;
+	cloudChange: ReturnType<typeof vi.fn>;
+};
+function mount<T>(type: Type<T>, inputs: Record<string, unknown>, phone = false, mode = 'mac') {
 	TestBed.resetTestingModule();
-	// The PIN boxes ask once whether a phone's passkey is there (devices brief 2 · C).
+	api = {
+		// The PIN boxes ask once whether a phone's passkey is there (devices brief 2 · C).
+		phonePasskey: vi.fn(async () => ({ available: false, name: null })),
+		consoleMode: vi.fn(async () => ({
+			mode,
+			helper: true,
+			infisical: false,
+			infisicalWrites: false,
+			access: false,
+			fleetFromServer: false,
+		})),
+		cloudChange: vi.fn(async () => TOLD),
+	};
 	TestBed.configureTestingModule({
 		providers: [
-			{ provide: ConsoleApi, useValue: { phonePasskey: vi.fn(async () => ({ available: false, name: null })) } },
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			{ provide: ConsoleApi, useValue: api },
 		],
 	});
 	TestBed.inject(Viewport).phone.set(phone);
@@ -97,11 +127,22 @@ describe('Run › Layout’s dialogs', () => {
 		expect(c.ready()).toBe(false);
 		c.pin.set('135790');
 		await c.accept();
+		const today = new Date().toISOString().slice(0, 10);
+		const accepted = (reason: string, f: LayoutFinding) => ({
+			check: f.check,
+			by: 'owner',
+			date: today,
+			reason,
+			warning: f.wording,
+		});
 		expect(save).toHaveBeenCalledWith(
-			[
-				{ finding: two[0], reason: 'Search on its own small server for two days.' },
-				{ finding: two[1], reason: 'One copy for a day.' },
-			],
+			{
+				...LAYOUT,
+				accepted: [
+					accepted('Search on its own small server for two days.', two[0] as LayoutFinding),
+					accepted('One copy for a day.', two[1] as LayoutFinding),
+				],
+			},
 			'135790',
 		);
 		// A refusal is shown under the PIN, which is emptied for another try.
@@ -283,4 +324,149 @@ describe('Run › Layout’s dialogs', () => {
 		expect(moved).toHaveBeenCalledWith('app-1');
 		expect(to.text()).toContain('Move admin to…');
 	});
+});
+
+describe('Run › Layout’s dialogs on the console’s server (round-7 brief part A)', () => {
+	const settle = async (f: { detectChanges(): void }, check: () => void) =>
+		vi.waitFor(
+			() => {
+				f.detectChanges();
+				check();
+			},
+			{ timeout: 7000, interval: 50 },
+		);
+
+	it('shows what a move changes and waits 5 seconds before Move · PIN; on the Mac nothing waits', async () => {
+		const run = vi.fn(async () => undefined);
+		const inputs = {
+			server: 'db-1',
+			environment: 'production',
+			parts: ['redis'],
+			targetsOf: () => [{ name: 'db-2', sub: '', off: null }],
+			refusalOf: () => null,
+			quiet: { label: 'Tue 03:00' },
+			base: '/api/projects/p1/repos/r1/layout/production',
+			run,
+		};
+		const mac = mount(LayoutMove, inputs);
+		await settle(mac.fixture, () => expect(api.consoleMode).toHaveBeenCalled());
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		expect(mac.text()).toContain('Move · PIN');
+		const server = mount(LayoutMove, inputs, false, 'server');
+		const c = server.fixture.componentInstance as unknown as Move & { wait: { ready(): boolean } };
+		await settle(server.fixture, () => expect(server.text()).toMatch(/Move · [1-5] s/));
+		expect(api.cloudChange).toHaveBeenCalledWith({
+			method: 'POST',
+			path: '/api/projects/p1/repos/r1/layout/production/move',
+			body: { part: 'redis', to: 'db-2', when: 'now' },
+		});
+		expect(server.text()).toContain('background jobs pause for about a minute at the switch');
+		// Not before the 5 seconds: the move is not sent.
+		c.pin.set('135790');
+		await c.move();
+		expect(run).not.toHaveBeenCalled();
+		await settle(server.fixture, () => expect(server.text()).toContain('Move · PIN'));
+		await c.move();
+		expect(run).toHaveBeenCalledWith('redis', 'db-2', 'now', '135790');
+		// Quietest hour changes the request: asked again.
+		c.when.set('quiet');
+		await settle(server.fixture, () =>
+			expect(api.cloudChange).toHaveBeenLastCalledWith(
+				expect.objectContaining({ body: { part: 'redis', to: 'db-2', when: 'quiet' } }),
+			),
+		);
+		// On a phone the sheet stacks its buttons while the change waits.
+		const phone = mount(LayoutMove, { ...inputs, phone: true }, true, 'server');
+		await settle(phone.fixture, () => expect(phone.text()).toMatch(/Move · [1-5] s/));
+		expect((phone.fixture.nativeElement as HTMLElement).querySelector('form > .row')).toBeNull();
+	}, 20_000);
+
+	it('makes Save layout with an accepted warning wait 5 seconds, bound to the layout it sends (owner, msg 64)', async () => {
+		const save = vi.fn(async () => undefined);
+		const one = [warn('db-2 has 1 GB; its parts used 1.1 GB at peak last week.')];
+		const inputs = {
+			label: 'Production',
+			warnings: one,
+			layout: LAYOUT,
+			save,
+			base: '/api/projects/p1/repos/r1/layout/production',
+		};
+		const sheet = mount(LayoutAccept, inputs, false, 'server');
+		const c = sheet.fixture.componentInstance as unknown as Accept & { sent: () => LayoutFile | null };
+		// Nothing to bind before the reason and the tick: nothing is asked.
+		await settle(sheet.fixture, () => expect(api.consoleMode).toHaveBeenCalled());
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		c.reason.set('Search on its own small server for two days.');
+		c.ticked.set(true);
+		await settle(sheet.fixture, () => expect(sheet.text()).toMatch(/Accept and save · [1-5] s/));
+		const layout = c.sent() as LayoutFile;
+		expect(layout.accepted?.[0]).toMatchObject({ reason: 'Search on its own small server for two days.' });
+		expect(api.cloudChange).toHaveBeenLastCalledWith({
+			method: 'POST',
+			path: '/api/projects/p1/repos/r1/layout/production/save',
+			body: { layout },
+		});
+		c.pin.set('135790');
+		await c.accept();
+		expect(save).not.toHaveBeenCalled();
+		await settle(sheet.fixture, () => expect(sheet.text()).toContain('Accept and save · PIN'));
+		await c.accept();
+		expect(save).toHaveBeenCalledWith(layout, '135790');
+		// The phone's sheet stacks its buttons while it waits; on the Mac nothing waits.
+		const phone = mount(LayoutAccept, inputs, true, 'server');
+		const p = phone.fixture.componentInstance as unknown as Accept;
+		p.reason.set('Because.');
+		p.ticked.set(true);
+		await settle(phone.fixture, () => expect(phone.text()).toMatch(/Accept and save · [1-5] s/));
+		expect((phone.fixture.nativeElement as HTMLElement).querySelector('form > .row')).toBeNull();
+		const mac = mount(LayoutAccept, inputs);
+		const m = mac.fixture.componentInstance as unknown as Accept;
+		m.reason.set('Because.');
+		m.ticked.set(true);
+		await settle(mac.fixture, () => expect(api.consoleMode).toHaveBeenCalled());
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		expect(mac.text()).toContain('Accept and save · PIN');
+	}, 20_000);
+
+	it('makes Undo move and Remove old copy wait too; a change that does not change servers never waits', async () => {
+		const run = vi.fn(async () => undefined);
+		const cloud = {
+			method: 'POST',
+			path: '/api/projects/p1/repos/r1/layout/production/undo',
+			body: { part: 'redis' },
+		};
+		const undo = mount(
+			LayoutCheck,
+			{ title: 'Undo move · redis', text: 'x', confirm: 'Undo move', run, cloud },
+			false,
+			'server',
+		);
+		await settle(undo.fixture, () => expect(undo.text()).toMatch(/Undo move · [1-5] s/));
+		expect(api.cloudChange).toHaveBeenCalledWith(cloud);
+		const k = undo.fixture.componentInstance as unknown as Checked;
+		k.pin.set('135790');
+		const form = (undo.fixture.nativeElement as HTMLElement).querySelector('form') as HTMLFormElement;
+		form.dispatchEvent(new Event('submit'));
+		expect(run).not.toHaveBeenCalled();
+		await settle(undo.fixture, () => expect(undo.text()).toContain('Undo move · PIN'));
+		form.dispatchEvent(new Event('submit'));
+		await settle(undo.fixture, () => expect(run).toHaveBeenCalledWith('135790'));
+		// Stop and put back, or Save layout: no request bound, nothing waits, even on the server.
+		const stop = mount(
+			LayoutCheck,
+			{ title: 'Stop', text: 'x', confirm: 'Stop and put back', run, danger: true },
+			true,
+			'server',
+		);
+		await settle(stop.fixture, () => expect(api.consoleMode).toHaveBeenCalled());
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		expect(stop.text()).toContain('Stop and put back · PIN');
+		const phone = mount(
+			LayoutCheck,
+			{ title: 'Undo', text: 'x', confirm: 'Undo move', run, cloud },
+			true,
+			'server',
+		);
+		await settle(phone.fixture, () => expect(phone.text()).toMatch(/Undo move · [1-5] s/));
+	}, 20_000);
 });

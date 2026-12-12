@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { DataFamily } from './families/data-family';
+import { MessagesFamilies } from './families/shop-families';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -29,13 +31,15 @@ const readAt = (at: number) =>
  */
 @Component({
 	selector: 'rc-jobs-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, DataFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data()) {
 			<rc-loading what="Reading the shop API's operations address…" />
 		}
+		<!-- R2 (G-10): the nightly backups' beats and timeline beside each queue's ring and bar. -->
+		<rc-data-family />
 		<rc-k-blocks
 			[icon]="icon"
 			[blocks]="blocks()"
@@ -116,13 +120,15 @@ export class JobsScreen {
  */
 @Component({
 	selector: 'rc-messages-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, MessagesFamilies],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data()) {
 			<rc-loading what="Reading the shop API's operations address…" />
 		}
+		<!-- R2 (G-19): delivery rings per channel beside the client-version honeycomb. -->
+		<rc-messages-families />
 		<rc-k-blocks
 			[icon]="icon"
 			[blocks]="blocks()"

@@ -33,7 +33,7 @@ import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
 import { BranchPicker } from '../shared/branch-picker';
-import { ConfirmDialog } from '../shared/confirm-dialog';
+import { SettingsCheck } from '../shared/setting-check';
 
 const list = (text: string): string[] =>
 	text
@@ -606,7 +606,7 @@ export function newRepository(
 })
 export class RepositoryEditor {
 	private readonly api = inject(ConsoleApi);
-	private readonly confirmDialog = inject(ConfirmDialog);
+	private readonly settingsCheck = inject(SettingsCheck);
 	private readonly queries = inject(QueryClient);
 	private readonly router = inject(Router);
 	readonly project = input.required<Project>();
@@ -792,8 +792,15 @@ export class RepositoryEditor {
 			this.message.set(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
 			return;
 		}
+		// On the console's server it takes the device check: it decides where later changes land (owner msg 66).
+		const check = await this.settingsCheck.check({
+			title: `Save ${parsed.data.name}`,
+			body: 'Its keys, environments and domains are saved as edited.',
+			confirm: 'Save',
+		});
+		if (!check) return;
 		await this.run(async () => {
-			await this.api.updateRepository(this.project().id, parsed.data);
+			await this.api.updateRepository(this.project().id, parsed.data, check);
 			this.message.set(`${parsed.data.name} saved.`);
 		});
 	}
@@ -801,15 +808,15 @@ export class RepositoryEditor {
 	protected async remove(): Promise<void> {
 		const d = this.draft();
 		if (!d) return;
-		const yes = await this.confirmDialog.ask({
+		const check = await this.settingsCheck.confirm({
 			title: `Remove ${d.name}?`,
 			body: `It leaves ${this.project().name}. The project's keys stay linked.`,
 			confirm: 'Remove',
 			danger: true,
 		});
-		if (!yes) return;
+		if (!check) return;
 		await this.run(async () => {
-			await this.api.removeRepository(this.project().id, d.id);
+			await this.api.removeRepository(this.project().id, d.id, check);
 			this.cancel();
 		});
 	}
@@ -829,8 +836,14 @@ export class RepositoryEditor {
 			if (file?.state === 'ok') menus = file.data.menus.filter((m) => !!CONSOLE_MENU.screens[m]);
 		}
 		const repo = newRepository(first, vendor, repository, role.value.trim(), menus);
+		const check = await this.settingsCheck.check({
+			title: `Add ${repo.name}`,
+			body: `It joins ${p.name}.`,
+			confirm: 'Add',
+		});
+		if (!check) return;
 		await this.run(async () => {
-			await this.api.addRepository(p.id, repo);
+			await this.api.addRepository(p.id, repo, check);
 			box.value = '';
 			role.value = '';
 			this.message.set(

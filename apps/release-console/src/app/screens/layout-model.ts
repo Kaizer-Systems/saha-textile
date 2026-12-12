@@ -1,16 +1,24 @@
-import type { Tone } from '../kit/blocks';
-import type {
-	LayoutDataPart,
-	LayoutFile,
-	LayoutFinding,
-	LayoutFirewall,
-	LayoutMoveRun,
-	LayoutMoveStep,
-	LayoutPlan,
-	LayoutPlanAnswer,
-	LayoutServerFacts,
-	LayoutView,
+import {
+	type AcceptedWarning,
+	type LayoutDataPart,
+	type LayoutFile,
+	type LayoutFinding,
+	type LayoutFirewall,
+	type LayoutMoveRun,
+	type LayoutMoveStep,
+	type LayoutPlan,
+	type LayoutPlanAnswer,
+	type LayoutServerFacts,
+	type LayoutView,
+	type LayoutWatch,
+	type LayoutWatchLine,
+	MOVE_WATCH_LINES,
+	MOVE_WATCH_MINUTES,
+	acceptedTitle,
+	acceptedWarningsOf,
 } from '@saha-textile/release-console-contracts';
+
+import type { Tone } from '../kit/blocks';
 
 /**
  * Run › Layout's words and figures (layouts brief 5NGCqfNLH7MksmZhHbceXP, approved 7 Dec 2026), worked out from the
@@ -111,7 +119,8 @@ const names = (finding: LayoutFinding, servers: string[]) =>
 /** One server card: its name, chips at the right, whether it is new, its figures, and whether a warning names it. */
 export interface ServerCard {
 	name: string;
-	tags: { t: string; tone: Tone }[];
+	/** The chips in the heading; a chip with a title says more on hover (the accepted warning, B-D1). */
+	tags: { t: string; tone: Tone; title?: string }[];
 	isNew: boolean;
 	facts: LayoutServerFacts | null;
 	hot: boolean;
@@ -125,6 +134,8 @@ export interface ServerCard {
 	 * (layout-server brief, approved 7 Dec: L2, P3).
 	 */
 	create: LayoutCreate | null;
+	/** The warnings the saved layout accepts in writing for this server (round-7 brief B-D1). */
+	accepted: AcceptedWarning[];
 }
 
 /** What Create this server makes from the layout: its region (BLR1), plan, and volume in GB when it has one. */
@@ -146,6 +157,8 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 	const layout = answer.layout;
 	const open = answer.plan?.findings.filter((f) => !f.accepted) ?? [];
 	const live = answer.previous;
+	// The saved layout's acceptances, while the layout on screen still breaks those guidelines.
+	const accepted = acceptedWarningsOf(answer);
 	return Object.entries(layout?.servers ?? {}).map(([name, server]) => {
 		const facts = view.servers.find((s) => s.name === name) ?? null;
 		const named = open.filter((f) => names(f, [name]).length > 0);
@@ -158,12 +171,16 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 			committed && facts && !facts.droplet
 				? { region: committed.region.toUpperCase(), size: committed.size, volume: committed.volume ?? null }
 				: null;
-		const tags: { t: string; tone: Tone }[] = [{ t: server.region, tone: 'm' }];
+		const mine = accepted.get(name) ?? [];
+		const tags: ServerCard['tags'] = [{ t: server.region, tone: 'm' }];
 		if (memory) tags.push({ t: memory, tone: named.some((f) => f.check === 'server-memory') ? 'a' : 'm' });
 		if (server.volume) tags.push({ t: `${server.volume} GB volume`, tone: 'm' });
 		if (facts?.privateIp) tags.push({ t: facts.privateIp, tone: 'm' });
 		if (create) tags.push({ t: 'no droplet', tone: 'a' });
-		if (isNew) tags.push({ t: 'new', tone: 'v' });
+		// B-D1: the amber chip takes the "new" chip's place, its hover saying which warning and when.
+		if (mine.length)
+			tags.push({ t: 'accepted warning', tone: 'a', title: mine.map((a) => acceptedTitle(a)).join('\n') });
+		else if (isNew) tags.push({ t: 'new', tone: 'v' });
 		const holds = (live ?? layout)?.servers[name]?.parts ?? [];
 		const figures = facts && facts.cpu !== null ? [`CPU ${facts.cpu}%`, `RAM ${facts.ram ?? 0}%`] : [];
 		return {
@@ -171,7 +188,7 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 			tags,
 			isNew,
 			facts,
-			hot: named.length > 0,
+			hot: named.length > 0 || mine.length > 0,
 			canMove: holds.some((p) => DATA_PARTS.includes(p)),
 			chips: serverChips(name, answer),
 			summary: [
@@ -180,6 +197,7 @@ export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerC
 				...(server.volume ? [`${server.volume} GB volume`] : figures),
 			].join(' · '),
 			create,
+			accepted: mine,
 		};
 	});
 }
@@ -248,11 +266,17 @@ export function layoutStats(answer: LayoutPlanAnswer): LayoutStat[] {
 
 /** The line under the title: what the draft started from, and where names and addresses live (D1). */
 export function draftNote(view: LayoutView): string {
+	const file = `layouts/${view.target}.yaml`;
+	const moving = moveProgress(view);
+	// C-D1: while a part moves, what moves; B-D1: a saved file with no live release yet, when it was saved.
+	if (moving) return `${file} · ${moving.part} moves to ${moving.to} in this release`;
 	const from = view.live
 		? `draft from the live release ${view.live.release}`
 		: view.plan.source === 'default'
 			? `draft from today's arrangement: no layout file on ${view.branch} yet`
-			: `draft from ${view.branch}'s layout file: no live release yet`;
+			: view.saved
+				? `${file} · saved ${new Date(view.saved).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+				: file;
 	return `${from} · names only go to git; addresses stay in Infisical`;
 }
 
@@ -439,6 +463,31 @@ export const openWarnings = (answer: LayoutPlanAnswer | null): LayoutFinding[] =
 export const stopsOf = (answer: LayoutPlanAnswer | null): LayoutFinding[] =>
 	answer?.plan?.findings.filter((f) => f.level === 'stop') ?? [];
 
+/**
+ * The layout Save sends with the warnings accepted in the sheet (D4): each in writing, by the owner, today, with its
+ * reason and the warning's exact words, after any the file already holds. The sheet binds the 5-second wait on the
+ * console's server to exactly this body.
+ */
+export function acceptedLayout(
+	layout: LayoutFile,
+	accepted: { finding: LayoutFinding; reason: string }[],
+	today: string,
+): LayoutFile {
+	return {
+		...layout,
+		accepted: [
+			...(layout.accepted ?? []),
+			...accepted.map(({ finding, reason }) => ({
+				check: finding.check as NonNullable<LayoutFile['accepted']>[number]['check'],
+				by: 'owner',
+				date: today,
+				reason,
+				warning: finding.wording,
+			})),
+		],
+	};
+}
+
 /** The acceptance sheet's tick (D4): "I understand … and I accept this.", in each guideline's words. */
 export function understand(finding: LayoutFinding, layout: LayoutFile | null): string {
 	const server = names(finding, Object.keys(layout?.servers ?? {}))[0] ?? '';
@@ -538,10 +587,13 @@ export interface MoveProgress {
 }
 
 export function moveProgress(view: LayoutView): MoveProgress | null {
-	const run = view.moves.find((m) => m.action === 'move' && m.status !== 'completed');
+	// The run whose job runs, not a newer one waiting behind it (review R6 A6).
+	const open = view.moves.filter((m) => m.action === 'move' && m.status !== 'completed');
+	const run = open.find((m) => m.status === 'in_progress') ?? open[0];
 	if (!run) return null;
 	const at = run.steps.findIndex((s) => s.state === 'now' || s.state === 'failed');
-	const step = at < 0 ? 0 : at;
+	// A move the watch put back stays on its watch (step 6) while it goes back.
+	const step = view.watch?.runId === run.id && view.watch.worse ? 5 : at < 0 ? 0 : at;
 	const done = run.steps.filter((s) => s.state === 'done').length;
 	const live = placements(view.plan.previous);
 	return {
@@ -599,4 +651,110 @@ export function moveRefusal(view: LayoutView, part: string, to: string): string 
 	if (where !== to)
 		return `${view.branch}'s layout puts ${part} on ${where ?? 'no server'}: save the layout with ${part} on ${to} and merge it first.`;
 	return null;
+}
+
+/**
+ * Each server's warnings the saved layout accepts in writing (round-7 brief part B), from the plan of the branch's
+ * layout file in an environment's Layout view: Layout's chip and line here, Fleet's pill and the Live map's box and
+ * panel there. A warning counts only while the layout still breaks the guideline, so the badge goes everywhere at once
+ * when it no longer applies (contracts' acceptedWarningsOf).
+ */
+export function acceptedByServer(view: LayoutView | null): Map<string, AcceptedWarning[]> {
+	return acceptedWarningsOf(view?.plan ?? null);
+}
+export { acceptedLine, acceptedTitle, dayMonth, type AcceptedWarning } from '@saha-textile/release-console-contracts';
+
+/** One of the watch's four lines as C-D1 draws it: since the switch, the hour before, and its chip. */
+export interface WatchRow {
+	name: string;
+	since: string;
+	before: string;
+	chip: { t: string; tone: Tone };
+	/** What the line counts, on hover (job failures: the queues counted and left out). */
+	hover: string | null;
+}
+const VERDICT: Record<LayoutWatchLine['verdict'], { t: string; tone: Tone }> = {
+	same: { t: 'same', tone: 'g' },
+	higher: { t: 'higher', tone: 'a' },
+	worse: { t: 'worse', tone: 'r' },
+	none: { t: '—', tone: 'm' },
+};
+const FEW: { t: string; tone: Tone } = { t: 'too few to judge', tone: 'm' };
+
+/** The four lines in the pictures' order; before the watch's first minute, the kit's "—" and a grey chip. */
+export function watchRows(watch: LayoutWatch | null): WatchRow[] {
+	return MOVE_WATCH_LINES.map((l) => {
+		const line = watch?.lines.find((x) => x.key === l.key);
+		return {
+			name: l.name,
+			since: line?.since ?? '—',
+			before: line?.before ?? '—',
+			// Too little since the switch to judge (owner, review R6 A5): the figures, and never a verdict.
+			chip: line?.few ? FEW : VERDICT[line?.verdict ?? 'none'],
+			hover: line?.hover ?? null,
+		};
+	});
+}
+
+/** Where a move stands in its 30-minute watch: watching, with minutes done and left, or put back for what was worse. */
+export interface WatchState {
+	worse: string | null;
+	done: number;
+	left: number;
+	putBackAt: string | null;
+}
+
+/**
+ * C-D1 and C-D2: while step 6 runs, the minutes done and left (counted here from the step's start, so the screen
+ * moves between the watch's minutely readings); once the watch found a line worse, what it was and when it put the
+ * move back. Null outside the watch.
+ */
+export function watchState(m: MoveProgress, watch: LayoutWatch | null, now: number): WatchState | null {
+	const mine = watch?.runId === m.run.id ? watch : null;
+	if (mine?.worse) return { worse: mine.worse, done: mine.done, left: mine.left, putBackAt: mine.putBackAt };
+	const step = m.run.steps.find((s) => s.key === 'watch');
+	if (step?.state !== 'now') return null;
+	const since = Date.parse(step.at ?? new Date(now).toISOString());
+	const done = Math.min(MOVE_WATCH_MINUTES, Math.max(0, Math.floor((now - since) / 60_000)));
+	return { worse: null, done, left: MOVE_WATCH_MINUTES - done, putBackAt: null };
+}
+
+/** The words under the move's bar (C-D1, C-D2), and the phone's card (C-P1). */
+export function watchWords(m: MoveProgress, w: WatchState, phone: boolean): string {
+	if (w.worse)
+		return phone
+			? `The watch found ${w.worse}: the console puts ${m.part} back on its own.`
+			: `The watch found ${w.worse}: the console puts ${m.part} back on ${m.from} on its own (Undo move), as the move promised.`;
+	return phone
+		? `Clearly worse on any line, and the console puts ${m.part} back on its own.`
+		: `Watching the shop since the switch, against the hour before it. Clearly worse on any line, and the console puts ${m.part} back on its own.`;
+}
+
+/** Minutes and seconds: "0:38". */
+export const clock = (ms: number): string => {
+	const s = Math.max(0, Math.round(ms / 1000));
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/**
+ * What the move card's state line says the part does now (A6, C-D1, C-D2): background jobs paused 0:38 while Redis
+ * switches, running again during the watch, paused while Redis goes back (or the part goes back), else the part's own
+ * words. `alert` draws its icon red: a move being put back.
+ */
+export function moveDuring(m: MoveProgress, w: WatchState | null, now: number): { words: string; alert: boolean } {
+	if (w?.worse) {
+		const since = Date.parse(m.run.putBack?.at ?? w.putBackAt ?? new Date(now).toISOString());
+		return {
+			words:
+				m.part === 'redis'
+					? `Background jobs paused ${clock(now - since)} while redis goes back`
+					: `${m.part} goes back to ${m.from}`,
+			alert: true,
+		};
+	}
+	if (w) return { words: 'Background jobs running', alert: false };
+	const sw = m.run.steps.find((s) => s.key === 'switch');
+	if (m.part === 'redis' && sw?.state === 'now' && sw.at)
+		return { words: `Background jobs paused ${clock(now - Date.parse(sw.at))}`, alert: false };
+	return { words: PART_WORDS[m.part]?.during ?? '', alert: false };
 }

@@ -89,6 +89,8 @@ const f = (n: number) => n.toFixed(1);
 export class KitHex {
 	readonly groups = input.required<HexGroup[]>();
 	readonly size = input(34);
+	/** How many cells a row holds before the next row starts (the pictures draw three, or a row of six countries). */
+	readonly perRow = input(3);
 	/** Cells can be pressed (and reached with the keyboard); a press says which group and cell. */
 	readonly pickable = input(false);
 	readonly pick = output<{ group: number; cell: number }>();
@@ -100,7 +102,7 @@ export class KitHex {
 		const w = Math.sqrt(3) * s;
 		const h = 2 * s;
 		return this.groups().map((g) => {
-			const cols = Math.max(1, Math.min(3, g.cells.length));
+			const cols = Math.max(1, Math.min(this.perRow(), g.cells.length));
 			const rows = Math.ceil(g.cells.length / cols);
 			return {
 				name: g.name,

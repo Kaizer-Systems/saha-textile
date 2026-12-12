@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
+import { TOOLS_ENVIRONMENT } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
-import { AgentLink, AgentRevoke, defaultServer } from './agent-link';
+import { AgentLink, AgentPin, AgentRevoke, defaultServer, takePinOffer } from './agent-link';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -98,9 +99,13 @@ export function agentRows(view: AgentsView | undefined, envs: Environment[]): Ag
 	const linked = [...agents]
 		.sort((a, b) => order(a.environment) - order(b.environment) || a.server.localeCompare(b.server))
 		.map((a) => agentRow(a, envs.find((e) => e.name === a.environment)?.label ?? a.environment, everyMs));
+	// The tools server (saha-textile-tools) is linked like any other once servers are in use (round 7 Dec, Q10 A), its
+	// key in the tools project.
+	const servers = envs.filter((e) => e.cloudId);
+	const tools = servers.length ? [{ name: TOOLS_ENVIRONMENT, label: 'Tools' } as Environment] : [];
 	const rows = [
 		...linked,
-		...envs.filter((e) => e.cloudId && !agents.some((a) => a.environment === e.name)).map(unlinkedRow),
+		...[...servers, ...tools].filter((e) => !agents.some((a) => a.environment === e.name)).map(unlinkedRow),
 	];
 	return rows.sort((a, b) => order(a.environment) - order(b.environment));
 }
@@ -113,7 +118,7 @@ export function agentRows(view: AgentsView | undefined, envs: Environment[]): Ag
  */
 @Component({
 	selector: 'rc-agents-screen',
-	imports: [AgentLink, AgentRevoke],
+	imports: [AgentLink, AgentRevoke, AgentPin],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -348,6 +353,12 @@ export function agentRows(view: AgentsView | undefined, envs: Environment[]): Ag
 				(closed)="linking.set(null)"
 			/>
 		}
+		@if (pinning(); as id) {
+			<rc-agent-pin
+				[offerId]="id"
+				(closed)="pinning.set(null)"
+			/>
+		}
 		@if (revoking(); as r) {
 			<rc-agent-revoke
 				[environment]="r.environment"
@@ -384,6 +395,8 @@ export class AgentsScreen {
 	/** The open dialog: Link (a server environment, no server yet) or Re-key (its server), or Revoke. */
 	protected readonly linking = signal<{ environment: string; server: string | null } | null>(null);
 	protected readonly revoking = signal<AgentRow | null>(null);
+	/** Q10 A: the Mac's link to pin a key it made (`#pin=<offer>`), opened here with the device check. */
+	protected readonly pinning = signal<string | null>(takePinOffer());
 	/** The phone card whose Re-key and Revoke show. */
 	protected readonly open = signal<string | null>(null);
 	private startX: number | null = null;

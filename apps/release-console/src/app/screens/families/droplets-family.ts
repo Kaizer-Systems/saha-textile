@@ -8,6 +8,7 @@ import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
 import { KitHex } from '../../kit/hex';
 import { KitRing } from '../../kit/ring';
+import { Viewport } from '../../kit/viewport';
 
 /**
  * DigitalOcean › Droplets on the honeycomb (Servers Anywhere brief R2, desktop frame 9): every droplet the read key
@@ -62,7 +63,7 @@ import { KitRing } from '../../kit/ring';
 			</div>
 			@if (rings().length) {
 				<div
-					class="xrow c3"
+					[class]="vp.phone() ? 'xrow' : 'xrow c3'"
 					style="gap: 8px"
 				>
 					@for (c of rings(); track c.id) {
@@ -84,6 +85,8 @@ import { KitRing } from '../../kit/ring';
 	`,
 })
 export class DropletsFamily {
+	/** The phone draws the same pieces one per row (round 7 Dec, R2 A: P-R2a to P-R2c). */
+	protected readonly vp = inject(Viewport);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	/** The droplets the screen read (its table's). */

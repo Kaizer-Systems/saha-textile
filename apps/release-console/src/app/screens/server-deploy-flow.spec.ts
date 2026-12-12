@@ -167,6 +167,8 @@ function make(
 		down?: boolean;
 		repository?: string;
 		pins?: boolean;
+		/** The console runs on its server (round-7 brief part A; owner msg 62). */
+		server?: boolean;
 	} = {},
 ) {
 	const api = {
@@ -181,6 +183,16 @@ function make(
 		startServerDeploy: vi.fn(async (..._args: unknown[]) => undefined),
 		reviewServerDeploy: vi.fn(async () => undefined),
 		fixReachable: vi.fn(async () => undefined),
+		consoleMode: vi.fn(async () => ({ mode: options.server ? 'server' : 'mac', helper: true })),
+		cloudChange: vi.fn(async () => ({
+			applies: true,
+			token: 'c'.repeat(64),
+			waitMs: 5000,
+			rows: [],
+			where: 'staging',
+			means: 'the deploy job starts',
+			askedFrom: 'MacBook Pro',
+		})),
 	};
 	const router = { navigate: vi.fn(async () => true) };
 	TestBed.resetTestingModule();
@@ -729,5 +741,229 @@ describe('server deploy: drawn as the approved frames', () => {
 		c.pin.set('123456');
 		await c.start(submit());
 		expect(c.message()).toContain('Started.');
+	});
+});
+
+/** What the round-7 pieces add to Live deploy: Watch mode, and the review's 5 seconds on the console's server. */
+interface Review {
+	watch: { on: () => boolean };
+	reviewChoice: () => boolean;
+	reviewLabel(approve: boolean, words: string): string;
+	reviewOff(approve: boolean): boolean;
+	pick(approve: boolean): void;
+}
+
+describe('Live deploy’s Watch mode and its review on the console’s server (round-7 brief D; owner msg 62)', () => {
+	it('keeps its own Watch mode, off at first', () => {
+		const { c } = make();
+		expect((c as unknown as Review).watch.on()).toBe(false);
+	});
+
+	it('on the Mac, Approve and Reject each act at once, with their own words', async () => {
+		const { c, api } = make('staging', { answer: answer({ run: run({ waiting: [1] }) }) });
+		const r = c as unknown as Review;
+		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
+		c.pin.set('123456');
+		await vi.waitFor(() => expect(api.consoleMode).toHaveBeenCalled());
+		expect([r.reviewLabel(true, 'Approve the deploy'), r.reviewLabel(false, 'Reject')]).toEqual([
+			'Approve the deploy',
+			'Reject',
+		]);
+		expect([r.reviewOff(true), r.reviewOff(false)]).toEqual([false, false]);
+		r.pick(false);
+		await vi.waitFor(() =>
+			expect(api.reviewServerDeploy).toHaveBeenCalledWith('proj_1', 'shop', 'staging', {
+				pin: '123456',
+				runId: 42,
+				approve: false,
+			}),
+		);
+		expect(api.cloudChange).not.toHaveBeenCalled();
+	});
+
+	it('on the server, the choice comes first, then its 5 seconds, then it is sent', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+		const { c, api, page } = make('staging', { answer: answer({ run: run({ waiting: [1] }) }), server: true });
+		const r = c as unknown as Review;
+		const path = '/api/projects/proj_1/repos/shop/server-deploy/staging/review';
+		await vi.waitFor(async () => {
+			await vi.advanceTimersByTimeAsync(10);
+			TestBed.tick();
+			expect(api.cloudChange).toHaveBeenCalledWith({ method: 'POST', path, body: { runId: 42, approve: true } });
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		c.pin.set('123456');
+		TestBed.tick();
+		expect(r.reviewLabel(true, 'Approve the deploy')).toBe('Approve the deploy · 5 s');
+		expect(r.reviewOff(true)).toBe(true);
+		expect(page.actions()[0]?.t).toBe('Approve the deploy · 5 s');
+		// Reject is chosen first: its own 5 seconds start, nothing is sent yet.
+		expect(r.reviewOff(false)).toBe(false);
+		r.pick(false);
+		expect(r.reviewChoice()).toBe(false);
+		expect(api.reviewServerDeploy).not.toHaveBeenCalled();
+		await vi.waitFor(async () => {
+			await vi.advanceTimersByTimeAsync(10);
+			TestBed.tick();
+			expect(api.cloudChange).toHaveBeenLastCalledWith({
+				method: 'POST',
+				path,
+				body: { runId: 42, approve: false },
+			});
+		});
+		expect(r.reviewLabel(true, 'Approve the deploy')).toBe('Approve the deploy');
+		await vi.advanceTimersByTimeAsync(5000);
+		TestBed.tick();
+		expect(r.reviewLabel(false, 'Reject')).toBe('Reject · PIN');
+		r.pick(false);
+		await vi.waitFor(() =>
+			expect(api.reviewServerDeploy).toHaveBeenCalledWith('proj_1', 'shop', 'staging', {
+				pin: '123456',
+				runId: 42,
+				approve: false,
+			}),
+		);
+		// The title row's Approve switches the choice back first.
+		page.actions()[0]?.run();
+		expect(r.reviewChoice()).toBe(true);
+	});
+});
+
+/** The start's and Roll back's own 5 seconds on the console's server (owner msg 64, "Cover them all"). */
+interface Starts {
+	startWait: { label(words: string): string; ready: () => boolean; applies: () => boolean };
+	rollWait: { label(words: string): string; ready: () => boolean; applies: () => boolean };
+}
+
+describe('starting a deploy and rolling back on the console’s server (owner msg 64)', () => {
+	const path = '/api/projects/proj_1/repos/shop/server-deploy/staging';
+	const settle = async () => {
+		await vi.advanceTimersByTimeAsync(10);
+		TestBed.tick();
+	};
+
+	it('on the Mac the start and Roll back are as they were', async () => {
+		const { c, api, page } = make('staging', { answer: answer({ run: null }) });
+		const s = c as unknown as Starts;
+		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
+		c.pin.set('123456');
+		await vi.waitFor(() => expect(api.consoleMode).toHaveBeenCalled());
+		TestBed.tick();
+		expect([s.startWait.label('Start the deploy'), s.startWait.ready()]).toEqual(['Start the deploy', true]);
+		expect(page.actions()[0]).toMatchObject({ t: 'Start the deploy', disabled: false });
+		c.ask('rollback');
+		TestBed.tick();
+		expect([s.rollWait.label('Roll back'), s.rollWait.ready()]).toEqual(['Roll back', true]);
+		expect(api.cloudChange).not.toHaveBeenCalled();
+	});
+
+	it('shows what the start changes once the PIN is typed, with its choices, and counts 5 seconds on its button', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+		const { c, api, page } = make('staging', { answer: answer({ run: null }), server: true });
+		const s = c as unknown as Starts;
+		await vi.waitFor(async () => {
+			await settle();
+			expect(c.view.data()).toBeTruthy();
+			expect(api.consoleMode).toHaveBeenCalled();
+		});
+		// Nothing asked before the PIN is typed.
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		c.pin.set('123456');
+		await vi.waitFor(async () => {
+			await settle();
+			expect(api.cloudChange).toHaveBeenCalledWith({ method: 'POST', path, body: { allowBlank: [] } });
+		});
+		await settle();
+		expect(page.actions()[0]).toMatchObject({ t: 'Start the deploy · 5 s', disabled: true });
+		await vi.advanceTimersByTimeAsync(5000);
+		TestBed.tick();
+		expect(page.actions()[0]).toMatchObject({ t: 'Start the deploy · PIN', disabled: false });
+		// Another branch and a blank allowed: what changes is read again for them.
+		c.pickedBranch.set('feat/x');
+		c.allowed.set(['SMTP_PASS']);
+		await vi.waitFor(async () => {
+			await settle();
+			expect(api.cloudChange).toHaveBeenLastCalledWith({
+				method: 'POST',
+				path,
+				body: { allowBlank: ['SMTP_PASS'], branch: 'feat/x' },
+			});
+		});
+		// Roll back: the start's wait closes while the question is open (one token a request), its own opens.
+		c.cardPin.set('123456');
+		c.ask('rollback');
+		await vi.waitFor(async () => {
+			await settle();
+			expect(api.cloudChange).toHaveBeenLastCalledWith({
+				method: 'POST',
+				path,
+				body: { allowBlank: [], action: 'rollback' },
+			});
+		});
+		expect(s.startWait.applies()).toBe(false);
+		await settle();
+		expect(s.rollWait.label('Roll back')).toBe('Roll back · 5 s');
+		await vi.advanceTimersByTimeAsync(5000);
+		TestBed.tick();
+		expect([s.rollWait.label('Roll back'), s.rollWait.ready()]).toEqual(['Roll back · PIN', true]);
+		c.confirming.set(null);
+		await settle();
+		expect(s.rollWait.applies()).toBe(false);
+	});
+
+	it('carries a deploy with rotation and the database restart, and asks nothing while a run is under way', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+		const { c, api } = make('staging', { answer: answer({ run: null }), pending: ['keyfile'], server: true });
+		await vi.waitFor(async () => {
+			await settle();
+			expect(c.rotateIds()).toEqual(['keyfile']);
+			expect(api.consoleMode).toHaveBeenCalled();
+		});
+		c.pin.set('123456');
+		await settle();
+		// The environment's name is typed first.
+		expect(api.cloudChange).not.toHaveBeenCalled();
+		c.confirmText.set('staging');
+		c.restartDb.set(true);
+		await vi.waitFor(async () => {
+			await settle();
+			expect(api.cloudChange).toHaveBeenCalledWith({
+				method: 'POST',
+				path,
+				body: { allowBlank: [], rotate: true, restartDatabase: true },
+			});
+		});
+		// A run under way, or a view not read: no start to describe.
+		const busy = make('staging', { server: true });
+		await vi.waitFor(async () => {
+			await settle();
+			expect(busy.c.running()).toBe(true);
+		});
+		busy.c.pin.set('123456');
+		await settle();
+		expect(busy.api.cloudChange).not.toHaveBeenCalled();
+		const refused = make('staging', { answer: { state: 'failed' }, server: true });
+		await vi.waitFor(async () => {
+			await settle();
+			expect(refused.c.view.data()).toBeTruthy();
+		});
+		refused.c.pin.set('123456');
+		await settle();
+		expect(refused.api.cloudChange).not.toHaveBeenCalled();
+	});
+});
+
+describe('Live deploy’s Roll back asks for the environment’s own name (review R7 L11)', () => {
+	it('a production environment named prod is rolled back with prod typed, not the word production', () => {
+		const prod = make('prod');
+		const r = prod.c as unknown as { rollbackNamed(d: ServerDeployView): boolean };
+		const production = view({ target: 'production', environment: 'prod' });
+		prod.c.cardConfirm.set('production');
+		expect(r.rollbackNamed(production)).toBe(false);
+		prod.c.cardConfirm.set(' prod ');
+		expect(r.rollbackNamed(production)).toBe(true);
+		// Staging asks for no name.
+		prod.c.cardConfirm.set('');
+		expect(r.rollbackNamed(view())).toBe(true);
 	});
 });

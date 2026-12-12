@@ -1,8 +1,10 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { type KitButton } from '../kit/blocks';
 import { KitIconDirective } from '../kit/ic';
+import { KitRing } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
 
 /**
@@ -12,7 +14,7 @@ import { Viewport } from '../kit/viewport';
  */
 @Component({
 	selector: 'rc-page-head',
-	imports: [KitIconDirective],
+	imports: [NgTemplateOutlet, KitIconDirective, KitRing],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -21,6 +23,7 @@ import { Viewport } from '../kit/viewport';
 				class="plt"
 				[style.font-size.px]="title().length > 18 ? 26 : 30"
 			>
+				<ng-container *ngTemplateOutlet="ring" />
 				{{ title() }}
 			</h1>
 			@if (tabs().length > 1) {
@@ -72,6 +75,7 @@ import { Viewport } from '../kit/viewport';
 			</div>
 			<div class="ph">
 				<h1>
+					<ng-container *ngTemplateOutlet="ring" />
 					@if (icon()) {
 						<i
 							class="ic l"
@@ -112,6 +116,18 @@ import { Viewport } from '../kit/viewport';
 				}
 			</div>
 		}
+		<ng-template #ring>
+			<!-- A wizard's progress ring before its title (R2, G-22): "1/8", filling step by step. -->
+			@if (progress(); as p) {
+				<rc-k-ring
+					tone="c"
+					label="STEP"
+					[pct]="(p.at / p.of) * 100"
+					[text]="p.at + '/' + p.of"
+					[size]="40"
+				/>
+			}
+		</ng-template>
 		@if (listOpen()) {
 			<div
 				class="xov"
@@ -167,6 +183,8 @@ export class PageHead {
 	readonly actions = input<KitButton[]>([]);
 	/** The tabs only show where the page is (a wizard's steps): they open nothing. */
 	readonly fixed = input(false);
+	/** A wizard's step: the ring before the title says "at/of" and fills as the steps go. */
+	readonly progress = input<{ at: number; of: number } | null>(null);
 
 	protected readonly listOpen = signal(false);
 	/** The phone shows three tab chips around the open one, then "+N". */

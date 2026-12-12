@@ -6,28 +6,36 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { Viewport } from '../kit/viewport';
 import { environmentIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
+import { OverviewFamily } from './families/overview-family';
 
 /** The repository's environments at a glance. Those on this computer are live; servers appear once linked. */
 @Component({
 	selector: 'rc-overview-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, OverviewFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (readiness.isPending() || services.isPending()) {
 			<rc-loading what="Checking this computer's stack…" />
 		}
-		<rc-k-blocks
-			icon="tabler/layout-dashboard"
-			[blocks]="blocks()"
-		/>
+		@if (vp.phone()) {
+			<rc-k-blocks
+				icon="tabler/layout-dashboard"
+				[blocks]="blocks()"
+			/>
+		} @else {
+			<!-- G-01 (round of 7 Dec): the orb, the five figures and the environment cards take the cards' place. -->
+			<rc-overview-family />
+		}
 	`,
 })
 export class OverviewScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
+	protected readonly vp = inject(Viewport);
 	private readonly repoId = computed(() => this.ctx.repoId() ?? '');
 	protected readonly envs = computed(() => {
 		const repo = this.ctx.repo();

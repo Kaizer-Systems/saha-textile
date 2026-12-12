@@ -16,10 +16,22 @@ import {
 
 import { passkeyRefusal } from '../devices/passkey-browser';
 import { ThisDevice } from '../devices/this-device';
+import { Viewport } from '../kit/viewport';
 
 import type { RequestTicket } from '@saha-textile/release-console-contracts';
 
 export const PIN_LENGTH = 6;
+
+/** A wrong PIN's shake (R2, G-21): three quick moves in 0.3 seconds, back where it started. */
+export const SHAKE: Keyframe[] = [
+	{ transform: 'translateX(0)' },
+	{ transform: 'translateX(-8px)' },
+	{ transform: 'translateX(8px)' },
+	{ transform: 'translateX(-6px)' },
+	{ transform: 'translateX(0)' },
+];
+/** How long a wrong PIN's red boxes show (the shake, then a moment) before they empty. */
+export const WRONG_MS = 700;
 
 /** Spreads typed or pasted digits over the boxes from `start`; returns the new digits and the box to focus. */
 export function fillDigits(digits: string[], start: number, typed: string): { digits: string[]; focus: number } {
@@ -171,7 +183,12 @@ export function fillDigits(digits: string[], start: number, typed: string): { di
 				[attr.aria-label]="label()"
 			>
 				@for (i of slots; track i) {
-					<i [class.f]="!!digits()[i]">
+					<!-- R2 (G-21, G-P3): a filled box glows, the newest pulses; a wrong PIN turns them red. -->
+					<i
+						[class.f]="!!digits()[i]"
+						[class.xpulse]="i === newest()"
+						[style]="wrongShown() ? redBox() : null"
+					>
 						<input
 							#box
 							type="password"
@@ -242,12 +259,36 @@ export class PinBoxes {
 	protected readonly slots = [0, 1, 2, 3, 4, 5];
 	protected readonly digits = signal<string[]>(Array<string>(PIN_LENGTH).fill(''));
 	readonly value = computed(() => this.digits().join(''));
+	protected readonly vp = inject(Viewport);
+	/** A wrong PIN is showing: the boxes are red (the kit's filled-box recipe in its red). */
+	protected readonly wrongShown = signal(false);
+	/**
+	 * The red boxes as the approved pictures draw them: the border and glow in red, and on a desktop the dots too
+	 * (G-21); the phone keeps its cyan dots (G-P3).
+	 */
+	protected readonly redBox = computed(
+		() =>
+			`border-color: var(--r); box-shadow: 0 0 0 3px rgba(255, 79, 109, 0.15), 0 0 22px -6px var(--r)${this.vp.phone() ? '' : '; color: var(--r)'}`,
+	);
+	/** The box typed last pulses while the PIN is typed (R2: a pulse per digit); none when empty or wrong. */
+	protected readonly newest = computed(() =>
+		this.wrongShown()
+			? -1
+			: this.digits()
+					.map((d) => d !== '')
+					.lastIndexOf(true),
+	);
 
 	/** Set once the boxes are gone (their dialog closed): nothing is emptied or focused after that. */
 	private destroyed = false;
+	/** Ends a wrong PIN's red boxes after WRONG_MS. */
+	private wrongTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
-		inject(DestroyRef).onDestroy(() => (this.destroyed = true));
+		inject(DestroyRef).onDestroy(() => {
+			this.destroyed = true;
+			clearTimeout(this.wrongTimer);
+		});
 		// The first box takes the keyboard as soon as the boxes appear, unless the page asks otherwise.
 		let focused = false;
 		effect(() => {
@@ -338,12 +379,32 @@ export class PinBoxes {
 	}
 
 	protected type(i: number, box: HTMLInputElement): void {
+		if (this.wrongShown()) {
+			// A new try while the red boxes show: they end at once, and what was typed starts again in the first box.
+			clearTimeout(this.wrongTimer);
+			this.wrongShown.set(false);
+			const old = this.digits()[i] as string;
+			const fresh = old && box.value.startsWith(old) ? box.value.slice(old.length) : box.value;
+			box.value = '';
+			this.retype(fresh);
+			return;
+		}
 		const { digits, focus } = fillDigits(this.digits(), i, box.value);
 		// fillDigits always answers all six slots.
 		box.value = digits[i] as string;
 		this.digits.set(digits);
 		this.changed.emit(this.value());
 		this.focus(focus);
+		if (this.value().length === PIN_LENGTH && !this.disabled()) this.complete.emit(this.value());
+	}
+
+	/** Fills the boxes afresh from the first with what was typed. */
+	private retype(typed: string): void {
+		const { digits, focus } = fillDigits(Array<string>(PIN_LENGTH).fill(''), 0, typed);
+		this.digits.set(digits);
+		this.changed.emit(this.value());
+		this.focus(focus);
+		// A whole PIN pasted over the red boxes is a try of its own.
 		if (this.value().length === PIN_LENGTH && !this.disabled()) this.complete.emit(this.value());
 	}
 
@@ -360,6 +421,26 @@ export class PinBoxes {
 	/** Moves the keyboard to box `i` at once, so fast typing and pasting land in the right box. */
 	private focus(i: number): void {
 		queueMicrotask(() => this.boxes()[i]?.nativeElement.focus());
+	}
+
+	/**
+	 * A wrong PIN (R2, G-21 and G-P3): the boxes turn red and shake once (three quick moves, 0.3 s; not with reduced
+	 * motion), then empty and take the keyboard again.
+	 */
+	wrong(): void {
+		if (this.destroyed) return;
+		this.wrongShown.set(true);
+		const row = this.host.nativeElement.querySelector<HTMLElement>('.pinbox');
+		const still = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+		if (row && !still && typeof row.animate === 'function')
+			row.animate(SHAKE, { duration: 300, easing: 'ease-in-out' });
+		// The boxes were disabled while the PIN was checked, which took the keyboard away: the first box takes it back
+		// at once, so a new try typed over the red boxes lands (and ends them).
+		afterNextRender(() => this.boxes()[0]?.nativeElement.focus(), { injector: this.injector });
+		this.wrongTimer = setTimeout(() => {
+			this.wrongShown.set(false);
+			this.clear();
+		}, WRONG_MS);
 	}
 
 	/**

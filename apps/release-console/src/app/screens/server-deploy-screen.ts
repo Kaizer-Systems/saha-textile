@@ -18,6 +18,7 @@ import {
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { DeployWaves } from './deploy-waves';
+import { FleetWatch, injectWatchMode } from './fleet-watch';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, type Tone, chipText } from '../kit/blocks';
@@ -27,6 +28,7 @@ import { KitBanner, KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { BranchPicker } from '../shared/branch-picker';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -149,6 +151,8 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 		KitPickDirective,
 		KitDialog,
 		DeployWaves,
+		FleetWatch,
+		CloudWaitView,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
@@ -156,6 +160,20 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 		@if (view.data(); as a) {
 			@if (a.state === 'ok') {
 				@let d = a.data;
+				<!-- Watch mode (round-7 brief D, Q3 A): keeps this screen awake on a release night. -->
+				@if (vp.phone()) {
+					<rc-fleet-watch
+						[mode]="watch"
+						[phone]="true"
+					/>
+				} @else {
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<rc-fleet-watch [mode]="watch" />
+					</div>
+				}
 				<rc-k-blocks
 					icon="tabler/rocket"
 					[blocks]="gapBlocks()"
@@ -675,6 +693,10 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 									/>
 								</div>
 							}
+							<!-- On the console's server, approving or rejecting a waiting deploy waits 5 s first (msg 62). -->
+							<rc-cloud-wait [wait]="reviewWait" />
+							<!-- …and so does starting one, once the PIN is typed (msg 64, "Cover them all"). -->
+							<rc-cloud-wait [wait]="startWait" />
 							<div class="fld">
 								<label>PIN</label>
 								<rc-pin-boxes
@@ -738,16 +760,22 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 							</div>
 							@if (what === 'rollback' && d.target === 'production') {
 								<div class="fld">
-									<label>Type production</label>
+									<label>Type {{ environment() }}</label>
 									<input
 										class="in"
 										type="text"
 										autocomplete="off"
-										aria-label="Type production to roll back"
+										[attr.aria-label]="'Type ' + environment() + ' to roll back'"
 										[value]="cardConfirm()"
 										(input)="cardConfirm.set($any($event.target).value)"
 									/>
 								</div>
+							}
+							<!-- On the console's server, origin pulls show what changes, then 5 seconds (round 7 Dec, A). -->
+							@if (what === 'fix') {
+								<rc-cloud-wait [wait]="fixWait" />
+							} @else {
+								<rc-cloud-wait [wait]="rollWait" />
 							}
 							<div class="fld">
 								<label>PIN</label>
@@ -777,12 +805,15 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 									[disabled]="
 										cardPin().length !== pinLength ||
 										busy() ||
-										(what === 'rollback' &&
-											(running() ||
-												(d.target === 'production' && cardConfirm().trim() !== 'production')))
+										(what === 'fix' && !fixWait.ready()) ||
+										(what === 'rollback' && (running() || !rollWait.ready() || !rollbackNamed(d)))
 									"
 								>
-									{{ what === 'fix' ? 'Turn origin pulls on again' : 'Roll back' }}
+									{{
+										what === 'fix'
+											? fixWait.label('Turn origin pulls on again')
+											: rollWait.label('Roll back')
+									}}
 								</button>
 							</div>
 						</form>
@@ -817,28 +848,28 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 							type="button"
 							class="btn p"
 							[style.justify-content]="vp.phone() ? 'center' : null"
-							[disabled]="!pinReady() || busy()"
-							(click)="review(true)"
+							[disabled]="reviewOff(true)"
+							(click)="pick(true)"
 						>
-							Approve the deploy
+							{{ reviewLabel(true, 'Approve the deploy') }}
 						</button>
 						<button
 							type="button"
 							class="btn d"
 							[style.justify-content]="vp.phone() ? 'center' : null"
-							[disabled]="!pinReady() || busy()"
-							(click)="review(false)"
+							[disabled]="reviewOff(false)"
+							(click)="pick(false)"
 						>
-							Reject
+							{{ reviewLabel(false, 'Reject') }}
 						</button>
 					} @else {
 						<button
 							type="submit"
 							class="btn p"
 							[style.justify-content]="vp.phone() ? 'center' : null"
-							[disabled]="!pinReady() || busy() || running() || needsConfirm()"
+							[disabled]="!pinReady() || busy() || running() || needsConfirm() || !startWait.ready()"
 						>
-							{{ startLabel() }}
+							{{ startWait.label(startLabel()) }}
 						</button>
 					}
 					@if (v.run; as r) {
@@ -873,6 +904,46 @@ export class ServerDeployScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly vp = inject(Viewport);
+	/** Watch mode on this screen (round-7 brief D, Q3 A). */
+	protected readonly watch = injectWatchMode();
+	/** Where the console runs: on its server, approving or rejecting waits 5 s first (owner msg 62, part A). */
+	private readonly consoleMode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	/**
+	 * Approve (true) or Reject (false). The two send different bodies, and one confirm token stands for one request, so
+	 * on the console's server the choice comes first: Approve while a run waits, Reject once pressed; its 5 seconds then
+	 * run, and the chosen button sends once they are over. On the Mac each button acts at once, as before.
+	 */
+	protected readonly reviewChoice = signal(true);
+	protected readonly reviewWait = injectCloudWait(() => {
+		const run = this.run();
+		return run?.waiting.length
+			? {
+					method: 'POST',
+					// A run is read only once the project and repository are known.
+					path: `/api/projects/${this.ctx.projectId() as string}/repos/${this.ctx.repoId() as string}/server-deploy/${this.environment()}/review`,
+					body: { runId: run.id, approve: this.reviewChoice() },
+				}
+			: null;
+	});
+	protected reviewLabel(approve: boolean, words: string): string {
+		return this.reviewChoice() === approve ? this.reviewWait.label(words) : words;
+	}
+	protected reviewOff(approve: boolean): boolean {
+		return !this.pinReady() || this.busy() || (this.reviewChoice() === approve && !this.reviewWait.ready());
+	}
+	/** The button pressed: on the server, the other choice first becomes the one that waits; else it is sent. */
+	protected pick(approve: boolean): void {
+		if (this.reviewChoice() !== approve && this.consoleMode.data()?.mode === 'server') {
+			this.reviewChoice.set(approve);
+			return;
+		}
+		void this.review(approve);
+	}
 	private readonly pins = viewChildren(PinBoxes);
 	readonly environment = input.required<string>();
 	protected readonly when = when;
@@ -948,8 +1019,59 @@ export class ServerDeployScreen {
 	});
 	protected readonly cardPin = signal('');
 	protected readonly cardConfirm = signal('');
+	/**
+	 * A production rollback asks for the environment's own name typed (Release Path brief Q6), as the API checks it,
+	 * whatever the environment is called (review R7 L11); others ask for none.
+	 */
+	protected rollbackNamed(d: ServerDeployView): boolean {
+		return d.target !== 'production' || this.cardConfirm().trim() === this.environment();
+	}
 	/** The question open over the page: turn origin pulls on again, or roll back. */
 	protected readonly confirming = signal<'fix' | 'rollback' | null>(null);
+	/**
+	 * deploy.yml's start route, as ConsoleApi.startServerDeploy calls it (a deploy, and a rollback, both start there).
+	 * Read only once the environment's view is, so the project and repository are known.
+	 */
+	private readonly startPath = computed(
+		() =>
+			`/api/projects/${this.ctx.projectId() as string}/repos/${this.ctx.repoId() as string}/server-deploy/${this.environment()}`,
+	);
+	/**
+	 * On the console's server, starting a deploy (with its rotation and database-restart choices) shows what it changes
+	 * and waits 5 seconds (owner msg 64, "Cover them all"), bound to the request ConsoleApi sends without the PIN and
+	 * the typed name. It opens once the form can be sent, PIN typed, and closes while a question is open over the page
+	 * (the rollback below shares its route, and one confirm token stands for one request). On the Mac nothing waits.
+	 */
+	protected readonly startWait = injectCloudWait(() => {
+		if (!this.pinReady() || this.running() || this.needsConfirm() || this.confirming() !== null) return null;
+		const a = this.view.data();
+		if (a?.state !== 'ok' || a.data.run?.waiting.length) return null;
+		const branch = this.pickedBranch();
+		const rotate = this.rotateIds().length
+			? { rotate: true, restartDatabase: this.rotateIds().includes('keyfile') && this.restartDb() }
+			: {};
+		return {
+			method: 'POST',
+			path: this.startPath(),
+			body: { allowBlank: this.allowed(), ...(branch ? { branch } : {}), ...rotate },
+		};
+	});
+	/** Roll back waits its own 5 seconds on the console's server (msg 64), bound to the rollback it starts. */
+	protected readonly rollWait = injectCloudWait(() =>
+		this.confirming() === 'rollback'
+			? { method: 'POST', path: this.startPath(), body: { allowBlank: [], action: 'rollback' } }
+			: null,
+	);
+	/** On the console's server, turning origin pulls on again waits 5 s after it shows what changes (part A). */
+	protected readonly fixWait = injectCloudWait(() =>
+		this.confirming() === 'fix'
+			? {
+					method: 'POST',
+					path: `/api/projects/${this.ctx.projectId() ?? ''}/repos/${this.ctx.repoId() ?? ''}/cloud/${this.slot()}/droplet-jobs/reachable/${this.environment()}/fix`,
+					body: { fix: 'origin-pulls' },
+				}
+			: null,
+	);
 	protected readonly pinLength = PIN_LENGTH;
 	protected allReachable(checks: { ok: boolean | null }[]): boolean {
 		return checks.every((c) => c.ok === true);
@@ -1328,17 +1450,22 @@ export class ServerDeployScreen {
 			if (a.data.run?.waiting.length)
 				return [
 					{
-						t: 'Approve the deploy',
+						t: this.reviewLabel(true, 'Approve the deploy'),
 						primary: true,
-						disabled: !this.pinReady() || this.busy(),
-						run: () => void this.review(true),
+						disabled: this.reviewOff(true),
+						run: () => this.pick(true),
 					},
 				];
 			return [
 				{
-					t: this.startLabel(),
+					t: this.startWait.label(this.startLabel()),
 					primary: true,
-					disabled: !this.pinReady() || this.busy() || this.running() || this.needsConfirm(),
+					disabled:
+						!this.pinReady() ||
+						this.busy() ||
+						this.running() ||
+						this.needsConfirm() ||
+						!this.startWait.ready(),
 					run: () => void this.start(new Event('submit')),
 				},
 			];

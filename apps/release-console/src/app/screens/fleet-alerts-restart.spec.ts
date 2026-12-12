@@ -75,7 +75,8 @@ function draw(id: string) {
 const buttons = (f: ReturnType<typeof draw>) =>
 	[...(f.nativeElement as HTMLElement).querySelectorAll('.xpb .xbtn')].map((b) => b as HTMLElement);
 
-describe('P8 on a server: Restart the container its alert names (owner, 7 Dec 2026)', () => {
+// It draws a whole screen: a busy machine needs more than Vitest's 5 s (as the other flow specs allow).
+describe('P8 on a server: Restart the container its alert names (owner, 7 Dec 2026)', { timeout: 20_000 }, () => {
 	it('restarts it on its server through the Deploy workflow; an alert of the server itself has none', async () => {
 		const f = draw('1');
 		await vi.waitFor(() => {

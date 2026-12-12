@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { ServerCores } from './families/server-cores';
 import { levelTone } from './local-parts';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
@@ -20,12 +22,16 @@ import { Loading } from '../shared/loading';
  */
 @Component({
 	selector: 'rc-server-state',
-	imports: [Loading, KitBlocks, KitPanel],
+	imports: [Loading, KitBlocks, KitPanel, ServerCores],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the server from DigitalOcean and the shop's /ops…" />
+		}
+		@if (cores) {
+			<!-- R2 (G-13): the server's cores and disk from its agent. -->
+			<rc-server-cores where="server" />
 		}
 		<rc-k-blocks
 			icon="tabler/server"
@@ -87,6 +93,13 @@ export class ServerStateScreen {
 	private readonly ctx = inject(ConsoleContext);
 	private readonly state = inject(ConsoleState);
 	protected readonly when = when;
+	/**
+	 * Run › Server and Infrastructure show the server's cores and disk on top (R2, G-13); Watch › Health, which this
+	 * screen also draws, does not.
+	 */
+	protected readonly cores = ['server', 'infra'].includes(
+		inject(ActivatedRoute, { optional: true })?.snapshot.paramMap.get('screen') ?? '',
+	);
 	private readonly envName = computed(() => this.state.environment());
 	protected readonly envLabel = computed(
 		() => this.ctx.repo()?.environments.find((e) => e.name === this.envName())?.label ?? this.envName(),

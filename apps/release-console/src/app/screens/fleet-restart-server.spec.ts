@@ -49,6 +49,20 @@ const run = (over: Partial<ServerRestartRun> = {}): ServerRestartRun => ({
 const WAITING = run({ status: 'waiting', waiting: [41] });
 const DONE = run({ status: 'completed', conclusion: 'success' });
 
+/** What the server's agents say (its containers' last restart, Q12 A). */
+let agentsNow: unknown[] = [];
+/** Where the console runs: on its server, a restart waits 5 seconds first (owner msg 62, part A). */
+let modeNow = 'mac';
+const PREVIEW = {
+	applies: true,
+	token: 'a'.repeat(64),
+	waitMs: 5000,
+	rows: [{ label: 'worker-1', now: { text: 'running', chip: 'g' }, after: { text: 'restarted', chip: 'a' } }],
+	where: 'production · app-1',
+	means: 'its jobs go back to the queue for a few seconds',
+	askedFrom: 'MacBook Pro · console.sahatextile.com',
+};
+
 /** The Restart sheet (P10) or dialog for a container on a server: production's app-1. */
 function draw(
 	views: (ServerRestartRun | null)[],
@@ -68,6 +82,9 @@ function draw(
 		restartOnServer: vi.fn(async () => ({ request: '0123456789ab' })),
 		reviewServerRestart: vi.fn(async () => ({ ok: true })),
 		serverRestart: vi.fn(async () => ({ run: views.length > 1 ? (views.shift() ?? null) : (views[0] ?? null) })),
+		agents: vi.fn(async () => ({ everyMs: 2000, agents: agentsNow })),
+		consoleMode: vi.fn(async () => ({ mode: modeNow, helper: true })),
+		cloudChange: vi.fn(async () => PREVIEW),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -102,6 +119,7 @@ function draw(
 afterEach(() => {
 	vi.useRealTimers();
 	localStorage.clear();
+	modeNow = 'mac';
 });
 
 describe('restarting a container on a server (owner, 7 Dec 2026)', () => {
@@ -223,18 +241,40 @@ describe('restarting a container on a server (owner, 7 Dec 2026)', () => {
 		await vi.waitFor(() => expect(t.closed).toHaveBeenCalled());
 	});
 
-	it('says plainly that the shop pauses while a data service restarts', () => {
+	it('says plainly that the shop pauses while a data service restarts, for how long its last restart took (Q12 A)', async () => {
 		const t = draw([null], false, false);
 		expect(t.el.textContent).toContain('Requests to it fail for a few seconds meanwhile.');
 		t.f.componentRef.setInput('name', 'saha-textile-mongo-1');
 		t.render();
-		expect(t.el.textContent).toContain(
-			'The shop pauses while it restarts: every page and order that needs it fails until it is back.',
-		);
+		// No measure yet: the line without its seconds.
+		expect(t.el.textContent).toContain('The shop pauses while mongo-1 restarts.');
+		// Its server's agent measured its last restart (Docker's stop, start and health times): about 12 s.
+		agentsNow = [
+			{ environment: 'staging', server: 'app-1', frame: null },
+			{
+				environment: 'production',
+				server: 'app-1',
+				frame: { containers: [{ name: 'saha-textile-mongo-1', readyS: 12 }, { name: 'other' }] },
+			},
+		];
+		const measured = draw([null], false, false);
+		measured.f.componentRef.setInput('name', 'saha-textile-mongo-1');
+		measured.render();
+		await vi.waitFor(() => {
+			measured.render();
+			expect(measured.el.textContent).toContain('The shop pauses while mongo-1 restarts (about 12 s).');
+		});
+		agentsNow = [];
 		const sheet = draw([null], true);
 		sheet.f.componentRef.setInput('name', 'saha-textile-redis-1');
 		sheet.render();
-		expect(sheet.el.querySelector('.xm.tm')?.textContent).toContain('The shop pauses while it restarts');
+		expect(sheet.el.querySelector('.xm.tm')?.textContent).toContain('The shop pauses while redis-1 restarts.');
+		// This Mac's own container: no agent to ask.
+		const mac = draw([null], false, false);
+		mac.f.componentRef.setInput('host', null);
+		mac.f.componentRef.setInput('name', 'saha-textile-search');
+		mac.render();
+		expect(mac.el.textContent).toContain('The shop pauses while search restarts.');
 	});
 
 	it('R3 #1: closed during “Restarting…”, it asks GitHub nothing more and says nothing after', async () => {
@@ -299,5 +339,66 @@ describe('restarting a container on a server (owner, 7 Dec 2026)', () => {
 		t.f.destroy();
 		await vi.advanceTimersByTimeAsync(FOLLOW_MS * 3);
 		expect(t.api.serverRestart).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the restart’s 5 seconds on the console’s server (owner msg 62, part A)', () => {
+	it('shows what the restart changes, counts 5 seconds on its button, then the device check; its approval waits again', async () => {
+		vi.useFakeTimers({
+			toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+		});
+		modeNow = 'server';
+		const t = draw([WAITING], false, false);
+		const path = '/api/projects/proj_1/repos/shop/server-restart/production';
+		await vi.waitFor(() => {
+			t.render();
+			expect(t.api.cloudChange).toHaveBeenCalledWith({
+				method: 'POST',
+				path,
+				body: { server: 'app-1', part: 'worker-1' },
+			});
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		t.render();
+		const button = () => t.el.querySelector('button.btn.d') as HTMLButtonElement;
+		expect(button().textContent?.trim()).toBe('Restart · 5 s');
+		expect(t.el.querySelector('table.tb td')?.textContent?.trim()).toBe('worker-1');
+		t.type('135790');
+		expect(button().disabled).toBe(true);
+		// Pressed before its 5 seconds (Enter in the boxes): nothing is sent.
+		t.el.querySelector('form')?.dispatchEvent(new Event('submit'));
+		expect(t.api.restartOnServer).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(5000);
+		t.render();
+		expect(button().textContent?.trim()).toBe('Restart · PIN');
+		expect(button().disabled).toBe(false);
+		button().click();
+		await vi.waitFor(() => expect(t.api.restartOnServer).toHaveBeenCalled());
+		// GitHub waits for the owner: the approval names the run and the restart, and waits its own 5 seconds.
+		await vi.waitFor(async () => {
+			await vi.advanceTimersByTimeAsync(10);
+			t.render();
+			expect(t.api.cloudChange).toHaveBeenLastCalledWith({
+				method: 'POST',
+				path: `${path}/review`,
+				body: { runId: 9, approve: true, server: 'app-1', part: 'worker-1', request: '0123456789ab' },
+			});
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		t.render();
+		expect(button().textContent?.trim()).toBe('Approve · 5 s');
+		await vi.advanceTimersByTimeAsync(5000);
+		t.render();
+		expect(button().textContent?.trim()).toBe('Approve · PIN');
+	});
+
+	it('on the Mac nothing waits: the dialog is as it was', async () => {
+		const t = draw([DONE], false, false);
+		t.render();
+		await Promise.resolve();
+		t.render();
+		expect(t.api.cloudChange).not.toHaveBeenCalled();
+		expect((t.el.querySelector('button.btn.d') as HTMLButtonElement).textContent?.trim()).toBe('Restart');
+		expect(t.el.querySelector('.xmeter')).toBeNull();
 	});
 });

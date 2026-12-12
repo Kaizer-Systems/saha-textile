@@ -287,8 +287,11 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 					<span class="xtags">
 						<span class="xtag c">{{ place() }}</span>
 						<span class="xtag c">{{ machineWords() }}</span>
+						@if (os(); as o) {
+							<span class="xtag c">{{ o }}</span>
+						}
 						@if (docker.data()?.version; as v) {
-							<span class="xtag c">Docker {{ v }}</span>
+							<span class="xtag c">Docker {{ major(v) }}</span>
 						}
 						@if (release(); as r) {
 							<span class="xtag">release {{ r }}</span>
@@ -517,8 +520,35 @@ export class FleetServer {
 		if (f) return `${f.host.cores.length} cores · ${this.memoryGb() ?? '—'} GB`;
 		return this.card().trouble ?? `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
 	});
-	/** The first tag: this computer, or the server's cloud. */
-	protected readonly place = computed(() => (this.onServer() === null ? 'this computer' : 'DigitalOcean'));
+	/**
+	 * The server's droplet in DigitalOcean's list (the Droplets screen's own read, round-7 brief Q7 A), matched by its
+	 * name: the region D2.3's first tag names. The agent does not change for it.
+	 */
+	private readonly droplets = injectQuery(() => {
+		const slot = this.ctx.repo()?.cloud.find((c) => c.vendor === 'digitalocean')?.id ?? '';
+		return {
+			queryKey: ['vendor', 'droplets', this.ctx.projectId(), this.ctx.repoId()],
+			queryFn: () => this.api.droplets(this.ctx.projectId() ?? '', this.ctx.repoId() ?? '', slot),
+			refetchInterval: 300_000,
+			enabled: this.onServer() !== null && !!slot,
+		};
+	});
+	private readonly region = computed(() => {
+		const f = this.agent();
+		const a = this.droplets.data();
+		if (!f || a?.state !== 'ok') return null;
+		return a.data.find((d) => d.name === f.server)?.region ?? null;
+	});
+	/** The first tag: this computer, or the server's region ("blr1", Q7 A), else its cloud. */
+	protected readonly place = computed(() =>
+		this.onServer() === null ? 'this computer' : (this.region() ?? 'DigitalOcean'),
+	);
+	/** D2.3's system tag ("Ubuntu 24.04"), from its agent (Q6 A); none on this Mac or from older agents. */
+	protected readonly os = computed(() => this.agent()?.host.os ?? null);
+	/** D2.3's "Docker 29": Docker's major version. */
+	protected major(version: string): string {
+		return version.split('.')[0] as string;
+	}
 	protected readonly load = computed(() => {
 		const one = this.onServer() === null ? this.mac.data()?.load?.one : this.agent()?.host.load1;
 		return typeof one === 'number' ? one.toFixed(2) : null;

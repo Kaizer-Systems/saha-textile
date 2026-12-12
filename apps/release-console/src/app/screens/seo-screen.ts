@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { type Job, type SitemapResult, sitemapResultSchema } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { CrawlFamily } from './families/shop-families';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -72,13 +73,15 @@ export function missingAction(
  */
 @Component({
 	selector: 'rc-seo-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, CrawlFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!missing.data()) {
 			<rc-loading what="Reading the request log…" />
 		}
+		<!-- R2 (G-23): the crawled-a-day bars (no source yet: Search Console's API gives no such figure). -->
+		<rc-crawl-family />
 		<rc-k-blocks
 			icon="tabler/world-search"
 			[blocks]="blocks()"

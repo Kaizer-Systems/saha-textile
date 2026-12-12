@@ -15,6 +15,8 @@ import { when } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
+import type { TitleButton } from './screen-page';
+
 /**
  * Run › Secrets › Rotate (Release Path brief 3.1, approved 23 Nov): pick the values to change, on a
  * schedule (old sign-in, CSRF and mailbox keys kept 30 days, nobody signed out) or after a leak (old
@@ -33,7 +35,7 @@ import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 				icon="tabler/key"
 				[blocks]="notes()"
 			/>
-			@if (v.tier) {
+			@if (v.tier && !onServer()) {
 				<div
 					[class]="vp.phone() ? '' : 'g2'"
 					[style.display]="vp.phone() ? 'contents' : null"
@@ -210,6 +212,14 @@ export class RotateScreen {
 	protected readonly ready = computed(
 		() => !!this.ids().length && this.pinReady() && this.confirmText().trim() === this.envName() && !this.busy(),
 	);
+	/** The console's mode, read before anything is pressed (round 7 Dec, part E). */
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	protected readonly onServer = computed(() => this.mode.data()?.mode === 'server');
 	protected readonly makeLabel = computed(() => (this.busy() ? 'Making new values…' : 'Make new values'));
 
 	protected readonly view = injectQuery(() => ({
@@ -220,11 +230,22 @@ export class RotateScreen {
 
 	constructor() {
 		// The approved frames repeat the body's main button by the title.
-		usePageActions(() =>
-			this.view.data()?.tier
+		usePageActions((): TitleButton[] => {
+			// On the console's server new values are made on the Mac only: the title's grey chip, the button dimmed (E).
+			if (this.onServer())
+				return [
+					{
+						t: 'Make new values',
+						primary: true,
+						disabled: true,
+						mark: 'On the Mac only',
+						run: () => undefined,
+					},
+				];
+			return this.view.data()?.tier
 				? [{ t: this.makeLabel(), primary: true, disabled: !this.ready(), run: () => void this.make() }]
-				: [],
-		);
+				: [];
+		});
 	}
 
 	/**
@@ -237,6 +258,14 @@ export class RotateScreen {
 			const err = this.view.error();
 			return err ? [{ k: 'banner', tone: 'r', t: `The rotation record could not be read. ${err.message}` }] : [];
 		}
+		// On the console's server the helper is not there, so the tier cannot be read: the screen says where to rotate.
+		if (this.onServer())
+			return [
+				{
+					k: 'banner',
+					t: 'On the Mac only: new values are made on the Mac (pnpm secrets:rotate) and written into Infisical with the Mac’s own sign-in. Open the console on the Mac to rotate them.',
+				},
+			];
 		if (!v.tier)
 			return [
 				{

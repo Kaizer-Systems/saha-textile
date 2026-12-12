@@ -4,6 +4,7 @@ import { type AgentsView, agentsViewSchema } from '@saha-textile/release-console
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { CONSOLE_API, ConsoleApi } from './console-api';
+import { ConsoleLink, backoff, consoleSilent } from './console-link';
 import { ConsoleSession } from './session';
 
 /** Polling while an environment's stream is not connected (the owner's direction 3, 6 Dec: push, 2 s fallback). */
@@ -11,10 +12,10 @@ export const AGENTS_POLL_MS = 2_000;
 /** The API writes a comment every 25 s; a stream silent for this long is treated as dead and opened again. */
 export const STREAM_SILENCE_MS = 60_000;
 
-/** How long to wait before the next try after `failures` failed ones in a row: 1 s, 2 s, 4 s … at most 30 s. */
-export function backoff(failures: number): number {
-	return Math.min(30_000, 1000 * 2 ** Math.max(0, failures));
-}
+export { backoff };
+
+/** The console answered the stream's request, but not with a stream (locked, refused): no sign it went silent. */
+export class StreamAnswered extends Error {}
 
 /** One server-sent event: its name (`message` when it has none) and its data lines joined. */
 export interface StreamEvent {
@@ -65,6 +66,8 @@ export class AgentStream {
 	private readonly queries = inject(QueryClient);
 	private readonly session = inject(ConsoleSession);
 	private readonly document = inject(DOCUMENT);
+	/** The console's live state (round-7 brief part D): every byte of the stream is the console answering. */
+	private readonly link = inject(ConsoleLink);
 	readonly #lines = new Map<string, Line>();
 	/** The environments whose stream has delivered since it last opened. */
 	readonly #live = signal<ReadonlySet<string>>(new Set());
@@ -135,14 +138,20 @@ export class AgentStream {
 		const abort = new AbortController();
 		line.abort = abort;
 		void this.#read(environment, line, abort).then(
-			() => this.#ended(environment, line, abort),
-			() => this.#ended(environment, line, abort),
+			() => this.#ended(environment, line, abort, null),
+			(err: unknown) => this.#ended(environment, line, abort, err),
 		);
 	}
 
-	/** The stream ended or failed: unless it was closed on purpose, it opens again after a wait. */
-	#ended(environment: string, line: Line, abort: AbortController): void {
+	/**
+	 * The stream ended or failed: unless it was closed on purpose, it opens again after a wait. A stream that was
+	 * delivering and dropped (ended, failed, or fell silent) means the console stopped answering: the live screens say
+	 * RECONNECTING at once. Tries that fail after that leave the state to the console's own question (console-link.ts),
+	 * so a stream a proxy will not carry never makes a console that answers look gone.
+	 */
+	#ended(environment: string, line: Line, abort: AbortController, err: unknown): void {
 		if (line.abort !== abort) return;
+		if (!(err instanceof StreamAnswered) && this.#live().has(environment)) this.link.lost();
 		line.abort = null;
 		this.#clear(line);
 		this.#mark(environment, false);
@@ -159,12 +168,15 @@ export class AgentStream {
 
 	async #read(environment: string, line: Line, abort: AbortController): Promise<void> {
 		const token = this.session.token();
-		if (!token) throw new Error('locked');
+		if (!token) throw new StreamAnswered('locked');
 		const res = await fetch(`${CONSOLE_API}/api/agents/stream?environment=${encodeURIComponent(environment)}`, {
 			headers: { 'x-console-session': token, accept: 'text/event-stream' },
 			signal: abort.signal,
 		});
-		if (!res.ok || !res.body) throw new Error(`the stream answered ${res.status}`);
+		if (!res.ok || !res.body) {
+			const why = `the stream answered ${res.status}`;
+			throw consoleSilent(res) ? new Error(why) : new StreamAnswered(why);
+		}
 		const reader = res.body.getReader();
 		const decoder = new TextDecoder();
 		let buffer = '';
@@ -173,6 +185,7 @@ export class AgentStream {
 			const { done, value } = await reader.read();
 			if (done) return;
 			this.#watch(line, abort);
+			this.link.seen();
 			const { events, rest } = readEvents(buffer + decoder.decode(value, { stream: true }));
 			buffer = rest;
 			for (const e of events) if (e.event === 'agents') this.#take(environment, line, e.data);

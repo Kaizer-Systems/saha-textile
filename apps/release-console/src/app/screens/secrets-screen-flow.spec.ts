@@ -12,6 +12,7 @@ import { ConsoleState } from '../data/console-state';
 import { SecretDrafts } from '../data/secret-drafts';
 import { PageAction } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
+import { SettingsCheck } from '../shared/setting-check';
 
 import type { KitBlock, KitRow } from '../kit/blocks';
 import type { Repository } from '@saha-textile/release-console-contracts';
@@ -348,6 +349,22 @@ describe('Run › Secrets: environments without a readable place', () => {
 		api.updateRepository.mockRejectedValueOnce(new Error('Stale project'));
 		await c.useFill();
 		expect(c.fillError()).toBe('Stale project');
+	});
+
+	it('on the console’s server, fills in the places only with the device check (owner msg 66)', async () => {
+		const noInfisical = {
+			...REPO,
+			environments: [env('production', { cloudId: 'do' })],
+			secrets: [{ id: 'infisical', vendor: 'vault', address: 'https://v.example.com', keyIds: [] }],
+		} as unknown as Repository;
+		const { c, api } = make('production', { repo: noInfisical });
+		await vi.waitFor(() => expect(c.fill().length).toBe(1));
+		const check = vi.spyOn(TestBed.inject(SettingsCheck), 'check').mockResolvedValueOnce(null);
+		await c.useFill();
+		expect(api.updateRepository).not.toHaveBeenCalled();
+		check.mockResolvedValueOnce({ pin: '135790' });
+		await c.useFill();
+		expect(api.updateRepository).toHaveBeenCalledWith(expect.any(String), expect.anything(), { pin: '135790' });
 	});
 
 	it('adds an Infisical slot with a free id when the repository has none', async () => {

@@ -10,6 +10,7 @@ import {
 	ZERO_TRUST_URL,
 	lastUsed,
 	nextMode,
+	pushModeText,
 	pushWords,
 	pushedLines,
 	quietWords,
@@ -82,6 +83,8 @@ interface Page {
 	adding: { set(v: boolean): void; (): boolean };
 	removing: { set(d: Device | null): void; (): Device | null };
 	wording: { set(v: boolean | null): void; (): boolean | null };
+	pushing: { set(v: { device: Device; mode: string } | null): void; (): { device: Device; mode: string } | null };
+	setPushMode(d: Device, mode: string): Promise<void>;
 	name: { set(v: string): void; (): string };
 	pin: { set(v: string): void };
 	message: () => string;
@@ -151,6 +154,15 @@ describe('D2.8’s words', () => {
 		expect(pushWords(device({ push: { on: true, mode: 'none' } }))).toEqual({ t: 'OFF', tone: 'm' });
 		expect(pushWords(device({ push: { on: false, mode: 'all' } })).t).toBe('OFF');
 		expect([nextMode('all'), nextMode('critical'), nextMode('none')]).toEqual(['critical', 'none', 'all']);
+		expect(['all', 'critical', 'none'].map((m) => pushModeText(m as 'all', 'iPhone', false))).toEqual([
+			'iPhone gets every push: critical ones at once, the rest after quiet hours.',
+			'iPhone gets critical pushes only.',
+			'iPhone gets no pushes at all, critical ones included.',
+		]);
+		// Another device's push: it is told first (review R5 F12).
+		expect(pushModeText('none', 'iPhone', true)).toBe(
+			'iPhone gets no pushes at all, critical ones included. It is told first, with a critical push.',
+		);
 		const now = NOW.getTime();
 		expect(lastUsed(device(), now)).toBe('10:00 · acknowledged A-1042');
 		expect(lastUsed(device({ lastWhat: null }), now)).toBe('10:00');
@@ -253,7 +265,37 @@ describe('Settings › Devices and alerts on a desktop (D2.8)', () => {
 		await vi.advanceTimersByTimeAsync(4000);
 		expect(t.c.testWords()).toBe('Send a test alert to all devices');
 		(t.el.querySelector('tbody .xpill') as HTMLElement).click();
-		await vi.waitFor(() => expect(t.api['pushMode']).toHaveBeenCalledWith(ID, 'critical'));
+		// Review R5 F12: the next choice waits for the device check in its own dialog.
+		await vi.waitFor(() => expect(t.c.pushing()?.mode).toBe('critical'));
+		expect(t.api['pushMode']).not.toHaveBeenCalled();
+		t.render();
+		const dialog = t.el.querySelector('[role="dialog"]') as HTMLElement;
+		expect(dialog.getAttribute('aria-label')).toBe(`Push for ${(t.c.pushing()?.device as Device).name}`);
+		// This device's own push: it is not told of its own change.
+		expect(dialog.textContent).toContain('gets critical pushes only.');
+		expect(dialog.textContent).not.toContain('It is told first');
+		expect(dialog.querySelector('button[type="submit"]')?.textContent?.trim()).toBe('Set to CRITICAL ONLY');
+		t.c.pushing.set(null);
+	});
+
+	it('changes a device’s push with the device check, and says why when it is refused (review R5 F12)', async () => {
+		const t = draw();
+		await loaded(t);
+		t.c.pushing.set({ device: DEVICES[0] as Device, mode: 'none' });
+		t.c.pin.set('482913');
+		await t.c.setPushMode(DEVICES[0] as Device, 'none');
+		expect(t.api['pushMode']).toHaveBeenCalledWith(ID, 'none', '482913');
+		expect(t.c.pushing()).toBeNull();
+		const refused = draw({
+			api: { pushMode: vi.fn(async () => Promise.reject(new Error('Wrong PIN or password.'))) },
+		});
+		await loaded(refused);
+		await refused.c.setPushMode(DEVICES[0] as Device, 'none');
+		refused.c.pushing.set({ device: DEVICES[0] as Device, mode: 'none' });
+		refused.render();
+		await refused.c.setPushMode(DEVICES[0] as Device, 'none');
+		expect(refused.c.message()).toBe('Wrong PIN or password.');
+		expect(refused.c.pushing()).not.toBeNull();
 	});
 });
 
@@ -344,7 +386,14 @@ describe('acting on devices', () => {
 			'all',
 		);
 		await t.c.pushTap(DEVICES[2] as Device);
-		expect(t.api['pushMode']).toHaveBeenLastCalledWith('w'.repeat(22), 'none');
+		expect(t.c.pushing()).toEqual({ device: DEVICES[2], mode: 'none' });
+		expect(t.api['pushMode']).not.toHaveBeenCalled();
+		// Another device's push: the dialog says it is told first.
+		t.render();
+		expect(t.el.querySelector('[role="dialog"]')?.textContent).toContain(
+			'gets no pushes at all, critical ones included. It is told first, with a critical push.',
+		);
+		t.c.pushing.set(null);
 		await t.c.pushTap(DEVICES[3] as Device);
 		expect(t.c.note()).toBe('Turn push on from Ubuntu desktop · Chrome itself.');
 		t.render();
@@ -396,7 +445,7 @@ describe('Devices and alerts on the phone', () => {
 		expect(t.c.another()).toBe(true);
 		t.c.another.set(false);
 		devices?.buttons?.[2]?.run();
-		await vi.waitFor(() => expect(t.api['pushMode']).toHaveBeenCalledWith(ID, 'critical'));
+		await vi.waitFor(() => expect(t.c.pushing()?.mode).toBe('critical'));
 		const table = devices?.items?.[0];
 		if (table?.k !== 'table') throw new Error('table');
 		table.rows[1]?.cells[4]?.act?.();

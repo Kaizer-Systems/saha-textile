@@ -4,12 +4,16 @@ import { Router } from '@angular/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { servedBy } from './agent-figures';
+import { injectAccepted } from './fleet-accepted';
 import { type HexMode, hexCells, thin } from './fleet-figures';
 import { HEX_MODES } from './fleet-home';
 import {
+	ACCEPTED_PILL,
 	type MapMode,
 	type MapNode,
+	type Part,
 	edgeNow,
+	groupOfPart,
 	liveMap,
 	liveMapOfServers,
 	megabytes,
@@ -19,8 +23,11 @@ import {
 	valuesOf,
 } from './fleet-pages';
 import { type AgentServer, WITH_AGENT, dockerOfAgent, injectServerSource, livePill, silentSince } from './fleet-source';
+import { FleetWatch, injectWatchMode } from './fleet-watch';
+import { dayMonth } from './layout-model';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { injectConsoleLink } from '../data/console-link';
 import { KitArea } from '../kit/area';
 import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS } from '../kit/ring';
@@ -45,7 +52,7 @@ const MODES: [MapMode, string][] = [
  */
 @Component({
 	selector: 'rc-fleet-map',
-	imports: [KitArea, KitHex],
+	imports: [KitArea, KitHex, FleetWatch],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -81,6 +88,10 @@ const MODES: [MapMode, string][] = [
 							</span>
 						}
 					</div>
+					<rc-fleet-watch
+						[mode]="watch"
+						[phone]="true"
+					/>
 					<rc-k-hex
 						[groups]="hex()"
 						[size]="23"
@@ -143,7 +154,24 @@ const MODES: [MapMode, string][] = [
 							</span>
 						}
 					</span>
-					@switch (live()) {
+					<rc-fleet-watch [mode]="watch" />
+					@switch (pill()) {
+						@case ('reconnecting') {
+							<span
+								class="ta xpill"
+								style="padding: 6px 9px; font-size: 10.5px"
+							>
+								RECONNECTING · LAST SEEN {{ consoleLink.lastSeenWords() }}
+							</span>
+						}
+						@case ('signin') {
+							<span
+								class="ta xpill"
+								style="padding: 6px 9px; font-size: 10.5px"
+							>
+								SIGN IN AGAIN · LAST SEEN {{ consoleLink.lastSeenWords() }}
+							</span>
+						}
 						@case ('live') {
 							<span class="xlive">LIVE</span>
 						}
@@ -155,10 +183,39 @@ const MODES: [MapMode, string][] = [
 						}
 					}
 				</div>
+				@if (pill() === 'reconnecting') {
+					<div class="xm ta">
+						The console stopped answering at {{ consoleLink.lastSeenWords() }}. These are the figures as
+						they were then; nothing is stored on this device. It tries again by itself.
+					</div>
+				}
+				@if (pill() === 'signin') {
+					<div
+						class="row"
+						style="justify-content: space-between; align-items: center"
+					>
+						<span class="xm ta">
+							Your sign-in to the console’s server (Cloudflare Access) has ended: the console stopped
+							answering at
+							{{ consoleLink.lastSeenWords() }}. These are the figures as they were then; nothing is
+							stored on this device.
+						</span>
+						<span
+							class="xbtn"
+							role="button"
+							tabindex="0"
+							(click)="consoleLink.reload()"
+							(keydown.enter)="consoleLink.reload()"
+						>
+							Reload to sign in again
+						</span>
+					</div>
+				}
 				@let m = map();
 				<div
 					class="xrow"
 					style="grid-template-columns: minmax(0, 3fr) minmax(0, 1fr)"
+					[style.opacity]="held()"
 				>
 					<div
 						class="xp"
@@ -194,7 +251,7 @@ const MODES: [MapMode, string][] = [
 								fill="none"
 								stroke-width="1.4"
 							>
-								@for (b of m.boxes; track b.part) {
+								@for (b of m.boxes; track b.key) {
 									<rect
 										y="40"
 										rx="14"
@@ -206,7 +263,7 @@ const MODES: [MapMode, string][] = [
 									/>
 								}
 							</g>
-							@for (b of m.boxes; track b.part) {
+							@for (b of m.boxes; track b.key) {
 								<text
 									y="60"
 									[attr.x]="b.x + 14"
@@ -214,6 +271,35 @@ const MODES: [MapMode, string][] = [
 								>
 									{{ b.label }}
 								</text>
+								<!-- B-D3: the accepted warning's pill, drawn as the map draws its release flags (approved custom piece). -->
+								@if (b.pill; as p) {
+									<g
+										role="button"
+										tabindex="0"
+										style="cursor: pointer"
+										[attr.aria-label]="'Show the accepted warning on ' + b.label"
+										(click)="selected.set('accepted:' + b.key)"
+										(keydown.enter)="selected.set('accepted:' + b.key)"
+									>
+										<rect
+											height="14"
+											rx="7"
+											fill="rgba(255,181,71,.12)"
+											stroke="#ffb547"
+											stroke-width=".9"
+											[attr.x]="p.x"
+											[attr.y]="p.y"
+											[attr.width]="p.width"
+										/>
+										<text
+											fill="#ffb547"
+											[attr.x]="p.x + 5"
+											[attr.y]="p.y + 10.5"
+										>
+											{{ acceptedPill }}
+										</text>
+									</g>
+								}
 							}
 							<circle
 								cx="60"
@@ -316,7 +402,34 @@ const MODES: [MapMode, string][] = [
 						}
 					</div>
 					<div class="xp">
-						@if (side(); as s) {
+						@if (acceptedSide(); as a) {
+							<div class="xh">
+								{{ a.label }}
+								<span class="xsp"></span>
+								<span class="ta xpill">ACCEPTED WARNING</span>
+							</div>
+							@for (w of a.warnings; track w.check + w.warning) {
+								<dl class="xkv">
+									<dt>warning</dt>
+									<dd>{{ w.what }}</dd>
+									<dt>accepted</dt>
+									<dd>{{ day(w.date) }}, in writing</dd>
+									<dt>reason</dt>
+									<dd>{{ w.reason }}</dd>
+									<dt>ends</dt>
+									<dd>{{ w.ends }}</dd>
+								</dl>
+							}
+							<span
+								class="xbtn"
+								role="button"
+								tabindex="0"
+								(click)="openLayout()"
+								(keydown.enter)="openLayout()"
+							>
+								Open Layout
+							</span>
+						} @else if (side(); as s) {
 							<div class="xh">
 								{{ s.label }}
 								<span class="xsp"></span>
@@ -373,11 +486,18 @@ export class FleetMap {
 	/** The box whose vitals show (desktop, by its key) and the cell last tapped (phone). */
 	protected readonly selected = signal<string | null>(null);
 	protected readonly tapped = signal<{ group: number; cell: number } | null>(null);
+	/** The console's live state (round-7 brief part D) and this screen's Watch mode (Q3 A). */
+	protected readonly consoleLink = injectConsoleLink();
+	protected readonly watch = injectWatchMode();
+	protected readonly acceptedPill = ACCEPTED_PILL;
+	protected readonly day = dayMonth;
 
 	/** The environment runs on a server: its containers and connections from its agents (else its observer). */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
+	/** The warnings the environment's saved layout accepts in writing, by server (round-7 brief part B). */
+	private readonly accepted = injectAccepted(() => this.onServer());
 	/** The servers whose agents send: on several, a box a server (D2.2's WEB-1, APP-1, DB-1). */
 	private readonly servers = this.source.servers;
 	private readonly several = computed(() => this.servers().length > 1);
@@ -419,6 +539,13 @@ export class FleetMap {
 		if (state === 'waiting') return 'Its agent is linked: who calls whom shows once it sends.';
 		return `Who calls whom on a server ${WITH_AGENT}.`;
 	});
+	/** RECONNECTING while the console does not answer (part D), else LIVE, SILENT or —. */
+	protected readonly pill = computed(() => {
+		const s = this.consoleLink.state();
+		return s === 'live' ? this.live() : s;
+	});
+	/** The figures as last seen, dimmed (the kit's .45) while the console does not answer. */
+	protected readonly held = computed(() => (this.consoleLink.state() === 'live' ? null : '.45'));
 	/** The title row's pill: LIVE, SILENT (every linked agent stopped sending) or — (nothing answers). */
 	protected readonly live = computed(() =>
 		livePill(
@@ -476,10 +603,20 @@ export class FleetMap {
 					this.requests.data(),
 				),
 	);
+	/** The groups of one server's map whose box carries an accepted warning: the parts each warning names (B-D3). */
+	private readonly acceptedGroups = computed(() => {
+		const server = this.source.agent()?.server;
+		return new Set<Part>(server ? this.accepted.of(server).flatMap((a) => a.parts.map(groupOfPart)) : []);
+	});
 	protected readonly map = computed(() =>
 		this.several()
 			? liveMapOfServers(
-					this.servers().map((s) => ({ name: s.name, docker: dockerOfAgent(s.frame), links: s.frame.links })),
+					this.servers().map((s) => ({
+						name: s.name,
+						docker: dockerOfAgent(s.frame),
+						links: s.frame.links,
+						accepted: this.accepted.of(s.name).length > 0,
+					})),
 					this.mode(),
 					this.edge(),
 					this.served(),
@@ -493,8 +630,21 @@ export class FleetMap {
 					this.machine().toUpperCase(),
 					this.source.agent()?.server ?? null,
 					this.served(),
+					this.acceptedGroups(),
 				),
 	);
+	/**
+	 * The side panel of a box's accepted warning, once its pill is clicked (B-D3): the warning, when and why it was
+	 * accepted, how it ends, and Open Layout. Only the warnings about that box's parts (one server's map) or its server.
+	 */
+	protected readonly acceptedSide = computed(() => {
+		const want = this.selected();
+		const box = this.map().boxes.find((b) => b.pill && `accepted:${b.key}` === want);
+		if (!box) return null;
+		const list = this.accepted.of(box.server as string);
+		const warnings = this.several() ? list : list.filter((a) => a.parts.some((p) => groupOfPart(p) === box.part));
+		return { label: box.label, warnings };
+	});
 	/** The box shown at the right: the one clicked, else the API (or the first box). */
 	protected readonly chosen = computed<MapNode | null>(() => {
 		const nodes = this.map().nodes;
@@ -600,6 +750,10 @@ export class FleetMap {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'fleet'], {
 			queryParams: { server: server ?? 'mac', container: name },
 		});
+	}
+	/** Run › Layout, where the warning was accepted. */
+	protected openLayout(): void {
+		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'layout']);
 	}
 	protected openTraces(): void {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'traces']);

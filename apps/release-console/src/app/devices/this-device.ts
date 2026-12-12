@@ -88,10 +88,13 @@ export class ThisDevice {
 		else if (listed.passkey !== k.passkey) this.remember({ ...k, passkey: listed.passkey });
 	}
 
-	/** A device that signed in with the PIN says which it is, so its row shows it in use. Best effort. */
-	async seen(): Promise<void> {
+	/**
+	 * A device that signed in with the PIN says which it is, so its row shows it in use, with the same device check it
+	 * just signed in with (review R5 F12). Best effort.
+	 */
+	async seen(pin: string): Promise<void> {
 		const id = this.id();
-		if (id) await this.api.deviceSeen(id).catch(() => undefined);
+		if (id) await this.api.deviceSeen(id, pin).catch(() => undefined);
 	}
 
 	/** The lock screen's passkey request, fetched while the page waits for the tap. */

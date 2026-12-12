@@ -1,3 +1,4 @@
+import type { Type } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -62,7 +63,7 @@ let navigate = vi.fn(async () => true);
 let queries = new QueryClient();
 
 function draw<T>(
-	type: new (...args: never[]) => T,
+	type: Type<T>,
 	inputs: Record<string, unknown>,
 	{ phone = false, repo = REPO as Repository | null } = {},
 ): ComponentFixture<T> {

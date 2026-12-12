@@ -211,6 +211,7 @@ function draw<T>(
 					environments: () => envs,
 					projectId: () => 'p1',
 					repoId: () => 'r1',
+					repo: () => null,
 				},
 			},
 		],

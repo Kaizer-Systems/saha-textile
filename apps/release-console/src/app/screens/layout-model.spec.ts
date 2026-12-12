@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	REQUIRED_PARTS,
+	acceptedLayout,
+	clock,
+	moveDuring,
+	watchRows,
+	watchState,
+	watchWords,
+	acceptedByServer,
+	acceptedLine,
+	acceptedTitle,
+	dayMonth,
 	changeRows,
 	checkRows,
 	clause,
@@ -32,6 +42,7 @@ import {
 } from './layout-model';
 
 import type {
+	LayoutWatch,
 	LayoutFile,
 	LayoutFinding,
 	LayoutMoveRun,
@@ -161,6 +172,7 @@ const run = (over: Partial<LayoutMoveRun> = {}): LayoutMoveRun => ({
 		at: null,
 	})),
 	failure: null,
+	putBack: null,
 	...over,
 });
 const view = (over: Partial<LayoutView> = {}): LayoutView => ({
@@ -181,6 +193,9 @@ const view = (over: Partial<LayoutView> = {}): LayoutView => ({
 	kept: [],
 	scheduled: [],
 	quiet: null,
+	shop: null,
+	saved: null,
+	watch: null,
 	...over,
 });
 
@@ -252,17 +267,21 @@ describe('Run › Layout’s words and figures', () => {
 		const db1 = cards.find((c) => c.name === 'db-1');
 		expect(db1).toMatchObject({ hot: false, canMove: true, facts: null, summary: '4 GB · 100 GB volume' });
 		expect(cards.find((c) => c.name === 'app-1')?.summary).toBe('4 GB · CPU 31% · RAM 0%');
-		// An accepted warning no longer marks its server; a size without memory shows the size.
+		// A warning accepted in writing keeps its server amber (B-D1): its chip takes the "new" chip's place, saying on
+		// hover which warning and when; a size without memory shows the size.
 		const odd = { ...DRAFT, servers: { 'x-1': { region: 'blr1', size: 'c-2', parts: ['shop' as const] } } };
 		const accepted = finding('server-memory', 'x-1 has 2 GB.', 'warn', true);
-		expect(serverCards(v, answer({ layout: odd, previous: null, plan: PLAN([accepted]) }))[0]).toMatchObject({
-			hot: false,
+		const x1 = serverCards(v, answer({ layout: odd, previous: null, plan: PLAN([accepted]) }))[0];
+		expect(x1).toMatchObject({
+			hot: true,
+			isNew: true,
 			summary: 'c-2',
 			tags: [
 				{ t: 'blr1', tone: 'm' },
-				{ t: 'new', tone: 'v' },
+				{ t: 'accepted warning', tone: 'a', title: 'x-1 has 2 GB · accepted 7 Dec' },
 			],
 		});
+		expect(x1?.accepted.map((a) => a.reason)).toEqual(['Why not.']);
 		expect(serverCards(v, answer({ layout: null, plan: null }))).toEqual([]);
 	});
 
@@ -343,7 +362,16 @@ describe('Run › Layout’s words and figures', () => {
 		expect(draftNote(view({ live: null, plan: answer({ source: 'default' }) }))).toMatch(
 			/^draft from today's arrangement: no layout file on main yet/,
 		);
-		expect(draftNote(view({ live: null }))).toMatch(/^draft from main's layout file: no live release yet/);
+		// B-D1: a saved file with no live release yet says when it was saved; C-D1: a move under way, what moves.
+		expect(draftNote(view({ live: null }))).toBe(
+			'layouts/production.yaml · names only go to git; addresses stay in Infisical',
+		);
+		expect(draftNote(view({ live: null, saved: '2026-12-07T05:00:00Z' }))).toBe(
+			'layouts/production.yaml · saved 7 Dec · names only go to git; addresses stay in Infisical',
+		);
+		expect(draftNote(view({ moves: [run({ from: 'db-1', to: 'db-2' })] }))).toBe(
+			'layouts/production.yaml · redis moves to db-2 in this release',
+		);
 	});
 
 	it('lists the checks met, those not checked, then the warnings and stops', () => {
@@ -506,6 +534,28 @@ describe('Run › Layout’s words and figures', () => {
 		]);
 	});
 
+	it('writes the sheet’s acceptances into the layout Save sends, after those the file holds (D4)', () => {
+		const w = finding('server-memory', 'db-2 has 1 GB; its parts used 1.1 GB at peak last week.');
+		const held = {
+			check: 'copies-one',
+			by: 'owner',
+			date: '2026-12-01',
+			reason: 'R.',
+			warning: 'One copy.',
+		} as const;
+		expect(
+			acceptedLayout({ ...DRAFT, accepted: [held] }, [{ finding: w, reason: 'Two days.' }], '2026-12-12'),
+		).toEqual({
+			...DRAFT,
+			accepted: [
+				held,
+				{ check: 'server-memory', by: 'owner', date: '2026-12-12', reason: 'Two days.', warning: w.wording },
+			],
+		});
+		const bare = { ...DRAFT, accepted: undefined } as unknown as LayoutFile;
+		expect(acceptedLayout(bare, [], '2026-12-12').accepted).toEqual([]);
+	});
+
 	it('finds the open warnings and the stops, and words the acceptance tick', () => {
 		const warn = finding('server-memory', 'db-2 has 1 GB; its parts used 1.1 GB at peak last week.');
 		const done = finding('copies-one', 'One copy.', 'warn', true);
@@ -582,6 +632,10 @@ describe('Run › Layout’s words and figures', () => {
 		const switched = run();
 		switched.steps = switched.steps.map((s, i) => ({ ...s, state: i < 4 ? 'done' : i === 4 ? 'failed' : 'todo' }));
 		expect(moveProgress(view({ moves: [switched] }))).toMatchObject({ at: 4, safe: false });
+		// A newer move run waiting behind the one whose job runs never hides it (review R6 A6).
+		const behind = run({ id: 12, part: 'search', status: 'queued' });
+		expect(moveProgress(view({ moves: [behind, run()] }))?.run.id).toBe(9);
+		expect(moveProgress(view({ moves: [behind, run({ status: 'waiting' })] }))?.run.id).toBe(12);
 	});
 
 	it('offers Move… only where it can run, in move-part.sh’s words', () => {
@@ -660,5 +714,214 @@ describe('Run › Layout’s words and figures', () => {
 		expect(movingLine({ shop: true, checkout: true }, during, false).text).toBe('Shop up · checkout up');
 		expect(movingLine(null, during, true)).toEqual({ text: `${during} · safe until step 5`, down: false });
 		expect(movingLine(null, during)).toEqual({ text: during, down: false });
+	});
+});
+
+describe('Accepted warnings from the saved layout (round-7 brief part B)', () => {
+	const VOL = 'mongo, redis and search on saha-textile-staging would sit on a server with no attached volume.';
+	const staging = file({ 'saha-textile-staging': ['mongo', 'redis', 'search', 'api', 'worker', 'shop', 'admin'] });
+	const withFindings = (findings: LayoutFinding[], layout: LayoutFile | null = staging): LayoutView =>
+		view({ plan: answer({ committed: layout, layout, previous: null, plan: PLAN(findings) }) });
+
+	it('reads each server’s accepted warnings, with how each ends and its words now (B-D1, B-D2, B-D3)', () => {
+		const f = finding('data-volume', VOL, 'warn', true);
+		(f.accepted as NonNullable<LayoutFinding['accepted']>).reason =
+			'Staging keeps its data on the droplet until launch.';
+		const by = acceptedByServer(withFindings([f, finding('copies-one', 'One copy of the API instead of two.')]));
+		expect([...by.keys()]).toEqual(['saha-textile-staging']);
+		const [a] = by.get('saha-textile-staging') ?? [];
+		expect(a).toEqual({
+			check: 'data-volume',
+			warning: VOL,
+			date: '2026-12-07',
+			reason: 'Staging keeps its data on the droplet until launch.',
+			by: 'owner',
+			ends: 'on its own, once a volume is attached',
+			parts: ['mongo', 'redis', 'search'],
+			what: 'mongo, redis and search with no attached volume',
+			server: 'saha-textile-staging',
+		});
+		expect(acceptedTitle(a as never)).toBe('mongo, redis and search with no attached volume · accepted 7 Dec');
+		expect(acceptedLine(a as never)).toBe(
+			'Accepted in writing on 7 Dec: mongo, redis and search sit on the server’s own disk, with no attached volume. Reason: “Staging keeps its data on the droplet until launch.” It ends on its own once a volume is attached.',
+		);
+		expect(dayMonth('2026-01-31')).toBe('31 Jan');
+	});
+
+	it('shows nothing without a view, a layout, or an acceptance (the badge goes when the warning no longer applies)', () => {
+		expect(acceptedByServer(null).size).toBe(0);
+		expect(acceptedByServer(withFindings([finding('data-volume', VOL, 'warn', true)], null)).size).toBe(0);
+		expect(acceptedByServer(withFindings([finding('data-volume', VOL)])).size).toBe(0);
+		expect(acceptedByServer(view({ plan: answer({ plan: null }) })).size).toBe(0);
+	});
+});
+
+describe('the move’s 30-minute watch on the card (round-7 brief part C)', () => {
+	const S = Date.parse('2026-12-07T05:06:00Z');
+	const steps = (
+		watch: 'todo' | 'now' | 'failed',
+		sw: 'done' | 'now' = 'done',
+		at: string | null = '2026-12-07T05:06:00Z',
+	) =>
+		run().steps.map((s, i) => ({
+			...s,
+			state: i < 4 ? ('done' as const) : i === 4 ? sw : i === 5 ? watch : ('todo' as const),
+			at: i === 4 ? '2026-12-07T05:05:30Z' : i === 5 ? at : null,
+		}));
+	const progress = (over: Partial<LayoutMoveRun> = {}, w: LayoutView['watch'] = null) =>
+		moveProgress(view({ moves: [run({ from: 'db-1', to: 'db-2', ...over })], watch: w })) as NonNullable<
+			ReturnType<typeof moveProgress>
+		>;
+	const WATCH: LayoutWatch = {
+		runId: 9,
+		since: '2026-12-07T05:06:00Z',
+		done: 12,
+		left: 18,
+		lines: [
+			{
+				key: 'errors' as const,
+				name: 'Errors (5xx)',
+				since: '0.04%',
+				before: '0.05%',
+				verdict: 'same' as const,
+				hover: null,
+				few: false,
+			},
+			{
+				key: 'failures' as const,
+				name: 'Job failures',
+				since: '7 of 88',
+				before: '1 of 210 per half hour',
+				verdict: 'worse' as const,
+				hover: null,
+				few: false,
+			},
+			{
+				key: 'waiting' as const,
+				name: 'Jobs waiting',
+				since: '41',
+				before: '4 on average',
+				verdict: 'higher' as const,
+				hover: null,
+				few: false,
+			},
+		],
+		readAt: '2026-12-07T05:19:00Z',
+		worse: null,
+		putBackAt: null,
+	};
+
+	it('draws the four lines with their chips, and the kit’s “—” before the first minute (C-D1)', () => {
+		expect(watchRows(null).map((r) => [r.name, r.since, r.before, r.chip.t, r.chip.tone])).toEqual([
+			['Errors (5xx)', '—', '—', '—', 'm'],
+			['Slow queries (over 100 ms)', '—', '—', '—', 'm'],
+			['Job failures', '—', '—', '—', 'm'],
+			['Jobs waiting', '—', '—', '—', 'm'],
+		]);
+		// Job failures say on hover which queues they count (none before the first minute).
+		expect(watchRows(null)[2]?.hover).toBeNull();
+		expect(
+			watchRows({
+				...WATCH,
+				lines: [{ ...(WATCH.lines[1] as LayoutWatch['lines'][number]), hover: 'Counted from media.' }],
+			})[2]?.hover,
+		).toBe('Counted from media.');
+		expect(watchRows(WATCH).map((r) => r.chip)).toEqual([
+			{ t: 'same', tone: 'g' },
+			{ t: '—', tone: 'm' },
+			{ t: 'worse', tone: 'r' },
+			{ t: 'higher', tone: 'a' },
+		]);
+		// Too few requests since the switch (owner, review R6 A5): the figures stay, the chip says so.
+		const few = watchRows({
+			...WATCH,
+			lines: [
+				{
+					...(WATCH.lines[0] as LayoutWatch['lines'][number]),
+					since: '7.50%',
+					verdict: 'none',
+					few: true,
+					hover: 'Too few to judge: 40 requests since the switch, at least 200 needed.',
+				},
+			],
+		})[0];
+		expect(few).toEqual({
+			name: 'Errors (5xx)',
+			since: '7.50%',
+			before: '0.05%',
+			chip: { t: 'too few to judge', tone: 'm' },
+			hover: 'Too few to judge: 40 requests since the switch, at least 200 needed.',
+		});
+	});
+
+	it('counts the watch’s minutes from step 6’s start, and holds a put back’s verdict (C-D1, C-D2)', () => {
+		const m = progress({ steps: steps('now') });
+		expect(watchState(m, null, S + 12 * 60_000 + 5_000)).toEqual({
+			worse: null,
+			done: 12,
+			left: 18,
+			putBackAt: null,
+		});
+		// Past the half hour it never says less than nothing left; a step with no start time counts from now.
+		expect(watchState(m, null, S + 45 * 60_000)?.left).toBe(0);
+		expect(watchState(progress({ steps: steps('now', 'done', null) }), null, S)?.done).toBe(0);
+		// Another run's watch is not this one's; outside step 6 there is none.
+		expect(watchState(m, { ...WATCH, runId: 1, worse: 'x up' }, S)?.worse).toBeNull();
+		expect(watchState(progress({ steps: steps('todo', 'now') }), null, S)).toBeNull();
+		const worse = { ...WATCH, worse: 'job failures up', putBackAt: '2026-12-07T05:19:00Z' };
+		const back = progress({ steps: steps('failed') }, worse);
+		expect(back.at).toBe(5);
+		expect(watchState(back, worse, S)).toEqual({
+			worse: 'job failures up',
+			done: 12,
+			left: 18,
+			putBackAt: '2026-12-07T05:19:00Z',
+		});
+	});
+
+	it('words the card and the phone, and what the part does now (C-D1, C-D2, C-P1, A6)', () => {
+		const m = progress({ steps: steps('now') });
+		const w = { worse: null, done: 12, left: 18, putBackAt: null };
+		expect(watchWords(m, w, false)).toBe(
+			'Watching the shop since the switch, against the hour before it. Clearly worse on any line, and the console puts redis back on its own.',
+		);
+		expect(watchWords(m, w, true)).toBe('Clearly worse on any line, and the console puts redis back on its own.');
+		const bad = { ...w, worse: 'job failures up', putBackAt: '2026-12-07T05:19:00Z' };
+		expect(watchWords(m, bad, false)).toBe(
+			'The watch found job failures up: the console puts redis back on db-1 on its own (Undo move), as the move promised.',
+		);
+		expect(watchWords(m, bad, true)).toBe(
+			'The watch found job failures up: the console puts redis back on its own.',
+		);
+		expect([clock(38_000), clock(-1), clock(61_400)]).toEqual(['0:38', '0:00', '1:01']);
+		const at = Date.parse('2026-12-07T05:19:21Z');
+		expect(moveDuring(m, bad, at)).toEqual({
+			words: 'Background jobs paused 0:21 while redis goes back',
+			alert: true,
+		});
+		// The put back step's own start, once GitHub lists it; else when the console asked; else now.
+		const backing = progress({ steps: steps('failed'), putBack: { state: 'now', at: '2026-12-07T05:19:11Z' } });
+		expect(moveDuring(backing, bad, at).words).toBe('Background jobs paused 0:10 while redis goes back');
+		expect(moveDuring(m, { ...bad, putBackAt: null }, at).words).toBe(
+			'Background jobs paused 0:00 while redis goes back',
+		);
+		const mongo = progress({ part: 'mongo', steps: steps('now') });
+		expect(moveDuring(mongo, bad, at)).toEqual({ words: 'mongo goes back to db-1', alert: true });
+		expect(moveDuring(m, w, at)).toEqual({ words: 'Background jobs running', alert: false });
+		// Redis's switch: background jobs paused, counted from the step's start (A6).
+		const switching = progress({ steps: steps('todo', 'now') });
+		expect(moveDuring(switching, null, Date.parse('2026-12-07T05:06:08Z')).words).toBe(
+			'Background jobs paused 0:38',
+		);
+		expect(moveDuring(progress({ part: 'search', steps: steps('todo', 'now') }), null, at).words).toBe(
+			'Search reads “degraded” until the new index is ready',
+		);
+		expect(moveDuring(progress({ part: 'other' as never, steps: steps('todo', 'now') }), null, at).words).toBe('');
+		const noTime = progress({
+			steps: steps('todo', 'now').map((s) => (s.key === 'switch' ? { ...s, at: null } : s)),
+		});
+		expect(moveDuring(noTime, null, at).words).toBe(
+			'Background jobs run until the switch (about 1 minute without them)',
+		);
 	});
 });

@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
-import { Router } from '@angular/router';
 
 import {
 	type Environment,
@@ -12,11 +11,11 @@ import {
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
-import { ConsoleState } from '../data/console-state';
 import { ThisDevice } from '../devices/this-device';
 import { KitDialog } from '../kit/dialog';
 import { DeployWaves } from '../screens/deploy-waves';
 import { checkWord } from '../screens/fleet-restart';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PinBoxes } from '../shared/pin-boxes';
 
 /** A repository and its project. */
@@ -47,7 +46,7 @@ interface Waiting extends EnvView {
  */
 @Component({
 	selector: 'rc-ship-cards',
-	imports: [KitDialog, PinBoxes, DeployWaves],
+	imports: [KitDialog, PinBoxes, DeployWaves, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -107,8 +106,8 @@ interface Waiting extends EnvView {
 						role="button"
 						tabindex="0"
 						style="justify-content: center"
-						(click)="rollBack(p.env)"
-						(keydown.enter)="rollBack(p.env)"
+						(click)="openRollBack(p)"
+						(keydown.enter)="openRollBack(p)"
 					>
 						Roll back {{ p.env.name }} · {{ method() }}
 					</span>
@@ -127,9 +126,11 @@ interface Waiting extends EnvView {
 					{{ w.env.name }} · {{ w.from ? w.from + ' → ' : '' }}{{ w.to }}. The deploy job starts once you
 					approve. Recorded in the audit trail.
 				</div>
+				<!-- On the console's server: what the approval changes, then 5 seconds (owner msg 62, part A). -->
+				<rc-cloud-wait [wait]="approveWait" />
 				<rc-pin-boxes
 					label="Console PIN to approve the deploy"
-					[disabled]="busy()"
+					[disabled]="busy() || !approveWait.ready()"
 					(complete)="approve(w, $event)"
 				/>
 				@if (message()) {
@@ -147,17 +148,93 @@ interface Waiting extends EnvView {
 				</span>
 			</rc-k-dialog>
 		}
+		<!--
+			Roll back production (round-7 brief Q9 A): its name typed first, then the device check (Release Path brief Q6),
+			then the existing rollback, as Live deploy's own Roll back starts it.
+		-->
+		@if (rolling(); as r) {
+			<rc-k-dialog
+				[title]="'Roll back ' + r.env.name"
+				(closed)="rolling.set(null)"
+			>
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					The server swaps the previous release back in; {{ r.env.name }} serves it in a few seconds. Recorded
+					in the audit trail.
+				</div>
+				<rc-cloud-wait [wait]="rollWait" />
+				<div class="fld">
+					<label>Type {{ r.env.name }}</label>
+					<input
+						class="in"
+						type="text"
+						autocomplete="off"
+						[attr.aria-label]="'Type ' + r.env.name + ' to roll back'"
+						[value]="typed()"
+						(input)="typed.set($any($event.target).value)"
+					/>
+				</div>
+				<rc-pin-boxes
+					label="Console PIN to roll back"
+					[disabled]="busy() || !named(r) || !rollWait.ready()"
+					(complete)="rollBack(r, $event)"
+				/>
+				@if (message()) {
+					<span class="err">{{ message() }}</span>
+				}
+				<span
+					class="xbtn"
+					role="button"
+					tabindex="0"
+					style="justify-content: center"
+					(click)="rolling.set(null)"
+					(keydown.enter)="rolling.set(null)"
+				>
+					{{ busy() ? 'Rolling back…' : 'Cancel' }}
+				</span>
+			</rc-k-dialog>
+		}
 	`,
 })
 export class ShipCards {
 	private readonly api = inject(ConsoleApi);
-	private readonly router = inject(Router);
-	private readonly state = inject(ConsoleState);
 	private readonly queries = inject(QueryClient);
 	private readonly device = inject(ThisDevice);
 	/** The repository the Ship list is of (the open one, else the one the rail remembers). */
 	readonly place = input<Place | null>(null);
 	protected readonly approving = signal<Waiting | null>(null);
+	/** The rollback sheet's environment, and the name typed in it (Q9 A). */
+	protected readonly rolling = signal<EnvView | null>(null);
+	protected readonly typed = signal('');
+	/**
+	 * The environment's own name is typed (review R7 L11: the API checks that name, whatever a production environment
+	 * is called, "prod" or "production-blr1").
+	 */
+	protected named(r: EnvView): boolean {
+		return this.typed().trim() === r.env.name;
+	}
+	/** The repository's address in the console API, as ConsoleApi calls it. */
+	private at(env: string): string {
+		const p = this.place() as Place;
+		return `/api/projects/${p.project.id}/repos/${p.repo.id}/server-deploy/${env}`;
+	}
+	/**
+	 * On the console's server, approving a deploy and rolling back each show what they change and wait 5 seconds
+	 * (owner msg 62, part A), bound to the request ConsoleApi sends without the PIN (and the name typed). On the Mac
+	 * nothing waits.
+	 */
+	protected readonly approveWait = injectCloudWait(() => {
+		const w = this.approving();
+		return w
+			? { method: 'POST', path: `${this.at(w.env.name)}/review`, body: { runId: w.runId, approve: true } }
+			: null;
+	});
+	protected readonly rollWait = injectCloudWait(() => {
+		const r = this.rolling();
+		return r ? { method: 'POST', path: this.at(r.env.name), body: { allowBlank: [], action: 'rollback' } } : null;
+	});
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
 	private readonly pins = viewChild(PinBoxes);
@@ -240,14 +317,35 @@ export class ShipCards {
 		};
 	}
 
+	/** Opens the rollback sheet: nothing typed yet. */
+	protected openRollBack(v: EnvView): void {
+		this.message.set('');
+		this.typed.set('');
+		this.rolling.set(v);
+	}
+
 	/**
-	 * A production rollback asks for its name typed as well as the device check (Release Path brief Q6), so the button
-	 * opens Ship › Release › Rollback on that environment, where both are asked.
+	 * A production rollback asks for its name typed as well as the device check (Release Path brief Q6; round-7 Q9 A),
+	 * here in the Ship page's own sheet; then the existing rollback starts (deploy.yml's rollback action, as Live
+	 * deploy's Roll back starts it), and its waves show on this page.
 	 */
-	protected rollBack(env: Environment): void {
+	protected async rollBack(v: EnvView, pin: string): Promise<void> {
 		const at = this.place() as Place;
-		this.state.setEnvironment(env.name);
-		void this.router.navigate(['/p', at.project.id, 'r', at.repo.id, 'rollback'], { queryParams: { tab: 'fast' } });
+		if (this.busy()) return;
+		this.busy.set(true);
+		this.message.set('');
+		try {
+			await this.api.startServerDeploy(at.project.id, at.repo.id, v.env.name, pin, [], v.env.name, undefined, {
+				action: 'rollback',
+			});
+			this.rolling.set(null);
+			await this.queries.invalidateQueries({ queryKey: ['ship-cards'] });
+		} catch (err) {
+			this.message.set((err as Error).message);
+			this.pins()?.clear();
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	protected async approve(w: Waiting, pin: string): Promise<void> {

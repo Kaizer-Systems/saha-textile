@@ -31,7 +31,7 @@ import { KitDialog } from '../kit/dialog';
 import { usePageActions } from '../kit/page-action';
 import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
-import { ConfirmDialog } from '../shared/confirm-dialog';
+import { SettingsCheck } from '../shared/setting-check';
 
 /** Kinds the owner can link here, each by its Infisical name; the GitHub CLI sign-in needs none. */
 const LINK_KINDS: KeyKind[] = [
@@ -100,6 +100,8 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 							type="button"
 							role="radio"
 							[rcPick]="kind() === k"
+							[off]="macOnly(k)"
+							[disabled]="macOnly(k)"
 							[attr.aria-checked]="kind() === k"
 							(click)="choose(k)"
 						>
@@ -110,6 +112,15 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 							>
 								{{ kinds[k].vendor ? vendors[kinds[k].vendor] : 'any service' }}
 							</span>
+							<!-- On the console's server the GitHub CLI's sign-in is the Mac's (round 7 Dec, E-D4). -->
+							@if (macOnly(k)) {
+								<span
+									class="chipg m"
+									style="justify-self: start"
+								>
+									On the Mac only
+								</span>
+							}
 						</button>
 					}
 				</div>
@@ -119,6 +130,17 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 				>
 					{{ kinds[kind()].howTo }}
 				</div>
+				@if (onServer()) {
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						<b class="tc">On the Mac only:</b>
+						the GitHub CLI’s sign-in (gh auth login) lives on the Mac. On its server the console reaches
+						GitHub with its own fine-grained token, CONSOLE_GITHUB_TOKEN from Infisical, linked as “GitHub
+						fine-grained token”.
+					</div>
+				}
 				@if (kinds[kind()].stored) {
 					@for (n of kinds[kind()].envNames; track n; let i = $index) {
 						<div class="fld">
@@ -306,7 +328,7 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 })
 export class Connections {
 	private readonly api = inject(ConsoleApi);
-	private readonly confirmDialog = inject(ConfirmDialog);
+	private readonly settingsCheck = inject(SettingsCheck);
 	private readonly queries = inject(QueryClient);
 	readonly project = input.required<Project>();
 	protected readonly keysFolder = CONSOLE_KEYS_FOLDER;
@@ -316,6 +338,18 @@ export class Connections {
 		refetchInterval: 15_000,
 	}));
 	protected readonly kinds = KEY_KINDS;
+	/** The console's mode, read before anything is pressed (round 7 Dec, part E). */
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	protected readonly onServer = computed(() => this.mode.data()?.mode === 'server');
+	/** On the console's server the GitHub CLI sign-in on this computer is the Mac's, never the server's. */
+	protected macOnly(k: KeyKind): boolean {
+		return k === 'github-cli' && this.onServer();
+	}
 	protected readonly vendors = VENDOR_NAMES;
 	protected readonly linkKinds = LINK_KINDS;
 	protected readonly day = day;
@@ -657,23 +691,35 @@ export class Connections {
 		}
 		const p = this.project();
 		const id = this.nextId();
+		// On the console's server a key link takes the device check, once for the key and its slots (owner msg 66).
+		const check = await this.settingsCheck.check({
+			title: `Link ${KEY_KINDS[kind].label}`,
+			body: `${p.name} uses it where you picked.`,
+			confirm: 'Link',
+		});
+		if (!check) return;
 		this.busy.set(true);
 		this.formMessage.set('Linking and checking with the vendor…');
 		try {
-			const ref = await this.api.linkKey(p.id, {
-				id,
-				kind,
-				label: KEY_KINDS[kind].label,
-				envNames: KEY_KINDS[kind].stored ? envNames : [],
-				expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
-				note: '',
-				target,
-			});
+			const ref = await this.api.linkKey(
+				p.id,
+				{
+					id,
+					kind,
+					label: KEY_KINDS[kind].label,
+					envNames: KEY_KINDS[kind].stored ? envNames : [],
+					expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
+					note: '',
+					target,
+				},
+				check,
+			);
 			for (const c of this.slotChoices().filter((c) => this.picked().has(c.id)))
-				await this.api.setSlotKeys(p.id, {
-					...c.slot,
-					keyIds: c.slot.slot === 'source-code' ? [id] : [...new Set([...c.slot.keyIds, id])],
-				});
+				await this.api.setSlotKeys(
+					p.id,
+					{ ...c.slot, keyIds: c.slot.slot === 'source-code' ? [id] : [...new Set([...c.slot.keyIds, id])] },
+					check,
+				);
 			this.formMessage.set(`${ref.label}: ${keyPill(ref).text}${ref.note ? ` · ${ref.note}` : ''}`);
 			await this.refresh();
 		} catch (err) {
@@ -699,16 +745,16 @@ export class Connections {
 
 	protected async remove(k: KeyRef): Promise<void> {
 		if (this.busy()) return;
-		const yes = await this.confirmDialog.ask({
+		const check = await this.settingsCheck.confirm({
 			title: `Unlink ${k.label}?`,
 			body: `It stops being used by ${this.project().name}. The key itself stays in Infisical, and you can link it again.`,
 			confirm: 'Unlink',
 			danger: true,
 		});
-		if (!yes) return;
+		if (!check) return;
 		this.busy.set(true);
 		try {
-			await this.api.removeKey(this.project().id, k.id);
+			await this.api.removeKey(this.project().id, k.id, check);
 			this.message.set(`${k.label} unlinked; it stays in Infisical.`);
 			await this.refresh();
 		} catch (err) {

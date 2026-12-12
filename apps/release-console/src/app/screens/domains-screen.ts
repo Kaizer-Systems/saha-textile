@@ -3,10 +3,13 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { envOfHosts } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { certRings } from './families/g2-figures';
+import { RingCards } from './families/ring-cards';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
+import { KitPanel } from '../kit/panel';
 import { Loading } from '../shared/loading';
 
 /** Once a week while open, and at once on opening (owner, 21 Nov). */
@@ -27,12 +30,24 @@ export function daysLeft(iso: string | null, now = Date.now()): number | null {
  */
 @Component({
 	selector: 'rc-domains-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, KitPanel, RingCards],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (slots().length && !answer()) {
 			<rc-loading what="Reading Cloudflare and the domains…" />
+		}
+		@if (rings().length) {
+			<!-- R2 (G-15): each certificate's days left of 90 as a ring; a domain that does not answer, red. -->
+			<rc-k-panel
+				title="Certificates · days left of 90"
+				icon="tabler/certificate"
+			>
+				<rc-ring-cards
+					[cards]="rings()"
+					[cols]="3"
+				/>
+			</rc-k-panel>
 		}
 		<rc-k-blocks
 			[icon]="icon"
@@ -55,6 +70,11 @@ export class DomainsScreen {
 		refetchInterval: DOMAINS_REFRESH_MS,
 	}));
 	protected readonly answer = computed(() => this.view.data());
+	/** The certificate rings, counted to when the certificates were read. */
+	protected readonly rings = computed(() => {
+		const a = this.answer();
+		return a?.state === 'ok' ? certRings(a.data, this.view.dataUpdatedAt()) : [];
+	});
 	protected readonly readAt = computed(() =>
 		this.view.dataUpdatedAt()
 			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`

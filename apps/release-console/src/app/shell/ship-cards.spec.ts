@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ShipCards } from './ship-cards';
 import { ConsoleApi } from '../data/console-api';
-import { ConsoleState } from '../data/console-state';
 import { Viewport } from '../kit/viewport';
 
 const repo = repositorySchema.parse({
@@ -70,7 +69,15 @@ const TAGS = [
 	{ name: 'production-20261201-120000-0123abcd', commit: '0123abc', at: '2026-12-01T12:00:00Z' },
 ];
 
-function draw(options: { at?: unknown; passkey?: boolean; answers?: Record<string, unknown>; compare?: unknown } = {}) {
+function draw(
+	options: {
+		at?: unknown;
+		passkey?: boolean;
+		answers?: Record<string, unknown>;
+		compare?: unknown;
+		server?: boolean;
+	} = {},
+) {
 	localStorage.clear();
 	if (options.passkey)
 		localStorage.setItem(
@@ -129,6 +136,17 @@ function draw(options: { at?: unknown; passkey?: boolean; answers?: Record<strin
 		),
 		reviewServerDeploy: vi.fn(async () => ({ ok: true })),
 		checkOptions: vi.fn(async () => ({ ticket: 't'.repeat(20), options: {} })),
+		startServerDeploy: vi.fn(async () => ({ ok: true })),
+		consoleMode: vi.fn(async () => ({ mode: options.server ? 'server' : 'mac', helper: true })),
+		cloudChange: vi.fn(async () => ({
+			applies: true,
+			token: 'b'.repeat(64),
+			waitMs: 5000,
+			rows: [],
+			where: 'production',
+			means: 'the server swaps the previous release back in',
+			askedFrom: 'iPhone 16 Pro',
+		})),
 	};
 	const router = { navigate: vi.fn(async () => true) };
 	TestBed.resetTestingModule();
@@ -243,21 +261,107 @@ describe('the phone’s Ship page (P9)', () => {
 		await first;
 	});
 
-	it('opens Ship › Release › Rollback on production, where its name is typed too', async () => {
+	it('rolls back production in its own sheet: production typed, then the device check (Q9 A)', async () => {
 		const t = draw({ passkey: true });
 		await vi.waitFor(() => {
 			t.render();
 			expect(t.text()).toContain('Roll back production · Face ID');
 		});
 		expect(t.el.querySelector('.xbtn.p')?.textContent?.trim()).toBe('Approve with Face ID');
-		const back = [...t.el.querySelectorAll('span.xbtn')].at(-1) as HTMLElement;
-		back.click();
-		expect(TestBed.inject(ConsoleState).environment()).toBe('production');
-		expect(t.router.navigate).toHaveBeenCalledWith(['/p', 'proj_1', 'r', 'shop', 'rollback'], {
-			queryParams: { tab: 'fast' },
+		const back = () => [...t.el.querySelectorAll('span.xbtn')].find((b) => b.textContent?.includes('Roll back'));
+		(back() as HTMLElement).click();
+		t.render();
+		expect(t.text()).toContain(
+			'The server swaps the previous release back in; production serves it in a few seconds.',
+		);
+		// Nothing typed yet: the device check waits for the name.
+		const faceId = () => t.el.querySelector('.xauth, .pinbox') as HTMLElement;
+		expect(faceId()).not.toBeNull();
+		const typed = t.el.querySelector('input[aria-label="Type production to roll back"]') as HTMLInputElement;
+		typed.value = 'production ';
+		typed.dispatchEvent(new Event('input'));
+		t.render();
+		const c = t.f.componentInstance as unknown as {
+			rollBack(v: unknown, pin: string): Promise<void>;
+			rolling: () => unknown;
+			typed: () => string;
+		};
+		expect(c.typed()).toBe('production ');
+		t.api.startServerDeploy.mockRejectedValueOnce(new Error('Wrong PIN or password.'));
+		await c.rollBack(c.rolling(), '135790');
+		t.render();
+		expect(t.el.querySelector('.err')?.textContent).toBe('Wrong PIN or password.');
+		await c.rollBack(c.rolling(), '135791');
+		expect(t.api.startServerDeploy).toHaveBeenLastCalledWith(
+			'proj_1',
+			'shop',
+			'production',
+			'135791',
+			[],
+			'production',
+			undefined,
+			{ action: 'rollback' },
+		);
+		t.render();
+		expect(t.text()).not.toContain('Type production');
+		// One at a time; Cancel by click or the keyboard.
+		(back() as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		t.render();
+		expect(c.typed()).toBe('');
+		let done: () => void = () => undefined;
+		t.api.startServerDeploy.mockImplementationOnce(() => new Promise((ok) => (done = () => ok({ ok: true }))));
+		const first = c.rollBack(c.rolling(), '135790');
+		await c.rollBack(c.rolling(), '135790');
+		expect(t.api.startServerDeploy).toHaveBeenCalledTimes(3);
+		t.render();
+		expect(t.text()).toContain('Rolling back…');
+		done();
+		await first;
+		(back() as HTMLElement).click();
+		t.render();
+		const cancel = () => [...t.el.querySelectorAll('span.xbtn')].find((b) => b.textContent?.trim() === 'Cancel');
+		(cancel() as HTMLElement).click();
+		t.render();
+		expect(cancel()).toBeUndefined();
+		(back() as HTMLElement).click();
+		t.render();
+		(cancel() as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		t.render();
+		expect(cancel()).toBeUndefined();
+		// On the Mac nothing waits.
+		expect(t.api.cloudChange).not.toHaveBeenCalled();
+	});
+
+	it('on the console’s server, approving and rolling back each wait 5 seconds first (msg 62)', async () => {
+		const t = draw({ server: true });
+		await vi.waitFor(() => {
+			t.render();
+			expect(t.el.querySelector('.xbtn.p')).not.toBeNull();
 		});
-		back.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-		expect(t.router.navigate).toHaveBeenCalledTimes(2);
+		(t.el.querySelector('.xbtn.p') as HTMLElement).click();
+		await vi.waitFor(() =>
+			expect(t.api.cloudChange).toHaveBeenCalledWith({
+				method: 'POST',
+				path: '/api/projects/proj_1/repos/shop/server-deploy/production/review',
+				body: { runId: 5, approve: true },
+			}),
+		);
+		await vi.waitFor(() => {
+			t.render();
+			expect(t.el.querySelector('.xmeter')).not.toBeNull();
+		});
+		const cancel = () => [...t.el.querySelectorAll('span.xbtn')].find((b) => b.textContent?.trim() === 'Cancel');
+		(cancel() as HTMLElement).click();
+		t.render();
+		const back = [...t.el.querySelectorAll('span.xbtn')].find((b) => b.textContent?.includes('Roll back'));
+		(back as HTMLElement).click();
+		await vi.waitFor(() =>
+			expect(t.api.cloudChange).toHaveBeenLastCalledWith({
+				method: 'POST',
+				path: '/api/projects/proj_1/repos/shop/server-deploy/production',
+				body: { allowBlank: [], action: 'rollback' },
+			}),
+		);
 	});
 
 	it('shows only the title without a repository, without server environments, or when nothing waits or runs', async () => {
@@ -331,5 +435,56 @@ describe('the phone’s Ship page (P9)', () => {
 		// The read belongs to another pair of commits: no words until the right one is read.
 		const c = same.f.componentInstance as unknown as { changesOf(w: { from: string; to: string }): string };
 		expect(c.changesOf({ from: 'aaaaaaa', to: 'bbbbbbb' })).toBe('');
+	});
+});
+
+describe('rolling back a production environment of any name (review R7 L11)', () => {
+	it('asks for the environment’s own name and sends it, as the API checks', async () => {
+		const prodRepo = repositorySchema.parse({
+			...repo,
+			environments: [{ name: 'prod', label: 'Prod', cloudId: 'digitalocean' }],
+		});
+		const t = draw({
+			at: { project: { id: 'proj_1', name: 'Saha Textile' }, repo: prodRepo },
+			answers: { prod: { state: 'ok', readAt: 'x', data: view('prod', { target: 'production', tags: TAGS }) } },
+		});
+		await vi.waitFor(() => {
+			t.render();
+			expect(t.text()).toContain('Roll back prod · PIN');
+		});
+		const back = [...t.el.querySelectorAll('span.xbtn')].find((b) =>
+			b.textContent?.includes('Roll back'),
+		) as HTMLElement;
+		back.click();
+		t.render();
+		expect(t.el.querySelector('.fld label')?.textContent?.trim()).toBe('Type prod');
+		const typed = t.el.querySelector('input[aria-label="Type prod to roll back"]') as HTMLInputElement;
+		expect(typed).not.toBeNull();
+		const c = t.f.componentInstance as unknown as {
+			rollBack(v: unknown, pin: string): Promise<void>;
+			rolling: () => unknown;
+			named(r: unknown): boolean;
+		};
+		typed.value = 'production';
+		typed.dispatchEvent(new Event('input'));
+		t.render();
+		expect(c.named(c.rolling())).toBe(false);
+		typed.value = ' prod ';
+		typed.dispatchEvent(new Event('input'));
+		t.render();
+		expect(c.named(c.rolling())).toBe(true);
+		await c.rollBack(c.rolling(), '135790');
+		expect(t.api.startServerDeploy).toHaveBeenCalledWith(
+			'proj_1',
+			'shop',
+			'prod',
+			'135790',
+			[],
+			'prod',
+			undefined,
+			{
+				action: 'rollback',
+			},
+		);
 	});
 });

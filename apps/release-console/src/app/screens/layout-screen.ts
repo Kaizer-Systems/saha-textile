@@ -14,10 +14,11 @@ import { Router } from '@angular/router';
 
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 
+import { checkWord } from './fleet-restart';
 import { LayoutAccept, LayoutCheck, LayoutMove, LayoutMoveTo, type MoveTarget } from './layout-dialogs';
 import {
 	DATA_PARTS,
-	PART_WORDS,
+	acceptedLine,
 	changeRows,
 	checkRows,
 	createLine,
@@ -28,6 +29,7 @@ import {
 	layoutStats,
 	linkRows,
 	memoryWords,
+	moveDuring,
 	movePart,
 	moveProgress,
 	moveRefusal,
@@ -41,12 +43,19 @@ import {
 	stepWords,
 	stopsOf,
 	targetOff,
+	watchRows,
+	watchState,
+	watchWords,
+	type MoveProgress,
 	type PartChip,
+	type WatchState,
+	list,
 } from './layout-model';
 import { PhoneTop } from './layout-phone-top';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { ThisDevice } from '../devices/this-device';
 import { KitBlocks } from '../kit/blocks';
 import { KitIconDirective } from '../kit/ic';
 import { usePageActions } from '../kit/page-action';
@@ -56,10 +65,9 @@ import { Loading } from '../shared/loading';
 
 import type { TitleButton } from './screen-page';
 import type {
-	LayoutAcceptance,
+	CloudRequest,
 	LayoutDone,
 	LayoutFile,
-	LayoutFinding,
 	LayoutMoveStep,
 	LayoutPlanAnswer,
 	LayoutView,
@@ -104,6 +112,8 @@ interface Check {
 	confirm: string;
 	danger: boolean;
 	run: (pin: string) => Promise<LayoutDone>;
+	/** A change of servers that waits 5 seconds on the console's server (round-7 brief part A): its request. */
+	cloud?: CloudRequest;
 }
 
 /**
@@ -141,6 +151,13 @@ interface Check {
 					>
 						{{ note() }}
 					</div>
+					<!-- E-D3: on the console's server, a new server's keys and names are made on the Mac. -->
+					@if (macOnly()) {
+						<rc-k-banner tone="c">
+							<b class="tc">On the Mac only:</b>
+							{{ macOnly() }}
+						</rc-k-banner>
+					}
 				}
 				@if (said(); as s) {
 					<rc-k-banner
@@ -349,45 +366,96 @@ interface Check {
 					<ng-container [ngTemplateOutlet]="linksCard" />
 				} @else {
 					@if (progress(); as m) {
+						@let w = watching();
+						@let shopLine = movingLine(v.shop, during().words, vp.phone() ? m.safe : undefined);
 						@if (vp.phone()) {
-							<div class="pgh">Moving {{ m.part }} → {{ m.to }} · step {{ m.at + 1 }} of 7</div>
+							<div class="pgh">
+								Moving {{ m.part }} → {{ m.to }}{{ w ? '' : ' · step ' + (m.at + 1) + ' of 7' }}
+							</div>
 							<div class="plist">
-								@for (s of m.run.steps; track s.key) {
+								<!-- C-P1: in the watch, the switch, the watch and what is kept. -->
+								@for (s of w ? m.run.steps.slice(4) : m.run.steps; track s.key) {
 									@let parts = stepParts(s.words || wordsOf(s.key, m.part, m.from, m.to));
+									@let failed = s.state === 'failed' || (s.key === 'watch' && !!w?.worse);
 									<div
 										class="li"
 										style="grid-template-columns: minmax(0px, 1fr) auto"
 									>
 										<span>
 											<span class="clamp">
-												{{ s.state === 'done' ? '✓ ' : s.state === 'now' ? '◐ ' : ''
+												{{
+													s.state === 'done'
+														? '✓ '
+														: failed
+															? '✗ '
+															: s.state === 'now'
+																? '◐ '
+																: ''
 												}}{{ parts.name }}
 											</span>
-											<small class="clamp">{{ parts.detail }}</small>
+											<small class="clamp">
+												{{ s.key === 'watch' && w ? watchDetail(w) : parts.detail }}
+											</small>
 										</span>
-										@if (s.state === 'done') {
+										@if (failed) {
+											<span class="chipg r">failed</span>
+										} @else if (s.state === 'done') {
 											<span class="chipg g">done</span>
 										} @else if (s.state === 'now') {
 											<span class="chipg c">now</span>
-										} @else if (s.state === 'failed') {
-											<span class="chipg r">failed</span>
 										} @else {
 											<span class="m">›</span>
 										}
 									</div>
 								}
 							</div>
-							<div
-								class="pcard"
-								style="grid-template-columns: auto minmax(0, 1fr); align-items: center"
-							>
-								@let line = movingLine(v.shop, during(m.part), m.safe);
-								<i
-									[class]="line.down ? 'ic r' : 'ic g'"
-									[rcIc]="line.down ? 'tabler/alert-circle' : 'tabler/circle-check'"
-								></i>
-								<span class="t">{{ line.text }}</span>
-							</div>
+							@if (w) {
+								<div class="pgh">Since the switch, against the hour before</div>
+								<div class="plist">
+									@for (r of rows(); track r.name) {
+										<div
+											class="li"
+											style="grid-template-columns: minmax(0px, 1fr) auto"
+											[attr.title]="r.hover"
+										>
+											<span>
+												<span class="clamp">{{ r.name }}</span>
+												<small class="clamp">{{ r.since }} · before {{ r.before }}</small>
+											</span>
+											<span [class]="'chipg ' + r.chip.tone">{{ r.chip.t }}</span>
+										</div>
+									}
+								</div>
+								<div class="pcard">
+									<span
+										class="t"
+										style="font-size: 13.5px"
+									>
+										{{ watchWords(m, w, true) }}
+									</span>
+								</div>
+								@if (!w.worse) {
+									<button
+										type="button"
+										class="btn"
+										style="width: 100%; justify-content: center"
+										(click)="openUndoWatch()"
+									>
+										Undo move · {{ method() }}
+									</button>
+								}
+							} @else {
+								<div
+									class="pcard"
+									style="grid-template-columns: auto minmax(0, 1fr); align-items: center"
+								>
+									<i
+										[class]="shopLine.down ? 'ic r' : 'ic g'"
+										[rcIc]="shopLine.down ? 'tabler/alert-circle' : 'tabler/circle-check'"
+									></i>
+									<span class="t">{{ shopLine.text }}</span>
+								</div>
+							}
 							@if (m.safe) {
 								<button
 									type="button"
@@ -410,47 +478,120 @@ interface Check {
 									></i>
 									Moving {{ m.part }} → {{ m.to }}
 									<span class="sp"></span>
-									@if (m.run.waiting) {
-										<span class="chipg a">waiting for your approval</span>
-									}
-									<span class="chipg c">step {{ m.at + 1 }} of 7</span>
-									@if (m.safe) {
-										<span class="chipg g">safe until step 5</span>
+									@if (w?.worse) {
+										<span class="chipg r">putting it back</span>
+									} @else {
+										@if (m.run.waiting) {
+											<span class="chipg a">waiting for your approval</span>
+										}
+										<span class="chipg c">step {{ m.at + 1 }} of 7</span>
+										@if (w) {
+											<span class="chipg c">watching · {{ w.left }} min left</span>
+										}
+										@if (m.safe) {
+											<span class="chipg g">safe until step 5</span>
+										}
 									}
 								</div>
 								<div>
 									@for (s of m.run.steps; track s.key; let i = $index) {
+										@let failed = s.state === 'failed' || (s.key === 'watch' && !!w?.worse);
 										<div class="step">
 											<span
 												class="n"
-												[style]="stepStyle[s.state]"
+												[style]="stepStyle[failed ? 'failed' : s.state]"
 											>
 												{{
-													s.state === 'done'
-														? '✓'
-														: s.state === 'now'
-															? '◐'
-															: s.state === 'failed'
-																? '✗'
+													failed
+														? '✗'
+														: s.state === 'done'
+															? '✓'
+															: s.state === 'now'
+																? '◐'
 																: i + 1
 												}}
 											</span>
-											<span>{{ s.words || wordsOf(s.key, m.part, m.from, m.to) }}</span>
-											<span class="xm tm">{{ timeOf(s.state, s.at) }}</span>
+											<span>
+												{{
+													s.key === 'watch' && w
+														? watchStep(w)
+														: s.words || wordsOf(s.key, m.part, m.from, m.to)
+												}}
+											</span>
+											<span class="xm tm">
+												{{ s.key === 'watch' && w ? watchTime(w) : timeOf(s.state, s.at) }}
+											</span>
 										</div>
 									}
 								</div>
-								<div class="xmeter"><i [style.width.%]="m.percent"></i></div>
+								<div
+									class="xmeter"
+									[class.a]="!!w?.worse"
+								>
+									<i [style.width.%]="m.percent"></i>
+								</div>
+								@if (w) {
+									<div
+										class="t m"
+										style="font-size: 13px; font-weight: 600"
+									>
+										{{ watchWords(m, w, false) }}
+									</div>
+									<table class="tb">
+										<thead>
+											<tr>
+												<th></th>
+												<th>Since the switch</th>
+												<th>The hour before</th>
+												<th></th>
+											</tr>
+										</thead>
+										<tbody>
+											@for (r of rows(); track r.name) {
+												<tr [attr.title]="r.hover">
+													<td>
+														<div class="clamp">
+															<b>{{ r.name }}</b>
+														</div>
+													</td>
+													<td
+														class="mono"
+														style="font-size: 12px"
+													>
+														<div class="clamp">{{ r.since }}</div>
+													</td>
+													<td
+														class="mono"
+														style="font-size: 12px"
+													>
+														<div class="clamp">{{ r.before }}</div>
+													</td>
+													<td
+														class="mono"
+														style="font-size: 12px"
+													>
+														<div class="clamp">
+															<span [class]="'chipg ' + r.chip.tone">{{ r.chip.t }}</span>
+														</div>
+													</td>
+												</tr>
+											}
+										</tbody>
+									</table>
+								}
 								<div
 									class="card"
 									style="grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 10px 14px"
 								>
-									@let line = movingLine(v.shop, during(m.part));
 									<i
-										[class]="line.down ? 'ic r' : 'ic g'"
-										[rcIc]="line.down ? 'tabler/alert-circle' : 'tabler/circle-check'"
+										[class]="during().alert || shopLine.down ? 'ic r' : 'ic g'"
+										[rcIc]="
+											during().alert || shopLine.down
+												? 'tabler/alert-circle'
+												: 'tabler/circle-check'
+										"
 									></i>
-									<span class="t">{{ line.text }}</span>
+									<span class="t">{{ shopLine.text }}</span>
 								</div>
 								@if (m.safe) {
 									<div
@@ -463,6 +604,19 @@ interface Check {
 											(click)="openStop()"
 										>
 											Stop and put back
+										</button>
+									</div>
+								} @else if (w && !w.worse) {
+									<div
+										class="row"
+										style="justify-content: flex-end"
+									>
+										<button
+											type="button"
+											class="btn"
+											(click)="openUndoWatch()"
+										>
+											Undo move · {{ method() }}
 										</button>
 									</div>
 								}
@@ -574,11 +728,25 @@ interface Check {
 									}
 								</div>
 							}
+							@if (macOnly()) {
+								<div
+									class="pcard"
+									style="grid-template-columns: auto minmax(0, 1fr); align-items: start"
+								>
+									<span class="chipg m">On the Mac only</span>
+									<span
+										class="t"
+										style="font-size: 13.5px"
+									>
+										{{ macOnly() }}
+									</span>
+								</div>
+							}
 							<button
 								type="button"
 								class="btn p"
 								style="width: 100%; justify-content: center"
-								[disabled]="!canSave()"
+								[disabled]="!canSave() || !!macOnly()"
 								(click)="startSave()"
 							>
 								Save layout · device check
@@ -601,7 +769,12 @@ interface Check {
 										{{ c.name }}
 										<span class="sp"></span>
 										@for (t of c.tags; track t.t) {
-											<span [class]="'chipg ' + t.tone">{{ t.t }}</span>
+											<span
+												[class]="'chipg ' + t.tone"
+												[attr.title]="t.title ?? null"
+											>
+												{{ t.t }}
+											</span>
 										}
 									</div>
 									<div
@@ -657,7 +830,7 @@ interface Check {
 											</div>
 											<span>{{ c.facts.ram ?? 0 }}%</span>
 										</div>
-									} @else {
+									} @else if (c.create || !c.accepted.length) {
 										<div
 											class="t m"
 											style="font-size: 13px"
@@ -669,6 +842,15 @@ interface Check {
 														? 'New: its first part arrives with this release. Its figures start once its agent sends.'
 														: 'Its figures start once its agent sends.'
 											}}
+										</div>
+									}
+									<!-- B-D1: each warning accepted in writing, with its date, reason and how it ends. -->
+									@for (a of c.accepted; track a.warning) {
+										<div
+											class="t m"
+											style="font-size: 13px"
+										>
+											{{ acceptedLine(a) }}
 										</div>
 									}
 									<!-- Layout-server brief L2: Create this server takes Move a part…'s place. -->
@@ -951,6 +1133,7 @@ interface Check {
 						[label]="v.label"
 						[warnings]="warnings()"
 						[layout]="ans?.layout ?? null"
+						[base]="base()"
 						[save]="acceptAndSave"
 						(closed)="accepting.set(false)"
 					/>
@@ -966,6 +1149,7 @@ interface Check {
 						[refusalOf]="refusalOf"
 						[sizes]="v.dataGb"
 						[quiet]="v.quiet"
+						[base]="base()"
 						[run]="startMove"
 						(closed)="moving.set(null)"
 					/>
@@ -985,6 +1169,7 @@ interface Check {
 						[text]="ch.text"
 						[confirm]="ch.confirm"
 						[danger]="ch.danger"
+						[cloud]="ch.cloud ?? null"
 						[run]="runCheck"
 						(closed)="check.set(null)"
 					/>
@@ -1003,6 +1188,7 @@ export class LayoutScreen {
 	private readonly queries = inject(QueryClient);
 	/** The screen page's phone top: P3 draws only the title over a move under way. */
 	private readonly phoneTop = inject(PhoneTop, { optional: true });
+	private readonly device = inject(ThisDevice);
 	protected readonly vp = inject(Viewport);
 	/** The open tab: servers, plan or firewall. */
 	readonly tab = input('servers');
@@ -1095,6 +1281,44 @@ export class LayoutScreen {
 		];
 	});
 	protected readonly canSave = computed(() => !!this.answer()?.layout && this.stops().length === 0);
+	/** Where the console runs: on its server, writes to /servers wait for the Mac (round-7 brief E). */
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	/**
+	 * E-D3: on the console's server (which cannot write /servers in Infisical), saving a layout with a new server waits
+	 * for the Mac, which makes its SSH keys and its four names; moves between servers that exist still save here. The
+	 * words, or null where saving is open.
+	 */
+	protected readonly macOnly = computed(() => {
+		const m = this.mode.data();
+		const fresh = this.cards()
+			.filter((c) => c.isNew)
+			.map((c) => c.name);
+		if (m?.mode !== 'server' || m.infisicalWrites || !fresh.length) return null;
+		const one = fresh.length === 1;
+		return `${list(fresh)} ${one ? 'is' : 'are'} new. ${one ? 'Its' : 'Their'} SSH keys and ${one ? 'its' : 'their'} four names in Infisical (SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP, DEPLOY_SSH_KEY) are made on the Mac. Moving parts between servers that already exist saves from here, with your device check.`;
+	});
+	/** The move's 30-minute watch (C-D1, C-D2), or null outside it. */
+	protected readonly watching = computed((): WatchState | null => {
+		const m = this.progress();
+		return m ? watchState(m, this.data()?.watch ?? null, this.now()) : null;
+	});
+	protected readonly rows = computed(() => watchRows(this.data()?.watch ?? null));
+	/** What the part does now, for the move card's state line. */
+	protected readonly during = computed(() => {
+		const m = this.progress();
+		return m ? moveDuring(m, this.watching(), this.now()) : { words: '', alert: false };
+	});
+	/** How this device makes the check: "PIN", or its passkey's word ("Face ID"). */
+	protected readonly method = computed(() => checkWord(this.device));
+	protected readonly watchWords = watchWords;
+	protected readonly acceptedLine = acceptedLine;
+	/** The layout's routes, for the 5-second wait on the console's server. */
+	protected readonly base = computed(() => `/api/projects/${this.p()}/repos/${this.r()}/layout/${this.env()}`);
 
 	constructor() {
 		effect(() => this.phoneTop?.bare.set(this.vp.phone() && this.tab() === 'servers' && !!this.progress()));
@@ -1116,7 +1340,8 @@ export class LayoutScreen {
 							t: 'Save layout · device check',
 							primary: true,
 							title: true,
-							disabled: !this.canSave(),
+							disabled: !this.canSave() || !!this.macOnly(),
+							...(this.macOnly() ? { mark: 'On the Mac only' } : {}),
 							run: () => this.startSave(),
 						},
 					]
@@ -1130,8 +1355,15 @@ export class LayoutScreen {
 	protected timeOf(state: LayoutMoveStep['state'], at: string | null): string {
 		return stepTime(state, at, this.now());
 	}
-	protected during(part: string): string {
-		return PART_WORDS[part]?.during ?? '';
+	/** Step 6's words and time in the watch (C-D1, C-D2), and its line on the phone (C-P1). */
+	protected watchStep(w: WatchState): string {
+		return w.worse ? `Watch 30 minutes: ${w.worse} · putting it back` : 'Watch 30 minutes';
+	}
+	protected watchTime(w: WatchState): string {
+		return w.worse ? stepTime('done', w.putBackAt, this.now()) : `${w.done} of 30 min`;
+	}
+	protected watchDetail(w: WatchState): string {
+		return w.worse ? `${w.worse} · putting it back` : `30 minutes · ${w.done} done, ${w.left} left`;
 	}
 	protected readonly movingLine = movingLine;
 	protected readonly sizeWords = sizeWords;
@@ -1268,7 +1500,7 @@ export class LayoutScreen {
 	}
 
 	protected startSave(): void {
-		if (!this.canSave()) return;
+		if (!this.canSave() || this.macOnly()) return;
 		if (this.warnings().length) {
 			this.accepting.set(true);
 			return;
@@ -1280,25 +1512,13 @@ export class LayoutScreen {
 			confirm: 'Save layout',
 			danger: false,
 			run: (pin) => this.api.saveLayout(this.p(), this.r(), this.env(), pin, this.answer()?.layout as LayoutFile),
+			// It tags droplets and adds Cloud Firewall allowances: on the console's server, the 5-second wait (msg 64).
+			cloud: { method: 'POST', path: `${this.base()}/save`, body: { layout: this.answer()?.layout } },
 		});
 	}
-	/** Save with the warnings accepted in the sheet (D4): each in writing, with the owner's reason. */
-	protected readonly acceptAndSave = async (accepted: { finding: LayoutFinding; reason: string }[], pin: string) => {
-		const layout = this.answer()?.layout as LayoutFile;
-		const today = new Date().toISOString().slice(0, 10);
-		const done = await this.api.saveLayout(this.p(), this.r(), this.env(), pin, {
-			...layout,
-			accepted: [
-				...(layout.accepted ?? []),
-				...accepted.map(({ finding, reason }) => ({
-					check: finding.check as LayoutAcceptance['check'],
-					by: 'owner',
-					date: today,
-					reason,
-					warning: finding.wording,
-				})),
-			],
-		});
+	/** Save with the warnings accepted in the sheet (D4): the sheet sends the layout with each acceptance written in. */
+	protected readonly acceptAndSave = async (layout: LayoutFile, pin: string) => {
+		const done = await this.api.saveLayout(this.p(), this.r(), this.env(), pin, layout);
 		this.accepting.set(false);
 		await this.done(done);
 	};
@@ -1325,6 +1545,7 @@ export class LayoutScreen {
 						danger: true,
 						run: (pin) =>
 							this.api.layoutAction(this.p(), this.r(), this.env(), 'remove-old', { pin, part }),
+						cloud: { method: 'POST', path: `${this.base()}/remove-old`, body: { part } },
 					}
 				: {
 						title: `Undo move · ${part}`,
@@ -1332,8 +1553,21 @@ export class LayoutScreen {
 						confirm: 'Undo move',
 						danger: false,
 						run: (pin) => this.api.layoutAction(this.p(), this.r(), this.env(), 'undo', { pin, part }),
+						cloud: { method: 'POST', path: `${this.base()}/undo`, body: { part } },
 					},
 		);
+	}
+	/** Undo move · PIN during the watch (C-D1): the move stops and its Put back step puts the part back. */
+	protected openUndoWatch(): void {
+		const m = this.progress() as MoveProgress;
+		this.check.set({
+			title: `Undo move · ${m.part}`,
+			text: `Stops the move during its watch: ${m.part} goes back on ${m.from} as it was, losing nothing, and the copy on ${m.to} is stopped.`,
+			confirm: 'Undo move',
+			danger: false,
+			run: (pin) => this.api.layoutAction(this.p(), this.r(), this.env(), 'undo', { pin, part: m.part }),
+			cloud: { method: 'POST', path: `${this.base()}/undo`, body: { part: m.part } },
+		});
 	}
 	protected readonly runCheck = async (pin: string) => {
 		const ch = this.check() as Check;

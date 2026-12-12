@@ -11,8 +11,10 @@ import { KitDialog } from '../kit/dialog';
 import { usePageActions, usePageNote } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
+import type { TitleButton } from './screen-page';
 import type {
 	ProductAction,
 	ProductFieldValue,
@@ -150,6 +152,8 @@ export class ProductViewPart {
 						cells: t.columns.map((c, n) => ({
 							t: String(r.cells[c.key] ?? '—'),
 							pill: n === 0 && r.tone ? productTone(r.tone) : undefined,
+							// Uptime's 60 beats under the address (round 7 Dec, G-07).
+							...(t.beatsUnder === c.key && r.beats ? { beats: r.beats } : {}),
 						})),
 					})),
 					open: t.opens
@@ -359,10 +363,21 @@ export class ProductJobsPart {
 
 type Values = Record<string, ProductFieldValue | null>;
 
+/**
+ * Forms the console on its server cannot send, with why and where (round 7 December brief, part E): they go through
+ * the Mac helper. The screen reads the console's mode before anything is pressed, and marks them On the Mac only.
+ */
+export const MAC_ONLY_FORMS: Readonly<Record<string, { line: string; phone: string }>> = {
+	'secrets/write': {
+		line: 'On the console’s server this waits for the Mac: the value goes through the Mac helper to gh secret set, and only the Mac has them. Open the console on the Mac to write it.',
+		phone: 'The value goes through the Mac helper to gh secret set. Open the console on the Mac to write it.',
+	},
+};
+
 /** A product form: its fields, its cost, then the PIN (and the typed name for one-way changes). */
 @Component({
 	selector: 'rc-product-form',
-	imports: [NgTemplateOutlet, PinBoxes, ProductJobPart, KitDialog],
+	imports: [NgTemplateOutlet, PinBoxes, ProductJobPart, KitDialog, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -392,11 +407,25 @@ type Values = Record<string, ProductFieldValue | null>;
 					<ng-container [ngTemplateOutlet]="noteLines" />
 				</div>
 			}
+			@if (macOnly(); as m) {
+				<div
+					class="pcard"
+					style="grid-template-columns: auto minmax(0, 1fr); align-items: start"
+				>
+					<span class="chipg m">On the Mac only</span>
+					<span
+						class="t"
+						style="font-size: 13.5px"
+					>
+						{{ m.phone }}
+					</span>
+				</div>
+			}
 			<button
 				type="button"
 				style="justify-content: center"
 				[class]="f.danger ? 'btn d' : 'btn p'"
-				[disabled]="!!f.blocked || busy()"
+				[disabled]="!!f.blocked || busy() || !!macOnly()"
 				(click)="confirming.set(true)"
 			>
 				{{ f.submit }}
@@ -406,9 +435,21 @@ type Values = Record<string, ProductFieldValue | null>;
 				<div class="ch">
 					{{ f.title }}
 					<span class="sp"></span>
+					@if (macOnly()) {
+						<span class="chipg m">On the Mac only</span>
+					}
 				</div>
 				<ng-container [ngTemplateOutlet]="fieldsView" />
 				<ng-container [ngTemplateOutlet]="noteLines" />
+				@if (macOnly(); as m) {
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						<b class="tc">On the Mac only.</b>
+						{{ m.line }}
+					</div>
+				}
 				<div
 					class="row"
 					style="flex-wrap: wrap"
@@ -416,7 +457,7 @@ type Values = Record<string, ProductFieldValue | null>;
 					<button
 						type="button"
 						[class]="f.danger ? 'btn d' : 'btn p'"
-						[disabled]="!!f.blocked || busy()"
+						[disabled]="!!f.blocked || busy() || !!macOnly()"
 						(click)="confirming.set(true)"
 					>
 						{{ f.submit }}
@@ -429,13 +470,16 @@ type Values = Record<string, ProductFieldValue | null>;
 		}
 		@if (confirming()) {
 			<rc-k-dialog
-				[title]="f.title"
+				[title]="wait.told()?.title ?? f.title"
+				[width]="wait.applies() ? 560 : 460"
 				(closed)="confirming.set(false)"
 			>
 				<form
 					style="display: contents"
 					(submit)="$event.preventDefault(); send()"
 				>
+					<!-- On the console's server: what changes, then 5 seconds (round 7 Dec, A-D1, A-D2, A-P1). -->
+					<rc-cloud-wait [wait]="wait" />
 					@if (f.cost) {
 						<div class="t ta">{{ f.cost }}</div>
 					}
@@ -463,29 +507,40 @@ type Values = Record<string, ProductFieldValue | null>;
 							<span class="err">{{ error() }}</span>
 						}
 					</div>
-					<div
-						class="row"
-						style="justify-content: flex-end"
-					>
+					<!-- The phone's sheet stacks its buttons full width while a cloud change waits (A-P1). -->
+					@if (vp.phone() && wait.applies()) {
+						<ng-container [ngTemplateOutlet]="dialogButtons" />
+					} @else {
+						<div
+							class="row"
+							style="justify-content: flex-end"
+						>
+							<ng-container [ngTemplateOutlet]="dialogButtons" />
+						</div>
+					}
+					<ng-template #dialogButtons>
 						<button
 							type="button"
 							class="btn"
+							style="justify-content: center"
 							(click)="confirming.set(false)"
 						>
 							Cancel
 						</button>
 						<button
 							type="submit"
+							style="justify-content: center"
 							[class]="f.danger ? 'btn d' : 'btn p'"
 							[disabled]="
 								pin().length !== pinLength ||
 								busy() ||
+								!wait.ready() ||
 								(!!f.confirmName && typed().trim() !== f.confirmName)
 							"
 						>
-							{{ busy() ? 'Sending…' : f.submit }}
+							{{ busy() ? 'Sending…' : wait.label(f.submit) }}
 						</button>
-					</div>
+					</ng-template>
 				</form>
 			</rc-k-dialog>
 		}
@@ -686,6 +741,35 @@ export class ProductFormPart {
 	}
 	protected readonly values = signal<Values>({});
 	protected readonly confirming = signal(false);
+	/** The console's mode, read before anything is pressed (part E). */
+	private readonly mode = injectQuery(() => ({
+		queryKey: ['console-mode'],
+		queryFn: () => this.api.consoleMode(),
+		retry: false,
+		staleTime: 60_000,
+	}));
+	/** On the console's server, a form that needs the Mac helper: why and where, else null. */
+	protected readonly macOnly = computed(() =>
+		this.mode.data()?.mode === 'server' ? (MAC_ONLY_FORMS[`${this.screen()}/${this.form().key}`] ?? null) : null,
+	);
+	/** The values the form sends: what is filled in. */
+	private readonly sentValues = computed(
+		() =>
+			Object.fromEntries(Object.entries(this.values()).filter(([, v]) => v !== null)) as Record<
+				string,
+				ProductFieldValue
+			>,
+	);
+	/** On the console's server, the open dialog's change shows what it changes and waits 5 s (part A). */
+	protected readonly wait = injectCloudWait(() =>
+		this.confirming()
+			? {
+					method: 'POST',
+					path: `/api/projects/${this.ctx.projectId() ?? ''}/repos/${this.ctx.repoId() ?? ''}/products/${this.screen()}/form/${this.form().key}`,
+					body: { id: this.id(), values: this.sentValues() },
+				}
+			: null,
+	);
 	protected readonly typed = signal('');
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
@@ -704,15 +788,16 @@ export class ProductFormPart {
 		usePageActions(() => {
 			const f = this.form();
 			if (!this.inPage()) return [];
-			return [
-				{
-					t: f.submit,
-					primary: !f.danger,
-					tone: f.danger ? ('d' as const) : undefined,
-					disabled: !!f.blocked || this.busy(),
-					run: () => this.confirming.set(true),
-				},
-			];
+			const button: TitleButton = {
+				t: f.submit,
+				primary: !f.danger,
+				tone: f.danger ? ('d' as const) : undefined,
+				disabled: !!f.blocked || this.busy() || !!this.macOnly(),
+				run: () => this.confirming.set(true),
+			};
+			// E-D1: the title row's grey chip before the dimmed button.
+			if (this.macOnly()) button.mark = 'On the Mac only';
+			return [button];
 		});
 		effect(() => {
 			const f = this.form();
@@ -747,10 +832,7 @@ export class ProductFormPart {
 		this.busy.set(true);
 		this.error.set('');
 		try {
-			const values = Object.fromEntries(Object.entries(this.values()).filter(([, v]) => v !== null)) as Record<
-				string,
-				ProductFieldValue
-			>;
+			const values = this.sentValues();
 			const job = await this.api.sendProductForm(
 				this.ctx.projectId() ?? '',
 				this.ctx.repoId() ?? '',

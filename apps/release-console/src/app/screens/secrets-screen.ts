@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { VENDOR_NAMES, formatSecretsPlace, secretsSourceOf } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { SecretNames } from './secret-names';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -16,6 +17,7 @@ import { Viewport } from '../kit/viewport';
 import { environmentIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
+import { SettingsCheck } from '../shared/setting-check';
 
 import type {
 	Repository,
@@ -83,11 +85,19 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  */
 @Component({
 	selector: 'rc-secrets-screen',
-	imports: [Loading, PinBoxes, KitBlocks, KitBanner, KitPanel, KitDialog],
+	imports: [Loading, PinBoxes, KitBlocks, KitBanner, KitPanel, KitDialog, SecretNames],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents', '(window:beforeunload)': 'unsaved($event)' },
 	template: `
 		@if (place()) {
+			<!-- G-12: the names as chips with the ring of how many are set, under the title (round 7 Dec). -->
+			@if (tab() === 'matrix') {
+				<rc-secret-names
+					[view]="view.data()"
+					[label]="envLabel()"
+					[place]="placeLabel()"
+				/>
+			}
 			<rc-k-blocks
 				icon="tabler/key"
 				[blocks]="head()"
@@ -251,6 +261,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 })
 export class SecretsScreen {
 	private readonly api = inject(ConsoleApi);
+	private readonly settingsCheck = inject(SettingsCheck);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly state = inject(ConsoleState);
 	private readonly router = inject(Router);
@@ -627,10 +638,17 @@ export class SecretsScreen {
 				return place ? { ...e, secretsId: slot.id, secretsPath: place } : e;
 			}),
 		};
+		// On the console's server it takes the device check: it sets where each environment's secrets are (msg 66).
+		const check = await this.settingsCheck.check({
+			title: 'Use these places',
+			body: `${repo.name}’s environments read their secrets from the places shown.`,
+			confirm: 'Use them',
+		});
+		if (!check) return;
 		this.filling.set(true);
 		this.fillError.set('');
 		try {
-			await this.api.updateRepository(projectId, next);
+			await this.api.updateRepository(projectId, next, check);
 			await this.ctx.projects.refetch();
 		} catch (err) {
 			this.fillError.set((err as Error).message);

@@ -66,6 +66,11 @@ export class KitBars {
 	/** Each core's busy share, in percent. */
 	readonly values = input.required<number[]>();
 	readonly height = input(46);
+	/**
+	 * The colours: `d2` as the D2 Server picture (amber above 80%), `load` as the R2 Server picture G-13 (red from 85%,
+	 * amber from 60%, cyan below).
+	 */
+	readonly scale = input<'d2' | 'load'>('d2');
 	private readonly width = signal(200);
 	protected readonly draw = computed(() => {
 		const W = Math.max(60, this.width());
@@ -74,6 +79,17 @@ export class KitBars {
 		const n = Math.max(1, values.length);
 		const bw = (W - GAP * (n - 1)) / n;
 		const shares = values.map((v) => Math.round(Math.max(0, Math.min(100, v))));
+		const load = this.scale() === 'load';
+		const fill = (v: number) =>
+			load
+				? v >= 85
+					? KIT_COLOURS['r']
+					: v >= 60
+						? KIT_COLOURS['a']
+						: KIT_COLOURS['c']
+				: v > 80
+					? KIT_COLOURS['a']
+					: KIT_COLOURS['c'];
 		return {
 			w: W,
 			bw: f(bw),
@@ -91,7 +107,7 @@ export class KitBars {
 					tx: f(x + 4),
 					y: f(H - h),
 					h: f(h),
-					fill: v > 80 ? KIT_COLOURS['a'] : KIT_COLOURS['c'],
+					fill: fill(v),
 				};
 			}),
 		};

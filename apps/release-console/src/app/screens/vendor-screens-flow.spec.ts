@@ -274,11 +274,17 @@ describe('the vendor screens in the approved kit', () => {
 		});
 		await vi.waitFor(() => expect(blocksOf(n.c)[0]?.items?.[0]?.rows?.length).toBe(3));
 		expect(
-			blocksOf(n.c)[0]?.items?.[0]?.rows?.map((x) => [x.cells[3]?.t, x.cells[3]?.pill, x.cells[4]?.t]),
+			blocksOf(n.c)[0]?.items?.[0]?.rows?.map((x) => [
+				x.cells[3]?.t,
+				x.cells[3]?.pill,
+				x.cells[3]?.glow,
+				x.cells[4]?.t,
+			]),
 		).toEqual([
-			['proxied', 'a', 'auto'],
-			['—', undefined, '300'],
-			['DNS only', 'c', 'auto'],
+			// R2 (G-18): proxied glows orange, DNS only is grey.
+			['proxied', 'a', true, 'auto'],
+			['—', undefined, undefined, '300'],
+			['DNS only', 'm', false, 'auto'],
 		]);
 	});
 });

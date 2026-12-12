@@ -177,6 +177,14 @@ const NODE_H = 34;
 const BOX_W = 190;
 const COL_W = 220;
 const ROW = 60;
+/** The room a box with an accepted warning takes beside its nodes, for its pill (B-D3: 300 wide, not 190). */
+export const ACCEPTED_ROOM = 110;
+/** The pill's words, and its width in the map's own type (5.6 a letter, 5 each side), as the release flags draw theirs. */
+export const ACCEPTED_PILL = 'ACCEPTED WARNING';
+const PILL_W = ACCEPTED_PILL.length * 5.6 + 10;
+
+/** The map's group a layout part sits in (`mongo` → data), for a warning that names parts. */
+export const groupOfPart = (part: string): Part => partOf(`saha-textile-${part}`);
 
 /**
  * A container's name in its box on the map: short enough to sit beside its figure (14 characters),
@@ -233,7 +241,11 @@ export interface LiveMap {
 	width: number;
 	height: number;
 	boxes: {
+		/** Unique on the map: its group (one server's map), or its server (several). */
+		key: string;
 		part: Part;
+		/** The server it stands for, when the map knows it. */
+		server: string | null;
 		x: number;
 		width: number;
 		height: number;
@@ -241,6 +253,8 @@ export interface LiveMap {
 		fill: string;
 		label: string;
 		ink: string;
+		/** Its amber ACCEPTED WARNING pill at the top right (round-7 brief B-D3), or none. */
+		pill: { x: number; y: number; width: number } | null;
 	}[];
 	nodes: MapNode[];
 	paths: MapPath[];
@@ -327,18 +341,44 @@ function mapNode(
 	};
 }
 
-/** A box's look: its group's colours, or amber with the memory share when a container in it runs hot. */
-function mapBox(part: Part, x: number, height: number, label: string, hotRam: number | null): LiveMap['boxes'][number] {
+/**
+ * A box's look: its group's colours, or amber with the memory share when a container in it runs hot, or amber with its
+ * ACCEPTED WARNING pill (B-D3), wider by the pill's room, when the saved layout accepts a warning about it.
+ */
+function mapBox(
+	key: { key: string; server: string | null },
+	part: Part,
+	x: number,
+	height: number,
+	label: string,
+	hotRam: number | null,
+	accepted = false,
+): LiveMap['boxes'][number] {
+	const amber = hotRam !== null || accepted;
+	const width = BOX_W + (accepted ? ACCEPTED_ROOM : 0);
 	return {
+		...key,
 		part,
 		x,
-		width: BOX_W,
+		width,
 		height,
-		stroke: hotRam !== null ? 'rgba(255,181,71,.5)' : BOX[part].stroke,
-		fill: hotRam !== null ? 'rgba(255,181,71,.03)' : BOX[part].fill,
+		stroke: amber ? 'rgba(255,181,71,.5)' : BOX[part].stroke,
+		fill: amber ? 'rgba(255,181,71,.03)' : BOX[part].fill,
 		label: `${label}${hotRam !== null ? ` · RAM ${hotRam}%` : ''}`,
-		ink: hotRam !== null ? AMBER : BOX[part].ink,
+		ink: amber ? AMBER : BOX[part].ink,
+		pill: accepted ? { x: x + width - PILL_W, y: 50, width: PILL_W } : null,
 	};
+}
+
+/** Each column's left edge: COL_W apart, and a box with an accepted warning's room on before the next. */
+function columnsAt(accepted: boolean[]): { x: number[]; room: number } {
+	let room = 0;
+	const x = accepted.map((wide, col) => {
+		const at = 150 + col * COL_W + room;
+		if (wide) room += ACCEPTED_ROOM;
+		return at;
+	});
+	return { x, room };
 }
 
 /** The first container in a box running hot: its memory share, or none. */
@@ -468,6 +508,8 @@ export function liveMap(
 	where = 'THIS MAC',
 	server: string | null = null,
 	served: Served[] = [],
+	/** The groups whose box carries an accepted warning (B-D3). */
+	accepted: ReadonlySet<Part> = new Set(),
 ): LiveMap {
 	const running = byPart((docker?.containers ?? []).filter((c) => c.state === 'running'));
 	const parts = PART_ORDER.filter((p) => running.some((c) => partOf(c.name) === p));
@@ -476,15 +518,24 @@ export function liveMap(
 	const stat = new Map((docker?.stats ?? []).map((s) => [s.name, s]));
 	const machine = docker?.memoryTotal ?? null;
 	const nodes: MapNode[] = [];
+	const cols = columnsAt(parts.map((p) => accepted.has(p)));
 	const boxes = parts.map((part, col) => {
-		const x = 150 + col * COL_W;
+		const x = cols.x[col] as number;
 		const inside = running.filter((c) => partOf(c.name) === part);
 		inside.forEach((c, i) =>
 			nodes.push(
 				mapNode(c, part, x + 20, 80 + i * ROW, stat.get(c.name), mode, edge, traced, server, machine, served),
 			),
 		);
-		return mapBox(part, x, boxH, `${part.toUpperCase()} · ${where}`, hotRamOf(inside, stat, machine));
+		return mapBox(
+			{ key: part, server },
+			part,
+			x,
+			boxH,
+			`${part.toUpperCase()} · ${where}`,
+			hotRamOf(inside, stat, machine),
+			accepted.has(part),
+		);
 	});
 	const keyOf = (name: string) => (server ? `${server}/${name}` : name);
 	return finishMap(
@@ -496,7 +547,7 @@ export function liveMap(
 		mode,
 		edge,
 		traced,
-		0,
+		cols.room,
 		served,
 	);
 }
@@ -515,7 +566,7 @@ export function mainPart(names: string[]): Part {
  * its agent, give the visitors' line and, with `served`, the edge → shop, admin and API lines their words.
  */
 export function liveMapOfServers(
-	servers: { name: string; docker: DockerSnapshot; links: MapLink[] }[],
+	servers: { name: string; docker: DockerSnapshot; links: MapLink[]; accepted?: boolean }[],
 	mode: MapMode,
 	edge: EdgeNow | null = null,
 	served: Served[] = [],
@@ -534,8 +585,9 @@ export function liveMapOfServers(
 	const rows = Math.max(1, ...columns.map((c) => c.running.length));
 	const boxH = rows * ROW + 40;
 	const nodes: MapNode[] = [];
+	const cols = columnsAt(columns.map((s) => s.accepted === true));
 	const boxes = columns.map((s, col) => {
-		const x = 150 + col * COL_W;
+		const x = cols.x[col] as number;
 		const machine = s.docker.memoryTotal;
 		s.running.forEach((c, i) =>
 			nodes.push(
@@ -554,7 +606,15 @@ export function liveMapOfServers(
 				),
 			),
 		);
-		return mapBox(s.part, x, boxH, s.name.toUpperCase(), hotRamOf(s.running, s.stat, machine));
+		return mapBox(
+			{ key: s.name, server: s.name },
+			s.part,
+			x,
+			boxH,
+			s.name.toUpperCase(),
+			hotRamOf(s.running, s.stat, machine),
+			s.accepted === true,
+		);
 	});
 	return finishMap(
 		nodes,
@@ -566,7 +626,7 @@ export function liveMapOfServers(
 		edge,
 		[],
 		// Room for the words of the last box's own lines, which leave it at the right.
-		50,
+		50 + cols.room,
 		served,
 	);
 }

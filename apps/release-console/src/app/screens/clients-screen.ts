@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { BuildsFamily } from './families/shop-families';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
 import { usePageActions, usePageNote } from '../kit/page-action';
@@ -22,13 +23,15 @@ export function share(part: number, whole: number): string {
  */
 @Component({
 	selector: 'rc-clients-screen',
-	imports: [Loading, KitBlocks],
+	imports: [Loading, KitBlocks, BuildsFamily],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (!view.data()) {
 			<rc-loading [what]="reading" />
 		}
+		<!-- R2 (G-19): the client-version honeycomb over the build tables. -->
+		<rc-builds-family />
 		<rc-k-blocks
 			[icon]="icon"
 			[blocks]="blocks()"

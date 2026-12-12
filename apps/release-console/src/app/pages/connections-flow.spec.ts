@@ -9,6 +9,7 @@ import { ConsoleApi } from '../data/console-api';
 import { PageAction } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
 import { ConfirmDialog } from '../shared/confirm-dialog';
+import { SettingsCheck } from '../shared/setting-check';
 
 import type { KitBlock } from '../kit/blocks';
 import type { KeyRef, Project } from '@saha-textile/release-console-contracts';
@@ -237,6 +238,22 @@ describe('Project settings › Connections', () => {
 		expect(api.linkKey).not.toHaveBeenCalled();
 	});
 
+	it('on the console’s server, links a key only with the device check, one for the key and its slots (msg 66)', async () => {
+		const { c, api } = make();
+		const check = vi.spyOn(TestBed.inject(SettingsCheck), 'check').mockResolvedValueOnce(null);
+		c.choose('github-token');
+		await settle();
+		await c.save(form({ env0: 'GITHUB_TOKEN' }));
+		expect(api.linkKey).not.toHaveBeenCalled();
+		check.mockResolvedValueOnce({ pin: '135790' });
+		await c.save(form({ env0: 'GITHUB_TOKEN' }));
+		expect(check).toHaveBeenLastCalledWith(expect.objectContaining({ confirm: 'Link' }));
+		expect(api.linkKey).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'github-token' }), {
+			pin: '135790',
+		});
+		expect(api.setSlotKeys).toHaveBeenCalledWith('proj_1', expect.anything(), { pin: '135790' });
+	});
+
 	it('links a key, sets it on the picked slots, and says how the vendor checked it', async () => {
 		const { c, api, invalidate } = make();
 		c.choose('github-token');
@@ -245,10 +262,12 @@ describe('Project settings › Connections', () => {
 		expect(api.linkKey).toHaveBeenCalledWith(
 			'proj_1',
 			expect.objectContaining({ id: 'github-token', envNames: ['GITHUB_TOKEN'], expiresAt: expect.any(String) }),
+			{},
 		);
 		expect(api.setSlotKeys).toHaveBeenCalledWith(
 			'proj_1',
 			expect.objectContaining({ slot: 'source-code', keyIds: ['github-token'] }),
+			{},
 		);
 		expect(c.formMessage()).toBe('New key: connected · all good');
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['projects'] });
@@ -259,6 +278,7 @@ describe('Project settings › Connections', () => {
 		expect(api.setSlotKeys).toHaveBeenLastCalledWith(
 			'proj_1',
 			expect.objectContaining({ slot: 'cloud', keyIds: ['do-read', 'do-read-2', 'gone', 'do-change'] }),
+			{},
 		);
 		expect(c.formMessage()).toBe('DO change: unchecked');
 		c.choose('github-cli');
@@ -410,7 +430,7 @@ describe('Project settings › Connections', () => {
 		expect(api.removeKey).not.toHaveBeenCalled();
 		expect((c.blocks()[5] as Card).items?.[1]).toEqual({ k: 'note', t: 'DO read: expires 2026-12-01' });
 		keys().rows[1]?.cells[7]?.act?.();
-		await vi.waitFor(() => expect(api.removeKey).toHaveBeenCalledWith('proj_1', 'do-read-2'));
+		await vi.waitFor(() => expect(api.removeKey).toHaveBeenCalledWith('proj_1', 'do-read-2', {}));
 	});
 
 	it('opens a key’s Check and Unlink from its row on the phone', () => {

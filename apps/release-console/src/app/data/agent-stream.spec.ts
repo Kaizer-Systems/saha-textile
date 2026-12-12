@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENTS_POLL_MS, AgentStream, STREAM_SILENCE_MS, backoff, injectAgents, readEvents } from './agent-stream';
 import { CONSOLE_API, ConsoleApi } from './console-api';
+import { ConsoleLink } from './console-link';
 import { ConsoleSession } from './session';
 
 const view = (everyMs = 2000) => ({ agents: [], everyMs });
@@ -50,14 +51,17 @@ function streamOf(hidden = false, token: string | null = 'tok') {
 		return { ok: true, status: 200, body: s.body } as unknown as Response;
 	});
 	vi.stubGlobal('fetch', fetch);
+	// The console's live state hears of every byte and every drop (round-7 brief part D).
+	const link = { seen: vi.fn(), lost: vi.fn() };
 	const injector = Injector.create({
 		providers: [
 			{ provide: QueryClient, useValue: queries },
 			{ provide: ConsoleSession, useValue: { token: signal(token) } },
 			{ provide: DOCUMENT, useValue: page.doc },
+			{ provide: ConsoleLink, useValue: link },
 		],
 	});
-	return { live: runInInjectionContext(injector, () => new AgentStream()), page, queries, fetch, opened };
+	return { live: runInInjectionContext(injector, () => new AgentStream()), page, queries, fetch, opened, link };
 }
 const flush = async () => {
 	for (let i = 0; i < 3; i++) await new Promise((done) => setImmediate(done));
@@ -126,34 +130,49 @@ describe('the agents’ live stream (owner direction 3, 6 Dec)', () => {
 	});
 
 	it('opens again after a growing wait when the stream ends, fails or is refused', async () => {
-		const { live, fetch, opened } = streamOf();
+		const { live, fetch, opened, link } = streamOf();
 		const close = live.open('staging');
 		await flush();
 		opened[0]?.push(`event: agents\ndata: ${JSON.stringify(view())}\n\n`);
 		await flush();
+		// Every byte is the console answering.
+		expect(link.seen).toHaveBeenCalled();
 		opened[0]?.end();
 		await flush();
 		expect(live.connected('staging')).toBe(false);
+		// A stream that drops is the console gone silent: the live screens say RECONNECTING at once.
+		expect(link.lost).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(999);
 		expect(fetch).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fetch).toHaveBeenCalledTimes(2);
-		// Refused, then no body: each wait doubles until an event arrives.
+		// Refused, then no body: each wait doubles until an event arrives. A try that never delivered is no drop: the
+		// console's own question decides whether it answers.
 		fetch.mockResolvedValueOnce(new Response('no', { status: 401 }));
 		opened[1]?.end();
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(link.lost).toHaveBeenCalledTimes(1);
 		fetch.mockResolvedValueOnce(new Response(null, { status: 200 }));
 		await vi.advanceTimersByTimeAsync(4000);
 		expect(fetch).toHaveBeenCalledTimes(4);
+		expect(link.lost).toHaveBeenCalledTimes(1);
+		fetch.mockResolvedValueOnce(new Response('origin down', { status: 530 }));
 		await vi.advanceTimersByTimeAsync(8000);
 		expect(fetch).toHaveBeenCalledTimes(5);
+		expect(link.lost).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(16_000);
+		expect(fetch).toHaveBeenCalledTimes(6);
 		opened[2]?.push(`event: agents\ndata: ${JSON.stringify(view())}\n\n`);
 		await flush();
 		expect(live.connected('staging')).toBe(true);
+		// Delivering, then it ends: a drop (the next try, refused, is the console answering).
+		fetch.mockResolvedValueOnce(new Response('locked', { status: 401 }));
 		opened[2]?.end();
+		await flush();
+		expect(link.lost).toHaveBeenCalledTimes(2);
 		await vi.advanceTimersByTimeAsync(1000);
-		expect(fetch).toHaveBeenCalledTimes(6);
+		expect(fetch).toHaveBeenCalledTimes(7);
 		close();
 	});
 

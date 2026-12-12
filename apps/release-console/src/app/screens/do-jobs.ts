@@ -16,6 +16,7 @@ import { KitDialog } from '../kit/dialog';
 import { KitBanner, KitPanel } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
+import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -49,7 +50,7 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 /** DigitalOcean › Droplets › Creating, Ready and Destroy (brief v7), following one job live. */
 @Component({
 	selector: 'rc-do-jobs',
-	imports: [VendorState, Loading, PinBoxes, EnvTagDialog, KitBlocks, KitBanner, KitPanel, KitDialog],
+	imports: [VendorState, Loading, PinBoxes, EnvTagDialog, KitBlocks, KitBanner, KitPanel, KitDialog, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -88,6 +89,8 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 								(input)="typed.set($any($event.target).value)"
 							/>
 						</div>
+						<!-- On the console's server: what goes, then 5 seconds (round 7 Dec, part A). -->
+						<rc-cloud-wait [wait]="wait" />
 						<div class="fld">
 							<label>PIN</label>
 							<rc-pin-boxes
@@ -114,9 +117,11 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 							<button
 								type="submit"
 								class="btn d"
-								[disabled]="typed().trim() !== d.name || pin().length !== pinLength || busy()"
+								[disabled]="
+									typed().trim() !== d.name || pin().length !== pinLength || busy() || !wait.ready()
+								"
 							>
-								Destroy for good
+								{{ wait.label('Destroy for good') }}
 							</button>
 						</div>
 					</form>
@@ -480,6 +485,18 @@ export class DoJobsScreen {
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
+	/** On the console's server, destroying waits 5 s after it shows what goes (part A). */
+	protected readonly wait = injectCloudWait(() => {
+		const d = this.picked();
+		const [p, r, slot] = this.args();
+		return d
+			? {
+					method: 'POST',
+					path: `/api/projects/${p}/repos/${r}/cloud/${slot}/droplet-jobs/destroy`,
+					body: { dropletId: d.id },
+				}
+			: null;
+	});
 
 	protected pick(d: Droplet): void {
 		this.typed.set('');

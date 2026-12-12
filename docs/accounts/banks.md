@@ -63,6 +63,8 @@ Reconcile (from the account's page, `/accounts/banks/:id/reconcile`) shows the p
 | Words "INT CR" on money in                   | Interest received                        | Rule                           |
 | Anything else                                | Left for a person                        | Not matched                    |
 
+A bank-charge rule's GST rate (the built-in rule starts at 18%) must be one RS-GST puts in force on the day the rule is saved, and again on the line's own day when the line is accepted; otherwise `gst_rate_not_in_force` names the rates that work that day (owner lock, 12 Dec 2026).
+
 - **Entries offered** are the account's ledger lines 7 days either side of the period, one per voucher, netted to money in or out, never one already held by an accepted line. References come from the voucher's source (an order payment's reference). Payout references come from the imported [settlements](#settlements): a payout's UTR is on its voucher.
 - **Accept** makes the suggestion the line's match. For a rule, it first posts the entry (`LedgerService.post`, kind payment or receipt, key `bankLine:<id>`, source `bankLine`): bank charges as Bank charges plus input CGST and SGST halves of the GST in the amount, interest to Interest received, at the account's location or the default stock location. **Accept all sure matches** takes every sure entry suggestion of the period; rule entries wait for a person.
 - **Turn down** records the suggestion's entry or rule in the line's `rejectedKeys`, so it is never offered to that line again.

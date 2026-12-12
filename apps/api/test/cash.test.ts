@@ -1,4 +1,12 @@
-import type { CashBox, CashMoveRequest, CashSettingsWrite, CashSheet, JournalVoucher } from '@saha-textile/contracts';
+import type {
+	CashBox,
+	CashMoveRequest,
+	CashSettingsWrite,
+	CashSheet,
+	JournalVoucher,
+	TaxRuleEntry,
+} from '@saha-textile/contracts';
+import { GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
@@ -90,7 +98,9 @@ class MemoryMoves {
 	}
 }
 
-function setup(options: { limit?: number | null; banks?: boolean; moves?: boolean } = {}) {
+function setup(
+	options: { limit?: number | null; banks?: boolean; moves?: boolean; law?: readonly TaxRuleEntry[] } = {},
+) {
 	const repo = new MemoryCash();
 	const moveStore = new MemoryMoves();
 	const ledger = new MemoryLedger();
@@ -136,7 +146,11 @@ function setup(options: { limit?: number | null; banks?: boolean; moves?: boolea
 	const numbers = {
 		issue: async (type: string) => `${type === 'pettyExpense' ? 'PC' : 'EC'}/26-27/${String(++n).padStart(6, '0')}`,
 	};
-	const templates = { limitOn: async () => (options.limit === undefined ? 10_000 : options.limit) };
+	const templates = {
+		limitOn: async () => (options.limit === undefined ? 10_000 : options.limit),
+		// RS-GST and RS-YEARS: a bill's GST rate must be one in force on its date (owner lock).
+		ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries],
+	};
 	const company = {
 		getRegistration: async (id: string) => (id === 'reg_wb' ? { gstin: '19ABCDE1234F1Z5' } : null),
 	};
@@ -1192,6 +1206,24 @@ describe('petty expenses and refills (O4, O13)', () => {
 			s.petty.pay(pay(barasat.id, { gst: bill('19AAAAA0000A1Z5') }), manager, DAY),
 		).rejects.toMatchObject({
 			response: { message: 'petty_gst_needs_our_gstin' },
+		});
+		// Owner lock: the bill's rate must be one RS-GST puts in force on its date (12% ended on 21 Sep 2025).
+		await expect(
+			s.petty.pay(
+				pay(till.id, { amountPaise: 11_200, gst: { ...bill('19AAAAA0000A1Z5'), ratePercent: 12 } }),
+				cashier,
+				DAY,
+			),
+		).rejects.toMatchObject({
+			response: {
+				issues: [
+					{
+						code: 'gst_rate_not_in_force',
+						path: 'gst.ratePercent',
+						message: expect.stringContaining("12% isn't a GST rate on 2026-11-23"),
+					},
+				],
+			},
 		});
 	});
 

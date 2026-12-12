@@ -15,6 +15,7 @@ type Check = (this: unknown, entry: unknown) => Promise<void>;
 const check = (PurchaseEntriesService.prototype as unknown as { refuseRatesNotInForce: Check }).refuseRatesNotInForce;
 const entry = (billDate: string, ...rates: number[]) => ({
 	billDate,
+	freightGstRatePct: 0,
 	lines: rates.map((gstRatePct, i) => ({ lineId: `l${i}`, gstRatePct })),
 });
 
@@ -37,6 +38,24 @@ describe('a purchase line’s GST rate on the bill date', () => {
 				],
 			},
 		});
+	});
+
+	it('refuses the freight’s rate when it is not in force on the bill date (owner lock: no cap in the contract)', async () => {
+		await expect(
+			check.call({ templates }, { ...entry('2025-09-21', 5), freightGstRatePct: 40 }),
+		).rejects.toMatchObject({
+			response: {
+				issues: [
+					{
+						path: ['gst_rate_not_in_force', 'freight'],
+						message: expect.stringContaining("40% isn't a GST rate on 2025-09-21"),
+					},
+				],
+			},
+		});
+		await expect(
+			check.call({ templates }, { ...entry('2025-09-22', 5), freightGstRatePct: 40 }),
+		).resolves.toBeUndefined();
 	});
 
 	it('checks nothing where no rule set is read (no templates service)', async () => {

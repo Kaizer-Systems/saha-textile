@@ -71,7 +71,8 @@ export const BankLine = z.object({
 			at: IsoDateTime.nullable(),
 			/** Brief 26 B13: `upi_settlement` moves a counter UPI payment from UPI and card clearing to the bank. */
 			entry: z.enum(['bank_charge', 'interest', 'upi_settlement', 'gateway_topup']).nullable().default(null),
-			gstPercent: z.number().nonnegative().max(28).nullable().default(null),
+			/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
+			gstPercent: z.number().nonnegative().max(100).nullable().default(null),
 			/** Brief 26 revision 8 (E5): the gateway a `gateway_topup` pays. */
 			gateway: z.enum(['ccavenue', 'razorpay', 'paypal']).nullable().default(null),
 			ruleId: Id.nullable().default(null),

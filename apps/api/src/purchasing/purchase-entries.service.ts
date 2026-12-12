@@ -134,8 +134,8 @@ export class PurchaseEntriesService {
 	) {}
 
 	/**
-	 * A line whose GST rate RS-GST does not put in force on the supplier's bill date (their time of supply) is refused,
-	 * with the rate, the date and the rates that would work (core `rateNotInForce`).
+	 * A line, or the freight, whose GST rate RS-GST does not put in force on the supplier's bill date (their time of
+	 * supply) is refused, with the rate, the date and the rates that would work (core `rateNotInForce`).
 	 */
 	private async refuseRatesNotInForce(entry: PurchaseEntry): Promise<void> {
 		if (!this.templates) return;
@@ -146,6 +146,10 @@ export class PurchaseEntriesService {
 				? [{ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(problem), lineId: line.lineId }]
 				: [];
 		});
+		// Owner lock (12 Dec 2026): the freight's rate too; the contract keeps only a technical bound.
+		const freight = rateNotInForce(entry.freightGstRatePct, entry.billDate, law);
+		if (freight)
+			problems.push({ code: 'gst_rate_not_in_force', detail: rateNotInForceWords(freight), lineId: 'freight' });
 		if (problems.length) throw refuseAll(problems);
 	}
 

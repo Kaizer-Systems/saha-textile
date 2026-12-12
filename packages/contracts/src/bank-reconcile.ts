@@ -29,8 +29,11 @@ export const MatchRuleWrite = z.object({
 	/** Only on money coming in (interest on a deposit). */
 	onlyIn: z.boolean().default(false),
 	then: MatchThen,
-	/** A bank-charge entry's GST rate, included in the line's amount. */
-	gstPercent: z.number().nonnegative().max(28).nullable().default(null),
+	/**
+	 * A bank-charge entry's GST rate, included in the line's amount. A technical bound only: the API checks the rate
+	 * against RS-GST's dated `gst_rate` list (owner lock, 12 Dec 2026).
+	 */
+	gstPercent: z.number().nonnegative().max(100).nullable().default(null),
 	/** Revision 8 (E5): the gateway money paid to it goes to (`gateway_topup`). */
 	gateway: PaymentGatewayId.nullable().default(null),
 	on: z.boolean().default(true),

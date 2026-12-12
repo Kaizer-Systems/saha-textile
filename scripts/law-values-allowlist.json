@@ -198,48 +198,6 @@
 			"reason": "a row, size or time cap, not money"
 		},
 		{
-			"path": "packages/contracts/src/bank-reconcile.ts",
-			"line": 33,
-			"kind": "rate",
-			"text": "gstPercent: z.number().nonnegative().max(28).nullable().default(null),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
-			"path": "packages/contracts/src/bank-statement.ts",
-			"line": 74,
-			"kind": "rate",
-			"text": "gstPercent: z.number().nonnegative().max(28).nullable().default(null),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
-			"path": "packages/contracts/src/cash.ts",
-			"line": 470,
-			"kind": "rate",
-			"text": "ratePercent: z.number().min(0).max(28),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
-			"path": "packages/contracts/src/cash.ts",
-			"line": 514,
-			"kind": "rate",
-			"text": "ratePercent: z.number().min(0).max(28),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
-			"path": "packages/contracts/src/purchasing.ts",
-			"line": 617,
-			"kind": "rate",
-			"text": "freightGstRatePct: z.number().min(0).max(28),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
-			"path": "packages/contracts/src/purchasing.ts",
-			"line": 702,
-			"kind": "rate",
-			"text": "freightGstRatePct: z.number().min(0).max(28).default(0),",
-			"reason": "LAW: GST's highest rate as a cap, though 40% applies since 22 Sep 2025 (GST 2.0); read the cap from the HSN rate bands (builder G)"
-		},
-		{
 			"path": "packages/core-domain/src/assets/depreciation-rules.ts",
 			"line": 33,
 			"kind": "date",

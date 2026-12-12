@@ -21,6 +21,8 @@ import {
 	BUILT_IN_RULES,
 	defaultStockLocation,
 	istDay,
+	rateNotInForce,
+	rateNotInForceWords,
 	normalText,
 	receiptLanding,
 	rolesOf,
@@ -52,6 +54,9 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { codedRefusal } from '../common/coded-refusal';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
@@ -121,7 +126,24 @@ export class ReconcileService {
 		@Optional()
 		@Inject(MONEY_LANDING_REPOSITORY)
 		private readonly landing: Pick<MoneyLandingRepository, 'get'> | null = null,
+		/** Owner lock (12 Dec 2026): a bank charge's GST rate is checked against RS-GST's dated list. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
 	) {}
+
+	/**
+	 * A bank charge's GST rate must be one RS-GST puts in force on the day (a rule's on the day it is saved, a line's on
+	 * its own day); otherwise `gst_rate_not_in_force` with the rates that would work. No rate, nothing to check.
+	 */
+	private async refuseRateNotInForce(rate: number | null, day: string): Promise<void> {
+		if (rate === null || !this.templates) return;
+		const offRate = rateNotInForce(rate, day, await gstLaw(this.templates));
+		if (offRate)
+			throw new BadRequestException(
+				codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate), 'gstPercent'),
+			);
+	}
 
 	/** Revision 8 (E5): the gateway's own clearing once it has a bank, else where Where money lands puts gateway money. */
 	private async clearingFor(gateway: PaymentGatewayId, by: string | null): Promise<LedgerRef | undefined> {
@@ -141,6 +163,7 @@ export class ReconcileService {
 
 	/** BA10 Add rule, or a change: the app's own rules keep what they look at and do; their switch, words and rate change. */
 	async saveRule(write: MatchRuleWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		await this.refuseRateNotInForce(write.gstPercent, istDay(now));
 		const all = await this.rules();
 		const existing = write.id ? all.find((r) => r.id === write.id) : undefined;
 		if (write.id && !existing) throw refuse('match_rule_unknown');
@@ -535,6 +558,7 @@ export class ReconcileService {
 	): Promise<BankLine> {
 		const by = principal?.userId ?? null;
 		const at = new Date().toISOString();
+		if (found.kind === 'new') await this.refuseRateNotInForce(found.gstPercent, line.date);
 		const locationId = found.kind === 'new' ? await this.location(account) : null;
 		// The clearing is emptied where the counter took the money; the bank's side stays at the account's location.
 		const entryAt =

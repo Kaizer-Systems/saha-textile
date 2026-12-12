@@ -614,7 +614,8 @@ export const PurchaseEntry = z.object({
 	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean(),
 	freightINR: PriceINR,
-	freightGstRatePct: z.number().min(0).max(28),
+	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
+	freightGstRatePct: z.number().min(0).max(100),
 	roundOffINR: z.number(),
 	billAttachment: z.object({ assetId: Id, name: z.string(), url: z.string().nullable() }).nullable(),
 	lines: z.array(PurchaseEntryLine),
@@ -699,7 +700,8 @@ export const PurchaseEntryWrite = z.object({
 	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean().default(false),
 	freightINR: PriceINR.default(0),
-	freightGstRatePct: z.number().min(0).max(28).default(0),
+	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
+	freightGstRatePct: z.number().min(0).max(100).default(0),
 	roundOffINR: z.number().min(-10).max(10).default(0),
 	printedTotalINR: PriceINR.nullable().default(null),
 	billAttachmentAssetId: Id.nullable().default(null),

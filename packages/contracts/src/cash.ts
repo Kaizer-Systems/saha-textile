@@ -467,7 +467,8 @@ export const PettyGstBill = z.object({
 	supplierName: z.string().trim().max(120).default(''),
 	billNumber: z.string().trim().min(1).max(16),
 	billDate: IsoDate,
-	ratePercent: z.number().min(0).max(28),
+	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
+	ratePercent: z.number().min(0).max(100),
 	taxablePaise: Paise,
 	cgstPaise: Paise,
 	sgstPaise: Paise,
@@ -511,7 +512,8 @@ export const PettyExpenseWrite = z.object({
 			supplierName: z.string().trim().max(120).default(''),
 			billNumber: z.string().trim().min(1).max(16),
 			billDate: IsoDate,
-			ratePercent: z.number().min(0).max(28),
+			/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
+			ratePercent: z.number().min(0).max(100),
 		})
 		.nullable()
 		.default(null),

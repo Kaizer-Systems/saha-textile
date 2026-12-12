@@ -1,6 +1,7 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { BankLine, MatchRule } from '@saha-textile/contracts';
+import type { BankLine, MatchRule, TaxRuleEntry } from '@saha-textile/contracts';
+import { GST_LAW } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -60,6 +61,8 @@ function build(
 		locationId?: string | null;
 		locations?: unknown[];
 		rules?: MatchRule[];
+		/** RS-GST's entries a bank charge's rate is checked against (left out: no check). */
+		law?: readonly TaxRuleEntry[];
 		openingVoucherId?: string | null;
 		openingPaise?: number;
 	} = {},
@@ -148,6 +151,9 @@ function build(
 			// Brief 26 B13: no UPI and card clearing in these books, so no counter payment waits in it.
 			chart: async () => ({ groups: [], ledgers: [] }),
 		} as never,
+		undefined,
+		undefined,
+		(options.law ? { ruleSetEntries: async () => options.law } : undefined) as never,
 	);
 	return { service, store, posted, audit, repo };
 }
@@ -334,6 +340,41 @@ describe('reconciling (BA7)', () => {
 			},
 		]);
 		await expect(service.view('bank_9', { ...period, tab: 'suggested' })).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('checks a bank charge’s GST rate against RS-GST’s dated list, on a rule’s save and a line’s day (owner lock)', async () => {
+		const rate = (ratePercent: number, from: string, to: string | null = null) =>
+			({
+				...(GST_LAW.entries.find((e) => e.key === 'gst_rate') as TaxRuleEntry),
+				code: String(ratePercent),
+				ratePercent,
+				from,
+				to,
+			}) as TaxRuleEntry;
+		// 18% in force from 1 Dec 2026 only: the 28 Nov SMS charge at the rule's 18% is refused, with the rates that work.
+		const law = [rate(5, '2017-07-01'), rate(18, '2026-12-01')];
+		const { service, posted } = build(LINES(), BOOKS, { law });
+		await expect(service.accept('bank_1', 'l_sms', period, poster)).rejects.toMatchObject({
+			response: {
+				issues: [
+					{
+						code: 'gst_rate_not_in_force',
+						path: 'gstPercent',
+						message: "18% isn't a GST rate on 2026-11-28. Rates in force that day: 5%.",
+					},
+				],
+			},
+		});
+		expect(posted).toEqual([]);
+		// A rule's rate is checked on the day it is saved; no rate, nothing to check.
+		const rule = { when: 'words', words: ['SMS'], onlyIn: false, then: 'bank_charge', gateway: null, on: true };
+		await expect(
+			service.saveRule({ ...rule, gstPercent: 18 } as never, poster, new Date('2026-11-30T06:00:00Z')),
+		).rejects.toThrow(BadRequestException);
+		await expect(
+			service.saveRule({ ...rule, gstPercent: 18 } as never, poster, new Date('2026-12-02T06:00:00Z')),
+		).resolves.toBeTruthy();
+		await expect(service.saveRule({ ...rule, gstPercent: null } as never, poster)).resolves.toBeTruthy();
 	});
 
 	it('accepts a suggestion, posts the entry a rule makes, and accepts every sure match at once', async () => {

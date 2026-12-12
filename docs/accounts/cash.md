@@ -77,7 +77,7 @@ A petty expense is paid from a box with its sheet open. It is numbered from the 
 - **Cash to one payee in a day** against the limits rule set (`cash_payment_one_person`, Income-tax s.40A(3)); above it, it is refused.
 - **An open sheet** for the box.
 - **A bill** above the amount set.
-- **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST.
+- **A GST bill with our GSTIN**: the supplier's GSTIN, bill number, date and rate; the tax inside the amount is split CGST and SGST within the State or IGST across, and posted as input GST. The rate must be one RS-GST puts in force on the bill's date (`gst_rate_not_in_force` names the rates that work); the contract keeps only a technical bound.
 
 A fixed float is refilled from a bank back to its float: the refill shows what was spent since the last one by head, posts Box Dr · Bank Cr, and marks those expenses refilled.
 

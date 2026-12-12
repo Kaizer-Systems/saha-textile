@@ -14,6 +14,8 @@ import {
 	gstInside,
 	istDay,
 	pettyPosting,
+	rateNotInForce,
+	rateNotInForceWords,
 	refillOf,
 	withinCashLimit,
 	type CashRepository,
@@ -24,6 +26,8 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { codedRefusal } from '../common/coded-refusal';
+import { gstLaw } from '../gst/gst-law-entries';
 import { CASH_REPOSITORY, COMPANY_REPOSITORY, LOCATION_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -160,6 +164,12 @@ export class PettyService {
 			? await this.company.getRegistration(location.gstRegistrationId)
 			: null;
 		if (!registration) throw refuse('petty_gst_needs_our_gstin');
+		// Owner lock (12 Dec 2026): the rate must be one RS-GST puts in force on the supplier's bill date.
+		const offRate = rateNotInForce(bill.ratePercent, bill.billDate, await gstLaw(this.templates));
+		if (offRate)
+			throw new BadRequestException(
+				codedRefusal('gst_rate_not_in_force', rateNotInForceWords(offRate), 'gst.ratePercent'),
+			);
 		const interState = stateOf(bill.supplierGstin) !== stateOf(registration.gstin);
 		return { ...bill, ...gstInside(amountPaise, bill.ratePercent, interState) };
 	}

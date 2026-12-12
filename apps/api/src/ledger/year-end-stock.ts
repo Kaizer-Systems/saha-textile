@@ -11,7 +11,7 @@ import {
 	cycleCoverage,
 	daysBetween,
 	endOfIstDay,
-	entryInForce,
+	entryTestedOn,
 	financialYearOfDay,
 	fullCountBasis,
 	istDay,
@@ -111,11 +111,11 @@ export class YearEndStockService {
 		const cycleCounts = setting?.cycleCounts ?? false;
 		if (setting?.rollDays !== undefined)
 			return { rollDays: setting.rollDays, rollDaysFrom: 'company', cycleCounts };
-		const entry = entryInForce(
-			await this.templates.ruleSetEntries('RS-STOCK', yearEnd),
-			'count_roll_days',
-			yearEnd,
-		);
+		// Tested on the year's last day, as the law (and RS-STOCK's entry) says.
+		const entry = entryTestedOn(await this.templates.ruleSetEntries('RS-STOCK', yearEnd), 'count_roll_days', {
+			date: 'year_end',
+			day: yearEnd,
+		});
 		const days = entry?.days ?? null;
 		return { rollDays: days, rollDaysFrom: days === null ? 'none' : 'rule_data', cycleCounts };
 	}

@@ -6,7 +6,6 @@ import {
 	appropriationLedgerIds,
 	deedOn,
 	defaultProfitChoice,
-	PARTNER_TDS_LIMIT_PAISE,
 	partnerRole,
 	partnerTdsPaise,
 	PROFIT_CHOICES,
@@ -20,6 +19,9 @@ import {
 } from '../src/ledger/profit-share';
 import { profitByLocation, withProfitCarried, yearFigures } from '../src/ledger/year-close';
 import { companyProblems, deedsInOrder } from '../src/company/company-rules';
+
+/** s.194T's terms as RS-TDS `partner_payments` gives them from 1 April 2025 (the caller reads them, dated rule data). */
+const TDS_194T = { ratePercent: 10, limitINR: 20_000 };
 
 const term = (id: string, name: string, share: number, monthly: number, over: Partial<DeedTerm> = {}): DeedTerm => ({
 	id,
@@ -49,6 +51,7 @@ const capital = {
 
 describe('brief 25 YC3: the firm example', () => {
 	const result = shareProfit({
+		partnerTds: TDS_194T,
 		method: 'deed',
 		from: '2026-04-01',
 		to: '2027-03-31',
@@ -98,6 +101,7 @@ describe('brief 25 YC3: the firm example', () => {
 describe('sharing through the year', () => {
 	it('weights the ratio and the interest by the days each deed ruled', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			method: 'deed',
 			from: '2026-04-01',
 			to: '2027-03-31',
@@ -129,6 +133,7 @@ describe('sharing through the year', () => {
 
 	it('counts capital brought in from the next day', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			method: 'deed',
 			from: '2026-04-01',
 			to: '2027-03-31',
@@ -148,16 +153,17 @@ describe('sharing through the year', () => {
 			profitPaise: -1_000_001,
 			capital,
 		};
-		const plain = shareProfit({ ...loss, book: book() });
+		const plain = shareProfit({ partnerTds: TDS_194T, ...loss, book: book() });
 		expect(plain.chargesApplied).toBe(false);
 		expect(plain.rows.map((r) => r.sharePaise)).toEqual([-600_001, -400_000]);
-		const charged = shareProfit({ ...loss, book: book({ lossYearCharges: true }) });
+		const charged = shareProfit({ partnerTds: TDS_194T, ...loss, book: book({ lossYearCharges: true }) });
 		expect(charged.chargesApplied).toBe(true);
 		expect(charged.rows[0]?.interestPaise).toBe(12_000_000);
 	});
 
 	it('names deeds whose shares are not 100% and a year with no partners', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			method: 'ratio_only',
 			from: '2026-04-01',
 			to: '2026-04-02',
@@ -180,8 +186,12 @@ describe('the pieces', () => {
 	it('limits remuneration and takes TDS only over ₹20,000', () => {
 		expect(remunerationLimitPaise(-5)).toBe(30_000_000);
 		expect(remunerationLimitPaise(50_000_000)).toBe(45_000_000);
-		expect(partnerTdsPaise(2_000_000)).toBe(0);
-		expect(partnerTdsPaise(2_000_100)).toBe(200_000);
+		// s.194T's terms as RS-TDS gives them (dated rule data); none in force, no TDS.
+		const terms = { ratePercent: 10, limitINR: 20_000 };
+		expect(partnerTdsPaise(2_000_000, terms)).toBe(0);
+		expect(partnerTdsPaise(2_000_100, terms)).toBe(200_000);
+		expect(partnerTdsPaise(5_000_000, { ratePercent: 2, limitINR: 30_000 })).toBe(100_000);
+		expect(partnerTdsPaise(5_000_000, null)).toBe(0);
 	});
 
 	it('offers each kind its choices', () => {
@@ -221,6 +231,7 @@ describe('the pieces', () => {
 	it('shares equally and charges nothing for the days no deed covers (s.13(b), s.40(b))', () => {
 		// The deed starts on 1 October with no earlier one: April to September share 50:50 with no interest or pay.
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			method: 'deed',
 			from: '2026-04-01',
 			to: '2027-03-31',
@@ -242,6 +253,7 @@ describe('the pieces', () => {
 
 	it('shares a year before the deed began equally, paying nothing', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			method: 'deed',
 			from: '2026-04-01',
 			to: '2027-03-31',
@@ -378,6 +390,7 @@ const year = { from: '2026-04-01', to: '2027-03-31' } as const;
 describe('the deed’s terms, one by one', () => {
 	it('pays a working partner a % of book profit, none to one whose deed says none, and the rest in the ratio', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 180_000_000,
@@ -404,6 +417,7 @@ describe('the deed’s terms, one by one', () => {
 
 	it('pays no % of a loss, though the deed charges interest and monthly sums in a loss year', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: -10_000_000,
@@ -442,6 +456,7 @@ describe('the deed’s terms, one by one', () => {
 		};
 		const sole = [term('p_a', 'Arindam', 100, 0)];
 		const daily = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 50_000_000,
@@ -451,6 +466,7 @@ describe('the deed’s terms, one by one', () => {
 		// ₹10,00,000 all year at 12%, and ₹120 a day on each ₹3,65,000: 273 days from 2 July, 181 from 2 October.
 		expect(daily.rows[0]?.interestPaise).toBe(12_000_000 + 12_000 * 273 + 12_000 * 181);
 		const opening = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 50_000_000,
@@ -462,6 +478,7 @@ describe('the deed’s terms, one by one', () => {
 
 	it('pays no interest on capital overdrawn or never brought in', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 50_000_000,
@@ -474,6 +491,7 @@ describe('the deed’s terms, one by one', () => {
 
 	it('pays a deed’s rate above 12% but shows the part s.40(b)(iv) disallows, and book profit after the allowed part only', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 100_000_000,
@@ -487,6 +505,7 @@ describe('the deed’s terms, one by one', () => {
 
 	it('shares a deed’s terms for the days it ruled, a partner who left listed after today’s partners', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'deed',
 			profitPaise: 54_500_000,
@@ -522,7 +541,14 @@ describe('the deed’s terms, one by one', () => {
 	});
 
 	it('shares the whole profit in the ratio alone, with no charges, limit or TDS (a share is exempt under s.10(2A))', () => {
-		const result = shareProfit({ ...year, method: 'ratio_only', profitPaise: 180_000_000, book: book(), capital });
+		const result = shareProfit({
+			partnerTds: TDS_194T,
+			...year,
+			method: 'ratio_only',
+			profitPaise: 180_000_000,
+			book: book(),
+			capital,
+		});
 		expect(result).toMatchObject({
 			chargesApplied: false,
 			bookProfitPaise: null,
@@ -552,6 +578,7 @@ describe('the deed’s terms, one by one', () => {
 
 	it('lists partners whose shares are all nought at 0%, and names the problem', () => {
 		const result = shareProfit({
+			partnerTds: TDS_194T,
 			...year,
 			method: 'ratio_only',
 			profitPaise: 100,
@@ -567,7 +594,14 @@ describe('the deed’s terms, one by one', () => {
 });
 
 describe('the profit voucher and its ledgers', () => {
-	const yc3 = shareProfit({ ...year, method: 'deed', profitPaise: 180_000_000, book: book(), capital });
+	const yc3 = shareProfit({
+		partnerTds: TDS_194T,
+		...year,
+		method: 'deed',
+		profitPaise: 180_000_000,
+		book: book(),
+		capital,
+	});
 
 	it('credits each partner’s capital account when capital is fluctuating', () => {
 		const { lines } = profitPlanLines({
@@ -629,7 +663,6 @@ describe('the profit voucher and its ledgers', () => {
 			tds_payable_partners: 'duties_and_taxes',
 			general_reserve: 'reserves_and_surplus',
 		});
-		expect(PARTNER_TDS_LIMIT_PAISE).toBe(2_000_000);
 	});
 
 	it('finds the appropriation ledgers by system key or role, however deep, and none in a group that is gone', () => {
@@ -692,9 +725,9 @@ describe('choices and splits at their edges', () => {
 		expect(remunerationLimitPaise(30_000_000)).toBe(30_000_000);
 		expect(remunerationLimitPaise(60_000_000)).toBe(54_000_000);
 		expect(remunerationLimitPaise(100_000_000)).toBe(78_000_000);
-		expect(partnerTdsPaise(0)).toBe(0);
-		expect(partnerTdsPaise(2_000_001)).toBe(200_000);
-		expect(partnerTdsPaise(12_345_678)).toBe(1_234_600);
+		expect(partnerTdsPaise(0, TDS_194T)).toBe(0);
+		expect(partnerTdsPaise(2_000_001, TDS_194T)).toBe(200_000);
+		expect(partnerTdsPaise(12_345_678, TDS_194T)).toBe(1_234_600);
 	});
 });
 

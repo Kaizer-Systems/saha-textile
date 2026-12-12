@@ -130,8 +130,9 @@ a deed authorises, from its date).
 - **Tax limits are shown, never forced:** interest above 12% a year, and remuneration above the s.40(b) limit
   (s.35(e) of the Income-tax Act 2025) on book profit after interest: the higher of ₹3,00,000 and 90% of the first
   ₹6,00,000, plus 60% of the rest.
-- **TDS under s.194T** is 10% of a partner's interest and remuneration once the year's total passes ₹20,000, rounded
-  to the rupee. A share of profit carries none.
+- **TDS under s.194T** is taken at the rate of RS-TDS `partner_payments` (10% above ₹20,000 a year from 1 April 2025)
+  once a partner's interest and remuneration for the year pass its limit, rounded to the rupee. The entry is read on
+  the year's last day, the day those amounts are credited; with none in force, no TDS. A share of profit carries none.
 
 What it posts, at the head office (the first location made): interest, remuneration and the share each debited to
 their appropriation ledgers (`interest_on_partners_capital`, `partners_remuneration`, `partners_profit_share`),

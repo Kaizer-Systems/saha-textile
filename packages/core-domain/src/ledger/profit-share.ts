@@ -33,16 +33,26 @@ export function profitChoiceFor(kind: BusinessKind, saved: ProfitChoice | null, 
 	return saved && PROFIT_CHOICES[kind].includes(saved.option) ? saved : defaultProfitChoice(kind, closedBefore);
 }
 
-/** s.194T (Income-tax Act 2025 s.393 table): 10% on a partner's interest and remuneration once the year's total passes ₹20,000. */
-export const PARTNER_TDS_LIMIT_PAISE = 2_000_000;
+/**
+ * s.194T's terms on a partner's interest and remuneration (RS-TDS `partner_payments`, read by the caller on the day the
+ * year's amounts are credited): the rate and the yearly amount above which TDS applies. Null where none is in force.
+ */
+export interface PartnerTdsTerms {
+	ratePercent: number;
+	limitINR: number;
+}
 /** The s.40(b)(v) limit (2025 Act s.35(e)) in paise, from the rupee rule Settings › Company already shows. */
 export function remunerationLimitPaise(bookProfitPaise: number): number {
 	return Math.round(partnerRemunerationLimitINR(bookProfitPaise / 100) * 100);
 }
 
-/** TDS on a partner's interest and remuneration for the year, to the nearest rupee (s.288B). */
-export function partnerTdsPaise(basePaise: number): number {
-	return basePaise > PARTNER_TDS_LIMIT_PAISE ? Math.round(basePaise / 1000) * 100 : 0;
+/**
+ * TDS on a partner's interest and remuneration for the year, to the nearest rupee (s.288B): the rule's rate once the
+ * year's total passes its limit; nothing where no rule is in force (owner lock: the figures are dated rule data).
+ */
+export function partnerTdsPaise(basePaise: number, terms: PartnerTdsTerms | null): number {
+	if (!terms || basePaise <= Math.round(terms.limitINR * 100)) return 0;
+	return Math.round((basePaise * terms.ratePercent) / 100 / 100) * 100;
 }
 
 /** The ledger role of a partner's capital (an LLP's contribution) or current account (AT3). */
@@ -115,6 +125,8 @@ export interface ShareInput {
 	profitPaise: number;
 	book: DeedBook;
 	capital: Readonly<Record<string, CapitalTrail>>;
+	/** s.194T's terms in force for the year (RS-TDS), null where none is. */
+	partnerTds: PartnerTdsTerms | null;
 }
 
 export interface ShareRowResult {
@@ -245,7 +257,7 @@ export function shareProfit(input: ShareInput): ShareResult {
 				remunerationPaise: remuneration[i] as number,
 				sharePaise: shares[i] as number,
 				totalPaise: own + (shares[i] as number),
-				tdsPaise: partnerTdsPaise(own),
+				tdsPaise: partnerTdsPaise(own, input.partnerTds),
 			};
 		}),
 		bookProfitPaise: deedMethod ? bookProfit : null,

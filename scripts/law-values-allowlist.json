@@ -275,13 +275,6 @@
 			"reason": "LAW: the GST 2.0 garment rate change date; move into the HSN rate bands (builder G/K)"
 		},
 		{
-			"path": "packages/core-domain/src/ledger/profit-share.ts",
-			"line": 37,
-			"kind": "limit",
-			"text": "export const PARTNER_TDS_LIMIT_PAISE = 2_000_000;",
-			"reason": "LAW: s.194T's ₹20,000 for partners' TDS; move into RS-TDS (builder T/K)"
-		},
-		{
 			"path": "packages/core-domain/src/orders/numbering.ts",
 			"line": 166,
 			"kind": "date",

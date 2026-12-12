@@ -38,6 +38,8 @@ import {
 	bankYearState,
 	closingLines,
 	coveredMonths,
+	entryTestedOn,
+	kindEffects,
 	financialYearSpan,
 	istDay,
 	payrollMonths,
@@ -74,6 +76,7 @@ import {
 	type YearCloseRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -181,6 +184,9 @@ export class YearCloseService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
+		/** Owner lock: the law's figures the close reads (s.194T's rate and limit) as dated rule data. */
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	/** A year's days and months by the company's "Financial year starts in" (owner lock: no April in code). */
@@ -277,6 +283,13 @@ export class YearCloseService {
 				if (ledger) capital[id] = await this.capitalTrail(ledger.id, year);
 				else problems.add('partner_ledgers_missing');
 			}
+			// s.194T's rate and limit as dated rule data, tested on the day the year's amounts are credited (its last).
+			const partnerTds = entryTestedOn(
+				await this.templates.ruleSetEntries('RS-TDS', fy.to),
+				'partner_payments',
+				{ date: 'credit_or_payment', day: fy.to },
+				{ kind: profile.kind, deductor: kindEffects(profile.kind).tdsDeductorClass },
+			);
 			share = shareProfit({
 				method: choice.option,
 				from: fy.from,
@@ -284,6 +297,10 @@ export class YearCloseService {
 				profitPaise: profit,
 				book: profile,
 				capital,
+				partnerTds:
+					partnerTds && partnerTds.limitINR !== null
+						? { ratePercent: partnerTds.ratePercent, limitINR: partnerTds.limitINR }
+						: null,
 			});
 			for (const problem of share.problems) problems.add(problem);
 		}

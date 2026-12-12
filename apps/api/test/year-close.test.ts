@@ -217,6 +217,7 @@ function build(options: Options = {}) {
 		ledger as never,
 		transactions as never,
 		{ list: async () => options.employees ?? [{ joinedOn: '2025-06-01', leftOn: null }] } as never,
+		{ ruleSetEntries: async () => [] } as never,
 	);
 	return { service, store, books, statements, ledger, transactions, vouchers, yearEndStock, saved: () => saved };
 }

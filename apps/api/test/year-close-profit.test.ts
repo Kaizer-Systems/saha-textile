@@ -178,7 +178,23 @@ interface Options {
 	vouchers?: Voucher[];
 	/** Each location's balances on 31 March (BALANCES by default). */
 	balances?: Record<string, Record<string, number>>;
+	/** RS-TDS's entries in force (s.194T's partner payments by default). */
+	tdsRules?: unknown[];
 }
+
+/** RS-TDS `partner_payments` (s.194T) as K's data gives it from 1 April 2025: 10% above ₹20,000 a year, firms only. */
+const TDS_194T = {
+	key: 'partner_payments',
+	code: '194T',
+	ratePercent: 10,
+	limitINR: 20_000,
+	limitPer: 'year',
+	from: '2025-04-01',
+	to: null,
+	kinds: null,
+	tds: { effect: 'deduct', deductors: ['firm'] },
+	testedOn: 'credit_or_payment',
+};
 
 /**
  * Every check done, so the closing entries may post. The books count each live profit voucher in the balances (a
@@ -272,6 +288,7 @@ function build(options: Options = {}) {
 			withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 		} as never,
 		{ list: async () => [] } as never,
+		{ ruleSetEntries: vi.fn(async () => options.tdsRules ?? [TDS_194T]) } as never,
 	);
 	return { service, store, books, ledger, vouchers, records, chart };
 }
@@ -426,6 +443,7 @@ describe('a firm’s sharing (YC3)', () => {
 			profitPaise: PROFIT,
 			book: FIRM as never,
 			capital: TRAILS,
+			partnerTds: { ratePercent: 10, limitINR: 20_000 },
 		});
 		expect(view.profitPlan).toMatchObject({
 			option: 'deed',
@@ -449,6 +467,21 @@ describe('a firm’s sharing (YC3)', () => {
 			'Share of profit to partners',
 			'Amit Sen current account',
 		]);
+	});
+
+	it('takes no TDS from a partner where no s.194T rule is in force on the year’s last day (owner lock: rule data)', async () => {
+		const { service } = build({
+			profile: FIRM,
+			ledgers: FIRM_LEDGERS,
+			tdsRules: [{ ...TDS_194T, from: '2027-04-01' }],
+		});
+		const view = await service.view(YEAR);
+		expect(view.profitPlan?.lines.map((l) => l.ledgerName)).not.toContain('TDS payable on partners (194T)');
+		// A rule with no limit takes none either.
+		const unlimited = build({ profile: FIRM, ledgers: FIRM_LEDGERS, tdsRules: [{ ...TDS_194T, limitINR: null }] });
+		expect((await unlimited.service.view(YEAR)).profitPlan?.lines.map((l) => l.ledgerName)).not.toContain(
+			'TDS payable on partners (194T)',
+		);
 	});
 
 	it('posts the sharing first, making the ledgers it needs, then closes the books it moved', async () => {

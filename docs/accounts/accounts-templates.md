@@ -4,7 +4,7 @@ description: Charts of accounts, tax rule sets and report layouts kept as templa
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-12'
-search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS deductor turnover books start
+search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS deductor turnover books start release step law updates waiting not now always ask installed by
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates
@@ -13,6 +13,8 @@ source_of_truth:
     - apps/api/src/accounts-templates
     - apps/api/src/company
     - apps/api/src/ledger/ledger.service.ts
+    - apps/api/src/ledger/template-updates.ts
+    - apps/api/src/release-steps.ts
 ---
 
 # Accounts templates
@@ -160,7 +162,56 @@ The four balance sheets are at version 5: other current assets read the group **
 
 ### Updates
 
-A newer version than the one installed shows as **Installed · update vN** in the library and is never installed by itself. Opening it shows what it changes (`versionChanges`: added, removed, renamed and changed items, entries or lines) and the company's own changes it keeps (`keptChanges`: a group or ledger the company renamed, and a role, or a rule set entry's expense, that goes to a ledger of the company's own). **Install from** _day_ records the version; for a chart it first adds the groups and ledgers the books lack, by key (`chartInstallPlan`): nothing the company has is renamed, moved or removed, and a new ledger gives up any role someone in the books already plays. Documents dated before the version's first day keep the rule they were made with. Each install is in the edit log (`accounts.template.install`, with the versions before and after and what was added). The rules are in `packages/core-domain/src/templates/update-rules.ts`; the service is `apps/api/src/ledger/template-updates.ts`.
+A newer version than the one installed shows as **Installed · update vN** in the library. A chart or a report layout is never installed by itself; a newer law rule set version may be, by a release (see [How rule sets and templates install](#how-rule-sets-and-templates-install)). Opening it shows what it changes (`versionChanges`: added, removed, renamed and changed items, entries or lines) and the company's own changes it keeps (`keptChanges`: a group or ledger the company renamed, and a role, or a rule set entry's expense, that goes to a ledger of the company's own). **Install from** _day_ records the version; for a chart it first adds the groups and ledgers the books lack, by key (`chartInstallPlan`): nothing the company has is renamed, moved or removed, and a new ledger gives up any role someone in the books already plays. Documents dated before the version's first day keep the rule they were made with. For a tax rule set the update also carries `impact`: the documents of still-open periods it would change, and how many in filed or locked periods keep theirs. **Install** takes an optional reason (`{ version, reason }`), kept on the install. A template the company's kind opens that was never installed is offered the same way (`installedVersion: null`); a chart only once the books are set up (`books_not_set_up`), and another kind's template is refused (`template_not_this_kind`). Each install is in the edit log (`accounts.template.install`, with the versions before and after, who installed it, the reason, the impact figures and what was added). The rules are in `packages/core-domain/src/templates/update-rules.ts`; the service is `apps/api/src/ledger/template-updates.ts`.
+
+## How rule sets and templates install
+
+A law rule set is a tax rule set (`taxRules`): its entries are what the law says on each day. Charts of accounts and report layouts are the company's own structure. They install differently.
+
+| What                                                     | Installed by                                      | When                                                                                         |
+| -------------------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A law rule set the company's kind opens, never installed | the release                                       | at the next release, in either setting                                                       |
+| A newer version of an installed law rule set             | the release, when it changes no recorded document | at the next release; otherwise it waits for a person, with the documents it would change     |
+| A newer chart or report version                          | a person                                          | **Install** on Settings › Accounts templates, after seeing what it adds, removes and renames |
+| The charts for the company's kind                        | a person                                          | **Save and set up the books** (AT1)                                                          |
+| A rule set read before any release step ran              | the system, on first use                          | the first time a screen needs it: a safety net, logged like every install                    |
+
+### The release step
+
+The release steps include **Law rule sets and templates** (`accounts-templates`, every release), run by every deploy before the apps switch, while the server's change lock is held, and by `pnpm local:refresh`. It works in three passes (`apps/api/src/accounts-templates/template-installs.service.ts`, decisions in `packages/core-domain/src/templates/install-plan.ts`):
+
+1. **New law rule sets.** Each published tax rule set the company's kind opens with no installed version is installed at its newest version, recorded as `{ by: 'release', release: <id>, reason: 'new_rule_set' }`.
+2. **Newer law versions.** Each installed tax rule set with a newer published version is weighed (`AccountsTemplatesService.weigh`: its `ruleImpact`, the law days it changes, and whether every area reading it reports its documents). `lawUpdateDecision` decides:
+    - the company's setting is `always_ask`: it waits (`always_ask`);
+    - it would change documents of still-open periods: it waits (`documents`), with the count and the documents kept in filed or locked periods;
+    - it changes no figure at all: installed (`no_figures_change`);
+    - it changes days already past in a rule set no area reports the documents of: it waits (`unlisted`), because nothing can say it changes no recorded document;
+    - otherwise (it changes only days still to come, or no reported document): installed (`no_documents`).
+3. **Marks.** A waiting mark with nothing newer behind it is taken off, and every **Not now** is raised again.
+
+A waiting version is kept on the install row (`waiting`: version, documents, keptLocked, cause, since, release). A waiting mark that says the same is left as it is, so a second run of the step does nothing. The step's check passes when every law rule set the kind opens is installed and every newer law version is installed or waiting. Every install, every waiting mark set or taken off and every **Not now** raised again is in Governance › Audit (`accounts.template.install`, `accounts.template.update_waiting`, `accounts.template.update_waiting_cleared`, `accounts.template.not_now_raised`), by the release (audience `system`).
+
+The release's id comes from `--release <id>`: `deploy.sh`, `deploy-wave.sh` and the search rebuild in `move-step.sh` pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); a run without it is `local-<yyyymmdd-hhmmss>`.
+
+An area that keeps a `RuleEntryRef` on its documents registers a source with `RuleUseRegistry` in its module and in `releaseRuleUseSources()` (`template-installs-release.ts`), naming the rule sets whose every use it reports (`sets`). Until an area does, a newer version of a set it reads that changes days already past waits as `unlisted`.
+
+### The setting
+
+**Law updates that change no recorded document** (`LawUpdateSettings.lawUpdates`): `automatic` (the default) installs them with the release; `always_ask` leaves every law update waiting for a person, for a CA who wants to see each one. A brand-new rule set installs with the release either way, or the law's checks would run with no data. A save is refused with `law_updates_changed` when someone saved since the copy read, and is logged (`accounts.template.law_updates`). It is kept in `ledgerSettings` (`_id: 'lawUpdates'`).
+
+### Who installed each version
+
+Each install row records who installed it (`actor`): the release (with its id and why), a person (`installedBy` holds their id; the library shows their name), or the system (`first_use`, `set_up` with nobody named, `books_before_templates`). A row saved before this was kept reads as `unrecorded`, or as the person in `installedBy`. Statement layouts recorded when a statement first needs them are the system's `first_use`, logged with the person whose statement asked. The library row carries `installedAt`, `installedBy`, `installReason`, `waiting` and `notNow`; a mark counts only while its version is the newest and still to install.
+
+### What needs a person
+
+`GET /admin/accounts/templates/attention` lists, for the company's kind (`templateAttention`):
+
+- `waiting`: a law update a release left waiting;
+- `available`: a newer chart or report version, or a newer law version no release has weighed yet;
+- `missing`: a tax rule set never installed, or a chart never installed once the books are set up. Report layouts are recorded by the statements on first use.
+
+The worklist turns them into rows for those holding `accounts_template.edit`: `template_update_waiting` and `template_update_available` under Accounts (needs **Check**), `template_missing` under Setup to finish (needs **Fix**), each opening Settings › Accounts templates at the template. The Go Live check reads the `waiting` and `missing` rows. **Not now** (`POST …/:code/not-now`, `{ version, reason }`) takes a row off until the next release raises it again; it is refused with `template_not_waiting` unless that version is newer than the installed one, and is logged (`accounts.template.not_now`).
 
 ## Installing the books
 
@@ -168,9 +219,9 @@ The first read of the chart seeds it from the templates the company's kind unloc
 
 Each group and ledger is installed with its template key as its system key and the template's roles. What was installed is recorded in `templateInstalls` (code, version, when, by whom) when the books are set up. A chart that already exists is never seeded again.
 
-A financial statement (profit and loss, balance sheet) prints from an installed report layout. When none installed fits it, the statement first records every report layout the company's kind unlocks and the books lack, at its newest version and by the person who asked (`installUnlockedReports`), then prints. Only report layouts are recorded this way, never a chart or a tax rule set, so books set up before a layout joined the library still print it. When no layout fits even then, the statement is refused with `statement_not_installed`.
+A financial statement (profit and loss, balance sheet) prints from an installed report layout. When none installed fits it, the statement first records every report layout the company's kind unlocks and the books lack, at its newest version, as the system's first use logged with the person who asked (`installUnlockedReports`), then prints. Only report layouts are recorded this way, never a chart or a tax rule set, so books set up before a layout joined the library still print it. When no layout fits even then, the statement is refused with `statement_not_installed`.
 
-The library row for each template says which version is installed and whether a newer one is waiting (`updateAvailable`). A newer version is never installed by itself.
+The library row for each template says which version is installed, by whom and when, and whether a newer one is waiting (`updateAvailable`, `waiting`, `notNow`). A newer chart or report version is never installed by itself; a newer law rule set version is weighed by the next release.
 
 ## API
 
@@ -191,8 +242,12 @@ The library row for each template says which version is installed and whether a 
 | `GET /admin/company/turnover?day=`                  | the preceding year's confirmed turnover, and every year confirmed          | `setting.index`          |
 | `PUT /admin/company/turnover`                       | confirm a year's turnover (`company.edit`)                                 | `setting.index`          |
 | `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                  | `accounts.index`         |
-| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes and what is kept                          | `accounts.index`         |
-| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version }`, the one shown)                        | `accounts_template.edit` |
+| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes, what is kept and its impact              | `accounts.index`         |
+| `POST /admin/accounts/templates/:code/install`      | install that version (`{ version, reason }`, the one shown)                | `accounts_template.edit` |
+| `POST /admin/accounts/templates/:code/not-now`      | put off that version until the next release (`{ version, reason }`)        | `accounts_template.edit` |
+| `GET /admin/accounts/templates/attention`           | law updates waiting, newer versions to install, templates never installed  | `accounts.index`         |
+| `GET /admin/accounts/templates/law-updates`         | the law updates setting                                                    | `accounts.index`         |
+| `PUT /admin/accounts/templates/law-updates`         | save it (`{ lawUpdates, expectedUpdatedAt }`)                              | `accounts_template.edit` |
 | `GET /admin/accounts/roles`                         | roles in this company's books                                              | `accounts.index`         |
 | `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                        | `accounts_template.edit` |
 | `GET /admin/company/convert/preview?kind=&lastDay=` | what converting would do (super admin)                                     | `accounts_template.edit` |
@@ -203,4 +258,5 @@ Making and publishing templates and setting up the books need `accounts_template
 ## Collections
 
 - `accountsTemplates`: one document per template, its versions inside; `code` is unique. A save only replaces the copy that was read (`template_changed` otherwise).
-- `templateInstalls`: one document per template code, the version the books took.
+- `templateInstalls`: one document per template code, the version the books took, who installed it (`actor`, `installedBy`, `reason`), a law update waiting (`waiting`) and a **Not now** (`notNow`).
+- `ledgerSettings` `_id: 'lawUpdates'`: the law updates setting.

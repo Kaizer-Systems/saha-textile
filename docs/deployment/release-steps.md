@@ -3,7 +3,7 @@ title: Release Steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-12'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - packages/core-domain/src/release/release-steps.ts
@@ -11,6 +11,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/release/data-migrations.ts
     - apps/api/src/search/search-release.ts
     - apps/api/src/insights/postal-places-release.ts
+    - apps/api/src/accounts-templates/template-installs-release.ts
     - packages/adapters-db-mongo/src/release/postal-places-marker.ts
     - docker/production/bin/deploy.sh
     - package.json
@@ -22,13 +23,14 @@ One runner does every refresh a release needs, in order, before the new apps tak
 
 ## The steps
 
-| Step (`step`)                                 | Runs          | What it does                                                                                         |
-| --------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------- |
-| System roles and permissions (`system-roles`) | every release | Adds missing system roles and permissions, then checks them. Never overwrites changes made in admin. |
-| Database indexes (`database-indexes`)         | when changed  | Creates indexes that the models declare and the database lacks, then checks them.                    |
-| Data migrations (`data-migrations`)           | once each     | Runs each migration missing from the `releaseMigrations` ledger and records it there.                |
-| Postal places (`postal-places`)               | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                |
-| Search index (`search-index`)                 | every release | See [Search index](../backend/search-index.md#search-at-release-time).                               |
+| Step (`step`)                                      | Runs          | What it does                                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| System roles and permissions (`system-roles`)      | every release | Adds missing system roles and permissions, then checks them. Never overwrites changes made in admin.                                                                                                                                           |
+| Database indexes (`database-indexes`)              | when changed  | Creates indexes that the models declare and the database lacks, then checks them.                                                                                                                                                              |
+| Data migrations (`data-migrations`)                | once each     | Runs each migration missing from the `releaseMigrations` ledger and records it there.                                                                                                                                                          |
+| Law rule sets and templates (`accounts-templates`) | every release | Installs new law rule sets and newer law versions that change no recorded document; leaves the others waiting for a person (see [How rule sets and templates install](../accounts/accounts-templates.md#how-rule-sets-and-templates-install)). |
+| Postal places (`postal-places`)                    | when changed  | Deploys only. Loads the order globe's postal places once per map version (see below).                                                                                                                                                          |
+| Search index (`search-index`)                      | every release | See [Search index](../backend/search-index.md#search-at-release-time).                                                                                                                                                                         |
 
 ### Postal places
 
@@ -44,18 +46,19 @@ Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.
 
 ## Running it
 
-| Where                | Command                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| Deploy               | `node dist/release-steps.js --postal-places`, called by `deploy.sh` before the switch |
-| This computer        | `pnpm local:refresh`                                                                  |
-| The local stack      | `pnpm stack:up` runs the same steps                                                   |
-| From the API package | `pnpm --filter @saha-textile/api release:steps`                                       |
+| Where                | Command                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| Deploy               | `node dist/release-steps.js --postal-places --release <id>`, called by `deploy.sh` before the switch |
+| This computer        | `pnpm local:refresh`                                                                                 |
+| The local stack      | `pnpm stack:up` runs the same steps                                                                  |
+| From the API package | `pnpm --filter @saha-textile/api release:steps`                                                      |
 
 Options:
 
 - `--json` prints one JSON event per line, for tools such as the Release Console.
 - `--without-search` leaves the search step out, for a computer with no search engine running.
 - `--postal-places` adds the postal places step. Only deploys pass it, so local runs and test stacks never load the 13 MB file. On this computer, `pnpm --filter @saha-textile/api postal-places:load` loads it from the map build.
+- `--release <id>` names the release that the law rule sets step records its installs against. Deploys pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); without it the id is `local-<yyyymmdd-hhmmss>`.
 
 The runner exits with code 1 at the first failed step.
 

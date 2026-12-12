@@ -1,6 +1,7 @@
+import { createHmac, hkdfSync } from 'node:crypto';
+
 import { devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
-import { GiftCardCodes } from '../apps/api/src/gift-cards/gift-card-codes';
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
 import { routeGatewaysToSimulator } from '../packages/gateway-simulator/src/gateway-hosts';
 import { AdminApi, type Json } from './business-setup';
@@ -233,13 +234,18 @@ async function cardOf(admin: AdminApi, orderNumber: string): Promise<Json & { id
 	return card as Json & { id: string; last4: string };
 }
 
-/** The card's own link, as the API signs it for the email's button (the stack's token key, from its settings). */
+/**
+ * The card's own link, the token the recipient's email button carries. This stack's notifier (NOTIFICATION_PROVIDER=
+ * console) sends nothing and keeps no copy of a message, so the token is made here as the API signs it
+ * (apps/api/src/gift-cards/gift-card-codes.ts, `link`), without importing API source: the card id and an HMAC under a
+ * key drawn from the stack's token key (CSRF_SECRET, else JWT_REFRESH_SECRET). Should the API sign differently, the
+ * link page answers "No such card" and the add step fails on its first check.
+ */
 function linkOf(cardId: string): string {
-	const codes = new GiftCardCodes({
-		cookies: { csrfSecret: process.env['CSRF_SECRET'] || undefined, csrfSecretPrevious: undefined },
-		jwt: { refreshSecret: process.env['JWT_REFRESH_SECRET'] ?? '', refreshSecretPrevious: undefined },
-	} as ConstructorParameters<typeof GiftCardCodes>[0]);
-	return codes.link(cardId);
+	const tokenKey = process.env['CSRF_SECRET'] || process.env['JWT_REFRESH_SECRET'] || '';
+	const key = Buffer.from(hkdfSync('sha256', tokenKey, 'saha-textile-gift-card', 'gift card code sealing', 32));
+	const signature = createHmac('sha256', key).update(`gift-card-link:${cardId}`).digest('base64url').slice(0, 32);
+	return `${cardId}.${signature}`;
 }
 
 /** Fills the delivery address when the shopper has none saved (a saved one is chosen by default). */

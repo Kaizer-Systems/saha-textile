@@ -83,6 +83,27 @@ const change = (over: Partial<StockChange> = {}): StockChange => ({
 const ctx = { tx: 1 } as never;
 
 describe('the stock writer', () => {
+	it('dates a change’s move, the layer it makes and the draws it takes by the books’ day when given (audit V-11)', async () => {
+		const days: unknown[] = [];
+		const { writer, moves } = setup();
+		Object.assign((writer as unknown as { movement: object }).movement, {
+			consumeLayer: async (...args: unknown[]) => void days.push(['draw', args[3]]),
+		});
+		Object.assign((writer as unknown as { layers: object }).layers, {
+			createLayer: async (...args: unknown[]) => void days.push(['layer', args[2]]),
+		});
+		await writer.apply(change({ on: '2027-03-31' }), ctx);
+		await writer.apply(change({ action: 'add', on: '2027-03-31' }), ctx);
+		await writer.apply(change({ action: 'add' }), ctx);
+		expect(days).toEqual([
+			['draw', '2027-03-31'],
+			['draw', '2027-03-31'],
+			['layer', '2027-03-31'],
+			['layer', undefined],
+		]);
+		expect(moves.map((move) => move['on'])).toEqual(['2027-03-31', '2027-03-31', undefined]);
+	});
+
 	it('reads an item, refuses one it doesn’t know, and finds holds', async () => {
 		const { writer } = setup({ hold: { id: 'hold_1' } });
 		expect(await writer.facts('var_1')).toBe(fact);

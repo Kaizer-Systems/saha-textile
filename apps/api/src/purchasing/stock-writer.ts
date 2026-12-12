@@ -52,6 +52,11 @@ export interface StockChange {
 	 * addition happens at its own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07).
 	 */
 	locationId?: string | null;
+	/**
+	 * Audit V-11 / A-27: the day the books date the change by (a count's differences booked to the closing year: that
+	 * year's last day). The stock move, the layer it makes and the draws it takes carry it; left out, today in India.
+	 */
+	on?: string;
 }
 
 export interface StockChangeResult {
@@ -195,7 +200,8 @@ export class StockWriter {
 			// A held piece written off leaves held and on-hand together.
 			if (change.holdId) heldDelta = -change.quantity;
 			const draw = await this.valueOf(fact, change.quantity, here);
-			for (const part of draw.parts) await this.movement.consumeLayer(part.layerId, part.quantity, context);
+			for (const part of draw.parts)
+				await this.movement.consumeLayer(part.layerId, part.quantity, context, change.on);
 			valueINR = draw.valueINR;
 			breakdown = draw.breakdown;
 			layers = draw.layers;
@@ -220,6 +226,7 @@ export class StockWriter {
 					locationId: here,
 				},
 				context,
+				change.on,
 			);
 			valueINR = Math.round(change.quantity * unitCostINR * 100) / 100;
 			layers = [{ quantity: change.quantity, unitCostINR, source: change.referenceNumber }];
@@ -244,6 +251,7 @@ export class StockWriter {
 				actorUserId: change.actor,
 				approverUserId: change.approver,
 				at,
+				on: change.on,
 				...(here ? { locationId: here } : {}),
 			},
 			context,

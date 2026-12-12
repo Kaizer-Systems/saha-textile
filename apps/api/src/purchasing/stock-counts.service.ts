@@ -645,6 +645,8 @@ export class StockCountsService {
 							approver,
 							source: 'stock_count',
 							locationId: fresh.locationId ?? null,
+							// Audit V-11: booked to the closing year, the stock moves on its last day too, as the books do.
+							on: closingYear?.yearEnd,
 						},
 						context,
 					);

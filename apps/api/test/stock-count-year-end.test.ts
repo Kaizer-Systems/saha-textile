@@ -244,8 +244,9 @@ describe('a count after a year’s end (A-27)', () => {
 			new Date('2027-03-31T06:30:00.000Z'),
 			{ yearEndAdjustment: false, inputTaxOn: '2027-04-20', inputTaxNote: 'count SC/27-28/000001' },
 		]);
-		// The stock itself moves now; only the books are dated the year's end.
+		// The stock moves now, dated by the books' day: the year's end (audit V-11), so stock value by date ties.
 		expect(writer.apply).toHaveBeenCalledTimes(1);
+		expect(writer.apply).toHaveBeenCalledWith(expect.objectContaining({ on: '2027-03-31' }), expect.anything());
 	});
 
 	it('lets a holder of the year-close permission book into a locked month, and the new year with a reason', async () => {
@@ -259,6 +260,8 @@ describe('a count after a year’s end (A-27)', () => {
 		});
 		await fresh.service.post('sc_1', poster, { differencesTo: 'new_year', yearEndReason: 'March return filed' });
 		expect(fresh.current().yearEnd).toMatchObject({ differencesTo: 'new_year', reason: 'March return filed' });
+		// Booked to the new year: the stock move keeps its own day.
+		expect(fresh.writer.apply).toHaveBeenCalledWith(expect.objectContaining({ on: undefined }), expect.anything());
 		expect((fresh.books.posted.mock.calls[0] as unknown[])[5]).toBeUndefined();
 		expect(fresh.books.inputTaxDay).not.toHaveBeenCalled();
 	});

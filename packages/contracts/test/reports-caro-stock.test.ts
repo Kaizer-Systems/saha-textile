@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StockCount, StockCountStart } from '../src/inventory';
-import { CaroClassRow, CaroStockQuery, CaroStockReport } from '../src/reports';
+import { CaroClassRow, CaroStockQuery, CaroStockReport, Clause35Query, Clause35Report } from '../src/reports';
 
 /** CARO 2020 3(ii)(a): each posted count's discrepancy by class of stock, flagged at 10% or more. */
 
@@ -48,6 +48,7 @@ describe('the stock verification report', () => {
 			...report,
 			locationId: null,
 			counts: [{ ...report.counts[0], locationId: null }],
+			caro: null,
 		});
 		accepted(CaroStockReport.safeParse({ ...report, counts: [], reportable: 0 }).success);
 		refused(CaroStockReport.safeParse({ ...report, reportable: 0.5 }).success);
@@ -82,7 +83,7 @@ describe('counts by location (brief 25 SC1, SC2)', () => {
 			counts: [count],
 			reportable: 1,
 		};
-		expect(CaroStockReport.parse(report)).toEqual(report);
+		expect(CaroStockReport.parse(report)).toEqual({ ...report, caro: null });
 		refused(CaroStockReport.safeParse({ ...report, counts: [{ ...count, locationId: '' }] }).success);
 	});
 
@@ -100,5 +101,73 @@ describe('counts by location (brief 25 SC1, SC2)', () => {
 		// A count made before locations reads as every location.
 		expect(StockCount.shape.locationId.parse(undefined)).toBeNull();
 		expect(StockCount.shape.locationId.parse('loc_kolkata')).toBe('loc_kolkata');
+	});
+});
+
+describe('whether CARO applies to the year (A-27, RS-CARO)', () => {
+	const period = { from: '2026-04-01', to: '2027-03-31', counts: [], reportable: 0 };
+
+	it('says whether CARO applies to the year the period ends in, why not, and the line in force', () => {
+		const applies = { yearEnd: '2027-03-31', applies: true, basis: 'applies', linePercent: 10 };
+		expect(CaroStockReport.parse({ ...period, caro: applies }).caro).toEqual(applies);
+		for (const basis of ['not_a_company', 'excluded_kind', 'small_company', 'private_within_limits'])
+			accepted(
+				CaroStockReport.safeParse({ ...period, caro: { ...applies, applies: false, basis, linePercent: null } })
+					.success,
+			);
+		refused(CaroStockReport.safeParse({ ...period, caro: { ...applies, basis: 'exempt' } }).success);
+		refused(CaroStockReport.safeParse({ ...period, caro: { ...applies, yearEnd: '31-03-2027' } }).success);
+	});
+});
+
+describe('the quantities of goods traded (Form 3CD clause 35)', () => {
+	const row = {
+		productId: 'p_saree',
+		title: 'Banarasi saree',
+		soldBy: 'piece',
+		opening: 15,
+		openingLoaded: 1,
+		purchases: 20,
+		purchaseReturns: 2,
+		sales: 15,
+		salesReturns: 1,
+		shortage: 4,
+		excess: 1,
+		other: 0,
+		closing: 17,
+	};
+	const report = {
+		year: '2026-27',
+		from: '2026-04-01',
+		to: '2027-03-31',
+		taxAudit: {
+			turnoverINR: 20_000_000,
+			turnoverFrom: 'books',
+			limitINR: 10_000_000,
+			lowCashLimitINR: 100_000_000,
+			applies: 'depends_on_cash_share',
+		},
+		items: [row],
+	};
+
+	it('asks for a financial year, and gives each item’s quantities beside whether a tax audit applies', () => {
+		expect(Clause35Query.parse({ year: '2026-27' })).toEqual({ year: '2026-27' });
+		refused(Clause35Query.safeParse({ year: '2026' }).success);
+		expect(Clause35Report.parse(report)).toEqual(report);
+		accepted(
+			Clause35Report.safeParse({
+				...report,
+				taxAudit: {
+					...report.taxAudit,
+					turnoverFrom: 'confirmed',
+					limitINR: null,
+					lowCashLimitINR: null,
+					applies: 'no_rule_data',
+				},
+			}).success,
+		);
+		refused(Clause35Report.safeParse({ ...report, taxAudit: { ...report.taxAudit, applies: 'maybe' } }).success);
+		refused(Clause35Report.safeParse({ ...report, items: [{ ...row, sales: 1.5 }] }).success);
+		refused(Clause35Report.safeParse({ ...report, items: [{ ...row, soldBy: 'kilo' }] }).success);
 	});
 });

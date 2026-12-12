@@ -70,8 +70,8 @@ const view = {
 
 describe('the year-close page', () => {
 	it('shows the year, its checks, what may go ahead, and the close once made', () => {
-		// V-15: the banks at the year's end, none when left out.
-		expect(YearCloseView.parse(view)).toEqual({ ...view, banks: [] });
+		// V-15: the banks at the year's end, none when left out; A-27 and C-19: no stock or payroll part where not kept.
+		expect(YearCloseView.parse(view)).toEqual({ ...view, banks: [], stock: null, payroll: [] });
 		const closed = {
 			...view,
 			done: 10,
@@ -91,6 +91,38 @@ describe('the year-close page', () => {
 					state: 'confirmed',
 					booksPaise: 1_000_000,
 					confirmedPaise: 1_000_000,
+				},
+			],
+			stock: {
+				yearEnd: '2027-03-31',
+				rollDays: 30,
+				rollDaysFrom: 'rule_data',
+				cycleCounts: false,
+				locations: [
+					{
+						locationId: 'loc_wh',
+						name: 'Warehouse',
+						how: 'worked_back',
+						countId: 'sc_9',
+						countNumber: 'SC/27-28/000001',
+						countedOn: '2027-04-20',
+						daysFromYearEnd: 20,
+						mark: null,
+						notCountedItems: null,
+					},
+				],
+				farCounts: [],
+			},
+			payroll: [
+				{
+					month: '2026-04',
+					state: 'outside',
+					outside: {
+						reason: 'Paid in cash',
+						by: 'adm_owner',
+						byName: 'Owner',
+						at: '2027-04-12T05:00:00.000Z',
+					},
 				},
 			],
 		};

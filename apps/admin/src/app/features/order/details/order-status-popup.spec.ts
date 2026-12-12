@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -1080,6 +1080,12 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		popup.start(paid([card, gatewayPayment]));
 		popup.to.set('cancelled');
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_online');
+		// The way it was paid names the online payment only, never the gift card it was also paid with.
+		const translate = vi.spyOn(TestBed.inject(TranslocoService), 'translate');
+		popup.originalLabel();
+		expect(translate).toHaveBeenCalledWith('rf_from_gateway', undefined);
+		expect(translate).not.toHaveBeenCalledWith('rf_from_giftCard', undefined);
+		expect(translate).not.toHaveBeenCalledWith('rf_from_ref', { ref: 'BCX4' });
 		expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([true, true, 'gateway']);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(

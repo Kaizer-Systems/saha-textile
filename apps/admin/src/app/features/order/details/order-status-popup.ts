@@ -7,14 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import {
-	buyerAskedWrite,
-	giftCardBound,
-	originalChoice,
-	paidFromOf,
-	rupeeChosen,
-	walletBound,
-} from '@core/accounts/refund-choice';
+import { buyerAskedWrite, giftCardBound, originalChoice, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { giftCardBackLines } from '@core/gift-cards/refund-split-rows';
@@ -428,12 +421,7 @@ export class OrderStatusPopup {
 	);
 	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the rupee payments it goes back to. */
 	readonly originalLabel = computed(() =>
-		originalChoice(
-			this.paidWithReceipt()
-				.filter((p) => !walletBound(p))
-				.map(paidFromOf),
-			this.t,
-		),
+		originalChoice(this.paidWithReceipt().filter(rupeeChosen).map(paidFromOf), this.t),
 	);
 	/** The wallet is offered for rupee money only to an order with a customer account to hold it. */
 	readonly walletAskable = computed(() => {

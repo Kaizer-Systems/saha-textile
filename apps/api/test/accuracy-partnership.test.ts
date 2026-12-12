@@ -605,6 +605,8 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			{ lines: [{ variantId: CATALOGUE.tant.variantId, counted: 100, note: null }] },
 			owner,
 		);
+		// V-17: the items with nothing in the books are confirmed in one logged step, so the count is full.
+		await counts.confirmZeroLines(count.id, owner);
 		await counts.finish(count.id, OWNER_ID);
 		expect((await counts.post(count.id, owner)).status).toBe('posted');
 		vi.useRealTimers();

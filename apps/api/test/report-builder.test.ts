@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { CompanyModule } from '../src/company/company.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { InsightsModule } from '../src/insights/insights.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -668,6 +669,8 @@ describe('the report routes and module', () => {
 		expect(Reflect.getMetadata('imports', ReportsModule)).toEqual([
 			LedgerModule,
 			AccountsTemplatesModule,
+			// A-27: CARO's applicability and Form 3CD's turnover read the company (its confirmed turnover).
+			CompanyModule,
 			LocationsModule,
 			// Business Insights B3: the sales, stock, purchase and shipment sources.
 			InsightsModule,

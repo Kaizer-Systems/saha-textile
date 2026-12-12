@@ -107,13 +107,22 @@ export function parallelOnSession(file: string, text: string): ParallelOnSession
 }
 
 function sourceFiles(dir: string, files: string[] = []): string[] {
-	for (const name of readdirSync(dir)) {
-		const full = join(dir, name);
-		if (statSync(full).isDirectory()) {
-			if (name !== 'node_modules' && name !== 'dist') sourceFiles(full, files);
-		} else if (/\.ts$/.test(name) && !/\.(test|spec)\.ts$|\.d\.ts$/.test(name)) files.push(full);
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			if (entry.name !== 'node_modules' && entry.name !== 'dist') sourceFiles(full, files);
+		} else if (/\.ts$/.test(entry.name) && !/\.(test|spec)\.ts$|\.d\.ts$/.test(entry.name)) files.push(full);
 	}
 	return files;
+}
+
+/**
+ * Every refusal needs a `Promise.all` / `allSettled` call, so only a file whose text has one is parsed (a few hundred
+ * of the ~1,100), each read once.
+ */
+function scan(file: string): ParallelOnSession[] {
+	const text = readFileSync(file, 'utf8');
+	return text.includes('Promise.all') ? parallelOnSession(relative(ROOT, file), text) : [];
 }
 
 describe('no two operations at once on a transaction session (MC-04)', () => {
@@ -155,7 +164,8 @@ describe('no two operations at once on a transaction session (MC-04)', () => {
 		]);
 	});
 
-	it('finds none in apps/api and packages/* beyond the listed, reasoned exceptions', () => {
+	// It reads the whole source tree: a minute of headroom for CI's 4-core runner under the full coverage run.
+	it('finds none in apps/api and packages/* beyond the listed, reasoned exceptions', { timeout: 60_000 }, () => {
 		const roots = [
 			join(ROOT, 'apps/api/src'),
 			...readdirSync(join(ROOT, 'packages'))
@@ -168,9 +178,7 @@ describe('no two operations at once on a transaction session (MC-04)', () => {
 					}
 				}),
 		];
-		const found = roots
-			.flatMap((dir) => sourceFiles(dir))
-			.flatMap((file) => parallelOnSession(relative(ROOT, file), readFileSync(file, 'utf8')));
+		const found = roots.flatMap((dir) => sourceFiles(dir)).flatMap(scan);
 		const allowed = (hit: ParallelOnSession) => ALLOWED.some((a) => a.file === hit.file && a.fn === hit.fn);
 		const refused = found
 			.filter((hit) => !allowed(hit))

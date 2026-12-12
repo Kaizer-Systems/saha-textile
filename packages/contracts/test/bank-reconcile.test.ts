@@ -89,14 +89,15 @@ describe('matching rules', () => {
 		refused(words(Array.from({ length: 11 }, (_, at) => `word${at}`)).success);
 	});
 
-	it('takes a bank charge’s GST from 0 to 28 per cent, or none, and refuses anything outside', () => {
+	it('takes a bank charge’s GST within a technical bound only (the API checks the dated rate list), or none', () => {
 		const gst = (gstPercent: unknown) =>
 			MatchRuleWrite.safeParse({ when: 'words', then: 'bank_charge', words: ['CHRG'], gstPercent });
 		accepted(gst(0).success);
 		accepted(gst(18).success);
-		accepted(gst(28).success);
+		// Owner lock (12 Dec 2026): no law rate in a contract; 40% (in force from 22 Sep 2025) passes here too.
+		accepted(gst(40).success);
 		accepted(gst(null).success);
-		refused(gst(28.5).success);
+		refused(gst(100.5).success);
 		refused(gst(-1).success);
 		refused(gst('18').success);
 	});
@@ -311,7 +312,7 @@ describe('bank statement lines: what reconciling added', () => {
 		});
 	});
 
-	it('keeps the entry a rule makes on Accept, with its GST rate up to 28 per cent and the rule behind it', () => {
+	it('keeps the entry a rule makes on Accept, with its GST rate (a technical bound) and the rule behind it', () => {
 		const charge = {
 			voucherIds: [],
 			why: 'Rule: SMS charges',
@@ -328,7 +329,7 @@ describe('bank statement lines: what reconciling added', () => {
 			BankLine.parse({ ...line, match: { ...charge, entry: 'interest', gstPercent: null } }).match?.entry,
 		).toBe('interest');
 		refused(BankLine.safeParse({ ...line, match: { ...charge, entry: 'transfer' } }).success);
-		refused(BankLine.safeParse({ ...line, match: { ...charge, gstPercent: 29 } }).success);
+		refused(BankLine.safeParse({ ...line, match: { ...charge, gstPercent: 101 } }).success);
 		refused(BankLine.safeParse({ ...line, match: { ...charge, gstPercent: -1 } }).success);
 		refused(BankLine.safeParse({ ...line, match: { ...charge, ruleId: '' } }).success);
 	});

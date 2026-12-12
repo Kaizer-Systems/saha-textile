@@ -5,10 +5,10 @@ import { AdminPaymentRouting, GatewayCharge, PaymentRoutingSettings } from '../s
 /** Brief 26 revision 8 (E1): each gateway's bank from a day, the agreed charges, and where its money waits. */
 
 describe('a gateway’s bank and charges (revision 8, E1)', () => {
-	it('starts with no bank and no agreed charges, at 18% GST', () => {
+	it('starts with no bank and no agreed charges, at the law’s GST rate for the fee (none typed)', () => {
 		const settings = PaymentRoutingSettings.parse({});
 		expect(settings.paysInto).toEqual({ ccavenue: [], razorpay: [], paypal: [] });
-		expect(settings.expectedCharges.ccavenue.card).toEqual({ percent: 0, flatINR: 0, gstPercent: 18 });
+		expect(settings.expectedCharges.ccavenue.card).toEqual({ percent: 0, flatINR: 0, gstPercent: null });
 		expect(Object.keys(settings.expectedCharges.razorpay)).toEqual(['card', 'upi', 'netBanking', 'wallet']);
 	});
 
@@ -31,14 +31,16 @@ describe('a gateway’s bank and charges (revision 8, E1)', () => {
 		expect(PaymentRoutingSettings.safeParse({ paysInto: badDay }).success).toBe(false);
 	});
 
-	it('takes a charge as a percentage, a flat amount or both, with GST up to 28%', () => {
-		expect(GatewayCharge.parse({ percent: 2, flatINR: 0 })).toEqual({ percent: 2, flatINR: 0, gstPercent: 18 });
+	it('takes a charge as a percentage, a flat amount or both, with an agreed GST rate within a technical bound', () => {
+		// No rate typed: null, the law's rate for the fee service (RS-HSN-RATES SAC 997158) on the payment's day.
+		expect(GatewayCharge.parse({ percent: 2, flatINR: 0 })).toEqual({ percent: 2, flatINR: 0, gstPercent: null });
+		expect(GatewayCharge.parse({ percent: 2, flatINR: 0, gstPercent: 18 }).gstPercent).toBe(18);
 		expect(GatewayCharge.parse({ percent: 0, flatINR: 15, gstPercent: 0 }).flatINR).toBe(15);
 		for (const bad of [
 			{ percent: -1, flatINR: 0 },
 			{ percent: 101, flatINR: 0 },
 			{ percent: 0, flatINR: -1 },
-			{ percent: 0, flatINR: 0, gstPercent: 29 },
+			{ percent: 0, flatINR: 0, gstPercent: 101 },
 		])
 			expect(GatewayCharge.safeParse(bad).success).toBe(false);
 	});

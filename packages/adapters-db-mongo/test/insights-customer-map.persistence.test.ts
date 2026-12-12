@@ -95,7 +95,7 @@ const ctx = (placed: Placed): InsightRowContext => ({
 	supplierOf: () => null,
 	averageCost: () => null,
 	payment: { method: 'gateway', feesINR: 0 },
-	defaultGstPercent: 5,
+	gstRates: [],
 });
 
 const PLACED: Placed[] = [

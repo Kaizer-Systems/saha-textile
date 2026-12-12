@@ -321,8 +321,10 @@ describe('admin order actions', () => {
 		).toBe(true);
 	});
 
-	it('turns the e-documents gate on by default (DEC-EDOCS-GATE: IRN switch on, e-way bill from ₹50,000)', () => {
-		expect(OrderSettings.parse({})).toMatchObject({ eInvoiceRequired: true, eWayBillThresholdINR: 50_000 });
+	it('turns the e-documents gate on by default (DEC-EDOCS-GATE: IRN switch on; Rule 138’s limit is law data)', () => {
+		// The e-way bill limit is RS-GST data read by the movement's day and States (owner lock): no figure here.
+		expect(OrderSettings.parse({})).toMatchObject({ eInvoiceRequired: true, eWayBillThresholdINR: null });
+		expect(OrderSettings.parse({ eWayBillThresholdINR: 50_000 }).eWayBillThresholdINR).toBe(50_000);
 		expect(OrderSettings.parse({}).holdAdminOrderPieces).toBe('fromSave');
 		expect(OrderSettings.parse({}).paymentLinkDays).toBe(7);
 	});

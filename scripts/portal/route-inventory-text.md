@@ -54,7 +54,7 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 file ^(health|ops)/
 -->
 
-The health probes need no session. The `/ops` routes are read-only and use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 ## Sandbox routes
 

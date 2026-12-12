@@ -44,3 +44,40 @@ export const OpsMessages = z.object({
 	),
 });
 export type OpsMessages = z.infer<typeof OpsMessages>;
+
+/**
+ * The message kill switches (Settings › Communications, a channel × kind each), for the console's Run › Switches
+ * (round-7 brief part G, G-11): on or off and when changed. A pair never saved is not listed; it follows its default.
+ */
+export const OpsSwitches = z.object({
+	at: z.string(),
+	switches: z.array(
+		z.object({
+			channel: z.string(),
+			category: z.string(),
+			enabled: z.boolean(),
+			updatedAt: z.string().nullable(),
+		}),
+	),
+});
+export type OpsSwitches = z.infer<typeof OpsSwitches>;
+
+/**
+ * The "background jobs paused" notice (round-7 brief part F, Q4 A). While a Redis move holds the worker's queues,
+ * the console puts it up on the operations address for a bounded time and takes it down when they resume; the admin
+ * shows its banner on every page until then. It ends by itself at its until time, so a lost clear never leaves the
+ * banner up. Kept in MongoDB and the API's memory, never in Redis, which is what moves.
+ *
+ * `PUT /ops/jobs-paused` takes how long, in whole seconds.
+ */
+export const JobsPausedRequest = z.object({ seconds: z.number().int().min(10).max(3600) });
+export type JobsPausedRequest = z.infer<typeof JobsPausedRequest>;
+
+/** What `GET /admin/jobs-paused` and the `/ops/jobs-paused` routes answer. */
+export const JobsPausedNotice = z.object({
+	/** When the notice ends by itself; null while the jobs run. */
+	pausedUntil: z.iso.datetime().nullable(),
+	/** Seconds until then, on the API's clock, so the admin needs no correct clock of its own; 0 while the jobs run. */
+	secondsLeft: z.number().int().nonnegative(),
+});
+export type JobsPausedNotice = z.infer<typeof JobsPausedNotice>;

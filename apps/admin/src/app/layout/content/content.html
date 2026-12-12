@@ -17,6 +17,8 @@
 			<app-sidebar />
 		</div>
 		<div class="page-body">
+			<!-- While a Redis move pauses background jobs, at the top of every page (round-7 brief part F). -->
+			<app-jobs-paused />
 			<router-outlet />
 			<app-footer />
 		</div>

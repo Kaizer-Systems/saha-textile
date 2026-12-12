@@ -430,6 +430,17 @@ export const PageBuilderNightlyCheck = z.object({
 });
 export type PageBuilderNightlyCheck = z.infer<typeof PageBuilderNightlyCheck>;
 
+/**
+ * `ops.jobsPaused` — the "background jobs paused" notice the console sets during a Redis move (round-7 brief part
+ * F): until when, or null once taken down, and when it last changed. Every API reads it from here, so a notice set
+ * through one reaches the admins of all.
+ */
+export const JobsPausedSetting = z.object({
+	pausedUntil: z.iso.datetime().nullable(),
+	changedAt: z.iso.datetime(),
+});
+export type JobsPausedSetting = z.infer<typeof JobsPausedSetting>;
+
 export const SITE_SETTING_SCHEMAS = {
 	media_storage: MediaStorageSettings,
 	media_nightly_check: MediaNightlyCheck,
@@ -454,6 +465,8 @@ export const SITE_SETTING_SCHEMAS = {
 	'orders.routing': OrderRoutingSettings,
 	/** The return window after delivery (accounts brief D4). */
 	'accounts.returns': ReturnSettings,
+	/** The "background jobs paused" notice during a Redis move (round-7 brief part F). */
+	'ops.jobsPaused': JobsPausedSetting,
 } as const;
 export type SiteSettingKey = keyof typeof SITE_SETTING_SCHEMAS;
 export type SiteSettingValue<K extends SiteSettingKey> = z.infer<(typeof SITE_SETTING_SCHEMAS)[K]>;

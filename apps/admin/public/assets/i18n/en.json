@@ -463,6 +463,8 @@
 	"fx_exchange_rates": "Exchange rates",
 	"fx_paypal_down_title": "PayPal’s rates are unavailable since {{since}}.",
 	"fx_paypal_down_body": "Prices use the stored rates (daily fetch, {{last}}). The shop keeps selling; this notice clears by itself when PayPal answers again.",
+	"jobs_paused_title": "Background jobs paused for about a minute.",
+	"jobs_paused_body": "The server that runs them is being moved. Photo uploads, emails and search updates wait, then carry on by themselves; nothing is lost. Orders and the shop keep working.",
 	"fx_source_paypal": "PayPal’s own rates (FXaaS)",
 	"fx_source_paypal_help": "PayPal quotes and locks its rate each day.",
 	"fx_paypal_approved": "Approved · rates for today received {{at}}",

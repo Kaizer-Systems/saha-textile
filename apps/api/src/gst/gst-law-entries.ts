@@ -8,10 +8,10 @@ import type { AccountsTemplatesService } from '../accounts-templates/accounts-te
  * read together for core `gst-law.ts` — the company's installed versions, every entry; each reader picks by date.
  */
 export async function gstLaw(templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>): Promise<TaxRuleEntry[]> {
-	const [law, years] = await Promise.all([
-		templates.ruleSetEntries(GST_LAW_SET),
-		templates.ruleSetEntries(GST_YEAR_SET),
-	]);
+	// One read after the other: callers read the law inside transactions too (a return's credit note, MC-04), and a
+	// session takes one operation at a time.
+	const law = await templates.ruleSetEntries(GST_LAW_SET);
+	const years = await templates.ruleSetEntries(GST_YEAR_SET);
 	return [...law, ...years];
 }
 

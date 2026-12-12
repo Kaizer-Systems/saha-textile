@@ -239,7 +239,9 @@ export class ReturnsService {
 	 * the day its GSTIN's annual return (GSTR-9) of that year was filed, if earlier. Null with no rule in force.
 	 */
 	private async noteDeadline(invoice: Pick<TaxInvoice, 'date' | 'gstRegistrationId'>): Promise<string | null> {
-		const [law, filings] = await Promise.all([this.templates ? gstLaw(this.templates) : [], this.filings.list()]);
+		// One read after the other: the returns view is also read inside a transaction (MC-04, as A-07).
+		const law = this.templates ? await gstLaw(this.templates) : [];
+		const filings = await this.filings.list();
 		const annual = annualFiledOn(filings, invoice.gstRegistrationId, law);
 		const year = financialYear(invoice.date.slice(0, 7), law);
 		return creditNoteDeadline(invoice.date, law, (year && annual.get(year.label)) ?? null);

@@ -258,9 +258,10 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		expect(repo.calls.at(-1)).toMatchObject({ action: 'test', ok: false, code: 'unavailable' });
 	});
 
-	it('moves the e-way bill threshold into Order settings too, so the Shipped gate follows (AE8)', async () => {
+	it('shows Rule 138’s limit from RS-GST, and a threshold typed on the page decides nothing (owner lock)', async () => {
 		const { service, orderSettings } = setup();
-		await service.saveSettings(
+		const before = orderSettings().eWayBillThresholdINR;
+		const saved = await service.saveSettings(
 			{
 				eInvoicePath: 'manual',
 				eWayBillPath: 'manual',
@@ -271,7 +272,13 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			null,
 			'usr_1',
 		);
-		expect(orderSettings().eWayBillThresholdINR).toBe(100_000);
+		// The page shows the law's ₹50,000 (RS-GST, from 1 April 2018); Order settings are left as they were.
+		expect(saved.settings?.eWayBillThresholdINR).toBe(50_000);
+		expect(orderSettings().eWayBillThresholdINR).toBe(before);
+		// Within a State with no limit of its own, the general one; no rule data: none.
+		expect(await service.eWayBillLimit('2026-11-23', '19', '19')).toBe(50_000);
+		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
+		expect(await unread.eWayBillLimit('2026-11-23', null, null)).toBeNull();
 	});
 
 	it('the order page’s Raise opens the by-hand popup on the by-hand path, and on an automatic path until the order has its tax invoice', async () => {

@@ -46,6 +46,7 @@ import {
 	canMoveTo,
 	derivePaymentStatus,
 	eDocumentsRequired,
+	eWayBillGateReached,
 	exportOn,
 	type EInvoicePort,
 	giftCardRefundPreviews,
@@ -88,6 +89,8 @@ import {
 	type TransactionManagerPort,
 	StaleRevisionError,
 	type WalletRepository,
+	gstStateCodeOf,
+	type LocationRepository,
 } from '@saha-textile/core-domain';
 
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
@@ -107,6 +110,7 @@ import {
 	EINVOICE_PORT,
 	EWAYBILL_PORT,
 	LEDGER_REPOSITORY,
+	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
@@ -198,12 +202,18 @@ function blendedCost(
 /**
  * `eInvoiceEnabled`: whether this business's GSTIN is e-invoice enabled today (Settings › E-invoice and e-way bill,
  * accounts brief addendum 2). A GSTIN that isn't enabled can't get an IRN, so Shipped doesn't wait for one.
+ * `eWayBillLimitINR`: Rule 138's limit for the order's movement today, from RS-GST (owner lock, 12 Dec 2026; null:
+ * none in force, so no e-way bill).
  */
-export function machineSettings(settings: OrderSettings, eInvoiceEnabled = true): StatusMachineSettings {
+export function machineSettings(
+	settings: OrderSettings,
+	eInvoiceEnabled = true,
+	eWayBillLimitINR: number | null = null,
+): StatusMachineSettings {
 	return {
 		outForDeliveryOnlyFromCourier: settings.outForDeliveryOnlyFromCourier,
 		eInvoiceRequired: settings.eInvoiceRequired && eInvoiceEnabled,
-		eWayBillThresholdINR: settings.eWayBillThresholdINR,
+		eWayBillThresholdINR: eWayBillLimitINR,
 		courierConnected: false,
 	};
 }
@@ -375,7 +385,25 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(SHIPPING_RULE_REPOSITORY)
 		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
+		/** Rule 138: the State the goods leave from, for a State's own e-way bill limit. */
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
 	) {}
+
+	/**
+	 * Rule 138's limit for this order's movement on a day (owner lock, 12 Dec 2026): from its ships-from location's State
+	 * to its delivery State, read from RS-GST by the e-document service; without it (tests), none.
+	 */
+	private async eWayBillLimit(order: Order, day: string): Promise<number | null> {
+		if (!this.edocs) return null;
+		const delivery = order.addresses?.delivery as { gstStateCode?: string | null; state?: string } | undefined;
+		const toState = delivery?.gstStateCode ?? gstStateCodeOf(delivery?.state);
+		const from = order.shipsFromLocationId
+			? (await this.locations?.list())?.find((l) => l.id === order.shipsFromLocationId)
+			: undefined;
+		return this.edocs.eWayBillLimit(day, from?.stateCode ?? null, toState);
+	}
 
 	/**
 	 * Decision 7 (locations and money brief §5–6): whether export is on, and whether this order's goods go abroad under
@@ -642,7 +670,11 @@ export class AdminOrdersService implements OnModuleInit {
 			this.moneyStaff(id),
 		]);
 		const machine = machineOrder(order, shipments);
-		const rules = machineSettings(settings, await this.eInvoiceEnabled());
+		const rules = machineSettings(
+			settings,
+			await this.eInvoiceEnabled(),
+			await this.eWayBillLimit(order, istDay(now)),
+		);
 		const exporting = await this.exportFacts(order);
 		const giftCardRefunds = giftCardRefundPreviews(payments, istDay(now));
 		return {
@@ -666,7 +698,7 @@ export class AdminOrdersService implements OnModuleInit {
 					connected: this.eInvoice.connected,
 				},
 				eWayBill: {
-					required: machine.goodsINR >= rules.eWayBillThresholdINR,
+					required: eWayBillGateReached(machine, rules),
 					present: machine.hasEWayBill,
 					connected: this.eWayBill.connected,
 				},
@@ -716,7 +748,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const verdict = canMoveTo(
 			machineOrder(order, parcelsBefore),
 			input.to,
-			machineSettings(settings, await this.eInvoiceEnabled()),
+			machineSettings(settings, await this.eInvoiceEnabled(), await this.eWayBillLimit(order, istDay(now))),
 		);
 		if (!verdict.allowed) {
 			throw new ConflictException(

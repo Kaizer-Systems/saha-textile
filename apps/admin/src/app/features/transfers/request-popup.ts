@@ -126,8 +126,9 @@ export class RequestPopup {
 		if (this.to() === id) this.to.set('');
 	}
 
-	rupees(amount: number): string {
-		return money(amount, 'INR');
+	/** A rupee figure; none (no Rule 138 limit in force) reads as a dash. */
+	rupees(amount: number | null): string {
+		return amount === null ? '—' : money(amount, 'INR');
 	}
 
 	text(quantity: number): string {

@@ -17,6 +17,7 @@ import {
 	EDocRefusedError,
 	EDocUnavailableError,
 	eInvoiceDuty,
+	eWayBillLimitOn,
 	istDay,
 	type CompanyRepository,
 	type EDocKeyStore,
@@ -123,10 +124,16 @@ export class EDocsService {
 
 	async settingsFor(gstin: string): Promise<EDocSettings> {
 		const stored = await this.repo.getSettings(gstin);
-		if (stored) return stored;
-		// First read: the ₹50,000 threshold comes from Order settings, where it lived until now (AE8).
-		const order = await this.orderSettings.get();
-		return EDocSettings.parse({ gstin, eWayBillThresholdINR: order.eWayBillThresholdINR });
+		return stored ?? EDocSettings.parse({ gstin });
+	}
+
+	/**
+	 * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement on a day needs an e-way bill, from
+	 * RS-GST by the States it moves between (core `eWayBillLimitOn`); null with no limit in force or no rule data.
+	 */
+	async eWayBillLimit(day: string, fromState: string | null, toState: string | null): Promise<number | null> {
+		if (!this.templates) return null;
+		return eWayBillLimitOn(await gstLaw(this.templates), day, fromState, toState);
 	}
 
 	/**
@@ -140,9 +147,17 @@ export class EDocsService {
 		return (await this.eInvoiceDuty(day)).applies && (from === null || from <= day);
 	}
 
+	/** The settings as the page reads them, with Rule 138's general limit today from RS-GST (shown, never a setting). */
 	async view(): Promise<EDocSettingsView> {
 		const gstin = await this.gstin();
-		return { gstin, settings: gstin ? await this.settingsFor(gstin) : null, keysAvailable: this.keys.available };
+		const settings = gstin ? await this.settingsFor(gstin) : null;
+		return {
+			gstin,
+			settings: settings
+				? { ...settings, eWayBillThresholdINR: await this.eWayBillLimit(istDay(new Date()), null, null) }
+				: null,
+			keysAvailable: this.keys.available,
+		};
 	}
 
 	private async requireGstin(): Promise<string> {
@@ -170,14 +185,7 @@ export class EDocsService {
 			updatedBy: by,
 		});
 		await this.repo.saveSettings(next, expectedUpdatedAt);
-		if (write.eWayBillThresholdINR !== current.eWayBillThresholdINR) {
-			// The order page's Shipped gate still reads Order settings: keep the one value in step.
-			const order = await this.orderSettings.get();
-			await this.orderSettings.save(
-				{ ...order, eWayBillThresholdINR: write.eWayBillThresholdINR },
-				order.revision,
-			);
-		}
+		// Rule 138's limit is the law's (RS-GST, `eWayBillLimit`): a threshold typed on the page decides nothing.
 		return this.view();
 	}
 

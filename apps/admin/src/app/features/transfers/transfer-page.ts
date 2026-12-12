@@ -123,12 +123,13 @@ export class TransferPage {
 		const done = t.lines.reduce((sum, l) => sum + this.packedOf(l), 0);
 		const needed = t.lines.reduce((sum, l) => sum + l.quantity, 0);
 		// Judged as Dispatch judges it: a branch invoice with its tax (browser check, 1 Dec).
-		const ewayNeeded = (t.ewayValueINR ?? t.estimatedValueINR) >= t.ewayBillFromINR;
+		// Rule 138's limit as the API reads it from RS-GST (owner lock); none in force: no e-way bill.
+		const ewayNeeded = t.ewayBillFromINR !== null && (t.ewayValueINR ?? t.estimatedValueINR) >= t.ewayBillFromINR;
 		const number = this.ewayOf(t).trim();
 		const validUntil = istInstant(this.validOf(t));
 		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).
 		const dates = ewayDatesProblem(number, istInstant(this.madeOf(t)), validUntil, Date.now());
-		const params = { from: this.rupees(t.ewayBillFromINR), until: ewbWhen(validUntil) };
+		const params = { from: this.rupees(t.ewayBillFromINR ?? 0), until: ewbWhen(validUntil) };
 		const eway =
 			dates === 'ended' || dates === 'dates_wrong'
 				? { key: `tr_check_eway_${dates}`, ok: false, params }
@@ -302,7 +303,7 @@ export class TransferPage {
 
 	/** After Dispatch: whether the consignment needs a bill, as Dispatch judged it (a branch invoice with its tax). */
 	ewayNeededNow(t: TransferView): boolean {
-		return (t.branchInvoice?.totalINR ?? t.valueINR) >= t.ewayBillFromINR;
+		return t.ewayBillFromINR !== null && (t.branchInvoice?.totalINR ?? t.valueINR) >= t.ewayBillFromINR;
 	}
 
 	/** EW6C (EB-D8, EB-D9): the pop-up for a new bill on goods already on their way with none. */

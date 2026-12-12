@@ -46,8 +46,11 @@ export interface StatusMachineSettings {
 	outForDeliveryOnlyFromCourier: boolean;
 	/** Business orders need the e-invoice IRN before Shipped while this is on (default on). */
 	eInvoiceRequired: boolean;
-	/** Goods of this value or more need the e-way bill number before Shipped (₹50,000; shop orders too). */
-	eWayBillThresholdINR: number;
+	/**
+	 * Goods of this value or more need the e-way bill number before Shipped (shop orders too): Rule 138's limit from RS-GST
+	 * for the movement's day and State (`eWayBillLimitOn`); null with none in force (no e-way bill).
+	 */
+	eWayBillThresholdINR: number | null;
 	/** True when a courier adapter is connected (none now). */
 	courierConnected: boolean;
 }
@@ -110,17 +113,23 @@ const NEEDS: Readonly<Partial<Record<OrderStatus, readonly StatusNeed[]>>> = {
 	cancelled: ['cancelReason'],
 };
 
+/** Whether the goods' value reaches Rule 138's limit in force (none in force: no e-way bill). */
+export function eWayBillGateReached(
+	order: Pick<StatusMachineOrder, 'goodsINR'>,
+	settings: Pick<StatusMachineSettings, 'eWayBillThresholdINR'>,
+): boolean {
+	return settings.eWayBillThresholdINR !== null && order.goodsINR >= settings.eWayBillThresholdINR;
+}
+
 /** Whether this order needs an e-invoice IRN or an e-way bill before it ships. */
 export function eDocumentsRequired(order: StatusMachineOrder, settings: StatusMachineSettings): boolean {
-	return (
-		(settings.eInvoiceRequired && order.buyerKind === 'business') || order.goodsINR >= settings.eWayBillThresholdINR
-	);
+	return (settings.eInvoiceRequired && order.buyerKind === 'business') || eWayBillGateReached(order, settings);
 }
 
 /** True while a required e-document is missing. */
 export function eDocumentsMissing(order: StatusMachineOrder, settings: StatusMachineSettings): boolean {
 	const irnMissing = settings.eInvoiceRequired && order.buyerKind === 'business' && !order.hasEInvoice;
-	const ewbMissing = order.goodsINR >= settings.eWayBillThresholdINR && !order.hasEWayBill;
+	const ewbMissing = eWayBillGateReached(order, settings) && !order.hasEWayBill;
 	return irnMissing || ewbMissing;
 }
 

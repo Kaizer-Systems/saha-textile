@@ -25,10 +25,12 @@ An e-way bill (EWB) is a separate document for goods on the move: Part A describ
 
 ## Where each applies
 
-| Document   | Applies to                                                                                                                                                                                              | Never                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| E-invoice  | Buyers with a GSTIN (B2B), exports and SEZ, from a GSTIN that the portal shows as enabled (aggregate turnover above ₹5 crore in any year since 2017-18)                                                 | Shoppers without a GSTIN |
-| E-way bill | Goods of the threshold value or more on the move (₹50,000; inter-State, and in West Bengal intra-State as well): shop parcels, business sales, stock transfers, goods sent to a tailor or an exhibition | Services-only documents  |
+| Document   | Applies to                                                                                                                                                                                           | Never                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| E-invoice  | Buyers with a GSTIN (B2B), exports and SEZ, from a GSTIN that the portal shows as enabled (aggregate turnover above ₹5 crore in any year since 2017-18)                                              | Shoppers without a GSTIN |
+| E-way bill | Goods of Rule 138's limit or more on the move (₹50,000; inter-State, and in West Bengal intra-State as well): shop parcels, business sales, stock transfers, goods sent to a tailor or an exhibition | Services-only documents  |
+
+**Rule 138's limit** is law data, never a setting (owner lock, 12 Dec 2026): RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number at the limit or more), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and Order settings' old `eWayBillThresholdINR` is no longer read.
 
 An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill only through the e-invoice system (with the IRN or later by IRN); the e-way bill API refuses it.
 
@@ -60,12 +62,12 @@ Keys are entered in Settings and sealed with AES-256-GCM under the server key `E
 
 ## Data
 
-| Collection     | Holds                                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `edocSettings` | One per GSTIN: the path per document, e-invoice enabled-from date, e-way bill threshold, and each path's key summary (never the secrets)                                                  |
-| `eDocuments`   | One per IRN or e-way bill: document, buyer, value, IRN, acknowledgement, signed QR, e-way bill number, validity, Part B, how made, cancellation. One active record of a kind per document |
-| `edocCalls`    | The activity log: time, GSTIN, path, action, document, result, code and message                                                                                                           |
-| `edocKeys`     | The sealed secrets of each automatic path                                                                                                                                                 |
+| Collection     | Holds                                                                                                                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edocSettings` | One per GSTIN: the path per document, e-invoice enabled-from date, the e-way bill figure (kept, never read: Rule 138's limit is RS-GST data), and each path's key summary (never the secrets) |
+| `eDocuments`   | One per IRN or e-way bill: document, buyer, value, IRN, acknowledgement, signed QR, e-way bill number, validity, Part B, how made, cancellation. One active record of a kind per document     |
+| `edocCalls`    | The activity log: time, GSTIN, path, action, document, result, code and message                                                                                                               |
+| `edocKeys`     | The sealed secrets of each automatic path                                                                                                                                                     |
 
 ## API
 

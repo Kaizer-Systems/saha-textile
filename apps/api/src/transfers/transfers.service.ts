@@ -127,7 +127,10 @@ export class TransfersService implements OnModuleInit {
 		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Optional()
 		@Inject(EDocsService)
-		private readonly edocs: Pick<EDocsService, 'onEWayBillChange' | 'recordForTransfer'> | null = null,
+		private readonly edocs: Pick<
+			EDocsService,
+			'onEWayBillChange' | 'recordForTransfer' | 'eWayBillLimit'
+		> | null = null,
 	) {}
 
 	/** EW6: a change to a transfer's e-way bill (Update vehicle, Extend, Cancel) keeps the transfer's copy in step. */
@@ -158,6 +161,20 @@ export class TransfersService implements OnModuleInit {
 
 	private inReach(scope: Scope, locationId: string): boolean {
 		return scope.all || scope.ids.includes(locationId);
+	}
+
+	/**
+	 * Rule 138 (owner lock, 12 Dec 2026): the value from which a transfer's goods need an e-way bill on a day, between
+	 * its two locations' States, from RS-GST through the e-document service; null without it or with no limit in force.
+	 */
+	private async eWayBillLimitFor(
+		transfer: Pick<StockTransfer, 'fromLocationId' | 'toLocationId'>,
+		day: string,
+	): Promise<number | null> {
+		if (!this.edocs) return null;
+		const all = await this.locations.list();
+		const state = (id: string) => all.find((l) => l.id === id)?.stateCode ?? null;
+		return this.edocs.eWayBillLimit(day, state(transfer.fromLocationId), state(transfer.toLocationId));
 	}
 
 	private async get(id: string, context?: TransactionContext): Promise<StockTransfer> {
@@ -612,12 +629,12 @@ export class TransfersService implements OnModuleInit {
 		context: TransactionContext,
 	): Promise<StockTransfer> {
 		const at = now.toISOString();
-		const threshold = (await this.orderSettings.get()).eWayBillThresholdINR;
+		const threshold = await this.eWayBillLimitFor(transfer, istDay(now));
 		const estimated = await this.estimate(transfer);
 		const blockers = dispatchBlockers({
 			lines: transfer.lines,
 			sealNumber: transfer.sealNumber,
-			ewayBillNeeded: estimated >= threshold,
+			ewayBillNeeded: threshold !== null && estimated >= threshold,
 			ewayBillNumber: transfer.ewayBillNumber,
 			ewayBillMadeAt: transfer.ewayBillMadeAt,
 			ewayBillValidUntil: transfer.ewayBillValidUntil,
@@ -673,7 +690,7 @@ export class TransfersService implements OnModuleInit {
 			const problem = built.problems[0];
 			if (problem) throw refuse(`transfer_${problem.problem}:${problem.sku}`);
 			// The e-way bill is due on the consignment's value with its tax, which only the invoice knows.
-			if (built.totalINR >= threshold && !transfer.ewayBillNumber)
+			if (threshold !== null && built.totalINR >= threshold && !transfer.ewayBillNumber)
 				throw refuse('transfer_cannot_dispatch:eway_bill_missing');
 			invoice = {
 				number: await this.numbers.issue('taxInvoice', context, now, sender.id),
@@ -920,7 +937,7 @@ export class TransfersService implements OnModuleInit {
 				cancel: manage && open,
 				ewayBill: manage && sender && transfer.status === 'in_transit' && !transfer.ewayBillNumber,
 			},
-			ewayBillFromINR: (await this.orderSettings.get()).eWayBillThresholdINR,
+			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,
 		};
 	}
@@ -943,10 +960,11 @@ export class TransfersService implements OnModuleInit {
 			olderThan: now.toISOString(),
 		});
 		const ids = page.items.map((i) => i.variantId);
-		const [rows, moving, settings] = await Promise.all([
+		const [rows, moving, ewayBillFromINR] = await Promise.all([
 			this.stock.locationStock(ids),
 			this.repo.inTransit(ids),
-			this.orderSettings.get(),
+			// No one movement here: Rule 138's general limit today.
+			this.edocs ? this.edocs.eWayBillLimit(istDay(now), null, null) : null,
 		]);
 		return {
 			here,
@@ -958,7 +976,7 @@ export class TransfersService implements OnModuleInit {
 				store: l.store,
 			})),
 			reach: ordered.filter((l) => scope.all || scope.ids.includes(l.id)).map((l) => l.id),
-			ewayBillFromINR: settings.eWayBillThresholdINR,
+			ewayBillFromINR,
 			items: page.items.map((item) => {
 				const byLocation: Record<string, { onHand: number; free: number }> = {};
 				for (const location of ordered) {

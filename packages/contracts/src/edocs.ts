@@ -86,7 +86,11 @@ export const EDocSettings = z.object({
 	 * day the law asks for them (PAN turnover against RS-LIMITS' dated limits). Empty: the law alone decides.
 	 */
 	eInvoiceEnabledFrom: IsoDate.nullable().default(null),
-	eWayBillThresholdINR: z.number().int().nonnegative().default(50_000),
+	/**
+	 * Rule 138's general e-way bill limit today, as the API reads it from RS-GST when it shows the settings (owner lock,
+	 * 12 Dec 2026); a value typed here is kept but decides nothing. Null: no limit in force.
+	 */
+	eWayBillThresholdINR: z.number().int().nonnegative().nullable().default(null),
 	keys: z.array(EDocKeysView).default([]),
 	revision: z.number().int().nonnegative().default(0),
 	updatedAt: IsoDateTime.nullable().default(null),

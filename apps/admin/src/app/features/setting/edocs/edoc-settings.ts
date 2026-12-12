@@ -78,7 +78,8 @@ export class EDocSettingsPage {
 	readonly eWayBillPath = signal<EWayBillPath>('manual');
 	readonly withEInvoice = signal(true);
 	readonly enabledFrom = signal('');
-	readonly threshold = signal(50_000);
+	/** Rule 138's general limit today as the API reads it from RS-GST (shown; it decides nothing here). */
+	readonly threshold = signal<number | null>(null);
 	readonly saving = signal(false);
 
 	/** The keys form (EI2): open for one automatic path at a time. */

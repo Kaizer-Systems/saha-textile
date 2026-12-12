@@ -243,8 +243,8 @@ export const TransferView = TransferRow.extend({
 		/** EW6C: enter a new e-way bill for goods on their way with none. */
 		ewayBill: z.boolean().optional(),
 	}),
-	/** N5: the e-way bill is needed at this value (Settings › E-invoice and e-way bill). */
-	ewayBillFromINR: z.number(),
+	/** N5: Rule 138's limit for this transfer's movement today (RS-GST, by its two States); null: no limit in force. */
+	ewayBillFromINR: z.number().nullable(),
 	/** What the pieces would cost if dispatched now, from the sender's cost layers. */
 	estimatedValueINR: z.number(),
 	/**
@@ -280,8 +280,8 @@ export const LocationStockView = z.object({
 	),
 	/** The locations this person works at: Send stock sends from one of them (revision 6, C1). */
 	reach: z.array(Id).default([]),
-	/** The e-way bill is needed at this value (Settings › E-invoice and e-way bill). */
-	ewayBillFromINR: z.number().nonnegative().default(0),
+	/** Rule 138's general limit today (RS-GST); null: no limit in force. */
+	ewayBillFromINR: z.number().nonnegative().nullable().default(null),
 	items: z.array(
 		z.object({
 			variantId: Id,

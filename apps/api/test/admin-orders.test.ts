@@ -1,6 +1,6 @@
 import { Order, OrderSettings, type OrderPayment, type Shipment } from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, type NotificationMessage } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService, attentionTimesOf, paymentDetailOf } from '../src/admin-orders/admin-orders.service';
 import { OrderNoticesService } from '../src/admin-orders/order-notices.service';
@@ -54,7 +54,7 @@ const baseOrder = (over: Record<string, unknown> = {}) =>
 		...over,
 	});
 
-function service(order: Order, notices: OrderNoticesService | null = null) {
+function service(order: Order, notices: OrderNoticesService | null = null, edocsLimit: unknown = null) {
 	let stored = order;
 	const shipments: Shipment[] = [];
 	const payments: OrderPayment[] = [];
@@ -110,6 +110,15 @@ function service(order: Order, notices: OrderNoticesService | null = null) {
 		} as never,
 		null,
 		notices,
+		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock); the IRN rule as before.
+		{
+			eInvoiceEnabled: async () => true,
+			eWayBillLimit: edocsLimit ?? (async () => 50_000),
+			recordForOrder: async () => undefined,
+		} as never,
+		...Array.from({ length: 13 }, () => undefined),
+		// Rule 138: the ships-from location's State, for a State's own limit.
+		{ list: async () => [{ id: 'loc_bar', stateCode: '19' }] } as never,
 	);
 	return { svc, shipments, payments, ledger, stockMoves, current: () => stored };
 }
@@ -229,6 +238,25 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 				},
 			],
 		});
+	});
+
+	it('asks Rule 138’s limit for the order’s movement: from its ships-from State to its delivery State (owner lock)', async () => {
+		const limit = vi.fn(async (_day: string, _from: string | null, _to: string | null) => 1_00_000);
+		const from = { ...baseOrder(), shipsFromLocationId: 'loc_bar' } as Order;
+		const detail = await service(from, null, limit).svc.detail('ord_1', new Date('2026-11-23T06:00:00Z'));
+		expect(limit).toHaveBeenCalledWith('2026-11-23', '19', expect.anything());
+		// Below the State's limit: no e-way bill.
+		expect(detail.eDocuments.eWayBill.required).toBe(false);
+		// A delivery address naming its State in words is read by its name.
+		const named = {
+			...from,
+			addresses: {
+				...from.addresses,
+				delivery: { ...from.addresses?.delivery, gstStateCode: undefined, state: 'Tripura' },
+			},
+		} as Order;
+		await service(named, null, limit).svc.detail('ord_1', new Date('2026-11-23T06:00:00Z'));
+		expect(limit).toHaveBeenLastCalledWith('2026-11-23', '19', '16');
 	});
 
 	it('keeps Shipped off until the IRN and, from ₹50,000, the e-way bill are in (DEC-EDOCS-GATE)', async () => {

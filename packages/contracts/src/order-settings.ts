@@ -54,11 +54,15 @@ export const OrderSettings = z.object({
 	/**
 	 * E-invoice and e-way bill before Shipped (`DEC-EDOCS-GATE`, owner 2026-11-20: "Block when required").
 	 * Shipped stays off, with the reason, until the IRN is in while `eInvoiceRequired` is on (business
-	 * orders; the CA confirms the turnover test), and, for goods of `eWayBillThresholdINR` or more, the
-	 * e-way bill number (shop orders included).
+	 * orders; the CA confirms the turnover test), and, for goods of Rule 138's limit or more (RS-GST, by the
+	 * movement's day and States), the e-way bill number (shop orders included).
 	 */
 	eInvoiceRequired: z.boolean().default(true),
-	eWayBillThresholdINR: z.number().int().nonnegative().default(50_000),
+	/**
+	 * Not read since 12 Dec 2026 (owner lock): Rule 138's limit is RS-GST data by the movement's day and States
+	 * (`EDocsService.eWayBillLimit`). Kept so saved settings still parse.
+	 */
+	eWayBillThresholdINR: z.number().int().nonnegative().nullable().default(null),
 	/**
 	 * Kept when an order paid through PayPal, or some of its pieces, is cancelled before it ships: "PayPal charges"
 	 * (owner, 28 Nov; kept 29 Nov). The rest goes to the customer's wallet. Shown before payment and on the cancel screen;

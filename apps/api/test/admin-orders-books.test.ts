@@ -134,7 +134,12 @@ function harness(options: Options = {}) {
 	const ledger: unknown[] = [];
 	const metas: unknown[] = [];
 	const stockMoves: string[] = [];
-	const edocs = { eInvoiceEnabled: vi.fn(async () => false), recordForOrder: vi.fn(async () => undefined) };
+	const edocs = {
+		eInvoiceEnabled: vi.fn(async () => false),
+		recordForOrder: vi.fn(async () => undefined),
+		// Rule 138's limit from RS-GST, by the order's day and States.
+		eWayBillLimit: vi.fn(async (_day: string, _from: string | null, _to: string | null) => 50_000),
+	};
 	const invoices = {
 		issueAtDispatch: vi.fn(async () => undefined),
 		issueBeforeDispatch: vi.fn(async () => undefined),

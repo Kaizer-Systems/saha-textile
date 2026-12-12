@@ -133,6 +133,8 @@ function setup(
 	options: {
 		scope?: { all: boolean; ids: string[]; current?: string | null };
 		threshold?: number;
+		/** No e-document service at all (none wired): no Rule 138 limit can be read. */
+		noEdocs?: boolean;
 		permissions?: string[];
 		edocs?: unknown;
 	} = {},
@@ -262,7 +264,15 @@ function setup(
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 		} as never,
 		hsnRateTemplates,
-		(options.edocs ?? null) as never,
+		// Rule 138's limit as the e-document service reads it from RS-GST (owner lock), `threshold` standing in for it.
+		(options.noEdocs
+			? null
+			: {
+					eWayBillLimit: vi.fn(async () => options.threshold ?? 50_000),
+					onEWayBillChange: () => undefined,
+					recordForTransfer: async () => undefined,
+					...(options.edocs as object | undefined),
+				}) as never,
 	);
 	const principal = { userId: 'adm_meera', permissions: options.permissions ?? ['transfer.manage'] } as never;
 	return {
@@ -502,6 +512,31 @@ describe('packing and dispatch (N5)', () => {
 			{ ledger: { role: 'stock_in_hand' }, locationId: 'loc_bar', creditPaise: 820_000 },
 		]);
 		expect(s.issued.at(-1)).toEqual(['deliveryChallan', 'reg_wb']);
+	});
+
+	it('reads no e-way bill limit without the e-document service: Dispatch waits for none, the views show none', async () => {
+		const s = setup({ noEdocs: true });
+		const t = await packing(s);
+		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+		expect(sent.status).toBe('in_transit');
+		expect((await s.service.view(t.id, s.principal)).ewayBillFromINR).toBeNull();
+		const stock = await s.service.stockByLocation(
+			{ chip: 'all', page: 1, pageSize: 20 } as never,
+			s.principal,
+			NOW,
+		);
+		expect(stock.ewayBillFromINR).toBeNull();
+		// The service's own steps: no record without it, and a location it can't find moves from no State.
+		type Steps = {
+			recordEWayBill: (this: unknown, t: unknown, by: null, now: Date) => Promise<void>;
+			eWayBillLimitFor: (this: unknown, t: unknown, day: string) => Promise<number | null>;
+		};
+		const steps = TransfersService.prototype as unknown as Steps;
+		await expect(steps.recordEWayBill.call({ edocs: null }, t, null, NOW)).resolves.toBeUndefined();
+		const limit = vi.fn(async (_day: string, _from: string | null, _to: string | null) => 50_000);
+		const lost = { edocs: { eWayBillLimit: limit }, locations: { list: async () => [] } };
+		await steps.eWayBillLimitFor.call(lost, { fromLocationId: 'loc_gone', toLocationId: 'loc_gone' }, '2026-11-23');
+		expect(limit).toHaveBeenCalledWith('2026-11-23', null, null);
 	});
 
 	it('names what keeps Dispatch off, wants the e-way bill above the threshold, and refuses pieces with no cost', async () => {

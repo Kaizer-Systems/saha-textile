@@ -1,3 +1,4 @@
+import type { TaxRuleEntry } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,6 +7,7 @@ import {
 	decodeSignedQr,
 	eInvoiceDuty,
 	eInvoiceProblems,
+	eWayBillLimitOn,
 	eWayBillProblems,
 	eWayBillValidUntil,
 	eWayBillExtendOpen,
@@ -129,6 +131,25 @@ describe('e-invoice JSON (INV-01 v1.1)', () => {
 			buyer: { ...sale().buyer, gstin: null },
 		});
 		expect(json).toMatchObject({ BuyerDtls: { Gstin: 'URP', Stcd: '96', Pin: 999999, Pos: '96' } });
+	});
+});
+
+describe('Rule 138’s e-way bill limit on a day (RS-GST, State-keyed; owner lock)', () => {
+	const general = GST_LAW.entries.find((e) => e.key === 'ewaybill_value_limit') as TaxRuleEntry;
+	it('takes a State’s own limit for goods moving within it, else the general one, each by its dates', () => {
+		// The shipped general limit, ₹50,000 from 1 April 2018.
+		expect(eWayBillLimitOn(GST_LAW.entries, '2026-11-23', '19', '19')).toBe(50_000);
+		expect(eWayBillLimitOn(GST_LAW.entries, '2018-03-31', '19', '27')).toBeNull();
+		const westBengal = { ...general, key: 'ewaybill_value_limit_state', states: ['19'], limitINR: 1_00_000 };
+		// A State entry naming no State applies nowhere.
+		const noState = { ...general, key: 'ewaybill_value_limit_state', states: undefined, limitINR: 7 };
+		const law = [...GST_LAW.entries, noState, { ...westBengal, to: '2026-12-31' }];
+		// Within West Bengal its own ₹1,00,000; out of it, or after the State entry ends, the general ₹50,000.
+		expect(eWayBillLimitOn(law, '2026-12-31', '19', '19')).toBe(1_00_000);
+		expect(eWayBillLimitOn(law, '2026-12-31', '19', '27')).toBe(50_000);
+		expect(eWayBillLimitOn(law, '2027-01-01', '19', '19')).toBe(50_000);
+		expect(eWayBillLimitOn(law, '2026-12-31', '16', '16')).toBe(50_000);
+		expect(eWayBillLimitOn(law, '2026-12-31', null, null)).toBe(50_000);
 	});
 });
 

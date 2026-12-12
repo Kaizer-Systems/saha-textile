@@ -432,6 +432,7 @@ describe('sending stock without being asked (revision 6, C1)', () => {
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'tr9' });
 		expect(page.rupees(50_000)).toBe('₹50,000');
+		expect(page.rupees(null)).toBe('—');
 	});
 
 	it('sends from the first place worked at when the chip is elsewhere, and from nowhere with none', () => {
@@ -631,6 +632,12 @@ describe('a transfer’s page (N4–N6)', () => {
 		const taxed = mount(TransferPage, gatewayFor(view({ ewayValueINR: 51_000 })), { id: 'tr1' });
 		await settle(taxed.fixture);
 		expect(taxed.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
+		// No Rule 138 limit in force (RS-GST): no e-way bill is needed at any value.
+		const noLimit = mount(TransferPage, gatewayFor(view({ ewayValueINR: 51_000, ewayBillFromINR: null })), {
+			id: 'tr1',
+		});
+		await settle(noLimit.fixture);
+		expect(noLimit.page.checks()[2]).toMatchObject({ key: 'tr_check_eway_not_needed', ok: true });
 		// What was saved shows again: the dates in India time, the PDF named for what it is.
 		const saved = view({
 			ewayBillNumber: '14102345679012',
@@ -687,6 +694,7 @@ describe('a transfer’s page (N4–N6)', () => {
 		// Over the limit with its tax: the warning and the button; the line says it's needed.
 		expect([!!el('#tr_ewb_needed'), !!el('#tr_ewb_enter')]).toEqual([true, true]);
 		expect(page.ewayNeededNow(t as never)).toBe(true);
+		expect(page.ewayNeededNow({ ...t, ewayBillFromINR: null } as never)).toBe(false);
 		(el('#tr_ewb_enter') as HTMLButtonElement).click();
 		expect(modals.open).toHaveBeenCalledWith(
 			expect.anything(),

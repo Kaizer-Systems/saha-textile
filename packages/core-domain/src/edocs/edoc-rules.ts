@@ -1,7 +1,7 @@
 import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { turnoverChecks } from '../company/registration-limits';
-import { entryInForce } from '../templates/rule-lookup';
+import { entriesInForce, entryInForce } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
 import { istDay } from '../purchasing/fiscal-year';
@@ -375,6 +375,26 @@ const daysBetween = (fromIsoDay: string, toIsoDay: string): number =>
 			Date.UTC(...(fromIsoDay.split('-').map(Number) as [number, number, number]))) /
 			86_400_000,
 	);
+
+/**
+ * Rule 138 (owner lock, 12 Dec 2026): the goods value from which a movement needs an e-way bill on its day, from RS-GST:
+ * for goods moving within one State, that State's own limit (`ewaybill_value_limit_state` naming it) first; otherwise,
+ * or without one, the general limit (`ewaybill_value_limit`). Null with neither in force (no e-way bill then).
+ */
+export function eWayBillLimitOn(
+	law: readonly TaxRuleEntry[],
+	day: string,
+	fromState: string | null,
+	toState: string | null,
+): number | null {
+	const within = fromState !== null && fromState === toState ? fromState : null;
+	const own = within
+		? entriesInForce(law, day).find(
+				(entry) => entry.key === 'ewaybill_value_limit_state' && (entry.states ?? []).includes(within),
+			)
+		: undefined;
+	return (own ?? entryInForce(law, 'ewaybill_value_limit', day))?.limitINR ?? null;
+}
 
 /**
  * Owner lock (12 Dec 2026): what the law asks of e-invoices on a document's day, from the company's PAN turnover of

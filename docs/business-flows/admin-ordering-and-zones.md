@@ -79,7 +79,7 @@ Before placing, the checkout quote shows the totals in both currencies, the ship
 
 ## Moving an order along
 
-The status machine offers only the next steps an order can take; a blocked step names its reason. Shipped needs the courier and tracking number and, while required, the e-invoice IRN (business orders) and the e-way bill number (goods of ₹50,000 or more, shop orders too). **Raise e-invoice** and **Raise e-way bill** ask the e-documents integration first and fall back to a manual popup where the number is typed by hand (`PUT /admin/orders/:id/e-invoice` and `/e-way-bill`). The settings `eInvoiceRequired` (default on) and `eWayBillThresholdINR` (default 50,000) decide when each is required. Each shipment is numbered off the order number (`ST-2611-482190/P1`). Every change is kept in the order's history with who made it and the comment.
+The status machine offers only the next steps an order can take; a blocked step names its reason. Shipped needs the courier and tracking number and, while required, the e-invoice IRN (business orders) and the e-way bill number (goods of Rule 138's limit or more, shop orders too: RS-GST's `ewaybill_value_limit`, ₹50,000, or the State's own limit for a move within it, read on the day by `EDocsService.eWayBillLimit`). **Raise e-invoice** and **Raise e-way bill** ask the e-documents integration first and fall back to a manual popup where the number is typed by hand (`PUT /admin/orders/:id/e-invoice` and `/e-way-bill`). The setting `eInvoiceRequired` (default on) and the law's e-invoice duty decide when the IRN is required; `eWayBillThresholdINR` is no longer read (owner lock, 12 Dec 2026). Each shipment is numbered off the order number (`ST-2611-482190/P1`). Every change is kept in the order's history with who made it and the comment.
 
 ## Payments
 
@@ -157,7 +157,7 @@ A zone cannot be deleted while a business uses it, and RETAIL never. A business 
 | `warnIndiaBillingForeignCurrency`          | on                     | Warn before a foreign-currency request to a buyer billed in India.                                       |
 | `openOrders`                               | on, no reminder        | Open orders, with an optional reminder after 1 to 365 days.                                              |
 | `importDutyNotice`                         | `off`                  | Import duty notice at checkout: `off`, `buyerPaysOnDelivery` or `wePay`.                                 |
-| `eInvoiceRequired`, `eWayBillThresholdINR` | on, 50,000             | When Shipped waits for the IRN and the e-way bill number.                                                |
+| `eInvoiceRequired`, `eWayBillThresholdINR` | on, none (not read)    | When Shipped waits for the IRN; the e-way bill waits on Rule 138's limit from RS-GST, not this figure.   |
 | `paypalCancelChargePercent`                | 6 (0 to 25)            | Kept when a PayPal-paid order is cancelled; only a super admin changes it.                               |
 | `outForDeliveryOnlyFromCourier`            | on                     | "Out for delivery" shows only when a connected courier reports it.                                       |
 

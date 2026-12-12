@@ -9,13 +9,17 @@ import {
 	type PeriodLock,
 } from '@saha-textile/contracts';
 import {
+	dueFromRules,
 	istDay,
 	overviewFigures,
+	returnsFor,
+	termsOn,
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
 	type AccountsListsReader,
 	type BankStatementRepository,
 	type CashRepository,
+	type CompanyRepository,
 	type GeneralLedgerRepository,
 	type OrderPaymentRepository,
 	type PeriodLockRepository,
@@ -29,13 +33,18 @@ import {
 	ACCOUNTS_LISTS_READER,
 	BANK_STATEMENT_REPOSITORY,
 	CASH_REPOSITORY,
+	COMPANY_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 } from '../infra/tokens';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
+
+/** The returns a month's GST is paid with: GSTR-3B, PMT-06 under QRMP outside a quarter's end, CMP-08 under composition. */
+const PAID_WITH = ['GSTR-3B', 'PMT-06', 'CMP-08'] as const;
 
 /** The day before an India day, as YYYY-MM-DD. */
 const dayBefore = (day: string): string =>
@@ -93,7 +102,35 @@ export class AccountsOverviewService {
 		@Optional()
 		@Inject(SETTLEMENT_REPOSITORY)
 		private readonly settlements: Pick<SettlementRepository, 'settledPaymentIds'> | null = null,
+		/** Owner lock (12 Dec 2026): the GST due day comes from RS-DUE by each GSTIN's filing scheme and State. */
+		@Optional()
+		@Inject(AccountsTemplatesService)
+		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'listRegistrations'> | null = null,
 	) {}
+
+	/**
+	 * The day a month's GST falls due: the earliest among the company's GSTINs of the return each pays it with on its
+	 * terms that month (GSTR-3B; PMT-06 for a QRMP month that is not a quarter's end; CMP-08 under composition), from the
+	 * installed due-date rule set by its scheme and State (core `dueFromRules`). Null with no rule or GSTIN to read.
+	 */
+	private async gstDueOn(month: string): Promise<string | null> {
+		if (!this.templates || !this.company) return null;
+		const rules = await this.templates.ruleSetEntries('RS-DUE');
+		const dues: string[] = [];
+		for (const registration of await this.company.listRegistrations()) {
+			const terms = termsOn(registration, `${month}-01`);
+			if (!terms) continue;
+			const pays = returnsFor(terms.kind, terms.scheme);
+			for (const returnType of PAID_WITH.filter((type) => pays.includes(type))) {
+				const due = dueFromRules(rules, returnType, month, terms.scheme, registration.stateCode);
+				if (due) dues.push(due);
+			}
+		}
+		return dues.sort()[0] ?? null;
+	}
 
 	async overview(
 		query: AccountsOverviewQuery,
@@ -132,7 +169,7 @@ export class AccountsOverviewService {
 			cashBoxes: cash.boxes,
 			month,
 			gstPaise: overviewFigures(chart, atMonthEnd, monthBefore, monthBefore).gstPaise,
-			gstDueOn: `${nextMonthStart(month).slice(0, 7)}-20`,
+			gstDueOn: await this.gstDueOn(month),
 			monthLocked: locked.includes(month),
 			lastLocked: locked.at(-1) ?? null,
 			profitTo: today,

@@ -28,16 +28,16 @@ The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **V
 
 `/accounts/overview` shows eight cards. Balances are as of today; the month picker (This month or Last month) chooses the GST and month cards:
 
-| Card              | What it shows                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Cash in hand      | Balance of every ledger under the cash group, with how many ledgers (or cash boxes)           |
-| Bank              | Balance of the bank ledgers, with their names, and the cash on delivery couriers hold         |
-| Customers owe us  | Balance of the customers (debtors) group                                                      |
-| We owe suppliers  | Balance of the suppliers (creditors) group                                                    |
-| GST for the month | Output GST less input GST posted in the month; due on the 20th of the next month, or a credit |
-| The month         | Open or locked (every part of the books locked), and the last locked month                    |
-| Profit this year  | Income less expenses from 1 April of this financial year to today                             |
-| Stock at cost     | Balance of the stock-in-hand ledger, and stock in transit when there is any                   |
+| Card              | What it shows                                                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cash in hand      | Balance of every ledger under the cash group, with how many ledgers (or cash boxes)                                                                                                                                                                                                               |
+| Bank              | Balance of the bank ledgers, with their names, and the cash on delivery couriers hold                                                                                                                                                                                                             |
+| Customers owe us  | Balance of the customers (debtors) group                                                                                                                                                                                                                                                          |
+| We owe suppliers  | Balance of the suppliers (creditors) group                                                                                                                                                                                                                                                        |
+| GST for the month | Output GST less input GST posted in the month, or a credit; due on the earliest day among the company's GSTINs of the return each pays the month with (GSTR-3B; PMT-06 in a QRMP quarter's first two months; CMP-08 under composition), from the due-date rule set RS-DUE by its scheme and State |
+| The month         | Open or locked (every part of the books locked), and the last locked month                                                                                                                                                                                                                        |
+| Profit this year  | Income less expenses from 1 April of this financial year to today                                                                                                                                                                                                                                 |
+| Stock at cost     | Balance of the stock-in-hand ledger, and stock in transit when there is any                                                                                                                                                                                                                       |
 
 Balances come from the posted vouchers (`LedgerService.balances`), found by group and ledger roles, so a renamed ledger still counts, and follow the locations the person may see. **Waiting for someone** lists voucher drafts, credit-note drafts, self-invoices due within 5 days, stock adjustments waiting for approval, refunds the gateway refused, cash sheets closed with a difference, expense claims waiting for approval, bank lines to match and gateway payments in no payout after 7 days, each with a link to the screen where it is worked on.
 

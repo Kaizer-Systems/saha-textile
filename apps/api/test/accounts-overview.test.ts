@@ -1,3 +1,4 @@
+import { DUE_DATES_V2 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsOverviewController, AccountsOverviewService } from '../src/ledger/accounts-overview';
@@ -24,7 +25,23 @@ const byDay: Record<string, Record<string, number>> = {
 	'2026-03-31': { cash: 10_000, out: 0, sales: -100_000 },
 };
 
-function setup(options: { drafts?: number; waiting?: Record<string, number>; locks?: unknown[]; cash?: unknown } = {}) {
+/** GSTINs and their filing terms (the due day of a month's GST follows them, RS-DUE). */
+const WB_MONTHLY = {
+	id: 'reg_wb',
+	stateCode: '19',
+	terms: [{ from: '2017-07-01', kind: 'regular', scheme: 'monthly' }],
+};
+
+function setup(
+	options: {
+		drafts?: number;
+		waiting?: Record<string, number>;
+		locks?: unknown[];
+		cash?: unknown;
+		registrations?: unknown[];
+		dueRules?: boolean;
+	} = {},
+) {
 	const ledger = {
 		chart: vi.fn(async () => chart),
 		balances: vi.fn(async (day: string) => byDay[day] ?? {}),
@@ -51,6 +68,11 @@ function setup(options: { drafts?: number; waiting?: Record<string, number>; loc
 		{ listDrafts: async () => Array.from({ length: options.drafts ?? 0 }, (_, i) => ({ id: `d${i}` })) } as never,
 		reader as never,
 		(options.cash ?? null) as never,
+		null as never,
+		null as never,
+		null as never,
+		(options.dueRules === false ? null : { ruleSetEntries: async () => DUE_DATES_V2.entries }) as never,
+		{ listRegistrations: async () => options.registrations ?? [WB_MONTHLY] } as never,
 	);
 	return { service, ledger, reader };
 }
@@ -107,6 +129,33 @@ describe('the accounts overview', () => {
 			expect.objectContaining({ chip: 'due_soon', from: '2017-07-01' }),
 			'2026-11-24',
 		);
+	});
+
+	it('dates the month’s GST by each GSTIN’s return and State from the due-date rules, the earliest first (owner lock)', async () => {
+		const qrmpWb = {
+			id: 'reg_wb',
+			stateCode: '19',
+			terms: [{ from: '2017-07-01', kind: 'regular', scheme: 'qrmp' }],
+		};
+		const composition = {
+			id: 'reg_c',
+			stateCode: '16',
+			terms: [{ from: '2017-07-01', kind: 'composition', scheme: 'monthly' }],
+		};
+		const due = async (registrations: unknown[], month: string) =>
+			(await setup({ registrations }).service.overview({ month }, owner, now)).gstDueOn;
+		// QRMP: PMT-06 by the 25th in a quarter's first two months, GSTR-3B at its end (24th in West Bengal's group).
+		expect(await due([qrmpWb], '2026-10')).toBe('2026-11-25');
+		expect(await due([qrmpWb], '2026-09')).toBe('2026-10-24');
+		// Composition pays by CMP-08 at the quarter's end; with a monthly GSTIN too, the earlier day governs.
+		expect(await due([composition], '2026-09')).toBe('2026-10-18');
+		expect(await due([composition, WB_MONTHLY], '2026-09')).toBe('2026-10-18');
+		// A GSTIN not yet registered that month, or no due-date rules: no day.
+		const later = { ...WB_MONTHLY, terms: [{ from: '2027-01-01', kind: 'regular', scheme: 'monthly' }] };
+		expect(await due([later], '2026-10')).toBeNull();
+		expect(
+			(await setup({ dueRules: false }).service.overview({ month: '2026-10' }, owner, now)).gstDueOn,
+		).toBeNull();
 	});
 
 	it('shows an earlier month’s GST up to its last day, a locked month, and nothing waiting', async () => {

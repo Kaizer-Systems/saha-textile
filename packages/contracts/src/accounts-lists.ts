@@ -152,7 +152,8 @@ export const AccountsOverview = z.object({
 	suppliersPaise: z.number(),
 	gstPaise: z.number(),
 	/** GST for a month is paid by the 20th of the next. */
-	gstDueOn: IsoDate,
+	/** The earliest due day of the month's GST among the GSTINs (RS-DUE by scheme and State); null with none to read. */
+	gstDueOn: IsoDate.nullable(),
 	monthLocked: z.boolean(),
 	/** The last month the books are locked to, if any. */
 	lastLocked: z.string().nullable(),

@@ -724,9 +724,11 @@ describe('Cancel and refund a paid order (C1)', () => {
 			} as unknown as AdminOrderDetail);
 			// ₹1,000 of pieces, half paid by the card: ₹500, the latest expiry first.
 			expect(popup.giftCardRefund()?.backINR).toBe(500);
-			expect(popup.giftCardRefund()?.lines.map((l) => [l.last4, l.amountINR])).toEqual([
-				['BBBB', 300],
-				['AAAA', 200],
+			// Option B (owner, 12 Dec 2026): one row per card, the latest expiry first, then the rupee money.
+			expect(popup.refundTable()?.rows.map((r) => [r.kind, r.paidINR, r.backINR, r.until])).toEqual([
+				['card', 300, 300, 'en.gc_split_until'],
+				['card', 1_000, 200, 'en.gc_split_until'],
+				['rupee', 1_300, 500, ''],
 			]);
 			expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([
 				true,
@@ -812,6 +814,10 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		// The shop stopping the sale gives the mark-up back too (owner, 30 Nov; CA A2.10).
 		popup.cancelReason.set('outOfStock');
 		expect(popup.walletRefund()).toMatchObject({ ours: true, markupINR: 600, backINR: 10_600 });
+		// Option B: one row, PayPal's, its mark-up in what goes back to the wallet.
+		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.by, r.paidINR, r.backINR])).toEqual([
+			['wallet', 'en.ord_gateway_paypal', 10_000, 10_600],
+		]);
 		popup.cancelReason.set('customerAsked');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
@@ -907,6 +913,10 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 			popup.to.set('cancelled');
 			expect(popup.setOffPlan()).toMatchObject({ offINR: 1_000, restINR: 1_600 });
 			expect([popup.payoutShown(), popup.cancelView()?.button]).toEqual([true, 'en.so_cancel_button_rest']);
+			// Option B: the row gives back only what the set-off leaves.
+			expect(popup.refundTable()?.rows.map((r) => [r.kind, r.paidINR, r.backINR])).toEqual([
+				['rupee', 2_600, 1_600],
+			]);
 			await popup.save();
 			expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
 				'ord_1',
@@ -1055,10 +1065,22 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		expect(popup.giftCardRefund()).toBeNull();
 		popup.start(paid([card]));
 		popup.to.set('cancelled');
-		expect(popup.giftCardRefund()).toEqual({
-			backINR: 750,
-			lines: [{ last4: 'BCX4', amountINR: 750, until: 'en.gc_split_until', why: 'en.gc_why_card_date' }],
+		expect(popup.giftCardRefund()).toEqual({ backINR: 750 });
+		// Option B (owner, 12 Dec 2026): a one-row table, the card's row with its date and why.
+		expect(popup.refundTable()).toEqual({
+			rows: [
+				{
+					kind: 'card',
+					by: 'en.gc_split_by_card',
+					paidINR: 750,
+					backINR: 750,
+					until: 'en.gc_split_until',
+					why: 'en.gc_why_card_date',
+				},
+			],
+			share: 'en.gc_split_share',
 		});
+		expect(popup.plain(750)).toBe('750.00');
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card');
 		expect([popup.rupeeShown(), popup.refundHow(), popup.toWalletLine(), popup.canSave()]).toEqual([
 			false,
@@ -1108,7 +1130,12 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 250, gateway: null };
 		popup.start(detail({ payments: [card, wallet] }));
 		popup.to.set('cancelled');
-		expect(popup.giftCardRefund()).toEqual({ backINR: 750, lines: [] });
+		expect(popup.giftCardRefund()).toEqual({ backINR: 750 });
+		// No dates from the server: the card's row without one, and the wallet's own row.
+		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.by, r.backINR, r.until])).toEqual([
+			['card', 'en.ord_method_giftCard', 750, ''],
+			['wallet', 'en.ord_method_wallet', 250, ''],
+		]);
 		expect([popup.rupeeShown(), popup.toWalletLine(), popup.canSave()]).toEqual([false, true, true]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(

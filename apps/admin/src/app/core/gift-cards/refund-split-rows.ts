@@ -77,6 +77,8 @@ export const giftCardOnly = (split: CreditNoteRefundSplit | null): boolean =>
 /** One card's share of a Cancel and refund, as the gift card choice's help line says it. */
 export interface GiftCardBackLine {
 	last4: string;
+	/** What that card paid of the order. */
+	paidINR: number;
 	amountINR: number;
 	/** "usable until 5 Apr 2027". */
 	until: string;
@@ -102,6 +104,7 @@ export function giftCardBackLines(
 		left -= take;
 		lines.push({
 			last4: lot.last4,
+			paidINR: lot.paidINR,
 			amountINR: take / 100,
 			until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
 			why: whyText(lot.why, t),

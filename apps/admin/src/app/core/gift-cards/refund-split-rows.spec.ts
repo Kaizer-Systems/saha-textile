@@ -121,6 +121,7 @@ describe('the gift card share of a Cancel and refund', () => {
 		const [line] = giftCardBackLines([lot], 1200, t);
 		expect(line).toEqual({
 			last4: '7Q4R',
+			paidINR: 3000,
 			amountINR: 1200,
 			until: expect.stringContaining('gc_split_until'),
 			why: expect.stringContaining('gc_why_grace'),

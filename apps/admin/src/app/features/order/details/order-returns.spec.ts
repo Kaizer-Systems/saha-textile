@@ -197,6 +197,39 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(card.refundLabel('original_payment')).toContain('rf_choose_original');
 	});
 
+	it('shows Refund to as the split table: the picked pieces’ share for each way it was paid (owner, 12 Dec 2026)', async () => {
+		const returnable = [
+			{
+				lineId: 'a',
+				sku: 'STL-1',
+				title: 'Stole',
+				bought: 3,
+				returnedBefore: 0,
+				unit: 'PCS',
+				returnable: true,
+				categoryName: null,
+				unitPriceINR: 750,
+			},
+		];
+		const { fixture, card } = setup(false, { ...view, returnable });
+		expect(card.pickedINR()).toBe(0);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		// No payments read: the choices as before, with no table.
+		expect([card.returnTable(), card.pickedINR()]).toEqual([null, 0]);
+		const pay = (id: string, method: string, amountINR: number) => ({ id, method, amountINR, gateway: null });
+		fixture.componentRef.setInput('payments', [pay('gc', 'giftCard', 1_750), pay('u', 'upi', 500)]);
+		card.setQuantity('a', 1);
+		expect(card.pickedINR()).toBe(750);
+		expect(card.returnTable()?.rows.map((r) => [r.kind, r.by, r.paidINR, r.backINR])).toEqual([
+			['card', 'en.ord_method_giftCard', 1_750, 583.33],
+			['rupee', 'en.ord_method_upi', 500, 166.67],
+		]);
+		expect(card.plain(583.33)).toBe('583.33');
+		card.setQuantity('b', 2);
+		expect(card.pickedINR()).toBe(750);
+	});
+
 	it('says why a start or a draft was refused', async () => {
 		const { card, notifier } = setup(true);
 		await card.start();

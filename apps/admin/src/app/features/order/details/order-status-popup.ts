@@ -8,9 +8,10 @@ import { firstValueFrom } from 'rxjs';
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { buyerAskedWrite, giftCardBound, originalChoice, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
+import { refundTableOf } from '@core/accounts/refund-table';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
-import { giftCardBackLines } from '@core/gift-cards/refund-split-rows';
+import { tableAmount } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
@@ -395,24 +396,39 @@ export class OrderStatusPopup {
 	readonly rupeeShown = computed(() => this.paidWithReceipt().some(rupeeChosen));
 	/**
 	 * Brief "Gift cards" A3 (approved 7 Dec 2026): a gift card payment's share always comes back to the cards it was drawn
-	 * from, as new lots, each usable until the card's own expiry or 90 days after the refund, whichever is later; the
-	 * server says which and why. Cancelling pieces gives back its share of their value, as the order was paid.
+	 * from, as new lots, each usable until the card's own expiry or 90 days after the refund, whichever is later. What the
+	 * gift cards get back: all they paid, or, cancelling pieces, their share of the pieces' value as the order was paid.
 	 */
 	readonly giftCardRefund = computed(() => {
-		const detail = this.detail();
 		const paid = this.paidWithReceipt();
 		const cards = paid.filter(giftCardBound);
-		if (!detail || !cards.length) return null;
+		if (!cards.length) return null;
 		const all = sumINR(paid);
 		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
-		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
-		return {
-			backINR: share(sumINR(cards)),
-			lines: cards.flatMap((p) =>
-				giftCardBackLines(detail.giftCardRefunds?.[p.id] ?? [], share(p.amountINR), this.t),
-			),
-		};
+		return { backINR: Math.round((base * sumINR(cards) * 100) / all) / 100 };
 	});
+	/**
+	 * Owner, 12 Dec 2026 (option B, the table of brief "Gift cards" A3): the refund split the way the order was paid, one row
+	 * per way. A gift card's share goes back to its card with the date the server gave and why; the rupee money's row holds
+	 * its choice; PayPal money and the wallet's own share go to the customer's wallet, the PayPal mark-up on top unless the
+	 * customer asked to cancel. Cancelling pieces gives back their share; a set-off takes its part first.
+	 */
+	readonly refundTable = computed(() =>
+		refundTableOf({
+			payments: this.paidWithReceipt(),
+			partINR: this.mode() === 'cancelPieces' ? this.backValue() : null,
+			offINR: this.settingOff() ? this.setOffPlan().offINR : 0,
+			lots: this.detail()?.giftCardRefunds,
+			markup: {
+				percent: this.detail()?.order.currencyRecord?.markupPercent ?? 0,
+				ours: this.cancelReason() !== 'customerAsked',
+			},
+			t: this.t,
+			money: rupees,
+		}),
+	);
+	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
+	readonly plain = tableAmount;
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
 	/** Owner, 7 Dec 2026: what the choices give back, "Refund ₹4,725.00" (the pieces' value when cancelling pieces). */

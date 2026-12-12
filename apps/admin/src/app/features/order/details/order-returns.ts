@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, output, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -8,7 +9,9 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
+import { refundTableOf } from '@core/accounts/refund-table';
 import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { tableAmount } from '@core/gift-cards/gift-card-words';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -19,6 +22,7 @@ import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
 
 import type {
 	BuyerAskedHow,
+	OrderPayment,
 	OrderReturnsView,
 	RefundPaidFrom,
 	RefundTo,
@@ -48,7 +52,15 @@ export const ADJUSTMENT_REASONS = [
  */
 @Component({
 	selector: 'app-order-returns',
-	imports: [TranslocoModule, FormsModule, RouterLink, OrderDocuments, StockQuantityPipe, BuyerAskedFields],
+	imports: [
+		TranslocoModule,
+		FormsModule,
+		NgTemplateOutlet,
+		RouterLink,
+		OrderDocuments,
+		StockQuantityPipe,
+		BuyerAskedFields,
+	],
 	templateUrl: './order-returns.html',
 })
 export class OrderReturnsCard {
@@ -72,6 +84,8 @@ export class OrderReturnsCard {
 	readonly walletAskable = input(false);
 	/** Gift card balance paid some of the order: its share always comes back to the cards (brief "Gift cards" A3). */
 	readonly giftCardPaid = input(false);
+	/** The order's received payments, for the Refund to table: one row per way it was paid (owner, 12 Dec 2026). */
+	readonly payments = input<readonly OrderPayment[]>([]);
 	/** Gift cards paid all of it: the money goes back to them, with nothing to choose. */
 	readonly giftCardOnly = computed(() => this.giftCardPaid() && !this.paidFrom().length);
 	/** OD11 A10: the parcel a return was started from (its pieces only, its own window); null = the whole order. */
@@ -212,6 +226,33 @@ export class OrderReturnsCard {
 	}
 
 	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));
+	/** What the pieces picked are worth, as the buyer paid for them (the return's value). */
+	readonly pickedINR = computed(() => {
+		const quantities = this.quantities();
+		const paise = (this.view.data()?.returnable ?? []).reduce(
+			(sum, row) => sum + Math.round(row.unitPriceINR * (quantities[row.lineId] ?? 0) * 100),
+			0,
+		);
+		return paise / 100;
+	});
+	/**
+	 * Owner, 12 Dec 2026 (option B): Refund to as the table of brief "Gift cards" A3, one row per way the order was paid,
+	 * each with the picked pieces' share. A gift card's share goes back to its card when the credit note is refunded (its
+	 * date is set then); the rupee row holds the choice. The PayPal mark-up, if any, is worked out on the credit note.
+	 */
+	readonly returnTable = computed(() =>
+		refundTableOf({
+			payments: this.payments(),
+			partINR: this.pickedINR(),
+			offINR: 0,
+			lots: undefined,
+			markup: { percent: 0, ours: false },
+			t: (key, params) => this.transloco.translate(key, params),
+			money: (value) => this.rupees(value),
+		}),
+	);
+	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
+	readonly plain = tableAmount;
 	readonly lowered = computed(() => Object.values(this.lowerBy()).some((q) => q > 0));
 
 	open(template: TemplateRef<unknown>, parcel: OrderReturnsView['parcels'][number] | null = null): void {

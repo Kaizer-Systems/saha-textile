@@ -1180,7 +1180,12 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		data.set(detail({ buyer: { kind: 'business', customerId: 'cus_1', businessId: null } } as never));
 		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([[], false]);
 		data.set(undefined);
-		expect([page.rupeePaidFrom(), page.walletAskable(), page.giftCardPaid()]).toEqual([[], false, false]);
+		expect([page.rupeePaidFrom(), page.walletAskable(), page.giftCardPaid(), page.receivedPayments()]).toEqual([
+			[],
+			false,
+			false,
+			[],
+		]);
 		// Brief "Gift cards" A3: a gift card's share goes back to its cards, never a rupee choice.
 		data.set(
 			detail({} as never, {
@@ -1191,6 +1196,8 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 			}),
 		);
 		expect([page.rupeePaidFrom(), page.giftCardPaid()]).toEqual([[], true]);
+		// Start a return's table takes the received payments only.
+		expect(page.receivedPayments().map((p) => p.method)).toEqual(['giftCard']);
 		data.set(detail({} as never, { payments: [pay({ method: 'giftCard', amountINR: 0 })] }));
 		expect(page.giftCardPaid()).toBe(false);
 	});

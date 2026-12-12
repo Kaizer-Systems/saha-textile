@@ -740,6 +740,10 @@ export class Details {
 			.filter((p) => p.state === 'received' && p.amountINR > 0 && rupeeChosen(p))
 			.map(paidFromOf),
 	);
+	/** The received payments, for Start a return's Refund to table (one row per way the order was paid, 12 Dec 2026). */
+	readonly receivedPayments = computed(() =>
+		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0),
+	);
 	/** Brief "Gift cards" A3: the gift card balance paid some of it, so a return's share of that goes back to the cards. */
 	readonly giftCardPaid = computed(() =>
 		(this.detail()?.payments ?? []).some((p) => p.state === 'received' && p.amountINR > 0 && giftCardBound(p)),

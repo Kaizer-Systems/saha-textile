@@ -30,9 +30,11 @@ location with no registration of its own. The rule is `registrationOfLocation` i
 `registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store
 never linked to the West Bengal GSTIN still has its stock losses taken back in that GSTIN's GSTR-3B and its bills
 matched in its GSTR-2B. A purchase entry counts at the GSTIN of the location it was received at; an entry made before
-"Received at" counts at the default stock location. Sales and purchases at a location in another State with no
-registration of its own still fall back to the home GSTIN on the invoice; moving them onto `registrationOf` (and what
-to do with such a location) waits on the owner's answer to audit V-02.
+"Received at" counts at the default stock location. Sales (tax invoices, counter sales) and purchases (the GSTIN that
+receives a purchase entry) take their registration from the same resolver, `GstLocations.registrationOf`. Only a
+location in another State with no registration of its own, which that rule places under none, is still billed and
+bought under the home registration, so nothing is refused; whether such a location must be linked or refused waits on
+the owner's answer to audit V-02.
 
 ## Which returns a GSTIN files
 

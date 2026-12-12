@@ -136,6 +136,23 @@ With no entry in force the return says so instead of guessing (`b2cl_limit_missi
 `pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
 year's last month); its filing day ends the year's credit when it comes before 30 November.
 
+## Credit lost under section 16(4)
+
+Credit the books took on a bill is lost when the bill was never claimed in a GSTR-3B filed by the day its claim ended
+(`itc_claim_deadline` by the supplier's invoice date, or the GSTR-9 of its GST year if filed earlier), or was claimed in
+a GSTR-3B filed after that day. `GET /admin/accounts/gst/lapsed-credit?gstRegistrationId=&year=` lists such purchase
+entries and expense bills (claimable tax only) at the GSTIN's locations, from the books start or for one GST year,
+with the day the claim ended, why (`not_claimed`, `claimed_late`), the return period and filing day of a late claim,
+and each year's total. A claim is read from the GSTIN's imported 2Bs (the first month an accepted line matched the
+bill) and the filing of that period's GSTR-3B.
+
+`POST /admin/accounts/gst/lapsed-credit` writes one bill's lost credit off, once (a second call gives the same
+journal): debit "Input tax not claimable (time-barred)" (role `input_tax_time_barred`, indirect expenses), credit the
+Input IGST, CGST and SGST heads at the bill's location, dated the day the credit was lost when that month is open for
+input tax, else the first day of the first open month after it. Refusals: `gst_lapse_unknown` (the bill's credit is not
+lost), `gst_lapse_no_open_month`. Whether a purchase's lost credit should join the stock's cost instead of an expense
+is the CA's point.
+
 ## Approving in period order
 
 A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a period is refused
@@ -206,8 +223,8 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 - A supplier's credit note that no debit note or expense bill names is not tied to a bill; check it by hand.
 - An amended invoice of a bill whose original line was already accepted finds no open bill and shows as only in 2B;
   a change in its tax is entered by hand. Amended notes (2B's CDNRA) are not read.
-- A bill posted after its last claim month (section 16(4)) still books its input tax, and credit that never came in
-  2B stays in the input ledgers; both wait (see the audit brief).
+- A bill posted after its last claim month (section 16(4)) still books its input tax; the lost-credit list finds it
+  and its write-off moves the tax out of the input ledgers.
 - A self-invoice made with "All locations" picked goes to the first of the person's locations that has a GSTIN; pick
   the location first.
 
@@ -227,4 +244,6 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 | POST   | `/admin/accounts/gst/returns/:id/step`       | Mark checked, or approve                                                         |
 | POST   | `/admin/accounts/gst/returns/:id/set-off`    | Post GSTR-3B's set-off and challan, PMT-06's deposit or CMP-08's tax and payment |
 | POST   | `/admin/accounts/gst/returns/:id/distribute` | Post an approved GSTR-6's distribution                                           |
+| GET    | `/admin/accounts/gst/lapsed-credit`          | Credit lost under s.16(4) by GSTIN and GST year (`year` optional)                |
+| POST   | `/admin/accounts/gst/lapsed-credit`          | Write one bill's lost credit off (once)                                          |
 | POST   | `/admin/accounts/gst-filings`                | Enter a filed return's ARN (locks its months)                                    |

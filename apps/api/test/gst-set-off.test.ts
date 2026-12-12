@@ -4,8 +4,11 @@ import type { GstReturnDraft } from '@saha-textile/contracts';
 import { setOff, type TaxHeads } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { AppModule } from '../src/app.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { GstLapsedCreditController } from '../src/gst/gst-lapsed-credit.controller';
+import { GstLapsedCreditService } from '../src/gst/gst-lapsed-credit.service';
 import { GstSetOffController } from '../src/gst/gst-set-off.controller';
 import { GstSetOffModule } from '../src/gst/gst-set-off.module';
 import { GstSetOffService } from '../src/gst/gst-set-off.service';
@@ -277,9 +280,17 @@ describe('the set-off route and module', () => {
 		expect(c.post('gsr_3b', body, caPerson)).toEqual(['post', 'gsr_3b', body, caPerson]);
 		expect(c.post('gsr_3b', body)).toEqual(['post', 'gsr_3b', body, undefined]);
 		expect(new Reflector().get(PERMISSIONS_KEY, GstSetOffController.prototype.post)).toEqual(['accounts.post']);
-		expect(Reflect.getMetadata('imports', GstSetOffModule)).toEqual([GstModule, LedgerModule]);
-		expect(Reflect.getMetadata('controllers', GstSetOffModule)).toEqual([GstSetOffController]);
-		expect(Reflect.getMetadata('providers', GstSetOffModule)).toEqual([GstSetOffService]);
+		expect(Reflect.getMetadata('imports', GstSetOffModule)).toEqual([
+			GstModule,
+			LedgerModule,
+			AccountsTemplatesModule,
+		]);
+		// Audit 2 C-07: the write-off of credit lost under s.16(4) posts through the ledger here too.
+		expect(Reflect.getMetadata('controllers', GstSetOffModule)).toEqual([
+			GstSetOffController,
+			GstLapsedCreditController,
+		]);
+		expect(Reflect.getMetadata('providers', GstSetOffModule)).toEqual([GstSetOffService, GstLapsedCreditService]);
 		// The set-off reads drafts through the returns service the GST module shares.
 		expect(Reflect.getMetadata('exports', GstModule)).toContain(GstReturnsService);
 		expect(AppModule.forRoot({} as never).imports).toContain(GstSetOffModule);

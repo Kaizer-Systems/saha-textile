@@ -241,6 +241,65 @@ export type GstHsnRatesQuery = z.infer<typeof GstHsnRatesQuery>;
 export const GstHsnRates = z.object({ entries: z.array(TaxRuleEntry) });
 export type GstHsnRates = z.infer<typeof GstHsnRates>;
 
+/**
+ * Audit 2 C-07 (s.16(4)): credit the books took on a bill that can no longer be claimed — never claimed in a GSTR-3B
+ * filed by the day its claim ended, or claimed in one filed after it — by GSTIN and GST year (`year`, as RS-YEARS
+ * labels it: `2025-26`); every year from the books start when left out.
+ */
+export const GstLapsedCreditQuery = z.object({
+	gstRegistrationId: Id,
+	year: z.string().trim().min(4).max(9).optional(),
+});
+export type GstLapsedCreditQuery = z.infer<typeof GstLapsedCreditQuery>;
+
+export const GstLapsedBillKind = z.enum(['purchase', 'expense']);
+export type GstLapsedBillKind = z.infer<typeof GstLapsedBillKind>;
+
+export const GstLapsedCreditRow = z.object({
+	billId: Id,
+	kind: GstLapsedBillKind,
+	/** Our number for the bill (PE…, EB…). */
+	number: z.string(),
+	billNumber: z.string(),
+	billDate: IsoDate,
+	supplierGstin: z.string(),
+	supplierName: z.string(),
+	gstYear: z.string(),
+	/** The last day the credit could be claimed, and the day after, when it was lost. */
+	endsOn: IsoDate,
+	lapsedOn: IsoDate,
+	reason: z.enum(['not_claimed', 'claimed_late']),
+	/** The return period whose GSTR-3B claimed it late, and the day that return was filed. */
+	claimedIn: YearMonth.nullable(),
+	claimFiledOn: IsoDate.nullable(),
+	locationId: Id,
+	/** The credit lost, in paise. */
+	tax: GstTaxHeads,
+	/** The journal that wrote it off, once posted. */
+	voucherId: Id.nullable(),
+	voucherNumber: z.string().nullable(),
+});
+export type GstLapsedCreditRow = z.infer<typeof GstLapsedCreditRow>;
+
+export const GstLapsedCredit = z.object({
+	gstin: z.string(),
+	rows: z.array(GstLapsedCreditRow),
+	/** Each GST year's bills and lost credit (paise), and how much of it is written off. */
+	years: z.array(
+		z.object({
+			year: z.string(),
+			bills: z.number().int().nonnegative(),
+			tax: GstTaxHeads,
+			writtenOff: z.number().int().nonnegative(),
+		}),
+	),
+});
+export type GstLapsedCredit = z.infer<typeof GstLapsedCredit>;
+
+/** Write one bill's lost credit off (once; a second call gives the first journal). */
+export const GstLapsedCreditPost = z.object({ gstRegistrationId: Id, kind: GstLapsedBillKind, billId: Id });
+export type GstLapsedCreditPost = z.infer<typeof GstLapsedCreditPost>;
+
 /* GSTR-2B against our purchases (G5). */
 
 export const ImsAction = z.enum(['accept', 'reject', 'pending', 'held']);

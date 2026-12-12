@@ -8,3 +8,4 @@ export * from './gst-schemes';
 export * from './gst-by-month';
 export * from './location-gstin';
 export * from './gst-law';
+export * from './lapsed-credit';

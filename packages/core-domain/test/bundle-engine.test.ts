@@ -19,6 +19,8 @@ import {
 	type QuoteItem,
 	type QuoteMethod,
 } from '../src/bundle';
+import { HSN_RATES } from '../src/templates/law-packs';
+import { hsnRateOn } from '../src/templates/law-values';
 
 const method = (code: string): QuoteMethod => {
 	const found = SEEDED_PRICE_METHODS.find((m) => m.code === code);
@@ -594,32 +596,30 @@ describe('the garment band warning (CA round 2, B2.9)', () => {
 			capAtSeparately: false,
 			roundTo: 'one' as const,
 		};
-		const flags = (garment: boolean) => [{ key: 'kurti', live: true, isBundle: false, inStock: true, garment }];
-		const checks = bundleChecks({
-			bundle,
-			levels: [
-				{ code: 'a', take: 1, items: flags(true) },
-				{ code: 'b', take: 1, items: [{ key: 'dupatta', live: true, isBundle: false, inStock: true }] },
-			],
-			extras: [],
-			methodActive: true,
-			dearerReason: null,
-		});
+		// The band is RS-HSN-RATES' (owner lock 12 Dec 2026): a kurti's share of ₹2,240 is 5%, its own ₹2,800 is 18%.
+		const gstRateOf = (hsn: string, unitPriceINR: number) =>
+			hsnRateOn(HSN_RATES.entries, hsn, unitPriceINR, '2026-11-22');
+		const flags = (hsn: string | null) => [{ key: 'kurti', live: true, isBundle: false, inStock: true, hsn }];
+		const checksFor = (hsn: string | null, rateOf: typeof gstRateOf | null = gstRateOf) =>
+			bundleChecks({
+				bundle,
+				levels: [
+					{ code: 'a', take: 1, items: flags(hsn) },
+					{ code: 'b', take: 1, items: [{ key: 'dupatta', live: true, isBundle: false, inStock: true }] },
+				],
+				extras: [],
+				methodActive: true,
+				dearerReason: null,
+				...(rateOf ? { gstRateOf: rateOf } : {}),
+			});
+		const checks = checksFor('6211');
 		const band = checks.filter((check) => check.code === 'garment_band');
 		expect(band).toEqual([
 			{ severity: 'warn', code: 'garment_band', key: 'kurti', totalINR: 2240, separatelyINR: 2800 },
 		]);
 		expect(checks.some((check) => check.code === 'all_good')).toBe(true);
-		const plain = bundleChecks({
-			bundle,
-			levels: [
-				{ code: 'a', take: 1, items: flags(false) },
-				{ code: 'b', take: 1, items: [{ key: 'dupatta', live: true, isBundle: false, inStock: true }] },
-			],
-			extras: [],
-			methodActive: true,
-			dearerReason: null,
-		});
-		expect(plain.some((check) => check.code === 'garment_band')).toBe(false);
+		// Fabric has one rate at any price; a piece with no HSN, or no rate list, is not checked.
+		for (const plain of [checksFor('5007'), checksFor(null), checksFor('6211', null)])
+			expect(plain.some((check) => check.code === 'garment_band')).toBe(false);
 	});
 });

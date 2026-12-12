@@ -18,6 +18,7 @@ import type {
 	PurchaseEntryWrite,
 	PurchaseItemOption,
 	PurchaseWarning,
+	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
 /**
@@ -25,10 +26,47 @@ import type {
  * `GET /admin/accounts/gst/rates?on=`); the admin keeps no list of its own. A rate a line already holds stays in the
  * choices, so a saved bill whose rate is no longer offered never shows blank.
  */
-export function rateChoices(inForce: readonly number[] | undefined, held: readonly number[]): number[] {
-	return [...new Set([...(inForce ?? []), ...held])].sort((a, b) => a - b);
+export function rateChoices(inForce: readonly number[] | undefined, held: readonly (number | null)[]): number[] {
+	const kept = held.flatMap((rate) => (rate === null ? [] : [rate]));
+	return [...new Set([...(inForce ?? []), ...kept])].sort((a, b) => a - b);
 }
-export const DEFAULT_GST_PCT = 5;
+
+/**
+ * Owner lock 12 Dec 2026: a new line's GST rate is the one RS-HSN-RATES gives its HSN (or SAC) on the bill's date at its
+ * price before GST, worked out as the API's B12 check works it out (`GET /admin/accounts/gst/hsn-rates?on=`); null —
+ * a blank rate the person picks — while the HSN, the price, the date or an entry for them is missing.
+ */
+export function defaultRate(
+	hsnRates: readonly TaxRuleEntry[],
+	hsn: string | null,
+	priceINR: number | null,
+	pricesIncludeGst: boolean,
+	billDate: string,
+): number | null {
+	if (priceINR === null || !billDate) return null;
+	const before = billRateFor(hsn, priceINR, false, 0, billDate, hsnRates);
+	if (before === null || !pricesIncludeGst) return before;
+	return billRateFor(hsn, priceINR, true, before, billDate, hsnRates);
+}
+
+/** Lines still without a rate take the default (`defaultRate`) once it can be worked out; the same array if none can. */
+export function withDefaultRates(
+	lines: readonly EntryFormLine[],
+	hsnRates: readonly TaxRuleEntry[],
+	billDate: string,
+	pricesIncludeGst: boolean,
+): readonly EntryFormLine[] {
+	let changed = false;
+	const next = lines.map((line) => {
+		if (line.gstRatePct !== null) return line;
+		const price = line.freeOnBill ? 0 : parseRupees(line.price);
+		const rate = defaultRate(hsnRates, line.productHsn, price, pricesIncludeGst, billDate);
+		if (rate === null) return line;
+		changed = true;
+		return { ...line, gstRatePct: rate };
+	});
+	return changed ? next : lines;
+}
 
 /** One bill line as the entry form holds it while typing (p06). */
 export interface EntryFormLine {
@@ -49,7 +87,8 @@ export interface EntryFormLine {
 	/** The entry the last price came from, named in the price warning (p06). */
 	lastEntryNumber: string | null;
 	disabled: boolean;
-	gstRatePct: number;
+	/** Null: no rate yet (owner lock 12 Dec 2026: none in code); the line is not ready until one is picked or found. */
+	gstRatePct: number | null;
 	hsnOnBill: string;
 	/** Brief 26 B12: the line as the supplier billed it, and why it differs from our product. */
 	descriptionOnBill?: string;
@@ -70,7 +109,12 @@ export const newKey = () => `l${Date.now().toString(36)}${(counter += 1)}`;
 const units = (value: number, soldBy: 'piece' | 'metre') =>
 	soldBy === 'metre' ? (value / 10).toFixed(1) : String(value);
 
-export function lineFromItem(option: PurchaseItemOption, quantity: number | null, price: number | null): EntryFormLine {
+export function lineFromItem(
+	option: PurchaseItemOption,
+	quantity: number | null,
+	price: number | null,
+	gstRatePct: number | null = null,
+): EntryFormLine {
 	return {
 		key: newKey(),
 		variantId: option.variantId,
@@ -86,7 +130,7 @@ export function lineFromItem(option: PurchaseItemOption, quantity: number | null
 		lastCostINR: option.lastCostINR,
 		lastEntryNumber: option.lastEntryNumber,
 		disabled: option.disabled,
-		gstRatePct: DEFAULT_GST_PCT,
+		gstRatePct,
 		hsnOnBill: option.hsnCode ?? '',
 		quantity: quantity === null ? '' : units(quantity, option.soldBy),
 		price: price !== null ? String(price) : option.lastCostINR !== null ? String(option.lastCostINR) : '',
@@ -133,7 +177,8 @@ export function lineFromEntry(line: PurchaseEntryLine): EntryFormLine {
 export function lineWrite(line: EntryFormLine): PurchaseEntryLineWrite | null {
 	const quantity = parseQuantity(line.quantity, line.soldBy);
 	const price = line.freeOnBill ? 0 : parseRupees(line.price);
-	if (!quantity || !('units' in quantity) || quantity.units <= 0 || price === null) return null;
+	if (!quantity || !('units' in quantity) || quantity.units <= 0 || price === null || line.gstRatePct === null)
+		return null;
 	return {
 		...(line.lineId ? { lineId: line.lineId } : {}),
 		variantId: line.variantId,
@@ -157,6 +202,7 @@ export function lineProblem(line: EntryFormLine): string | null {
 	if (quantity.units <= 0) return 'qty_required';
 	if (!line.freeOnBill && parseRupees(line.price) === null) return 'payment_amount_invalid';
 	if (line.hsnOnBill.trim() && !/^(\d{4}|\d{6}|\d{8})$/.test(line.hsnOnBill.trim())) return 'hsn_digits';
+	if (line.gstRatePct === null) return 'rate_is_required';
 	return null;
 }
 
@@ -168,6 +214,9 @@ export interface EntryHeader {
 	freightGstRatePct: number;
 	roundOff: string;
 	printedTotal: string;
+	/** The supplier's bill date and RS-HSN-RATES' entries in force on it (empty until read): our product's rate (B12). */
+	billDate: string;
+	hsnRates: readonly TaxRuleEntry[];
 }
 
 /** The bill worked out in the browser with the API's own arithmetic (p06), so margins and warnings show while typing. */
@@ -195,7 +244,7 @@ export function previewEntry(
 				quantity: write.quantity,
 				unitPriceINR: write.unitPriceINR,
 				freeOnBill: line.freeOnBill,
-				gstRatePct: line.gstRatePct,
+				gstRatePct: write.gstRatePct,
 				sellingPriceINR: line.sellingPriceINR,
 				lastPriceINR: line.lastCostINR,
 				hsnOnBill: write.hsnOnBill,
@@ -205,7 +254,9 @@ export function previewEntry(
 					line.productHsn,
 					write.unitPriceINR,
 					header.pricesIncludeGst,
-					line.gstRatePct,
+					write.gstRatePct,
+					header.billDate,
+					header.hsnRates,
 				),
 				disabled: line.disabled,
 				notOrdered: line.notOrdered,

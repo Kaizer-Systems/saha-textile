@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1184 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1185 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1273,6 +1273,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST` | `/admin/accounts/gst/annual/notes`           | `accounts.edit`                      | Why a GSTR-9 table differs from the books                 |
 | `GET`  | `/admin/accounts/gst/by-month`               | `accounts.index`                     | Input and output tax by month for a GSTIN                 |
 | `GET`  | `/admin/accounts/gst/rates`                  | `purchase.index` or `accounts.index` | The GST rates in force on a day, from the RS-GST rule set |
+| `GET`  | `/admin/accounts/gst/hsn-rates`              | `purchase.index` or `accounts.index` | GST rates by HSN and price band on a day (RS-HSN-RATES)   |
 | `GET`  | `/admin/accounts/gst/returns/calendar`       | `accounts.index`                     | A GSTIN’s returns with due dates and status               |
 | `POST` | `/admin/accounts/gst/returns`                | `accounts.edit`                      | Prepare a return from the books                           |
 | `GET`  | `/admin/accounts/gst/returns/:id`            | `accounts.index`                     | A prepared return with its tables and checks              |

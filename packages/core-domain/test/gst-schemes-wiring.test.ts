@@ -6,9 +6,12 @@ import { gstr1 } from '../src/gst/gstr1-rules';
 import { gstr3b, isdCreditInBooks, setOff, setOffPostings, type Gstr3bInput } from '../src/gst/gstr3b-rules';
 import { buildInvoiceLines } from '../src/invoicing/tax-invoice-rules';
 import { DUE_DATES_V2 } from '../src/templates/starter-packs';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, HSN_RATES } from '../src/templates/law-packs';
 
 import type { CreditNote, TaxInvoice } from '@saha-textile/contracts';
+
+/** RS-HSN-RATES as shipped, read on a day after the 22 Sep 2025 bands (owner lock 12 Dec 2026: rates are data). */
+const today = { on: '2026-01-15', rates: HSN_RATES.entries };
 
 /**
  * QRMP, composition and the ISD wired through the returns: the due dates of RS-DUE v2 (IFF on the 13th and PMT-06 on
@@ -305,7 +308,7 @@ describe('composition sellers', () => {
 				// No rate is looked up, so an HSN without one is no problem.
 				{ lineId: 'b', sku: 'S2', title: 'Odd', hsn: '00000000', quantity: 2, unit: 'PCS', lineTotalINR: 200 },
 			],
-			{ interState: false, shippingINR: 105, composition: true },
+			{ interState: false, shippingINR: 105, composition: true, ...today },
 		);
 		expect(built.problems).toEqual([]);
 		expect(built.lines.map((l) => [l.ratePercent, l.taxableINR, l.cgstINR + l.sgstINR + l.igstINR])).toEqual([

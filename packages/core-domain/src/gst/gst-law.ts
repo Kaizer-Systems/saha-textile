@@ -21,6 +21,8 @@ export const GST_LAW_SET = 'RS-GST';
  * entries together (their keys never meet).
  */
 export const GST_YEAR_SET = 'RS-YEARS';
+/** The rule set of GST rates by HSN (or SAC) and price band (`gst_rate_by_hsn`, read with `hsnRateOn`). */
+export const HSN_RATE_SET = 'RS-HSN-RATES';
 
 /** How a GSTIN files GSTR-3B: each month, or each quarter under QRMP. */
 export type ReturnScheme = 'monthly' | 'qrmp';

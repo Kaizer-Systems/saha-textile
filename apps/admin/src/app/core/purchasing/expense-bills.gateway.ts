@@ -6,6 +6,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
+	GstHsnRates,
 	GstRates,
 	AttachmentLink,
 	DocumentAttachmentsWrite,
@@ -54,6 +55,10 @@ export class ExpenseBillsGateway {
 	/** The GST rates in force on a day (RS-GST), for a bill line's rate. */
 	gstRates(on: string): Observable<GstRates> {
 		return this.http.get<GstRates>(`${runtimeConfig.apiUrl}/admin/accounts/gst/rates`, { params: { on } });
+	}
+	/** RS-HSN-RATES' entries in force on a bill's date: a line's default rate from its SAC. */
+	hsnRates(on: string): Observable<GstHsnRates> {
+		return this.http.get<GstHsnRates>(`${runtimeConfig.apiUrl}/admin/accounts/gst/hsn-rates`, { params: { on } });
 	}
 
 	list(query: ExpenseBillListQuery): Observable<ExpenseBill[]> {

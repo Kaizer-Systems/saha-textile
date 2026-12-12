@@ -18,6 +18,8 @@ describe('a bill line’s GST rate choices', () => {
 	it('are the rates in force with any a line holds, lowest first, once each', () => {
 		expect(rateChoices([0, 5, 18, 40], [12, 5])).toEqual([0, 5, 12, 18, 40]);
 		expect(rateChoices(undefined, [18])).toEqual([18]);
+		// A line still without a rate adds nothing.
+		expect(rateChoices([5], [null, 12])).toEqual([5, 12]);
 	});
 
 	it('are read from the rates route by both purchase forms’ gateways, for the bill’s date', async () => {
@@ -32,6 +34,22 @@ describe('a bill line’s GST rate choices', () => {
 			const answer = firstValueFrom(call());
 			http.expectOne(url).flush({ rates: [0, 5, 18, 40] });
 			expect(await answer).toEqual({ rates: [0, 5, 18, 40] });
+		}
+		http.verify();
+	});
+
+	it('take their default from RS-HSN-RATES of the bill’s date, read by both purchase forms’ gateways', async () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const http = TestBed.inject(HttpTestingController);
+		const url = `${runtimeConfig.apiUrl}/admin/accounts/gst/hsn-rates?on=2025-09-22`;
+		for (const call of [
+			() => TestBed.inject(PurchasingGateway).hsnRates('2025-09-22'),
+			() => TestBed.inject(ExpenseBillsGateway).hsnRates('2025-09-22'),
+		]) {
+			const answer = firstValueFrom(call());
+			http.expectOne(url).flush({ entries: [] });
+			expect(await answer).toEqual({ entries: [] });
 		}
 		http.verify();
 	});

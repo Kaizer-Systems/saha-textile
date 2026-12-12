@@ -33,6 +33,7 @@ import {
 	type EntryFormLine,
 	type EntryHeader,
 	warningText,
+	withDefaultRates,
 } from './entry-lines';
 import { ImportPopup } from './import-popup';
 import { LineSearch } from '../shared/line-search';
@@ -54,7 +55,7 @@ export function freightRate(lines: readonly EntryFormLine[]): number {
 	for (const line of lines) {
 		const quantity = parseQuantity(line.quantity, line.soldBy);
 		const price = Number(line.price.replace(/[₹,\s]/g, '')) || 0;
-		if (!quantity || !('units' in quantity)) continue;
+		if (!quantity || !('units' in quantity) || line.gstRatePct === null) continue;
 		const value = (line.soldBy === 'metre' ? quantity.units / 10 : quantity.units) * price;
 		byRate.set(line.gstRatePct, (byRate.get(line.gstRatePct) ?? 0) + value);
 	}
@@ -170,6 +171,13 @@ export class EntryForm {
 			this.lines().map((line) => line.gstRatePct),
 		),
 	);
+	/** RS-HSN-RATES on the bill's date (owner lock 12 Dec 2026): a new line's rate and our product's rate (B12). */
+	private readonly hsnRatesQuery = injectQuery(() => ({
+		queryKey: ['gst-hsn-rates', this.billDate()],
+		queryFn: () => firstValueFrom(this.gateway.hsnRates(this.billDate())),
+		enabled: !!this.billDate(),
+	}));
+	readonly hsnRates = computed(() => this.hsnRatesQuery.data()?.entries ?? []);
 	readonly openOrders = computed<PurchaseOrder[]>(() =>
 		(this.openOrdersQuery.data()?.items ?? []).filter(
 			(order) =>
@@ -204,6 +212,8 @@ export class EntryForm {
 			freightGstRatePct: freightRate(this.lines()),
 			roundOff: this.roundOff(),
 			printedTotal: this.printedTotal(),
+			billDate: this.billDate(),
+			hsnRates: this.hsnRates(),
 		};
 	});
 	readonly preview = computed(() => previewEntry(this.header(), this.lines(), this.settings()));
@@ -292,6 +302,8 @@ export class EntryForm {
 			const id = this.places.pick(this.order()?.deliverToLocationId, this.places.current(), this.places.home());
 			if (id) this.locationId.set(id);
 		});
+		// Owner lock 12 Dec 2026: lines already there when the bill date's rates arrive take them too.
+		effect(() => this.fillRates());
 		effect(() => {
 			const rows = this.suppliersQuery.data()?.items ?? [];
 			if (!rows.length) return;
@@ -435,8 +447,19 @@ export class EntryForm {
 	}
 
 	changed(): void {
+		this.fillRates();
 		this.dirty.set(true);
 		this.duplicate.set(null);
+	}
+
+	/**
+	 * Owner lock 12 Dec 2026: a line without a rate takes the one RS-HSN-RATES gives its HSN on the bill's date at its
+	 * price, once both are known (`withDefaultRates`); a rate a line has is never changed.
+	 */
+	private fillRates(): void {
+		const lines = this.lines();
+		const filled = withDefaultRates(lines, this.hsnRates(), this.billDate(), this.pricesIncludeGst());
+		if (filled !== lines) this.lines.set([...filled]);
 	}
 
 	searchSuppliers(event: Select2SearchEvent): void {

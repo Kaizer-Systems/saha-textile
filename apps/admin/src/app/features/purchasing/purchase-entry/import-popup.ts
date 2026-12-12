@@ -8,7 +8,7 @@ import { RupeesPipe, StockQuantityPipe, apiProblem, downloadCsv } from '@core/pu
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 
 import { DraftProductPopup } from './draft-product-popup';
-import { DEFAULT_GST_PCT, lineFromItem, type EntryFormLine } from './entry-lines';
+import { lineFromItem, type EntryFormLine } from './entry-lines';
 import { LineSearch } from '../shared/line-search';
 import { IMPORT_TEMPLATE_EXAMPLE, IMPORT_TEMPLATE_HEADER, importRows, parseCsv } from '../shared/sheet-rows';
 
@@ -33,12 +33,9 @@ export function readyLines(rows: readonly ImportRowView[]): EntryFormLine[] {
 					? Math.round(row.quantity * 10)
 					: row.quantity
 				: row.quantity;
-			const line = lineFromItem(item, units, row.unitPriceINR);
-			return {
-				...line,
-				gstRatePct: row.gstRatePct ?? DEFAULT_GST_PCT,
-				hsnOnBill: row.hsn || line.hsnOnBill,
-			};
+			// A row without a rate stays blank here; the entry form gives it its HSN's rate on the bill's date.
+			const line = lineFromItem(item, units, row.unitPriceINR, row.gstRatePct);
+			return { ...line, hsnOnBill: row.hsn || line.hsnOnBill };
 		});
 }
 

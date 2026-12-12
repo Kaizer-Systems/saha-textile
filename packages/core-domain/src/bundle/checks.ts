@@ -24,7 +24,8 @@ export interface BundleCheck {
 	key?: string;
 	input?: string;
 	/** For set_dearer: the picks, the set total and what the pieces cost separately. For garment_band: a piece's share
-	 * of the set price (per piece) as the total, and its own price (per piece) as separately. */
+	 * of the set price (per piece) as the total, and its own price (per piece) as separately, when the two fall under
+	 * different GST rates. */
 	picks?: Record<string, string[]>;
 	totalINR?: number;
 	separatelyINR?: number;
@@ -35,12 +36,9 @@ export interface CheckItem {
 	live: boolean;
 	isBundle: boolean;
 	inStock: boolean;
-	/** A ready-made garment (HSN chapters 61 and 62), whose GST rate changes at ₹2,500 a piece. */
-	garment?: boolean;
+	/** The piece's HSN: its GST rate may change with its price (a garment's band; CA round 2, B2.9). */
+	hsn?: string | null;
 }
-
-/** The ₹2,500-a-piece line where ready-made garments change GST rate (CA round 2, B2.9). */
-export const GARMENT_BAND_INR = 2500;
 
 export interface CheckInput {
 	bundle: QuoteBundle;
@@ -49,6 +47,12 @@ export interface CheckInput {
 	methodActive: boolean;
 	/** The bundle priced with today's sale prices as "today" (Bought separately), to find dearer combinations. */
 	dearerReason: string | null;
+	/**
+	 * The GST rate an HSN takes at a piece's price, tax included, on the day of the check: RS-HSN-RATES as installed
+	 * (owner lock 12 Dec 2026: no band or rate in code; the API passes `hsnRateOn` over the entries). Without it no
+	 * piece's band is checked.
+	 */
+	gstRateOf?: (hsn: string, unitPriceINR: number) => number | null;
 }
 
 export function bundleChecks(input: CheckInput, now: Date = new Date()): BundleCheck[] {
@@ -102,15 +106,19 @@ export function bundleChecks(input: CheckInput, now: Date = new Date()): BundleC
 }
 
 /**
- * A garment piece whose share of the set price sits on the other side of ₹2,500 from its own price: billed at its
- * share (owner-final, 22 Nov 2026), its GST rate would differ from the piece sold alone. A warning only, until the CA
- * answers B2.9; each piece is named once, from the first combination that shows it.
+ * A piece whose share of the set price falls under another GST rate than its own price (a garment's band, read from
+ * RS-HSN-RATES through `gstRateOf`): billed at its share (owner-final, 22 Nov 2026), its GST rate would differ from the
+ * piece sold alone. A warning only, until the CA answers B2.9; each piece is named once, from the first combination that
+ * shows it.
  */
 function garmentBand(input: CheckInput, now: Date): BundleCheck[] {
-	const garments = new Set(
-		[...input.levels.flatMap((level) => level.items), ...input.extras].filter((i) => i.garment).map((i) => i.key),
+	const rateOf = input.gstRateOf;
+	const hsnOf = new Map(
+		[...input.levels.flatMap((level) => level.items), ...input.extras].flatMap((item) =>
+			item.hsn ? [[item.key, item.hsn] as const] : [],
+		),
 	);
-	if (garments.size === 0) return [];
+	if (!rateOf || hsnOf.size === 0) return [];
 	const out: BundleCheck[] = [];
 	const named = new Set<string>();
 	for (const picks of combinations(input.bundle.levels, 500)) {
@@ -121,12 +129,13 @@ function garmentBand(input: CheckInput, now: Date): BundleCheck[] {
 			quote.pieces.map((piece) => ({ key: piece.key, weightINR: piece.priceInSetINR })),
 		);
 		for (const piece of quote.pieces) {
-			if (!garments.has(piece.key) || named.has(piece.key)) continue;
+			const hsn = hsnOf.get(piece.key);
+			if (!hsn || named.has(piece.key)) continue;
 			const quantity = Math.max(1, piece.quantity);
 			// splitShares gives every piece it was handed a share.
 			const share = (shares.get(piece.key) as number) / quantity;
 			const own = piece.todayINR / quantity;
-			if (share <= GARMENT_BAND_INR !== own <= GARMENT_BAND_INR) {
+			if (rateOf(hsn, share) !== rateOf(hsn, own)) {
 				named.add(piece.key);
 				out.push({
 					severity: 'warn',

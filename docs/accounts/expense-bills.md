@@ -29,6 +29,11 @@ journal typed by hand can't touch the input GST ledgers, so these bills are a do
 | Billed to            | A location, and through it the GSTIN whose credit this is (`GET /admin/expense-bills/form` lists active locations with their GSTIN and whether it is on composition).                              |
 | Lines (1 to 50)      | Expense ledger (an active expense ledger open to postings), what, SAC (4, 6 or 8 digits or empty), taxable value, GST rate, and credit: Claim or Blocked under s.17(5) with its clause.            |
 
+A new line starts with no GST rate. Once its SAC and taxable value are typed, the form fills the rate `RS-HSN-RATES`
+gives that SAC on the bill's date (`GET /admin/accounts/gst/hsn-rates?on=`); a SAC the rule set does not list stays
+blank, and the bill can't be saved until a rate is picked. The purchase entry form does the same for a new line from
+the item's HSN at its price. No default rate is kept in the admin.
+
 The tax is worked out as typed and again by the API: CGST and SGST when the supplier's GSTIN is in the billed
 location's State, IGST otherwise. Blocked tax joins its line's expense. Claiming credit needs a location billing under
 a GSTIN (`expense_bill_no_gstin`) that isn't on composition (`expense_bill_composition_no_credit`); on composition the

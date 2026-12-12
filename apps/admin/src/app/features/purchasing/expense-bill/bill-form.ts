@@ -21,7 +21,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
-import { rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
+import { defaultRate, rateChoices } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -38,6 +38,7 @@ import type {
 	VoucherAttachment,
 	PaymentMode,
 	SupplierListRow,
+	TaxRuleEntry,
 } from '@saha-textile/contracts';
 
 /** One line as the form holds it while typing; the taxable value stays text until it is read. */
@@ -46,7 +47,8 @@ export interface ExpenseFormLine {
 	what: string;
 	sac: string;
 	taxable: string;
-	gstRatePct: number;
+	/** Null: no rate yet (owner lock 12 Dec 2026: none in code); its SAC's rate fills it, or the person picks one. */
+	gstRatePct: number | null;
 	credit: ExpenseCredit;
 	blockedClause: string;
 	/** Revision 10, H5: the line is equipment, a fixed asset of a kind, put to use on a day (null: an expense). */
@@ -58,10 +60,30 @@ export const blankExpenseLine = (): ExpenseFormLine => ({
 	what: '',
 	sac: '',
 	taxable: '',
-	gstRatePct: 18,
+	gstRatePct: null,
 	credit: 'claim',
 	blockedClause: '',
 });
+
+/**
+ * Lines still without a rate take the one RS-HSN-RATES gives their SAC on the bill's date at their taxable value
+ * (`defaultRate`), once both are typed; the same array when none can.
+ */
+export function withSacRates(
+	lines: readonly ExpenseFormLine[],
+	hsnRates: readonly TaxRuleEntry[],
+	billDate: string,
+): readonly ExpenseFormLine[] {
+	let changed = false;
+	const next = lines.map((line) => {
+		if (line.gstRatePct !== null) return line;
+		const rate = defaultRate(hsnRates, line.sac.trim() || null, parseRupees(line.taxable), false, billDate);
+		if (rate === null) return line;
+		changed = true;
+		return { ...line, gstRatePct: rate };
+	});
+	return changed ? next : lines;
+}
 
 /** What is still owed on a bill: its total less what was paid and what their credit notes took off (H4). */
 export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'creditedINR'>): number {
@@ -79,8 +101,9 @@ export function parseRate(text: string): number | null {
 }
 
 /**
- * The line as the API takes it; a value that can't be read counts as ₹0 (the form won't save it). On a bill in another
- * currency (brief 26 revision 10, H2) the line's amount is in that currency, and its rupees are worked at `rateINR`.
+ * The line as the API takes it; a value that can't be read counts as ₹0, a rate not yet given as 0% (the form won't save
+ * either). On a bill in another currency (brief 26 revision 10, H2) the line's amount is in that currency, and its
+ * rupees are worked at `rateINR`.
  */
 export function expenseLineWrite(
 	line: ExpenseFormLine,
@@ -96,7 +119,7 @@ export function expenseLineWrite(
 		...(rateINR === null
 			? { taxableINR: amount }
 			: { taxableINR: Math.round(amount * rateINR * 100) / 100, foreignAmount: amount }),
-		gstRatePct: line.gstRatePct,
+		gstRatePct: line.gstRatePct ?? 0,
 		credit: blocked ? 'blocked' : 'claim',
 		blockedClause: blocked ? line.blockedClause.trim() : '',
 		...(line.asset
@@ -157,6 +180,12 @@ export class ExpenseBillFormPage {
 			this.lines().map((line) => line.gstRatePct),
 		),
 	);
+	/** RS-HSN-RATES on the bill's date (owner lock 12 Dec 2026): a line's rate from its SAC, never a fixed 18%. */
+	private readonly hsnRatesQuery = injectQuery(() => ({
+		queryKey: ['gst-hsn-rates', this.billDate()],
+		queryFn: () => firstValueFrom(this.gateway.hsnRates(this.billDate())),
+		enabled: !!this.billDate(),
+	}));
 	readonly supplierId = signal('');
 	readonly billNumber = signal('');
 	readonly billDate = signal(this.today);
@@ -224,6 +253,8 @@ export class ExpenseBillFormPage {
 			const bill = this.bill.data();
 			if (bill && this.version() !== bill.version) this.fill(bill);
 		});
+		// Owner lock 12 Dec 2026: lines already typed when the bill date's rates arrive take them too.
+		effect(() => this.fillRates());
 	}
 
 	/** A saved bill opened again: its own values on the form. */
@@ -306,7 +337,8 @@ export class ExpenseBillFormPage {
 			(line) =>
 				(line.asset ? !!line.asset.categoryKey && !!line.asset.putToUseOn : !!line.expenseLedgerId) &&
 				!!line.what.trim() &&
-				parseRupees(line.taxable) !== null,
+				parseRupees(line.taxable) !== null &&
+				line.gstRatePct !== null,
 		),
 	);
 	readonly ready = computed(
@@ -387,6 +419,14 @@ export class ExpenseBillFormPage {
 
 	setLine(index: number, change: Partial<ExpenseFormLine>): void {
 		this.lines.update((lines) => lines.map((line, i) => (i === index ? { ...line, ...change } : line)));
+		this.fillRates();
+	}
+
+	/** Owner lock 12 Dec 2026: a line without a rate takes its SAC's rate on the bill's date (`withSacRates`). */
+	private fillRates(): void {
+		const lines = this.lines();
+		const filled = withSacRates(lines, this.hsnRatesQuery.data()?.entries ?? [], this.billDate());
+		if (filled !== lines) this.lines.set([...filled]);
 	}
 
 	addLine(): void {

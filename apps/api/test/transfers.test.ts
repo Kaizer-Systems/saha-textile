@@ -7,6 +7,7 @@ import type { EWayBillChange } from '../src/edocs/edocs.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /** Stock transfers between locations (accounts brief N1–N8). */
 
@@ -260,6 +261,7 @@ function setup(
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 		} as never,
+		hsnRateTemplates,
 		(options.edocs ?? null) as never,
 	);
 	const principal = { userId: 'adm_meera', permissions: options.permissions ?? ['transfer.manage'] } as never;

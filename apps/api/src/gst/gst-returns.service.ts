@@ -16,6 +16,8 @@ import type {
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
+	GstHsnRates,
+	GstHsnRatesQuery,
 	GstRates,
 	GstRatesQuery,
 	ShipmentExport,
@@ -26,6 +28,7 @@ import {
 	earlierUnfiledPeriod,
 	gstRatesOn,
 	financialYear,
+	HSN_RATE_SET,
 	returnsFor,
 	gstr1,
 	gstr3b,
@@ -58,7 +61,7 @@ import {
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { gstLaw } from './gst-law-entries';
+import { gstLaw, hsnRates } from './gst-law-entries';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
@@ -170,25 +173,32 @@ export class GstReturnsService {
 		month: string,
 		reportedInIff?: ReadonlySet<string>,
 	) {
-		const [sales, creditNotes, debitNotes, branchTransfers, law] = await Promise.all([
+		const [sales, creditNotes, debitNotes, branchTransfers, law, rates] = await Promise.all([
 			this.invoices.listForGstin(registration.gstin, from, to),
 			this.creditNotes.listForGstin(registration.gstin, from, to),
 			this.debitNotes.listForGstin(registration.gstin, from, to),
 			this.transfers.branchInvoicesFrom(registration.gstin, from, to),
 			// Owner lock 12 Dec 2026: B2CL's floor is RS-GST rule data, read by each invoice's own date.
 			gstLaw(this.templates),
+			// A branch invoice's lines are rated again from RS-HSN-RATES on its date.
+			hsnRates(this.templates),
 		]);
 		const invoices = [
 			...sales,
 			...branchTransfers.map((transfer) =>
-				branchTaxInvoice(transfer, transfer.branchInvoice, {
-					sellerName: registration.legalName,
-					gstRegistrationId: registration.id,
-					fromLocationId: transfer.fromLocationId,
-					fromAddress: '',
-					toName: registration.legalName,
-					toAddress: '',
-				}),
+				branchTaxInvoice(
+					transfer,
+					transfer.branchInvoice,
+					{
+						sellerName: registration.legalName,
+						gstRegistrationId: registration.id,
+						fromLocationId: transfer.fromLocationId,
+						fromAddress: '',
+						toName: registration.legalName,
+						toAddress: '',
+					},
+					rates,
+				),
 			),
 		];
 		const originals = new Map<string, TaxInvoice>();
@@ -445,6 +455,11 @@ export class GstReturnsService {
 	/** The GST rates a bill line can carry (RS-GST): those in force on a day, or every rate the set lists. */
 	async rates(query: GstRatesQuery): Promise<GstRates> {
 		return { rates: gstRatesOn(query.on ?? null, await gstLaw(this.templates)) };
+	}
+
+	/** Owner lock 12 Dec 2026: RS-HSN-RATES' entries in force on a bill's date, for the purchase forms' live check. */
+	async hsnRates(query: GstHsnRatesQuery): Promise<GstHsnRates> {
+		return { entries: await this.templates.ruleSetEntries(HSN_RATE_SET, query.on) };
 	}
 
 	/** G3: each month's returns and each year's annual return, with their due dates and where they stand. */

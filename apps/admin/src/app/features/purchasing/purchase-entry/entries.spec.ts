@@ -53,12 +53,13 @@ describe('quantities as typed (P11)', () => {
 
 describe('bill lines (p06)', () => {
 	const banarasi = [
-		{ ...lineFromItem(item(), 6, 9200), key: 'a' },
+		{ ...lineFromItem(item(), 6, 9200, 5), key: 'a' },
 		{
 			...lineFromItem(
 				item({ variantId: 'v2', sku: 'ST-BAN-0415', sellingPriceINR: 18900, lastCostINR: 10000 }),
 				4,
 				11400,
+				5,
 			),
 			key: 'b',
 		},
@@ -67,6 +68,7 @@ describe('bill lines (p06)', () => {
 				item({ variantId: 'v3', sku: 'ST-BAN-0427', sellingPriceINR: 15500, lastCostINR: 13500 }),
 				3,
 				13800,
+				5,
 			),
 			key: 'c',
 		},
@@ -75,6 +77,7 @@ describe('bill lines (p06)', () => {
 				item({ variantId: 'v4', sku: 'ST-BAN-0431', sellingPriceINR: 9900, lastCostINR: 6200 }),
 				5,
 				6200,
+				5,
 			),
 			key: 'd',
 			hsnOnBill: '5208',
@@ -88,6 +91,8 @@ describe('bill lines (p06)', () => {
 		freightGstRatePct: 5,
 		roundOff: '0',
 		printedTotal: '1,84,150',
+		billDate: '2026-11-10',
+		hsnRates: [],
 	};
 	const settings = { priceChangeWarnPct: 10, marginFloorPct: 20 };
 
@@ -324,7 +329,8 @@ describe('spreadsheet import (p13)', () => {
 		]);
 		expect(lines).toHaveLength(2);
 		expect(lines[0]).toMatchObject({ quantity: '6', gstRatePct: 12 });
-		expect(lines[1]).toMatchObject({ quantity: '12.5', gstRatePct: 5, hsnOnBill: '5208' });
+		// A row without a rate stays blank: the entry form gives it its HSN's rate on the bill's date (owner lock).
+		expect(lines[1]).toMatchObject({ quantity: '12.5', gstRatePct: null, hsnOnBill: '5208' });
 	});
 });
 

@@ -15,6 +15,11 @@ import {
 	transferRegistrationProblem,
 	transitLossInputTax,
 } from '../src/locations/transfer-rules';
+import { HSN_RATES } from '../src/templates/law-packs';
+
+/** RS-HSN-RATES as shipped (owner lock 12 Dec 2026: rates are data), read on a day after the 22 Sep 2025 bands. */
+const RATES = HSN_RATES.entries;
+const DAY = '2026-01-15';
 
 /** Stock transfers (accounts brief N): the postings, the branch invoice, the layers that travel, and Dispatch's checks. */
 
@@ -115,13 +120,18 @@ describe('a transfer to another GSTIN (N8)', () => {
 	});
 
 	it('works out the branch invoice line by line, naming a line with no HSN or no rate', () => {
-		const invoice = branchInvoice([
-			{ sku: 'SAREE', hsn: '5007', quantity: 2, valueINR: 6_000 },
-			{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
-			{ sku: 'NOHSN', hsn: null, quantity: 1, valueINR: 10 },
-			{ sku: 'TOY', hsn: '9503', quantity: 1, valueINR: 10 },
-			{ sku: 'ZERO', hsn: '5007', quantity: 0, valueINR: 0 },
-		]);
+		const invoice = branchInvoice(
+			[
+				{ sku: 'SAREE', hsn: '5007', quantity: 2, valueINR: 6_000 },
+				{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+				{ sku: 'NOHSN', hsn: null, quantity: 1, valueINR: 10 },
+				{ sku: 'TOY', hsn: '9503', quantity: 1, valueINR: 10 },
+				{ sku: 'ZERO', hsn: '5007', quantity: 0, valueINR: 0 },
+			],
+			false,
+			DAY,
+			RATES,
+		);
 		expect(invoice.problems).toEqual([
 			{ sku: 'NOHSN', problem: 'hsn_missing' },
 			{ sku: 'TOY', problem: 'hsn_rate_missing' },
@@ -260,6 +270,8 @@ describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', (
 				{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
 			],
 			true,
+			DAY,
+			RATES,
 		);
 		// 2.5% of 6,000.50 = 150.0125 → 150.01 each; 9% of 3,000 = 270 each.
 		expect(invoice.lines.map((l) => [l.sku, l.ratePercent, l.cgstINR, l.sgstINR, l.igstINR])).toEqual([
@@ -323,24 +335,36 @@ describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', (
 			layer(1_000, { inputTaxRatePct: null }),
 		];
 		expect(
-			transitLossInputTax([{ sku: 'KURTA', hsn: '6211', shortQuantity: 5, shortValueINR: 5_300, short: kurtas }]),
+			transitLossInputTax(
+				[{ sku: 'KURTA', hsn: '6211', shortQuantity: 5, shortValueINR: 5_300, short: kurtas }],
+				RATES,
+				DAY,
+			),
 		).toEqual({ taxINR: 132 + 110 + 120 + 50, problems: [] });
 	});
 
 	it('takes back the input tax of pieces lost within one GSTIN, at each short line’s rate, naming a line it can’t price', () => {
 		expect(
-			transitLossInputTax([
-				{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200, short: [layer(4_200)] },
-				{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000, short: [layer(3_000)] },
-				{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0, short: [] },
-				{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0, short: [] },
-			]),
+			transitLossInputTax(
+				[
+					{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200, short: [layer(4_200)] },
+					{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000, short: [layer(3_000)] },
+					{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0, short: [] },
+					{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0, short: [] },
+				],
+				RATES,
+				DAY,
+			),
 		).toEqual({ taxINR: 750, problems: [] });
 		expect(
-			transitLossInputTax([
-				{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
-				{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
-			]),
+			transitLossInputTax(
+				[
+					{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
+					{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
+				],
+				RATES,
+				DAY,
+			),
 		).toEqual({
 			taxINR: 0,
 			problems: [

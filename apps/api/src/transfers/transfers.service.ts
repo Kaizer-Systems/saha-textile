@@ -62,9 +62,11 @@ import {
 	type TransferRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
+import { hsnRates } from '../gst/gst-law-entries';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -121,6 +123,8 @@ export class TransfersService implements OnModuleInit {
 		private readonly reach: LocationsService,
 		private readonly numbers: DocumentNumbersService,
 		private readonly ledger: LedgerService,
+		/** Owner lock 12 Dec 2026: a branch invoice's and a transit loss's GST rates are RS-HSN-RATES'. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Optional()
 		@Inject(EDocsService)
 		private readonly edocs: Pick<EDocsService, 'onEWayBillChange' | 'recordForTransfer'> | null = null,
@@ -568,7 +572,13 @@ export class TransfersService implements OnModuleInit {
 			const valueINR = fifoDraw(open, line.quantity, line.soldBy).valueINR;
 			lines.push({ sku: line.sku, hsn: line.hsn, quantity: line.quantity, valueINR });
 		}
-		const built = branchInvoice(lines, gstinsInOneState(sender.gstin, receiver.gstin));
+		// Judged as if it left today: the day it leaves is not known yet.
+		const built = branchInvoice(
+			lines,
+			gstinsInOneState(sender.gstin, receiver.gstin),
+			istDay(new Date()),
+			await hsnRates(this.templates),
+		);
 		return { crossGstin: true, ewayValueINR: built.problems.length ? estimated : built.totalINR };
 	}
 
@@ -658,6 +668,7 @@ export class TransfersService implements OnModuleInit {
 				lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
 				gstinsInOneState(sender.gstin, receiver.gstin),
 				istDay(now),
+				await hsnRates(this.templates),
 			);
 			const problem = built.problems[0];
 			if (problem) throw refuse(`transfer_${problem.problem}:${problem.sku}`);
@@ -829,7 +840,9 @@ export class TransfersService implements OnModuleInit {
 			}
 			// Within one GSTIN, pieces lost on the way take back the input tax claimed when they were bought (s.17(5)(h));
 			// across GSTINs the receiver never took credit on them.
-			const lostTax = transfer.crossGstin ? { taxINR: 0, problems: [] } : transitLossInputTax(lost);
+			const lostTax = transfer.crossGstin
+				? { taxINR: 0, problems: [] }
+				: transitLossInputTax(lost, await hsnRates(this.templates), istDay(now));
 			const unpriced = lostTax.problems[0];
 			if (unpriced) throw refuse(`transfer_${unpriced.problem}:${unpriced.sku}`);
 			const voucher = await this.post(
@@ -990,7 +1003,7 @@ export class TransfersService implements OnModuleInit {
 			locationId: transfer.fromLocationId,
 			issuedAt: transfer.createdAt,
 		});
-		const data = transferDocument(transfer, seller, from, to);
+		const data = transferDocument(transfer, seller, from, to, await hsnRates(this.templates));
 		const bytes = await this.formats.renderActive(data.doc, data);
 		return { bytes, fileName: `${data.number.replace(/\//g, '-')}.pdf` };
 	}

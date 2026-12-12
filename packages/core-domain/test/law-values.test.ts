@@ -2,7 +2,6 @@ import type { TaxRuleEntry } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { kindEffects } from '../src/company/company-rules';
-import { gstRateFor } from '../src/invoicing/tax-invoice-rules';
 import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
@@ -78,7 +77,7 @@ describe('GST lists and figures by date', () => {
 				.map((e) => e.ratePercent);
 		expect(rates('2025-09-21')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 12, 6, 18, 28]);
 		expect(rates('2025-09-22')).toEqual([0, 0.1, 0.25, 1.5, 3, 5, 6, 18, 28, 40]);
-		expect(rates('2017-07-01')).toEqual([0, 0.25, 1.5, 3, 5, 12, 18, 28]);
+		expect(rates('2017-07-01')).toEqual([0, 0.25, 3, 5, 12, 18, 28]);
 	});
 
 	it('B2CL fell from ₹2,50,000 to ₹1,00,000 on 1 August 2024; IFF, PMT-06 and s.50 are data too', () => {
@@ -98,8 +97,23 @@ describe('GST lists and figures by date', () => {
 	});
 });
 
+/**
+ * The code RS-HSN-RATES replaced (G2, 12 Dec 2026: `gstRateFor`, `GARMENT_BAND_INR` and the 22 Sep 2025 date were
+ * removed from shipping code), kept here only as the reference the data must equal.
+ */
+function replacedGstRateFor(hsn: string | null | undefined, unitPriceINR: number, on: string): number | null {
+	const chapter = Number((hsn ?? '').slice(0, 2));
+	if (!/^\d{4}(\d{2}){0,2}$/.test(hsn ?? '')) return null;
+	if (chapter >= 50 && chapter <= 60) return 5;
+	if (chapter >= 61 && chapter <= 63) {
+		if (on < '2025-09-22') return unitPriceINR <= 1_000 ? 5 : 12;
+		return unitPriceINR <= 2_500 ? 5 : 18;
+	}
+	return null;
+}
+
 describe('GST rates by HSN (RS-HSN-RATES) give exactly today’s rates', () => {
-	it('matches gstRateFor for every chapter, price and day around the bands and the 22 September 2025 change', () => {
+	it('matches the replaced gstRateFor for every chapter, price and day around the bands and the 22 September 2025 change', () => {
 		const days = ['2017-07-01', '2025-09-21', '2025-09-22', '2026-12-12'];
 		const prices = [0, 999.99, 1_000, 1_000.01, 2_499, 2_500, 2_500.01, 10_000];
 		const codes = [
@@ -123,7 +137,7 @@ describe('GST rates by HSN (RS-HSN-RATES) give exactly today’s rates', () => {
 						code,
 						price,
 						day,
-						gstRateFor(code, price, day),
+						replacedGstRateFor(code, price, day),
 					]);
 		expect(hsnRateOn(HSN_RATES.entries, null, 100, '2026-01-01')).toBeNull();
 		expect(hsnRateOn(HSN_RATES.entries, undefined, 100, '2026-01-01')).toBeNull();

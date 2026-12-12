@@ -8,19 +8,27 @@ import {
 	documentQuantity,
 	documentQuantityText,
 	documentUnitPrice,
-	gstRateFor,
 	invoicePosting,
 	splitTax,
 } from '../src/invoicing/tax-invoice-rules';
+import { HSN_RATES } from '../src/templates/law-packs';
+
+/** RS-HSN-RATES as shipped, read on a day after the 22 Sep 2025 bands (owner lock 12 Dec 2026: rates are data). */
+const today = { on: '2026-01-15', rates: HSN_RATES.entries };
 
 describe('tax invoices (accounts brief D1, D3; today’s rates until the CA confirms)', () => {
-	it('gives today’s rate by HSN chapter and the ₹2,500 garment band', () => {
-		expect(gstRateFor('5007', 36_500)).toBe(5); // silk saree fabric
-		expect(gstRateFor('62114200', 2_500)).toBe(5);
-		expect(gstRateFor('62114200', 2_501)).toBe(18);
-		expect(gstRateFor('7113', 500)).toBeNull();
-		expect(gstRateFor(null, 500)).toBeNull();
-		expect(gstRateFor('50', 500)).toBeNull();
+	it('rates each line by RS-HSN-RATES on its day: the chapter, the garment band, none for an HSN it lacks', () => {
+		const rateOf = (hsn: string | null, lineTotalINR: number) =>
+			buildInvoiceLines([{ lineId: 'a', sku: 'S', title: 'S', hsn, quantity: 1, unit: 'PCS', lineTotalINR }], {
+				interState: false,
+				shippingINR: 0,
+				...today,
+			});
+		expect(rateOf('5007', 36_500).lines[0]?.ratePercent).toBe(5); // silk saree fabric
+		expect(rateOf('62114200', 2_500).lines[0]?.ratePercent).toBe(5);
+		expect(rateOf('62114200', 2_501).lines[0]?.ratePercent).toBe(18);
+		expect(rateOf('7113', 500).problems).toEqual([{ lineId: 'a', problem: 'hsn_rate_missing' }]);
+		expect(rateOf('50', 500).problems).toEqual([{ lineId: 'a', problem: 'hsn_rate_missing' }]);
 	});
 
 	it('takes tax out of tax-included prices, split CGST and SGST within the State', () => {
@@ -36,7 +44,7 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 					lineTotalINR: 36_500,
 				},
 			],
-			{ interState: false, shippingINR: 0 },
+			{ interState: false, shippingINR: 0, ...today },
 		);
 		expect(built.problems).toEqual([]);
 		expect(built.lines[0]).toMatchObject({
@@ -99,7 +107,7 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 					lineTotalINR: 3_000,
 				},
 			],
-			{ interState: true, shippingINR: 99 },
+			{ interState: true, shippingINR: 99, ...today },
 		);
 		expect(built.lines.map((l) => l.ratePercent)).toEqual([5, 18]);
 		expect(built.totals.cgstINR).toBe(0);
@@ -113,7 +121,7 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 				{ lineId: 'a', sku: 'X', title: 'X', hsn: null, quantity: 1, unit: 'PCS', lineTotalINR: 10 },
 				{ lineId: 'b', sku: 'Y', title: 'Y', hsn: '7113', quantity: 1, unit: 'PCS', lineTotalINR: 10 },
 			],
-			{ interState: false, shippingINR: 0 },
+			{ interState: false, shippingINR: 0, ...today },
 		);
 		expect(built.problems).toEqual([
 			{ lineId: 'a', problem: 'hsn_missing' },
@@ -124,7 +132,7 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 	it('posts a balanced entry: debtor or advance against sales, output tax and rounding; cost against stock', () => {
 		const built = buildInvoiceLines(
 			[{ lineId: 'a', sku: 'KAT-1', title: 'Saree', hsn: '5007', quantity: 1, unit: 'PCS', lineTotalINR: 999.4 }],
-			{ interState: false, shippingINR: 0 },
+			{ interState: false, shippingINR: 0, ...today },
 		);
 		const rows = invoicePosting({ totals: built.totals, advanceINR: 5_000, costINR: 600 });
 		const debit = rows.reduce((s, r) => s + (r.debitPaise ?? 0), 0);
@@ -152,7 +160,7 @@ describe('a tax invoice as an e-invoice (D1 + addendum 2)', () => {
 	it('sends the same lines and totals, delivery as one service line, and passes the IRP checks', () => {
 		const built = buildInvoiceLines(
 			[{ lineId: 'a', sku: 'S1', title: 'Saree', hsn: '5007', quantity: 2, unit: 'PCS', lineTotalINR: 21_000 }],
-			{ interState: true, shippingINR: 210 },
+			{ interState: true, shippingINR: 210, ...today },
 		);
 		const invoice: TaxInvoice = {
 			billOfSupply: false,
@@ -190,7 +198,14 @@ describe('a tax invoice as an e-invoice (D1 + addendum 2)', () => {
 			Math.round(invoice.taxableINR * 100),
 		);
 		expect(sale.lines.reduce((s, l) => s + Math.round(l.igstINR * 100), 0)).toBe(Math.round(invoice.igstINR * 100));
-		expect(eInvoiceProblems(sale, { enabledFrom: '2026-04-01', todayIst: '2026-11-23' })).toEqual([]);
+		expect(
+			eInvoiceProblems(sale, {
+				lawApplies: true,
+				enabledFrom: '2026-04-01',
+				reportWithinDays: null,
+				todayIst: '2026-11-23',
+			}),
+		).toEqual([]);
 	});
 });
 
@@ -207,15 +222,19 @@ describe('tax invoice edge cases (D1)', () => {
 	});
 
 	it('refuses an empty parcel, and prices a line of no pieces at nothing a piece', () => {
-		expect(buildInvoiceLines([], { interState: false, shippingINR: 0 }).problems).toEqual([
+		expect(buildInvoiceLines([], { interState: false, shippingINR: 0, ...today }).problems).toEqual([
 			{ lineId: '', problem: 'no_lines' },
 		]);
-		const built = buildInvoiceLines([line({ quantity: 0 })], { interState: false, shippingINR: 0 });
+		const built = buildInvoiceLines([line({ quantity: 0 })], { interState: false, shippingINR: 0, ...today });
 		expect(built.lines[0]?.unitPriceINR).toBe(0);
 	});
 
 	it('posts CGST and SGST in the seller’s State to a debtor, rounding either way, with no cost line when cost is unknown', () => {
-		const within = buildInvoiceLines([line({ lineTotalINR: 1_050.4 })], { interState: false, shippingINR: 0 });
+		const within = buildInvoiceLines([line({ lineTotalINR: 1_050.4 })], {
+			interState: false,
+			shippingINR: 0,
+			...today,
+		});
 		const down = invoicePosting({ totals: within.totals, advanceINR: 0, costINR: 0 });
 		expect(down.map((r) => r.role)).toEqual([
 			'debtors_control',
@@ -225,7 +244,11 @@ describe('tax invoice edge cases (D1)', () => {
 			'rounding_off',
 		]);
 		expect(down.find((r) => r.role === 'rounding_off')).toEqual({ role: 'rounding_off', debitPaise: 40 });
-		const up = buildInvoiceLines([line({ lineTotalINR: 1_050.6 })], { interState: false, shippingINR: 0 });
+		const up = buildInvoiceLines([line({ lineTotalINR: 1_050.6 })], {
+			interState: false,
+			shippingINR: 0,
+			...today,
+		});
 		expect(invoicePosting({ totals: up.totals, advanceINR: 0, costINR: 0 }).at(-1)).toEqual({
 			role: 'rounding_off',
 			creditPaise: 40,
@@ -317,7 +340,7 @@ describe('fabric sold by the metre on documents', () => {
 	it('shows metres and the rate per metre, reading the GST band on the price per metre', () => {
 		const built = buildInvoiceLines(
 			[{ lineId: 'f', sku: 'MUL', title: 'Mulmul', hsn: '5208', quantity: 25, unit: 'MTR', lineTotalINR: 1_050 }],
-			{ interState: false, shippingINR: 0 },
+			{ interState: false, shippingINR: 0, ...today },
 		);
 		const line = built.lines[0]!;
 		expect([line.quantity, line.unit, line.unitPriceINR, line.ratePercent]).toEqual([25, 'MTR', 42, 5]);
@@ -335,7 +358,7 @@ describe('fabric sold by the metre on documents', () => {
 		// A garment by the metre over ₹2,500 a metre is in the 18% band, though a tenth costs less.
 		const garment = buildInvoiceLines(
 			[{ lineId: 'g', sku: 'G', title: 'Made-up', hsn: '6302', quantity: 10, unit: 'MTR', lineTotalINR: 3_000 }],
-			{ interState: false, shippingINR: 0 },
+			{ interState: false, shippingINR: 0, ...today },
 		);
 		expect(garment.lines[0]!.ratePercent).toBe(18);
 	});

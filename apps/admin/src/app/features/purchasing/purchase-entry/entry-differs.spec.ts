@@ -24,7 +24,19 @@ import {
 } from './entry-lines';
 import { LineSearch } from '../shared/line-search';
 
-import type { PurchaseEntryLine, PurchaseItemOption } from '@saha-textile/contracts';
+import type { PurchaseEntryLine, PurchaseItemOption, TaxRuleEntry } from '@saha-textile/contracts';
+
+/** RS-HSN-RATES as the API answers it for a bill of 10 Nov 2026 (silk 5%; a garment 5% up to ₹2,500, 18% above). */
+const band = (aboveINR: number | null, upToINR: number | null) => ({
+	aboveINR,
+	upToINR,
+	priceBasis: 'tax_included_unit_price' as const,
+});
+const HSN_RATES = [
+	{ code: '50', ratePercent: 5, from: '2017-07-01', to: null, hsnRate: null },
+	{ code: '62', ratePercent: 5, from: '2025-09-22', to: null, hsnRate: band(null, 2_500) },
+	{ code: '62', ratePercent: 18, from: '2025-09-22', to: null, hsnRate: band(2_500, null) },
+] as unknown as TaxRuleEntry[];
 
 /**
  * A bill's lines as billed (brief 26 B12): each line keeps the supplier's description, and a line whose HSN or GST
@@ -39,9 +51,12 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/stock.gateway')>()),
 	injectInventorySettingsQuery: () => ({ data: () => ({ priceChangeWarnPct: 10, marginFloorPct: 20 }) }),
 }));
+// The form's queries answer nothing here, but RS-HSN-RATES of the bill's date (owner lock 12 Dec 2026).
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
-	injectQuery: () => ({ data: () => undefined }),
+	injectQuery: (options: () => { queryKey: unknown[] }) => ({
+		data: () => (options().queryKey[0] === 'gst-hsn-rates' ? { entries: HSN_RATES } : undefined),
+	}),
 }));
 
 const item = (over: Partial<PurchaseItemOption> = {}): PurchaseItemOption => ({
@@ -120,7 +135,7 @@ describe('a line as billed, in words and as sent (B12)', () => {
 			descriptionOnBill: null,
 			differReason: null,
 		});
-		const typedNothing = lineFromItem(item(), 6, 9200);
+		const typedNothing = lineFromItem(item(), 6, 9200, 5);
 		expect(['descriptionOnBill' in typedNothing, lineWrite(typedNothing)]).toEqual([
 			false,
 			expect.objectContaining({ descriptionOnBill: null, differReason: null }),
@@ -177,9 +192,9 @@ function entryForm() {
 describe('the entry form’s lines as billed (B12)', () => {
 	// The HSN on the bill differs; the price jumps from the last cost (a warning that asks no reason); a plain line.
 	const lines = () => [
-		{ ...lineFromItem(item(), 6, 9200), key: 'k_hsn', hsnOnBill: '6211' },
-		{ ...lineFromItem(item({ variantId: 'v2' }), 2, 12_000), key: 'k_jump' },
-		{ ...lineFromItem(item({ variantId: 'v3' }), 1, 8600), key: 'k_plain' },
+		{ ...lineFromItem(item(), 6, 9200, 5), key: 'k_hsn', hsnOnBill: '6211' },
+		{ ...lineFromItem(item({ variantId: 'v2' }), 2, 12_000, 5), key: 'k_jump' },
+		{ ...lineFromItem(item({ variantId: 'v3' }), 1, 8600, 5), key: 'k_plain' },
 	];
 
 	it('asks the reason only on a line whose HSN differs from our product', () => {
@@ -239,6 +254,8 @@ describe('a GST rate on the bill other than our product’s (B12)', () => {
 		freightGstRatePct: 0,
 		roundOff: '',
 		printedTotal: '',
+		billDate: '2026-11-10',
+		hsnRates: HSN_RATES,
 	};
 	const SETTINGS = { priceChangeWarnPct: 10, marginFloorPct: 20 };
 	// Same HSN on the bill as on our product, and the price as last time: only the rate can differ. The rate the bill

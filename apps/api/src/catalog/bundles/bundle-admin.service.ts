@@ -22,6 +22,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	bundleChecks,
+	hsnRateOn,
+	istDay,
 	productGallery,
 	type BundlePriceMethodRepository,
 	type ProductBundleRepository,
@@ -29,6 +31,8 @@ import {
 	type ShopEventRepository,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../../accounts-templates/accounts-templates.service';
+import { hsnRates } from '../../gst/gst-law-entries';
 import {
 	BUNDLE_PRICE_METHOD_REPOSITORY,
 	BUNDLE_READER,
@@ -52,6 +56,8 @@ export class BundleAdminService {
 		@Inject(PRODUCT_BUNDLE_REPOSITORY) private readonly bundles: ProductBundleRepository,
 		@Inject(BUNDLE_PRICE_METHOD_REPOSITORY) private readonly methods: BundlePriceMethodRepository,
 		@Inject(BUNDLE_READER) private readonly reader: BundleReader,
+		/** Owner lock 12 Dec 2026: a piece's GST band (the garment band warning) is RS-HSN-RATES', never a figure here. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		@Optional() @Inject(SHOP_EVENT_REPOSITORY) private readonly events: ShopEventRepository | null = null,
 	) {}
 
@@ -165,33 +171,43 @@ export class BundleAdminService {
 				variants: item.variants.map(({ id, label }) => ({ id, label })),
 				freeItems: item.freeWith?.items.length ?? 0,
 			})),
-			checks: this.checks(resolved, bundle),
+			checks: await this.checks(resolved, bundle),
 			page,
 			stock,
 			photos: this.photosOf(resolved, thumbnails),
 		};
 	}
 
-	private checks(resolved: ResolvedBundle, bundle: ProductBundle): BundleCheckView[] {
+	private async checks(
+		resolved: ResolvedBundle,
+		bundle: ProductBundle,
+		now = new Date(),
+	): Promise<BundleCheckView[]> {
 		const item = (row: ResolvedItem) => ({
 			key: row.key,
 			live: row.live,
 			isBundle: row.isBundle,
 			inStock: row.capacity >= 1,
-			// Ready-made garments (HSN chapters 61 and 62) change GST rate at ₹2,500 a piece (B2.9).
-			garment: /^6[12]/.test(row.product.hsnCode ?? ''),
+			// B2.9: a piece whose GST band (RS-HSN-RATES, by its HSN) differs at its share of the set price is named.
+			hsn: row.product.hsnCode ?? null,
 		});
-		return bundleChecks({
-			bundle: this.reader.toQuote(resolved),
-			levels: resolved.levels.map((level) => ({
-				code: level.code,
-				take: level.take,
-				items: level.items.map(item),
-			})),
-			extras: resolved.extras.map(item),
-			methodActive: resolved.method?.active ?? false,
-			dearerReason: bundle.dearerReason,
-		}).map((check) => ({
+		const rates = await hsnRates(this.templates);
+		const today = istDay(now);
+		return bundleChecks(
+			{
+				bundle: this.reader.toQuote(resolved),
+				levels: resolved.levels.map((level) => ({
+					code: level.code,
+					take: level.take,
+					items: level.items.map(item),
+				})),
+				extras: resolved.extras.map(item),
+				methodActive: resolved.method?.active ?? false,
+				dearerReason: bundle.dearerReason,
+				gstRateOf: (hsn, unitPriceINR) => hsnRateOn(rates, hsn, unitPriceINR, today),
+			},
+			now,
+		).map((check) => ({
 			severity: check.severity,
 			code: check.code,
 			level: check.level ?? null,

@@ -10,10 +10,22 @@ import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { dateNotes, lineFromItem, lineProblem, warningText } from './entry-lines';
+import { dateNotes, defaultRate, lineFromItem, lineProblem, warningText, withDefaultRates } from './entry-lines';
 import { EntryList, type EntryTableRow } from './entry-list';
 
-import type { PurchaseItemOption } from '@saha-textile/contracts';
+import type { PurchaseItemOption, TaxRuleEntry } from '@saha-textile/contracts';
+
+/** RS-HSN-RATES as the API answers it (owner lock 12 Dec 2026): silk 5%; a garment 5% up to ₹2,500 a piece, 18% above. */
+const band = (aboveINR: number | null, upToINR: number | null) => ({
+	aboveINR,
+	upToINR,
+	priceBasis: 'tax_included_unit_price' as const,
+});
+const HSN_RATES = [
+	{ code: '50', ratePercent: 5, from: '2017-07-01', to: null, hsnRate: null },
+	{ code: '62', ratePercent: 5, from: '2025-09-22', to: null, hsnRate: band(null, 2_500) },
+	{ code: '62', ratePercent: 18, from: '2025-09-22', to: null, hsnRate: band(2_500, null) },
+] as unknown as TaxRuleEntry[];
 
 const h = vi.hoisted(() => ({
 	page: undefined as unknown,
@@ -67,11 +79,46 @@ describe('bill lines: the last cases', () => {
 	});
 
 	it('names what is wrong with a line: a bad quantity, none, or a price that is not money', () => {
-		const line = { ...lineFromItem(item(), 1, 100) };
+		const line = { ...lineFromItem(item(), 1, 100, 5) };
 		expect(lineProblem({ ...line, quantity: '1.5' })).toBe('qty_whole_pieces');
+		// Owner lock 12 Dec 2026: no rate in code, so a line without one waits for it.
+		expect(lineProblem({ ...line, gstRatePct: null })).toBe('rate_is_required');
 		expect(lineProblem({ ...line, quantity: '0' })).toBe('qty_required');
 		expect(lineProblem({ ...line, price: 'abc' })).toBe('payment_amount_invalid');
 		expect(lineProblem({ ...line, price: 'abc', freeOnBill: true })).toBeNull();
+	});
+
+	it('gives a new line its HSN’s rate on the bill’s date at its price, blank while any of them is missing', () => {
+		const day = '2026-11-10';
+		expect([
+			defaultRate(HSN_RATES, '5007', 9_000, false, day),
+			defaultRate(HSN_RATES, '620442', 2_000, false, day),
+			defaultRate(HSN_RATES, '620442', 3_000, false, day),
+			// With GST in the price it is taken out first: 3,000 with 18% in is 2,542 (18%), 2,400 with 5% in 2,286 (5%).
+			defaultRate(HSN_RATES, '620442', 3_000, true, day),
+			defaultRate(HSN_RATES, '620442', 2_400, true, day),
+		]).toEqual([5, 5, 18, 18, 5]);
+		expect([
+			defaultRate(HSN_RATES, '5007', null, false, day),
+			defaultRate(HSN_RATES, '5007', 9_000, false, ''),
+			defaultRate(HSN_RATES, null, 9_000, false, day),
+			defaultRate(HSN_RATES, '3304', 9_000, false, day),
+			defaultRate([], '5007', 9_000, false, day),
+			// Before the 22 Sep 2025 entries begin, the list above has no garment rate.
+			defaultRate(HSN_RATES, '620442', 2_000, false, '2025-09-21'),
+		]).toEqual([null, null, null, null, null, null]);
+	});
+
+	it('fills only lines without a rate, a free one at ₹0, and leaves the list as it was when none can be filled', () => {
+		const day = '2026-11-10';
+		const blank = lineFromItem(item(), 1, 3_000);
+		const kept = lineFromItem(item(), 1, 3_000, 12);
+		const free = { ...lineFromItem(item({ hsnCode: '620442' }), 1, null), freeOnBill: true };
+		const unpriced = { ...lineFromItem(item({ lastCostINR: null }), 1, null) };
+		const filled = withDefaultRates([blank, kept, free, unpriced], HSN_RATES, day, false);
+		expect(filled.map((line) => line.gstRatePct)).toEqual([5, 12, 5, null]);
+		const none = [kept, unpriced];
+		expect(withDefaultRates(none, HSN_RATES, day, false)).toBe(none);
 	});
 
 	it('refuses dates inside closed books, naming the closing date', () => {

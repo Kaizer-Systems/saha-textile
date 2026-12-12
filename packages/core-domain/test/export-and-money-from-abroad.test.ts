@@ -5,9 +5,12 @@ import { exportDetails, exportEndorsement, invoiceCurrency, lutInForce } from '.
 import { buildInvoiceLines } from '../src/invoicing/tax-invoice-rules';
 import { foreignReceiptPosting } from '../src/ledger/foreign-receipt';
 import { exportOn, isExport, remittanceFigures, rupeesCredited } from '../src/shipping/export';
-import { GST_LAW } from '../src/templates/law-packs';
+import { GST_LAW, HSN_RATES } from '../src/templates/law-packs';
 
 import type { TaxInvoice } from '@saha-textile/contracts';
+
+/** RS-HSN-RATES as shipped, read on a day after the 22 Sep 2025 bands (owner lock 12 Dec 2026: rates are data). */
+const today = { on: '2026-01-15', rates: HSN_RATES.entries };
 
 /**
  * Money from abroad and export details (locations and money brief §5–6, decision 7, approved 7 Dec 2026): all of it
@@ -142,10 +145,10 @@ describe('export invoices', () => {
 			unit: 'PCS' as const,
 			lineTotalINR: 10500,
 		};
-		const zero = buildInvoiceLines([line], { interState: true, shippingINR: 1050, zeroRated: true });
+		const zero = buildInvoiceLines([line], { interState: true, shippingINR: 1050, zeroRated: true, ...today });
 		expect(zero.lines[0]).toMatchObject({ ratePercent: 5, taxableINR: 10500, igstINR: 0 });
 		expect(zero.totals).toMatchObject({ taxableINR: 11550, igstINR: 0, totalINR: 11550 });
-		const paying = buildInvoiceLines([line], { interState: true, shippingINR: 0 });
+		const paying = buildInvoiceLines([line], { interState: true, shippingINR: 0, ...today });
 		expect(paying.lines[0]).toMatchObject({ ratePercent: 5, taxableINR: 10000, igstINR: 500 });
 	});
 });

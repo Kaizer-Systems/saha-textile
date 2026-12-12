@@ -8,12 +8,15 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	adjustmentInputTaxINR,
-	gstRateFor,
+	hsnRateOn,
+	istDay,
 	lostInputTaxINR,
 	reversesInputTax,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { hsnRates } from '../gst/gst-law-entries';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 
@@ -42,15 +45,20 @@ export class StockAdjustmentBooks {
 	constructor(
 		@Inject(DocumentNumbersService) private readonly numbers: DocumentNumbersService,
 		@Inject(BooksPostingService) private readonly books: BooksPostingService,
+		/** Owner lock 12 Dec 2026: a layer that kept no rate is rated by RS-HSN-RATES, never a rate in code. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	/**
 	 * The input tax on the pieces at cost: each drawn layer at the rate it came in at (audit R-04); without the layers
-	 * (a count's line), the HSN's rate at the cost per piece today, or nothing when the HSN has none.
+	 * (a count's line), the rate RS-HSN-RATES gives the HSN at the cost per piece on the adjustment's day, or nothing
+	 * when the HSN has none. A layer that kept neither its rate nor its day is rated on the adjustment's day too.
 	 */
-	private inputTaxINR(adjustment: AdjustmentToPost): number {
-		if (adjustment.layers?.length) return lostInputTaxINR(adjustment.hsnCode, adjustment.layers);
-		const rate = gstRateFor(adjustment.hsnCode, adjustment.valueINR / adjustment.quantity) ?? 0;
+	private async inputTaxINR(adjustment: AdjustmentToPost, at: Date): Promise<number> {
+		const rates = await hsnRates(this.templates);
+		const day = istDay(at);
+		if (adjustment.layers?.length) return lostInputTaxINR(adjustment.hsnCode, adjustment.layers, rates, day);
+		const rate = hsnRateOn(rates, adjustment.hsnCode, adjustment.valueINR / adjustment.quantity, day) ?? 0;
 		return adjustmentInputTaxINR(adjustment.valueINR, rate);
 	}
 
@@ -77,7 +85,7 @@ export class StockAdjustmentBooks {
 				outcome: adjustment.outcome,
 				reasonCode: adjustment.reasonCode,
 				valueINR: adjustment.valueINR,
-				inputTaxINR: this.inputTaxINR(adjustment),
+				inputTaxINR: await this.inputTaxINR(adjustment, at),
 				at: at.toISOString(),
 				locationId: adjustment.locationId ?? null,
 			},
@@ -126,7 +134,7 @@ export class StockAdjustmentBooks {
 		const number = await this.numbers.preview('stockAdjustment', at);
 		if (!(await this.books.willPost())) return { number, itcINR: null, journalNumber: null };
 		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
-			? this.inputTaxINR(adjustment)
+			? await this.inputTaxINR(adjustment, at)
 			: null;
 		return { number, itcINR, journalNumber: await this.numbers.preview('journal', at) };
 	}

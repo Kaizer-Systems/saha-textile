@@ -44,6 +44,8 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
@@ -81,6 +83,8 @@ export class InvoicesService {
 		private readonly ledger: LedgerService,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly books: BooksPostingService,
+		/** Owner lock 12 Dec 2026: each line's GST rate is RS-HSN-RATES' on the day of supply. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 		/** The "orders sent abroad" path (owner, 2026-11-19), which decides the address the invoice is made out to. */
 		@Optional()
 		@Inject(SHIPPING_RULE_REPOSITORY)
@@ -309,6 +313,7 @@ export class InvoicesService {
 			shippingINR: 0,
 			composition: await this.underComposition(locationId, day),
 			on: day,
+			rates: await hsnRates(this.templates),
 		});
 		const skuOf = new Map(inputs.map((input) => [input.lineId, input.sku]));
 		return {
@@ -409,6 +414,7 @@ export class InvoicesService {
 			shippingINR,
 			composition,
 			on: date,
+			rates: await hsnRates(this.templates),
 			...(exported?.basis === 'lut' ? { zeroRated: true } : {}),
 		});
 		const problem = built.problems[0];

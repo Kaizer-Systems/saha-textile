@@ -6,6 +6,7 @@ import { StockApprovalsService } from '../src/purchasing/stock-approvals.service
 import { StockService } from '../src/purchasing/stock.service';
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
 import { AGARTALA, MAIN, purchasePlaces } from './purchase-places-memory';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /**
  * Found while writing the brief "Locations, refunds and money from abroad" (§1, approved 7 Dec 2026): a write-off
@@ -340,6 +341,7 @@ describe('a write-off’s place and its books', () => {
 		const adjustmentBooks = new StockAdjustmentBooks(
 			{ issue: async () => 'SA/1', preview: async () => 'SA/1' } as never,
 			{ stockAdjusted } as never,
+			hsnRateTemplates,
 		);
 		const base = {
 			id: 'adj_1',

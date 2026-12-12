@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
 import type { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { AGARTALA, MAIN, TRIPURA, purchasePlaces } from './purchase-places-memory';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 const TODAY = '2026-11-24';
 
@@ -120,6 +121,7 @@ function build(parts: Parts = {}) {
 		} as never,
 		parts.places ?? purchasePlaces(),
 		bills as never,
+		hsnRateTemplates,
 	);
 	return { builder, entries, bills };
 }

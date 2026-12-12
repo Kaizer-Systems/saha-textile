@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { AuthModule } from '../auth/auth.module';
 import { BlogModule } from '../blog/blog.module';
 import { AdminAddonTemplatesController } from './admin-addon-templates.controller';
@@ -31,7 +32,8 @@ import { ShareSettingsService } from './share-settings.service';
 import { TaxonomyService } from './taxonomy.service';
 
 @Module({
-	imports: [AuthModule, BlogModule],
+	// AccountsTemplatesModule: the bundle checks' GST bands from RS-HSN-RATES (owner lock 12 Dec 2026).
+	imports: [AuthModule, BlogModule, AccountsTemplatesModule],
 	controllers: [
 		ProductsController,
 		CategoriesController,

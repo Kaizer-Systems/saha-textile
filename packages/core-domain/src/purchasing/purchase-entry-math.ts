@@ -1,4 +1,6 @@
-import { gstRateFor } from '../invoicing/tax-invoice-rules';
+import type { TaxRuleEntry } from '@saha-textile/contracts';
+
+import { hsnRateOn } from '../templates/law-values';
 import { formatRupees, fromPaise, roundPaise, roundUnitCost, toPaise, type SoldBy } from './money';
 
 /**
@@ -299,41 +301,43 @@ function entryWarnings(input: EntryMathInput, lines: readonly EntryMathLine[]): 
 	return warnings;
 }
 
-/** B12: a taxed line whose GST rate differs from the rate our product carries. */
 /**
  * Brief 26 B12: the GST rate a supplier's bill should charge on our product: by its HSN, at the bill's price for one
- * piece before GST. A garment's band (5% up to ₹2,500 a piece, 18% above) follows what we paid, never what we sell it
- * for: a kurta bought at ₹2,000 is billed at 5% though we sell it at ₹3,200 and 18%.
+ * piece before GST, from RS-HSN-RATES (`rates`, as installed) on the bill's date (audit F-08). A garment's band follows
+ * what we paid, never what we sell it for: a kurta bought below the band's line is billed at the lower rate though we
+ * sell it above the line at the higher one.
  */
 export function billRateFor(
 	hsn: string | null,
 	unitPriceINR: number,
 	pricesIncludeGst: boolean,
 	gstRatePct: number,
-	/** The bill's date, which picks the rates in force (audit F-08); today's when absent. */
-	on?: string,
+	/** The bill's date, which picks the rates in force (audit F-08). */
+	on: string,
+	rates: readonly TaxRuleEntry[],
 ): number | null {
-	if (eitherRateArguable(hsn, unitPriceINR, pricesIncludeGst, gstRatePct, on)) return gstRatePct;
-	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR, on);
+	if (eitherRateArguable(hsn, unitPriceINR, pricesIncludeGst, gstRatePct, on, rates)) return gstRatePct;
+	return hsnRateOn(rates, hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR, on);
 }
 
 /**
- * CA round 2 B8.11, built on the recommended reading (a): a ready-made garment priced with GST included between ₹2,625
- * and ₹2,950 a piece agrees with neither rate (taken out at 5% it is above ₹2,500, so 18%; taken out at 18% it is
- * below, so 5%). Whichever of the two the supplier charged is accepted without a reason, and the line still goes on the
- * CA's list with a note saying so.
+ * CA round 2 B8.11, built on the recommended reading (a): a ready-made garment priced with GST included just above a
+ * band's line agrees with neither rate (taken out at the lower rate it is above the line, so the higher rate; taken out
+ * at the higher rate it is below, so the lower one). Whichever of the two the supplier charged is accepted without a
+ * reason, and the line still goes on the CA's list with a note saying so. The bands are RS-HSN-RATES' on `on`.
  */
 export function eitherRateArguable(
 	hsn: string | null,
 	unitPriceINR: number,
 	pricesIncludeGst: boolean,
 	gstRatePct: number,
-	on?: string,
+	on: string,
+	rates: readonly TaxRuleEntry[],
 ): boolean {
 	if (!pricesIncludeGst) return false;
-	const rate = gstRateFor(hsn, unitPriceINR / (1 + gstRatePct / 100), on);
+	const rate = hsnRateOn(rates, hsn, unitPriceINR / (1 + gstRatePct / 100), on);
 	if (rate === null || rate === gstRatePct) return false;
-	return gstRateFor(hsn, unitPriceINR / (1 + rate / 100), on) === gstRatePct;
+	return hsnRateOn(rates, hsn, unitPriceINR / (1 + rate / 100), on) === gstRatePct;
 }
 
 /** B8.11: the note a line in the garment band carries to the CA's list when no one gave a reason of their own. */

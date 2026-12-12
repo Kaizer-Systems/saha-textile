@@ -3,6 +3,7 @@ import type { Order, TaxInvoice } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { InvoicesService } from '../src/invoicing/invoices.service';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /** Every fallback of issuing and reading tax invoices (accounts brief D1, Q5), one case each. */
 
@@ -109,6 +110,7 @@ function setup(options: Options = {}) {
 		} as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{ advanceHeldINR: async () => 0 } as never,
+		hsnRateTemplates,
 	);
 	const ship = (order: Order, shipmentId = 'shp_1', lineIds = ['a']) =>
 		service.issueAtDispatch(

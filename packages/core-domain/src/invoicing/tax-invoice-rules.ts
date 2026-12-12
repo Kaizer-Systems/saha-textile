@@ -1,35 +1,13 @@
-import type { TaxInvoiceLine } from '@saha-textile/contracts';
+import type { TaxInvoiceLine, TaxRuleEntry } from '@saha-textile/contracts';
 
-import { GARMENT_BAND_INR } from '../bundle/checks';
+import { hsnRateOn } from '../templates/law-values';
 
 /**
  * Tax invoice rules (accounts brief D1, D3; owner-approved 2026-11-23). Pure: the API builds and checks every
- * invoice with them. Rates are today's, until the CA confirms them (round 2, B2.4–B2.6, B2.9).
+ * invoice with them. Each line's GST rate comes from RS-HSN-RATES (owner lock 12 Dec 2026: no rate, band or date in
+ * code): the entry in force on the day of supply for the line's HSN and its price, tax included (`hsnRateOn`); an HSN
+ * the rule set does not cover has no rate, so the invoice is refused until one is known.
  */
-
-/** The day the garment bands changed (Notification 9/2025-Central Tax (Rate)); before it, Notification 1/2017's. */
-export const GARMENT_RATES_CHANGED_ON = '2025-09-22';
-/** Until 21 Sep 2025 a garment or made-up textile was 5% up to ₹1,000 a piece and 12% above (audit F-08). */
-export const GARMENT_BAND_BEFORE_INR = 1_000;
-
-/**
- * The GST rate for an HSN code and a piece's price (tax included) on a day of supply (`YYYY-MM-DD`; today's rates
- * when no day is given):
- * - chapters 50–60, fabrics (a saree is a woven fabric): 5%;
- * - chapters 61–63, garments and made-up textiles: from 22 Sep 2025, 5% up to ₹2,500 a piece and 18% above it;
- *   before that day, 5% up to ₹1,000 a piece and 12% above it;
- * - anything else: unknown (null), so the invoice is refused until a rate is known.
- */
-export function gstRateFor(hsn: string | null | undefined, unitPriceINR: number, on?: string | null): number | null {
-	const chapter = Number((hsn ?? '').slice(0, 2));
-	if (!/^\d{4}(\d{2}){0,2}$/.test(hsn ?? '')) return null;
-	if (chapter >= 50 && chapter <= 60) return 5;
-	if (chapter >= 61 && chapter <= 63) {
-		if (on && on < GARMENT_RATES_CHANGED_ON) return unitPriceINR <= GARMENT_BAND_BEFORE_INR ? 5 : 12;
-		return unitPriceINR <= GARMENT_BAND_INR ? 5 : 18;
-	}
-	return null;
-}
 
 const paise = (inr: number): number => Math.round(inr * 100);
 const rupees = (p: number): number => p / 100;
@@ -55,10 +33,18 @@ export type InvoiceProblem = 'hsn_missing' | 'hsn_rate_missing' | 'no_lines';
 export function buildInvoiceLines(
 	lines: readonly InvoiceLineInput[],
 	/**
-	 * `on`: the day of supply, which picks the rates in force (audit F-08); today's when absent. `zeroRated`: an export
-	 * under a LUT (decision 7): each line keeps its rate but charges no tax, the whole price its value.
+	 * `on`: the day of supply, which picks the rates in force (audit F-08). `rates`: RS-HSN-RATES as the company has it
+	 * installed (the API reads it). `zeroRated`: an export under a LUT (decision 7): each line keeps its rate but charges
+	 * no tax, the whole price its value.
 	 */
-	options: { interState: boolean; shippingINR: number; composition?: boolean; on?: string; zeroRated?: boolean },
+	options: {
+		interState: boolean;
+		shippingINR: number;
+		composition?: boolean;
+		on: string;
+		rates: readonly TaxRuleEntry[];
+		zeroRated?: boolean;
+	},
 ): { problems: { lineId: string; problem: InvoiceProblem }[]; lines: TaxInvoiceLine[]; totals: InvoiceTotals } {
 	const problems: { lineId: string; problem: InvoiceProblem }[] = [];
 	const out: TaxInvoiceLine[] = [];
@@ -72,7 +58,7 @@ export function buildInvoiceLines(
 		// bill of supply charges no tax: the whole price is the value.
 		const rate = options.composition
 			? 0
-			: gstRateFor(line.hsn, line.unit === 'MTR' ? unitPriceINR * 10 : unitPriceINR, options.on);
+			: hsnRateOn(options.rates, line.hsn, line.unit === 'MTR' ? unitPriceINR * 10 : unitPriceINR, options.on);
 		if (rate === null) {
 			problems.push({ lineId: line.lineId, problem: 'hsn_rate_missing' });
 			continue;

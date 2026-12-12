@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { StockAdjustmentBooks, type AdjustmentToPost } from '../src/purchasing/stock-adjustment-books';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /** Numbered stock adjustments in the books (accounts brief D5, E1, E3). */
 
@@ -24,7 +25,7 @@ function setup(willPost = true) {
 		willPost: vi.fn(async () => willPost),
 		stockAdjustmentReversed: vi.fn(async () => 'JV/26-27/000014'),
 	};
-	return { service: new StockAdjustmentBooks(numbers as never, books as never), numbers, books };
+	return { service: new StockAdjustmentBooks(numbers as never, books as never, hsnRateTemplates), numbers, books };
 }
 
 describe('stock adjustments numbered and posted (D5)', () => {
@@ -43,10 +44,16 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			expect.objectContaining({ id: 'adj_1', number: 'SA/26-27/0004', inputTaxINR: 31, at: at.toISOString() }),
 			{ tx: 1 },
 			'adm_owner',
+			undefined,
 		);
 		await service.number({} as never);
 		await service.posted({ ...writeOff, hsnCode: null }, number, {} as never, null);
-		expect(books.stockAdjusted).toHaveBeenLastCalledWith(expect.objectContaining({ inputTaxINR: 0 }), {}, null);
+		expect(books.stockAdjusted).toHaveBeenLastCalledWith(
+			expect.objectContaining({ inputTaxINR: 0 }),
+			{},
+			null,
+			undefined,
+		);
 	});
 
 	it('takes back the input tax of the drawn layers at the rate each came in at, not today’s (audit R-04)', async () => {
@@ -62,7 +69,12 @@ describe('stock adjustments numbered and posted (D5)', () => {
 			],
 		};
 		await service.posted(kurtas, 'SA/26-27/0004', {} as never, null);
-		expect(books.stockAdjusted).toHaveBeenLastCalledWith(expect.objectContaining({ inputTaxINR: 264 }), {}, null);
+		expect(books.stockAdjusted).toHaveBeenLastCalledWith(
+			expect.objectContaining({ inputTaxINR: 264 }),
+			{},
+			null,
+			undefined,
+		);
 		expect(await service.preview(kurtas)).toMatchObject({ itcINR: 264 });
 	});
 

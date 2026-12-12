@@ -67,6 +67,7 @@ import { StockService } from '../src/purchasing/stock.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { MAIN, purchasePlaces } from './purchase-places-memory';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /**
  * Purchases and stock end to end, on a database of its own (dropped afterwards): the services
@@ -216,6 +217,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		support,
 		places,
 		bills,
+		hsnRateTemplates,
 	);
 	const entries = new PurchaseEntriesService(
 		repos.entries,

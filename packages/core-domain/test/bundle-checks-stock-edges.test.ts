@@ -7,6 +7,8 @@ import type { QuoteBundle, QuoteItem, QuoteMethod } from '../src/bundle/price';
 import { applySaleRule } from '../src/bundle/sale-rule';
 import { splitShares } from '../src/bundle/shares';
 import { anyCombinationInStock, bundleStockSummary, levelSets, setsPossible } from '../src/bundle/stock';
+import { HSN_RATES } from '../src/templates/law-packs';
+import { hsnRateOn } from '../src/templates/law-values';
 
 const PIECES = { base: { kind: 'pieces' }, inputs: [], rules: [], combine: 'all' } as unknown as QuoteMethod;
 const item = (key: string, price: number): QuoteItem => ({
@@ -88,7 +90,8 @@ describe('bundle checks: the remaining cases', () => {
 					levels,
 					rules: [always('hide', [action('hideItem', { level: 'a', items: ['a2'] })])],
 				}),
-				levels: [{ code: 'a', take: 1, items: [check('a1', { garment: true }), check('a2')] }],
+				levels: [{ code: 'a', take: 1, items: [check('a1', { hsn: '6211' }), check('a2')] }],
+				gstRateOf: (hsn, unitPriceINR) => hsnRateOn(HSN_RATES.entries, hsn, unitPriceINR, '2026-11-22'),
 			}),
 			NOW,
 		);

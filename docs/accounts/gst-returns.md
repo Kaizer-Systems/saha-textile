@@ -221,6 +221,7 @@ A filing stores the months it covers (`months`), so a quarterly return locks all
 | ------ | -------------------------------------------- | -------------------------------------------------------------------------------- |
 | GET    | `/admin/accounts/gst/returns/calendar`       | A GSTIN's returns with due dates and status                                      |
 | GET    | `/admin/accounts/gst/rates`                  | The GST rates in force on a day (`on`), or every rate RS-GST lists               |
+| GET    | `/admin/accounts/gst/hsn-rates`              | RS-HSN-RATES' entries in force on a day (`on`): a bill line's default rate       |
 | POST   | `/admin/accounts/gst/returns`                | Prepare (or prepare again) a return; `pmt06Method`, `inward6a` where they apply  |
 | GET    | `/admin/accounts/gst/returns/:id`            | One return                                                                       |
 | POST   | `/admin/accounts/gst/returns/:id/step`       | Mark checked, or approve                                                         |

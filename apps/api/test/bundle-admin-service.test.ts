@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BundleAdminService } from '../src/catalog/bundles/bundle-admin.service';
 import { BundleReader, type ResolvedItem } from '../src/catalog/bundles/bundle-reader';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 const both = { en: 'Text', bn: 'Texte' };
 const product = (over: Record<string, unknown> = {}) =>
@@ -175,6 +176,7 @@ function setup(options: Setup = {}) {
 		bundles as never,
 		methods as never,
 		reader as never,
+		hsnRateTemplates,
 		events as never,
 	);
 	return { service, catalog, products, bundles, methods, reader, cards };

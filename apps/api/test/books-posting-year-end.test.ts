@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { StockAdjustmentBooks } from '../src/purchasing/stock-adjustment-books';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /**
  * A count's differences booked to the closing year (audit 2 A-27, second-pass review): the stock voucher dated the
@@ -125,7 +126,7 @@ describe('the GST month an input tax reversal goes into (A-27)', () => {
 			inputTaxDay: vi.fn(async () => '2027-04-30'),
 			stockAdjusted: vi.fn(async (..._args: unknown[]) => ({ journalNumber: 'JV/1', itcINR: 5 })),
 		};
-		const adjustments = new StockAdjustmentBooks({} as never, books as never);
+		const adjustments = new StockAdjustmentBooks({} as never, books as never, hsnRateTemplates);
 		expect(await adjustments.inputTaxDay('2027-03-31', '2027-06-10', 'loc_wh')).toBe('2027-04-30');
 		const yearEnd = { yearEndAdjustment: true, inputTaxOn: '2027-04-30', inputTaxNote: 'count SC/1' };
 		await adjustments.posted(

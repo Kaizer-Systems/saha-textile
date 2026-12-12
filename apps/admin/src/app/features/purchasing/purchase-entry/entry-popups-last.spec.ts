@@ -307,7 +307,8 @@ describe('Import lines from a spreadsheet (p13)', () => {
 		expect(popup.picking()).toBeNull();
 		popup.add();
 		expect(close).toHaveBeenCalledWith([
-			expect.objectContaining({ variantId: 'v_other', quantity: '6', gstRatePct: 5 }),
+			// A row without a rate stays blank here; the entry form fills it from RS-HSN-RATES (owner lock 12 Dec 2026).
+			expect.objectContaining({ variantId: 'v_other', quantity: '6', gstRatePct: null }),
 			expect.objectContaining({ variantId: 'v_made', quantity: '2.5', gstRatePct: 12, hsnOnBill: '5208' }),
 		]);
 	});

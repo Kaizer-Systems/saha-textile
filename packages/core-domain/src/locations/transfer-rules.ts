@@ -1,7 +1,7 @@
-import type { ChartTemplateLedger } from '@saha-textile/contracts';
+import type { ChartTemplateLedger, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { rateCameInAt } from '../invoicing/stock-adjustment-rules';
-import { gstRateFor } from '../invoicing/tax-invoice-rules';
+import { hsnRateOn } from '../templates/law-values';
 
 /**
  * Stock transfers between locations (accounts brief N; owner-approved D15, D19). Pure: the API moves the stock and
@@ -108,13 +108,15 @@ export function gstinsInOneState(fromGstin: string, toGstin: string): boolean {
 
 /**
  * The branch transfer's taxable value and tax, line by line; a line with no rate is a problem, not ₹0 tax. Between two
- * GSTINs of one State (`intraState`) the tax is CGST and SGST, each worked at half the rate; otherwise IGST.
+ * GSTINs of one State (`intraState`) the tax is CGST and SGST, each worked at half the rate; otherwise IGST. Each line's
+ * rate is the one RS-HSN-RATES (`rates`, as installed) gives its HSN at its value per piece on the day of supply.
  */
 export function branchInvoice(
 	lines: readonly BranchInvoiceLine[],
-	intraState = false,
-	/** The day of supply, which picks the rates in force (audit F-08); today's when absent. */
-	on?: string,
+	intraState: boolean,
+	/** The day of supply, which picks the rates in force (audit F-08). */
+	on: string,
+	rates: readonly TaxRuleEntry[],
 ): BranchTax & {
 	problems: BranchInvoiceProblem[];
 	lines: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }>;
@@ -129,7 +131,7 @@ export function branchInvoice(
 			continue;
 		}
 		const unit = line.quantity > 0 ? line.valueINR / line.quantity : 0;
-		const rate = gstRateFor(line.hsn, unit, on);
+		const rate = hsnRateOn(rates, line.hsn, unit, on);
 		if (rate === null) {
 			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
 			continue;
@@ -243,7 +245,8 @@ export function transferReceivePosting(input: {
 /**
  * REQUEST-37 (s.17(5)(h)): within one GSTIN, pieces short on arrival are goods lost, so the input tax claimed when they
  * were bought is taken back: each line's short value at its GST rate. A short line with no HSN or rate is named, since
- * its tax can't be worked out.
+ * its tax can't be worked out. A layer that kept no rate is rated by RS-HSN-RATES (`rates`) on the day it came in, or
+ * on `day` (the arrival) when it never kept that day (`rateCameInAt`).
  */
 export function transitLossInputTax(
 	lines: readonly {
@@ -254,6 +257,8 @@ export function transitLossInputTax(
 		/** The layers the short pieces came from (audit R-04); each is taxed at the rate it came in at. */
 		short: readonly DrawnLayer[];
 	}[],
+	rates: readonly TaxRuleEntry[],
+	day: string,
 ): { taxINR: number; problems: BranchInvoiceProblem[] } {
 	const problems: BranchInvoiceProblem[] = [];
 	let tax = 0;
@@ -263,13 +268,14 @@ export function transitLossInputTax(
 			problems.push({ sku: line.sku, problem: 'hsn_missing' });
 			continue;
 		}
-		const rates = line.short.map((part) => rateCameInAt(line.hsn, part));
-		if (rates.includes(null)) {
+		const partRates = line.short.map((part) => rateCameInAt(line.hsn, part, rates, day));
+		if (partRates.includes(null)) {
 			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
 			continue;
 		}
 		tax += line.short.reduce(
-			(sum, part, i) => sum + Math.round((paise(part.unitCostINR * part.quantity) * (rates[i] as number)) / 100),
+			(sum, part, i) =>
+				sum + Math.round((paise(part.unitCostINR * part.quantity) * (partRates[i] as number)) / 100),
 			0,
 		);
 	}

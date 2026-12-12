@@ -1,8 +1,7 @@
-import type { AdjustmentOutcome, InventoryReasonCode } from '@saha-textile/contracts';
+import type { AdjustmentOutcome, InventoryReasonCode, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { istDay } from '../purchasing/fiscal-year';
-
-import { gstRateFor } from './tax-invoice-rules';
+import { hsnRateOn } from '../templates/law-values';
 
 /**
  * Numbered stock adjustments (accounts brief D5, E1 and E3; decision D9). A removal written off takes its value out of
@@ -46,20 +45,33 @@ export interface LostPart {
 
 /**
  * Audit R-04: the GST rate pieces came in at — the rate on their bill, kept on the cost layer; for a layer that didn't
- * keep it (opening stock, older layers), the HSN's rate at their cost on the day they came in. Null when the HSN has none.
+ * keep it (opening stock, older layers), the rate RS-HSN-RATES (`rates`) gives the HSN at their cost on the day they
+ * came in, or on `day` (the document taking the tax back) for a layer that never kept that day. Null when the HSN has
+ * none.
  */
-export function rateCameInAt(hsn: string | null, part: LostPart): number | null {
+export function rateCameInAt(
+	hsn: string | null,
+	part: LostPart,
+	rates: readonly TaxRuleEntry[],
+	day: string,
+): number | null {
 	if (part.inputTaxRatePct !== undefined && part.inputTaxRatePct !== null) return part.inputTaxRatePct;
-	return gstRateFor(hsn, part.unitCostINR, part.receivedAt ? istDay(part.receivedAt) : null);
+	return hsnRateOn(rates, hsn, part.unitCostINR, part.receivedAt ? istDay(part.receivedAt) : day);
 }
 
 /**
  * Audit R-04 (s.17(5)(h)): the input tax to take back on pieces lost, each layer's pieces at the rate they came in at,
- * in rupees; a part whose rate can't be found counts nothing (the caller names it where that matters).
+ * in rupees; a part whose rate can't be found counts nothing (the caller names it where that matters). `rates` and
+ * `day` as for `rateCameInAt`.
  */
-export function lostInputTaxINR(hsn: string | null, parts: readonly LostPart[]): number {
+export function lostInputTaxINR(
+	hsn: string | null,
+	parts: readonly LostPart[],
+	rates: readonly TaxRuleEntry[],
+	day: string,
+): number {
 	const taxPaise = parts.reduce((sum, part) => {
-		const rate = rateCameInAt(hsn, part) ?? 0;
+		const rate = rateCameInAt(hsn, part, rates, day) ?? 0;
 		return sum + Math.round((paise(part.quantity * part.unitCostINR) * rate) / 100);
 	}, 0);
 	return taxPaise / 100;

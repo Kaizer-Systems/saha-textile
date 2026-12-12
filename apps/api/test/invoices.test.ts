@@ -2,6 +2,7 @@ import type { Order } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { InvoicesService } from '../src/invoicing/invoices.service';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 const order = (hsn: string | null): Order =>
 	({
@@ -117,6 +118,7 @@ const setup = (on: boolean, product: Record<string, unknown> = { hsnCode: null }
 		} as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{ advanceHeldINR: async () => 10_000_000 } as never,
+		hsnRateTemplates,
 	);
 	return { service, inserted, posted };
 };

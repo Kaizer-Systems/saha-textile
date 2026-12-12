@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { GstReturnDraft, TaxInvoice, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import { DUE_DATES, GST_LAW, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
@@ -9,7 +9,7 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { GstByMonthController } from '../src/gst/gst-by-month.controller';
 import { GstByMonthService } from '../src/gst/gst-by-month.service';
 import { GstLocations } from '../src/gst/gst-locations';
-import { GstRatesController } from '../src/gst/gst-rates.controller';
+import { GstHsnRatesController, GstRatesController } from '../src/gst/gst-rates.controller';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
@@ -188,7 +188,9 @@ function build(
 				? [...LAW_YEARS.entries]
 				: code === 'RS-GST'
 					? [...GST_LAW.entries]
-					: [...(options.rules ?? DUE_DATES.entries)],
+					: code === 'RS-HSN-RATES'
+						? [...HSN_RATES.entries]
+						: [...(options.rules ?? DUE_DATES.entries)],
 		),
 	};
 	const inputs = { collect: vi.fn(async (_registration: string, _month: string) => options.books ?? NO_BOOKS) };
@@ -798,6 +800,7 @@ describe('the GST return routes', () => {
 			Gstr2bController,
 			GstByMonthController,
 			GstRatesController,
+			GstHsnRatesController,
 		]);
 		// Due dates come from the rule sets the templates library keeps.
 		expect(Reflect.getMetadata('imports', GstModule)).toEqual([AccountsTemplatesModule]);

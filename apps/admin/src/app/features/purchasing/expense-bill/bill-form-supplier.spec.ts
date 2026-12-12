@@ -195,7 +195,8 @@ describe('a bill from a supplier outside India (H2)', () => {
 		fixture.detectChanges();
 		page.chooseSupplier({ value: 'sup_do' } as never);
 		expect([page.foreign(), page.currency(), page.rate(), page.interState()]).toEqual([true, 'USD', '84.2', true]);
-		page.setLine(0, { expenseLedgerId: 'led_software', what: 'Droplets, November', taxable: '48' });
+		// The rate is picked: no rate is kept in code (owner lock 12 Dec 2026).
+		page.setLine(0, { expenseLedgerId: 'led_software', what: 'Droplets, November', taxable: '48', gstRatePct: 18 });
 		expect(page.writeLines()[0]).toMatchObject({ taxableINR: 4_041.6, foreignAmount: 48 });
 		expect([page.foreignTotal(), page.totals().totalINR, page.totals().igstINR]).toEqual([48, 4_041.6, 727.49]);
 		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');

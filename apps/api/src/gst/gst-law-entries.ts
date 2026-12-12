@@ -1,5 +1,5 @@
 import type { TaxRuleEntry } from '@saha-textile/contracts';
-import { GST_LAW_SET, GST_YEAR_SET } from '@saha-textile/core-domain';
+import { GST_LAW_SET, GST_YEAR_SET, HSN_RATE_SET } from '@saha-textile/core-domain';
 
 import type { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 
@@ -13,4 +13,13 @@ export async function gstLaw(templates: Pick<AccountsTemplatesService, 'ruleSetE
 		templates.ruleSetEntries(GST_YEAR_SET),
 	]);
 	return [...law, ...years];
+}
+
+/**
+ * Owner lock 12 Dec 2026: RS-HSN-RATES as the company has it installed — the GST rate of every HSN (or SAC) and price
+ * band, each entry by its own dates. Invoices, branch transfers, stock losses, purchase bills and bundle checks pass it
+ * to core (`hsnRateOn`) with the date the law tests.
+ */
+export function hsnRates(templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>): Promise<TaxRuleEntry[]> {
+	return templates.ruleSetEntries(HSN_RATE_SET);
 }

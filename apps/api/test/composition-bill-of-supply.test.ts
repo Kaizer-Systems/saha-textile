@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { documentHtml } from '../src/documents/document-html';
 import { taxInvoiceData } from '../src/documents/tax-invoice-print';
 import { InvoicesService } from '../src/invoicing/invoices.service';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /**
  * G2: a GSTIN under composition issues bills of supply (no tax charged, the composition declaration) and sells only
@@ -83,6 +84,7 @@ function setup(options: { locations?: unknown[]; registration?: unknown; home?: 
 		} as never,
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{ advanceHeldINR: async () => 0 } as never,
+		hsnRateTemplates,
 	);
 	const ship = (order: Order) =>
 		service.issueAtDispatch(

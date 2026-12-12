@@ -15,10 +15,22 @@ import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExpenseBillFormPage, blankExpenseLine, expenseLineWrite, parseRate, type ExpenseFormLine } from './bill-form';
+import {
+	ExpenseBillFormPage,
+	blankExpenseLine,
+	expenseLineWrite,
+	parseRate,
+	withSacRates,
+	type ExpenseFormLine,
+} from './bill-form';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import type { ExpenseBill } from '@saha-textile/contracts';
+import type { ExpenseBill, TaxRuleEntry } from '@saha-textile/contracts';
+
+/** RS-HSN-RATES as the API answers it (owner lock 12 Dec 2026): SAC 997158, a payment gateway's fee, at 18%. */
+const SAC_RATES = [
+	{ code: '997158', ratePercent: 18, from: '2017-07-01', to: null, hsnRate: null },
+] as unknown as TaxRuleEntry[];
 
 /** Purchases › Expense bills › New and one bill (brief 25 EB1): the supplier, the lines, the tax, save, post, cancel. */
 
@@ -60,6 +72,7 @@ const line = (over: Partial<ExpenseFormLine> = {}): ExpenseFormLine => ({
 	expenseLedgerId: 'rent',
 	what: 'Shop rent',
 	taxable: '50,000',
+	gstRatePct: 18,
 	...over,
 });
 const saved = (over: Partial<ExpenseBill> = {}): ExpenseBill =>
@@ -119,6 +132,8 @@ function mount(
 	const gateway = {
 		// The rates in force on the bill's date, from the API (RS-GST).
 		gstRates: vi.fn(() => of({ rates: [0, 5, 12, 18, 28, 40] })),
+		// RS-HSN-RATES of the bill's date: a payment gateway's fee (SAC 997158) at 18%.
+		hsnRates: vi.fn(() => of({ entries: SAC_RATES })),
 		get: vi.fn(() => (current ? of(current) : NEVER)),
 		form: vi.fn(() => of(OPTIONS)),
 		create: vi.fn((write: object) => keep(saved({ ...write, id: 'eb_9', version: 0 }))),
@@ -227,16 +242,30 @@ async function filled() {
 }
 
 describe('an expense line as the form holds it, and as the API takes it (EB1)', () => {
-	it('starts empty at 18% with the credit claimed', () => {
+	it('starts empty with no rate (owner lock 12 Dec 2026: none in code) and the credit claimed', () => {
 		expect(blankExpenseLine()).toEqual({
 			expenseLedgerId: '',
 			what: '',
 			sac: '',
 			taxable: '',
-			gstRatePct: 18,
+			gstRatePct: null,
 			credit: 'claim',
 			blockedClause: '',
 		});
+		// Until a rate is given the line counts no tax, and the form will not save it.
+		expect(expenseLineWrite(blankExpenseLine(), false).gstRatePct).toBe(0);
+	});
+
+	it('gives a line without a rate its SAC’s rate on the bill’s date once both are typed, never one it has', () => {
+		const fee = line({ sac: '997158', gstRatePct: null });
+		const filled = withSacRates([fee, line({ sac: '997158', gstRatePct: 5 })], SAC_RATES, '2026-11-20');
+		expect(filled.map((one) => one.gstRatePct)).toEqual([18, 5]);
+		const none = [line({ sac: '', gstRatePct: null }), line({ sac: '997212', gstRatePct: null })];
+		expect(withSacRates(none, SAC_RATES, '2026-11-20')).toBe(none);
+		expect(
+			withSacRates([line({ sac: '997158', gstRatePct: null, taxable: 'x' })], SAC_RATES, '2026-11-20')[0]
+				?.gstRatePct,
+		).toBeNull();
 	});
 
 	it('trims and reads the line, keeps a clause only on blocked credit, and blocks every line of a composition bill', () => {
@@ -376,6 +405,20 @@ describe('a new expense bill (EB1)', () => {
 			expect(page.ready()).toBe(true);
 		}
 		page.busy.set(true);
+		expect(page.ready()).toBe(false);
+	});
+
+	it('gives a line its SAC’s rate on the bill’s date once its value is typed, and waits for a rate (owner lock)', async () => {
+		const { page, gateway } = await filled();
+		expect(gateway['hsnRates']).toHaveBeenCalledWith('2026-11-20');
+		page.addLine();
+		page.setLine(1, { expenseLedgerId: 'power', what: 'Gateway fee', sac: '997158' });
+		expect(page.lines()[1]?.gstRatePct).toBeNull();
+		page.setLine(1, { taxable: '1,000' });
+		expect(page.lines()[1]?.gstRatePct).toBe(18);
+		expect(page.ready()).toBe(true);
+		// A SAC the rule set has no rate for stays blank, and the bill waits for one to be picked.
+		page.lines.set([line({ sac: '997212', gstRatePct: null })]);
 		expect(page.ready()).toBe(false);
 	});
 

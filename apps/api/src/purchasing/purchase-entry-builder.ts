@@ -30,6 +30,7 @@ import {
 	purchaseTaxType,
 } from '@saha-textile/core-domain';
 
+import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 
 import {
@@ -38,6 +39,7 @@ import {
 	STOCK_READ_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 } from '../infra/tokens';
+import { hsnRates } from '../gst/gst-law-entries';
 import { blockedReason } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, missing, refuse } from './purchasing-support';
@@ -72,6 +74,8 @@ export class PurchaseEntryBuilder {
 		@Inject(PurchaseLocations) private readonly places: PurchaseLocations,
 		/** MC-03: the supplier's same bill number in another financial year. */
 		private readonly bills: SupplierBills,
+		/** Owner lock 12 Dec 2026: our product's rate on the bill (B12) is RS-HSN-RATES' on the bill's date. */
+		@Inject(AccountsTemplatesService) private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'>,
 	) {}
 
 	/** `principal`: the person saving or posting it; Received at must be one of their locations. */
@@ -128,9 +132,10 @@ export class PurchaseEntryBuilder {
 			ownState === null ? supplier.taxType : purchaseTaxType(supplier.kind, supplier.stateCode, ownState);
 
 		const variantIds = [...new Set(write.lines.map((line) => line.variantId))];
-		const [facts, last] = await Promise.all([
+		const [facts, last, rates] = await Promise.all([
 			this.stock.items(variantIds),
 			this.entries.lastPurchases(variantIds, existing?.id ?? null),
+			hsnRates(this.templates),
 		]);
 		write.lines.forEach((line, index) => {
 			const fact = facts.get(line.variantId);
@@ -202,6 +207,7 @@ export class PurchaseEntryBuilder {
 						write.pricesIncludeGst,
 						line.gstRatePct,
 						write.billDate,
+						rates,
 					),
 					disabled: fact.productStatus === 'disabled',
 					notOrdered: Boolean(order) && !orderLine,
@@ -300,6 +306,7 @@ export class PurchaseEntryBuilder {
 					write.pricesIncludeGst,
 					line.gstRatePct,
 					write.billDate,
+					rates,
 				),
 				// B8.11: a garment in the band where either rate is arguable reaches the CA's list with a note.
 				differReason:
@@ -310,6 +317,7 @@ export class PurchaseEntryBuilder {
 						write.pricesIncludeGst,
 						line.gstRatePct,
 						write.billDate,
+						rates,
 					)
 						? EITHER_RATE_NOTE
 						: line.differReason,

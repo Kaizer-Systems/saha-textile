@@ -9,6 +9,7 @@ import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.intercepto
 
 import type {
 	DraftProductFromLine,
+	GstHsnRates,
 	GstRates,
 	LabelSheetRequest,
 	PurchaseEntry,
@@ -141,6 +142,10 @@ export class PurchasingGateway {
 	/** The GST rates in force on a day (RS-GST), for a bill line's rate. */
 	gstRates(on: string): Observable<GstRates> {
 		return this.http.get<GstRates>(this.api('accounts/gst/rates'), { params: { on } });
+	}
+	/** RS-HSN-RATES' entries in force on a bill's date: a line's default rate and our product's rate (B12). */
+	hsnRates(on: string): Observable<GstHsnRates> {
+		return this.http.get<GstHsnRates>(this.api('accounts/gst/hsn-rates'), { params: { on } });
 	}
 
 	supplier(id: string): Observable<Supplier> {

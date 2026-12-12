@@ -205,13 +205,6 @@
 			"reason": "LAW: Companies Act 2013 Schedule II from 1 Apr 2014; move into dated rule data (builder K)"
 		},
 		{
-			"path": "packages/core-domain/src/invoicing/tax-invoice-rules.ts",
-			"line": 11,
-			"kind": "date",
-			"text": "export const GARMENT_RATES_CHANGED_ON = '2025-09-22';",
-			"reason": "LAW: the GST 2.0 garment rate change date; move into the HSN rate bands (builder G/K)"
-		},
-		{
 			"path": "packages/core-domain/src/orders/numbering.ts",
 			"line": 166,
 			"kind": "date",

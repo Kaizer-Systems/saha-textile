@@ -13,6 +13,7 @@ import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { SupplierBills } from '../src/purchasing/supplier-bills';
 import { purchasePlaces } from './purchase-places-memory';
+import { hsnRateTemplates } from './hsn-rates-memory';
 
 /**
  * Brief 26 B12: a supplier's bill line as billed (their own wording), the GST rate our product's HSN calls for at the
@@ -135,6 +136,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		support as never,
 		purchasePlaces(),
 		bills,
+		hsnRateTemplates,
 	);
 	const itemCodes = { remember: vi.fn(async (..._args: unknown[]) => undefined) };
 	const service = new PurchaseEntriesService(

@@ -1,4 +1,4 @@
-import type { Location, StockTransfer } from '@saha-textile/contracts';
+import type { Location, StockTransfer, TaxRuleEntry } from '@saha-textile/contracts';
 import { formatQuantity, formatRupees } from '@saha-textile/core-domain';
 
 import type { DocumentData } from '../documents/document-data';
@@ -11,25 +11,32 @@ const addressOf = (location: Location) => [location.address, location.city, loca
 /**
  * A transfer's print (accounts brief N7, N8). Within one GSTIN the pieces travel on a delivery challan (Rule 55): not a
  * sale. To another GSTIN they travel on a tax invoice at cost (IGST, or CGST and SGST within one State), the receiving
- * location as the buyer. Only a transfer that has left is printed, so its numbers and values are there.
+ * location as the buyer. Only a transfer that has left is printed, so its numbers and values are there. `rates`:
+ * RS-HSN-RATES as installed, which rates the invoice's lines on its date.
  */
 export function transferDocument(
 	transfer: StockTransfer,
 	seller: { name: string; lines: string[] },
 	from: Location,
 	to: Location,
+	rates: readonly TaxRuleEntry[],
 ): DocumentData {
 	const invoice = transfer.branchInvoice;
 	if (invoice) {
-		const taxInvoice = branchTaxInvoice(transfer, invoice, {
-			sellerName: seller.name,
-			// A branch invoice exists only when both locations have their own GST registration.
-			gstRegistrationId: from.gstRegistrationId as string,
-			fromLocationId: from.id,
-			fromAddress: addressOf(from),
-			toName: `${to.name} (our branch)`,
-			toAddress: addressOf(to),
-		});
+		const taxInvoice = branchTaxInvoice(
+			transfer,
+			invoice,
+			{
+				sellerName: seller.name,
+				// A branch invoice exists only when both locations have their own GST registration.
+				gstRegistrationId: from.gstRegistrationId as string,
+				fromLocationId: from.id,
+				fromAddress: addressOf(from),
+				toName: `${to.name} (our branch)`,
+				toAddress: addressOf(to),
+			},
+			rates,
+		);
 		return taxInvoiceData(taxInvoice, seller, 'original', null);
 	}
 	return {

@@ -26,7 +26,11 @@ const h = vi.hoisted(() => ({
 	orders: undefined as unknown,
 	settings: undefined as unknown,
 	supplierQuery: null as null | (() => unknown),
-	queries: [] as Array<() => { queryFn: () => unknown; enabled: boolean }>,
+	queries: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }>,
+	/** RS-HSN-RATES of the bill's date as the API answers it (owner lock 12 Dec 2026): silk (chapter 50) at 5%. */
+	hsnRates: {
+		entries: [{ code: '50', ratePercent: 5, from: '2017-07-01', to: null, hsnRate: null }],
+	} as unknown,
 }));
 vi.mock('../shared/purchase-places', async (original) => {
 	const real = await original<typeof import('../shared/purchase-places')>();
@@ -49,9 +53,9 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
-	injectQuery: (options: () => { queryFn: () => unknown; enabled: boolean }) => {
+	injectQuery: (options: () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }) => {
 		h.queries.push(options);
-		return { data: () => h.orders };
+		return { data: () => (options().queryKey[0] === 'gst-hsn-rates' ? h.hsnRates : h.orders) };
 	},
 }));
 
@@ -178,6 +182,7 @@ function setup(options: Options = {}) {
 	};
 	const gateway = {
 		gstRates: vi.fn((_on: string) => of({ rates: [0, 5, 18, 40] })),
+		hsnRates: vi.fn((_on: string) => of({ entries: [] })),
 		supplier: vi.fn((id: string) =>
 			id === 'sup_gone' ? throwError(() => new Error('gone')) : of(supplier({ id })),
 		),
@@ -601,6 +606,29 @@ describe('a purchase entry’s form: the last cases', () => {
 		page.billDate.set('');
 		expect(rates().enabled).toBe(false);
 		expect(page.rates()).toEqual([]);
+	});
+
+	it('asks the API for RS-HSN-RATES of the bill’s date, and gives a new line its HSN’s rate there (owner lock)', async () => {
+		const { page, gateway } = setup();
+		const hsn = h.queries[2] as () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean };
+		page.billDate.set('2025-09-22');
+		expect([hsn().queryKey, hsn().enabled]).toEqual([['gst-hsn-rates', '2025-09-22'], true]);
+		expect(await hsn().queryFn()).toEqual({ entries: [] });
+		expect(gateway.hsnRates).toHaveBeenCalledWith('2025-09-22');
+		page.billDate.set('');
+		expect(hsn().enabled).toBe(false);
+		// Silk at its last cost takes 5% at once; a line without a price stays blank until one is typed.
+		page.billDate.set('2026-11-10');
+		page.addOption(item());
+		page.addOption(item({ variantId: 'v_new', lastCostINR: null }));
+		expect(page.lines().map((line) => line.gstRatePct)).toEqual([5, null]);
+		page.setLine(1, 'price', '1,200');
+		expect(page.lines()[1]?.gstRatePct).toBe(5);
+		// Until the date's rates arrive there are none to give.
+		const kept = h.hsnRates;
+		h.hsnRates = undefined;
+		expect(setup().page.hsnRates()).toEqual([]);
+		h.hsnRates = kept;
 	});
 
 	it('searches suppliers by what is typed, and asks for open orders only with a supplier and the right', async () => {

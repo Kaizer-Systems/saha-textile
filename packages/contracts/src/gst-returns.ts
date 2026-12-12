@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { TaxRuleEntry } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
 import { YearMonth } from './ledger';
 import { IsoDate } from './purchasing';
@@ -228,6 +229,17 @@ export type GstRatesQuery = z.infer<typeof GstRatesQuery>;
 
 export const GstRates = z.object({ rates: z.array(z.number().min(0).max(100)) });
 export type GstRates = z.infer<typeof GstRates>;
+
+/**
+ * Owner lock 12 Dec 2026: the GST rate of each HSN (or SAC) and price band in force on a day, from the RS-HSN-RATES
+ * rule set, so the purchase forms work a line's rate out with core `hsnRateOn` as the API does (they keep no bands of
+ * their own). Asked with the supplier's bill date.
+ */
+export const GstHsnRatesQuery = z.object({ on: IsoDate });
+export type GstHsnRatesQuery = z.infer<typeof GstHsnRatesQuery>;
+
+export const GstHsnRates = z.object({ entries: z.array(TaxRuleEntry) });
+export type GstHsnRates = z.infer<typeof GstHsnRates>;
 
 /* GSTR-2B against our purchases (G5). */
 

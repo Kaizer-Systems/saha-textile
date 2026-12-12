@@ -477,28 +477,21 @@ test.describe('Gift cards: buy → issue → add → spend → refund (brief "Gi
 		await popup.locator('.dropdown-item', { hasText: /^\s*Cancelled/ }).click();
 		await expect(popup.getByRole('heading', { name: `Cancel order ${spentOrder}` })).toBeVisible();
 		await expect(popup).toContainText('Refund ₹750');
-		// Brief "Gift cards" A3: the payment reads as gift card balance, and its share goes back to the card it came from,
-		// chosen, with the new lot's date and why. Nothing asks for a bank or a UTR, and no other way is offered.
+		// Brief "Gift cards" A3, as the owner chose on 12 Dec 2026 (option B): the refund is the split table, one row per way
+		// the order was paid. The card's row goes back to the card with the new lot's date and why; nothing asks for a bank
+		// or a UTR, and no way back is offered to choose.
 		await expect(popup).toContainText('₹750 · Gift card balance');
 		await expect(popup).not.toContainText('paid by hand');
-		const toCard = popup.locator('#rf_how_gift_card');
-		await expect(toCard).toBeChecked();
-		await expect(toCard).toBeEnabled();
-		const choice = popup.locator('label[for="rf_how_gift_card"]');
-		await expect(choice).toContainText('Back to the gift card it was paid from');
-		await expect(choice).toContainText(
-			new RegExp(`₹750 to card •••• ${drawn} as a new lot, usable until \\d+ \\w+ \\d{4}`),
-		);
-		await expect(choice).toContainText(
+		const rows = popup.locator('#rf_refund_split tbody tr');
+		await expect(rows).toHaveCount(1);
+		await expect(rows.first()).toContainText(`Gift card balance (•••• ${drawn})`);
+		await expect(rows.first()).toContainText('750.00');
+		await expect(rows.first()).toContainText(/Back to the card, usable until \d+ \w+ \d{4}/);
+		await expect(rows.first()).toContainText(
 			/The card’s own \d+ \w+ \(later than the refund grace\)|days from the refund/,
 		);
-		for (const other of [
-			'#rf_how_gateway',
-			'#rf_how_wallet_asked',
-			'#rf_how_bank_transfer',
-			'#rf_ledger',
-			'#rf_reference',
-		])
+		await expect(popup).toContainText('Each method gets back the share it paid: ₹750 of ₹750 is 100%.');
+		for (const other of ['input[type="radio"][name^="rf_"]', '#rf_ledger', '#rf_reference'])
 			await expect(popup.locator(other)).toHaveCount(0);
 		const save = popup.locator('.modal-footer .right-part button.btn-danger');
 		await expect(save).toHaveText('Cancel and refund ₹750');

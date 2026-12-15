@@ -1010,6 +1010,22 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect((await rowsOf('o1'))[0]?.dims.kindId).toBe(`${P}sarees`);
 			await repo.refresh({ mode: 'all', settings: settings(), now: new Date() });
 		});
+
+		it('lets two refreshes run at once: both finish and every order keeps one set of rows (N-14)', async () => {
+			const ours = {
+				grain: { $in: ['sales' as const, 'returns' as const] },
+				'dims.orderId': { $regex: `^${P}` },
+			};
+			const before = await AnalyticsDailyAggregateModel.countDocuments(ours).exec();
+			const now = at('2031-03-20T00:00:00Z');
+			const [first, second] = await Promise.all([
+				repo.refresh({ mode: 'recent', settings: settings(), now }),
+				repo.refresh({ mode: 'recent', settings: settings(), now }),
+			]);
+			expect(first.rows).toBeGreaterThan(0);
+			expect(second.rows).toBe(first.rows);
+			expect(await AnalyticsDailyAggregateModel.countDocuments(ours).exec()).toBe(before);
+		});
 	});
 
 	describe('reads', () => {

@@ -658,15 +658,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 			}),
 		);
 		const now = new Date();
-		await AnalyticsDailyAggregateModel.deleteMany({
-			grain: { $in: ['sales', 'returns'] },
-			'dims.orderId': { $in: ids },
-		}).exec();
 		const docsToWrite = [
 			...rows.map((row) => ({
 				_id: `${row.date}:sales:${row.key}`,
 				date: row.date,
-				grain: 'sales',
+				grain: 'sales' as const,
 				key: row.key,
 				dims: row.dims,
 				metrics: row.metrics,
@@ -676,7 +672,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			...returnRows.map((row) => ({
 				_id: `${row.date}:returns:${row.key}`,
 				date: row.date,
-				grain: 'returns',
+				grain: 'returns' as const,
 				key: row.key,
 				dims: row.dims,
 				metrics: row.metrics,
@@ -684,7 +680,25 @@ export class MongoInsightsRepository implements InsightsRepository {
 				expiresAt: null,
 			})),
 		];
-		if (docsToWrite.length) await AnalyticsDailyAggregateModel.insertMany(docsToWrite, { ordered: false });
+		// Written in place, then whatever these orders no longer have is removed (N-14): two refreshes at once write
+		// the same rows by the same ids and both succeed, and a reader never sees an order's rows missing.
+		if (docsToWrite.length)
+			await AnalyticsDailyAggregateModel.bulkWrite(
+				docsToWrite.map(({ _id, dims, metrics, ...row }) => ({
+					updateOne: {
+						filter: { _id },
+						// Every field is set, so the row ends exactly as written.
+						update: { $set: { ...row, dims: { ...dims }, metrics: { ...metrics } } },
+						upsert: true,
+					},
+				})),
+				{ ordered: false, throwOnValidationError: true },
+			);
+		await AnalyticsDailyAggregateModel.deleteMany({
+			grain: { $in: ['sales', 'returns'] },
+			'dims.orderId': { $in: ids },
+			_id: { $nin: docsToWrite.map((doc) => doc._id) },
+		}).exec();
 		return docsToWrite.length;
 	}
 

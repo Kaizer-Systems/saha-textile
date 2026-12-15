@@ -1,3 +1,4 @@
+import { redisSentinelListSchema } from '@saha-textile/adapters-queue-bullmq';
 import { z } from 'zod';
 
 import { DEPLOY_ENVS, DeploymentConfigError, deploymentHardeningProblems } from './deployment-hardening';
@@ -347,12 +348,37 @@ const ConfigSchema = z.object({
 			.transform((value) => value === 'true'),
 		renderTimeoutMs: z.coerce.number().int().min(2_000).max(120_000).default(30_000),
 	}),
-	redis: z.object({
-		host: z.string().min(1).default('127.0.0.1'),
-		port: z.coerce.number().int().positive().default(6379),
-		password: z.string().optional(),
-		db: z.coerce.number().int().nonnegative().default(0),
-	}),
+	/**
+	 * `sentinels` (REDIS_SENTINELS, comma-separated `host:port`), `masterName` (REDIS_MASTER_NAME) and
+	 * `sentinelPassword` (REDIS_SENTINEL_PASSWORD) let every queue and the shared request limits follow the main Redis
+	 * the Sentinels name, once a layout runs standbys (owner pick R3-D a: three servers). Unset means the one Redis at
+	 * `host` and `port`, exactly as before. The list and its master name come together or not at all.
+	 */
+	redis: z
+		.object({
+			host: z.string().min(1).default('127.0.0.1'),
+			port: z.coerce.number().int().positive().default(6379),
+			password: z.string().optional(),
+			db: z.coerce.number().int().nonnegative().default(0),
+			sentinels: redisSentinelListSchema,
+			masterName: z.string().min(1).optional(),
+			sentinelPassword: z.string().min(1).optional(),
+		})
+		.refine((redis) => !redis.sentinels === !redis.masterName, {
+			message: 'REDIS_SENTINELS and REDIS_MASTER_NAME are set together or not at all.',
+			path: ['masterName'],
+		}),
+	/**
+	 * Many copies (droplet brief round 3). `jobSpeed` (JOB_SPEED, default 1) divides every timed job's interval, for
+	 * the two-copies CI job that makes rounds collide (60 there; never set in a deployment). `drainDelayMs`
+	 * (DRAIN_DELAY_MS, default 0) is how long a stopping copy keeps serving while its readiness already answers 503.
+	 */
+	cluster: z
+		.object({
+			jobSpeed: z.coerce.number().int().min(1).max(3_600).default(1),
+			drainDelayMs: z.coerce.number().int().min(0).max(30_000).default(0),
+		})
+		.default({ jobSpeed: 1, drainDelayMs: 0 }),
 	/**
 	 * Media pipeline (owner log § Media). The worker runs the same image as the API with a
 	 * different command; these settings are read by both.
@@ -643,6 +669,13 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 			port: env.REDIS_PORT || undefined,
 			password: env.REDIS_PASSWORD || undefined,
 			db: env.REDIS_DB || undefined,
+			sentinels: env.REDIS_SENTINELS || undefined,
+			masterName: env.REDIS_MASTER_NAME || undefined,
+			sentinelPassword: env.REDIS_SENTINEL_PASSWORD || undefined,
+		},
+		cluster: {
+			jobSpeed: env.JOB_SPEED || undefined,
+			drainDelayMs: env.DRAIN_DELAY_MS || undefined,
 		},
 		locales: env.ACTIVE_LOCALES || undefined,
 		mail: {

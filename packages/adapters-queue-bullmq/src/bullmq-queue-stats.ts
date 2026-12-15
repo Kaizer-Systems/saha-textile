@@ -2,7 +2,8 @@ import type { QueueCounts, QueueStatsPort } from '@saha-textile/core-domain';
 import { Queue } from 'bullmq';
 
 import { DOCUMENT_QUEUE_NAME } from './bullmq-document-queue.js';
-import { MEDIA_QUEUE_NAME, type RedisConnectionConfig } from './bullmq-media-queue.js';
+import { MEDIA_QUEUE_NAME } from './bullmq-media-queue.js';
+import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 
 /** The counts BullMQ keeps for a queue, as `getJobCounts` answers them. */
 type JobCounts = Record<string, number>;
@@ -13,15 +14,7 @@ export type CountQueue = (name: string) => Promise<JobCounts>;
 const openAndCount =
 	(config: RedisConnectionConfig): CountQueue =>
 	async (name) => {
-		const queue = new Queue(name, {
-			connection: {
-				host: config.host,
-				port: config.port,
-				db: config.db,
-				...(config.password ? { password: config.password } : {}),
-				maxRetriesPerRequest: null,
-			},
-		});
+		const queue = new Queue(name, { connection: redisConnectionOptions(config) });
 		try {
 			return await queue.getJobCounts('waiting', 'active', 'delayed', 'failed', 'completed');
 		} finally {

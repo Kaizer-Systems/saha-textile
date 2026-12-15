@@ -1,7 +1,7 @@
 import type { GiftCardSendQueuePort } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 
-import type { RedisConnectionConfig } from './bullmq-media-queue.js';
+import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
 
 /** Gift cards set to go at a chosen moment (owner, 7 Dec 2026): one delayed job per card, in its own queue. */
@@ -10,14 +10,6 @@ export const GIFT_CARD_QUEUE_NAME = 'saha-textile-gift-cards';
 interface SendJobData {
 	cardId: string;
 }
-
-const connectionOptions = (config: RedisConnectionConfig) => ({
-	host: config.host,
-	port: config.port,
-	db: config.db,
-	...(config.password ? { password: config.password } : {}),
-	maxRetriesPerRequest: null,
-});
 
 /** One job per card: its id names the card, so adding it again (a changed moment) replaces the one waiting. */
 export const giftCardJobId = (cardId: string): string => `send-${cardId}`;
@@ -33,7 +25,7 @@ export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 
 	private connect(): Queue<SendJobData> {
 		this.queue ??= new Queue<SendJobData>(GIFT_CARD_QUEUE_NAME, {
-			connection: connectionOptions(this.config),
+			connection: redisConnectionOptions(this.config),
 			defaultJobOptions: {
 				attempts: 5,
 				backoff: { type: 'exponential', delay: 60_000 },
@@ -70,7 +62,7 @@ export function startGiftCardSendWorker(
 	send: (cardId: string) => Promise<void>,
 ): Worker<SendJobData> {
 	return new Worker<SendJobData>(GIFT_CARD_QUEUE_NAME, (job: Job<SendJobData>) => send(job.data.cardId), {
-		connection: connectionOptions(config),
+		connection: redisConnectionOptions(config),
 		concurrency: 2,
 		telemetry: queueTelemetry,
 	});

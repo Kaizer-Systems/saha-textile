@@ -1,17 +1,13 @@
 import type { MediaJob, MediaJobQueuePort } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 
+import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
+
+export type { RedisConnectionConfig } from './redis-connection.js';
 
 /** One queue for all media background work; job names are the job `type`. */
 export const MEDIA_QUEUE_NAME = 'saha-textile-media';
-
-export interface RedisConnectionConfig {
-	host: string;
-	port: number;
-	password?: string;
-	db: number;
-}
 
 /** Jobs that run on a schedule rather than on demand. */
 export type ScheduledMediaJob =
@@ -49,15 +45,6 @@ export type ScheduledMediaJob =
 	| { type: 'insights-nightly' };
 export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
-const connectionOptions = (config: RedisConnectionConfig) => ({
-	host: config.host,
-	port: config.port,
-	db: config.db,
-	...(config.password ? { password: config.password } : {}),
-	// Required by BullMQ workers: a blocking command must wait for Redis, not give up.
-	maxRetriesPerRequest: null,
-});
-
 /**
  * Retries with backoff, and bounded history: completed jobs are kept a day for debugging,
  * failed ones a week, so Redis (`noeviction`, AOF everysec) never grows without bound.
@@ -94,7 +81,7 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort {
 	 */
 	private get queue(): Queue<MediaQueueJob> {
 		this.instance ??= new Queue<MediaQueueJob>(MEDIA_QUEUE_NAME, {
-			connection: connectionOptions(this.config),
+			connection: redisConnectionOptions(this.config),
 			defaultJobOptions: DEFAULT_JOB_OPTIONS,
 			telemetry: queueTelemetry,
 		});
@@ -302,7 +289,11 @@ export const startMediaWorker = (input: {
 			const handler = input.handlers[data.type] as (payload: MediaQueueJob) => Promise<unknown>;
 			return handler(data);
 		},
-		{ connection: connectionOptions(input.connection), concurrency: input.concurrency, telemetry: queueTelemetry },
+		{
+			connection: redisConnectionOptions(input.connection),
+			concurrency: input.concurrency,
+			telemetry: queueTelemetry,
+		},
 	);
 	if (input.onFailed) worker.on('failed', input.onFailed);
 	return worker;

@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { BullMqMediaJobQueue, startMediaWorker, type MediaQueueJob } from '../src/index.js';
 
 /**
- * Runs against a real Redis when `RUN_REDIS_IT=1` (the mode-3 stack or `pnpm redis:up`);
- * skipped otherwise, like the Mongo integration suites.
+ * Runs against a real Redis when `RUN_REDIS_IT=1` (the mode-3 stack or `pnpm redis:up`; the local Redis asks for
+ * `REDIS_PASSWORD`); skipped otherwise, like the Mongo integration suites. Database 15 is the tests' own.
  */
 const connection = {
 	host: process.env.REDIS_HOST ?? '127.0.0.1',
 	port: Number(process.env.REDIS_PORT ?? 6379),
 	db: 15,
+	...(process.env.REDIS_PASSWORD ? { password: process.env.REDIS_PASSWORD } : {}),
 };
 
 describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integration)', () => {

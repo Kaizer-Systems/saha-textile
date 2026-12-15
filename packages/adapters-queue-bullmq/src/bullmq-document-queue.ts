@@ -1,9 +1,8 @@
 import type { DocumentRenderRequest, DocumentRendererPort } from '@saha-textile/core-domain';
 import { type Job, Queue, QueueEvents, Worker } from 'bullmq';
 
+import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
-
-import type { RedisConnectionConfig } from './bullmq-media-queue.js';
 
 /**
  * Business documents are drawn in the background worker (owner decision 2026-11-17), so the
@@ -26,14 +25,6 @@ interface RenderJobData {
 interface RenderJobResult {
 	pdf: string;
 }
-
-const connectionOptions = (config: RedisConnectionConfig) => ({
-	host: config.host,
-	port: config.port,
-	db: config.db,
-	...(config.password ? { password: config.password } : {}),
-	maxRetriesPerRequest: null,
-});
 
 /**
  * Nobody waits twice: a render is tried once (the person can press again), and its PDF is kept
@@ -58,11 +49,11 @@ export class BullMqDocumentRenderer implements DocumentRendererPort {
 	/** Connects on first use, so an API that never makes a PDF never opens these connections. */
 	private connect(): { queue: Queue<RenderJobData, RenderJobResult>; events: QueueEvents } {
 		this.queue ??= new Queue<RenderJobData, RenderJobResult>(DOCUMENT_QUEUE_NAME, {
-			connection: connectionOptions(this.config),
+			connection: redisConnectionOptions(this.config),
 			defaultJobOptions: JOB_OPTIONS,
 			telemetry: queueTelemetry,
 		});
-		this.events ??= new QueueEvents(DOCUMENT_QUEUE_NAME, { connection: connectionOptions(this.config) });
+		this.events ??= new QueueEvents(DOCUMENT_QUEUE_NAME, { connection: redisConnectionOptions(this.config) });
 		return { queue: this.queue, events: this.events };
 	}
 
@@ -113,6 +104,6 @@ export function startDocumentWorker(
 			});
 			return { pdf: Buffer.from(pdf).toString('base64') };
 		},
-		{ connection: connectionOptions(config), concurrency, telemetry: queueTelemetry },
+		{ connection: redisConnectionOptions(config), concurrency, telemetry: queueTelemetry },
 	);
 }

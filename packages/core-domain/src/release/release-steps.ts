@@ -62,6 +62,14 @@ export interface ReleaseRunResult {
 	skipped: string[];
 }
 
+export interface ReleaseRunOptions {
+	/**
+	 * Runs before each step; a throw fails that step before it starts. The API's runner uses it to stop the moment the
+	 * `release` lease is no longer its own, so two runners never work on one database (S-07).
+	 */
+	beforeStep?: (step: ReleaseStep) => Promise<void> | void;
+}
+
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
@@ -73,6 +81,7 @@ export async function runReleaseSteps(
 	steps: readonly ReleaseStep[],
 	report: (event: ReleaseStepEvent) => void,
 	clock: () => number = Date.now,
+	options: ReleaseRunOptions = {},
 ): Promise<ReleaseRunResult> {
 	const result: ReleaseRunResult = { ran: [], skipped: [] };
 	for (const step of steps) {
@@ -89,6 +98,7 @@ export async function runReleaseSteps(
 			});
 		emit('start', step.label);
 		try {
+			await options.beforeStep?.(step);
 			const need = await step.needed();
 			if (need.needed) {
 				emit('run', need.reason);

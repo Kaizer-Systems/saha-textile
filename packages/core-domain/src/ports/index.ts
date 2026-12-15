@@ -59,6 +59,8 @@ export * from './document-renderer.port';
 export * from './page-layout.repository';
 export * from './orders-build.port';
 export * from './queue-stats.port';
+export * from './job-lease.port';
+export * from './change-signal.port';
 export * from './document-format.repository';
 export * from './document-issuer.repository';
 export * from './company.repository';

@@ -90,6 +90,25 @@ describe('runReleaseSteps', () => {
 	});
 });
 
+describe('runReleaseSteps beforeStep (S-07)', () => {
+	it('asks before every step and stops a step the hook refuses, before it starts its work', async () => {
+		const { events, report } = collect();
+		const asked: string[] = [];
+		const second = step('b', { needed: vi.fn() });
+		await expect(
+			runReleaseSteps([step('a'), second], report, Date.now, {
+				beforeStep: (next) => {
+					asked.push(next.key);
+					if (next.key === 'b') throw new Error('the release lease is no longer held');
+				},
+			}),
+		).rejects.toThrow('Release step "b" failed: the release lease is no longer held');
+		expect(asked).toEqual(['a', 'b']);
+		expect(second.needed).not.toHaveBeenCalled();
+		expect(events.at(-1)).toMatchObject({ step: 'b', phase: 'fail' });
+	});
+});
+
 describe('data migration order', () => {
 	const m = (id: string) => ({ id });
 

@@ -284,6 +284,8 @@ export const COLLECTION_NAMES = {
 	PageLayout: 'pageLayouts',
 	PageLayoutRevision: 'pageLayoutRevisions',
 	SavedBlock: 'savedBlocks',
+	/** One-minute preview codes with no layout record (the bundle builder's); machinery, removed by its own expiry. */
+	PreviewCode: 'previewCodes',
 	/** Bytes held for running uploads; machinery, removed by its own expiry. */
 	StorageReservation: 'storageReservations',
 	/** Settings › Languages: every language ever added, English included (step 0d, 2026-11-15). */
@@ -366,6 +368,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'storageReservations',
 	'mailboxOutbox',
 	'giftCardWrongCodes',
+	'previewCodes',
 ] as const;
 
 /**

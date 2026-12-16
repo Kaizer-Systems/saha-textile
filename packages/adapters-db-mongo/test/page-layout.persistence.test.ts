@@ -2,7 +2,13 @@ import type { PageSection } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
-import { BuilderPageModel, PageLayoutModel, PageLayoutRevisionModel, SavedBlockModel } from '../src/models/index';
+import {
+	BuilderPageModel,
+	PageLayoutModel,
+	PageLayoutRevisionModel,
+	PreviewCodeModel,
+	SavedBlockModel,
+} from '../src/models/index';
 import {
 	MongoPageLayoutRepository,
 	MongoSavedBlockRepository,
@@ -72,6 +78,7 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		await PageLayoutRevisionModel.deleteMany({ layoutId: /^lay_pb_test/ }).exec();
 		await BuilderPageModel.deleteMany({ _id: { $in: ['home:pb_test_target', 'pb_test:page'] } }).exec();
 		await SavedBlockModel.deleteMany({ _id: /^blk_pb_test/ }).exec();
+		await PreviewCodeModel.deleteMany({ _id: /^h_pb_test/ }).exec();
 	};
 
 	beforeAll(async () => {
@@ -219,6 +226,32 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 			expiresAt: at(40),
 		});
 		expect(await layouts.findSession('h_look_s', at(10))).toEqual({ layoutId: LAYOUT, revisionId: 'rev_1' });
+	});
+
+	it('keeps a bundle builder code in the database, used once by one of two copies swapping it at once', async () => {
+		await PreviewCodeModel.syncIndexes();
+		const expiresAt = new Date(Date.now() + 60_000).toISOString();
+		await layouts.createTargetCode({ codeHash: 'h_pb_test_b1', target: 'bundle:prd_set', by: 'adm_1', expiresAt });
+		const now = new Date().toISOString();
+		const swaps = await Promise.all([
+			layouts.useTargetCode('h_pb_test_b1', now),
+			layouts.useTargetCode('h_pb_test_b1', now),
+		]);
+		expect(swaps.filter((swap) => swap !== null)).toEqual([{ target: 'bundle:prd_set' }]);
+		expect(await layouts.useTargetCode('h_pb_test_b1', now)).toBeNull();
+		await layouts.createTargetCode({
+			codeHash: 'h_pb_test_b2',
+			target: 'bundle:prd_set',
+			by: null,
+			expiresAt: at(2),
+		});
+		expect(await layouts.useTargetCode('h_pb_test_b2', at(3))).toBeNull();
+		expect(await layouts.useTargetCode('h_pb_test_none', at(1))).toBeNull();
+		// The database removes a code once its minute is over.
+		const ttl = (await PreviewCodeModel.collection.indexes()).find(
+			(index) => index.expireAfterSeconds !== undefined,
+		);
+		expect(ttl).toMatchObject({ key: { expiresAt: 1 }, expireAfterSeconds: 0 });
 	});
 
 	it("keeps a page's own settings beside its schedule, empty words included, and reads back defaults before (P3)", async () => {

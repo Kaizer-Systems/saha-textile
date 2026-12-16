@@ -113,4 +113,11 @@ export interface PreviewTokenRepository {
 	}): Promise<void>;
 	/** The layout a live session previews, or null. */
 	findSession(tokenHash: string, now: string): Promise<{ layoutId: string; revisionId: string | null } | null>;
+	/**
+	 * A one-minute code for a preview that has no layout record: the bundle builder's, target `bundle:<productId>`.
+	 * Stored in the database, so any API copy can swap it, and removed by the database once it has expired.
+	 */
+	createTargetCode(input: { codeHash: string; target: string; by: string | null; expiresAt: string }): Promise<void>;
+	/** Uses such a code once (one conditional write): its target when it exists, is unused and has not expired at `now`. */
+	useTargetCode(codeHash: string, now: string): Promise<{ target: string } | null>;
 }

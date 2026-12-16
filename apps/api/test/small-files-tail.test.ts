@@ -167,7 +167,7 @@ describe('shop data: the last cases', () => {
 
 	it('keeps a bundle preview code that has not run out when the next one is made', async () => {
 		const preview = new PagePreviewService(
-			{} as never,
+			{ createTargetCode: async () => undefined } as never,
 			{} as never,
 			{} as never,
 			{ findById: async () => ({ id: 'prd_set', type: 'bundle' }) } as never,

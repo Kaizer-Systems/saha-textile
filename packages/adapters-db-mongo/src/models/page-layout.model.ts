@@ -190,6 +190,33 @@ const SavedBlockSchema = new Schema<SavedBlockDoc>(
 );
 SavedBlockSchema.index({ assetIds: 1 });
 
+/**
+ * A one-minute preview code for a preview with no layout record (the bundle builder's, target `bundle:<productId>`).
+ * `_id` is the code's hash; the code itself is never stored.
+ */
+export interface PreviewCodeDoc {
+	_id: string;
+	target: string;
+	by: string | null;
+	expiresAt: Date;
+	usedAt: Date | null;
+}
+
+const PreviewCodeSchema = new Schema<PreviewCodeDoc>(
+	{
+		_id: { type: String, required: true },
+		target: { type: String, required: true },
+		by: { type: String, default: null },
+		expiresAt: { type: Date, required: true },
+		usedAt: { type: Date, default: null },
+	},
+	{ collection: COLLECTION_NAMES.PreviewCode, timestamps: false },
+);
+/** The database removes a code once its minute is over. */
+PreviewCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+export const PreviewCodeModel: Model<PreviewCodeDoc> =
+	(models.PreviewCode as Model<PreviewCodeDoc>) ?? model<PreviewCodeDoc>('PreviewCode', PreviewCodeSchema);
 export const BuilderPageModel: Model<BuilderPageDoc> =
 	(models.BuilderPage as Model<BuilderPageDoc>) ?? model<BuilderPageDoc>('BuilderPage', BuilderPageSchema);
 export const PageLayoutModel: Model<PageLayoutDoc> =

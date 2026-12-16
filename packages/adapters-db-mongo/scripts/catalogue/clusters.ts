@@ -13,6 +13,10 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	storageReservations: 'content-seo-media',
 	mailboxOutbox: 'governance-messaging',
 	giftCardWrongCodes: 'commerce-fulfilment',
+	previewCodes: 'content-seo-media',
+	jobLeases: 'platform-sequencing',
+	jobRuns: 'platform-sequencing',
+	changeSignals: 'platform-sequencing',
 };
 
 export type NebulaCluster = { id: string; label: string; summary: string };

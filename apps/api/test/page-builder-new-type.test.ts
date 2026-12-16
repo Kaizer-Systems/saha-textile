@@ -43,6 +43,8 @@ function tokens() {
 				expiresAt: input.expiresAt,
 				used: false,
 			}),
+		// Layout previews only here: no bundle builder code is ever made.
+		useTargetCode: async () => null,
 		useCode: async (hash: string) => {
 			const row = rows.find((r) => r.hash === hash && r.kind === 'code' && !r.used);
 			if (!row) return null;

@@ -23,10 +23,12 @@ import {
 	BuilderPageModel,
 	PageLayoutModel,
 	PageLayoutRevisionModel,
+	PreviewCodeModel,
 	SavedBlockModel,
 	type BuilderPageDoc,
 	type LayoutRevisionDoc,
 	type PageLayoutDoc,
+	type PreviewCodeDoc,
 	type SavedBlockDoc,
 } from '../models/index';
 
@@ -332,6 +334,33 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 			.lean<Pick<PageLayoutDoc, '_id' | 'previewTokens'>>()
 			.exec();
 		return doc ? { layoutId: doc._id, revisionId: doc.previewTokens?.[0]?.revisionId ?? null } : null;
+	}
+
+	async createTargetCode(input: {
+		codeHash: string;
+		target: string;
+		by: string | null;
+		expiresAt: string;
+	}): Promise<void> {
+		await PreviewCodeModel.create({
+			_id: input.codeHash,
+			target: input.target,
+			by: input.by,
+			expiresAt: new Date(input.expiresAt),
+			usedAt: null,
+		});
+	}
+
+	async useTargetCode(codeHash: string, now: string): Promise<{ target: string } | null> {
+		const at = new Date(now);
+		const doc = await PreviewCodeModel.findOneAndUpdate(
+			{ _id: codeHash, usedAt: null, expiresAt: { $gt: at } },
+			{ $set: { usedAt: at } },
+			{ returnDocument: 'after' },
+		)
+			.lean<PreviewCodeDoc>()
+			.exec();
+		return doc ? { target: doc.target } : null;
 	}
 
 	/** Keeps the 20 newest preview codes and sessions on a layout; older ones have expired long before. */

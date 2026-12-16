@@ -120,13 +120,32 @@ describe('background rounds', () => {
 describe('bundle builder preview codes', () => {
 	const T0 = new Date('2026-11-24T10:00:00.000Z');
 	const later = (ms: number) => new Date(T0.getTime() + ms);
+	/** The stored codes, shared by every service made here, as two API copies share one database. */
+	const codes = new Map<string, { target: string; by: string | null; expiresAt: string; usedAt: string | null }>();
+	const tokens = {
+		useCode: async () => null,
+		findSession: async () => ({ layoutId: 'lay_1', revisionId: null }),
+		createTargetCode: async (input: { codeHash: string; target: string; by: string | null; expiresAt: string }) =>
+			void codes.set(input.codeHash, {
+				target: input.target,
+				by: input.by,
+				expiresAt: input.expiresAt,
+				usedAt: null,
+			}),
+		useTargetCode: async (hash: string, now: string) => {
+			const row = codes.get(hash);
+			if (!row || row.usedAt || row.expiresAt <= now) return null;
+			row.usedAt = now;
+			return { target: row.target };
+		},
+	};
 	const service = (
 		products: unknown = {
 			findById: async (id: string) => (id === 'prd_set' ? { id, type: 'bundle' } : { id, type: 'simple' }),
 		},
 	) =>
 		new PagePreviewService(
-			{ useCode: async () => null, findSession: async () => ({ layoutId: 'lay_1', revisionId: null }) } as never,
+			tokens as never,
 			{
 				layout: async () => ({
 					id: 'lay_1',
@@ -152,16 +171,16 @@ describe('bundle builder preview codes', () => {
 		expect((await service().bundleCode('adm_1', 'prd_set')).code).toEqual(expect.any(String));
 	});
 
-	it('swaps a bundle code once within its minute, and drops codes past it', async () => {
-		const preview = service();
-		const { code } = await preview.bundleCode('adm_1', 'prd_set', T0);
-		expect(await preview.exchange(code, later(10_000))).toMatchObject({ pageType: 'bundle' });
-		const stale = await preview.bundleCode('adm_1', 'prd_set', T0);
-		await expect(preview.exchange(stale.code, later(120_000))).rejects.toBeInstanceOf(NotFoundException);
-		const old = await preview.bundleCode('adm_1', 'prd_set', T0);
-		// Asking again after the minute sweeps the old code away.
-		await preview.bundleCode('adm_1', 'prd_set', later(120_000));
-		await expect(preview.exchange(old.code, later(10_000))).rejects.toBeInstanceOf(NotFoundException);
+	it('swaps a bundle code once within its minute, at whichever API copy the shop reaches', async () => {
+		const { code } = await service().bundleCode('adm_1', 'prd_set', T0);
+		const [stored] = [...codes.values()].slice(-1);
+		expect(stored).toMatchObject({ target: 'bundle:prd_set', by: 'adm_1', expiresAt: later(60_000).toISOString() });
+		expect([...codes.keys()]).not.toContain(code);
+		// Another copy swaps it; a second swap anywhere is refused.
+		expect(await service().exchange(code, later(10_000))).toMatchObject({ pageType: 'bundle' });
+		await expect(service().exchange(code, later(11_000))).rejects.toBeInstanceOf(NotFoundException);
+		const stale = await service().bundleCode('adm_1', 'prd_set', T0);
+		await expect(service().exchange(stale.code, later(120_000))).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('draws a layout with no draft and nothing live as empty', async () => {

@@ -28,6 +28,8 @@ function memoryTokens() {
 				expiresAt: input.expiresAt,
 				usedAt: null,
 			}),
+		// Layout previews only here: no bundle builder code is ever made.
+		useTargetCode: async () => null,
 		useCode: async (hash: string, now: string) => {
 			const row = rows.find((r) => r.hash === hash && r.kind === 'code' && !r.usedAt && r.expiresAt > now);
 			if (!row) return null;

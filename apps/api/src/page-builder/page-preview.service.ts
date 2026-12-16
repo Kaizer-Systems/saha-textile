@@ -21,13 +21,10 @@ const newToken = (): string => randomBytes(32).toString('base64url');
  * Preview (Page Builder step 6, FX-5). The builder asks for a one-time code that works for a minute; the shop's
  * server swaps it for a session kept in a cookie limited to /__preview, which lasts an hour; the draft is then drawn
  * by the shop's own code. No pass ever travels in an address that history, logs or the Referer header keep.
+ *
+ * Every code is stored in the database, so the shop's exchange works whichever API copy it reaches: Page Builder codes
+ * on their layout's record, bundle builder codes (a bundle has no layout) as their own rows, target `bundle:<productId>`.
  */
-/**
- * Bundle builder preview codes (bundle builder brief, 2026-11-22), held in memory for their one minute: Page Builder
- * codes live on their layout's record, and a bundle has none. A restart only means the builder asks for a new code.
- */
-const bundleCodes = new Map<string, { productId: string; expiresAt: number }>();
-
 @Injectable()
 export class PagePreviewService {
 	constructor(
@@ -47,14 +44,13 @@ export class PagePreviewService {
 		if (!product || product.type !== 'bundle') throw new NotFoundException('No such bundle');
 		const code = newToken();
 		const expiresAt = new Date(now.getTime() + PREVIEW_CODE_SECONDS * 1000).toISOString();
-		this.sweep(now);
-		bundleCodes.set(tokenHash(code), { productId: product.id, expiresAt: Date.parse(expiresAt) });
+		await this.tokens.createTargetCode({
+			codeHash: tokenHash(code),
+			target: `bundle:${product.id}`,
+			by: actor,
+			expiresAt,
+		});
 		return { code, expiresAt };
-	}
-
-	/** Drops expired bundle preview codes, so the map never grows. */
-	private sweep(now: Date): void {
-		for (const [hash, entry] of bundleCodes) if (entry.expiresAt <= now.getTime()) bundleCodes.delete(hash);
 	}
 
 	async code(
@@ -78,10 +74,7 @@ export class PagePreviewService {
 	async exchange(code: string, now = new Date()): Promise<PreviewExchangeResponse> {
 		// A bundle preview code (bundle builder): used once, within its minute. The shop's frame needs no draft from
 		// the server (the builder posts it), so the session token only unlocks the private address.
-		const bundle = bundleCodes.get(tokenHash(code));
-		if (bundle) {
-			bundleCodes.delete(tokenHash(code));
-			if (bundle.expiresAt <= now.getTime()) throw new NotFoundException('No such preview');
+		if (await this.tokens.useTargetCode(tokenHash(code), now.toISOString())) {
 			const expiresAt = new Date(now.getTime() + PREVIEW_SESSION_SECONDS * 1000).toISOString();
 			return { token: newToken(), pageType: 'bundle', expiresAt };
 		}

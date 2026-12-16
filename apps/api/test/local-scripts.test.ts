@@ -194,7 +194,7 @@ vi.mock('../src/worker/media-worker', () => ({
 	WORKER_DRAIN_MS: 75_000,
 }));
 vi.mock('../src/worker/worker-health', () => ({
-	workerHealthPort: () => 4001,
+	WORKER_HEALTH_PORT: 4001,
 	startWorkerHealth: (...args: unknown[]) => h.worker.health?.(...args),
 }));
 vi.mock('../src/search/meilisearch-search', () => ({

@@ -1,16 +1,11 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { z } from 'zod';
-
-/** The worker's health port inside its container (`WORKER_HEALTH_PORT`); nothing outside the container reaches it. */
+/**
+ * The worker's health port, on its container's own loopback address: each container has its own, so the port never
+ * needs setting; nothing outside the container reaches it.
+ */
 export const WORKER_HEALTH_PORT = 4001;
-
-const HealthPort = z.coerce.number().int().min(1).max(65_535).default(WORKER_HEALTH_PORT);
-
-/** The health port from the environment, checked (an unusable value stops the worker at start, with the reason). */
-export const workerHealthPort = (env: { readonly WORKER_HEALTH_PORT?: string } = process.env): number =>
-	HealthPort.parse(env.WORKER_HEALTH_PORT || undefined);
 
 export interface WorkerHealthSource {
 	/** True once the worker consumes its queues, false again from the first moment of a stop. */

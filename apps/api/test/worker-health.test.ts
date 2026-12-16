@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-	WORKER_HEALTH_PORT,
-	startWorkerHealth,
-	workerHealthPort,
-	type WorkerHealth,
-} from '../src/worker/worker-health';
+import { WORKER_HEALTH_PORT, startWorkerHealth, type WorkerHealth } from '../src/worker/worker-health';
 
 const open: WorkerHealth[] = [];
 afterEach(async () => {
@@ -47,12 +42,7 @@ describe('worker health answers', () => {
 		await expect(startWorkerHealth({ isReady: () => true }, first.port)).rejects.toThrow(/EADDRINUSE/);
 	});
 
-	it('reads its port from the environment, 4001 when unset, and refuses one it cannot use', () => {
-		expect(workerHealthPort({})).toBe(WORKER_HEALTH_PORT);
-		expect(workerHealthPort({ WORKER_HEALTH_PORT: '' })).toBe(4001);
-		expect(workerHealthPort({ WORKER_HEALTH_PORT: '4101' })).toBe(4101);
-		expect(() => workerHealthPort({ WORKER_HEALTH_PORT: '70000' })).toThrow();
-		expect(() => workerHealthPort({ WORKER_HEALTH_PORT: 'four' })).toThrow();
-		expect(typeof workerHealthPort()).toBe('number');
+	it('answers on the container’s own port 4001', () => {
+		expect(WORKER_HEALTH_PORT).toBe(4001);
 	});
 });

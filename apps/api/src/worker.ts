@@ -11,7 +11,7 @@ import { loadConfig } from './config/app-config';
 import { exitOnDeploymentConfigError } from './config/boot-failure';
 import { createAppLogger } from './infra/structured-logger';
 import { composeMediaWorker, WORKER_DRAIN_MS } from './worker/media-worker';
-import { startWorkerHealth, workerHealthPort } from './worker/worker-health';
+import { startWorkerHealth, WORKER_HEALTH_PORT } from './worker/worker-health';
 
 /**
  * Media worker process: `node dist/worker.js` (the `worker` service in Compose, the same image
@@ -25,7 +25,7 @@ async function start(): Promise<void> {
 	Logger.overrideLogger(createAppLogger(config));
 	const logger = new Logger('MediaWorker');
 	await connectMongo();
-	const port = workerHealthPort();
+	const port = WORKER_HEALTH_PORT;
 	const worker = await composeMediaWorker(config);
 	// Another worker on this machine (local stacks share one network) already answers there: this one goes on without.
 	const health = await startWorkerHealth(worker, port).catch((error: unknown) => {

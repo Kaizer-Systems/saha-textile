@@ -221,12 +221,24 @@ log_format edge escape=json '{"time":"$time_iso8601","kind":"edge","request_id":
 # Set inside each server block below: at this level it would sit beside the nginx image's default
 # `main` log, and every request would be written twice in two formats.
 
+# The server's scaler reads one more, short line per request that reached a copy (scaler design §2): the part (the
+# upstream's name), the copy, its time and status. snippets/scaler-log.conf sends it over UDP syslog to the scaler's
+# fixed address, the last of the private network, when the server runs a scaler; otherwise that file is empty. A
+# micro-cache hit reached no copy and sends nothing, so the shop's figures are the copies' own; a datagram lost only
+# thins the sample, and the edge loads whether or not the scaler is there.
+map $upstream_addr $upstream_used {
+	""      0;
+	default 1;
+}
+log_format edge_upstream escape=json '{"part":"$proxy_host","copy":"$upstream_addr","seconds":"$upstream_response_time","upstream_status":"$upstream_status","status":$status}';
+
 # Cloudflare's free rule is one coarse layer, and the API has its own limits behind this.
 limit_req_zone $client_ip zone=sign_in:10m rate=30r/m;
 limit_req_status 429;
 
 server {
 	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
 	listen ${EDGE_PORT} ssl;
 	http2 on;
 	server_name ${STOREFRONT_HOST};
@@ -281,6 +293,7 @@ server {
 
 server {
 	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
 	listen ${EDGE_PORT} ssl;
 	http2 on;
 	server_name ${ADMIN_HOST};
@@ -311,6 +324,7 @@ server {
 
 server {
 	access_log /var/log/nginx/access.log edge;
+	include /etc/nginx/snippets/scaler-log.conf;
 	listen ${EDGE_PORT} ssl;
 	http2 on;
 	server_name ${API_HOST};

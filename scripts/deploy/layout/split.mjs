@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 import { buildAgentPart } from '../../secrets/agent.mjs';
 import { list } from './checks.mjs';
-import { renderCompose } from './compose.mjs';
+import { DEFAULT_PRIVATE_GATEWAY, DEFAULT_PRIVATE_SUBNET, lastAddress, renderCompose } from './compose.mjs';
 import { isPublic } from './layout.mjs';
 import { renderLinkConf } from './link.mjs';
 import { PARTS, copiesOf, memberName } from './parts.mjs';
@@ -112,12 +112,28 @@ export function writeServerRelease({
 		if (existsSync(join(release, name))) cpSync(join(release, name), join(out, name), { recursive: true });
 	}
 	const environment = plan.environment;
-	writeFileSync(join(out, 'compose.yaml'), renderCompose(server, { copies, root }));
+	const releaseEnv = readFileSync(join(release, 'release.env'), 'utf8');
+	const releaseValues = envLines(releaseEnv);
+	const scaled = SCALED_PARTS.filter((part) => server.parts.includes(part));
+	// The server's scaler (parts/scaler.yaml) on a server that runs a part that scales, once the release names its
+	// image by digest; at the last address of the private network, which nothing else may hold (scaler design §2).
+	const scaler = scaled.length > 0 && /@sha256:[0-9a-f]{64}$/.test(releaseValues.get('SCALER_IMAGE') ?? '');
+	/** @type {Map<string, string>} */
+	const scalerSettings = new Map();
+	if (scaler) {
+		const address = lastAddress(releaseValues.get('PRIVATE_SUBNET') || DEFAULT_PRIVATE_SUBNET);
+		if (address === (releaseValues.get('PRIVATE_GATEWAY') || DEFAULT_PRIVATE_GATEWAY)) {
+			throw new LayoutError(
+				`PRIVATE_GATEWAY is ${address}, the scaler's address (the last of PRIVATE_SUBNET): give the network another gateway.`,
+			);
+		}
+		scalerSettings.set('PRIVATE_SCALER_ADDRESS', address);
+	}
+	writeFileSync(join(out, 'compose.yaml'), renderCompose(server, { copies, scaler, root }));
 	writeFileSync(join(out, 'layout', 'layout.yaml'), layoutText);
 	writeFileSync(join(out, 'layout', 'plan.json'), `${JSON.stringify(plan, null, '\t')}\n`);
 	// Its part of the scaling (scaling.mjs): the whole block for the server's scaler, and the figures bin/scale.sh
 	// reads with no JSON tool: the room a new copy needs and each scaled service's own count in the layout.
-	const scaled = SCALED_PARTS.filter((part) => server.parts.includes(part));
 	writeFileSync(
 		join(out, 'layout', 'scaling.json'),
 		`${JSON.stringify({ ...serverScaling(plan.scaling, server.parts), standing: Object.fromEntries(scaled.map((part) => [part, copiesOf(copies, part)])) }, null, '\t')}\n`,
@@ -161,11 +177,11 @@ export function writeServerRelease({
 			[...settings].map(([name, value]) => `${name}=${value}\n`).join(''),
 		);
 	}
-	const releaseEnv = readFileSync(join(release, 'release.env'), 'utf8');
 	const releaseSettings = new Map([
 		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH'].includes(name)),
 		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
 		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
+		...scalerSettings,
 	]);
 	writeFileSync(
 		join(out, 'release.env'),

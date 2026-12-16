@@ -28,9 +28,34 @@ export const FILE_ORDER = [
 	'portal',
 	'console',
 	'edge',
+	'scaler',
 	'link',
 	'ops',
 ];
+
+/** The private network's own range when release.env sets none (parts/base.yaml's default; a test keeps them in step). */
+export const DEFAULT_PRIVATE_SUBNET = '172.30.0.0/24';
+export const DEFAULT_PRIVATE_GATEWAY = '172.30.0.1';
+
+/**
+ * The last usable address of a private IPv4 network (172.30.0.0/24 → 172.30.0.254): the server's scaler's fixed
+ * address, where the edge sends its per-request lines (scaler design §2). Docker hands addresses out from the low end.
+ * @param {string} subnet  a.b.c.d/n, with n from 8 to 29
+ */
+export function lastAddress(subnet) {
+	const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(subnet);
+	const parts = match ? match.slice(1, 5).map(Number) : [];
+	const prefix = match ? Number(match[5]) : 0;
+	if (!match || parts.some((part) => part > 255) || prefix < 8 || prefix > 29) {
+		throw new LayoutError(
+			`PRIVATE_SUBNET must be an IPv4 network from /8 to /29, such as ${DEFAULT_PRIVATE_SUBNET}.`,
+		);
+	}
+	const base = parts.reduce((sum, part) => sum * 256 + part, 0);
+	const size = 2 ** (32 - prefix);
+	const last = base - (base % size) + size - 2;
+	return [24, 16, 8, 0].map((shift) => Math.floor(last / 2 ** shift) % 256).join('.');
+}
 
 /** The top-level sections a compose file is written in, after the header and the x- settings. */
 const SECTIONS = ['services', 'secrets', 'networks', 'volumes'];
@@ -200,11 +225,12 @@ export function bindVolume(entry) {
 /**
  * One server's compose file. Every part's copies come from the layout (droplet brief R2-C): a service whose part file
  * has a `scale:` line gets the layout's count there. Memory ceilings are not written here: the part files read them
- * from release.env, which split.mjs fills for each server (memory.mjs).
+ * from release.env, which split.mjs fills for each server (memory.mjs). `scaler` adds the server's scaler
+ * (parts/scaler.yaml), for a release that names its image.
  * @param {import('./plan.mjs').ServerPlan} server
- * @param {{ copies: Record<string, number>, read?: (part: string) => string, root?: string }} options
+ * @param {{ copies: Record<string, number>, scaler?: boolean, read?: (part: string) => string, root?: string }} options
  */
-export function renderCompose(server, { copies, read, root = process.cwd() }) {
+export function renderCompose(server, { copies, scaler = false, read, root = process.cwd() }) {
 	const readFile =
 		read ?? ((/** @type {string} */ part) => readFileSync(join(root, PARTS_DIR, `${part}.yaml`), 'utf8'));
 	const wanted = new Set([
@@ -212,6 +238,7 @@ export function renderCompose(server, { copies, read, root = process.cwd() }) {
 		...(server.parts.includes('api') || server.parts.includes('worker') ? ['app'] : []),
 		...server.parts,
 		...(server.edge ? ['edge'] : []),
+		...(scaler ? ['scaler'] : []),
 		...(server.link ? ['link'] : []),
 		'ops',
 	]);

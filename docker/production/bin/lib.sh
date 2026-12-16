@@ -360,6 +360,13 @@ sync_edge() {
 	local release="$1" edge="$SAHA_TEXTILE_ROOT/edge" fingerprint entry
 	mkdir -p "$edge/templates" "$edge/snippets" "$edge/public" "$edge/fallback"
 	for entry in $EDGE_SERVICES; do write_upstream "${entry%%:*}"; done
+	# One more line per request that reached a copy, to the server's scaler (scaler design §2); none without a scaler.
+	if [[ "$(release_services "$release")" == *" scaler "* ]]; then
+		printf 'access_log syslog:server=%s:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n' \
+			"$(release_value "$release" PRIVATE_SCALER_ADDRESS)" >"$edge/snippets/scaler-log.conf"
+	else
+		: >"$edge/snippets/scaler-log.conf"
+	fi
 	cp "$release/nginx/edge.conf.template" "$edge/templates/default.conf.template"
 	cp "$release"/nginx/proxy.conf "$release"/nginx/tls-*.conf "$release"/nginx/edge-*.conf "$edge/snippets/"
 	cp "$release/public/storefront.config.json" "$edge/public/storefront.config.json"
@@ -392,8 +399,9 @@ swap_apps() {
 		[[ "$services" == *" $service "* ]] || continue
 		swap_in "$release" "$service" || return 1
 	done
-	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve.
-	for service in console console-tunnel portal-tunnel; do
+	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve. The
+	# scaler holds a fixed address, so it is replaced, never doubled.
+	for service in console console-tunnel portal-tunnel scaler; do
 		[[ "$services" == *" $service "* ]] || continue
 		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
 	done

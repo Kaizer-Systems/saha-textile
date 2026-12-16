@@ -46,6 +46,8 @@ function edgeFolder(lists = []) {
 	);
 	const written = run('bash', ['-c', script], { env: { ...process.env, LIB, SAHA_TEXTILE_ROOT: root } });
 	assert.equal(written.status, 0, written.stderr);
+	// No scaler on this server: the scaler's line is an empty file (lib.sh sync_edge).
+	writeFileSync(join(snippets, 'scaler-log.conf'), '');
 	const key = join(dir, 'certs', 'origin.key');
 	const made = run('openssl', [
 		'req',
@@ -188,6 +190,13 @@ test(
 			'server storefront.db-1.test:4200 resolve backup;\n',
 		);
 		for (const tls of ['cloudflare', 'public']) {
+			// With a scaler in the public run: the line to its address, as sync_edge writes it.
+			writeFileSync(
+				join(folder.snippets, 'scaler-log.conf'),
+				tls === 'public'
+					? 'access_log syslog:server=172.30.0.254:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n'
+					: '',
+			);
 			const checked = run('docker', [
 				'run',
 				'--rm',
@@ -273,6 +282,39 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 					assert.equal(started.status, 0, started.stderr);
 				}
 			}
+			// A stand-in scaler: a UDP syslog listener on the private network that writes what it hears.
+			const listener = join(folder.dir, 'listener.js');
+			writeFileSync(
+				listener,
+				"require('dgram').createSocket('udp4').on('message', (m) => console.log(m.toString())).bind(5514);\n",
+			);
+			names.push(`${tag}-scaler`);
+			assert.equal(
+				run('docker', [
+					'run',
+					'-d',
+					'--name',
+					`${tag}-scaler`,
+					'--network',
+					tag,
+					'-v',
+					`${listener}:/listener.js:ro`,
+					NODE_IMAGE,
+					'node',
+					'/listener.js',
+				]).status,
+				0,
+			);
+			const scalerIp = run('docker', [
+				'inspect',
+				'--format',
+				'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',
+				`${tag}-scaler`,
+			]).stdout.trim();
+			writeFileSync(
+				join(folder.snippets, 'scaler-log.conf'),
+				`access_log syslog:server=${scalerIp}:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n`,
+			);
 			names.push(`${tag}-edge`);
 			const edge = run('docker', [
 				'run',
@@ -369,6 +411,18 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 				['api.test', 'GET', '/e'],
 			]))
 				assert.equal(JSON.parse(answer.body).host, kept);
+			// The scaler heard one short line per request that reached a copy, named by the upstream, and none for a hit.
+			const heard = run('docker', ['logs', `${tag}-scaler`])
+				.stdout.split('\n')
+				.filter((line) => line.includes('edge_upstream'))
+				.map((line) => JSON.parse(line.slice(line.indexOf('{'))));
+			assert.ok(heard.some((line) => line.part === 'api' && /:4000$/.test(line.copy) && line.status === 200));
+			assert.ok(heard.some((line) => line.part === 'storefront'));
+			assert.ok(heard.some((line) => line.part === 'admin'));
+			assert.equal(
+				heard.filter((line) => line.part === 'storefront').length,
+				lines.filter((line) => line.host === 'shop.test' && line.upstream !== '').length,
+			);
 			// The status page answers on the private network.
 			const status = run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status']);
 			assert.match(status.stdout, /Active connections: \d+/);

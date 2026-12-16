@@ -17,6 +17,7 @@ file goes (end-of-project clean-up list), a change to the stack is made in both,
 | `shop.yaml`    | The storefront (Compose service `storefront`)                                                                 |
 | `admin.yaml`   | The admin app                                                                                                 |
 | `edge.yaml`    | Nginx in front of the public parts                                                                            |
+| `scaler.yaml`  | The server's scaler, the decider: on a server that runs a part that scales, once the release names its image  |
 | `ops.yaml`     | Backup and check tools, on every server (a profile, never a service)                                          |
 | `link.yaml`    | Links between the environment's servers, TLS both ways (several servers)                                      |
 | `portal.yaml`  | The developer portal and its tunnel (in step with `docker/developer-portal`)                                  |

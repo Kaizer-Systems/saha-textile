@@ -646,6 +646,67 @@ describe('Run › Layout', () => {
 		).toContain('by: someone');
 	});
 
+	it('saves a layout with every part’s copies and a scaling block exactly as it read it', async () => {
+		// The deploy's own way of writing a layout file (scripts/deploy/layout/layout.mjs emitLayout).
+		const text = [
+			"# production's servers and the parts each runs (docker/production/layouts/README.md).",
+			'# Names only: addresses, host keys and private IPs live in Infisical under /servers/<name>.',
+			'version: 1',
+			'environment: production',
+			'servers:',
+			'  web-1: { region: blr1, size: s-2vcpu-4gb, parts: [shop, admin] }',
+			'  app-1: { region: blr1, size: s-2vcpu-4gb, parts: [api, worker] }',
+			'  db-1: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, redis, search], volume: 100 }',
+			'copies:',
+			'  api: 2',
+			'  shop: 2',
+			'  mongo: 1',
+			'  redis: 1',
+			'  search: 1',
+			'  worker: 2',
+			'  admin: 2',
+			'scaling:',
+			'  parts:',
+			'    shop: { mode: on, max: 4, up: { p95Ms: 900 } }',
+			'    api: { mode: watch }',
+			'  guards: { spareMb: 400 }',
+			'  quiet: { from: "01:00", zone: Asia/Kolkata }',
+			'accepted: []',
+			'',
+		].join('\n');
+		const { s } = service({ file: text });
+		const a = await s.view('saha-textile', 'saha-textile', 'production');
+		if (a.state !== 'ok') throw new Error(a.message);
+		expect(a.data.plan.problems).toEqual([]);
+		const read = a.data.plan.layout as LayoutFile;
+		expect(read.copies).toEqual({ api: 2, shop: 2, mongo: 1, redis: 1, search: 1, worker: 2, admin: 2 });
+		expect(read.scaling?.parts?.shop).toEqual({ mode: 'on', max: 4, up: { p95Ms: 900 } });
+		const calls: [string, string][] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (url: string, init?: { body?: string }) => {
+				calls.push([url, init?.body ?? '']);
+				return {
+					status: 200,
+					ok: true,
+					json: async () =>
+						url.endsWith('/graphql')
+							? { data: { createCommitOnBranch: { commit: { oid: 'ccc3333', url: 'u' } } } }
+							: url.endsWith('/pulls')
+								? { number: 3, html_url: 'p3' }
+								: { object: { sha: 's' } },
+				};
+			}),
+		);
+		await s.save('s1', 'saha-textile', 'saha-textile', 'production', { pin: PIN, layout: read });
+		const commit = JSON.parse(calls.find(([u]) => u.endsWith('/graphql'))?.[1] ?? '{}') as {
+			variables: { input: { fileChanges: { additions: { contents: string }[] } } };
+		};
+		expect(
+			Buffer.from(commit.variables.input.fileChanges.additions[0]?.contents ?? '', 'base64').toString('utf8'),
+		).toBe(text);
+	});
+
 	it('shows a broken layout file’s problems, and saves a whole new layout over it', async () => {
 		const { s, helperCalls } = service({ file: 'version: 2\n' });
 		const a = await s.view('saha-textile', 'saha-textile', 'production');

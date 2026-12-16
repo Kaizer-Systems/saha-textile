@@ -192,3 +192,34 @@ test('names where an environment’s /servers folders are, and makes a Cloud Fir
 	);
 	assert.deepEqual(body.inbound_rules, [{ protocol: 'tcp', ports: '443', sources: { addresses: ranges } }]);
 });
+
+test('every part’s copies and the scaling block reach the console, and the live layout is read as it ran', async () => {
+	const file = GROUPED.replace(
+		'accepted: []',
+		'scaling:\n  parts:\n    shop: { mode: watch, up: { p95Ms: 900 } }\n  guards: { spareMb: 400 }\naccepted: []',
+	).replace('  shop: 2\n', '  shop: 2\n  worker: 2\n  admin: 2\n');
+	const read = readLayout(file, 'production');
+	assert.deepEqual(read.problems, []);
+	const shaped = asFile(/** @type {never} */ (read.layout));
+	assert.deepEqual(shaped.copies, { api: 2, shop: 2, worker: 2, admin: 2 });
+	assert.deepEqual(shaped.scaling, {
+		parts: { shop: { mode: 'watch', up: { p95Ms: 900 } } },
+		guards: { spareMb: 400 },
+	});
+	// The console's copy is its own: changing it never changes the layout read.
+	/** @type {any} */ (shaped.scaling).guards.spareMb = 1;
+	assert.equal(/** @type {any} */ (read.layout).scalingFile.guards.spareMb, 400);
+	// A file with no block shows none.
+	assert.ok(!('scaling' in asFile(/** @type {never} */ (readLayout(GROUPED, 'production').layout))));
+	// A live layout whose memory no longer fits is still read as it ran; a new one is refused.
+	const tight = GROUPED.replace(
+		'web-1: { region: blr1, size: s-2vcpu-4gb',
+		'web-1: { region: blr1, size: s-1vcpu-1gb',
+	);
+	assert.match(readLayout(tight, 'production').problems.join(' '), /cannot hold its parts/);
+	assert.deepEqual(readLayout(tight, 'production', { fit: false }).problems, []);
+	const answer = /** @type {any} */ (
+		await layoutPlan({ environment: 'production', text: GROUPED, previous: { text: tight } })
+	);
+	assert.equal(answer.previous.servers['web-1'].size, 's-1vcpu-1gb');
+});

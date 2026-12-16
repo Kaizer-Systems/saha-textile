@@ -99,6 +99,145 @@ export const layoutAcceptanceSchema = z
 	.strict();
 export type LayoutAcceptance = z.infer<typeof layoutAcceptanceSchema>;
 
+/**
+ * How many copies of each part a layout may write today (scripts/deploy/layout/parts.mjs PARTS[part].copies): the app
+ * and web parts 1 to 4; a part whose copies each need a server of their own (the database, Redis, search) and a part
+ * that always runs once (the portal, the console) only 1, until servers share parts. A test compares the two.
+ */
+export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
+	shop: [1, 2, 3, 4],
+	admin: [1, 2, 3, 4],
+	api: [1, 2, 3, 4],
+	worker: [1, 2, 3, 4],
+	mongo: [1],
+	redis: [1],
+	search: [1],
+	portal: [1],
+	console: [1],
+};
+/** Each part's count where the file writes none: the API's and the shop's two, every other part's one. */
+export const LAYOUT_DEFAULT_COPIES: Partial<Record<LayoutPart, number>> = { api: 2, shop: 2 };
+const countOf = (part: LayoutPart) =>
+	z
+		.number()
+		.int()
+		.refine(
+			(n) => LAYOUT_COPY_COUNTS[part].includes(n),
+			`copies.${part} must be ${LAYOUT_COPY_COUNTS[part].join(', ')}.`,
+		);
+const copiesSchema = z
+	.object(
+		Object.fromEntries(LAYOUT_PARTS.map((part) => [part, countOf(part)])) as Record<
+			LayoutPart,
+			ReturnType<typeof countOf>
+		>,
+	)
+	.partial()
+	.strict();
+
+/**
+ * The layout's `scaling:` block (scripts/deploy/layout/scaling.mjs, droplet brief SC3/SC6/SC7): its settings and their
+ * ranges, the same as the deploy's (a test compares them). The file writes only what differs from the defaults.
+ */
+export const LAYOUT_SCALED_PARTS = ['shop', 'api', 'admin', 'worker'] as const satisfies readonly LayoutPart[];
+export const LAYOUT_SCALING_MODES = ['off', 'watch', 'on'] as const;
+export const LAYOUT_SCALING_LINE_RANGES = {
+	p95Ms: [50, 60_000],
+	forMin: [1, 120],
+	errorsPct: [1, 100],
+	errorsForMin: [1, 120],
+	serverCpuPct: [1, 100],
+	copyCpuPct: [1, 100],
+} as const;
+export const LAYOUT_SCALING_GROUP_RANGES = {
+	guards: {
+		serverCpuPct: [1, 100],
+		cpuPressurePct: [1, 100],
+		idleCores: [0, 64],
+		spareMb: [0, 65_536],
+		queueHold: [0, 1_000_000],
+		queueAlert: [0, 1_000_000],
+		queueAlertForMin: [1, 120],
+	},
+	timing: { afterUpMin: [1, 240], afterDownMin: [1, 240] },
+	sale: { shopMin: [1, 4], beforeMin: [0, 240] },
+	alerts: { atMaxForMin: [1, 240] },
+} as const;
+export const LAYOUT_SCALING_EVERY_RANGE = [5, 600] as const;
+/** Each environment's modes and maximums where the file writes none (scaling.mjs SCALING_BY_ENVIRONMENT). */
+export const LAYOUT_SCALING_PRESETS: Record<
+	LayoutEnvironment,
+	Partial<Record<(typeof LAYOUT_SCALED_PARTS)[number], { mode: (typeof LAYOUT_SCALING_MODES)[number]; max: number }>>
+> = {
+	production: { shop: { mode: 'on', max: 3 }, api: { mode: 'on', max: 3 } },
+	staging: { shop: { mode: 'watch', max: 3 }, api: { mode: 'watch', max: 3 } },
+	development: { shop: { mode: 'watch', max: 3 }, api: { mode: 'watch', max: 3 } },
+	tools: {},
+};
+/** A time zone the system knows, such as Asia/Kolkata. */
+export function isTimeZone(zone: string): boolean {
+	try {
+		new Intl.DateTimeFormat('en', { timeZone: zone });
+		return zone !== '';
+	} catch {
+		return false;
+	}
+}
+const ranged = (ranges: Record<string, readonly [number, number]>) =>
+	z
+		.object(
+			Object.fromEntries(
+				Object.entries(ranges).map(([key, [min, max]]) => [key, z.number().int().min(min).max(max)]),
+			),
+		)
+		.partial()
+		.strict();
+const timeOfDay = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const partScalingSchema = z
+	.object({
+		mode: z.enum(LAYOUT_SCALING_MODES),
+		min: z.number().int().min(1).max(4),
+		max: z.number().int().min(1).max(4),
+		up: ranged(LAYOUT_SCALING_LINE_RANGES),
+		down: ranged(LAYOUT_SCALING_LINE_RANGES),
+	})
+	.partial()
+	.strict();
+export const layoutScalingSchema = z
+	.object({
+		every: z.number().int().min(LAYOUT_SCALING_EVERY_RANGE[0]).max(LAYOUT_SCALING_EVERY_RANGE[1]),
+		parts: z
+			.object(
+				Object.fromEntries(LAYOUT_SCALED_PARTS.map((part) => [part, partScalingSchema])) as Record<
+					(typeof LAYOUT_SCALED_PARTS)[number],
+					typeof partScalingSchema
+				>,
+			)
+			.partial()
+			.strict(),
+		guards: ranged(LAYOUT_SCALING_GROUP_RANGES.guards),
+		timing: ranged(LAYOUT_SCALING_GROUP_RANGES.timing),
+		sale: ranged(LAYOUT_SCALING_GROUP_RANGES.sale),
+		alerts: ranged(LAYOUT_SCALING_GROUP_RANGES.alerts),
+		quiet: z
+			.object({
+				from: timeOfDay,
+				until: timeOfDay,
+				zone: z.string().refine(isTimeZone, 'zone is a time zone such as Asia/Kolkata.'),
+				upOverP95Ms: z
+					.number()
+					.int()
+					.min(LAYOUT_SCALING_LINE_RANGES.p95Ms[0])
+					.max(LAYOUT_SCALING_LINE_RANGES.p95Ms[1]),
+			})
+			.partial()
+			.strict(),
+		noChange: z.object({ from: timeOfDay, until: timeOfDay }).partial().strict(),
+	})
+	.partial()
+	.strict();
+export type LayoutScaling = z.infer<typeof layoutScalingSchema>;
+
 /** A layout file, as written (copies default to two each; accepted to none). */
 export const layoutFileSchema = z
 	.object({
@@ -109,11 +248,8 @@ export const layoutFileSchema = z
 			.refine((servers) => Object.keys(servers).length >= 1 && Object.keys(servers).length <= 20, {
 				message: 'A layout names 1 to 20 servers.',
 			}),
-		copies: z
-			.object({ api: z.number().int().min(1).max(4), shop: z.number().int().min(1).max(4) })
-			.partial()
-			.strict()
-			.optional(),
+		copies: copiesSchema.optional(),
+		scaling: layoutScalingSchema.optional(),
 		accepted: z.array(layoutAcceptanceSchema).optional(),
 	})
 	.strict()
@@ -127,6 +263,22 @@ export const layoutFileSchema = z
 					});
 				}
 			}
+		}
+		// Each part's scaling counts, as the deploy resolves them: the minimum never below the layout's own count, the
+		// maximum never below the minimum.
+		for (const part of LAYOUT_SCALED_PARTS) {
+			const given = layout.scaling?.parts?.[part];
+			const standing = layout.copies?.[part] ?? LAYOUT_DEFAULT_COPIES[part] ?? 1;
+			const min = given?.min ?? standing;
+			const max =
+				given?.max ?? Math.max(LAYOUT_SCALING_PRESETS[layout.environment][part]?.max ?? standing, standing);
+			if (min < standing) {
+				context.addIssue({
+					code: 'custom',
+					message: `scaling.parts.${part}.min is below the layout's own count.`,
+				});
+			}
+			if (max < min) context.addIssue({ code: 'custom', message: `scaling.parts.${part}.max is below its min.` });
 		}
 		const seen = new Set<string>();
 		for (const item of layout.accepted ?? []) {

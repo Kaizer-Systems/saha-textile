@@ -252,3 +252,40 @@ test('the plan names each server’s scaling and a change of it; each server’s
 	);
 	assert.equal(describeScaling(serverScaling(grouped.scaling, db.parts)), 'off');
 });
+
+test('a scaling block is written in one order, whatever order it was read in', async () => {
+	const { orderScaling } = await import('./layout/scaling.mjs');
+	assert.deepEqual(
+		Object.keys(
+			orderScaling({ noChange: { until: '04:00', from: '02:00' }, alerts: { atMaxForMin: 5 }, every: 40 }),
+		),
+		['every', 'alerts', 'noChange'],
+	);
+	const ordered = orderScaling({
+		quiet: { zone: 'UTC', upOverP95Ms: 3000, from: '01:00' },
+		parts: {
+			worker: { max: 2, mode: 'off' },
+			shop: { down: { forMin: 20, p95Ms: 300 }, mode: 'on', up: { forMin: 3, p95Ms: 900 } },
+		},
+		guards: { spareMb: 400, serverCpuPct: 80 },
+	});
+	assert.deepEqual(
+		JSON.stringify(ordered),
+		JSON.stringify({
+			parts: {
+				shop: { mode: 'on', up: { p95Ms: 900, forMin: 3 }, down: { p95Ms: 300, forMin: 20 } },
+				worker: { mode: 'off', max: 2 },
+			},
+			guards: { serverCpuPct: 80, spareMb: 400 },
+			quiet: { from: '01:00', zone: 'UTC', upOverP95Ms: 3000 },
+		}),
+	);
+	// The same file in another order is written the same.
+	const one = /** @type {import('./layout/layout.mjs').Layout} */ (
+		read({ guards: { spareMb: 400 }, every: 40 }).layout
+	);
+	const other = /** @type {import('./layout/layout.mjs').Layout} */ (
+		read({ every: 40, guards: { spareMb: 400 } }).layout
+	);
+	assert.equal(emitLayout(one), emitLayout(other));
+});

@@ -76,8 +76,8 @@ export const SCALING_BY_ENVIRONMENT = {
 	tools: {},
 };
 
-/** The whole numbers each setting takes, from and to. */
-const LINE_KEYS = {
+/** The whole numbers each setting takes, from and to (the Release Console's contract keeps the same; a test compares). */
+export const SCALING_LINE_RANGES = {
 	p95Ms: [50, 60_000],
 	forMin: [1, 120],
 	errorsPct: [1, 100],
@@ -85,7 +85,7 @@ const LINE_KEYS = {
 	serverCpuPct: [1, 100],
 	copyCpuPct: [1, 100],
 };
-const GROUPS = {
+export const SCALING_GROUP_RANGES = {
 	guards: {
 		serverCpuPct: [1, 100],
 		cpuPressurePct: [1, 100],
@@ -99,6 +99,8 @@ const GROUPS = {
 	sale: { shopMin: [1, 4], beforeMin: [0, 240] },
 	alerts: { atMaxForMin: [1, 240] },
 };
+/** Seconds between two decisions, from and to. */
+export const SCALING_EVERY_RANGE = [5, 600];
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /**
@@ -169,9 +171,9 @@ function readWindow(given, base, where, problems) {
 		if (!(key in base)) problems.push(`${where}: ${key} is not a setting a layout knows.`);
 		else if (key === 'zone' && !isTimeZone(value))
 			problems.push(`${where}.zone must be a time zone such as Asia/Kolkata.`);
-		else if (key === 'upOverP95Ms' && !inRange(value, LINE_KEYS.p95Ms))
+		else if (key === 'upOverP95Ms' && !inRange(value, SCALING_LINE_RANGES.p95Ms))
 			problems.push(
-				`${where}.upOverP95Ms must be a whole number from ${LINE_KEYS.p95Ms[0]} to ${LINE_KEYS.p95Ms[1]}.`,
+				`${where}.upOverP95Ms must be a whole number from ${SCALING_LINE_RANGES.p95Ms[0]} to ${SCALING_LINE_RANGES.p95Ms[1]}.`,
 			);
 		else if ((key === 'from' || key === 'until') && (typeof value !== 'string' || !TIME.test(value)))
 			problems.push(`${where}.${key} must be a time of day such as 01:30.`);
@@ -231,8 +233,8 @@ function readPart(part, given, { environment, copies }, problems) {
 		);
 	}
 	if (out.max < out.min) problems.push(`${where}.max (${out.max}) is below its min (${out.min}).`);
-	out.up = readNumbers(raw.up, LINE_KEYS, out.up, `${where}.up`, problems);
-	out.down = readNumbers(raw.down, LINE_KEYS, out.down, `${where}.down`, problems);
+	out.up = readNumbers(raw.up, SCALING_LINE_RANGES, out.up, `${where}.up`, problems);
+	out.down = readNumbers(raw.down, SCALING_LINE_RANGES, out.down, `${where}.down`, problems);
 	return out;
 }
 
@@ -256,7 +258,7 @@ export function readScaling(given, context, problems) {
 	}
 	let every = SCALING_DEFAULTS.every;
 	if (raw.every !== undefined) {
-		if (inRange(raw.every, [5, 600])) every = Number(raw.every);
+		if (inRange(raw.every, SCALING_EVERY_RANGE)) every = Number(raw.every);
 		else problems.push('scaling.every must be a whole number of seconds from 5 to 600.');
 	}
 	/** @type {Record<string, unknown>} */
@@ -278,17 +280,73 @@ export function readScaling(given, context, problems) {
 	return {
 		every,
 		parts,
-		guards: readNumbers(raw.guards, GROUPS.guards, SCALING_DEFAULTS.guards, 'scaling.guards', problems),
-		timing: readNumbers(raw.timing, GROUPS.timing, SCALING_DEFAULTS.timing, 'scaling.timing', problems),
+		guards: readNumbers(
+			raw.guards,
+			SCALING_GROUP_RANGES.guards,
+			SCALING_DEFAULTS.guards,
+			'scaling.guards',
+			problems,
+		),
+		timing: readNumbers(
+			raw.timing,
+			SCALING_GROUP_RANGES.timing,
+			SCALING_DEFAULTS.timing,
+			'scaling.timing',
+			problems,
+		),
 		quiet: /** @type {Scaling['quiet']} */ (
 			readWindow(raw.quiet, SCALING_DEFAULTS.quiet, 'scaling.quiet', problems)
 		),
 		noChange: /** @type {Scaling['noChange']} */ (
 			readWindow(raw.noChange, SCALING_DEFAULTS.noChange, 'scaling.noChange', problems)
 		),
-		sale: readNumbers(raw.sale, GROUPS.sale, SCALING_DEFAULTS.sale, 'scaling.sale', problems),
-		alerts: readNumbers(raw.alerts, GROUPS.alerts, SCALING_DEFAULTS.alerts, 'scaling.alerts', problems),
+		sale: readNumbers(raw.sale, SCALING_GROUP_RANGES.sale, SCALING_DEFAULTS.sale, 'scaling.sale', problems),
+		alerts: readNumbers(
+			raw.alerts,
+			SCALING_GROUP_RANGES.alerts,
+			SCALING_DEFAULTS.alerts,
+			'scaling.alerts',
+			problems,
+		),
 	};
+}
+
+/** The order a file's `scaling:` settings are written in, whatever order they were read in (the console's too). */
+const SCALING_KEYS = ['every', 'parts', 'guards', 'timing', 'sale', 'alerts', 'quiet', 'noChange'];
+const PART_KEYS = ['mode', 'min', 'max', 'up', 'down'];
+const WINDOW_KEYS = { quiet: ['from', 'until', 'zone', 'upOverP95Ms'], noChange: ['from', 'until'] };
+
+/** `value`'s own keys in `order`, the rest left out. @param {Record<string, unknown>} value @param {string[]} order */
+const ordered = (value, order) =>
+	Object.fromEntries(order.filter((key) => key in value).map((key) => [key, value[key]]));
+
+/**
+ * A valid file's `scaling:` settings in the one order they are written in: the groups, each part, each part's lines and
+ * each group's settings in this file's own order, so a file the Release Console saves reads back as it was.
+ * @param {Record<string, any>} raw  a `scaling:` block that readScaling took without a problem
+ */
+export function orderScaling(raw) {
+	/** @type {Record<string, unknown>} */
+	const out = ordered(raw, SCALING_KEYS);
+	if (raw.parts) {
+		out.parts = Object.fromEntries(
+			SCALED_PARTS.filter((part) => part in raw.parts).map((part) => {
+				const setting = ordered(raw.parts[part], PART_KEYS);
+				for (const lines of /** @type {const} */ (['up', 'down'])) {
+					if (raw.parts[part][lines])
+						setting[lines] = ordered(raw.parts[part][lines], Object.keys(SCALING_LINE_RANGES));
+				}
+				return [part, setting];
+			}),
+		);
+	}
+	for (const group of /** @type {(keyof typeof SCALING_GROUP_RANGES)[]} */ (Object.keys(SCALING_GROUP_RANGES))) {
+		if (raw[group]) out[group] = ordered(raw[group], Object.keys(SCALING_GROUP_RANGES[group]));
+	}
+	for (const window of /** @type {(keyof typeof WINDOW_KEYS)[]} */ (Object.keys(WINDOW_KEYS))) {
+		if (raw[window]) out[window] = ordered(raw[window], WINDOW_KEYS[window]);
+	}
+	return out;
 }
 
 /**

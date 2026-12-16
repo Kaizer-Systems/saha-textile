@@ -41,8 +41,10 @@ export const MAX_TEXT = 64 * 1024;
 /**
  * @typedef {import('../deploy/layout/layout.mjs').Layout} Layout
  * @typedef {{ version: 1, environment: string, servers: Record<string, { region: string, size: string,
- *   parts: string[], volume?: number }>, copies: { api: number, shop: number },
+ *   parts: string[], volume?: number }>, copies: Record<string, number>, scaling?: Record<string, unknown>,
  *   accepted: import('../deploy/layout/layout.mjs').Acceptance[] }} LayoutFile
+ *   copies: every part's count the file writes (the API's and the shop's always); scaling: the file's own
+ *   `scaling:` settings as written, so a save keeps them
  * @typedef {{ folders: { folder: string, rows: { name: string, state: string }[] }[],
  *   errors: { folder: string }[] }} FolderNames
  * @typedef {(place: { project: string, projectId: string, environment: string, folder: string }) =>
@@ -70,20 +72,23 @@ export function asFile(layout) {
 			]),
 		),
 		copies: { ...layout.copies },
+		...(layout.scalingFile ? { scaling: structuredClone(layout.scalingFile) } : {}),
 		accepted: layout.accepted.map((item) => ({ ...item })),
 	};
 }
 
 /**
- * A layout from its file's text; `null` text means the environment has no file: today's arrangement.
+ * A layout from its file's text; `null` text means the environment has no file: today's arrangement. `fit: false`
+ * for the live release's layout, which is read as it ran (its memory is not fitted again).
  * @param {string | null} text
  * @param {string} environment
+ * @param {{ fit?: boolean }} [options]
  * @returns {{ layout: Layout | null, problems: string[] }}
  */
-export function readLayout(text, environment) {
+export function readLayout(text, environment, { fit = true } = {}) {
 	if (text === null) return { layout: defaultLayout(environment), problems: [] };
 	try {
-		return validateLayout(parseYaml(text), { environment });
+		return validateLayout(parseYaml(text), { environment, fit });
 	} catch (error) {
 		return {
 			layout: null,
@@ -201,6 +206,7 @@ export async function layoutPlan(raw, { names, inventory = loadInventory } = {})
 					"The live release's layout",
 				),
 				environment,
+				{ fit: false },
 			).layout
 		: null;
 	const { answers, facts } = factsFrom(body.facts);

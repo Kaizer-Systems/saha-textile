@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { REGION, SERVERS } from '../../server/servers.mjs';
 import { CHECKS } from './checks-list.mjs';
 import { layoutMemory } from './memory.mjs';
-import { readScaling } from './scaling.mjs';
+import { orderScaling, readScaling } from './scaling.mjs';
 import {
 	COMPOSE_ORDER,
 	DEFAULT_COPIES,
@@ -368,7 +368,7 @@ export function emitLayout(layout) {
 	for (const part of order) if (layout.copies[part] !== undefined) lines.push(`  ${part}: ${layout.copies[part]}`);
 	if (layout.scalingFile) {
 		lines.push('scaling:');
-		for (const [key, value] of Object.entries(layout.scalingFile)) {
+		for (const [key, value] of Object.entries(orderScaling(layout.scalingFile))) {
 			// A valid layout's parts are a mapping (readScaling refuses anything else).
 			if (key === 'parts') {
 				lines.push('  parts:');

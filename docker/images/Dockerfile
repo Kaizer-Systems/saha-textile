@@ -62,6 +62,8 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
 CMD ["node", "dist/main.js"]
 
 # ---- storefront (Nitro output is self-contained) ----------------------------
+# Its health check asks /health/live, which draws no page and never waits in the page queue, so a crowd never makes
+# Docker think the copy is broken.
 FROM ${NODE_IMAGE} AS storefront
 ENV NODE_ENV=production PORT=4200 HOST=0.0.0.0
 WORKDIR /app
@@ -69,7 +71,7 @@ COPY --from=build --chown=node:node /repo/apps/storefront/dist/analog /app
 USER node
 EXPOSE 4200
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-	CMD wget -qO- "http://127.0.0.1:4200/" >/dev/null || exit 1
+	CMD wget -qO- "http://127.0.0.1:4200/health/live" >/dev/null || exit 1
 # tracing.mjs first (a no-op unless OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is set; Release Path brief Q7).
 CMD ["node", "--import", "./tracing.mjs", "server/index.mjs"]
 

@@ -20,7 +20,7 @@ interface Harness {
 	media: Repo;
 	mongo: { connect: Mock; disconnect: Mock };
 	nest: { create: Mock; context: Mock };
-	worker: { close: Mock; compose: Mock };
+	worker: { close: Mock; compose: Mock; health?: Mock; healthClose?: Mock };
 	search: {
 		rebuild: Mock;
 		categories?: Mock;
@@ -191,6 +191,11 @@ vi.mock('../src/config/boot-failure', () => ({
 vi.mock('../src/bootstrap', () => ({ createApp: (...args: unknown[]) => h.createApp(...args) }));
 vi.mock('../src/worker/media-worker', () => ({
 	composeMediaWorker: (...args: unknown[]) => h.worker.compose(...args),
+	WORKER_DRAIN_MS: 75_000,
+}));
+vi.mock('../src/worker/worker-health', () => ({
+	workerHealthPort: () => 4001,
+	startWorkerHealth: (...args: unknown[]) => h.worker.health?.(...args),
 }));
 vi.mock('../src/search/meilisearch-search', () => ({
 	noProductsLoaded: async () => [],
@@ -400,9 +405,10 @@ describe('main', () => {
 });
 
 describe('worker', () => {
-	it.each(['SIGTERM', 'SIGINT'])('finishes its jobs on %s', async (signal) => {
+	const begin = async () => {
 		const { Logger } = await import('@nestjs/common');
 		vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 		const handlers = new Map<string, () => void>();
 		vi.spyOn(process, 'once').mockImplementation(((name: string, handler: () => void) => {
 			handlers.set(name, handler);
@@ -410,14 +416,36 @@ describe('worker', () => {
 		}) as never);
 		const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 		h.worker.close = vi.fn(async () => undefined);
-		h.worker.compose = vi.fn(async () => ({ close: h.worker.close }));
+		h.worker.compose = vi.fn(async () => ({ close: h.worker.close, isReady: () => true }));
+		h.worker.healthClose = vi.fn(async () => undefined);
+		h.worker.health = vi.fn(async () => ({ port: 4001, close: h.worker.healthClose }));
+		return { handlers, exit, warn };
+	};
+
+	it.each(['SIGTERM', 'SIGINT'])('answers its health, and on %s drains, then stops', async (signal) => {
+		const { handlers, exit } = await begin();
 		await run('worker');
 		expect(h.mongo.connect).toHaveBeenCalledOnce();
+		expect(h.worker.health).toHaveBeenCalledWith(expect.objectContaining({ isReady: expect.any(Function) }), 4001);
 		handlers.get(signal)?.();
 		await flush();
 		expect(h.worker.close).toHaveBeenCalledOnce();
+		expect(h.worker.healthClose).toHaveBeenCalledOnce();
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 		expect(exit).toHaveBeenCalledWith(0);
+	});
+
+	it('goes on without health answers when another worker on this machine has the port', async () => {
+		const { handlers, exit, warn } = await begin();
+		h.worker.health = vi.fn().mockRejectedValueOnce(new Error('listen EADDRINUSE')).mockRejectedValueOnce('taken');
+		await run('worker');
+		expect(warn).toHaveBeenCalledWith('Health answers off: port 4001 not free (listen EADDRINUSE)');
+		handlers.get('SIGTERM')?.();
+		await flush();
+		expect(h.worker.close).toHaveBeenCalledOnce();
+		expect(exit).toHaveBeenCalledWith(0);
+		await run('worker');
+		expect(warn).toHaveBeenLastCalledWith('Health answers off: port 4001 not free (taken)');
 	});
 });
 

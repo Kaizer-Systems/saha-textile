@@ -379,18 +379,18 @@ describe('the F-15 release step: receipts "Post them" posted without the TDS leg
 		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 		const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-		await logged.service.onApplicationBootstrap();
+		await logged.service.postMissingTdsLegsAtStart();
 		expect(log).toHaveBeenCalledWith('F-15: the TDS leg posted for receipts RC/7');
 		expect(warn).toHaveBeenCalledWith(
 			'F-15: receipt RC/11 of 2026-04-20 has no TDS leg in the books and was not posted: voucher_problem:gst_filed',
 		);
 		log.mockClear();
 		// Nothing to do: nothing logged.
-		await release({ vouchers: {} }).service.onApplicationBootstrap();
+		await release({ vouchers: {} }).service.postMissingTdsLegsAtStart();
 		expect(log).not.toHaveBeenCalled();
 		const broken = release();
 		vi.spyOn(broken.service, 'releaseReceiptTdsLegs').mockRejectedValue(new Error('database down'));
-		await broken.service.onApplicationBootstrap();
+		await broken.service.postMissingTdsLegsAtStart();
 		expect(error).toHaveBeenCalledWith("F-15: receipts' TDS legs not checked: database down");
 		vi.restoreAllMocks();
 	});

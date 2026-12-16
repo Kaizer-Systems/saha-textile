@@ -142,7 +142,7 @@ describe('the books start day (DT-03)', () => {
 
 	it('sets the proposed day at start-up once (the release step), and logs a failure without stopping the start', async () => {
 		const { service, repo } = setup([{ date: '2025-08-02', kind: 'receipt' }]);
-		await service.onApplicationBootstrap();
+		await service.settleBooksStartAtStart();
 		expect(repo.profile?.booksStartOn).toBe('2025-08-01');
 		expect(await service.settleBooksStart()).toBe('2025-08-01');
 		expect(await setup().service.settleBooksStart()).toBeNull();
@@ -154,7 +154,7 @@ describe('the books start day (DT-03)', () => {
 			'error',
 		);
 		logged.mockImplementation(() => undefined);
-		await broken.service.onApplicationBootstrap();
+		await broken.service.settleBooksStartAtStart();
 		expect(logged).toHaveBeenCalledWith('books start not settled: down');
 	});
 

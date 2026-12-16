@@ -118,13 +118,13 @@ describe('MediaService', () => {
 		const { service, roles } = mediaDeps();
 		const before = process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD;
 		process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD = '1';
-		await service.onApplicationBootstrap();
+		await service.reconcileRolesAtStart();
 		expect(roles.list).not.toHaveBeenCalled();
 		delete process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD;
 		roles.list.mockResolvedValue([]);
-		await service.onApplicationBootstrap();
+		await service.reconcileRolesAtStart();
 		roles.list.mockRejectedValue(new Error('no mongo'));
-		await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
+		await expect(service.reconcileRolesAtStart()).resolves.toBeUndefined();
 		if (before !== undefined) process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD = before;
 	});
 
@@ -132,7 +132,7 @@ describe('MediaService', () => {
 		const { service, roles } = mediaDeps();
 		const seeded = (await import('@saha-textile/core-domain')).SEEDED_MEDIA_ROLES;
 		roles.list.mockResolvedValue(seeded as never);
-		await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
+		await expect(service.reconcileRolesAtStart()).resolves.toBeUndefined();
 	});
 
 	it('states the upload rules and the active languages', () => {

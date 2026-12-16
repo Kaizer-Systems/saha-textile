@@ -8,7 +8,7 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
-	type OnApplicationBootstrap,
+	type OnModuleInit,
 	Optional,
 } from '@nestjs/common';
 import {
@@ -54,6 +54,7 @@ import {
 	withTurnover,
 } from '@saha-textile/core-domain';
 
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -82,7 +83,7 @@ const refuse = (codes: readonly string[]) =>
  * the page starts from Shop details (legal and trade name, GSTIN), so nothing is typed twice.
  */
 @Injectable()
-export class CompanyService implements OnApplicationBootstrap {
+export class CompanyService implements OnModuleInit {
 	private readonly logger = new Logger(CompanyService.name);
 
 	constructor(
@@ -100,14 +101,24 @@ export class CompanyService implements OnApplicationBootstrap {
 		@Optional()
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'> | null = null,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
+
+	/** DT-03 runs at every start in every copy: the save is version-checked, so a second copy changes nothing. */
+	onModuleInit(): void {
+		this.startup?.register({
+			name: 'company-books-start',
+			safeTwice: 'versioned',
+			run: () => this.settleBooksStartAtStart(),
+		});
+	}
 
 	/**
 	 * DT-03 release step (owner-approved 12 Dec 2026, second pass): a company with a profile but no books start gets the
 	 * day proposed from its books set at once, logged and unconfirmed; the worklist asks the owner to confirm it. Runs at
 	 * every start and changes nothing once a day is set.
 	 */
-	async onApplicationBootstrap(): Promise<void> {
+	async settleBooksStartAtStart(): Promise<void> {
 		try {
 			await this.settleBooksStart();
 		} catch (error) {

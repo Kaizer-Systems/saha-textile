@@ -48,7 +48,7 @@ describe('MediaProfilesService', () => {
 
 	it('puts back built-in profiles on start, and only those', async () => {
 		const rows = repository();
-		await new MediaProfilesService(rows, audit()).onApplicationBootstrap();
+		await new MediaProfilesService(rows, audit()).reconcileProfilesAtStart();
 		const keys = (rows.insertMissing.mock.calls[0]?.[0] ?? []).map((row) => row.key);
 		expect(keys).toHaveLength(9);
 		expect(keys).not.toContain('hero_16x9');
@@ -56,10 +56,10 @@ describe('MediaProfilesService', () => {
 
 	it('starts even when the database is not there, and skips the check for the documentation build', async () => {
 		const failing = { ...repository(), insertMissing: vi.fn(async () => Promise.reject(new Error('no Mongo'))) };
-		await expect(new MediaProfilesService(failing, audit()).onApplicationBootstrap()).resolves.toBeUndefined();
+		await expect(new MediaProfilesService(failing, audit()).reconcileProfilesAtStart()).resolves.toBeUndefined();
 		process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD = '1';
 		const skipped = repository();
-		await new MediaProfilesService(skipped, audit()).onApplicationBootstrap();
+		await new MediaProfilesService(skipped, audit()).reconcileProfilesAtStart();
 		expect(skipped.insertMissing).not.toHaveBeenCalled();
 	});
 });

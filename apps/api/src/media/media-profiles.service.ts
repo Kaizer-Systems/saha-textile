@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, type OnModuleInit, Optional } from '@nestjs/common';
 import type {
 	AuditLog,
 	MediaProfile,
@@ -19,6 +19,7 @@ import {
 	reconcileBuiltInProfiles,
 } from '@saha-textile/core-domain';
 
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
 import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY } from '../infra/tokens';
 
@@ -39,15 +40,25 @@ const REFUSALS: Readonly<Record<ProfileRefusal, string>> = {
  * or re-adds a profile an admin deleted. Edits apply to versions made afterwards; every change is audited.
  */
 @Injectable()
-export class MediaProfilesService implements OnApplicationBootstrap {
+export class MediaProfilesService implements OnModuleInit {
 	private readonly logger = new Logger(MediaProfilesService.name);
 
 	constructor(
 		@Inject(MEDIA_PROFILE_REPOSITORY) private readonly profiles: MediaProfileRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
 
-	async onApplicationBootstrap(): Promise<void> {
+	/** The built-in profiles are put back at every start in every copy: the same result twice (safeTwice keyed). */
+	onModuleInit(): void {
+		this.startup?.register({
+			name: 'media-image-profiles',
+			safeTwice: 'keyed',
+			run: () => this.reconcileProfilesAtStart(),
+		});
+	}
+
+	async reconcileProfilesAtStart(): Promise<void> {
 		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1') return;
 		try {
 			const added = await reconcileBuiltInProfiles(this.profiles);

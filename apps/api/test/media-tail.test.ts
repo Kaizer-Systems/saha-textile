@@ -192,7 +192,7 @@ describe('store links, image profiles, the Brand Kit and share links: the last c
 			countPhotosByProfile: vi.fn(async () => ({})),
 		};
 		const service = new MediaProfilesService(profiles as never, { append: vi.fn() } as never);
-		await service.onApplicationBootstrap();
+		await service.reconcileProfilesAtStart();
 		await expect(
 			service.create('adm_1', {
 				name: 'Wide hero',

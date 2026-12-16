@@ -7,7 +7,8 @@ import {
 	Inject,
 	Injectable,
 	Logger,
-	type OnApplicationBootstrap,
+	type OnModuleInit,
+	Optional,
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -34,6 +35,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import {
@@ -107,7 +109,7 @@ const none = (): BooksCatchUpResult['posted'] => ({
  * is skipped and listed with why; nothing is unlocked. Super admin only.
  */
 @Injectable()
-export class BooksCatchUpService implements OnApplicationBootstrap {
+export class BooksCatchUpService implements OnModuleInit {
 	private readonly logger = new Logger(BooksCatchUpService.name);
 
 	constructor(
@@ -123,7 +125,17 @@ export class BooksCatchUpService implements OnApplicationBootstrap {
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'list'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly templates: AccountsTemplatesService,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
+
+	/** F-15 runs at every start in every copy: each leg is keyed, so a second copy posts nothing (safeTwice keyed). */
+	onModuleInit(): void {
+		this.startup?.register({
+			name: 'ledger-receipt-tds-legs',
+			safeTwice: 'keyed',
+			run: () => this.postMissingTdsLegsAtStart(),
+		});
+	}
 
 	/** Every row of a paged list. */
 	private async all<T>(page: (n: number) => Promise<{ items: T[]; total: number }>): Promise<T[]> {
@@ -269,7 +281,7 @@ export class BooksCatchUpService implements OnApplicationBootstrap {
 	 * filed month or before the books start is not posted but listed in the log with why, at every start, until a person
 	 * corrects it in an open period. Every leg posted is in the audit trail as a voucher posted by the system.
 	 */
-	async onApplicationBootstrap(): Promise<void> {
+	async postMissingTdsLegsAtStart(): Promise<void> {
 		try {
 			const { posted, held } = await this.releaseReceiptTdsLegs();
 			if (posted.length) this.logger.log(`F-15: the TDS leg posted for receipts ${posted.join(', ')}`);

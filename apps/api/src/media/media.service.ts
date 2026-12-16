@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, NotFoundException, Optional, type OnApplicationBootstrap } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import type {
 	AuditLog,
@@ -36,6 +36,7 @@ import {
 	staleRolesOf,
 } from '@saha-textile/core-domain';
 
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { mediaRefusal } from './media-refusal';
 import { MediaReplaceService } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
@@ -70,7 +71,7 @@ const REFUSAL_MESSAGES: Record<IngestRefusalCode, string> = {
  * decodes, validates again, and renders every role → the uploader polls status.
  */
 @Injectable()
-export class MediaService implements OnApplicationBootstrap {
+export class MediaService implements OnModuleInit {
 	private readonly logger = new Logger(MediaService.name);
 
 	constructor(
@@ -85,14 +86,20 @@ export class MediaService implements OnApplicationBootstrap {
 		private readonly storageCheck: MediaStorageService,
 		/** A photo with versions gets a new web file name through the Replace machinery (R5-6); absent in scripts. */
 		@Optional() private readonly renamer?: MediaReplaceService,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
+
+	/** The seeded roles are reconciled at every start in every copy: the same result twice (safeTwice keyed). */
+	onModuleInit(): void {
+		this.startup?.register({ name: 'media-roles', safeTwice: 'keyed', run: () => this.reconcileRolesAtStart() });
+	}
 
 	/**
 	 * Inserts missing seeded roles and applies code changes to their fixed shape (fit, aspect,
 	 * format), bumping the version so old derivatives regenerate; never touches an operator's
 	 * widths, quality or label. Non-fatal without Mongo.
 	 */
-	async onApplicationBootstrap(): Promise<void> {
+	async reconcileRolesAtStart(): Promise<void> {
 		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1') return;
 		try {
 			const reconciled = await reconcileSeededRoles(this.roles);

@@ -127,6 +127,8 @@ describe('restarting a container on a server (owner, 7 Dec 2026)', () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const t = draw([WAITING, DONE], true);
 		const sheet = t.el.querySelector('form.xsheet') as HTMLElement;
+		// Drawn 1.41305 times, its height limit is divided by that, so the sheet stays inside the screen (16 Dec).
+		expect(sheet.getAttribute('style')).toContain('zoom: 1.41305; max-height: calc(88dvh / 1.41305)');
 		expect(sheet.querySelector('b')?.textContent?.trim()).toBe('Restart worker-1 on app-1?');
 		(sheet.querySelector('.xauth') as HTMLElement).click();
 		await vi.waitFor(() =>

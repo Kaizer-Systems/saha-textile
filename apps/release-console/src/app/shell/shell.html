@@ -137,7 +137,13 @@
 						<small>{{ r.small }}</small>
 						}
 					</span>
-					<span class="chev">{{ r.kbd }}</span>
+					<!-- A word instead of the chevron ("later", "Web3 gateways (paid)") is set small, so the row's name keeps its room. -->
+					<span
+						class="chev"
+						[style]="r.kbd === '›' ? null : 'font: 500 11.5px var(--f-mono); text-align: right; max-width: 110px'"
+					>
+						{{ r.kbd }}
+					</span>
 				</div>
 				}
 			</div>
@@ -313,7 +319,13 @@
 					></i>
 				</span>
 				<span>{{ r.label }}</span>
-				<span class="chev">{{ r.kbd === '↵' ? '›' : r.kbd }}</span>
+				<!-- A word instead of the chevron ("later", "Web3 gateways (paid)") is set small, so the row's name keeps its room. -->
+				<span
+					class="chev"
+					[style]="r.kbd === '↵' ? null : 'font: 500 11.5px var(--f-mono); text-align: right; max-width: 110px'"
+				>
+					{{ r.kbd === '↵' ? '›' : r.kbd }}
+				</span>
 			</div>
 			}
 		</div>

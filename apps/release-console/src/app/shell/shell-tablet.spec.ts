@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { type TemplateRef, computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -131,6 +134,16 @@ describe('the tablet split view’s list (D3b)', () => {
 		ctx.page.set('tail');
 		expect(row(c.side(), 'Cache and CDN')?.kbd).toBe('later');
 		expect(row(c.side(), 'Live logs')?.kbd).toBe('›');
+	});
+
+	it('sets a word in place of the chevron small, so the row’s name keeps its room (16 Dec)', () => {
+		// "Web3 gateways (paid)" at the chevron's 18 px covered the row's name "Web3" in the tablet's Edge list.
+		const html = readFileSync(join(process.cwd(), 'src/app/shell/shell.html'), 'utf8');
+		const chevs = [...html.matchAll(/class="chev"\s+\[style\]="([^"]+)"/g)].map((m) => m[1]);
+		expect(chevs).toEqual([
+			"r.kbd === '›' ? null : 'font: 500 11.5px var(--f-mono); text-align: right; max-width: 110px'",
+			"r.kbd === '↵' ? null : 'font: 500 11.5px var(--f-mono); text-align: right; max-width: 110px'",
+		]);
 	});
 
 	it('lights no row while the list is of another level, and names a list it cannot find More', () => {

@@ -1687,7 +1687,11 @@ body {
 	justify-content: center;
 }
 .pinbox i {
-	width: 46px;
+	/* 46 px each where there is room; inside a phone sheet at the frame's 1.41305 they share its 276 px instead of
+	   pushing it sideways (found while drawing the droplet brief's phone pictures, approved 16 Dec). */
+	flex: 0 1 46px;
+	width: auto;
+	min-width: 0;
 	height: 56px;
 	border-radius: 13px;
 	border: 1.5px solid rgba(94, 214, 255, 0.4);

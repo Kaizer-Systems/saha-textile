@@ -60,7 +60,7 @@ export function checkWord(device: ThisDevice): string {
 					class="xsheet"
 					role="dialog"
 					aria-modal="true"
-					style="zoom: 1.41305; max-height: 88dvh; overflow-y: auto"
+					style="zoom: 1.41305; max-height: calc(88dvh / 1.41305); overflow-y: auto"
 					[attr.aria-label]="'Restart ' + short() + ' on ' + server() + '?'"
 					(click)="$event.stopPropagation()"
 					(submit)="$event.preventDefault(); restart()"

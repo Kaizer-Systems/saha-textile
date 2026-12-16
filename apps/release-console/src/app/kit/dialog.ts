@@ -1,7 +1,25 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+	ChangeDetectionStrategy,
+	Component,
+	ElementRef,
+	afterNextRender,
+	inject,
+	input,
+	output,
+	signal,
+} from '@angular/core';
 
 import { Viewport } from './viewport';
+
+/**
+ * The zoom the page draws an element at: the phone frame's 1.41305 when it sits inside it, else 1 (and 1 where the
+ * browser cannot tell).
+ */
+export function zoomOf(el: Element | null): number {
+	const zoom = (el as (Element & { currentCSSZoom?: number }) | null)?.currentCSSZoom;
+	return typeof zoom === 'number' && zoom > 0 ? zoom : 1;
+}
 
 /**
  * A question over the page, in the kit: on a desktop a glass card over the dimmed page (the
@@ -25,7 +43,8 @@ import { Viewport } from './viewport';
 					class="xsheet"
 					role="dialog"
 					aria-modal="true"
-					style="max-height: 88dvh; overflow-y: auto"
+					style="overflow-y: auto"
+					[style.max-height]="'calc(88dvh / ' + zoom() + ')'"
 					[attr.aria-label]="title()"
 					(click)="$event.stopPropagation()"
 				>
@@ -52,7 +71,17 @@ import { Viewport } from './viewport';
 })
 export class KitDialog {
 	protected readonly vp = inject(Viewport);
+	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+	/**
+	 * The sheet's zoom: opened inside the phone frame it is drawn 1.41305 times too, so its height limit is divided by
+	 * that to stay inside the screen (found while drawing the droplet brief's phone pictures, approved 16 Dec).
+	 */
+	protected readonly zoom = signal(1);
 	readonly title = input.required<string>();
 	readonly width = input(460);
 	readonly closed = output<void>();
+
+	constructor() {
+		afterNextRender(() => this.zoom.set(zoomOf(this.host.nativeElement.querySelector('.xsheet'))));
+	}
 }

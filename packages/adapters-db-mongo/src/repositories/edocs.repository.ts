@@ -6,10 +6,20 @@ import {
 	type EDocListFilter,
 	type EDocRepository,
 	type EDocSecrets,
+	type EDocSession,
+	type EDocSessionStore,
 	StaleVersionError,
 } from '@saha-textile/core-domain';
+import { z } from 'zod';
 
-import { EDocCallModel, EDocKeysModel, EDocSettingsModel, EDocumentModel } from '../models/edocs.model';
+import {
+	EDocCallModel,
+	EDocKeysModel,
+	EDocSessionModel,
+	EDocSettingsModel,
+	EDocumentModel,
+	type EDocSessionDoc,
+} from '../models/edocs.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
@@ -225,5 +235,48 @@ export class UnavailableEDocKeyStore implements EDocKeyStore {
 	}
 	remove(): Promise<void> {
 		return Promise.resolve();
+	}
+}
+
+const StoredSession = z.object({
+	token: z.string().min(1),
+	secret: z.string().min(1).nullable(),
+	expiresAt: z.number(),
+});
+
+/**
+ * The shared sign-ins (A-08), sealed with EDOC_KEYS_KEY exactly as the keys are, so a token and NIC's session key are
+ * never readable in the database. A row that won't open reads as "no session", and the next call signs in again.
+ */
+export class MongoEDocSessionStore implements EDocSessionStore {
+	private readonly key: Buffer;
+	private readonly previousKey: Buffer | null;
+
+	constructor(key: Uint8Array, previousKey?: Uint8Array) {
+		if (key.length !== 32) throw new Error('EDOC_KEYS_KEY must be 32 bytes');
+		if (previousKey && previousKey.length !== 32) throw new Error('EDOC_KEYS_KEY_PREVIOUS must be 32 bytes');
+		this.key = Buffer.from(key);
+		this.previousKey = previousKey ? Buffer.from(previousKey) : null;
+	}
+
+	async get(key: string): Promise<EDocSession | null> {
+		const doc = await EDocSessionModel.findById(key).lean<EDocSessionDoc>().exec();
+		if (!doc) return null;
+		const current = open(this.key, doc.sealed);
+		const text = current ?? (this.previousKey ? open(this.previousKey, doc.sealed) : null);
+		if (text === null) return null;
+		const parsed = StoredSession.safeParse(JSON.parse(text));
+		if (!parsed.success) return null;
+		// Opened only with the key before a planned change: sealed again under the new key.
+		if (current === null) await this.put(key, parsed.data);
+		return parsed.data;
+	}
+
+	async put(key: string, session: EDocSession): Promise<void> {
+		await EDocSessionModel.updateOne(
+			{ _id: key },
+			{ $set: { sealed: seal(this.key, JSON.stringify(session)), expiresAt: new Date(session.expiresAt) } },
+			{ upsert: true },
+		).exec();
 	}
 }

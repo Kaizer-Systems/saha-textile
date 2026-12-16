@@ -17,6 +17,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	jobLeases: 'platform-sequencing',
 	jobRuns: 'platform-sequencing',
 	changeSignals: 'platform-sequencing',
+	edocSessions: 'tax-documents',
 };
 
 export type NebulaCluster = { id: string; label: string; summary: string };

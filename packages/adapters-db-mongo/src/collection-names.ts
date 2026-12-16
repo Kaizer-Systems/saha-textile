@@ -132,6 +132,8 @@ export const COLLECTION_NAMES = {
 	EDocument: 'eDocuments',
 	EDocCall: 'edocCalls',
 	EDocKeys: 'edocKeys',
+	/** The GST e-document sign-ins every API copy shares (A-08); machinery, removed when the token ends. */
+	EDocSession: 'edocSessions',
 	Location: 'locations',
 	/** Locations brief §9b (7 Dec 2026): each save of a location, so documents print its details as they were. */
 	LocationVersion: 'locationVersions',
@@ -362,6 +364,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'jobLeases',
 	'jobRuns',
 	'changeSignals',
+	'edocSessions',
 	'searchOutbox',
 	'searchChecks',
 	'releaseMarkers',

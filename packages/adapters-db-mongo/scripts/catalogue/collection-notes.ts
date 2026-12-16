@@ -64,6 +64,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	documentSignatures: 'One saved signature placed on printed documents.',
 	edocCalls: 'One call made to the e-invoice or e-way bill service, with its time and GSTIN.',
 	edocKeys: 'The stored keys for the e-invoice and e-way bill service.',
+	edocSessions:
+		'One sign-in to the e-invoice or e-way bill service that every API copy shares, sealed, until its token ends.',
 	edocSettings: 'The e-invoice and e-way bill settings, kept as one document.',
 	eDocuments: 'One e-invoice or e-way bill for a document, with its status and GSTIN.',
 	emailPictures: 'One picture used in emails, with its size and how often it was sent.',

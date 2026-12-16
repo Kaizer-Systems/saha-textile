@@ -102,6 +102,7 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'CouponUse',
 	'CustomerWallet',
 	'EDocKeys',
+	'EDocSession',
 	'GiftCardWrongCode',
 	'GstAnnualNote',
 	'InsightChart',

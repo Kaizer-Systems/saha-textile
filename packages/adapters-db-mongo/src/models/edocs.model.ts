@@ -55,3 +55,29 @@ const EDocKeysSchema = new Schema<AggregateDoc>(
 );
 export const EDocKeysModel: Model<AggregateDoc> =
 	(models.EDocKeys as Model<AggregateDoc>) ?? model<AggregateDoc>('EDocKeys', EDocKeysSchema);
+
+/**
+ * The shared sign-ins (A-08, `_id` = the path's session key with its GSTIN): one token every API copy uses, sealed with
+ * EDOC_KEYS_KEY like the keys. A row is removed by MongoDB once its token has ended. Machinery, not shop data.
+ */
+export interface EDocSessionDoc {
+	_id: string;
+	sealed: { iv: string; tag: string; data: string };
+	expiresAt: Date;
+}
+
+const EDocSessionSchema = new Schema<EDocSessionDoc>(
+	{
+		_id: { type: String, required: true },
+		sealed: {
+			iv: { type: String, required: true },
+			tag: { type: String, required: true },
+			data: { type: String, required: true },
+		},
+		expiresAt: { type: Date, required: true },
+	},
+	{ collection: COLLECTION_NAMES.EDocSession, versionKey: false, timestamps: false },
+);
+EDocSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+export const EDocSessionModel: Model<EDocSessionDoc> =
+	(models.EDocSession as Model<EDocSessionDoc>) ?? model<EDocSessionDoc>('EDocSession', EDocSessionSchema);

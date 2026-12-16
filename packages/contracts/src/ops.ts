@@ -92,3 +92,52 @@ export const OpsSaleEvents = z.object({
 	events: z.array(z.object({ id: z.string(), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })),
 });
 export type OpsSaleEvents = z.infer<typeof OpsSaleEvents>;
+
+/**
+ * Environment-wide locks for the deploy tools (droplet brief round 3, F-GLOBAL-LOCK and F-BACKUP-ONCE): one change at
+ * a time across every server of an environment (`environment`), and one backup per database (`backup`). Taken, renewed
+ * and given back on the operations address by the server scripts; each lapses by itself at its until time, measured by
+ * the database's clock, so a script that stops never leaves the environment locked.
+ */
+export const OpsLockName = z.enum(['environment', 'backup']);
+export type OpsLockName = z.infer<typeof OpsLockName>;
+
+/** What the holder is doing, shown to a second taker that is refused. */
+export const OpsLockKind = z.enum(['deploy', 'restart', 'scale', 'traffic', 'move', 'backup']);
+export type OpsLockKind = z.infer<typeof OpsLockKind>;
+
+/** How long one take or renewal holds the lock, in whole seconds. */
+export const OpsLockTtlSeconds = z.number().int().min(30).max(900);
+
+/** Names the run that takes it (server, script and process), so a refusal says who holds the lock. */
+export const OpsLockHolder = z.string().regex(/^[A-Za-z0-9._:@/-]{1,160}$/);
+
+/** `POST /ops/locks/:name/take`. */
+export const OpsLockTake = z.object({ holder: OpsLockHolder, kind: OpsLockKind, ttlSeconds: OpsLockTtlSeconds });
+export type OpsLockTake = z.infer<typeof OpsLockTake>;
+
+/** The lock is yours: the token renews and gives it back; it lapses at `until` unless renewed. */
+export const OpsLockGranted = z.object({ token: z.string().min(1), until: z.iso.datetime() });
+export type OpsLockGranted = z.infer<typeof OpsLockGranted>;
+
+/** `POST /ops/locks/:name/renew`. */
+export const OpsLockRenew = z.object({ token: z.string().min(1), ttlSeconds: OpsLockTtlSeconds });
+export type OpsLockRenew = z.infer<typeof OpsLockRenew>;
+
+export const OpsLockRenewed = z.object({ until: z.iso.datetime() });
+export type OpsLockRenewed = z.infer<typeof OpsLockRenewed>;
+
+/** `POST /ops/locks/:name/release`: gives the lock back when the token still holds it (204 either way). */
+export const OpsLockRelease = z.object({ token: z.string().min(1) });
+export type OpsLockRelease = z.infer<typeof OpsLockRelease>;
+
+/**
+ * 409: who holds the lock now, what they are doing and until when; all null when nobody holds it (a renewal whose
+ * lock lapsed and is free).
+ */
+export const OpsLockConflict = z.object({
+	holder: z.string().nullable(),
+	kind: OpsLockKind.nullable(),
+	until: z.iso.datetime().nullable(),
+});
+export type OpsLockConflict = z.infer<typeof OpsLockConflict>;

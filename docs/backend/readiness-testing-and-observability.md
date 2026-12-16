@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops
@@ -65,6 +65,22 @@ The Release Console and the on-server scaler read routes that answer with counts
 | `GET /ops/jobs`        | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                     |
 | `GET /ops/messages`    | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox                                                                             |
 | `GET /ops/sale-events` | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts (SC7) |
+
+## Environment-wide locks
+
+The server scripts take two locks on the same address, with the same key and limits, so that across every server of an environment only one change runs at a time (`environment`: a deploy, restart, scale, traffic change or move) and only one backup runs per database (`backup`):
+
+| Route                           | Body                           | Answer                                                                                |
+| ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------- |
+| `POST /ops/locks/:name/take`    | `{ holder, kind, ttlSeconds }` | 200 `{ token, until }`, or 409 `{ holder, kind, until }` naming the run that holds it |
+| `POST /ops/locks/:name/renew`   | `{ token, ttlSeconds }`        | 200 `{ until }`, or 409 with the same body (all null when nobody holds it any more)   |
+| `POST /ops/locks/:name/release` | `{ token }`                    | 204; a stale token (one that has lost the lock) changes nothing                       |
+
+- `name` is `environment` or `backup`; `kind` is one of `deploy`, `restart`, `scale`, `traffic`, `move`, `backup`; `ttlSeconds` is 30 to 900.
+- `holder` names the run, not only the server (for example `server-a:deploy:4127`): the same holder taking the lock again while it holds it gets it again with a new token, so a script retrying after a lost answer is not locked out.
+- A lock lapses by itself at `until`, measured by the database's clock, so a script that stops never leaves the environment locked. Renew it at about a third of its time.
+- The locks are `ops-lock:<name>` rows in `jobLeases`, beside the timed jobs' leases and never meeting them ([Many copies of the API](./many-copies.md)).
+- Every take, refused take (`warn`) and release is written to the audit trail (`auditLogs`, audience `system`, entity type `ops_lock`) with the lock, the kind and the holder; never the token.
 
 ## Request tracing
 

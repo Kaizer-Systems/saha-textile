@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { DisputeCheck } from '../src/disputes/dispute-check';
+import { DISPUTE_CHECK_MS, DisputeCheck } from '../src/disputes/dispute-check';
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 
 /** The hourly check of PayPal's dispute list (30 Nov 2026). */
 const NOW = new Date('2026-11-30T10:00:00.000Z');
@@ -61,22 +62,15 @@ describe('the dispute check', () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 	});
 
-	it('starts its hourly timer outside tests, and stops it on shutdown', () => {
-		const check = new DisputeCheck({ paypal: null } as never, {} as never);
-		check.onApplicationBootstrap();
-		check.onApplicationShutdown();
-		const vitest = process.env.VITEST;
-		delete process.env.VITEST;
-		vi.useFakeTimers();
-		const run = vi.spyOn(check, 'check');
-		try {
-			check.onApplicationBootstrap();
-			vi.advanceTimersByTime(60 * 60_000);
-			expect(run).toHaveBeenCalledTimes(1);
-		} finally {
-			process.env.VITEST = vitest;
-			check.onApplicationShutdown();
-			vi.useRealTimers();
-		}
+	it('registers its hourly check under the paypal-disputes lease and says what PayPal listed', async () => {
+		const jobs = { register: vi.fn() };
+		const check = new DisputeCheck({ paypal: null } as never, {} as never, jobs as never);
+		check.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'paypal-disputes', every: DISPUTE_CHECK_MS });
+		await expect(job.run({} as never)).resolves.toBe('PayPal listed 0; 0 drafted');
+		vi.spyOn(check, 'check').mockResolvedValueOnce(null);
+		await expect(job.run({} as never)).resolves.toBe("PayPal's dispute list is not available");
+		new DisputeCheck({ paypal: null } as never, {} as never).onModuleInit();
 	});
 });

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { draftDue, PAYROLL_DRAFT_SWEEP_MS, PayrollDraftsService } from '../src/payroll/payroll-drafts';
 
 /** Brief 26 PE1: the month just ended drafted from 06:00 on the 1st, once its attendance is locked, and only once. */
@@ -54,26 +55,18 @@ describe('the drafts job (PE1)', () => {
 	});
 });
 
-describe('the job’s timer', () => {
-	const vitest = process.env.VITEST;
-	afterEach(() => {
-		process.env.VITEST = vitest;
-		vi.useRealTimers();
-	});
-
-	it('does not start under the tests or a documentation build, and starts every 15 minutes otherwise', async () => {
+describe('the job’s schedule', () => {
+	it('registers under the payroll-drafts lease every 15 minutes, and says which month it drafted', async () => {
 		const { service } = build({ run: {} });
-		service.onApplicationBootstrap();
-		service.onApplicationShutdown();
-		process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD = '1';
-		delete process.env.VITEST;
-		service.onApplicationBootstrap();
-		delete process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD;
-		vi.useFakeTimers();
-		const sweep = vi.spyOn(service, 'makeDue');
-		service.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(PAYROLL_DRAFT_SWEEP_MS);
-		expect(sweep).toHaveBeenCalledTimes(1);
-		service.onApplicationShutdown();
+		const jobs = { register: vi.fn() };
+		Object.assign(service, { jobs });
+		service.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'payroll-drafts', every: PAYROLL_DRAFT_SWEEP_MS });
+		const made = vi.spyOn(service, 'makeDue').mockResolvedValueOnce('2026-11').mockResolvedValueOnce(null);
+		await expect(job.run({} as never)).resolves.toBe('drafted 2026-11');
+		await expect(job.run({} as never)).resolves.toBeUndefined();
+		expect(made).toHaveBeenCalledTimes(2);
+		build({ run: {} }).service.onModuleInit();
 	});
 });

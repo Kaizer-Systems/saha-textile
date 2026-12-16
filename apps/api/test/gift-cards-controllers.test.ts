@@ -14,6 +14,7 @@ import { GiftCardBuyerRefundController, GiftCardBuyerRefundService } from '../sr
 import { GIFT_CARD_ART, GIFT_CARD_CODES, GIFT_CARD_SEND_QUEUE } from '../src/gift-cards/gift-card-tokens';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { GiftCardSweep, GIFT_CARD_SWEEP_MS } from '../src/gift-cards/gift-card-sweep';
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { GiftCardsModule } from '../src/gift-cards/gift-cards.module';
 import {
 	AdminGiftCardDesignsController,
@@ -157,9 +158,13 @@ describe('the admin’s gift card routes', () => {
 			updateDesign: vi.fn(async () => 'd~'),
 		};
 		const pictures = { artUpload: vi.fn(async () => 'upload'), artSave: vi.fn(async () => 'art') };
-		const admin = new AdminGiftCardDesignsController(catalogue as never, pictures as never, {
-			soldByOccasion: vi.fn(async () => ({ o: 3 })),
-		} as never);
+		const admin = new AdminGiftCardDesignsController(
+			catalogue as never,
+			pictures as never,
+			{
+				soldByOccasion: vi.fn(async () => ({ o: 3 })),
+			} as never,
+		);
 		expect(await admin.list()).toEqual({ occasions: ['o'], designs: ['d'], sold: { o: 3 } });
 		expect(await admin.addOccasion({} as never)).toBe('o+');
 		await admin.orderOccasions({ ids: ['a'] });
@@ -195,46 +200,43 @@ describe('the module’s own makers', () => {
 describe('the gift card round', () => {
 	afterEach(() => vi.useRealTimers());
 
-	it('runs on its timer and starts the job worker, outside tests and the documentation build', async () => {
-		const giftCards = { sweep: vi.fn(async () => undefined), sendScheduled: vi.fn(async () => true) };
-		const sweep = new GiftCardSweep(giftCards as never, { redis: { host: 'h', port: 1, db: 0 } } as never);
+	it('registers its round under the gift-card-round lease, and starts the job worker outside tests and the documentation build', async () => {
+		const giftCards = {
+			sweep: vi.fn(async () => ({ issued: 1, sent: 2, lapsed: 0, reminded: 3 })),
+			sendScheduled: vi.fn(async () => true),
+		};
+		const jobs = { register: vi.fn() };
+		const sweep = new GiftCardSweep(
+			giftCards as never,
+			{ redis: { host: 'h', port: 1, db: 0 } } as never,
+			jobs as never,
+		);
+		sweep.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'gift-card-round', every: GIFT_CARD_SWEEP_MS, leaseMs: GIFT_CARD_SWEEP_MS });
+		await expect(job.run({} as never)).resolves.toBe('issued 1, sent 2, lapsed 0, reminded 3');
+		giftCards.sweep.mockRejectedValueOnce(new Error('db down'));
+		await expect(job.run({} as never)).rejects.toThrow('db down');
 		sweep.onApplicationBootstrap();
 		expect(worker.started).not.toHaveBeenCalled();
 		const vitest = process.env.VITEST;
 		delete process.env.VITEST;
-		vi.useFakeTimers();
 		try {
 			sweep.onApplicationBootstrap();
+			vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
+			new GiftCardSweep(giftCards as never, {} as never).onApplicationBootstrap();
+			vi.unstubAllEnvs();
 		} finally {
 			process.env.VITEST = vitest;
 		}
 		expect(worker.started).toHaveBeenCalledTimes(1);
 		await (worker.send as (cardId: string) => Promise<void>)('gc_1');
 		expect(giftCards.sendScheduled).toHaveBeenCalledWith('gc_1');
-		await vi.advanceTimersByTimeAsync(GIFT_CARD_SWEEP_MS);
-		expect(giftCards.sweep).toHaveBeenCalledTimes(1);
 		await sweep.onApplicationShutdown();
 		expect(worker.close).toHaveBeenCalled();
-		await new GiftCardSweep(giftCards as never, {} as never).onApplicationShutdown();
-	});
-
-	it('runs one round at a time, and a failed round only logs', async () => {
-		let finish: () => void = () => undefined;
-		const giftCards = {
-			sweep: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))),
-			sendScheduled: vi.fn(),
-		};
-		const sweep = new GiftCardSweep(giftCards as never, {} as never);
-		const first = sweep.tick();
-		await sweep.tick();
-		expect(giftCards.sweep).toHaveBeenCalledTimes(1);
-		finish();
-		await first;
-		giftCards.sweep.mockRejectedValueOnce(new Error('db down'));
-		await sweep.tick();
-		giftCards.sweep.mockRejectedValueOnce('odd');
-		await sweep.tick();
-		expect(giftCards.sweep).toHaveBeenCalledTimes(3);
+		const bare = new GiftCardSweep(giftCards as never, {} as never);
+		bare.onModuleInit();
+		await bare.onApplicationShutdown();
 	});
 });
 

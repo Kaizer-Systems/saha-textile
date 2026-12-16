@@ -5,8 +5,8 @@ import {
 	Inject,
 	Injectable,
 	Logger,
-	type OnApplicationBootstrap,
-	type OnApplicationShutdown,
+	type OnModuleInit,
+	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
 import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
@@ -37,6 +37,7 @@ import { SessionService } from '../auth/session.service';
 import { TokenHasher } from '../auth/token-hasher';
 import type { CookieAudience, RequestWithCookieAudience } from '../common/cookies';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -62,16 +63,17 @@ export const SANDBOX_STORE = Symbol('SandboxStore');
 export const SANDBOX_SNAPSHOT = Symbol('SandboxSnapshot');
 /** Rebuilds the sandbox's own search index from its database after a reset. */
 export const SANDBOX_REINDEX = Symbol('SandboxReindex');
-/** The clock, so the nightly reset can be tested without waiting for 03:00. */
+/** The clock, so the reset's times can be tested without waiting for 03:00. */
 export const SANDBOX_CLOCK = Symbol('SandboxClock');
 
 export type SnapshotReader = () => Promise<SandboxSnapshotFile>;
 export type Reindex = () => Promise<string>;
 export interface SandboxClock {
 	now(): Date;
-	setTimeout(run: () => void, ms: number): { unref?: () => void };
-	clearTimeout(handle: unknown): void;
 }
+
+/** The nightly reset's lease: one copy resets, even if the sandbox ever runs more than one (A-09). */
+export const SANDBOX_RESET_LEASE_MS = 30 * 60_000;
 
 /** Newest entries "Would have sent" shows. */
 const OUTBOX_LIMIT = 50;
@@ -95,11 +97,10 @@ type ResetTrigger = 'now' | 'nightly';
  * session, cookies, CSRF token, permission checks and rate limits are the live API's own.
  */
 @Injectable()
-export class SandboxService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class SandboxService implements OnModuleInit {
 	private readonly logger = new Logger('Sandbox');
 	private lastResetAt: string | null = null;
 	private resetting: Promise<SandboxResetResponse> | null = null;
-	private timer: unknown = null;
 	private readonly hasher: TokenHasher;
 
 	constructor(
@@ -120,35 +121,31 @@ export class SandboxService implements OnApplicationBootstrap, OnApplicationShut
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'assign'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(APP_CONFIG) config: Pick<AppConfig, 'cookies' | 'jwt'>,
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {
 		this.hasher = new TokenHasher(config);
 	}
 
-	onApplicationBootstrap(): void {
+	/** The nightly reset is a timed job at 03:00 India time, under its own lease (A-09). */
+	onModuleInit(): void {
 		this.logger.warn(
 			'Sandbox mode: demo data only, nothing is ever sent; the demo data resets nightly at 03:00 IST.',
 		);
-		this.schedule();
-	}
-
-	onApplicationShutdown(): void {
-		this.clock.clearTimeout(this.timer);
-	}
-
-	/** The next nightly reset, then the one after (each re-arms itself). */
-	private schedule(): void {
-		const now = this.clock.now();
-		const handle = this.clock.setTimeout(
-			() => {
-				void this.reset()
-					.then((done) => this.record('nightly', done, null, null))
-					.catch((error: unknown) => this.logger.error(`Nightly reset failed: ${(error as Error).message}`))
-					.finally(() => this.schedule());
-			},
-			nextResetAt(now).getTime() - now.getTime(),
+		this.jobs?.register(
+			defineJob({
+				name: 'sandbox-nightly-reset',
+				at: nextResetAt,
+				leaseMs: SANDBOX_RESET_LEASE_MS,
+				run: () => this.nightly(),
+			}),
 		);
-		handle.unref?.();
-		this.timer = handle;
+	}
+
+	/** One nightly reset, recorded in the audit trail; what it put back, for the run record. */
+	async nightly(): Promise<string> {
+		const done = await this.reset();
+		await this.record('nightly', done, null, null);
+		return `${done.documents} documents put back in ${done.collections} collections`;
 	}
 
 	async status(): Promise<SandboxStatusResponse> {

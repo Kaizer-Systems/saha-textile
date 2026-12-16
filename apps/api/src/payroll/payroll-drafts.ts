@@ -1,6 +1,7 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import type { AttendanceRepository, PayrollRunRepository } from '@saha-textile/core-domain';
 
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { ATTENDANCE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
 import { PayrollService } from './payroll.service';
 
@@ -17,27 +18,32 @@ export function draftDue(now: Date): { month: string; due: boolean } {
 /**
  * Payslips made at the month's end (brief 26 PE1, PE-D1; approved 2026-11-26): from 06:00 on the 1st, the month just
  * ended gets a draft run worked out by the rules, once its attendance is locked; a month whose attendance is locked
- * later gets its draft then. A run already there (draft or further) is never touched by the job.
+ * later gets its draft then. A run already there (draft or further) is never touched by the job. One copy looks at a
+ * time, under the `payroll-drafts` lease (droplet brief round 3, A-03); the draft's save is still version-checked.
  */
 @Injectable()
-export class PayrollDraftsService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class PayrollDraftsService implements OnModuleInit {
 	private readonly logger = new Logger('PayrollDrafts');
-	private timer: NodeJS.Timeout | null = null;
 
 	constructor(
 		@Inject(PayrollService) private readonly payroll: Pick<PayrollService, 'prepare'>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get'>,
 		@Inject(ATTENDANCE_REPOSITORY) private readonly attendance: Pick<AttendanceRepository, 'get'>,
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.makeDue(), PAYROLL_DRAFT_SWEEP_MS);
-		this.timer.unref();
-	}
-
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
+	onModuleInit(): void {
+		this.jobs?.register(
+			defineJob({
+				name: 'payroll-drafts',
+				every: PAYROLL_DRAFT_SWEEP_MS,
+				leaseMs: 10 * 60_000,
+				run: async () => {
+					const month = await this.makeDue();
+					return month ? `drafted ${month}` : undefined;
+				},
+			}),
+		);
 	}
 
 	/** The month just ended, drafted once its attendance is locked; nothing when it is not time or already there. */

@@ -1,5 +1,6 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { CHECKOUT_GATEWAYS } from '../infra/tokens';
 import type { CheckoutGateways } from '../infra/payment-gateway-factory';
 import { paypalDisputeNotice, type PayPalDisputeEvent } from './paypal-dispute-notice';
@@ -13,27 +14,34 @@ const LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
  * The scheduled check of PayPal's dispute list (30 Nov 2026): every hour, disputes opened in the last week become drafts
  * on their orders, the same as PayPal's notices make. Local machines rely on it (PayPal can't reach them); on staging and
  * production it catches a missed notice. When PayPal refuses the call (the app's "Customer disputes" feature is off), it
- * says so once and tries again next time.
+ * says so once and tries again next time. One copy runs each check, under the `paypal-disputes` lease (droplet brief
+ * round 3, A-03); a case is still never drafted twice.
  */
 @Injectable()
-export class DisputeCheck implements OnApplicationBootstrap, OnApplicationShutdown {
+export class DisputeCheck implements OnModuleInit {
 	private readonly logger = new Logger('DisputeCheck');
-	private timer: NodeJS.Timeout | null = null;
 	private warned = false;
 
 	constructor(
 		@Inject(CHECKOUT_GATEWAYS) private readonly gateways: CheckoutGateways,
 		private readonly disputes: PaymentDisputesService,
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.check(), DISPUTE_CHECK_MS);
-		this.timer.unref();
-	}
-
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
+	onModuleInit(): void {
+		this.jobs?.register(
+			defineJob({
+				name: 'paypal-disputes',
+				every: DISPUTE_CHECK_MS,
+				leaseMs: 10 * 60_000,
+				run: async () => {
+					const found = await this.check();
+					return found
+						? `PayPal listed ${found.listed}; ${found.drafted} drafted`
+						: "PayPal's dispute list is not available";
+				},
+			}),
+		);
 	}
 
 	/** One pass; says how many disputes PayPal listed and how many became drafts (null when PayPal refused). */

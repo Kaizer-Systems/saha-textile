@@ -15,11 +15,7 @@ import {
 	type SandboxClock,
 } from './sandbox.service';
 
-export const systemClock: SandboxClock = {
-	now: () => new Date(),
-	setTimeout: (run, ms) => setTimeout(run, ms),
-	clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
-};
+export const systemClock: SandboxClock = { now: () => new Date() };
 
 /** Fills the sandbox's own search index from its database, as `search:rebuild` does. */
 export async function rebuildSandboxSearch(): Promise<string> {

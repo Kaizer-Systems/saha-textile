@@ -23,10 +23,6 @@ vi.mock('../src/search/search-release', () => ({
 describe('the sandbox module', () => {
 	it('keeps time with the real clock', () => {
 		expect(systemClock.now()).toBeInstanceOf(Date);
-		const run = vi.fn();
-		const handle = systemClock.setTimeout(run, 60_000);
-		systemClock.clearTimeout(handle);
-		expect(run).not.toHaveBeenCalled();
 	});
 
 	it('rebuilds its own search index from its database after a reset', async () => {

@@ -1,5 +1,6 @@
-import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { ShopPaymentsService } from './shop-payments.service';
 
 export const SHOP_PAYMENT_SWEEP_MS = 60_000;
@@ -8,35 +9,30 @@ export const SHOP_PAYMENT_SWEEP_MS = 60_000;
  * Every minute: asks the gateways again about shop payments still pending (spaced out per attempt, so
  * the gateways' rate limits hold), and lets go of holds whose 15 minutes ran out (OD1). CCAvenue sends
  * a return that can be lost or late, so this is what settles a payment whose return never arrived.
- * Two API copies may both run it; every step is safe to repeat.
+ * One copy runs each round, under the `shop-payment-round` lease (droplet brief round 3, A-03); every step
+ * is still safe to repeat, because a lease can lapse under a slow round.
  */
 @Injectable()
-export class ShopPaymentSweep implements OnApplicationBootstrap, OnApplicationShutdown {
-	private readonly logger = new Logger('ShopPaymentSweep');
-	private timer: NodeJS.Timeout | null = null;
-	private running = false;
+export class ShopPaymentSweep implements OnModuleInit {
+	constructor(
+		private readonly payments: ShopPaymentsService,
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
+	) {}
 
-	constructor(private readonly payments: ShopPaymentsService) {}
-
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.tick(), SHOP_PAYMENT_SWEEP_MS);
-		this.timer.unref();
+	onModuleInit(): void {
+		this.jobs?.register(
+			defineJob({
+				name: 'shop-payment-round',
+				every: SHOP_PAYMENT_SWEEP_MS,
+				leaseMs: 2 * SHOP_PAYMENT_SWEEP_MS,
+				run: () => this.round(),
+			}),
+		);
 	}
 
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
-	}
-
-	private async tick(): Promise<void> {
-		if (this.running) return;
-		this.running = true;
-		try {
-			await this.payments.sweep();
-		} catch (error) {
-			this.logger.warn(`Sweep failed: ${error instanceof Error ? error.message : 'unknown'}`);
-		} finally {
-			this.running = false;
-		}
+	/** One round; what it did, for the run record. */
+	async round(): Promise<string> {
+		const { checked, released, cancelled } = await this.payments.sweep();
+		return `checked ${checked}, released ${released}, cancelled ${cancelled}`;
 	}
 }

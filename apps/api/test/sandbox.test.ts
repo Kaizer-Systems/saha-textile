@@ -22,7 +22,13 @@ import {
 	SandboxNotificationOutbox,
 } from '../src/sandbox/sandbox-outbox.adapters';
 import { nextResetAt, SANDBOX_ROLE_DEFINITIONS } from '../src/sandbox/sandbox-people';
-import { RESET_NOW_PAUSE_MS, SandboxService, type SandboxClock } from '../src/sandbox/sandbox.service';
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
+import {
+	RESET_NOW_PAUSE_MS,
+	SANDBOX_RESET_LEASE_MS,
+	SandboxService,
+	type SandboxClock,
+} from '../src/sandbox/sandbox.service';
 import { hideSecrets, readSnapshotFile, writeSnapshotFile } from '../src/sandbox/sandbox-snapshot-file';
 
 const base = { JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
@@ -261,20 +267,13 @@ describe('the saved demo copy', () => {
 });
 
 describe('the sandbox service', () => {
-	const setup = (options: { unref?: boolean } = {}) => {
-		const scheduled: Array<{ run: () => void; ms: number }> = [];
-		const handle = options.unref === false ? {} : { unref: vi.fn() };
+	const setup = () => {
 		let now = new Date('2026-12-02T13:00:00Z');
 		const clock: SandboxClock & { set: (iso: string) => void } = {
 			now: () => now,
 			set: (iso: string) => {
 				now = new Date(iso);
 			},
-			setTimeout: vi.fn((run: () => void, ms: number) => {
-				scheduled.push({ run, ms });
-				return handle;
-			}),
-			clearTimeout: vi.fn(),
 		};
 		const store = {
 			databaseName: vi.fn((): string => 'x_sandbox'),
@@ -338,8 +337,6 @@ describe('the sandbox service', () => {
 		return {
 			audit,
 			service,
-			scheduled,
-			handle,
 			clock,
 			store,
 			snapshot,
@@ -355,13 +352,15 @@ describe('the sandbox service', () => {
 	};
 	const request = () => ({ cookieAudience: 'storefront' }) as never;
 
-	it('arms the nightly reset at start, re-arms it after each run, and stops it on shutdown', async () => {
-		const { service, scheduled, handle, clock, store, audit } = setup();
-		service.onApplicationBootstrap();
-		expect(scheduled[0]?.ms).toBe(8.5 * 60 * 60 * 1000);
-		expect((handle as { unref: () => void }).unref).toHaveBeenCalled();
-		scheduled[0]?.run();
-		await vi.waitFor(() => expect(scheduled).toHaveLength(2));
+	it('registers the nightly reset as a timed job at 03:00 India time, and records each run (A-09)', async () => {
+		const { service, store, audit } = setup();
+		const jobs = { register: vi.fn() };
+		Object.assign(service, { jobs });
+		service.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'sandbox-nightly-reset', leaseMs: SANDBOX_RESET_LEASE_MS });
+		expect(job.at?.(new Date('2026-12-02T13:00:00Z')).toISOString()).toBe('2026-12-02T21:30:00.000Z');
+		await expect(job.run({} as never)).resolves.toBe('10 documents put back in 2 collections');
 		expect(store.restore).toHaveBeenCalledTimes(1);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -374,11 +373,9 @@ describe('the sandbox service', () => {
 			}),
 		);
 		store.restore.mockRejectedValueOnce(new Error('disk full'));
-		scheduled[1]?.run();
-		await vi.waitFor(() => expect(scheduled).toHaveLength(3));
-		service.onApplicationShutdown();
-		expect(clock.clearTimeout).toHaveBeenCalledWith(handle);
-		setup({ unref: false }).service.onApplicationBootstrap();
+		await expect(job.run({} as never)).rejects.toThrow('disk full');
+		// Composed without the job registry (a script): nothing to register with.
+		setup().service.onModuleInit();
 	});
 
 	it('tells the bar the roles, the outbox count and when the data resets', async () => {

@@ -6,11 +6,8 @@ import {
 	ForbiddenException,
 	Inject,
 	Injectable,
-	Logger,
 	NotFoundException,
 	Optional,
-	type OnApplicationBootstrap,
-	type OnApplicationShutdown,
 	type OnModuleInit,
 } from '@nestjs/common';
 import {
@@ -73,6 +70,7 @@ import {
 	LOCATION_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
@@ -102,10 +100,7 @@ export interface CashAccess {
  * manager in one of ten ways, and an excess in suspense let go to other income once its days are up.
  */
 @Injectable()
-export class CashService implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
-	private readonly logger = new Logger('CashService');
-	private timer: NodeJS.Timeout | null = null;
-
+export class CashService implements OnModuleInit {
 	constructor(
 		@Inject(CASH_REPOSITORY) private readonly repo: CashRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
@@ -119,6 +114,8 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
 		/** Brief 26 B5: deposits and moves waiting for a second person. */
 		@Optional() @Inject(CASH_MOVE_REPOSITORY) private readonly moveStore: CashMoveRepository | null = null,
+		/** The hourly suspense release, one copy at a time (droplet brief round 3, A-03). */
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -136,28 +133,21 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		if (ledgerId !== null && !here.some((b) => b.id === ledgerId)) throw refuse('cash_bank_not_linked_here');
 	}
 
-	/** Every voucher that touches a box's ledger writes its line on that box's sheet, in the voucher's transaction. */
+	/**
+	 * Every voucher that touches a box's ledger writes its line on that box's sheet, in the voucher's transaction. And
+	 * every hour, an excess held in suspense past its days goes to other income, in one copy at a time under the
+	 * `cash-suspense` lease (safe to repeat all the same: one key each).
+	 */
 	onModuleInit(): void {
 		this.ledger.onPosted((voucher, context) => this.voucherPosted(voucher, context));
-	}
-
-	/** Every hour, an excess held in suspense past its days goes to other income (safe to repeat: one key each). */
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.sweep(), CASH_SWEEP_MS);
-		this.timer.unref();
-	}
-
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
-	}
-
-	async sweep(): Promise<void> {
-		try {
-			await this.releaseSuspense();
-		} catch (error) {
-			this.logger.warn(`Suspense release failed: ${error instanceof Error ? error.message : 'unknown'}`);
-		}
+		this.jobs?.register(
+			defineJob({
+				name: 'cash-suspense',
+				every: CASH_SWEEP_MS,
+				leaseMs: 10 * 60_000,
+				run: async () => `${await this.releaseSuspense()} released to other income`,
+			}),
+		);
 	}
 
 	/* ------------------------------------------------------------------ who and where */

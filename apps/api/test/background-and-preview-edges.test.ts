@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BundleStockService } from '../src/catalog/bundles/bundle-stock.service';
 import { UNDO_SEND_SWEEP_MS, UndoSendDispatcher } from '../src/mailboxes/undo-send.dispatcher';
 import { PagePreviewService } from '../src/page-builder/page-preview.service';
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { SHOP_PAYMENT_SWEEP_MS, ShopPaymentSweep } from '../src/shop-checkout/shop-payment-sweep';
 
 afterEach(() => {
@@ -49,71 +50,29 @@ describe('bundle stock kept current', () => {
 });
 
 describe('background rounds', () => {
-	it('sends due Undo Send messages at start and every round, one round at a time, until shutdown', async () => {
-		vi.useFakeTimers();
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
-		let release: () => void = () => undefined;
-		const inbox = {
-			dispatchDue: vi
-				.fn()
-				.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
-				.mockRejectedValueOnce(new Error('gmail down'))
-				.mockResolvedValue(undefined),
-		};
-		const dispatcher = new UndoSendDispatcher(inbox as never);
-		dispatcher.onApplicationBootstrap();
-		expect(inbox.dispatchDue).toHaveBeenCalledTimes(1);
-		// A round still running when the next is due is not started twice.
-		await vi.advanceTimersByTimeAsync(UNDO_SEND_SWEEP_MS);
-		expect(inbox.dispatchDue).toHaveBeenCalledTimes(1);
-		release();
-		await vi.advanceTimersByTimeAsync(UNDO_SEND_SWEEP_MS);
-		await vi.advanceTimersByTimeAsync(UNDO_SEND_SWEEP_MS);
-		expect(inbox.dispatchDue).toHaveBeenCalledTimes(3);
-		dispatcher.onApplicationShutdown();
-		await vi.advanceTimersByTimeAsync(UNDO_SEND_SWEEP_MS * 3);
-		expect(inbox.dispatchDue).toHaveBeenCalledTimes(3);
-		await expect(dispatcher.round()).resolves.toBeUndefined();
+	it('registers Undo Send under its lease every couple of seconds, recording only rounds that sent something', async () => {
+		const inbox = { dispatchDue: vi.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(0) };
+		const jobs = { register: vi.fn() };
+		const dispatcher = new UndoSendDispatcher(inbox as never, jobs as never);
+		dispatcher.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'undo-send', every: UNDO_SEND_SWEEP_MS, record: 'work-only' });
+		await expect(job.run({} as never)).resolves.toBe('sent 2');
+		await expect(job.run({} as never)).resolves.toBeUndefined();
+		new UndoSendDispatcher(inbox as never).onModuleInit();
 	});
 
-	it('starts nothing while the documentation is built, and stops nothing it never started', () => {
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-		const inbox = { dispatchDue: vi.fn() };
-		const dispatcher = new UndoSendDispatcher(inbox as never);
-		dispatcher.onApplicationBootstrap();
-		dispatcher.onApplicationShutdown();
-		const sweep = new ShopPaymentSweep({ sweep: vi.fn() } as never);
-		sweep.onApplicationBootstrap();
-		sweep.onApplicationShutdown();
-		expect(inbox.dispatchDue).not.toHaveBeenCalled();
-	});
-
-	it('sweeps shop payments every minute, one sweep at a time, carrying on after a failure', async () => {
-		vi.useFakeTimers();
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
-		let release: () => void = () => undefined;
-		const payments = {
-			sweep: vi
-				.fn()
-				.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
-				.mockRejectedValueOnce(new Error('gateway down'))
-				.mockRejectedValueOnce('not an error')
-				.mockResolvedValue(undefined),
-		};
-		const sweep = new ShopPaymentSweep(payments as never);
-		sweep.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(SHOP_PAYMENT_SWEEP_MS);
-		await vi.advanceTimersByTimeAsync(SHOP_PAYMENT_SWEEP_MS);
-		expect(payments.sweep).toHaveBeenCalledTimes(1);
-		release();
-		await vi.advanceTimersByTimeAsync(SHOP_PAYMENT_SWEEP_MS);
-		await vi.advanceTimersByTimeAsync(SHOP_PAYMENT_SWEEP_MS);
-		await vi.advanceTimersByTimeAsync(SHOP_PAYMENT_SWEEP_MS);
-		expect(payments.sweep).toHaveBeenCalledTimes(4);
-		sweep.onApplicationShutdown();
+	it('registers the shop payment round under its lease every minute, and says what it settled', async () => {
+		const payments = { sweep: vi.fn(async () => ({ checked: 3, released: 1, cancelled: 0 })) };
+		const jobs = { register: vi.fn() };
+		const sweep = new ShopPaymentSweep(payments as never, jobs as never);
+		sweep.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'shop-payment-round', every: SHOP_PAYMENT_SWEEP_MS });
+		await expect(job.run({} as never)).resolves.toBe('checked 3, released 1, cancelled 0');
+		payments.sweep.mockRejectedValueOnce(new Error('gateway down'));
+		await expect(job.run({} as never)).rejects.toThrow('gateway down');
+		new ShopPaymentSweep(payments as never).onModuleInit();
 	});
 });
 

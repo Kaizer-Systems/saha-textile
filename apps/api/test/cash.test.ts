@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
 import { CashMovesService } from '../src/cash/cash-moves.service';
 import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
+import type { JobDefinition } from '../src/infra/cluster/scheduled-jobs';
 import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
 import { AT, MemoryCash, MemoryLedger, cashChart } from './cash-memory';
@@ -1421,25 +1422,17 @@ describe('expense claims (O12)', () => {
 describe('the hourly sweep and the chart helpers', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
-	it('lets suspense go every hour, says when it failed, and does nothing in tests or a docs build', async () => {
+	it('registers the hourly suspense release under the cash-suspense lease, and says how much it let go', async () => {
 		const s = setup();
-		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue(0);
-		s.cash.onApplicationBootstrap();
-		s.cash.onApplicationShutdown();
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-		s.cash.onApplicationBootstrap();
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
-		vi.stubEnv('VITEST', '');
-		vi.useFakeTimers();
-		s.cash.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(CASH_SWEEP_MS);
-		s.cash.onApplicationShutdown();
-		vi.useRealTimers();
-		expect(release).toHaveBeenCalledOnce();
-		release.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce('odd');
-		await s.cash.sweep();
-		await s.cash.sweep();
-		expect(release).toHaveBeenCalledTimes(3);
+		const release = vi.spyOn(s.cash, 'releaseSuspense').mockResolvedValue(2);
+		const jobs = { register: vi.fn() };
+		Object.assign(s.cash, { jobs });
+		s.cash.onModuleInit();
+		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
+		expect(job).toMatchObject({ name: 'cash-suspense', every: CASH_SWEEP_MS });
+		await expect(job.run({} as never)).resolves.toBe('2 released to other income');
+		release.mockRejectedValueOnce(new Error('down'));
+		await expect(job.run({} as never)).rejects.toThrow('down');
 	});
 
 	it('finds cash, banks and heads by the roles their groups play, never looping on a bad chart', () => {

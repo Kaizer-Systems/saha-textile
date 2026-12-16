@@ -7,6 +7,9 @@ last_verified: '2026-12-16'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
+    - docker/production/bin/scale.sh
+    - scripts/deploy/scale-part.sh
+    - .github/workflows/scale.yml
     - docker/production/bin/deploy.sh
     - docker/production/bin/rollback.sh
     - docker/production/bin/backup.sh
@@ -136,6 +139,27 @@ Every app container is replaced on every deploy, even with the same image, becau
 The proof sends requests continuously during a deploy, a failed deploy and a rollback, and requires zero failures. A swap costs about 260 MB extra memory for about 30 seconds.
 
 **Compatibility rule.** For up to a minute and a half (the worker's grace), the old and new versions run together against the same database. Every change must work in that state. The same rule makes rollback safe.
+
+### Scaling without a deploy
+
+The Scale workflow (`.github/workflows/scale.yml`) changes how many copies of the shop or the API run in an
+environment, without a deploy. Its form asks where, which part, how many copies (1 to 4), why (kept in the activity
+log), and the Release Console's request id when the console started it. It has its own queue per environment, and
+production waits for the environment's reviewer. The job reaches the server that runs the part as a deploy does and
+sends `scale <part> <copies>` with who, why and the request (`scripts/deploy/scale-part.sh`); the server's
+`bin/scale.sh` does the change under the server's lock.
+
+| Step        | What happens                                                                                                                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Busy        | Refused at once while a release is deployed there, or a move, a restart or another scale runs                                                                                                            |
+| Room        | A scale up needs about 1 idle core and the copy's memory ceiling plus 300 MB free per added copy (the layout's `scaling.guards`); a refusal gives the figures                                            |
+| Up          | The new copies start beside the running ones; each must be ready within 3 minutes, or every new one is removed and the change fails. The edge's list names the service, so they take visitors once ready |
+| Down        | The highest-numbered copies leave the edge's traffic first, then stop within their grace                                                                                                                 |
+| Record      | `/opt/saha-textile/status/scale.json`: the count, the count before, the layout's own, who, why, when and the request, with the last 200 changes                                                          |
+| Next deploy | Keeps the recorded count, never fewer than the layout's own `copies:`                                                                                                                                    |
+
+`pnpm production:proof` scales the shop and the API up and down under load, deploys with three API copies running,
+and requires zero failed requests throughout.
 
 ### When a deploy fails
 

@@ -6,6 +6,7 @@ audience: [operator, backend]
 last_verified: '2026-12-16'
 source_of_truth:
     - docker/production/compose.yaml
+    - scripts/deploy/layout/scaling.mjs
     - docker/production/nginx/edge.conf.template
     - docker/production/nginx/proxy.conf
     - docker/production/bin/lib.sh
@@ -73,12 +74,12 @@ Every name is one level below the domain, because Cloudflare's free edge certifi
 
 | Service     | Image                          | Memory cap (production) | Measured at rest | Notes                                                             |
 | ----------- | ------------------------------ | ----------------------- | ---------------- | ----------------------------------------------------------------- |
-| MongoDB     | `mongo:9.0.4`                  | 2.5 GiB, cache 1.5 GiB  | about 325 MB     | Single-node replica set, password login and keyfile               |
+| MongoDB     | `mongo:9.0.4`                  | 2.25 GiB, cache 1.5 GiB | about 325 MB     | Single-node replica set, password login and keyfile               |
 | Redis       | `redis:8.8.4-alpine`           | 256 MiB                 | about 15 MB      | Password from a file, saved every second, never evicts            |
 | Meilisearch | `getmeili/meilisearch:v1.16.0` | 512 MiB                 | about 95 MB      | Production mode; the API uses the admin key, never the master key |
-| API         | `api`                          | 736 MiB                 | about 130 MB     | Two copies. Refuses to start on unsafe settings                   |
-| Worker      | `api`                          | 1,184 MiB               | about 115 MB     | Half the server's CPUs, shared by its copies                      |
-| Storefront  | `storefront`                   | 736 MiB, heap 576 MiB   | about 120 MB     | Two copies. Calls the API through the internal listener           |
+| API         | `api`                          | 512 MiB                 | about 130 MB     | Two copies, three at most. Refuses to start on unsafe settings    |
+| Worker      | `api`                          | 1 GiB                   | about 115 MB     | Half the server's CPUs, shared by its copies                      |
+| Storefront  | `storefront`                   | 640 MiB, heap 512 MiB   | about 120 MB     | Two copies, three at most. Calls the API through the edge         |
 | Admin       | `admin`                        | 64 MiB                  | about 13 MB      | Static files and a mounted `config.json`                          |
 | Nginx edge  | `nginx:1.30.7-alpine`          | 128 MiB                 | about 20 MB      | Reloads its config in place                                       |
 
@@ -86,8 +87,9 @@ Caps and measurements are per copy. The caps are fitted to the server's size by 
 (`scripts/deploy/layout/memory.mjs`): on each server they add up to its memory less what the system keeps, MongoDB's
 cache is two thirds of its cap, Redis's own limit three quarters, Meilisearch's indexing memory half, and the shop's
 heap (`--max-old-space-size`) four fifths, so a shop copy that fills its heap restarts cleanly instead of being killed.
-The figures above are production's (8 GiB); on staging's 4 GiB server MongoDB has 1 GiB with a 0.5 GiB cache and each
-API and shop copy 384 MiB. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
+The figures above are production's (8 GiB). There the shop and the API scale by themselves from 2 to 3 copies (the
+layout's `scaling:` block), and their caps are worked out for 3 copies each, so the server keeps room for the third
+copy of each. On staging's 4 GiB server MongoDB has 1 GiB with a 0.5 GiB cache and each API and shop copy 384 MiB. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
 the database; a change of the server's size does, once, on the next deploy. `docker/production/layouts/README.md`
 holds the table and the rule that refuses copies that do not fit.
 

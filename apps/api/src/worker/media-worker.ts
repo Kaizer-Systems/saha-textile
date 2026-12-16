@@ -579,9 +579,25 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	);
 	void afterJobs.onApplicationBootstrap();
 
+	let held = false;
 	return {
 		/** True while the worker takes jobs: false from the first moment of a stop. */
 		isReady: () => consuming && !draining.isDraining(),
+		/** Taken out of the work by the server's host helper (droplet brief R2-A, Copies › Take out). */
+		isHeld: () => held,
+		/** Takes no new job, from either queue; the running ones finish. */
+		hold: () => {
+			held = true;
+			void worker.pause();
+			void documentWorker.pause();
+			logger.log('Held: no new jobs until put back');
+		},
+		resume: () => {
+			held = false;
+			worker.resume();
+			documentWorker.resume();
+			logger.log('Put back: taking jobs again');
+		},
 		/**
 		 * Stops taking jobs at once, lets the running ones finish within `graceMs`, and gives back every lease (the
 		 * scheduled runs release theirs as they end; the safety net's timer stops). A job still running after the grace

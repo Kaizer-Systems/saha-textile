@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 /** Every adapter and use case the worker composes is a stand-in: nothing reaches a database, queue or bucket. */
 const h = vi.hoisted(() => ({
 	started: [] as Array<{ handlers: Record<string, (job: never) => Promise<unknown>> }>,
+	pause: { media: vi.fn(async () => undefined), documents: vi.fn(async () => undefined) },
+	resume: { media: vi.fn(), documents: vi.fn() },
 	documentFailed: [] as Array<(job: unknown, error: Error) => void>,
 	settings: {
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
@@ -79,11 +81,13 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 	},
 	startMediaWorker: (input: (typeof h.started)[number]) => {
 		h.started.push(input);
-		return { close: vi.fn(async () => undefined) };
+		return { close: vi.fn(async () => undefined), pause: h.pause.media, resume: h.resume.media };
 	},
 	startDocumentWorker: () => ({
 		close: vi.fn(async () => undefined),
 		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
+		pause: h.pause.documents,
+		resume: h.resume.documents,
 	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
@@ -370,5 +374,22 @@ describe('the media worker’s jobs', () => {
 		const [failed] = h.documentFailed;
 		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
 		expect(() => failed?.({ id: 'doc_1' }, new Error('timeout'))).not.toThrow();
+	});
+});
+
+describe('a held worker', () => {
+	it('takes no new job from either queue until put back, and stays ready', async () => {
+		const worker = await composeMediaWorker(config());
+		expect(worker.isHeld()).toBe(false);
+		worker.hold();
+		expect(worker.isHeld()).toBe(true);
+		expect(worker.isReady()).toBe(true);
+		expect(h.pause.media).toHaveBeenCalledTimes(1);
+		expect(h.pause.documents).toHaveBeenCalledTimes(1);
+		worker.resume();
+		expect(worker.isHeld()).toBe(false);
+		expect(h.resume.media).toHaveBeenCalledTimes(1);
+		expect(h.resume.documents).toHaveBeenCalledTimes(1);
+		await worker.close(5);
 	});
 });

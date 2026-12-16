@@ -50,6 +50,7 @@ export * from './language-coverage.repository';
 export * from './localized-text-registry';
 export * from './media-library.repository';
 export * from './media-zip.repository';
+export * from './media-waiting-work.repository';
 export * from './purchasing.repository';
 export * from './orders-build.repository';
 export * from './document-format.repository';

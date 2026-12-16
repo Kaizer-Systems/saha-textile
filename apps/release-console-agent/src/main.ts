@@ -35,6 +35,8 @@ export const agentEnvSchema = z.object({
 	STATUS_DIR: z.string().default('/host/status'),
 	/** The host's /etc/os-release, mounted read-only: the system D2.3's title names (round-7 brief Q6 A). */
 	OS_RELEASE: z.string().default('/host/os-release'),
+	/** The server's scaler's out/ folder, mounted read-only: its state, for the frame's three scaler fields. */
+	SCALER_DIR: z.string().default('/host/scaler'),
 	DOCKER_SOCKET: z.string().default('/var/run/docker.sock'),
 	/** The agent's own small volume: its durable backlog (7 days of 30-second frames), the only place it writes. */
 	BACKLOG_DIR: z.string().default('/var/lib/release-console-agent'),
@@ -107,6 +109,7 @@ export async function run(env: AgentEnv, io: AgentIo & LinkIo, clock: Clock, sto
 			cgroupRoot: env.CGROUP_ROOT.replace(/\/+$/, ''),
 			statusDir: env.STATUS_DIR.replace(/\/+$/, ''),
 			osRelease: env.OS_RELEASE,
+			scalerDir: env.SCALER_DIR.replace(/\/+$/, ''),
 		},
 		io,
 		signer(env.AGENT_KEY),

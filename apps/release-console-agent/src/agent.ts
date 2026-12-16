@@ -8,6 +8,7 @@ import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 import { type ProcTicks, readProcesses } from './processes.js';
 import { ReadyMemory } from './ready.js';
+import { scalerFields } from './scaler.js';
 import { SlowQueryReader } from './slow-log.js';
 import { dockerVersion, osName } from './system.js';
 
@@ -19,6 +20,7 @@ export interface Fresh {
 	kept: Buffered;
 }
 import type { AgentContainer, AgentEnvelope, AgentFrame, AgentVolume } from '@saha-textile/release-console-contracts';
+import type { AgentScalerFields } from '@saha-textile/release-console-contracts/scaler';
 
 /** What the agent reads, so tests run without a machine: files, the disk, Docker's fixed calls, the time. */
 export interface AgentIo {
@@ -40,6 +42,8 @@ export interface AgentConfig {
 	statusDir?: string;
 	/** Where the host's /etc/os-release is mounted (read only): the system D2.3's title names. */
 	osRelease?: string;
+	/** Where the server's scaler's out/ folder is mounted (read only): its state, for the three scaler fields. */
+	scalerDir?: string;
 }
 
 const isId = (id: string) => /^[0-9a-f]{12,64}$/.test(id);
@@ -87,8 +91,11 @@ export class Agent {
 		return this.io.readFile(`${this.cfg.hostProc}/${file}`).catch(() => '');
 	}
 
-	/** Everything one frame says, read now. */
-	async frame(): Promise<AgentFrame> {
+	/**
+	 * Everything one frame says, read now: the frame the console reads (agentFrameSchema), and the scaler's three fields
+	 * beside it (agentScalerFieldsSchema; a console that does not know them leaves them).
+	 */
+	async frame(): Promise<AgentFrame & AgentScalerFields> {
 		const [stat, meminfo, netdev, loadavg, up, disk] = await Promise.all([
 			this.read('stat'),
 			this.read('meminfo'),
@@ -158,7 +165,12 @@ export class Agent {
 		const backup = this.cfg.statusDir
 			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
 			: null;
-		return agentFrameSchema.parse({
+		const scaler = await scalerFields(
+			(path) => this.io.readFile(path),
+			{ scalerDir: this.cfg.scalerDir, hostProc: this.cfg.hostProc },
+			this.io.now(),
+		);
+		const frame = agentFrameSchema.parse({
 			v: 1,
 			server: this.cfg.server,
 			environment: this.cfg.environment,
@@ -185,6 +197,7 @@ export class Agent {
 			...(requests ? { requests } : {}),
 			...(slowQueries ? { slowQueries } : {}),
 		});
+		return { ...frame, ...scaler };
 	}
 
 	/** One of the status files, or null when it is not there. */

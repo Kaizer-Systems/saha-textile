@@ -10,6 +10,7 @@
 #     share, never an address or a path; and mongo's JSON log the same way, of which it sends only how many "Slow
 #     query" lines came, never a query);
 #   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure;
+#   - the server's scaler's /opt/saha-textile/scaler/out, read only: its state, for the frame's three scaler fields;
 #   - the host's /etc/os-release, read only: the system's name and version for the Server page's title.
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
 # place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console
@@ -48,6 +49,9 @@ services:
       # The nightly backup's state (first-boot part backup): last-backup, and last-backup-failed until the next
       # backup works. Read only; a server without the part shows an empty folder, and the agent sends nothing.
       - /opt/saha-textile/status:/host/status:ro
+      # The server's scaler's state (scaler/out/state.json), read only: the scaler's state in short, the upstream p95 per
+      # part. A server without the scaler shows an empty folder, and the agent sends those two fields as null.
+      - /opt/saha-textile/scaler/out:/host/scaler:ro
       # The host's system name and version ("Ubuntu 24.04"), read only: a text file, no Docker call.
       - /etc/os-release:/host/os-release:ro
       - backlog:/var/lib/release-console-agent

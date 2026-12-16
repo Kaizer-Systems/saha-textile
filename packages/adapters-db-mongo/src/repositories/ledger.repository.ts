@@ -255,13 +255,26 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return doc ? VoucherDraft.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
-	async saveDraft(draft: VoucherDraft, expectedUpdatedAt: string | null): Promise<void> {
+	async saveDraft(
+		draft: VoucherDraft,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		const { id, ...rest } = draft;
+		const session = sessionFrom(context);
 		if (expectedUpdatedAt === null) {
-			await VoucherDraftModel.create({ _id: id, ...rest });
+			try {
+				await VoucherDraftModel.create([{ _id: id, ...rest }], { session });
+			} catch (error) {
+				if ((error as { code?: number }).code === 11000)
+					throw new Error('duplicate_draft_key', { cause: error });
+				throw error;
+			}
 			return;
 		}
-		const result = await VoucherDraftModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest).exec();
+		const result = await VoucherDraftModel.replaceOne({ _id: id, updatedAt: expectedUpdatedAt }, rest, {
+			session,
+		}).exec();
 		if (result.matchedCount !== 1) throw new StaleRevisionError('voucherDraft', id);
 	}
 

@@ -43,7 +43,7 @@ function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}
 		list: async () => [...store.values()],
 		get: async (id: string) => store.get(id) ?? null,
 		insert: vi.fn(async (next: RecurringEntry) => void store.set(next.id, next)),
-		save: vi.fn(async (next: RecurringEntry, expectedVersion: number) => {
+		save: vi.fn(async (next: RecurringEntry, expectedVersion: number, _context?: unknown) => {
 			if (options.saveFails !== undefined) throw options.saveFails;
 			if (store.get(next.id)?.version !== expectedVersion) throw new Error('recurring_entry_changed');
 			const saved = { ...next, version: expectedVersion + 1 };
@@ -53,14 +53,39 @@ function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}
 		remove: vi.fn(async (id: string) => store.delete(id)),
 	};
 	let drafts = 0;
-	const ledger = {
-		saveDraft: vi.fn(async (_id: null, draft: { narration: string }, _principal: undefined) => {
-			if (draft.narration.startsWith('Broken')) throw new Error('books locked');
-			if (draft.narration.startsWith('Odd')) throw 'not an error';
-			return { id: `vd_${++drafts}` };
+	/** Draft keys in the store; a transaction that throws takes back the ones it added. */
+	const keys = new Set<string>();
+	const tx = {
+		withTransaction: vi.fn(async <T>(work: (context: { added: string[] }) => Promise<T>) => {
+			const context = { added: [] as string[] };
+			try {
+				return await work(context);
+			} catch (error) {
+				context.added.forEach((key) => keys.delete(key));
+				throw error;
+			}
 		}),
 	};
-	return { service: new RecurringService(repo as never, ledger as never), repo, ledger, store };
+	const ledger = {
+		saveDraft: vi.fn(
+			async (
+				_id: null,
+				draft: { narration: string },
+				_principal: undefined,
+				options: { key: string; context: { added: string[] } },
+			) => {
+				if (draft.narration.startsWith('Broken')) throw new Error('books locked');
+				if (draft.narration.startsWith('Odd')) throw 'not an error';
+				if (keys.has(options.key)) throw new Error('duplicate_draft_key');
+				keys.add(options.key);
+				options.context.added.push(options.key);
+				await Promise.resolve();
+				return { id: `vd_${++drafts}` };
+			},
+		),
+	};
+	const make = () => new RecurringService(repo as never, ledger as never, tx as never);
+	return { service: make(), make, repo, ledger, store, keys, tx };
 }
 
 afterEach(() => {
@@ -179,7 +204,7 @@ describe('keeping recurring entries (R5)', () => {
 describe('making the drafts that have come due (R5)', () => {
 	it('makes a draft for each active entry due by today in India and within its end, moving each to its next day', async () => {
 		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-		const { service, ledger, store } = build({
+		const { service, ledger, store, repo } = build({
 			entries: [
 				entry('e_due'),
 				// Month-end accrual undone the next morning, with no party; due and within its end.
@@ -212,6 +237,7 @@ describe('making the drafts that have come due (R5)', () => {
 					expectedUpdatedAt: null,
 				},
 				undefined,
+				{ key: 'recurring:e_due:2026-11-05', context: expect.anything() },
 			],
 			[
 				null,
@@ -221,8 +247,11 @@ describe('making the drafts that have come due (R5)', () => {
 					reverseOn: '2026-11-01',
 				}),
 				undefined,
+				{ key: 'recurring:e_reverse:2026-10-31', context: expect.anything() },
 			],
 		]);
+		// The draft and the entry's move were saved in one transaction each, and the entry's save joined it.
+		expect(repo.save.mock.calls[0]?.[2]).toBe(ledger.saveDraft.mock.calls[0]?.[3].context);
 		expect(store.get('e_due')).toMatchObject({
 			lastMadeOn: '2026-11-05',
 			lastDraftId: 'vd_1',
@@ -241,5 +270,36 @@ describe('making the drafts that have come due (R5)', () => {
 			'Recurring entry e_odd could not make its draft: unknown',
 		]);
 		expect(await build().service.makeDue()).toBe(0);
+	});
+
+	it('makes one draft when two API copies run the job at the same moment', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { service, make, ledger, store, keys } = build({ entries: [entry('e_due')] });
+		const [first, second] = await Promise.all([service.makeDue(now), make().makeDue(now)]);
+		expect(first + second).toBe(1);
+		expect([...keys]).toEqual(['recurring:e_due:2026-11-05']);
+		expect(ledger.saveDraft).toHaveBeenCalledTimes(2);
+		expect(store.get('e_due')).toMatchObject({ lastDraftId: 'vd_1', nextOn: '2026-12-05', version: 3 });
+		expect(log.mock.calls.map(([message]) => message)).toEqual([
+			'Recurring entry e_due was already handled for 2026-11-05 (duplicate_draft_key).',
+		]);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it('takes the draft back when the entry changed meanwhile, so the next run makes it from the entry as saved', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const { service, store, keys, repo } = build({ entries: [entry('e_due')] });
+		repo.save.mockImplementationOnce(async () => {
+			throw new Error('recurring_entry_changed');
+		});
+		expect(await service.makeDue(now)).toBe(0);
+		expect(keys.size).toBe(0);
+		expect(store.get('e_due')?.version).toBe(2);
+		expect(log).toHaveBeenCalledWith(
+			'Recurring entry e_due was already handled for 2026-11-05 (recurring_entry_changed).',
+		);
+		expect(await service.makeDue(now)).toBe(1);
+		expect([...keys]).toEqual(['recurring:e_due:2026-11-05']);
 	});
 });

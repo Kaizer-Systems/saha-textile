@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { RecurringEntryModel } from '../src/models/bank.model';
 import { MongoRecurringEntryRepository } from '../src/repositories/fixed-asset.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -67,6 +68,17 @@ describe.skipIf(!hasMongoEnv())('recurring entries (integration, rs0)', () => {
 		});
 		await expect(repo.save(entry('b'), 0)).rejects.toThrow('recurring_entry_changed');
 		await expect(repo.save(entry('never'), 0)).rejects.toThrow('recurring_entry_changed');
+	});
+
+	it('moves an entry inside the caller’s transaction, so a failed draft leaves it where it was', async () => {
+		const tx = new MongoTransactionManager();
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.save(entry('b', { what: 'Shop rent', nextOn: '2027-02-05' }), 1, context);
+				throw new Error('draft_failed');
+			}),
+		).rejects.toThrow('draft_failed');
+		expect(await repo.get('rec_dbtest_b')).toMatchObject({ nextOn: '2027-01-05', version: 1 });
 	});
 
 	it('removes an entry, saying whether there was one', async () => {

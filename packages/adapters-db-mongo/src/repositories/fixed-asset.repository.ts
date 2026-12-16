@@ -70,11 +70,12 @@ export class MongoRecurringEntryRepository implements RecurringEntryRepository {
 		await RecurringEntryModel.create({ _id: id, ...rest });
 	}
 
-	async save(entry: RecurringEntry, expectedVersion: number): Promise<RecurringEntry> {
+	async save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry> {
 		const { id, ...rest } = entry;
 		const result = await RecurringEntryModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
+			{ session: sessionFrom(context) },
 		).exec();
 		if (!result.matchedCount) throw new Error('recurring_entry_changed');
 		return { ...entry, version: expectedVersion + 1 };

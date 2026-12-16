@@ -20,6 +20,6 @@ export interface RecurringEntryRepository {
 	get(id: string): Promise<RecurringEntry | null>;
 	insert(entry: RecurringEntry): Promise<void>;
 	/** Refused with `recurring_entry_changed` when someone saved since `expectedVersion`; stored one higher. */
-	save(entry: RecurringEntry, expectedVersion: number): Promise<RecurringEntry>;
+	save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry>;
 	remove(id: string): Promise<boolean>;
 }

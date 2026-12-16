@@ -348,6 +348,11 @@ export const VoucherDraft = z.object({
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 	updatedBy: Id.nullable().default(null),
+	/**
+	 * Made once per key: a recurring entry's draft carries `recurring:<entryId>:<day>` (unique in the store), so a
+	 * second run for the same day makes nothing. Null on drafts written by hand.
+	 */
+	key: z.string().max(200).nullable().default(null),
 });
 export type VoucherDraft = z.infer<typeof VoucherDraft>;
 

@@ -619,10 +619,15 @@ export class LedgerService {
 		return draft;
 	}
 
+	/**
+	 * A new draft may carry a `key` that makes it once only (a recurring entry's day), and a transaction to join, so
+	 * the draft and whatever records it are saved as one.
+	 */
 	async saveDraft(
 		id: string | null,
 		write: VoucherDraftWrite,
 		principal: AuthenticatedPrincipal | undefined,
+		options: { key?: string; context?: TransactionContext } = {},
 	): Promise<VoucherDraft> {
 		const now = new Date().toISOString();
 		const current = id ? await this.books.getDraft(id) : null;
@@ -636,9 +641,14 @@ export class LedgerService {
 			createdAt: current?.createdAt ?? now,
 			updatedAt: now,
 			updatedBy: principal?.userId ?? null,
+			key: current ? current.key : (options.key ?? null),
 		});
 		try {
-			await this.books.saveDraft(draft, current ? (expectedUpdatedAt ?? current.updatedAt) : null);
+			await this.books.saveDraft(
+				draft,
+				current ? (expectedUpdatedAt ?? current.updatedAt) : null,
+				options.context,
+			);
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('draft_changed'));
 			throw error;

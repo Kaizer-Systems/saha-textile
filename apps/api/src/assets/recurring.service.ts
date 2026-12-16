@@ -11,10 +11,17 @@ import {
 	type OnApplicationShutdown,
 } from '@nestjs/common';
 import type { RecurringEntry, RecurringEntryEdit, RecurringEntryWrite } from '@saha-textile/contracts';
-import { dayAfter, firstOnOrAfter, istDay, nextAfter, type RecurringEntryRepository } from '@saha-textile/core-domain';
+import {
+	dayAfter,
+	firstOnOrAfter,
+	istDay,
+	nextAfter,
+	type RecurringEntryRepository,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { RECURRING_ENTRY_REPOSITORY } from '../infra/tokens';
+import { RECURRING_ENTRY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 
@@ -25,6 +32,10 @@ export const RECURRING_SWEEP_MS = 60 * 60_000;
  * Rent and recurring entries (accounts brief R5): each makes a voucher draft on its day (a day of the month, or month
  * end), for someone to check, fill any amount left at nothing, and post; a journal can undo itself the next day.
  * The job runs hourly and makes every draft that has come due, each once, moving the entry to its next day.
+ *
+ * Once per day with any number of API copies: the draft and the entry's move to its next day are saved in one
+ * transaction, the entry's save checks its version, and the draft carries the key `recurring:<entryId>:<day>`, unique
+ * in the store. Two runs at once leave one draft; a run that stops half-way leaves nothing to repeat.
  */
 @Injectable()
 export class RecurringService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -34,6 +45,7 @@ export class RecurringService implements OnApplicationBootstrap, OnApplicationSh
 	constructor(
 		@Inject(RECURRING_ENTRY_REPOSITORY) private readonly entries: RecurringEntryRepository,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'saveDraft'>,
+		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 	) {}
 
 	onApplicationBootstrap(): void {
@@ -117,34 +129,43 @@ export class RecurringService implements OnApplicationBootstrap, OnApplicationSh
 		for (const entry of await this.entries.list()) {
 			if (!entry.active || entry.nextOn > today || (entry.endOn && entry.nextOn > entry.endOn)) continue;
 			try {
-				const draft = await this.ledger.saveDraft(
-					null,
-					{
-						kind: entry.kind,
-						date: entry.nextOn,
-						narration: entry.party ? `${entry.what} · ${entry.party}` : entry.what,
-						lines: entry.lines,
-						reverseOn: entry.reverseNextDay ? dayAfter(entry.nextOn) : null,
-						attachments: [],
-						expectedUpdatedAt: null,
-					},
-					undefined,
-				);
-				await this.entries.save(
-					{
-						...entry,
-						lastMadeOn: entry.nextOn,
-						lastDraftId: draft.id,
-						nextOn: nextAfter(entry.every, entry.day, entry.nextOn),
-						updatedAt: now.toISOString(),
-					},
-					entry.version,
-				);
+				await this.tx.withTransaction(async (context) => {
+					const draft = await this.ledger.saveDraft(
+						null,
+						{
+							kind: entry.kind,
+							date: entry.nextOn,
+							narration: entry.party ? `${entry.what} · ${entry.party}` : entry.what,
+							lines: entry.lines,
+							reverseOn: entry.reverseNextDay ? dayAfter(entry.nextOn) : null,
+							attachments: [],
+							expectedUpdatedAt: null,
+						},
+						undefined,
+						{ key: `recurring:${entry.id}:${entry.nextOn}`, context },
+					);
+					await this.entries.save(
+						{
+							...entry,
+							lastMadeOn: entry.nextOn,
+							lastDraftId: draft.id,
+							nextOn: nextAfter(entry.every, entry.day, entry.nextOn),
+							updatedAt: now.toISOString(),
+						},
+						entry.version,
+						context,
+					);
+				});
 				made += 1;
 			} catch (error) {
-				this.logger.warn(
-					`Recurring entry ${entry.id} could not make its draft: ${error instanceof Error ? error.message : 'unknown'}`,
-				);
+				const reason = error instanceof Error ? error.message : 'unknown';
+				if (reason === 'duplicate_draft_key' || reason === 'recurring_entry_changed') {
+					// Another copy made this day's draft first, or someone changed the entry meanwhile: nothing was saved
+					// here, and the entry as stored decides the next run.
+					this.logger.log(`Recurring entry ${entry.id} was already handled for ${entry.nextOn} (${reason}).`);
+					continue;
+				}
+				this.logger.warn(`Recurring entry ${entry.id} could not make its draft: ${reason}`);
 			}
 		}
 		return made;

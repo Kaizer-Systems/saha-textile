@@ -9,7 +9,7 @@ import type {
 	VoucherDraft,
 } from '@saha-textile/contracts';
 import { StaleRevisionError, type StatementLine } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
@@ -671,7 +671,16 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		};
 		await expect(service.saveDraft('vd_x', write, owner)).rejects.toBeInstanceOf(NotFoundException);
 		const draft = await service.saveDraft(null, write, undefined);
-		expect(draft).toMatchObject({ createdBy: null, createdByName: '', updatedBy: null });
+		expect(draft).toMatchObject({ createdBy: null, createdByName: '', updatedBy: null, key: null });
+		// A keyed draft (a recurring entry's day) keeps its key through later edits, and joins the caller's transaction.
+		const context = { session: 'tx' };
+		const saving = vi.spyOn(books, 'saveDraft');
+		const keyed = await service.saveDraft(null, write, undefined, { key: 'recurring:rec_1:2026-11-05', context });
+		expect(saving).toHaveBeenLastCalledWith(keyed, null, context);
+		expect((await service.saveDraft(keyed.id, write, owner, { key: 'recurring:other' })).key).toBe(
+			'recurring:rec_1:2026-11-05',
+		);
+		saving.mockRestore();
 		await service.saveDraft(draft.id, { ...write, expectedUpdatedAt: draft.updatedAt }, owner);
 		await service.saveDraft(draft.id, write, owner);
 		books.saveDraft = async () => {

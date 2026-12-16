@@ -58,8 +58,11 @@ export interface GeneralLedgerRepository {
 	/** Q3 drafts: not posted, no number. */
 	listDrafts(): Promise<VoucherDraft[]>;
 	getDraft(id: string): Promise<VoucherDraft | null>;
-	/** Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches (null = a new draft). */
-	saveDraft(draft: VoucherDraft, expectedUpdatedAt: string | null): Promise<void>;
+	/**
+	 * Refused with `StaleRevisionError` when `expectedUpdatedAt` no longer matches (null = a new draft), and with
+	 * `duplicate_draft_key` when a new draft's `key` is already taken.
+	 */
+	saveDraft(draft: VoucherDraft, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 	deleteDraft(id: string, context?: TransactionContext): Promise<void>;
 }
 

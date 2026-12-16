@@ -94,6 +94,8 @@ const VoucherDraftSchema = new Schema<AggregateDoc>(
 	{ ...loose, collection: COLLECTION_NAMES.VoucherDraft },
 );
 VoucherDraftSchema.index({ updatedAt: -1 });
+/** Once per key: one recurring entry's draft per day (`recurring:<entryId>:<day>`); drafts by hand carry none. */
+VoucherDraftSchema.index({ key: 1 }, { unique: true, partialFilterExpression: { key: { $type: 'string' } } });
 export const VoucherDraftModel: Model<AggregateDoc> =
 	(models.VoucherDraft as Model<AggregateDoc>) ?? model<AggregateDoc>('VoucherDraft', VoucherDraftSchema);
 

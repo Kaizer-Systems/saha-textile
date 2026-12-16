@@ -202,6 +202,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			createdAt: at,
 			updatedAt: at,
 			updatedBy: 'adm_a',
+			key: null,
 		};
 		await repo.saveDraft(draft, null);
 		const later = { ...draft, narration: 'Electricity accrual, November', updatedAt: '2026-11-23T11:00:00.000Z' };
@@ -211,6 +212,48 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect((await repo.getDraft('vd_1'))?.attachments[0]?.name).toBe('cesc-bill-nov.pdf');
 		await repo.deleteDraft('vd_1');
 		expect(await repo.getDraft('vd_1')).toBeNull();
+	});
+
+	it('makes a keyed draft once, inside the caller’s transaction', async () => {
+		await VoucherDraftModel.syncIndexes();
+		const draft = (id: string, key: string | null) => ({
+			id,
+			kind: 'journal' as const,
+			date: '2026-11-05',
+			narration: 'Shop rent',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			createdBy: null,
+			createdByName: '',
+			createdAt: at,
+			updatedAt: at,
+			updatedBy: null,
+			key,
+		});
+		await repo.saveDraft(draft('vd_k1', 'recurring:rec_1:2026-11-05'), null);
+		const second = repo.saveDraft(draft('vd_k2', 'recurring:rec_1:2026-11-05'), null);
+		await expect(second).rejects.toThrow('duplicate_draft_key');
+		// Drafts by hand carry no key and never collide.
+		await repo.saveDraft(draft('vd_h1', null), null);
+		await repo.saveDraft(draft('vd_h2', null), null);
+		// A transaction that fails after the draft takes the draft back with it.
+		const tx = new MongoTransactionManager();
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.saveDraft(draft('vd_k3', 'recurring:rec_1:2026-12-05'), null, context);
+				throw new Error('entry_changed');
+			}),
+		).rejects.toThrow('entry_changed');
+		expect(await repo.getDraft('vd_k3')).toBeNull();
+		await tx.withTransaction(async (context) => {
+			await repo.saveDraft({ ...draft('vd_k1', 'x'), narration: 'Shop rent, Nov' }, at, context);
+		});
+		expect(await repo.getDraft('vd_k1')).toMatchObject({ narration: 'Shop rent, Nov', key: 'x' });
+		// Any other failure passes through as it came.
+		const diskFull = new Error('disk_full');
+		vi.spyOn(VoucherDraftModel, 'create').mockRejectedValueOnce(diskFull as never);
+		await expect(repo.saveDraft(draft('vd_k4', null), null)).rejects.toBe(diskFull);
 	});
 
 	it('records a GST return as filed once per GSTIN, return and month', async () => {

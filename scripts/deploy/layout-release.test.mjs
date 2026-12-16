@@ -387,7 +387,7 @@ test('plan-layout: plan, servers, where, compose and firewall', () => {
 	const one = join(dir, 'one.yaml');
 	writeFileSync(
 		one,
-		'version: 1\nenvironment: production\nservers:\n  a: { region: blr1, size: s-1vcpu-1gb, parts: [shop] }\n',
+		'version: 1\nenvironment: production\nservers:\n  a: { region: blr1, size: s-1vcpu-2gb, parts: [shop] }\n',
 	);
 	const stopped = run(['plan', 'production', '--layout', one, '--previous', join(EXAMPLES, 'grouped.yaml')]);
 	assert.equal(stopped.code, 1);

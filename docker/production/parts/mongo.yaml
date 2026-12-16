@@ -27,7 +27,7 @@ services:
       - mongo_configdb:/data/configdb
     # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
     # ${…:-default}; the default is the production server's.
-    mem_limit: ${MONGO_MEMORY:-2560m}
+    mem_limit: ${MONGO_MEMORY:-2304m}
     # Time to write its data out cleanly on a stop (Docker's default is 10 s).
     stop_grace_period: 60s
     healthcheck:

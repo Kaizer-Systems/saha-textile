@@ -16,8 +16,13 @@
  * the rest in proportion to their figure times their copies, each copy at least its figure and at most twice it. A
  * change of copies changes only the app parts' ceilings (they are swapped anyway); the database's stays, so it is not
  * restarted.
+ *
+ * A part the scaler changes by itself (scaling mode `on`) is counted at its maximum (scaling.mjs peakCopies): its
+ * ceilings are worked out for that many copies, so a copy the scaler or a person starts later has room, and a maximum
+ * that does not fit is refused like a count that does not fit.
  */
-import { PARTS, memoryOfSize } from './parts.mjs';
+import { PARTS, copiesOf, memoryOfSize } from './parts.mjs';
+import { peakCopies } from './scaling.mjs';
 
 /**
  * @typedef {{ gb: number, systemMb: number, perCopy: Record<'mongo' | 'redis' | 'search' | 'api' | 'worker' | 'shop', number> }}
@@ -26,16 +31,17 @@ import { PARTS, memoryOfSize } from './parts.mjs';
 
 /**
  * Each server size's figures, smallest first. A server takes the largest row its memory reaches (the smallest below
- * 1 GB). The 4 GB and 8 GB rows are the load test's (8 GB: MongoDB 2.5 GB with a 1.5 GB cache, API 2 × 640 MB, shop
- * 3 × 640 MB with a 512 MB heap, worker 1 GB; 4 GB: MongoDB 1 GB with a 0.5 GB cache): the whole stack on 8 GB has
- * room for 3 shop copies and 2 API copies, on 4 GB for 2 and 2.
+ * 1 GB). The 4 GB and 8 GB rows follow the load test (8 GB: MongoDB with a 1.5 GB cache, shop 640 MB with a 512 MB
+ * heap, worker 1 GB; 4 GB: MongoDB 1 GB with a 0.5 GB cache). The whole stack on 8 GB has room for 3 shop and 3 API
+ * copies (owner, SC6: both 2 to 3 on 4 vCPU / 8 GB, so MongoDB keeps 2.25 GB and each API copy 512 MB), on 4 GB for 2
+ * and 2.
  * @type {MemorySize[]}
  */
 export const MEMORY_SIZES = [
 	{ gb: 1, systemMb: 192, perCopy: { mongo: 384, redis: 128, search: 192, api: 256, worker: 384, shop: 256 } },
 	{ gb: 2, systemMb: 256, perCopy: { mongo: 640, redis: 160, search: 256, api: 320, worker: 448, shop: 320 } },
 	{ gb: 4, systemMb: 256, perCopy: { mongo: 1024, redis: 192, search: 320, api: 384, worker: 576, shop: 384 } },
-	{ gb: 8, systemMb: 448, perCopy: { mongo: 2560, redis: 256, search: 512, api: 640, worker: 1024, shop: 640 } },
+	{ gb: 8, systemMb: 448, perCopy: { mongo: 2304, redis: 256, search: 512, api: 512, worker: 1024, shop: 640 } },
 	{ gb: 16, systemMb: 768, perCopy: { mongo: 5632, redis: 512, search: 1024, api: 768, worker: 1536, shop: 896 } },
 ];
 
@@ -223,13 +229,19 @@ export function settingsOf(fitted, server, { copies }) {
  */
 export function layoutMemory(layout) {
 	const link = layout.servers.length > 1;
-	return layout.servers.map((server) =>
-		serverMemory(server, {
-			copies: layout.copies,
+	const copies = peakCopies(layout.copies, layout.scaling);
+	return layout.servers.map((server) => {
+		const memory = serverMemory(server, {
+			copies,
 			edge: server.parts.some((part) => PARTS[part].host !== null),
 			link,
-		}),
-	);
+		});
+		const peaks = server.parts.filter((part) => copiesOf(copies, part) !== copiesOf(layout.copies, part));
+		if (memory.problem && memory.memoryMb !== null && peaks.length > 0) {
+			memory.problem += ` Counted at its scaling maximum: ${peaks.map((part) => `${part} ${copies[part]}`).join(', ')} (scaling.parts).`;
+		}
+		return memory;
+	});
 }
 
 /**

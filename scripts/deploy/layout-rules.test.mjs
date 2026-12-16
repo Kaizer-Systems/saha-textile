@@ -215,7 +215,7 @@ test('the guideline checks: every stop', () => {
 	const twice = valid(file());
 	twice.servers[0].parts.push('mongo');
 	assert.ok(ids(twice).includes('stop:part-twice'));
-	const missing = valid(file({ servers: { a: { region: 'blr1', size: 's-1vcpu-1gb', parts: ['shop'] } } }));
+	const missing = valid(file({ servers: { a: { region: 'blr1', size: 's-1vcpu-2gb', parts: ['shop'] } } }));
 	assert.equal(ids(missing).filter((id) => id === 'stop:part-missing').length, 6);
 	const layout = valid(file());
 	const facts = {
@@ -276,7 +276,7 @@ test('the guideline checks: every stop', () => {
 	assert.ok(!runChecks(other, { previous: before }).findings.some((item) => item.check === 'volume-change'));
 	assert.ok(
 		!runChecks(layout, {
-			previous: valid(file({ servers: { 'x-1': { region: 'blr1', size: 's-1vcpu-1gb', parts: ['shop'] } } })),
+			previous: valid(file({ servers: { 'x-1': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['shop'] } } })),
 		}).findings.some((item) => item.check === 'volume-change'),
 	);
 });

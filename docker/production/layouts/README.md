@@ -69,24 +69,64 @@ a share (256 MB on 2 and 4 GB, 448 MB on 8 GB), the fixed parts take theirs (adm
 that is left on a server of their own), and the API, worker and shop share the rest in proportion to their figure times
 their copies, each copy between its figure and twice it. The ceilings on a server never add up to more than its memory.
 
-| Size  | MongoDB (cache) | Redis  | Search | API    | Worker | Shop (heap) | Room for, whole stack |
-| ----- | --------------- | ------ | ------ | ------ | ------ | ----------- | --------------------- |
-| 4 GB  | 1 GB (0.5 GB)   | 192 MB | 320 MB | 384 MB | 576 MB | 384 MB      | 2 shop, 2 API         |
-| 8 GB  | 2.5 GB (1.5 GB) | 256 MB | 512 MB | 640 MB | 1 GB   | 640 MB      | 3 shop, 2 API         |
-| 16 GB | 5.5 GB (3.5 GB) | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB      | 4 shop, 4 API         |
+| Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack |
+| ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | --------------------- |
+| 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 384 MB | 576 MB | 384 MB          | 2 shop, 2 API         |
+| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (512 MB) | 3 shop, 3 API         |
+| 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API         |
 
-The figures are per copy before the rest is shared (production today, 2 shop and 2 API copies on 8 GB: API and shop
-736 MB each, shop heap 576 MB, worker 1,184 MB). MongoDB's cache is two thirds of its ceiling in quarter-GB steps,
+The figures are per copy before the rest is shared. A part the scaler changes by itself (`scaling`, below, mode `on`)
+is counted at its maximum, so the server keeps room for what the scaler may start: production today, the shop and the
+API on 8 GB at up to 3 copies each, gives each API copy 512 MB, each shop copy 640 MB (heap 512 MB) and the worker
+1 GB, with room for one more shop copy and one more API copy beside the two of each that run. MongoDB's cache is two thirds of its ceiling in quarter-GB steps,
 Redis's own limit three quarters, Meilisearch's indexing memory half, the shop's heap (`--max-old-space-size`) four
 fifths. The deploy writes the values into each server's `release.env` (`MONGO_MEMORY`, `MONGO_CACHE_GB`,
 `REDIS_MEMORY`, `REDIS_MAXMEMORY`, `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`, `API_MEMORY`, `WORKER_MEMORY`,
 `WORKER_CPUS`, `SHOP_MEMORY`, `SHOP_HEAP_MB`); the part files read them, with production's figures as the default.
 
 **A count that does not fit is refused** when the file is read: the plan says which parts need how much against what
-the server has, for example the whole stack on 4 GB with 3 shop copies. A change of copies changes only the API's,
+the server has, for example the whole stack on 4 GB with 3 shop copies, or a scaling maximum the server has no room
+for. The size is the layout's: after a resize, write the new size in the file so the memory is fitted again. A change of copies changes only the API's,
 worker's and shop's ceilings, which are swapped anyway; a change of the server's size changes the database's too, which
 restarts MongoDB once, on the next deploy. The live release's layout is read as it ran, so a later change to the table
 never makes it unreadable.
+
+## Scaling
+
+The `scaling:` block says, for each part that runs in copies (`shop`, `api`, `admin`, `worker`), whether the server's
+scaler changes its copies by itself (`on`), only writes what it would do (`watch`), or leaves it alone (`off`),
+between which counts, and on which lines (`scripts/deploy/layout/scaling.mjs`). Every figure is data: the block's
+defaults, or what the file writes over them, key by key.
+
+| Setting    | Default                                                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modes      | production: shop and API `on`, 2 to 3 (owner, SC6: "turn it on since day 1"); staging and development: `watch`; the admin and the worker `off`                                            |
+| `min`      | the layout's own count; never below it                                                                                                                                                    |
+| `max`      | the environment's (3 for the shop and the API), never above the part's counts or the server's room                                                                                        |
+| shop lines | up when p95 is over 1,000 ms for 2 min, or server errors pass 1 % for 1 min; down when p95 is under 400 ms and the server's CPU under 35 % for 15 min                                     |
+| api lines  | up when p95 is over 700 ms or its copies use over 85 % of a core for 2 min; down when p95 is under 250 ms and its copies under 30 % of a core for 15 min                                  |
+| `guards`   | no scale up over 85 % server CPU or 40 % CPU pressure; a new copy needs 1 idle core and its ceiling plus 300 MB free; no scale down while over 100 jobs wait; an alert over 500 for 5 min |
+| `timing`   | 5 min after a scale up, 15 min after a scale down, before the next change                                                                                                                 |
+| `quiet`    | 01:30 to 06:30 Asia/Kolkata: back to the minimum, up only past p95 2,000 ms                                                                                                               |
+| `noChange` | 02:00 to 03:30 (the backup, the Insights night run, the search check)                                                                                                                     |
+| `sale`     | the shop's minimum is 3 from 30 min before a sale event starts                                                                                                                            |
+| `alerts`   | a warning when a part sits at its maximum for 10 min with p95 over its line                                                                                                               |
+| `every`    | 30 s between two decisions                                                                                                                                                                |
+
+```yaml
+scaling:
+    parts:
+        shop: { mode: on, min: 2, max: 3, up: { p95Ms: 900 } }
+        api: { mode: watch }
+    guards: { spareMb: 400 }
+    quiet: { from: '01:00', until: '06:00', zone: Asia/Kolkata }
+```
+
+A refused setting names itself (`scaling.parts.shop.min (1) is below the layout's own count`). The deploy writes each
+server's part of the block beside its release: `layout/scaling.json` for the scaler, and `layout/scaling.env` (the
+room a new copy needs and each scaled service's own count) for `bin/scale.sh` and the deploy's swap. A change of
+copies by hand or by the scaler is recorded on the server (`status/scale.json`); the next deploy keeps that count,
+never fewer than the layout's own.
 
 ## The plan
 

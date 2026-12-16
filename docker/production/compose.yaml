@@ -55,7 +55,7 @@ services:
       - mongo_configdb:/data/configdb
     # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
     # ${…:-default}; the default is the production server's.
-    mem_limit: ${MONGO_MEMORY:-2560m}
+    mem_limit: ${MONGO_MEMORY:-2304m}
     # Time to write its data out cleanly on a stop (Docker's default is 10 s).
     stop_grace_period: 60s
     healthcheck:
@@ -122,7 +122,7 @@ services:
   api:
     <<: *app
     scale: 2
-    mem_limit: ${API_MEMORY:-736m}
+    mem_limit: ${API_MEMORY:-512m}
     # A stopping copy says it is not ready, finishes the requests it holds and gives back its leases.
     stop_grace_period: 35s
     depends_on:
@@ -137,7 +137,7 @@ services:
     # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
     # beside the shop or the API (all of them on its own server), shared by its copies.
     cpus: ${WORKER_CPUS:-2}
-    mem_limit: ${WORKER_MEMORY:-1184m}
+    mem_limit: ${WORKER_MEMORY:-1024m}
     # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
     # then goes back to the queue (every job is keyed).
     stop_grace_period: 90s
@@ -164,10 +164,10 @@ services:
       # The server calls the API through the edge, which presents the Origin Certificate.
       NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
       # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
-      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-576}
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-512}
     volumes:
       - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
-    mem_limit: ${SHOP_MEMORY:-736m}
+    mem_limit: ${SHOP_MEMORY:-640m}
     # A stopping copy finishes the pages it is drawing.
     stop_grace_period: 35s
     depends_on:

@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { REGION, SERVERS } from '../../server/servers.mjs';
 import { CHECKS } from './checks-list.mjs';
 import { layoutMemory } from './memory.mjs';
+import { readScaling } from './scaling.mjs';
 import {
 	COMPOSE_ORDER,
 	DEFAULT_COPIES,
@@ -50,9 +51,12 @@ export const TOOLS_SERVER = { size: 's-1vcpu-1gb' };
  * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null }} LayoutServer
  * @typedef {{ check: string, by: string, date: string, reason: string, warning: string }} Acceptance
  * @typedef {{ version: 1, environment: string, servers: LayoutServer[], copies: Record<string, number>,
+ *   scaling: import('./scaling.mjs').Scaling, scalingFile: Record<string, unknown> | null,
  *   accepted: Acceptance[], source: 'file' | 'default' }} Layout
  *   copies: the API's and the shop's always, every other part's when the file writes it (parts.mjs copiesOf gives a
  *   part's count either way)
+ *   scaling: the file's `scaling:` over the defaults (scaling.mjs); scalingFile: what the file itself wrote, written
+ *   back as it was by emitLayout
  */
 
 /** @param {unknown} value */
@@ -240,7 +244,7 @@ export function validateLayout(raw, expect = {}) {
 	const problems = [];
 	if (!isObject(raw)) return { layout: null, problems: ['A layout file holds version, environment and servers.'] };
 	const file = /** @type {Record<string, unknown>} */ (raw);
-	onlyKeys(file, ['version', 'environment', 'servers', 'copies', 'accepted'], 'The layout', problems);
+	onlyKeys(file, ['version', 'environment', 'servers', 'copies', 'scaling', 'accepted'], 'The layout', problems);
 	if (file.version !== 1) problems.push('version must be 1.');
 	const environment = typeof file.environment === 'string' ? file.environment : '';
 	if (!ENVIRONMENTS.includes(environment)) {
@@ -265,10 +269,20 @@ export function validateLayout(raw, expect = {}) {
 		if (!isObject(file.copies)) problems.push('copies must be written as api: 2 and shop: 2.');
 		else copies = readCopies(/** @type {Record<string, unknown>} */ (file.copies), problems);
 	}
+	const scaling = readScaling(file.scaling, { environment, copies }, problems);
 	const accepted = readAccepted(file.accepted, problems);
 	if (problems.length > 0) return { layout: null, problems };
 	/** @type {Layout} */
-	const layout = { version: 1, environment, servers, copies, accepted, source: 'file' };
+	const layout = {
+		version: 1,
+		environment,
+		servers,
+		copies,
+		scaling,
+		scalingFile: isObject(file.scaling) ? /** @type {Record<string, unknown>} */ (file.scaling) : null,
+		accepted,
+		source: 'file',
+	};
 	if (expect.fit !== false) {
 		for (const memory of layoutMemory(layout)) if (memory.problem) problems.push(memory.problem);
 		if (problems.length > 0) return { layout: null, problems };
@@ -289,6 +303,7 @@ export function defaultLayout(environment) {
 	}
 	const tools = environment === 'tools';
 	const size = tools ? TOOLS_SERVER.size : SERVERS[/** @type {keyof typeof SERVERS} */ (environment)].size;
+	const copies = { ...DEFAULT_COPIES };
 	return {
 		version: 1,
 		environment,
@@ -301,7 +316,10 @@ export function defaultLayout(environment) {
 				volume: null,
 			},
 		],
-		copies: { ...DEFAULT_COPIES },
+		copies,
+		// The environment's own modes and maximums (scaling.mjs): production on from the first day.
+		scaling: readScaling(undefined, { environment, copies }, []),
+		scalingFile: null,
 		accepted: [],
 		source: 'default',
 	};
@@ -348,6 +366,19 @@ export function emitLayout(layout) {
 	// The API and the shop first, as every layout holds them; then any other part the layout writes.
 	const order = ['api', 'shop', ...COMPOSE_ORDER.filter((part) => part !== 'api' && part !== 'shop')];
 	for (const part of order) if (layout.copies[part] !== undefined) lines.push(`  ${part}: ${layout.copies[part]}`);
+	if (layout.scalingFile) {
+		lines.push('scaling:');
+		for (const [key, value] of Object.entries(layout.scalingFile)) {
+			// A valid layout's parts are a mapping (readScaling refuses anything else).
+			if (key === 'parts') {
+				lines.push('  parts:');
+				for (const [part, setting] of Object.entries(/** @type {Record<string, unknown>} */ (value)))
+					lines.push(`    ${part}: ${flowText(setting)}`);
+			} else {
+				lines.push(`  ${key}: ${flowText(value)}`);
+			}
+		}
+	}
 	if (layout.accepted.length === 0) {
 		lines.push('accepted: []');
 	} else {
@@ -363,6 +394,13 @@ export function emitLayout(layout) {
 		}
 	}
 	return `${lines.join('\n')}\n`;
+}
+
+/** A value as one line of the file: `{ a: 1, b: { c: "01:30" } }`, or the text or number itself. @param {unknown} value */
+function flowText(value) {
+	if (!isObject(value)) return yamlText(/** @type {string | number} */ (value));
+	const entries = Object.entries(/** @type {Record<string, unknown>} */ (value));
+	return `{ ${entries.map(([key, item]) => `${key}: ${flowText(item)}`).join(', ')} }`;
 }
 
 /** Where each part runs in a layout. @param {Layout} layout @returns {Map<string, string>} */

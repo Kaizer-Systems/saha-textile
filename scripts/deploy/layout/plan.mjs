@@ -7,6 +7,7 @@
 import { acceptanceLines, list, runChecks, verdictOf } from './checks.mjs';
 import { isPublic, placements } from './layout.mjs';
 import { describeMemory, serverMemory } from './memory.mjs';
+import { describeScaling, peakCopies, serverScaling } from './scaling.mjs';
 import { LayoutError } from './yaml.mjs';
 import {
 	DATA_PARTS,
@@ -52,7 +53,8 @@ export const PART_IMAGES = {
  * @typedef {{ environment: string, source: 'file' | 'default', multi: boolean, servers: ServerPlan[],
  *   waves: { name: string, servers: string[] }[], changes: Change[], dns: { part: string, host: string, from: string,
  *   to: string }[], findings: Finding[], notes: string[], verdict: 'go' | 'stop', searchKeyUid: string | null,
- *   moving: Moving | null }} Plan
+ *   moving: Moving | null, scaling: import('./scaling.mjs').Scaling }} Plan
+ *   scaling: the layout's resolved scaling block (scaling.mjs); each server's release carries its own part of it
  */
 
 /** @param {string[]} names */
@@ -161,9 +163,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	});
 
 	if (moving) applyMove(servers, moving, env);
-	// After a move's extra copy is placed, so its server's memory counts it.
+	// After a move's extra copy is placed, so its server's memory counts it; parts the scaler changes at their maximum.
+	const peaks = peakCopies(layout.copies, layout.scaling);
 	for (const server of servers) {
-		server.memory = serverMemory(server, { copies: layout.copies, edge: server.edge, link: server.link });
+		server.memory = serverMemory(server, { copies: peaks, edge: server.edge, link: server.link });
 	}
 	for (const server of servers) {
 		for (const out of server.outbound) {
@@ -240,6 +243,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			const now = copiesOf(layout.copies, part);
 			if (was !== now) changes.push({ kind: 'copies', words: `${part}: ${was} → ${now} copies.` });
 		}
+		const scaled = (/** @type {Layout} */ one) => describeScaling(serverScaling(one.scaling, PLACEABLE));
+		if (scaled(previous) !== scaled(layout)) {
+			changes.push({ kind: 'scaling', words: `Scaling: ${scaled(previous)} → ${scaled(layout)}.` });
+		}
 	}
 	for (const item of dns) {
 		changes.push({
@@ -270,6 +277,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		verdict: verdictOf(findings, layout),
 		searchKeyUid: (multi || moving) && where.has('search') ? searchKeyUid(env) : null,
 		moving,
+		scaling: layout.scaling,
 	};
 }
 
@@ -332,6 +340,8 @@ export function describePlan(plan, { today }) {
 		const memory = /** @type {import('./memory.mjs').ServerMemory} */ (server.memory);
 		if (server.services.length > 0)
 			lines.push(`    memory: ${memory.fits ? describeMemory(memory) : memory.problem}`);
+		const scaling = describeScaling(serverScaling(plan.scaling, server.parts));
+		if (scaling !== 'off') lines.push(`    scaling: ${scaling}`);
 	}
 	lines.push('Deploy order:');
 	for (const wave of plan.waves) lines.push(`  ${wave.name}: ${wave.servers.join(', ')}`);

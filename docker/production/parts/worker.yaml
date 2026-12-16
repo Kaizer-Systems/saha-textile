@@ -8,7 +8,7 @@ services:
     # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
     # beside the shop or the API (all of them on its own server), shared by its copies.
     cpus: ${WORKER_CPUS:-2}
-    mem_limit: ${WORKER_MEMORY:-1184m}
+    mem_limit: ${WORKER_MEMORY:-1024m}
     # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
     # then goes back to the queue (every job is keyed).
     stop_grace_period: 90s

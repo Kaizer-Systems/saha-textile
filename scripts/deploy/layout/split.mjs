@@ -16,7 +16,8 @@ import { list } from './checks.mjs';
 import { renderCompose } from './compose.mjs';
 import { isPublic } from './layout.mjs';
 import { renderLinkConf } from './link.mjs';
-import { PARTS, memberName } from './parts.mjs';
+import { PARTS, copiesOf, memberName } from './parts.mjs';
+import { SCALED_PARTS, serverScaling } from './scaling.mjs';
 import { LayoutError } from './yaml.mjs';
 
 /** What a part's settings held before layouts: a value still equal to it is replaced by the layout's own. */
@@ -114,6 +115,23 @@ export function writeServerRelease({
 	writeFileSync(join(out, 'compose.yaml'), renderCompose(server, { copies, root }));
 	writeFileSync(join(out, 'layout', 'layout.yaml'), layoutText);
 	writeFileSync(join(out, 'layout', 'plan.json'), `${JSON.stringify(plan, null, '\t')}\n`);
+	// Its part of the scaling (scaling.mjs): the whole block for the server's scaler, and the figures bin/scale.sh
+	// reads with no JSON tool: the room a new copy needs and each scaled service's own count in the layout.
+	const scaled = SCALED_PARTS.filter((part) => server.parts.includes(part));
+	writeFileSync(
+		join(out, 'layout', 'scaling.json'),
+		`${JSON.stringify({ ...serverScaling(plan.scaling, server.parts), standing: Object.fromEntries(scaled.map((part) => [part, copiesOf(copies, part)])) }, null, '\t')}\n`,
+	);
+	writeFileSync(
+		join(out, 'layout', 'scaling.env'),
+		[
+			`SCALE_IDLE_CORES=${plan.scaling.guards.idleCores}`,
+			`SCALE_SPARE_MB=${plan.scaling.guards.spareMb}`,
+			...scaled.map((part) => `STANDING_${PARTS[part].services[0].toUpperCase()}=${copiesOf(copies, part)}`),
+		]
+			.map((line) => `${line}\n`)
+			.join(''),
+	);
 
 	// Several servers (including one that only forwards for this release) deploy in waves (deploy-wave.sh).
 	const several = plan.servers.length > 1;

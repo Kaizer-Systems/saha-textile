@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { MessageOutboxRepository, QueueStatsPort } from '@saha-textile/core-domain';
-import type { MessageOutboxEntry, OpsJobs, OpsMessages } from '@saha-textile/contracts';
+import type { MessageOutboxRepository, QueueStatsPort, ShopEventRepository } from '@saha-textile/core-domain';
+import type { MessageOutboxEntry, OpsJobs, OpsMessages, OpsSaleEvents } from '@saha-textile/contracts';
 
-import { MESSAGE_OUTBOX_REPOSITORY, QUEUE_STATS } from '../infra/tokens';
+import { MESSAGE_OUTBOX_REPOSITORY, QUEUE_STATS, SHOP_EVENT_REPOSITORY } from '../infra/tokens';
 
 const CHANNELS = ['sms', 'email', 'whatsapp'] as const;
 type Status = MessageOutboxEntry['status'];
@@ -13,10 +13,26 @@ export class OpsService {
 	constructor(
 		@Inject(QUEUE_STATS) private readonly queues: QueueStatsPort,
 		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outbox: MessageOutboxRepository,
+		@Inject(SHOP_EVENT_REPOSITORY) private readonly events: Pick<ShopEventRepository, 'listPublished'>,
 	) {}
 
 	async jobs(now = new Date()): Promise<OpsJobs> {
 		return { at: now.toISOString(), queues: await this.queues.counts() };
+	}
+
+	/**
+	 * Sale events coming up and running, soonest start first, for the on-server scaler (SC7): ids and times only.
+	 * A sale whose end has passed is left out even before the event clock ends it.
+	 */
+	async saleEvents(now = new Date()): Promise<OpsSaleEvents> {
+		const events = (await this.events.listPublished())
+			.flatMap((event) =>
+				event.type === 'sale' && event.startsAt && event.endsAt && Date.parse(event.endsAt) > now.getTime()
+					? [{ id: event.id, startsAt: event.startsAt, endsAt: event.endsAt }]
+					: [],
+			)
+			.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+		return { at: now.toISOString(), events };
 	}
 
 	async messages(hours: number, now = new Date()): Promise<OpsMessages> {

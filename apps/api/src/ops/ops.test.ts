@@ -1,4 +1,5 @@
 import { HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { OpsSaleEvents } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SharedLimit } from '../infra/cluster/shared-limit';
@@ -89,7 +90,7 @@ describe('operations address', () => {
 				{ queue: 'saha-textile-media', waiting: 1, active: 0, delayed: 0, failed: 0, completed: 9 },
 			]),
 		};
-		const ops = new OpsService(queues, { list } as never);
+		const ops = new OpsService(queues, { list } as never, { listPublished: async () => [] });
 		const m = await ops.messages(24, new Date('2026-11-21T01:00:00Z'));
 		expect(m.channels).toEqual([
 			{ channel: 'sms', total: 5, sent: 3, delivered: 0, failed: 1, queued: 0, suppressed: 1 },
@@ -105,5 +106,30 @@ describe('operations address', () => {
 		]);
 		expect(JSON.stringify(m)).not.toContain('hash');
 		expect((await ops.jobs()).queues[0]?.queue).toBe('saha-textile-media');
+	});
+
+	it('lists upcoming and running sale events with their times only, soonest first, for the scaler (SC7)', async () => {
+		const event = (id: string, type: string, startsAt: string | null, endsAt: string | null) =>
+			({ id, type, name: `Event ${id}`, startsAt, endsAt, sale: { products: [{ salePriceINR: 1 }] } }) as never;
+		const ops = new OpsService({} as never, {} as never, {
+			listPublished: async () => [
+				event('later', 'sale', '2026-12-20T04:30:00.000Z', '2026-12-21T18:30:00.000Z'),
+				event('running', 'sale', '2026-12-15T04:30:00.000Z', '2026-12-17T18:30:00.000Z'),
+				event('over', 'sale', '2026-12-10T04:30:00.000Z', '2026-12-16T00:00:00.000Z'),
+				event('launch', 'launch', '2026-12-18T04:30:00.000Z', null),
+				event('unset', 'sale', null, null),
+			],
+		});
+		const answer = await ops.saleEvents(new Date('2026-12-16T06:00:00.000Z'));
+		expect(answer).toEqual({
+			at: '2026-12-16T06:00:00.000Z',
+			events: [
+				{ id: 'running', startsAt: '2026-12-15T04:30:00.000Z', endsAt: '2026-12-17T18:30:00.000Z' },
+				{ id: 'later', startsAt: '2026-12-20T04:30:00.000Z', endsAt: '2026-12-21T18:30:00.000Z' },
+			],
+		});
+		expect(OpsSaleEvents.parse(answer)).toEqual(answer);
+		expect(JSON.stringify(answer)).not.toContain('Event');
+		expect((await ops.saleEvents()).at).toEqual(expect.any(String));
 	});
 });

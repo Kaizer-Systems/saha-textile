@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -79,7 +79,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1198 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1199 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -100,20 +100,21 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 
 ## Runtime and operations routes
 
-The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
-| Method   | Route                | Access        | Purpose                                                                |
-| -------- | -------------------- | ------------- | ---------------------------------------------------------------------- |
-| `GET`    | `/health/live`       | Public        | Liveness probe — process is running (no dependency checks)             |
-| `GET`    | `/health/ready`      | Public        | Readiness probe — required dependencies are usable                     |
-| `GET`    | `/health`            | Public        | Legacy probe; alias of `/health/live`                                  |
-| `GET`    | `/admin/jobs-paused` | Admin session | Whether background jobs are paused, for the banner on every admin page |
-| `GET`    | `/ops/jobs-paused`   | Ops key       | The background-jobs-paused notice the admin shows                      |
-| `PUT`    | `/ops/jobs-paused`   | Ops key       | Show the admin the background-jobs-paused notice for up to an hour     |
-| `DELETE` | `/ops/jobs-paused`   | Ops key       | Take the background-jobs-paused notice down                            |
-| `GET`    | `/ops/switches`      | Ops key       | The message kill switches per channel and kind                         |
-| `GET`    | `/ops/jobs`          | Ops key       | Queue job counts for the Release Console                               |
-| `GET`    | `/ops/messages`      | Ops key       | Message counts for the last `hours` hours, for the Release Console     |
+| Method   | Route                | Access        | Purpose                                                                    |
+| -------- | -------------------- | ------------- | -------------------------------------------------------------------------- |
+| `GET`    | `/health/live`       | Public        | Liveness probe — process is running (no dependency checks)                 |
+| `GET`    | `/health/ready`      | Public        | Readiness probe — required dependencies are usable                         |
+| `GET`    | `/health`            | Public        | Legacy probe; alias of `/health/live`                                      |
+| `GET`    | `/admin/jobs-paused` | Admin session | Whether background jobs are paused, for the banner on every admin page     |
+| `GET`    | `/ops/jobs-paused`   | Ops key       | The background-jobs-paused notice the admin shows                          |
+| `PUT`    | `/ops/jobs-paused`   | Ops key       | Show the admin the background-jobs-paused notice for up to an hour         |
+| `DELETE` | `/ops/jobs-paused`   | Ops key       | Take the background-jobs-paused notice down                                |
+| `GET`    | `/ops/switches`      | Ops key       | The message kill switches per channel and kind                             |
+| `GET`    | `/ops/jobs`          | Ops key       | Queue job counts for the Release Console                                   |
+| `GET`    | `/ops/sale-events`   | Ops key       | Sale events coming up and running (ids and times), for the server's scaler |
+| `GET`    | `/ops/messages`      | Ops key       | Message counts for the last `hours` hours, for the Release Console         |
 
 ## Sandbox routes
 

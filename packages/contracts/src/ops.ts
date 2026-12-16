@@ -81,3 +81,14 @@ export const JobsPausedNotice = z.object({
 	secondsLeft: z.number().int().nonnegative(),
 });
 export type JobsPausedNotice = z.infer<typeof JobsPausedNotice>;
+
+/**
+ * Sale events coming up and running, for the on-server scaler (SC7), which raises the shop's minimum copies before
+ * a sale starts: each event's id and its start and end (ISO times), nothing else. Ended, cancelled and draft events
+ * are left out.
+ */
+export const OpsSaleEvents = z.object({
+	at: z.iso.datetime(),
+	events: z.array(z.object({ id: z.string(), startsAt: z.iso.datetime(), endsAt: z.iso.datetime() })),
+});
+export type OpsSaleEvents = z.infer<typeof OpsSaleEvents>;

@@ -54,7 +54,7 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 file ^(health|ops)/
 -->
 
-The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 ## Sandbox routes
 
@@ -518,6 +518,7 @@ Keep public and privileged operations in separate controllers.
 GET /health: Legacy probe; alias of `/health/live`
 GET /ops/jobs: Queue job counts for the Release Console
 GET /ops/messages: Message counts for the last `hours` hours, for the Release Console
+GET /ops/sale-events: Sale events coming up and running (ids and times), for the server's scaler
 DELETE /admin/languages/:code: Remove a language the shop does not show from every list; its text stays stored (audited)
 GET /admin/media/library/nightly-check: The nightly Spaces check: used photos with files gone, and files no record knows
 POST /admin/page-builder/layouts/:id/review-request: Ask the business owner and super admins to review a draft

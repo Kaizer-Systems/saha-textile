@@ -1,11 +1,12 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { OpsMessagesQuery, type OpsJobs, type OpsMessages } from '@saha-textile/contracts';
+import { OpsMessagesQuery, OpsSaleEvents, type OpsJobs, type OpsMessages } from '@saha-textile/contracts';
 import type { z } from 'zod';
 
 import { OpsTokenGuard } from './ops-token.guard';
 import { OpsService } from './ops.service';
 import { Public } from '../auth/session.guard';
+import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 
@@ -25,6 +26,13 @@ export class OpsController {
 	@ApiOperation({ operationId: 'opsJobs', summary: 'Queue counts per background job' })
 	jobs(): Promise<OpsJobs> {
 		return this.ops.jobs();
+	}
+
+	@Get('sale-events')
+	@Returns(OpsSaleEvents)
+	@ApiOperation({ operationId: 'opsSaleEvents', summary: 'Sale events coming up and running, for the scaler' })
+	saleEvents(): Promise<OpsSaleEvents> {
+		return this.ops.saleEvents();
 	}
 
 	@Get('messages')

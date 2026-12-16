@@ -58,12 +58,13 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 ## Operations counts
 
-The Release Console reads two routes that answer with counts only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through.
+The Release Console and the on-server scaler read routes that answer with counts and times only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through.
 
-| Route               | Answer                                                                                                   |
-| ------------------- | -------------------------------------------------------------------------------------------------------- |
-| `GET /ops/jobs`     | Waiting, active, delayed, failed and completed counts for the media queue and the document queue         |
-| `GET /ops/messages` | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox |
+| Route                  | Answer                                                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /ops/jobs`        | Waiting, active, delayed, failed and completed counts for the media queue and the document queue                                                                                     |
+| `GET /ops/messages`    | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox                                                                             |
+| `GET /ops/sale-events` | Sale events coming up and running, soonest start first: each one's id, start and end, nothing else. The on-server scaler raises the shop's minimum copies before a sale starts (SC7) |
 
 ## Request tracing
 

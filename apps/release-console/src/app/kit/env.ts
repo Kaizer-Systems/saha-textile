@@ -26,7 +26,7 @@ export function usesEnvironment(menu: ConsoleMenu | null, page: string): boolean
  * The Fleet pages (and Server agents, drawn like D2.8), Run › Load balancing and Run › Servers › Scaling (drawn on
  * Fleet's pieces, droplet brief Part 1, 6 and 7), which draw their own title row on every environment.
  */
-const OWN_TOP = new Set(['fleet', 'livemap', 'agents', 'tail', 'alerts', 'balancing']);
+const OWN_TOP = new Set(['fleet', 'livemap', 'agents', 'tail', 'alerts', 'balancing', 'scaling']);
 /**
  * Whether the open screen draws its own title row (Servers Anywhere brief D2/D3): the Fleet pages, on
  * this computer's environment and on a server's.

@@ -1,0 +1,699 @@
+<!-- Run › Servers › Scaling (droplet brief Part 1, pictures 4 and 5), drawn with Fleet's pieces as the pictures are. -->
+<ng-template
+	#num
+	let-path
+	let-w="w"
+	let-label="label"
+>
+	<span
+		class="fld"
+		style="display: inline-grid; vertical-align: middle; margin: 1px 2px"
+	>
+		<input
+			class="in mono"
+			[value]="field(path)"
+			[style.width.px]="w ?? 64"
+			style="padding: 5px 7px; font-size: 12px; border-radius: 8px; text-align: center"
+			[attr.aria-label]="label"
+			(input)="set(path, $any($event.target).value)"
+		/>
+	</span>
+</ng-template>
+<div
+	class="xmain"
+	style="padding: 0; display: grid; gap: 12px"
+>
+	<div class="xtop">
+		<h1
+			class="xtitle"
+			style="margin: 0"
+		>
+			Scaling
+			<small
+				role="link"
+				tabindex="0"
+				style="cursor: pointer"
+				(click)="openFleet()"
+				(keydown.enter)="openFleet()"
+			>
+				‹ Fleet
+			</small>
+		</h1>
+		<span
+			class="xseg"
+			role="tablist"
+			aria-label="Scaling"
+		>
+			<span
+				role="tab"
+				tabindex="0"
+				[class.on]="tabKey() === 'settings'"
+				[attr.aria-selected]="tabKey() === 'settings'"
+				(click)="openTab('settings')"
+				(keydown.enter)="openTab('settings')"
+			>
+				Settings
+			</span>
+			<span
+				role="tab"
+				tabindex="0"
+				[class.on]="tabKey() === 'activity'"
+				[attr.aria-selected]="tabKey() === 'activity'"
+				(click)="openTab('activity')"
+				(keydown.enter)="openTab('activity')"
+			>
+				Activity
+			</span>
+		</span>
+		<span class="xsp"></span>
+		<span class="xtags">
+			@for (t of tags(); track t; let first = $first; let last = $last) {
+			<span [class]="last && !first && t.includes('×') ? 'xtag' : 'xtag c'">{{ t }}</span>
+			}
+		</span>
+		@if (!message()) {
+		<span
+			class="xpill"
+			style="color: var(--a)"
+		>
+			{{ modeWords() }}
+		</span>
+		}
+	</div>
+	@if (message(); as m) {
+	<div class="xp">
+		<span class="xm tm">{{ m }}</span>
+	</div>
+	} @else if (tabKey() === 'settings') { @let c = current();
+	<div class="xrow c4">
+		<div class="xp">
+			<div class="xh">Auto-scaling</div>
+			<span
+				class="xseg"
+				role="radiogroup"
+				aria-label="Auto-scaling"
+			>
+				@for (m of [['off', 'Off'], ['watch', 'Watch only'], ['on', 'On']]; track m[0]) {
+				<span
+					role="radio"
+					tabindex="0"
+					[class.on]="mode() === m[0]"
+					[attr.aria-checked]="mode() === m[0]"
+					(click)="setMode($any(m[0]))"
+					(keydown.enter)="setMode($any(m[0]))"
+				>
+					{{ m[1] }}
+				</span>
+				}
+			</span>
+			<span class="xm tm">Watch only writes what it would change in Activity and changes nothing.</span>
+		</div>
+		@for (p of ['shop', 'api']; track p) { @let part = $any(c.parts)[p];
+		<div class="xp">
+			<div class="xk">
+				<span class="l">{{ p }} copies</span>
+				<span class="n">
+					{{ part.min }}
+					<small>range {{ part.min }} to {{ part.max }}</small>
+				</span>
+				<span class="xm tm">standing {{ part.min }} · layout file</span>
+			</div>
+		</div>
+		}
+		<div class="xp">
+			<div class="xk">
+				<span class="l">Room on this server</span>
+				@let rt = roomTile();
+				<span class="n">
+					{{ rt.idle }}
+					<small>idle cores · {{ rt.free }} free</small>
+				</span>
+				<span class="xm tm">{{ rt.line }}</span>
+			</div>
+		</div>
+	</div>
+	<div class="xp">
+		<div class="xh">
+			Copies per part
+			<small>
+				the minimum is the layout file's standing count; never above 4, never above what the server has room for
+			</small>
+		</div>
+		<table class="xtbl">
+			<thead>
+				<tr>
+					<th style="width: 70px">Part</th>
+					<th>Minimum</th>
+					<th>Maximum</th>
+					<th>Scale up when</th>
+					<th>Scale down when</th>
+					<th>Each copy</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td><b>shop</b></td>
+					<td>
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.min', w: 48, label: 'shop minimum' }"
+						/>
+					</td>
+					<td>
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.max', w: 48, label: 'shop maximum' }"
+						/>
+					</td>
+					<td class="xm">
+						its p95 is over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.up.p95Ms', label: 'shop up p95' }"
+						/>
+						ms for
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.up.forMin', w: 40, label: 'shop up minutes' }"
+						/>
+						min, or its server errors pass
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.up.errorsPct', w: 40, label: 'shop up errors' }"
+						/>
+						% for {{ c.parts.shop.up.errorsForMin }} min
+					</td>
+					<td class="xm">
+						its p95 is under
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.down.p95Ms', label: 'shop down p95' }"
+						/>
+						ms and the server's CPU under
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.down.serverCpuPct', w: 40, label: 'shop down CPU' }"
+						/>
+						% for
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.shop.down.forMin', w: 40, label: 'shop down minutes' }"
+						/>
+						min
+					</td>
+					<td class="xm">1 core · up to {{ eachMb('shop') }}</td>
+				</tr>
+				<tr>
+					<td><b>api</b></td>
+					<td>
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.min', w: 48, label: 'api minimum' }"
+						/>
+					</td>
+					<td>
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.max', w: 48, label: 'api maximum' }"
+						/>
+					</td>
+					<td class="xm">
+						its p95 is over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.up.p95Ms', label: 'api up p95' }"
+						/>
+						ms, or its copies use over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.up.copyCpuPct', w: 40, label: 'api up CPU' }"
+						/>
+						% of a core, for
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.up.forMin', w: 40, label: 'api up minutes' }"
+						/>
+						min
+					</td>
+					<td class="xm">
+						its p95 is under
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.down.p95Ms', label: 'api down p95' }"
+						/>
+						ms and its copies under
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.down.copyCpuPct', w: 40, label: 'api down CPU' }"
+						/>
+						% of a core for
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'parts.api.down.forMin', w: 40, label: 'api down minutes' }"
+						/>
+						min
+					</td>
+					<td class="xm">1 core · up to {{ eachMb('api') }}</td>
+				</tr>
+				<tr>
+					<td><b>worker</b></td>
+					<td class="xm tm">{{ c.parts.worker.min }}</td>
+					<td class="xm tm">{{ c.parts.worker.max }}</td>
+					<td
+						class="xm tm"
+						colspan="2"
+					>
+						stays one copy; its queue only alerts (below)
+					</td>
+					<td class="xm">2 cores · up to {{ eachMb('worker') }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="xp">
+		<div class="xh">
+			Signals
+			<small>
+				what the server's scaler reads every {{ c.every }} s; the agent sends the same figures to Fleet
+			</small>
+		</div>
+		@let n = now();
+		<table class="xtbl">
+			<thead>
+				<tr>
+					<th></th>
+					<th>Signal</th>
+					<th>Read from</th>
+					<th>Its part in a decision</th>
+					<th>Now</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td>☑</td>
+					<td><b>Edge p95 per part</b></td>
+					<td class="xm">the edge's request log (Nginx), per host</td>
+					<td class="xm">starts a scale up or down (thresholds above)</td>
+					<td class="xm">
+						<span [class]="n.shopHot ? 'ta' : ''">{{ n.shop }}</span>
+						· {{ n.api }}
+					</td>
+				</tr>
+				<tr>
+					<td>☑</td>
+					<td><b>Server errors (5xx)</b></td>
+					<td class="xm">the edge's request log</td>
+					<td class="xm">
+						starts a shop scale up over {{ c.parts.shop.up.errorsPct }} % for {{
+						c.parts.shop.up.errorsForMin }} min
+					</td>
+					<td class="xm">{{ n.errors }}</td>
+				</tr>
+				<tr>
+					<td>☑</td>
+					<td><b>Server CPU, all cores</b></td>
+					<td class="xm">the agent (/proc)</td>
+					<td class="xm">
+						guard: no scale up over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'guards.serverCpuPct', w: 40, label: 'CPU guard' }"
+						/>
+						% (another copy adds no core) — alert instead
+					</td>
+					<td class="xm">{{ n.cpu }}</td>
+				</tr>
+				<tr>
+					<td>☑</td>
+					<td><b>Free memory</b></td>
+					<td class="xm">the agent (/proc)</td>
+					<td class="xm">
+						guard: a new copy needs its limit plus
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'guards.spareMb', w: 52, label: 'spare memory' }"
+						/>
+						MB free
+					</td>
+					<td class="xm">{{ n.free }}</td>
+				</tr>
+				<tr>
+					<td>☑</td>
+					<td><b>Copy CPU</b></td>
+					<td class="xm">the agent (each container's cgroup)</td>
+					<td class="xm">api scale up and down (thresholds above)</td>
+					<td class="xm">{{ n.copyCpu }}</td>
+				</tr>
+				<tr>
+					<td>☑</td>
+					<td><b>Queue depth</b></td>
+					<td class="xm">the jobs waiting in Redis (BullMQ), read on the server</td>
+					<td class="xm">
+						hold: no scale down while over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'guards.queueHold', w: 52, label: 'queue hold' }"
+						/>
+						wait · alert over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'guards.queueAlert', w: 52, label: 'queue alert' }"
+						/>
+						for {{ c.guards.queueAlertForMin }} min
+					</td>
+					<td class="xm">{{ n.queue }}</td>
+				</tr>
+				<tr>
+					<td>{{ n.pressure === null ? '☐' : '☑' }}</td>
+					<td><b>CPU pressure</b></td>
+					<td class="xm">/proc/pressure/cpu</td>
+					<td class="xm">
+						guard: no scale up while tasks wait for a core over
+						<ng-container
+							*ngTemplateOutlet="num; context: { $implicit: 'guards.cpuPressurePct', w: 40, label: 'CPU pressure guard' }"
+						/>
+						% of the time
+					</td>
+					<td [class]="n.pressure === null ? 'xm tm' : 'xm'">{{ n.pressure ?? 'not read yet' }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="xrow c3">
+		<div class="xp">
+			<div class="xh">Timing</div>
+			<dl
+				class="xkv"
+				style="font-size: 12px; gap: 8px 14px"
+			>
+				<dt>After a scale up</dt>
+				<dd>
+					wait
+					<ng-container
+						*ngTemplateOutlet="num; context: { $implicit: 'timing.afterUpMin', w: 40, label: 'after up' }"
+					/>
+					min before the next change
+				</dd>
+				<dt>After a scale down</dt>
+				<dd>
+					wait
+					<ng-container
+						*ngTemplateOutlet="num; context: { $implicit: 'timing.afterDownMin', w: 40, label: 'after down' }"
+					/>
+					min
+				</dd>
+				<dt>One change at a time</dt>
+				<dd>per part, one copy per step</dd>
+				<dt>Never during</dt>
+				<dd>a deploy, a move or a restart</dd>
+			</dl>
+		</div>
+		<div class="xp">
+			<div class="xh">Quiet hours</div>
+			<div
+				class="row"
+				style="gap: 8px"
+			>
+				<span class="xm tm">From</span>
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'quiet.from', w: 70, label: 'quiet from' }"
+				/>
+				<span class="xm tm">until</span>
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'quiet.until', w: 70, label: 'quiet until' }"
+				/>
+				<span class="xm tm">{{ zone() }}</span>
+			</div>
+			<span class="xm">
+				Back to the minimum; scale up only if p95 passes
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'quiet.upOverP95Ms', w: 64, label: 'quiet p95' }"
+				/>
+				ms. No change {{ c.noChange.from }} to {{ c.noChange.until }} (backup, Insights night run, search
+				check).
+			</span>
+			<span class="xm tm">
+				Alerts in these hours follow Devices and alerts: warnings wait, red comes through.
+			</span>
+		</div>
+		<div class="xp">
+			<div class="xh">Sale events</div>
+			<span
+				class="xm"
+				role="checkbox"
+				aria-checked="true"
+			>
+				☑ Raise the shop's minimum to
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'sale.shopMin', w: 40, label: 'sale minimum' }"
+				/>
+				copies
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'sale.beforeMin', w: 40, label: 'sale minutes' }"
+				/>
+				min before a sale event starts, back when it ends
+			</span>
+			<span class="xm tm">
+				Reads the shop's sale events (admin › Launch and sale events) through the read-only /ops address.
+				Skipped, with an alert, when the server has no room.
+			</span>
+		</div>
+	</div>
+	<div class="xrow c11">
+		<div class="xp">
+			<div class="xh">
+				Alerts
+				<small>Attention, this screen and push</small>
+			</div>
+			<span class="xm">
+				<span class="tc">●</span>
+				info · every automatic change, with its reason
+			</span>
+			<span class="xm">
+				<span class="ta">●</span>
+				warning · wanted a copy but the server is full: resize it or add a server
+			</span>
+			<span class="xm">
+				<span class="ta">●</span>
+				warning · at the maximum for
+				<ng-container
+					*ngTemplateOutlet="num; context: { $implicit: 'alerts.atMaxForMin', w: 40, label: 'at maximum minutes' }"
+				/>
+				min and p95 still over its line
+			</span>
+			<span class="xm">
+				<span class="ta">●</span>
+				warning · the queue over its line for {{ c.guards.queueAlertForMin }} min
+			</span>
+			<span class="xm">
+				<span class="tr">●</span>
+				red · a new copy failed its health check in 3 min (removed again)
+			</span>
+		</div>
+		<div class="xp">
+			<div class="xh">Where this is kept</div>
+			<span class="xm">
+				The limits and lines go in
+				<b>{{ answer()?.file }}</b>
+				(
+				<b>copies:</b>
+				and the
+				<b>scaling:</b>
+				block), so a change is a pull request like Save layout. The server's scaler reads the file of its live
+				release; until the next deploy it keeps the last one.
+			</span>
+			@if (!valid()) {
+			<span class="err">A number is outside what the layout file takes: check the boxes above.</span>
+			} @if (done(); as d) {
+			<span class="xm tg">
+				{{ d.message }} @if (d.url) {
+				<a
+					class="tc"
+					target="_blank"
+					rel="noopener"
+					[href]="d.url"
+				>
+					Open the pull request
+				</a>
+				}
+			</span>
+			}
+			<div class="row">
+				<span
+					role="button"
+					[class]="changed() && valid() && answer()?.layout ? 'xbtn p' : 'xbtn'"
+					[attr.tabindex]="changed() && valid() && answer()?.layout ? 0 : null"
+					[style.opacity]="changed() && valid() && answer()?.layout ? null : '.45'"
+					[attr.aria-disabled]="!(changed() && valid() && answer()?.layout)"
+					(click)="changed() && valid() && answer()?.layout ? saving.set(true) : null"
+					(keydown.enter)="changed() && valid() && answer()?.layout ? saving.set(true) : null"
+				>
+					Save · opens a pull request · PIN
+				</span>
+				<span
+					class="xbtn"
+					role="button"
+					tabindex="0"
+					(click)="draft.set(null)"
+					(keydown.enter)="draft.set(null)"
+				>
+					Discard
+				</span>
+			</div>
+		</div>
+	</div>
+	} @else { @let wk = week();
+	<div class="xrow c4">
+		<div class="xp">
+			<div class="xk">
+				<span class="l">Changes · 7 days</span>
+				<span class="n">
+					{{ wk.changes }}
+					<small>{{ wk.who }}</small>
+				</span>
+			</div>
+		</div>
+		<div class="xp">
+			<div class="xk">
+				<span class="l">Would have changed</span>
+				<span class="n">
+					{{ wk.watch }}
+					<small>watch only</small>
+				</span>
+			</div>
+		</div>
+		<div [class]="wk.refused ? 'xp hot' : 'xp'">
+			<div class="xk">
+				<span class="l">Refused · server full</span>
+				<span [class]="wk.refused ? 'n ta' : 'n'">
+					{{ wk.refused }}
+					<small>{{ wk.lastRefused }}</small>
+				</span>
+			</div>
+		</div>
+		<div class="xp">
+			<div class="xk">
+				<span class="l">Now</span>
+				<span class="n">
+					{{ countOf('shop') }} · {{ countOf('api') }}
+					<small>shop · api</small>
+				</span>
+			</div>
+		</div>
+	</div>
+	<div class="xp">
+		<div class="xh">
+			Shop p95 and shop copies
+			<small>
+				{{ span() }} ·
+				<span class="tc">p95</span>
+				·
+				<span class="tv">copies</span>
+				· flags: changes and what watch only would have done
+			</small>
+		</div>
+		<div [innerHTML]="chart()"></div>
+	</div>
+	<div class="xp">
+		<div class="xh">
+			Activity
+			<small>every change and every decision, newest first; kept 90 days</small>
+			<span class="xsp"></span>
+			<span
+				class="xseg"
+				role="tablist"
+				aria-label="Activity"
+			>
+				@for (f of filters; track f) {
+				<span
+					role="tab"
+					tabindex="0"
+					[class.on]="filter() === f"
+					[attr.aria-selected]="filter() === f"
+					(click)="filter.set(f)"
+					(keydown.enter)="filter.set(f)"
+				>
+					{{ f }}
+				</span>
+				}
+			</span>
+		</div>
+		<table class="xtbl">
+			<thead>
+				<tr>
+					<th>When ({{ zone() }})</th>
+					<th>Part</th>
+					<th>Change</th>
+					<th>Why</th>
+					<th>By</th>
+					<th>Result</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of rows(); track $index) {
+				<tr>
+					<td
+						class="xm"
+						style="white-space: nowrap"
+					>
+						{{ when(r.at) }}
+					</td>
+					<td><b>{{ r.part }}</b></td>
+					<td class="xm">{{ r.change }}</td>
+					<td class="xm">{{ r.why }}</td>
+					<td class="xm">{{ r.by }}</td>
+					<td>
+						@if (r.url) {
+						<a
+							target="_blank"
+							rel="noopener"
+							[href]="r.url"
+							[class]="'chipg ' + r.result.tone"
+						>
+							{{ r.result.text }}
+						</a>
+						} @else {
+						<span [class]="'chipg ' + r.result.tone">{{ r.result.text }}</span>
+						}
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td colspan="6"><b>No changes or decisions in the last 90 days.</b></td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	}
+</div>
+@if (saving()) {
+<rc-k-dialog
+	title="Save the scaling settings"
+	[width]="520"
+	(closed)="saving.set(false)"
+>
+	<form
+		style="display: contents"
+		(submit)="$event.preventDefault(); save()"
+	>
+		<div
+			class="t m"
+			style="font-size: 13px"
+		>
+			Opens a pull request on {{ answer()?.file }} into {{ answer()?.branch }} with the new scaling block. Nothing
+			changes on the servers until that release is deployed.
+		</div>
+		<rc-cloud-wait [wait]="wait" />
+		<div class="fld">
+			<label>PIN</label>
+			<rc-pin-boxes
+				label="Console PIN to save the scaling settings"
+				(changed)="pin.set($event)"
+			/>
+			@if (said(); as s) {
+			<span class="err">{{ s }}</span>
+			}
+		</div>
+		<div
+			class="row"
+			style="justify-content: flex-end"
+		>
+			<button
+				type="button"
+				class="btn"
+				(click)="saving.set(false)"
+			>
+				Cancel
+			</button>
+			<button
+				type="submit"
+				class="btn p"
+				[disabled]="pin().length !== pinLength || !wait.ready()"
+			>
+				{{ wait.label('Save') }}
+			</button>
+		</div>
+	</form>
+</rc-k-dialog>
+}

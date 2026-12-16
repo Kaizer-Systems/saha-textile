@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { FleetCopies, layoutOr } from './fleet-copies';
 import { alertBeats, macCard, thin } from './fleet-figures';
 import {
 	byPart,
@@ -31,6 +32,7 @@ import {
 	releaseTag,
 	upWords,
 } from './fleet-source';
+import { copiesCards, copiesTag } from './scaling-model';
 import { namedHost } from './server-restart';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
@@ -177,7 +179,7 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
  */
 @Component({
 	selector: 'rc-fleet-server',
-	imports: [KitArea, KitBars, KitBeats, KitDonut],
+	imports: [KitArea, KitBars, KitBeats, KitDonut, FleetCopies],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -299,6 +301,10 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 						<!-- D2.3 ends with how long the server has been up; this Mac, whose uptime is not read, its counts. -->
 						@if (up(); as u) {
 							<span class="xtag">{{ u }}</span>
+							@if (copiesTag(); as t) {
+								<!-- The parts running more than one copy (round 2, picture 2, callout 6). -->
+								<span class="xtag c">{{ t }}</span>
+							}
 						} @else {
 							<span class="xtag">{{ runningWords() }}</span>
 							@if (load(); as l) {
@@ -361,6 +367,17 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 						}
 					</div>
 				</div>
+				@if (onServer(); as env) {
+					@if (agent(); as a) {
+						<!-- The Copies panel (droplet brief round 2, picture 2): every part on this server, scaled through GitHub. -->
+						<rc-fleet-copies
+							[environment]="env"
+							[server]="a.server"
+							[frame]="a"
+							[silent]="!!reads.source.lookup(a.server)?.silent"
+						/>
+					}
+				}
 				<div class="xp">
 					<div class="xh">
 						Containers on {{ machine() }}
@@ -453,13 +470,18 @@ export class FleetServer {
 	readonly back = output();
 	readonly container = output<string>();
 	readonly list = output();
-	private readonly reads = injectServerReads(this.api, () => this.server());
+	protected readonly reads = injectServerReads(this.api, () => this.server());
 	protected readonly docker = this.reads.docker;
 	private readonly lines = this.reads.lines;
 	/** The environment runs on a server (its agent's figures, else its observer's and DigitalOcean's); else this Mac. */
 	protected readonly onServer = this.reads.server;
 	protected readonly machine = this.reads.machine;
-	private readonly agent = this.reads.agent;
+	protected readonly agent = this.reads.agent;
+	/** The title row's tag of the parts running more than one copy (droplet brief round 2, picture 2, callout 6). */
+	protected readonly copiesTag = computed(() => {
+		const a = this.agent();
+		return a ? copiesTag(copiesCards(a, layoutOr(this.onServer() as string, null))) : null;
+	});
 	/** Where a figure comes only with the server agent and it does not send yet, the page says so. */
 	protected readonly agentNote = computed(() =>
 		this.onServer() === null || this.agent() !== null ? '' : WITH_AGENT,

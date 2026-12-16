@@ -538,6 +538,8 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	processes: 'rack',
 	infra: 'rack',
 	fleet: 'rack',
+	// Run › Servers › Scaling: copies added and removed on a server's rack.
+	scaling: 'rack',
 	livemap: 'uplink',
 	// Run › Load balancing: requests spread over servers and copies, as the Live map's uplink draws them.
 	balancing: 'uplink',

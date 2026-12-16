@@ -35,6 +35,7 @@ import { PlannedScreen } from './planned-screen';
 import { ProductScreen, injectPlanFeatures, injectProductScreens } from './product-screen';
 import { PullsScreen } from './pulls/pulls-screen';
 import { RotateScreen } from './rotate-screen';
+import { ScalingScreen } from './scaling-screen';
 import { SecretsScreen } from './secrets-screen';
 import { SeoScreen } from './seo-screen';
 import { ServerDeployScreen } from './server-deploy-screen';
@@ -66,6 +67,7 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	layout: null,
 	deploy: 'local',
 	fleet: null,
+	scaling: null,
 	livemap: null,
 	balancing: null,
 	cfrotation: null,
@@ -175,6 +177,7 @@ const TITLE_VERB =
 		ProductFigures,
 		BalancingScreen,
 		CfRotationScreen,
+		ScalingScreen,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [PageAction, PhoneTop],
@@ -539,6 +542,10 @@ const TITLE_VERB =
 					}
 					@case ('fleet') {
 						<rc-fleet-screen />
+					}
+					@case ('scaling') {
+						<!-- Run › Servers › Scaling (droplet brief Part 1, pictures 4 and 5). -->
+						<rc-scaling-screen [tab]="tabKey()" />
 					}
 					@case ('livemap') {
 						<rc-fleet-map />

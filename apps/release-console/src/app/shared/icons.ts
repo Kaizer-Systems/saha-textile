@@ -151,6 +151,7 @@ export const SCREEN_ICONS: Record<string, string> = {
 	processes: 'tabler/binary-tree',
 	infra: 'tabler/topology-star-3',
 	fleet: 'tabler/hexagons',
+	scaling: 'tabler/arrows-up-down',
 	balancing: 'tabler/arrows-split-2',
 	livemap: 'tabler/affiliate',
 	agents: 'tabler/antenna',

@@ -53,7 +53,17 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			subs: [
 				{
 					label: 'Servers',
-					items: ['fleet', 'livemap', 'agents', 'services', 'processes', 'infra', 'server', 'terminal'],
+					items: [
+						'fleet',
+						'scaling',
+						'livemap',
+						'agents',
+						'services',
+						'processes',
+						'infra',
+						'server',
+						'terminal',
+					],
 				},
 				// Run › Load balancing (droplet brief Part 6 and Part 7, R5-A, 16 Dec 2026): Cloudflare's and Nginx's parts.
 				{
@@ -242,6 +252,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 		cfnetwork: ['websockets', 'grpc', 'ipv6'],
 		cftraffic: ['argo', 'waiting room', 'load balancing'],
 		balancing: ['load balancer', 'nginx', 'traffic', 'copies', 'take out', 'put back', 'round robin', 'failover'],
+		scaling: ['autoscale', 'auto-scaling', 'scale', 'copies', 'watch only'],
 		cfrotation: ['server rotation', 'round robin', 'failover', 'dns rotation', 'take a server out'],
 		cfanalytics: ['logs', 'web analytics'],
 		cfemail: ['email routing', 'dmarc'],
@@ -861,6 +872,25 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			captions: {
 				command:
 					'Every container and this Mac, live: figures, the honeycomb, the server card and CPU; this Mac and each container open their own pages',
+			},
+		},
+		// Run › Servers › Scaling (droplet brief Part 1, pictures 4 and 5).
+		scaling: {
+			label: 'Scaling',
+			states: {
+				settings: 'Settings',
+				activity: 'Activity',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				settings:
+					'Auto-scaling: Off, Watch only or On, the copies per part and their lines, signals, timing and quiet hours',
+				activity:
+					'Every change and decision, newest first, kept 90 days, with the p95 and copies over the evening',
 			},
 		},
 		server: {

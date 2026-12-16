@@ -6,11 +6,13 @@ services:
     image: getmeili/meilisearch:v1.16.0
     environment:
       MEILI_CONFIG_FILE_PATH: /run/secrets/meilisearch.toml
+      # In bytes, within its ceiling: by default it would plan on two thirds of the whole machine.
+      MEILI_MAX_INDEXING_MEMORY: ${SEARCH_INDEXING_BYTES:-268435456}
     secrets:
       - meilisearch.toml
     volumes:
       - meili_data:/meili_data
-    mem_limit: 1g
+    mem_limit: ${SEARCH_MEMORY:-512m}
     # Time to finish a write on a stop.
     stop_grace_period: 30s
     healthcheck:

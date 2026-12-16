@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { INBOUND_OFFSET } from './parts.mjs';
+import { INBOUND_OFFSET, copiesOf, partOfService } from './parts.mjs';
 import { LayoutError } from './yaml.mjs';
 
 /** The part files, from the repository's root. */
@@ -122,7 +122,7 @@ export function keepDependsOn(block, present) {
 	return [...block.slice(0, at), ...(kept.length ? [block[at], ...kept] : []), ...block.slice(end)];
 }
 
-/** Sets a service's number of copies. @param {string[]} block @param {number} copies */
+/** Sets a service's number of copies (its `scale:` line). @param {string[]} block @param {number} copies */
 export function setCopies(block, copies) {
 	return block.map((line) => (/^ {4}scale: \d+$/.test(line) ? `    scale: ${copies}` : line));
 }
@@ -198,9 +198,11 @@ export function bindVolume(entry) {
 }
 
 /**
- * One server's compose file.
+ * One server's compose file. Every part's copies come from the layout (droplet brief R2-C): a service whose part file
+ * has a `scale:` line gets the layout's count there. Memory ceilings are not written here: the part files read them
+ * from release.env, which split.mjs fills for each server (memory.mjs).
  * @param {import('./plan.mjs').ServerPlan} server
- * @param {{ copies: { api: number, shop: number }, read?: (part: string) => string, root?: string }} options
+ * @param {{ copies: Record<string, number>, read?: (part: string) => string, root?: string }} options
  */
 export function renderCompose(server, { copies, read, root = process.cwd() }) {
 	const readFile =
@@ -235,8 +237,8 @@ export function renderCompose(server, { copies, read, root = process.cwd() }) {
 				for (let block of blocks(section.body)) {
 					const service = serviceOf(block);
 					block = keepDependsOn(block, present);
-					if (service === 'api') block = setCopies(block, copies.api);
-					if (service === 'storefront') block = setCopies(block, copies.shop);
+					const part = partOfService(service);
+					if (part) block = setCopies(block, copiesOf(copies, part));
 					if (server.aliases[service]) block = addAliases(block, server.aliases[service]);
 					if (service === 'ops' && !server.edge) block = dropVolumes(block);
 					if (service === 'link') block = fillLink(block, server);

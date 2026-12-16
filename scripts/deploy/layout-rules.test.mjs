@@ -45,6 +45,12 @@ const valid = (raw) => {
 	return /** @type {import('./layout/layout.mjs').Layout} */ (layout);
 };
 const problemsOf = (raw, expect) => validateLayout(raw, expect).problems.join('\n');
+/** A layout read as a live one is (its memory not fitted again): for checks that are not about memory. */
+const unfitted = (raw) => {
+	const { layout, problems } = validateLayout(raw, { fit: false });
+	assert.deepEqual(problems, []);
+	return /** @type {import('./layout/layout.mjs').Layout} */ (layout);
+};
 
 test('the parts table: names, members, sizes and the search key id', () => {
 	assert.equal(internalName('mongo', 'production'), 'mongo.production.internal');
@@ -119,7 +125,7 @@ test('refuses a broken layout, with words that name the setting', () => {
 		],
 		[file({ copies: 2 }), 'copies must be written'],
 		[file({ copies: { api: 9 } }), 'copies.api must be'],
-		[file({ copies: { worker: 2 } }), 'worker is not a setting'],
+		[file({ copies: { link: 2 } }), 'copies: link is not a setting a layout knows.'],
 		[file({ accepted: {} }), 'must be a list'],
 		[file({ accepted: ['x'] }), 'write check, by'],
 		[
@@ -276,7 +282,7 @@ test('the guideline checks: every stop', () => {
 });
 
 test('the guideline checks: every warning, its acceptance, and when one has ended', () => {
-	const layout = valid(
+	const layout = unfitted(
 		file({
 			servers: {
 				'web-1': { region: 'sgp1', size: 's-1vcpu-1gb', parts: ['shop', 'admin', 'console'] },
@@ -321,7 +327,7 @@ test('the guideline checks: every warning, its acceptance, and when one has ende
 	assert.match(ended?.wording ?? '', /The accepted copies-one warning no longer applies/);
 
 	const staging = runChecks(
-		valid(
+		unfitted(
 			file({
 				environment: 'staging',
 				servers: { a: { region: 'blr1', size: 's-1vcpu-1gb', parts: ['console', 'shop'] } },

@@ -40,7 +40,7 @@ services:
       - >-
         install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
         exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth
-        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB 2
+        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.5}
     environment:
       MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
       MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
@@ -53,7 +53,9 @@ services:
     volumes:
       - mongo_data:/data/db
       - mongo_configdb:/data/configdb
-    mem_limit: 3g
+    # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
+    # ${…:-default}; the default is the production server's.
+    mem_limit: ${MONGO_MEMORY:-2560m}
     # Time to write its data out cleanly on a stop (Docker's default is 10 s).
     stop_grace_period: 60s
     healthcheck:
@@ -76,12 +78,12 @@ services:
         umask 077 &&
         printf 'requirepass %s\n' "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
         exec redis-server /tmp/redis.conf --appendonly yes --appendfsync everysec
-        --maxmemory-policy noeviction --maxmemory 400mb
+        --maxmemory-policy noeviction --maxmemory ${REDIS_MAXMEMORY:-192mb}
     secrets:
       - redis-password
     volumes:
       - redis_data:/data
-    mem_limit: 512m
+    mem_limit: ${REDIS_MEMORY:-256m}
     # Time to write its append-only file on a stop.
     stop_grace_period: 30s
     healthcheck:
@@ -98,11 +100,13 @@ services:
     image: getmeili/meilisearch:v1.16.0
     environment:
       MEILI_CONFIG_FILE_PATH: /run/secrets/meilisearch.toml
+      # In bytes, within its ceiling: by default it would plan on two thirds of the whole machine.
+      MEILI_MAX_INDEXING_MEMORY: ${SEARCH_INDEXING_BYTES:-268435456}
     secrets:
       - meilisearch.toml
     volumes:
       - meili_data:/meili_data
-    mem_limit: 1g
+    mem_limit: ${SEARCH_MEMORY:-512m}
     # Time to finish a write on a stop.
     stop_grace_period: 30s
     healthcheck:
@@ -118,7 +122,7 @@ services:
   api:
     <<: *app
     scale: 2
-    mem_limit: 768m
+    mem_limit: ${API_MEMORY:-736m}
     # A stopping copy says it is not ready, finishes the requests it holds and gives back its leases.
     stop_grace_period: 35s
     depends_on:
@@ -129,13 +133,21 @@ services:
   worker:
     <<: *app
     command: ['node', 'dist/worker.js']
-    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop.
-    cpus: 2
-    mem_limit: 1536m
-    # A stopping copy takes no new job and finishes the ones it holds (the longest is a video encode).
-    stop_grace_period: 120s
+    scale: 1
+    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
+    # beside the shop or the API (all of them on its own server), shared by its copies.
+    cpus: ${WORKER_CPUS:-2}
+    mem_limit: ${WORKER_MEMORY:-1184m}
+    # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
+    # then goes back to the queue (every job is keyed).
+    stop_grace_period: 90s
+    # Ready once it consumes its queues, not ready from the first moment of a stop (the image's check is the API's).
     healthcheck:
-      disable: true
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     depends_on:
       mongo: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -151,9 +163,11 @@ services:
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       # The server calls the API through the edge, which presents the Origin Certificate.
       NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
+      # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-576}
     volumes:
       - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
-    mem_limit: 768m
+    mem_limit: ${SHOP_MEMORY:-736m}
     # A stopping copy finishes the pages it is drawing.
     stop_grace_period: 35s
     depends_on:
@@ -165,6 +179,7 @@ services:
     image: ${ADMIN_IMAGE}
     volumes:
       - ./public/admin.config.json:/usr/share/nginx/html/config.json:ro
+    scale: 1
     mem_limit: 64m
     stop_grace_period: 10s
     networks: [private]

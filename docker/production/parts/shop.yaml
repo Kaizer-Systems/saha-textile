@@ -12,9 +12,11 @@ services:
       ADMIN_ORIGIN: https://${ADMIN_HOST}
       # The server calls the API through the edge, which presents the Origin Certificate.
       NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
+      # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-576}
     volumes:
       - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
-    mem_limit: 768m
+    mem_limit: ${SHOP_MEMORY:-736m}
     # A stopping copy finishes the pages it is drawing.
     stop_grace_period: 35s
     depends_on:

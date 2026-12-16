@@ -13,7 +13,16 @@ import { join } from 'node:path';
 
 import { REGION, SERVERS } from '../../server/servers.mjs';
 import { CHECKS } from './checks-list.mjs';
-import { DEFAULT_COPIES, ENVIRONMENTS, PARTS, PLACEABLE, REQUIRED_SHOP_PARTS, TOOL_PARTS } from './parts.mjs';
+import { layoutMemory } from './memory.mjs';
+import {
+	COMPOSE_ORDER,
+	DEFAULT_COPIES,
+	ENVIRONMENTS,
+	PARTS,
+	PLACEABLE,
+	REQUIRED_SHOP_PARTS,
+	TOOL_PARTS,
+} from './parts.mjs';
 import { LayoutError, parseYaml, yamlText } from './yaml.mjs';
 
 /** Where the layout files live, from the repository's root. */
@@ -29,7 +38,6 @@ export const SIZE_SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const MAX_SERVERS = 20;
-export const MAX_COPIES = 4;
 export const MAX_VOLUME_GB = 16_384;
 
 /**
@@ -41,8 +49,10 @@ export const TOOLS_SERVER = { size: 's-1vcpu-1gb' };
 /**
  * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null }} LayoutServer
  * @typedef {{ check: string, by: string, date: string, reason: string, warning: string }} Acceptance
- * @typedef {{ version: 1, environment: string, servers: LayoutServer[], copies: { api: number, shop: number },
+ * @typedef {{ version: 1, environment: string, servers: LayoutServer[], copies: Record<string, number>,
  *   accepted: Acceptance[], source: 'file' | 'default' }} Layout
+ *   copies: the API's and the shop's always, every other part's when the file writes it (parts.mjs copiesOf gives a
+ *   part's count either way)
  */
 
 /** @param {unknown} value */
@@ -174,11 +184,55 @@ export function warningIds() {
 	return Object.keys(CHECKS).filter((id) => CHECKS[id].level === 'warn');
 }
 
+/** "1, 3 or 5", or "a whole number from 1 to 4" for a run with no gap (a part's counts are never one number here). @param {number[]} counts */
+function countWords(counts) {
+	const run = counts.every((count, index) => count === counts[0] + index);
+	return run
+		? `a whole number from ${counts[0]} to ${counts.at(-1)}`
+		: `${counts.slice(0, -1).join(', ')} or ${counts.at(-1)}`;
+}
+
 /**
- * Checks a parsed layout file's shape. Rules that need the whole layout or the servers' facts (a part placed twice,
- * a missing part, regions) are the guideline checks (checks.mjs).
+ * The copies a file writes (droplet brief R2-C): every part's, each within its own counts. A part whose copies each
+ * need a server of their own takes only 1 until servers share parts, and a fixed part only 1.
+ * @param {Record<string, unknown>} given
+ * @param {string[]} problems
+ */
+function readCopies(given, problems) {
+	/** @type {Record<string, number>} */
+	const copies = { ...DEFAULT_COPIES };
+	for (const [part, value] of Object.entries(given)) {
+		if (part === 'edge') {
+			problems.push('copies: leave edge out; every server that serves a public host runs one edge.');
+			continue;
+		}
+		if (!PLACEABLE.includes(part)) {
+			problems.push(`copies: ${part} is not a setting a layout knows.`);
+			continue;
+		}
+		const rule = PARTS[part].copies;
+		if (rule.fixed && value !== 1) {
+			problems.push(`copies.${part} is always 1: ${rule.fixed}.`);
+		} else if (typeof value !== 'number' || !rule.counts.includes(value)) {
+			problems.push(`copies.${part} must be ${countWords(rule.counts)}.`);
+		} else if (rule.apart && value > 1) {
+			problems.push(
+				`copies.${part} is 1 until servers share parts: ${rule.apart}, and a layout places ${part} on one server.`,
+			);
+		} else {
+			copies[part] = value;
+		}
+	}
+	return copies;
+}
+
+/**
+ * Checks a parsed layout file's shape, and that each server can hold its parts' memory with their copies
+ * (memory.mjs): a count that does not fit is refused before it runs (droplet brief R2-C). Rules that need the
+ * servers' facts (a part placed twice, a missing part, regions) are the guideline checks (checks.mjs).
  * @param {unknown} raw
- * @param {{ environment?: string }} [expect]
+ * @param {{ environment?: string, fit?: boolean }} [expect]
+ *   fit: false for a layout that already ran (the live release's), which is read as it is
  * @returns {{ layout: Layout | null, problems: string[] }}
  */
 export function validateLayout(raw, expect = {}) {
@@ -206,26 +260,20 @@ export function validateLayout(raw, expect = {}) {
 			if (server) servers.push(server);
 		}
 	}
-	const copies = { ...DEFAULT_COPIES };
+	let copies = { ...DEFAULT_COPIES };
 	if (file.copies !== undefined) {
-		if (!isObject(file.copies)) {
-			problems.push('copies must be written as api: 2 and shop: 2.');
-		} else {
-			const given = /** @type {Record<string, unknown>} */ (file.copies);
-			onlyKeys(given, ['api', 'shop'], 'copies', problems);
-			for (const part of /** @type {const} */ (['api', 'shop'])) {
-				if (given[part] === undefined) continue;
-				if (isWhole(given[part], 1, MAX_COPIES)) copies[part] = Number(given[part]);
-				else problems.push(`copies.${part} must be a whole number from 1 to ${MAX_COPIES}.`);
-			}
-		}
+		if (!isObject(file.copies)) problems.push('copies must be written as api: 2 and shop: 2.');
+		else copies = readCopies(/** @type {Record<string, unknown>} */ (file.copies), problems);
 	}
 	const accepted = readAccepted(file.accepted, problems);
 	if (problems.length > 0) return { layout: null, problems };
-	return {
-		layout: { version: 1, environment, servers, copies, accepted, source: 'file' },
-		problems,
-	};
+	/** @type {Layout} */
+	const layout = { version: 1, environment, servers, copies, accepted, source: 'file' };
+	if (expect.fit !== false) {
+		for (const memory of layoutMemory(layout)) if (memory.problem) problems.push(memory.problem);
+		if (problems.length > 0) return { layout: null, problems };
+	}
+	return { layout, problems };
 }
 
 /**
@@ -296,7 +344,10 @@ export function emitLayout(layout) {
 		if (server.volume !== null) fields.push(`volume: ${server.volume}`);
 		lines.push(`  ${server.name}: { ${fields.join(', ')} }`);
 	}
-	lines.push('copies:', `  api: ${layout.copies.api}`, `  shop: ${layout.copies.shop}`);
+	lines.push('copies:');
+	// The API and the shop first, as every layout holds them; then any other part the layout writes.
+	const order = ['api', 'shop', ...COMPOSE_ORDER.filter((part) => part !== 'api' && part !== 'shop')];
+	for (const part of order) if (layout.copies[part] !== undefined) lines.push(`  ${part}: ${layout.copies[part]}`);
 	if (layout.accepted.length === 0) {
 		lines.push('accepted: []');
 	} else {

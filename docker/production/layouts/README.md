@@ -27,11 +27,66 @@ accepted: [] # warnings accepted in writing
   `AGENT_KEY`). The environment's internal certificate authority lives in `/internal-tls` (`CA_CERT`, `CA_KEY`).
 - **Parts:** `shop`, `admin`, `api`, `worker`, `mongo`, `redis`, `search`, `portal`, `console`. Every server that
   serves a public host (shop, admin or API) gets an edge by itself; every server of a layout with more than one server
-  gets a link (below). `copies` sets how many copies of the API and the shop run (1 to 4, 2 by default). `volume` is
-  the size in GB of the server's attached DigitalOcean volume; data parts on it keep their data there.
+  gets a link (below). `copies` sets how many copies of each part run (below). `volume` is the size in GB of the
+  server's attached DigitalOcean volume; data parts on it keep their data there.
 - The tools environment (`tools.yaml`) holds only the portal and the console.
 - `examples/` holds the brief's three scenarios, today's arrangement written out, and a tools server. Nothing reads
   them but the tests.
+
+## Copies
+
+Every part has a copies setting (droplet brief R2-C), at today's count unless the file writes another. Changing a
+number is a change to this file, checked by the plan before it runs.
+
+| Part                | Today        | Counts allowed | Notes                                                                                                           |
+| ------------------- | ------------ | -------------- | --------------------------------------------------------------------------------------------------------------- |
+| `shop`              | 2            | 1 to 4         |                                                                                                                 |
+| `api`               | 2            | 1 to 4         |                                                                                                                 |
+| `admin`             | 1            | 1 to 4         |                                                                                                                 |
+| `worker`            | 1            | 1 to 4         | Its CPUs (half the server's beside the shop or the API, all of them on its own server) are shared by its copies |
+| `mongo`             | 1            | 1, 3 or 5      | Members each on a server of their own                                                                           |
+| `redis`             | 1            | 1 to 4         | The main copy and up to three standbys, on other servers, with three Sentinels on three servers                 |
+| `search`            | 1            | 1 to 3         | Each copy on a server of its own                                                                                |
+| `portal`, `console` | 1            | 1              | Tools; the console keeps its own database                                                                       |
+| edge                | 1 per server | -              | Every server that serves a public host runs one; leave it out of `copies`                                       |
+
+A second copy of MongoDB, Redis or search on the same server as the first adds nothing, and a layout places a part on
+one server today (`part-twice`), so for those three only 1 is taken until servers share parts. The compose file gets
+each count as its service's `scale`; a running server keeps the count it runs until the next deploy.
+
+```yaml
+copies:
+    api: 2
+    shop: 3
+    worker: 1
+```
+
+## Memory
+
+Each server's containers get memory ceilings fitted to its size (`scripts/deploy/layout/memory.mjs`): the system keeps
+a share (256 MB on 2 and 4 GB, 448 MB on 8 GB), the fixed parts take theirs (admin 64 MB a copy, edge 128 MB, link
+64 MB, portal and console with their tunnels), MongoDB, Redis and search take their figure for the size (or share all
+that is left on a server of their own), and the API, worker and shop share the rest in proportion to their figure times
+their copies, each copy between its figure and twice it. The ceilings on a server never add up to more than its memory.
+
+| Size  | MongoDB (cache) | Redis  | Search | API    | Worker | Shop (heap) | Room for, whole stack |
+| ----- | --------------- | ------ | ------ | ------ | ------ | ----------- | --------------------- |
+| 4 GB  | 1 GB (0.5 GB)   | 192 MB | 320 MB | 384 MB | 576 MB | 384 MB      | 2 shop, 2 API         |
+| 8 GB  | 2.5 GB (1.5 GB) | 256 MB | 512 MB | 640 MB | 1 GB   | 640 MB      | 3 shop, 2 API         |
+| 16 GB | 5.5 GB (3.5 GB) | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB      | 4 shop, 4 API         |
+
+The figures are per copy before the rest is shared (production today, 2 shop and 2 API copies on 8 GB: API and shop
+736 MB each, shop heap 576 MB, worker 1,184 MB). MongoDB's cache is two thirds of its ceiling in quarter-GB steps,
+Redis's own limit three quarters, Meilisearch's indexing memory half, the shop's heap (`--max-old-space-size`) four
+fifths. The deploy writes the values into each server's `release.env` (`MONGO_MEMORY`, `MONGO_CACHE_GB`,
+`REDIS_MEMORY`, `REDIS_MAXMEMORY`, `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`, `API_MEMORY`, `WORKER_MEMORY`,
+`WORKER_CPUS`, `SHOP_MEMORY`, `SHOP_HEAP_MB`); the part files read them, with production's figures as the default.
+
+**A count that does not fit is refused** when the file is read: the plan says which parts need how much against what
+the server has, for example the whole stack on 4 GB with 3 shop copies. A change of copies changes only the API's,
+worker's and shop's ceilings, which are swapped anyway; a change of the server's size changes the database's too, which
+restarts MongoDB once, on the next deploy. The live release's layout is read as it ran, so a later change to the table
+never makes it unreadable.
 
 ## The plan
 

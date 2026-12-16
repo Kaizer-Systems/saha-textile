@@ -4,13 +4,21 @@ services:
   worker:
     <<: *app
     command: ['node', 'dist/worker.js']
-    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop.
-    cpus: 2
-    mem_limit: 1536m
-    # A stopping copy takes no new job and finishes the ones it holds (the longest is a video encode).
-    stop_grace_period: 120s
+    scale: 1
+    # Encoding is the only CPU-heavy work on the box, so it can never starve the shop: half the server's CPUs
+    # beside the shop or the API (all of them on its own server), shared by its copies.
+    cpus: ${WORKER_CPUS:-2}
+    mem_limit: ${WORKER_MEMORY:-1184m}
+    # A stopping copy takes no new job, gives the running ones 75 s, returns its leases and exits; a job still running
+    # then goes back to the queue (every job is keyed).
+    stop_grace_period: 90s
+    # Ready once it consumes its queues, not ready from the first moment of a stop (the image's check is the API's).
     healthcheck:
-      disable: true
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1']
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
     depends_on:
       mongo: { condition: service_healthy }
       redis: { condition: service_healthy }

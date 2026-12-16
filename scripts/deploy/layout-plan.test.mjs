@@ -144,7 +144,7 @@ test('from one server to grouped: forwarding, DNS, moves listed, and leaving ser
 	const removed = validateLayout({
 		version: 1,
 		environment: 'production',
-		servers: { a: { region: 'blr1', size: 's-1vcpu-1gb', parts: ['shop'] } },
+		servers: { a: { region: 'blr1', size: 's-2vcpu-4gb', parts: ['shop'] } },
 		copies: { api: 1, shop: 3 },
 	}).layout;
 	const changed = buildPlan(/** @type {any} */ (removed), { previous: defaultLayout('production') });

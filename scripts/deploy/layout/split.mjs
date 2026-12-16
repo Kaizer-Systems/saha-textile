@@ -1,8 +1,9 @@
 /**
  * One server's release folder, cut from the environment's whole release folder (scripts/secrets release) for a
  * layout (Servers Anywhere brief A4, A5): its own compose file, only the secrets its parts use, its link's settings
- * and certificates, its server agent, and the layout it ran with (so a rollback can put the layout back). With one
- * server the folder is the whole release with the layout recorded beside it, and runs as today.
+ * and certificates, its server agent, the layout it ran with (so a rollback can put the layout back), and its
+ * containers' memory ceilings in release.env, fitted to its size (memory.mjs; droplet brief SC2). With one server the
+ * folder is the whole release with the layout recorded beside it and its memory fitted, and runs as today.
  *
  * Runs on the deploy runner. Values pass from file to file and never reach a message: every note names settings.
  */
@@ -80,7 +81,7 @@ export function searchKeyFor(toml, uid) {
  * @param {string} options.release   the whole release folder
  * @param {import('./plan.mjs').Plan} options.plan
  * @param {import('./plan.mjs').ServerPlan} options.server
- * @param {{ api: number, shop: number }} options.copies
+ * @param {Record<string, number>} options.copies
  * @param {string} options.layoutText  the layout file as it was read (or written out for the default)
  * @param {string} options.out          an empty folder
  * @param {Record<string, string>} [options.addresses]  each server's PRIVATE_IP (several servers only)
@@ -143,9 +144,11 @@ export function writeServerRelease({
 		);
 	}
 	const releaseEnv = readFileSync(join(release, 'release.env'), 'utf8');
-	const releaseSettings = new Map(
-		[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH'].includes(name)),
-	);
+	const releaseSettings = new Map([
+		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH'].includes(name)),
+		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
+		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
+	]);
 	writeFileSync(
 		join(out, 'release.env'),
 		releaseSettings.size ? setEnvLines(releaseEnv, releaseSettings) : releaseEnv,

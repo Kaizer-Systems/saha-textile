@@ -95,13 +95,14 @@ function emptyFolder(dir) {
 }
 
 /**
- * A layout read from a file given on the command line (the previous release's, say).
+ * The previous release's layout, from a file given on the command line. It already ran, so it is read as it is: its
+ * memory is not fitted again (a later change of the memory table never makes a live layout unreadable).
  * @param {string | undefined} file
  * @param {string} environment
  */
 function layoutFile(file, environment) {
 	if (!file) return null;
-	const { layout, problems } = validateLayout(parseYaml(readFileSync(file, 'utf8')), { environment });
+	const { layout, problems } = validateLayout(parseYaml(readFileSync(file, 'utf8')), { environment, fit: false });
 	if (!layout) throw new LayoutError(`The layout in ${file} is not valid: ${problems.join(' ')}`);
 	return layout;
 }

@@ -122,7 +122,16 @@ test("one server: the whole release, today's compose file, the layout recorded, 
 		readFileSync(join(out, 'compose.yaml'), 'utf8'),
 		readFileSync(join(ROOT, 'docker/production/compose.yaml'), 'utf8'),
 	);
-	assert.equal(readFileSync(join(out, 'release.env'), 'utf8'), readFileSync(join(release, 'release.env'), 'utf8'));
+	// The release's own settings, then the memory fitted to this server's size (memory.mjs).
+	assert.equal(
+		readFileSync(join(out, 'release.env'), 'utf8'),
+		`${readFileSync(join(release, 'release.env'), 'utf8')}${Object.entries(
+			/** @type {import('./layout/memory.mjs').ServerMemory} */ (plan.servers[0].memory).settings,
+		)
+			.map(([name, value]) => `${name}=${value}\n`)
+			.join('')}`,
+	);
+	assert.match(readFileSync(join(out, 'release.env'), 'utf8'), /^MONGO_CACHE_GB=1\.5$/m);
 	assert.equal(
 		readFileSync(join(out, 'secrets', 'api.env'), 'utf8'),
 		readFileSync(join(release, 'secrets', 'api.env'), 'utf8'),

@@ -13,12 +13,12 @@ services:
         umask 077 &&
         printf 'requirepass %s\n' "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
         exec redis-server /tmp/redis.conf --appendonly yes --appendfsync everysec
-        --maxmemory-policy noeviction --maxmemory 400mb
+        --maxmemory-policy noeviction --maxmemory ${REDIS_MAXMEMORY:-192mb}
     secrets:
       - redis-password
     volumes:
       - redis_data:/data
-    mem_limit: 512m
+    mem_limit: ${REDIS_MEMORY:-256m}
     # Time to write its append-only file on a stop.
     stop_grace_period: 30s
     healthcheck:

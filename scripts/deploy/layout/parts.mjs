@@ -16,14 +16,28 @@ export const SHOP_ENVIRONMENTS = ['development', 'staging', 'production'];
 
 /**
  * Each part: its kind, its Compose services (in their file's order), its fixed port (null: nothing connects to
- * it), the release.env name of its public host (served by the edge), the parts it connects to, whether it runs in
- * copies (layout `copies`), and the secrets/ files a server running it receives (brief A4, least privilege).
- * `edge` is never written in a layout: every server that runs a part with a public host gets one.
+ * it), the release.env name of its public host (served by the edge), the parts it connects to, how many copies it
+ * may run (layout `copies`, droplet brief R2-C), and the secrets/ files a server running it receives (brief A4, least
+ * privilege). `edge` is never written in a layout: every server that runs a part with a public host gets one.
+ *
+ * Copies: `counts` the numbers a layout may write, `default` today's count. `apart` says why a part's copies beyond
+ * the first each need a server of their own (a database member, a Redis standby, a search copy: a second one on the
+ * same machine adds nothing); a layout places a part on one server today (`part-twice`), so only 1 is taken for them
+ * until servers share parts. `fixed` says why a part always runs once.
+ * @typedef {{ counts: number[], default: number, apart?: string, fixed?: string }} CopiesRule
  * @type {Record<string, { kind: 'edge' | 'web' | 'app' | 'data' | 'tool', services: string[], port: number | null,
- *   host: string | null, needs: string[], copies: boolean, secrets: string[] }>}
+ *   host: string | null, needs: string[], copies: CopiesRule, secrets: string[] }>}
  */
 export const PARTS = {
-	edge: { kind: 'edge', services: ['edge'], port: null, host: null, needs: [], copies: false, secrets: [] },
+	edge: {
+		kind: 'edge',
+		services: ['edge'],
+		port: null,
+		host: null,
+		needs: [],
+		copies: { counts: [1], default: 1, fixed: 'every server that serves a public host runs one edge' },
+		secrets: [],
+	},
 	shop: {
 		kind: 'web',
 		services: ['storefront'],
@@ -31,17 +45,25 @@ export const PARTS = {
 		host: 'STOREFRONT_HOST',
 		// The storefront's server renders pages with the API's answers.
 		needs: ['api'],
-		copies: true,
+		copies: { counts: [1, 2, 3, 4], default: 2 },
 		secrets: [],
 	},
-	admin: { kind: 'web', services: ['admin'], port: 8080, host: 'ADMIN_HOST', needs: [], copies: false, secrets: [] },
+	admin: {
+		kind: 'web',
+		services: ['admin'],
+		port: 8080,
+		host: 'ADMIN_HOST',
+		needs: [],
+		copies: { counts: [1, 2, 3, 4], default: 1 },
+		secrets: [],
+	},
 	api: {
 		kind: 'app',
 		services: ['api'],
 		port: 4000,
 		host: 'API_HOST',
 		needs: ['mongo', 'redis', 'search'],
-		copies: true,
+		copies: { counts: [1, 2, 3, 4], default: 2 },
 		secrets: ['api.env'],
 	},
 	worker: {
@@ -51,7 +73,7 @@ export const PARTS = {
 		host: null,
 		// SHOP_ORIGIN: just after a Page Builder switch the worker asks the shop for the page (FX-8).
 		needs: ['mongo', 'redis', 'search', 'shop'],
-		copies: false,
+		copies: { counts: [1, 2, 3, 4], default: 1 },
 		secrets: ['api.env'],
 	},
 	mongo: {
@@ -60,7 +82,11 @@ export const PARTS = {
 		port: 27017,
 		host: null,
 		needs: [],
-		copies: false,
+		copies: {
+			counts: [1, 3, 5],
+			default: 1,
+			apart: "the database's 3 or 5 members each run on a server of their own",
+		},
 		secrets: [
 			'mongo-keyfile',
 			'mongo-root-username',
@@ -76,7 +102,12 @@ export const PARTS = {
 		port: 6379,
 		host: null,
 		needs: [],
-		copies: false,
+		// The main copy and up to three standbys.
+		copies: {
+			counts: [1, 2, 3, 4],
+			default: 1,
+			apart: 'Redis standbys run on other servers, with three Sentinels on three servers',
+		},
 		secrets: ['redis-password', 'backup.env'],
 	},
 	search: {
@@ -85,7 +116,7 @@ export const PARTS = {
 		port: 7700,
 		host: null,
 		needs: [],
-		copies: false,
+		copies: { counts: [1, 2, 3], default: 1, apart: 'each search copy runs on a server of its own' },
 		secrets: ['meilisearch.toml'],
 	},
 	portal: {
@@ -94,7 +125,7 @@ export const PARTS = {
 		port: 8081,
 		host: null,
 		needs: [],
-		copies: false,
+		copies: { counts: [1], default: 1, fixed: 'the developer portal is a tool, not customer traffic' },
 		secrets: ['portal-tunnel-token'],
 	},
 	console: {
@@ -103,7 +134,7 @@ export const PARTS = {
 		port: 4400,
 		host: null,
 		needs: [],
-		copies: false,
+		copies: { counts: [1], default: 1, fixed: 'the Release Console keeps its own database, so it runs once' },
 		secrets: ['console.env', 'console-tunnel-token'],
 	},
 };
@@ -120,8 +151,17 @@ export const REQUIRED_SHOP_PARTS = ['mongo', 'redis', 'search', 'api', 'worker',
 /** The parts a `tools` layout may hold. */
 export const TOOL_PARTS = ['portal', 'console'];
 
-/** How many copies of the API and the shop run unless the layout says otherwise (today's rule). */
+/** The copies every layout holds even where its file does not write them (today's two-copy rule). */
 export const DEFAULT_COPIES = { api: 2, shop: 2 };
+
+/**
+ * How many copies of a part a layout runs: what it writes, else the part's own default.
+ * @param {Record<string, number>} copies  a layout's `copies`
+ * @param {string} part
+ */
+export function copiesOf(copies, part) {
+	return copies[part] ?? PARTS[part].copies.default;
+}
 
 /** The order services appear in a server's compose file: today's compose.yaml order, then the layout's own. */
 export const COMPOSE_ORDER = [

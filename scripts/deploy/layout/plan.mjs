@@ -6,8 +6,19 @@
  */
 import { acceptanceLines, list, runChecks, verdictOf } from './checks.mjs';
 import { isPublic, placements } from './layout.mjs';
+import { describeMemory, serverMemory } from './memory.mjs';
 import { LayoutError } from './yaml.mjs';
-import { DATA_PARTS, PARTS, dataVolumePath, internalName, memberName, searchKeyUid, serverName } from './parts.mjs';
+import {
+	DATA_PARTS,
+	PARTS,
+	PLACEABLE,
+	copiesOf,
+	dataVolumePath,
+	internalName,
+	memberName,
+	searchKeyUid,
+	serverName,
+} from './parts.mjs';
 
 /** The files of secrets/ an edge needs: the origin certificate and Cloudflare's client CA (or the DNS token). */
 export const EDGE_SECRETS = ['origin.pem', 'origin.key', 'origin-ca.pem', 'cloudflare-client-ca.pem', 'do-dns-token'];
@@ -34,7 +45,8 @@ export const PART_IMAGES = {
  * @typedef {{ name: string, region: string, size: string, volume: number | null, parts: string[], edge: boolean,
  *   link: boolean, leaving: boolean, forwards: string[], services: string[], outbound: Outbound[], inbound: Inbound[],
  *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
- *   env: Record<string, string>, dataVolume: string | null }} ServerPlan
+ *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null }} ServerPlan
+ *   memory: each container's ceiling on the server and the release.env settings for them (memory.mjs)
  * @typedef {{ kind: string, words: string }} Change
  * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
  * @typedef {{ environment: string, source: 'file' | 'default', multi: boolean, servers: ServerPlan[],
@@ -144,10 +156,15 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 				server.volume !== null && server.parts.some((part) => DATA_PARTS.includes(part))
 					? dataVolumePath(env, server.name)
 					: null,
+			memory: null,
 		};
 	});
 
 	if (moving) applyMove(servers, moving, env);
+	// After a move's extra copy is placed, so its server's memory counts it.
+	for (const server of servers) {
+		server.memory = serverMemory(server, { copies: layout.copies, edge: server.edge, link: server.link });
+	}
 	for (const server of servers) {
 		for (const out of server.outbound) {
 			const target = /** @type {ServerPlan} */ (servers.find((other) => other.name === out.server));
@@ -218,13 +235,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		for (const [part, to] of where) {
 			if (!before.has(part)) changes.push({ kind: 'part-added', words: `${part} is new, on ${to}.` });
 		}
-		for (const part of /** @type {const} */ (['api', 'shop'])) {
-			if (previous.copies[part] !== layout.copies[part]) {
-				changes.push({
-					kind: 'copies',
-					words: `${part}: ${previous.copies[part]} → ${layout.copies[part]} copies.`,
-				});
-			}
+		for (const part of PLACEABLE) {
+			const was = copiesOf(previous.copies, part);
+			const now = copiesOf(layout.copies, part);
+			if (was !== now) changes.push({ kind: 'copies', words: `${part}: ${was} → ${now} copies.` });
 		}
 	}
 	for (const item of dns) {
@@ -315,6 +329,9 @@ export function describePlan(plan, { today }) {
 		lines.push(
 			`  ${server.name} (${server.region}, ${server.size}${server.volume ? `, ${server.volume} GB volume` : ''}): ${parts}${extra.length ? ` + ${list(extra)}` : ''}`,
 		);
+		const memory = /** @type {import('./memory.mjs').ServerMemory} */ (server.memory);
+		if (server.services.length > 0)
+			lines.push(`    memory: ${memory.fits ? describeMemory(memory) : memory.problem}`);
 	}
 	lines.push('Deploy order:');
 	for (const wave of plan.waves) lines.push(`  ${wave.name}: ${wave.servers.join(', ')}`);

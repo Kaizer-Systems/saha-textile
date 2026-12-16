@@ -53,6 +53,49 @@ describe('buildMongoConfig', () => {
 		expect(config.uri).toContain('appName=saha-textile-api');
 	});
 
+	it('connects to one member directly, as today, with reads and writes that ride over an election', () => {
+		const { uri } = buildMongoConfig({
+			MONGODB_HOST: 'mongo',
+			MONGODB_PORT: '27017',
+			MONGODB_DB_NAME: 'saha_textile_x',
+		});
+		expect(uri).toBe(
+			'mongodb://mongo:27017/saha_textile_x?replicaSet=rs0&directConnection=true&retryWrites=true&retryReads=true&w=majority&serverSelectionTimeoutMS=30000',
+		);
+		// A seed list of one member is the same one-member set.
+		expect(buildMongoConfig({ MONGODB_HOSTS: ' mongo:27017 ', MONGODB_DB_NAME: 'saha_textile_x' }).uri).toBe(uri);
+	});
+
+	it('names every member of a larger set as a seed, without a direct connection (S-02, R3-C a)', () => {
+		const { uri } = buildMongoConfig({
+			MONGODB_HOST: 'ignored',
+			MONGODB_HOSTS: 'a.mongo.production.internal:27017,b.mongo.production.internal:27017,[fd00::3]:27018',
+			MONGODB_USERNAME: 'app',
+			MONGODB_PASSWORD: 'p@ss',
+			MONGODB_DB_NAME: 'saha_textile_production',
+		});
+		expect(uri).toBe(
+			'mongodb://app:p%40ss@a.mongo.production.internal:27017,b.mongo.production.internal:27017,[fd00::3]:27018/saha_textile_production?replicaSet=rs0&retryWrites=true&retryReads=true&w=majority&serverSelectionTimeoutMS=30000',
+		);
+		expect(uri).not.toContain('directConnection');
+		expect(uri).not.toContain('ignored');
+	});
+
+	it('refuses a member it cannot read, and a port out of range', () => {
+		const refusal = (hosts: string) => {
+			try {
+				buildMongoConfig({ MONGODB_HOSTS: hosts });
+				return 'accepted';
+			} catch (error) {
+				return (JSON.parse((error as Error).message) as { message: string }[])[0]?.message;
+			}
+		};
+		expect(refusal('a:27017,b')).toBe('"b" is not a MongoDB member address (host:port).');
+		expect(refusal('a:99999')).toBe('"a:99999" is not a MongoDB member address (host:port).');
+		expect(() => buildMongoConfig({ MONGODB_PORT: '70000' })).toThrow();
+		expect(buildMongoConfig({ MONGODB_HOSTS: ' , ' }).uri).toContain('127.0.0.1:27017/');
+	});
+
 	it('refuses half a credential', () => {
 		expect(() => buildMongoConfig({ MONGODB_USERNAME: 'app' })).toThrow('set both');
 		expect(() => buildMongoConfig({ MONGODB_PASSWORD: 'test-value' })).toThrow('set both');

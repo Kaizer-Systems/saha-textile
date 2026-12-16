@@ -1,18 +1,62 @@
 import { z } from 'zod';
 
 /**
- * MongoDB connection config for the self-hosted Docker MongoDB 9.0.4
- * single-node replica set (`rs0`) — the same profile locally and in prod
- * (never Atlas). Credentials are taken RAW from env and percent-encoded at
- * runtime via encodeURIComponent (so a literal `@` becomes `%40`), then the
- * `mongodb://` URI is assembled. Alternatively a full pre-encoded MONGODB_URI
- * may be provided and is used verbatim (it must include `replicaSet=rs0`); its
- * database applies when MONGODB_DB_NAME is not set.
+ * MongoDB connection config for the self-hosted Docker MongoDB 9.0.4 replica set (`rs0`), the same profile locally and
+ * in prod (never Atlas). Credentials are taken RAW from env and percent-encoded at runtime via encodeURIComponent (so a
+ * literal `@` becomes `%40`), then the `mongodb://` URI is assembled. Alternatively a full pre-encoded MONGODB_URI may
+ * be provided and is used verbatim (it must include `replicaSet=rs0`); its database applies when MONGODB_DB_NAME is
+ * not set.
+ *
+ * Members (S-02, owner pick R3-C a): one member is MONGODB_HOST and MONGODB_PORT, connected directly, as launch runs a
+ * one-member set. Once the layout lists the set's members in MONGODB_HOSTS (`host:port,host:port`, three members on
+ * three servers), the address names them all as seeds and drops `directConnection`, so the driver finds the primary
+ * and follows a new one after an election. Writes keep `w: majority` and retry once; reads stay on the primary and
+ * retry once; server selection waits up to 30 seconds, longer than an election (about 10 to 12 seconds).
  */
+const PORT = z.coerce.number().int().min(1).max(65_535);
+
+/** `host:port`, or `[ipv6]:port`. */
+const MEMBER = /^(?:\[([^\]]+)\]|([^:\s[\],/]+)):(\d+)$/;
+
+export interface MongoMember {
+	host: string;
+	port: number;
+}
+
+/** MONGODB_HOSTS: the members as the layout writes them, comma-separated `host:port`. Empty means one member. */
+const MemberList = z
+	.string()
+	.optional()
+	.transform((value, context): MongoMember[] | undefined => {
+		const entries = (value ?? '')
+			.split(',')
+			.map((entry) => entry.trim())
+			.filter(Boolean);
+		if (!entries.length) return undefined;
+		const members: MongoMember[] = [];
+		for (const entry of entries) {
+			const match = MEMBER.exec(entry);
+			const port = PORT.safeParse(match?.[3]);
+			if (!match || !port.success) {
+				context.addIssue({
+					code: 'custom',
+					message: `"${entry}" is not a MongoDB member address (host:port).`,
+				});
+				return z.NEVER;
+			}
+			members.push({ host: (match[1] ?? match[2]) as string, port: port.data });
+		}
+		return members;
+	});
+
+/** Longer than an election, so a save or read started during one waits for the new primary instead of failing. */
+export const SERVER_SELECTION_TIMEOUT_MS = 30_000;
+
 const EnvSchema = z.object({
 	MONGODB_URI: z.string().min(1).optional(),
 	MONGODB_HOST: z.string().min(1).default('127.0.0.1'),
-	MONGODB_PORT: z.coerce.number().int().positive().default(27017),
+	MONGODB_PORT: PORT.default(27017),
+	MONGODB_HOSTS: MemberList,
 	MONGODB_USERNAME: z.string().min(1).optional(),
 	MONGODB_PASSWORD: z.string().min(1).optional(),
 	MONGODB_REPLICA_SET: z.string().min(1).default('rs0'),
@@ -61,6 +105,7 @@ export function buildMongoConfig(env: NodeJS.ProcessEnv = process.env): MongoCon
 		MONGODB_URI: env.MONGODB_URI || undefined,
 		MONGODB_HOST: env.MONGODB_HOST || undefined,
 		MONGODB_PORT: env.MONGODB_PORT || undefined,
+		MONGODB_HOSTS: env.MONGODB_HOSTS || undefined,
 		MONGODB_USERNAME: env.MONGODB_USERNAME || undefined,
 		MONGODB_PASSWORD: env.MONGODB_PASSWORD || undefined,
 		MONGODB_REPLICA_SET: env.MONGODB_REPLICA_SET || undefined,
@@ -90,14 +135,19 @@ export function buildMongoConfig(env: NodeJS.ProcessEnv = process.env): MongoCon
 			? `${encodeURIComponent(parsed.MONGODB_USERNAME)}:${encodeURIComponent(parsed.MONGODB_PASSWORD)}@` // '@' -> '%40'
 			: '';
 
+	const members = parsed.MONGODB_HOSTS ?? [{ host: parsed.MONGODB_HOST, port: parsed.MONGODB_PORT }];
+	const seeds = members.map(({ host, port }) => `${host.includes(':') ? `[${host}]` : host}:${port}`).join(',');
 	const params = new URLSearchParams({
 		replicaSet: parsed.MONGODB_REPLICA_SET,
-		directConnection: 'true', // single-node replica set
+		// One member: connected directly, as launch runs a one-member set. Several: seeds, so the primary is found.
+		...(members.length === 1 ? { directConnection: 'true' } : {}),
 		retryWrites: 'true',
+		retryReads: 'true',
 		w: 'majority',
+		serverSelectionTimeoutMS: String(SERVER_SELECTION_TIMEOUT_MS),
 	});
 	if (parsed.MONGODB_APP_NAME) params.set('appName', parsed.MONGODB_APP_NAME);
 
-	const uri = `mongodb://${auth}${parsed.MONGODB_HOST}:${parsed.MONGODB_PORT}/${parsed.MONGODB_DB_NAME}?${params.toString()}`;
+	const uri = `mongodb://${auth}${seeds}/${parsed.MONGODB_DB_NAME}?${params.toString()}`;
 	return { uri, dbName: parsed.MONGODB_DB_NAME };
 }

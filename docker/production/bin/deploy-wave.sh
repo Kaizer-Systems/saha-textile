@@ -257,6 +257,7 @@ wave_live() {
 	prune_releases
 	say 'Release is live'
 	sync_agent "$RELEASE" || warn 'The server agent step stopped early. The release is live all the same.'
+	sync_scaler "$RELEASE"
 }
 
 wave_undo() {

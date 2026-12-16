@@ -454,7 +454,7 @@ prune_releases() {
 	local kept=0 release image value in_use=' ' live
 	for live in "$CURRENT" "$PREVIOUS"; do
 		[[ -L "$live" ]] || continue
-		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE; do
+		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE SCALER_IMAGE; do
 			in_use+="$(release_value "$(readlink "$live")" "$image") "
 		done
 	done
@@ -462,7 +462,7 @@ prune_releases() {
 		kept=$((kept + 1))
 		[[ "$kept" -le "$KEEP_RELEASES" ]] && continue
 		[[ "$release" -ef "$CURRENT" || "$release" -ef "$PREVIOUS" ]] && continue
-		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE; do
+		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE SCALER_IMAGE; do
 			value="$(release_value "$release" "$image")"
 			[[ -z "$value" || "$in_use" == *" $value "* ]] && continue
 			docker image rm "$value" >/dev/null 2>&1 || true
@@ -541,3 +541,4 @@ prune_releases
 say 'Release is live'
 # After the switch, so the agent never holds a deploy back; sync_agent answers 0 whatever happens.
 sync_agent "$RELEASE" || warn 'The server agent step stopped early. The release is live all the same.'
+sync_scaler "$RELEASE"

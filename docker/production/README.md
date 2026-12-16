@@ -146,6 +146,15 @@ copy a person holds out stays out until a person puts it back; an entry whose co
 person's `in` checks the copy's ready address twice, 5 seconds apart; a copy that fails stays out, held now by the
 scaler, which puts it back once it is healthy.
 
+**The server's scaler, deploy side** (scaler design §1, §2). Each server that runs a part that scales gets
+`env/scaler.env` in its release (the API's `OPS_TOKEN` only, for the read-only `/ops`). Once a release is live (a
+deploy, a wave's `live`, a rollback), `bin/lib.sh`'s `sync_scaler` makes `/opt/saha-textile/scaler/` (`host/`, root's;
+`requests/` and `out/`, the scaler's user's, uid 1000), copies the release's `layout/scaling.json` to
+`host/layout.json`, makes `env/scaler.env` readable by the scaler's user, and installs or restarts
+`saha-textile-scaler-host.service`, the host helper whose script is the live release's own `bin/scaler-host.sh`
+(`first-boot.yaml` installs the same unit on a new server). None of it ever fails a deploy: a problem is one WARNING
+line. The scaler's image (`SCALER_IMAGE`) is kept with the others when old releases are pruned.
+
 **The nightly backup** (plan §11). Besides the backup before every production deploy, the first boot's timer
 `saha-textile-backup.timer` runs `/opt/saha-textile/bin/nightly-backup.sh` at 02:30 IST (21:00 UTC, up to 10 minutes
 later at random), before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live

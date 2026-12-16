@@ -209,6 +209,22 @@ export function writeServerRelease({
 		writeFileSync(join(out, 'secrets', 'data.env'), setEnvLines('', data));
 	}
 	for (const file of readdirSync(join(out, 'secrets'))) chmodSync(join(out, 'secrets', file), 0o600);
+	// The server's scaler (scaler design §2), on a server that runs a part that scales: its one setting, the API's
+	// operations key for the read-only /ops (queue counts, sale events), from the API's own settings. The deploy makes
+	// it readable by the scaler's user (lib.sh sync_scaler); the release folder stays root's.
+	if (scaled.length > 0) {
+		const api = existsSync(join(release, 'secrets', 'api.env'))
+			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))
+			: new Map();
+		mkdirSync(join(out, 'env'), { recursive: true, mode: 0o700 });
+		writeFileSync(
+			join(out, 'env', 'scaler.env'),
+			setEnvLines('', new Map([['OPS_TOKEN', api.get('OPS_TOKEN') ?? '']])),
+			{
+				mode: 0o600,
+			},
+		);
+	}
 
 	if (server.link) {
 		if (!certificate) throw new LayoutError(`${server.name} needs its link certificate.`);

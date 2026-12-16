@@ -43,3 +43,4 @@ ln -sfn "$target" "$CURRENT"
 ln -sfn "$leaving" "$PREVIOUS"
 say 'Rollback finished'
 sync_agent "$target" || warn 'The server agent step stopped early. The rollback is done all the same.'
+sync_scaler "$target"

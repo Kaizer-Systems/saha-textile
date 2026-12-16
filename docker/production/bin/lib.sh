@@ -644,6 +644,61 @@ rm -f /tmp/prepare.js
 SCRIPT
 }
 
+# ---- The server's scaler (scaler design §1, §2) -----------------------------------------------------------
+# Its folder: host/ (root writes, the scaler reads: layout.json, the live release's layout/scaling.json), requests/ and
+# out/ (the scaler writes as its own user, root and the agent read). The host helper is a systemd unit whose script is
+# the live release's own bin/scaler-host.sh; first-boot.yaml installs it, and a server made before it gets it here.
+SCALER_ROOT="$SAHA_TEXTILE_ROOT/scaler"
+# The scaler runs as the node image's own user.
+SCALER_UID=1000
+SCALER_HOST_UNIT="${SCALER_HOST_UNIT:-/etc/systemd/system/saha-textile-scaler-host.service}"
+
+# The unit's text, as first-boot.yaml writes it (a test keeps the two in step).
+scaler_host_unit() {
+	cat <<'UNIT'
+[Unit]
+Description=Saha Textile scaler host helper
+After=docker.service
+Requires=docker.service
+[Service]
+ExecStart=/bin/bash /opt/saha-textile/current/bin/scaler-host.sh
+Restart=always
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+# The scaler follows <release>, once it is live: its rules, its settings file readable by its own user, and the host
+# helper started again on the release's own script. Never fails a deploy: a problem is one WARNING line.
+sync_scaler() {
+	local release="$1"
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
+	mkdir -p "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out"
+	chmod 0755 "$SCALER_ROOT" "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out"
+	chown "$SCALER_UID:$SCALER_UID" "$SCALER_ROOT/requests" "$SCALER_ROOT/out" 2>/dev/null ||
+		warn 'The scaler cannot write its requests: give scaler/requests and scaler/out to its user over SSH.'
+	if [[ -f "$release/layout/scaling.json" ]]; then
+		install -m 0644 "$release/layout/scaling.json" "$SCALER_ROOT/host/layout.json.new" &&
+			mv "$SCALER_ROOT/host/layout.json.new" "$SCALER_ROOT/host/layout.json"
+	else
+		rm -f "$SCALER_ROOT/host/layout.json"
+	fi
+	# Inside the release folder (root only, 0700); the scaler's own user reads it through its mount.
+	if [[ -f "$release/env/scaler.env" ]]; then
+		chgrp "$SCALER_UID" "$release/env/scaler.env" 2>/dev/null && chmod 0640 "$release/env/scaler.env" ||
+			warn 'The scaler cannot read its settings file: it runs without /ops until the next deploy.'
+	fi
+	command -v systemctl >/dev/null 2>&1 || return 0
+	if [[ -f "$release/bin/scaler-host.sh" ]] && ! cmp -s <(scaler_host_unit) "$SCALER_HOST_UNIT"; then
+		scaler_host_unit >"$SCALER_HOST_UNIT" && systemctl daemon-reload && systemctl enable saha-textile-scaler-host.service >/dev/null 2>&1 ||
+			warn 'The scaler host helper could not be installed: install it over SSH.'
+	fi
+	systemctl try-restart saha-textile-scaler-host.service >/dev/null 2>&1 || true
+	[[ ! -f "$release/bin/scaler-host.sh" ]] || systemctl start saha-textile-scaler-host.service >/dev/null 2>&1 || true
+	return 0
+}
+
 # ---- The Release Console's server agent ------------------------------------------------------
 # Servers Anywhere brief D1, owner decision E2 A: a release carries agent/ (compose.yaml, the agent's Compose
 # part as it is, and env/agent.env, which it mounts) and AGENT_IMAGE only when Infisical holds the server's

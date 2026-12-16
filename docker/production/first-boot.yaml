@@ -208,6 +208,22 @@ write_files:
       Persistent=false
       [Install]
       WantedBy=timers.target
+  # The scaler's host helper (scaler design §1): carries the server's scaler's requests to receive-release.sh. It is the
+  # live release's own script, so it follows every release; with no release live it waits and tries again. Kept in step
+  # with SCALER_HOST_UNIT in bin/lib.sh, which installs it on a server made before it.
+  - path: /etc/systemd/system/saha-textile-scaler-host.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Saha Textile scaler host helper
+      After=docker.service
+      Requires=docker.service
+      [Service]
+      ExecStart=/bin/bash /opt/saha-textile/current/bin/scaler-host.sh
+      Restart=always
+      RestartSec=30
+      [Install]
+      WantedBy=multi-user.target
   # first-boot part edge: the public certificate's timer, on the server whose edge serves the public hosts.
   - path: /etc/systemd/system/saha-textile-renew-certs.service
     permissions: '0644'
@@ -374,6 +390,7 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  - [systemctl, enable, --now, saha-textile-scaler-host.service]
   # first-boot part backup
   - [systemctl, enable, --now, saha-textile-backup.timer]
   # end of first-boot part backup

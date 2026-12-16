@@ -73,6 +73,12 @@ export const COLLECTION_NAMES = {
 	AuthRateLimit: 'authRateLimits',
 	/** Which data migrations ran on this database (release-steps runner). */
 	ReleaseMigration: 'releaseMigrations',
+	/** Leases on timed jobs and release work, one copy at a time (droplet brief round 3, R3-A). */
+	JobLease: 'jobLeases',
+	/** Finished runs of timed jobs: who ran what, from when to when (database clock); kept 14 days. */
+	JobRun: 'jobRuns',
+	/** Change records every copy follows to drop what changed (owner pick R3-B d). */
+	ChangeSignal: 'changeSignals',
 	/** Products whose search entry waits to be refreshed (search change queue). */
 	/** Facts a release remembers, such as the last search version built. */
 	ReleaseMarker: 'releaseMarkers',
@@ -351,6 +357,9 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'pendingSignups',
 	'pendingContactChanges',
 	'releaseMigrations',
+	'jobLeases',
+	'jobRuns',
+	'changeSignals',
 	'searchOutbox',
 	'searchChecks',
 	'releaseMarkers',

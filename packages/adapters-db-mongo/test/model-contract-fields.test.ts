@@ -98,6 +98,7 @@ const READ_WITH: Readonly<Record<string, readonly ZodNode[]>> = {
  */
 const NOT_READ_WITH_A_CONTRACT = new Set([
 	'AnalyticsDailyAggregate',
+	'ChangeSignal',
 	'CouponUse',
 	'CustomerWallet',
 	'EDocKeys',
@@ -105,6 +106,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'GstAnnualNote',
 	'InsightChart',
 	'InventoryLedger',
+	'JobLease',
+	'JobRun',
 	'LegalPageRevision',
 	'LocationVersion',
 	'MailboxOutbox',

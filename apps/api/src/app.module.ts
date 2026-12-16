@@ -58,6 +58,7 @@ import { OrdersSetupModule } from './orders-setup/orders-setup.module';
 import { HealthModule } from './health/health.module';
 import { MediaModule } from './media/media.module';
 import { PersistenceModule } from './infra/persistence.module';
+import { ClusterModule } from './infra/cluster/cluster.module';
 import { OrdersModule } from './orders/orders.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { PromotionsModule } from './promotions/promotions.module';
@@ -81,6 +82,9 @@ export class AppModule {
 			imports: [
 				ConfigModule.forRoot(config),
 				PersistenceModule,
+				// Leases for timed jobs, start-up tasks, change signals, shared limits and the drain (droplet brief
+				// round 3). After PersistenceModule, so the database connection starts before any start-up task runs.
+				ClusterModule,
 				HealthModule,
 				CatalogModule,
 				CurrencyModule,

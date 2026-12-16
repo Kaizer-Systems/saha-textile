@@ -42,6 +42,13 @@ describe('a cloud change’s two steps', () => {
 			askedFrom: 'MacBook Pro · console.sahatextile.com',
 		});
 		expect(told.applies && told.rows[0]?.after.chip).toBeNull();
+		// A phone's shorter rows, where the change has them; none draws the rows there too.
+		expect(told.applies && told.phoneRows).toBeNull();
+		const short = cloudChangePreviewSchema.parse({
+			...told,
+			phoneRows: [{ label: 'this copy', now: { text: 'in', chip: 'g' }, after: { text: 'out', chip: 'a' } }],
+		});
+		expect(short.applies && short.phoneRows?.[0]?.label).toBe('this copy');
 		expect(cloudChangePreviewSchema.safeParse({ ...told, token: 'short' }).success).toBe(false);
 	});
 });

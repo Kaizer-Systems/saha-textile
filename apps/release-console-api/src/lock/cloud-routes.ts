@@ -24,7 +24,13 @@ export type CloudRouteKind =
 	| 'restart-review'
 	| 'deploy-review'
 	| 'deploy'
-	| 'layout-save';
+	| 'layout-save'
+	| 'traffic'
+	| 'traffic-review'
+	| 'rotation'
+	| 'rotation-review'
+	| 'scale'
+	| 'scale-review';
 
 export interface CloudRoute {
 	kind: CloudRouteKind;
@@ -72,6 +78,30 @@ const ROUTES: readonly { kind: CloudRouteKind; method: string; re: RegExp }[] = 
 		kind: 'deploy-review',
 		method: 'POST',
 		re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/server-deploy/${SEG}/review$`),
+	},
+	// Run › Load balancing (droplet brief Part 6): a copy out of traffic or back, a server out of the rotation or back,
+	// and a scale from the Copies panel, each started and approved; they change servers and Cloudflare's records.
+	{ kind: 'traffic', method: 'POST', re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/balancing/${SEG}/traffic$`) },
+	{
+		kind: 'traffic-review',
+		method: 'POST',
+		re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/balancing/${SEG}/traffic/review$`),
+	},
+	{
+		kind: 'rotation',
+		method: 'POST',
+		re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/balancing/${SEG}/rotation$`),
+	},
+	{
+		kind: 'rotation-review',
+		method: 'POST',
+		re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/balancing/${SEG}/rotation/review$`),
+	},
+	{ kind: 'scale', method: 'POST', re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/scaling/${SEG}/scale$`) },
+	{
+		kind: 'scale-review',
+		method: 'POST',
+		re: new RegExp(`^/api/projects/${SEG}/repos/${SEG}/scaling/${SEG}/scale/review$`),
 	},
 ];
 

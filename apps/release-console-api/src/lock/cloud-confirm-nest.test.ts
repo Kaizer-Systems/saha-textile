@@ -16,6 +16,7 @@ import { CloudDescriber } from './cloud-describe.js';
 import { LockService } from './lock.service.js';
 import { SessionGuard } from './session.guard.js';
 import { DevicesStore } from '../devices/devices-store.js';
+import { BalancingDescriber } from '../balancing/balancing-describe.js';
 import { LayoutsService } from '../layouts/layouts.service.js';
 import { ProductsController } from '../products/products.controller.js';
 import { ProductsService } from '../products/products.service.js';
@@ -81,6 +82,7 @@ async function boot(mode: 'server' | 'mac') {
 			{ provide: ProjectsService, useValue: { repository: () => ({ project: {}, repo }) } },
 			{ provide: PushService, useValue: push },
 			{ provide: LayoutsService, useValue: { view: async () => ({ state: 'error', message: 'no' }) } },
+			{ provide: BalancingDescriber, useValue: { describe: async () => ({}) } },
 			CloudDescriber,
 			CloudConfirm,
 			{ provide: APP_GUARD, useClass: SessionGuard },

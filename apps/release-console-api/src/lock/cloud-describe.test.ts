@@ -88,11 +88,13 @@ function describer(
 		view: vi.fn(async (): Promise<unknown> => ({ state: 'error', message: 'no' })),
 		saveEffects: vi.fn(async (): Promise<unknown> => Promise.reject(new Error('no'))),
 	};
+	const balancing = { describe: vi.fn(async (): Promise<unknown> => ({ rows: [], where: 'lb', means: 'lb' })) };
 	return {
-		d: new CloudDescriber(products as never, projects as never, layouts as never),
+		d: new CloudDescriber(products as never, projects as never, layouts as never, balancing as never),
 		products,
 		projects,
 		layouts,
+		balancing,
 	};
 }
 const route = (path: string, method = 'POST') => matchRoute(method, path) as NonNullable<ReturnType<typeof matchRoute>>;
@@ -132,6 +134,30 @@ describe('the routes a cloud change takes', () => {
 		expect(bodyHash({ values: { a: 1 } })).not.toBe(bodyHash({ values: { a: 2 } }));
 		expect(bodyHash(['pin'])).toBe(bodyHash(['pin']));
 		expect(bodyHash(undefined)).toBe(bodyHash(null));
+	});
+});
+
+describe('load balancing’s and scaling’s changes', () => {
+	it('knows a copy out of traffic, a server out of the rotation and a scale, each with its approval', async () => {
+		const { d, balancing } = describer();
+		const paths: [string, string][] = [
+			['traffic', `${P}/balancing/production/traffic`],
+			['traffic-review', `${P}/balancing/production/traffic/review`],
+			['rotation', `${P}/balancing/production/rotation`],
+			['rotation-review', `${P}/balancing/production/rotation/review`],
+			['scale', `${P}/scaling/production/scale`],
+			['scale-review', `${P}/scaling/production/scale/review`],
+		];
+		for (const [kind, path] of paths) {
+			const r = route(path);
+			expect(r.kind).toBe(kind);
+			expect(d.applies(r)).toBe(true);
+			await d.describe(r, { server: 'app-1' });
+			expect(balancing.describe).toHaveBeenLastCalledWith(kind, 'saha-textile', 'saha-textile', 'production', {
+				server: 'app-1',
+			});
+		}
+		expect(matchRoute('GET', `${P}/balancing/production/traffic`)).toBeNull();
 	});
 });
 

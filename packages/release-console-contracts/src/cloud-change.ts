@@ -45,6 +45,11 @@ export const cloudChangePreviewSchema = z.discriminatedUnion('applies', [
 		askedFrom: z.string(),
 		/** The dialog's own title where the change names its target better ("Save record · ftp.sahatextile.com"). */
 		title: z.string().nullable().default(null),
+		/**
+		 * Shorter rows for a phone's sheet, where the change has them (droplet brief Part 6: "this copy · in → out"), so
+		 * the table fits the sheet's width; null draws `rows` there too.
+		 */
+		phoneRows: z.array(cloudChangeRowSchema).nullable().default(null),
 	}),
 ]);
 export type CloudChangePreview = z.infer<typeof cloudChangePreviewSchema>;

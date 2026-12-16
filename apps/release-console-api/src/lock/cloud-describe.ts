@@ -15,6 +15,7 @@ import {
 } from '@saha-textile/release-console-contracts';
 
 import type { CloudRoute } from './cloud-routes.js';
+import { BalancingDescriber } from '../balancing/balancing-describe.js';
 import type { AllowanceStep } from '../layouts/layout-edges.js';
 import { LayoutsService, switchedMove } from '../layouts/layouts.service.js';
 import { dnsRecordOf } from '../products/cf-zone.js';
@@ -44,6 +45,8 @@ export interface Described {
 	generic: string;
 	/** The dialog's title when the change names its target ("Save record · ftp.sahatextile.com"), else none. */
 	title?: string;
+	/** Shorter rows for a phone's sheet, where the change has them. */
+	phoneRows?: CloudChangeRow[];
 	/** The repository it belongs to, for the push's link to the audit (the first one for a project-wide change). */
 	project: string;
 	repo: string | null;
@@ -153,6 +156,7 @@ export class CloudDescriber {
 		@Inject(ProductsService) private readonly products: ProductsService,
 		@Inject(ProjectsService) private readonly projects: ProjectsService,
 		@Inject(LayoutsService) private readonly layouts: Pick<LayoutsService, 'view' | 'saveEffects'>,
+		@Inject(BalancingDescriber) private readonly balancing: Pick<BalancingDescriber, 'describe'>,
 	) {}
 
 	/**
@@ -188,6 +192,13 @@ export class CloudDescriber {
 				return this.deployStart(p, r, route.params[2] as string, body);
 			case 'layout-save':
 				return this.layoutSave(p, r, route.params[2] as string, body);
+			case 'traffic':
+			case 'traffic-review':
+			case 'rotation':
+			case 'rotation-review':
+			case 'scale':
+			case 'scale-review':
+				return this.balancing.describe(route.kind, p, r, route.params[2] as string, body);
 			default:
 				return Promise.resolve(this.ssh(p, body));
 		}

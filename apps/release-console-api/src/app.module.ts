@@ -7,6 +7,9 @@ import { AgentPinController } from './agents/agent-pin.controller.js';
 import { AgentsController } from './agents/agents.controller.js';
 import { PinOffers } from './agents/pin-offers.js';
 import { AppFilesController } from './app-files/app-files.controller.js';
+import { BalancingDescriber } from './balancing/balancing-describe.js';
+import { BalancingController } from './balancing/balancing.controller.js';
+import { BalancingService } from './balancing/balancing.service.js';
 import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
 import { FamiliesController } from './families/families.controller.js';
@@ -53,6 +56,9 @@ import { RunnerClient } from './runner/runner-client.js';
 import { DropletJobs } from './servers/droplet-jobs.js';
 import { EnvTagsController, ServersController, SshListController } from './servers/servers.controller.js';
 import { RotationController } from './projects/rotation.controller.js';
+import { ScalingActivity } from './scaling/scaling-activity.js';
+import { ScalingController } from './scaling/scaling.controller.js';
+import { ScalingService } from './scaling/scaling.service.js';
 import { LocalDbReportController, ServerStateController } from './servers/server-state.controller.js';
 import { TracesController, TracingController } from './local/traces.controller.js';
 import { ConsoleStore } from './store/console-store.js';
@@ -117,6 +123,9 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		CloudChangeController,
 		// An agent's key made on the Mac, its public half pinned on the console's server (round 7 Dec, Q10 A).
 		AgentPinController,
+		// Run › Load balancing and Server rotation, and Scaling (droplet brief Part 1, Part 6 and Part 7).
+		BalancingController,
+		ScalingController,
 	],
 	providers: [
 		CoverageService,
@@ -145,6 +154,10 @@ import { ServerSettings, readServerEnv, withFleetKeys } from './server-mode/serv
 		LocalAlerts,
 		AgentRegistry,
 		AgentSockets,
+		BalancingService,
+		BalancingDescriber,
+		ScalingService,
+		ScalingActivity,
 		// Move the console between its server and the Mac (Servers Anywhere brief C1, owner msg 39).
 		ConsoleMove,
 		// The console's public address (console.sahatextile.com), on its server and on the Mac.

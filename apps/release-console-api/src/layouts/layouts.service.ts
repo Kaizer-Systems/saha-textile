@@ -91,6 +91,15 @@ export interface Context {
 	zones: string[];
 	domains: string[];
 }
+/** An environment's committed layout and its servers' public addresses (LayoutsService.reading). */
+export interface LayoutReading {
+	context: Context;
+	source: 'file' | 'default';
+	layout: LayoutFile | null;
+	problems: string[];
+	/** Each layout server's droplet public address, or null without one. */
+	addresses: Record<string, string | null>;
+}
 interface Gathered {
 	at: number;
 	text: string | null;
@@ -256,6 +265,33 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				return { state: 'error', message: err.message };
 			throw err;
 		}
+	}
+
+	/**
+	 * The committed layout (today's one server when the branch has none) with its problems, and each of its servers'
+	 * droplet public address, from the same reading as the screen (reused for a minute): Run › Load balancing and Run ›
+	 * Servers › Scaling read it. Throws NotReady for an environment that has no layout (this computer's).
+	 */
+	async reading(p: string, r: string, envName: string): Promise<LayoutReading> {
+		const c = await this.context(p, r, envName);
+		const g = await this.gather(c, `${p}/${r}/${envName}`, false);
+		const plan = layoutPlanAnswerSchema.parse(
+			await this.planner.plan({
+				environment: c.target,
+				text: g.text,
+				previous: null,
+				facts: g.facts,
+				folders: false,
+			}),
+		);
+		const servers = Object.keys(plan.committed?.servers ?? {});
+		return {
+			context: c,
+			source: plan.source,
+			layout: plan.committed,
+			problems: plan.problems,
+			addresses: Object.fromEntries(servers.map((name) => [name, this.dropletOf(c, g, name)?.publicIp ?? null])),
+		};
 	}
 
 	/** A rearranged layout, planned with the same reading of the servers. */

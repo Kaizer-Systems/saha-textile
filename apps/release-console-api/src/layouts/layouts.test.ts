@@ -431,6 +431,26 @@ describe('Run › Layout', () => {
 		expect(a.data.dataGb).toEqual({});
 	});
 
+	it('gives Load balancing and Scaling the committed layout and its servers’ public addresses', async () => {
+		const { s, plans } = service(LIVE);
+		const r = await s.reading('saha-textile', 'saha-textile', 'production');
+		expect(r.source).toBe('file');
+		expect(r.context.target).toBe('production');
+		expect(Object.keys(r.layout?.servers ?? {})).toContain('web-1');
+		// web-1's droplet answers with its public address; a server with no droplet, or none public, has none.
+		expect(r.addresses['web-1']).toBe('203.0.113.1');
+		expect(Object.values(r.addresses)).toContain(null);
+		expect(plans.at(-1)).toMatchObject({ environment: 'production', previous: null, folders: false });
+		const none = service({}, { doKey: false });
+		const d = await none.s.reading('saha-textile', 'saha-textile', 'production');
+		expect(d).toMatchObject({ source: 'default', addresses: { 'saha-textile-production': null } });
+		await expect(none.s.reading('saha-textile', 'saha-textile', 'local')).rejects.toThrow(/runs on this computer/);
+		// A broken file: no layout, so no servers either.
+		const broken = await service({ file: 'version: 2\n' }).s.reading('saha-textile', 'saha-textile', 'production');
+		expect(broken).toMatchObject({ layout: null, addresses: {} });
+		expect(broken.problems.length).toBeGreaterThan(0);
+	});
+
 	it('reads a layout with its live release, droplets, agents, moves, old copies and the quietest hour', async () => {
 		const w: World = {
 			...LIVE,

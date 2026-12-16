@@ -145,6 +145,7 @@ export class CloudConfirm {
 			means: change.means,
 			askedFrom: `${name} · ${hostOf(req)}`,
 			title: change.title ?? null,
+			phoneRows: change.phoneRows ?? null,
 		};
 	}
 

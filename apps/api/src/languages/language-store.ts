@@ -10,9 +10,13 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
+import { type ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
+import { errorText } from '../infra/cluster/cluster-config';
 
-/** How often every API process and the worker re-read the list (a change elsewhere shows within this). */
-export const LANGUAGE_REFRESH_MS = 30_000;
+/** The change record every API copy follows for Settings › Languages. */
+export const LANGUAGES_TOPIC = 'languages';
+/** The longest a copy (or the worker) keeps an old list, even if every change signal were lost. */
+export const LANGUAGES_MAX_AGE_MS = 30_000;
 const SEED_TIME = '1970-01-01T00:00:00.000Z';
 
 /**
@@ -25,6 +29,11 @@ const SEED_TIME = '1970-01-01T00:00:00.000Z';
  * which seeds an empty list once. From then on the database decides; `ACTIVE_LOCALES` is only the
  * first-run seed.
  *
+ * With any number of copies: a change saved in one API copy raises the change record `languages`,
+ * and every copy reads the list again at once; a copy (or the worker, which follows no signals)
+ * reads it again behind the first read after `LANGUAGES_MAX_AGE_MS`. Reads stay synchronous, so the
+ * store keeps the last list beside the signalled, single-flight read.
+ *
  * Bound in the persistence module by a factory (its repository and `ACTIVE_LOCALES`), and injected
  * everywhere else by this class.
  */
@@ -32,11 +41,16 @@ export class LanguageStore implements OnApplicationBootstrap, OnModuleDestroy {
 	private readonly logger = new Logger(LanguageStore.name);
 	private stored: LanguageRecord[];
 	private current: LanguageSets;
-	private timer: NodeJS.Timeout | null = null;
+	/** One read at a time, dropped by the change record, never older than its maximum age; none without a repository. */
+	private readonly loads: SignalledCache<LanguageRecord[]> | null;
+	/** The rows the current lists were worked out from, so an unchanged read changes nothing. */
+	private source: readonly LanguageRecord[] | null = null;
+	private readonly unsubscribe: () => void;
 
 	constructor(
 		private readonly repository: LanguageRepository | null,
 		private readonly config: Pick<AppConfig, 'locales'>,
+		private readonly signals: ChangeSignals | null = null,
 	) {
 		this.stored = seedLanguages(config.locales, SEED_TIME);
 		this.current = languageSets(this.stored);
@@ -45,6 +59,14 @@ export class LanguageStore implements OnApplicationBootstrap, OnModuleDestroy {
 		setLocalePrefixTest(
 			(segment) => this.current.shop.includes(segment) || this.current.redirect.includes(segment),
 		);
+		const read = repository ? () => this.read(repository) : null;
+		this.loads = !read
+			? null
+			: signals
+				? signals.cache(LANGUAGES_TOPIC, read, { maxAgeMs: LANGUAGES_MAX_AGE_MS })
+				: new SignalledValue(read, LANGUAGES_MAX_AGE_MS);
+		// Another copy saved a change: read the list again now, not on the next read.
+		this.unsubscribe = signals?.onChange(LANGUAGES_TOPIC, () => void this.remember()) ?? (() => undefined);
 	}
 
 	/** A store fixed to some languages, all on in both apps: tests and one-off scripts. */
@@ -54,35 +76,45 @@ export class LanguageStore implements OnApplicationBootstrap, OnModuleDestroy {
 
 	/** The languages the shop shows, English first. */
 	shop(): string[] {
+		this.touch();
 		return this.current.shop;
 	}
 
 	/** Every language that is not deleted: forms show each one, drafts included. */
 	content(): string[] {
+		this.touch();
 		return this.current.content;
 	}
 
 	/** The languages staff may turn the admin into. */
 	admin(): string[] {
+		this.touch();
 		return this.current.admin;
 	}
 
 	/** Languages the shop showed once and does not show now. */
 	redirect(): string[] {
+		this.touch();
 		return this.current.redirect;
 	}
 
 	/** Every stored row, deleted ones included, English first. */
 	records(): LanguageRecord[] {
+		this.touch();
 		return this.stored;
 	}
 
-	/** Reads the list again now: after a change here, and every 30 seconds for changes made elsewhere. */
+	/** Reads the list again now. A failed read throws and keeps the last list. */
 	async refresh(): Promise<void> {
-		if (!this.repository) return;
-		const now = new Date().toISOString();
-		await this.repository.seedIfEmpty(seedLanguages(this.config.locales, now));
-		this.apply(withEnglishFixed(await this.repository.list(), now));
+		if (!this.loads) return;
+		this.loads.invalidate();
+		this.use(await this.loads.get());
+	}
+
+	/** After a change saved in this copy: read the list here and tell every other copy. */
+	async changed(): Promise<void> {
+		await this.refresh();
+		await this.signals?.bump(LANGUAGES_TOPIC);
 	}
 
 	/** Uses rows already read (a change just saved), without another read. */
@@ -96,19 +128,38 @@ export class LanguageStore implements OnApplicationBootstrap, OnModuleDestroy {
 		this.start();
 	}
 
-	/** First read now, then every 30 seconds; a failed read keeps the last list. */
+	/** First read now; from then on every read keeps the list within its age. A failed read keeps the last list. */
 	start(): void {
-		const read = () =>
-			this.refresh().catch((error: unknown) =>
-				this.logger.warn(`Could not read the languages (${(error as Error).message}); keeping the last list.`),
-			);
-		void read();
-		this.timer ??= setInterval(() => void read(), LANGUAGE_REFRESH_MS);
-		this.timer.unref?.();
+		void this.remember();
 	}
 
 	onModuleDestroy(): void {
-		if (this.timer) clearInterval(this.timer);
-		this.timer = null;
+		this.unsubscribe();
+	}
+
+	private async read(repository: LanguageRepository): Promise<LanguageRecord[]> {
+		const now = new Date().toISOString();
+		await repository.seedIfEmpty(seedLanguages(this.config.locales, now));
+		return withEnglishFixed(await repository.list(), now);
+	}
+
+	/** Reads behind a synchronous read: nothing while the list is fresh, the list again once past its age. */
+	private touch(): void {
+		void this.remember();
+	}
+
+	private async remember(): Promise<void> {
+		if (!this.loads) return;
+		try {
+			this.use(await this.loads.get());
+		} catch (error) {
+			this.logger.warn(`Could not read the languages (${errorText(error)}); keeping the last list.`);
+		}
+	}
+
+	private use(records: readonly LanguageRecord[]): void {
+		if (records === this.source) return;
+		this.source = records;
+		this.apply(records);
 	}
 }

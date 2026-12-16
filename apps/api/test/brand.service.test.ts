@@ -1,7 +1,9 @@
 import { BrandSettings } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BrandService } from '../src/media/brand.service';
+import type { ChangeSignals } from '../src/infra/cluster/change-signals';
+import { BRAND_MAX_AGE_MS, BRAND_TOPIC, BrandService } from '../src/media/brand.service';
+import { clusterHarness } from './cluster-harness';
 
 const derivative = (role: string, width: number, format = 'image/webp') => ({
 	role,
@@ -206,19 +208,55 @@ describe('BrandService', () => {
 	});
 
 	it('reads once a minute, and a save takes effect at once', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const value = kit({ shopName: 'Shop' });
+			const { service, settings } = build(value);
+			const reads = () => settings.get.mock.calls.filter(([key]) => key === 'brand').length;
+			await service.storefront();
+			await service.storefront();
+			expect(reads()).toBe(1);
+			vi.setSystemTime(Date.now() + BRAND_MAX_AGE_MS);
+			await service.storefront();
+			expect(reads()).toBe(2);
+			expect(await service.save(value)).toEqual(value);
+			expect(settings.set).toHaveBeenCalledWith('brand', value);
+			// The save reads the old logo once; the next page read is fresh, not cached.
+			expect(reads()).toBe(3);
+			await service.storefront();
+			expect(reads()).toBe(4);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('drops the shop’s Brand Kit in every API copy when one copy saves it', async () => {
 		const value = kit({ shopName: 'Shop' });
-		const { service, settings } = build(value);
-		await service.storefront(1000);
-		await service.storefront(2000);
-		expect(settings.get.mock.calls.filter(([key]) => key === 'brand')).toHaveLength(1);
-		await service.storefront(70_000);
-		expect(settings.get.mock.calls.filter(([key]) => key === 'brand')).toHaveLength(2);
-		expect(await service.save(value)).toEqual(value);
-		expect(settings.set).toHaveBeenCalledWith('brand', value);
-		// The save reads the old logo once; the next page read is fresh, not cached.
-		expect(settings.get.mock.calls.filter(([key]) => key === 'brand')).toHaveLength(3);
-		await service.storefront(70_001);
-		expect(settings.get.mock.calls.filter(([key]) => key === 'brand')).toHaveLength(4);
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		const parts = build(value);
+		const copy = (signals: ChangeSignals) =>
+			new BrandService(
+				parts.settings as never,
+				parts.repository as never,
+				{ getUrl: (key: string) => `https://cdn.test/${key}` } as never,
+				parts.roles as never,
+				signals,
+			);
+		const [here, there] = [copy(a.signals), copy(b.signals)];
+		a.signals.start();
+		b.signals.start();
+		try {
+			expect((await there.storefront()).shopName).toBe('Shop');
+			parts.settings.get.mockImplementation(async (key: string) =>
+				key === 'youtube' ? null : kit({ shopName: 'Saha Textile' }),
+			);
+			await here.save(kit({ shopName: 'Saha Textile' }));
+			expect(a.records.versionsOf.get(BRAND_TOPIC)).toBe(1);
+			await vi.waitFor(async () => expect((await there.storefront()).shopName).toBe('Saha Textile'));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
 	});
 
 	it('makes the icons from the browser icon once the phone logo box is unticked', async () => {

@@ -79,7 +79,7 @@ The page uses the browser's `fetch` rather than the app's HTTP client, which alw
 
 ## The Brand Kit in the shop
 
-`GET /storefront/brand` returns the Brand Kit as the shop reads it. The API resolves each picture to its sizes and caches the answer for 60 seconds.
+`GET /storefront/brand` returns the Brand Kit as the shop reads it. The API resolves each picture to its sizes and keeps the answer in memory. Saving the Brand Kit raises the change record `brand`, so every API copy builds it again at once; a copy that missed every signal builds it again after 60 seconds (`BRAND_MAX_AGE_MS`).
 
 | Part                     | Where it shows                                                                                                           |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |

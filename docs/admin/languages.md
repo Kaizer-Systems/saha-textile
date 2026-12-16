@@ -87,7 +87,7 @@ A deleted language whose text is still stored appears in the header's bell for w
 
 ## How every app reads the list
 
-The API keeps the stored list in memory (`LanguageStore`) and reads it again every 30 seconds and after every change, so several API processes and the media worker agree within half a minute. An empty list is seeded once from `ACTIVE_LOCALES`; from then on the database decides.
+The API keeps the stored list in memory (`LanguageStore`). A change saved in one API copy raises the change record `languages`, and every API copy reads the list again at once. A copy that missed every signal, and the media worker, which follows no signals, read it again behind the first read after 30 seconds (`LANGUAGES_MAX_AGE_MS`), so every copy agrees within half a minute. An empty list is seeded once from `ACTIVE_LOCALES`; from then on the database decides.
 
 | Reader                                                                 | List                                               |
 | ---------------------------------------------------------------------- | -------------------------------------------------- |

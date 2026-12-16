@@ -2,7 +2,14 @@ import { ConflictException } from '@nestjs/common';
 import { StaleVersionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PurchasingSupport, refuseAll, shortWhen } from '../src/purchasing/purchasing-support';
+import {
+	PurchasingSupport,
+	STAFF_NAMES_MAX_AGE_MS,
+	STAFF_NAMES_TOPIC,
+	refuseAll,
+	shortWhen,
+} from '../src/purchasing/purchasing-support';
+import { clusterHarness } from './cluster-harness';
 
 interface Parts {
 	stepRules?: Record<string, string | null>;
@@ -159,6 +166,40 @@ describe('purchasing support: names', () => {
 
 	it('reads "Someone" when the people lookup fails', async () => {
 		expect(await build({ failingAdmin: true }).support.nameOf('a')).toBe('Someone');
+	});
+
+	it('looks names up again once they are five minutes old, or when any copy raises the change', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const cluster = clusterHarness();
+		try {
+			const admins = { findById: vi.fn(async () => ({ displayName: 'Rina' })) };
+			const unused = {} as never;
+			const support = new PurchasingSupport(
+				unused,
+				admins as never,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				null,
+				null,
+				null,
+				cluster.signals,
+			);
+			await support.nameOf('a');
+			await support.nameOf('a');
+			expect(admins.findById).toHaveBeenCalledTimes(1);
+			vi.setSystemTime(Date.now() + STAFF_NAMES_MAX_AGE_MS);
+			await support.nameOf('a');
+			expect(admins.findById).toHaveBeenCalledTimes(2);
+			await cluster.signals.bump(STAFF_NAMES_TOPIC);
+			await support.nameOf('a');
+			expect(admins.findById).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

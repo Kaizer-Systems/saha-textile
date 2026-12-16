@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	BRAND_SOCIAL_NETWORKS,
 	type BrandKitView,
@@ -26,6 +26,7 @@ import {
 	servesProfile,
 } from '@saha-textile/core-domain';
 
+import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { MEDIA_ASSET_REPOSITORY, MEDIA_ROLE_REPOSITORY, SITE_SETTINGS_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
 
 /** The profiles a Brand Kit picture comes from: the logos and seals, and the browser icon (R4-2, D17). */
@@ -34,8 +35,10 @@ const BRAND_PROFILES = ['logo_keep_shape', 'browser_icon_1x1'];
 const LOGO_ROLE = 'brand_logo';
 const ICON_ROLE = 'brand_icon';
 const SHARE_ROLE = 'site_share';
-/** Every page render reads the brand, and it changes about once in a shop's life. */
-const CACHE_MS = 60_000;
+/** The change record every copy follows for the Brand Kit. */
+export const BRAND_TOPIC = 'brand';
+/** The longest a copy shows an old Brand Kit, even if every change signal were lost. */
+export const BRAND_MAX_AGE_MS = 60_000;
 /** A loader file's name is its content's hash, so a new file is a new address and the CDN may keep each for a year. */
 const LOADER_CACHE = 'public, max-age=31536000, immutable';
 const LOADER_REFUSALS = {
@@ -99,17 +102,27 @@ function logoSet(set: Partial<BrandLogoSet> | undefined, images: Resolved, fallb
 	return resolved;
 }
 
-/** The Brand Kit: the shop's name, images, profiles and colour, read by every screen and set in admin. */
+/**
+ * The Brand Kit: the shop's name, images, profiles and colour, read by every screen and set in admin. The shop's view
+ * of it is kept in memory: a save drops it in every API copy (the change record `brand`), and a copy that missed
+ * every signal builds it again after `BRAND_MAX_AGE_MS`.
+ */
 @Injectable()
 export class BrandService {
-	private cached: { brand: StorefrontBrand; until: number } | null = null;
+	private readonly kit: SignalledCache<StorefrontBrand>;
 
 	constructor(
 		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: SiteSettingsRepository,
 		@Inject(MEDIA_ASSET_REPOSITORY) private readonly assets: MediaAssetRepository,
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
 		@Inject(MEDIA_ROLE_REPOSITORY) private readonly roles: MediaRoleRepository,
-	) {}
+		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
+	) {
+		const build = () => this.build();
+		this.kit = signals
+			? signals.cache(BRAND_TOPIC, build, { maxAgeMs: BRAND_MAX_AGE_MS })
+			: new SignalledValue(build, BRAND_MAX_AGE_MS);
+	}
 
 	async settingsValue(): Promise<BrandSettings> {
 		return (await this.settings.get('brand')) ?? EMPTY;
@@ -136,7 +149,8 @@ export class BrandService {
 		await this.settings.set('brand', value);
 		// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
 		if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
-		this.cached = null;
+		this.kit.invalidate();
+		await this.signals?.bump(BRAND_TOPIC);
 		return value;
 	}
 
@@ -168,8 +182,11 @@ export class BrandService {
 		return { key, url: this.storage.getUrl(key) };
 	}
 
-	async storefront(now = Date.now()): Promise<StorefrontBrand> {
-		if (this.cached && this.cached.until > now) return this.cached.brand;
+	storefront(): Promise<StorefrontBrand> {
+		return this.kit.get();
+	}
+
+	private async build(): Promise<StorefrontBrand> {
 		const value = await this.settingsValue();
 		const youtube = await this.settings.get('youtube');
 		const images: Resolved = new Map();
@@ -199,7 +216,6 @@ export class BrandService {
 			adminThemeColor: value.adminThemeColor ?? EMPTY.adminThemeColor,
 			loaders: this.activeLoaders(value),
 		};
-		this.cached = { brand, until: now + CACHE_MS };
 		return brand;
 	}
 

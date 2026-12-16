@@ -78,7 +78,7 @@ Search keeps totals only. Nothing about the shopper is stored: no account, addre
 
 Words are normalised (NFKC, lower case, single spaces, at most 100 characters) by `normalizeSearchQuery` in core-domain. Search rows expire 180 days after they were last seen and click rows 180 days after their day. A failed count never fails the shopper's request.
 
-`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. The answer is cached for five minutes per language.
+`GET /catalog/search/trending` ranks products by search clicks over the last 14 days, each day's clicks counting half as much a week later (`rankTrending`). Only products that can be bought are listed. With fewer than 4 ranked products it returns the shop's bestsellers as `kind: "popular"`. Each API copy keeps the ranked lists (per language, and per language and product page) for at most five minutes (`TRENDING_MAX_AGE_MS`); the lists start afresh in every copy when the change record `trending-searches` is raised.
 
 Rate limits: `catalog_search` (120 a minute per address) covers search and trending; `search_click` (30 a minute per address) covers clicks.
 

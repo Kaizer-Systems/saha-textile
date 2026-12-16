@@ -576,8 +576,10 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: LANGUAGE_COVERAGE_REPOSITORY, useClass: MongoLanguageCoverageRepository },
 		{
 			provide: LanguageStore,
-			useFactory: (languages: LanguageRepository, config: AppConfig) => new LanguageStore(languages, config),
-			inject: [LANGUAGE_REPOSITORY, APP_CONFIG],
+			// Kept current in every copy by the change record `languages`; absent outside the API app.
+			useFactory: (languages: LanguageRepository, config: AppConfig, signals: ChangeSignals | undefined) =>
+				new LanguageStore(languages, config, signals ?? null),
+			inject: [LANGUAGE_REPOSITORY, APP_CONFIG, { token: ChangeSignals, optional: true }],
 		},
 		// Gmail mailboxes and Contact Us (owner log § stores, Contact Us and Gmail mailboxes).
 		{ provide: MAILBOX_REPOSITORY, useClass: MongoMailboxRepository },

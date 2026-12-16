@@ -8,7 +8,8 @@ import { withCatalogLocale } from '../src/catalog/catalog-locale';
 import type { CatalogPublicService } from '../src/catalog/catalog-public.service';
 import type { CatalogRateLimit } from '../src/catalog/catalog-rate-limit';
 import { CatalogSearchController } from '../src/catalog/catalog-search.controller';
-import { SearchInsightsService } from '../src/catalog/search-insights.service';
+import { SearchInsightsService, TRENDING_MAX_AGE_MS, TRENDING_TOPIC } from '../src/catalog/search-insights.service';
+import { clusterHarness } from './cluster-harness';
 
 const request = { ip: '127.0.0.1' } as FastifyRequest;
 const now = new Date('2026-11-08T06:00:00Z');
@@ -58,7 +59,7 @@ function setup(options: { search?: SearchPort['search']; cards?: CatalogCard[] }
 		limits as unknown as CatalogRateLimit,
 		insights,
 	);
-	return { controller, insights, search, cardsForIds, analytics, products, limits };
+	return { controller, insights, search, cardsForIds, analytics, products, limits, catalog };
 }
 
 describe('catalogue search', () => {
@@ -168,15 +169,41 @@ describe('trending', () => {
 	});
 
 	it('caches each language for five minutes and trims to the asked length', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const cards = ['a', 'b', 'c', 'd'].map((id) => card(id));
+			const { insights, analytics } = setup({ cards });
+			analytics.listProductClicks.mockResolvedValue(clicks(['a', 'b', 'c', 'd']));
+			expect((await insights.trending(2, now)).items).toHaveLength(2);
+			vi.setSystemTime(Date.now() + 60_000);
+			await insights.trending(6, now);
+			expect(analytics.listProductClicks).toHaveBeenCalledTimes(1);
+			await withCatalogLocale('bn', () => insights.trending(6, now));
+			vi.setSystemTime(Date.now() + TRENDING_MAX_AGE_MS);
+			await insights.trending(6, now);
+			expect(analytics.listProductClicks).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('starts every copy’s lists afresh when the change record is raised', async () => {
+		const cluster = clusterHarness();
 		const cards = ['a', 'b', 'c', 'd'].map((id) => card(id));
-		const { insights, analytics } = setup({ cards });
-		analytics.listProductClicks.mockResolvedValue(clicks(['a', 'b', 'c', 'd']));
-		expect((await insights.trending(2, now)).items).toHaveLength(2);
-		await insights.trending(6, new Date(now.getTime() + 60_000));
-		expect(analytics.listProductClicks).toHaveBeenCalledTimes(1);
-		await withCatalogLocale('bn', () => insights.trending(6, now));
-		await insights.trending(6, new Date(now.getTime() + 6 * 60_000));
-		expect(analytics.listProductClicks).toHaveBeenCalledTimes(3);
+		const parts = setup({ cards });
+		const insights = new SearchInsightsService(
+			parts.analytics,
+			parts.products as never,
+			parts.catalog as never,
+			cluster.signals,
+		);
+		parts.analytics.listProductClicks.mockResolvedValue(clicks(['a', 'b', 'c', 'd']));
+		await insights.trending(6, now);
+		await insights.trending(6, now);
+		expect(parts.analytics.listProductClicks).toHaveBeenCalledTimes(1);
+		await cluster.signals.bump(TRENDING_TOPIC);
+		await insights.trending(6, now);
+		expect(parts.analytics.listProductClicks).toHaveBeenCalledTimes(2);
 	});
 });
 
@@ -225,13 +252,20 @@ describe('trending beside a product', () => {
 	});
 
 	it('caches each product and language for five minutes, trimmed to the asked length', async () => {
-		const { insights, analytics } = build();
-		expect((await insights.trendingFor('red', 1, now)).items).toHaveLength(1);
-		expect((await insights.trendingFor('red', 6, new Date(now.getTime() + 60_000))).items).toHaveLength(3);
-		expect(analytics.listProductClicks).toHaveBeenCalledTimes(1);
-		await withCatalogLocale('bn', () => insights.trendingFor('red', 6, now));
-		await insights.trendingFor('red', 6, new Date(now.getTime() + 6 * 60_000));
-		expect(analytics.listProductClicks).toHaveBeenCalledTimes(3);
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const { insights, analytics } = build();
+			expect((await insights.trendingFor('red', 1, now)).items).toHaveLength(1);
+			vi.setSystemTime(Date.now() + 60_000);
+			expect((await insights.trendingFor('red', 6, now)).items).toHaveLength(3);
+			expect(analytics.listProductClicks).toHaveBeenCalledTimes(1);
+			await withCatalogLocale('bn', () => insights.trendingFor('red', 6, now));
+			vi.setSystemTime(Date.now() + TRENDING_MAX_AGE_MS);
+			await insights.trendingFor('red', 6, now);
+			expect(analytics.listProductClicks).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('needs no bestsellers or newest pieces once clicks fill the list', async () => {
@@ -257,7 +291,8 @@ describe('trending beside a product', () => {
 	it('keeps the cache bounded', async () => {
 		const { insights } = build();
 		for (let index = 0; index < 501; index += 1) await insights.trendingFor(`p${index}`, 1, now);
-		const cache = (insights as unknown as { productCache: Map<string, unknown> }).productCache;
+		const lists = (insights as unknown as { lists: { get(): Promise<{ byProduct: Map<string, unknown> }> } }).lists;
+		const cache = (await lists.get()).byProduct;
 		expect(cache.size).toBe(500);
 		expect(cache.has('en:p0')).toBe(false);
 	});

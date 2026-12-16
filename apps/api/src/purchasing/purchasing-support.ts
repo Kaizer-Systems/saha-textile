@@ -38,6 +38,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -125,13 +126,22 @@ export interface AuditInput {
 	facts?: Record<string, unknown>;
 }
 
+/** The change record that drops every copy's staff names (raised where a person's name changes). */
+export const STAFF_NAMES_TOPIC = 'staff-names';
+/** The longest a copy shows an old name, even if every change signal were lost. */
+export const STAFF_NAMES_MAX_AGE_MS = 5 * 60_000;
+
 /**
  * What every purchases-and-stock service shares: India's date, the settings, people's names,
  * thumbnails, audit sentences and the transaction wrapper.
  */
 @Injectable()
 export class PurchasingSupport {
-	private readonly nameCache = new Map<string, { name: string; at: number }>();
+	/**
+	 * The names looked up in this generation: a new, empty set once it is `STAFF_NAMES_MAX_AGE_MS` old or the change
+	 * record `staff-names` is raised in any copy.
+	 */
+	private readonly nameCache: SignalledCache<Map<string, string>>;
 
 	constructor(
 		@Inject(INVENTORY_SETTINGS_REPOSITORY) private readonly settingsRepository: InventorySettingsRepository,
@@ -152,7 +162,13 @@ export class PurchasingSupport {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getRegistration'> | null = null,
-	) {}
+		@Optional() @Inject(ChangeSignals) signals: ChangeSignals | null = null,
+	) {
+		const fresh = async () => new Map<string, string>();
+		this.nameCache = signals
+			? signals.cache(STAFF_NAMES_TOPIC, fresh, { maxAgeMs: STAFF_NAMES_MAX_AGE_MS })
+			: new SignalledValue(fresh, STAFF_NAMES_MAX_AGE_MS);
+	}
 
 	/**
 	 * G2: whether the GSTIN that receives purchases (the stock location's) is under composition on a day: then no
@@ -257,17 +273,17 @@ export class PurchasingSupport {
 	async names(ids: ReadonlyArray<string | null | undefined>): Promise<Map<string, string>> {
 		const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
 		const out = new Map<string, string>();
-		const now = Date.now();
+		const known = await this.nameCache.get();
 		await Promise.all(
 			wanted.map(async (id) => {
-				const cached = this.nameCache.get(id);
-				if (cached && now - cached.at < 5 * 60_000) {
-					out.set(id, cached.name);
+				const cached = known.get(id);
+				if (cached !== undefined) {
+					out.set(id, cached);
 					return;
 				}
 				const user = await this.admins.findById(id).catch(() => null);
 				const name = user?.displayName?.trim() || user?.username || user?.email?.split('@')[0] || 'Someone';
-				this.nameCache.set(id, { name, at: now });
+				known.set(id, name);
 				out.set(id, name);
 			}),
 		);

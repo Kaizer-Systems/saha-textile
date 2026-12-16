@@ -190,7 +190,8 @@ export class LanguagesService {
 			if (change.kind === 'erase') erasedItems = await this.coverage.erase(change.code);
 			await this.languages.save(decision.next);
 			await this.audit.append(this.entry(actorUserId, change, current, decision.next, erasedItems, requestId));
-			await this.store.refresh();
+			// Every other copy reads the list again too.
+			await this.store.changed();
 		}
 		return this.settings();
 	}

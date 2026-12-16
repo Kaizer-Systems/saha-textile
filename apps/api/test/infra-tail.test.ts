@@ -60,6 +60,13 @@ describe('persistence providers: the last factories', () => {
 
 	it('keeps the language list, every stock move’s location, and the two Redis queues', () => {
 		expect(factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] })).toBeInstanceOf(LanguageStore);
+		// In the API app the list follows the change record every copy shares.
+		const languageSignals = {
+			cache: vi.fn(() => ({ get: vi.fn(), invalidate: vi.fn() })),
+			onChange: vi.fn(() => () => undefined),
+		};
+		factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] }, languageSignals);
+		expect(languageSignals.cache).toHaveBeenCalledWith('languages', expect.any(Function), { maxAgeMs: 30_000 });
 		// Every stock move records its location and whether it shows on the website, then may start Back in stock
 		// (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
 		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});

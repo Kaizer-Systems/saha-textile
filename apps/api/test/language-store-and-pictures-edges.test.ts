@@ -1,7 +1,9 @@
+import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GeoModule } from '../src/geo/geo.module';
-import { LanguageStore } from '../src/languages/language-store';
+import { LANGUAGES_MAX_AGE_MS, LANGUAGES_TOPIC, LanguageStore } from '../src/languages/language-store';
+import { clusterHarness } from './cluster-harness';
 import { EmailPicturesService } from '../src/media/email-pictures.service';
 
 afterEach(() => {
@@ -23,19 +25,53 @@ describe('the language store: the remaining cases', () => {
 		expect(stored.list).not.toHaveBeenCalled();
 	});
 
-	it('reads at start and every half minute, keeping the last list when a read fails, until destroyed', async () => {
-		vi.useFakeTimers();
+	it('reads at start, then behind the first read past its age, keeping the last list when a read fails', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 		const stored = repo();
 		stored.list.mockRejectedValueOnce(new Error('database down'));
 		const store = new LanguageStore(stored as never, { locales: ['en', 'bn'] });
 		store.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(31_000);
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenCalledWith('Could not read the languages (database down); keeping the last list.'),
+		);
+		expect(store.shop()).toEqual(['en', 'bn']);
+		await vi.waitFor(() => expect(stored.list).toHaveBeenCalledTimes(2));
+		// Fresh now: reads ask nothing more until the list is past its age.
+		store.content();
+		store.admin();
+		store.redirect();
+		store.records();
 		expect(stored.list).toHaveBeenCalledTimes(2);
-		expect(store.shop()).toContain('en');
+		vi.setSystemTime(Date.now() + LANGUAGES_MAX_AGE_MS);
+		store.shop();
+		await vi.waitFor(() => expect(stored.list).toHaveBeenCalledTimes(3));
 		store.onModuleDestroy();
-		await vi.advanceTimersByTimeAsync(61_000);
-		expect(stored.list).toHaveBeenCalledTimes(2);
+		warn.mockRestore();
+	});
+
+	it('reads the list again in every API copy when one copy saves a change', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		const rows = [{ code: 'en', status: 'on' }] as never[];
+		const stored = { seedIfEmpty: vi.fn(async () => undefined), list: vi.fn(async () => rows) };
+		const here = new LanguageStore(stored as never, { locales: ['en'] }, a.signals);
+		const there = new LanguageStore(stored as never, { locales: ['en'] }, b.signals);
+		a.signals.start();
+		b.signals.start();
+		try {
+			await Promise.all([here.refresh(), there.refresh()]);
+			const reads = stored.list.mock.calls.length;
+			await here.changed();
+			expect(a.records.versionsOf.get(LANGUAGES_TOPIC)).toBe(1);
+			// Copy B reads again on the change record, without a read of its own asking.
+			await vi.waitFor(() => expect(stored.list.mock.calls.length).toBeGreaterThanOrEqual(reads + 2));
+		} finally {
+			here.onModuleDestroy();
+			there.onModuleDestroy();
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
 	});
 });
 

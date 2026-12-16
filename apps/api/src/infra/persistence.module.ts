@@ -186,6 +186,7 @@ import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
 import { buildNotificationPort } from './notification-factory';
 import { MongoListing } from '../catalog/mongo-listing';
 import { storedSynonyms } from '../search/stored-synonyms';
+import { ChangeSignals } from './cluster/change-signals';
 import { ResilientListing } from '../catalog/resilient-listing';
 import { readinessProbes } from '../health/readiness-probe';
 import { MeilisearchListing } from '../search/meilisearch-listing';
@@ -378,12 +379,19 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: SHOP_EVENT_REPOSITORY, useClass: MongoShopEventRepository },
 		{
 			provide: SALE_PRICE_BOOK,
+			// Kept current in every copy by the change record `sale-price-book` (N-11); absent outside the API app.
 			useFactory: (
 				events: MongoShopEventRepository,
 				products: MongoProductRepository,
 				categories: MongoCategoryRepository,
-			) => new SalePriceBook(events, products, categories),
-			inject: [SHOP_EVENT_REPOSITORY, PRODUCT_REPOSITORY, CATEGORY_REPOSITORY],
+				signals: ChangeSignals | undefined,
+			) => new SalePriceBook(events, products, categories, signals ?? null),
+			inject: [
+				SHOP_EVENT_REPOSITORY,
+				PRODUCT_REPOSITORY,
+				CATEGORY_REPOSITORY,
+				{ token: ChangeSignals, optional: true },
+			],
 		},
 		{
 			// Shop reads see running sale prices; admin reads and writes never do.

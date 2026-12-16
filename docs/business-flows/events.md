@@ -88,7 +88,7 @@ A category line applies its rule to every product in the category and the catego
 
 ### The price overlay
 
-Sale prices never touch a product. `SalePriceBook` holds every published sale's rules per product in memory. Each API process re-reads it every 60 seconds (`SALE_BOOK_REFRESH_MS`) and after every admin change. A failed read keeps the last good book.
+Sale prices never touch a product. `SalePriceBook` holds every published sale's rules per product in memory. Each API copy reads it at start (the `sale-price-book` start-up task). An admin change, or a sale ending or cancelled, reads it again in that copy and raises the change record `sale-price-book`, so every other copy reads it again at once and the bag and checkout price the same item the same way in every copy. A copy that missed every signal reads it again on the first price after 60 seconds (`SALE_BOOK_MAX_AGE_MS`). A failed read keeps the last good book.
 
 An entry applies from the sale's start to its end by the clock, whatever the stored status says, so the price changes on the second even before the clock writes `live`. `SaleAwareVariantRepository` wraps the variant repository: reads with the `public` audience get `salePriceINR` laid over them, while admin reads and every write go straight through. A sale price therefore cannot be saved onto a product, and nothing needs putting back when a sale ends.
 
@@ -113,7 +113,7 @@ The problems travel as field issues, which the API's error filter passes to the 
 
 ## The clock
 
-`EventClock` runs inside every API process, not in the worker. Every minute (`EVENT_SWEEP_MS`) it looks for events whose moment has come. Between sweeps it sets a timer for the next start or end, so the shop changes on time. A server that was down acts within a minute of coming back.
+`EventClock` runs in the API, not in the worker, as the timed job `event-clock`: one API copy at a time runs it every minute (`EVENT_SWEEP_MS`) under a lease. Each run looks for events whose moment has come, then waits for each start or end that falls before the next run, so the shop changes on time. A copy that stops lets the lease lapse and another copy takes the job within two minutes. Each start and end is one conditional write, so a pass that overlaps another (an admin change in another copy) runs it once.
 
 Each step is one conditional write (`scheduled → live`, `live → ended`). When two API copies wake for the same moment, only the one whose write succeeds runs the step.
 

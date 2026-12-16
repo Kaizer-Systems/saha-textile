@@ -11,8 +11,12 @@ import { EventsAdminService } from '../src/events/events-admin.service';
 import { EventsPublicController } from '../src/events/events-public.controller';
 import { EventsPublicService } from '../src/events/events-public.service';
 import { SaleAwareVariantRepository } from '../src/events/sale-aware-variant.repository';
-import { SalePriceBook, descendants } from '../src/events/sale-price-book';
+import { SALE_BOOK_MAX_AGE_MS, SALE_PRICE_BOOK_TOPIC, SalePriceBook, descendants } from '../src/events/sale-price-book';
+import type { ChangeSignals } from '../src/infra/cluster/change-signals';
+import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { LanguageStore } from '../src/languages/language-store';
+import { clusterHarness } from './cluster-harness';
+import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -590,20 +594,28 @@ describe('shop reads of variants during a sale', () => {
 });
 
 describe('the sale price book', () => {
-	it('re-reads on a timer until stopped, and keeps the last good book when a read fails', async () => {
-		vi.useFakeTimers();
+	it('reads again behind the first price past its age, and keeps the last good book when a read fails', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
 		try {
 			const h = harness();
-			const refresh = vi.spyOn(h.book, 'refresh');
-			h.book.start();
-			h.book.start();
-			expect(refresh).toHaveBeenCalledTimes(1);
-			await vi.advanceTimersByTimeAsync(60_000);
-			expect(refresh).toHaveBeenCalledTimes(2);
-			h.book.stop();
-			h.book.stop();
-			await vi.advanceTimersByTimeAsync(120_000);
-			expect(refresh).toHaveBeenCalledTimes(2);
+			await h.book.refresh();
+			const created = await h.events.save(
+				ShopEvent.parse({
+					...(await h.admin.create(saleBody(Date.now() - HOUR, Date.now() + HOUR), null)),
+					status: 'live',
+				}),
+			);
+			const listed = vi.spyOn(h.events, 'listPublished');
+			// The admin's own save already told this copy; a sale written behind its back waits for the book's age.
+			await h.book.refresh();
+			await h.events.save({ ...created, sale: { ...created.sale, products: [] } });
+			expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			const reads = listed.mock.calls.length;
+			expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			expect(listed.mock.calls.length).toBe(reads);
+			vi.setSystemTime(Date.now() + SALE_BOOK_MAX_AGE_MS);
+			h.book.priceFor(variant('p3', 'P3-A', 2_000));
+			await vi.waitFor(() => expect(listed.mock.calls.length).toBe(reads + 1));
 		} finally {
 			vi.useRealTimers();
 		}
@@ -616,6 +628,30 @@ describe('the sale price book', () => {
 		await h.book.refresh();
 		await h.book.refresh();
 		expect(h.book.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+	});
+
+	it('is read again in every API copy when one copy changes a sale (N-11)', async () => {
+		const h = harness();
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		const book = (signals: ChangeSignals) =>
+			new SalePriceBook(h.events, h.productRepo as never, h.categoryRepo as never, signals);
+		const [here, there] = [book(a.signals), book(b.signals)];
+		a.signals.start();
+		b.signals.start();
+		try {
+			await Promise.all([here.refresh(), there.refresh()]);
+			expect(there.priceFor(variant('p3', 'P3-A', 2_000))).toBeNull();
+			const created = await h.admin.create(saleBody(h.now - HOUR, h.now + HOUR), null);
+			await h.events.save({ ...created, status: 'live' });
+			await here.changed();
+			expect(here.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600);
+			expect(a.records.versionsOf.get(SALE_PRICE_BOOK_TOPIC)).toBe(1);
+			// Copy B never saw the save: the change record makes it read the book again at once.
+			await vi.waitFor(() => expect(there.priceFor(variant('p3', 'P3-A', 2_000))?.saleINR).toBe(1_600));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
 	});
 
 	it('reads every page of a category, uses the lowest of two sales, and knows a product with none', async () => {
@@ -866,51 +902,71 @@ describe('the clock edges', () => {
 		h = harness();
 	});
 
-	it('starts its timers outside tests and stops them on shutdown', async () => {
-		const vitest = process.env.VITEST;
-		const start = vi.spyOn(h.book, 'start').mockImplementation(() => undefined);
-		const stop = vi.spyOn(h.book, 'stop');
-		const sweep = vi.spyOn(h.clock, 'sweep').mockResolvedValue(undefined);
-		h.clock.onApplicationBootstrap();
-		expect(start).not.toHaveBeenCalled();
-		delete process.env.VITEST;
-		try {
-			h.clock.onApplicationBootstrap();
-		} finally {
-			process.env.VITEST = vitest;
-		}
-		expect(start).toHaveBeenCalled();
-		expect(sweep).toHaveBeenCalled();
-		h.clock.onApplicationShutdown();
-		expect(stop).toHaveBeenCalled();
-		h.clock.onApplicationShutdown();
+	it('is the timed job event-clock in one copy a minute, and reads the sale prices as a start-up task', async () => {
+		const cluster = clusterHarness();
+		const tasks = new StartupTasks(
+			new MemoryLeases(),
+			new MemorySignals(),
+			'copy-a',
+			{ startupTasks: true },
+			cluster.draining,
+		);
+		const clock = new EventClock(
+			h.events,
+			h.book,
+			h.productRepo as never,
+			h.catalog,
+			h.builder as never,
+			h.catalogService as never,
+			null,
+			null,
+			cluster.jobs,
+			tasks,
+		);
+		clock.onModuleInit();
+		// Without the registry (a script) there is nothing to register with.
+		h.clock.onModuleInit();
+		expect(cluster.jobs.registered()).toEqual(['event-clock']);
+		const read = vi.spyOn(h.book, 'refresh');
+		await expect(tasks.runAll()).resolves.toEqual([{ name: 'sale-price-book', outcome: 'done', detail: '' }]);
+		expect(read).toHaveBeenCalledTimes(1);
+		const tick = vi.spyOn(clock, 'tick').mockResolvedValueOnce('1 started or ended');
+		expect(await cluster.jobs.poll('event-clock')).toBe('ran');
+		expect(tick).toHaveBeenCalledWith(expect.any(AbortSignal));
+		expect(cluster.runs.rows).toEqual([
+			expect.objectContaining({ job: 'event-clock', detail: '1 started or ended' }),
+		]);
+		const lease = cluster.leases.rows.get('event-clock');
+		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + EVENT_SWEEP_MS);
 	});
 
-	it('logs a failed pass, and aims a timer at a boundary inside the next minute', async () => {
+	it('logs a failed pass, and waits inside its run for a start that falls before the next run', async () => {
 		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce(new Error('down'));
 		await h.clock.sweep();
 		vi.spyOn(h.events, 'listPublished').mockRejectedValueOnce('down');
-		await h.clock.sweep();
-		vi.useFakeTimers();
-		try {
-			const soon = await h.admin.create(saleBody(Date.now() + 5_000, Date.now() + HOUR), null);
-			await h.events.save({ ...soon, status: 'scheduled' });
-			const far = await h.admin.create(saleBody(Date.now() + 2 * EVENT_SWEEP_MS, Date.now() + HOUR), null);
-			await h.events.save({ ...far, status: 'scheduled' });
-			await h.clock.sweep();
-			await h.clock.sweep();
-			await vi.advanceTimersByTimeAsync(6_000);
-			expect(h.events.rows.get(soon.id)?.status).toBe('live');
-		} finally {
-			h.clock.onApplicationShutdown();
-			vi.useRealTimers();
-		}
-		await h.events.save({
-			...(await h.admin.create(saleBody(Date.now() + 10 * EVENT_SWEEP_MS, Date.now() + HOUR), null)),
-			status: 'scheduled',
-		});
+		expect(await h.clock.tick(new AbortController().signal)).toBeUndefined();
+		const soon = await h.admin.create(saleBody(Date.now() + 200, Date.now() + HOUR), null);
+		await h.events.save({ ...soon, status: 'scheduled' });
+		const far = await h.admin.create(saleBody(Date.now() + 2 * EVENT_SWEEP_MS, Date.now() + HOUR), null);
+		await h.events.save({ ...far, status: 'scheduled' });
+		expect(await h.clock.tick(new AbortController().signal)).toBe('1 started or ended');
+		expect(h.events.rows.get(soon.id)?.status).toBe('live');
+		expect(h.events.rows.get(far.id)?.status).toBe('scheduled');
+		// A run told to stop waits for nothing.
+		const stopped = new AbortController();
+		stopped.abort();
+		const later = await h.admin.create(saleBody(Date.now() + 100, Date.now() + HOUR), null);
+		await h.events.save({ ...later, status: 'scheduled' });
+		expect(await h.clock.tick(stopped.signal)).toBeUndefined();
+		expect(h.events.rows.get(later.id)?.status).toBe('scheduled');
+		// A moment already due that the pass could not act on is left to the next run, not waited on.
+		h.events.rows.delete(later.id);
+		const due = await h.admin.create(saleBody(Date.now() - 1_000, Date.now() + HOUR), null);
+		await h.events.save({ ...due, status: 'scheduled' });
+		vi.spyOn(h.events, 'transition').mockResolvedValue(null);
+		expect(await h.clock.tick(new AbortController().signal)).toBe('1 started or ended');
 		h.events.rows.clear();
-		await h.clock.sweep();
+		expect(await h.clock.tick(new AbortController().signal)).toBeUndefined();
 	});
 
 	it('runs a step once when two servers race, skips missing products, and lists a crashed item', async () => {
@@ -1075,28 +1131,14 @@ describe('the remaining event branches', () => {
 		expect(h.book.productsIn(other.id)).not.toContain('p2');
 	});
 
-	it('sweeps on its own minute, clears a waiting timer on shutdown, and reviews a published event without problems', async () => {
-		vi.useFakeTimers();
+	it('reviews a published event without problems', async () => {
 		const h = harness();
-		const vitest = process.env.VITEST;
-		vi.spyOn(h.book, 'start').mockImplementation(() => undefined);
-		const sweep = vi.spyOn(h.clock, 'sweep');
-		delete process.env.VITEST;
-		try {
-			const soon = await h.admin.create(saleBody(Date.now() + 5_000, Date.now() + HOUR), null);
-			await h.events.save({ ...soon, status: 'scheduled' });
-			h.clock.onApplicationBootstrap();
-			await vi.advanceTimersByTimeAsync(EVENT_SWEEP_MS);
-			expect(sweep.mock.calls.length).toBeGreaterThanOrEqual(2);
+		{
 			const later = await h.admin.create(saleBody(Date.now() + 30_000, Date.now() + HOUR), null);
 			await h.events.save({ ...later, status: 'scheduled' });
 			await h.clock.sweep();
-			h.clock.onApplicationShutdown();
 			const review = await h.admin.review(later.id);
 			expect(review.problems).toEqual([]);
-		} finally {
-			process.env.VITEST = vitest;
-			vi.useRealTimers();
 		}
 	});
 

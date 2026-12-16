@@ -10,8 +10,13 @@ import {
 	sellingPriceINR,
 } from '@saha-textile/core-domain';
 
-/** How often every server re-reads the published sales, so an edit elsewhere lands within it. */
-export const SALE_BOOK_REFRESH_MS = 60_000;
+import { type ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
+import { errorText } from '../infra/cluster/cluster-config';
+
+/** The change record every copy follows for the published sales (N-11). */
+export const SALE_PRICE_BOOK_TOPIC = 'sale-price-book';
+/** The longest a copy prices from an old book, even if every change signal were lost. */
+export const SALE_BOOK_MAX_AGE_MS = 60_000;
 const PAGE = 500;
 
 interface BookEntry {
@@ -42,44 +47,64 @@ export function descendants(tree: readonly Category[]): Map<string, Set<string>>
  * Prices follow the clock: an entry applies from its start to its end whatever the event's
  * stored status says, so the price changes on the exact second even before the clock writes
  * the new state. Nothing here is ever saved back to a product.
+ *
+ * With any number of API copies (N-11): a sale saved, cancelled or ended in one copy raises the
+ * change record `sale-price-book`, and every copy reads the book again at once, so the bag and the
+ * checkout never price the same item differently by copy. A copy that missed every signal reads
+ * it again on the first price after `SALE_BOOK_MAX_AGE_MS`. Prices are read synchronously, so each
+ * copy keeps the last book it read beside the signalled, single-flight read.
  */
 export class SalePriceBook {
 	private readonly logger = new Logger('SalePriceBook');
+	/** One read at a time, dropped by the change record, never older than its maximum age. */
+	private readonly loads: SignalledCache<Map<string, BookEntry[]>>;
+	/** The last book read, for synchronous pricing. */
 	private byProduct = new Map<string, BookEntry[]>();
-	private timer: NodeJS.Timeout | null = null;
 
 	constructor(
 		private readonly events: ShopEventRepository,
 		private readonly products: ProductRepository,
 		private readonly categories: CategoryRepository,
-	) {}
-
-	start(): void {
-		if (this.timer) return;
-		void this.refresh();
-		this.timer = setInterval(() => void this.refresh(), SALE_BOOK_REFRESH_MS);
-		this.timer.unref();
+		private readonly signals: ChangeSignals | null = null,
+	) {
+		const read = () => this.read();
+		this.loads = signals
+			? signals.cache(SALE_PRICE_BOOK_TOPIC, read, { maxAgeMs: SALE_BOOK_MAX_AGE_MS })
+			: new SignalledValue(read, SALE_BOOK_MAX_AGE_MS);
+		// Another copy changed a sale: read the book again now, not on the next price.
+		signals?.onChange(SALE_PRICE_BOOK_TOPIC, () => void this.remember());
 	}
 
-	stop(): void {
-		if (this.timer) clearInterval(this.timer);
-		this.timer = null;
-	}
-
-	/** Re-reads every published sale. A failed read keeps the last good book. */
+	/** Reads every published sale now. A failed read keeps the last good book. */
 	async refresh(): Promise<void> {
+		this.loads.invalidate();
+		await this.remember();
+	}
+
+	/** After a sale changed in this copy: read the book here and tell every other copy. */
+	async changed(): Promise<void> {
+		await this.refresh();
+		await this.signals?.bump(SALE_PRICE_BOOK_TOPIC);
+	}
+
+	private async read(): Promise<Map<string, BookEntry[]>> {
+		const sales = (await this.events.listPublished()).filter(
+			(event) => event.type === 'sale' && event.startsAt && event.endsAt,
+		);
+		const next = new Map<string, BookEntry[]>();
+		if (sales.length) {
+			const below = descendants(await this.categories.tree());
+			for (const event of sales) await this.add(next, event, below);
+		}
+		return next;
+	}
+
+	/** Takes the current book (held while fresh, read otherwise); a failed read keeps the last good one. */
+	private async remember(): Promise<void> {
 		try {
-			const sales = (await this.events.listPublished()).filter(
-				(event) => event.type === 'sale' && event.startsAt && event.endsAt,
-			);
-			const next = new Map<string, BookEntry[]>();
-			if (sales.length) {
-				const below = descendants(await this.categories.tree());
-				for (const event of sales) await this.add(next, event, below);
-			}
-			this.byProduct = next;
+			this.byProduct = await this.loads.get();
 		} catch (error) {
-			this.logger.warn(`Sale prices could not be re-read: ${error instanceof Error ? error.message : 'unknown'}`);
+			this.logger.warn(`Sale prices could not be re-read: ${errorText(error)}`);
 		}
 	}
 
@@ -119,6 +144,8 @@ export class SalePriceBook {
 	}
 
 	private running(productId: string, at: number): BookEntry[] {
+		// A book past its age (or dropped by a change) is read again behind this price.
+		void this.remember();
 		return (this.byProduct.get(productId) ?? []).filter((entry) => entry.startsAt <= at && at < entry.endsAt);
 	}
 

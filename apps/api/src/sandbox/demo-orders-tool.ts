@@ -3,7 +3,6 @@ import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
 import type { PaymentRequestPort } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
-import { EventClock } from '../events/event-clock';
 import { ScheduledJobs } from '../infra/cluster';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
 import { PAYMENT_REQUEST_PORTS } from '../infra/tokens';
@@ -117,12 +116,6 @@ export function demoOrdersProblems(options: DemoOrdersOptions, deps: Pick<DemoOr
 }
 
 /**
- * Background jobs that read the clock: while fourteen months are replayed, none of them may act on its own. Timed jobs
- * in the registry (`ScheduledJobs`) stop together; these still keep their own timers.
- */
-const QUIET_WHILE_REPLAYING = [EventClock];
-
-/**
  * The sandbox's demo orders (brief 16.5): sets the demo shop up, replays the planned orders through the admin's
  * routes, loads the globe's postal places, rebuilds the Insights summaries and saves the demo copy.
  */
@@ -132,8 +125,8 @@ export async function runDemoOrders(options: DemoOrdersOptions, deps: DemoOrders
 	const app = await deps.createApp({ ...deps.config, rateLimitMax: 1_000_000 });
 	try {
 		await app.init();
+		// Background jobs read the clock: while fourteen months are replayed, none of them may act on its own.
 		await app.get(ScheduledJobs, { strict: false }).stop();
-		for (const job of QUIET_WHILE_REPLAYING) app.get(job, { strict: false }).onApplicationShutdown();
 		// PayPal's test mode for the replay: each foreign order's payment request is paid when it is checked.
 		(app.get(PAYMENT_REQUEST_PORTS) as Map<string, PaymentRequestPort>).set('paypal', new PayPalTestRequests());
 		const api = injectApi(app as unknown as Injector);

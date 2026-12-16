@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import {
-	Inject,
-	Injectable,
-	Logger,
-	type OnApplicationBootstrap,
-	type OnApplicationShutdown,
-	Optional,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import type { AuditLog, Product, SaleRecord, ShopEvent } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
@@ -20,6 +13,9 @@ import {
 
 import { CatalogService } from '../catalog/catalog.service';
 import { ProductBuilderService } from '../catalog/product-builder.service';
+import { pause } from '../infra/cluster/cluster-config';
+import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import {
 	AUDIT_LOG_REPOSITORY,
 	ORDER_REPOSITORY,
@@ -32,22 +28,22 @@ import type { SalePriceBook } from './sale-price-book';
 
 /** The catch-up sweep: a server that was down acts within a minute of coming back. */
 export const EVENT_SWEEP_MS = 60_000;
+/** The clock's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
+export const EVENT_CLOCK_LEASE_MS = 2 * EVENT_SWEEP_MS;
 
 /**
  * Starts and ends events on time.
  *
- * Every minute it looks for events whose moment has come, and between sweeps it sets a timer
- * for the very next start or end, so the shop changes on the second. Each step is a single
- * conditional write (`scheduled → live`, `live → ended`), so when two servers wake for the same
- * moment only one runs it. Sale prices themselves follow the clock in `SalePriceBook`; this only
- * does what has to happen once: launch items going live, search and listings re-read, the record.
+ * The timed job `event-clock` runs every minute in one API copy at a time (a lease): it looks for
+ * events whose moment has come, then waits for each start or end that falls before its next run,
+ * so the shop changes on the second. Each step is a single conditional write (`scheduled → live`,
+ * `live → ended`), so a pass that overlaps another (an admin change, a lapsed lease) runs it once.
+ * Sale prices themselves follow the clock in `SalePriceBook`; this only does what has to happen
+ * once: launch items going live, search and listings re-read, the record.
  */
 @Injectable()
-export class EventClock implements OnApplicationBootstrap, OnApplicationShutdown {
+export class EventClock implements OnModuleInit {
 	private readonly logger = new Logger('EventClock');
-	private sweepTimer: NodeJS.Timeout | null = null;
-	private nextTimer: NodeJS.Timeout | null = null;
-	private running: Promise<void> | null = null;
 
 	constructor(
 		@Inject(SHOP_EVENT_REPOSITORY) private readonly events: ShopEventRepository,
@@ -58,64 +54,82 @@ export class EventClock implements OnApplicationBootstrap, OnApplicationShutdown
 		private readonly catalogService: CatalogService,
 		@Optional() @Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository | null = null,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.book.start();
-		this.sweepTimer = setInterval(() => void this.sweep(), EVENT_SWEEP_MS);
-		this.sweepTimer.unref();
-		void this.sweep();
+	onModuleInit(): void {
+		// Every copy prices from the book: read at start, then kept current by its change record.
+		this.startup?.register({
+			name: 'sale-price-book',
+			safeTwice: 'read',
+			run: async () => {
+				await this.book.refresh();
+			},
+		});
+		this.jobs?.register(
+			defineJob({
+				name: 'event-clock',
+				every: EVENT_SWEEP_MS,
+				leaseMs: EVENT_CLOCK_LEASE_MS,
+				// Every minute: a run row only when an event started or ended.
+				record: 'work-only',
+				run: ({ signal }) => this.tick(signal),
+			}),
+		);
 	}
 
-	onApplicationShutdown(): void {
-		this.book.stop();
-		if (this.sweepTimer) clearInterval(this.sweepTimer);
-		if (this.nextTimer) clearTimeout(this.nextTimer);
-	}
-
-	/** After an admin change: re-read the sale prices and re-aim the next timer. */
+	/** After an admin change: every copy reads the sale prices again, and this copy acts on any moment that has come. */
 	async poke(): Promise<void> {
-		await this.book.refresh();
+		await this.book.changed();
 		await this.sweep();
 	}
 
-	/** One pass. Overlapping calls share the pass already running. */
-	sweep(now = new Date()): Promise<void> {
-		this.running ??= this.pass(now).finally(() => {
-			this.running = null;
-		});
-		return this.running;
+	/**
+	 * One run of the timed job: a pass now, then a pass at each start or end that falls before the next run, on the
+	 * second. Stops when the job is told to, or when a moment already due was not acted on (the next run retries).
+	 */
+	async tick(signal: AbortSignal, until = Date.now() + EVENT_SWEEP_MS): Promise<string | undefined> {
+		let steps = 0;
+		for (;;) {
+			const startedAt = Date.now();
+			const pass = await this.pass(new Date(startedAt));
+			steps += pass.steps;
+			const next = pass.next;
+			if (signal.aborted || next === undefined || next >= until || next <= startedAt) break;
+			await pause(Math.max(0, next - Date.now()) + 50);
+		}
+		return steps ? `${steps} started or ended` : undefined;
 	}
 
-	private async pass(now: Date): Promise<void> {
+	/** One pass now. Overlapping passes are safe: each start or end is one conditional write. */
+	async sweep(now = new Date()): Promise<void> {
+		await this.pass(now);
+	}
+
+	/** The steps that were due, and the next start or end still to come (ms), or none. */
+	private async pass(now: Date): Promise<{ steps: number; next: number | undefined }> {
 		try {
-			const published = await this.events.listPublished();
-			for (const event of published) {
+			let steps = 0;
+			for (const event of await this.events.listPublished()) {
 				const due = dueTransition(event, now);
 				if (due === 'start') await this.start(event, now);
 				else if (due === 'end') await this.end(event, now);
+				if (due) steps += 1;
 			}
-			this.aim(await this.events.listPublished());
+			return { steps, next: this.nextOf(await this.events.listPublished()) };
 		} catch (error) {
 			this.logger.error(`Event sweep failed: ${error instanceof Error ? error.message : 'unknown'}`);
+			return { steps: 0, next: undefined };
 		}
 	}
 
-	/** A timer for the next boundary when it falls before the next sweep. */
-	private aim(published: readonly ShopEvent[]): void {
-		if (this.nextTimer) clearTimeout(this.nextTimer);
-		this.nextTimer = null;
-		const next = published
+	private nextOf(published: readonly ShopEvent[]): number | undefined {
+		return published
 			.map((event) => nextBoundary(event))
 			.filter((at): at is string => !!at)
 			.map((at) => Date.parse(at))
 			.sort((a, b) => a - b)[0];
-		if (next === undefined) return;
-		const wait = next - Date.now();
-		if (wait > EVENT_SWEEP_MS) return;
-		this.nextTimer = setTimeout(() => void this.sweep(), Math.max(0, wait) + 50);
-		this.nextTimer.unref();
 	}
 
 	async start(event: ShopEvent, now = new Date()): Promise<void> {
@@ -200,7 +214,8 @@ export class EventClock implements OnApplicationBootstrap, OnApplicationShutdown
 					},
 		);
 		if (!won) return;
-		await this.book.refresh();
+		// The ended or cancelled sale leaves every copy's book.
+		await this.book.changed();
 		await this.reindex(productIds);
 		await this.record(cancelled ? 'event.sale.cancel' : 'event.sale.end', won.id, { products: productIds.length });
 	}

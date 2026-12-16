@@ -35,6 +35,10 @@ describe('persistence providers: the last factories', () => {
 	it('builds the sale price book, the sale-aware variants, the bundle reader and the bundle stock', () => {
 		const book = factoryFor(SALE_PRICE_BOOK)({}, {}, {});
 		expect(book).toBeDefined();
+		// In the API app it follows the change record every copy shares (N-11).
+		const signals = { cache: vi.fn(() => ({ get: vi.fn(), invalidate: vi.fn() })), onChange: vi.fn() };
+		factoryFor(SALE_PRICE_BOOK)({}, {}, {}, signals);
+		expect(signals.cache).toHaveBeenCalledWith('sale-price-book', expect.any(Function), { maxAgeMs: 60_000 });
 		expect(factoryFor(PRODUCT_VARIANT_REPOSITORY)(book)).toBeDefined();
 		const reader = factoryFor(BUNDLE_READER)({}, {}, {}, book);
 		expect(reader).toBeDefined();

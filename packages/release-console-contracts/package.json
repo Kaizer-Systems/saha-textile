@@ -14,6 +14,11 @@
       "types": "./dist/push-message.d.ts",
       "@saha-textile/source": "./src/push-message.ts",
       "default": "./dist/push-message.js"
+    },
+    "./scaler": {
+      "types": "./dist/scaler.d.ts",
+      "@saha-textile/source": "./src/scaler.ts",
+      "default": "./dist/scaler.js"
     }
   },
   "files": [

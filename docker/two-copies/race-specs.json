@@ -1,5 +1,5 @@
 {
-	"about": "What the 'Business flows with two of every part' CI job runs (NCOPY-DESIGN §3.4): the browser suites through the edge with two copies of every app part and JOB_SPEED=60, the race specs that hit both API copies at the same moment, and the checks after the run. A race spec with status 'to write' does not exist yet; the job runs what exists.",
+	"about": "What the 'Business flows with two of every part' job runs (NCOPY-DESIGN §3.4) through `pnpm e2e:stack -- --two-copies`: the whole browser suite and its gateway round with two copies of every app part and JOB_SPEED=60, then the races between the two API copies (playwright --project=races, e2e/two-copies), then the database checks. browserSuites names the suites that matter most for copies; the job runs them all. A race marked 'fixme' is listed in the run, with what it waits for.",
 	"browserSuites": [
 		"e2e/business-flows.admin.spec.ts",
 		"e2e/gift-cards.admin.spec.ts",
@@ -23,7 +23,8 @@
 			"expect": "one payment, the bag cleared once, the coupon counted once (one use row), one gift card per bought line, one card notice, one sale journal, one Order confirmed",
 			"ncopy": ["N-07", "N-08"],
 			"spec": "e2e/two-copies/ccavenue-return-and-notice.race.spec.ts",
-			"status": "to write"
+			"status": "fixme",
+			"landedIn": "B1: to write on the gateway simulator (fixes landed in fc36209e4)"
 		},
 		{
 			"id": "paypal-webhook-beside-return",
@@ -31,7 +32,8 @@
 			"expect": "one capture per PayPal-Request-Id at the gateway simulator, one payment",
 			"ncopy": ["N-08"],
 			"spec": "e2e/two-copies/paypal-webhook-beside-return.race.spec.ts",
-			"status": "to write"
+			"status": "fixme",
+			"landedIn": "B1: to write on the gateway simulator"
 		},
 		{
 			"id": "money-actions-twice",
@@ -39,7 +41,8 @@
 			"expect": "one accepted refund per refund reference at the simulator, one cancel call, one wallet entry and one refund voucher per action",
 			"ncopy": ["N-03"],
 			"spec": "e2e/two-copies/money-actions-twice.race.spec.ts",
-			"status": "to write"
+			"status": "fixme",
+			"landedIn": "B1: to write on the gateway simulator"
 		},
 		{
 			"id": "contact-message-rounds",
@@ -47,7 +50,8 @@
 			"expect": "one import at the fake mailbox; gmailMessageId unique",
 			"ncopy": ["N-01"],
 			"spec": "e2e/two-copies/contact-message-rounds.race.spec.ts",
-			"status": "to write"
+			"status": "fixme",
+			"landedIn": "needs a stand-in Gmail (fix landed in 0d298f1e8, 57ac5a1c9)"
 		},
 		{
 			"id": "recurring-entry-rounds",
@@ -55,31 +59,35 @@
 			"expect": "one draft per entry and day",
 			"ncopy": ["N-02"],
 			"spec": "e2e/two-copies/recurring-entry-rounds.race.spec.ts",
-			"status": "to write"
+			"status": "written",
+			"landedIn": "b908d3a7e, 57ac5a1c9"
 		},
 		{
 			"id": "search-word-across-copies",
-			"what": "a search word saved through copy 1",
-			"expect": "found through copy 2 within 3 s; after the search queue drains the index holds exactly the live products",
+			"what": "a search word saved through copy 1; then a tagged product taken off and put back through copy 2",
+			"expect": "the word finds its products through copy 2, and the product document copy 2 writes carries the word",
 			"ncopy": ["N-05", "N-10"],
 			"spec": "e2e/two-copies/search-word-across-copies.race.spec.ts",
-			"status": "to write"
+			"status": "written (N-10); fixme (N-05)",
+			"landedIn": "f7254a889 (N-10); 05d1ed0bf (N-05): B1 to write a plain product save through copy 2"
 		},
 		{
-			"id": "bundle-preview-through-edge",
-			"what": "20 bundle preview code exchanges through the edge",
-			"expect": "20 of 20 succeed whichever copy answers",
+			"id": "bundle-preview-across-copies",
+			"what": "20 bundle preview codes, each made on one API copy and swapped on the other, and one code swapped on both at once",
+			"expect": "20 of 20 swaps succeed; the code swapped twice at once opens one preview",
 			"ncopy": ["N-04"],
-			"spec": "e2e/two-copies/bundle-preview-through-edge.race.spec.ts",
-			"status": "to write"
+			"spec": "e2e/two-copies/bundle-preview-across-copies.race.spec.ts",
+			"status": "written",
+			"landedIn": "259762b46"
 		},
 		{
 			"id": "limits-across-copies",
-			"what": "the general limit plus one, and the ops address limit plus one, spread over both copies",
-			"expect": "the last request answers 429",
+			"what": "one caller’s requests sent to each API copy in turn; the ops address the same way",
+			"expect": "the general limit’s remaining count falls with every answer, whichever copy gives it; the 61st ops read in a minute answers 429",
 			"ncopy": ["N-06", "N-13"],
 			"spec": "e2e/two-copies/limits-across-copies.race.spec.ts",
-			"status": "to write"
+			"status": "written",
+			"landedIn": "a8ec44fe1 (N-06), ee1fb51b2 (N-13)"
 		},
 		{
 			"id": "settings-seen-by-both",
@@ -87,14 +95,15 @@
 			"expect": "copy 2 prices the item, places stock and shows Connected the same way within the change signal's time",
 			"ncopy": ["N-09", "N-11", "N-12"],
 			"spec": "e2e/two-copies/settings-seen-by-both.race.spec.ts",
-			"status": "to write"
+			"status": "fixme",
+			"landedIn": "B1: to write; fixes landed in 6e112b548 (N-09), 480114414 (N-11), b95f481be (N-12)"
 		}
 	],
 	"afterRun": [
 		{
 			"what": "nothing done twice in the database: sold cards per line, coupon counts, contact messages, voucher drafts, vouchers, payments, sent messages, overlapping job runs",
 			"command": "node scripts/assert-no-duplicates.mjs",
-			"status": "built"
+			"status": "built: runs at the end of pnpm e2e:stack -- --two-copies"
 		},
 		{
 			"what": "the gateway simulator saw at most one accepted refund per refund reference and one capture per PayPal request id",

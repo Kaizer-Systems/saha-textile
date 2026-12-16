@@ -110,7 +110,7 @@
 		},
 		"S-02": {
 			"title": "MongoDB connection names one host with directConnection",
-			"explained": "packages/adapters-db-mongo/src/config.ts is a config default file (hosts are allowed there) and directConnection is not a host literal. Phase C: F-MONGO-SEEDS."
+			"explained": "Fixed in 1614e0a90 (F-MONGO-SEEDS): a seed list without directConnection, in the config files the host rule leaves to their defaults."
 		},
 		"S-03": {
 			"title": "MongoDB set-up initiates a one-member set everywhere",
@@ -232,8 +232,8 @@
 			"text": "private warned = false;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-03",
-			"mover": "B2",
-			"note": "warns once per copy; goes with the timer"
+			"reason": "only stops one copy repeating the same log line; nothing depends on it",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
 		},
 		{
 			"file": "apps/api/src/documents/document-signatures.service.ts",
@@ -315,7 +315,8 @@
 			"text": "private worker: ReturnType<typeof startGiftCardSendWorker> | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-03",
-			"mover": "B2"
+			"reason": "one BullMQ consumer per copy, only in the long-running API; BullMQ gives each delayed job to one consumer, and a send checks sentAt and carries its message key",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
 		},
 		{
 			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
@@ -325,7 +326,8 @@
 			"text": "this.worker = startGiftCardSendWorker(this.config.redis, async (cardId) => {",
 			"fix": "F-LEASE",
 			"ncopy": "A-03",
-			"mover": "B2"
+			"reason": "one BullMQ consumer per copy, only in the long-running API; BullMQ gives each delayed job to one consumer, and a send checks sentAt and carries its message key",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
 		},
 		{
 			"file": "apps/api/src/infra/location-stock-movement.ts",
@@ -469,8 +471,8 @@
 			"symbol": "LanguageStore.source",
 			"text": "private source: readonly LanguageRecord[] | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "the lists worked out from the rows the signalled cache last read (98b17a9ad); the cache decides when they are re-read",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
 			"file": "apps/api/src/languages/language-store.ts",
@@ -764,7 +766,8 @@
 			"text": "private lastResetAt: string | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-09",
-			"mover": "B2"
+			"reason": "the sandbox runs exactly one API copy and its nightly reset is leased; a stored value would be wiped by the reset it describes, and resetting is the in-process single-flight of “Reset now”",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
 		},
 		{
 			"file": "apps/api/src/sandbox/sandbox.service.ts",
@@ -774,7 +777,8 @@
 			"text": "private resetting: Promise<SandboxResetResponse> | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-09",
-			"mover": "B2"
+			"reason": "the sandbox runs exactly one API copy and its nightly reset is leased; a stored value would be wiped by the reset it describes, and resetting is the in-process single-flight of “Reset now”",
+			"acceptedBy": "lead, 16 Dec 2026 (B2’s reason)"
 		},
 		{
 			"file": "apps/api/src/search/meilisearch-search.ts",

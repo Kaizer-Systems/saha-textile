@@ -13,6 +13,9 @@ source_of_truth:
     - docker/two-copies/two-copies.compose.yaml
     - docker/two-copies/race-specs.json
     - docker/two-copies/ci-job.yml
+    - e2e/stack/run.mjs
+    - e2e/stack/copies-proxy.mjs
+    - e2e/two-copies/copies.ts
 ---
 
 # Any number of copies
@@ -119,15 +122,45 @@ Each caller should be its own service instance on the one test database, outside
 
 ## Two of every part in CI
 
-The job "Business flows with two of every part" runs the business flows with two copies of the API, worker, shop and
-admin, and every timed job 60 times as often (`JOB_SPEED=60`), so the copies' rounds collide many times in one run.
+The job "Business flows with two of every part" runs the browser suite with two copies of the API, storefront and
+worker, and every timed job 60 times as often (`JOB_SPEED=60`), so the copies' rounds collide many times in one run.
+It runs on the e2e stack, like the browser job:
 
-| File                                        | What it holds                                                                                                                            |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `docker/two-copies/two-copies.compose.yaml` | Layered over the production compose: two copies of each app part, `JOB_SPEED=60`, each API copy on its own loopback port (14001, 14002)  |
-| `docker/two-copies/race-specs.json`         | The browser suites to run through the edge, the races between the two API copies with what each must leave, and the checks after the run |
-| `docker/two-copies/ci-job.yml`              | The job, and the steps it needs before it joins `.github/workflows/ci.yml`                                                               |
-| `scripts/assert-no-duplicates.mjs`          | The read-only database checks after the run                                                                                              |
+```sh
+pnpm e2e:stack -- --two-copies
+```
+
+| Part            | With `--two-copies`                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| API             | Two copies on 4101 and 4102, behind a round-robin front on 4000 (`e2e/stack/copies-proxy.mjs`) |
+| Storefront      | Two copies on 4211 and 4212, behind a front on 4210, which the TLS proxy on 4200 forwards to   |
+| Worker          | Two copies                                                                                     |
+| Timed jobs      | `JOB_SPEED=60` on every API and worker copy                                                    |
+| After the suite | The gateway round (both copies on the gateway simulator), the races, then the duplicate checks |
+
+The front hands each new connection to the next copy and skips a copy that refuses, as the edge does. It is test
+support: nothing shipped imports it. Without `--two-copies` the stack runs one copy of each part, as before.
+
+### The races
+
+The races live in `e2e/two-copies/*.race.spec.ts` and run only in Playwright's `races` project, which exists when
+`E2E_API_COPIES` names each API copy's address. Every other project ignores them. A race signs the test administrator in
+through the API once (sessions live in MongoDB, so the cookies open every copy) and sends its requests to the copies
+directly, at the same moment where the race needs it. `docker/two-copies/race-specs.json` lists each race with what it
+must leave and the commit whose fix it checks; a race whose fix or stand-in is missing is marked `fixme` with what it
+waits for, so it still shows in every run.
+
+| Race                                                                                | Checks                                                                                                                        |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `limits-across-copies`                                                              | One caller's requests to each copy in turn draw down one count (N-06)                                                         |
+| `bundle-preview-across-copies`                                                      | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                           |
+| `recurring-entry-rounds`                                                            | An entry due today gets one draft while both copies run the round (N-02)                                                      |
+| `search-word-across-copies`                                                         | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write) |
+| `contact-message-rounds`                                                            | One Contact Us message is imported once (needs a stand-in Gmail)                                                              |
+| `ccavenue-return-and-notice`, `paypal-webhook-beside-return`, `money-actions-twice` | Payments, gift cards, coupons and refunds once each, on the gateway simulator                                                 |
+| `settings-seen-by-both`                                                             | E-invoice status, sale prices and the online warehouse seen by both copies (N-09, N-11, N-12)                                 |
+
+### The duplicate checks
 
 `scripts/assert-no-duplicates.mjs` reads the database the run used (`MONGODB_URI`, `MONGODB_DB_NAME`) and fails when any
 check finds rows:
@@ -141,7 +174,14 @@ check finds rows:
 
 It only reads, so it can also check a staging database for duplicates made before a fix.
 
-The job lives outside `.github/workflows` until it can pass. `ci-job.yml` lists what it needs first: a stack mode for
-the production proof that layers the override and writes the run's addresses, Playwright's client certificate for the
-edge and a `races` project, the race specs marked "to write", the worker honouring `JOB_SPEED`, and the many-copies
-fixes on dev.
+### Files
+
+| File                                        | What it holds                                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `e2e/stack/run.mjs`                         | The `--two-copies` mode                                                                           |
+| `e2e/stack/copies-proxy.mjs`                | The round-robin front                                                                             |
+| `e2e/two-copies/`                           | The races and their helper (`copies.ts`)                                                          |
+| `docker/two-copies/race-specs.json`         | The races, what each must leave, and the checks after the run                                     |
+| `docker/two-copies/ci-job.yml`              | The job, kept outside `.github/workflows` until it joins `ci.yml` as a required check             |
+| `docker/two-copies/two-copies.compose.yaml` | Two of every part on the production compose, for the nightly split-server job (NCOPY-DESIGN §3.5) |
+| `scripts/assert-no-duplicates.mjs`          | The read-only database checks                                                                     |

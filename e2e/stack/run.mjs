@@ -8,6 +8,11 @@
  *   pnpm e2e:stack -- --speed          the speed gate (scripts/speed-gate.mjs) instead of the tests;
  *                                      SPEED_GATE_ENFORCE=true makes a score below the floor fail
  *   pnpm e2e:stack -- e2e/admin.spec.ts --project=desktop
+ *   pnpm e2e:stack -- --two-copies     two of every app part (NCOPY-DESIGN §3.4): two API copies and two storefront
+ *                                      copies behind round-robin fronts (e2e/stack/copies-proxy.mjs), two workers,
+ *                                      every timed job 60 times as often (JOB_SPEED=60), then the races between the
+ *                                      API copies (`--project=races`, e2e/two-copies) and the duplicate checks
+ *                                      (scripts/assert-no-duplicates.mjs)
  *
  * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
  * `_e2e`) and the `products_e2e` search index, never in the working database. The test
@@ -21,6 +26,7 @@
  * of those specs.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -43,7 +49,14 @@ const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const keep = args.includes('--keep');
 const serveOnly = args.includes('--serve');
 const speed = args.includes('--speed');
-const playwrightArgs = args.filter((arg) => arg !== '--keep' && arg !== '--serve' && arg !== '--speed');
+const twoCopies = args.includes('--two-copies');
+const playwrightArgs = args.filter(
+	(arg) => arg !== '--keep' && arg !== '--serve' && arg !== '--speed' && arg !== '--two-copies',
+);
+/** With --two-copies: each API copy's own HTTPS port behind 4000, each storefront copy's behind STOREFRONT_PORT. */
+const API_COPY_PORTS = ['4101', '4102'];
+const STOREFRONT_COPY_PORTS = ['4211', '4212'];
+const API_COPIES = API_COPY_PORTS.map((port) => `https://localhost:${port}`);
 
 const envFile = resolve(ROOT, 'apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -69,6 +82,9 @@ const env = {
 	// Every browser in the run shares one address, so the per-address limit would refuse real
 	// test traffic. Each limited action keeps its own budget, and those are what the tests hit.
 	RATE_LIMIT_MAX: '100000',
+	// Both copies' rounds come due every minute instead of every hour, so they collide many times in one run; the
+	// operations address gets a throwaway key, so its race can count reads across both copies.
+	...(twoCopies ? { JOB_SPEED: '60', OPS_TOKEN: randomBytes(32).toString('hex') } : {}),
 };
 
 const children = [];
@@ -161,11 +177,36 @@ run('Fill the search index', 'pnpm', ['--filter', '@saha-textile/api', 'search:r
 // The same release steps a deployment runs (legal pages, Today's home page, picture versions…), each once.
 run('Release steps', 'node', ['dist/release-steps.js'], { cwd: resolve(ROOT, 'apps/api') });
 
-const api = start('API', 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api') });
-start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
-	cwd: resolve(ROOT, 'apps/storefront'),
-	env: { ...env, PORT: STOREFRONT_PORT },
-});
+/** The API (or, with --two-copies, each copy on its own port behind the front on 4000). */
+function startApis(label, extra = {}) {
+	if (!twoCopies)
+		return [start(label, 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api'), env: { ...env, ...extra } })];
+	return API_COPY_PORTS.map((port, index) =>
+		start(`${label}, copy ${index + 1}`, 'node', ['dist/main.js'], {
+			cwd: resolve(ROOT, 'apps/api'),
+			env: { ...env, ...extra, PORT: port },
+		}),
+	);
+}
+
+let apis = startApis('API');
+if (twoCopies) {
+	start('API copies front', 'node', ['e2e/stack/copies-proxy.mjs', '4000', ...API_COPY_PORTS]);
+	for (const index of [1, 2])
+		start(`Worker, copy ${index}`, 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') });
+	STOREFRONT_COPY_PORTS.forEach((port, index) =>
+		start(`Storefront, copy ${index + 1}`, 'node', ['dist/analog/server/index.mjs'], {
+			cwd: resolve(ROOT, 'apps/storefront'),
+			env: { ...env, PORT: port },
+		}),
+	);
+	start('Storefront copies front', 'node', ['e2e/stack/copies-proxy.mjs', STOREFRONT_PORT, ...STOREFRONT_COPY_PORTS]);
+} else {
+	start('Storefront', 'node', ['dist/analog/server/index.mjs'], {
+		cwd: resolve(ROOT, 'apps/storefront'),
+		env: { ...env, PORT: STOREFRONT_PORT },
+	});
+}
 start('TLS proxy', 'node', [
 	'e2e/stack/tls-proxy.mjs',
 	'certs/localhost-key.pem',
@@ -178,6 +219,7 @@ start('Admin', 'pnpm', ['exec', 'vite', 'preview', '--host', 'localhost', '--por
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 await waitFor('API', `${API_ORIGIN}/health`);
+for (const copy of twoCopies ? API_COPIES : []) await waitFor('API copy', `${copy}/health`);
 await waitFor('Storefront', 'https://localhost:4200/en');
 await waitFor('Admin', 'https://localhost:4300/');
 delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
@@ -187,6 +229,7 @@ const playwrightEnv = {
 	E2E_PRODUCTION_BUILDS: '1',
 	E2E_ADMIN_EMAIL: ADMIN_EMAIL,
 	E2E_ADMIN_PASSWORD: adminPassword,
+	...(twoCopies ? { E2E_API_COPIES: API_COPIES.join(',') } : {}),
 };
 
 if (serveOnly) {
@@ -225,19 +268,16 @@ async function gatewayRound() {
 	const port = new URL(GATEWAY_SIMULATOR).port;
 	start('Gateway simulator', 'node', ['packages/gateway-simulator/src/cli.ts', '--port', port, '--api', API_ORIGIN]);
 	await waitFor('Gateway simulator', `${GATEWAY_SIMULATOR}/simulator`);
-	const stopped = new Promise((done) => api.once('exit', done));
-	api.kill('SIGTERM');
+	const stopped = Promise.all(apis.map((api) => new Promise((done) => api.once('exit', done))));
+	for (const api of apis) api.kill('SIGTERM');
 	await stopped;
-	start('API on the gateway simulator', 'node', ['dist/main.js'], {
-		cwd: resolve(ROOT, 'apps/api'),
-		env: {
-			...env,
-			...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
-			NODE_OPTIONS: `${env.NODE_OPTIONS} ${preloadOption(GATEWAY_SIMULATOR)}`,
-		},
+	apis = startApis('API on the gateway simulator', {
+		...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
+		NODE_OPTIONS: `${env.NODE_OPTIONS} ${preloadOption(GATEWAY_SIMULATOR)}`,
 	});
 	process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 	await waitFor('API', `${API_ORIGIN}/health`);
+	for (const copy of twoCopies ? API_COPIES : []) await waitFor('API copy', `${copy}/health`);
 	delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 	const round = spawnSync('pnpm', ['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin'], {
 		cwd: ROOT,
@@ -252,9 +292,24 @@ const namesGatewaySpec = playwrightArgs.some(
 );
 const gatewayStatus = playwrightArgs.length === 0 || namesGatewaySpec ? await gatewayRound() : 0;
 
+/**
+ * With --two-copies: the races between the API copies (after the gateway round, so the copies take payments from the
+ * simulator), then the database checks that nothing was done twice.
+ */
+function twoCopiesRound() {
+	const races = spawnSync('pnpm', ['exec', 'playwright', 'test', '--project=races'], {
+		cwd: ROOT,
+		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
+		stdio: 'inherit',
+	});
+	const duplicates = spawnSync('node', ['scripts/assert-no-duplicates.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
+	return (races.status ?? 1) || (duplicates.status ?? 1);
+}
+const twoCopiesStatus = twoCopies ? twoCopiesRound() : 0;
+
 if (keep) {
 	process.stdout.write('Stack left running. Press Ctrl+C to stop.\n');
 	await new Promise(() => {});
 }
 stopAll();
-process.exit((tests.status ?? 1) || gatewayStatus);
+process.exit((tests.status ?? 1) || gatewayStatus || twoCopiesStatus);

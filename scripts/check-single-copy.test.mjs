@@ -206,7 +206,7 @@ describe('lifecycle hooks', () => {
 			"\t\tthis.logger.log('starting');",
 			"\t\tdefineJob({ name: 'x' });",
 			'\t\tthis.jobs.register(job);',
-			'\t\tthis.jobs?.register(other);',
+			'\t\tthis.jobs?.register(other); this.startup?.register(task); this.cluster?.startupTasks?.add(task);',
 			'\t\tthis.ledger.onPosted((voucher) => voucher);',
 			'\t\tvoid this.events.on("x", () => 1);',
 			'\t\ttry { this.startupTasks.add(task); } catch {}',

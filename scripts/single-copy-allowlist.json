@@ -10,7 +10,8 @@
 			"explained": "Fixed in b908d3a7e: one transaction, a keyed draft and its unique key. Its round moves into the lease registry (B3)."
 		},
 		"N-03": {
-			"title": "Payment-request round: PayPal status and cancel calls from every copy"
+			"title": "Payment-request round: PayPal status and cancel calls from every copy",
+			"explained": "Fixed in 57ac5a1c9: the payment request round runs as a leased timed job, one copy per round."
 		},
 		"N-04": {
 			"title": "Bundle preview codes in a module Map",
@@ -166,26 +167,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/admin-orders/payment-request-sweep.ts",
-			"line": 35,
-			"rule": "hook",
-			"symbol": "PaymentRequestSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), REQUEST_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-03", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/admin-orders/payment-request-sweep.ts",
-			"line": 35,
-			"rule": "timer",
-			"symbol": "PaymentRequestSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), REQUEST_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-03", "A-03"],
-			"mover": "B3"
-		},
-		{
 			"file": "apps/api/src/auth/auth.service.ts",
 			"line": 90,
 			"rule": "service-state",
@@ -268,16 +249,6 @@
 			"mover": "B3"
 		},
 		{
-			"file": "apps/api/src/company/company.service.ts",
-			"line": 112,
-			"rule": "hook",
-			"symbol": "CompanyService.onApplicationBootstrap",
-			"text": "await this.settleBooksStart();",
-			"fix": "F-LEASE",
-			"mover": "B2",
-			"note": "start-up task: books start (versioned), NCOPY §1.6"
-		},
-		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
 			"line": 23,
 			"rule": "service-state",
@@ -307,17 +278,6 @@
 			"fix": "F-SIGNAL",
 			"ncopy": "N-09",
 			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
-			"line": 48,
-			"rule": "hook",
-			"symbol": "EDocsOrderBridge.onModuleInit",
-			"text": "this.startup?.register({",
-			"fix": "F-LEASE",
-			"ncopy": "N-09",
-			"mover": "B2",
-			"note": "start-up task registered by B2; the status cache itself is B3 (N-09)"
 		},
 		{
 			"file": "apps/api/src/edocs/edocs.service.ts",
@@ -622,16 +582,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/ledger/books-catch-up.ts",
-			"line": 274,
-			"rule": "hook",
-			"symbol": "BooksCatchUpService.onApplicationBootstrap",
-			"text": "const { posted, held } = await this.releaseReceiptTdsLegs();",
-			"fix": "F-LEASE",
-			"mover": "B2",
-			"note": "start-up task: F-15 TDS legs (keyed), NCOPY §1.6"
-		},
-		{
 			"file": "apps/api/src/ledger/ledger.service.ts",
 			"line": 143,
 			"rule": "service-state",
@@ -681,26 +631,6 @@
 			"mover": "B3",
 			"note": "brand: a signalled cache (NCOPY §1.1 bounded caches)",
 			"maxStaleness": "60 s"
-		},
-		{
-			"file": "apps/api/src/media/media-profiles.service.ts",
-			"line": 53,
-			"rule": "hook",
-			"symbol": "MediaProfilesService.onApplicationBootstrap",
-			"text": "const added = await reconcileBuiltInProfiles(this.profiles);",
-			"fix": "F-LEASE",
-			"mover": "B2",
-			"note": "start-up task: image profiles (keyed), NCOPY §1.6"
-		},
-		{
-			"file": "apps/api/src/media/media.service.ts",
-			"line": 98,
-			"rule": "hook",
-			"symbol": "MediaService.onApplicationBootstrap",
-			"text": "const reconciled = await reconcileSeededRoles(this.roles);",
-			"fix": "F-LEASE",
-			"mover": "B2",
-			"note": "start-up task: media roles (keyed), NCOPY §1.6"
 		},
 		{
 			"file": "apps/api/src/openapi-shapes.ts",
@@ -957,16 +887,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/sandbox/sandbox.module.ts",
-			"line": 20,
-			"rule": "timer",
-			"symbol": "systemClock",
-			"text": "setTimeout: (run, ms) => setTimeout(run, ms),",
-			"fix": "F-LEASE",
-			"ncopy": "A-09",
-			"mover": "B2"
-		},
-		{
 			"file": "apps/api/src/sandbox/sandbox.service.ts",
 			"line": 100,
 			"rule": "service-state",
@@ -987,51 +907,11 @@
 			"mover": "B2"
 		},
 		{
-			"file": "apps/api/src/sandbox/sandbox.service.ts",
-			"line": 102,
-			"rule": "service-state",
-			"symbol": "SandboxService.timer",
-			"text": "private timer: unknown = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": "A-09",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/sandbox/sandbox.service.ts",
-			"line": 131,
-			"rule": "hook",
-			"symbol": "SandboxService.onApplicationBootstrap",
-			"text": "this.schedule();",
-			"fix": "F-LEASE",
-			"ncopy": "A-09",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/sandbox/sandbox.service.ts",
-			"line": 141,
-			"rule": "timer",
-			"symbol": "SandboxService.schedule",
-			"text": "const handle = this.clock.setTimeout(",
-			"fix": "F-LEASE",
-			"ncopy": "A-09",
-			"mover": "B2"
-		},
-		{
 			"file": "apps/api/src/search/meilisearch-search.ts",
 			"line": 59,
 			"rule": "service-state",
 			"symbol": "MeilisearchSearch.settingsFor",
 			"text": "private settingsFor: string | null = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": "N-10",
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/search/meilisearch-search.ts",
-			"line": 62,
-			"rule": "service-state",
-			"symbol": "MeilisearchSearch.synonyms",
-			"text": "private synonyms: Readonly<Record<string, readonly string[]>> | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "N-10",
 			"mover": "B3"

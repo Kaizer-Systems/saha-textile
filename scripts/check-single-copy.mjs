@@ -111,7 +111,7 @@ const SAFE_TWICE = new Set(['keyed', 'versioned', 'lease', 'read']);
 const HOOKS = new Set(['onApplicationBootstrap', 'onModuleInit']);
 /** What a lifecycle hook may do: register a job, a start-up task or an in-process listener, or write a log line. */
 const REGISTERS =
-	/(^|\.)(defineJob|defineStartupTask|registerStartupTask)$|(scheduledJobs|startupTasks|jobs|tasks)\.(register|define|add)$|\.(on|once|addListener|subscribe|watch|on[A-Z]\w*)$|\blogger\.(log|warn|error|debug|verbose)$/;
+	/(^|\.)(defineJob|defineStartupTask|registerStartupTask)$|\w*(jobs?|Jobs?|startup|tasks?|Tasks?)\.(register|define|add)$|\.(on|once|addListener|subscribe|watch|on[A-Z]\w*)$|\blogger\.(log|warn|error|debug|verbose)$/;
 const CONTAINERS = /^(Map|Set|WeakMap|WeakSet|Array)$/;
 const CONTAINER_TYPES = /^(Map|Set|WeakMap|WeakSet|Array)<|\[\]$/;
 const MUTATORS = new Set([
@@ -505,7 +505,7 @@ function plainStatement(statement) {
 	if (ts.isVariableStatement(statement)) return !containsCall(statement);
 	if (!ts.isExpressionStatement(statement)) return false;
 	const call = strip(statement.expression);
-	// `this.jobs?.register(…)` registers as surely as `this.jobs.register(…)`.
+	// `this.jobs?.register(…)` or `this.startup?.register(…)` registers as surely as the plain call.
 	return ts.isCallExpression(call) && REGISTERS.test(call.expression.getText().replaceAll('?.', '.'));
 }
 

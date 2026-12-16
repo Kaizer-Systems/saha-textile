@@ -7,10 +7,13 @@ import {
 	MastersIndiaEWayBillGateway,
 } from '@saha-textile/adapters-gst-edocs';
 import type { AutomaticEDocPath, EDocKeysView } from '@saha-textile/contracts';
-import type { EDocSecrets, EInvoiceGateway, EWayBillGateway } from '@saha-textile/core-domain';
+import type { EDocSecrets, EDocSessionShare, EInvoiceGateway, EWayBillGateway } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { SandboxEInvoiceOutbox, SandboxEWayBillOutbox } from '../sandbox/sandbox-outbox.adapters';
+
+/** The sign-in every API copy shares (A-08); absent without EDOC_KEYS_KEY, when no automatic path can be set up. */
+export const EDOC_SESSIONS = Symbol('EDocSessionShare');
 
 export type AnyEDocGateway =
 	{ kind: 'eInvoice'; gateway: EInvoiceGateway } | { kind: 'eWayBill'; gateway: EWayBillGateway };
@@ -21,7 +24,10 @@ export type AnyEDocGateway =
  */
 @Injectable()
 export class EDocGatewayFactory {
-	constructor(@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null) {}
+	constructor(
+		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
+		@Optional() @Inject(EDOC_SESSIONS) private readonly sessions: EDocSessionShare | null = null,
+	) {}
 
 	build(path: AutomaticEDocPath, view: EDocKeysView, secrets: EDocSecrets): AnyEDocGateway | null {
 		// The sandbox never reaches the IRP or the e-way bill portal: an automatic path goes to its outbox.
@@ -33,7 +39,14 @@ export class EDocGatewayFactory {
 		}
 		const { password, clientId, clientSecret, publicKeyPem } = secrets;
 		if (!password || !clientId || !clientSecret) return null;
-		const common = { baseUrl: view.baseUrl, clientId, clientSecret, userName: view.userName, password };
+		const common = {
+			baseUrl: view.baseUrl,
+			clientId,
+			clientSecret,
+			userName: view.userName,
+			password,
+			...(this.sessions ? { sessions: this.sessions } : {}),
+		};
 		switch (path) {
 			case 'irpDirect':
 				if (!publicKeyPem || (view.provider !== 'irisIrp' && view.provider !== 'nicIrp')) return null;

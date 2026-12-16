@@ -33,3 +33,22 @@ describe('building an e-document gateway from its stored keys', () => {
 		expect(factory.build('ewbProvider', view('other'), secrets as never)).toBeNull();
 	});
 });
+
+describe('the shared sign-in (A-08)', () => {
+	it('hands every adapter it builds the sign-in every API copy shares', async () => {
+		const share = { session: async () => Promise.reject(new Error('asked the shared sign-in')) };
+		const shared = new EDocGatewayFactory(null, share);
+		for (const [path, provider] of [
+			['irpDirect', 'nicIrp'],
+			['ewbDirect', 'nicEwb'],
+			['ewbProvider', 'mastersIndia'],
+		] as const) {
+			const built = shared.build(path, view(provider), secrets as never);
+			const run =
+				built?.kind === 'eInvoice'
+					? built.gateway.cancel('19A', 'irn', 'other', '')
+					: built?.gateway.cancel('19A', '1', 'other', '');
+			await expect(run).rejects.toThrow('asked the shared sign-in');
+		}
+	});
+});

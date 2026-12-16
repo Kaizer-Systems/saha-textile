@@ -3,11 +3,13 @@ title: Hosting Topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-16'
 source_of_truth:
     - docker/production/compose.yaml
     - docker/production/nginx/edge.conf.template
     - docker/production/nginx/proxy.conf
+    - docker/production/bin/lib.sh
+    - scripts/deploy/layout/memory.mjs
     - docker/production/nginx/tls-cloudflare.conf
     - docker/production/nginx/tls-public.conf
     - docker/production/nginx/edge-cloudflare.conf
@@ -69,18 +71,30 @@ Every name is one level below the domain, because Cloudflare's free edge certifi
 
 ## Services
 
-| Service     | Image                          | Memory cap | Measured at rest | Notes                                                             |
-| ----------- | ------------------------------ | ---------- | ---------------- | ----------------------------------------------------------------- |
-| MongoDB     | `mongo:9.0.4`                  | 3 GiB      | about 325 MB     | Single-node replica set, password login and keyfile               |
-| Redis       | `redis:8.8.4-alpine`           | 512 MiB    | about 15 MB      | Password from a file, saved every second, never evicts            |
-| Meilisearch | `getmeili/meilisearch:v1.16.0` | 1 GiB      | about 95 MB      | Production mode; the API uses the admin key, never the master key |
-| API         | `api`                          | 768 MiB    | about 130 MB     | Two copies. Refuses to start on unsafe settings                   |
-| Worker      | `api`                          | 1.5 GiB    | about 115 MB     | Limited to 2 CPUs                                                 |
-| Storefront  | `storefront`                   | 768 MiB    | about 120 MB     | Two copies. Calls the API through the internal listener           |
-| Admin       | `admin`                        | 64 MiB     | about 13 MB      | Static files and a mounted `config.json`                          |
-| Nginx edge  | `nginx:1.30.7-alpine`          | 128 MiB    | about 20 MB      | Reloads its config in place                                       |
+| Service     | Image                          | Memory cap (production) | Measured at rest | Notes                                                             |
+| ----------- | ------------------------------ | ----------------------- | ---------------- | ----------------------------------------------------------------- |
+| MongoDB     | `mongo:9.0.4`                  | 2.5 GiB, cache 1.5 GiB  | about 325 MB     | Single-node replica set, password login and keyfile               |
+| Redis       | `redis:8.8.4-alpine`           | 256 MiB                 | about 15 MB      | Password from a file, saved every second, never evicts            |
+| Meilisearch | `getmeili/meilisearch:v1.16.0` | 512 MiB                 | about 95 MB      | Production mode; the API uses the admin key, never the master key |
+| API         | `api`                          | 736 MiB                 | about 130 MB     | Two copies. Refuses to start on unsafe settings                   |
+| Worker      | `api`                          | 1,184 MiB               | about 115 MB     | Half the server's CPUs, shared by its copies                      |
+| Storefront  | `storefront`                   | 736 MiB, heap 576 MiB   | about 120 MB     | Two copies. Calls the API through the internal listener           |
+| Admin       | `admin`                        | 64 MiB                  | about 13 MB      | Static files and a mounted `config.json`                          |
+| Nginx edge  | `nginx:1.30.7-alpine`          | 128 MiB                 | about 20 MB      | Reloads its config in place                                       |
 
-Caps and measurements are per copy. Nginx spreads requests over both copies and retries a refused connection on the other, so one copy crashing or hanging stops nothing. The measurements come from `pnpm production:proof` with an empty catalogue. MongoDB and Meilisearch grow with the catalogue: 1,000 products with 1,918 variants take about 13 MB in MongoDB and 38 MB in Meilisearch. Product photos live in Spaces, not on the droplet.
+Caps and measurements are per copy. The caps are fitted to the server's size by the layout code
+(`scripts/deploy/layout/memory.mjs`): on each server they add up to its memory less what the system keeps, MongoDB's
+cache is two thirds of its cap, Redis's own limit three quarters, Meilisearch's indexing memory half, and the shop's
+heap (`--max-old-space-size`) four fifths, so a shop copy that fills its heap restarts cleanly instead of being killed.
+The figures above are production's (8 GiB); on staging's 4 GiB server MongoDB has 1 GiB with a 0.5 GiB cache and each
+API and shop copy 384 MiB. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
+the database; a change of the server's size does, once, on the next deploy. `docker/production/layouts/README.md`
+holds the table and the rule that refuses copies that do not fit.
+
+Nginx sends each request to the least busy copy and skips a failing one (see Nginx edge below), so one copy crashing
+or hanging stops nothing. The measurements come from `pnpm production:proof` with an empty catalogue. MongoDB and
+Meilisearch grow with the catalogue: 1,000 products with 1,918 variants take about 13 MB in MongoDB and 38 MB in
+Meilisearch. Product photos live in Spaces, not on the droplet.
 
 | Droplet    | Size                              | Price                                          |
 | ---------- | --------------------------------- | ---------------------------------------------- |
@@ -122,6 +136,36 @@ The list below describes the `cloudflare` mode.
 - **Readiness stays private.** `/health/ready` answers only inside the Docker network; outside it is 404.
 - **Unknown hostnames** get 421.
 - **Storefront `config.json`** is served by Nginx, because the storefront's server sends public files at their build-time size.
+
+### Copies, retries and the page cache
+
+The edge is the load balancer for the copies on its server. It is configuration only, in the same Nginx.
+
+| Item                | How                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Copies by name      | One `upstream` per part (`storefront`, `api`, `admin`). Its servers come from `snippets/upstreams/<service>.conf`, which names the Compose service with the `resolve` parameter: Docker's DNS is read again every second, so a copy that starts or stops joins or leaves without a reload. `resolve` is in free Nginx since 1.27.3               |
+| Least busy          | `least_conn`: each request goes to the copy with the fewest open requests, so a copy drawing a slow page gets fewer new ones                                                                                                                                                                                                                     |
+| Kept connections    | `keepalive` per upstream, and no `Connection` header on plain requests. Each upstream lets go of an idle connection before the app would close it (shop 4 s, API and admin 30 s)                                                                                                                                                                 |
+| Skip a failing copy | `max_fails=3 fail_timeout=10s`: three failures in 10 seconds take a copy out for the next 10                                                                                                                                                                                                                                                     |
+| Retries             | Only when a copy refused the connection, did not answer it, or failed before its answer began, at most 3 tries within 10 seconds. Nginx never sends a POST or PATCH again once it reached a copy; the API's PUT and DELETE go to one copy only (`@api_once`, `@auth_once`). An answer the app gave, such as its own 502 or 503, is never retried |
+| Read limits         | Shop pages and the admin 30 s, sign-in 30 s, the rest of the API 60 s                                                                                                                                                                                                                                                                            |
+| Which copy answered | The request log's `upstream` (the copy's private address, one per try), `upstream_status` and `upstream_connect_seconds`                                                                                                                                                                                                                         |
+| Status page         | `stub_status` at `http://<edge>:8090/edge-status`, on the private network and inside the container only; the port is never published                                                                                                                                                                                                             |
+| Taking a copy out   | A deploy or a restart rewrites the part's file with one line per copy, the leaving ones `down`, and reloads Nginx gracefully; afterwards the file goes back to the service name. `snippets/upstreams/<service>-backup.conf` is for other servers' copies as `backup`, empty until servers share parts                                            |
+
+**Page cache.** Shop pages for visitors who are not signed in are kept for 60 seconds (404s for 10), so a crowd on
+one page is drawn once a minute. The key is the address with its language path and query, the colour mode
+(`st_theme`, which the page is drawn in) and the currency cookie (`selectedCurrency`; today the shop keeps the currency
+in the browser's storage, so every page is drawn in the default currency and this part of the key stays empty). It is
+bypassed for the API's session cookies and a Page Builder preview, never used for anything but GET and HEAD, and never
+keeps an answer the app marks private or no-store or sends with a cookie. One copy draws a missing page while the others
+wait, and a page that has just run out is served while it is drawn again or while no copy can draw it. The
+`X-Edge-Cache` header says `HIT`, `MISS`, `BYPASS`, `EXPIRED`, `STALE` or `UPDATING`, and the log's `edge_cache` the
+same.
+
+**Compression.** gzip for text, JSON, scripts, styles, SVG and fonts above 1 KB. The official image has no Brotli
+module, which would need our own Nginx build; Cloudflare gives browsers Brotli itself. The shop's pages come to the edge
+uncompressed, so the cache keeps one copy; the API compresses its own answers, which pass through as they are.
 
 ## Droplet hardening
 

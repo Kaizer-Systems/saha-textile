@@ -3,7 +3,7 @@ title: Deploy and Recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-07'
+last_verified: '2026-12-16'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -82,33 +82,60 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 ```mermaid
 sequenceDiagram
     participant D as deploy.sh
-    participant Old as Old container
-    participant New as New container
+    participant Old as Old copies
+    participant New as New copies
     participant N as Nginx
-    D->>New: start next to the old one
-    loop until healthy or timed out
-        D->>New: health check
+    D->>New: start next to the old ones
+    loop until ready or timed out
+        D->>New: health check, then /health/ready (API)
     end
-    alt never healthy
+    alt never ready
         D->>New: remove
         Note over Old: keeps serving, deploy fails
-    else healthy
-        N->>Old: requests
-        N->>New: requests (DNS re-read every second)
-        D->>Old: stop gently, 30 seconds to finish
-        Old-->>N: refuses new connections
-        N->>New: retries the refused request
+    else ready
+        D->>N: list the copies, old ones down; graceful reload
+        N->>New: every new request
+        N->>Old: only the requests already in flight
+        D->>Old: stop within its own grace
+        Note over Old: finishes what it holds, then exits
+        D->>N: list back by the service's name; graceful reload
         Note over New: serves alone
     end
 ```
 
-The API, storefront and admin swap this way, one after another. The API and storefront run two copies each, so two new copies start beside the two old ones. The worker restarts, because no visitor talks to it and its jobs wait in Redis. Nginx reloads its config in place and restarts only when a hostname or port changes.
+The API, storefront, admin and worker swap this way, one after another, at whatever number of copies runs: two new
+API copies start beside the two old ones. A copy is ready when its health check passes; for the API that means
+`/health/ready` answers inside the copy (its database is reachable and it is not stopping), not only that the process
+is alive. The worker's health check is its own `/health/ready` on its container's loopback (port 4001), which answers
+once it consumes its queues.
+
+Before the old copies stop, the edge stops sending them new requests: `bin/lib.sh` rewrites the part's list of copies
+(`edge/snippets/upstreams/<service>.conf`) with each copy by its container's name, the old ones `down`, and reloads Nginx
+gracefully, so requests in flight finish and new ones go to the new copies. The old copies then stop with `docker stop`
+and no time of its own, so each gets its part's `stop_grace_period` from the compose file:
+
+| Part        | Grace | What it does with it                                                                                          |
+| ----------- | ----- | ------------------------------------------------------------------------------------------------------------- |
+| API         | 35 s  | Says it is not ready, finishes its requests, gives back its leases                                            |
+| Storefront  | 35 s  | Finishes the pages it is drawing                                                                              |
+| Worker      | 90 s  | Takes no new job, gives the running ones 75 s, returns its leases; a job still running goes back to the queue |
+| Admin       | 10 s  | Static files                                                                                                  |
+| Edge        | 30 s  | Finishes the requests in flight                                                                               |
+| MongoDB     | 60 s  | Writes its data out cleanly                                                                                   |
+| Redis       | 30 s  | Writes its append-only file                                                                                   |
+| Meilisearch | 30 s  | Finishes a write                                                                                              |
+
+The list then goes back to the service's name, so copies that start or stop later join or leave by themselves. A
+release whose edge does not read the lists yet (the first deploy of this change, or a rollback past it) swaps as before:
+the edge finds both by Docker's DNS and retries a refused connection on the other. A restart of one part from the
+Release Console takes each copy out of the edge's traffic the same way while it restarts, when another copy can take
+its requests. Nginx reloads its config in place and restarts only when a hostname or port changes.
 
 Every app container is replaced on every deploy, even with the same image, because Compose does not notice a changed secret file. A rotated secret must reach the running apps.
 
 The proof sends requests continuously during a deploy, a failed deploy and a rollback, and requires zero failures. A swap costs about 260 MB extra memory for about 30 seconds.
 
-**Compatibility rule.** For about half a minute, the old and new versions run together against the same database. Every change must work in that state. The same rule makes rollback safe.
+**Compatibility rule.** For up to a minute and a half (the worker's grace), the old and new versions run together against the same database. Every change must work in that state. The same rule makes rollback safe.
 
 ### When a deploy fails
 

@@ -4,6 +4,8 @@ import {
 	EDocUnavailableError,
 	fromGovDateTime,
 	toGovDate,
+	type EDocSession,
+	type EDocSessionShare,
 	type EInvoiceGateway,
 	type EInvoiceResult,
 	type EWayBillGateway,
@@ -12,6 +14,7 @@ import {
 
 import { callJson, trimSlash, type HttpOptions } from './http';
 import { IRN_CANCEL_CODE, toGstinDetails, toResult } from './irp-direct';
+import { accountKey, SignIns } from './sign-ins';
 
 /**
  * The provider path through Masters India (AE3), from docs.mastersindia.co (read 23 Nov 2026). Plain JSON over
@@ -28,11 +31,8 @@ export interface MastersIndiaConfig extends HttpOptions {
 	clientId: string;
 	clientSecret: string;
 	now?: () => Date;
-}
-
-interface Token {
-	value: string;
-	expiresAt: number;
+	/** The token every API copy shares (A-08); without it the token is kept in this instance. */
+	sessions?: EDocSessionShare;
 }
 
 type MiReply = {
@@ -40,16 +40,29 @@ type MiReply = {
 };
 
 class MastersIndiaClient {
-	private token: Token | null = null;
-	constructor(private readonly config: MastersIndiaConfig) {}
+	private readonly signIns: SignIns;
+	private readonly key: string;
+
+	constructor(private readonly config: MastersIndiaConfig) {
+		this.signIns = new SignIns(config.sessions, () => this.now());
+		this.key = `mi:${accountKey(config.baseUrl, config.userName)}`;
+	}
+
+	private now(): number {
+		return (this.config.now ?? (() => new Date()))().getTime();
+	}
 
 	private base(): string {
 		return trimSlash(this.config.baseUrl);
 	}
 
-	async accessToken(force = false): Promise<string> {
-		const now = (this.config.now ?? (() => new Date()))().getTime();
-		if (this.token && !force && this.token.expiresAt - 60_000 > now) return this.token.value;
+	/** Settings › Test: a fresh sign-in, so the keys themselves are checked, kept for this instance's next calls. */
+	async check(): Promise<void> {
+		this.signIns.remember(this.key, await this.signIn());
+	}
+
+	private async signIn(): Promise<EDocSession> {
+		const now = this.now();
 		const reply = (await callJson(
 			this.config,
 			'POST',
@@ -65,8 +78,12 @@ class MastersIndiaClient {
 		)) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
 		if (!reply.access_token)
 			throw new EDocRefusedError(reply.error ?? 'auth', reply.error_description ?? 'Sign-in refused');
-		this.token = { value: reply.access_token, expiresAt: now + (reply.expires_in ?? 3600) * 1000 };
-		return this.token.value;
+		return { token: reply.access_token, secret: null, expiresAt: now + (reply.expires_in ?? 3600) * 1000 };
+	}
+
+	/** The account's token, shared by every copy; `stale` is a token the provider just refused. */
+	async accessToken(stale?: string): Promise<string> {
+		return (await this.signIns.get(this.key, () => this.signIn(), 60_000, stale)).token;
 	}
 
 	/** Their envelope: results.message is the answer on success, or the error text (e-way bill) on failure. */
@@ -74,9 +91,9 @@ class MastersIndiaClient {
 		method: 'GET' | 'POST',
 		path: string,
 		params: Record<string, unknown>,
-		retried = false,
+		stale?: string,
 	): Promise<Record<string, unknown>> {
-		const token = await this.accessToken(retried);
+		const token = await this.accessToken(stale);
 		const withToken = { access_token: token, ...params };
 		const url =
 			method === 'GET'
@@ -94,7 +111,7 @@ class MastersIndiaClient {
 		if (results.status === 'Success' && results.message && typeof results.message === 'object')
 			return results.message as Record<string, unknown>;
 		const text = results.errorMessage || (typeof results.message === 'string' ? results.message : '') || 'Refused';
-		if (!retried && /token/i.test(text)) return this.call(method, path, params, true);
+		if (stale === undefined && /token/i.test(text)) return this.call(method, path, params, token);
 		const code = /^(\d{3,5})\s*:/.exec(text)?.[1] ?? 'provider';
 		throw Object.assign(new EDocRefusedError(code, text), { info: results.InfoDtls });
 	}
@@ -195,7 +212,7 @@ export class MastersIndiaEInvoiceGateway implements EInvoiceGateway {
 		this.client = new MastersIndiaClient(config);
 	}
 	async test(gstin: string): Promise<void> {
-		await this.client.accessToken(true);
+		await this.client.check();
 		await this.gstinDetails(gstin, gstin);
 	}
 	async generate(gstin: string, invoiceJson: Record<string, unknown>): Promise<EInvoiceResult> {
@@ -363,7 +380,7 @@ export class MastersIndiaEWayBillGateway implements EWayBillGateway {
 		this.client = new MastersIndiaClient(config);
 	}
 	async test(): Promise<void> {
-		await this.client.accessToken(true);
+		await this.client.check();
 	}
 	async generate(gstin: string, ewbJson: Record<string, unknown>): Promise<EWayBillResult> {
 		const body = await this.client.call('POST', '/ewayBillsGenerate', mastersIndiaEWayBillBody(gstin, ewbJson));

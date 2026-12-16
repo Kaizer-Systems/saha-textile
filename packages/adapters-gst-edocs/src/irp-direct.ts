@@ -4,6 +4,8 @@ import {
 	EDocUnavailableError,
 	eWayBillDetailsForIrp,
 	fromGovDateTime,
+	type EDocSession,
+	type EDocSessionShare,
 	type EInvoiceGateway,
 	type EInvoiceResult,
 	type EWayBillResult,
@@ -11,6 +13,7 @@ import {
 
 import { callJson, trimSlash, type HttpOptions } from './http';
 import { decryptEInvoicePayload, decryptSek, encryptEInvoicePayload, newAppKey, rsaEncryptBase64 } from './nic-crypto';
+import { accountKey, sessionKeyOf, SignIns } from './sign-ins';
 
 /**
  * The direct e-invoice path (AE2): any IRP that speaks NIC's e-invoice API (auth v1.04, core v1.03), chosen by
@@ -27,6 +30,8 @@ export interface IrpDirectConfig extends HttpOptions {
 	publicKeyPem: string;
 	paths?: Partial<typeof IRP_PATHS>;
 	now?: () => Date;
+	/** The sign-in every API copy shares (A-08); without it the session is kept in this instance. */
+	sessions?: EDocSessionShare;
 }
 
 export const IRP_PATHS = {
@@ -82,12 +87,22 @@ export function irpErrors(reply: IrpReply): { code: string; message: string }[] 
 const ok = (reply: IrpReply): boolean => String(reply.Status ?? reply.status ?? '0') === '1';
 const TOKEN_ERRORS = new Set(['1005', '1004']);
 
+/** Reuse the token until 10 minutes before it ends (NIC: one token per 6 hours, not one per call). */
+const RENEW_BEFORE_MS = 10 * 60_000;
+
 export class IrpDirectEInvoiceGateway implements EInvoiceGateway {
-	private readonly sessions = new Map<string, Session>();
+	private readonly signIns: SignIns;
 	private readonly paths: typeof IRP_PATHS;
+	private readonly account: string;
 
 	constructor(private readonly config: IrpDirectConfig) {
 		this.paths = { ...IRP_PATHS, ...config.paths };
+		this.signIns = new SignIns(config.sessions, () => this.now());
+		this.account = accountKey(config.baseUrl, config.userName);
+	}
+
+	private now(): number {
+		return (this.config.now ?? (() => new Date()))().getTime();
 	}
 
 	private headers(gstin: string, session?: Session): Record<string, string> {
@@ -106,11 +121,20 @@ export class IrpDirectEInvoiceGateway implements EInvoiceGateway {
 		);
 	}
 
-	private async session(gstin: string, force = false): Promise<Session> {
-		const now = (this.config.now ?? (() => new Date()))().getTime();
-		const cached = this.sessions.get(gstin);
-		// Reuse the token until 10 minutes before it ends (NIC: one token per 6 hours, not one per call).
-		if (cached && !force && cached.expiresAt - 10 * 60_000 > now) return cached;
+	/** The session for a GSTIN, shared by every copy; `stale` is a token NIC just refused. */
+	private async session(gstin: string, stale?: string): Promise<Session> {
+		const shared = await this.signIns.get(
+			`irp:${gstin}:${this.account}`,
+			(force) => this.signIn(gstin, force),
+			RENEW_BEFORE_MS,
+			stale,
+		);
+		return { authToken: shared.token, sek: sessionKeyOf(shared), expiresAt: shared.expiresAt };
+	}
+
+	/** One sign-in; `force` asks NIC for a fresh token even while the last one lives (ForceRefreshAccessToken). */
+	private async signIn(gstin: string, force: boolean): Promise<EDocSession> {
+		const now = this.now();
 		const appKey = newAppKey();
 		const credentials = {
 			UserName: this.config.userName,
@@ -132,13 +156,11 @@ export class IrpDirectEInvoiceGateway implements EInvoiceGateway {
 		const body = (reply.Data ?? reply.data) as { AuthToken?: string; Sek?: string; TokenExpiry?: string };
 		if (!body?.AuthToken || !body.Sek) throw new EDocUnavailableError('edoc_auth_reply');
 		const expiry = fromGovDateTime(body.TokenExpiry ?? null);
-		const session: Session = {
-			authToken: body.AuthToken,
-			sek: decryptSek(body.Sek, appKey),
+		return {
+			token: body.AuthToken,
+			secret: decryptSek(body.Sek, appKey).toString('base64'),
 			expiresAt: expiry ? new Date(expiry).getTime() : now + 6 * 3_600_000,
 		};
-		this.sessions.set(gstin, session);
-		return session;
 	}
 
 	/** One signed-in call; a stale token is renewed once. */
@@ -147,17 +169,15 @@ export class IrpDirectEInvoiceGateway implements EInvoiceGateway {
 		method: 'GET' | 'POST',
 		url: string,
 		payload?: unknown,
-		retried = false,
+		stale?: string,
 	): Promise<{ data: unknown; info: unknown }> {
-		const session = await this.session(gstin, retried);
+		const session = await this.session(gstin, stale);
 		const body = payload === undefined ? undefined : { Data: encryptEInvoicePayload(session.sek, payload) };
 		const reply = (await callJson(this.config, method, url, this.headers(gstin, session), body)) as IrpReply;
 		if (!ok(reply)) {
 			const errors = irpErrors(reply);
-			if (!retried && errors.some((e) => TOKEN_ERRORS.has(e.code))) {
-				this.sessions.delete(gstin);
-				return this.call(gstin, method, url, payload, true);
-			}
+			if (stale === undefined && errors.some((e) => TOKEN_ERRORS.has(e.code)))
+				return this.call(gstin, method, url, payload, session.authToken);
 			const first = errors[0] ?? { code: 'unknown', message: 'Refused' };
 			throw Object.assign(new EDocRefusedError(first.code, first.message), { info: reply.InfoDtls });
 		}
@@ -169,7 +189,7 @@ export class IrpDirectEInvoiceGateway implements EInvoiceGateway {
 	}
 
 	async test(gstin: string): Promise<void> {
-		await this.session(gstin, false);
+		await this.session(gstin);
 		await this.gstinDetails(gstin, gstin);
 	}
 

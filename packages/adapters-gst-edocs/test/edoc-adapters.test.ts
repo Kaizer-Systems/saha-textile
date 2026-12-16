@@ -5,7 +5,10 @@ import {
 	buildEWayBillJson,
 	EDocRefusedError,
 	EDocUnavailableError,
+	LeasedEDocSessions,
 	type EDocSale,
+	type EDocSession,
+	type JobLeasePort,
 } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
@@ -441,5 +444,58 @@ describe('by hand', () => {
 		const rows = eWayBillDetailsSheet(buildEWayBillJson(sale(), road));
 		expect(rows.find((r) => r.label === 'Transport')?.value).toBe('Road · 1967 km');
 		expect(rows.filter((r) => r.part === 'A').length).toBeGreaterThan(3);
+	});
+});
+
+describe('one sign-in shared by every API copy (A-08)', () => {
+	const sharedSessions = () => {
+		const rows = new Map<string, EDocSession>();
+		const held = new Set<string>();
+		const leases: JobLeasePort = {
+			acquire: async (name, holder) =>
+				held.has(name)
+					? null
+					: (held.add(name),
+						{
+							name,
+							holder,
+							token: holder,
+							acquiredAt: new Date(0),
+							until: new Date(0),
+							nextRunAt: null,
+							mark: null,
+						}),
+			renew: async (lease) => lease,
+			release: async (lease) => void held.delete(lease.name),
+			read: async () => null,
+		};
+		const store = {
+			get: async (key: string) => rows.get(key) ?? null,
+			put: async (key: string, s: EDocSession) => void rows.set(key, s),
+		};
+		return (holder: string) =>
+			new LeasedEDocSessions(store, leases, holder, {
+				leaseMs: 60_000,
+				waitMs: 5_000,
+				pollMs: 10,
+				now: () => Date.parse('2026-11-22T10:00:00Z'),
+				sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+			});
+	};
+
+	it('signs in once for two copies raising invoices at the same moment, and both use its token', async () => {
+		const server = fakeIrp();
+		const share = sharedSessions();
+		const copyA = new IrpDirectEInvoiceGateway({ ...irpConfig(server.fetch), sessions: share('copy-a') });
+		const copyB = new IrpDirectEInvoiceGateway({ ...irpConfig(server.fetch), sessions: share('copy-b') });
+		const results = await Promise.all([
+			copyA.generate('19DBYPS6736R1ZZ', buildEInvoiceJson(sale(), road)),
+			copyB.generate('19DBYPS6736R1ZZ', buildEInvoiceJson(sale(), road)),
+		]);
+		expect(results.map((result) => result.irn)).toEqual([IRN, IRN]);
+		expect(server.calls.filter((call) => call.url.endsWith('/auth'))).toHaveLength(1);
+		expect(
+			server.calls.filter((call) => call.url.endsWith('/Invoice')).map((call) => call.headers['AuthToken']),
+		).toEqual(['tok-1', 'tok-1']);
 	});
 });

@@ -5,12 +5,15 @@ import {
 	fromGovDateTime,
 	govTransMode,
 	toGovDate,
+	type EDocSession,
+	type EDocSessionShare,
 	type EWayBillGateway,
 	type EWayBillResult,
 } from '@saha-textile/core-domain';
 
 import { callJson, trimSlash, type HttpOptions } from './http';
 import { decryptEWayBillPayload, decryptSek, encryptEWayBillPayload, newAppKey, rsaEncryptBase64 } from './nic-crypto';
+import { accountKey, sessionKeyOf, SignIns } from './sign-ins';
 
 /**
  * The direct e-way bill path: NIC's e-way bill API v1.03. NIC gives it only to taxpayers with about 10,000
@@ -26,6 +29,8 @@ export interface EwbDirectConfig extends HttpOptions {
 	publicKeyPem: string;
 	paths?: Partial<typeof EWB_PATHS>;
 	now?: () => Date;
+	/** The sign-in every API copy shares (A-08); without it the session is kept in this instance. */
+	sessions?: EDocSessionShare;
 }
 
 export const EWB_PATHS = { auth: '/ewaybillapi/v1.03/auth', action: '/ewaybillapi/v1.03/ewayapi' };
@@ -73,17 +78,34 @@ const EXTEND_REASON = { naturalCalamity: 1, lawAndOrder: 2, transhipment: 4, acc
 const TOKEN_ERRORS = new Set(['238', '106']);
 
 export class EwbDirectGateway implements EWayBillGateway {
-	private readonly sessions = new Map<string, Session>();
+	private readonly signIns: SignIns;
 	private readonly paths: typeof EWB_PATHS;
+	private readonly account: string;
 
 	constructor(private readonly config: EwbDirectConfig) {
 		this.paths = { ...EWB_PATHS, ...config.paths };
+		this.signIns = new SignIns(config.sessions, () => this.now());
+		this.account = accountKey(config.baseUrl, config.userName);
 	}
 
-	private async session(gstin: string, force = false): Promise<Session> {
-		const now = (this.config.now ?? (() => new Date()))().getTime();
-		const cached = this.sessions.get(gstin);
-		if (cached && !force && cached.expiresAt - 10 * 60_000 > now) return cached;
+	private now(): number {
+		return (this.config.now ?? (() => new Date()))().getTime();
+	}
+
+	/** The session for a GSTIN, shared by every copy; `stale` is a token the system just refused. */
+	private async session(gstin: string, stale?: string): Promise<Session> {
+		const shared = await this.signIns.get(
+			`ewb:${gstin}:${this.account}`,
+			() => this.signIn(gstin),
+			10 * 60_000,
+			stale,
+		);
+		return { authToken: shared.token, sek: sessionKeyOf(shared), expiresAt: shared.expiresAt };
+	}
+
+	/** One sign-in (the e-way bill system has no "force": each sign-in gives a new token). */
+	private async signIn(gstin: string): Promise<EDocSession> {
+		const now = this.now();
 		const appKey = newAppKey();
 		const credentials = {
 			action: 'ACCESSTOKEN',
@@ -108,22 +130,20 @@ export class EwbDirectGateway implements EWayBillGateway {
 			throw new EDocRefusedError(code, 'Sign-in refused');
 		}
 		// NIC: the token lives 360 minutes and is not renewed by calling again.
-		const session = {
-			authToken: reply.authtoken,
-			sek: decryptSek(reply.sek, appKey),
+		return {
+			token: reply.authtoken,
+			secret: decryptSek(reply.sek, appKey).toString('base64'),
 			expiresAt: now + 360 * 60_000,
 		};
-		this.sessions.set(gstin, session);
-		return session;
 	}
 
 	private async action(
 		gstin: string,
 		action: string,
 		payload: unknown,
-		retried = false,
+		stale?: string,
 	): Promise<Record<string, unknown>> {
-		const session = await this.session(gstin, retried);
+		const session = await this.session(gstin, stale);
 		const headers = {
 			'client-id': this.config.clientId,
 			'client-secret': this.config.clientSecret,
@@ -139,10 +159,8 @@ export class EwbDirectGateway implements EWayBillGateway {
 		)) as EwbReply;
 		if (String(reply.status) !== '1') {
 			const codes = ewbErrorCodes(reply);
-			if (!retried && codes.some((c) => TOKEN_ERRORS.has(c))) {
-				this.sessions.delete(gstin);
-				return this.action(gstin, action, payload, true);
-			}
+			if (stale === undefined && codes.some((c) => TOKEN_ERRORS.has(c)))
+				return this.action(gstin, action, payload, session.authToken);
 			throw new EDocRefusedError(codes.join(','), `E-way bill system refused (${codes.join(', ')})`);
 		}
 		const data = typeof reply.data === 'string' ? decryptEWayBillPayload(session.sek, reply.data) : reply.data;
@@ -150,7 +168,7 @@ export class EwbDirectGateway implements EWayBillGateway {
 	}
 
 	async test(gstin: string): Promise<void> {
-		await this.session(gstin, false);
+		await this.session(gstin);
 	}
 
 	async generate(gstin: string, ewbJson: Record<string, unknown>): Promise<EWayBillResult> {

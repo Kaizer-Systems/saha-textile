@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+
 import { PERMISSION_CODES } from '@saha-textile/contracts';
 import { pendingMigrations, type DataMigration, type ReleaseStep } from '@saha-textile/core-domain';
 import type { Model } from 'mongoose';
 
 import { reconcileIndexes } from '../migrations/reconcile-indexes';
 import * as models from '../models/index';
-import { ReleaseMigrationModel, RoleModel } from '../models/index';
+import { ReleaseMigrationModel, RoleModel, type ReleaseMigrationDoc } from '../models/index';
 import { seedFirstRun } from '../seed/first-run';
 import { SYSTEM_ROLE_IDS } from '../seed/system-roles';
 import { DATA_MIGRATIONS } from './data-migrations';
@@ -85,19 +88,74 @@ export function databaseIndexesStep(list: () => Model<never>[] = allModels): Rel
 	};
 }
 
-/** Data migrations: each one runs once per database, in id order, and is recorded. */
+/** Who runs the migrations: the release-steps runner and its `release` lease token (S-07). */
+export interface MigrationClaimant {
+	holder: string;
+	token: string;
+}
+
+type MigrationRow = Pick<ReleaseMigrationDoc, '_id' | 'status' | 'holder' | 'startedAt'>;
+
+const isDone = (row: MigrationRow): boolean => row.status === undefined || row.status === 'done';
+
+/** What a person reads when a release finds a migration a stopped runner left half-way. */
+const leftRunning = (rows: readonly MigrationRow[]): string =>
+	rows
+		.map(
+			(row) =>
+				`migration ${row._id} was left running by ${row.holder ?? 'an unknown runner'} since ${row.startedAt?.toISOString() ?? 'an unknown time'}`,
+		)
+		.join('; ') +
+	': check what it changed, then set its status to "done" (or delete its row) in releaseMigrations, and run the release again';
+
+/**
+ * Data migrations: each one runs once per database, in id order. Each is claimed before its work starts, by inserting
+ * its row as `running` (the id is unique, so a second runner cannot claim it), then recorded as `done`; a migration
+ * that throws is recorded as `failed` and runs again next release. A `running` row means a runner stopped mid-way: the
+ * step stops and says what a person must check, because the migration's work may be half done.
+ */
 export function dataMigrationsStep(
 	migrations: readonly DataMigration[] = DATA_MIGRATIONS,
 	clock: () => number = Date.now,
+	claimant: () => MigrationClaimant = () => ({
+		holder: `release-steps:${hostname()}:${process.pid}`,
+		token: randomUUID(),
+	}),
 ): ReleaseStep {
-	const applied = async () =>
-		new Set((await ReleaseMigrationModel.find({}, { _id: 1 }).lean().exec()).map((row) => String(row._id)));
+	const rows = async () =>
+		ReleaseMigrationModel.find({}, { _id: 1, status: 1, holder: 1, startedAt: 1 }).lean<MigrationRow[]>().exec();
+	const applied = (all: readonly MigrationRow[]) => new Set(all.filter(isDone).map((row) => String(row._id)));
+	const claim = async (migration: DataMigration, who: MigrationClaimant, startedAt: Date, retry: boolean) => {
+		const claimed = { status: 'running' as const, holder: who.holder, token: who.token, startedAt, result: '' };
+		if (retry) {
+			const row = await ReleaseMigrationModel.findOneAndUpdate(
+				{ _id: migration.id, status: 'failed' },
+				{ $set: claimed, $unset: { error: 1, ranAt: 1, ms: 1 } },
+			)
+				.lean()
+				.exec();
+			if (!row) throw new Error(`migration ${migration.id} was claimed by another runner`);
+			return;
+		}
+		try {
+			await ReleaseMigrationModel.create({
+				_id: migration.id,
+				description: migration.description,
+				half: migration.half,
+				...claimed,
+			});
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000)
+				throw new Error(`migration ${migration.id} was claimed by another runner`);
+			throw error;
+		}
+	};
 	return {
 		key: 'data-migrations',
 		label: 'Data migrations',
 		cadence: 'once',
 		needed: async () => {
-			const pending = pendingMigrations(migrations, await applied());
+			const pending = pendingMigrations(migrations, applied(await rows()));
 			return pending.length
 				? {
 						needed: true,
@@ -106,24 +164,42 @@ export function dataMigrationsStep(
 				: { needed: false, reason: 'nothing pending' };
 		},
 		run: async () => {
+			const all = await rows();
+			const pending = pendingMigrations(migrations, applied(all));
+			const ids = new Set(pending.map((migration) => migration.id));
+			const stuck = all.filter((row) => row.status === 'running' && ids.has(String(row._id)));
+			if (stuck.length) throw new Error(leftRunning(stuck));
+			const failed = new Set(all.filter((row) => row.status === 'failed').map((row) => String(row._id)));
+			const who = claimant();
 			const done: string[] = [];
-			for (const migration of pendingMigrations(migrations, await applied())) {
+			for (const migration of pending) {
 				const started = clock();
-				const result = await migration.up();
-				await ReleaseMigrationModel.create({
-					_id: migration.id,
-					description: migration.description,
-					half: migration.half,
-					result,
-					ranAt: new Date(started),
-					ms: clock() - started,
-				});
+				await claim(migration, who, new Date(started), failed.has(migration.id));
+				const mine = { _id: migration.id, token: who.token };
+				let result: string;
+				try {
+					result = await migration.up();
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					await ReleaseMigrationModel.updateOne(mine, {
+						$set: {
+							status: 'failed',
+							error: message.slice(0, 1_000),
+							ranAt: new Date(started),
+							ms: clock() - started,
+						},
+					}).exec();
+					throw error;
+				}
+				await ReleaseMigrationModel.updateOne(mine, {
+					$set: { status: 'done', result, ranAt: new Date(started), ms: clock() - started },
+				}).exec();
 				done.push(`${migration.id}: ${result}`);
 			}
 			return done.join('; ');
 		},
 		check: async () => {
-			const left = pendingMigrations(migrations, await applied());
+			const left = pendingMigrations(migrations, applied(await rows()));
 			return left.length
 				? { ok: false, detail: `not recorded: ${left.map((m) => m.id).join(', ')}` }
 				: { ok: true, detail: `${plural(migrations.length, 'migration')} recorded` };

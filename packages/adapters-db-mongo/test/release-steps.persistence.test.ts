@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PERMISSION_CODES } from '@saha-textile/contracts';
 import { runReleaseSteps, type DataMigration } from '@saha-textile/core-domain';
 import { Schema, model, type Model } from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { ReleaseMarkerModel, ReleaseMigrationModel, RoleModel } from '../src/models/index';
@@ -25,6 +25,7 @@ describe('release steps without a database', () => {
 describe.skipIf(!hasMongoEnv())('release steps (integration)', () => {
 	const suffix = randomUUID().slice(0, 8);
 	const ids = [`0001-test-${suffix}`, `0002-test-${suffix}`];
+	const claimIds = [`0003-claim-${suffix}`, `0004-claim-${suffix}`, `0005-claim-${suffix}`];
 	// A copy of the Administrator role, so other suites editing the real one never race this one.
 	const roleId = `role_release_test_${suffix}`;
 	let probe: Model<never>;
@@ -39,7 +40,7 @@ describe.skipIf(!hasMongoEnv())('release steps (integration)', () => {
 	});
 
 	afterAll(async () => {
-		await ReleaseMigrationModel.deleteMany({ _id: { $in: ids } });
+		await ReleaseMigrationModel.deleteMany({ _id: { $in: [...ids, ...claimIds] } });
 		await probe.collection.drop().catch(() => undefined);
 		await RoleModel.deleteOne({ _id: roleId });
 		await disconnectMongo();
@@ -114,6 +115,110 @@ describe.skipIf(!hasMongoEnv())('release steps (integration)', () => {
 			ok: false,
 			detail: `not recorded: ${ids[1]}`,
 		});
+	});
+	const migration = (id: string, up: () => Promise<string>): DataMigration => ({
+		id,
+		description: 'claim test',
+		half: 'expand',
+		up,
+	});
+
+	it('claims each migration before it runs, records who ran it, and old rows without a status count as done (S-07)', async () => {
+		const [a] = claimIds as [string];
+		await ReleaseMigrationModel.collection.insertOne({
+			_id: a,
+			description: 'from before the claim',
+			half: 'expand',
+			result: 'x',
+			ranAt: new Date(1),
+			ms: 1,
+		} as never);
+		const step = dataMigrationsStep([migration(a, async () => 'never')], Date.now, () => ({
+			holder: 'runner-1',
+			token: 'tok-1',
+		}));
+		await expect(step.needed()).resolves.toEqual({ needed: false, reason: 'nothing pending' });
+		await ReleaseMigrationModel.deleteOne({ _id: a });
+
+		await expect(step.run()).resolves.toBe(`${a}: never`);
+		const row = await ReleaseMigrationModel.findById(a).lean().exec();
+		expect(row).toMatchObject({ status: 'done', holder: 'runner-1', token: 'tok-1', result: 'never' });
+		expect(row?.startedAt).toBeInstanceOf(Date);
+		await expect(step.check()).resolves.toMatchObject({ ok: true });
+	});
+
+	it('lets only one of two runners at once run a migration', async () => {
+		const [, b] = claimIds as [string, string];
+		let runs = 0;
+		const slow = migration(b, async () => {
+			runs += 1;
+			await new Promise((done) => setTimeout(done, 50));
+			return 'touched 1 record';
+		});
+		const outcomes = await Promise.allSettled([
+			dataMigrationsStep([slow], Date.now, () => ({ holder: 'runner-a', token: 'a' })).run(),
+			dataMigrationsStep([slow], Date.now, () => ({ holder: 'runner-b', token: 'b' })).run(),
+		]);
+		expect(runs).toBe(1);
+		expect(outcomes.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+		const refused = outcomes.find((outcome) => outcome.status === 'rejected') as PromiseRejectedResult;
+		expect(String(refused.reason)).toMatch(
+			new RegExp(`migration ${b} (was claimed by another runner|was left running by runner-)`),
+		);
+	});
+
+	it('records a migration that throws as failed, runs it again next release, and stops at one left running', async () => {
+		const [, , c] = claimIds as [string, string, string];
+		let attempt = 0;
+		const flaky = migration(c, async () => {
+			attempt += 1;
+			if (attempt === 1) throw new Error('the collection was busy');
+			if (attempt === 2) throw 'plain text';
+			return 'touched 2 records';
+		});
+		const step = dataMigrationsStep([flaky], Date.now, () => ({ holder: 'runner-1', token: 'tok-1' }));
+		await expect(step.run()).rejects.toThrow('the collection was busy');
+		await expect(ReleaseMigrationModel.findById(c).lean().exec()).resolves.toMatchObject({
+			status: 'failed',
+			error: 'the collection was busy',
+		});
+		await expect(step.needed()).resolves.toMatchObject({ needed: true });
+		await expect(step.run()).rejects.toBe('plain text');
+		await expect(ReleaseMigrationModel.findById(c).lean().exec()).resolves.toMatchObject({ error: 'plain text' });
+
+		// Another runner re-claimed the failed migration between the read and the claim.
+		const claimSpy = vi.spyOn(ReleaseMigrationModel, 'findOneAndUpdate').mockReturnValueOnce({
+			lean: () => ({ exec: async () => null }),
+		} as never);
+		await expect(step.run()).rejects.toThrow(`migration ${c} was claimed by another runner`);
+		claimSpy.mockRestore();
+
+		await expect(step.run()).resolves.toBe(`${c}: touched 2 records`);
+		const done = await ReleaseMigrationModel.findById(c).lean().exec();
+		expect(done).toMatchObject({ status: 'done', result: 'touched 2 records' });
+		expect(done?.error).toBeUndefined();
+
+		// A runner that stopped mid-way leaves the row running: the next release stops for a person.
+		await ReleaseMigrationModel.updateOne(
+			{ _id: c },
+			{ $set: { status: 'running', holder: 'runner-9', startedAt: new Date('2026-12-16T01:00:00Z') } },
+		);
+		await expect(step.run()).rejects.toThrow(
+			`migration ${c} was left running by runner-9 since 2026-12-16T01:00:00.000Z: check what it changed`,
+		);
+		await ReleaseMigrationModel.updateOne({ _id: c }, { $unset: { holder: 1, startedAt: 1 } });
+		await expect(step.run()).rejects.toThrow(
+			`migration ${c} was left running by an unknown runner since an unknown time`,
+		);
+		await expect(step.check()).resolves.toEqual({ ok: false, detail: `not recorded: ${c}` });
+	});
+
+	it('passes on a refusal that is not a lost claim', async () => {
+		const create = vi.spyOn(ReleaseMigrationModel, 'create').mockRejectedValueOnce(new Error('disk full'));
+		await expect(dataMigrationsStep([migration(`0009-disk-${suffix}`, async () => 'x')]).run()).rejects.toThrow(
+			'disk full',
+		);
+		create.mockRestore();
 	});
 });
 

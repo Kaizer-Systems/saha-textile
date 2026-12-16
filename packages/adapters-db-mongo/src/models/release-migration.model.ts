@@ -1,17 +1,28 @@
 import { type Model, Schema, model, models } from 'mongoose';
 
 /**
- * Data-migration ledger (`releaseMigrations`): one row per migration that has run on this
- * database, written by the release-steps runner. The id is the migration's own id, so a
- * migration can never be recorded twice. Machinery, not shop data.
+ * Data-migration ledger (`releaseMigrations`): one row per migration on this database, written by the release-steps
+ * runner. The id is the migration's own id, so a migration can never be claimed or recorded twice (S-07): the row is
+ * inserted as `running` before the migration's work starts, then becomes `done` (or `failed`, which the next release
+ * runs again). A `running` row left by a runner that stopped mid-way stops the next release for a person. Rows from
+ * before the claim (no `status`) are done. Machinery, not shop data.
  */
+export type ReleaseMigrationStatus = 'running' | 'done' | 'failed';
+
 export interface ReleaseMigrationDoc {
 	_id: string;
 	description: string;
 	half: 'expand' | 'contract';
+	status?: ReleaseMigrationStatus;
+	/** The release-steps runner that claimed it, and its `release` lease token. */
+	holder?: string;
+	token?: string;
+	startedAt?: Date;
 	result: string;
-	ranAt: Date;
-	ms: number;
+	/** When it finished (`done` or `failed`). */
+	ranAt?: Date;
+	ms?: number;
+	error?: string;
 }
 
 const ReleaseMigrationSchema = new Schema<ReleaseMigrationDoc>(
@@ -19,9 +30,14 @@ const ReleaseMigrationSchema = new Schema<ReleaseMigrationDoc>(
 		_id: { type: String, required: true },
 		description: { type: String, required: true },
 		half: { type: String, enum: ['expand', 'contract'], required: true },
+		status: { type: String, enum: ['running', 'done', 'failed'] },
+		holder: { type: String },
+		token: { type: String },
+		startedAt: { type: Date },
 		result: { type: String, default: '' },
-		ranAt: { type: Date, required: true },
-		ms: { type: Number, required: true },
+		ranAt: { type: Date },
+		ms: { type: Number },
+		error: { type: String },
 	},
 	{ collection: 'releaseMigrations', timestamps: false },
 );

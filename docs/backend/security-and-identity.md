@@ -317,7 +317,9 @@ In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in p
 
 ## Rate limits
 
-`packages/core-domain/src/auth/rate-limit-policy.ts` defines limits per action. Login and OTP verification count failures, so honest customers behind a shared carrier address do not use up a budget. Actions that spend a real resource, such as sending a code, count every attempt. Identifier-scoped refusals keep the generic error, so an attacker cannot time them. Address-scoped refusals return 429 with `Retry-After`.
+`packages/core-domain/src/auth/rate-limit-policy.ts` defines limits per action. Login and OTP verification count failures, so honest customers behind a shared carrier address do not use up a budget. Actions that spend a real resource, such as sending a code, count every attempt. Identifier-scoped refusals keep the generic error, so an attacker cannot time them. Address-scoped refusals return 429 with `Retry-After`. These counts live in MongoDB (`authRateLimits`), so every API copy shares them.
+
+The general request limit (`RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW` and client address, `apps/api/src/common/request-limit.ts`) covers every request except public reads. `@fastify/rate-limit` counts it in Redis under `saha-textile:rate-limit:`, so the limit holds across all API copies instead of multiplying with them. The Redis client (`createRedisClient(…, 'rate-limit')`, which follows the Sentinels when the layout lists them) opens when the server is ready. It gives up at once while Redis is away, and the limiter then lets the request through uncounted (`skipOnError`). A Redis outage never blocks shoppers. The log says so at most once a minute.
 
 ## Mailbox tokens
 

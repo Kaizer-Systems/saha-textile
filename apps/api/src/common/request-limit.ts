@@ -1,0 +1,78 @@
+import type { RateLimitPluginOptions } from '@fastify/rate-limit';
+import { HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { createRedisClient } from '@saha-textile/adapters-queue-bullmq';
+import type { FastifyInstance } from 'fastify';
+
+import type { AppConfig } from '../config/app-config';
+import { isPublicRead } from './public-read';
+import { resolveClientIp } from './request-context';
+
+/** The Redis client the general request limit counts in. */
+export type RequestLimitStore = ReturnType<typeof createRedisClient>;
+
+/** Every copy's counts share these keys in Redis. */
+export const REQUEST_LIMIT_NAMESPACE = 'saha-textile:rate-limit:';
+/** A Redis that stays away is reported once a minute, not on every reconnect. */
+const STORE_WARNING_EVERY_MS = 60_000;
+
+/**
+ * The general request limit's store (N-06): one Redis count shared by every API copy, so the limit is the configured
+ * one, not one per copy. The client connects once the server is ready (`attachRequestLimitStore`) and gives up at
+ * once while Redis is away (`enableOfflineQueue: false`, one try): the limiter then lets the request through
+ * (`skipOnError`), so a Redis outage never blocks shoppers. Sign-in, one-time code and catalogue limits stay in MongoDB.
+ */
+export function requestLimitStore(
+	config: Pick<AppConfig, 'redis'>,
+	logger = new Logger('RequestLimit'),
+	now: () => number = Date.now,
+): RequestLimitStore {
+	const store = createRedisClient(config.redis, 'rate-limit', {
+		enableOfflineQueue: false,
+		maxRetriesPerRequest: 1,
+		lazyConnect: true,
+	});
+	let warnedAt = Number.NEGATIVE_INFINITY;
+	store.on('error', (error: Error) => {
+		if (now() - warnedAt < STORE_WARNING_EVERY_MS) return;
+		warnedAt = now();
+		logger.warn(`The request limit's Redis is unreachable; requests are let through uncounted (${error.name}).`);
+	});
+	return store;
+}
+
+/**
+ * Opens the store's connection when the server is ready, without holding the start-up for it (counts before it is
+ * open are let through), and closes it with the server.
+ */
+export function attachRequestLimitStore(server: FastifyInstance, store: RequestLimitStore): void {
+	server.addHook('onReady', (done) => {
+		store.connect().catch(() => undefined);
+		done();
+	});
+	server.addHook('onClose', (_server, done) => {
+		store.disconnect();
+		done();
+	});
+}
+
+/**
+ * `@fastify/rate-limit` options for the general limit. The caller adds `redis: requestLimitStore(config)` beside them,
+ * where the registration shows it (`pnpm check:single-copy` looks for the shared store there).
+ */
+export function requestLimitOptions(config: AppConfig): Omit<RateLimitPluginOptions, 'redis'> {
+	return {
+		max: config.rateLimitMax,
+		timeWindow: config.rateLimitWindow,
+		nameSpace: REQUEST_LIMIT_NAMESPACE,
+		skipOnError: true,
+		// Key on the REAL client IP; behind a proxy every request otherwise shares the
+		// proxy's address and one caller can exhaust the limit for everyone.
+		keyGenerator: (request) => resolveClientIp(request, config),
+		// Public reads answer from the CDN in production and server-rendered pages all arrive
+		// from one address, so counting them would take the shop down for everyone. Search and
+		// every write keep their limits.
+		allowList: (request) => isPublicRead(request.method, request.url),
+		// The plugin's own error is not an HttpException, so it would be reported as a 500.
+		errorResponseBuilder: () => new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS),
+	};
+}

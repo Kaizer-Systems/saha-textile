@@ -9,14 +9,13 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { HttpException, HttpStatus } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
-import { isPublicRead } from './common/public-read';
-import { REQUEST_ID_HEADER, attachRequestContext, resolveClientIp, resolveRequestId } from './common/request-context';
+import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
+import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
 import type { AppConfig } from './config/app-config';
 import { maskAddress } from './infra/log-masking';
 import { createAppLogger } from './infra/structured-logger';
@@ -164,19 +163,10 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
 	// Adds Accept-Encoding to Vary without losing Origin, so a shared cache keeps CORS right.
 	await app.register(compress, { threshold: 1024, encodings: ['br', 'gzip'] });
 	await app.register(helmet);
-	await app.register(rateLimit, {
-		max: config.rateLimitMax,
-		timeWindow: config.rateLimitWindow,
-		// Key on the REAL client IP; behind a proxy every request otherwise shares the
-		// proxy's address and one caller can exhaust the limit for everyone.
-		keyGenerator: (request) => resolveClientIp(request, config),
-		// Public reads answer from the CDN in production and server-rendered pages all arrive
-		// from one address, so counting them would take the shop down for everyone. Search and
-		// every write keep their limits.
-		allowList: (request) => isPublicRead(request.method, request.url),
-		// The plugin's own error is not an HttpException, so it would be reported as a 500.
-		errorResponseBuilder: () => new HttpException('Too many requests', HttpStatus.TOO_MANY_REQUESTS),
-	});
+	// One count in Redis for every API copy (N-06); a Redis outage lets requests through uncounted.
+	const limitStore = requestLimitStore(config);
+	attachRequestLimitStore(instance, limitStore);
+	await app.register(rateLimit, { ...requestLimitOptions(config), redis: limitStore });
 
 	// Strict allowlist. `credentials: true` requires exact origins — never a wildcard —
 	// because the browser refuses to send cookies to a wildcard origin anyway.

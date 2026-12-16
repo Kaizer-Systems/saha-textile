@@ -152,6 +152,11 @@ describe('createApp', () => {
 		expect(limiter['allowList']?.({ method: 'POST', url: '/auth/storefront/login/password' })).toBe(false);
 		expect(limiter['keyGenerator']?.({ headers: {}, ip: '1.2.3.4' })).toBe('1.2.3.4');
 		expect(limiter['errorResponseBuilder']?.()).toBeInstanceOf(HttpException);
+		// One count in Redis for every API copy (N-06), skipped while Redis is away; nothing connects until the server is ready.
+		const store = limiter['redis'] as unknown as { status: string; disconnect(): void };
+		expect(limiter['skipOnError']).toBe(true);
+		expect(store.status).toBe('wait');
+		store.disconnect();
 	});
 
 	it('echoes the request id on every reply, and keeps every reply out of search engines', async () => {

@@ -1,0 +1,154 @@
+import rateLimit from '@fastify/rate-limit';
+import { HttpException } from '@nestjs/common';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+	REQUEST_LIMIT_NAMESPACE,
+	attachRequestLimitStore,
+	requestLimitOptions,
+	requestLimitStore,
+} from '../src/common/request-limit';
+import { loadConfig } from '../src/config/app-config';
+
+/**
+ * The general request limit (N-06): one count in Redis shared by every API copy, and a Redis outage lets requests
+ * through uncounted. The shared count is checked against a real Redis when `RUN_REDIS_IT=1` (the local Redis asks
+ * for `REDIS_PASSWORD`; database 15 is the tests' own).
+ */
+const config = (env: Record<string, string> = {}) =>
+	loadConfig({
+		JWT_ACCESS_SECRET: 'a'.repeat(32),
+		JWT_REFRESH_SECRET: 'b'.repeat(32),
+		CSRF_SECRET: 'c'.repeat(32),
+		...env,
+	});
+
+const stores: Array<ReturnType<typeof requestLimitStore>> = [];
+const apps: FastifyInstance[] = [];
+
+afterEach(async () => {
+	await Promise.all(apps.splice(0).map((app) => app.close()));
+	stores.splice(0).forEach((store) => store.disconnect());
+	vi.restoreAllMocks();
+});
+
+/** One API copy: its own Fastify and its own Redis client, counting in the shared store. */
+async function copy(settings: ReturnType<typeof config>) {
+	const store = requestLimitStore(settings, { warn: () => undefined } as never);
+	stores.push(store);
+	const app = Fastify();
+	apps.push(app);
+	attachRequestLimitStore(app, store);
+	await app.register(rateLimit, { ...requestLimitOptions(settings), redis: store });
+	app.post('/auth/storefront/login/password', async () => ({ ok: true }));
+	app.get('/catalog/home', async () => ({ ok: true }));
+	await app.ready();
+	return { app, store };
+}
+
+describe('the general request limit', () => {
+	it('counts in Redis under the shared prefix, lets requests through when Redis fails, and keeps its rules', () => {
+		const settings = config({ RATE_LIMIT_MAX: '7', RATE_LIMIT_WINDOW: '30 seconds' });
+		const store = requestLimitStore(settings, { warn: () => undefined } as never);
+		stores.push(store);
+		// Nothing connects until the first count.
+		expect(store.status).toBe('wait');
+		expect(store.options).toMatchObject({
+			enableOfflineQueue: false,
+			maxRetriesPerRequest: 1,
+			lazyConnect: true,
+			connectionName: 'saha-textile-rate-limit',
+		});
+		const options = requestLimitOptions(settings);
+		expect(options).toMatchObject({
+			max: 7,
+			timeWindow: '30 seconds',
+			nameSpace: REQUEST_LIMIT_NAMESPACE,
+			skipOnError: true,
+		});
+		expect(REQUEST_LIMIT_NAMESPACE).toBe('saha-textile:rate-limit:');
+		const call = <T>(fn: unknown, input: unknown) => (fn as (input: unknown) => T)(input);
+		expect(call(options.allowList, { method: 'GET', url: '/catalog/home' })).toBe(true);
+		expect(call(options.allowList, { method: 'POST', url: '/auth/storefront/login/password' })).toBe(false);
+		expect(call(options.keyGenerator, { headers: {}, ip: '203.0.113.9' })).toBe('203.0.113.9');
+		expect(call(options.errorResponseBuilder, {})).toBeInstanceOf(HttpException);
+	});
+
+	it('says once a minute that Redis is unreachable, never on every reconnect', () => {
+		let now = 1_000_000;
+		const warn = vi.fn();
+		const store = requestLimitStore(config(), { warn } as never, () => now);
+		stores.push(store);
+		store.emit('error', new Error('connect ECONNREFUSED'));
+		now += 30_000;
+		store.emit('error', new Error('connect ECONNREFUSED'));
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0]?.[0]).toBe(
+			"The request limit's Redis is unreachable; requests are let through uncounted (Error).",
+		);
+		now += 30_001;
+		store.emit('error', new Error('connect ECONNREFUSED'));
+		expect(warn).toHaveBeenCalledTimes(2);
+	});
+
+	it('uses the Nest logger and the real clock by default', () => {
+		const store = requestLimitStore(config());
+		stores.push(store);
+		expect(store.listenerCount('error')).toBe(1);
+	});
+
+	it('opens the connection when the server is ready without waiting on it, and closes it with the server', async () => {
+		const store = { connect: vi.fn(async () => Promise.reject(new Error('refused'))), disconnect: vi.fn() };
+		const app = Fastify();
+		attachRequestLimitStore(app, store as never);
+		await app.ready();
+		expect(store.connect).toHaveBeenCalledTimes(1);
+		await app.close();
+		expect(store.disconnect).toHaveBeenCalledTimes(1);
+	});
+
+	it('lets every request through while Redis cannot be reached', async () => {
+		// Nothing listens on port 1: each count fails at once and the limiter skips it.
+		const { app, store } = await copy(config({ REDIS_HOST: '127.0.0.1', REDIS_PORT: '1', RATE_LIMIT_MAX: '1' }));
+		// The server's start opened the connection, which Redis refused.
+		expect(store.status).not.toBe('wait');
+		for (let index = 0; index < 4; index += 1) {
+			const answer = await app.inject({ method: 'POST', url: '/auth/storefront/login/password' });
+			expect(answer.statusCode).toBe(200);
+		}
+	});
+});
+
+describe.runIf(process.env.RUN_REDIS_IT === '1')('the general request limit on a real Redis', () => {
+	it('is one limit across two API copies, and leaves public reads alone', async () => {
+		const settings = config({
+			REDIS_HOST: process.env.REDIS_HOST ?? '127.0.0.1',
+			REDIS_PORT: process.env.REDIS_PORT ?? '6379',
+			...(process.env.REDIS_PASSWORD ? { REDIS_PASSWORD: process.env.REDIS_PASSWORD } : {}),
+			REDIS_DB: '15',
+			RATE_LIMIT_MAX: '3',
+		});
+		const cleanup = requestLimitStore(settings);
+		stores.push(cleanup);
+		await cleanup.connect();
+		const leftOver = await cleanup.keys(`${REQUEST_LIMIT_NAMESPACE}*`);
+		if (leftOver.length) await cleanup.del(...leftOver);
+		const one = await copy(settings);
+		const two = await copy(settings);
+		// Each copy's start opened its connection.
+		await Promise.all(
+			[one.store, two.store].map((store) =>
+				store.status === 'ready' ? undefined : new Promise((resolve) => store.once('ready', resolve)),
+			),
+		);
+		const [first, second] = [one.app, two.app];
+		const login = (app: FastifyInstance) =>
+			app.inject({ method: 'POST', url: '/auth/storefront/login/password', remoteAddress: '198.51.100.7' });
+		const answers = [];
+		for (const app of [first, second, first, second]) answers.push((await login(app)).statusCode);
+		expect(answers).toEqual([200, 200, 200, 429]);
+		expect((await first.inject({ method: 'GET', url: '/catalog/home' })).statusCode).toBe(200);
+		await cleanup.del(...(await cleanup.keys(`${REQUEST_LIMIT_NAMESPACE}*`)));
+	});
+});

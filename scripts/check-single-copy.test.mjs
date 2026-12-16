@@ -69,9 +69,13 @@ describe('scope', () => {
 		assert.deepEqual(rulesFor('apps/storefront/src/app/core/a.ts'), ['module-state', 'disk', 'host']);
 	});
 
-	test('the lease registry may hold timers and hooks; config defaults may name hosts', () => {
+	test('the cluster helpers may hold timers, hooks and their per-copy state; config defaults may name hosts', () => {
 		const cluster = rulesFor('apps/api/src/infra/cluster/scheduled-jobs.ts');
-		assert.ok(!cluster.includes('timer') && !cluster.includes('hook') && cluster.includes('service-state'));
+		assert.ok(!cluster.includes('timer') && !cluster.includes('hook') && !cluster.includes('service-state'));
+		assert.ok(cluster.includes('module-state') && cluster.includes('unkeyed-effect'));
+		const registry = 'class ScheduledJobs { private started = false; start() { this.started = true; } }';
+		assert.deepEqual(findingsIn('apps/api/src/infra/cluster/scheduled-jobs.ts', registry), []);
+		assert.equal(findingsIn('apps/api/src/infra/other.ts', registry).length, 1);
 		assert.ok(!rulesFor('apps/api/src/config/app-config.ts').includes('host'));
 		assert.ok(!rulesFor('packages/adapters-db-mongo/src/config.ts').includes('host'));
 	});
@@ -497,7 +501,7 @@ describe('rate limits', () => {
 });
 
 describe('start-up tasks', () => {
-	test('a start-up task must declare safeTwice', () => {
+	test('a start-up task must declare safeTwice: keyed, versioned, lease or read', () => {
 		const source = [
 			"defineStartupTask({ name: 'roles', safeTwice: 'keyed', run });",
 			"defineStartupTask({ name: 'roles', run });",
@@ -505,8 +509,30 @@ describe('start-up tasks', () => {
 			"registerStartUpTask({ name: 'c', run });",
 			"this.jobs.register({ name: 'd' });",
 			"tasks['x']();",
+			"this.startupTasks.register({ name: 'e', safeTwice: 'versioned', run });",
+			'this.startupTasks.register({ name: \'f\', safeTwice: "lease", run });',
+			"this.startupTasks.register({ name: 'g', safeTwice: `read`, run });",
+			"this.startupTasks.register({ name: 'h', safeTwice: 'twice', run });",
+			"this.startupTasks.register({ name: 'i', safeTwice: '', run });",
+			'this.startupTasks.register({ name: "j", safeTwice: kindOf(task), run });',
 		].join('\n');
-		assert.deepEqual(only('startup-task', source), ['2 <module>', '3 <module>', '4 <module>']);
+		assert.deepEqual(only('startup-task', source), [
+			'2 <module>',
+			'3 <module>',
+			'4 <module>',
+			'10 <module>',
+			'11 <module>',
+		]);
+		assert.deepEqual(
+			findingsIn(API, source)
+				.filter((finding) => finding.rule === 'startup-task')
+				.map((finding) => finding.detail)
+				.slice(2, 4),
+			[
+				'safeTwice missing: say keyed, versioned, lease or read',
+				"safeTwice 'twice' is not keyed, versioned, lease or read",
+			],
+		);
 	});
 });
 

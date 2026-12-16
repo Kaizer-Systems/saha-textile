@@ -16,7 +16,7 @@
  *   rate-limit      `@fastify/rate-limit` without a shared store, or a Map counting requests per window       F-LIMIT
  *   unkeyed-effect  an effect (Gmail import, refund, cancel, ledger post, card insert, coupon use, draft…) reached from a
  *                   timer or job handler in the same file with no key argument and outside a claim           F-CLAIM
- *   startup-task    a start-up task registered without `safeTwice`                                            F-LEASE
+ *   startup-task    a start-up task registered without `safeTwice` (keyed, versioned, lease or read)         F-LEASE
  *
  * The fix ids are NCOPY-DESIGN §2.3's (P7 and P8 are §2.1's principles 7 and 8, which have no fix row of their own).
  *
@@ -85,8 +85,13 @@ const AREAS = [
 	{ path: /^packages\/adapters-[^/]+\/src\//, rules: ALL },
 	{ path: /^packages\/[^/]+\/src\//, rules: NOT_SERVICE },
 ];
-/** The lease registry's own folder: its timers and hooks are the mechanism every other copy relies on. */
+/**
+ * The cluster helpers' own folder (`apps/api/src/infra/cluster`): its timers and hooks are the mechanism every other copy
+ * relies on, and its classes' state (job and task registries, the drain flag, the change stream's handle and listeners,
+ * the shared limit's warning throttle) is per copy by design, which is where NCOPY-DESIGN §2.2 puts it (lead, 16 Dec).
+ */
 const CLUSTER = /^apps\/api\/src\/infra\/cluster\//;
+const CLUSTER_RULES = new Set(['timer', 'hook', 'service-state']);
 /** Config default files may name the local defaults the environment overrides. */
 const CONFIG_DEFAULTS = /\/config\/|\/(config|app-config)\.[cm]?[tj]s$/;
 
@@ -96,13 +101,13 @@ export function rulesFor(path) {
 	const area = AREAS.find((candidate) => candidate.path.test(path));
 	if (!area) return [];
 	return area.rules.filter(
-		(rule) =>
-			!(CLUSTER.test(path) && (rule === 'timer' || rule === 'hook')) &&
-			!(rule === 'host' && CONFIG_DEFAULTS.test(path)),
+		(rule) => !(CLUSTER.test(path) && CLUSTER_RULES.has(rule)) && !(rule === 'host' && CONFIG_DEFAULTS.test(path)),
 	);
 }
 
 const SHORT_TIMEOUT_MS = 2000;
+/** How a start-up task is safe when every copy runs it (CONTRACTS.md §3.2): keyed, versioned, once per release, or a read. */
+const SAFE_TWICE = new Set(['keyed', 'versioned', 'lease', 'read']);
 const HOOKS = new Set(['onApplicationBootstrap', 'onModuleInit']);
 /** What a lifecycle hook may do: register a job, a start-up task or an in-process listener, or write a log line. */
 const REGISTERS =
@@ -570,8 +575,16 @@ function startupTasks(file, add) {
 			(ts.isPropertyAccessExpression(callee) &&
 				/^(register|define|add)$/.test(name) &&
 				/start-?up/i.test(callee.expression.getText()));
-		if (registers && !/\bsafeTwice\b/.test(node.getText())) {
-			add('startup-task', node, 'registered without safeTwice: keyed, versioned or lease');
+		if (!registers) return;
+		const text = node.getText();
+		// A literal value must be one of the four kinds (CONTRACTS.md §3.2); a value from elsewhere is taken as given.
+		const kind = /\bsafeTwice\s*:\s*(['"`])(\w*)\1/.exec(text)?.[2];
+		if (!/\bsafeTwice\b/.test(text) || (kind !== undefined && !SAFE_TWICE.has(kind))) {
+			add(
+				'startup-task',
+				node,
+				`safeTwice ${kind ? `'${kind}' is not` : 'missing: say'} keyed, versioned, lease or read`,
+			);
 		}
 	});
 }

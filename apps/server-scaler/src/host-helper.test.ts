@@ -1,0 +1,260 @@
+import { spawnSync } from 'node:child_process';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { scalerCopiesSchema, scalerResultSchema } from '@saha-textile/release-console-contracts/scaler';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+/**
+ * The scaler's host helper (docker/production/bin/scaler-host.sh) with stand-ins: Docker answers from a file of
+ * containers, receive-release.sh records what it was given and answers as told, the cgroup tree is a folder.
+ */
+const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../docker/production/bin/scaler-host.sh');
+const FULL_ID = 'a'.repeat(64);
+
+const DOCKER = `#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+const containers = JSON.parse(fs.readFileSync(path.join(process.env.STAND_IN, 'containers.json'), 'utf8'));
+const args = process.argv.slice(2);
+if (args[0] === 'ps') console.log(containers.map((c) => c.Id).join('\\n'));
+if (args[0] === 'inspect') for (const id of args.slice(3)) console.log(JSON.stringify(containers.find((c) => c.Id === id)));
+`;
+
+const RECEIVE = `#!/usr/bin/env bash
+cat > "$STAND_IN/received.txt"
+case "$(cat "$STAND_IN/answer")" in
+done) echo 'Scaled'; echo 'shop runs 3 copies.' ;;
+refused) echo 'FAILED: A deploy, a move, a restart or another scale is changing this server.' >&2; exit 1 ;;
+*) exit 3 ;;
+esac
+`;
+
+let root = '';
+let standIn = '';
+let cgroup = '';
+
+const container = (id: string, service: string | null, number: string, extra: Record<string, unknown> = {}) => ({
+	Id: id,
+	Name: `/saha-textile-${service}-${number}`,
+	Config: {
+		Labels: service ? { 'com.docker.compose.service': service, 'com.docker.compose.container-number': number } : {},
+	},
+	NetworkSettings: { Networks: { 'saha-textile_private': { IPAddress: '172.30.0.7' } } },
+	State: { StartedAt: '2026-12-16T05:00:00Z', Health: { Status: 'healthy' } },
+	...extra,
+});
+
+const run = () =>
+	spawnSync('bash', [SCRIPT, '--once'], {
+		encoding: 'utf8',
+		env: {
+			...process.env,
+			PATH: `${standIn}:${process.env.PATH ?? ''}`,
+			STAND_IN: standIn,
+			SAHA_TEXTILE_ROOT: root,
+			RECEIVE_RELEASE: join(standIn, 'receive-release.sh'),
+			CGROUP_ROOT: cgroup,
+		},
+	});
+
+const request = (id: string, body: unknown) =>
+	writeFileSync(
+		join(root, 'scaler', 'requests', `${id}.json`),
+		typeof body === 'string' ? body : JSON.stringify(body),
+	);
+const resultOf = (id: string) =>
+	scalerResultSchema.parse(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'results', `${id}.json`), 'utf8')));
+const copies = () =>
+	scalerCopiesSchema.parse(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'copies.json'), 'utf8')));
+
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), 'saha-textile-scaler-host-'));
+	standIn = join(root, 'stand-in');
+	cgroup = join(root, 'cgroup');
+	mkdirSync(join(root, 'scaler', 'requests'), { recursive: true });
+	mkdirSync(standIn, { recursive: true });
+	mkdirSync(join(cgroup, 'system.slice', `docker-${FULL_ID}.scope`), { recursive: true });
+	writeFileSync(join(standIn, 'docker'), DOCKER);
+	writeFileSync(join(standIn, 'receive-release.sh'), RECEIVE);
+	chmodSync(join(standIn, 'docker'), 0o755);
+	writeFileSync(join(standIn, 'answer'), 'done');
+	writeFileSync(
+		join(standIn, 'containers.json'),
+		JSON.stringify([
+			container(FULL_ID, 'storefront', '2'),
+			container('b'.repeat(64), 'api', '1', { NetworkSettings: {}, State: { StartedAt: 't' } }),
+			container('c'.repeat(64), null, '1'),
+			container('d'.repeat(64), 'api', 'x'),
+		]),
+	);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe('scaler-host.sh: the copies', () => {
+	it('lists the stack’s copies with their private address, cgroup and health', () => {
+		expect(run().status).toBe(0);
+		expect(copies()).toMatchObject({
+			busy: false,
+			copies: [
+				{
+					service: 'api',
+					number: 1,
+					name: 'saha-textile-api-1',
+					id: 'bbbbbbbbbbbb',
+					address: null,
+					cgroup: null,
+					health: 'none',
+				},
+				{
+					service: 'storefront',
+					number: 2,
+					name: 'saha-textile-storefront-2',
+					id: 'aaaaaaaaaaaa',
+					address: '172.30.0.7',
+					cgroup: `system.slice/docker-${FULL_ID}.scope`,
+					health: 'healthy',
+				},
+			],
+		});
+	});
+
+	it('says the server is busy while its lock is held or a release is being deployed', () => {
+		mkdirSync(join(root, 'change.lock'));
+		writeFileSync(join(root, 'change.lock', 'pid'), String(process.pid));
+		run();
+		expect(copies().busy).toBe(true);
+		writeFileSync(join(root, 'change.lock', 'pid'), '999999');
+		run();
+		expect(copies().busy).toBe(false);
+		writeFileSync(join(root, 'deploying'), '20261216-120000-0123abcd\n');
+		run();
+		expect(copies().busy).toBe(true);
+	});
+
+	it('writes an empty list when Docker has nothing', () => {
+		writeFileSync(join(standIn, 'containers.json'), '[]');
+		run();
+		expect(copies().copies).toEqual([]);
+	});
+});
+
+describe('scaler-host.sh: the requests', () => {
+	it('carries a scale through receive-release.sh as the scaler, and writes its outcome', () => {
+		request('0000000001aaaa', {
+			id: '0000000001aaaa',
+			at: 't',
+			word: 'scale',
+			part: 'shop',
+			copies: 3,
+			why: 'p95 over its line',
+		});
+		expect(run().stdout).toContain('scaler request 0000000001aaaa: scale shop 3 -> exit 0');
+		expect(readFileSync(join(standIn, 'received.txt'), 'utf8')).toBe('scale shop 3\nscaler\np95 over its line\n');
+		expect(resultOf('0000000001aaaa')).toMatchObject({ outcome: 'done', detail: 'shop runs 3 copies.' });
+		expect(existsSync(join(root, 'scaler', 'requests', '0000000001aaaa.json'))).toBe(false);
+	});
+
+	it('carries a traffic change, and tells a refusal from a failure', () => {
+		writeFileSync(join(standIn, 'answer'), 'refused');
+		request('0000000002aaaa', {
+			id: '0000000002aaaa',
+			at: 't',
+			word: 'traffic',
+			copy: 'saha-textile-api-2',
+			direction: 'out',
+			why: '3 failed checks',
+		});
+		run();
+		expect(readFileSync(join(standIn, 'received.txt'), 'utf8')).toBe(
+			'traffic saha-textile-api-2 out\nscaler\n3 failed checks\n',
+		);
+		expect(resultOf('0000000002aaaa')).toMatchObject({
+			outcome: 'refused',
+			detail: 'A deploy, a move, a restart or another scale is changing this server.',
+		});
+		writeFileSync(join(standIn, 'answer'), 'broken');
+		request('0000000003aaaa', {
+			id: '0000000003aaaa',
+			at: 't',
+			word: 'traffic',
+			copy: 'saha-textile-api-2',
+			direction: 'in',
+			why: '2 passing checks',
+		});
+		run();
+		expect(resultOf('0000000003aaaa')).toMatchObject({ outcome: 'failed', detail: 'exit 3' });
+	});
+
+	it('refuses anything that is not one of its two words, and runs nothing for it', () => {
+		const base = { at: 't', why: 'a good reason' };
+		const cases: Array<[string, unknown, string]> = [
+			['0000000010aaaa', '{"word":', 'the request is not JSON'],
+			[
+				'0000000011aaaa',
+				{ ...base, id: 'someone-else', word: 'scale', part: 'shop', copies: 2 },
+				'the request names another id',
+			],
+			[
+				'0000000012aaaa',
+				{ ...base, id: '0000000012aaaa', why: 'no', word: 'scale', part: 'shop', copies: 2 },
+				'why is one line of 3 to 200 characters',
+			],
+			[
+				'0000000013aaaa',
+				{ ...base, id: '0000000013aaaa', why: 'two\nlines', word: 'scale', part: 'shop', copies: 2 },
+				'why is one line',
+			],
+			[
+				'0000000014aaaa',
+				{ ...base, id: '0000000014aaaa', word: 'scale', part: 'mongo', copies: 2 },
+				'a scale names shop',
+			],
+			[
+				'0000000015aaaa',
+				{ ...base, id: '0000000015aaaa', word: 'scale', part: 'shop', copies: true },
+				'a scale names shop',
+			],
+			[
+				'0000000016aaaa',
+				{ ...base, id: '0000000016aaaa', word: 'traffic', copy: '../etc', direction: 'out' },
+				'a traffic change names one copy',
+			],
+			[
+				'0000000017aaaa',
+				{ ...base, id: '0000000017aaaa', word: 'restart', part: 'shop' },
+				'only scale and traffic are carried',
+			],
+			['0000000018aaaa', [], 'the request names another id'],
+		];
+		for (const [id, body] of cases) request(id, body);
+		request('Not-An-Id', { id: 'Not-An-Id' });
+		run();
+		expect(existsSync(join(standIn, 'received.txt'))).toBe(false);
+		for (const [id, , detail] of cases)
+			expect(resultOf(id)).toMatchObject({ outcome: 'refused', detail: expect.stringContaining(detail) });
+		expect(existsSync(join(root, 'scaler', 'requests', 'Not-An-Id.json'))).toBe(false);
+		expect(existsSync(join(root, 'scaler', 'host', 'results', 'Not-An-Id.json'))).toBe(false);
+	});
+
+	it('drops outcomes left over an hour', () => {
+		mkdirSync(join(root, 'scaler', 'host', 'results'), { recursive: true });
+		const old = join(root, 'scaler', 'host', 'results', '0000000020aaaa.json');
+		writeFileSync(old, '{}');
+		const hourAgo = new Date(Date.now() - 2 * 60 * 60_000);
+		utimesSync(old, hourAgo, hourAgo);
+		run();
+		expect(existsSync(old)).toBe(false);
+	});
+});

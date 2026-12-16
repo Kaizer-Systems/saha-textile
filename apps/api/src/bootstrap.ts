@@ -17,6 +17,7 @@ import { HttpExceptionFilter } from './common/http-exception.filter';
 import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
 import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
 import type { AppConfig } from './config/app-config';
+import { Draining, attachReadinessDrain } from './infra/cluster/draining';
 import { maskAddress } from './infra/log-masking';
 import { createAppLogger } from './infra/structured-logger';
 import { createOpenApiDocument } from './openapi';
@@ -155,6 +156,8 @@ export async function createApp(config: AppConfig): Promise<NestFastifyApplicati
 	});
 	// Every log line written while a request is handled names that request.
 	attachRequestContext(instance);
+	// Ready, then drain (droplet brief round 3): once a stop begins, readiness answers 503 while open requests finish.
+	attachReadinessDrain(instance, app.get(Draining));
 
 	// Parses cookies for the CSRF guard and the session cookies. No secret is configured:
 	// these cookies are not signed — session integrity comes from the opaque token's own

@@ -10,7 +10,7 @@ import {
 	errorText,
 	pause,
 } from '../src/infra/cluster/cluster-config';
-import { Draining } from '../src/infra/cluster/draining';
+import { Draining, attachReadinessDrain } from '../src/infra/cluster/draining';
 import { keepLease } from '../src/infra/cluster/lease-keeper';
 import { ReleaseLeaseHeldError, RELEASE_LEASE, withReleaseLease } from '../src/infra/cluster/release-lease';
 import { defineJob, type JobContext, ScheduledJobs } from '../src/infra/cluster/scheduled-jobs';
@@ -807,5 +807,36 @@ describe('RedisCounterStore', () => {
 			new Error('x'),
 		);
 		await store.close();
+	});
+});
+
+describe('readiness while draining', () => {
+	const hookOf = (draining: Pick<Draining, 'isDraining'>) => {
+		let hook: (request: unknown, reply: unknown) => Promise<unknown> = async () => undefined;
+		attachReadinessDrain({ addHook: (_name: string, added: typeof hook) => (hook = added) } as never, draining);
+		return hook;
+	};
+	const reply = () => {
+		const sent = { code: vi.fn(), send: vi.fn() };
+		sent.code.mockReturnValue(sent);
+		sent.send.mockReturnValue(sent);
+		return sent;
+	};
+
+	it('answers 503 to the readiness probe once draining, and lets everything else through', async () => {
+		let draining = false;
+		const hook = hookOf({ isDraining: () => draining });
+		const quiet = reply();
+		await expect(hook({ method: 'GET', url: '/health/ready' }, quiet)).resolves.toBeUndefined();
+		draining = true;
+		const answered = reply();
+		await expect(hook({ method: 'GET', url: '/health/ready?full=1' }, answered)).resolves.toBe(answered);
+		expect(answered.code).toHaveBeenCalledWith(503);
+		expect(answered.send).toHaveBeenCalledWith(
+			expect.objectContaining({ status: 'draining', service: 'saha-textile-api' }),
+		);
+		await expect(hook({ method: 'GET', url: '/health/live' }, quiet)).resolves.toBeUndefined();
+		await expect(hook({ method: 'HEAD', url: '/health/ready' }, quiet)).resolves.toBeUndefined();
+		expect(quiet.code).not.toHaveBeenCalled();
 	});
 });

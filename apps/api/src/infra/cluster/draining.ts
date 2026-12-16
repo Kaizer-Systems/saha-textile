@@ -1,4 +1,5 @@
-import { type BeforeApplicationShutdown, Inject, Injectable, Logger } from '@nestjs/common';
+import { type BeforeApplicationShutdown, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { type ClusterOptions, errorText, pause } from './cluster-config';
 import { CLUSTER_OPTIONS } from './cluster-tokens';
@@ -53,4 +54,23 @@ export class Draining implements BeforeApplicationShutdown {
 		);
 		if (this.options.drainDelayMs > 0) await pause(this.options.drainDelayMs);
 	}
+}
+
+/** The readiness probe's address (`health.controller.ts`). */
+export const READINESS_PATH = '/health/ready';
+
+/**
+ * From the first moment of a drain, `GET /health/ready` answers 503 before any guard or controller runs, so the edge
+ * and the deploy swap stop sending new work to this copy while the requests already open finish.
+ */
+export function attachReadinessDrain(
+	instance: Pick<FastifyInstance, 'addHook'>,
+	draining: Pick<Draining, 'isDraining'>,
+): void {
+	instance.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
+		if (!draining.isDraining() || request.method !== 'GET' || request.url.split('?')[0] !== READINESS_PATH) return;
+		return reply
+			.code(HttpStatus.SERVICE_UNAVAILABLE)
+			.send({ status: 'draining', service: 'saha-textile-api', timestamp: new Date().toISOString() });
+	});
 }

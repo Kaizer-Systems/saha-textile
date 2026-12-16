@@ -33,6 +33,8 @@ const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
 		useLogger: () => {},
 		useGlobalFilters: () => {},
 		enableShutdownHooks: () => {},
+		// The drain state the readiness hook reads (infra/cluster/draining.ts).
+		get: () => ({ isDraining: () => false }),
 	};
 	return { app, registered, hooks, connect: { fn: async () => {} }, disconnect: { fn: async () => {} } };
 });

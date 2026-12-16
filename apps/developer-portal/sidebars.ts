@@ -200,6 +200,7 @@ const sidebars: SidebarsConfig = {
 				'backend/contracts-and-validation',
 				'backend/core-domain-and-ports',
 				'backend/search-index',
+				'backend/queues-and-worker',
 				'backend/composition-and-adapters',
 				'backend/security-and-identity',
 				'backend/readiness-testing-and-observability',

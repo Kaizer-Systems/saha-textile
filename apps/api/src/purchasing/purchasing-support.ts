@@ -38,6 +38,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { STAFF_NAMES_TOPIC } from '../common/change-topics';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -126,8 +127,7 @@ export interface AuditInput {
 	facts?: Record<string, unknown>;
 }
 
-/** The change record that drops every copy's staff names (raised where a person's name changes). */
-export const STAFF_NAMES_TOPIC = 'staff-names';
+export { STAFF_NAMES_TOPIC } from '../common/change-topics';
 /** The longest a copy shows an old name, even if every change signal were lost. */
 export const STAFF_NAMES_MAX_AGE_MS = 5 * 60_000;
 

@@ -7,10 +7,14 @@ import { AdminAddonTemplatesController } from '../src/catalog/admin-addon-templa
 import { AdminProductsController } from '../src/catalog/admin-products.controller';
 import { AdminRedirectsController } from '../src/catalog/admin-redirects.controller';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { SearchInsightsService } from '../src/catalog/search-insights.service';
+import { TRENDING_TOPIC } from '../src/common/change-topics';
 import { CategoriesController } from '../src/catalog/categories.controller';
 import { ProductsController } from '../src/catalog/products.controller';
+import { LegacyAddressesService } from '../src/catalog/legacy-addresses.service';
 import { StockAlertsController } from '../src/catalog/stock-alerts.controller';
 import { StorefrontCatalogController } from '../src/catalog/storefront-catalog.controller';
+import { clusterHarness } from './cluster-harness';
 
 type Row = z.output<typeof Product>;
 type VariantRow = z.output<typeof ProductVariant>;
@@ -896,7 +900,8 @@ describe('catalogue controllers', () => {
 			page: vi.fn(async () => 'page'),
 		};
 		const insights = { trendingFor: vi.fn(async () => ({ kind: 'popular', items: [] })) };
-		const controller = new ProductsController(catalog as never, publicCatalog as never, insights as never);
+		const legacy = new LegacyAddressesService(catalog as never, publicCatalog as never);
+		const controller = new ProductsController(catalog as never, publicCatalog as never, insights as never, legacy);
 		expect(await controller.trending('red', { limit: 4 })).toEqual({ kind: 'popular', items: [] });
 		expect(insights.trendingFor).toHaveBeenCalledWith('red', 4);
 		await controller.list('2', '10', 'c', 't', 's');
@@ -941,6 +946,7 @@ describe('catalogue controllers', () => {
 			recent as never,
 			blog as never,
 			share as never,
+			new LegacyAddressesService({} as never, catalog as never),
 		);
 		expect(await controller.home()).toBe('home');
 		expect(await controller.placement({ path: 'x' } as never)).toBe('placement');
@@ -970,5 +976,44 @@ describe('catalogue controllers', () => {
 		await controller.stockAlert('p', { variantSku: 'V1' } as never, undefined, request);
 		expect(limits.enforce).toHaveBeenLastCalledWith('stock_alert', { identifier: '', ip: '1.2.3.4' });
 		expect(catalog.requestStockAlert).toHaveBeenLastCalledWith('p', 'V1', null);
+	});
+});
+
+describe('Trending in every API copy', () => {
+	it('starts afresh in the other copy when a product leaves or joins the shop, and not on other saves', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		a.signals.start();
+		b.signals.start();
+		try {
+			const listProductClicks = vi.fn(async () => []);
+			const there = new SearchInsightsService(
+				{ listProductClicks } as never,
+				{} as never,
+				{ cardsForIds: async () => [], home: async () => ({ bestsellers: [] }) } as never,
+				b.signals,
+			);
+			await there.trending(6);
+			await there.trending(6);
+			expect(listProductClicks).toHaveBeenCalledTimes(1);
+			// A save that keeps the product on the shop leaves every copy's lists alone.
+			const kept = build();
+			Object.assign(kept.service, { signals: a.signals });
+			await kept.service.updateMerchandising('red-saree', form());
+			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBeUndefined();
+			// Switching it off, or discontinuing it, raises the change record copy B follows.
+			await kept.service.updateMerchandising('red-saree', form({ status: 'disabled' }));
+			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(1);
+			await vi.waitFor(async () => {
+				await there.trending(6);
+				expect(listProductClicks).toHaveBeenCalledTimes(2);
+			});
+			const gone = build();
+			Object.assign(gone.service, { signals: a.signals });
+			await gone.service.discontinue('red-saree', null, 'a1');
+			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(2);
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
 	});
 });

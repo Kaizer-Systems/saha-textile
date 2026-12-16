@@ -9,13 +9,13 @@ import {
 	type SearchAnalyticsRepository,
 } from '@saha-textile/core-domain';
 
+import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { PRODUCT_REPOSITORY, SEARCH_ANALYTICS_REPOSITORY } from '../infra/tokens';
 import { catalogLocale } from './catalog-locale';
 import { CatalogPublicService } from './catalog-public.service';
 
-/** The change record that drops every copy's Trending lists. */
-export const TRENDING_TOPIC = 'trending-searches';
+export { TRENDING_TOPIC } from '../common/change-topics';
 /** Trending changes slowly, and every shopper opening the box would otherwise rank it again: the longest a list is kept. */
 export const TRENDING_MAX_AGE_MS = 5 * 60 * 1000;
 /** Enough candidates that sold-out or hidden products can drop out and still fill the list. */

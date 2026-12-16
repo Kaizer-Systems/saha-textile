@@ -14,6 +14,7 @@ import { ScheduledJobs, type JobDefinition } from '../src/infra/cluster';
 import { SAFETY_NET_EVERY_MS, WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker';
 
 const hoisted = vi.hoisted(() => ({
+	bump: vi.fn(async (_topic: string) => 1),
 	started: [] as Array<{
 		handlers: Record<string, (job: never) => Promise<unknown>>;
 		onFailed: (job: unknown, error: Error) => void;
@@ -137,6 +138,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoChangeSignalRepository: class {
 			versions = async () => ({});
+			bump = (topic: string) => hoisted.bump(topic);
 		},
 		MongoMediaWaitingWorkRepository: plain,
 		// Settings › Languages: the worker reads the stored list (none here, so ACTIVE_LOCALES stands in).
@@ -360,6 +362,13 @@ describe('composeMediaWorker', () => {
 	it('runs the weekly insight and stock alerts', async () => {
 		const { entry } = await started();
 		expect(await entry.handlers['weekly-insight']?.({} as never)).toMatchObject({ relations: 2 });
+		// The week's bestsellers fill Trending: every API copy starts its lists afresh.
+		expect(hoisted.bump).toHaveBeenCalledWith('trending-searches');
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		hoisted.bump.mockRejectedValueOnce(new Error('mongo blip'));
+		expect(await entry.handlers['weekly-insight']?.({} as never)).toMatchObject({ relations: 2 });
+		expect(warn).toHaveBeenCalledWith('Trending not refreshed in the API copies: Error: mongo blip');
+		warn.mockRestore();
 		expect(await entry.handlers['stock-alerts']?.({} as never)).toMatchObject({ sent: 1 });
 		const now = (hoisted.weekly.mock.calls[0] as unknown as [{ now: () => Date }])[0].now;
 		expect(now()).toBeInstanceOf(Date);

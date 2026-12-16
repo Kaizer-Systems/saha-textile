@@ -1,7 +1,10 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { STAFF_NAMES_TOPIC } from '../src/common/change-topics';
+import { PurchasingSupport } from '../src/purchasing/purchasing-support';
 import { AdminAuthController } from '../src/auth/admin-auth.controller';
+import { clusterHarness } from './cluster-harness';
 
 const principal = { userId: 'adm_1', sessionId: 's1' } as never;
 const session = { audience: 'admin', expiresAt: 'e', absoluteExpiresAt: 'a', userId: 'adm_1' };
@@ -269,6 +272,39 @@ describe('session routes', () => {
 		expect(await h.controller.updateProfile(principal, { displayName: 'New', phone: null } as never)).toMatchObject(
 			{ phone: null },
 		);
+	});
+
+	it('drops the staff names every other API copy keeps when someone changes their name', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		a.signals.start();
+		b.signals.start();
+		try {
+			const admins = { findById: vi.fn(async () => ({ displayName: 'Old name' })) };
+			const unused = {} as never;
+			const there = new PurchasingSupport(
+				unused,
+				admins as never,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				unused,
+				null,
+				null,
+				null,
+				b.signals,
+			);
+			expect(await there.nameOf('adm_1')).toBe('Old name');
+			admins.findById.mockResolvedValue({ displayName: 'New' });
+			Object.assign(h.controller, { signals: a.signals });
+			await h.controller.updateProfile(principal, { displayName: 'New' } as never);
+			expect(a.records.versionsOf.get(STAFF_NAMES_TOPIC)).toBe(1);
+			await vi.waitFor(async () => expect(await there.nameOf('adm_1')).toBe('New'));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
 	});
 
 	it('refuses a profile edit on an inactive account', async () => {

@@ -71,6 +71,7 @@ import {
 	reconcileMediaJobs,
 } from '@saha-textile/core-domain';
 
+import { TRENDING_TOPIC } from '../common/change-topics';
 import type { AppConfig } from '../config/app-config';
 import {
 	Draining,
@@ -393,6 +394,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				now,
 			});
 			logger.log(`Weekly insight ${result.insightSetId}: ${result.relations} relations`);
+			// The week's bestsellers fill Trending until clicks do: every API copy starts its lists afresh.
+			await new MongoChangeSignalRepository()
+				.bump(TRENDING_TOPIC)
+				.catch((error: unknown) => logger.warn(`Trending not refreshed in the API copies: ${String(error)}`));
 			return result;
 		},
 		'search-outbox': async () => {

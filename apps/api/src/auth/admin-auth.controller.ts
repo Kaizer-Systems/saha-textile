@@ -43,6 +43,8 @@ type AdminAuthSessionResponse = { user: AdminUser; session: SessionInfo };
 import type { CsrfTokenResponse, SessionNoticeResponse } from '@saha-textile/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { ChangeSignals } from '../infra/cluster/change-signals';
+import { STAFF_NAMES_TOPIC } from '../common/change-topics';
 import { yearStartMonthOf } from '../common/company-year';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY, COMPANY_REPOSITORY } from '../infra/tokens';
@@ -98,6 +100,8 @@ export class AdminAuthController {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
+		// Every API copy drops the staff names it keeps when one person's name changes.
+		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
 
 	/** N10: one sign-in record for this request. */
@@ -573,7 +577,9 @@ export class AdminAuthController {
 			displayName: body.displayName,
 			...(body.phone !== undefined ? { phone: body.phone } : {}),
 		};
-		return this.auth.adminUserRepository.save(next);
+		const saved = await this.auth.adminUserRepository.save(next);
+		await this.signals?.bump(STAFF_NAMES_TOPIC);
+		return saved;
 	}
 
 	/**

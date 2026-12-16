@@ -88,6 +88,8 @@ import {
 	PRODUCT_BUNDLE_REPOSITORY,
 } from '../infra/tokens';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
+import { TRENDING_TOPIC } from '../common/change-topics';
+import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
 
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
@@ -138,7 +140,14 @@ export class CatalogService {
 		@Optional()
 		@Inject(PRODUCT_BUNDLE_REPOSITORY)
 		private readonly bundleRepo: ProductBundleRepository | null = null,
+		/** Every API copy starts its Trending lists afresh when a product comes onto or leaves the shop. */
+		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
+
+	/** A product came onto the shop or left it: the Trending lists every copy keeps may hold it, or miss it. */
+	private async shopChanged(before: Product, after: Product): Promise<void> {
+		if (isShownOnShop(before) !== isShownOnShop(after)) await this.signals?.bump(TRENDING_TOPIC);
+	}
 
 	/** P11: the unit is fixed once the product has stock, stock history or orders. */
 	private async soldByFacts(product: Product, rows: readonly ProductVariant[]) {
@@ -373,6 +382,7 @@ export class CatalogService {
 			await this.searchOutbox?.request([product.id], new Date());
 		});
 		await this.syncSearch(next);
+		await this.shopChanged(product, next);
 		await this.record(actorUserId, 'catalog.product.discontinue', product.id, {
 			statusCode: redirect.statusCode,
 			targetPath: replacement?.path ?? null,
@@ -732,6 +742,7 @@ export class CatalogService {
 		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
 		await this.promotePrimaryImage(next);
 		await this.syncSearch(next);
+		await this.shopChanged(product, next);
 		await this.record(
 			actorUserId,
 			'catalog.product.save',

@@ -45,11 +45,21 @@ die() {
 [[ "$(id -u)" == 0 ]] || die 'Run through sudo: the release folder is root-only.'
 
 # One change at a time on this server (review R1 #6): receiving or deploying a release, a wave, an undo, a retire, a
-# move step, a rollback, a restart and a scale each hold this lock while they run. A change waits for it up to 10
+# move step, a rollback, a restart, a scale and a traffic change each hold this lock while they run, after the
+# environment's change lock (environment_lock, below), which keeps one change at a time across all its servers. A change waits for it up to 10
 # minutes; a restart and a scale never wait. A lock whose process has gone is taken over. A layout release received here stays marked as
 # being deployed (`deploying`) until its last wave puts it live or it is undone, so no restart runs between its waves.
 LOCK="$ROOT/change.lock"
 DEPLOYING="$ROOT/deploying"
+HELD=0
+SIGNED_IN=0
+# Whatever happened: signed out of GHCR, this server's lock given back, then the environment's.
+on_exit() {
+	if [[ "$SIGNED_IN" == 1 ]]; then docker logout ghcr.io >/dev/null 2>&1 || true; fi
+	if [[ "$HELD" == 1 ]]; then rm -rf "$LOCK"; fi
+	if declare -F env_lock_release >/dev/null; then env_lock_release; fi
+}
+trap on_exit EXIT
 hold() {
 	local wait="$1" waited=0 holder
 	until mkdir "$LOCK" 2>/dev/null; do
@@ -63,14 +73,30 @@ hold() {
 		waited=$((waited + 2))
 	done
 	printf '%s\n' "$$" >"$LOCK/pid"
-	trap 'rm -rf "$LOCK"' EXIT
+	HELD=1
 }
 change() { hold 600 || die 'Another change is running on this server: try again once it has finished.'; }
+
+# The environment's change lock (F-GLOBAL-LOCK; bin/env-lock.sh of the live release), taken before this server's own
+# so one change at a time runs across every server of the environment: <kind> (deploy, restart, scale, traffic or
+# move), waiting up to <wait> seconds for another change to end, and who asked when known. Nothing before a first
+# release, or with a live release from before the lock.
+environment_lock() {
+	local live
+	[[ -L "$ROOT/current" ]] || return 0
+	live="$(readlink "$ROOT/current")"
+	[[ -f "$live/bin/env-lock.sh" ]] || return 0
+	# shellcheck source=env-lock.sh
+	SAHA_TEXTILE_ROOT="$ROOT" source "$live/bin/env-lock.sh"
+	env_lock_take "$live" environment "$1" "$(env_lock_holder "$live" "$1" "${3:-}")" "$2" ||
+		die "Another change holds the environment: $ENV_LOCK_HELD. Try again once it has finished."
+}
 
 read -r word id extra rest || [[ -n "${word:-}" ]] || die 'No release header.'
 [[ -z "${rest:-}" ]] || die 'The request is not valid.'
 if [[ "$word" == rollback && -z "${id:-}" ]]; then
 	[[ -L "$ROOT/current" && -L "$ROOT/previous" ]] || die 'There is no previous release to go back to.'
+	environment_lock deploy 600
 	change
 	say 'Rolling back'
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/rollback.sh"
@@ -119,6 +145,7 @@ if [[ "$word" == layout && -z "${id:-}" ]]; then
 fi
 if [[ "$word" == wave && -n "${extra:-}" ]]; then
 	release="$(received "$id")"
+	environment_lock deploy 600
 	change
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" "$extra" "$release"
 	[[ "$extra" != live ]] || rm -f "$DEPLOYING"
@@ -126,6 +153,7 @@ if [[ "$word" == wave && -n "${extra:-}" ]]; then
 fi
 if [[ "$word" == undo && -z "${extra:-}" ]]; then
 	release="$(received "${id:-}")"
+	environment_lock deploy 600
 	change
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" undo "$release"
 	rm -f "$DEPLOYING"
@@ -133,6 +161,7 @@ if [[ "$word" == undo && -z "${extra:-}" ]]; then
 fi
 if [[ "$word" == retire && -z "${id:-}" ]]; then
 	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	environment_lock deploy 600
 	change
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/deploy-wave.sh" retire "$(readlink "$ROOT/current")"
 	exit 0
@@ -140,6 +169,7 @@ fi
 if [[ "$word" == move && -n "${extra:-}" ]]; then
 	[[ "$id" =~ ^(mongo|redis|search)$ ]] || die 'Only the database, Redis and search move.'
 	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	environment_lock move 600
 	change
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/move-step.sh" "$id" "$extra"
 	exit 0
@@ -151,6 +181,7 @@ if [[ "$word" == restart && -n "${id:-}" && -z "${extra:-}" ]]; then
 	# A release being deployed in waves (marked within the last 6 hours, a deploy job's longest run) comes first.
 	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
 		die 'A release is being deployed to this server: restart once it is live.'
+	environment_lock restart 0
 	hold 0 || die 'A deploy, a move or another restart is changing this server: restart once it has finished.'
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/restart.sh" "$id" "$(readlink "$ROOT/current")"
 	exit 0
@@ -164,19 +195,20 @@ who_and_why() {
 	((${#why} >= 3 && ${#why} <= 200)) && [[ "$why" != *[[:cntrl:]]* ]] || die 'Why is one line of 3 to 200 characters.'
 }
 # The live release's own script for a change, refused while a release is deployed in waves or another change holds
-# the server (a scale and a traffic change never wait).
+# the environment or the server (a scale and a traffic change never wait): <script> <words> <kind>.
 live_change() {
 	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
 	[[ -f "$(readlink "$ROOT/current")/bin/$1" ]] || die "The live release cannot $2 yet: deploy first."
 	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
 		die "A release is being deployed to this server: $2 once it is live."
+	environment_lock "$3" 0 "$who"
 	hold 0 || die "A deploy, a move, a restart or another change is running on this server: $2 once it has finished."
 }
 if [[ "$word" == traffic && -n "${extra:-}" ]]; then
 	[[ "$id" =~ ^[a-z][a-z0-9-]{1,62}$ ]] || die 'Name the copy as Docker names it, such as saha-textile-api-2.'
 	[[ "$extra" == out || "$extra" == in ]] || die 'Say out or in.'
 	who_and_why
-	live_change traffic.sh 'take a copy out of traffic'
+	live_change traffic.sh 'take a copy out of traffic' traffic
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/traffic.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
 		"$who" "$why"
 	exit 0
@@ -187,7 +219,7 @@ if [[ "$word" == scale && -n "${extra:-}" ]]; then
 	who_and_why
 	read -r request || request=''
 	[[ -z "$request" || "$request" =~ ^[0-9a-f]{12}$ ]] || die "The request is the Release Console's own 12-character id."
-	live_change scale.sh scale
+	live_change scale.sh scale scale
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/scale.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
 		"$who" "$why" "$request"
 	exit 0
@@ -198,6 +230,7 @@ read -r user || die 'No GHCR user.'
 read -r token || die 'No GHCR token.'
 [[ "$user" =~ ^[A-Za-z0-9-]+(\[bot\])?$ ]] || die 'The GHCR user is not valid.'
 [[ -n "$token" ]] || die 'The GHCR token is empty.'
+environment_lock deploy 600
 change
 
 release="$ROOT/releases/$id"
@@ -220,8 +253,7 @@ for name in release.env compose.yaml bin/deploy.sh required-secrets.txt; do
 	}
 done
 
-signed_out() { docker logout ghcr.io >/dev/null 2>&1 || true; }
-trap 'signed_out; rm -rf "$LOCK"' EXIT
+SIGNED_IN=1
 say 'Signing in to GHCR for the pulls'
 printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin >/dev/null 2>&1 ||
 	die 'GHCR refused the sign-in.'

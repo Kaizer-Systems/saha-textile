@@ -190,7 +190,9 @@ test('a move: the joining copy, then the staying copy, reached by member names',
 		'mongo.production.internal',
 		'db-1.mongo.production.internal',
 	]);
+	// db-1 reaches the API for the environment's change lock (F-GLOBAL-LOCK), and the joining copy by its member name.
 	assert.deepEqual(db.outbound, [
+		{ part: 'api', server: 'app-1', port: 4000, names: ['api', 'api.production.internal'] },
 		{ part: 'mongo', server: 'app-1', port: 27017, names: ['app-1.mongo.production.internal'] },
 	]);
 	assert.ok(app.certificate.includes('app-1.mongo.production.internal'));
@@ -376,7 +378,10 @@ test("the link's settings: out over TLS to private addresses, in with client cer
 		app,
 		/# Out: mongo on db-1, as mongo\.production\.internal\.\n\tserver \{\n\t\tlisten 27017;\n\t\tproxy_pass 10\.0\.0\.21:27017;\n\t\tproxy_ssl on;\n\t\tproxy_ssl_name mongo\.production\.internal;/,
 	);
-	assert.match(app, /# In: api here, for web-1\.\n\tserver \{\n\t\tlisten 14000 ssl;\n\t\tset \$part api:4000;/);
+	assert.match(
+		app,
+		/# In: api here, for web-1, db-1\.\n\tserver \{\n\t\tlisten 14000 ssl;\n\t\tset \$part api:4000;/,
+	);
 	assert.match(app, /ssl_verify_client on;/);
 	assert.throws(
 		() => renderLinkConf(serverOf(plan, 'app-1'), { environment: 'production', addresses: { 'db-1': '8.8.8.8' } }),

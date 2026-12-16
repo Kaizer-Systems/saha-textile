@@ -187,9 +187,11 @@ test('several servers: each its own secrets only, its link, its address, its age
 		};
 	};
 	const app = write('app-1');
+	// ops-lock.env: the API's operations key, for the environment's change lock (F-GLOBAL-LOCK), on every server.
 	assert.deepEqual(readdirSync(join(app.out, 'secrets')).sort(), [
 		'api.env',
 		'backup.env',
+		'ops-lock.env',
 		'origin.key',
 		'origin.pem',
 	]);
@@ -228,6 +230,7 @@ test('several servers: each its own secrets only, its link, its address, its age
 		'mongo-monitor-password',
 		'mongo-root-password',
 		'mongo-root-username',
+		'ops-lock.env',
 		'redis-password',
 	]);
 	assert.equal(
@@ -247,6 +250,7 @@ test('several servers: each its own secrets only, its link, its address, its age
 	// The shop's server-only key (blank here: this release's api.env has none), and nothing else of the API's.
 	assert.deepEqual(readdirSync(join(web.out, 'secrets')).sort(), [
 		'backup.env',
+		'ops-lock.env',
 		'origin.key',
 		'origin.pem',
 		'storefront.env',

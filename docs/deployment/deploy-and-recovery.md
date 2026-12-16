@@ -181,6 +181,29 @@ restarts and scales until a person puts it back (a copy a deploy replaces is gon
 Put back checks the copy's ready address twice, 5 seconds apart; a copy that fails stays out and the scaler brings it
 back once it is healthy.
 
+### One change at a time across the environment
+
+Every change a server receives takes the environment's change lock first, then the server's own `change.lock`: a
+release or a wave of one, an undo, a retire, a rollback, a move step, a restart, a scale and a traffic change. So a
+restart on one server never runs while another server is mid-deploy, and two servers never take their last API copies
+out of traffic at once. The lock lives in the API's database behind its operations address
+(`POST /ops/locks/environment/take|renew|release`, the API's `OPS_TOKEN` as the key, which every server of a shop
+environment receives in `secrets/ops-lock.env` and every server reaches through its link). Each run holds it under its
+own name (`<server>:<kind>[:<who>]:<process>`) for 120 seconds, renewed every 40 seconds while it runs, and gives it
+back when it ends; a run that dies lets it lapse within two minutes. The audit trail records every take and release.
+
+- **Held elsewhere:** a restart, a scale and a traffic change are refused at once, with the holder's name, the kind of
+  change and until when. A deploy step, an undo, a retire, a rollback and a move step ask again every 10 seconds for up
+  to 10 minutes, then are refused the same way.
+- **No lock to take:** with no key in the release, an API from before the address, or an API that does not answer, the
+  change goes ahead under the server's own lock, with one line that says so. A broken API never blocks the deploy or
+  the restart that mends it.
+- Between the waves of a layout deploy the lock is free for a moment; every server of the layout keeps its
+  `deploying` mark from staging until it goes live, which refuses restarts, scales and traffic changes there meanwhile.
+
+The calls go from the release's tools container (`bin/env-lock.sh`); the key and the lock's token pass on standard
+input, never on a command line, and never reach a log.
+
 ### When a deploy fails
 
 A new container that never becomes healthy is removed and the old one keeps serving. If a later step fails, the previous release is swapped back, with the server's own certificates and data-service files if the release replaced them. The workflow run shows the failure and prints step names only; the container logs stay on the droplet, because the repository is public and anyone signed in to GitHub can read Actions logs.

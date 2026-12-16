@@ -206,7 +206,9 @@ set by hand in Infisical stays, and the plan says so), the data containers answe
 over TLS, both ends showing a certificate of the environment's own authority (issued for 90 days on every release by
 `scripts/deploy/internal-tls.sh`). Other servers reach a server's parts on its private address only, and its
 DigitalOcean Cloud Firewall (`plan-layout.mjs firewall`) lets in only the servers that need them. The API's search key
-is worked out from its fixed id and the master key, so the API's servers never receive the master key.
+is worked out from its fixed id and the master key, so the API's servers never receive the master key. Every server of
+a shop environment also reaches the API through its link, for the environment's change lock that each change on it
+takes first (`docs/deployment/deploy-and-recovery.md`, "One change at a time across the environment").
 
 ## Deploying, rolling back, moving data
 

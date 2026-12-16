@@ -13,6 +13,7 @@ import {
 	DATA_PARTS,
 	PARTS,
 	PLACEABLE,
+	SHOP_ENVIRONMENTS,
 	copiesOf,
 	dataVolumePath,
 	internalName,
@@ -106,7 +107,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	const servers = all.map((server) => {
 		const isLeaving = leaving.includes(server);
 		const forwards = forwarding.get(server.name) ?? [];
-		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards]);
+		// Every server of a shop environment reaches the API, whose operations address holds the environment's change
+		// lock that each deploy, restart, scale, traffic change and move on it takes first (F-GLOBAL-LOCK).
+		const lock = SHOP_ENVIRONMENTS.includes(env) && !isLeaving ? ['api'] : [];
+		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards, ...lock]);
 		/** @type {Outbound[]} */
 		const outbound = needs
 			.filter((part) => where.has(part) && where.get(part) !== server.name && !(set && part === 'mongo'))

@@ -249,6 +249,17 @@ export function writeServerRelease({
 			setEnvLines('', new Map([['SHOP_SERVER_TOKEN', api.get('SHOP_SERVER_TOKEN') ?? '']])),
 		);
 	}
+	// The environment's change lock (F-GLOBAL-LOCK): every server of a shop environment takes it through the API's
+	// operations address before its own lock, with the API's operations key (bin/env-lock.sh). Empty: no lock to take.
+	if (plan.environment !== 'tools') {
+		const api = existsSync(join(release, 'secrets', 'api.env'))
+			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))
+			: new Map();
+		writeFileSync(
+			join(out, 'secrets', 'ops-lock.env'),
+			setEnvLines('', new Map([['OPS_TOKEN', api.get('OPS_TOKEN') ?? '']])),
+		);
+	}
 	for (const file of readdirSync(join(out, 'secrets'))) chmodSync(join(out, 'secrets', file), 0o600);
 	// The server's scaler (scaler design §2), on a server that runs a part that scales: its one setting, the API's
 	// operations key for the read-only /ops (queue counts, sale events), from the API's own settings. The deploy makes

@@ -3,7 +3,8 @@ import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { of, throwError } from 'rxjs';
+import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OrderService } from '@data-access/services/order.service';
@@ -12,7 +13,7 @@ import { ReviewService } from '@data-access/services/review.service';
 
 import { injectMyOrderQuery, injectMyOrdersQuery } from './order.queries';
 import { injectPageLayoutQuery } from './page-layout.queries';
-import { injectHomeRailsQuery, injectProductTrendingQuery } from './product.queries';
+import { injectHomeRailsQuery, injectMenuProductSlugsQuery, injectProductTrendingQuery } from './product.queries';
 import { injectMyReviewQuery, injectReviewQuery } from './review.queries';
 
 interface Options {
@@ -30,7 +31,7 @@ vi.mock('@core/config/runtime-config', () => ({
 	runtimeConfigReady: Promise.resolve(),
 }));
 
-const answer = vi.fn((...args: unknown[]) => of({ args }));
+const answer = vi.fn((...args: unknown[]): Observable<unknown> => of({ args }));
 const http = { get: vi.fn() };
 
 const run = <T>(platform: string, make: () => T): T => {
@@ -44,6 +45,7 @@ const run = <T>(platform: string, make: () => T): T => {
 			{ provide: ReviewService, useValue: { getReviews: answer, mine: answer } },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'bn' } },
 			{ provide: HttpClient, useValue: http },
+			{ provide: QueryClient, useValue: new QueryClient() },
 		],
 	});
 	return TestBed.runInInjectionContext(make);
@@ -75,6 +77,25 @@ describe('more queries', () => {
 		const rails = options(run('browser', () => injectHomeRailsQuery()));
 		await rails.queryFn();
 		expect(answer).toHaveBeenCalled();
+	});
+
+	it('gives the menu the home rows’ product addresses, in order and each once, through the shared home rows', async () => {
+		const card = (slug: string) => ({ slug });
+		answer.mockReturnValueOnce(
+			of({
+				newArrivals: [card('red-saree')],
+				bestsellers: [card('red-saree'), card('blue-saree')],
+				featured: [],
+				sale: [card('green-saree')],
+			}),
+		);
+		const slugs = options(run('server', () => injectMenuProductSlugsQuery()));
+		expect(slugs.queryKey).toEqual(['catalog', 'home', 'product-slugs']);
+		await expect(slugs.queryFn()).resolves.toEqual(['red-saree', 'blue-saree', 'green-saree']);
+		// The home rows went into the shared cache under their own key, which Home's rails read.
+		expect(TestBed.inject(QueryClient).getQueryData(['catalog', 'home', 'cards'])).toMatchObject({
+			sale: [card('green-saree')],
+		});
 	});
 
 	it('asks with an empty slug or id when a refetch runs before there is one', async () => {

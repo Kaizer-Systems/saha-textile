@@ -11,7 +11,7 @@ import { ICategory } from '@data-access/interfaces/category.interface';
 import { IMenu } from '@data-access/interfaces/menu.interface';
 import { injectBlogsQuery } from '@data-access/queries/blog.queries';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectHomeRailsQuery } from '@data-access/queries/product.queries';
+import { injectMenuProductSlugsQuery } from '@data-access/queries/product.queries';
 import * as data from '@shared/data/menu';
 import { ShopDatePipe } from '@shared/pipes/shop-date.pipe';
 
@@ -27,15 +27,9 @@ export class Menu {
 	// Real taxonomy for the header nav. Reference data (staleTime Infinity), shared cache with the rest of the app.
 	private readonly categoriesQuery = injectCategoriesQuery();
 
-	private readonly railsQuery = injectHomeRailsQuery();
-
 	// Real products for the demo menu's product links. The demo slugs left with the old catalogue.
-	private readonly productSlugs = computed(() => {
-		const rails = this.railsQuery.data();
-		if (!rails) return [];
-		const cards = [...rails.newArrivals, ...rails.bestsellers, ...rails.featured, ...rails.sale];
-		return [...new Set(cards.map((card) => card.slug))];
-	});
+	private readonly slugsQuery = injectMenuProductSlugsQuery();
+	private readonly productSlugs = computed(() => this.slugsQuery.data() ?? []);
 
 	/** Where the mega menu's picture leads. */
 	readonly featuredProductPath = computed(() => {

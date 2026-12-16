@@ -1,9 +1,10 @@
 import { inject } from '@angular/core';
 
 import { cleanListingParams } from '@saha-textile/core-domain/listing';
-import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { injectQuery, injectQueryClient, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { ApiHome } from '@core/catalog/from-api';
 import { Params } from '@data-access/interfaces/core.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { homeProducts, ProductService } from '@data-access/services/product.service';
@@ -22,14 +23,34 @@ function toCatalogParams(f?: Params): Params {
 	};
 }
 
-/** The home page's product rails. The menu reads the same cached answer for real product links. */
+/** The home rows: the cache (and the page's data copy) holds the API's lean cards; products are made when read. */
+const homeCardsQuery = (productService: ProductService) => ({
+	queryKey: ['catalog', 'home', 'cards'],
+	queryFn: () => firstValueFrom(productService.homeCards()),
+});
+
+/** The home page's product rails. */
 export function injectHomeRailsQuery() {
 	const productService = inject(ProductService);
+	return injectQuery(() => ({ ...homeCardsQuery(productService), select: homeProducts }));
+}
+
+/** The home rows' products, in order, each once: the addresses the header menu's product links open. */
+export const homeProductSlugs = (home: ApiHome): string[] => [
+	...new Set([...home.newArrivals, ...home.bestsellers, ...home.featured, ...home.sale].map((card) => card.slug)),
+];
+
+/**
+ * The header menu's product addresses. Its own small query, read from the home rows through the shared cache (Home
+ * asks the API once): a page carries only the queries it draws in its data copy, so every page but Home now carries
+ * this list instead of every home card (about 52 KB on each product and category page, 16 Dec 2026).
+ */
+export function injectMenuProductSlugsQuery() {
+	const productService = inject(ProductService);
+	const client = injectQueryClient();
 	return injectQuery(() => ({
-		// The cache (and the page's data copy) holds the API's lean cards; products are made from them when read.
-		queryKey: ['catalog', 'home', 'cards'],
-		queryFn: () => firstValueFrom(productService.homeCards()),
-		select: homeProducts,
+		queryKey: ['catalog', 'home', 'product-slugs'],
+		queryFn: async () => homeProductSlugs(await client.fetchQuery(homeCardsQuery(productService))),
 	}));
 }
 

@@ -2,7 +2,7 @@ import { HttpErrorResponse, HttpRequest } from '@angular/common/http';
 import { PLATFORM_ID, TransferState } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { dehydrate, QueryClient } from '@tanstack/angular-query-experimental';
+import { dehydrate, QueryClient, QueryObserver } from '@tanstack/angular-query-experimental';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { QUERY_CLIENT, QUERY_STATE, isPublicQuery, isPublicRequest } from './query-client';
@@ -73,11 +73,18 @@ describe('QUERY_CLIENT', () => {
 });
 
 describe('provideQueryTransfer', () => {
-	it('serialises only finished public queries', () => {
+	it('serialises only finished public queries the page reads', () => {
 		const held = new QueryClient();
+		const observe = (queryKey: unknown[]) =>
+			new QueryObserver(held, { queryKey, queryFn: () => new Promise(() => undefined) }).subscribe(
+				() => undefined,
+			);
 		held.setQueryData(['catalog', 'x'], 1);
 		held.setQueryData(['orders'], 2);
+		// Read only to work out another query (the menu's product addresses from the home rows): not on the page.
+		held.setQueryData(['catalog', 'unread'], 3);
 		void held.prefetchQuery({ queryKey: ['catalog', 'slow'], queryFn: () => new Promise(() => undefined) });
+		for (const key of [['catalog', 'x'], ['orders'], ['catalog', 'slow']]) observe(key);
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [{ provide: QUERY_CLIENT, useValue: held }, provideQueryTransfer()],

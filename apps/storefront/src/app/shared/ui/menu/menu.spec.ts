@@ -10,7 +10,7 @@ import { Menu } from './menu';
 
 const blogs = signal<unknown>(undefined);
 const categories = signal<unknown>(undefined);
-const rails = signal<unknown>(undefined);
+const slugs = signal<string[] | undefined>(undefined);
 vi.mock('@data-access/queries/blog.queries', () => ({
 	injectBlogsQuery: (params: () => unknown) => {
 		params();
@@ -21,7 +21,7 @@ vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: () => ({ data: categories }),
 }));
 vi.mock('@data-access/queries/product.queries', () => ({
-	injectHomeRailsQuery: () => ({ data: rails }),
+	injectMenuProductSlugsQuery: () => ({ data: slugs }),
 }));
 
 const tree = {
@@ -47,7 +47,7 @@ const width = (value: number) => vi.stubGlobal('innerWidth', value);
 afterEach(() => {
 	blogs.set(undefined);
 	categories.set(undefined);
-	rails.set(undefined);
+	slugs.set(undefined);
 	vi.unstubAllGlobals();
 });
 
@@ -83,12 +83,7 @@ describe('Menu', () => {
 
 	it('opens real products from the demo links, in turn, without touching the demo data', () => {
 		const menu = render();
-		rails.set({
-			newArrivals: [{ slug: 'red-saree' }],
-			bestsellers: [{ slug: 'red-saree' }, { slug: 'blue-saree' }],
-			featured: [],
-			sale: [{ slug: 'green-saree' }],
-		});
+		slugs.set(['red-saree', 'blue-saree', 'green-saree']);
 		const products = paths(menu.menu()).filter((path) => path.startsWith('product/'));
 		expect(products.length).toBeGreaterThan(3);
 		expect(products.slice(0, 4)).toEqual([

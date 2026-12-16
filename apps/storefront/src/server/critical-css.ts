@@ -222,12 +222,26 @@ export function inlineCritical(html: string, css: string, links: readonly Styles
 	return out;
 }
 
-/** The page's body without its scripts (the data copy and app scripts style nothing), as a sample for an answer. */
+/**
+ * Elements on every page that the first paint never shows: the cart's 150 confetti pieces, inside a wrapper hidden
+ * until a free-shipping celebration (long after the full stylesheets have loaded). Their rules and their 150
+ * keyframes were about a fifth of every answer (31 KB of 145 KB on a product page, 16 Dec 2026). The wrapper stays,
+ * so its rule that hides it is kept.
+ */
+const NEVER_IN_FIRST_PAINT = /<div\b[^>]*\bclass="confetti-\d+"[^>]*><\/div>/g;
+
+/**
+ * The page's body without its scripts (the data copy and app scripts style nothing) and without the elements the first
+ * paint never shows, as a sample for an answer.
+ */
 export function sampleBody(html: string): string {
 	const open = /<body\b[^>]*>/i.exec(html);
 	const start = open ? open.index + open[0].length : 0;
 	const end = html.lastIndexOf('</body>');
-	return html.slice(start, end < 0 ? html.length : end).replace(/<script\b[\s\S]*?<\/script>/gi, '');
+	return html
+		.slice(start, end < 0 ? html.length : end)
+		.replace(/<script\b[\s\S]*?<\/script>/gi, '')
+		.replace(NEVER_IN_FIRST_PAINT, '');
 }
 
 /**

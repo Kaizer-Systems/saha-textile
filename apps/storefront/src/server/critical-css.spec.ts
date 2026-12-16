@@ -289,4 +289,16 @@ describe('critical CSS (speed baseline, option A)', () => {
 		expect(doc.endsWith('</body></html>')).toBe(true);
 		expect(MAX_SAMPLES).toBeGreaterThan(1);
 	});
+
+	it('leaves the confetti pieces out of a sample, keeping their hidden wrapper', () => {
+		const html = page(
+			'<link rel="stylesheet" href="/a.css">',
+			'<app-root><div class="confetti-wrapper"><div class="confetti-0"></div><div _ngcontent-ng-c1="" class="confetti-149"></div></div><i class="confetti-note"></i></app-root>',
+		);
+		const body = sampleBody(html);
+		expect(body).toContain('<div class="confetti-wrapper"></div>');
+		expect(body).not.toMatch(/confetti-\d/);
+		expect(body).toContain('class="confetti-note"');
+		expect(pageShape(html).has('.confetti-0')).toBe(false);
+	});
 });

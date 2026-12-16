@@ -7,8 +7,12 @@ import {
 } from '@saha-textile/core-domain';
 import type { LocationStock } from '@saha-textile/contracts';
 
-/** How long the default stock location is trusted before it is read again (a location may be switched off). */
-const DEFAULT_TTL_MS = 5 * 60_000;
+import { type ChangeSignals, type SignalledCache, SignalledValue } from './cluster/change-signals';
+
+/** The change record every copy follows for the default stock location (N-12): raised when a location is saved. */
+export const DEFAULT_STOCK_LOCATION_TOPIC = 'default-stock-location';
+/** The longest a copy keeps the default stock location, even if every change signal were lost. */
+export const DEFAULT_STOCK_LOCATION_MAX_AGE_MS = 5 * 60_000;
 
 /**
  * Stock by location (accounts brief F4): every stock move records its location. A move whose document names
@@ -21,20 +25,30 @@ const DEFAULT_TTL_MS = 5 * 60_000;
  * Stock for the website (§2, decision 4 Option A): a move at a location whose stock stays off the website (not an
  * active warehouse that ships online orders) says so, and the variant's `offWebsite` moves with it. The locations are
  * read on every move, so a location switched to or from shipping online counts the next move the new way.
+ *
+ * The default location is kept in memory and dropped in every API copy when a location is saved (the change record
+ * `default-stock-location`, N-12), so stock moves never land on a location that stopped being the default; a copy that
+ * missed every signal reads it again after `DEFAULT_STOCK_LOCATION_MAX_AGE_MS`. Placing stock that has no location
+ * yet is the same whichever copy does it (one row per variant and location, written only when missing).
  */
 export class LocationStockMovement implements StockMovementPort {
 	private placed: Promise<void> | null = null;
-	private cached: { id: string; at: number } | null = null;
+	private readonly current: SignalledCache<string | null>;
 
 	constructor(
 		private readonly inner: StockMovementPort,
 		private readonly locations: Pick<LocationRepository, 'list'>,
-	) {}
+		signals: ChangeSignals | null = null,
+	) {
+		const read = async () => defaultStockLocation(await this.locations.list());
+		this.current = signals
+			? signals.cache(DEFAULT_STOCK_LOCATION_TOPIC, read, { maxAgeMs: DEFAULT_STOCK_LOCATION_MAX_AGE_MS })
+			: new SignalledValue(read, DEFAULT_STOCK_LOCATION_MAX_AGE_MS);
+	}
 
 	/** The default stock location, or null while the business has no warehouse (moves then stay unplaced). */
 	async defaultLocation(): Promise<string | null> {
-		if (this.cached && Date.now() - this.cached.at < DEFAULT_TTL_MS) return this.cached.id;
-		const id = defaultStockLocation(await this.locations.list());
+		const id = await this.current.get();
 		if (!id) return null;
 		this.placed ??= this.inner
 			.placeUnlocatedStock(id)
@@ -44,7 +58,6 @@ export class LocationStockMovement implements StockMovementPort {
 				throw error;
 			});
 		await this.placed;
-		this.cached = { id, at: Date.now() };
 		return id;
 	}
 

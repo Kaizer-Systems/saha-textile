@@ -65,6 +65,8 @@ import {
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
+import { ChangeSignals } from '../infra/cluster/change-signals';
+import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
@@ -122,7 +124,14 @@ export class LocationsService {
 		@Optional()
 		@Inject(BUNDLE_STOCK)
 		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
+		/** Every copy drops its default stock location when one is saved (N-12). */
+		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
+
+	/** A location was saved: every copy works out its default stock location again. */
+	private async saved(): Promise<void> {
+		await this.signals?.bump(DEFAULT_STOCK_LOCATION_TOPIC);
+	}
 
 	/**
 	 * §2, decision 4: after a location's switches change whether its stock shows on the website, every variant's stock
@@ -296,6 +305,7 @@ export class LocationsService {
 				);
 			}
 			for (const location of made) await this.repo.save(location, null);
+			if (made.length) await this.saved();
 		})().catch((error: unknown) => {
 			this.seeding = null;
 			throw error;
@@ -381,6 +391,7 @@ export class LocationsService {
 				throw new BadRequestException('location_problem:short_code_taken');
 			throw error;
 		}
+		await this.saved();
 		return location;
 	}
 
@@ -392,6 +403,7 @@ export class LocationsService {
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
 		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
+		await this.saved();
 		await this.websiteStockAfter(current, next);
 		return next;
 	}
@@ -403,6 +415,7 @@ export class LocationsService {
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
 		await this.repo.save(next, current.updatedAt);
+		await this.saved();
 		await this.websiteStockAfter(current, next);
 		return next;
 	}

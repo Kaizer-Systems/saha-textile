@@ -50,6 +50,8 @@ Its tabs:
 
 Cost layers placed before locations carry no location; they count as the default stock location's (the first active warehouse that ships online, as transfers draw them), so its stock at cost includes them and no other location's does. Staff see only the locations they work at, as in the list.
 
+A stock move whose document names no location goes to the default stock location (`LocationStockMovement`, `apps/api/src/infra/location-stock-movement.ts`). Each API copy keeps the default in memory. Saving a location (add, edit, switch on or off, the first place seeded from Shop details) raises the change record `default-stock-location`, and every copy works the default out again at once. A copy that missed every signal works it out again after 5 minutes (`DEFAULT_STOCK_LOCATION_MAX_AGE_MS`). Stock that has no location yet is placed at the default the first time a copy uses it; placing writes a row only where none exists, so copies placing at once leave the same rows.
+
 ## Steps
 
 | Step       | Who                                | What happens                                                                                                                                                                                                                                                                                                           |

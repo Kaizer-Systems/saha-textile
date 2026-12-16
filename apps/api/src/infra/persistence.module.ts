@@ -666,12 +666,19 @@ import { LanguageStore } from '../languages/language-store';
 				locations: LocationRepository,
 				products: ProductRepository,
 				variants: ProductVariantRepository,
+				signals: ChangeSignals | undefined,
 			) =>
 				new LocationStockMovement(
 					new BackInStockMovement(new MongoStockMovement(), products, variants),
 					locations,
+					signals ?? null,
 				),
-			inject: [LOCATION_REPOSITORY, PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY],
+			inject: [
+				LOCATION_REPOSITORY,
+				PRODUCT_REPOSITORY,
+				PRODUCT_VARIANT_REPOSITORY,
+				{ token: ChangeSignals, optional: true },
+			],
 		},
 		{ provide: STOCK_READ_REPOSITORY, useClass: MongoStockReadRepository },
 		{ provide: STOCK_EVENTS, useClass: MongoStockEventsRepository },

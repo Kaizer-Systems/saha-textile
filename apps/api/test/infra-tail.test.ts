@@ -64,6 +64,12 @@ describe('persistence providers: the last factories', () => {
 		// (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
 		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});
 		expect(moves).toBeInstanceOf(LocationStockMovement);
+		// In the API app the default location follows the change record every copy shares (N-12).
+		const signals = { cache: vi.fn(() => ({ get: vi.fn(), invalidate: vi.fn() })) };
+		factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {}, signals);
+		expect(signals.cache).toHaveBeenCalledWith('default-stock-location', expect.any(Function), {
+			maxAgeMs: 300_000,
+		});
 		expect((moves as { inner: unknown }).inner).toBeInstanceOf(BackInStockMovement);
 		expect(factoryFor(DOCUMENT_RENDERER)({ redis, documents: { renderTimeoutMs: 30_000 } })).toBeDefined();
 		expect(factoryFor(QUEUE_STATS)({ redis })).toBeDefined();

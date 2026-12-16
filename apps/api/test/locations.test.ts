@@ -1,9 +1,15 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { Location, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
 import type { CompanyRepository, LocationRepository, ShopDetailsRepository } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import {
+	DEFAULT_STOCK_LOCATION_MAX_AGE_MS,
+	DEFAULT_STOCK_LOCATION_TOPIC,
+	LocationStockMovement,
+} from '../src/infra/location-stock-movement';
 import { LocationsService } from '../src/locations/locations.service';
+import { clusterHarness } from './cluster-harness';
 
 class MemoryLocations implements LocationRepository {
 	rows = new Map<string, Location>();
@@ -134,5 +140,66 @@ describe('locations (accounts brief K, L)', () => {
 		expect((await service.chip(admin)).allLocations).toBe(true);
 		expect((await service.setChip(admin, second.id)).current?.id).toBe(second.id);
 		expect((await service.setChip(admin, null)).allLocations).toBe(true);
+	});
+});
+
+describe('the default stock location with many API copies (N-12)', () => {
+	it('is worked out again in every copy as soon as a location is saved in one of them', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		a.signals.start();
+		b.signals.start();
+		try {
+			const repo = new MemoryLocations();
+			const service = new LocationsService(
+				repo,
+				shop,
+				company('19'),
+				roles,
+				assignments,
+				null,
+				null,
+				null,
+				null,
+				null,
+				null,
+				null,
+				null,
+				null,
+				a.signals,
+			);
+			const inner = { placeUnlocatedStock: vi.fn(async () => ({})) };
+			const there = new LocationStockMovement(inner as never, repo, b.signals);
+			// Seeding the first place from Shop details is a save too.
+			const [first] = await service.list(admin);
+			expect(await there.defaultLocation()).toBe(first?.id);
+			const second = await service.create(write({ shipsOnline: true }), null);
+			await service.update(first?.id ?? '', { ...write({ shortCode: 'BAR', shipsOnline: false }) }, null);
+			// Copy B never saved anything: the change record drops its default at once.
+			await vi.waitFor(async () => expect(await there.defaultLocation()).toBe(second.id));
+			await service.setActive(second.id, false, null);
+			await vi.waitFor(async () => expect(await there.defaultLocation()).toBe(first?.id));
+			expect(a.records.versionsOf.get(DEFAULT_STOCK_LOCATION_TOPIC)).toBe(4);
+			// Placing stock that has no location yet ran once in this copy.
+			expect(inner.placeUnlocatedStock).toHaveBeenCalledTimes(1);
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
+	});
+
+	it('is kept no longer than its declared age without a signal', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const locations = { list: vi.fn(async () => [] as Location[]) };
+			const moves = new LocationStockMovement({} as never, locations);
+			expect(await moves.defaultLocation()).toBeNull();
+			expect(await moves.defaultLocation()).toBeNull();
+			expect(locations.list).toHaveBeenCalledTimes(1);
+			vi.setSystemTime(Date.now() + DEFAULT_STOCK_LOCATION_MAX_AGE_MS);
+			await moves.defaultLocation();
+			expect(locations.list).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

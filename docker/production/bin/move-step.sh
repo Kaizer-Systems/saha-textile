@@ -73,7 +73,7 @@ api_release() {
 
 case "$PART:$STEP" in
 *:backup)
-	bash "$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(api_release)"
+	bash "$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(api_release)" now
 	;;
 *:health)
 	release="$(api_release)"

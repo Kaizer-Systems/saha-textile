@@ -61,7 +61,7 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 
 1. Check the release: images pinned by digest, every required name present, certificates in place, the CCAvenue host allowed by the storefront's CSP, and an `https://` CDN address. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
 2. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
-3. In production, take an encrypted backup.
+3. In production, take an encrypted backup (`bin/backup.sh <live release> now`).
 4. Pull the images by digest.
 5. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
 6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
@@ -272,7 +272,11 @@ flowchart LR
 - **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
 - **Where the result is written:** `/opt/saha-textile/status/last-backup` holds the time of the last backup. A failed nightly backup writes `status/last-backup-failed`, with its time and one line of why (the script's `FAILED:` line, or the step it stopped in); the next backup that works removes it. The run's own lines go to the server's journal (`journalctl -u saha-textile-backup`), step names only.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
-- **Each server backs up what it runs**: the database where MongoDB runs, Redis where Redis runs. With a layout, the nightly timer is on every server that runs MongoDB or Redis.
+- **Each server backs up what it runs**: Redis where Redis runs, and the database once per database, however many of its members run (F-BACKUP-ONCE). With a layout, the nightly timer is on every server that runs MongoDB or Redis.
+    - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the database is saved every night as before.
+    - **Before a production deploy or a move:** the safety copy of the database is taken by the layout's first member's server only (by the one member's, with one), in the data wave, before the release steps change anything; Redis is saved where it runs.
+    - **A database of several members is read from a secondary** when there is one (`--readPreference=secondaryPreferred` on the set's members), so the primary keeps serving; the dump of one member reads it on its own port.
+    - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
 - **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** already lives in Spaces.

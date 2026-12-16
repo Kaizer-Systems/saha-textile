@@ -484,7 +484,7 @@ sync_data_secrets
 mkdir -p "$PUBLIC"
 touch "$PUBLIC/storefront.env" "$PUBLIC/storefront.config.json" "$PUBLIC/admin.config.json"
 if [[ "$(release_value "$RELEASE" DEPLOY_ENV)" == production && -L "$CURRENT" ]]; then
-	"$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(readlink "$CURRENT")"
+	"$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(readlink "$CURRENT")" now
 fi
 if [[ "${PULL_IMAGES:-1}" == 1 ]]; then
 	say 'Pulling images'

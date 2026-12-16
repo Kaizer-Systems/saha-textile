@@ -148,8 +148,9 @@ wave_data() {
 	services="$(local_data_services)"
 	[[ -n "$services" ]] || die 'This server runs no data service.'
 	sync_data_secrets
+	# The safety copy before the change: Redis where it runs, the database once (its first member's server).
 	if [[ "$(release_value "$RELEASE" DEPLOY_ENV)" == production && -L "$CURRENT" ]]; then
-		bash "$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(readlink "$CURRENT")"
+		bash "$(dirname "${BASH_SOURCE[0]}")/backup.sh" "$(readlink "$CURRENT")" now
 	fi
 	path="$(layout_value "$RELEASE" DATA_VOLUME_PATH)"
 	if [[ -n "$path" ]]; then

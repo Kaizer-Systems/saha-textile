@@ -54,6 +54,49 @@ describe('the scaler’s three fields', () => {
 		expect(fields.scaler?.parts.shop).toMatchObject({ mode: 'on', running: 2 });
 	});
 
+	it('passes on each copy’s check, traffic and share, and the jobs waiting (the Copies tab)', async () => {
+		const withCopies = JSON.parse(state('2026-12-16T09:59:55.000Z')) as Record<string, unknown>;
+		withCopies['server'] = { ...(withCopies['server'] as object), queueWaiting: 12 };
+		withCopies['copies'] = [
+			{
+				name: 'saha-textile-api-2',
+				part: 'api',
+				number: 2,
+				check: { at: '2026-12-16T09:59:55.000Z', ok: true, ms: 3, detail: '200' },
+				passes: 5,
+				fails: 0,
+				traffic: 'out',
+				out: {
+					service: 'api',
+					by: 'owner',
+					kind: 'held',
+					reason: 'by hand',
+					since: '2026-12-16T09:40:00.000Z',
+				},
+				sharePct: 0,
+			},
+		];
+		const fields = await scalerFields(
+			reader({ '/s/state.json': JSON.stringify(withCopies) }),
+			{ scalerDir: '/s', hostProc: '/p' },
+			NOW,
+		);
+		expect(fields.scaler?.copies).toEqual([
+			{
+				name: 'saha-textile-api-2',
+				part: 'api',
+				number: 2,
+				traffic: 'out',
+				check: { at: '2026-12-16T09:59:55.000Z', ok: true, ms: 3 },
+				passes: 5,
+				fails: 0,
+				sharePct: 0,
+			},
+		]);
+		expect(fields.scaler?.queueWaiting).toBe(12);
+		expect(fields.scaler?.out).toEqual([{ name: 'saha-textile-api-2', kind: 'held', by: 'owner' }]);
+	});
+
 	it('passes on nothing from a scaler that is not there, stopped writing, or wrote half a file', async () => {
 		const empty = { scaler: null, upstreamP95Ms: null, cpuPressurePct: null };
 		expect(await scalerFields(reader({}), { scalerDir: undefined, hostProc: '/p' }, NOW)).toEqual(empty);

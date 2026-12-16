@@ -4,6 +4,7 @@ import {
 	SCALER_PARTS,
 	SERVICE_OF_PART,
 	agentScalerFields,
+	agentScalerFieldsSchema,
 	edgeUpstreamLineSchema,
 	scalerCopiesSchema,
 	scalerRequestSchema,
@@ -163,5 +164,35 @@ describe('scaler contracts', () => {
 		expect(fields.scaler?.out).toEqual([{ name: 'saha-textile-storefront-2', kind: 'failing', by: 'scaler' }]);
 		expect(fields.scaler?.parts.shop).toEqual({ mode: 'on', running: 2, inTraffic: 2, lastDecision: null });
 		expect(agentScalerFields(state(), 7).cpuPressurePct).toBe(7);
+	});
+
+	it('passes on each copy’s check, traffic and share, and the jobs waiting, for the Copies tab', () => {
+		const fields = agentScalerFields(state(), null);
+		expect(fields.scaler?.copies).toEqual([
+			{
+				name: 'saha-textile-storefront-1',
+				part: 'shop',
+				number: 1,
+				traffic: 'in',
+				check: { at: '2026-12-16T10:00:00.000Z', ok: true, ms: 4 },
+				passes: 9,
+				fails: 0,
+				sharePct: 51,
+			},
+			{
+				name: 'saha-textile-storefront-2',
+				part: 'shop',
+				number: 2,
+				traffic: 'out',
+				check: null,
+				passes: 0,
+				fails: 3,
+				sharePct: null,
+			},
+		]);
+		expect(fields.scaler?.queueWaiting).toBe(0);
+		// An older agent's short state (no copies, no queue) still reads.
+		const older = { ...fields, scaler: { ...fields.scaler, copies: undefined, queueWaiting: undefined } };
+		expect(agentScalerFieldsSchema.parse(older).scaler?.copies).toBeUndefined();
 	});
 });

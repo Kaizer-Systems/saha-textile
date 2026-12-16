@@ -15,8 +15,9 @@ export function cpuPressureOf(text: string): number | null {
 
 /**
  * The three fields the agent adds from the server's scaler (droplet brief SC7: the agent stays read-only): the
- * scaler's state in short and the upstream p95 per part, from the scaler's own `out/state.json` (read only, through
- * its mount), and the CPU pressure, read by the agent itself from /proc. Null where the server runs no scaler.
+ * scaler's state in short (with each copy's check, traffic and share, and the jobs waiting, for the console's Copies
+ * tab) and the upstream p95 per part, from the scaler's own `out/state.json` (read only, through its mount), and the
+ * CPU pressure, read by the agent itself from /proc. Null where the server runs no scaler.
  */
 export async function scalerFields(
 	read: (path: string) => Promise<string>,

@@ -7,6 +7,7 @@
 import { z } from 'zod';
 
 import { LATENCY_BUCKETS_MS } from './local.js';
+import { agentScalerFieldsSchema } from './scaler.js';
 
 const n = z.number().nullable();
 
@@ -237,6 +238,11 @@ export const agentFrameSchema = z.object({
 	 * older agents.
 	 */
 	slowQueries: agentSlowQueriesSchema.optional(),
+	/**
+	 * The scaler's three fields (droplet brief SC7; scaler.ts agentScalerFieldsSchema): its state in short, the upstream
+	 * p95 per part and the CPU pressure, on a server that runs the scaler. Older agents send none: each is optional.
+	 */
+	...agentScalerFieldsSchema.partial().shape,
 });
 export type AgentFrame = z.infer<typeof agentFrameSchema>;
 

@@ -272,6 +272,19 @@ export type ScalerActivity = z.infer<typeof scalerActivitySchema>;
 
 /* ------------------------------------------------------------------------------------------- agent's 3 fields -- */
 
+/** One copy in the agent's short state: what the Copies tab shows of the scaler's own check (scalerCopyStateSchema). */
+export const agentScalerCopySchema = z.object({
+	name: scalerCopyNameSchema,
+	part: scalerPartSchema,
+	number: z.number().int(),
+	traffic: z.enum(['in', 'out']),
+	check: z.object({ at, ok: z.boolean(), ms: z.number().nullable() }).nullable(),
+	passes: z.number().int(),
+	fails: z.number().int(),
+	sharePct: z.number().nullable(),
+});
+export type AgentScalerCopy = z.infer<typeof agentScalerCopySchema>;
+
 /**
  * What the server agent adds to its frame from the scaler (SC7: the agent stays read-only and gains three fields):
  * the scaler's state in short, the upstream p95 per part, and the CPU pressure. Null where the server runs no
@@ -293,6 +306,14 @@ export const agentScalerFieldsSchema = z.object({
 			),
 			out: z.array(z.object({ name: scalerCopyNameSchema, kind: z.enum(['failing', 'held']), by: z.string() })),
 			alerts: z.array(scalerAlertSchema).max(50),
+			/**
+			 * Each copy the scaler checks (droplet brief Part 6 and 7, the Copies tab): in or out of traffic, its last
+			 * health check and its share of the part's requests over 5 minutes. Added after the first agents: an older
+			 * agent sends none, and an older console leaves it.
+			 */
+			copies: z.array(agentScalerCopySchema).max(200).optional(),
+			/** The jobs waiting in the queues (the Redis column of the Copies tab), when the scaler read them. */
+			queueWaiting: z.number().int().nullable().optional(),
 		})
 		.nullable(),
 	upstreamP95Ms: z.record(scalerPartSchema, z.number().nullable()).nullable(),
@@ -323,6 +344,17 @@ export function agentScalerFields(state: ScalerState | null, cpuPressurePct: num
 				copy.out ? [{ name: copy.name, kind: copy.out.kind, by: copy.out.by }] : [],
 			),
 			alerts: state.alerts,
+			copies: state.copies.map(({ name, part, number, traffic, check, passes, fails, sharePct }) => ({
+				name,
+				part,
+				number,
+				traffic,
+				check: check ? { at: check.at, ok: check.ok, ms: check.ms } : null,
+				passes,
+				fails,
+				sharePct,
+			})),
+			queueWaiting: state.server.queueWaiting,
 		},
 		upstreamP95Ms: perPart((part) => state.parts[part].p95Ms.m2),
 		cpuPressurePct: cpuPressurePct ?? state.server.cpuPressurePct,

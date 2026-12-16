@@ -65,6 +65,42 @@ describe('the server agent’s shapes (brief D1)', () => {
 		expect(agentNameSchema.safeParse('Prod').success).toBe(false);
 	});
 
+	it('keeps the scaler’s three fields when a frame carries them, and reads a frame without them', () => {
+		const scaler = {
+			at: '2026-12-05T10:00:00.000Z',
+			busy: false,
+			parts: Object.fromEntries(
+				['shop', 'api', 'admin', 'worker'].map((p) => [
+					p,
+					{ mode: 'on', running: 2, inTraffic: 2, lastDecision: null },
+				]),
+			),
+			out: [],
+			alerts: [],
+			copies: [
+				{
+					name: 'saha-textile-api-1',
+					part: 'api',
+					number: 1,
+					traffic: 'in',
+					check: { at: '2026-12-05T10:00:00.000Z', ok: true, ms: 3 },
+					passes: 4,
+					fails: 0,
+					sharePct: 100,
+				},
+			],
+			queueWaiting: 3,
+		};
+		const upstreamP95Ms = { shop: 900, api: 120, admin: null, worker: null };
+		const read = agentFrameSchema.parse({ ...frame, scaler, upstreamP95Ms, cpuPressurePct: 2 });
+		expect(read.scaler?.copies?.[0]?.sharePct).toBe(100);
+		expect(read.scaler?.queueWaiting).toBe(3);
+		expect(read.upstreamP95Ms).toEqual(upstreamP95Ms);
+		expect(read.cpuPressurePct).toBe(2);
+		expect(agentFrameSchema.parse({ ...frame, scaler: null }).scaler).toBeNull();
+		expect(agentFrameSchema.parse(frame).scaler).toBeUndefined();
+	});
+
 	it('reads a backlog frame, marked inside the frame, and nothing but true as the mark', () => {
 		expect(agentFrameSchema.parse({ ...frame, backlog: true }).backlog).toBe(true);
 		expect(agentFrameSchema.parse(frame).backlog).toBeUndefined();

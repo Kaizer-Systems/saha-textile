@@ -174,10 +174,11 @@ describe('scaler contracts', () => {
 				part: 'shop',
 				number: 1,
 				traffic: 'in',
-				check: { at: '2026-12-16T10:00:00.000Z', ok: true, ms: 4 },
+				check: { at: '2026-12-16T10:00:00.000Z', ok: true, ms: 4, detail: '200' },
 				passes: 9,
 				fails: 0,
 				sharePct: 51,
+				out: null,
 			},
 			{
 				name: 'saha-textile-storefront-2',
@@ -188,6 +189,7 @@ describe('scaler contracts', () => {
 				passes: 0,
 				fails: 3,
 				sharePct: null,
+				out: { kind: 'failing', by: 'scaler', since: '2026-12-16T09:59:00.000Z', reason: '3 failed checks' },
 			},
 		]);
 		expect(fields.scaler?.queueWaiting).toBe(0);

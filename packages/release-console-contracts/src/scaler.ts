@@ -278,10 +278,18 @@ export const agentScalerCopySchema = z.object({
 	part: scalerPartSchema,
 	number: z.number().int(),
 	traffic: z.enum(['in', 'out']),
-	check: z.object({ at, ok: z.boolean(), ms: z.number().nullable() }).nullable(),
+	/** The check's own short words (`200`, a refusal), optional: added after the first copies list. */
+	check: z
+		.object({ at, ok: z.boolean(), ms: z.number().nullable(), detail: z.string().max(120).optional() })
+		.nullable(),
 	passes: z.number().int(),
 	fails: z.number().int(),
 	sharePct: z.number().nullable(),
+	/** Since when it is out of traffic, and why, when it is (optional, as above). */
+	out: z
+		.object({ kind: z.enum(['failing', 'held']), by: z.string().max(80), since: at, reason: z.string().max(240) })
+		.nullable()
+		.optional(),
 });
 export type AgentScalerCopy = z.infer<typeof agentScalerCopySchema>;
 
@@ -344,15 +352,16 @@ export function agentScalerFields(state: ScalerState | null, cpuPressurePct: num
 				copy.out ? [{ name: copy.name, kind: copy.out.kind, by: copy.out.by }] : [],
 			),
 			alerts: state.alerts,
-			copies: state.copies.map(({ name, part, number, traffic, check, passes, fails, sharePct }) => ({
+			copies: state.copies.map(({ name, part, number, traffic, check, passes, fails, sharePct, out }) => ({
 				name,
 				part,
 				number,
 				traffic,
-				check: check ? { at: check.at, ok: check.ok, ms: check.ms } : null,
+				check: check ? { at: check.at, ok: check.ok, ms: check.ms, detail: check.detail } : null,
 				passes,
 				fails,
 				sharePct,
+				out: out ? { kind: out.kind, by: out.by, since: out.since, reason: out.reason } : null,
 			})),
 			queueWaiting: state.server.queueWaiting,
 		},

@@ -87,10 +87,11 @@ describe('the scaler’s three fields', () => {
 				part: 'api',
 				number: 2,
 				traffic: 'out',
-				check: { at: '2026-12-16T09:59:55.000Z', ok: true, ms: 3 },
+				check: { at: '2026-12-16T09:59:55.000Z', ok: true, ms: 3, detail: '200' },
 				passes: 5,
 				fails: 0,
 				sharePct: 0,
+				out: { kind: 'held', by: 'owner', since: '2026-12-16T09:40:00.000Z', reason: 'by hand' },
 			},
 		]);
 		expect(fields.scaler?.queueWaiting).toBe(12);

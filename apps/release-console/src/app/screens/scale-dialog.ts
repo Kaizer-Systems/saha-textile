@@ -19,6 +19,7 @@ import { ServerActionFlow } from './server-action-flow';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitDialog } from '../kit/dialog';
+import { Viewport } from '../kit/viewport';
 import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -41,7 +42,8 @@ export interface ScaleAsk {
 const NOUN: Record<ScaledPart, string> = { shop: 'the shop', api: 'the API', admin: 'the admin', worker: 'the worker' };
 
 /**
- * The Scale dialog (droplet brief Part 1, picture 3): the Restart dialog's own frame. How it runs, the approval, the
+ * The Scale dialog (droplet brief Part 1, picture 3; on a tablet and a phone Part 8, picture 3, the Take out sheet's
+ * frame at the pictures' scale, which starts when the sixth number is in): the Restart dialog's own frame. How it runs, the approval, the
  * room and the result; why (kept in the activity log); the device check; Scale. Then it follows the run exactly as
  * Restart does: "Waiting for you · APPROVAL" with a second check for production, then done, or the server's own words
  * when it refused.
@@ -50,71 +52,79 @@ const NOUN: Record<ScaledPart, string> = { shop: 'the shop', api: 'the API', adm
 	selector: 'rc-scale-dialog',
 	imports: [KitDialog, PinBoxes, CloudWaitView],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { style: 'display: contents' },
+	host: { style: 'display: contents', '(document:keydown.escape)': 'escape()' },
 	template: `
 		@let a = ask();
-		<rc-k-dialog
-			[title]="'Scale ' + a.part + ' on ' + a.server + ': ' + a.from + ' → ' + a.copies"
-			[width]="560"
-			(closed)="closed.emit()"
-		>
-			<form
-				style="display: contents"
-				(submit)="$event.preventDefault(); confirm()"
+		@if (vp.phone()) {
+			<div
+				class="xov"
+				(click)="closed.emit()"
 			>
-				<div
-					class="t m"
-					style="font-size: 13px"
+				<form
+					class="xsheet"
+					role="dialog"
+					aria-modal="true"
+					style="zoom: 1.41305; max-height: calc(88dvh / 1.41305); overflow-y: auto"
+					[attr.aria-label]="question()"
+					(click)="$event.stopPropagation()"
+					(submit)="$event.preventDefault(); confirm()"
 				>
-					{{ text() }}
-				</div>
-				@if (flow.waiting()) {
-					<div
-						class="xp"
-						style="border-color: rgba(155, 123, 255, 0.6)"
-					>
-						<div class="xh">
-							Waiting for you
-							<span class="xsp"></span>
-							<span class="xpill tv">APPROVAL</span>
+					<div class="xgrab"></div>
+					<b style="font: 600 17px var(--f-hud)">{{ question() }}</b>
+					<span class="xm tm">{{ phoneText() }}</span>
+					@if (flow.waiting()) {
+						<div
+							class="xp"
+							style="border-color: rgba(155, 123, 255, 0.6)"
+						>
+							<div class="xh">
+								Waiting for you
+								<span class="xsp"></span>
+								<span class="xpill tv">APPROVAL</span>
+							</div>
+							<span class="xm">{{ a.environment }} · {{ a.part }} {{ a.from }} → {{ a.copies }}</span>
 						</div>
-						<span class="xm">
-							{{ a.environment }} · {{ a.part }} {{ a.from }} → {{ a.copies }} on {{ a.server }}
-						</span>
+					}
+					<dl
+						class="xkv"
+						style="font-size: 11px; gap: 5px 10px"
+					>
+						<dt>Runs through</dt>
+						<dd>
+							GitHub › Scale on {{ a.branch }}{{ flow.request() ? ' · request ' + flow.request() : '' }}
+						</dd>
+						<dt>Approval</dt>
+						<dd>{{ approval() }}</dd>
+						<dt>Room</dt>
+						<dd>{{ phoneRoom() }}</dd>
+						<dt>After</dt>
+						<dd>{{ after() }}</dd>
+					</dl>
+					<rc-cloud-wait [wait]="wait" />
+					<div class="fld">
+						<label for="rc-scale-why">Why (kept in the activity log)</label>
+						<input
+							id="rc-scale-why"
+							class="in"
+							maxlength="200"
+							[value]="why()"
+							[disabled]="working() || flow.waiting()"
+							(input)="why.set($any($event.target).value)"
+						/>
 					</div>
-				}
-				<dl
-					class="xkv"
-					style="font-size: 12px; gap: 6px 14px"
-				>
-					<dt>Runs through</dt>
-					<dd>GitHub › Scale on {{ a.branch }}{{ flow.request() ? ' · request ' + flow.request() : '' }}</dd>
-					<dt>Approval</dt>
-					<dd>{{ approval() }}</dd>
-					<dt>Room</dt>
-					<dd>{{ roomWords() }}</dd>
-					<dt>After</dt>
-					<dd>{{ after() }}</dd>
-				</dl>
-				<rc-cloud-wait [wait]="wait" />
-				<div class="fld">
-					<label for="rc-scale-why">Why (kept in the activity log)</label>
-					<input
-						id="rc-scale-why"
-						class="in"
-						maxlength="200"
-						[value]="why()"
-						[disabled]="working() || flow.waiting()"
-						(input)="why.set($any($event.target).value)"
-					/>
-				</div>
-				<div class="fld">
-					<label>PIN</label>
 					<rc-pin-boxes
 						[label]="flow.waiting() ? 'Console PIN to approve the scale' : 'Console PIN to scale'"
-						[disabled]="working()"
+						[disabled]="working() || !wait.ready() || (!flow.waiting() && why().trim().length < 3)"
 						(changed)="pin.set($event)"
+						(complete)="confirm()"
 					/>
+					<span class="xm tm">
+						{{
+							flow.waiting()
+								? 'The approval goes ahead when the sixth number is in.'
+								: 'The scale starts when the sixth number is in.'
+						}}
+					</span>
 					@if (flow.message(); as m) {
 						<span class="err">{{ m }}</span>
 					}
@@ -128,34 +138,126 @@ const NOUN: Record<ScaledPart, string> = { shop: 'the shop', api: 'the API', adm
 							Open the run on GitHub
 						</a>
 					}
-				</div>
-				<div
-					class="row"
-					style="justify-content: flex-end"
-				>
-					<button
-						type="button"
-						class="btn"
+					<span
+						class="xbtn"
+						role="button"
+						tabindex="0"
+						style="justify-content: center"
 						(click)="closed.emit()"
+						(keydown.enter)="closed.emit()"
 					>
-						Cancel
-					</button>
-					<button
-						type="submit"
-						class="btn p"
-						[disabled]="!ready()"
+						{{ working() ? 'Scaling…' : 'Cancel' }}
+					</span>
+				</form>
+			</div>
+		} @else {
+			<rc-k-dialog
+				[title]="'Scale ' + a.part + ' on ' + a.server + ': ' + a.from + ' → ' + a.copies"
+				[width]="560"
+				(closed)="closed.emit()"
+			>
+				<form
+					style="display: contents"
+					(submit)="$event.preventDefault(); confirm()"
+				>
+					<div
+						class="t m"
+						style="font-size: 13px"
 					>
-						{{ working() ? 'Scaling…' : wait.label(flow.waiting() ? 'Approve' : 'Scale') }}
-					</button>
-				</div>
-			</form>
-		</rc-k-dialog>
+						{{ text() }}
+					</div>
+					@if (flow.waiting()) {
+						<div
+							class="xp"
+							style="border-color: rgba(155, 123, 255, 0.6)"
+						>
+							<div class="xh">
+								Waiting for you
+								<span class="xsp"></span>
+								<span class="xpill tv">APPROVAL</span>
+							</div>
+							<span class="xm">
+								{{ a.environment }} · {{ a.part }} {{ a.from }} → {{ a.copies }} on {{ a.server }}
+							</span>
+						</div>
+					}
+					<dl
+						class="xkv"
+						style="font-size: 12px; gap: 6px 14px"
+					>
+						<dt>Runs through</dt>
+						<dd>
+							GitHub › Scale on {{ a.branch }}{{ flow.request() ? ' · request ' + flow.request() : '' }}
+						</dd>
+						<dt>Approval</dt>
+						<dd>{{ approval() }}</dd>
+						<dt>Room</dt>
+						<dd>{{ roomWords() }}</dd>
+						<dt>After</dt>
+						<dd>{{ after() }}</dd>
+					</dl>
+					<rc-cloud-wait [wait]="wait" />
+					<div class="fld">
+						<label for="rc-scale-why">Why (kept in the activity log)</label>
+						<input
+							id="rc-scale-why"
+							class="in"
+							maxlength="200"
+							[value]="why()"
+							[disabled]="working() || flow.waiting()"
+							(input)="why.set($any($event.target).value)"
+						/>
+					</div>
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							[label]="flow.waiting() ? 'Console PIN to approve the scale' : 'Console PIN to scale'"
+							[disabled]="working()"
+							(changed)="pin.set($event)"
+						/>
+						@if (flow.message(); as m) {
+							<span class="err">{{ m }}</span>
+						}
+						@if (flow.state() === 'failed' && flow.runUrl(); as url) {
+							<a
+								class="tc"
+								target="_blank"
+								rel="noopener"
+								[href]="url"
+							>
+								Open the run on GitHub
+							</a>
+						}
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<button
+							type="button"
+							class="btn"
+							(click)="closed.emit()"
+						>
+							Cancel
+						</button>
+						<button
+							type="submit"
+							class="btn p"
+							[disabled]="!ready()"
+						>
+							{{ working() ? 'Scaling…' : wait.label(flow.waiting() ? 'Approve' : 'Scale') }}
+						</button>
+					</div>
+				</form>
+			</rc-k-dialog>
+		}
 	`,
 })
 export class ScaleDialog {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly queries = inject(QueryClient);
+	protected readonly vp = inject(Viewport);
 	readonly ask = input.required<ScaleAsk>();
 	readonly closed = output<void>();
 	protected readonly pin = signal('');
@@ -209,16 +311,29 @@ export class ScaleDialog {
 			this.wait.ready() &&
 			(this.flow.waiting() || this.why().trim().length >= 3),
 	);
-	protected readonly text = computed(() => {
+	/** What the scale does: the desktop's words, and the phone's, which leave out how long the copy keeps running. */
+	private readonly words = computed(() => {
 		const a = this.ask();
 		const noun = NOUN[a.part];
-		if (a.copies > a.from) {
-			const added = a.copies - a.from;
-			const which =
-				added === 1 ? `A ${ordinal(a.copies)} copy of ${noun} starts` : `${added} more copies of ${noun} start`;
-			return `${which} beside the ${a.from === 1 ? 'one' : a.from === 2 ? 'two' : a.from} that run${a.from === 1 ? 's' : ''}. Nginx sends ${added === 1 ? 'it' : 'them'} visitors once ${added === 1 ? 'it passes its' : 'each passes its'} health check, about 20 seconds later; nothing stops and no page fails. It keeps running until someone scales down, or auto-scaling does; the next deploy keeps ${a.copies}.`;
+		if (a.copies <= a.from) {
+			const down = `The highest-numbered copies of ${noun} leave Nginx's list first, finish their requests (up to 30 s) and stop; nothing else restarts. The next deploy keeps ${a.copies}, never fewer than the layout's own count.`;
+			return { desk: down, phone: down };
 		}
-		return `The highest-numbered copies of ${noun} leave Nginx's list first, finish their requests (up to 30 s) and stop; nothing else restarts. The next deploy keeps ${a.copies}, never fewer than the layout's own count.`;
+		const added = a.copies - a.from;
+		const which =
+			added === 1 ? `A ${ordinal(a.copies)} copy of ${noun} starts` : `${added} more copies of ${noun} start`;
+		const start = `${which} beside the ${a.from === 1 ? 'one' : a.from === 2 ? 'two' : a.from} that run${a.from === 1 ? 's' : ''}. Nginx sends ${added === 1 ? 'it' : 'them'} visitors once ${added === 1 ? 'it passes its' : 'each passes its'} health check, about 20 seconds later; nothing stops and no page fails.`;
+		return {
+			desk: `${start} It keeps running until someone scales down, or auto-scaling does; the next deploy keeps ${a.copies}.`,
+			phone: `${start} The next deploy keeps ${a.copies}.`,
+		};
+	});
+	protected readonly text = computed(() => this.words().desk);
+	protected readonly phoneText = computed(() => this.words().phone);
+	/** The sheet's question ("Scale shop: 2 → 3?"). */
+	protected readonly question = computed(() => {
+		const a = this.ask();
+		return `Scale ${a.part}: ${a.from} → ${a.copies}?`;
 	});
 	protected readonly approval = computed(() =>
 		/prod/i.test(this.ask().environment)
@@ -230,6 +345,13 @@ export class ScaleDialog {
 		const r = a.room;
 		const free = r.freeMb === null ? '—' : `${(r.freeMb / 1024).toFixed(1)} GB`;
 		return `${r.idle === null ? '—' : r.idle} idle cores and ${free} free; a ${a.part} copy needs ${a.guards.idleCores} core and up to ${a.eachMb === null ? '—' : `${a.eachMb} MB`}`;
+	});
+	/** The sheet's shorter room line. */
+	protected readonly phoneRoom = computed(() => {
+		const a = this.ask();
+		const r = a.room;
+		const free = r.freeMb === null ? '—' : `${(r.freeMb / 1024).toFixed(1)} GB`;
+		return `${r.idle === null ? '—' : r.idle} idle cores · ${free} free; a copy needs ${a.guards.idleCores} core and up to ${a.eachMb === null ? '—' : `${a.eachMb} MB`}`;
 	});
 	protected readonly after = computed(() => {
 		const a = this.ask();
@@ -249,6 +371,10 @@ export class ScaleDialog {
 		});
 	}
 
+	/** Escape closes the sheet (the kit's dialog closes itself). */
+	protected escape(): void {
+		if (this.vp.phone()) this.closed.emit();
+	}
 	protected async confirm(): Promise<void> {
 		if (!this.ready()) return;
 		const pin = this.pin();

@@ -15,11 +15,14 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { layoutOr } from './fleet-copies';
 import { injectServerSource } from './fleet-source';
+import { type LbFigure, LbFigures } from './lb-figures';
 import { copiesSteps, flagsOf, scalingChartSvg } from './scaling-chart';
 import { clockOf, copiesCards, copiesTag, mbWords, moreFits, roomOf, spanWords, whenWords } from './scaling-model';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ConsoleState } from '../data/console-state';
 import { KitDialog } from '../kit/dialog';
+import { Viewport } from '../kit/viewport';
 import { CloudWaitView, injectCloudWait } from '../shared/cloud-wait';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -33,6 +36,11 @@ const KIND_OF: Record<Filter, ScalingActivityRow['kind'] | null> = {
 	Refused: 'refused',
 };
 const WINDOW_MS = 5 * 3_600_000;
+const MODES = [
+	['off', 'Off'],
+	['watch', 'Watch only'],
+	['on', 'On'],
+] as const;
 const WEEK_MS = 7 * 86_400_000;
 
 /** A setting of the draft by its dotted path (`parts.shop.up.p95Ms`). */
@@ -57,7 +65,7 @@ export function writePath(s: ResolvedScaling, path: string, value: string): Reso
  */
 @Component({
 	selector: 'rc-scaling-screen',
-	imports: [NgTemplateOutlet, KitDialog, PinBoxes, CloudWaitView],
+	imports: [NgTemplateOutlet, KitDialog, PinBoxes, CloudWaitView, LbFigures],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	templateUrl: './scaling-screen.html',
@@ -67,6 +75,11 @@ export class ScalingScreen {
 	private readonly router = inject(Router);
 	private readonly sanitizer = inject(DomSanitizer);
 	protected readonly ctx = inject(ConsoleContext);
+	protected readonly vp = inject(Viewport);
+	protected readonly state = inject(ConsoleState);
+	/** The phone's environment switch (Part 8, picture 4), as Load balancing's. */
+	protected readonly envs = computed(() => this.ctx.environments());
+	protected readonly modes = MODES;
 	readonly tab = input<string>('settings');
 	protected readonly filters = FILTERS;
 	protected readonly filter = signal<Filter>('All');
@@ -150,20 +163,58 @@ export class ScalingScreen {
 						: 'no room for another copy',
 		};
 	});
-	protected readonly tags = computed(() => {
+	/** The server, its cores and its memory ("saha-textile-production · 4 cores · 7.8 GB"), once its agent has sent. */
+	protected readonly machineTag = computed(() => {
 		const f = this.frame();
 		const r = this.room();
-		const tag = copiesTag(this.cards());
-		return [
-			this.env() ?? '',
-			...(f && r
-				? [
-						`${f.server} · ${r.cores} cores · ${r.totalMb === null ? '—' : `${(r.totalMb / 1024).toFixed(1)} GB`}`,
-					]
-				: []),
-			...(tag ? [tag] : []),
-		].filter(Boolean);
+		return f && r
+			? `${f.server} · ${r.cores} cores · ${r.totalMb === null ? '—' : `${(r.totalMb / 1024).toFixed(1)} GB`}`
+			: null;
 	});
+	protected readonly tags = computed(() => {
+		const machine = this.machineTag();
+		const tag = copiesTag(this.cards());
+		return [this.env() ?? '', ...(machine ? [machine] : []), ...(tag ? [tag] : [])].filter(Boolean);
+	});
+	/** The phone's three figures over the copies (Part 8, picture 4): the shop's and the API's minimum, idle cores. */
+	protected readonly settingsFigures = computed<LbFigure[]>(() => {
+		const p = this.current().parts;
+		return [
+			{ label: 'shop', value: String(p.shop.min), sub: '', tone: 'c' },
+			{ label: 'api', value: String(p.api.min), sub: '', tone: 'c' },
+			{ label: 'idle cores', value: this.roomTile().idle, sub: '', tone: 'c' },
+		];
+	});
+	/** The line under them: the ranges, free memory and how many more copies fit. */
+	protected readonly rangeLine = computed(() => {
+		const { shop, api } = this.current().parts;
+		const range =
+			shop.min === api.min && shop.max === api.max
+				? `range ${shop.min} to ${shop.max} each`
+				: `shop ${shop.min} to ${shop.max} · api ${api.min} to ${api.max}`;
+		const t = this.roomTile();
+		return `${range} · ${t.free} free · ${t.line}`;
+	});
+	/** The phone's week: changes, decisions watch only made and refusals; the line under them. */
+	protected readonly weekFigures = computed<LbFigure[]>(() => {
+		const wk = this.week();
+		return [
+			{ label: 'changes', value: String(wk.changes), sub: '', tone: 'c' },
+			{ label: 'would have', value: String(wk.watch), sub: '', tone: 'c' },
+			{ label: 'refused', value: String(wk.refused), sub: '', tone: wk.refused ? 'a' : 'c' },
+		];
+	});
+	protected readonly weekLine = computed(() => {
+		const wk = this.week();
+		return [
+			'the last 7 days',
+			wk.who,
+			...(wk.refused ? [`refused ${wk.lastRefused}`] : []),
+			`now shop ${this.countOf('shop')} · api ${this.countOf('api')}`,
+		].join(' · ');
+	});
+	/** Save opens its dialog once something changed, every number is one the file takes, and the file was read. */
+	protected readonly canSave = computed(() => this.changed() && this.valid() && !!this.answer()?.layout);
 	protected readonly mode = computed(() => {
 		const p = this.current().parts;
 		return p.shop.mode === p.api.mode ? p.shop.mode : 'on';
@@ -192,25 +243,33 @@ export class ScalingScreen {
 			lastRefused: refused[0] ? this.when(refused[0].at).replace(/^Today/, 'today') : 'none this week',
 		};
 	});
-	protected readonly chart = computed(() => {
+	private readonly chartInput = computed(() => {
 		const now = Date.now();
 		const from = now - WINDOW_MS;
 		const rows = this.activity.data()?.rows ?? [];
 		const shop = this.cards().find((c) => c.part === 'shop')?.running ?? 0;
-		return this.sanitizer.bypassSecurityTrustHtml(
-			scalingChartSvg({
-				p95: (this.requests.data()?.series ?? []).flatMap((m) =>
-					m[1] === null ? [] : [[m[0], m[1]] as [number, number]],
-				),
-				copies: copiesSteps(rows, from, now, shop),
-				from,
-				to: now,
-				upLine: this.current().parts.shop.up.p95Ms as number,
-				flags: flagsOf(rows, from),
-				clock: (t) => clockOf(t, this.current().quiet.zone),
-			}),
-		);
+		return {
+			p95: (this.requests.data()?.series ?? []).flatMap((m) =>
+				m[1] === null ? [] : [[m[0], m[1]] as [number, number]],
+			),
+			copies: copiesSteps(rows, from, now, shop),
+			from,
+			to: now,
+			upLine: this.current().parts.shop.up.p95Ms as number,
+			flags: flagsOf(rows, from),
+			clock: (t: number) => clockOf(t, this.current().quiet.zone),
+		};
 	});
+	protected readonly chart = computed(() =>
+		this.sanitizer.bypassSecurityTrustHtml(scalingChartSvg(this.chartInput())),
+	);
+	protected readonly chartPhone = computed(() =>
+		this.sanitizer.bypassSecurityTrustHtml(scalingChartSvg(this.chartInput(), true)),
+	);
+	/** The phone's legend names the up line ("1,000 ms"). */
+	protected readonly upLineWords = computed(
+		() => `${(this.current().parts.shop.up.p95Ms as number).toLocaleString('en-IN')} ms`,
+	);
 	/** The chart's window in words: "today 18:00 to 23:00". */
 	protected readonly span = computed(() => {
 		const now = Date.now();
@@ -235,7 +294,9 @@ export class ScalingScreen {
 					? `${Math.round(f.host.cpu)} % · busiest core ${Math.round(Math.max(...f.host.cores, 0))} %`
 					: '—',
 			free: r?.freeMb === null || r === null ? '—' : `${(r.freeMb / 1024).toFixed(1)} GB`,
+			cpuShort: f && f.host.cpu !== null ? `${Math.round(f.host.cpu)} %` : '—',
 			copyCpu: api.length ? `api ${api.map((c) => `${Math.round(c.cpu ?? 0)} %`).join(' · ')} of a core` : '—',
+			copyCpuShort: api.length ? `api ${api.map((c) => Math.round(c.cpu ?? 0)).join(' · ')} %` : '—',
 			queue:
 				f?.scaler?.queueWaiting === null || f?.scaler?.queueWaiting === undefined
 					? '—'
@@ -265,6 +326,9 @@ export class ScalingScreen {
 	/** A row's time on the scaling zone's clock. */
 	protected when(at: string): string {
 		return whenWords(at, Date.now(), this.current().quiet.zone);
+	}
+	protected openSave(): void {
+		if (this.canSave()) this.saving.set(true);
 	}
 	protected field(path: string): string | number {
 		const v = readPath(this.current(), path);

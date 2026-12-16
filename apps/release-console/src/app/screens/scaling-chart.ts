@@ -30,16 +30,23 @@ export interface ChartInput {
 	clock: (t: number) => string;
 }
 
-/** The chart's SVG, 1240 by 170 as the picture draws it. */
-export function scalingChartSvg(c: ChartInput): string {
-	const W = 1240;
-	const H = 170;
+/** The chart's drawing on a desktop (picture 5, 1240 by 170) and on the phone (Part 8, picture 5, 276 by 120). */
+const DESK = { W: 1240, H: 170, pad: 20, base: 150, tall: 130, copies: 128, tick: 166, font: 10 };
+const PHONE = { W: 276, H: 120, pad: 6, base: 104, tall: 90, copies: 88, tick: 117, font: 8 };
+
+/**
+ * The chart's SVG. The phone's is the same chart smaller: flags as lines only (the legend under it names them), the up
+ * line without its words, and hour ticks kept clear of the edges.
+ */
+export function scalingChartSvg(c: ChartInput, phone = false): string {
+	const d = phone ? PHONE : DESK;
+	const { W, H } = d;
 	const span = Math.max(1, c.to - c.from);
-	const x = (t: number) => 20 + ((t - c.from) / span) * (W - 40);
+	const x = (t: number) => d.pad + ((t - c.from) / span) * (W - d.pad * 2);
 	const top = Math.max(c.upLine * 1.5, ...c.p95.map(([, v]) => v), 1);
-	const y = (ms: number) => 150 - (ms / top) * 130;
+	const y = (ms: number) => d.base - (ms / top) * d.tall;
 	const maxCopies = Math.max(4, ...c.copies.map(([, n]) => n));
-	const ys = (n: number) => 150 - (n / maxCopies) * 128;
+	const ys = (n: number) => d.base - (n / maxCopies) * d.copies;
 	const line = c.p95.map(([t, v], i) => `${i ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join('');
 	let steps = '';
 	c.copies.forEach(([t, n], i) => {
@@ -49,11 +56,12 @@ export function scalingChartSvg(c: ChartInput): string {
 	const hours: number[] = [];
 	const first = new Date(c.from);
 	first.setMinutes(0, 0, 0);
-	for (let t = first.getTime() + 3_600_000; t <= c.to; t += 3_600_000) hours.push(t);
+	for (let t = first.getTime() + 3_600_000; t <= c.to; t += 3_600_000)
+		if (!phone || (x(t) > 16 && x(t) < W - 16)) hours.push(t);
 	const ticks = hours
 		.map(
 			(t) =>
-				`<text x="${x(t).toFixed(1)}" y="166" text-anchor="middle" fill="${M}" font-family="IBM Plex Mono" font-size="10">${c.clock(t)}</text>`,
+				`<text x="${x(t).toFixed(1)}" y="${d.tick}" text-anchor="middle" fill="${M}" font-family="IBM Plex Mono" font-size="${d.font}">${c.clock(t)}</text>`,
 		)
 		.join('');
 	const colour = { g: G, a: A, m: M };
@@ -76,10 +84,19 @@ export function scalingChartSvg(c: ChartInput): string {
 			return `<line x1="${fx}" x2="${fx}" y1="10" y2="150" stroke="${colour[f.tone]}" stroke-dasharray="3 3"/><text x="${tx}" y="${20 + row * 14}"${left ? ' text-anchor="end"' : ''} fill="${colour[f.tone]}" font-family="IBM Plex Mono" font-size="10">${esc(f.text)}</text>`;
 		})
 		.join('');
-	const grid = [40, 80, 120]
+	const grid = (phone ? [30, 60, 90] : [40, 80, 120])
 		.map((g) => `<line x1="0" x2="${W}" y1="${g}" y2="${g}" stroke="rgba(94,214,255,.08)"/>`)
 		.join('');
 	const up = y(c.upLine).toFixed(1);
+	if (phone) {
+		const marks = c.flags
+			.map((f) => {
+				const fx = x(f.at).toFixed(1);
+				return `<line x1="${fx}" x2="${fx}" y1="6" y2="${d.base}" stroke="${colour[f.tone]}" stroke-dasharray="2 2"/>`;
+			})
+			.join('');
+		return `<svg class="xsvg" role="img" aria-label="Shop p95 and shop copies" style="width: 100%; height: auto; display: block" viewBox="0 0 ${W} ${H}">${grid}<line x1="0" x2="${W}" y1="${up}" y2="${up}" stroke="${A}" stroke-dasharray="3 3"/>${line ? `<path d="${line}" fill="none" stroke="${C}" stroke-width="1.5"/>` : ''}${steps ? `<path d="${steps}" fill="none" stroke="${V}" stroke-width="1.8"/>` : ''}${marks}${ticks}</svg>`;
+	}
 	return `<svg class="xsvg" role="img" aria-label="Shop p95 and shop copies" style="width: 100%; height: auto; display: block" viewBox="0 0 ${W} ${H}">${grid}<line x1="0" x2="${W}" y1="${up}" y2="${up}" stroke="${A}" stroke-dasharray="4 4" stroke-width="1.2"/><text x="${W - 4}" y="${(y(c.upLine) - 4).toFixed(1)}" text-anchor="end" fill="${A}" font-family="IBM Plex Mono" font-size="10">shop up line ${c.upLine.toLocaleString('en-IN')} ms</text>${line ? `<path d="${line}" fill="none" stroke="${C}" stroke-width="1.8" style="filter:drop-shadow(0 0 4px ${C})"/>` : ''}${steps ? `<path d="${steps}" fill="none" stroke="${V}" stroke-width="2.2" style="filter:drop-shadow(0 0 4px ${V})"/>` : ''}${flags}${ticks}</svg>`;
 }
 

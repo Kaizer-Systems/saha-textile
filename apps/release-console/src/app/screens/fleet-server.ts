@@ -32,7 +32,7 @@ import {
 	releaseTag,
 	upWords,
 } from './fleet-source';
-import { copiesCards, copiesTag } from './scaling-model';
+import { copiesCardWords, copiesCards, copiesTag, modeWords } from './scaling-model';
 import { namedHost } from './server-restart';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
@@ -259,6 +259,23 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 							</div>
 						</div>
 					}
+					<!-- The Copies card (droplet brief Part 8, picture 1): every part on this server, on its own page. -->
+					@if (copiesCard(); as k) {
+						<div
+							role="link"
+							tabindex="0"
+							style="cursor: pointer"
+							[class]="k.hot ? 'xcard hot' : 'xcard'"
+							(click)="copies.emit()"
+							(keydown.enter)="copies.emit()"
+						>
+							<span [class]="k.hot ? 'xdot a' : 'xdot'"></span>
+							<div>
+								<div class="nm">Copies</div>
+								<div class="sub">{{ k.words }}</div>
+							</div>
+						</div>
+					}
 				</div>
 			</div>
 		} @else {
@@ -470,6 +487,8 @@ export class FleetServer {
 	readonly back = output();
 	readonly container = output<string>();
 	readonly list = output();
+	/** The phone's Copies card opens the server's Copies page (droplet brief Part 8). */
+	readonly copies = output();
 	protected readonly reads = injectServerReads(this.api, () => this.server());
 	protected readonly docker = this.reads.docker;
 	private readonly lines = this.reads.lines;
@@ -481,6 +500,23 @@ export class FleetServer {
 	protected readonly copiesTag = computed(() => {
 		const a = this.agent();
 		return a ? copiesTag(copiesCards(a, layoutOr(this.onServer() as string, null))) : null;
+	});
+	private readonly scaling = injectQuery(() => ({
+		queryKey: ['scaling', this.ctx.projectId(), this.ctx.repoId(), this.onServer()],
+		queryFn: () =>
+			this.api.scaling(this.ctx.projectId() as string, this.ctx.repoId() as string, this.onServer() as string),
+		enabled: this.vp.phone() && this.onServer() !== null,
+		staleTime: 60_000,
+	}));
+	/** The phone's Copies card: the shop's and the API's counts, the busy parts and the auto-scaling mode. */
+	protected readonly copiesCard = computed(() => {
+		const a = this.agent();
+		const env = this.onServer();
+		if (!a || env === null) return null;
+		const answer = this.scaling.data();
+		const layout = layoutOr(env, answer?.state === 'ok' ? answer.data.layout : null);
+		const cards = copiesCards(a, layout);
+		return { words: copiesCardWords(cards, modeWords(layout)), hot: cards.some((c) => c.pill.tone === 'a') };
 	});
 	/** Where a figure comes only with the server agent and it does not send yet, the page says so. */
 	protected readonly agentNote = computed(() =>

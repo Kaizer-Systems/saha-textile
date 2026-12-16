@@ -35,6 +35,8 @@ export interface CardOption {
 	label: string;
 	/** Why it cannot be picked, or null. */
 	refusal: string | null;
+	/** The phone's shorter label (the number alone; "1 + 1" for a standby). */
+	phone: string;
 }
 export interface CopiesCard {
 	part: CardPart;
@@ -55,6 +57,8 @@ export interface CopiesCard {
 	/** One copy's memory limit, in MB (its container's), or null. */
 	eachMb: number | null;
 	scalable: boolean;
+	/** The phone's words (Part 8, picture 2): shorter sub, running and standing lines; no Each line for some parts. */
+	phone: { sub: string; running: string; standing: string; each: string | null };
 }
 export interface Room {
 	cores: number;
@@ -102,13 +106,16 @@ export function copiesCards(
 		const eachMb = limit === null ? null : Math.round(limit / MB);
 		const standing = standingOf(layout.copies, part);
 		const key = part === 'edge' ? 'edge' : part;
-		const auto = (SCALED as string[]).includes(part) ? scaling.parts[part as ScaledPart] : null;
+		const auto = SCALED.includes(part) ? scaling.parts[part as ScaledPart] : null;
 		const range = auto && auto.mode !== 'off' ? ` · auto range ${auto.min} to ${auto.max}` : '';
 		const standingWords =
 			part === 'edge'
 				? `${standing} · layout file copies: edge: ${standing} · one per server`
 				: `${standing} · layout file copies: ${key}: ${standing}${range || (standing === 1 ? ` · ${READY}` : '')}`;
 		const names = list.map((c) => c.name.replace(/^saha-textile-/, ''));
+		const scalable = auto !== null;
+		const cpu = list.reduce((a, c) => a + (c.cpu ?? 0), 0) / n;
+		const eachWords = `${eachWordsOf(part, cpu)}${eachMb === null ? '' : ` · up to ${eachMb.toLocaleString('en-IN')} MB`}`;
 		const options = optionsOf(part, n, eachMb, room, scaling);
 		const roomDim = options.filter((o) => o.refusal?.startsWith('Not enough room')).map((o) => o.n);
 		const p95 =
@@ -117,7 +124,14 @@ export function copiesCards(
 			null;
 		const line = auto?.up.p95Ms ?? null;
 		const busy = p95 !== null && line !== null && p95 > line;
-		const cpu = list.reduce((a, c) => a + (c.cpu ?? 0), 0) / n;
+		const runningWords =
+			part === 'mongo'
+				? `${n} member${n === 1 ? '' : 's'} · ${names.join(', ')}${n === 1 ? ' (primary)' : ''}`
+				: part === 'redis'
+					? n === 1
+						? `main only · ${names[0] as string}, no standby`
+						: `main + ${n - 1} standby · ${names.join(', ')}`
+					: `${n} cop${n === 1 ? 'y' : 'ies'} · ${names.join(', ')}`;
 		return [
 			{
 				part,
@@ -125,17 +139,10 @@ export function copiesCards(
 				sub: SUBS[part],
 				pill: { text: pillOf(part, p95, busy, frame, list), tone: busy ? 'a' : 'g' },
 				running: n,
-				runningWords:
-					part === 'mongo'
-						? `${n} member${n === 1 ? '' : 's'} · ${names.join(', ')}${n === 1 ? ' (primary)' : ''}`
-						: part === 'redis'
-							? n === 1
-								? `main only · ${names[0] as string}, no standby`
-								: `main + ${n - 1} standby · ${names.join(', ')}`
-							: `${n} cop${n === 1 ? 'y' : 'ies'} · ${names.join(', ')}`,
+				runningWords,
 				standingWords,
 				eachLabel: part === 'mongo' ? 'Each member' : 'Each copy',
-				eachWords: `${eachWordsOf(part, cpu)}${eachMb === null ? '' : ` · up to ${eachMb.toLocaleString('en-IN')} MB`}`,
+				eachWords,
 				label: part === 'mongo' ? 'Members' : part === 'redis' ? 'Main + standby' : 'Copies',
 				options,
 				reason: roomDim.length
@@ -143,7 +150,17 @@ export function copiesCards(
 					: RULE_WORDS[part],
 				hint: HINTS[part],
 				eachMb,
-				scalable: (SCALED as string[]).includes(part),
+				scalable,
+				phone: {
+					sub: PHONE_SUBS[part],
+					running: scalable ? `${n} · ${names.join(', ')}` : runningWords,
+					standing: scalable
+						? `${standing}${range || (standing === 1 ? ` · ${READY}` : '')}`
+						: part === 'edge'
+							? `${standing} · one per server`
+							: `${standing} · layout file copies: ${key}: ${standing}`,
+					each: part === 'redis' || part === 'search' || part === 'edge' ? null : eachWords,
+				},
 			},
 		];
 	});
@@ -168,6 +185,12 @@ const SUBS: Record<CardPart, string> = {
 	redis: 'job queues',
 	search: 'search · a full index each',
 	edge: 'Nginx · in front of every part',
+};
+/** The phone's shorter words under a part's name (Part 8, picture 2). */
+const PHONE_SUBS: Record<CardPart, string> = {
+	...SUBS,
+	shop: 'page server',
+	api: 'checkout and shop data',
 };
 const RULE_WORDS: Record<CardPart, string> = {
 	shop: '1 copy: a crash stops the shop until it restarts',
@@ -241,45 +264,55 @@ export function optionsOf(
 	scaling: ResolvedScaling,
 ): CardOption[] {
 	const label = (n: number, base: string) => (n === now ? `${base} · now` : base);
+	const option = (n: number, base: string, refusal: string | null): CardOption => ({
+		n,
+		label: label(n, base),
+		refusal,
+		phone: base === '1 per server' ? '1' : base,
+	});
 	if (part === 'mongo')
-		return [1, 2, 3, 4, 5].map((n) => ({
-			n,
-			label: label(n, String(n)),
-			refusal:
+		return [1, 2, 3, 4, 5].map((n) =>
+			option(
+				n,
+				String(n),
 				n === now
 					? null
 					: n % 2 === 0
 						? 'A replica set needs an odd number of members'
 						: 'Needs more servers: each member on its own server',
-		}));
+			),
+		);
 	if (part === 'redis')
-		return [1, 2, 3, 4].map((n) => ({
-			n,
-			label: label(n, n === 1 ? '1' : `1 + ${n - 1}`),
-			refusal: n === now ? null : 'A standby runs on a server of its own: change it in Run › Layout',
-		}));
+		return [1, 2, 3, 4].map((n) =>
+			option(
+				n,
+				n === 1 ? '1' : `1 + ${n - 1}`,
+				n === now ? null : 'A standby runs on a server of its own: change it in Run › Layout',
+			),
+		);
 	if (part === 'edge')
-		return [1, 2, 3, 4].map((n) => ({
-			n,
-			label: label(n, n === 1 ? '1 per server' : String(n)),
-			refusal: n === now ? null : 'More edges need a load balancer in front',
-		}));
+		return [1, 2, 3, 4].map((n) =>
+			option(
+				n,
+				n === 1 ? '1 per server' : String(n),
+				n === now ? null : 'More edges need a load balancer in front',
+			),
+		);
 	if (part === 'search')
-		return [1, 2, 3, 4].map((n) => ({
-			n,
-			label: label(n, String(n)),
-			refusal:
+		return [1, 2, 3, 4].map((n) =>
+			option(
+				n,
+				String(n),
 				n === now
 					? null
 					: n > 3
 						? 'Up to 3 search copies'
 						: 'Each copy runs on a server of its own: change it in Run › Layout',
-		}));
-	return [1, 2, 3, 4].map((n) => ({
-		n,
-		label: label(n, String(n)),
-		refusal: roomFor(n, now, eachMb, { freeMb: room.freeMb, idleCores: room.idle }, scaling.guards),
-	}));
+			),
+		);
+	return [1, 2, 3, 4].map((n) =>
+		option(n, String(n), roomFor(n, now, eachMb, { freeMb: room.freeMb, idleCores: room.idle }, scaling.guards)),
+	);
 }
 
 /** The room check's two lines for a pick: what the server has and, above the running count, what the pick needs. */
@@ -355,4 +388,11 @@ export function whenWords(at: string, now: number, zone: string): string {
 		new Intl.DateTimeFormat('en-GB', { timeZone: zone, day: 'numeric', month: 'short' }).format(t);
 	const t = Date.parse(at);
 	return `${day(t) === day(now) ? 'Today' : day(t)} ${clockOf(t, zone)}`;
+}
+
+/** The Copies card's line on the phone's server page (Part 8, picture 1): "shop 2 · api 2 · shop busy · auto-scaling watch only". */
+export function copiesCardWords(cards: Pick<CopiesCard, 'name' | 'running' | 'part' | 'pill'>[], mode: string): string {
+	const counts = cards.filter((c) => c.part === 'shop' || c.part === 'api').map((c) => `${c.name} ${c.running}`);
+	const busy = cards.filter((c) => c.pill.tone === 'a').map((c) => `${c.name} busy`);
+	return [...counts, ...busy, mode.toLowerCase().replace(' · ', ' ')].join(' · ');
 }

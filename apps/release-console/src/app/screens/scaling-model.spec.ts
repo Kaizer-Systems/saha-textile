@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { copiesSteps, flagsOf, scalingChartSvg } from './scaling-chart';
 import {
 	clockOf,
+	copiesCardWords,
 	copiesCards,
 	copiesTag,
 	mbWords,
@@ -440,6 +441,78 @@ describe('Scaling › Activity’s chart (picture 5)', () => {
 			flags: [],
 			clock: () => '',
 		});
+		expect(bare.match(/<path /g)).toBeNull();
+	});
+});
+
+describe('the phone’s Copies (droplet brief Part 8, pictures 1 and 2)', () => {
+	it('each card’s shorter words, the numbers alone in the picker, and the server page’s Copies line', () => {
+		const cards = copiesCards(frame(), LAYOUT);
+		const by = (part: string) => cards.find((c) => c.part === part);
+		expect(by('shop')?.phone).toEqual({
+			sub: 'page server',
+			running: '2 · storefront-1, storefront-2',
+			standing: '2 · auto range 2 to 3',
+			each: 'under half a core now · up to 768 MB',
+		});
+		expect(by('api')?.phone.sub).toBe('checkout and shop data');
+		expect(by('admin')?.phone.standing).toBe('1 · configured today at 1, ready to raise');
+		expect(by('mongo')?.phone).toEqual({
+			sub: 'database · replica set rs0',
+			running: '1 member · mongo-1 (primary)',
+			standing: '1 · layout file copies: mongo: 1',
+			each: 'the full data · up to 2,048 MB',
+		});
+		expect(by('redis')?.phone.each).toBeNull();
+		expect(by('search')?.phone.each).toBeNull();
+		expect(by('edge')?.phone).toMatchObject({ standing: '1 · one per server', each: null });
+		expect(by('edge')?.options.map((o) => o.phone)).toEqual(['1', '2', '3', '4']);
+		expect(by('redis')?.options.map((o) => o.phone)).toEqual(['1', '1 + 1', '1 + 2', '1 + 3']);
+		expect(by('shop')?.options.map((o) => o.phone)).toEqual(['1', '2', '3', '4']);
+		// Two copies standing with auto-scaling off: the count alone.
+		const off = copiesCards(frame(), {
+			environment: 'development',
+			copies: { shop: 2 },
+			scaling: { parts: { shop: { mode: 'off' as const } } },
+		});
+		expect(off.find((c) => c.part === 'shop')?.phone.standing).toBe('2');
+		expect(copiesCardWords(cards, modeWords(LAYOUT))).toBe('shop 2 · api 2 · shop busy · auto-scaling watch only');
+		expect(copiesCardWords([], 'AUTO-SCALING · OFF')).toBe('auto-scaling off');
+	});
+
+	it('the phone’s chart: smaller, flags as lines only, no up-line words, hour ticks clear of the edges', () => {
+		const from = NOW - 5 * 3_600_000;
+		const svg = scalingChartSvg(
+			{
+				p95: [
+					[from, 300],
+					[NOW, 1240],
+				],
+				copies: [
+					[from, 2],
+					[NOW, 2],
+				],
+				from,
+				to: NOW,
+				upLine: 1000,
+				flags: [{ at: NOW - 600_000, text: 'manual 3 → 2', tone: 'g' }],
+				clock: (t) => clockOf(t, IST),
+			},
+			true,
+		);
+		expect(svg).toContain('viewBox="0 0 276 120"');
+		expect(svg).not.toContain('shop up line');
+		expect(svg).not.toContain('manual 3 → 2');
+		expect(svg).toContain('stroke="#5dffa8" stroke-dasharray="2 2"');
+		expect(svg.match(/<path /g)).toHaveLength(2);
+		// 16:00 to 19:00 sit inside; 20:00 is the chart's right edge and is left out.
+		expect(svg).toContain('>16:00<');
+		expect(svg).toContain('>19:00<');
+		expect(svg).not.toContain('>20:00<');
+		const bare = scalingChartSvg(
+			{ p95: [], copies: [], from, to: NOW, upLine: 1000, flags: [], clock: () => '' },
+			true,
+		);
 		expect(bare.match(/<path /g)).toBeNull();
 	});
 });

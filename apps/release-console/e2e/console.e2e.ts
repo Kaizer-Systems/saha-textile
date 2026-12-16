@@ -4359,20 +4359,32 @@ test('Run › Load balancing and Run › Servers › Scaling: this Mac, then a s
 		.click();
 	await expect(page.getByText('storefront-2').first()).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Take out' }).first()).toBeVisible();
-	// Tablet and phone Scaling wait for the owner's pictures: the rest is the desktop's.
-	if (isPhone(page)) return;
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/fleet`);
 	await pickEnvironment(page, 'Staging');
-	await page
-		.getByRole('link', { name: /Open app-1/ })
-		.first()
-		.click();
-	const shop = page.getByRole('radiogroup', { name: 'shop copies' });
-	await expect(shop.getByRole('radio', { name: '2 · now' })).toHaveAttribute('aria-checked', 'true');
-	await shop.getByRole('radio', { name: '3', exact: true }).click();
-	await page.getByRole('button', { name: 'Scale shop to 3 · PIN' }).click();
-	await expect(page.getByRole('dialog', { name: 'Scale shop on app-1: 2 → 3' })).toBeVisible();
-	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	if (isPhone(page)) {
+		// Part 8: the server's Copies card opens its Copies page; Scale opens the sheet.
+		await page.getByText('app-1', { exact: true }).first().click();
+		await page.getByText('Copies', { exact: true }).first().click();
+		await expect(page.getByRole('heading', { name: 'Copies' })).toBeVisible();
+		const shop = page.getByRole('radiogroup', { name: 'shop copies' });
+		await expect(shop.getByRole('radio', { name: '2', exact: true })).toHaveAttribute('aria-checked', 'true');
+		await shop.getByRole('radio', { name: '3', exact: true }).click();
+		await page.getByRole('button', { name: 'Scale shop to 3 · PIN' }).click();
+		const sheet = page.getByRole('dialog', { name: 'Scale shop: 2 → 3?' });
+		await expect(sheet).toBeVisible();
+		await sheet.getByRole('button', { name: 'Cancel' }).click();
+	} else {
+		await page
+			.getByRole('link', { name: /Open app-1/ })
+			.first()
+			.click();
+		const shop = page.getByRole('radiogroup', { name: 'shop copies' });
+		await expect(shop.getByRole('radio', { name: '2 · now' })).toHaveAttribute('aria-checked', 'true');
+		await shop.getByRole('radio', { name: '3', exact: true }).click();
+		await page.getByRole('button', { name: 'Scale shop to 3 · PIN' }).click();
+		await expect(page.getByRole('dialog', { name: 'Scale shop on app-1: 2 → 3' })).toBeVisible();
+		await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	}
 	await page.getByRole('button', { name: 'Scaling settings' }).click();
 	await expect(page.getByText('Copies per part')).toBeVisible();
 	await expect(page.getByRole('textbox', { name: 'shop maximum' })).toHaveValue('3');

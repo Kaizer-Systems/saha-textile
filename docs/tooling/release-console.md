@@ -620,7 +620,8 @@ Fleet › a server shows a **Copies** panel under its figures: every long-runnin
 
 - **Settings** is the layout file's `scaling:` block as a form: **Off**, **Watch only** or **On**; each part's minimum, maximum and the lines that scale it up and down; the signals the server's scaler reads, with the agent's live figures beside them; the timing between changes; quiet hours; raising the shop's minimum before a sale event; and the alerts. **Save · opens a pull request · PIN** writes only what differs from the defaults and opens a pull request on the layout file, as Save layout does. The file's servers (their `neverLeads` included), copies and accepted warnings are kept as they are. A number the layout file does not take is refused before saving. Nothing changes on the servers until that release is deployed.
 - **Activity** shows the last 7 days' changes, the decisions Watch only would have made and the refusals, a chart of the shop's p95 and copies over the last 5 hours with a flag for each change and decision, and every change and decision, newest first, kept 90 days. Its rows come from the scaler's decisions and alerts in the agents' frames, and from the Scale workflow's runs.
-- Scaling works on an environment on a server; on this Mac it says so. The tablet and phone Scaling screens follow their own pictures.
+- Scaling works on an environment on a server; on this Mac it says so.
+- **On a tablet and a phone** the server's page shows a **Copies** card (the shop's and the API's counts, a busy part, the auto-scaling mode) that opens the server's Copies page (`?server=…&list=copies`): the same cards one under another, and Scale opens the Take out sheet's frame, which starts when the sixth number is in. Scaling's Settings are panels with the same boxes, and Activity shows the week, a smaller chart with its legend and the rows.
 
 ### Creating a server
 

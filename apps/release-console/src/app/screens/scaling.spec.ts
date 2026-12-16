@@ -1,12 +1,14 @@
 import { ApplicationRef } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { resolveScaling } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { BehaviorSubject } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FleetCopies, layoutOr } from './fleet-copies';
+import { FleetCopies, FleetCopiesPage, layoutOr } from './fleet-copies';
+import { FleetScreen } from './fleet-screen';
 import { type ScaleAsk, ScaleDialog } from './scale-dialog';
 import { ScalingScreen, readPath, writePath } from './scaling-screen';
 import { FOLLOW_MS } from './server-restart';
@@ -14,6 +16,7 @@ import { AgentStream } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { Viewport } from '../kit/viewport';
 
 import type {
 	AgentFrame,
@@ -259,7 +262,12 @@ function makeApi(over: Record<string, unknown> = {}) {
 }
 let api = makeApi();
 let navigate = vi.fn(async () => true);
-function mount<T>(type: new (...a: never[]) => T, env = 'production'): ComponentFixture<T> {
+function mount<T>(
+	type: new (...a: never[]) => T,
+	env = 'production',
+	phone = false,
+	query: Record<string, string> = {},
+): ComponentFixture<T> {
 	vi.stubGlobal(
 		'matchMedia',
 		vi.fn(() => ({ matches: false, addEventListener: () => undefined })),
@@ -271,6 +279,7 @@ function mount<T>(type: new (...a: never[]) => T, env = 'production'): Component
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: Router, useValue: { navigate } },
+			{ provide: ActivatedRoute, useValue: { queryParamMap: new BehaviorSubject(convertToParamMap(query)) } },
 			{ provide: AgentStream, useValue: { open: () => () => undefined, connected: () => true } },
 			{
 				provide: ConsoleContext,
@@ -285,6 +294,7 @@ function mount<T>(type: new (...a: never[]) => T, env = 'production'): Component
 		],
 	});
 	TestBed.inject(ConsoleState).setEnvironment(env);
+	TestBed.inject(Viewport).phone.set(phone);
 	return TestBed.createComponent(type);
 }
 const el = (f: ComponentFixture<unknown>) => f.nativeElement as HTMLElement;
@@ -338,8 +348,8 @@ const ASK: ScaleAsk = {
 	others: ['api 2'],
 	guards: resolveScaling(LAYOUT).guards,
 };
-function dialog(ask: Partial<ScaleAsk> = {}) {
-	const f = mount(ScaleDialog);
+function dialog(ask: Partial<ScaleAsk> = {}, phone = false) {
+	const f = mount(ScaleDialog, 'production', phone);
 	f.componentRef.setInput('ask', { ...ASK, ...ask });
 	const closed = vi.fn();
 	f.componentInstance.closed.subscribe(closed);
@@ -515,8 +525,8 @@ describe('the Scale dialog (picture 3)', () => {
 
 /* --------------------------------------------------------------------------------------- the Copies panel -- */
 
-function panel(f0: AgentFrame = frame(), opts: { silent?: boolean; env?: string } = {}) {
-	const f = mount(FleetCopies);
+function panel(f0: AgentFrame = frame(), opts: { silent?: boolean; env?: string; phone?: boolean } = {}) {
+	const f = mount(FleetCopies, 'production', opts.phone ?? false);
 	f.componentRef.setInput('environment', opts.env ?? 'production');
 	f.componentRef.setInput('server', 'saha-textile-production');
 	f.componentRef.setInput('frame', f0);
@@ -604,8 +614,8 @@ describe('the Copies panel on Fleet › the server (round 2, picture 2)', () => 
 
 /* --------------------------------------------------------------------------------- Run › Servers › Scaling -- */
 
-function screen(tab = 'settings', env = 'production') {
-	const f = mount(ScalingScreen, env);
+function screen(tab = 'settings', env = 'production', phone = false) {
+	const f = mount(ScalingScreen, env, phone);
 	f.componentRef.setInput('tab', tab);
 	tick(f);
 	return f;
@@ -866,5 +876,352 @@ describe('Run › Servers › Scaling › Activity (picture 5)', () => {
 		expect(said(f)).toContain('none this week');
 		expect(glued(f)).toContain(nospace('— · —shop · api'));
 		expect(el(f).querySelector('.xp.hot')).toBeNull();
+	});
+});
+
+/* ------------------------------------------------------------- tablet and phone (droplet brief Part 8) -- */
+
+describe('Scaling on a tablet and a phone (Part 8)', () => {
+	it('the Scale sheet: its question and shorter words, the PIN once why is given, then the approval, Escape and Cancel', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const views = [
+			null,
+			run({ status: 'waiting', waiting: [41] }),
+			run({ status: 'completed', conclusion: 'success' }),
+		];
+		api.serverChange = vi.fn(async () => ({
+			run: views.length > 1 ? (views.shift() ?? null) : (views[0] ?? null),
+		}));
+		const { f, closed } = dialog({}, true);
+		const sheet = el(f).querySelector('form.xsheet') as HTMLElement;
+		expect(sheet.getAttribute('style')).toContain('zoom: 1.41305; max-height: calc(88dvh / 1.41305)');
+		expect(sheet.querySelector('b')?.textContent?.trim()).toBe('Scale shop: 2 → 3?');
+		expect(said(f)).toContain('about 20 seconds later; nothing stops and no page fails. The next deploy keeps 3.');
+		expect(said(f)).not.toContain('It keeps running');
+		expect(said(f)).toContain('1.9 idle cores · 3.2 GB free; a copy needs 1 core and up to 768 MB');
+		expect(said(f)).toContain('The scale starts when the sixth number is in.');
+		// The boxes wait for why.
+		expect((el(f).querySelector('.pinbox input') as HTMLInputElement).disabled).toBe(true);
+		const why = el(f).querySelector('#rc-scale-why') as HTMLInputElement;
+		why.value = 'Sale evening';
+		why.dispatchEvent(new Event('input'));
+		tick(f);
+		typePin(f, '135790');
+		await vi.waitFor(() =>
+			expect(api.startServerChange).toHaveBeenCalledWith('p1', 'r1', 'production', 'scaling/scale', {
+				server: 'saha-textile-production',
+				part: 'shop',
+				copies: 3,
+				why: 'Sale evening',
+				pin: '135790',
+			}),
+		);
+		tick(f);
+		expect(said(f)).toContain('Scaling…');
+		await vi.advanceTimersByTimeAsync(FOLLOW_MS);
+		tick(f);
+		expect(el(f).querySelector('.xpill.tv')?.textContent).toBe('APPROVAL');
+		expect(said(f)).toContain('production · shop 2 → 3');
+		expect(said(f)).toContain('The approval goes ahead when the sixth number is in.');
+		typePin(f, '135790');
+		await vi.waitFor(() => expect(api.reviewServerChange).toHaveBeenCalled());
+		await vi.advanceTimersByTimeAsync(FOLLOW_MS);
+		await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+		// Escape, a tap outside, Cancel by tap and by Enter close it; a tap on the sheet does not.
+		const again = dialog({}, true);
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		(el(again.f).querySelector('.xov') as HTMLElement).click();
+		const cancel = el(again.f).querySelector('form.xsheet > .xbtn') as HTMLElement;
+		cancel.click();
+		enter(cancel);
+		(el(again.f).querySelector('form.xsheet') as HTMLElement).click();
+		expect(again.closed).toHaveBeenCalledTimes(4);
+		// On a desktop Escape is the kit dialog's own.
+		const desk = dialog();
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		expect(desk.closed).toHaveBeenCalledTimes(1);
+	});
+
+	it('the Scale sheet when the run fails, with unknown figures', async () => {
+		api.serverChange = vi.fn(async () => ({
+			run: run({ status: 'completed', conclusion: 'failure', failure: 'No room: 1.1 GB free' }),
+		}));
+		const { f } = dialog({ room: { cores: 0, idle: null, totalMb: null, freeMb: null }, eachMb: null }, true);
+		expect(said(f)).toContain('— idle cores · — free; a copy needs 1 core and up to —');
+		const why = el(f).querySelector('#rc-scale-why') as HTMLInputElement;
+		why.value = 'Sale';
+		why.dispatchEvent(new Event('input'));
+		tick(f);
+		typePin(f, '135790');
+		await settle(f, () => expect(el(f).querySelector('.err')?.textContent).toBe('No room: 1.1 GB free'));
+		expect(el(f).querySelector('a.tc')?.getAttribute('href')).toBe('https://github.com/o/r/actions/runs/9');
+	});
+
+	it('the Copies cards one under another: the phone’s words, the figures, the room once a number is picked, and Scale asked of the page', async () => {
+		const f = panel(frame(), { phone: true });
+		const asked = vi.fn();
+		f.componentInstance.asked.subscribe(asked);
+		await settle(f, () => expect(said(f)).toContain('AUTO-SCALING · WATCH ONLY'));
+		expect(said(f)).toContain('page server');
+		expect(said(f)).toContain('2 · storefront-1, storefront-2');
+		expect(said(f)).toContain('2 · auto range 2 to 3');
+		expect(said(f)).toContain('Copies · now 2');
+		expect(glued(f)).toContain(nospace('idle cores 1.9 free GB 3.2 parts 4'));
+		// The worker's room shows once a number other than its count is picked.
+		expect(el(f).querySelectorAll('.xmeter')).toHaveLength(4);
+		const worker = el(f).querySelector('[aria-label="worker copies"]') as HTMLElement;
+		expect([...worker.querySelectorAll('[role="radio"]')].map((r) => r.textContent?.trim())).toEqual([
+			'1',
+			'2',
+			'3',
+			'4',
+		]);
+		enter(byText(worker, '[role="radio"]', '2'));
+		tick(f);
+		expect(el(f).querySelectorAll('.xmeter')).toHaveLength(6);
+		expect(said(f)).toContain('Scale worker to 2 · PIN');
+		const shop = el(f).querySelector('[aria-label="shop copies"]') as HTMLElement;
+		click(byText(shop, '[role="radio"]', '3'));
+		tick(f);
+		const go = byText(el(f), '.xbtn.p', 'Scale shop to 3 · PIN') as HTMLElement;
+		click(go);
+		enter(go);
+		expect(asked).toHaveBeenCalledTimes(2);
+		expect(asked.mock.calls[0]?.[0]).toMatchObject({ part: 'shop', from: 2, copies: 3 });
+		expect(el(f).querySelector('rc-scale-dialog')).toBeNull();
+		click(byText(el(f), '.xbtn', 'Scaling settings'));
+		enter(byText(el(f), '.xbtn', 'Activity'));
+		expect(navigate).toHaveBeenCalledWith(['/p', 'p1', 'r', 'r1', 'scaling'], { queryParams: { tab: 'activity' } });
+	});
+
+	it('the Copies cards while the agent is silent, the server is busy, and with unknown figures', async () => {
+		const quiet = panel(frame(), { phone: true, silent: true });
+		await settle(quiet, () => expect(said(quiet)).toContain('Agent silent'));
+		const busy = panel(
+			frame({ scaler: { ...(frame().scaler as NonNullable<AgentFrame['scaler']>), busy: true } }),
+			{
+				phone: true,
+			},
+		);
+		await settle(busy, () => expect(said(busy)).toContain('No change'));
+		enter(byText(el(busy).querySelector('[aria-label="api copies"]') as HTMLElement, '[role="radio"]', '3'));
+		tick(busy);
+		expect(said(busy)).toContain('Waiting for the server');
+		expect(said(busy)).toContain('A deploy, a move or a restart holds the server');
+		const bare = panel(frame({ host: { ...frame().host, cores: [], memTotal: null, memUsed: null } }), {
+			phone: true,
+		});
+		await settle(bare, () => expect(glued(bare)).toContain(nospace('idle cores — free GB —')));
+	});
+
+	it('the Copies page: the way back, its tags, the cards, the Scale sheet over them; and before the agent, and on this Mac', async () => {
+		const f = mount(FleetCopiesPage, 'production', true);
+		f.componentRef.setInput('server', 'saha-textile-production');
+		const back = vi.fn();
+		f.componentInstance.back.subscribe(back);
+		tick(f);
+		await settle(f, () => expect(said(f)).toContain('AUTO-SCALING · WATCH ONLY'));
+		expect(el(f).querySelector('.xback')?.textContent?.trim()).toBe('‹ saha-textile-production');
+		expect(el(f).querySelector('.xlt')?.textContent?.trim()).toBe('Copies');
+		expect([...el(f).querySelectorAll('.xtags .xtag')].map((t) => t.textContent?.trim())).toEqual([
+			'production',
+			'shop ×2 · api ×2',
+		]);
+		click(byText(el(f).querySelector('[aria-label="shop copies"]') as HTMLElement, '[role="radio"]', '3'));
+		tick(f);
+		click(byText(el(f), '.xbtn.p', 'Scale shop to 3 · PIN'));
+		tick(f);
+		expect(el(f).querySelector('form.xsheet b')?.textContent?.trim()).toBe('Scale shop: 2 → 3?');
+		(el(f).querySelector('form.xsheet > .xbtn') as HTMLElement).click();
+		tick(f);
+		expect(el(f).querySelector('form.xsheet')).toBeNull();
+		click(el(f).querySelector('.xback'));
+		enter(el(f).querySelector('.xback'));
+		expect(back).toHaveBeenCalledTimes(2);
+		// `mac`: the environment's first server; one copy each: no tag.
+		api = makeApi({
+			agents: vi.fn(async () => ({
+				agents: [
+					{
+						environment: 'production',
+						server: 'saha-textile-production',
+						enrolledAt: iso(0),
+						lastAt: iso(0),
+						silent: false,
+						frame: frame({}, [box('storefront-1', 'storefront')]),
+					},
+				],
+				everyMs: 2000,
+			})),
+		});
+		const mac = mount(FleetCopiesPage, 'production', true);
+		mac.componentRef.setInput('server', 'mac');
+		tick(mac);
+		await settle(mac, () =>
+			expect(el(mac).querySelector('.xback')?.textContent?.trim()).toBe('‹ saha-textile-production'),
+		);
+		expect(el(mac).querySelectorAll('.xtags .xtag')).toHaveLength(1);
+		api = makeApi({ agents: vi.fn(async () => ({ agents: [], everyMs: 2000 })) });
+		const none = mount(FleetCopiesPage, 'production', true);
+		none.componentRef.setInput('server', 'app-1');
+		tick(none);
+		await settle(none, () =>
+			expect(said(none)).toContain('The copies on app-1 come with its agent: it has not sent yet.'),
+		);
+		expect(el(none).querySelector('.xback')?.textContent?.trim()).toBe('‹ app-1');
+		const local = mount(FleetCopiesPage, 'local', true);
+		local.componentRef.setInput('server', 'mac');
+		tick(local);
+		expect(said(local)).toContain('Copies run on an environment on a server: pick Staging or Production.');
+	});
+
+	it(
+		'Fleet › the server shows the Copies card, which opens the Copies page; an unread layout still gives the card',
+		{ timeout: 20_000 },
+		async () => {
+			const f = mount(FleetScreen, 'production', true, { server: 'saha-textile-production' });
+			tick(f);
+			await settle(f, () =>
+				expect(said(f)).toContain('Copiesshop 2 · api 2 · shop busy · auto-scaling watch only'),
+			);
+			const card = [...el(f).querySelectorAll('.xcard')].find((c) =>
+				c.textContent?.includes('Copies'),
+			) as HTMLElement;
+			expect(card.classList.contains('hot')).toBe(true);
+			click(card);
+			enter(card);
+			expect(navigate).toHaveBeenCalledWith([], {
+				queryParams: { list: 'copies' },
+				queryParamsHandling: 'merge',
+			});
+			const page = mount(FleetScreen, 'production', true, { server: 'saha-textile-production', list: 'copies' });
+			tick(page);
+			await settle(page, () => expect(el(page).querySelector('.xlt')?.textContent?.trim()).toBe('Copies'));
+			click(el(page).querySelector('.xback'));
+			expect(navigate).toHaveBeenCalledWith([], { queryParams: { list: null }, queryParamsHandling: 'merge' });
+			api.scaling = vi.fn(async () => ({ state: 'error', message: 'GitHub said no.' }));
+			const calm = frame({ upstreamP95Ms: { shop: 300, api: 160, admin: null, worker: null } });
+			api.agents = vi.fn(async () => ({
+				agents: [
+					{
+						environment: 'production',
+						server: 'saha-textile-production',
+						enrolledAt: iso(0),
+						lastAt: iso(0),
+						silent: false,
+						frame: calm,
+					},
+				],
+				everyMs: 2000,
+			}));
+			const unread = mount(FleetScreen, 'production', true, { server: 'saha-textile-production' });
+			tick(unread);
+			await settle(unread, () => expect(said(unread)).toContain('Copiesshop 2 · api 2 · auto-scaling on'));
+			expect(
+				(
+					[...el(unread).querySelectorAll('.xcard')].find((c) =>
+						c.textContent?.includes('Copies'),
+					) as HTMLElement
+				).className,
+			).not.toContain('hot');
+		},
+	);
+
+	it('Scaling › Settings as panels: the switches, the figures, the ranges, the signals, and Save once something changed', async () => {
+		const f = screen('settings', 'production', true);
+		await settle(f, () => expect(said(f)).toContain(FILE));
+		expect(el(f).querySelector('.xlt')?.textContent?.trim()).toBe('Scaling');
+		expect(el(f).querySelector('.xback')?.textContent?.trim()).toBe('‹ Fleet');
+		const envs = el(f).querySelector('[aria-label="Environment"]') as HTMLElement;
+		expect([...envs.querySelectorAll('[role="tab"]')].map((t) => t.textContent?.trim())).toEqual([
+			'Local',
+			'Staging',
+			'Prod',
+		]);
+		expect(el(f).querySelector('.xtag.c')?.textContent?.trim()).toBe('saha-textile-production · 4 cores · 8.0 GB');
+		expect(glued(f)).toContain(nospace('shop 2 api 2 idle cores 1.9'));
+		expect(said(f)).toContain('range 2 to 3 each · 3.2 GB free · room for 1 more copy');
+		expect(said(f)).toContain('1 core · up to 768 MB');
+		expect(said(f)).toContain('1 · stays one copy; its queue only alerts (below)');
+		expect(said(f)).toContain('the edge’s request log (Nginx) · starts a scale up or down · api 160 ms');
+		expect(said(f)).toContain('the edge’s request log · a shop scale up over 1 % for 1 min');
+		expect(said(f)).toContain('53 %');
+		expect(said(f)).toContain('api 28 · 0 %');
+		expect(said(f)).toContain('12 waiting');
+		expect(said(f)).toContain(
+			`In ${FILE} (copies: and the scaling: block): a change is a pull request like Save layout.`,
+		);
+		expect(input(f, 'shop up errors').value).toBe('1');
+		expect(input(f, 'CPU guard').value).toBe('85');
+		expect(input(f, 'queue alert').value).toBe('500');
+		const save = () => byText(el(f), '.xbtn', 'Save · opens a pull request · PIN') as HTMLElement;
+		expect(save().getAttribute('aria-disabled')).toBe('true');
+		click(save());
+		tick(f);
+		expect(el(f).querySelector('rc-k-dialog')).toBeNull();
+		typeIn(f, 'api maximum', '4');
+		expect(said(f)).toContain('shop 2 to 3 · api 2 to 4 · 3.2 GB free');
+		enter(save());
+		tick(f);
+		expect(el(f).querySelector('.xpb rc-k-dialog')).not.toBeNull();
+		(el(f).querySelector('rc-k-dialog button.btn:not(.p)') as HTMLButtonElement).click();
+		tick(f);
+		click(byText(el(f), '.xbtn', 'Discard'));
+		enter(byText(el(f), '.xbtn', 'Discard'));
+		tick(f);
+		expect(input(f, 'api maximum').value).toBe('3');
+		enter(byText(el(f), '[role="radio"]', 'On'));
+		click(byText(el(f), '[role="radio"]', 'Off'));
+		tick(f);
+		expect(el(f).querySelector('.xpill')?.textContent?.trim()).toBe('OFF');
+		click(byText(envs, '[role="tab"]', 'Staging'));
+		enter(byText(envs, '[role="tab"]', 'Prod'));
+		expect(TestBed.inject(ConsoleState).environment()).toBe('production');
+		const tabs = el(f).querySelector('[aria-label="Scaling"]') as HTMLElement;
+		click(byText(tabs, '[role="tab"]', 'Activity'));
+		enter(byText(tabs, '[role="tab"]', 'Settings'));
+		click(el(f).querySelector('.xback'));
+		enter(el(f).querySelector('.xback'));
+		expect(navigate).toHaveBeenCalledWith(['/p', 'p1', 'r', 'r1', 'fleet']);
+	});
+
+	it('Scaling on this Mac, and with no agent yet, on a phone', async () => {
+		const mac = screen('settings', 'local', true);
+		expect(said(mac)).toContain('Scaling runs on an environment on a server: pick Staging or Production.');
+		expect(el(mac).querySelector('.xpill')).toBeNull();
+		api = makeApi({ agents: vi.fn(async () => ({ agents: [], everyMs: 2000 })) });
+		const none = screen('settings', 'production', true);
+		await settle(none, () => expect(said(none)).toContain('its agent has not sent yet'));
+		expect(el(none).querySelector('.xtag.c')).toBeNull();
+		expect(said(none)).toContain('not read yet');
+		expect(said(none)).toContain('—');
+	});
+
+	it('Scaling › Activity on a phone: the week, the small chart and its legend, and the rows, filtered', async () => {
+		const f = screen('activity', 'production', true);
+		await settle(f, () => expect(said(f)).toContain('Today'));
+		expect(glued(f)).toContain(nospace('changes 3 would have 1 refused 1'));
+		expect(said(f)).toMatch(
+			/the last 7 days · 1 manual · 1 by deploys · 1 automatic · refused today \d\d:\d\d · now shop 2 · api 2/,
+		);
+		expect(el(f).querySelector('svg.xsvg')?.getAttribute('viewBox')).toBe('0 0 276 120');
+		expect(said(f)).toContain('- - up line 1,000 ms');
+		expect(said(f)).toMatch(
+			/shop · 3 → 2 ● done · stopped in 31 s Today \d\d:\d\d · “Sale over” · owner · console/,
+		);
+		expect(el(f).querySelector('a.chipg.g')?.getAttribute('href')).toBe('https://github.com/o/r/actions/runs/3');
+		const filter = el(f).querySelector('[aria-label="Activity"]') as HTMLElement;
+		click(byText(filter, '[role="tab"]', 'Refused'));
+		tick(f);
+		expect(said(f)).toContain('shop · would 3 → 4');
+		expect(said(f)).not.toContain('shop · 3 → 2');
+		enter(byText(filter, '[role="tab"]', 'All'));
+		api = makeApi({ scalingActivity: vi.fn(async () => ({ rows: [] })) });
+		const empty = screen('activity', 'production', true);
+		await settle(empty, () =>
+			expect(said(empty)).toContain('the last 7 days · 0 manual · 0 by deploys · now shop 2 · api 2'),
+		);
+		expect(said(empty)).toContain('No changes or decisions in the last 90 days.');
+		expect(el(empty).querySelector('.n.ta')).toBeNull();
 	});
 });

@@ -96,7 +96,9 @@ The worker runs its start-up work through the cluster's start-up task registry:
 
 ## Health and the drain
 
-The worker answers on its container's own loopback port 4001: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. The container's health check reads `/health/ready`, so a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
+The worker answers on port 4001, never published: `GET /health/live` is 200 while the process runs; `GET /health/ready` is 200 while it takes jobs and 503 before it starts and from the first moment of a stop. Both answer on the container's loopback address, for its health check, and on its private address, for the server's scaler (Server Scaler). The container's health check reads `/health/ready`, so a deploy starts the new worker, waits until it is ready, then stops the old one. A second worker on the same machine (local stacks) goes on without health answers.
+
+`POST /control/hold` and `POST /control/resume` answer on the loopback address only: the host helper takes a worker copy out of the work (`docker exec … wget --post-data= http://127.0.0.1:4001/control/hold`) and puts it back. A held worker takes no new job from either queue and finishes the ones it has. It stays ready, because held is not broken, and its health answers say `"held": true`.
 
 On SIGTERM or SIGINT the worker:
 

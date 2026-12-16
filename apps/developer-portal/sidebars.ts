@@ -232,6 +232,7 @@ const sidebars: SidebarsConfig = {
 				'deployment/release-pipeline',
 				'deployment/production-topology',
 				'deployment/deploy-and-recovery',
+				'deployment/server-scaler',
 				'deployment/release-steps',
 				'tooling/release-console',
 				'deployment/compose-and-kubernetes',

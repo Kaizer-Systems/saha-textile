@@ -26,6 +26,8 @@ services:
       - mongo_data:/data/db
       - mongo_configdb:/data/configdb
     mem_limit: 3g
+    # Time to write its data out cleanly on a stop (Docker's default is 10 s).
+    stop_grace_period: 60s
     healthcheck:
       test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
       interval: 5s

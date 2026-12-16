@@ -44,19 +44,126 @@ ops() {
 	compose_for "$release" --profile ops run --rm --no-deps -T ops "$@"
 }
 
-# ---- Side-by-side swaps -----------------------------------------------------------------------
-# A deploy starts the new container next to the old one, waits until it is healthy, then stops the
-# old one gently. Nginx finds both through Docker's DNS and retries a refused connection on the
-# other, so no visitor sees a gap. A new container that never gets healthy is removed, and the old
-# one keeps serving.
+# ---- The edge's lists of copies (droplet brief R2-A) ---------------------------------------------
+# Each public part's upstream in edge.conf.template reads its servers from snippets/upstreams/<service>.conf. In
+# normal running the file names the service by its Docker name, so every copy Docker knows under it takes traffic and
+# a copy that starts or stops joins or leaves within a second. While a deploy or a restart takes copies out of
+# traffic, the file names each copy by its container's name, the leaving ones `down`, and the edge reloads gracefully:
+# requests in flight finish, new ones go to the others. <service>-backup.conf is for other servers' copies (as
+# `backup`), written by a later step; it starts empty. The edge mounts snippets/ as a folder, so it sees the files
+# without a restart.
+EDGE_UPSTREAMS="$SAHA_TEXTILE_ROOT/edge/snippets/upstreams"
+# A copy that fails three times in 10 seconds is skipped for the next 10.
+UPSTREAM_CHECKS='max_fails=3 fail_timeout=10s'
+# The services the edge fronts, with the port each listens on.
+EDGE_SERVICES='storefront:4200 api:4000 admin:8080'
 
-# Waits for a container's health check, or for it to be running when the image has none.
+# The port the edge reaches <service> on, or nothing for a service it does not front.
+edge_port() {
+	local entry
+	for entry in $EDGE_SERVICES; do
+		[[ "${entry%%:*}" == "$1" ]] && printf '%s' "${entry#*:}"
+	done
+	return 0
+}
+
+# Writes <service>'s list: with no copy named, by the service's name; else one line per copy, `name` taking traffic,
+# `name:down` taken out. Replaced in one move, so the edge never reads half a file.
+write_upstream() {
+	local service="$1" port file copy
+	shift
+	port="$(edge_port "$service")"
+	[[ -n "$port" ]] || return 0
+	install -d -m 0755 "$EDGE_UPSTREAMS"
+	file="$EDGE_UPSTREAMS/$service.conf"
+	{
+		printf '# The edge'"'"'s copies of %s, written by bin/lib.sh; a deploy writes it again.\n' "$service"
+		(($# > 0)) || printf 'server %s:%s resolve %s;\n' "$service" "$port" "$UPSTREAM_CHECKS"
+		for copy in "$@"; do
+			if [[ "$copy" == *:down ]]; then
+				printf 'server %s:%s resolve down;\n' "${copy%:down}" "$port"
+			else
+				printf 'server %s:%s resolve %s;\n' "$copy" "$port" "$UPSTREAM_CHECKS"
+			fi
+		done
+	} >"$file.new"
+	chmod 0644 "$file.new"
+	mv "$file.new" "$file"
+	file="$EDGE_UPSTREAMS/$service-backup.conf"
+	[[ -e "$file" ]] || { : >"$file" && chmod 0644 "$file"; }
+}
+
+# True when <release> runs an edge on this server and the edge fronts <service>.
+fronted() {
+	[[ -n "$(edge_port "$2")" && "$(release_services "$1")" == *" edge "* ]]
+}
+
+# A container's own name (saha-textile-api-3), which Docker's DNS answers to on the private network.
+container_name() {
+	docker inspect --format '{{.Name}}' "$1" | sed 's|^/||'
+}
+
+# Reloads the edge gracefully when it runs here and its live settings read the lists. Until the first release with
+# them is live, the edge finds the copies its own way and there is nothing to reload. A refused reload keeps the
+# list the edge has, so a swap goes on as before.
+reload_edge() {
+	local release="$1"
+	grep -qF 'snippets/upstreams/' "$SAHA_TEXTILE_ROOT/edge/templates/default.conf.template" 2>/dev/null || return 0
+	[[ -n "$(compose_for "$release" ps --quiet edge 2>/dev/null)" ]] || return 0
+	compose_for "$release" exec -T edge sh -c 'nginx -t -q && nginx -s reload' >/dev/null 2>&1 ||
+		warn 'The edge did not take its new list of copies; it keeps the one it has.'
+}
+
+# Takes <leaving> (container ids, short or long) out of the edge's traffic for <service>, every other running copy
+# kept in; nothing when the edge does not front it here, or when no other copy would be left to answer.
+take_out_of_traffic() {
+	local release="$1" service="$2" leaving=' ' copy name names=() others=0
+	fronted "$release" "$service" || return 0
+	for copy in $3; do leaving+="$(container_name "$copy") "; done
+	for copy in $(compose_for "$release" ps --quiet "$service"); do
+		name="$(container_name "$copy")"
+		if [[ "$leaving" == *" $name "* ]]; then
+			names+=("$name:down")
+		else
+			names+=("$name")
+			others=$((others + 1))
+		fi
+	done
+	((others > 0)) || return 0
+	write_upstream "$service" "${names[@]}"
+	reload_edge "$release"
+}
+
+# Back to the list by name: every copy Docker knows takes traffic again.
+back_in_traffic() {
+	fronted "$1" "$2" || return 0
+	write_upstream "$2"
+	reload_edge "$1"
+}
+
+# ---- Side-by-side swaps -----------------------------------------------------------------------
+# A deploy starts the new copies next to the old ones and waits until they are ready. The edge then stops sending new
+# requests to the old copies, which stop gently within their own grace (each part's stop_grace_period): they finish
+# what they hold first. No visitor sees a gap and no request is dropped. A new container that never gets ready is
+# removed, and the old one keeps serving.
+
+# Ready, not only alive: the API answers /health/ready (its database reachable, and not draining). Other services are
+# ready once their own health check passes.
+ready_check() {
+	case "$2" in
+	api) docker exec "$1" wget -q -O /dev/null -T 5 http://127.0.0.1:4000/health/ready >/dev/null 2>&1 ;;
+	*) return 0 ;;
+	esac
+}
+
+# Waits for a container's health check (and for <service>'s readiness), or for it to be running when the image has
+# none.
 wait_ready() {
-	local container="$1" deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180})) state
+	local container="$1" service="${2:-}" deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180})) state
 	while ((SECONDS < deadline)); do
 		state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo gone)"
 		case "$state" in
-		healthy) return 0 ;;
+		healthy) ready_check "$container" "$service" && return 0 ;;
 		# Only an image without a health check reports plain `running`; one with a check says `starting`.
 		running) sleep 2 && return 0 ;;
 		unhealthy | exited | dead | gone) return 1 ;;
@@ -66,8 +173,7 @@ wait_ready() {
 	return 1
 }
 
-# Works for any number of copies: the API and storefront run two each, so one crashing or hanging
-# never stops the shop. During a swap the new copies run beside the old ones, then the old ones go.
+# Works for any number of copies, the worker's too: the new copies run beside the old ones, then the old ones go.
 swap_in() {
 	local release="$1" service="$2" old new count container
 	old="$(compose_for "$release" ps --quiet "$service")"
@@ -79,25 +185,31 @@ swap_in() {
 	compose_for "$release" up --detach --no-deps --no-recreate --scale "$service=$((count * 2))" "$service" >/dev/null 2>&1
 	new="$(compose_for "$release" ps --quiet "$service" | grep -v -x -F "$old" || true)"
 	for container in $new; do
-		if ! wait_ready "$container"; then
+		if ! wait_ready "$container" "$service"; then
 			for container in $new; do docker rm --force "$container" >/dev/null 2>&1; done
 			return 1
 		fi
 	done
 	[[ -n "$new" ]] || return 1
+	take_out_of_traffic "$release" "$service" "$old"
 	# Nginx re-reads Docker's DNS every second; give it time to send traffic to the new copies.
 	sleep 3
 	for container in $old; do
-		docker stop --time 30 "$container" >/dev/null
+		# No --time: the container's own grace, from its stop_grace_period.
+		docker stop "$container" >/dev/null
 		docker rm "$container" >/dev/null
 	done
+	back_in_traffic "$release" "$service"
 }
 
 # The edge reads its config from a fixed folder, so a new release reloads it instead of restarting.
 # Only a change of hostnames or ports, which live in the container's environment, recreates it.
+# Every list of copies goes back to by name: whatever a deploy, restart or scaler left, the copies running now are the
+# release's.
 sync_edge() {
-	local release="$1" edge="$SAHA_TEXTILE_ROOT/edge" fingerprint
+	local release="$1" edge="$SAHA_TEXTILE_ROOT/edge" fingerprint entry
 	mkdir -p "$edge/templates" "$edge/snippets" "$edge/public" "$edge/fallback"
+	for entry in $EDGE_SERVICES; do write_upstream "${entry%%:*}"; done
 	cp "$release/nginx/edge.conf.template" "$edge/templates/default.conf.template"
 	cp "$release"/nginx/proxy.conf "$release"/nginx/tls-*.conf "$release"/nginx/edge-*.conf "$edge/snippets/"
 	cp "$release/public/storefront.config.json" "$edge/public/storefront.config.json"
@@ -124,13 +236,14 @@ release_services() {
 swap_apps() {
 	local release="$1" edge="${2:-edge}" service services
 	services="$(release_services "$release")"
-	for service in api storefront admin portal; do
+	# The worker too (droplet brief F-DRAIN): its new copy starts taking jobs before the old one stops, and the old
+	# one finishes the jobs it holds within its grace instead of being cut off mid-way.
+	for service in api storefront admin portal worker; do
 		[[ "$services" == *" $service "* ]] || continue
 		swap_in "$release" "$service" || return 1
 	done
-	# No visitor talks to the worker, and its jobs wait in Redis while it restarts. The console keeps its own
-	# database, so it never runs twice side by side; the tunnels follow what they serve.
-	for service in worker console console-tunnel portal-tunnel; do
+	# The console keeps its own database, so it never runs twice side by side; the tunnels follow what they serve.
+	for service in console console-tunnel portal-tunnel; do
 		[[ "$services" == *" $service "* ]] || continue
 		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
 	done
@@ -174,8 +287,8 @@ retire_extra() {
 		[[ "$keep" == *" $service "* ]] && continue
 		containers="$(compose_for "$leaving" ps --all --quiet "$service")"
 		[[ -n "$containers" ]] || continue
-		# shellcheck disable=SC2086 # one container id per word
-		docker stop --time 30 $containers >/dev/null
+		# shellcheck disable=SC2086 # one container id per word; each stops within its own grace
+		docker stop $containers >/dev/null
 		case "$service" in
 		mongo | redis | meilisearch) ;;
 		# shellcheck disable=SC2086

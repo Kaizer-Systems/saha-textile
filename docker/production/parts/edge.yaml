@@ -30,6 +30,8 @@ services:
       - ${SAHA_TEXTILE_ROOT}/certs/origin.key:/etc/nginx/certs/origin.key:ro
       - ${SAHA_TEXTILE_ROOT}/certs/cloudflare-client-ca.pem:/etc/nginx/certs/cloudflare-client-ca.pem:ro
     mem_limit: 128m
+    # Nginx finishes the requests in flight on a stop.
+    stop_grace_period: 30s
     depends_on: [storefront, admin]
     networks:
       private:

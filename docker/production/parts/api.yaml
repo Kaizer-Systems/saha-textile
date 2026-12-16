@@ -8,6 +8,8 @@ services:
     <<: *app
     scale: 2
     mem_limit: 768m
+    # A stopping copy says it is not ready, finishes the requests it holds and gives back its leases.
+    stop_grace_period: 35s
     depends_on:
       mongo: { condition: service_healthy }
       redis: { condition: service_healthy }

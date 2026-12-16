@@ -139,6 +139,10 @@ case "$*" in
 *"config --services"*) printf 'api\\nworker\\nedge\\n' ;;
 *"ps --all --quiet api"*) printf 'c-api-3\\nc-api-4\\n' ;;
 *"ps --all --quiet worker"*) [[ -f "${dir}/worker-gone" ]] || echo c-worker-1 ;;
+*"ps --quiet api"*) printf 'c-api-3\\nc-api-4\\n' ;;
+*"ps --quiet edge"*) echo c-edge-1 ;;
+*"exec -T edge"*) tail -n +2 "${root}/edge/snippets/upstreams/api.conf" >>"${dir}/reloads.log"; echo -- >>"${dir}/reloads.log" ;;
+*"{{.Name}}"*) echo "/saha-textile-\${@: -1}" | sed 's/c-//' ;;
 *"container-number=2"*) echo c-api-4 ;;
 *"container-number="*) ;;
 *"Config.Labels"*) echo "\${@: -1}" | sed 's/.*-//' ;;
@@ -156,6 +160,12 @@ exit 0
 	cpSync(BIN, join(release, 'bin'), { recursive: true });
 	writeFileSync(join(release, 'release.env'), 'API_IMAGE=registry.test/api\n');
 	writeFileSync(join(release, 'compose.yaml'), 'services: {}\n');
+	// The live edge reads the lists of copies (edge.conf.template), so a restart reloads it.
+	mkdirSync(join(root, 'edge', 'templates'), { recursive: true });
+	writeFileSync(
+		join(root, 'edge', 'templates', 'default.conf.template'),
+		'include /etc/nginx/snippets/upstreams/api.conf;\n',
+	);
 	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SAHA_TEXTILE_ROOT: root, HEALTH_TIMEOUT: '5' };
 	const receive = (line) =>
 		spawnSync('bash', [join(BIN, 'receive-release.sh')], { encoding: 'utf8', input: `${line}\n`, env });
@@ -174,7 +184,7 @@ test('receive-release: restart takes a part name only, and only from a live rele
 	const restarted = s.receive('restart worker');
 	assert.equal(restarted.status, 0, restarted.stderr);
 	assert.equal(restarted.stdout, 'Restarting worker-1\nworker-1 is ready\nRestarted worker.\n');
-	assert.match(s.log(), /docker restart --time 30 c-worker-1/);
+	assert.match(s.log(), /docker restart c-worker-1/);
 	// A release from before restarts were possible says so.
 	spawnSync('rm', [join(s.release, 'bin', 'restart.sh')]);
 	assert.match(s.receive('restart worker').stderr, /cannot restart a part yet: deploy first/);
@@ -190,7 +200,14 @@ test('bin/restart.sh: every copy in turn, or one copy; only the live release’s
 		.log()
 		.split('\n')
 		.filter((l) => l.startsWith('docker restart'));
-	assert.deepEqual(restarts, ['docker restart --time 30 c-api-3', 'docker restart --time 30 c-api-4']);
+	assert.deepEqual(restarts, ['docker restart c-api-3', 'docker restart c-api-4']);
+	// Each copy left the edge's traffic while it restarted (the other kept it), and the list went back by name.
+	assert.deepEqual(readFileSync(join(s.dir, 'reloads.log'), 'utf8').split('--\n').slice(0, 4), [
+		'server saha-textile-api-3:4000 resolve down;\nserver saha-textile-api-4:4000 resolve max_fails=3 fail_timeout=10s;\n',
+		'server api:4000 resolve max_fails=3 fail_timeout=10s;\n',
+		'server saha-textile-api-3:4000 resolve max_fails=3 fail_timeout=10s;\nserver saha-textile-api-4:4000 resolve down;\n',
+		'server api:4000 resolve max_fails=3 fail_timeout=10s;\n',
+	]);
 	const one = s.receive('restart api-2');
 	assert.equal(one.status, 0, one.stderr);
 	assert.match(
@@ -198,8 +215,17 @@ test('bin/restart.sh: every copy in turn, or one copy; only the live release’s
 		/label=com\.docker\.compose\.service=api --filter label=com\.docker\.compose\.container-number=2/,
 	);
 	assert.equal(
-		s.log().split('\n').at(-2),
+		s
+			.log()
+			.split('\n')
+			.filter((line) => line.startsWith('docker inspect --format {{if .State.Health}}'))
+			.at(-1),
 		'docker inspect --format {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}} c-api-4',
+	);
+	// It waited for the API's readiness inside that copy, then the edge's list went back by name.
+	assert.match(
+		s.log(),
+		/docker exec c-api-4 wget -q -O \/dev\/null -T 5 http:\/\/127\.0\.0\.1:4000\/health\/ready\n[\s\S]*exec -T edge/,
 	);
 	assert.match(s.receive('restart mongo').stderr, /mongo is not a part of the live release on this server/);
 	assert.match(s.receive('restart mongo-1').stderr, /mongo-1 is not a part of the live release on this server/);
@@ -226,7 +252,7 @@ test('R1 #12: a stopped copy of the live release is started, the running ones re
 	);
 	assert.match(s.log(), /docker compose .* ps --all --quiet api/);
 	assert.match(s.log(), /docker start c-api-3/);
-	assert.match(s.log(), /docker restart --time 30 c-api-4/);
+	assert.match(s.log(), /docker restart c-api-4/);
 	writeFileSync(join(s.dir, 'refuse'), '');
 	assert.match(s.receive('restart api').stderr, /api-3 did not start/);
 });

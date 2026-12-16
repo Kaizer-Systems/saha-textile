@@ -19,6 +19,8 @@ services:
     volumes:
       - redis_data:/data
     mem_limit: 512m
+    # Time to write its append-only file on a stop.
+    stop_grace_period: 30s
     healthcheck:
       test:
         - CMD-SHELL

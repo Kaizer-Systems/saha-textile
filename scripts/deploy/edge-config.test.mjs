@@ -1,0 +1,380 @@
+/**
+ * The edge's settings (docker/production/nginx/edge.conf.template and proxy.conf; droplet brief R2-A and the micro-cache
+ * of SC2): what the file says, Nginx's own check of it in the image the stack runs (`nginx -t`, both TLS modes, the
+ * lists of copies written by bin/lib.sh in both forms), and a run of the edge in front of stand-in copies that shows
+ * the spreading, the retries, the micro-cache and the per-copy log. The Docker parts are skipped where Docker is not
+ * installed.
+ */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { ROOT } from './plan-layout.mjs';
+
+const NGINX = join(ROOT, 'docker/production/nginx');
+const LIB = join(ROOT, 'docker/production/bin/lib.sh');
+const TEMPLATE = readFileSync(join(NGINX, 'edge.conf.template'), 'utf8');
+const PROXY = readFileSync(join(NGINX, 'proxy.conf'), 'utf8');
+/** The image the stack runs (docker/production/parts/edge.yaml). */
+const IMAGE = /image: (nginx:[^\s]+)/.exec(readFileSync(join(ROOT, 'docker/production/parts/edge.yaml'), 'utf8'))?.[1];
+const NODE_IMAGE = /^ARG NODE_IMAGE=(\S+)$/m.exec(readFileSync(join(ROOT, 'docker/images/Dockerfile'), 'utf8'))?.[1];
+const docker = spawnSync('docker', ['version'], { encoding: 'utf8' }).status === 0;
+const run = (command, args, options = {}) => spawnSync(command, args, { encoding: 'utf8', ...options });
+
+/** The edge's folders as a server holds them: snippets (with the lists of copies), the template, certificates. */
+function edgeFolder(lists = []) {
+	const dir = mkdtempSync(join(tmpdir(), 'edge-config-'));
+	const root = join(dir, 'root');
+	const snippets = join(root, 'edge', 'snippets');
+	mkdirSync(snippets, { recursive: true });
+	mkdirSync(join(dir, 'templates'));
+	mkdirSync(join(dir, 'certs'));
+	for (const name of [
+		'proxy.conf',
+		'tls-cloudflare.conf',
+		'tls-public.conf',
+		'edge-cloudflare.conf',
+		'edge-public.conf',
+	])
+		cpSync(join(NGINX, name), join(snippets, name));
+	cpSync(join(NGINX, 'edge.conf.template'), join(dir, 'templates', 'default.conf.template'));
+	const script = ['source "$LIB"', 'for s in storefront api admin; do write_upstream "$s"; done', ...lists].join(
+		'\n',
+	);
+	const written = run('bash', ['-c', script], { env: { ...process.env, LIB, SAHA_TEXTILE_ROOT: root } });
+	assert.equal(written.status, 0, written.stderr);
+	const key = join(dir, 'certs', 'origin.key');
+	const made = run('openssl', [
+		'req',
+		'-x509',
+		'-newkey',
+		'rsa:2048',
+		'-nodes',
+		'-keyout',
+		key,
+		'-out',
+		join(dir, 'certs', 'origin.pem'),
+		'-days',
+		'2',
+		'-subj',
+		'/CN=edge.test',
+	]);
+	assert.equal(made.status, 0, made.stderr);
+	cpSync(join(dir, 'certs', 'origin.pem'), join(dir, 'certs', 'cloudflare-client-ca.pem'));
+	return { dir, root, snippets };
+}
+
+/** `docker run` arguments for the edge with these folders, as parts/edge.yaml mounts them. */
+function edgeArgs(folder, { tls, subnet = '172.30.0.0/24', gateway = '172.30.0.1' }) {
+	const env = {
+		EDGE_PORT: '443',
+		EDGE_TLS: tls,
+		STOREFRONT_HOST: 'shop.test',
+		ADMIN_HOST: 'admin.test',
+		API_HOST: 'api.test',
+		CDN_HOST: 'cdn.test',
+		SPACES_HOST: 'spaces.test',
+		CCAVENUE_HOST: 'pay.test',
+		PAYMENT_RETURN_PATH: '/payments/ccavenue/return',
+		PRIVATE_SUBNET: subnet,
+		PRIVATE_GATEWAY: gateway,
+	};
+	return [
+		...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]),
+		'-v',
+		`${join(folder.dir, 'templates')}:/etc/nginx/templates:ro`,
+		'-v',
+		`${folder.snippets}:/etc/nginx/snippets:ro`,
+		...['origin.pem', 'origin.key', 'cloudflare-client-ca.pem'].flatMap((name) => [
+			'-v',
+			`${join(folder.dir, 'certs', name)}:/etc/nginx/certs/${name}:ro`,
+		]),
+	];
+}
+
+test('the edge file: an upstream per part from its lists, least busy first, kept connections, per-copy log', () => {
+	for (const part of ['storefront', 'api', 'admin']) {
+		const block = new RegExp(`upstream ${part} \\{([^}]*)\\}`).exec(TEMPLATE)?.[1] ?? '';
+		assert.match(block, new RegExp(`zone ${part} `), part);
+		assert.match(block, /least_conn;/, part);
+		assert.match(block, new RegExp(`include /etc/nginx/snippets/upstreams/${part}\\.conf;`), part);
+		assert.match(block, new RegExp(`include /etc/nginx/snippets/upstreams/${part}-backup\\.conf;`), part);
+		assert.match(block, /keepalive \d+;/, part);
+		assert.match(block, /keepalive_timeout \d+s;/, part);
+		assert.match(TEMPLATE, new RegExp(`proxy_pass http://${part};`), part);
+	}
+	// No route finds a copy its own old way any more.
+	assert.doesNotMatch(TEMPLATE, /set \$upstream/);
+	assert.match(TEMPLATE, /^resolver 127\.0\.0\.11 valid=1s ipv6=off;$/m);
+	// A plain request sends no Connection header, so the kept connection is reused.
+	assert.match(TEMPLATE, /map \$http_upgrade \$connection_upgrade \{ default upgrade; '' ''; \}/);
+	for (const field of [
+		'"upstream":"$upstream_addr"',
+		'"upstream_status":"$upstream_status"',
+		'"edge_cache":"$upstream_cache_status"',
+	])
+		assert.ok(TEMPLATE.includes(field), field);
+	// Retries: only before an answer began, three at most, within 10 s; PUT and DELETE once only.
+	assert.match(PROXY, /^proxy_next_upstream\s+error timeout;$/m);
+	assert.match(PROXY, /^proxy_next_upstream_tries\s+3;$/m);
+	assert.match(PROXY, /^proxy_next_upstream_timeout\s+10s;$/m);
+	assert.match(TEMPLATE, /map \$request_method \$api_send_once \{\s+default 0;\s+PUT\s+1;\s+DELETE\s+1;\s+\}/);
+	for (const name of ['@api_once', '@auth_once']) {
+		const block = new RegExp(`location ${name} \\{([^}]*)\\}`).exec(TEMPLATE)?.[1] ?? '';
+		assert.match(block, /proxy_next_upstream off;/, name);
+	}
+	assert.match(new RegExp('location @auth_once \\{([^}]*)\\}').exec(TEMPLATE)?.[1] ?? '', /limit_req zone=sign_in/);
+	// The status page listens on a port the edge never publishes.
+	assert.match(TEMPLATE, /listen 8090;[\s\S]*?deny all;[\s\S]*?stub_status;/);
+	assert.doesNotMatch(readFileSync(join(ROOT, 'docker/production/parts/edge.yaml'), 'utf8'), /8090/);
+	// Brotli needs a module the official image does not carry: gzip it is.
+	assert.match(TEMPLATE, /^gzip on;$/m);
+	assert.doesNotMatch(TEMPLATE, /^\s*brotli\b/m);
+});
+
+test('the micro-cache: anonymous shop pages for a minute, keyed by address, colour mode and currency', () => {
+	const shop = /location \/ \{([^}]*proxy_cache pages;[^}]*)\}/.exec(TEMPLATE)?.[1] ?? '';
+	assert.match(shop, /proxy_cache_key "\$host\$request_uri\|\$page_theme\|\$cookie_selectedCurrency";/);
+	assert.match(shop, /proxy_cache_valid 200 301 302 60s;/);
+	assert.match(shop, /proxy_cache_bypass \$page_cache_skip;/);
+	assert.match(shop, /proxy_no_cache \$page_cache_skip;/);
+	assert.match(shop, /proxy_cache_lock on;/);
+	assert.match(shop, /proxy_cache_use_stale updating /);
+	// Nginx's own rules stay on: what the app marks private, no-store or answers with a cookie is never kept.
+	assert.doesNotMatch(TEMPLATE, /proxy_ignore_headers/);
+	assert.match(TEMPLATE, /map "\$cookie_st_access\$cookie_st_refresh\$cookie_st_preview" \$page_signed_in/);
+	assert.match(TEMPLATE, /add_header X-Edge-Cache \$upstream_cache_status always;/);
+	// Only the shop's pages are cached.
+	assert.equal(TEMPLATE.match(/proxy_cache pages;/g)?.length, 1);
+});
+
+test('the lists of copies, as bin/lib.sh writes them', () => {
+	const folder = edgeFolder([
+		'write_upstream api saha-textile-api-3 saha-textile-api-1:down',
+		'write_upstream ops x',
+	]);
+	const list = (name) => readFileSync(join(folder.snippets, 'upstreams', name), 'utf8');
+	assert.equal(
+		list('storefront.conf'),
+		"# The edge's copies of storefront, written by bin/lib.sh; a deploy writes it again.\nserver storefront:4200 resolve max_fails=3 fail_timeout=10s;\n",
+	);
+	assert.match(list('admin.conf'), /^server admin:8080 resolve max_fails=3 fail_timeout=10s;$/m);
+	assert.equal(
+		list('api.conf').split('\n').slice(1).join('\n'),
+		'server saha-textile-api-3:4000 resolve max_fails=3 fail_timeout=10s;\nserver saha-textile-api-1:4000 resolve down;\n',
+	);
+	assert.equal(list('api-backup.conf'), '');
+	// A later step's backup copies are its own: writing the list again keeps them.
+	writeFileSync(join(folder.snippets, 'upstreams', 'api-backup.conf'), 'server api.other:4000 resolve backup;\n');
+	run('bash', ['-c', 'source "$LIB"; write_upstream api'], {
+		env: { ...process.env, LIB, SAHA_TEXTILE_ROOT: folder.root },
+	});
+	assert.equal(list('api-backup.conf'), 'server api.other:4000 resolve backup;\n');
+	// A service the edge does not front gets no list.
+	assert.throws(() => list('ops.conf'));
+});
+
+test(
+	'Nginx in the stack’s image takes the edge file, in both TLS modes and both forms of the lists',
+	{ skip: !docker && 'Docker is not installed' },
+	() => {
+		assert.ok(IMAGE, 'parts/edge.yaml names the edge image');
+		const folder = edgeFolder(['write_upstream api saha-textile-api-3 saha-textile-api-1:down']);
+		writeFileSync(
+			join(folder.snippets, 'upstreams', 'storefront-backup.conf'),
+			'server storefront.db-1.test:4200 resolve backup;\n',
+		);
+		for (const tls of ['cloudflare', 'public']) {
+			const checked = run('docker', [
+				'run',
+				'--rm',
+				...edgeArgs(folder, { tls }),
+				IMAGE,
+				'sh',
+				'-c',
+				'/docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null && nginx -t',
+			]);
+			assert.equal(checked.status, 0, `${tls}: ${checked.stderr}`);
+			assert.match(checked.stderr, /test is successful/);
+		}
+	},
+);
+
+test(
+	'the edge in front of stand-in copies: least busy, retries only before an answer, the cache, the log',
+	{ skip: !docker && 'Docker is not installed', timeout: 180_000 },
+	() => {
+		assert.ok(IMAGE && NODE_IMAGE);
+		const tag = `saha-textile-edge-test-${process.pid}`;
+		const folder = edgeFolder();
+		const stub = join(folder.dir, 'stub.js');
+		writeFileSync(
+			stub,
+			`const http = require('http'); const os = require('os');
+http.createServer((req, res) => {
+	req.resume();
+	req.on('end', () => {
+		console.log(JSON.stringify({ method: req.method, url: req.url, connection: req.headers.connection || '' }));
+		if (req.url.startsWith('/crash')) return req.socket.destroy();
+		res.setHeader('content-type', 'application/json');
+		res.end(JSON.stringify({ host: os.hostname(), cookie: req.headers.cookie || '' }));
+	});
+}).listen(Number(process.env.PORT));
+`,
+		);
+		const client = join(folder.dir, 'client.js');
+		writeFileSync(
+			client,
+			`const https = require('https');
+const ask = ([host, method, path, cookie]) => new Promise((done) => {
+	const req = https.request({ host: 'edge', port: 443, method, path, servername: host, rejectUnauthorized: false,
+		agent: false, headers: { host, ...(cookie ? { cookie } : {}) } }, (res) => {
+		let body = ''; res.on('data', (chunk) => (body += chunk));
+		res.on('end', () => done({ status: res.statusCode, cache: res.headers['x-edge-cache'] || '', body }));
+	});
+	req.on('error', (error) => done({ error: error.message }));
+	req.end();
+});
+(async () => { const out = []; for (const step of JSON.parse(process.argv[2])) out.push(await ask(step)); console.log(JSON.stringify(out)); })();
+`,
+		);
+		const names = [];
+		try {
+			assert.equal(run('docker', ['network', 'create', tag]).status, 0);
+			const subnet = JSON.parse(run('docker', ['network', 'inspect', tag]).stdout)[0].IPAM.Config[0];
+			for (const [service, port] of [
+				['storefront', 4200],
+				['api', 4000],
+				['admin', 8080],
+			]) {
+				for (const copy of [1, 2]) {
+					const name = `${tag}-${service}-${copy}`;
+					names.push(name);
+					const started = run('docker', [
+						'run',
+						'-d',
+						'--name',
+						name,
+						'--network',
+						tag,
+						'--network-alias',
+						service,
+						'-e',
+						`PORT=${port}`,
+						'-v',
+						`${stub}:/stub.js:ro`,
+						NODE_IMAGE,
+						'node',
+						'/stub.js',
+					]);
+					assert.equal(started.status, 0, started.stderr);
+				}
+			}
+			names.push(`${tag}-edge`);
+			const edge = run('docker', [
+				'run',
+				'-d',
+				'--name',
+				`${tag}-edge`,
+				'--network',
+				tag,
+				'--network-alias',
+				'edge',
+				...edgeArgs(folder, { tls: 'public', subnet: subnet.Subnet, gateway: subnet.Gateway }),
+				IMAGE,
+			]);
+			assert.equal(edge.status, 0, edge.stderr);
+			const ask = (steps) => {
+				for (let i = 0; i < 20; i += 1) {
+					const asked = run('docker', [
+						'run',
+						'--rm',
+						'--network',
+						tag,
+						'-v',
+						`${client}:/client.js:ro`,
+						NODE_IMAGE,
+						'node',
+						'/client.js',
+						JSON.stringify(steps),
+					]);
+					const answers = JSON.parse(asked.stdout || '[]');
+					if (answers.length && !answers.some((answer) => answer.error)) return answers;
+					run('sleep', ['0.5']);
+				}
+				assert.fail('The edge did not answer.');
+			};
+			const shop = ask([
+				['shop.test', 'GET', '/en/p/1'],
+				['shop.test', 'GET', '/en/p/1'],
+				['shop.test', 'GET', '/en/p/1', 'st_theme=dark'],
+				['shop.test', 'GET', '/en/p/1', 'st_refresh=x'],
+				['shop.test', 'GET', '/en/__preview/p/1'],
+				['shop.test', 'POST', '/en/p/1'],
+				['shop.test', 'GET', '/bn/p/1'],
+			]);
+			assert.deepEqual(
+				shop.map((answer) => answer.cache),
+				['MISS', 'HIT', 'MISS', 'BYPASS', 'BYPASS', '', 'MISS'],
+			);
+			const api = ask([
+				['api.test', 'GET', '/a'],
+				['api.test', 'GET', '/b'],
+				['api.test', 'GET', '/crash'],
+				['api.test', 'PUT', '/crash'],
+				['api.test', 'DELETE', '/crash'],
+				['api.test', 'POST', '/crash'],
+				['admin.test', 'GET', '/'],
+			]);
+			// Two copies take turns when neither is busy.
+			assert.notEqual(JSON.parse(api[0].body).host, JSON.parse(api[1].body).host);
+			for (const answer of api.slice(2, 6)) {
+				assert.equal(answer.status, 503);
+				assert.equal(answer.body, '{"error":"temporarily_unavailable"}');
+			}
+			assert.equal(api[6].status, 200);
+			const lines = run('docker', ['logs', `${tag}-edge`])
+				.stdout.split('\n')
+				.filter((line) => line.includes('"kind":"edge"'))
+				.map((line) => JSON.parse(line));
+			const crash = (method) => lines.find((line) => line.method === method && line.uri === '/crash');
+			// A read that failed before its answer went to the other copy; a save that reached a copy never went again.
+			assert.equal(crash('GET').upstream.split(', ').length, 2);
+			for (const method of ['PUT', 'DELETE', 'POST'])
+				assert.equal(crash(method).upstream.split(', ').length, 1, method);
+			assert.match(lines.find((line) => line.uri === '/a').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
+			assert.equal(lines.filter((line) => line.edge_cache === 'HIT').length, 1);
+			// The copies were reached on kept connections: no request asked for the connection to close.
+			const copyLog =
+				run('docker', ['logs', `${tag}-api-1`]).stdout + run('docker', ['logs', `${tag}-api-2`]).stdout;
+			assert.ok(copyLog.includes('"connection":""'));
+			assert.ok(!copyLog.includes('"connection":"close"'));
+			// One copy taken out of traffic gets nothing new once the edge reloads.
+			const out = run('bash', ['-c', `source "$LIB"; write_upstream api ${tag}-api-2 ${tag}-api-1:down`], {
+				env: { ...process.env, LIB, SAHA_TEXTILE_ROOT: folder.root },
+			});
+			assert.equal(out.status, 0, out.stderr);
+			assert.equal(
+				run('docker', ['exec', `${tag}-edge`, 'sh', '-c', 'nginx -t -q && nginx -s reload']).status,
+				0,
+			);
+			run('sleep', ['1']);
+			const kept = run('docker', ['inspect', '--format', '{{.Config.Hostname}}', `${tag}-api-2`]).stdout.trim();
+			for (const answer of ask([
+				['api.test', 'GET', '/c'],
+				['api.test', 'GET', '/d'],
+				['api.test', 'GET', '/e'],
+			]))
+				assert.equal(JSON.parse(answer.body).host, kept);
+			// The status page answers on the private network.
+			const status = run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status']);
+			assert.match(status.stdout, /Active connections: \d+/);
+		} finally {
+			if (names.length) run('docker', ['rm', '-f', ...names]);
+			run('docker', ['network', 'rm', tag]);
+		}
+	},
+);

@@ -5,11 +5,100 @@
 client_max_body_size 2m;   # media bytes go straight to Spaces, never through here
 server_tokens off;
 
-# Docker's DNS. Upstreams resolve per request, so during a deploy Nginx sees the old and the new
-# container, and soon only the new one. A refused or dead address is retried on the other.
-resolver 127.0.0.11 valid=1s;
+# Compression on the way out. The official image has no Brotli module (it would need our own Nginx
+# build), so this is gzip; Cloudflare gives browsers Brotli itself. A response the app already
+# compressed (the API compresses its own) passes through as it is.
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_vary on;
+gzip_types text/plain text/css text/xml application/javascript application/json application/xml
+	application/manifest+json application/rss+xml image/svg+xml font/ttf font/otf;
 
-map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+# Docker's DNS, read again every second: each part's copies are found by name (the upstreams
+# below), so a copy that starts or stops joins or leaves within a second, with no reload.
+resolver 127.0.0.11 valid=1s ipv6=off;
+
+# A plain request sends no Connection header, so the connection to the copy stays open for the
+# next request (upstream keep-alive); only a WebSocket upgrade asks for one.
+map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
+
+# --- Each public part's copies (droplet brief R2-A) ------------------------------------------
+# One upstream per part. Its servers are in an include file the server writes, not in this file:
+# snippets/upstreams/<service>.conf names the part's copies, by the service's Docker name in normal
+# running (every copy Docker knows under it, re-read every second), or one line per copy while a
+# deploy, a restart or the scaler takes one out of traffic (`down`; then a graceful reload).
+# snippets/upstreams/<service>-backup.conf is for copies on other servers, as `backup`, used only
+# when no copy here can answer (empty until servers share parts). bin/lib.sh writes both.
+# Each request goes to the copy with the fewest open requests; a copy that fails three times in 10
+# seconds is skipped for the next 10; idle connections to the copies are kept and reused, and each
+# part lets go of an idle one before the app itself would close it.
+upstream storefront {
+	zone storefront 256k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/storefront.conf;
+	include /etc/nginx/snippets/upstreams/storefront-backup.conf;
+	keepalive 32;
+	# The shop's server closes an idle connection after 5 seconds (Node's default).
+	keepalive_timeout 4s;
+}
+upstream api {
+	zone api 256k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/api.conf;
+	include /etc/nginx/snippets/upstreams/api-backup.conf;
+	keepalive 32;
+	# The API (Fastify) keeps an idle connection for 72 seconds.
+	keepalive_timeout 30s;
+}
+upstream admin {
+	zone admin 64k;
+	least_conn;
+	include /etc/nginx/snippets/upstreams/admin.conf;
+	include /etc/nginx/snippets/upstreams/admin-backup.conf;
+	keepalive 8;
+	# The admin's Nginx keeps an idle connection for 75 seconds.
+	keepalive_timeout 30s;
+}
+
+# PUT and DELETE save, but Nginx counts them as safe to send twice and would resend one after it
+# reached a copy that then failed. They go to one copy only (the API's @api_once below). POST and
+# PATCH (payments, orders, most saves) Nginx itself never resends once they reached a copy.
+map $request_method $api_send_once {
+	default 0;
+	PUT     1;
+	DELETE  1;
+}
+
+# --- The anonymous-page micro-cache (droplet brief SC2) --------------------------------------
+# Shop pages for visitors who are not signed in, kept for a minute, so a crowd on one page is
+# drawn once a minute instead of once per visitor. Only GET and HEAD are ever answered from it.
+# What the app marks private or no-store, or answers with a cookie, is never kept (Nginx's own
+# rules, left on). The key holds the address (its language path and query), the colour mode the
+# page is drawn in (st_theme), and the currency cookie (selectedCurrency: today the shop keeps the
+# currency in the browser's storage and draws every page in the default currency, so this part
+# stays empty until a cookie carries it).
+proxy_cache_path /var/cache/nginx/pages levels=1:2 keys_zone=pages:10m max_size=256m inactive=10m
+	use_temp_path=off;
+map $cookie_st_theme $page_theme {
+	default light;
+	dark    dark;
+}
+# Signed in: the API's session cookies (host-only on the API's host today, so the shop's host
+# never sees them; checked all the same), or a Page Builder preview session.
+map "$cookie_st_access$cookie_st_refresh$cookie_st_preview" $page_signed_in {
+	default 1;
+	""      0;
+}
+map $uri $page_preview {
+	default 0;
+	"~/__preview(/|$)" 1;
+}
+map "$page_signed_in$page_preview" $page_cache_skip {
+	default 1;
+	"00"    0;
+}
 
 # Two kinds of caller reach this listener: Cloudflare from outside, and the storefront's server
 # from inside. The gateway address is what Docker shows for a published port, so it is outside.
@@ -118,9 +207,15 @@ map $log_uri_4 $log_uri {
 # edge gave the request and passed on in X-Request-ID, so the app's log lines for the same
 # request carry it too. The agent masks emails and phone numbers in the address before it
 # keeps anything for 30 days; Docker keeps only its own 100 MB per container.
+# Which copy answered: `upstream` is the copy's address on the private network (one per try,
+# comma-separated, when a refused copy was skipped), with `upstream_status` and
+# `upstream_connect_seconds` per try. `edge_cache` is the micro-cache's answer (HIT, MISS,
+# BYPASS, EXPIRED, STALE, UPDATING; empty where there is no cache); `cache` stays Cloudflare's.
 log_format edge escape=json '{"time":"$time_iso8601","kind":"edge","request_id":"$request_id",'
 	'"ip":"$client_ip","method":"$request_method","uri":"$log_uri","status":$status,'
 	'"bytes":$body_bytes_sent,"seconds":$request_time,"upstream_seconds":"$upstream_response_time",'
+	'"upstream":"$upstream_addr","upstream_status":"$upstream_status",'
+	'"upstream_connect_seconds":"$upstream_connect_time","edge_cache":"$upstream_cache_status",'
 	'"host":"$host","country":"$http_cf_ipcountry","cf_ray":"$http_cf_ray","cache":"$http_cf_cache_status",'
 	'"referer_host":"$referer_host","client_build":"$client_build","user_agent":"$http_user_agent"}';
 # Set inside each server block below: at this level it would sit beside the nginx image's default
@@ -144,6 +239,8 @@ server {
 	add_header Referrer-Policy strict-origin-when-cross-origin always;
 	add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
 	add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net https://www.youtube.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://cdnjs.cloudflare.com; font-src 'self' data: https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://${CDN_HOST} https://cdnjs.cloudflare.com https://*.googleusercontent.com https://i.ytimg.com https://*.fbcdn.net; media-src 'self' https://${CDN_HOST}; connect-src 'self' https://${API_HOST} https://${CDN_HOST} https://accounts.google.com https://*.facebook.com; frame-src https://accounts.google.com https://*.facebook.com https://www.youtube.com https://www.youtube-nocookie.com https://www.google.com; form-action 'self' https://${CCAVENUE_HOST}; base-uri 'self'; object-src 'none'; frame-ancestors $storefront_frame_ancestors" always;
+	# The micro-cache's answer for this request (HIT, MISS, BYPASS, …); no header where none was asked.
+	add_header X-Edge-Cache $upstream_cache_status always;
 
 	# Served here, never by the storefront container: its server sends public files at their
 	# build-time size, so a longer config.json is cut off and the app falls back to localhost.
@@ -162,8 +259,23 @@ server {
 
 	location / {
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://storefront:4200;
-		proxy_pass $upstream;
+		# A page that takes longer than this to draw is not coming.
+		proxy_read_timeout 30s;
+		# The page comes uncompressed, so the cache keeps one copy and gzip above packs it per visitor.
+		proxy_set_header Accept-Encoding "";
+		proxy_cache pages;
+		proxy_cache_key "$host$request_uri|$page_theme|$cookie_selectedCurrency";
+		proxy_cache_valid 200 301 302 60s;
+		proxy_cache_valid 404 10s;
+		proxy_cache_bypass $page_cache_skip;
+		proxy_no_cache $page_cache_skip;
+		# One copy draws a missing page while the others wait for it, and a page that has just run out
+		# is served while it is drawn again, or while no copy can draw it (a crash, a full page queue).
+		proxy_cache_lock on;
+		proxy_cache_lock_timeout 5s;
+		proxy_cache_background_update on;
+		proxy_cache_use_stale updating error timeout http_500 http_502 http_503 http_504;
+		proxy_pass http://storefront;
 	}
 }
 
@@ -192,8 +304,8 @@ server {
 
 	location / {
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://admin:8080;
-		proxy_pass $upstream;
+		proxy_read_timeout 30s;
+		proxy_pass http://admin;
 	}
 }
 
@@ -209,8 +321,7 @@ server {
 	location = /health/ready {
 		if ($from_inside = 0) { return 404; }
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://api:4000;
-		proxy_pass $upstream;
+		proxy_pass http://api;
 	}
 
 	add_header Retry-After $retry_after always;
@@ -218,6 +329,9 @@ server {
 	# A customer returning from CCAvenue while the API cannot answer sees the storefront's payment
 	# page, never a technical error. Everything else gets a short JSON 503 the apps understand.
 	error_page 502 503 504 =503 @api_unavailable;
+	# PUT and DELETE reach @api_once and @auth_once through an error page (418); an error there still
+	# gets the JSON 503.
+	recursive_error_pages on;
 	location @api_unavailable {
 		default_type application/json;
 		return 503 '{"error":"temporarily_unavailable"}';
@@ -226,8 +340,7 @@ server {
 	location = ${PAYMENT_RETURN_PATH} {
 		error_page 502 503 504 =503 /__fallback/payment-$fallback_language.html;
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://api:4000;
-		proxy_pass $upstream;
+		proxy_pass http://api;
 	}
 
 	location /__fallback/ {
@@ -235,17 +348,55 @@ server {
 		expires $fallback_expires;
 	}
 
+	# An error_page in a location replaces the server's, so each one below names the JSON 503 again.
 	location /auth/ {
+		error_page 418 = @auth_once;
+		error_page 502 503 504 =503 @api_unavailable;
+		if ($api_send_once) { return 418; }
 		limit_req zone=sign_in burst=20 nodelay;
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://api:4000;
-		proxy_pass $upstream;
+		proxy_read_timeout 30s;
+		proxy_pass http://api;
+	}
+	location @auth_once {
+		limit_req zone=sign_in burst=20 nodelay;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_next_upstream off;
+		proxy_pass http://api;
 	}
 
 	location / {
+		error_page 418 = @api_once;
+		error_page 502 503 504 =503 @api_unavailable;
+		if ($api_send_once) { return 418; }
 		include /etc/nginx/snippets/proxy.conf;
-		set $upstream http://api:4000;
-		proxy_pass $upstream;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# A PUT or DELETE goes to one copy and is never sent again, even when that copy refused it.
+	location @api_once {
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_next_upstream off;
+		proxy_pass http://api;
+	}
+}
+
+# Nginx's own counters (open connections, requests so far) for the server agent: on the private
+# network and inside the container only, never published. Which copy answered each request is in
+# the request log above; this page has the edge's totals.
+server {
+	listen 8090;
+	access_log off;
+	allow 127.0.0.1;
+	allow ${PRIVATE_SUBNET};
+	deny all;
+	location = /edge-status {
+		stub_status;
+	}
+	location / {
+		return 404;
 	}
 }
 

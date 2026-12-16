@@ -285,8 +285,8 @@ wave_retire() {
 		case "$service" in mongo | redis | meilisearch) continue ;; esac
 		containers="$(compose_for "$RELEASE" ps --all --quiet "$service")"
 		[[ -n "$containers" ]] || continue
-		# shellcheck disable=SC2086 # one container id per word
-		docker stop --time 30 $containers >/dev/null && docker rm $containers >/dev/null
+		# shellcheck disable=SC2086 # one container id per word; each stops within its own grace
+		docker stop $containers >/dev/null && docker rm $containers >/dev/null
 		say "Stopped $service"
 	done
 }

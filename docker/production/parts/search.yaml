@@ -11,6 +11,8 @@ services:
     volumes:
       - meili_data:/meili_data
     mem_limit: 1g
+    # Time to finish a write on a stop.
+    stop_grace_period: 30s
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:7700/health']
       interval: 5s

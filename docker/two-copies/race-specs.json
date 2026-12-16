@@ -1,0 +1,110 @@
+{
+	"about": "What the 'Business flows with two of every part' CI job runs (NCOPY-DESIGN §3.4): the browser suites through the edge with two copies of every app part and JOB_SPEED=60, the race specs that hit both API copies at the same moment, and the checks after the run. A race spec with status 'to write' does not exist yet; the job runs what exists.",
+	"browserSuites": [
+		"e2e/business-flows.admin.spec.ts",
+		"e2e/gift-cards.admin.spec.ts",
+		"e2e/orders.admin.spec.ts",
+		"e2e/checkout.spec.ts",
+		"e2e/checkout-rules.admin.spec.ts",
+		"e2e/cart.spec.ts",
+		"e2e/purchases.admin.spec.ts",
+		"e2e/split-shipments.admin.spec.ts",
+		"e2e/inbox.admin.spec.ts",
+		"e2e/page-builder.admin.spec.ts",
+		"e2e/insights.admin.spec.ts",
+		"e2e/languages.admin.spec.ts",
+		"e2e/search.spec.ts",
+		"e2e/back-in-stock.admin.spec.ts"
+	],
+	"races": [
+		{
+			"id": "ccavenue-return-and-notice",
+			"what": "CCAvenue's return and its server notice for one payment, each to a different API copy at the same moment",
+			"expect": "one payment, the bag cleared once, the coupon counted once (one use row), one gift card per bought line, one card notice, one sale journal, one Order confirmed",
+			"ncopy": ["N-07", "N-08"],
+			"spec": "e2e/two-copies/ccavenue-return-and-notice.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "paypal-webhook-beside-return",
+			"what": "PayPal's webhook to one copy while the buyer's return reaches the other",
+			"expect": "one capture per PayPal-Request-Id at the gateway simulator, one payment",
+			"ncopy": ["N-08"],
+			"spec": "e2e/two-copies/paypal-webhook-beside-return.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "money-actions-twice",
+			"what": "every money action sent twice at once, once to each copy: refund, cancel payment request, wallet refund, a refund that races a cancel (§1.5 note 8)",
+			"expect": "one accepted refund per refund reference at the simulator, one cancel call, one wallet entry and one refund voucher per action",
+			"ncopy": ["N-03"],
+			"spec": "e2e/two-copies/money-actions-twice.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "contact-message-rounds",
+			"what": "a Contact Us message sent while both copies' rounds run every 5 s (JOB_SPEED=60)",
+			"expect": "one import at the fake mailbox; gmailMessageId unique",
+			"ncopy": ["N-01"],
+			"spec": "e2e/two-copies/contact-message-rounds.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "recurring-entry-rounds",
+			"what": "a recurring entry due today while both copies' hourly rounds run every minute",
+			"expect": "one draft per entry and day",
+			"ncopy": ["N-02"],
+			"spec": "e2e/two-copies/recurring-entry-rounds.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "search-word-across-copies",
+			"what": "a search word saved through copy 1",
+			"expect": "found through copy 2 within 3 s; after the search queue drains the index holds exactly the live products",
+			"ncopy": ["N-05", "N-10"],
+			"spec": "e2e/two-copies/search-word-across-copies.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "bundle-preview-through-edge",
+			"what": "20 bundle preview code exchanges through the edge",
+			"expect": "20 of 20 succeed whichever copy answers",
+			"ncopy": ["N-04"],
+			"spec": "e2e/two-copies/bundle-preview-through-edge.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "limits-across-copies",
+			"what": "the general limit plus one, and the ops address limit plus one, spread over both copies",
+			"expect": "the last request answers 429",
+			"ncopy": ["N-06", "N-13"],
+			"spec": "e2e/two-copies/limits-across-copies.race.spec.ts",
+			"status": "to write"
+		},
+		{
+			"id": "settings-seen-by-both",
+			"what": "a sale edited, the online warehouse changed and e-invoice settings saved through copy 1",
+			"expect": "copy 2 prices the item, places stock and shows Connected the same way within the change signal's time",
+			"ncopy": ["N-09", "N-11", "N-12"],
+			"spec": "e2e/two-copies/settings-seen-by-both.race.spec.ts",
+			"status": "to write"
+		}
+	],
+	"afterRun": [
+		{
+			"what": "nothing done twice in the database: sold cards per line, coupon counts, contact messages, voucher drafts, vouchers, payments, sent messages, overlapping job runs",
+			"command": "node scripts/assert-no-duplicates.mjs",
+			"status": "built"
+		},
+		{
+			"what": "the gateway simulator saw at most one accepted refund per refund reference and one capture per PayPal request id",
+			"command": "the simulator's own counts, read by the money race specs",
+			"status": "to write"
+		},
+		{
+			"what": "receipts per series gapless and unique; each variant's ledger moves add up to its stock fields",
+			"command": "a check to add to scripts/assert-no-duplicates.mjs",
+			"status": "to write"
+		}
+	]
+}

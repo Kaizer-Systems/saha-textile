@@ -1,0 +1,79 @@
+# =============================================================================
+#  "Business flows with two of every part": the CI job of NCOPY-DESIGN §3.4
+#  (owner pick R3-F a: on every pull request). PREPARED, NOT WIRED.
+#
+#  This file is outside .github/workflows on purpose: GitHub runs only the files there, and this job fails until the
+#  wave-1 fixes have landed. To wire it, paste the `two-copies:` job below under `jobs:` in .github/workflows/ci.yml,
+#  after these are in place (each is a step of its own, in this order):
+#
+#   1. A stack mode for the production proof. `pnpm production:proof two-copies` (scripts/production-proof.sh) builds
+#      the images, makes the throwaway certificates and secrets and one release folder as the proof already does,
+#      layers docker/two-copies/two-copies.compose.yaml after compose.yaml (every `in_release` call), deploys once,
+#      seeds what e2e/stack/run.mjs seeds (reference data, demo catalogue, blog posts, the search index, the test
+#      administrator), leaves the stack running, and writes the run's settings to $GITHUB_ENV:
+#      E2E_BASE_URL, E2E_ADMIN_URL, E2E_API_URL (the proof's three hosts on its edge port, with the hosts resolving to
+#      127.0.0.1), E2E_API_COPIES=http://127.0.0.1:14001,http://127.0.0.1:14002 (each API copy, from the override),
+#      E2E_CLIENT_CERT and E2E_CLIENT_KEY (the proof's pull certificate: the edge refuses requests without it),
+#      E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD, and MONGODB_URI + MONGODB_DB_NAME (a read login on saha_textile_proof)
+#      for the duplicate checks. `pnpm production:proof clean` already removes it all.
+#   2. Playwright reads E2E_CLIENT_CERT / E2E_CLIENT_KEY into `use.clientCertificates` for the three hosts
+#      (playwright.config.ts), and every project there gets `testIgnore: /\.race\.spec\.ts$/`, so the race specs run
+#      only here, in a `races` project that exists when E2E_API_COPIES is set.
+#   3. The race specs of docker/two-copies/race-specs.json ("status": "to write"), under e2e/two-copies/. Each sends
+#      its requests to the copies named in E2E_API_COPIES at the same moment and reads the gateway simulator's or the
+#      fake mailbox's counts where its "expect" says so.
+#   4. The worker honours JOB_SPEED for its scheduled jobs as the API does (app-config `cluster.jobSpeed`), so the
+#      worker's rounds collide too.
+#   5. The wave-1 fixes (B2–B4) have landed, so the job passes on dev; then make "Business flows with two of every
+#      part" a required check in the dev ruleset (a person does this in GitHub).
+#
+#  Expected time: about 12–15 minutes on top of the other jobs, which run beside it.
+# =============================================================================
+
+two-copies:
+  name: Business flows with two of every part
+  runs-on: ubuntu-latest
+  timeout-minutes: 45
+  env:
+    # The race specs and the stack mode read these; JOB_SPEED is also set on the API and worker by the override.
+    JOB_SPEED: '60'
+    E2E_TWO_COPIES: '1'
+  steps:
+    - name: Checkout
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+    - name: Setup Node
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    - name: The production stack with two of every app part
+      run: pnpm production:proof two-copies
+
+    - name: Business flows through the edge
+      run: pnpm exec playwright test $(node -p "require('./docker/two-copies/race-specs.json').browserSuites.join(' ')")
+
+    - name: Races between the two API copies
+      run: pnpm exec playwright test --project=races
+
+    - name: Nothing done twice
+      if: always()
+      run: node scripts/assert-no-duplicates.mjs
+
+    - name: Logs of every copy
+      if: failure()
+      run: |
+        release="$(ls -d .production-proof/releases/* | head -n 1)"
+        docker compose --project-name saha-textile-proof --project-directory "$release" --env-file "$release/release.env" \
+          --file "$release/compose.yaml" --file docker/two-copies/two-copies.compose.yaml logs --no-color --tail 300
+
+    - name: Stop the stack
+      if: always()
+      run: pnpm production:proof clean

@@ -30,7 +30,7 @@
     "check:law-values": "node scripts/check-law-values.mjs",
     "check:single-copy": "node scripts/check-single-copy.mjs",
     "check:infisical-names": "node scripts/check-infisical-names.mjs",
-    "test:scripts": "node --test scripts/test-report/*.test.mjs scripts/secrets/*.test.mjs scripts/pipeline/*.test.mjs scripts/release-console/*.test.mjs scripts/server/*.test.mjs scripts/deploy/*.test.mjs scripts/spaces/*.test.mjs scripts/db/*.test.mjs scripts/ca-questionnaire/*.test.mjs scripts/api-controllers.test.mjs scripts/check-law-values.test.mjs scripts/check-single-copy.test.mjs scripts/portal/*.test.mjs scripts/geo/*.test.mjs",
+    "test:scripts": "node --test scripts/test-report/*.test.mjs scripts/secrets/*.test.mjs scripts/pipeline/*.test.mjs scripts/release-console/*.test.mjs scripts/server/*.test.mjs scripts/deploy/*.test.mjs scripts/spaces/*.test.mjs scripts/db/*.test.mjs scripts/ca-questionnaire/*.test.mjs scripts/api-controllers.test.mjs scripts/check-law-values.test.mjs scripts/check-single-copy.test.mjs scripts/test-support/*.test.mjs scripts/portal/*.test.mjs scripts/geo/*.test.mjs",
     "secrets:status": "node scripts/secrets/cli.mjs status",
     "secrets:pull": "node scripts/secrets/cli.mjs pull",
     "secrets:setup-local": "node scripts/secrets/cli.mjs setup-local",

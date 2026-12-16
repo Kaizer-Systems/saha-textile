@@ -3,7 +3,7 @@ title: Government e-invoice and e-way bill APIs
 description: NIC's e-invoice API (auth v1.04, core v1.03), IRIS IRP 6, and NIC's e-way bill API v1.03 as the direct adapters use them.
 status: implemented
 audience: [backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-16'
 search_keywords: NIC IRP auth v1.04 generate IRN cancel SEK AppKey RSA AES ECB GENEWAYBILL VEHEWB CANEWB EXTENDVALIDITY IRIS IRP 6 einv-apisandbox
 source_of_truth:
     - packages/adapters-gst-edocs/src/nic-crypto.ts
@@ -25,6 +25,8 @@ Sources: the NIC e-invoice API developer portal (einv-apisandbox.nic.in, version
     - E-invoice: the JSON bytes are encrypted.
     - E-way bill: the JSON is Base64-encoded first, then encrypted (`Encrypt(Base64(JSON), sek)`).
 5. The token lives 360 minutes (60 on the e-invoice sandbox). Calling sign-in again returns the same token without extending it; `ForceRefreshAccessToken` renews it in its last 10 minutes.
+
+Every API copy uses the same session per path and GSTIN, stored sealed and made under a lease, so one copy's forced sign-in never ends the token another copy holds ([Many copies of the API](../backend/many-copies.md#gst-e-document-sign-ins)).
 
 ## E-invoice (NIC standard; IRIS IRP 6 follows it)
 

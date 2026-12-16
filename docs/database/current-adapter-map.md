@@ -1,10 +1,10 @@
 ---
 title: Mongo Adapter Map
 description: Mongoose models, repositories, mappers, seed tools and local replica-set commands.
-search_keywords: 'mongo rs0 replica set connection uri directConnection models indexes repositories'
+search_keywords: 'mongo rs0 replica set connection uri directConnection seed list MONGODB_HOSTS models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-16'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -156,7 +156,7 @@ Nested `Mixed` fields are cast, not parsed. Values are often returned as broad p
 
 ## Connection behaviour
 
-`buildMongoConfig` accepts a pre-encoded `MONGODB_URI`, which must include `replicaSet=rs0`, or assembles a URI from `MONGODB_HOST`, `MONGODB_PORT`, `MONGODB_REPLICA_SET` and `MONGODB_DB_NAME`. Credentials are percent-encoded at runtime. The query string appends `replicaSet=rs0&directConnection=true&retryWrites=true&w=majority`. Local development runs without authentication unless `MONGO_AUTH=on` is set in `docker/mongo/.env`, which starts the container with logins, a replica-set keyfile and an administrator. Deployed profiles set both username and password; setting only one is rejected. The test login `saha_textile_tests` can open only a database whose name ends in `_it`, `_e2e` or `_test`, so a run that forgets `MONGODB_DB_NAME` cannot reach the working database.
+`buildMongoConfig` accepts a pre-encoded `MONGODB_URI`, which must include `replicaSet=rs0`, or assembles a URI from `MONGODB_HOST` and `MONGODB_PORT` (or the seed list `MONGODB_HOSTS`), `MONGODB_REPLICA_SET` and `MONGODB_DB_NAME`. Credentials are percent-encoded at runtime. With one member the query string is `replicaSet=rs0&directConnection=true&retryWrites=true&retryReads=true&w=majority&serverSelectionTimeoutMS=30000`. With `MONGODB_HOSTS` listing more than one member (`host:port,host:port`, `[ipv6]:port` too), every member is named as a seed and `directConnection` is left out, so the driver finds the primary and follows a new one after an election; a seed list of one member is the same as one host. Reads stay on the primary; server selection waits up to 30 seconds, longer than an election. Local development runs without authentication unless `MONGO_AUTH=on` is set in `docker/mongo/.env`, which starts the container with logins, a replica-set keyfile and an administrator. Deployed profiles set both username and password; setting only one is rejected. The test login `saha_textile_tests` can open only a database whose name ends in `_it`, `_e2e` or `_test`, so a run that forgets `MONGODB_DB_NAME` cannot reach the working database.
 
 ```text
 Local: Docker Desktop → MongoDB 9.0.4 single-node replica set (rs0)

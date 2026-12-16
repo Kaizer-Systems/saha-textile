@@ -1,6 +1,6 @@
 ---
 title: Many Copies of the API
-description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits and the drain on stop.
+description: The cluster helpers that keep the API correct with any number of copies on any number of servers - leased timed jobs, start-up tasks, change signals, shared limits, shared GST e-document sign-ins, the MongoDB seed list and the drain on stop.
 status: implemented
 audience: [backend, operator]
 last_verified: '2026-12-16'
@@ -20,7 +20,14 @@ source_of_truth:
     - apps/api/src/infra/cluster/lease-keeper.ts
     - apps/api/src/infra/cluster/release-lease.ts
     - apps/api/src/bootstrap.ts
+    - apps/api/src/app.module.ts
+    - apps/api/src/main.ts
     - apps/api/src/release-steps.ts
+    - packages/core-domain/src/edocs/edoc-sessions.ts
+    - packages/adapters-db-mongo/src/repositories/edocs.repository.ts
+    - packages/adapters-gst-edocs/src/sign-ins.ts
+    - apps/api/src/edocs/edocs.module.ts
+    - packages/adapters-db-mongo/src/config.ts
 ---
 
 # Many copies of the API
@@ -31,6 +38,16 @@ start) would happen once per copy. The helpers in `apps/api/src/infra/cluster/` 
 is allowed; services use them instead of their own timers and caches.
 
 `ClusterModule` is global and imported once in `app.module.ts`, so any service can inject the helpers.
+
+## Background work runs only in the long-running API
+
+`main.ts` composes the application with `createApp(config, { background: true })`; every other caller (the operator
+scripts such as `create-first-admin`, the seed and sandbox tools, the OpenAPI build, tests) composes it with background
+work off. Only with it on do timed jobs poll, the change stream open, the gift card send queue get consumed and the
+shared-limit connection open, so a one-shot script always exits once its work is done.
+`apps/api/test/one-shot-scripts-exit.test.ts` builds the API and runs the built `create-first-admin` and
+`release-steps` on a test database, outside Vitest, and fails if either does not exit by itself. The worker composes
+its own helpers and keeps its timers on.
 
 | Helper          | File                | Use it for                                                                  |
 | --------------- | ------------------- | --------------------------------------------------------------------------- |
@@ -158,8 +175,14 @@ drops them at once.
 `SharedLimit.take(key, max, windowMs)` counts one use of `key` in Redis (keys `saha-textile:limit:<key>`, a fixed
 window, one script call) and answers whether it is allowed, how many are left and when to try again. When Redis cannot
 answer, the request is let through and a warning is logged at most once a minute, so a Redis outage never blocks the
-shop. The client is the queues' own Redis connection (one Redis, or the main one the Sentinels name), opened on first
-use, failing fast.
+shop. The client is the queues' own Redis connection (one Redis, or the main one the Sentinels name), failing fast: it
+opens once when the long-running API starts and reconnects by itself after Redis restarts; a count sent before it is
+open is let through. On stop it disconnects without sending a command (a `QUIT` would open a connection that never
+opened). `apps/api/test/shared-limit-redis.test.ts` (`RUN_REDIS_IT=1`, database 15) checks on a real Redis that the 61st
+use of a 60-a-minute limit is refused across two copies, and that uses are let through while Redis is away.
+
+`pause(ms, signal)` (in `cluster-config.ts`) is the wait to use inside a run: it ends at once when the run's `signal`
+aborts, so a drain or a script's close is never held up by a wait.
 
 ## Ready, then drain
 
@@ -171,6 +194,30 @@ When a copy is told to stop (`SIGTERM`), from the first moment:
    seconds; each gives its lease back with the next due time.
 3. The change stream closes; claim code stops claiming (`Draining.isDraining()`).
 4. After `DRAIN_DELAY_MS` (default 0), Nest closes the listener and Fastify finishes the requests already open.
+
+## GST e-document sign-ins
+
+The e-invoice and e-way bill systems give one token per sign-in, and a fresh sign-in (NIC's `ForceRefreshAccessToken`)
+can end the token another copy holds. So every copy uses one session per path and GSTIN (one per account for the
+provider), kept in `edocSessions`, sealed with `EDOC_KEYS_KEY` like the keys themselves (AES-256-GCM, a row that will
+not open reads as no session, the previous key re-sealed on read), and removed by MongoDB once its token has ended.
+
+A sign-in happens under the lease `edoc-session:<key>` (`LeasedEDocSessions` in core-domain): the copy that takes it
+reads the row again first, and signs in only when the stored token is missing, near its end (10 minutes for NIC, one
+for the provider) or the one the system just refused. Other copies wait up to 20 seconds for its session, then fall
+back to the by-hand path. After a refused token the adapters ask once more, naming that token, so it is never handed
+out again, and when another copy has already signed in again, its token is used instead of a second forced sign-in.
+Settings › Test still signs in afresh for the provider, so the keys themselves are checked. Without `EDOC_KEYS_KEY`
+there are no automatic paths and nothing to share; scripts that build an adapter without the share keep the session in
+that instance.
+
+## MongoDB members
+
+One member (launch) is `MONGODB_HOST` and `MONGODB_PORT`, connected directly. When the layout lists the replica set's
+members in `MONGODB_HOSTS` (`host:port,host:port`, three members on three servers), the address names them all as seeds
+without `directConnection`, so every copy finds the primary and follows a new one after an election. Writes keep
+`w: majority` and retry once, reads stay on the primary and retry once, and server selection waits up to 30 seconds,
+longer than an election (about 10 to 12 seconds). See [Mongo Adapter Map](../database/current-adapter-map.md#connection-behaviour).
 
 ## Release steps under one lease
 
@@ -191,3 +238,5 @@ what it held about the old data.
 database. `apps/api/test/cluster-replica-set.test.ts` runs two copies against the real replica set: a job polled by both
 at once runs once per tick, runs never overlap, a `lease` start-up task runs once per release, a second release runner
 is refused, and a change raised in one copy reaches the other copy's cache through the change stream.
+`packages/adapters-db-mongo/test/edoc-sessions.persistence.test.ts` races three copies for one GST sign-in on the replica
+set and asserts a single sign-in.

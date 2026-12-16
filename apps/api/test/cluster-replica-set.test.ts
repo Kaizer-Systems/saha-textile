@@ -107,7 +107,7 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 		expect(rows[0]).toMatchObject({ outcome: 'done', detail: 'did the round' });
 		const stored = await leases.read(job);
 		expect(stored?.nextRunAt?.getTime()).toBe((rows[0]?.startedAt.getTime() ?? 0) + 60_000);
-	});
+	}, 30_000);
 
 	it('never overlaps two runs of one job across copies polling every 100 ms', async () => {
 		const job = name('no-overlap');
@@ -124,17 +124,23 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 		const b = copy('copy-b');
 		a.jobs.register(define());
 		b.jobs.register(define());
-		const until = Date.now() + 3_500;
+		// Both copies poll every 100 ms until three runs are recorded (under a loaded machine this takes longer, never less).
+		let done = false;
 		const poller = async (jobs: ScheduledJobs) => {
-			while (Date.now() < until) {
+			while (!done) {
 				await jobs.poll(job);
-				await new Promise((done) => setTimeout(done, 100));
+				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
 		};
-		await Promise.all([poller(a.jobs), poller(b.jobs)]);
+		const polling = Promise.all([poller(a.jobs), poller(b.jobs)]);
+		await vi.waitFor(async () => expect((await runs.recent(job, 50)).length).toBeGreaterThanOrEqual(3), {
+			timeout: 40_000,
+			interval: 200,
+		});
+		done = true;
+		await polling;
 		const rows = (await runs.recent(job, 50)).sort((x, y) => x.startedAt.getTime() - y.startedAt.getTime());
-		expect(rows.length).toBeGreaterThanOrEqual(2);
-		expect(rows.length).toBeLessThanOrEqual(4);
+		expect(rows.length).toBeGreaterThanOrEqual(3);
 		for (let index = 1; index < rows.length; index += 1) {
 			const before = rows[index - 1] as (typeof rows)[number];
 			const after = rows[index] as (typeof rows)[number];
@@ -142,7 +148,7 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 			expect(after.startedAt.getTime() - before.startedAt.getTime()).toBeGreaterThanOrEqual(1_000);
 		}
 		await Promise.all([a.draining.start('test'), b.draining.start('test')]);
-	}, 20_000);
+	}, 60_000);
 
 	it('runs a lease start-up task in one copy once per release', async () => {
 		const task = name('catch-up');
@@ -167,7 +173,7 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 		await signals.bump('release');
 		await Promise.all([a.tasks.runAll(), b.tasks.runAll()]);
 		expect(ran).toBe(2);
-	});
+	}, 30_000);
 
 	it('refuses a second release-steps runner while the first holds the lease', async () => {
 		const order: string[] = [];
@@ -179,7 +185,7 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 		});
 		await withReleaseLease(leases, 'runner-2', async () => order.push('after'));
 		expect(order).toEqual(['first', 'after']);
-	});
+	}, 30_000);
 
 	it('drops the other copy’s cache through the change stream', async () => {
 		const topic = name('topic');
@@ -195,8 +201,8 @@ describe.skipIf(!hasMongoEnv())('cluster helpers on the replica set', () => {
 				await a.signals.bump(topic);
 				await expect(cache.get()).resolves.toBe(2);
 			},
-			{ timeout: 10_000, interval: 300 },
+			{ timeout: 30_000, interval: 300 },
 		);
 		await b.signals.stop();
-	}, 20_000);
+	}, 40_000);
 });

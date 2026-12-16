@@ -30,7 +30,7 @@ describe('start-up tasks registered by API services', () => {
 			const service = Object.assign(Object.create(type.prototype) as Record<string, unknown>, {
 				startup,
 				[step]: vi.fn(async () => undefined),
-			}) as { onModuleInit(): void } & Record<string, unknown>;
+			}) as unknown as { onModuleInit(): void } & Record<string, unknown>;
 			service.onModuleInit();
 			const task = startup.register.mock.calls[0]?.[0] as StartupTaskDefinition;
 			expect(task).toMatchObject({ name, safeTwice });

@@ -21,7 +21,8 @@ describe('background rounds without the service they are given', () => {
 		const types = (target: object) => Reflect.getMetadata('design:paramtypes', target) as unknown[];
 		const { ShopPaymentSweep } = await import('../src/shop-checkout/shop-payment-sweep.js');
 		const { UndoSendDispatcher } = await import('../src/mailboxes/undo-send.dispatcher.js');
-		expect(types(ShopPaymentSweep)).toEqual([Object]);
-		expect(types(UndoSendDispatcher)).toEqual([Object]);
+		// The second parameter is the optional job registry (`ScheduledJobs | null`), which a union also declares as Object.
+		expect(types(ShopPaymentSweep)).toEqual([Object, Object]);
+		expect(types(UndoSendDispatcher)).toEqual([Object, Object]);
 	});
 });

@@ -3,13 +3,14 @@ title: Maintenance Overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-16'
 source_of_truth:
     - package.json
     - apps/api/package.json
     - packages/adapters-db-mongo/src/release/data-migrations.ts
     - scripts/check-i18n-parity.mjs
     - scripts/check-icon-titles.mjs
+    - scripts/check-single-copy.mjs
 ---
 
 # Maintenance overview
@@ -62,7 +63,14 @@ A law value never sits in code: time limits, rates and rate lists, thresholds, l
 | `rate`  | A `*_RATE` or `*_RATES` constant, `* 0.18` or `* 18 / 100` on a line about tax or money, or `max(28)` on a rate   |
 | `limit` | A constant named `*_LIMIT*`, `*_ABOVE*` or `*_FROM_INR` holding a number of four or more digits                   |
 
-Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Today's known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason; entries marked LAW are values still waiting to move into rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that no longer match). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
+Tests, the dated rule data itself (`packages/core-domain/src/templates`, the turnover limits beside the registration checks, the professional tax starting sets), sample and seed data, and the tools that handle no tax law (Release Console, developer portal, gateway simulator) are left out. Today's known cases are in `scripts/law-values-allowlist.json`, each with its path, kind, line text and reason; entries marked LAW are values still waiting to move into rule data. A finding passes when its path, kind and line text match an entry, so edits elsewhere in a file never trip it. When a value moves into rule data, delete its entry (`node scripts/check-law-values.mjs --prune` lists entries that match nothing). A line that only looks like a law value, such as a sample row, can carry `law-values:allow` with the reason.
+
+## Any number of copies
+
+Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint`) lists timers
+outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
+unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
+per" index list, the race helper and the two-copy CI job.
 
 ## Security
 

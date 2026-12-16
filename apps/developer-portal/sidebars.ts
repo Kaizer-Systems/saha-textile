@@ -259,6 +259,7 @@ const sidebars: SidebarsConfig = {
 				'governance/page-template',
 				'maintenance/overview',
 				'maintenance/languages',
+				'maintenance/any-number-of-copies',
 			],
 		},
 		{

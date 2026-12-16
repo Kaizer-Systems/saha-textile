@@ -1,6 +1,16 @@
 import type { SearchOutboxEntry } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+	catchUpSearch,
+	drainSearchQueue,
+	nightlySearchCheck,
+	prepareSearchIndex,
+	repairSearchCopies,
+	SEARCH_COPY_REBUILD_AFTER_MS,
+	searchSyncDeps,
+} from '../src/search/search-release';
+
 /**
  * The release and the worker with several search copies (owner pick R2-D a): each copy is built, caught up and
  * repaired on its own, the queue records which copies took each change, and a copy that lost its index or stayed
@@ -88,10 +98,6 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		recordSearchVersionBuilt: async (version: number) => void h.built.push(version),
 	};
 });
-
-const { catchUpSearch, drainSearchQueue, nightlySearchCheck, prepareSearchIndex, repairSearchCopies, searchSyncDeps } =
-	await import('../src/search/search-release');
-const { SEARCH_COPY_REBUILD_AFTER_MS } = await import('../src/search/search-release');
 
 const A = 'http://search-a.test';
 const B = 'http://search-b.test';

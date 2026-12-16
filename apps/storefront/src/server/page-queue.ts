@@ -150,6 +150,16 @@ export class PageQueue {
 	}
 }
 
+/** Takes a place in the queue for a request, and gives it up when the request's answer closes. */
+export function waitForTurn(
+	queue: PageQueue,
+	res: { once(event: 'close', listener: () => void): unknown },
+): Promise<Turn> {
+	const ticket = queue.enter();
+	res.once('close', () => ticket.leave());
+	return ticket.turn;
+}
+
 /** Paths that never wait: health checks, the shop's files and Analog's server routes. */
 const NEVER_QUEUED = /^\/(?:health|assets|api)(?:\/|$)/;
 

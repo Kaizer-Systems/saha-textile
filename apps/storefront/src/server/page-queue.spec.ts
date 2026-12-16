@@ -14,7 +14,9 @@ import {
 	pageQueue,
 	pageQueueSettings,
 	resetPageQueue,
+	waitForTurn,
 } from './page-queue';
+import { markServed, resetReadiness, startStopping } from './readiness';
 
 const h3 = vi.hoisted(() => ({
 	send: vi.fn(async () => undefined),
@@ -35,6 +37,7 @@ const ENV_NAMES = [
 beforeEach(() => {
 	vi.clearAllMocks();
 	resetPageQueue();
+	resetReadiness();
 });
 
 afterEach(() => {
@@ -250,6 +253,43 @@ describe('the page queue middleware', () => {
 		expect(h3.send).not.toHaveBeenCalled();
 	});
 
+	it('takes no new page once the copy is told to stop, while the pages in hand finish', async () => {
+		process.env['ST_PAGE_DRAWS_AT_ONCE'] = '1';
+		process.env['ST_PAGE_RETRY_AFTER_S'] = '9';
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const drawing = event('/en/');
+		await run(drawing);
+		const waiting = event('/en/product/w');
+		const waited = run(waiting);
+		startStopping();
+		const late = event('/en/product/z');
+		await expect(run(late)).resolves.toBe(true);
+		expect(late.node.res.statusCode).toBe(503);
+		expect(h3.setResponseHeaders).toHaveBeenCalledWith(late, { 'Retry-After': '9', 'Cache-Control': 'no-store' });
+		// The request already waiting still gets its turn when the page in progress is done; nothing is logged as busy.
+		drawing.node.res.emit('close');
+		await expect(waited).resolves.toBeUndefined();
+		expect(warn).not.toHaveBeenCalled();
+		// With the queue switched off, a stopping copy turns new pages away all the same.
+		resetPageQueue();
+		process.env['ST_PAGE_QUEUE'] = 'off';
+		const unqueued = event('/en/');
+		await expect(run(unqueued)).resolves.toBe(true);
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(unqueued, {
+			'Retry-After': String(PAGE_QUEUE_DEFAULTS.retryAfterS),
+			'Cache-Control': 'no-store',
+		});
+		warn.mockRestore();
+	});
+
+	it('gives up a place when the answer closes', async () => {
+		const queue = new PageQueue({ ...SETTINGS, atOnce: 1 });
+		const res = new EventEmitter();
+		await expect(waitForTurn(queue, res)).resolves.toBe('draw');
+		res.emit('close');
+		expect(queue.counts().drawing).toBe(0);
+	});
+
 	it('lets files and health checks pass without a turn, and does nothing when switched off', async () => {
 		await expect(run(event('/sitemap.xml'))).resolves.toBeUndefined();
 		expect(pageQueue()?.counts().drawing).toBe(0);
@@ -269,6 +309,26 @@ describe('the health check', () => {
 			expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(check, { 'Cache-Control': 'no-store' });
 		}
 		expect(h3.send).toHaveBeenCalledWith(expect.anything(), 'ok', 'text/plain; charset=utf-8');
+	});
+
+	it('says ready only once the copy has drawn a page, and not from the moment it is told to stop', async () => {
+		const ask = async () => {
+			const check = event('/health/ready');
+			await expect(run(check)).resolves.toBe(true);
+			return [check.node.res.statusCode, (h3.send.mock.lastCall as unknown[] | undefined)?.[1]];
+		};
+		expect(await ask()).toEqual([503, 'starting']);
+		markServed();
+		expect(await ask()).toEqual([200, 'ready']);
+		// A full page queue is busy, not unready.
+		process.env['ST_PAGE_DRAWS_AT_ONCE'] = '1';
+		process.env['ST_PAGE_QUEUE_LENGTH'] = '0';
+		pageQueue()?.enter();
+		pageQueue()?.enter();
+		expect(await ask()).toEqual([200, 'ready']);
+		startStopping();
+		expect(await ask()).toEqual([503, 'stopping']);
+		expect(h3.setResponseHeaders).toHaveBeenLastCalledWith(expect.anything(), { 'Cache-Control': 'no-store' });
 	});
 
 	it('leaves every other request alone', async () => {

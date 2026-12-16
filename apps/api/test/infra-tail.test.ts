@@ -45,17 +45,27 @@ describe('persistence providers: the last factories', () => {
 		expect(factoryFor(BUNDLE_STOCK)({}, {}, reader)).toBeDefined();
 	});
 
-	it('gives search the languages the store holds now', () => {
+	it('gives search the languages the store holds now, every copy, and how far each copy is behind', async () => {
 		const languages = { content: vi.fn(() => ['en', 'bn']) };
+		const lag = { 'http://search-a.test': { waiting: 0, oldestWaitingAt: null } };
+		const outbox = { copyLag: vi.fn(async () => lag) };
 		const search = factoryFor(SEARCH_PORT)(
 			{},
-			{ search: { host: 'http://search.test', apiKey: 'k', index: 'products' } },
+			{ search: { hosts: ['http://search-a.test', 'http://search-b.test'], apiKey: 'k', index: 'products' } },
 			languages,
+			{},
+			outbox,
 		) as {
 			locales: () => readonly string[];
+			copyNames: string[];
+			lagOf: (copies: readonly string[]) => Promise<unknown>;
 		};
 		expect(search.locales()).toEqual(['en', 'bn']);
 		expect(languages.content).toHaveBeenCalledOnce();
+		expect(search.copyNames).toEqual(['http://search-a.test', 'http://search-b.test']);
+		// Searches rank the copies by the search queue in MongoDB.
+		await expect(search.lagOf(['http://search-a.test'])).resolves.toBe(lag);
+		expect(outbox.copyLag).toHaveBeenCalledWith(['http://search-a.test']);
 	});
 
 	it('keeps the language list, every stock move’s location, and the two Redis queues', () => {

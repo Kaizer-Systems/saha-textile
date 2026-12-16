@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { SearchCheckModel, SearchOutboxModel } from '../src/models/index';
@@ -61,6 +61,73 @@ describe.skipIf(!hasMongoEnv())('search change queue (integration)', () => {
 
 		await outbox.markDone([{ productId: id('c'), changedAt: new Date(10_000) }], new Date(30_000));
 		expect((await SearchOutboxModel.findById(id('c')).lean())?.doneAt?.getTime()).toBe(30_000);
+	});
+
+	it('records which search copies took a change, and marks it done once every copy has (R2-D a)', async () => {
+		const a = `${prefix}copy-a`;
+		const b = `${prefix}copy-b`;
+		const all = [a, b];
+		const key = (name: string, at: number) => ({ productId: id(name), changedAt: new Date(at) });
+		await outbox.request([id('m'), id('n')], new Date(40_000));
+		const before = await outbox.copyLag(all);
+		await outbox.markDone([key('m', 40_000), key('n', 40_000)], new Date(41_000), { took: [a], all });
+		// A stale key records nothing.
+		await outbox.markDone([key('m', 1)], new Date(41_000), { took: [b], all });
+		expect(await SearchOutboxModel.findById(id('m')).lean()).toMatchObject({ copiesDone: [a], doneAt: null });
+		const lag = await outbox.copyLag(all);
+		expect(lag[a]?.waiting).toBe((before[a]?.waiting ?? 0) - 2);
+		expect(lag[b]?.waiting).toBe(before[b]?.waiting);
+		const dueForA = (await outbox.due(new Date(50_000), 1_000, a)).map((row) => row.productId);
+		const dueForB = (await outbox.due(new Date(50_000), 1_000, b)).map((row) => row.productId);
+		expect(dueForA).not.toContain(id('m'));
+		expect(dueForB).toContain(id('m'));
+		expect(
+			(await outbox.due(new Date(50_000), 1_000)).find((row) => row.productId === id('m'))?.copiesDone,
+		).toEqual([a]);
+		// Copy B takes one of them: that row is done; the other still waits for B.
+		await outbox.markDone([key('m', 40_000)], new Date(42_000), { took: [b], all });
+		expect((await SearchOutboxModel.findById(id('m')).lean())?.doneAt?.getTime()).toBe(42_000);
+		// A pass that no copy took records nothing.
+		await outbox.markDone([key('n', 40_000)], new Date(42_000), { took: [], all });
+		expect(await SearchOutboxModel.findById(id('n')).lean()).toMatchObject({ copiesDone: [a], doneAt: null });
+		// Copy B rebuilt from the database as of a later moment has every earlier change.
+		await outbox.markCopyRebuilt(b, new Date(45_000), all, new Date(46_000));
+		expect(await SearchOutboxModel.findById(id('n')).lean()).toMatchObject({ doneAt: new Date(46_000) });
+		// A copy taken out of the list no longer holds a row back.
+		await outbox.request([id('o')], new Date(47_000));
+		await outbox.markDone([key('o', 47_000)], new Date(48_000), { took: [a], all });
+		expect(await outbox.settleCopies([a], new Date(49_000))).toBeGreaterThanOrEqual(1);
+		expect((await SearchOutboxModel.findById(id('o')).lean())?.doneAt?.getTime()).toBe(49_000);
+		// A new request starts the copies' count again.
+		await outbox.request([id('o')], new Date(60_000));
+		expect(await SearchOutboxModel.findById(id('o')).lean()).toMatchObject({ copiesDone: [], doneAt: null });
+	});
+
+	it('reads a row from before copies were counted as taken by none', async () => {
+		await SearchOutboxModel.collection.insertOne({
+			_id: id('old'),
+			changedAt: new Date(70_000),
+			attempts: 0,
+			nextAttemptAt: new Date(70_000),
+			lastError: null,
+			doneAt: null,
+		} as never);
+		const row = (await outbox.due(new Date(80_000), 1_000, `${prefix}copy-a`)).find(
+			(entry) => entry.productId === id('old'),
+		);
+		expect(row?.copiesDone).toEqual([]);
+		const lag = await outbox.copyLag([`${prefix}copy-z`]);
+		expect(lag[`${prefix}copy-z`]?.oldestWaitingAt).toBeInstanceOf(Date);
+		expect(await outbox.copyLag([])).toEqual({});
+		// A copy with nothing waiting is in step.
+		vi.spyOn(SearchOutboxModel, 'countDocuments').mockReturnValueOnce({ exec: async () => 0 } as never);
+		vi.spyOn(SearchOutboxModel, 'findOne').mockReturnValueOnce({
+			sort: () => ({ lean: () => ({ exec: async () => null }) }),
+		} as never);
+		expect(await outbox.copyLag([`${prefix}copy-y`])).toEqual({
+			[`${prefix}copy-y`]: { waiting: 0, oldestWaitingAt: null },
+		});
+		vi.restoreAllMocks();
 	});
 
 	it('lists changes since a moment, done or not, in product-id pages', async () => {

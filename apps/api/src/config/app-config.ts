@@ -268,16 +268,37 @@ const ConfigSchema = z.object({
 			.regex(/^\d{6}$/, 'OTP_LOCAL_FIXED_CODE must be exactly six digits')
 			.optional(),
 	}),
-	/** Meilisearch. Unset leaves the index unreachable and search answers 503. */
-	search: z.object({
-		host: AbsoluteUrl.optional(),
-		apiKey: z.string().min(1).optional(),
-		/** Separate names keep test runs out of the working index on a shared server. */
-		index: z
-			.string()
-			.regex(/^[a-z0-9_-]+$/)
-			.default('products'),
-	}),
+	/**
+	 * Meilisearch. Unset leaves the index unreachable and search answers 503. `hosts` (MEILISEARCH_HOSTS,
+	 * comma-separated) lists every copy when there are several (owner pick R2-D a), this server's own first; without it
+	 * `host` (MEILISEARCH_HOST) is the one copy, exactly as before. The parsed `hosts` is always the list in use.
+	 */
+	search: z
+		.object({
+			host: AbsoluteUrl.optional(),
+			hosts: z
+				.string()
+				.optional()
+				.transform((value) =>
+					(value ?? '')
+						.split(',')
+						.map((entry) => entry.trim())
+						.filter(Boolean),
+				)
+				.pipe(z.array(AbsoluteUrl)),
+			apiKey: z.string().min(1).optional(),
+			/** Separate names keep test runs out of the working index on a shared server. */
+			index: z
+				.string()
+				.regex(/^[a-z0-9_-]+$/)
+				.default('products'),
+		})
+		.transform((search) => ({
+			...search,
+			// The first copy stands for "search is set up" wherever one address is asked for.
+			host: search.host ?? search.hosts[0],
+			hosts: search.hosts.length ? search.hosts : search.host ? [search.host] : [],
+		})),
 	spaces: SpacesConfigSchema,
 	payments: z.object({
 		ccavenue: CcavenueConfigSchema,
@@ -633,6 +654,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		},
 		search: {
 			host: env.MEILISEARCH_HOST || undefined,
+			hosts: env.MEILISEARCH_HOSTS || undefined,
 			apiKey: env.MEILISEARCH_API_KEY || undefined,
 			index: env.MEILISEARCH_INDEX || undefined,
 		},

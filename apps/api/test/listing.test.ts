@@ -500,7 +500,7 @@ describe('MeilisearchSearch as the listing client', () => {
 			return reply(202, { taskUid: 1 });
 		});
 		// Thirty seconds between polls, but always moving: well past a minute, and still fine.
-		await expect(search().applyCurrentSettings()).resolves.toBeUndefined();
+		await expect(search().applyCurrentSettings()).resolves.toEqual(['http://meili.test']);
 		fetcher.mockImplementation(async (url: string, init: RequestInit) => {
 			if (url.includes('/tasks/')) return reply(200, { status: 'processing' });
 			if ((init.method ?? 'GET') === 'GET') return reply(200, { results: [{ uid: 7, progress: null }] });

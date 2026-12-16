@@ -509,7 +509,7 @@ describe('small rules', () => {
 			useFactory?: (...deps: unknown[]) => unknown;
 		}>;
 		const factory = providers.find((row) => row.provide === LISTING_PORT)?.useFactory;
-		const config = (host?: string) => ({ search: { host } });
+		const config = (host?: string) => ({ search: { host, hosts: host ? [host] : [] } });
 		expect(factory?.({}, {}, {}, config('http://search'))).toBeInstanceOf(ResilientListing);
 		expect(factory?.({}, {}, {}, config())).toBeInstanceOf(MongoListing);
 		const search = providers.find((row) => row.provide === SEARCH_PORT)?.useFactory;

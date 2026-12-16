@@ -782,20 +782,9 @@
 		},
 		{
 			"file": "apps/api/src/search/meilisearch-search.ts",
-			"line": 59,
-			"rule": "service-state",
-			"symbol": "MeilisearchSearch.settingsFor",
-			"text": "private settingsFor: string | null = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": "N-10",
-			"reason": "a memo of a settings update that is safe to repeat; synonyms are read fresh from MongoDB",
-			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
-		},
-		{
-			"file": "apps/api/src/search/meilisearch-search.ts",
-			"line": 362,
+			"line": 142,
 			"rule": "timer",
-			"symbol": "MeilisearchSearch.waitFor",
+			"symbol": "MeilisearchCopy.waitFor",
 			"text": "await new Promise((done) => setTimeout(done, pause));",
 			"fix": "F-LEASE",
 			"reason": "pause between polls of one Meilisearch task inside one call",

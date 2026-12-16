@@ -234,13 +234,23 @@ vi.mock('../src/search/meilisearch-search', () => ({
 			h.search.categories = vi.fn(categories);
 		}
 		readonly index = 'products_v1';
+		readonly copies = [{ name: 'http://search' }];
+		readonly copyNames = ['http://search'];
 		updateSynonyms = async () => undefined;
 		buildState = async () => {
 			if (h.search.down === 'other') throw new Error('engine said no');
 			if (h.search.down) throw new SearchUnavailableError('Search is unavailable');
 			return h.search.state ?? 'missing';
 		};
-		applyCurrentSettings = async () => h.search.settings?.();
+		copyStates = async () => ({ 'http://search': h.search.down ? 'down' : (h.search.state ?? 'missing') });
+		applyCurrentSettings = async () => {
+			h.search.settings?.();
+			return this.copyNames;
+		};
+		rebuildCopies = async (entries: unknown[], copies: string[]) => {
+			await h.search.rebuild(entries);
+			return copies;
+		};
 		buildRecord = async () => h.search.record ?? null;
 		recordCatchUp = async (at: Date) => h.search.caughtUp?.(at);
 		applyChanges = async () => undefined;
@@ -520,10 +530,13 @@ describe('rebuild-search-index', () => {
 		h.products.list = vi
 			.fn()
 			.mockResolvedValueOnce({
-				items: [{ id: 'p1', categoryIds: ['cat_1', 'gone'], optionGroups: [] }],
+				items: [{ id: 'p1', status: 'live', categoryIds: ['cat_1', 'gone'], optionGroups: [] }],
 				total: 2,
 			})
-			.mockResolvedValueOnce({ items: [{ id: 'p2', categoryIds: [], optionGroups: [] }], total: 2 });
+			.mockResolvedValueOnce({
+				items: [{ id: 'p2', status: 'live', categoryIds: [], optionGroups: [] }],
+				total: 2,
+			});
 		const result = await run('rebuild');
 		expect(h.products.list).toHaveBeenCalledTimes(2);
 		expect(result.out).toContain(
@@ -694,7 +707,12 @@ describe('search queue pass and nightly check', () => {
 		h.search.changes = [{ productId: 'p1', changedAt: new Date() }];
 		h.products.findById = vi.fn(async () => ({ id: 'p1', status: 'live', categoryIds: [], optionGroups: [] }));
 		h.variants = { listForProducts: vi.fn(async () => []) };
-		await expect(release.drainSearchQueue(search)).resolves.toEqual({ indexed: 1, removed: 0, failed: 0 });
+		await expect(release.drainSearchQueue(search)).resolves.toEqual({
+			indexed: 1,
+			removed: 0,
+			failed: 0,
+			rebuilt: [],
+		});
 		h.products.list = vi.fn().mockResolvedValue({
 			items: [
 				{ id: 'p1', status: 'live' },

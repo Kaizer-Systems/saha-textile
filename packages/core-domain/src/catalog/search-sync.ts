@@ -24,14 +24,24 @@ export interface SearchSyncDeps {
 	outbox: SearchOutboxRepository;
 	/** The product as staff see it, or null (or undefined) when it no longer exists. */
 	loadProduct(productId: string): Promise<Product | null | undefined>;
-	/** Writes live products into search and removes the rest. */
-	apply(live: readonly Product[], removedIds: readonly string[]): Promise<void>;
+	/**
+	 * Writes live products into search and removes the rest. With `copies` (several search copies), only into those,
+	 * answering the copies that took the change; a throw means none did.
+	 */
+	apply(
+		live: readonly Product[],
+		removedIds: readonly string[],
+		copies?: readonly string[],
+	): Promise<readonly string[] | void>;
+	/** The search copies by name, when there is more than one; each takes every change on its own. */
+	copies?: readonly string[];
 	now(): Date;
 }
 
 export interface SearchFlushResult {
 	indexed: number;
 	removed: number;
+	/** Changes not taken by every copy they were sent to: they wait in the queue for those copies. */
 	failed: number;
 }
 
@@ -51,21 +61,34 @@ async function split(deps: Pick<SearchSyncDeps, 'loadProduct'>, keys: readonly P
 /**
  * Sends these queued changes to search. On success they are marked done; on failure they stay
  * in the queue with a later retry time, and the save that caused them is never affected.
+ *
+ * With several copies (`deps.copies`), the changes go to `copies` (every copy unless named) and the
+ * queue records the copies that took them; a change some copy missed waits for that copy alone.
  */
 export async function flushSearchChanges(
 	deps: SearchSyncDeps,
 	entries: readonly SearchOutboxKey[],
+	copies: readonly string[] | undefined = deps.copies,
 ): Promise<SearchFlushResult> {
 	if (!entries.length) return { indexed: 0, removed: 0, failed: 0 };
 	const { live, removed } = await split(deps, entries);
+	let took: readonly string[] | void;
 	try {
-		await deps.apply(live, removed);
+		took = copies ? await deps.apply(live, removed, copies) : await deps.apply(live, removed);
 	} catch (error) {
 		await deps.outbox.markFailed(entries, message(error), deps.now());
 		return { indexed: 0, removed: 0, failed: entries.length };
 	}
-	await deps.outbox.markDone(entries, deps.now());
-	return { indexed: live.length, removed: removed.length, failed: 0 };
+	if (!copies) {
+		await deps.outbox.markDone(entries, deps.now());
+		return { indexed: live.length, removed: removed.length, failed: 0 };
+	}
+	const taken = took ?? copies;
+	await deps.outbox.markDone(entries, deps.now(), { took: taken, all: deps.copies ?? copies });
+	const missed = copies.filter((copy) => !taken.includes(copy));
+	if (!missed.length) return { indexed: live.length, removed: removed.length, failed: 0 };
+	await deps.outbox.markFailed(entries, `search copies behind: ${missed.join(', ')}`, deps.now());
+	return { indexed: live.length, removed: removed.length, failed: entries.length };
 }
 
 /** Queues these products and tries to send them at once; what fails waits for the worker. */
@@ -83,10 +106,23 @@ export async function requestSearchSync(
 	);
 }
 
-/** One worker pass over the queue. */
+/**
+ * One worker pass over the queue. With several copies, each copy takes the changes it has not taken yet, on its own,
+ * so a copy that is down never holds the others back.
+ */
 export async function drainSearchOutbox(deps: SearchSyncDeps, limit = SEARCH_OUTBOX_BATCH): Promise<SearchFlushResult> {
-	const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit);
-	return flushSearchChanges(deps, due);
+	if (!deps.copies) {
+		const due: SearchOutboxEntry[] = await deps.outbox.due(deps.now(), limit);
+		return flushSearchChanges(deps, due);
+	}
+	const total: SearchFlushResult = { indexed: 0, removed: 0, failed: 0 };
+	for (const copy of deps.copies) {
+		const result = await flushSearchChanges(deps, await deps.outbox.due(deps.now(), limit, copy), [copy]);
+		total.indexed += result.indexed;
+		total.removed += result.removed;
+		total.failed += result.failed;
+	}
+	return total;
 }
 
 /**
@@ -98,6 +134,7 @@ export async function replaySearchChanges(
 	deps: Pick<SearchSyncDeps, 'outbox' | 'loadProduct' | 'apply'>,
 	since: Date,
 	batch = SEARCH_OUTBOX_BATCH,
+	copies?: readonly string[],
 ): Promise<number> {
 	let replayed = 0;
 	let after: string | undefined;
@@ -105,7 +142,11 @@ export async function replaySearchChanges(
 		const rows = await deps.outbox.changedSince(since, batch, after);
 		if (!rows.length) return replayed;
 		const { live, removed } = await split(deps, rows);
-		await deps.apply(live, removed);
+		if (copies) {
+			const took = (await deps.apply(live, removed, copies)) ?? copies;
+			const missed = copies.filter((copy) => !took.includes(copy));
+			if (missed.length) throw new Error(`search copies did not take the replay: ${missed.join(', ')}`);
+		} else await deps.apply(live, removed);
 		replayed += rows.length;
 		after = rows[rows.length - 1]?.productId;
 		if (rows.length < batch) return replayed;

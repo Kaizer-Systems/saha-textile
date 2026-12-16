@@ -445,9 +445,11 @@ import { LanguageStore } from '../languages/language-store';
 				config: AppConfig,
 				languages: LanguageStore,
 				terms: MongoSearchTermRepository,
+				outbox: MongoSearchOutboxRepository,
 			) =>
 				new MeilisearchSearch(
-					config.search.host,
+					// Every copy (owner pick R2-D a); one address works exactly as one copy.
+					config.search.hosts,
 					config.search.apiKey,
 					async (ids) => {
 						const found = [];
@@ -460,8 +462,10 @@ import { LanguageStore } from '../languages/language-store';
 					config.search.index,
 					() => languages.content(),
 					storedSynonyms(terms),
+					// Searches ask the copies in step with the queue first.
+					(copies) => outbox.copyLag(copies),
 				),
-			inject: [PRODUCT_REPOSITORY, APP_CONFIG, LanguageStore, SEARCH_TERM_REPOSITORY],
+			inject: [PRODUCT_REPOSITORY, APP_CONFIG, LanguageStore, SEARCH_TERM_REPOSITORY, SEARCH_OUTBOX],
 		},
 		{
 			provide: LISTING_PORT,
@@ -472,7 +476,7 @@ import { LanguageStore } from '../languages/language-store';
 				config: AppConfig,
 			) => {
 				const mongo = new MongoListing(products, variants);
-				return config.search.host ? new ResilientListing(new MeilisearchListing(search), mongo) : mongo;
+				return config.search.hosts.length ? new ResilientListing(new MeilisearchListing(search), mongo) : mongo;
 			},
 			inject: [SEARCH_PORT, PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY, APP_CONFIG],
 		},

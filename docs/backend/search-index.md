@@ -1,23 +1,25 @@
 ---
 title: Search Index
-description: The versioned Meilisearch index, the search change queue, search at release time and the nightly check.
+description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/api/src/search/search-index-version.ts
     - apps/api/src/search/meilisearch-search.ts
     - apps/api/src/search/search-release.ts
+    - apps/api/src/config/app-config.ts
     - apps/api/src/rebuild-search-index.ts
     - apps/api/src/worker/media-worker.ts
     - packages/core-domain/src/catalog/search-sync.ts
     - packages/core-domain/src/ports/search-outbox.repository.ts
+    - packages/adapters-db-mongo/src/repositories/search-outbox.repository.ts
     - packages/adapters-db-mongo/src/release/search-marker.ts
 ---
 
 # Search index
 
-MongoDB is the source of truth. The Meilisearch index is derived from it and can always be rebuilt. This page covers how the index is named and built, how product changes reach it, what happens to search during a release, and the nightly check.
+MongoDB is the source of truth. The Meilisearch index is derived from it and can always be rebuilt. This page covers how the index is named and built, how it runs as several copies, how product changes reach it, what happens to search during a release, and the nightly check.
 
 ## Versioned index
 
@@ -26,8 +28,22 @@ The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for exampl
 - Raise `SEARCH_INDEX_VERSION` only when the index's fields or settings change. A new version is built beside the live one, while the shop keeps reading the old index.
 - Each build is recorded in `<base>_builds` with its version, product count and finish time. Reads switch to the new version only once its build record is complete.
 - The previous version is kept for rollback; older versions are removed.
-- The index's settings carry the admin's search words as synonyms. The API and the release script read them from MongoDB (`storedSynonyms`, `apps/api/src/search/stored-synonyms.ts`) each time they apply the settings: when a language is added or removed, on a build, and at a release. An API copy never sends back an older list it kept in memory. The worker applies settings without synonyms, which leaves the index's list as it is.
+- The index's settings carry the admin's search words as synonyms. The API, the worker and the release script read them from MongoDB (`storedSynonyms`, `apps/api/src/search/stored-synonyms.ts`) each time they apply the settings: when a language is added or removed, on a build, when the worker rebuilds a copy, and at a release. An API copy never sends back an older list it kept in memory.
 - Waiting on Meilisearch follows task progress. A build fails when a task fails or when no progress is seen for 60 seconds, not after a fixed total time, so a large catalogue does not fail a release.
+
+## Several copies
+
+Meilisearch can run as one server or as one full copy per server (owner pick R2-D a). Each copy holds the whole index; there is no sharding.
+
+- **Settings.** `MEILISEARCH_HOSTS` lists every copy, comma-separated, this server's own copy first. Without it, `MEILISEARCH_HOST` is the one copy, exactly as before. Each address is checked at start (`apps/api/src/config/app-config.ts`); a wrong one stops the start. Every copy must accept the same API key. A layout with several servers creates it from a fixed id (`searchKeyUid` in `scripts/deploy/layout/parts.mjs`), so its value follows from the master key and is the same on every copy.
+- **Writes go to every copy.** Each product change, settings change and search-word change is sent to every copy, and each copy's tasks are followed on their own. A copy that does not answer never holds the others back.
+- **Progress per copy.** Each queue row records the copies that took it (`copiesDone`). A row is done once every copy has it; until then the worker keeps offering it to the copies that are missing it, with the usual backoff. A copy that comes back takes its waiting changes in order.
+- **Searches go to the copy in step.** The API ranks the copies every 15 seconds and again as soon as one fails: copies with this version built and no change waiting longer than 60 seconds come first, then copies that are behind (least behind first), then a copy without this version's index, then one that does not answer. Equal copies keep the configured order, so each server reads its own copy. A copy that fails a search is skipped for that search and the next one is asked. A copy that is behind is asked only when no copy in step answers.
+- **No copy answers.** `GET /catalog/search` answers 503 and category listings fall back to MongoDB (`catalog/resilient-listing.ts`), as with one copy.
+- **Rebuilt from MongoDB.** MongoDB stays the source. On each drain, the worker rebuilds a copy that has lost this version's index (a new or wiped server), or one with a change waiting longer than 30 minutes (`SEARCH_COPY_REBUILD_AFTER_MS`). The rebuild indexes every live product with the current settings and search words, replays the changes saved meanwhile, and records the copy as having every earlier change.
+- **Readiness.** With several copies, `GET /health/ready` names how many are ready, for example `2 of 3 search copies ready`, and reports search as up while at least one copy answers with this version's index.
+
+With one copy, none of this changes anything: the queue keeps its single done mark, searches go to the one server, and every message reads as before.
 
 ## Change queue
 
@@ -35,7 +51,7 @@ Product saves reach the index through a queue in MongoDB, `searchOutbox`, so a s
 
 - The queue row is written in the same transaction as the product save, one row per product.
 - Each document carries the admin's search words, read through `SearchVocabularyService`. The service keeps the words, the "show first" categories and the category tree in memory. A save that changes them raises the change record `search-vocabulary`, and every API copy drops its copy within moments (the MongoDB change stream, with a 30 s re-read behind it). A copy that missed every signal reloads after 5 minutes (`SEARCH_VOCABULARY_MAX_AGE_MS`), so no copy writes documents with old words for longer.
-- The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes.
+- The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes. With several copies, each copy takes the rows it has not taken yet on its own.
 - Finished rows are kept for 14 days, then removed by a TTL index.
 - After an index build, the queue is replayed, so changes made during the build are not lost. The worker also catches up once when it starts.
 - `GET /health/ready` reports search as `degraded`, with the queue size and oldest waiting change, when the index is unreachable. The shop keeps selling; `GET /catalog/search` answers 503.
@@ -46,17 +62,18 @@ The release steps include a search step (see [Release steps](../deployment/relea
 
 - If this release's search version is already built, the step only applies current settings and search words.
 - If it is missing, the step builds it before the apps switch.
+- With several copies, the step does this per copy: settings where the version is built, a build where it is missing. A copy that does not answer is named in the step's output and is caught up by the worker when it is back. The step stops only when no copy answers.
 - If Meilisearch is down and the search version has not changed, the release goes ahead with search marked `degraded`; queued changes are applied when search returns. A release that needs a new search version waits for search.
 - The deployed version is recorded in the `releaseMarkers` collection.
 
 ## Nightly check
 
-At 03:00 IST the worker compares the index with MongoDB. It queues live products missing from the index, index entries without a matching live product, and every product changed in the last day; the next drain repairs them like any other change. Each result (live, indexed, missing, extra, recent, queued) is stored in `searchChecks` for 90 days.
+At 03:00 IST the worker compares the index with MongoDB. It queues live products missing from the index, index entries without a matching live product, and every product changed in the last day; the next drain repairs them like any other change. Each result (live, indexed, missing, extra, recent, queued) is stored in `searchChecks` for 90 days. With several copies, each copy with this version built is compared on its own and stored as its own result; the check stops when no copy has this version built.
 
 ## Commands
 
-| Command                                                    | What it does                                                                           |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `pnpm --filter @saha-textile/api search:rebuild`           | Rebuilds this version's index from MongoDB. Safe to repeat.                            |
-| `pnpm --filter @saha-textile/api search:rebuild --release` | Builds only when this version is missing; otherwise applies settings and search words. |
-| `pnpm local:refresh`                                       | Runs every release step on this computer, search included.                             |
+| Command                                                    | What it does                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `pnpm --filter @saha-textile/api search:rebuild`           | Rebuilds this version's index from MongoDB, on every copy that answers. Safe to repeat. |
+| `pnpm --filter @saha-textile/api search:rebuild --release` | Builds only when this version is missing; otherwise applies settings and search words.  |
+| `pnpm local:refresh`                                       | Runs every release step on this computer, search included.                              |

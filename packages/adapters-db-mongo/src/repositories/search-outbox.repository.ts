@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import {
 	searchRetryDelayMs,
 	type SearchCheckResult,
+	type SearchCopiesTaken,
+	type SearchCopyLag,
 	type SearchOutboxEntry,
 	type SearchOutboxKey,
 	type SearchOutboxRepository,
@@ -19,7 +21,11 @@ const toEntry = (row: SearchOutboxDoc): SearchOutboxEntry => ({
 	nextAttemptAt: row.nextAttemptAt,
 	lastError: row.lastError ?? null,
 	doneAt: row.doneAt ?? null,
+	copiesDone: row.copiesDone ?? [],
 });
+
+/** Waiting rows one copy has not taken (a row from before copies were counted has been taken by none). */
+const waitingFor = (copy: string) => ({ doneAt: null, copiesDone: { $ne: copy } });
 
 /** The search change queue in Mongo. A request inside a save's transaction joins it. */
 export class MongoSearchOutboxRepository implements SearchOutboxRepository {
@@ -29,7 +35,16 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository {
 			productIds.map((id) => ({
 				updateOne: {
 					filter: { _id: id },
-					update: { $set: { changedAt: at, attempts: 0, nextAttemptAt: at, lastError: null, doneAt: null } },
+					update: {
+						$set: {
+							changedAt: at,
+							attempts: 0,
+							nextAttemptAt: at,
+							lastError: null,
+							doneAt: null,
+							copiesDone: [],
+						},
+					},
 					upsert: true,
 				},
 			})),
@@ -37,8 +52,11 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository {
 		);
 	}
 
-	async due(now: Date, limit: number): Promise<SearchOutboxEntry[]> {
-		const rows = await SearchOutboxModel.find({ doneAt: null, nextAttemptAt: { $lte: now } })
+	async due(now: Date, limit: number, copy?: string): Promise<SearchOutboxEntry[]> {
+		const rows = await SearchOutboxModel.find({
+			...(copy ? waitingFor(copy) : { doneAt: null }),
+			nextAttemptAt: { $lte: now },
+		})
 			.sort({ changedAt: 1 })
 			.limit(limit)
 			.lean<SearchOutboxDoc[]>()
@@ -58,16 +76,65 @@ export class MongoSearchOutboxRepository implements SearchOutboxRepository {
 		return rows.map(toEntry);
 	}
 
-	async markDone(entries: readonly SearchOutboxKey[], at: Date): Promise<void> {
+	async markDone(entries: readonly SearchOutboxKey[], at: Date, copies?: SearchCopiesTaken): Promise<void> {
 		if (!entries.length) return;
-		await SearchOutboxModel.bulkWrite(
-			entries.map((entry) => ({
-				updateOne: {
-					filter: { _id: entry.productId, changedAt: entry.changedAt },
-					update: { $set: { doneAt: at, lastError: null } },
-				},
-			})),
-		);
+		if (!copies) {
+			await SearchOutboxModel.bulkWrite(
+				entries.map((entry) => ({
+					updateOne: {
+						filter: { _id: entry.productId, changedAt: entry.changedAt },
+						update: { $set: { doneAt: at, lastError: null } },
+					},
+				})),
+			);
+			return;
+		}
+		if (copies.took.length) {
+			await SearchOutboxModel.bulkWrite(
+				entries.map((entry) => ({
+					updateOne: {
+						filter: { _id: entry.productId, changedAt: entry.changedAt },
+						update: { $addToSet: { copiesDone: { $each: [...copies.took] } } },
+					},
+				})),
+			);
+		}
+		await SearchOutboxModel.updateMany(
+			{
+				$or: entries.map((entry) => ({ _id: entry.productId, changedAt: entry.changedAt })),
+				doneAt: null,
+				copiesDone: { $all: [...copies.all] },
+			},
+			{ $set: { doneAt: at, lastError: null } },
+		).exec();
+	}
+
+	async copyLag(copies: readonly string[]): Promise<Record<string, SearchCopyLag>> {
+		const lag: Record<string, SearchCopyLag> = {};
+		for (const copy of copies) {
+			const [waiting, oldest] = await Promise.all([
+				SearchOutboxModel.countDocuments(waitingFor(copy)).exec(),
+				SearchOutboxModel.findOne(waitingFor(copy)).sort({ changedAt: 1 }).lean<SearchOutboxDoc>().exec(),
+			]);
+			lag[copy] = { waiting, oldestWaitingAt: oldest?.changedAt ?? null };
+		}
+		return lag;
+	}
+
+	async markCopyRebuilt(copy: string, before: Date, all: readonly string[], at: Date): Promise<void> {
+		await SearchOutboxModel.updateMany(
+			{ doneAt: null, changedAt: { $lt: before } },
+			{ $addToSet: { copiesDone: copy } },
+		).exec();
+		await this.settleCopies(all, at);
+	}
+
+	async settleCopies(all: readonly string[], at: Date): Promise<number> {
+		const result = await SearchOutboxModel.updateMany(
+			{ doneAt: null, copiesDone: { $all: [...all] } },
+			{ $set: { doneAt: at, lastError: null } },
+		).exec();
+		return result.modifiedCount;
 	}
 
 	async markFailed(entries: readonly SearchOutboxKey[], error: string, now: Date): Promise<void> {

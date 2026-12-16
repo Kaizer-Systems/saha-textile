@@ -180,6 +180,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoProductRelationRepository: plain,
 		MongoProductRepository: plain,
 		MongoProductVariantRepository: plain,
+		MongoSearchTermRepository: class {
+			listLive = async () => [];
+		},
 		MongoSiteSettingsRepository: class {
 			get = h.settings.get;
 			set = h.settings.set;

@@ -2,6 +2,9 @@
  * The search change queue (outbox). Every product change asks for that product's search entry
  * to be refreshed; the row stays until the search engine has taken the change, so nothing is
  * lost while search is down. One row per product: a newer change replaces an older request.
+ *
+ * With several search copies (owner pick R2-D a), every copy takes every change: the row records
+ * which copies took the change it holds, and it is done only once all of them have.
  */
 export interface SearchOutboxEntry {
 	productId: string;
@@ -10,8 +13,24 @@ export interface SearchOutboxEntry {
 	attempts: number;
 	nextAttemptAt: Date;
 	lastError: string | null;
-	/** Set once the search engine took the change; kept a while so a new index can replay it. */
+	/** Set once every search copy took the change; kept a while so a new index can replay it. */
 	doneAt: Date | null;
+	/** The search copies (by name) that took this change; empty with one copy until it is done. */
+	copiesDone: readonly string[];
+}
+
+/** How far one search copy is behind the queue. */
+export interface SearchCopyLag {
+	/** Changes this copy has not taken yet. */
+	waiting: number;
+	/** When the oldest of them was asked for; null when the copy is in step. */
+	oldestWaitingAt: Date | null;
+}
+
+/** Which copies took a change, and every copy there is, for recording a change taken by some of them. */
+export interface SearchCopiesTaken {
+	took: readonly string[];
+	all: readonly string[];
 }
 
 export type SearchOutboxKey = Pick<SearchOutboxEntry, 'productId' | 'changedAt'>;
@@ -44,12 +63,24 @@ export interface SearchCheckResult {
 export interface SearchOutboxRepository {
 	/** Asks for these products' search entries to be refreshed, as of `at`. */
 	request(productIds: readonly string[], at: Date): Promise<void>;
-	/** Waiting rows whose next attempt is due, oldest change first. */
-	due(now: Date, limit: number): Promise<SearchOutboxEntry[]>;
+	/** Waiting rows whose next attempt is due, oldest change first; with `copy`, only those that copy has not taken. */
+	due(now: Date, limit: number, copy?: string): Promise<SearchOutboxEntry[]>;
 	/** Rows changed at or after `since`, done or not, ordered by product id after `afterProductId`. */
 	changedSince(since: Date, limit: number, afterProductId?: string): Promise<SearchOutboxEntry[]>;
-	/** Marks rows done, but only those whose `changedAt` still matches (a newer change stays waiting). */
-	markDone(entries: readonly SearchOutboxKey[], at: Date): Promise<void>;
+	/**
+	 * Marks rows done, but only those whose `changedAt` still matches (a newer change stays waiting). With `copies`,
+	 * records which copies took the change and marks a row done only once every copy has.
+	 */
+	markDone(entries: readonly SearchOutboxKey[], at: Date, copies?: SearchCopiesTaken): Promise<void>;
+	/** How far each of these copies is behind: the waiting changes it has not taken. */
+	copyLag(copies: readonly string[]): Promise<Record<string, SearchCopyLag>>;
+	/**
+	 * A copy rebuilt from the database as of `before` has every change asked for before then: it is recorded as
+	 * taking them, and rows every copy has now taken are done.
+	 */
+	markCopyRebuilt(copy: string, before: Date, all: readonly string[], at: Date): Promise<void>;
+	/** Marks done the waiting rows every one of these copies has taken (a copy removed from the list no longer counts). */
+	settleCopies(all: readonly string[], at: Date): Promise<number>;
 	/** Counts a failed attempt and sets when to try again. */
 	markFailed(entries: readonly SearchOutboxKey[], error: string, now: Date): Promise<void>;
 	stats(): Promise<SearchOutboxStats>;

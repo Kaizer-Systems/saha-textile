@@ -25,6 +25,7 @@ import {
 	MongoProductRelationRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
+	MongoSearchTermRepository,
 	MongoSiteSettingsRepository,
 	MongoStockAlertRepository,
 	MongoStorageLedgerRepository,
@@ -72,6 +73,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TRENDING_TOPIC } from '../common/change-topics';
+import { storedSynonyms } from '../search/stored-synonyms';
 import type { AppConfig } from '../config/app-config';
 import {
 	Draining,
@@ -187,12 +189,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const languages = new LanguageStore(new MongoLanguageRepository(), config);
 	await languages.refresh().catch((error: unknown) => logger.warn(`Languages from ACTIVE_LOCALES: ${String(error)}`));
 	languages.start();
+	// Every search copy takes every change; a copy rebuilt here gets the admin's search words from MongoDB.
 	const search = new MeilisearchSearch(
-		config.search.host,
+		config.search.hosts,
 		config.search.apiKey,
 		noProductsLoaded,
 		config.search.index,
 		() => languages.content(),
+		storedSynonyms(new MongoSearchTermRepository()),
 	);
 
 	// Folder downloads as .zip (media step 5).

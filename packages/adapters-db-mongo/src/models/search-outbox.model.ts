@@ -13,6 +13,8 @@ export interface SearchOutboxDoc {
 	nextAttemptAt: Date;
 	lastError: string | null;
 	doneAt: Date | null;
+	/** The search copies that took this change (several copies, owner pick R2-D a); absent on older rows. */
+	copiesDone?: string[];
 }
 
 const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
@@ -23,6 +25,7 @@ const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
 		nextAttemptAt: { type: Date, required: true },
 		lastError: { type: String, default: null },
 		doneAt: { type: Date, default: null },
+		copiesDone: { type: [String], default: [] },
 	},
 	{ collection: 'searchOutbox', timestamps: false },
 );

@@ -150,7 +150,12 @@ export function injectCloudWait(request: () => CloudRequest | null): CloudWait {
 				}}
 			</div>
 			@if (w.told(); as t) {
-				<table class="tb">
+				<!-- On a phone the table keeps to the sheet's width (droplet brief Part 6, found while drawing): fixed columns,
+				 and the change's shorter rows where it has them. -->
+				<table
+					class="tb"
+					[style.table-layout]="vp.phone() ? 'fixed' : null"
+				>
 					<thead>
 						<tr>
 							<th></th>
@@ -159,7 +164,7 @@ export function injectCloudWait(request: () => CloudRequest | null): CloudWait {
 						</tr>
 					</thead>
 					<tbody>
-						@for (r of t.rows; track r.label) {
+						@for (r of vp.phone() ? (t.phoneRows ?? t.rows) : t.rows; track r.label) {
 							<tr>
 								<td>
 									<div class="clamp">
@@ -196,6 +201,8 @@ export function injectCloudWait(request: () => CloudRequest | null): CloudWait {
 					<dd>{{ t.askedFrom }}</dd>
 				</dl>
 			}
+			<!-- A dialog's own line under what changes (Part 6's "only one server would be left"). -->
+			<ng-content />
 			<div class="xmeter">
 				<i [style.width.%]="w.filled()"></i>
 			</div>

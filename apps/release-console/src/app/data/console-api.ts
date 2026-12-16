@@ -303,6 +303,12 @@ import {
 	coverageRunsSchema,
 	coverageTreeAnswerSchema,
 	vendorAnswer,
+	type BalancingView,
+	type ScalingActivityView,
+	type ScalingView,
+	balancingViewSchema,
+	scalingActivityViewSchema,
+	scalingViewSchema,
 } from '@saha-textile/release-console-contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { z } from 'zod';
@@ -339,6 +345,10 @@ export interface CoverageQuery {
 }
 const coverageTreeAnswer = vendorAnswer(coverageTreeAnswerSchema);
 const layoutViewAnswerSchema = vendorAnswer(layoutViewSchema);
+const balancingAnswerSchema = vendorAnswer(balancingViewSchema);
+const scalingAnswerSchema = vendorAnswer(scalingViewSchema);
+/** The changes Run › Load balancing and the Copies panel start as GitHub workflows, by their API path's last part. */
+export type ServerChange = 'balancing/traffic' | 'balancing/rotation' | 'scaling/scale';
 const coverageFileAnswer = vendorAnswer(coverageFileAnswerSchema);
 const codeDoneAnswer = vendorAnswer(codeDoneSchema);
 export function coverageQuery(q: CoverageQuery & { path?: string }): string {
@@ -1263,6 +1273,87 @@ export class ConsoleApi {
 		return this.call(
 			'POST',
 			`/api/projects/${projectId}/repos/${repoId}/server-restart/${environment}/review`,
+			okAnswerSchema,
+			body,
+			60_000,
+		);
+	}
+	/** Run › Load balancing's reading of an environment: its servers, names, records and changes (droplet brief Part 6). */
+	balancing(projectId: string, repoId: string, environment: string): Promise<VendorAnswer<BalancingView>> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/balancing/${environment}`,
+			balancingAnswerSchema,
+			undefined,
+			60_000,
+		);
+	}
+	/** Run › Servers › Scaling › Settings: the environment's layout file (or its one server). */
+	scaling(projectId: string, repoId: string, environment: string): Promise<VendorAnswer<ScalingView>> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/scaling/${environment}`,
+			scalingAnswerSchema,
+			undefined,
+			60_000,
+		);
+	}
+	/** Scaling › Activity: every change and decision, newest first. */
+	scalingActivity(projectId: string, repoId: string, environment: string): Promise<ScalingActivityView> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/scaling/${environment}/activity`,
+			scalingActivityViewSchema,
+			undefined,
+			60_000,
+		);
+	}
+	/**
+	 * Starts a copy out of traffic or back, a server out of the rotation or back, or a scale, after the device check:
+	 * its GitHub workflow, whose answer's request id finds its run (like restartOnServer).
+	 */
+	startServerChange(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		change: ServerChange,
+		body: Record<string, unknown>,
+	): Promise<ServerRestartStarted> {
+		return this.call(
+			'POST',
+			`/api/projects/${projectId}/repos/${repoId}/${change.replace('/', `/${environment}/`)}`,
+			serverRestartStartedSchema,
+			body,
+			60_000,
+		);
+	}
+	/** The change with this request id, once GitHub lists it. */
+	serverChange(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		change: ServerChange,
+		q: Record<string, string>,
+	): Promise<ServerRestartView> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/${change.replace('/', `/${environment}/`)}?${new URLSearchParams(q)}`,
+			serverRestartViewSchema,
+			undefined,
+			60_000,
+		);
+	}
+	/** Approves or rejects a change waiting on its GitHub environment, after the device check. */
+	reviewServerChange(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		change: ServerChange,
+		body: Record<string, unknown>,
+	): Promise<unknown> {
+		return this.call(
+			'POST',
+			`/api/projects/${projectId}/repos/${repoId}/${change.replace('/', `/${environment}/`)}/review`,
 			okAnswerSchema,
 			body,
 			60_000,

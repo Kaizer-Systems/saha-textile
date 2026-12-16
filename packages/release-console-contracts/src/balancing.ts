@@ -26,6 +26,8 @@ export const balancingServerSchema = z.object({
 	parts: z.array(layoutPartSchema),
 	/** Its droplet's public address, or null when DigitalOcean could not be read or has no droplet of that name. */
 	address: z.string().nullable(),
+	/** Its database member votes but never leads (the layout's `neverLeads`, F-MONGO-SET). */
+	neverLeads: z.boolean().default(false),
 });
 export type BalancingServer = z.infer<typeof balancingServerSchema>;
 

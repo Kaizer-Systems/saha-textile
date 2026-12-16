@@ -39,6 +39,7 @@ const TOLD: CloudChangePreview = {
 	means: 'anyone can look up the origin server’s address for ftp.sahatextile.com; Cloudflare stops caching it',
 	askedFrom: 'MacBook Pro · console.sahatextile.com',
 	title: null,
+	phoneRows: null,
 };
 
 /** A dialog's wait and its drawing: the wait made in an injection context, drawn by CloudWaitView. */
@@ -149,6 +150,23 @@ describe('on the console’s server', () => {
 			'On the console’s server, a change to Cloudflare, DigitalOcean or a secret shows what changes and waits 5 seconds.',
 		);
 		expect(label(h)).toBe('Save record · Face ID');
+		// The table keeps to the sheet's width: fixed columns (droplet brief Part 6, found while drawing).
+		expect(h.view.nativeElement.querySelector('table.tb')?.style.tableLayout).toBe('fixed');
+	});
+
+	it('draws a change’s shorter rows on a phone, and its own rows on a desktop', async () => {
+		const phoneRows = [{ label: 'this copy', now: { text: 'in', chip: 'g' }, after: { text: 'out', chip: 'a' } }];
+		const p = draw('server', { phone: true });
+		api.cloudChange.mockResolvedValueOnce({ ...TOLD, waitMs: 0, phoneRows });
+		p.request.set({ method: 'POST', path: EDIT, body: {} });
+		await settle(p, () => expect(said(p)).toContain('this copy'));
+		expect(said(p)).not.toContain('Proxy');
+		const d = draw('server');
+		api.cloudChange.mockResolvedValueOnce({ ...TOLD, waitMs: 0, phoneRows });
+		d.request.set({ method: 'POST', path: EDIT, body: {} });
+		await settle(d, () => expect(said(d)).toContain('Proxy'));
+		expect(said(d)).not.toContain('this copy');
+		expect(d.view.nativeElement.querySelector('table.tb')?.style.tableLayout).toBe('');
 	});
 
 	it('says when what changes cannot be read, and keeps the button dimmed', async () => {

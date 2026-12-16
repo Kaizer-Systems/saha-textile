@@ -112,6 +112,7 @@ export class BalancingService {
 					name,
 					parts: s.parts,
 					address: reading.addresses[name] ?? null,
+					neverLeads: s.neverLeads === true,
 				})),
 				copies: Object.fromEntries(LAYOUT_PARTS.map((part) => [part, standingOf(layout?.copies, part)])),
 				names: VISITOR_PARTS.map((part) => {

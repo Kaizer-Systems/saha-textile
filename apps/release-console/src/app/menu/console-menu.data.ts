@@ -55,6 +55,11 @@ export const CONSOLE_MENU: ConsoleMenu = {
 					label: 'Servers',
 					items: ['fleet', 'livemap', 'agents', 'services', 'processes', 'infra', 'server', 'terminal'],
 				},
+				// Run › Load balancing (droplet brief Part 6 and Part 7, R5-A, 16 Dec 2026): Cloudflare's and Nginx's parts.
+				{
+					label: 'Load balancing',
+					items: ['balancing'],
+				},
 				// Run › Layout (layouts brief, approved 7 Dec 2026): which server runs which parts, and Move….
 				{
 					label: 'Layout',
@@ -133,6 +138,8 @@ export const CONSOLE_MENU: ConsoleMenu = {
 						'cfanalytics',
 						'cfobs',
 						'dns',
+						// Server rotation (R5-B): the same component as Run › Load balancing › Servers.
+						'cfrotation',
 						'cfemail',
 						'cfssl',
 						'cfwaf',
@@ -234,6 +241,8 @@ export const CONSOLE_MENU: ConsoleMenu = {
 		cfrules: ['redirect', 'rewrite', 'transform', 'page rules', 'bulk redirects'],
 		cfnetwork: ['websockets', 'grpc', 'ipv6'],
 		cftraffic: ['argo', 'waiting room', 'load balancing'],
+		balancing: ['load balancer', 'nginx', 'traffic', 'copies', 'take out', 'put back', 'round robin', 'failover'],
+		cfrotation: ['server rotation', 'round robin', 'failover', 'dns rotation', 'take a server out'],
 		cfanalytics: ['logs', 'web analytics'],
 		cfemail: ['email routing', 'dmarc'],
 		cfdomains: ['registrar', 'register domain', 'add domain'],
@@ -2367,6 +2376,40 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			captions: {
 				settings: 'Cloudflare · IPv6, gRPC, WebSockets, onion routing, IP geolocation, upload size',
 				history: 'Cloudflare · History: every change, who made it, from where',
+			},
+		},
+		balancing: {
+			label: 'Load balancing',
+			states: {
+				overview: 'Overview',
+				servers: 'Servers',
+				copies: 'Copies',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				overview:
+					'Both steps on one map: Cloudflare picks a server, that server’s Nginx picks the least busy copy',
+				servers: 'Cloudflare’s part: which server gets each visitor, the watchers and the rules',
+				copies: 'Every copy on every server, its share and state, with Take out and Put back, and what sits behind Nginx',
+			},
+		},
+		cfrotation: {
+			label: 'Server rotation',
+			states: {
+				rotation: 'Server rotation',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				rotation:
+					'One address per server for each name, taking turns: the same view as Run › Load balancing › Servers',
 			},
 		},
 		cftraffic: {

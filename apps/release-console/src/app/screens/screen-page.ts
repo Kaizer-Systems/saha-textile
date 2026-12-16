@@ -5,6 +5,8 @@ import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 
 import { AgentsScreen } from './agents-screen';
 import { ApmScreen } from './apm-screen';
+import { BalancingScreen } from './balancing-screen';
+import { CfRotationScreen } from './cf-rotation-screen';
 import { ChangesScreen } from './changes-screen';
 import { ClientsScreen } from './clients-screen';
 import { CodeScreen } from './code/code-screen';
@@ -65,6 +67,8 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	deploy: 'local',
 	fleet: null,
 	livemap: null,
+	balancing: null,
+	cfrotation: null,
 	agents: null,
 	server: 'normal',
 	infra: 'map',
@@ -169,6 +173,8 @@ const TITLE_VERB =
 		ProductFamilies,
 		OverviewOrb,
 		ProductFigures,
+		BalancingScreen,
+		CfRotationScreen,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	providers: [PageAction, PhoneTop],
@@ -536,6 +542,14 @@ const TITLE_VERB =
 					}
 					@case ('livemap') {
 						<rc-fleet-map />
+					}
+					@case ('balancing') {
+						<!-- Run › Load balancing (droplet brief Part 6 and Part 7). -->
+						<rc-balancing-screen [tab]="tabKey()" />
+					}
+					@case ('cfrotation') {
+						<!-- Edge › Cloudflare › Server rotation (R5-B): the same component as the Servers tab. -->
+						<rc-cf-rotation-screen />
 					}
 					@case ('agents') {
 						<rc-agents-screen />

@@ -53,6 +53,7 @@ const reading = (over: Record<string, unknown> = {}) => ({
 				region: 'blr1',
 				size: 's-4vcpu-8gb',
 				parts: ['mongo', 'api', 'shop', 'admin'],
+				neverLeads: true,
 			},
 		},
 	},
@@ -112,7 +113,12 @@ describe('Run › Load balancing’s reading', () => {
 			environment: 'production',
 			source: 'default',
 			servers: [
-				{ name: 'saha-textile-production', parts: ['mongo', 'api', 'shop', 'admin'], address: '203.0.113.11' },
+				{
+					name: 'saha-textile-production',
+					parts: ['mongo', 'api', 'shop', 'admin'],
+					address: '203.0.113.11',
+					neverLeads: true,
+				},
 			],
 			names: [
 				{ part: 'shop', host: 'sahatextile.com', addresses: ['203.0.113.11'] },

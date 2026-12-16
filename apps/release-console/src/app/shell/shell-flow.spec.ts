@@ -219,8 +219,8 @@ describe('the rail of the approved frames', () => {
 		]);
 		await vi.waitFor(() => expect(c.attention()).toBe(2));
 		expect(c.badge(item('ship'))).toBe(16);
-		// Run counts its screens, Fleet, Server agents and Layout among them.
-		expect(c.badge(item('run'))).toBe(20);
+		// Run counts its screens, Fleet, Server agents, Layout and Load balancing among them.
+		expect(c.badge(item('run'))).toBe(21);
 		expect(c.badge(item('watch'))).toBe(2);
 		expect(c.badge(item('cloud'))).toBe(0);
 		ctx.projectId.set(null);

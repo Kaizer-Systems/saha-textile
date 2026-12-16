@@ -539,6 +539,8 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	infra: 'rack',
 	fleet: 'rack',
 	livemap: 'uplink',
+	// Run › Load balancing: requests spread over servers and copies, as the Live map's uplink draws them.
+	balancing: 'uplink',
 	agents: 'uplink',
 	server: 'rack',
 	terminal: 'terminal',
@@ -591,6 +593,8 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	cfanalytics: 'gauges',
 	cfobs: 'waterfall',
 	dns: 'decoder',
+	// Server rotation: Cloudflare's names taking turns over the servers, as its Traffic screen's globe.
+	cfrotation: 'globe',
 	cfemail: 'decoder',
 	cfssl: 'shield',
 	cfwaf: 'shield',

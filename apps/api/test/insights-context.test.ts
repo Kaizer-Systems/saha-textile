@@ -233,7 +233,7 @@ describe('InsightsContext', () => {
 		const repo = fakeRepo({
 			refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })),
 			refresh: vi.fn(async () => {
-				expect((await leases.read(INSIGHTS_REFRESH_LEASE))?.holder).toBe('api-a');
+				expect((await leases.read(INSIGHTS_REFRESH_LEASE))?.holder).toMatch(/^api-a:[0-9a-f]{8}$/);
 				return { orders: 1, rows: 2 };
 			}),
 		});
@@ -312,7 +312,11 @@ describe('runInsightsRefresh', () => {
 			rows: 7,
 		});
 		expect(repo.refresh).toHaveBeenCalledWith({ mode: 'recent', settings: SETTINGS, now: NOW });
-		expect(acquire).toHaveBeenCalledWith(INSIGHTS_REFRESH_LEASE, 'worker-a', INSIGHTS_REFRESH_LEASE_MS);
+		expect(acquire).toHaveBeenCalledWith(
+			INSIGHTS_REFRESH_LEASE,
+			expect.stringMatching(/^worker-a:[0-9a-f]{8}$/),
+			INSIGHTS_REFRESH_LEASE_MS,
+		);
 	});
 
 	it('does nothing while another holds the lease, and passes a failure on', async () => {

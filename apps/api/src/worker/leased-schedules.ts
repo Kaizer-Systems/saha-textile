@@ -58,7 +58,7 @@ export function leaseScheduledHandlers(handlers: MediaJobHandlers, deps: LeasedS
 				await deps.runs
 					.record({
 						job: name,
-						holder: deps.holder,
+						holder: settled.lease.holder,
 						token: settled.lease.token,
 						startedAt: settled.lease.acquiredAt,
 						outcome,

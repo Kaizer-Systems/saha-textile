@@ -3,6 +3,8 @@ import type { JobLease, JobLeasePort, JobRunRecord, JobRunRepository } from '@sa
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runUnderLease } from '../src/worker/lease-run';
+
+import { MemoryLeases } from './cluster-memory-ports';
 import { SCHEDULED_RUN_LEASE_MS, leaseScheduledHandlers, scheduleLeaseName } from '../src/worker/leased-schedules';
 
 const lease = (name: string, token = 't1'): JobLease => ({
@@ -45,7 +47,24 @@ describe('runUnderLease', () => {
 		});
 		expect(settled).toMatchObject({ lost: false, ok: true, value: 'done' });
 		expect(held.size).toBe(0);
-		expect(port.acquire).toHaveBeenCalledWith('job', 'worker-a', 60_000);
+		expect(port.acquire).toHaveBeenCalledWith('job', expect.stringMatching(/^worker-a:[0-9a-f]{8}$/), 60_000);
+	});
+
+	it('holds the lease per run, so two runs in one process never both get it (a lease is re-entrant for its holder)', async () => {
+		const port = new MemoryLeases();
+		expect(await port.acquire('same', 'worker-a', 60_000)).not.toBeNull();
+		expect(await port.acquire('same', 'worker-a', 60_000)).not.toBeNull();
+		let finish: () => void = () => {};
+		let started: () => void = () => {};
+		const begun = new Promise<void>((done) => (started = done));
+		const first = runUnderLease(port, 'job', 'worker-a', 60_000, () => {
+			started();
+			return new Promise<void>((done) => (finish = done));
+		});
+		await begun;
+		expect(await runUnderLease(port, 'job', 'worker-a', 60_000, async () => 'second')).toBeNull();
+		finish();
+		expect(await first).toMatchObject({ ok: true });
 	});
 
 	it('does nothing when another holder has the lease', async () => {
@@ -194,11 +213,15 @@ describe('leaseScheduledHandlers', () => {
 			warn: vi.fn(),
 		});
 		expect(await handlers.gc({ type: 'gc' })).toEqual({ softDeleted: 2 });
-		expect(port.acquire).toHaveBeenCalledWith('worker-media-gc', 'worker-a', SCHEDULED_RUN_LEASE_MS);
+		expect(port.acquire).toHaveBeenCalledWith(
+			'worker-media-gc',
+			expect.stringMatching(/^worker-a:/),
+			SCHEDULED_RUN_LEASE_MS,
+		);
 		expect(rows).toEqual([
 			{
 				job: 'worker-media-gc',
-				holder: 'worker-a',
+				holder: expect.stringMatching(/^worker-a:[0-9a-f]{8}$/),
 				token: 'worker-media-gc-0',
 				startedAt: new Date('2026-12-16T10:00:00.000Z'),
 				outcome: 'done',

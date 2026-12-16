@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { JobLease, JobLeasePort } from '@saha-textile/core-domain';
 
 import { keepLease } from '../infra/cluster';
@@ -15,8 +17,9 @@ export interface LeaseRunOptions {
 /**
  * Runs `work` under the lease `name`: taken first (null when another holder has it), kept renewed while the work lasts
  * (the cluster's lease keeper), and given back at the end, whatever happened. A holder that stops simply lets it lapse
- * after `ms`. The lease only keeps two copies from running the same work at once; the work's own keys and claims keep
- * it right if a lease is ever lost mid-run.
+ * after `ms`. Each run holds the lease as `<holder>:<run>`: a lease is re-entrant for its holder, and two runs in the
+ * same process (a worker takes two jobs at a time) must not both get it. The lease only keeps runs apart; the work's
+ * own keys and claims keep it right if a lease is ever lost mid-run.
  */
 export async function runUnderLease<T>(
 	leases: JobLeasePort,
@@ -26,7 +29,7 @@ export async function runUnderLease<T>(
 	work: (lease: JobLease, signal: AbortSignal) => Promise<T>,
 	options: LeaseRunOptions = {},
 ): Promise<LeasedOutcome<T> | null> {
-	const taken = await leases.acquire(name, holder, ms);
+	const taken = await leases.acquire(name, `${holder}:${randomBytes(4).toString('hex')}`, ms);
 	if (!taken) return null;
 	const keeper = keepLease(leases, taken, ms, {
 		onLost: (reason) => options.onTrouble?.(`lease ${name} lost: ${reason}`),

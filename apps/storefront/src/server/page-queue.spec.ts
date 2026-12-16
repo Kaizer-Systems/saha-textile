@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import health from './middleware/health';
 import pageQueueMiddleware from './middleware/page-queue';
-import pageQueueStartCheck from './plugins/page-queue';
 import {
 	BUSY_LOG_EVERY_MS,
 	PAGE_QUEUE_DEFAULTS,
@@ -16,6 +15,7 @@ import {
 	resetPageQueue,
 	waitForTurn,
 } from './page-queue';
+import pageQueueStartCheck from './plugins/page-queue';
 import { markServed, resetReadiness, startStopping } from './readiness';
 
 const h3 = vi.hoisted(() => ({

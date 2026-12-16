@@ -20,6 +20,12 @@ source_of_truth:
     - apps/storefront/src/app/shared/ui/menu/menu.ts
     - apps/storefront/src/server/critical-css.ts
     - apps/storefront/src/server/plugins/critical-css.ts
+    - apps/storefront/src/server/critical-css-store.ts
+    - apps/storefront/src/server/critical-css-shared.ts
+    - apps/storefront/src/app/core/i18n/legacy-address.ts
+    - apps/api/src/critical-css
+    - apps/api/src/catalog/legacy-addresses.service.ts
+    - apps/api/src/catalog/legacy-redirects-signal.ts
 ---
 
 # Page server under load
@@ -122,6 +128,25 @@ Measured on the demo catalogue, after the critical CSS warm-up (kilobytes of HTM
 | Category (`/en/collections/sarees`) | 164.5             | 108.5            | 134.5                 | 104.0                | 549.5              | 463.1             |
 | Product                             | 159.0             | 103.1            | 146.0                 | 120.3                | 477.3              | 395.7             |
 
+## Critical CSS shared by every copy
+
+With `SHOP_SERVER_TOKEN` set, the copies share their critical CSS answers through the API instead of each working out its own. The store is MongoDB behind the API (`criticalCssAnswers`); the shop's server never talks to a database. It calls the API's internal routes at `ST_API_INTERNAL_URL` (default `http://api:4000`, the private network), with the key as a bearer token. The edge answers 404 for `/internal/` on every public host.
+
+A page that its copy's answer does not cover goes to `SharedAnswers` (`src/server/critical-css-shared.ts`):
+
+1. The copy asks for the stored answer of the page's key (`answerId`: the SHA-256 of the store's format and the cache key). A stored answer that covers the page is used at once, for every later page of that key.
+2. Otherwise the page goes to the store as a sample: its body without scripts, gzipped. The store keeps it when its shape is new and the answer holds fewer than 16 samples.
+3. If no other copy is working the answer out, the API gives this copy the answer's lease (`critical-css:<id>` in `jobLeases`, 10 minutes) and every stored sample. The copy works the answer out in its own worker thread, at the lowest priority, and sends it back with the lease's token. A late answer from a copy whose lease lapsed is refused. When samples came in meanwhile, the next run follows at once.
+4. A copy whose lease another copy holds asks again on a later page of that key, at most every ten seconds (`LOOKUP_GAP_MS`).
+
+So a copy that has just started, or every copy after a release, uses the stored answers from its first pages, and each answer is worked out once, not once per copy. The Page Builder's warm after a switch reaches one copy per language; the answers it fills serve every copy. If the store does not answer, the copy works pages out on its own for a minute (`STORE_DOWN_MS`) and then asks again. Without the key, every copy keeps its own answers, as described in [Styles, dark mode and fonts](./styles-and-fonts.md#critical-css).
+
+An answer's key holds the stylesheets' hashed names, so a release whose CSS changed asks for new answers. Rows not written for a month expire. Raising `STORE_FORMAT` makes every copy ignore the stored answers when the way answers are made changes.
+
+## The old-address lists
+
+Each copy's old-address resolver reads two lists from the API every 15 seconds: the redirect rows and the live product and category addresses. The API keeps each list per copy for at most five seconds (`LegacyAddressesService`), so the work does not grow with the number of shop copies, and answers with an ETag. The shop sends back the tag it holds (`If-None-Match`) and keeps its lists when the API answers 304. A saved redirect reaches every API copy at once: every redirect write raises the change topic `legacy-redirects`, through a wrapper on the redirect store.
+
 ## After a crowd
 
 A crowd used to leave a copy slow for minutes after it had gone, with its memory higher than before. Measured with the heap inspected after a full garbage collection, there is no leak: the JavaScript heap returns to its level from before the crowd (about 120 MB). Two things made it look like one:
@@ -144,3 +169,4 @@ To check a copy, run it with `--inspect` and a steady stream of requests, send a
 
 - The queue counts one copy's pages. Spreading requests over copies is Nginx's work.
 - The critical CSS worker's priority is lowered on Linux only, where each thread has its own; on a Mac the worker keeps the process's priority.
+- Shared critical CSS needs `SHOP_SERVER_TOKEN` on both the API and the shop's server; until both have it, each copy keeps its own answers.

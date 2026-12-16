@@ -44,6 +44,7 @@ The **Access** column shows who may call a route:
 - **Staff or admin session** needs an operator whose role is `staff` or `admin`.
 - **Any session** needs a signed-in customer or operator; the route then checks ownership.
 - **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
+- **Shop server key** needs the `SHOP_SERVER_TOKEN` bearer key instead of a session; only the shop's server sends it, over the private network.
 - A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them; codes joined by “or” mean any one of them is enough.
 
 Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF rule](/backend/security-and-identity#csrf-rule).
@@ -51,10 +52,12 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 ## Runtime and operations routes
 
 <!-- routes
-file ^(health|ops)/
+file ^(health|ops|critical-css)/
 -->
 
 The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+
+The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
 
 ## Sandbox routes
 

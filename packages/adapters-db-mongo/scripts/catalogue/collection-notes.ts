@@ -53,6 +53,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	coupons: 'One coupon code, with its channels, validity dates and use count.',
 	couponUses: 'One use of a coupon by a buyer on an order.',
 	creditNotes: 'One credit note issued to a customer, with its GSTIN.',
+	criticalCssAnswers: 'One critical CSS answer for a shop page type, shared by every shop copy, with its sample pages.',
 	currencies: 'Current INR-derived currency and PayPal gross-up configuration.',
 	customers: 'Storefront customer profile, consent, and address scaffold (credentials extracted).',
 	customerWallets: 'The wallet of one customer, with its balance.',

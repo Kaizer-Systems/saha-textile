@@ -82,6 +82,7 @@ export * from './shop-orders';
 export * from './order-admin';
 export * from './checkout';
 export * from './ops';
+export * from './critical-css';
 export * from './company';
 export * from './edocs';
 export * from './locations';

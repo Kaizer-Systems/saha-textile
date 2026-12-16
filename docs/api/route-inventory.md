@@ -31,6 +31,7 @@ source_of_truth:
     - apps/api/src/communications
     - apps/api/src/company
     - apps/api/src/counter
+    - apps/api/src/critical-css
     - apps/api/src/currency
     - apps/api/src/delivery-bills
     - apps/api/src/disputes
@@ -79,7 +80,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1199 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1205 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -94,6 +95,7 @@ The **Access** column shows who may call a route:
 - **Staff or admin session** needs an operator whose role is `staff` or `admin`.
 - **Any session** needs a signed-in customer or operator; the route then checks ownership.
 - **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
+- **Shop server key** needs the `SHOP_SERVER_TOKEN` bearer key instead of a session; only the shop's server sends it, over the private network.
 - A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them; codes joined by “or” mean any one of them is enough.
 
 Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF rule](/backend/security-and-identity#csrf-rule).
@@ -102,19 +104,27 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 
 The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute across every API copy. They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
-| Method   | Route                | Access        | Purpose                                                                    |
-| -------- | -------------------- | ------------- | -------------------------------------------------------------------------- |
-| `GET`    | `/health/live`       | Public        | Liveness probe — process is running (no dependency checks)                 |
-| `GET`    | `/health/ready`      | Public        | Readiness probe — required dependencies are usable                         |
-| `GET`    | `/health`            | Public        | Legacy probe; alias of `/health/live`                                      |
-| `GET`    | `/admin/jobs-paused` | Admin session | Whether background jobs are paused, for the banner on every admin page     |
-| `GET`    | `/ops/jobs-paused`   | Ops key       | The background-jobs-paused notice the admin shows                          |
-| `PUT`    | `/ops/jobs-paused`   | Ops key       | Show the admin the background-jobs-paused notice for up to an hour         |
-| `DELETE` | `/ops/jobs-paused`   | Ops key       | Take the background-jobs-paused notice down                                |
-| `GET`    | `/ops/switches`      | Ops key       | The message kill switches per channel and kind                             |
-| `GET`    | `/ops/jobs`          | Ops key       | Queue job counts for the Release Console                                   |
-| `GET`    | `/ops/sale-events`   | Ops key       | Sale events coming up and running (ids and times), for the server's scaler |
-| `GET`    | `/ops/messages`      | Ops key       | Message counts for the last `hours` hours, for the Release Console         |
+The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
+
+| Method   | Route                                        | Access          | Purpose                                                                           |
+| -------- | -------------------------------------------- | --------------- | --------------------------------------------------------------------------------- |
+| `GET`    | `/internal/critical-css/answers/:id`         | Shop server key | A stored critical CSS answer, for a shop copy                                     |
+| `POST`   | `/internal/critical-css/answers/:id/samples` | Shop server key | A page the answer does not cover; hands back the work when this copy should do it |
+| `PUT`    | `/internal/critical-css/answers/:id`         | Shop server key | A worked-out answer, kept while the lease still holds                             |
+| `GET`    | `/health/live`                               | Public          | Liveness probe — process is running (no dependency checks)                        |
+| `GET`    | `/health/ready`                              | Public          | Readiness probe — required dependencies are usable                                |
+| `GET`    | `/health`                                    | Public          | Legacy probe; alias of `/health/live`                                             |
+| `GET`    | `/admin/jobs-paused`                         | Admin session   | Whether background jobs are paused, for the banner on every admin page            |
+| `GET`    | `/ops/jobs-paused`                           | Ops key         | The background-jobs-paused notice the admin shows                                 |
+| `PUT`    | `/ops/jobs-paused`                           | Ops key         | Show the admin the background-jobs-paused notice for up to an hour                |
+| `DELETE` | `/ops/jobs-paused`                           | Ops key         | Take the background-jobs-paused notice down                                       |
+| `POST`   | `/ops/locks/:name/take`                      | Ops key         | Take an environment-wide lock for a while                                         |
+| `POST`   | `/ops/locks/:name/renew`                     | Ops key         | Keep an environment-wide lock for longer                                          |
+| `POST`   | `/ops/locks/:name/release`                   | Ops key         | Give an environment-wide lock back                                                |
+| `GET`    | `/ops/switches`                              | Ops key         | The message kill switches per channel and kind                                    |
+| `GET`    | `/ops/jobs`                                  | Ops key         | Queue job counts for the Release Console                                          |
+| `GET`    | `/ops/sale-events`                           | Ops key         | Sale events coming up and running (ids and times), for the server's scaler        |
+| `GET`    | `/ops/messages`                              | Ops key         | Message counts for the last `hours` hours, for the Release Console                |
 
 ## Sandbox routes
 

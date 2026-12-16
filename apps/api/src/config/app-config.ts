@@ -312,6 +312,12 @@ const ConfigSchema = z.object({
 	 */
 	ops: z.object({ token: z.string().min(1).optional(), msg91ReceiptToken: z.string().min(1).optional() }).default({}),
 	/**
+	 * The shop's server calling the API's internal routes (`/internal/critical-css`, droplet brief round 3,
+	 * F-SHARED-CSS) over the private network. `token` (SHOP_SERVER_TOKEN) is the bearer key the shop's server sends;
+	 * blank means those routes answer 404 and each shop copy keeps its own critical CSS. Never logged, never in a page.
+	 */
+	shopServer: z.object({ token: z.string().min(1).optional() }).default({}),
+	/**
 	 * The API sandbox (portal brief A5, sandbox brief S1–S7): this process is the separate copy of the
 	 * API the portal's reference sends to, on demo data. `enabled` (SANDBOX_MODE=true) adds the
 	 * sign-in-as, outbox and reset routes and swaps every outside service for the outbox; it refuses to
@@ -657,6 +663,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		fx: { exchangeRateApiKey: env.EXCHANGERATE_API_KEY || undefined },
 		geo: { dataDir: env.GEO_DATA_DIR || undefined },
 		ops: { token: env.OPS_TOKEN || undefined, msg91ReceiptToken: env.MSG91_RECEIPT_TOKEN || undefined },
+		shopServer: { token: env.SHOP_SERVER_TOKEN || undefined },
 		sandbox: { enabled: env.SANDBOX_MODE || undefined, snapshotFile: env.SANDBOX_SNAPSHOT_FILE || undefined },
 		documents: {
 			chromiumChannel: env.PDF_CHROMIUM_CHANNEL || undefined,

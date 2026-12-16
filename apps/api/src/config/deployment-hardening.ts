@@ -211,6 +211,11 @@ export function deploymentHardeningProblems(config: AppConfig, env: NodeJS.Proce
 		if (problem) problems.push(problem);
 	}
 	if (env.MSG91_RECEIPT_TOKEN) problems.push(...receiptTokenProblems(env.MSG91_RECEIPT_TOKEN));
+	// The shop's server on the internal routes (optional: blank keeps each shop copy's own critical CSS).
+	if (env.SHOP_SERVER_TOKEN) {
+		const problem = secretProblem('SHOP_SERVER_TOKEN', env.SHOP_SERVER_TOKEN);
+		if (problem) problems.push(problem);
+	}
 
 	// --- Payments ---------------------------------------------------------------------------
 	problems.push(...ccavenueHostProblems(config));

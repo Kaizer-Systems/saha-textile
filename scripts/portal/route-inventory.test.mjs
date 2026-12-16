@@ -52,6 +52,7 @@ const route = (fields) => ({
 	path: '/shop',
 	summary: '',
 	opsKey: false,
+	shopKey: false,
 	identityProbe: false,
 	isPublic: false,
 	roles: false,
@@ -198,6 +199,7 @@ describe('reading the controllers', () => {
 describe('what the page says', () => {
 	test('access, in the order the guards decide it', () => {
 		assert.equal(accessOf(route({ opsKey: true, isPublic: true })), 'Ops key');
+		assert.equal(accessOf(route({ shopKey: true, isPublic: true })), 'Shop server key');
 		assert.equal(accessOf(route({ identityProbe: true, isPublic: true })), 'Public (identity probe)');
 		assert.equal(accessOf(route({ isPublic: true, roles: true })), 'Public');
 		assert.equal(accessOf(route({ roles: true, permissions: [['a.b']] })), 'Staff or admin session');

@@ -19,6 +19,8 @@ import {
 	stylesheetLinks,
 	warmPaths,
 } from '../critical-css';
+import { SharedAnswers } from '../critical-css-shared';
+import { COPY_HOLDER, CriticalCssStoreClient, criticalCssStoreSettings } from '../critical-css-store';
 import { pageQueue } from '../page-queue';
 
 /** At most this many answers are kept (page type × language × stylesheet set; a handful in practice). */
@@ -62,6 +64,8 @@ interface Entry {
 	css: string;
 	shape: Set<string>;
 	samples: string[];
+	/** From the shared store: its samples live there, so a run of this copy's own never builds on it. */
+	shared?: { full: boolean };
 }
 
 interface Work {
@@ -70,6 +74,8 @@ interface Work {
 	samples: string[];
 	/** A visitor is waiting for it (not only the warm-up): it goes to the worker first. */
 	visitor: boolean;
+	/** A run for the shared store: its CSS goes back to it ('' when the worker failed), not into this copy's answers. */
+	done?: (css: string) => void;
 }
 
 /** One page's sample: its body for the document Beasties reads, and its shape. */
@@ -165,6 +171,8 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export default function criticalCss(nitroApp: NitroAppLike): void {
 	const folder = publicDir();
 	if (!folder || process.env['ST_CRITICAL_CSS'] === 'off') return;
+	// The shared store's settings are read at start, so a wrong address stops the start.
+	const storeSettings = criticalCssStoreSettings();
 	const cache = new Map<string, Entry>();
 	const pending = new Map<string, Work>();
 	const waiting = new Map<string, Queue>();
@@ -206,6 +214,11 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 					answer.html && job
 						? preloadedFontsOnly(addedStyles(job.input, answer.html), fontPreloads(job.input))
 						: '';
+				if (job?.done) {
+					job.done(css);
+					next();
+					return;
+				}
 				if (job && css) {
 					cache.set(answer.key, { css, shape: job.shape, samples: job.samples });
 					while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
@@ -219,6 +232,8 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 			started.on('error', () => {
 				worker = null;
 				busy = false;
+				// A shared run waiting for this worker learns it failed, so its key may ask the store again later.
+				for (const job of pending.values()) job.done?.('');
 				order.length = 0;
 				pending.clear();
 				waiting.clear();
@@ -242,6 +257,54 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 		work(key, { input: samplesDocument(html, samples), shape, samples, visitor });
 	};
 
+	/** This copy's own way, without the store: a run from its own samples, or the next run for a page that waits. */
+	const alone = (key: string, html: string, sample: Sample, visitor: boolean) => {
+		const entry = cache.get(key);
+		const running = pending.get(key);
+		if (!running) {
+			start(key, html, entry?.shared ? undefined : entry, [sample], visitor);
+			return;
+		}
+		// Its answer is being worked out: the page waits for the next run, unless that run (moved ahead for a
+		// visitor) or another waiting page already holds everything on it.
+		if (covers(running.shape, sample.shape)) {
+			running.visitor ||= visitor;
+			return;
+		}
+		const queued = waiting.get(key) ?? { html, samples: [], visitor: false };
+		queued.visitor ||= visitor;
+		waiting.set(key, queued);
+		if (queued.samples.some((other) => covers(other.shape, sample.shape))) return;
+		queued.html = html;
+		queued.samples.push(sample);
+	};
+
+	/** The answers every copy shares through the API, when this copy has the key for it (F-SHARED-CSS). */
+	const shared = storeSettings
+		? new SharedAnswers(
+				new CriticalCssStoreClient(storeSettings),
+				{
+					// A key of its own in the worker's list, so it never meets this copy's run for the same page type; one
+					// shared run per page type at a time, as the store asks one at a time.
+					run: (key, input, visitor) =>
+						new Promise<string>((done) =>
+							work(`shared|${key}`, { input, shape: new Set(), samples: [], visitor, done }),
+						),
+					answer: (key, answer) => {
+						cache.set(key, {
+							css: answer.css,
+							shape: answer.shape,
+							samples: [],
+							shared: { full: answer.full },
+						});
+						while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
+					},
+					alone,
+				},
+				COPY_HOLDER,
+			)
+		: null;
+
 	nitroApp.hooks.hook('beforeResponse', (event, response) => {
 		if (event.method !== 'GET' || typeof response.body !== 'string') return;
 		// Only real pages: a not-found or gone page must never become a sample of its type's answer.
@@ -260,30 +323,15 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 		}
 		// Something on this page is new to the answer: it keeps its blocking stylesheets, and its shape joins the
 		// samples, until the answer holds MAX_SAMPLES shapes.
-		if ((entry?.samples.length ?? 0) >= MAX_SAMPLES) {
+		if ((entry?.samples.length ?? 0) >= MAX_SAMPLES || entry?.shared?.full) {
 			setResponseHeader(event, 'x-st-critical', 'uncovered');
 			return;
 		}
 		setResponseHeader(event, 'x-st-critical', 'pending');
 		const visitor = !getRequestHeader(event, WARM_HEADER);
 		const sample = { body: sampleBody(html), shape };
-		const running = pending.get(key);
-		if (!running) {
-			start(key, html, entry, [sample], visitor);
-			return;
-		}
-		// Its answer is being worked out: the page waits for the next run, unless that run (moved ahead for a
-		// visitor) or another waiting page already holds everything on it.
-		if (covers(running.shape, shape)) {
-			running.visitor ||= visitor;
-			return;
-		}
-		const queued = waiting.get(key) ?? { html, samples: [], visitor: false };
-		queued.visitor ||= visitor;
-		waiting.set(key, queued);
-		if (queued.samples.some((other) => covers(other.shape, shape))) return;
-		queued.html = html;
-		queued.samples.push(sample);
+		if (shared) shared.miss(key, html, sample, visitor);
+		else alone(key, html, sample, visitor);
 	});
 
 	const localFetch = nitroApp.localFetch;

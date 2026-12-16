@@ -171,6 +171,7 @@ export function routesInSource(text, file) {
 				path: addressOf(leadingString(controller.argument), leadingString(route.argument)),
 				summary: (summary?.slice(1).find(Boolean) ?? '').replace(/\\'/g, "'"),
 				opsKey: either('UseGuards').some((decorator) => decorator.argument.includes('OpsTokenGuard')),
+				shopKey: either('UseGuards').some((decorator) => decorator.argument.includes('ShopServerTokenGuard')),
 				identityProbe: own('IdentityProbe').length > 0,
 				isPublic: either('Public').length > 0,
 				roles: either('RequireRoles').length > 0,
@@ -202,6 +203,7 @@ export function readRoutes(root) {
 /** Who may call a route, in the words of the page's Access column. */
 export function accessOf(route) {
 	if (route.opsKey) return 'Ops key';
+	if (route.shopKey) return 'Shop server key';
 	if (route.identityProbe) return 'Public (identity probe)';
 	if (route.isPublic) return 'Public';
 	if (route.roles) return 'Staff or admin session';

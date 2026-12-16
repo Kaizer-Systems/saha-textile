@@ -65,6 +65,7 @@ import { PromotionsModule } from './promotions/promotions.module';
 import { SecurityModule } from './security/security.module';
 import { StorefrontModule } from './storefront/storefront.module';
 import { OpsModule } from './ops/ops.module';
+import { CriticalCssModule } from './critical-css/critical-css.module';
 import { SandboxModule } from './sandbox/sandbox.module';
 
 /**
@@ -146,6 +147,8 @@ export class AppModule {
 				DeliveryBillsModule,
 				LanguagesModule,
 				OpsModule,
+				// The shop's critical CSS shared by every shop copy (F-SHARED-CSS); 404 until SHOP_SERVER_TOKEN is set.
+				CriticalCssModule,
 				// The API sandbox's own routes exist only in sandbox mode (portal brief A5).
 				// (`?.`: a caller may compose the app from a partial configuration, as tests do.)
 				...(config.sandbox?.enabled ? [SandboxModule] : []),

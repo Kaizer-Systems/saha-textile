@@ -100,6 +100,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'AnalyticsDailyAggregate',
 	'ChangeSignal',
 	'CouponUse',
+	// The shop's shared critical CSS answers: read into core-domain records inside the store; the API answers with its own contract.
+	'CriticalCss',
 	'CustomerWallet',
 	'EDocKeys',
 	'EDocSession',

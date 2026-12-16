@@ -79,6 +79,8 @@ export const COLLECTION_NAMES = {
 	JobRun: 'jobRuns',
 	/** Change records every copy follows to drop what changed (owner pick R3-B d). */
 	ChangeSignal: 'changeSignals',
+	/** The shop's critical CSS answers, shared by every shop copy (F-SHARED-CSS); rebuilt from pages, kept a month. */
+	CriticalCss: 'criticalCssAnswers',
 	/** Products whose search entry waits to be refreshed (search change queue). */
 	/** Facts a release remembers, such as the last search version built. */
 	ReleaseMarker: 'releaseMarkers',
@@ -364,6 +366,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'jobLeases',
 	'jobRuns',
 	'changeSignals',
+	'criticalCssAnswers',
 	'edocSessions',
 	'searchOutbox',
 	'searchChecks',

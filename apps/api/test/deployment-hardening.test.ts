@@ -272,6 +272,15 @@ describe('deployment hardening', () => {
 		});
 	});
 
+	describe('the shop server key (SHOP_SERVER_TOKEN): optional, strong when set', () => {
+		it('starts without it and with a real value, and refuses a weak one', () => {
+			expect(problemsFor(deployment({ SHOP_SERVER_TOKEN: secret() }))).toEqual([]);
+			expect(problemsFor(deployment({ SHOP_SERVER_TOKEN: 'short' }))).toEqual([
+				'SHOP_SERVER_TOKEN must be at least 64 characters; generate one with `openssl rand -hex 48`.',
+			]);
+		});
+	});
+
 	describe('the Release Console reads (OPS_TOKEN, MSG91_RECEIPT_TOKEN): optional, strong when set', () => {
 		it('starts with neither set, and with real values', () => {
 			expect(problemsFor(deployment())).toEqual([]);

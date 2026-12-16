@@ -22,6 +22,17 @@ const fake = vi.hoisted(() => ({
 	max: 2,
 	/** Shoppers' pages being drawn or waiting in this copy's page queue; null when the queue is switched off. */
 	shoppers: null as number | null,
+	/** The shared store's settings (null: this copy keeps its own answers), and the hooks the plugin gave it. */
+	store: null as null | { token: string; baseUrl: string },
+	shared: null as null | {
+		hooks: {
+			run: (key: string, input: string, visitor: boolean) => Promise<string>;
+			answer: (key: string, answer: { css: string; shape: Set<string>; full: boolean }) => void;
+			alone: (key: string, html: string, sample: { body: string; shape: Set<string> }, visitor: boolean) => void;
+		};
+		holder: string;
+		misses: unknown[][];
+	},
 	workers: [] as Array<{
 		source: string;
 		options: { eval: boolean; workerData: Record<string, unknown> };
@@ -60,6 +71,28 @@ vi.mock('h3', () => ({
 	getResponseStatus: (event: { status: number }) => event.status,
 	setResponseHeader: (event: { headers: Record<string, string> }, name: string, value: string) => {
 		event.headers[name] = value;
+	},
+}));
+vi.mock('./critical-css-store', () => ({
+	COPY_HOLDER: 'copy-1',
+	CriticalCssStoreClient: class {
+		constructor(public settings: unknown) {}
+	},
+	criticalCssStoreSettings: () => fake.store,
+}));
+vi.mock('./critical-css-shared', () => ({
+	SharedAnswers: class {
+		misses: unknown[][] = [];
+		constructor(
+			_store: unknown,
+			public hooks: NonNullable<typeof fake.shared>['hooks'],
+			public holder: string,
+		) {
+			fake.shared = this;
+		}
+		miss(...args: unknown[]) {
+			this.misses.push(args);
+		}
 	},
 }));
 vi.mock('./page-queue', () => ({
@@ -113,6 +146,8 @@ beforeEach(() => {
 	fake.max = 2;
 	fake.workers.length = 0;
 	fake.shoppers = null;
+	fake.store = null;
+	fake.shared = null;
 	delete process.env['ST_CRITICAL_CSS'];
 	delete process.env['ST_CRITICAL_CSS_WARM'];
 });
@@ -446,5 +481,71 @@ describe('critical CSS plugin', () => {
 		expect(visit(hook, '/a').header).toBe('pending');
 		expect(fake.workers).toHaveLength(2);
 		expect(fake.workers[1]?.posted).toEqual([{ key: 'key:/a', html: 'doc:s1' }]);
+	});
+});
+
+describe('with answers shared by every copy (F-SHARED-CSS)', () => {
+	const sharedBoot = () => {
+		fake.store = { token: 'shop-key', baseUrl: 'http://api:4000' };
+		const hook = boot() as Hook;
+		return { hook, shared: fake.shared as NonNullable<typeof fake.shared> };
+	};
+
+	it('keeps each copy to its own answers without the key', () => {
+		boot();
+		expect(fake.shared).toBeNull();
+	});
+
+	it('asks the store about a page its answer does not cover, as this copy', () => {
+		const { hook, shared } = sharedBoot();
+		expect(shared.holder).toBe('copy-1');
+		expect(visit(hook, '/p', '<!doctype html> s1').header).toBe('pending');
+		expect(shared.misses).toEqual([['key:/p', '<!doctype html> s1', { body: 's1', shape: new Set(['s1']) }, true]]);
+		expect(fake.workers).toHaveLength(0);
+	});
+
+	it('inlines a shared answer for the pages it covers, and keeps the stylesheets of others once it is full', () => {
+		const { hook, shared } = sharedBoot();
+		shared.hooks.answer('key:/p', { css: 'css-shared', shape: new Set(['s1']), full: false });
+		expect(visit(hook, '/p', '<!doctype html> s1')).toEqual({
+			header: 'inlined',
+			body: '<!doctype html>inlined:css-shared',
+		});
+		expect(visit(hook, '/p', '<!doctype html> s2').header).toBe('pending');
+		shared.hooks.answer('key:/p', { css: 'css-shared', shape: new Set(['s1']), full: true });
+		expect(visit(hook, '/p', '<!doctype html> s2').header).toBe('uncovered');
+		// It keeps no more answers than its limit.
+		for (let index = 0; index < 40; index += 1) {
+			shared.hooks.answer(`key:/k${index}`, { css: 'c', shape: new Set(), full: false });
+		}
+		expect(visit(hook, '/p', '<!doctype html> s1').header).toBe('pending');
+	});
+
+	it('works a shared run out in its worker, apart from its own runs, and hands the CSS back', async () => {
+		const { shared } = sharedBoot();
+		const css = shared.hooks.run('key:/p', 'doc:s1+s2', false);
+		const [worker] = fake.workers;
+		expect(worker?.posted).toEqual([{ key: 'shared|key:/p', html: 'doc:s1+s2' }]);
+		answer({ key: 'shared|key:/p', html: 'css-run' });
+		await expect(css).resolves.toBe('css-run');
+		// A failed run hands back nothing, and so does a worker that stops.
+		const failed = shared.hooks.run('key:/p', 'doc:s3', true);
+		answer({ key: 'shared|key:/p', error: 'Beasties failed' });
+		await expect(failed).resolves.toBe('');
+		const lost = shared.hooks.run('key:/q', 'doc:s4', true);
+		worker?.listeners['error']?.(new Error('crashed'));
+		await expect(lost).resolves.toBe('');
+	});
+
+	it('works a page out on its own when the store does not answer, never building on a shared answer', () => {
+		const { hook, shared } = sharedBoot();
+		shared.hooks.answer('key:/p', { css: 'css-shared', shape: new Set(['s1']), full: false });
+		shared.hooks.alone('key:/p', '<!doctype html> s2', { body: 's2', shape: new Set(['s2']) }, true);
+		expect(fake.workers[0]?.posted).toEqual([{ key: 'key:/p', html: 'doc:s2' }]);
+		// A page that comes while that run works waits for the next one, as without a store.
+		shared.hooks.alone('key:/p', '<!doctype html> s3', { body: 's3', shape: new Set(['s3']) }, false);
+		answer({ key: 'key:/p', html: 'css-own' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s2+s3' });
+		expect(visit(hook, '/p', '<!doctype html> s2').header).toBe('inlined');
 	});
 });

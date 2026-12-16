@@ -154,7 +154,7 @@ print(EJSON.stringify({
         ['docker', 'exec', '-i', '-e', f"APP_DATABASE={settings['MONGODB_DB_NAME']}", mongo[0], 'sh', '-c',
          'pw="$(cat /run/secrets/mongo-monitor-password 2>/dev/null)"; '
          '[ -n "$pw" ] || { echo \'{"error":"The monitor login is not set up."}\'; exit 0; }; '
-         'mongosh --quiet -u saha_textile_monitor -p "$pw" --authenticationDatabase admin "$APP_DATABASE" --eval "$(cat)"'],
+         'mongosh --quiet --port "${MONGO_PORT:-27017}" -u saha_textile_monitor -p "$pw" --authenticationDatabase admin "$APP_DATABASE" --eval "$(cat)"'],
         input=script, capture_output=True, text=True)
     print(result.stdout.strip().splitlines()[-1] if result.stdout.strip() else json.dumps({'error': 'The database did not answer.'}))
 

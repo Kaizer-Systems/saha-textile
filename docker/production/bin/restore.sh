@@ -27,7 +27,7 @@ ops "$RELEASE" sh -c '
 	compose_for "$RELEASE" exec -T -e DATABASE="$DATABASE" mongo sh -c '
 		umask 077
 		printf "password: %s\n" "$(cat /run/secrets/mongo-root-password)" >/tmp/restore.yaml
-		mongorestore --quiet --config /tmp/restore.yaml --username "$(cat /run/secrets/mongo-root-username)" \
+		mongorestore --quiet --port "${MONGO_PORT:-27017}" --config /tmp/restore.yaml --username "$(cat /run/secrets/mongo-root-username)" \
 			--authenticationDatabase admin --gzip --archive --drop --nsInclude "$DATABASE.*"
 		status=$?
 		rm -f /tmp/restore.yaml

@@ -213,8 +213,15 @@ test("today's arrangement, written out, and loading a file or none", () => {
 test('the guideline checks: every stop', () => {
 	const ids = (layout, context) => runChecks(layout, context).findings.map((item) => `${item.level}:${item.check}`);
 	const twice = valid(file());
-	twice.servers[0].parts.push('mongo');
+	twice.servers[0].parts.push('redis');
 	assert.ok(ids(twice).includes('stop:part-twice'));
+	// The database on two servers is its members' count, not a part placed twice.
+	const members = valid(file());
+	members.servers[0].parts.push('mongo');
+	assert.deepEqual(
+		ids(members).filter((id) => id.endsWith('part-twice') || id.endsWith('mongo-members')),
+		['stop:mongo-members'],
+	);
 	const missing = valid(file({ servers: { a: { region: 'blr1', size: 's-1vcpu-2gb', parts: ['shop'] } } }));
 	assert.equal(ids(missing).filter((id) => id === 'stop:part-missing').length, 6);
 	const layout = valid(file());

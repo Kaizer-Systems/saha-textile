@@ -25,7 +25,7 @@ if [[ "$SERVICES" == *' mongo '* ]]; then
 	compose_for "$RELEASE" exec -T -e DATABASE="$DATABASE" mongo sh -c '
 		umask 077
 		printf "password: %s\n" "$(cat /run/secrets/mongo-root-password)" >/tmp/dump.yaml
-		mongodump --quiet --config /tmp/dump.yaml --username "$(cat /run/secrets/mongo-root-username)" \
+		mongodump --quiet --port "${MONGO_PORT:-27017}" --config /tmp/dump.yaml --username "$(cat /run/secrets/mongo-root-username)" \
 			--authenticationDatabase admin --db "$DATABASE" --gzip --archive
 		status=$?
 		rm -f /tmp/dump.yaml

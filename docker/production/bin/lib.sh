@@ -508,8 +508,9 @@ change_root_password() {
 		user="$(cat /run/secrets/mongo-root-username)"
 		target="$(cat /run/secrets/mongo-root-password)"
 		ping="db.adminCommand({ ping: 1 }).ok"
-		mongosh --quiet -u "$user" -p "$target" --authenticationDatabase admin admin --eval "$ping" >/dev/null 2>&1 && exit 0
-		mongosh --quiet -u "$user" -p "$current" --authenticationDatabase admin admin --eval \
+		port="${MONGO_PORT:-27017}"
+		mongosh --quiet --port "$port" -u "$user" -p "$target" --authenticationDatabase admin admin --eval "$ping" >/dev/null 2>&1 && exit 0
+		mongosh --quiet --port "$port" -u "$user" -p "$current" --authenticationDatabase admin admin --eval \
 			"db.changeUserPassword(\"$user\", require(\"fs\").readFileSync(\"/run/secrets/mongo-root-password\", \"utf8\").replace(/\\n+\$/, \"\"))" >/dev/null
 	' <"$current"
 }
@@ -537,7 +538,8 @@ restart_data_service() {
 
 # Makes the running data services use <release>'s files for <names>, keeping the server's old copies
 # in <before> (private) so a failure can put them back. <restart> 1 restarts MongoDB for a new keyfile;
-# otherwise the keyfile is used from MongoDB's next start (a single member checks it against no one).
+# otherwise the keyfile is used from MongoDB's next start (a single member checks it against no one). A database of
+# several members always changes its keyfile in two rolling restarts: both keys first, then the new one alone.
 rotate_data_secrets() {
 	local release="$1" before="$2" restart="$3" names=" $4 " name
 	install -d -m 0700 "$before"
@@ -558,7 +560,11 @@ rotate_data_secrets() {
 			say 'Search did not come back with its new key.'
 			return 1
 		} ;;
-		mongo-keyfile) if [[ "$restart" == 1 ]]; then
+		mongo-keyfile) if in_member_set "$release"; then
+			# Both keys until every member has restarted with them (this wave's last member, then the live step).
+			two_key_keyfile "$before/$name" "$release/secrets/$name" >"$DATA_SECRETS/$name"
+			touch "$release/.keyfile-two"
+		elif [[ "$restart" == 1 ]]; then
 			restart_data_service "$release" mongo || {
 				say 'The database did not come back with its new keyfile.'
 				return 1
@@ -592,14 +598,45 @@ restore_data_secrets() {
 	[[ -z "$failed" ]] || say "FAILED to put back:$failed. Use SSH."
 }
 
-# Safe to repeat. Starts the replica set once, then sets the app user's password from the server's copy,
-# and the Release Console's read-only monitor login when its password is set (Release Path brief Q9):
-# server figures, index use and the slow-query log; it can read no shop data and write nothing.
-#
-# The replica set's one member is named mongo:27017 on a single server. In a layout it carries the server's own
-# name (MONGO_MEMBER_HOST, <server>.mongo.<environment>.internal:27017), which the mongo container answers to and
-# which other servers reach through the link while the database moves (move-part.sh). A one-member set whose name
-# differs is renamed here, by force when the member cannot find itself under its old name.
+# ---- The database's members (F-MONGO-SET; owner pick R3-C a) ---------------------------------------------
+# bin/mongo-members.js does the work in mongosh; these pass it its settings from the release's layout/server.env.
+# A database of one member is named mongo:27017 on a single server. In a layout each member carries its server's own
+# name and its port (MONGO_MEMBER_HOST, <server>.mongo.<environment>.internal:<27017 + its place among the members>),
+# which its container answers to and the other servers reach through the link. MONGO_MEMBERS lists every member in
+# the layout's order (empty for one member) and MONGO_NEVER_LEADS those that never become the primary.
+
+# The members of a database of several members, one per line; nothing for one member.
+database_members() {
+	layout_value "$1" MONGO_MEMBERS | tr ',' '\n' | sed '/^$/d'
+}
+
+# True when <release> runs a member of a database of several members.
+in_member_set() {
+	[[ "$(database_members "$1" | sed -n '2p')" != '' ]]
+}
+
+# True when this server's member is the last the layout lists: its wave adds the last member and removes the ones
+# the layout dropped, and it restarts every member for a new keyfile once each holds it.
+last_member() {
+	[[ "$(database_members "$1" | tail -n 1)" == "$(layout_value "$1" MONGO_MEMBER_HOST)" ]]
+}
+
+# mongosh with the administrator's login, the script on standard input, its own output kept off the log (its errors
+# are not: they name members and steps only).
+MONGO_SCRIPT='umask 077
+cat >/tmp/members.js
+mongosh --quiet --port "${MONGO_PORT:-27017}" --username "$(cat /run/secrets/mongo-root-username)" \
+	--password "$(cat /run/secrets/mongo-root-password)" --authenticationDatabase admin admin /tmp/members.js >/dev/null
+status=$?
+rm -f /tmp/members.js
+exit $status'
+
+# Safe to repeat. Starts the replica set once (on the layout's first member only), adds this server's member to it
+# and waits until it has copied the data, sets the members' priorities, removes members the layout dropped (from the
+# last member's wave), then sets the app user's password from the server's copy and the Release Console's read-only
+# monitor login when its password is set (Release Path brief Q9): server figures, index use and the slow-query log;
+# it can read no shop data and write nothing. A one-member set whose name differs (a move, or a first layout) is
+# renamed, by force when the member cannot find itself under its old name.
 ensure_database() {
 	local release="$1" database user settings="$1/secrets/api.env" member
 	say 'Preparing the database'
@@ -607,51 +644,30 @@ ensure_database() {
 	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$settings")"
 	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$settings")"
 	member="$(layout_value "$release" MONGO_MEMBER_HOST)"
-	compose_for "$release" exec -T -e APP_DATABASE="$database" -e APP_USER="$user" -e MEMBER="${member:-mongo:27017}" \
-		mongo sh -s <<'SCRIPT'
-set -eu
-umask 077
-root="$(cat /run/secrets/mongo-root-username)"
-cat >/tmp/prepare.js <<'JS'
-const status = (() => { try { return rs.status().ok; } catch (error) { return 0; } })();
-const member = process.env.MEMBER;
-if (!status) rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: member }] });
-const conf = (() => { try { return rs.conf(); } catch (error) { return null; } })();
-if (status && conf && conf.members.length === 1 && conf.members[0].host !== member) {
-	conf.members[0].host = member;
-	rs.reconfig(conf, { force: !db.hello().isWritablePrimary });
+	compose_for "$release" exec -T -e MODE=prepare -e APP_DATABASE="$database" -e APP_USER="$user" \
+		-e MEMBER="${member:-mongo:27017}" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
+		-e NEVER_LEADS="$(layout_value "$release" MONGO_NEVER_LEADS)" mongo sh -c "$MONGO_SCRIPT" \
+		<"$release/bin/mongo-members.js"
 }
-for (let i = 0; i < 60 && !db.hello().isWritablePrimary; i += 1) sleep(500);
-if (!db.hello().isWritablePrimary) throw new Error('The replica set has no primary.');
-const appDb = db.getSiblingDB(process.env.APP_DATABASE);
-const password = require('fs').readFileSync('/run/secrets/mongo-app-password', 'utf8').trim();
-const roles = [{ role: 'readWrite', db: process.env.APP_DATABASE }];
-if (appDb.getUser(process.env.APP_USER)) appDb.updateUser(process.env.APP_USER, { pwd: password, roles });
-else appDb.createUser({ user: process.env.APP_USER, pwd: password, roles });
-const fs = require('fs');
-const monitorFile = '/run/secrets/mongo-monitor-password';
-const monitorPassword = fs.existsSync(monitorFile) ? fs.readFileSync(monitorFile, 'utf8').trim() : '';
-if (monitorPassword) {
-	const admin = db.getSiblingDB('admin');
-	const role = 'saha_textile_monitor_role';
-	const privileges = [
-		{ resource: { db: process.env.APP_DATABASE, collection: 'system.profile' }, actions: ['find'] },
-		{
-			resource: { db: process.env.APP_DATABASE, collection: '' },
-			actions: ['collStats', 'dbStats', 'indexStats', 'listCollections', 'listIndexes'],
-		},
-	];
-	if (admin.getRole(role)) admin.updateRole(role, { privileges, roles: [] });
-	else admin.createRole({ role, privileges, roles: [] });
-	const monitorRoles = [{ role, db: 'admin' }, { role: 'clusterMonitor', db: 'admin' }];
-	if (admin.getUser('saha_textile_monitor')) admin.updateUser('saha_textile_monitor', { pwd: monitorPassword, roles: monitorRoles });
-	else admin.createUser({ user: 'saha_textile_monitor', pwd: monitorPassword, roles: monitorRoles });
+
+# Restarts every member of the database once, one at a time, for a new keyfile: secondaries first, then the primary
+# steps down and restarts. From a one-off container of the database's image (no database of its own, the same
+# secrets), so restarting this server's own member never stops it; each member comes back by itself.
+roll_database() {
+	local release="$1"
+	say 'Restarting the database members one at a time for the keyfile'
+	compose_for "$release" run --rm --no-deps -T --entrypoint sh -e MODE=roll \
+		-e MEMBER="$(layout_value "$release" MONGO_MEMBER_HOST)" -e MEMBERS="$(layout_value "$release" MONGO_MEMBERS)" \
+		mongo -c 'umask 077
+cat >/tmp/members.js
+mongosh --quiet --nodb /tmp/members.js >/dev/null' <"$release/bin/mongo-members.js"
 }
-JS
-mongosh --quiet --username "$root" --password "$(cat /run/secrets/mongo-root-password)" \
-	--authenticationDatabase admin admin /tmp/prepare.js >/dev/null
-rm -f /tmp/prepare.js
-SCRIPT
+
+# The keyfile a database of several members uses while its key changes: the old key and the new one (MongoDB accepts
+# either and tries both), so members restarted with it still reach members that have not been (MongoDB's own
+# procedure for rotating a replica set's keyfile). <old> and <new> are single-key files.
+two_key_keyfile() {
+	printf -- "- '%s'\n- '%s'\n" "$(tr -d '[:space:]' <"$1")" "$(tr -d '[:space:]' <"$2")"
 }
 
 # ---- The server's scaler (scaler design §1, §2) -----------------------------------------------------------

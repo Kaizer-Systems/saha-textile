@@ -26,6 +26,14 @@ export const CHECKS = {
 		level: 'stop',
 		why: "A part's data stays where it is when a volume is added or taken away, so the part would start empty.",
 	},
+	'mongo-members': {
+		level: 'stop',
+		why: "The database's members each run on a server of their own, and a set needs two that can lead to choose a new primary; new members copy their data from one that stays.",
+	},
+	'mongo-ports': {
+		level: 'stop',
+		why: "Each member's port is its place in the layout's order of members; a member whose port changed would no longer be found by the others.",
+	},
 	'acceptance-ended': {
 		level: 'stop',
 		why: 'An acceptance ends when its warning no longer applies; if the warning comes back it must be accepted again.',

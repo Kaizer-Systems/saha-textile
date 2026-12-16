@@ -21,10 +21,12 @@ export const SHOP_ENVIRONMENTS = ['development', 'staging', 'production'];
  * privilege). `edge` is never written in a layout: every server that runs a part with a public host gets one.
  *
  * Copies: `counts` the numbers a layout may write, `default` today's count. `apart` says why a part's copies beyond
- * the first each need a server of their own (a database member, a Redis standby, a search copy: a second one on the
- * same machine adds nothing); a layout places a part on one server today (`part-twice`), so only 1 is taken for them
- * until servers share parts. `fixed` says why a part always runs once.
- * @typedef {{ counts: number[], default: number, apart?: string, fixed?: string }} CopiesRule
+ * the first each need a server of their own (a Redis standby, a search copy: a second one on the same machine adds
+ * nothing); a layout places such a part on one server today (`part-twice`), so only 1 is taken for them until servers
+ * share parts. `members` says the copies are the members of one database, each on a server of its own: a layout
+ * places the part on as many servers as it has copies (the plan check `mongo-members`). `fixed` says why a part
+ * always runs once.
+ * @typedef {{ counts: number[], default: number, apart?: string, members?: string, fixed?: string }} CopiesRule
  * @type {Record<string, { kind: 'edge' | 'web' | 'app' | 'data' | 'tool', services: string[], port: number | null,
  *   host: string | null, needs: string[], copies: CopiesRule, secrets: string[] }>}
  */
@@ -85,7 +87,7 @@ export const PARTS = {
 		copies: {
 			counts: [1, 3, 5],
 			default: 1,
-			apart: "the database's 3 or 5 members each run on a server of their own",
+			members: "the database's 3 or 5 members each run on a server of their own",
 		},
 		secrets: [
 			'mongo-keyfile',
@@ -193,6 +195,26 @@ export function internalName(part, environment) {
 /** A data part's own name on one server, for its copies to find each other while it moves (mongo's member name). */
 export function memberName(part, server, environment) {
 	return `${server}.${part}.${environment}.internal`;
+}
+
+/**
+ * The database's members (F-MONGO-SET): every server that runs mongo, in the layout's order, each with its port: the
+ * part's port plus its place in that order (27017, 27018, ...), so a server that reaches several members through its
+ * link listens for each on its own port. A member marked `neverLeads` votes but never becomes the primary (priority 0).
+ * A member's port follows its place, so a layout keeps today's members in their order (the plan check `mongo-ports`).
+ * @param {{ name: string, parts: string[], neverLeads?: boolean }[]} servers  a layout's servers, in its order
+ * @param {string} environment
+ * @returns {{ server: string, host: string, port: number, neverLeads: boolean }[]}
+ */
+export function mongoMembers(servers, environment) {
+	return servers
+		.filter((server) => server.parts.includes('mongo'))
+		.map((server, place) => ({
+			server: server.name,
+			host: memberName('mongo', server.name, environment),
+			port: /** @type {number} */ (PARTS.mongo.port) + place,
+			neverLeads: server.neverLeads === true,
+		}));
 }
 
 /** A server's own name inside the environment: its link certificate's client name. */

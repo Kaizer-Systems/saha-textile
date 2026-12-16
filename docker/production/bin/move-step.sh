@@ -54,7 +54,7 @@ need_value() { [[ -n "$VALUE" ]] || die "$STEP needs a value."; }
 
 # Runs JavaScript in this server's database as its administrator; the script comes on standard input.
 mongo_js() {
-	docker exec -i -e VALUE="$VALUE" "$(running)" sh -c 'cat >/tmp/move.js && mongosh --quiet \
+	docker exec -i -e VALUE="$VALUE" "$(running)" sh -c 'cat >/tmp/move.js && mongosh --quiet --port "${MONGO_PORT:-27017}" \
 		--username "$(cat /run/secrets/mongo-root-username)" --password "$(cat /run/secrets/mongo-root-password)" \
 		--authenticationDatabase admin admin /tmp/move.js; status=$?; rm -f /tmp/move.js; exit $status'
 }

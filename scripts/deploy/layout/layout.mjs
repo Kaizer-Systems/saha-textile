@@ -48,7 +48,9 @@ export const MAX_VOLUME_GB = 16_384;
 export const TOOLS_SERVER = { size: 's-1vcpu-1gb' };
 
 /**
- * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null }} LayoutServer
+ * @typedef {{ name: string, region: string, size: string, parts: string[], volume: number | null,
+ *   neverLeads?: boolean }} LayoutServer
+ *   neverLeads: this server's database member votes but never becomes the primary (F-MONGO-SET; owner pick R3-C a)
  * @typedef {{ check: string, by: string, date: string, reason: string, warning: string }} Acceptance
  * @typedef {{ version: 1, environment: string, servers: LayoutServer[], copies: Record<string, number>,
  *   scaling: import('./scaling.mjs').Scaling, scalingFile: Record<string, unknown> | null,
@@ -89,7 +91,7 @@ function readServer(name, raw, environment, problems) {
 		return null;
 	}
 	const server = /** @type {Record<string, unknown>} */ (raw);
-	onlyKeys(server, ['region', 'size', 'parts', 'volume'], where, problems);
+	onlyKeys(server, ['region', 'size', 'parts', 'volume', 'neverLeads'], where, problems);
 	if (typeof server.region !== 'string' || !REGION_SLUG.test(server.region)) {
 		problems.push(`${where}: region must be a DigitalOcean region such as blr1.`);
 	}
@@ -100,6 +102,9 @@ function readServer(name, raw, environment, problems) {
 		problems.push(
 			`${where}: volume is the attached volume's size in GB, a whole number from 1 to ${MAX_VOLUME_GB}.`,
 		);
+	}
+	if (server.neverLeads !== undefined && typeof server.neverLeads !== 'boolean') {
+		problems.push(`${where}: neverLeads is true or false.`);
 	}
 	/** @type {string[]} */
 	const parts = [];
@@ -126,6 +131,7 @@ function readServer(name, raw, environment, problems) {
 		size: String(server.size),
 		parts,
 		volume: typeof server.volume === 'number' ? server.volume : null,
+		...(server.neverLeads === true ? { neverLeads: true } : {}),
 	};
 }
 
@@ -198,7 +204,8 @@ function countWords(counts) {
 
 /**
  * The copies a file writes (droplet brief R2-C): every part's, each within its own counts. A part whose copies each
- * need a server of their own takes only 1 until servers share parts, and a fixed part only 1.
+ * need a server of their own takes only 1 until servers share parts, and a fixed part only 1; the database's copies are
+ * its members, each on a server of its own (the plan check `mongo-members` counts the servers).
  * @param {Record<string, unknown>} given
  * @param {string[]} problems
  */
@@ -360,6 +367,7 @@ export function emitLayout(layout) {
 	for (const server of layout.servers) {
 		const fields = [`region: ${server.region}`, `size: ${server.size}`, `parts: [${server.parts.join(', ')}]`];
 		if (server.volume !== null) fields.push(`volume: ${server.volume}`);
+		if (server.neverLeads) fields.push('neverLeads: true');
 		lines.push(`  ${server.name}: { ${fields.join(', ')} }`);
 	}
 	lines.push('copies:');

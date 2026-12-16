@@ -50,9 +50,46 @@ number is a change to this file, checked by the plan before it runs.
 | `portal`, `console` | 1            | 1              | Tools; the console keeps its own database                                                                       |
 | edge                | 1 per server | -              | Every server that serves a public host runs one; leave it out of `copies`                                       |
 
-A second copy of MongoDB, Redis or search on the same server as the first adds nothing, and a layout places a part on
-one server today (`part-twice`), so for those three only 1 is taken until servers share parts. The compose file gets
-each count as its service's `scale`; a running server keeps the count it runs until the next deploy.
+A second copy of Redis or search on the same server as the first adds nothing, and a layout places a part on one
+server today (`part-twice`), so for those two only 1 is taken until servers share parts. MongoDB's copies are the
+members of one database: list `mongo` on as many servers as `copies.mongo` says (below). The compose file gets each
+count as its service's `scale`; a running server keeps the count it runs until the next deploy.
+
+## The database's members
+
+With `copies.mongo: 3` (or 5) the database runs one member on each of three (or five) servers that list `mongo`, and a
+member that stops is replaced as the primary by an election in about 10 to 12 seconds. A server marked
+`neverLeads: true` runs a member that votes but never becomes the primary (priority 0), for a small third server; at
+least two members must be able to lead.
+
+```yaml
+servers:
+    db-1: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, redis, search, api], volume: 100 }
+    db-2: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, worker, shop, admin], volume: 100 }
+    db-3: { region: blr1, size: s-1vcpu-2gb, parts: [mongo], volume: 100, neverLeads: true }
+copies:
+    mongo: 3
+```
+
+- **Ports.** Each member listens on 27017 plus its place among the servers that list `mongo`, in the file's order:
+  27017, 27018, 27019. That way a server that reaches several members through its link listens for each on its own
+  port. Keep today's members in their order: add new members at the end, and remove them only from the end. The plan
+  check `mongo-ports` refuses a change that would move a kept member to another port; a member's server can be rebuilt
+  under its own name to replace it.
+- **Names.** Each member is `<server>.mongo.<environment>.internal:<port>`. The API and the worker get all of them in
+  `MONGODB_HOSTS` and find the primary themselves.
+- **Adding and removing.** The deploy's data wave runs on each member's server in the file's order. The first member
+  starts the set when no member holds one; each other member is added by the primary in its own server's wave and
+  waits until it has copied the data (at most an hour; `JOIN_SECONDS`). Members the file no longer lists are removed one
+  at a time by the last member's wave, after every new member was added; a primary that must stop leading steps down
+  first. At least one of today's members must stay (`mongo-members`), so the new members copy its data. A database of
+  several members never moves with the move action: add a member on the new server, then remove the old one.
+- **The keyfile.** A new keyfile reaches every member in two rolling restarts, MongoDB's own procedure: in the data
+  wave each member's server keeps both keys, and the last member's wave restarts the members one at a time, the
+  secondaries first, then the primary after it steps down; at the live step each server keeps the new key alone and the
+  last member's live step restarts them once more. The members are restarted from a one-off container of the
+  database's image, and each comes back by itself (`restart: unless-stopped`). The work is `docker/production/bin/mongo-members.js`,
+  run by mongosh from `bin/lib.sh` (`ensure_database`, `roll_database`).
 
 ```yaml
 copies:
@@ -136,23 +173,25 @@ never fewer than the layout's own.
 the deploy order, what changes since the last release, and the guideline checks. The pull request's check, the
 deploy and the Release Console's Layout screen run the same code.
 
-| Check                  | Result | Why                                                                    |
-| ---------------------- | ------ | ---------------------------------------------------------------------- |
-| `part-twice`           | Stops  | A part runs on one server                                              |
-| `part-missing`         | Stops  | The shop needs every one of its parts                                  |
-| `server-folder`        | Stops  | No `/servers/<name>` folder in Infisical                               |
-| `server-address`       | Stops  | No `PRIVATE_IP`: the other servers cannot reach it                     |
-| `server-unreachable`   | Stops  | The deploy cannot reach the server                                     |
-| `data-move`            | Stops  | A data part runs elsewhere than the layout says: move it first (below) |
-| `move-disk`            | Stops  | The new server has less than 1.5 × the data's size free                |
-| `volume-change`        | Stops  | A server running a data part would gain or lose its volume             |
-| `acceptance-ended`     | Stops  | An accepted warning no longer applies: remove it                       |
-| `api-db-same-region`   | Warns  | Every request pays the round trip between regions                      |
-| `shop-api-same-region` | Warns  | Server-side rendering waits for the API on every page                  |
-| `console-with-shop`    | Warns  | The console beside production's shop parts                             |
-| `server-memory`        | Warns  | Smaller than its parts' memory at last week's peak                     |
-| `copies-one`           | Warns  | One copy of the API or the shop                                        |
-| `data-volume`          | Warns  | A data part on a server with no attached volume                        |
+| Check                  | Result | Why                                                                      |
+| ---------------------- | ------ | ------------------------------------------------------------------------ |
+| `part-twice`           | Stops  | A part runs on one server                                                |
+| `part-missing`         | Stops  | The shop needs every one of its parts                                    |
+| `server-folder`        | Stops  | No `/servers/<name>` folder in Infisical                                 |
+| `server-address`       | Stops  | No `PRIVATE_IP`: the other servers cannot reach it                       |
+| `server-unreachable`   | Stops  | The deploy cannot reach the server                                       |
+| `data-move`            | Stops  | A data part runs elsewhere than the layout says: move it first (below)   |
+| `move-disk`            | Stops  | The new server has less than 1.5 × the data's size free                  |
+| `volume-change`        | Stops  | A server running a data part would gain or lose its volume               |
+| `mongo-members`        | Stops  | Members on as many servers as `copies.mongo`, two able to lead, one kept |
+| `mongo-ports`          | Stops  | A kept member would move to another port (its place in the order)        |
+| `acceptance-ended`     | Stops  | An accepted warning no longer applies: remove it                         |
+| `api-db-same-region`   | Warns  | Every request pays the round trip between regions                        |
+| `shop-api-same-region` | Warns  | Server-side rendering waits for the API on every page                    |
+| `console-with-shop`    | Warns  | The console beside production's shop parts                               |
+| `server-memory`        | Warns  | Smaller than its parts' memory at last week's peak                       |
+| `copies-one`           | Warns  | One copy of the API or the shop                                          |
+| `data-volume`          | Warns  | A data part on a server with no attached volume                          |
 
 A warning stops the deploy until it is changed or accepted. To accept one, add the lines the plan prints under
 `accepted:`, with your name and your reason; the warning's exact words are part of it, so a different warning needs

@@ -10,7 +10,16 @@
  */
 import { CHECKS } from './checks-list.mjs';
 import { placements } from './layout.mjs';
-import { DATA_PARTS, PARTS, REQUIRED_SHOP_PARTS, SHOP_ENVIRONMENTS, TOOL_PARTS, memoryOfSize } from './parts.mjs';
+import {
+	DATA_PARTS,
+	PARTS,
+	REQUIRED_SHOP_PARTS,
+	SHOP_ENVIRONMENTS,
+	TOOL_PARTS,
+	copiesOf,
+	memoryOfSize,
+	mongoMembers,
+} from './parts.mjs';
 
 /**
  * @typedef {import('./layout.mjs').Layout} Layout
@@ -53,11 +62,12 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 	const serverOf = (/** @type {string} */ name) => layout.servers.find((server) => server.name === name);
 	const multi = layout.servers.length > 1;
 
-	// Stops.
+	// Stops. The database's members are counted by their own check.
 	for (const part of Object.keys(PARTS)) {
 		const on = layout.servers.filter((server) => server.parts.includes(part)).map((server) => server.name);
-		if (on.length > 1) found.push(finding('part-twice', `${part} is placed on ${list(on)}.`));
+		if (on.length > 1 && part !== 'mongo') found.push(finding('part-twice', `${part} is placed on ${list(on)}.`));
 	}
+	found.push(...memberFindings(layout, previous));
 	if (SHOP_ENVIRONMENTS.includes(layout.environment)) {
 		for (const part of REQUIRED_SHOP_PARTS) {
 			if (!where.has(part)) found.push(finding('part-missing', `${part} is not placed on any server.`));
@@ -77,10 +87,12 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 		if (known?.reachable === false) found.push(finding('server-unreachable', `${server.name} cannot be reached.`));
 	}
 	if (!facts.running) notes.push('Not checked: where the database, Redis and search run now.');
+	// A database of several members (now or before) changes by adding and removing members, never by a move.
+	const set = [layout, previous].some((one) => one !== null && mongoMembers(one.servers, '').length > 1);
 	for (const part of DATA_PARTS) {
 		const target = where.get(part);
 		const now = facts.running?.[part];
-		if (!target || !now || now === target) continue;
+		if (!target || !now || now === target || (part === 'mongo' && set)) continue;
 		found.push(
 			finding(
 				'data-move',
@@ -209,6 +221,74 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 	}
 	const order = (/** @type {Finding} */ item) => (item.level === 'stop' ? 0 : 1);
 	return { findings: found.sort((a, b) => order(a) - order(b)), notes };
+}
+
+/**
+ * The database's members (F-MONGO-SET): as many servers as copies.mongo, each member marked `neverLeads` running one,
+ * at least two able to lead in a set; against the live release's layout, at least one of today's members kept, and
+ * each kept member on the port it has today (its place in the layout's order of members).
+ * @param {Layout} layout
+ * @param {Layout | null} previous
+ * @returns {Finding[]}
+ */
+export function memberFindings(layout, previous) {
+	/** @type {Finding[]} */
+	const out = [];
+	const members = mongoMembers(layout.servers, layout.environment);
+	const copies = copiesOf(layout.copies, 'mongo');
+	const names = members.map((member) => member.server);
+	if (members.length > 0 && members.length !== copies) {
+		out.push(
+			finding(
+				'mongo-members',
+				`mongo is placed on ${list(names)}, but copies.mongo is ${copies}: the database runs one member on each of ${copies} server${copies > 1 ? 's' : ''}.`,
+			),
+		);
+	}
+	for (const server of layout.servers) {
+		if (!server.neverLeads) continue;
+		if (!server.parts.includes('mongo')) {
+			out.push(finding('mongo-members', `${server.name} is marked neverLeads but runs no database member.`));
+		} else if (members.length === 1) {
+			out.push(
+				finding(
+					'mongo-members',
+					`${server.name} is marked neverLeads, but a database of one member always leads.`,
+				),
+			);
+		}
+	}
+	const leaders = members.filter((member) => !member.neverLeads).length;
+	if (members.length > 1 && leaders < 2) {
+		out.push(
+			finding(
+				'mongo-members',
+				`Only ${leaders} of the database's ${members.length} members can lead: at least two must, so mark fewer neverLeads.`,
+			),
+		);
+	}
+	if (!previous) return out;
+	const before = mongoMembers(previous.servers, layout.environment);
+	const kept = before.filter((member) => names.includes(member.server));
+	if (before.length > 0 && members.length > 0 && Math.max(before.length, members.length) > 1 && kept.length === 0) {
+		out.push(
+			finding(
+				'mongo-members',
+				`None of today's database members (${list(before.map((member) => member.server))}) stays: keep at least one, so the new members copy its data.`,
+			),
+		);
+	}
+	for (const member of kept) {
+		const now = /** @type {{ port: number }} */ (members.find((one) => one.server === member.server));
+		if (now.port === member.port) continue;
+		out.push(
+			finding(
+				'mongo-ports',
+				`${member.server}'s database member would move from port ${member.port} to ${now.port}: keep today's members in their order, add new members at the end and remove them only from the end.`,
+			),
+		);
+	}
+	return out;
 }
 
 /**

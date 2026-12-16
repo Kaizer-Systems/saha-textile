@@ -17,6 +17,7 @@ import {
 	dataVolumePath,
 	internalName,
 	memberName,
+	mongoMembers,
 	searchKeyUid,
 	serverName,
 } from './parts.mjs';
@@ -48,13 +49,15 @@ export const PART_IMAGES = {
  *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
  *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null }} ServerPlan
  *   memory: each container's ceiling on the server and the release.env settings for them (memory.mjs)
+ * @typedef {{ server: string, host: string, port: number, neverLeads: boolean }} Member
  * @typedef {{ kind: string, words: string }} Change
  * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
  * @typedef {{ environment: string, source: 'file' | 'default', multi: boolean, servers: ServerPlan[],
  *   waves: { name: string, servers: string[] }[], changes: Change[], dns: { part: string, host: string, from: string,
  *   to: string }[], findings: Finding[], notes: string[], verdict: 'go' | 'stop', searchKeyUid: string | null,
- *   moving: Moving | null, scaling: import('./scaling.mjs').Scaling }} Plan
+ *   moving: Moving | null, scaling: import('./scaling.mjs').Scaling, members: Member[] }} Plan
  *   scaling: the layout's resolved scaling block (scaling.mjs); each server's release carries its own part of it
+ *   members: the database's members in the layout's order, each with its port (parts.mjs mongoMembers)
  */
 
 /** @param {string[]} names */
@@ -91,6 +94,13 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		.map((server) => ({ ...server, parts: [] }));
 	const all = [...layout.servers, ...leaving];
 	const linked = layout.servers.length + leaving.filter((server) => forwarding.has(server.name)).length > 1;
+	// A database of several members (F-MONGO-SET): each server that uses it, or runs a member, reaches every other
+	// member by its own name and port, and the apps name them all (MONGODB_HOSTS).
+	const members = mongoMembers(layout.servers, env);
+	const set = members.length > 1;
+	if (set && moving?.part === 'mongo') {
+		throw new LayoutError('A database of several members changes by adding and removing members, not by a move.');
+	}
 
 	/** @type {ServerPlan[]} */
 	const servers = all.map((server) => {
@@ -99,7 +109,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards]);
 		/** @type {Outbound[]} */
 		const outbound = needs
-			.filter((part) => where.has(part) && where.get(part) !== server.name)
+			.filter((part) => where.has(part) && where.get(part) !== server.name && !(set && part === 'mongo'))
 			.map((part) => ({
 				part,
 				server: /** @type {string} */ (where.get(part)),
@@ -107,6 +117,12 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 				// A public part's Compose name too, so the edge's fixed routes (http://api:4000) reach it unchanged.
 				names: [...(isPublic(part) ? PARTS[part].services.slice(0, 1) : []), internalName(part, env)],
 			}));
+		if (set && (needs.includes('mongo') || server.parts.includes('mongo'))) {
+			for (const member of members) {
+				if (member.server === server.name) continue;
+				outbound.push({ part: 'mongo', server: member.server, port: member.port, names: [member.host] });
+			}
+		}
 		const edge = server.parts.some(isPublic) || forwards.length > 0;
 		const link = linked && (!isLeaving || forwards.length > 0);
 		/** @type {Record<string, string[]>} */
@@ -133,6 +149,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		const appEnv = {};
 		if (multi && (server.parts.includes('api') || server.parts.includes('worker'))) {
 			appEnv.MONGODB_HOST = internalName('mongo', env);
+			if (set) appEnv.MONGODB_HOSTS = members.map((member) => `${member.host}:${member.port}`).join(',');
 			appEnv.REDIS_HOST = internalName('redis', env);
 			appEnv.MEILISEARCH_HOST = `http://${internalName('search', env)}:${PARTS.search.port}`;
 		}
@@ -278,6 +295,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		searchKeyUid: (multi || moving) && where.has('search') ? searchKeyUid(env) : null,
 		moving,
 		scaling: layout.scaling,
+		members,
 	};
 }
 

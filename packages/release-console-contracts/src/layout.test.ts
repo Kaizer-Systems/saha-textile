@@ -142,6 +142,21 @@ const CASES: Record<string, unknown> = {
 		servers: { 'web-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['shop'] } },
 		copies: { mongo: 3 },
 	},
+	'a member that never leads': {
+		version: 1,
+		environment: 'production',
+		servers: {
+			'db-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['mongo', 'shop'] },
+			'db-2': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['mongo'] },
+			'db-3': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['mongo'], neverLeads: true },
+		},
+		copies: { mongo: 3 },
+	},
+	'never leads written as a word': {
+		version: 1,
+		environment: 'production',
+		servers: { 'db-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['mongo'], neverLeads: 'yes' } },
+	},
 	'two consoles': {
 		version: 1,
 		environment: 'production',
@@ -290,6 +305,38 @@ describe('layouts', () => {
 		});
 		expect(read.text).toBe(text);
 		// What a save sends back (the layout as read, through the contract again) is written as the same file.
+		const draft = layoutFileSchema.parse(read.layout);
+		const saved = layoutPlanAnswerSchema.parse(await screen.layoutPlan({ environment: 'production', text, draft }));
+		expect(saved.problems).toEqual([]);
+		expect(saved.text).toBe(text);
+	});
+
+	it('a database of three members, one never leading, comes back from a console save as it was read', async () => {
+		const text = [
+			"# production's servers and the parts each runs (docker/production/layouts/README.md).",
+			'# Names only: addresses, host keys and private IPs live in Infisical under /servers/<name>.',
+			'version: 1',
+			'environment: production',
+			'servers:',
+			'  db-1: { region: blr1, size: s-8vcpu-16gb, parts: [mongo, redis, search, api, worker, shop, admin], volume: 50 }',
+			'  db-2: { region: blr1, size: s-2vcpu-4gb, parts: [mongo], volume: 50 }',
+			'  db-3: { region: blr1, size: s-1vcpu-2gb, parts: [mongo], volume: 50, neverLeads: true }',
+			'copies:',
+			'  api: 2',
+			'  shop: 2',
+			'  mongo: 3',
+			'accepted: []',
+			'',
+		].join('\n');
+		const read = layoutPlanAnswerSchema.parse(await screen.layoutPlan({ environment: 'production', text }));
+		expect(read.problems).toEqual([]);
+		expect(read.layout?.servers['db-3']).toEqual({
+			region: 'blr1',
+			size: 's-1vcpu-2gb',
+			parts: ['mongo'],
+			volume: 50,
+			neverLeads: true,
+		});
 		const draft = layoutFileSchema.parse(read.layout);
 		const saved = layoutPlanAnswerSchema.parse(await screen.layoutPlan({ environment: 'production', text, draft }));
 		expect(saved.problems).toEqual([]);

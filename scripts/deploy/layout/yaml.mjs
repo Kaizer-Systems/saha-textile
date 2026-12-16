@@ -64,10 +64,10 @@ function readLines(source) {
 }
 
 /**
- * Reads one scalar: quoted text, a whole number, or plain text.
+ * Reads one scalar: quoted text, a whole number, true or false, or plain text.
  * @param {string} raw
  * @param {number} number
- * @returns {string | number}
+ * @returns {string | number | boolean}
  */
 export function readScalar(raw, number) {
 	const text = raw.trim();
@@ -91,6 +91,7 @@ export function readScalar(raw, number) {
 	if (/[{}[\]]/.test(text) || /:(\s|$)/.test(text)) {
 		throw new LayoutError(`Line ${number}: put text with brackets or ": " in quotes.`);
 	}
+	if (text === 'true' || text === 'false') return text === 'true';
 	return NUMBER.test(text) ? Number(text) : text;
 }
 
@@ -304,6 +305,9 @@ export function parseYaml(source) {
 /** Text as a layout file writes it: plain when that reads back the same, else in double quotes. */
 export function yamlText(value) {
 	if (typeof value === 'number') return String(value);
-	if (/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value) && !NUMBER.test(value)) return value;
+	// Text that would read back as a number or as true or false is quoted.
+	if (/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value) && !NUMBER.test(value) && !/^(true|false)$/.test(value)) {
+		return value;
+	}
 	return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t')}"`;
 }

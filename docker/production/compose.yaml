@@ -39,11 +39,13 @@ services:
       - -c
       - >-
         install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
-        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --port ${MONGO_PORT:-27017}
         --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.5}
     environment:
       MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
       MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
+      # Its port: 27017, or its place in a database of several members (the layout; scripts read it here).
+      MONGO_PORT: ${MONGO_PORT:-27017}
     secrets:
       - mongo-keyfile
       - mongo-root-username
@@ -59,7 +61,7 @@ services:
     # Time to write its data out cleanly on a stop (Docker's default is 10 s).
     stop_grace_period: 60s
     healthcheck:
-      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      test: ['CMD', 'mongosh', '--quiet', '--port', '${MONGO_PORT:-27017}', '--eval', "db.adminCommand('ping').ok"]
       interval: 5s
       timeout: 10s
       retries: 24

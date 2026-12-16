@@ -166,8 +166,22 @@ export function writeServerRelease({
 		}
 		if (address) settings.set('PRIVATE_IP', address);
 		if (server.dataVolume) settings.set('DATA_VOLUME_PATH', server.dataVolume);
-		if (server.aliases.mongo)
-			settings.set('MONGO_MEMBER_HOST', `${memberName('mongo', server.name, environment)}:27017`);
+		if (server.aliases.mongo) {
+			// Its place in the database's members gives its port (27017 for the first, and for a copy joining in a move).
+			const port =
+				plan.members.find((member) => member.server === server.name)?.port ??
+				/** @type {number} */ (PARTS.mongo.port);
+			settings.set('MONGO_MEMBER_HOST', `${memberName('mongo', server.name, environment)}:${port}`);
+			settings.set('MONGO_PORT', String(port));
+			// A database of several members (F-MONGO-SET): all of them in order, for ensure_database's reconcile, and
+			// those that never lead (priority 0).
+			if (plan.members.length > 1) {
+				const named = (/** @type {import('./plan.mjs').Member[]} */ list) =>
+					list.map((member) => `${member.host}:${member.port}`).join(',');
+				settings.set('MONGO_MEMBERS', named(plan.members));
+				settings.set('MONGO_NEVER_LEADS', named(plan.members.filter((member) => member.neverLeads)));
+			}
+		}
 		if (plan.moving?.phase === 'join' && plan.moving.to === server.name) {
 			settings.set('MOVE_JOINING', PARTS[plan.moving.part].services[0]);
 		}
@@ -178,7 +192,7 @@ export function writeServerRelease({
 		);
 	}
 	const releaseSettings = new Map([
-		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH'].includes(name)),
+		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH', 'MONGO_PORT'].includes(name)),
 		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
 		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
 		...scalerSettings,

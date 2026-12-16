@@ -211,6 +211,17 @@ test('every part’s copies and the scaling block reach the console, and the liv
 	assert.equal(/** @type {any} */ (read.layout).scalingFile.guards.spareMb, 400);
 	// A file with no block shows none.
 	assert.ok(!('scaling' in asFile(/** @type {never} */ (readLayout(GROUPED, 'production').layout))));
+	// A database member that never leads keeps its mark.
+	const members = readLayout(
+		GROUPED.replace(
+			/(\n {2}[a-z0-9-]+: \{ region: blr1, size: [a-z0-9-]+, parts: \[[^\]]*mongo[^\]]*\])/,
+			'$1, neverLeads: true',
+		),
+		'production',
+		{ fit: false },
+	);
+	const marked = Object.values(asFile(/** @type {never} */ (members.layout)).servers).filter((one) => one.neverLeads);
+	assert.equal(marked.length, 1);
 	// A live layout whose memory no longer fits is still read as it ran; a new one is refused.
 	const tight = GROUPED.replace(
 		'web-1: { region: blr1, size: s-2vcpu-4gb',

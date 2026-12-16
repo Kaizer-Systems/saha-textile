@@ -41,7 +41,7 @@ export const MAX_TEXT = 64 * 1024;
 /**
  * @typedef {import('../deploy/layout/layout.mjs').Layout} Layout
  * @typedef {{ version: 1, environment: string, servers: Record<string, { region: string, size: string,
- *   parts: string[], volume?: number }>, copies: Record<string, number>, scaling?: Record<string, unknown>,
+ *   parts: string[], volume?: number, neverLeads?: boolean }>, copies: Record<string, number>, scaling?: Record<string, unknown>,
  *   accepted: import('../deploy/layout/layout.mjs').Acceptance[] }} LayoutFile
  *   copies: every part's count the file writes (the API's and the shop's always); scaling: the file's own
  *   `scaling:` settings as written, so a save keeps them
@@ -68,6 +68,7 @@ export function asFile(layout) {
 					size: server.size,
 					parts: [...server.parts],
 					...(server.volume === null ? {} : { volume: server.volume }),
+					...(server.neverLeads ? { neverLeads: true } : {}),
 				},
 			]),
 		),

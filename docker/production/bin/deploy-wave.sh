@@ -166,6 +166,8 @@ wave_data() {
 		set -e
 		if [[ -n "$ROTATING" ]]; then rotate_data_secrets "$RELEASE" "$DATA_BEFORE" "$RESTART_DATABASE" "$ROTATING"; fi
 		if runs mongo; then ensure_database "$RELEASE"; fi
+		# Every member holds both keys once the last member's wave runs: each restarts with them (F-MONGO-SET).
+		if [[ -f "$RELEASE/.keyfile-two" ]] && last_member "$RELEASE"; then roll_database "$RELEASE"; fi
 		if runs meilisearch; then ensure_layout_search_key "$RELEASE"; fi
 	)
 	local prepared=$?
@@ -238,8 +240,19 @@ wave_link() {
 	say 'Link switched'
 }
 
+# A database of several members that changed its keyfile drops the old key now that every member runs with both:
+# each server keeps the new key alone, and the last member's live step restarts them all once more.
+keep_new_keyfile() {
+	[[ -f "$RELEASE/.keyfile-two" ]] || return 0
+	put_data_secret "$RELEASE/secrets/mongo-keyfile" mongo-keyfile
+	rm -f "$RELEASE/.keyfile-two"
+	say 'data-secrets/mongo-keyfile holds the new key alone'
+	if last_member "$RELEASE"; then roll_database "$RELEASE" || die 'The database members did not all come back with the new key alone: use SSH.'; fi
+}
+
 wave_live() {
 	local command
+	keep_new_keyfile
 	rm -rf "$CERTS_BEFORE" "$DATA_BEFORE"
 	for command in receive-release.sh observe.sh; do
 		[[ -s "$RELEASE/bin/$command" ]] || continue

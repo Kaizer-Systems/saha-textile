@@ -57,10 +57,6 @@ test('copies for every part: each within its own counts, today at today’s coun
 		[{ search: 4 }, 'copies.search must be a whole number from 1 to 3.'],
 		[{ worker: '2' }, 'copies.worker must be a whole number from 1 to 4.'],
 		[
-			{ mongo: 3 },
-			"copies.mongo is 1 until servers share parts: the database's 3 or 5 members each run on a server of their own, and a layout places mongo on one server.",
-		],
-		[
 			{ redis: 2 },
 			'copies.redis is 1 until servers share parts: Redis standbys run on other servers, with three Sentinels on three servers, and a layout places redis on one server.',
 		],
@@ -73,6 +69,8 @@ test('copies for every part: each within its own counts, today at today’s coun
 	];
 	for (const [copies, words] of refusals)
 		assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, copies)), words);
+	// The database's copies are its members: the file takes 3 or 5, and the plan check counts their servers.
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { mongo: 3 })), '');
 	assert.equal(PARTS.edge.copies.fixed, 'every server that serves a public host runs one edge');
 });
 

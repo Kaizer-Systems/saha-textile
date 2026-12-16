@@ -56,6 +56,8 @@ export const LAYOUT_CHECKS = {
 	'data-move': 'stop',
 	'move-disk': 'stop',
 	'volume-change': 'stop',
+	'mongo-members': 'stop',
+	'mongo-ports': 'stop',
 	'acceptance-ended': 'stop',
 	'api-db-same-region': 'warn',
 	'shop-api-same-region': 'warn',
@@ -83,6 +85,8 @@ export const layoutServerSchema = z
 			.refine((parts) => new Set(parts).size === parts.length, 'A part is listed twice.'),
 		/** The attached DigitalOcean volume's size in GB. */
 		volume: z.number().int().min(1).max(16_384).optional(),
+		/** This server's database member votes but never becomes the primary (F-MONGO-SET; owner pick R3-C a). */
+		neverLeads: z.boolean().optional(),
 	})
 	.strict();
 export type LayoutServer = z.infer<typeof layoutServerSchema>;
@@ -101,15 +105,16 @@ export type LayoutAcceptance = z.infer<typeof layoutAcceptanceSchema>;
 
 /**
  * How many copies of each part a layout may write today (scripts/deploy/layout/parts.mjs PARTS[part].copies): the app
- * and web parts 1 to 4; a part whose copies each need a server of their own (the database, Redis, search) and a part
- * that always runs once (the portal, the console) only 1, until servers share parts. A test compares the two.
+ * and web parts 1 to 4; the database 1, 3 or 5 members, each on a server of its own; a part whose copies each need a
+ * server of their own (Redis, search) and a part that always runs once (the portal, the console) only 1, until servers
+ * share parts. A test compares the two.
  */
 export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
 	shop: [1, 2, 3, 4],
 	admin: [1, 2, 3, 4],
 	api: [1, 2, 3, 4],
 	worker: [1, 2, 3, 4],
-	mongo: [1],
+	mongo: [1, 3, 5],
 	redis: [1],
 	search: [1],
 	portal: [1],

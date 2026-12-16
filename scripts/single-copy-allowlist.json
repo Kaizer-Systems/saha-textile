@@ -18,7 +18,8 @@
 			"explained": "Fixed in 259762b46: preview codes kept in the database."
 		},
 		"N-05": {
-			"title": "Search words cached until the saving copy invalidates them"
+			"title": "Search words cached until the saving copy invalidates them",
+			"explained": "Fixed in 05d1ed0bf: the search words are a signalled cache every copy drops when one copy changes them."
 		},
 		"N-06": {
 			"title": "General request limit counted in each copy",
@@ -33,19 +34,24 @@
 			"explained": "Fixed in fc36209e4 (MC-11, MC-12): placedEffectsAt decides one settler; the use row is written first in one transaction. The shop payment round’s timer is still listed under A-03."
 		},
 		"N-09": {
-			"title": "E-invoice / e-way bill status cached per copy"
+			"title": "E-invoice / e-way bill status cached per copy",
+			"explained": "Fixed in 6e112b548: the Connected labels follow change signals."
 		},
 		"N-10": {
-			"title": "Meilisearch settings resent from each copy’s memory"
+			"title": "Meilisearch settings resent from each copy’s memory",
+			"explained": "Fixed in f7254a889: Meilisearch settings read the search words from MongoDB."
 		},
 		"N-11": {
-			"title": "Sale price book and event clock per copy"
+			"title": "Sale price book and event clock per copy",
+			"explained": "Fixed in 480114414: one sale book across copies, and the event clock as a leased timed job."
 		},
 		"N-12": {
-			"title": "Default stock location cached, never invalidated"
+			"title": "Default stock location cached, never invalidated",
+			"explained": "Fixed in b95f481be: every copy works out the default stock location again when a location is saved."
 		},
 		"N-13": {
-			"title": "Operations address limit counted in each copy"
+			"title": "Operations address limit counted in each copy",
+			"explained": "Fixed in ee1fb51b2: the operations address limit counted across copies."
 		},
 		"N-14": {
 			"title": "Insights refresh single-flight per copy; delete-then-insert rows",
@@ -76,10 +82,12 @@
 			"title": "Shop downloads the whole redirect list every 15 s per copy"
 		},
 		"A-07": {
-			"title": "Gmail parallel calls limited per process"
+			"title": "Gmail parallel calls limited per process",
+			"explained": "Fixed in 1a8e8bc7d: each mailbox’s Gmail calls paced across copies."
 		},
 		"A-08": {
-			"title": "GST e-document sign-ins held per copy"
+			"title": "GST e-document sign-ins held per copy",
+			"explained": "Fixed in a418f2959, af8900c5d, 25c74611e, 6e26abb19: one sealed, leased sign-in shared by every copy."
 		},
 		"A-09": {
 			"title": "Sandbox nightly reset scheduled in every copy"
@@ -207,28 +215,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/catalog/search-insights.service.ts",
-			"line": 31,
-			"rule": "service-state",
-			"symbol": "SearchInsightsService.cache",
-			"text": "private readonly cache = new Map<string, { at: number; value: CatalogSearchTrending }>();",
-			"fix": "F-SIGNAL",
-			"mover": "B3",
-			"note": "trending searches: a signalled cache (NCOPY §1.1 bounded caches)",
-			"maxStaleness": "5 min"
-		},
-		{
-			"file": "apps/api/src/catalog/search-insights.service.ts",
-			"line": 32,
-			"rule": "service-state",
-			"symbol": "SearchInsightsService.productCache",
-			"text": "private readonly productCache = new Map<string, { at: number; value: CatalogSearchTrending }>();",
-			"fix": "F-SIGNAL",
-			"mover": "B3",
-			"note": "trending searches: a signalled cache (NCOPY §1.1 bounded caches)",
-			"maxStaleness": "5 min"
-		},
-		{
 			"file": "apps/api/src/catalog/search-terms.service.ts",
 			"line": 74,
 			"rule": "service-state",
@@ -237,16 +223,6 @@
 			"fix": "F-SIGNAL",
 			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
-		},
-		{
-			"file": "apps/api/src/catalog/search-vocabulary.service.ts",
-			"line": 20,
-			"rule": "service-state",
-			"symbol": "SearchVocabularyService.cached",
-			"text": "private cached: Promise<SearchVocabulary> | null = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": "N-05",
-			"mover": "B3"
 		},
 		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
@@ -277,7 +253,8 @@
 			"text": "private status = { eInvoice: false, eWayBill: false };",
 			"fix": "F-SIGNAL",
 			"ncopy": "N-09",
-			"mover": "B3"
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic edocs-status)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/edocs/edocs.service.ts",
@@ -290,46 +267,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/events/event-clock.ts",
-			"line": 50,
-			"rule": "service-state",
-			"symbol": "EventClock.running",
-			"text": "private running: Promise<void> | null = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": ["N-11", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/events/event-clock.ts",
-			"line": 65,
-			"rule": "hook",
-			"symbol": "EventClock.onApplicationBootstrap",
-			"text": "this.book.start();",
-			"fix": "F-LEASE",
-			"ncopy": ["N-11", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/events/event-clock.ts",
-			"line": 66,
-			"rule": "timer",
-			"symbol": "EventClock.onApplicationBootstrap",
-			"text": "this.sweepTimer = setInterval(() => void this.sweep(), EVENT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-11", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/events/event-clock.ts",
-			"line": 117,
-			"rule": "timer",
-			"symbol": "EventClock.aim",
-			"text": "this.nextTimer = setTimeout(() => void this.sweep(), Math.max(0, wait) + 50);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-11", "A-03"],
-			"mover": "B3"
-		},
-		{
 			"file": "apps/api/src/events/sale-price-book.ts",
 			"line": 48,
 			"rule": "service-state",
@@ -337,19 +274,8 @@
 			"text": "private byProduct = new Map<string, BookEntry[]>();",
 			"fix": "F-SIGNAL",
 			"ncopy": ["N-11", "A-03"],
-			"mover": "B3",
-			"maxStaleness": "60 s until the change signal lands"
-		},
-		{
-			"file": "apps/api/src/events/sale-price-book.ts",
-			"line": 60,
-			"rule": "timer",
-			"symbol": "SalePriceBook.start",
-			"text": "this.timer = setInterval(() => void this.refresh(), SALE_BOOK_REFRESH_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-11", "A-03"],
-			"mover": "B3",
-			"maxStaleness": "60 s until the change signal lands"
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic sale-price-book)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/generate-openapi.ts",
@@ -409,17 +335,8 @@
 			"text": "private placed: Promise<void> | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "N-12",
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/infra/location-stock-movement.ts",
-			"line": 27,
-			"rule": "service-state",
-			"symbol": "LocationStockMovement.cached",
-			"text": "private cached: { id: string; at: number } | null = null;",
-			"fix": "F-SIGNAL",
-			"ncopy": "N-12",
-			"mover": "B3"
+			"reason": "a memo of a placement that writes a row only where none exists",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/infra/persistence.module.ts",
@@ -531,9 +448,8 @@
 			"text": "private stored: LanguageRecord[];",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-03",
-			"mover": "B3",
-			"note": "languages: a signalled cache",
-			"maxStaleness": "30 s"
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/languages/language-store.ts",
@@ -543,9 +459,18 @@
 			"text": "private current: LanguageSets;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-03",
-			"mover": "B3",
-			"note": "languages: a signalled cache",
-			"maxStaleness": "30 s"
+			"reason": "a synchronous reader keeps the last value loaded beside the signalled load (topic languages)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 47,
+			"rule": "service-state",
+			"symbol": "LanguageStore.source",
+			"text": "private source: readonly LanguageRecord[] | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the lists worked out from the rows the signalled cache last read (98b17a9ad); the cache decides when they are re-read",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
 			"file": "apps/api/src/languages/language-store.ts",
@@ -555,21 +480,8 @@
 			"text": "this.start();",
 			"fix": "F-LEASE",
 			"ncopy": "A-03",
-			"mover": "B3",
-			"note": "languages: a signalled cache",
-			"maxStaleness": "30 s"
-		},
-		{
-			"file": "apps/api/src/languages/language-store.ts",
-			"line": 106,
-			"rule": "timer",
-			"symbol": "LanguageStore.start",
-			"text": "this.timer ??= setInterval(() => void read(), LANGUAGE_REFRESH_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B3",
-			"note": "languages: a signalled cache",
-			"maxStaleness": "30 s"
+			"reason": "only a first read now; later reads are the signalled cache’s",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/languages/languages.service.ts",
@@ -620,17 +532,6 @@
 			"fix": "P8",
 			"reason": "words of a log line",
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
-		},
-		{
-			"file": "apps/api/src/media/brand.service.ts",
-			"line": 105,
-			"rule": "service-state",
-			"symbol": "BrandService.cached",
-			"text": "private cached: { brand: StorefrontBrand; until: number } | null = null;",
-			"fix": "F-SIGNAL",
-			"mover": "B3",
-			"note": "brand: a signalled cache (NCOPY §1.1 bounded caches)",
-			"maxStaleness": "60 s"
 		},
 		{
 			"file": "apps/api/src/openapi-shapes.ts",
@@ -696,26 +597,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/ops/ops-token.guard.ts",
-			"line": 30,
-			"rule": "rate-limit",
-			"symbol": "OpsTokenGuard.seen",
-			"text": "private readonly seen = new Map<string, { start: number; count: number }>();",
-			"fix": "F-LIMIT",
-			"ncopy": "N-13",
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/ops/ops-token.guard.ts",
-			"line": 30,
-			"rule": "service-state",
-			"symbol": "OpsTokenGuard.seen",
-			"text": "private readonly seen = new Map<string, { start: number; count: number }>();",
-			"fix": "F-SIGNAL",
-			"ncopy": "N-13",
-			"mover": "B3"
-		},
-		{
 			"file": "apps/api/src/purchasing/purchase-order-document.ts",
 			"line": 73,
 			"rule": "service-state",
@@ -724,17 +605,6 @@
 			"fix": "F-SIGNAL",
 			"reason": "static files shipped in the image, loaded once; the same in every copy",
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
-		},
-		{
-			"file": "apps/api/src/purchasing/purchasing-support.ts",
-			"line": 134,
-			"rule": "service-state",
-			"symbol": "PurchasingSupport.nameCache",
-			"text": "private readonly nameCache = new Map<string, { name: string; at: number }>();",
-			"fix": "F-SIGNAL",
-			"mover": "B3",
-			"note": "staff names: a signalled cache (NCOPY §1.1 bounded caches)",
-			"maxStaleness": "5 min"
 		},
 		{
 			"file": "apps/api/src/reset-local-customer.ts",
@@ -914,7 +784,8 @@
 			"text": "private settingsFor: string | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "N-10",
-			"mover": "B3"
+			"reason": "a memo of a settings update that is safe to repeat; synonyms are read fresh from MongoDB",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "apps/api/src/search/meilisearch-search.ts",
@@ -1290,6 +1161,26 @@
 			"mover": "wave 2"
 		},
 		{
+			"file": "apps/storefront/src/server/plugins/readiness.ts",
+			"line": 39,
+			"rule": "timer",
+			"symbol": "readinessPlugin",
+			"text": "if (readiness() === 'starting') setTimeout(() => void check(), READY_CHECK_RETRY_MS);",
+			"fix": "F-LEASE",
+			"reason": "per copy by design: this copy's own readiness",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/storefront/src/server/readiness.ts",
+			"line": 9,
+			"rule": "module-state",
+			"symbol": "state",
+			"text": "const state = { served: false, stopping: false };",
+			"fix": "F-SIGNAL",
+			"reason": "per copy by design: this copy's own readiness",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
 			"file": "packages/adapters-db-mongo/src/connection.ts",
 			"line": 5,
 			"rule": "module-state",
@@ -1364,16 +1255,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "packages/adapters-gst-edocs/src/ewb-direct.ts",
-			"line": 76,
-			"rule": "service-state",
-			"symbol": "EwbDirectGateway.sessions",
-			"text": "private readonly sessions = new Map<string, Session>();",
-			"fix": "F-SHARED-SESSION",
-			"ncopy": "A-08",
-			"mover": "wave 2"
-		},
-		{
 			"file": "packages/adapters-gst-edocs/src/http.ts",
 			"line": 28,
 			"rule": "timer",
@@ -1384,24 +1265,15 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "packages/adapters-gst-edocs/src/irp-direct.ts",
-			"line": 86,
+			"file": "packages/adapters-gst-edocs/src/sign-ins.ts",
+			"line": 11,
 			"rule": "service-state",
-			"symbol": "IrpDirectEInvoiceGateway.sessions",
-			"text": "private readonly sessions = new Map<string, Session>();",
+			"symbol": "SignIns.local",
+			"text": "private readonly local = new Map<string, EDocSession>();",
 			"fix": "F-SHARED-SESSION",
 			"ncopy": "A-08",
-			"mover": "wave 2"
-		},
-		{
-			"file": "packages/adapters-gst-edocs/src/masters-india.ts",
-			"line": 43,
-			"rule": "service-state",
-			"symbol": "MastersIndiaClient.token",
-			"text": "private token: Token | null = null;",
-			"fix": "F-SHARED-SESSION",
-			"ncopy": "A-08",
-			"mover": "wave 2"
+			"reason": "used only when no shared session store is given (scripts and tests); the API always passes the shared, leased one (A-08)",
+			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
@@ -1461,7 +1333,8 @@
 			"text": "private running = 0;",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-07",
-			"mover": "B3"
+			"reason": "a per-process cap on calls in flight; pacing across copies goes through SharedLimit (A-07)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
@@ -1471,7 +1344,8 @@
 			"text": "private readonly queue: (() => void)[] = [];",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-07",
-			"mover": "B3"
+			"reason": "a per-process cap on calls in flight; pacing across copies goes through SharedLimit (A-07)",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
@@ -1622,9 +1496,8 @@
 			"text": "let isLocalePrefix: (segment: string) => boolean = (segment) => segment === 'en';",
 			"fix": "F-SIGNAL",
 			"ncopy": "A-03",
-			"mover": "B3",
-			"note": "set by the language store; follows it",
-			"maxStaleness": "30 s"
+			"reason": "hands off to the signalled language store",
+			"acceptedBy": "lead, 16 Dec 2026 (B3’s reason)"
 		},
 		{
 			"file": "packages/core-domain/src/page-builder/registry.ts",

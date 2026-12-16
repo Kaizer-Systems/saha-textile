@@ -19,6 +19,7 @@ import {
 	stylesheetLinks,
 	warmPaths,
 } from '../critical-css';
+import { pageQueue } from '../page-queue';
 
 /** At most this many answers are kept (page type × language × stylesheet set; a handful in practice). */
 const MAX_ENTRIES = 32;
@@ -31,6 +32,12 @@ export const WARM_RETRY_MS = 5000;
 export const WARM_TRIES = 24;
 /** Between the pages it opens, so its own rendering never crowds out a shopper's request. */
 export const WARM_GAP_MS = 200;
+/**
+ * While a shopper's page is being drawn or waits for its turn, the warm-up looks again this often before it opens its
+ * next page: it opens its pages in the copy's quiet moments only, so after a start (a release, a restart) a copy that
+ * already has shoppers serves them first. Their own visits start the runs their pages need meanwhile.
+ */
+export const WARM_QUIET_MS = 250;
 /** Home's answers come first; the longer lists wait for them at most this long. */
 export const WARM_HOME_LIMIT_MS = 60_000;
 /** Both colour modes: a dark page links one more stylesheet, so its answer is its own. */
@@ -82,9 +89,22 @@ interface Queue {
  * The worker that runs Beasties, off the request path: it reads the stylesheets from the shop's public folder and
  * answers with the CSS a page's elements need. One worker, one page at a time, so a burst of new pages after a
  * release costs one core, never the requests being served.
+ *
+ * It runs at the lowest CPU priority (`WORKER_NICENESS`), so it only uses the time the page draws leave over. On a
+ * server a copy shares its cores with the other copies, the API and the database, and a worker at full priority took
+ * half of them for minutes after every start and after every crowd that brought new page shapes, which kept every page
+ * slow long after the crowd had gone (load-test finding L-07). Linux gives each thread its own priority, so this lowers
+ * the worker's thread only; elsewhere (a Mac running the shop) it would lower the whole process, so it is left alone.
  */
 const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
+if (workerData.niceness !== null) {
+	try {
+		require('node:os').setPriority(workerData.niceness);
+	} catch {
+		// A server that refuses it keeps the worker at its usual priority; the CSS is the same.
+	}
+}
 const { createRequire } = require('node:module');
 const load = createRequire(workerData.base);
 const mod = load('beasties');
@@ -98,6 +118,14 @@ parentPort.on('message', async ({ key, html }) => {
 	}
 });
 `;
+
+/** The worker thread's niceness on Linux: the lowest priority there is. */
+export const WORKER_NICENESS = 19;
+
+/** The niceness the worker sets for its own thread, or null where a thread has no priority of its own. */
+export function workerNiceness(platform: string = process.platform): number | null {
+	return platform === 'linux' ? WORKER_NICENESS : null;
+}
 
 /** The shop's public folder next to the built server (`dist/analog/public`), or null when it cannot be found. */
 function publicDir(): string | null {
@@ -162,7 +190,12 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 		worker ??= (() => {
 			const started = new Worker(WORKER_SOURCE, {
 				eval: true,
-				workerData: { base: import.meta.url, publicDir: folder, options: BEASTIES_OPTIONS },
+				workerData: {
+					base: import.meta.url,
+					publicDir: folder,
+					options: BEASTIES_OPTIONS,
+					niceness: workerNiceness(),
+				},
 			});
 			started.unref();
 			started.on('message', (answer: { key: string; html?: string; error?: string }) => {
@@ -272,9 +305,14 @@ export default function criticalCss(nitroApp: NitroAppLike): void {
 			);
 			return;
 		}
+		const shoppersServed = () => {
+			const counts = pageQueue()?.counts();
+			return !!counts && counts.drawing + counts.waiting > 0;
+		};
 		const openAll = async (paths: readonly string[]) => {
 			for (const path of paths) {
 				for (const cookie of WARM_MODES) {
+					while (shoppersServed()) await pause(WARM_QUIET_MS);
 					await open(path, cookie ? { cookie } : {});
 					await pause(WARM_GAP_MS);
 				}

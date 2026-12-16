@@ -5,18 +5,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import criticalCss, {
+	WORKER_NICENESS,
 	WARM_GAP_MS,
 	WARM_HEADER,
 	WARM_HOME_LIMIT_MS,
+	WARM_QUIET_MS,
 	WARM_RETRY_MS,
 	WARM_START_MS,
 	WARM_TRIES,
+	workerNiceness,
 } from './plugins/critical-css';
 
 type Listener = (value: unknown) => void;
 const fake = vi.hoisted(() => ({
 	exists: true,
 	max: 2,
+	/** Shoppers' pages being drawn or waiting in this copy's page queue; null when the queue is switched off. */
+	shoppers: null as number | null,
 	workers: [] as Array<{
 		source: string;
 		options: { eval: boolean; workerData: Record<string, unknown> };
@@ -56,6 +61,10 @@ vi.mock('h3', () => ({
 	setResponseHeader: (event: { headers: Record<string, string> }, name: string, value: string) => {
 		event.headers[name] = value;
 	},
+}));
+vi.mock('./page-queue', () => ({
+	pageQueue: () =>
+		fake.shoppers === null ? null : { counts: () => ({ drawing: fake.shoppers, waiting: 0, turnedAway: 0 }) },
 }));
 vi.mock('./critical-css', () => ({
 	BEASTIES_OPTIONS: { pruneSource: false },
@@ -103,6 +112,7 @@ beforeEach(() => {
 	fake.exists = true;
 	fake.max = 2;
 	fake.workers.length = 0;
+	fake.shoppers = null;
 	delete process.env['ST_CRITICAL_CSS'];
 	delete process.env['ST_CRITICAL_CSS_WARM'];
 });
@@ -160,14 +170,29 @@ describe('critical CSS plugin', () => {
 		expect(fake.workers).toHaveLength(0);
 	});
 
+	it('runs the worker at the lowest priority on Linux only, where each thread has its own', () => {
+		expect(workerNiceness('linux')).toBe(WORKER_NICENESS);
+		expect(WORKER_NICENESS).toBe(19);
+		expect(workerNiceness('darwin')).toBeNull();
+		expect(workerNiceness()).toBe(process.platform === 'linux' ? 19 : null);
+	});
+
 	it('works a new page out in one worker, then inlines the answer for pages it covers', () => {
 		const hook = boot() as Hook;
 		expect(visit(hook, '/saree', '<html> s1').header).toBe('pending');
 		const [worker] = fake.workers;
 		expect(worker?.options).toMatchObject({
 			eval: true,
-			workerData: { publicDir: '/srv/shop/public', options: { pruneSource: false } },
+			workerData: {
+				publicDir: '/srv/shop/public',
+				options: { pruneSource: false },
+				niceness: workerNiceness(),
+			},
 		});
+		// The worker lowers its own thread's priority first, when it is given one.
+		expect(worker?.source).toContain(
+			"if (workerData.niceness !== null) {\n\ttry {\n\t\trequire('node:os').setPriority(workerData.niceness);",
+		);
 		expect(worker?.unref).toHaveBeenCalled();
 		expect(worker?.posted).toEqual([{ key: 'key:/saree', html: 'doc:s1' }]);
 
@@ -237,6 +262,18 @@ describe('critical CSS plugin', () => {
 			{ path: '/en/product/a', cookie: undefined },
 			{ path: '/en/product/a', cookie: 'st_theme=dark' },
 		]);
+	});
+
+	it('opens its pages only while no shopper’s page is being drawn or waiting', async () => {
+		vi.useFakeTimers();
+		fake.shoppers = 1;
+		const { opened } = shop([{ status: 200, body: '<loc>x</loc>' }]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_QUIET_MS * 8);
+		// The sitemap is read; Home waits for a quiet moment.
+		expect(opened.map((page) => page.path)).toEqual(['/sitemap.xml']);
+		fake.shoppers = 0;
+		await vi.advanceTimersByTimeAsync(WARM_QUIET_MS);
+		expect(opened.map((page) => page.path)).toEqual(['/sitemap.xml', '/en/']);
 	});
 
 	it('goes on with the rest when Home’s answers take longer than a minute', async () => {

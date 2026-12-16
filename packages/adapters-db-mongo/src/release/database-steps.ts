@@ -146,7 +146,7 @@ export function dataMigrationsStep(
 			});
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000)
-				throw new Error(`migration ${migration.id} was claimed by another runner`);
+				throw new Error(`migration ${migration.id} was claimed by another runner`, { cause: error });
 			throw error;
 		}
 	};

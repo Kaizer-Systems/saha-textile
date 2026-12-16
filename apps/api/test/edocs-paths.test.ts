@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { EDocSettings, OrderSettings, TaxInvoice, type EDocCall, type EDocument } from '@saha-textile/contracts';
 import {
 	EDocRefusedError,
@@ -10,11 +10,14 @@ import {
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
 } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
 import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import { Draining } from '../src/infra/cluster/draining';
+import { StartupTasks } from '../src/infra/cluster/startup-tasks';
+import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
 /** Every path through the e-document settings, records and the order page's Generate (addendum 2, D1). */
@@ -303,11 +306,40 @@ describe('recording what was generated (D1)', () => {
 
 describe('Generate on the order page through an automatic path (D1, AE7)', () => {
 	it('starts quietly even when the shop can’t be read, and answers both ports', async () => {
+		// The labels load as a start-up task every copy runs (`read`); a failure is logged and the start goes on.
+		const tasks = (holder: string) =>
+			new StartupTasks(
+				new MemoryLeases(),
+				new MemorySignals(),
+				holder,
+				{ startupTasks: true },
+				new Draining({ drainDelayMs: 0 }),
+			);
+		vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+		vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 		const failing = setup({ shopFails: true });
-		await expect(failing.bridge.onModuleInit()).resolves.toBeUndefined();
+		const failingTasks = tasks('copy-a');
+		Object.assign(failing.bridge, { startup: failingTasks });
+		failing.bridge.onModuleInit();
+		await expect(failingTasks.runAll()).resolves.toMatchObject([{ name: 'edocs-status', outcome: 'failed' }]);
 		const { bridge, connect } = setup({ invoices: [INVOICE] });
 		await connect('irpDirect');
-		await bridge.onModuleInit();
+		const startTasks = tasks('copy-b');
+		Object.assign(bridge, { startup: startTasks });
+		bridge.onModuleInit();
+		await expect(startTasks.runAll()).resolves.toEqual([
+			{ name: 'edocs-status', outcome: 'done', detail: 'e-invoice connected, e-way bill by hand' },
+		]);
+		setup({}).bridge.onModuleInit();
+		const other = setup({ invoices: [INVOICE] });
+		await other.connect('ewbDirect');
+		const otherTasks = tasks('copy-c');
+		Object.assign(other.bridge, { startup: otherTasks });
+		other.bridge.onModuleInit();
+		await expect(otherTasks.runAll()).resolves.toEqual([
+			{ name: 'edocs-status', outcome: 'done', detail: 'e-invoice by hand, e-way bill connected' },
+		]);
+		vi.restoreAllMocks();
 		const eInvoice = eInvoicePortFrom(bridge);
 		const eWayBill = eWayBillPortFrom(bridge);
 		expect([eInvoice.connected, eWayBill.connected]).toEqual([true, false]);

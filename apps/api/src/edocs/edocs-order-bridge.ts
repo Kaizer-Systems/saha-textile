@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import type { EInvoiceRecord, EWayBillRecord, Order, TaxInvoice } from '@saha-textile/contracts';
 import {
 	buildEInvoiceJson,
@@ -17,6 +17,7 @@ import {
 	toGovDate,
 } from '@saha-textile/core-domain';
 
+import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { LOCATION_REPOSITORY, SHOP_DETAILS_REPOSITORY, TAX_INVOICE_REPOSITORY } from '../infra/tokens';
 import { EDocsService } from './edocs.service';
 
@@ -39,10 +40,19 @@ export class EDocsOrderBridge implements OnModuleInit {
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
+		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 	) {}
 
-	async onModuleInit(): Promise<void> {
-		await this.refresh().catch(() => undefined);
+	/** The "Connected" labels are loaded into this copy's memory at start: a read, so every copy runs it. */
+	onModuleInit(): void {
+		this.startup?.register({
+			name: 'edocs-status',
+			safeTwice: 'read',
+			run: async () => {
+				await this.refresh();
+				return `e-invoice ${this.status.eInvoice ? 'connected' : 'by hand'}, e-way bill ${this.status.eWayBill ? 'connected' : 'by hand'}`;
+			},
+		});
 	}
 
 	/** Whether each document has a working automatic path (the order page's "Connected" label). */

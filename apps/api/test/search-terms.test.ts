@@ -8,9 +8,14 @@ import {
 } from '../src/catalog/admin-search-terms.controller';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
-import { SearchVocabularyService } from '../src/catalog/search-vocabulary.service';
+import {
+	SEARCH_VOCABULARY_MAX_AGE_MS,
+	SEARCH_VOCABULARY_TOPIC,
+	SearchVocabularyService,
+} from '../src/catalog/search-vocabulary.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { clusterHarness } from './cluster-harness';
 
 const tree = [
 	{ id: 'cat_sarees', name: { en: 'Sarees' }, ancestors: [] },
@@ -62,7 +67,13 @@ function setup(options: { audit?: boolean } = {}) {
 	};
 	const search = { updateSynonyms: vi.fn(async () => undefined) };
 	const audit = { append: vi.fn(async () => undefined) };
-	const vocabulary = new SearchVocabularyService(terms as never, categories as never, settings as never);
+	const cluster = clusterHarness();
+	const vocabulary = new SearchVocabularyService(
+		terms as never,
+		categories as never,
+		settings as never,
+		cluster.signals,
+	);
 	const service = new SearchTermsService(
 		terms as never,
 		categories as never,
@@ -75,7 +86,20 @@ function setup(options: { audit?: boolean } = {}) {
 		search as never,
 		options.audit === false ? null : (audit as never),
 	);
-	return { service, stored, catalog, search, audit, settings, products, terms, cards, vocabulary };
+	return {
+		service,
+		stored,
+		catalog,
+		search,
+		audit,
+		settings,
+		products,
+		terms,
+		cards,
+		vocabulary,
+		cluster,
+		categories,
+	};
 }
 
 const body = (over: Record<string, unknown> = {}) => ({
@@ -274,6 +298,43 @@ describe('search word routes', () => {
 		const sharing = { xHandle: '', hashtags: true, apps: [] };
 		expect(await settings.saveSharing(sharing, admin)).toBe('saved share');
 		expect(share.save).toHaveBeenCalledWith(sharing, 'a1');
+	});
+});
+
+describe('search words with many API copies (N-05)', () => {
+	it('drops every copy’s words when one copy saves a change, so no copy indexes with old words', async () => {
+		const a = setup();
+		const other = clusterHarness('copy-b', Date.now, a.cluster.shared);
+		const b = new SearchVocabularyService(
+			a.terms as never,
+			a.categories as never,
+			a.settings as never,
+			other.signals,
+		);
+		a.cluster.signals.start();
+		other.signals.start();
+		expect((await b.current()).synonyms).toEqual({});
+		await a.service.save(null, body(), 'admin_1');
+		await a.service.pending;
+		// The change record reached copy B, which reads the new word without ever saving it.
+		await vi.waitFor(async () => expect((await b.current()).synonyms).toHaveProperty('pujo'));
+		expect(a.cluster.records.versionsOf.get(SEARCH_VOCABULARY_TOPIC)).toBeGreaterThan(0);
+		await Promise.all([a.cluster.signals.stop(), other.signals.stop()]);
+	});
+
+	it('keeps the words for a copy until they change, and never past their declared age', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const { vocabulary, terms } = setup();
+			await vocabulary.current();
+			await vocabulary.current();
+			expect(terms.listLive).toHaveBeenCalledTimes(1);
+			vi.setSystemTime(Date.now() + SEARCH_VOCABULARY_MAX_AGE_MS);
+			await vocabulary.current();
+			expect(terms.listLive).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

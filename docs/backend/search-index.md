@@ -34,6 +34,7 @@ The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for exampl
 Product saves reach the index through a queue in MongoDB, `searchOutbox`, so a save never waits for search and a change is never lost while search is down.
 
 - The queue row is written in the same transaction as the product save, one row per product.
+- Each document carries the admin's search words, read through `SearchVocabularyService`. The service keeps the words, the "show first" categories and the category tree in memory. A save that changes them raises the change record `search-vocabulary`, and every API copy drops its copy within moments (the MongoDB change stream, with a 30 s re-read behind it). A copy that missed every signal reloads after 5 minutes (`SEARCH_VOCABULARY_MAX_AGE_MS`), so no copy writes documents with old words for longer.
 - The worker drains the queue every 30 seconds. A failed row is retried with backoff from 30 seconds up to 30 minutes.
 - Finished rows are kept for 14 days, then removed by a TTL index.
 - After an index build, the queue is replayed, so changes made during the build are not lost. The worker also catches up once when it starts.

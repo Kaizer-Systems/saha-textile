@@ -48,6 +48,7 @@ const WORKSPACES = {
 	'release-console': { dir: 'apps/release-console', angular: true },
 	'release-console-api': { dir: 'apps/release-console-api' },
 	'release-console-agent': { dir: 'apps/release-console-agent' },
+	'server-scaler': { dir: 'apps/server-scaler' },
 	'adapters-db-mongo': { dir: 'packages/adapters-db-mongo', mongo: true },
 	'core-domain': { dir: 'packages/core-domain' },
 	contracts: { dir: 'packages/contracts' },

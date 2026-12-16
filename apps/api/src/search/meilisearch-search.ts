@@ -55,11 +55,12 @@ export interface MeilisearchClient {
  * `SearchUnavailableError` and never falls through to a Mongo text query.
  */
 export class MeilisearchSearch implements SearchPort, MeilisearchClient {
-	/** The language list the index's settings were last applied for; null until they are. */
+	/**
+	 * The language list this copy last applied the index's settings for; null until it has. Only spares a repeat of
+	 * the same settings: applying them again is harmless, and what they carry is read fresh each time.
+	 */
 	private settingsFor: string | null = null;
 	private readonly locales: () => readonly string[];
-	/** The admin's search words as synonyms, kept so a rebuilt index starts with them. */
-	private synonyms: Readonly<Record<string, readonly string[]>> | null = null;
 	/** The index this code reads: the configured name plus the search version, e.g. `products_v1`. */
 	readonly index: string;
 	/** Records which versions finished building, so a release can skip a rebuild it does not need. */
@@ -76,6 +77,12 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 		 * because Settings › Languages changes the list while the process runs.
 		 */
 		locales: readonly string[] | (() => readonly string[]),
+		/**
+		 * The admin's search words as synonyms, read from MongoDB each time the settings are applied (N-10), so a copy
+		 * applying settings for a new language never sends an older list back. Absent (the worker): settings are
+		 * applied without synonyms, and the index keeps the ones it has.
+		 */
+		private readonly synonymsNow?: () => Promise<Readonly<Record<string, readonly string[]>>>,
 	) {
 		this.locales = typeof locales === 'function' ? locales : () => locales;
 		this.index = versionedIndex(baseIndex);
@@ -99,7 +106,6 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 
 	/** Query-time only: no document is rewritten, so this is quick at any catalogue size. */
 	async updateSynonyms(synonyms: Readonly<Record<string, readonly string[]>>): Promise<void> {
-		this.synonyms = synonyms;
 		await this.ensureSettings();
 		const task = await this.send<{ taskUid: number }>(`/indexes/${this.index}/settings/synonyms`, 'PUT', synonyms);
 		await this.waitFor(task.taskUid);
@@ -300,6 +306,7 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 	}
 
 	private async applySettings(index: string): Promise<void> {
+		const synonyms = await this.synonymsNow?.();
 		const task = await this.send<{ taskUid: number }>(`/indexes/${index}/settings`, 'PATCH', {
 			// Order is rank: the name, then the admin's search words, then the facts, then the description.
 			searchableAttributes: ['words', 'searchTerms', 'facts', 'description'],
@@ -317,8 +324,8 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 				'rankFirst',
 				...this.locales().map((locale) => `titleOrder.${locale}`),
 			],
-			// Left out until known, so a first product save never wipes the admin's list.
-			...(this.synonyms ? { synonyms: this.synonyms } : {}),
+			// Left out without a store to read them from, so a worker's product save never wipes the admin's list.
+			...(synonyms ? { synonyms } : {}),
 			stopWords: [...SEARCH_STOP_WORDS],
 			// Weave names are short, so a typo in a four-letter word still has to find it.
 			typoTolerance: { minWordSizeForTypos: { oneTypo: 4, twoTypos: 8 } },

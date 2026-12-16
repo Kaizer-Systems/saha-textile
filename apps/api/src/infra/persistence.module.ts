@@ -185,6 +185,7 @@ import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
 import { buildNotificationPort } from './notification-factory';
 import { MongoListing } from '../catalog/mongo-listing';
+import { storedSynonyms } from '../search/stored-synonyms';
 import { ResilientListing } from '../catalog/resilient-listing';
 import { readinessProbes } from '../health/readiness-probe';
 import { MeilisearchListing } from '../search/meilisearch-listing';
@@ -423,7 +424,12 @@ import { LanguageStore } from '../languages/language-store';
 		},
 		{
 			provide: SEARCH_PORT,
-			useFactory: (products: MongoProductRepository, config: AppConfig, languages: LanguageStore) =>
+			useFactory: (
+				products: MongoProductRepository,
+				config: AppConfig,
+				languages: LanguageStore,
+				terms: MongoSearchTermRepository,
+			) =>
 				new MeilisearchSearch(
 					config.search.host,
 					config.search.apiKey,
@@ -437,8 +443,9 @@ import { LanguageStore } from '../languages/language-store';
 					},
 					config.search.index,
 					() => languages.content(),
+					storedSynonyms(terms),
 				),
-			inject: [PRODUCT_REPOSITORY, APP_CONFIG, LanguageStore],
+			inject: [PRODUCT_REPOSITORY, APP_CONFIG, LanguageStore, SEARCH_TERM_REPOSITORY],
 		},
 		{
 			provide: LISTING_PORT,

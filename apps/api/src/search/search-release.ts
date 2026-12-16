@@ -29,6 +29,7 @@ import {
 import { loadConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
 import { MeilisearchSearch, noProductsLoaded } from './meilisearch-search';
+import { storedSynonyms } from './stored-synonyms';
 import { SEARCH_INDEX_VERSION } from './search-index-version';
 
 const PAGE_SIZE = 200;
@@ -46,7 +47,14 @@ export function releaseLanguages(): LanguageStore {
  */
 export function releaseSearch(languages: LanguageStore = releaseLanguages()): MeilisearchSearch {
 	const { host, apiKey, index } = loadConfig().search;
-	return new MeilisearchSearch(host, apiKey, noProductsLoaded, index, () => languages.content());
+	return new MeilisearchSearch(
+		host,
+		apiKey,
+		noProductsLoaded,
+		index,
+		() => languages.content(),
+		storedSynonyms(new MongoSearchTermRepository()),
+	);
 }
 
 /** The admin's search words and "show first" categories, as every product save writes them. */

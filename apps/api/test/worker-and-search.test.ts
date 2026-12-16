@@ -518,7 +518,8 @@ describe('MeilisearchSearch', () => {
 		load: (ids: readonly string[]) => Promise<Product[]> = async () => [],
 		host: string | undefined = 'http://meili.test/',
 		key: string | undefined = 'k',
-	) => new MeilisearchSearch(host, key, load, 'products', ['en', 'bn']);
+		synonymsNow?: () => Promise<Record<string, string[]>>,
+	) => new MeilisearchSearch(host, key, load, 'products', ['en', 'bn'], synonymsNow);
 
 	beforeEach(() => {
 		fetcher.mockReset();
@@ -603,9 +604,11 @@ describe('MeilisearchSearch', () => {
 		expect((await search().search({ q: 'x' } as never)).total).toBe(1);
 	});
 
-	it('writes many documents in batches and replaces the synonyms, keeping them for a rebuild', async () => {
+	it('writes many documents in batches, replaces the synonyms, and reads them from the store for a rebuild (N-10)', async () => {
 		answer({});
-		const index = search();
+		// What MongoDB holds now: another copy saved a word after this one last pushed its list.
+		const stored = { puja: ['pujo', 'durga'] };
+		const index = search(undefined, undefined, undefined, async () => stored);
 		const full = (id: string) =>
 			Product.parse({ id, type: 'simple', sku: id, title: { en: id }, slug: id, basePriceINR: 100 });
 		await index.indexProducts([]);
@@ -628,7 +631,12 @@ describe('MeilisearchSearch', () => {
 		fetcher.mockClear();
 		await index.replaceIndex([]);
 		const applied = JSON.parse(fetcher.mock.calls[0]?.[1].body as string) as Record<string, unknown>;
-		expect(applied['synonyms']).toEqual({ puja: ['pujo'] });
+		expect(applied['synonyms']).toEqual({ puja: ['pujo', 'durga'] });
+		// Without a store (the worker) the settings leave the index's synonyms as they are.
+		const worker = search();
+		fetcher.mockClear();
+		await worker.applyCurrentSettings();
+		expect(JSON.parse(fetcher.mock.calls[0]?.[1].body as string)).not.toHaveProperty('synonyms');
 	});
 
 	it('says search is down rather than falling through', async () => {

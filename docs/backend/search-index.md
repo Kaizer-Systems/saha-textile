@@ -26,6 +26,7 @@ The index name carries a version: `products_v<SEARCH_INDEX_VERSION>`, for exampl
 - Raise `SEARCH_INDEX_VERSION` only when the index's fields or settings change. A new version is built beside the live one, while the shop keeps reading the old index.
 - Each build is recorded in `<base>_builds` with its version, product count and finish time. Reads switch to the new version only once its build record is complete.
 - The previous version is kept for rollback; older versions are removed.
+- The index's settings carry the admin's search words as synonyms. The API and the release script read them from MongoDB (`storedSynonyms`, `apps/api/src/search/stored-synonyms.ts`) each time they apply the settings: when a language is added or removed, on a build, and at a release. An API copy never sends back an older list it kept in memory. The worker applies settings without synonyms, which leaves the index's list as it is.
 - Waiting on Meilisearch follows task progress. A build fails when a task fails or when no progress is seen for 60 seconds, not after a fixed total time, so a large catalogue does not fail a release.
 
 ## Change queue

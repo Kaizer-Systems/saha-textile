@@ -72,8 +72,13 @@ export const MONGO_CACHE_SHARE = 2 / 3;
 export const REDIS_LIMIT_SHARE = 0.75;
 /** Meilisearch's indexing memory: this share of its ceiling (by default it would take two thirds of the machine's). */
 export const SEARCH_INDEXING_SHARE = 0.5;
-/** The shop's heap (--max-old-space-size): this share of its ceiling; the rest for code, buffers and its CSS worker. */
-export const SHOP_HEAP_SHARE = 0.8;
+/**
+ * The shop's heap (--max-old-space-size): this share of its ceiling. About 230 MB of a copy lives outside the main heap
+ * (its CSS worker, code, buffers; measured by the shop's build, B5), so at a larger share the container's limit is hit
+ * first and the copy is killed silently (exit 137) instead of ending with Node's own logged out-of-memory error. The
+ * main heap peaks around 200-250 MB in a crowd.
+ */
+export const SHOP_HEAP_SHARE = 0.6;
 /** The worker's CPUs: half the server's when it shares the server with the shop or the API, all of them otherwise. */
 export const WORKER_CPU_SHARE_SHARED = 0.5;
 

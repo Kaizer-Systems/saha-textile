@@ -264,13 +264,23 @@ server {
 
 	# Shown only when no storefront copy answers: a reboot or a crash, never a deploy.
 	error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+	# Anything but a page read reaches @storefront_send_once through an error page (418); an error there still shows
+	# the back-in-a-moment page.
+	recursive_error_pages on;
 	location /__fallback/ {
 		alias /etc/nginx/fallback/storefront/;
 		expires $fallback_expires;
 	}
 
 	location / {
+		# An error_page here replaces the server's, so the back-in-a-moment page is named again.
+		error_page 418 = @storefront_send_once;
+		error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+		if ($request_method !~ ^(GET|HEAD)$) { return 418; }
 		include /etc/nginx/snippets/proxy.conf;
+		# A page read only: a copy whose page queue is full answers 503 (no-store, never cached), and the next copy is
+		# asked, within the same three tries and 10 s. Such a copy is skipped for a while after three of them.
+		proxy_next_upstream error timeout http_503;
 		# A page that takes longer than this to draw is not coming.
 		proxy_read_timeout 30s;
 		# The page comes uncompressed, so the cache keeps one copy and gzip above packs it per visitor.
@@ -287,6 +297,12 @@ server {
 		proxy_cache_lock_timeout 5s;
 		proxy_cache_background_update on;
 		proxy_cache_use_stale updating error timeout http_500 http_502 http_503 http_504;
+		proxy_pass http://storefront;
+	}
+	# Anything but GET and HEAD: never asked of a second copy for an answer the first one gave.
+	location @storefront_send_once {
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
 		proxy_pass http://storefront;
 	}
 }

@@ -110,7 +110,8 @@ sequenceDiagram
 The API, storefront, admin and worker swap this way, one after another, at whatever number of copies runs: two new
 API copies start beside the two old ones. A copy is ready when its health check passes; for the API that means
 `/health/ready` answers inside the copy (its database is reachable and it is not stopping), not only that the process
-is alive. The worker's health check is its own `/health/ready` on its container's loopback (port 4001), which answers
+is alive, and for the shop its own `/health/ready` (it has drawn its first page and is not stopping; a full page queue
+never makes it unready). The shop finishes its pages within `NITRO_SHUTDOWN_TIMEOUT` (30 s), inside its 35 s grace. The worker's health check is its own `/health/ready` on its container's loopback (port 4001), which answers
 once it consumes its queues.
 
 Before the old copies stop, the edge stops sending them new requests: `bin/lib.sh` rewrites the part's list of copies

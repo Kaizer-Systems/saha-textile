@@ -194,7 +194,7 @@ test('back in: a person’s copy is checked twice first; one that fails stays ou
 	);
 	assert.match(
 		s.read('docker.log'),
-		/docker exec storefront00003 wget -q -O \/dev\/null -T 2 http:\/\/127\.0\.0\.1:4200\/health\/live/,
+		/docker exec storefront00003 wget -q -O \/dev\/null -T 2 http:\/\/127\.0\.0\.1:4200\/health\/ready/,
 	);
 	rmSync(join(s.dir, 'not-ready-saha-textile-storefront-3'));
 	const back = s.receive(['traffic saha-textile-storefront-3 in', 'owner', 'done looking']);
@@ -213,7 +213,7 @@ test('back in: a person’s copy is checked twice first; one that fails stays ou
 		s.receive(['traffic saha-textile-storefront-2 in', 'scaler', 'two passing checks']).stdout,
 		'saha-textile-storefront-2 is back in traffic.\n',
 	);
-	assert.doesNotMatch(s.read('docker.log').split('\n').slice(calls).join('\n'), /health\/live/);
+	assert.doesNotMatch(s.read('docker.log').split('\n').slice(calls).join('\n'), /4200\/health\/ready/);
 });
 
 test('the worker stops taking jobs on its own switch, and takes them again', () => {

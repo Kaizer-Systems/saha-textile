@@ -89,6 +89,11 @@ test('the compose file runs each part’s copies; the worker reports ready and s
 		/\n {2}worker:\n[\s\S]*?stop_grace_period: 90s\n[\s\S]*?test: \['CMD-SHELL', 'wget -qO- http:\/\/127\.0\.0\.1:4001\/health\/ready >\/dev\/null \|\| exit 1'\]/,
 	);
 	assert.doesNotMatch(compose, /disable: true/);
+	// The shop's own drain ends within 30 s, inside its 35 s grace.
+	assert.match(
+		compose,
+		/\n {2}storefront:\n[\s\S]*?NITRO_SHUTDOWN_TIMEOUT: '30000'\n[\s\S]*?stop_grace_period: 35s\n/,
+	);
 	for (const [service, grace] of [
 		['mongo', '60s'],
 		['redis', '30s'],
@@ -122,12 +127,12 @@ test('memory fitted to today’s servers: production on 8 GB, staging and develo
 		WORKER_MEMORY: '1024m',
 		WORKER_CPUS: '2',
 		SHOP_MEMORY: '640m',
-		SHOP_HEAP_MB: '512',
+		SHOP_HEAP_MB: '384',
 	});
 	assert.equal(
 		describeMemory(production),
 		// Counted at the scaling maximum (3 shop, 3 API copies: production scales them from the first day).
-		'mongo 2.25 GB (cache 1.5 GB), redis 256 MB, search 512 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 640 MB (heap 512 MB), admin 64 MB, edge 128 MB: 7.56 GB of 7.56 GB',
+		'mongo 2.25 GB (cache 1.5 GB), redis 256 MB, search 512 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 640 MB (heap 384 MB), admin 64 MB, edge 128 MB: 7.56 GB of 7.56 GB',
 	);
 	for (const environment of ['staging', 'development']) {
 		const [memory] = layoutMemory(defaultLayout(environment));
@@ -264,7 +269,7 @@ test('a server of its own: data parts share all of it; app parts grow, to twice 
 			['edge', 1, 128],
 		],
 	);
-	assert.equal(web.settings.SHOP_HEAP_MB, '608');
+	assert.equal(web.settings.SHOP_HEAP_MB, '448');
 	// The worker on its own server takes all its CPUs, shared by its copies, half a CPU at least.
 	const jobs = serverMemory(
 		{ name: 'jobs-1', size: 's-4vcpu-8gb', parts: ['worker'] },

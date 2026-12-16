@@ -138,7 +138,7 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 });
 
 test('the micro-cache: anonymous shop pages for a minute, keyed by address, colour mode and currency', () => {
-	const shop = /location \/ \{([^}]*proxy_cache pages;[^}]*)\}/.exec(TEMPLATE)?.[1] ?? '';
+	const shop = /location \/ \{\n([\s\S]*?proxy_cache pages;[\s\S]*?)\n\t\}\n/.exec(TEMPLATE)?.[1] ?? '';
 	assert.match(shop, /proxy_cache_key "\$host\$request_uri\|\$page_theme\|\$cookie_selectedCurrency";/);
 	assert.match(shop, /proxy_cache_valid 200 301 302 60s;/);
 	assert.match(shop, /proxy_cache_bypass \$page_cache_skip;/);
@@ -151,6 +151,13 @@ test('the micro-cache: anonymous shop pages for a minute, keyed by address, colo
 	assert.match(TEMPLATE, /add_header X-Edge-Cache \$upstream_cache_status always;/);
 	// Only the shop's pages are cached.
 	assert.equal(TEMPLATE.match(/proxy_cache pages;/g)?.length, 1);
+	// A page read moves on from a full page queue (503); anything else goes to one copy for an answer.
+	assert.match(shop, /proxy_next_upstream error timeout http_503;/);
+	assert.match(TEMPLATE, /if \(\$request_method !~ \^\(GET\|HEAD\)\$\) \{ return 418; \}/);
+	assert.doesNotMatch(
+		/location @storefront_send_once \{([^}]*)\}/.exec(TEMPLATE)?.[1] ?? 'missing',
+		/http_503|missing/,
+	);
 });
 
 test('the lists of copies, as bin/lib.sh writes them', () => {
@@ -228,6 +235,8 @@ http.createServer((req, res) => {
 	req.on('end', () => {
 		console.log(JSON.stringify({ method: req.method, url: req.url, connection: req.headers.connection || '' }));
 		if (req.url.startsWith('/crash')) return req.socket.destroy();
+		// A copy whose page queue is full (the shop's own 503, no-store).
+		if (process.env.BUSY && req.url.startsWith('/busy')) { res.statusCode = 503; res.setHeader('cache-control', 'no-store'); return res.end('busy'); }
 		res.setHeader('content-type', 'application/json');
 		res.end(JSON.stringify({ host: os.hostname(), cookie: req.headers.cookie || '' }));
 	});
@@ -273,6 +282,8 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 						service,
 						'-e',
 						`PORT=${port}`,
+						'-e',
+						`BUSY=${service === 'storefront' && copy === 1 ? '1' : ''}`,
 						'-v',
 						`${stub}:/stub.js:ro`,
 						NODE_IMAGE,
@@ -361,6 +372,20 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 			assert.deepEqual(
 				shop.map((answer) => answer.cache),
 				['MISS', 'HIT', 'MISS', 'BYPASS', 'BYPASS', '', 'MISS'],
+			);
+			// A full page queue on one copy: a page read goes on to the other; anything else is never asked twice.
+			const busy = ask([
+				['shop.test', 'GET', '/busy/1', 'st_refresh=x'],
+				['shop.test', 'POST', '/busy/2'],
+				['shop.test', 'POST', '/busy/3'],
+			]);
+			assert.equal(busy[0].status, 200);
+			assert.deepEqual(
+				busy
+					.slice(1)
+					.map((answer) => answer.status)
+					.sort(),
+				[200, 503],
 			);
 			const api = ask([
 				['api.test', 'GET', '/a'],

@@ -74,7 +74,7 @@ edge_port() {
 # entry whose container no longer exists is dropped.
 TRAFFIC_STATUS="$SAHA_TEXTILE_ROOT/status/traffic.json"
 # Each service's ready address inside its copy (the scaler checks the same over the private network).
-READY_ROUTES='storefront:4200/health/live api:4000/health/ready admin:8080/ worker:4001/health/ready'
+READY_ROUTES='storefront:4200/health/ready api:4000/health/ready admin:8080/ worker:4001/health/ready'
 
 # The names of <service>'s running copies, in number order.
 running_copies() {
@@ -255,11 +255,13 @@ back_in_traffic() {
 # what they hold first. No visitor sees a gap and no request is dropped. A new container that never gets ready is
 # removed, and the old one keeps serving.
 
-# Ready, not only alive: the API answers /health/ready (its database reachable, and not draining). Other services are
-# ready once their own health check passes.
+# Ready, not only alive: the API answers /health/ready (its database reachable, and not draining), and the shop its own
+# /health/ready (it has drawn its first page and is not stopping; a full page queue never makes it unready). Other
+# services are ready once their own health check passes.
 ready_check() {
 	case "$2" in
 	api) docker exec "$1" wget -q -O /dev/null -T 5 http://127.0.0.1:4000/health/ready >/dev/null 2>&1 ;;
+	storefront) docker exec "$1" wget -q -O /dev/null -T 5 http://127.0.0.1:4200/health/ready >/dev/null 2>&1 ;;
 	*) return 0 ;;
 	esac
 }

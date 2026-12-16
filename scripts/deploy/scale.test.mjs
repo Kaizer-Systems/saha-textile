@@ -158,6 +158,11 @@ test('scale up: the room first, then the new copy beside the others, ready, and 
 		'Room: 3.2 idle cores and 3200 MB free; 1 more shop copy needs 1 and 940 MB.\nStarting 1 more shop copy\nshop: 2 → 3 copies.\n',
 	);
 	assert.match(s.read('docker.log'), /up --detach --no-deps --no-recreate --scale storefront=3 storefront/);
+	// The shop is ready when its own /health/ready answers inside the new copy.
+	assert.match(
+		s.read('docker.log'),
+		/docker exec storefront00003 wget -q -O \/dev\/null -T 5 http:\/\/127\.0\.0\.1:4200\/health\/ready/,
+	);
 	assert.deepEqual(s.running('storefront'), [
 		'saha-textile-storefront-1',
 		'saha-textile-storefront-2',

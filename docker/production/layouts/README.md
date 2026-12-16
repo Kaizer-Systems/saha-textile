@@ -72,15 +72,17 @@ their copies, each copy between its figure and twice it. The ceilings on a serve
 | Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack |
 | ----- | ---------------- | ------ | ------ | ------ | ------ | --------------- | --------------------- |
 | 4 GB  | 1 GB (0.5 GB)    | 192 MB | 320 MB | 384 MB | 576 MB | 384 MB          | 2 shop, 2 API         |
-| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (512 MB) | 3 shop, 3 API         |
+| 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API         |
 | 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API         |
 
 The figures are per copy before the rest is shared. A part the scaler changes by itself (`scaling`, below, mode `on`)
 is counted at its maximum, so the server keeps room for what the scaler may start: production today, the shop and the
-API on 8 GB at up to 3 copies each, gives each API copy 512 MB, each shop copy 640 MB (heap 512 MB) and the worker
+API on 8 GB at up to 3 copies each, gives each API copy 512 MB, each shop copy 640 MB (heap 384 MB) and the worker
 1 GB, with room for one more shop copy and one more API copy beside the two of each that run. MongoDB's cache is two thirds of its ceiling in quarter-GB steps,
-Redis's own limit three quarters, Meilisearch's indexing memory half, the shop's heap (`--max-old-space-size`) four
-fifths. The deploy writes the values into each server's `release.env` (`MONGO_MEMORY`, `MONGO_CACHE_GB`,
+Redis's own limit three quarters, Meilisearch's indexing memory half, the shop's heap (`--max-old-space-size`) three
+fifths (about 230 MB of a shop copy lives outside the main heap: its CSS worker, code and buffers, so a full heap
+ends with Node's own logged error instead of a silent kill by the container's limit). Never give the shop a `cpus:`
+limit without a second look: under a CPU quota its CSS worker's low priority stops protecting page times. The deploy writes the values into each server's `release.env` (`MONGO_MEMORY`, `MONGO_CACHE_GB`,
 `REDIS_MEMORY`, `REDIS_MAXMEMORY`, `SEARCH_MEMORY`, `SEARCH_INDEXING_BYTES`, `API_MEMORY`, `WORKER_MEMORY`,
 `WORKER_CPUS`, `SHOP_MEMORY`, `SHOP_HEAP_MB`); the part files read them, with production's figures as the default.
 

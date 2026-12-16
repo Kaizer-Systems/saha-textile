@@ -164,7 +164,9 @@ services:
       # The server calls the API through the edge, which presents the Origin Certificate.
       NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
       # Its heap stops short of its ceiling, so a copy that fills it restarts cleanly instead of being killed.
-      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-512}
+      NODE_OPTIONS: --max-old-space-size=${SHOP_HEAP_MB:-384}
+      # Its own drain on a stop finishes within this (ms), inside its 35 s grace.
+      NITRO_SHUTDOWN_TIMEOUT: '30000'
     volumes:
       - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
     mem_limit: ${SHOP_MEMORY:-640m}

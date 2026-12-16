@@ -21,11 +21,11 @@ export const SHOP_ENVIRONMENTS = ['development', 'staging', 'production'];
  * privilege). `edge` is never written in a layout: every server that runs a part with a public host gets one.
  *
  * Copies: `counts` the numbers a layout may write, `default` today's count. `apart` says why a part's copies beyond
- * the first each need a server of their own (a Redis standby, a search copy: a second one on the same machine adds
- * nothing); a layout places such a part on one server today (`part-twice`), so only 1 is taken for them until servers
- * share parts. `members` says the copies are the members of one database, each on a server of its own: a layout
- * places the part on as many servers as it has copies (the plan check `mongo-members`). `fixed` says why a part
- * always runs once.
+ * the first each need a server of their own (a Redis standby: a second one on the same machine adds nothing); a
+ * layout places such a part on one server today (`part-twice`), so only 1 is taken for them until servers share
+ * parts. `members` says each copy runs on a server of its own (the database's members, the search copies): a layout
+ * places the part on as many servers as it has copies (the plan checks `mongo-members` and `search-copies`). `fixed`
+ * says why a part always runs once.
  * @typedef {{ counts: number[], default: number, apart?: string, members?: string, fixed?: string }} CopiesRule
  * @type {Record<string, { kind: 'edge' | 'web' | 'app' | 'data' | 'tool', services: string[], port: number | null,
  *   host: string | null, needs: string[], copies: CopiesRule, secrets: string[] }>}
@@ -118,7 +118,7 @@ export const PARTS = {
 		port: 7700,
 		host: null,
 		needs: [],
-		copies: { counts: [1, 2, 3], default: 1, apart: 'each search copy runs on a server of its own' },
+		copies: { counts: [1, 2, 3], default: 1, members: 'each search copy runs on a server of its own' },
 		secrets: ['meilisearch.toml'],
 	},
 	portal: {
@@ -207,13 +207,26 @@ export function memberName(part, server, environment) {
  * @returns {{ server: string, host: string, port: number, neverLeads: boolean }[]}
  */
 export function mongoMembers(servers, environment) {
+	return copiesOnServers('mongo', servers, environment);
+}
+
+/**
+ * A part whose copies each run on a server of their own (`members`: the database, search), one per server that lists
+ * it, in the layout's order, each with its own name and port (the part's port plus its place). `neverLeads` is the
+ * database's only.
+ * @param {string} part
+ * @param {{ name: string, parts: string[], neverLeads?: boolean }[]} servers
+ * @param {string} environment
+ * @returns {{ server: string, host: string, port: number, neverLeads: boolean }[]}
+ */
+export function copiesOnServers(part, servers, environment) {
 	return servers
-		.filter((server) => server.parts.includes('mongo'))
+		.filter((server) => server.parts.includes(part))
 		.map((server, place) => ({
 			server: server.name,
-			host: memberName('mongo', server.name, environment),
-			port: /** @type {number} */ (PARTS.mongo.port) + place,
-			neverLeads: server.neverLeads === true,
+			host: memberName(part, server.name, environment),
+			port: /** @type {number} */ (PARTS[part].port) + place,
+			neverLeads: part === 'mongo' && server.neverLeads === true,
 		}));
 }
 

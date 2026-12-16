@@ -458,20 +458,30 @@ retire_extra() {
 	done
 }
 
-# The API's search key on a search server of a layout: made from its fixed id (SEARCH_KEY_UID), so its value
-# is the one the deploy worked out for the API servers (split.mjs) and this server sends nothing back.
+# The API's search key on a search server: made from its fixed id (SEARCH_KEY_UID, in layout/server.env with several
+# servers, in release.env with one), so its value is the one the deploy worked out for the API servers (split.mjs),
+# every search copy with the same master key accepts it, and this server sends nothing back. Nothing for a release
+# that names no id (one made before it).
+search_key_uid() {
+	local uid
+	uid="$(layout_value "$1" SEARCH_KEY_UID)"
+	[[ -n "$uid" ]] || uid="$(release_value "$1" SEARCH_KEY_UID)"
+	printf '%s' "$uid"
+}
+
 ensure_layout_search_key() {
 	local release="$1" uid
-	uid="$(layout_value "$release" SEARCH_KEY_UID)"
+	uid="$(search_key_uid "$release")"
 	[[ -n "$uid" ]] || return 0
 	say 'Making sure the API search key is there'
 	compose_for "$release" exec -T -e KEY_UID="$uid" meilisearch sh -c '
 		master="$(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)"
-		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "http://127.0.0.1:7700/keys/$KEY_UID")"
+		keys="http://127.0.0.1:${SEARCH_PORT:-7700}/keys"
+		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "$keys/$KEY_UID")"
 		[ "$code" = 200 ] && exit 0
 		curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $master" -H "Content-Type: application/json" \
 			--data "{\"uid\":\"$KEY_UID\",\"name\":\"Saha Textile API\",\"actions\":[\"*\"],\"indexes\":[\"*\"],\"expiresAt\":null}" \
-			http://127.0.0.1:7700/keys'
+			"$keys"'
 }
 
 # ---- The data services' own secrets ---------------------------------------------------------

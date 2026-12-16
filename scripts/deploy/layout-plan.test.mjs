@@ -19,6 +19,7 @@ import {
 import { EDGE_PORT, digitalOceanFirewall, firewallPlan, serverTags } from './layout/firewall.mjs';
 import { defaultLayout, loadLayout, validateLayout } from './layout/layout.mjs';
 import { PRIVATE_ADDRESS, renderLinkConf } from './layout/link.mjs';
+import { searchKeyUid } from './layout/parts.mjs';
 import { applyMove, buildPlan, describePlan } from './layout/plan.mjs';
 import { LayoutError } from './layout/yaml.mjs';
 import { ROOT } from './plan-layout.mjs';
@@ -52,7 +53,8 @@ test("one server: today's compose.yaml, word for word, and today's plan", () => 
 	}
 	const plan = buildPlan(example('one-server'));
 	assert.equal(plan.verdict, 'go');
-	assert.equal(plan.searchKeyUid, null);
+	// The API's search key has a fixed id on one server too (F-MEILI).
+	assert.equal(plan.searchKeyUid, searchKeyUid('production'));
 	assert.deepEqual(
 		plan.waves.map((wave) => wave.name),
 		['data', 'steps', 'apps', 'edges'],

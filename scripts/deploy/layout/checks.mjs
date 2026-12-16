@@ -17,6 +17,7 @@ import {
 	SHOP_ENVIRONMENTS,
 	TOOL_PARTS,
 	copiesOf,
+	copiesOnServers,
 	memoryOfSize,
 	mongoMembers,
 } from './parts.mjs';
@@ -62,12 +63,24 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 	const serverOf = (/** @type {string} */ name) => layout.servers.find((server) => server.name === name);
 	const multi = layout.servers.length > 1;
 
-	// Stops. The database's members are counted by their own check.
+	// Stops. The database's members and the search copies, one per server, are counted by their own checks.
 	for (const part of Object.keys(PARTS)) {
 		const on = layout.servers.filter((server) => server.parts.includes(part)).map((server) => server.name);
-		if (on.length > 1 && part !== 'mongo') found.push(finding('part-twice', `${part} is placed on ${list(on)}.`));
+		if (on.length > 1 && !PARTS[part].copies.members) {
+			found.push(finding('part-twice', `${part} is placed on ${list(on)}.`));
+		}
 	}
 	found.push(...memberFindings(layout, previous));
+	const searches = copiesOnServers('search', layout.servers, layout.environment).map((copy) => copy.server);
+	const searchCopies = copiesOf(layout.copies, 'search');
+	if (searches.length > 0 && searches.length !== searchCopies) {
+		found.push(
+			finding(
+				'search-copies',
+				`search is placed on ${list(searches)}, but copies.search is ${searchCopies}: each search copy runs on a server of its own.`,
+			),
+		);
+	}
 	if (SHOP_ENVIRONMENTS.includes(layout.environment)) {
 		for (const part of REQUIRED_SHOP_PARTS) {
 			if (!where.has(part)) found.push(finding('part-missing', `${part} is not placed on any server.`));
@@ -87,12 +100,14 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 		if (known?.reachable === false) found.push(finding('server-unreachable', `${server.name} cannot be reached.`));
 	}
 	if (!facts.running) notes.push('Not checked: where the database, Redis and search run now.');
-	// A database of several members (now or before) changes by adding and removing members, never by a move.
-	const set = [layout, previous].some((one) => one !== null && mongoMembers(one.servers, '').length > 1);
+	// A database of several members, or several search copies (now or before), change by adding and removing copies,
+	// never by a move.
+	const several = (/** @type {string} */ part) =>
+		[layout, previous].some((one) => one !== null && copiesOnServers(part, one.servers, '').length > 1);
 	for (const part of DATA_PARTS) {
 		const target = where.get(part);
 		const now = facts.running?.[part];
-		if (!target || !now || now === target || (part === 'mongo' && set)) continue;
+		if (!target || !now || now === target || several(part)) continue;
 		found.push(
 			finding(
 				'data-move',

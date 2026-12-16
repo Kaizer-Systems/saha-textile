@@ -16,7 +16,7 @@ import { list } from './checks.mjs';
 import { DEFAULT_PRIVATE_GATEWAY, DEFAULT_PRIVATE_SUBNET, lastAddress, renderCompose } from './compose.mjs';
 import { isPublic } from './layout.mjs';
 import { renderLinkConf } from './link.mjs';
-import { PARTS, copiesOf, memberName } from './parts.mjs';
+import { PARTS, copiesOf, copiesOnServers, memberName } from './parts.mjs';
 import { SCALED_PARTS, serverScaling } from './scaling.mjs';
 import { LayoutError } from './yaml.mjs';
 
@@ -191,8 +191,20 @@ export function writeServerRelease({
 			[...settings].map(([name, value]) => `${name}=${value}\n`).join(''),
 		);
 	}
+	// A search copy's port (its place among the search copies, F-MEILI) and the API search key's fixed id, which the
+	// search server makes the key with (lib.sh ensure_layout_search_key), one server or several.
+	const searchCopy = copiesOnServers('search', plan.servers, environment).find((copy) => copy.server === server.name);
+	const searchSettings = new Map(
+		searchCopy
+			? [
+					['SEARCH_PORT', String(searchCopy.port)],
+					...(plan.searchKeyUid ? [['SEARCH_KEY_UID', plan.searchKeyUid]] : []),
+				]
+			: [],
+	);
 	const releaseSettings = new Map([
 		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH', 'MONGO_PORT'].includes(name)),
+		...searchSettings,
 		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
 		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
 		...scalerSettings,
@@ -209,8 +221,9 @@ export function writeServerRelease({
 	}
 	// The tools container reads backup.env wherever it runs; a server that backs nothing up gets an empty one.
 	if (!existsSync(join(out, 'secrets', 'backup.env'))) writeFileSync(join(out, 'secrets', 'backup.env'), '');
-	if (plan.multi && server.secrets.includes('api.env')) {
-		const file = join(out, 'secrets', 'api.env');
+	const apiFile = join(out, 'secrets', 'api.env');
+	if (existsSync(apiFile) && (plan.multi || plan.searchKeyUid)) {
+		const file = apiFile;
 		const text = readFileSync(file, 'utf8');
 		const current = envLines(text);
 		/** @type {Map<string, string>} */
@@ -224,11 +237,12 @@ export function writeServerRelease({
 					`${name} is set by hand in Infisical, so it stays as it is (the layout would use ${generated}).`,
 				);
 		}
-		if (plan.searchKeyUid) {
+		// The key the search server makes from its fixed id, the same on every search copy (F-MEILI).
+		if (plan.searchKeyUid && existsSync(join(release, 'secrets', 'meilisearch.toml'))) {
 			const toml = readFileSync(join(release, 'secrets', 'meilisearch.toml'), 'utf8');
 			values.set('MEILISEARCH_API_KEY', searchKeyFor(toml, plan.searchKeyUid));
 		}
-		writeFileSync(file, setEnvLines(text, values));
+		if (values.size > 0) writeFileSync(file, setEnvLines(text, values));
 	}
 	if (server.secrets.includes('data.env')) {
 		const api = envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'));

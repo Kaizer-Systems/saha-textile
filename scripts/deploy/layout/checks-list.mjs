@@ -34,6 +34,10 @@ export const CHECKS = {
 		level: 'stop',
 		why: "Each member's port is its place in the layout's order of members; a member whose port changed would no longer be found by the others.",
 	},
+	'search-copies': {
+		level: 'stop',
+		why: 'Each search copy runs on a server of its own, as many servers as copies.search.',
+	},
 	'acceptance-ended': {
 		level: 'stop',
 		why: 'An acceptance ends when its warning no longer applies; if the warning comes back it must be accepted again.',

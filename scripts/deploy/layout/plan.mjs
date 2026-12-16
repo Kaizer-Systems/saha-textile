@@ -15,6 +15,7 @@ import {
 	PLACEABLE,
 	SHOP_ENVIRONMENTS,
 	copiesOf,
+	copiesOnServers,
 	dataVolumePath,
 	internalName,
 	memberName,
@@ -102,6 +103,13 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	if (set && moving?.part === 'mongo') {
 		throw new LayoutError('A database of several members changes by adding and removing members, not by a move.');
 	}
+	// Several search copies (F-MEILI, R2-D): each on a server of its own and its own port; the apps reach every one,
+	// their own server's first (MEILISEARCH_HOSTS).
+	const searches = copiesOnServers('search', layout.servers, env);
+	const searchSet = searches.length > 1;
+	if (searchSet && moving?.part === 'search') {
+		throw new LayoutError('Several search copies change by adding and removing copies, not by a move.');
+	}
 
 	/** @type {ServerPlan[]} */
 	const servers = all.map((server) => {
@@ -113,7 +121,13 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards, ...lock]);
 		/** @type {Outbound[]} */
 		const outbound = needs
-			.filter((part) => where.has(part) && where.get(part) !== server.name && !(set && part === 'mongo'))
+			.filter(
+				(part) =>
+					where.has(part) &&
+					where.get(part) !== server.name &&
+					!(set && part === 'mongo') &&
+					!(searchSet && part === 'search'),
+			)
 			.map((part) => ({
 				part,
 				server: /** @type {string} */ (where.get(part)),
@@ -125,6 +139,12 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			for (const member of members) {
 				if (member.server === server.name) continue;
 				outbound.push({ part: 'mongo', server: member.server, port: member.port, names: [member.host] });
+			}
+		}
+		if (searchSet && needs.includes('search')) {
+			for (const copy of searches) {
+				if (copy.server === server.name) continue;
+				outbound.push({ part: 'search', server: copy.server, port: copy.port, names: [copy.host] });
 			}
 		}
 		const edge = server.parts.some(isPublic) || forwards.length > 0;
@@ -156,6 +176,12 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			if (set) appEnv.MONGODB_HOSTS = members.map((member) => `${member.host}:${member.port}`).join(',');
 			appEnv.REDIS_HOST = internalName('redis', env);
 			appEnv.MEILISEARCH_HOST = `http://${internalName('search', env)}:${PARTS.search.port}`;
+			if (searchSet) {
+				const own = searches.filter((copy) => copy.server === server.name);
+				appEnv.MEILISEARCH_HOSTS = [...own, ...searches.filter((copy) => !own.includes(copy))]
+					.map((copy) => `http://${copy.host}:${copy.port}`)
+					.join(',');
+			}
 		}
 		return {
 			name: server.name,
@@ -296,7 +322,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		findings,
 		notes,
 		verdict: verdictOf(findings, layout),
-		searchKeyUid: (multi || moving) && where.has('search') ? searchKeyUid(env) : null,
+		// The API's search key has a fixed id wherever search runs, so every copy with the same master key accepts it.
+		searchKeyUid: where.has('search') ? searchKeyUid(env) : null,
 		moving,
 		scaling: layout.scaling,
 		members,

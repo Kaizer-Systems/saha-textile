@@ -58,6 +58,7 @@ export const LAYOUT_CHECKS = {
 	'volume-change': 'stop',
 	'mongo-members': 'stop',
 	'mongo-ports': 'stop',
+	'search-copies': 'stop',
 	'acceptance-ended': 'stop',
 	'api-db-same-region': 'warn',
 	'shop-api-same-region': 'warn',
@@ -105,9 +106,9 @@ export type LayoutAcceptance = z.infer<typeof layoutAcceptanceSchema>;
 
 /**
  * How many copies of each part a layout may write today (scripts/deploy/layout/parts.mjs PARTS[part].copies): the app
- * and web parts 1 to 4; the database 1, 3 or 5 members, each on a server of its own; a part whose copies each need a
- * server of their own (Redis, search) and a part that always runs once (the portal, the console) only 1, until servers
- * share parts. A test compares the two.
+ * and web parts 1 to 4; the database 1, 3 or 5 members and search 1 to 3 copies, each on a server of its own; Redis,
+ * whose standbys need servers of their own, and a part that always runs once (the portal, the console) only 1, until
+ * servers share parts. A test compares the two.
  */
 export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
 	shop: [1, 2, 3, 4],
@@ -116,7 +117,7 @@ export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
 	worker: [1, 2, 3, 4],
 	mongo: [1, 3, 5],
 	redis: [1],
-	search: [1],
+	search: [1, 2, 3],
 	portal: [1],
 	console: [1],
 };

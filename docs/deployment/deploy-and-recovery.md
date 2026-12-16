@@ -67,7 +67,7 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
 7. When the release rotates secrets, change each running service (see Rotation below).
 8. Start the replica set once, and keep the API's database user in step with its password.
-9. Read Meilisearch's Default Admin API Key with the master key, so it is never stored as a separate secret.
+9. Make the API's search key on the search server when it is missing: the key with the fixed id the release names (`SEARCH_KEY_UID`), whose value the release already gave the API (it follows from the id and the master key), so it is never stored as a separate secret and every search copy accepts it.
 10. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
     - **System roles and permissions:** first-run setup adds the administrator role, currencies and notification templates when missing and leaves existing rows alone. Then a check confirms that the Administrator role holds every permission code.
     - **Database indexes:** compared with the models and rebuilt where they differ.

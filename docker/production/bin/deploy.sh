@@ -347,13 +347,19 @@ render_public_config() {
 		>"$PUBLIC/admin.config.json"
 }
 
-# The API uses the admin key, never the master key. It comes from the search server, so it is one
-# secret fewer to keep: it follows from the master key and survives a restart.
+# The API uses a search key, never the master key: the one with the fixed id the release names (SEARCH_KEY_UID), made
+# on the search server when missing. Its value follows from the id and the master key (split.mjs put it in api.env),
+# so it is one secret fewer to keep, survives a restart, and every search copy accepts it (F-MEILI). A release made
+# before it reads the instance's own Default Admin API Key instead.
 ensure_search_key() {
+	if [[ -n "$(search_key_uid "$RELEASE")" ]]; then
+		ensure_layout_search_key "$RELEASE"
+		return
+	fi
 	say 'Reading the search key'
 	local keys key
 	keys="$(compose_for "$RELEASE" exec -T meilisearch sh -c \
-		'curl -fsS -H "Authorization: Bearer $(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)" http://127.0.0.1:7700/keys')"
+		'curl -fsS -H "Authorization: Bearer $(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)" "http://127.0.0.1:${SEARCH_PORT:-7700}/keys"')"
 	key="$(printf '%s' "$keys" | ops "$RELEASE" jq -r \
 		'.results[] | select(.name == "Default Admin API Key") | .key')"
 	[[ -n "$key" ]] || die 'The search server has no admin key.'

@@ -50,10 +50,21 @@ number is a change to this file, checked by the plan before it runs.
 | `portal`, `console` | 1            | 1              | Tools; the console keeps its own database                                                                       |
 | edge                | 1 per server | -              | Every server that serves a public host runs one; leave it out of `copies`                                       |
 
-A second copy of Redis or search on the same server as the first adds nothing, and a layout places a part on one
-server today (`part-twice`), so for those two only 1 is taken until servers share parts. MongoDB's copies are the
-members of one database: list `mongo` on as many servers as `copies.mongo` says (below). The compose file gets each
+A second Redis on the same server as the first adds nothing, and a layout places a part on one server today
+(`part-twice`), so for Redis only 1 is taken until servers share parts. MongoDB's copies are the members of one
+database, and search's copies are whole copies of the index: list `mongo` or `search` on as many servers as its copies
+say (below). The compose file gets each
 count as its service's `scale`; a running server keeps the count it runs until the next deploy.
+
+## Search copies
+
+With `copies.search: 2` (or 3) a search copy runs on each of the servers that list `search`, each on its own port,
+7700 plus its place among them, as the database's members do. The API and the worker get every copy in
+`MEILISEARCH_HOSTS`, their own server's first, then the layout's order (`MEILISEARCH_HOST` stays as it was). The API's
+search key has a fixed id on one server as on several: each search server makes it from that id, and the API servers
+get the value the id and the master key give, so every copy accepts it and the API servers never see the master key.
+The plan check `search-copies` stops a layout whose search servers and `copies.search` differ. Several copies never
+move with the move action: add a copy on the new server, then remove the old one.
 
 ## The database's members
 
@@ -185,6 +196,7 @@ deploy and the Release Console's Layout screen run the same code.
 | `volume-change`        | Stops  | A server running a data part would gain or lose its volume               |
 | `mongo-members`        | Stops  | Members on as many servers as `copies.mongo`, two able to lead, one kept |
 | `mongo-ports`          | Stops  | A kept member would move to another port (its place in the order)        |
+| `search-copies`        | Stops  | Search on as many servers as `copies.search`                             |
 | `acceptance-ended`     | Stops  | An accepted warning no longer applies: remove it                         |
 | `api-db-same-region`   | Warns  | Every request pays the round trip between regions                        |
 | `shop-api-same-region` | Warns  | Server-side rendering waits for the API on every page                    |

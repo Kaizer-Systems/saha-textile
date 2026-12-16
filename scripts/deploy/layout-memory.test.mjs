@@ -60,10 +60,6 @@ test('copies for every part: each within its own counts, today at today’s coun
 			{ redis: 2 },
 			'copies.redis is 1 until servers share parts: Redis standbys run on other servers, with three Sentinels on three servers, and a layout places redis on one server.',
 		],
-		[
-			{ search: 2 },
-			'copies.search is 1 until servers share parts: each search copy runs on a server of its own, and a layout places search on one server.',
-		],
 		[{ console: 2 }, 'copies.console is always 1: the Release Console keeps its own database, so it runs once.'],
 		[{ portal: 3 }, 'copies.portal is always 1: the developer portal is a tool, not customer traffic.'],
 	];
@@ -71,6 +67,8 @@ test('copies for every part: each within its own counts, today at today’s coun
 		assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, copies)), words);
 	// The database's copies are its members: the file takes 3 or 5, and the plan check counts their servers.
 	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { mongo: 3 })), '');
+	// So are the search copies, one per server (F-MEILI).
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { search: 2 })), '');
 	assert.equal(PARTS.edge.copies.fixed, 'every server that serves a public host runs one edge');
 });
 

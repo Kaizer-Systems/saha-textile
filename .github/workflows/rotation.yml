@@ -1,0 +1,157 @@
+name: Rotation
+
+# Takes one server's address out of Cloudflare's DNS for the public names it serves, or puts it back (round 3, R3-E;
+# the Release Console's Server rotation): with several servers behind one name, each name has an A record per server,
+# and a server taken out gets no new visitors while it is mended. Started by hand from this form, or by the Release
+# Console, which fills the request with its own id so it follows and approves only this run. Each GitHub environment
+# holds a required reviewer, so production waits for the owner's approval.
+#
+# The server is one of this commit's layout's servers, reached as a deploy reaches it, and answers its own public
+# address (docker/production/bin/receive-release.sh `address`), which never reaches the log. The names are the public
+# hosts of the parts its edge serves (Infisical /deployment). scripts/deploy/rotate-server.mjs changes the zone's A
+# records with a token that may edit that zone's DNS only, and never removes the last address of a name: then it
+# changes nothing.
+#
+# The repository is public, so anyone signed in can read these logs. Every step prints names and counts only: never an
+# address, a token or the reason.
+#
+# The environment needs, as variables: INFISICAL_IDENTITY_ID; and as secrets: CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET (the Cloudflare Access service token). In Infisical: CLOUDFLARE_DNS_TOKEN in /infrastructure
+# (a Cloudflare API token with Zone › DNS › Edit on the shop's zone only) and CLOUDFLARE_ZONE_ID in /api. An
+# environment whose one server predates /servers/<name> may keep the variables SERVER_SSH_HOST and
+# SERVER_SSH_KNOWN_HOSTS and the secret DEPLOY_SSH_KEY, as the deploy does.
+
+run-name: >-
+  Rotation ${{ inputs.environment }} · ${{ inputs.server }} ${{ inputs.direction }}${{ inputs.request &&
+  format(' · request {0}', inputs.request) || '' }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where
+        type: choice
+        options: [production, staging, development]
+        required: true
+      server:
+        description: The server, as the layout names it
+        type: string
+        required: true
+      direction:
+        description: Out of the rotation, or back in
+        type: choice
+        options: [out, in]
+        required: true
+      reason:
+        description: Why (kept in the activity log)
+        type: string
+        required: true
+      request:
+        description: 'For the Release Console only: its own id for this change. Leave empty when starting here.'
+        type: string
+        default: ''
+        required: false
+
+# One rotation change at a time per environment; a newer run waits, it never cancels one already approved.
+concurrency:
+  group: rotation-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rotation:
+    # The Release Console finds this job by its name.
+    name: Rotation on ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TIER: ${{ inputs.environment }}
+      SERVER: ${{ inputs.server }}
+      DIRECTION: ${{ inputs.direction }}
+      WHY: ${{ inputs.reason }}
+      REQUEST: ${{ inputs.request }}
+      WHO: ${{ github.actor }}
+    steps:
+      - name: Folders on this runner
+        run: echo "SSH_DIR=$RUNNER_TEMP/ssh" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the change
+        env:
+          IDENTITY: ${{ vars.INFISICAL_IDENTITY_ID }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          missing=''
+          for name in IDENTITY ACCESS_ID ACCESS_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
+          [[ "$SERVER" =~ ^[a-z](-?[a-z0-9])*$ ]] || { echo 'FAILED: name the server as the layout names it.' >&2; exit 1; }
+          [[ "$DIRECTION" =~ ^(out|in)$ ]] || { echo 'FAILED: say out or in.' >&2; exit 1; }
+          (( ${#WHY} >= 3 && ${#WHY} <= 200 )) && [[ "$WHY" != *[[:cntrl:]]* ]] ||
+            { echo 'FAILED: say why in one line of 3 to 200 characters.' >&2; exit 1; }
+          [[ -z "$REQUEST" || "$REQUEST" =~ ^[0-9a-f]{12}$ ]] ||
+            { echo "FAILED: the request is the Release Console's own 12-character id." >&2; exit 1; }
+
+      - name: Install the Infisical CLI
+        run: bash scripts/deploy/install-infisical.sh
+
+      - name: Sign in to Infisical as this environment's deploy identity
+        run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+          printf 'Types: deb\nURIs: https://pkg.cloudflare.com/cloudflared\nSuites: any\nComponents: main\nSigned-By: /usr/share/keyrings/cloudflare-main.gpg\n' |
+            sudo tee /etc/apt/sources.list.d/cloudflared.sources >/dev/null
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
+
+      # The one-server settings, as the deploy job writes them (a server made before /servers/<name> held them).
+      - name: Open the way to the server
+        if: vars.SERVER_SSH_HOST != ''
+        env:
+          SSH_HOST: ${{ vars.SERVER_SSH_HOST }}
+          KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          umask 077
+          mkdir -p "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_KEY" > "$SSH_DIR/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          {
+            echo 'Host server'
+            echo "  HostName $SSH_HOST"
+            echo '  User deploy'
+            echo "  IdentityFile $SSH_DIR/deploy_key"
+            echo '  IdentitiesOnly yes'
+            echo "  UserKnownHostsFile $SSH_DIR/known_hosts"
+            echo '  StrictHostKeyChecking yes'
+            echo '  LogLevel ERROR'
+            echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
+          } > "$SSH_DIR/config"
+
+      - name: Change the server's place in Cloudflare's rotation
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/rotate-server.sh "$TIER" "$SERVER" "$DIRECTION"
+
+      - name: Remove the keys from the runner
+        if: always()
+        run: rm -rf "$SSH_DIR" "$RUNNER_TEMP/layout"

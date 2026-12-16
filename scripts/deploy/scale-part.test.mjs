@@ -174,7 +174,7 @@ test('scale.yml: the form of Picture 1, one queue per environment, the environme
 		assert.match(SCALE, new RegExp(`\\n {6}${input}:\\n(?: {8}.*\\n)*? {8}type: ${kind}\\n`), input);
 	}
 	assert.match(SCALE, /options: \[production, staging, development\]/);
-	assert.match(SCALE, /options: \[shop, api\]/);
+	assert.match(SCALE, /options: \[shop, api, admin, worker\]/);
 	assert.match(SCALE, /options: \['1', '2', '3', '4'\]/);
 	assert.match(SCALE, /\n {6}reason:\n(?: {8}.*\n)*? {8}required: true\n/);
 	assert.match(
@@ -211,7 +211,7 @@ test('scale.yml: the form of Picture 1, one queue per environment, the environme
 	);
 	const check = all[at[1]];
 	for (const name of ['IDENTITY', 'ACCESS_ID', 'ACCESS_SECRET']) assert.ok(check.text.includes(name), name);
-	assert.match(check.text, /\^\(shop\|api\)\$/);
+	assert.match(check.text, /\^\(shop\|api\|admin\|worker\)\$/);
 	assert.match(check.text, /#WHY} >= 3 && \$\{#WHY} <= 200/);
 	assert.match(all[at[6]].text, /bash scripts\/deploy\/scale-part\.sh "\$TIER" "\$PART" "\$COPIES"/);
 	assert.match(all[at[7]].text, /if: always\(\)/);

@@ -26,6 +26,8 @@
 #                       Console's request id (an empty line when there is none)
 #   traffic <copy> out|in   takes one copy of the live release out of traffic, or puts it back (bin/traffic.sh; the
 #                       server's scaler, or a person through the Release Console), followed by two lines: who, why
+#   address             this server's own public IPv4 address, from its droplet's metadata, for the Rotation workflow
+#                       (scripts/deploy/rotate-server.sh), which keeps it out of its log
 # A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
 # Nothing else is accepted.
 #
@@ -141,6 +143,13 @@ fi
 if [[ "$word" == layout && -z "${id:-}" ]]; then
 	[[ -L "$ROOT/current" && -f "$ROOT/current/layout/layout.yaml" ]] || die 'The live release records no layout.'
 	cat "$ROOT/current/layout/layout.yaml"
+	exit 0
+fi
+if [[ "$word" == address && -z "${id:-}" ]]; then
+	answer="$(curl -fsS --max-time 5 "${METADATA_URL:-http://169.254.169.254/metadata/v1/interfaces/public/0/ipv4/address}" 2>/dev/null)" ||
+		answer=''
+	[[ "$answer" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die 'This server does not know its public address.'
+	printf '%s\n' "$answer"
 	exit 0
 fi
 if [[ "$word" == wave && -n "${extra:-}" ]]; then

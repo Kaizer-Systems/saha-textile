@@ -1,7 +1,7 @@
 name: Scale
 
-# Changes how many copies of the shop or the API run on one environment's server, without a deploy (droplet brief
-# SC4, SC5, Picture 1). Started by hand from this form, or by the Release Console's Copies panel, which fills the
+# Changes how many copies of the shop, the API, the admin or the worker run on one environment's server, without a
+# deploy (droplet brief SC4, SC5, Picture 1). Started by hand from this form, or by the Release Console's Copies panel, which fills the
 # request with its own id so it follows and approves only this run. Each GitHub environment holds a required
 # reviewer, so production waits for the owner's approval.
 #
@@ -34,9 +34,9 @@ on:
         options: [production, staging, development]
         required: true
       part:
-        description: 'Which part: shop (the storefront) or api'
+        description: 'Which part: shop (the storefront), api, admin or worker'
         type: choice
-        options: [shop, api]
+        options: [shop, api, admin, worker]
         required: true
       copies:
         description: Copies to run, 1 to 4 (the layout file's standing count is 2)
@@ -102,7 +102,7 @@ jobs:
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
-          [[ "$PART" =~ ^(shop|api)$ ]] || { echo 'FAILED: the part is shop or api.' >&2; exit 1; }
+          [[ "$PART" =~ ^(shop|api|admin|worker)$ ]] || { echo 'FAILED: the part is shop, api, admin or worker.' >&2; exit 1; }
           [[ "$COPIES" =~ ^[1-4]$ ]] || { echo 'FAILED: copies are 1 to 4.' >&2; exit 1; }
           (( ${#WHY} >= 3 && ${#WHY} <= 200 )) && [[ "$WHY" != *[[:cntrl:]]* ]] ||
             { echo 'FAILED: say why in one line of 3 to 200 characters.' >&2; exit 1; }

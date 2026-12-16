@@ -144,8 +144,8 @@ The proof sends requests continuously during a deploy, a failed deploy and a rol
 
 ### Scaling without a deploy
 
-The Scale workflow (`.github/workflows/scale.yml`) changes how many copies of the shop or the API run in an
-environment, without a deploy. Its form asks where, which part, how many copies (1 to 4), why (kept in the activity
+The Scale workflow (`.github/workflows/scale.yml`) changes how many copies of the shop, the API, the admin or the
+worker run in an environment, without a deploy. Its form asks where, which part, how many copies (1 to 4), why (kept in the activity
 log), and the Release Console's request id when the console started it. It has its own queue per environment, and
 production waits for the environment's reviewer. The job reaches the server that runs the part as a deploy does and
 sends `scale <part> <copies>` with who, why and the request (`scripts/deploy/scale-part.sh`); the server's
@@ -180,6 +180,28 @@ is out, by whom and why; every list of copies honours it, so a copy a person hol
 restarts and scales until a person puts it back (a copy a deploy replaces is gone, and its entry with it). A person's
 Put back checks the copy's ready address twice, 5 seconds apart; a copy that fails stays out and the scaler brings it
 back once it is healthy.
+
+A person's change goes through the Traffic workflow (`.github/workflows/traffic.yml`), started by hand or by the Release
+Console: its form asks where, which server (as the layout names it), which copy (as Docker names it,
+`saha-textile-api-2`), out or in, why, and the console's request id. It has its own queue per environment, production
+waits for the environment's reviewer, and the job reaches the server as a deploy does (`scripts/deploy/traffic-copy.sh`).
+
+### Server rotation
+
+With several servers behind one public name, the name has an A record in Cloudflare per server, and the Rotation
+workflow (`.github/workflows/rotation.yml`) takes one server's address out of every name it serves, or puts it back, so
+it gets no new visitors while it is mended. Its form asks where, which server, out or in, why, and the console's
+request id; production waits for the environment's reviewer.
+
+- The server answers its own public address (`receive-release.sh address`, from its droplet's metadata); the job keeps
+  it out of the log.
+- The names are the public hosts of the parts the server's edge serves in the commit's layout (`STOREFRONT_HOST`,
+  `ADMIN_HOST`, `API_HOST` in Infisical `/deployment`).
+- Out removes the server's A record from each of them, and never the last address of a name: then it changes nothing at
+  all and says which name. In adds the record back, proxied as the name's other records are.
+- The token is `CLOUDFLARE_DNS_TOKEN` in Infisical `/infrastructure`, a Cloudflare API token with Zone › DNS › Edit on
+  the shop's zone only; the zone is `CLOUDFLARE_ZONE_ID` in `/api` (`scripts/deploy/rotate-server.sh`,
+  `rotate-server.mjs`).
 
 ### One change at a time across the environment
 

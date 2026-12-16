@@ -4,7 +4,7 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
@@ -52,7 +52,7 @@ Query functions own keys, enablement, cache duration, selection and invalidation
 
 Each server render gets its own query client, so one visitor's data cannot reach another. Public requests pass through Angular's HTTP transfer cache, so the browser reuses the server's response. `isPublicRequest` in `core/query/query-client.ts` defines which ones.
 
-The server also writes finished public queries into the page, and the browser hydrates them. An allow-list of query roots (`isPublicQuery`) decides what is shipped, so a personal query stays out unless it is added to the list. Queries are fresh for 30 seconds, and a `4xx` answer is not retried. A server render stays open while any query is fetching, so crawlers receive the data.
+The server also writes finished public queries into the page, and the browser hydrates them. An allow-list of query roots (`isPublicQuery`) decides what is shipped, so a personal query stays out unless it is added to the list. Only queries the drawn page reads go, meaning those with an observer while the state is written: a query read only to work out another (the home rows behind the menu's product addresses, `injectMenuProductSlugsQuery`) stays out, and the browser asks for it if it needs it. Queries are fresh for 30 seconds, and a `4xx` answer is not retried. A server render stays open while any query is fetching, so crawlers receive the data.
 
 `provideQueryTransfer()` in `core/query/query-transfer.server.ts` writes that state through `TransferState.onSerialize`, which runs while the page's state is being written. Do not move it to a `BEFORE_APP_SERIALIZED` callback. That callback runs after the write, so the queries never reach the page and the browser renders empty first. To confirm on a product page, view the source and check that the `ng-state` script contains `st-query-state`.
 

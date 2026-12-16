@@ -109,7 +109,7 @@ A production build is an installable app on Android, desktop Chrome and Edge, an
 
 - **Fixed entries** come from `shared/data/menu.ts`: Home, Product, Mega Menu, Blog, Videos and Pages, with their child pages.
 - **Categories.** Once `injectCategoriesQuery()` resolves, the top-level branches of the live category tree are added after Home, each placed once under its canonical parent. From 1200 px wide the tree is the full three-level flyout. Below that, the offcanvas menu shows two levels plus a **View all** link, because the theme's offcanvas cannot nest deeper.
-- **Product links.** Entries whose path starts with `product/` are rewritten in turn to real product slugs from the home rails query (`injectHomeRailsQuery()`, shared with the home page), so they never point at a missing product. Until that query answers they keep their written paths. The Mega Menu picture opens the first of those products, or `/collections` when there is none.
+- **Product links.** Entries whose path starts with `product/` are rewritten in turn to real product slugs from the menu's own query (`injectMenuProductSlugsQuery()`), which works them out from the home rails through the shared cache, so they never point at a missing product and a page other than Home carries only the list of slugs in its data copy. Until that query answers they keep their written paths. The Mega Menu picture opens the first of those products, or `/collections` when there is none.
 - **Blog post link.** The blog details entry opens the newest live post.
 
 To add a menu entry, add it to `shared/data/menu.ts` with a translation key in both locale files. Do not hard-code a product or post slug: it goes stale when the catalogue changes.

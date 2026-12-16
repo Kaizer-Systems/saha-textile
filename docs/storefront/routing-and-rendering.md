@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -14,6 +14,7 @@ source_of_truth:
     - apps/storefront/src/server/api-url.ts
     - apps/storefront/src/server/middleware/preview.ts
     - apps/storefront/src/server/middleware/search-visibility.ts
+    - apps/storefront/src/app/core/interceptors/own-files.interceptor.ts
     - apps/storefront/src/app/core/guards/auth.guard.ts
     - apps/storefront/src/app/core/navigation
     - apps/storefront/src/app/core/i18n/legacy-address.ts
@@ -201,6 +202,8 @@ Angular itself skips browser-only work on the server, such as the viewport and h
 ## Data during server rendering
 
 Public API requests run during the server render and pass through Angular's HTTP transfer cache, so the browser does not repeat them. `ServerApiTimeoutInterceptor` limits each API call to 2.5 seconds. Past that limit the query stays empty, and the browser fetches the data after hydration. Requests with credentials do not run through the transfer cache.
+
+The shop's own files (its settings files and dictionaries under `/assets/`) are read from the server's disk by `OwnFilesInterceptor`, never fetched from the site's public address; the browser still loads them from the site. Each copy also limits how many pages it draws at once. Both are described in [Page server under load](./page-server-under-load.md).
 
 Check both direct navigation and client-side navigation after hydration.
 

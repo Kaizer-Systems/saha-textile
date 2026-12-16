@@ -100,10 +100,11 @@ describe('buildImport', () => {
 			replyTo: 'rina@x.test',
 			subject: 'Contact Us: Blouse size',
 			text: 'Hello',
+			messageId: 'contact_9f1@sahatextile.com',
 		});
 		expect(message).toContain('From: "Rina" <rina@x.test>');
 		expect(message).toContain('Reply-To: rina@x.test');
-		expect(message).toMatch(/Message-ID: <contact-[\w-]+@saha-textile\.local>/);
+		expect(message).toContain('Message-ID: <contact_9f1@sahatextile.com>\r\n');
 		expect(bodies(message)).toEqual(['Hello']);
 		expect(decodeRaw(toRaw(message))).toBe(message);
 		expect(
@@ -114,6 +115,18 @@ describe('buildImport', () => {
 				replyTo: 'a@x.test',
 				subject: 'S',
 				text: '',
+				messageId: '<contact_1@sahatextile.com>\r\nBcc: x@y.test',
+			}),
+		).toContain('Message-ID: <contact_1@sahatextile.com> Bcc: x@y.test\r\n');
+		expect(
+			buildImport({
+				fromName: '',
+				fromAddress: 'a@x.test',
+				to: 'b@x.test',
+				replyTo: 'a@x.test',
+				subject: 'S',
+				text: '',
+				messageId: 'contact_1@sahatextile.com',
 			}),
 		).toContain('Content-Transfer-Encoding: base64\r\n\r\n\r\n');
 	});
@@ -529,6 +542,7 @@ describe('GmailMailbox changing mail', () => {
 			replyTo: 'rina@x.test',
 			subject: 'S',
 			text: 'T',
+			messageId: 'contact_1@sahatextile.com',
 		};
 		expect(await gmail.importMessage(credentials, mail)).toEqual({ id: 'imp1' });
 		const call = calls.find((entry) => entry.url.includes('/import'));

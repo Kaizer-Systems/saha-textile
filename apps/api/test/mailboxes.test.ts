@@ -12,6 +12,7 @@ import { UnavailableMailboxAdapter, UnavailableMailboxTokenStore } from '../src/
 import { AdminInboxController } from '../src/mailboxes/admin-inbox.controller';
 import { AdminMailboxesController } from '../src/mailboxes/admin-mailboxes.controller';
 import {
+	CONTACT_CLAIM_MS,
 	CONTACT_RETRY_FOR_MS,
 	CONTACT_SWEEP_MS,
 	ContactMessagesService,
@@ -46,6 +47,12 @@ const mailbox = (id: string, overrides: Partial<Mailbox> = {}): Mailbox => ({
 	revocation: null,
 	...overrides,
 });
+
+/** Waiting, failed, or held by a copy whose time ran out: what the Mongo repository's claim takes. */
+const contactDue = (message: ContactMessage, now: number) =>
+	message.status === 'queued' ||
+	message.status === 'failed' ||
+	(message.status === 'sending' && new Date(message.claimUntil ?? 0).getTime() < now);
 
 /** In-memory stand-ins for the repositories, with the same contracts as the Mongo ones. */
 const world = () => {
@@ -177,9 +184,27 @@ const world = () => {
 				[...contacts.values()].find((message) => message.contentHash === hash && message.createdAt >= since) ??
 				null,
 			listPending: async (limit: number) =>
-				[...contacts.values()]
-					.filter((message) => message.status === 'queued' || message.status === 'failed')
-					.slice(0, limit),
+				[...contacts.values()].filter((message) => contactDue(message, Date.now())).slice(0, limit),
+			// One step with no await inside, so two callers at once cannot both pass the check.
+			claim: async (id: string, holder: string, forMs: number) => {
+				const message = contacts.get(id);
+				if (!message || !contactDue(message, Date.now())) return null;
+				const claimed: ContactMessage = {
+					...message,
+					status: 'sending',
+					claimedBy: holder,
+					claimUntil: new Date(Date.now() + forMs).toISOString(),
+				};
+				contacts.set(id, claimed);
+				return { message: claimed, previous: message.status };
+			},
+			settle: async (message: ContactMessage, holder: string) => {
+				const current = contacts.get(message.id);
+				if (current?.status !== 'sending' || current.claimedBy !== holder) return null;
+				const settled = { ...message, claimedBy: null, claimUntil: null };
+				contacts.set(message.id, settled);
+				return settled;
+			},
 		},
 		auditLog: {
 			append: async (entry: { action: string; entityId: string | null }) => void audit.push(entry),
@@ -899,9 +924,75 @@ describe('ContactMessagesService', () => {
 			to: 'care@shop.test',
 			replyTo: 'rina@x.test',
 			subject: 'Contact Us: Blouse size',
+			messageId: `<${saved?.id}@sahatextile.com>`,
 		});
+		expect(saved?.id).toMatch(/^contact_[0-9a-f-]{36}$/);
 		expect(mail.text).toContain('Reply in: বাংলা');
 		expect(mail.text).toContain('Phone: +919836663137');
+		// A first attempt has nothing to look for: Gmail cannot have the message yet.
+		expect(gmail.findByMessageId).not.toHaveBeenCalled();
+		expect(saved).toMatchObject({ claimedBy: null, claimUntil: null });
+	});
+
+	it('places a message once when two API copies try it at the same moment', async () => {
+		w.settingMap.clear();
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+		const other = make();
+		const [first, second] = await Promise.all([contact.sweep(), other.sweep()]);
+		expect(first + second).toBe(1);
+		expect(gmail.importMessage).toHaveBeenCalledTimes(1);
+		expect([...w.contacts.values()][0]).toMatchObject({ status: 'delivered', attempts: 1, claimedBy: null });
+	});
+
+	it('leaves a message alone while another copy holds it, and takes it over once that hold runs out', async () => {
+		w.settingMap.clear();
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+		const [message] = [...w.contacts.values()];
+		const held = { ...message, status: 'sending', claimedBy: 'contact:other' } as ContactMessage;
+		w.contacts.set(held.id, { ...held, claimUntil: new Date(Date.now() + CONTACT_CLAIM_MS).toISOString() });
+		expect(await contact.sweep()).toBe(0);
+		expect(await contact.deliver(held.id)).toBeNull();
+		expect(gmail.importMessage).not.toHaveBeenCalled();
+		// The other copy stopped after Gmail took the mail: the Message-ID finds it, nothing is imported.
+		w.contacts.set(held.id, { ...held, claimUntil: new Date(Date.now() - 1_000).toISOString() });
+		gmail.findByMessageId.mockResolvedValueOnce({ id: 'g-earlier', threadId: 't-earlier' });
+		expect(await contact.sweep()).toBe(1);
+		expect(gmail.findByMessageId).toHaveBeenCalledWith(
+			{ address: 'care@shop.test', refreshToken: 'r1' },
+			`<${held.id}@sahatextile.com>`,
+		);
+		expect(gmail.importMessage).not.toHaveBeenCalled();
+		expect(w.contacts.get(held.id)).toMatchObject({ status: 'delivered', gmailMessageId: 'g-earlier' });
+	});
+
+	it('looks for an earlier import before trying a failed message again, and imports when there is none', async () => {
+		gmail.importMessage.mockRejectedValueOnce({ status: 500 });
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		expect(gmail.findByMessageId).not.toHaveBeenCalled();
+		expect(await contact.sweep()).toBe(1);
+		expect(gmail.findByMessageId).toHaveBeenCalledTimes(1);
+		expect(gmail.importMessage).toHaveBeenCalledTimes(2);
+		expect([...w.contacts.values()][0]).toMatchObject({ status: 'delivered', attempts: 2 });
+	});
+
+	it('drops an outcome whose hold was taken over meanwhile, so the new holder decides', async () => {
+		w.settingMap.clear();
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+		const [id = ''] = [...w.contacts.keys()];
+		gmail.importMessage.mockImplementationOnce(async () => {
+			const current = w.contacts.get(id) as ContactMessage;
+			w.contacts.set(id, { ...current, claimedBy: 'contact:other' });
+			return { id: 'g1' };
+		});
+		expect(await contact.deliver(id)).toBeNull();
+		expect(w.contacts.get(id)).toMatchObject({ status: 'sending', claimedBy: 'contact:other' });
 	});
 
 	it('answers a language the shop no longer offers in English', async () => {

@@ -4,6 +4,7 @@ import { ContactMessage, Mailbox, MailboxAccess, MailboxRight } from '@saha-text
 import {
 	legacyMailboxRights,
 	withNeededRights,
+	type ClaimedContactMessage,
 	type ContactMessageRepository,
 	type MailboxAccessRepository,
 	type MailboxOutboxRepository,
@@ -235,19 +236,60 @@ const toContactMessage = (doc: ContactMessageDoc): ContactMessage =>
 		gmailMessageId: doc.gmailMessageId,
 		attempts: doc.attempts,
 		lastError: doc.lastError,
+		claimedBy: doc.claimedBy ?? null,
+		claimUntil: iso(doc.claimUntil),
 		createdAt: iso(doc.createdAt),
 		deliveredAt: iso(doc.deliveredAt),
 	});
 
+/** Due another attempt: waiting, failed, or held by a copy whose time ran out (database clock). */
+const CONTACT_DUE = {
+	$or: [{ status: { $in: ['queued', 'failed'] } }, { status: 'sending', $expr: { $lt: ['$claimUntil', '$$NOW'] } }],
+};
+
+const contactFields = (message: ContactMessage) => {
+	const { id, createdAt, deliveredAt, claimUntil, ...rest } = ContactMessage.parse(message);
+	return {
+		id,
+		fields: {
+			...rest,
+			createdAt: new Date(createdAt),
+			deliveredAt: date(deliveredAt),
+			claimUntil: date(claimUntil),
+		},
+	};
+};
+
 export class MongoContactMessageRepository implements ContactMessageRepository {
 	async save(message: ContactMessage): Promise<ContactMessage> {
-		const { id, createdAt, deliveredAt, ...rest } = ContactMessage.parse(message);
-		await ContactMessageModel.updateOne(
-			{ _id: id },
-			{ $set: { ...rest, createdAt: new Date(createdAt), deliveredAt: date(deliveredAt) } },
-			{ upsert: true },
-		).exec();
+		const { id, fields } = contactFields(message);
+		await ContactMessageModel.updateOne({ _id: id }, { $set: fields }, { upsert: true }).exec();
 		return (await this.findById(id)) as ContactMessage;
+	}
+
+	async claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null> {
+		const before = await ContactMessageModel.findOneAndUpdate(
+			{ _id: id, ...CONTACT_DUE },
+			[{ $set: { status: 'sending', claimedBy: holder, claimUntil: { $add: ['$$NOW', forMs] } } }],
+			{ returnDocument: 'before', updatePipeline: true },
+		)
+			.lean<ContactMessageDoc>()
+			.exec();
+		if (!before) return null;
+		const message = (await this.findById(id)) as ContactMessage;
+		return { message, previous: toContactMessage(before).status };
+	}
+
+	async settle(message: ContactMessage, holder: string): Promise<ContactMessage | null> {
+		const { id, fields } = contactFields({ ...message, claimedBy: null, claimUntil: null });
+		const doc = await ContactMessageModel.findOneAndUpdate(
+			{ _id: id, status: 'sending', claimedBy: holder },
+			{ $set: fields },
+			{ returnDocument: 'after' },
+		)
+			.lean<ContactMessageDoc>()
+			.exec();
+		return doc ? toContactMessage(doc) : null;
 	}
 
 	async findById(id: string): Promise<ContactMessage | null> {
@@ -263,7 +305,7 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 	}
 
 	async listPending(limit: number): Promise<ContactMessage[]> {
-		const docs = await ContactMessageModel.find({ status: { $in: ['queued', 'failed'] } })
+		const docs = await ContactMessageModel.find(CONTACT_DUE)
 			.sort({ createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()

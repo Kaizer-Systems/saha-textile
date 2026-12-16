@@ -15,7 +15,7 @@ import type {
 	MailboxTokenStore,
 	SiteSettingsRepository,
 } from '@saha-textile/core-domain';
-import { MailboxAccessRevoked } from '@saha-textile/core-domain';
+import { contactMailId, MailboxAccessRevoked } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
@@ -33,6 +33,11 @@ const REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const CONTACT_SWEEP_MS = 5 * 60 * 1000;
 /** Messages older than this stop being retried and stay `failed` for staff to see. */
 export const CONTACT_RETRY_FOR_MS = 72 * 60 * 60 * 1000;
+/**
+ * How long one API copy holds a message for an attempt (database time). Far longer than a Gmail
+ * call; a copy that stops mid-attempt lets go when it runs out, and the next round takes over.
+ */
+export const CONTACT_CLAIM_MS = 2 * 60 * 1000;
 const SWEEP_BATCH = 20;
 
 /**
@@ -41,11 +46,18 @@ const SWEEP_BATCH = 20;
  * mailbox with Gmail import: it arrives in that Inbox unread, from the customer, Reply-To the
  * customer. Built-in spam checks only: a hidden field, time on the form, stored rate limits, a
  * link limit (in the contract) and a repeat check.
+ *
+ * Any number of API copies may run this. Each attempt first claims the message (`queued` → `sending`,
+ * one conditional write), so a message is worked on by one copy at a time; it is imported with a
+ * Message-ID fixed by its id, and an attempt that follows an unfinished or failed one first looks
+ * for that Message-ID in the mailbox, so a lost answer never places the message twice.
  */
 @Injectable()
 export class ContactMessagesService implements OnApplicationBootstrap, OnApplicationShutdown {
 	private readonly logger = new Logger(ContactMessagesService.name);
 	private timer: NodeJS.Timeout | null = null;
+	/** This copy's name on the messages it holds. */
+	private readonly holder = `contact:${randomUUID()}`;
 
 	constructor(
 		@Inject(CONTACT_MESSAGE_REPOSITORY) private readonly messages: ContactMessageRepository,
@@ -92,11 +104,13 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 			gmailMessageId: null,
 			attempts: 0,
 			lastError: null,
+			claimedBy: null,
+			claimUntil: null,
 			createdAt: now.toISOString(),
 			deliveredAt: null,
 		});
 		// Delivery runs after the answer; the sweep picks it up again if this attempt fails.
-		void this.deliver(saved).catch((error: unknown) =>
+		void this.deliver(saved.id).catch((error: unknown) =>
 			this.logger.warn(`Contact delivery failed: ${String(error)}`),
 		);
 	}
@@ -107,46 +121,54 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 		let delivered = 0;
 		for (const message of pending) {
 			if (now.getTime() - new Date(message.createdAt).getTime() > CONTACT_RETRY_FOR_MS) continue;
-			if ((await this.deliver(message)).status === 'delivered') delivered += 1;
+			if ((await this.deliver(message.id))?.status === 'delivered') delivered += 1;
 		}
 		return delivered;
 	}
 
-	/** One attempt. Without a chosen, connected mailbox the message simply keeps waiting. */
-	async deliver(message: ContactMessage): Promise<ContactMessage> {
+	/**
+	 * One attempt, under a claim. Null when another copy holds the message, or took it over while
+	 * this attempt ran past its hold. Without a chosen, connected mailbox the message keeps waiting.
+	 */
+	async deliver(id: string): Promise<ContactMessage | null> {
+		const claimed = await this.messages.claim(id, this.holder, CONTACT_CLAIM_MS);
+		if (!claimed) return null;
+		const { message, previous } = claimed;
+		const settle = (outcome: Partial<ContactMessage>) =>
+			this.messages.settle({ ...message, ...outcome }, this.holder);
+		const waiting = message.attempts === 0 ? 'queued' : 'failed';
 		const mailboxId = (await this.settings.get('mailboxes.contact'))?.mailboxId ?? null;
 		const mailbox = mailboxId ? await this.mailboxes.findById(mailboxId) : null;
 		const refreshToken = mailbox?.status === 'connected' ? await this.tokens.get(mailbox.id) : null;
 		if (!mailbox || !refreshToken) {
-			return this.messages.save({ ...message, lastError: 'No connected Contact Us mailbox is chosen.' });
+			return settle({ status: waiting, lastError: 'No connected Contact Us mailbox is chosen.' });
 		}
+		const credentials = { address: mailbox.address, refreshToken };
+		const messageId = contactMailId(message.id);
+		let imported: { id: string };
 		try {
-			const imported = await this.gmail.importMessage(
-				{ address: mailbox.address, refreshToken },
-				{
+			// An earlier attempt that stopped half-way, or failed after Gmail took the mail, may have
+			// placed it already: its fixed Message-ID finds it.
+			const earlier =
+				previous === 'sending' || message.attempts > 0
+					? await this.gmail.findByMessageId(credentials, messageId)
+					: null;
+			imported =
+				earlier ??
+				(await this.gmail.importMessage(credentials, {
 					fromName: message.name,
 					fromAddress: message.email,
 					to: mailbox.address,
 					replyTo: message.email,
 					subject: `Contact Us: ${message.subject}`,
 					text: this.body(message),
-				},
-			);
-			return this.messages.save({
-				...message,
-				status: 'delivered',
-				mailboxId: mailbox.id,
-				gmailMessageId: imported.id,
-				attempts: message.attempts + 1,
-				lastError: null,
-				deliveredAt: new Date().toISOString(),
-			});
+					messageId,
+				}));
 		} catch (error) {
 			if (error instanceof MailboxAccessRevoked)
 				await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
 			const status = (error as { status?: unknown }).status;
-			return this.messages.save({
-				...message,
+			return settle({
 				status: 'failed',
 				mailboxId: mailbox.id,
 				attempts: message.attempts + 1,
@@ -156,6 +178,14 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 						: `Gmail ${String(status ?? 'error')}`,
 			});
 		}
+		return settle({
+			status: 'delivered',
+			mailboxId: mailbox.id,
+			gmailMessageId: imported.id,
+			attempts: message.attempts + 1,
+			lastError: null,
+			deliveredAt: new Date().toISOString(),
+		});
 	}
 
 	/** What staff read: the customer's details, the language to reply in, then the message. */

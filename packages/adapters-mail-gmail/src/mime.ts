@@ -173,7 +173,10 @@ export function buildOutgoing(mail: OutgoingMail, now: Date = new Date()): strin
 	return [...headers, '', ...body].join(CRLF);
 }
 
-/** A Contact Us message, placed in the shop's mailbox as if the customer had written in. */
+/**
+ * A Contact Us message, placed in the shop's mailbox as if the customer had written in. Its
+ * Message-ID comes from the stored message, so a repeated attempt can find the first import.
+ */
 export function buildImport(mail: ImportedMail, now: Date = new Date()): string {
 	return [
 		`From: ${mailbox(mail.fromName, mail.fromAddress)}`,
@@ -181,7 +184,7 @@ export function buildImport(mail: ImportedMail, now: Date = new Date()): string 
 		`Reply-To: ${headerSafe(mail.replyTo)}`,
 		`Subject: ${encodeWord(mail.subject)}`,
 		`Date: ${now.toUTCString()}`,
-		`Message-ID: <contact-${randomUUID()}@saha-textile.local>`,
+		`Message-ID: ${angle(mail.messageId)}`,
 		'MIME-Version: 1.0',
 		part('text/plain; charset=UTF-8', base64Lines(mail.text)),
 		'',

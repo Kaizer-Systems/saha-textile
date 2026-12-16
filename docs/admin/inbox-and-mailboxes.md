@@ -206,6 +206,9 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 
 - **Spam checks.** The form has built-in checks only: a hidden field, a minimum of three seconds on the form, stored rate limits, at most three links (`MAX_CONTACT_LINKS`) and a 24-hour repeat check. A bot or a repeat gets the same answer as a real message.
 - **Retries.** Waiting messages are retried every 5 minutes for 72 hours, then stay `failed`.
+- **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` two minutes ahead on the database's clock (`CONTACT_CLAIM_MS`). A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
+- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches the mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The Inbox marks a conversation as Contact Us by this Message-ID, and by the older `<contact-<uuid>@saha-textile.local>` form on mail imported before.
+- **One stored message per Gmail message.** `contactMessages.gmailMessageId` has a unique index over the rows that have one.
 - **Not MSG91.** Contact Us messages never use `NotificationPort`. MSG91 email carries only one-time codes and the newsletter.
 
 ## Reference

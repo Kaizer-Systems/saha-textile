@@ -7,6 +7,7 @@ import {
 	type InboxThread,
 	type InboxThreadSummary,
 } from '@saha-textile/contracts';
+import { isContactMailId } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
 import { cleanEmailHtml, decodeEntities, htmlToText, splitTextQuote, textAsHtml } from './clean-html.js';
@@ -84,8 +85,6 @@ export function inlinePictureParts(message: GmailMessage): { cid: string; attach
 	return found;
 }
 
-/** The Contact Us form's messages carry this Message-ID (see `buildImport`). */
-const CONTACT_ID = /^<?contact-[^@\s]+@saha-textile\.local>?$/i;
 const LANGUAGES: Readonly<Record<string, 'en' | 'bn'>> = { english: 'en', bengali: 'bn' };
 
 /** A display name from `"Priya" <priya@x.test>`, or the address when there is none. */
@@ -146,7 +145,7 @@ export function toInboxMessage(message: GmailMessage, inline: ReadonlyMap<string
 		attachments,
 		messageId,
 		references: header(message.payload, 'References'),
-		contactForm: CONTACT_ID.test(messageId.trim()) ? { replyTo, locale: LANGUAGES[language] ?? null } : null,
+		contactForm: isContactMailId(messageId) ? { replyTo, locale: LANGUAGES[language] ?? null } : null,
 		sentBy: null,
 		labelIds: message.labelIds,
 		starred: message.labelIds.includes('STARRED'),
@@ -183,7 +182,7 @@ export function toThreadSummary(thread: GmailThread): InboxThreadSummary {
 		unread: messages.some((message) => message.labelIds.includes('UNREAD')),
 		messageCount: Math.max(messages.length, 1),
 		participants,
-		fromContactForm: first ? CONTACT_ID.test(header(first.payload, 'Message-ID').trim()) : false,
+		fromContactForm: first ? isContactMailId(header(first.payload, 'Message-ID')) : false,
 		lastReplyBy: null,
 		labelIds: labelsOf(thread.messages),
 		unreadCount: messages.filter((message) => message.labelIds.includes('UNREAD')).length,

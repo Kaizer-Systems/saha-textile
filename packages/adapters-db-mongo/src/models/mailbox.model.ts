@@ -183,6 +183,8 @@ export interface ContactMessageDoc {
 	gmailMessageId: string | null;
 	attempts: number;
 	lastError: string | null;
+	claimedBy?: string | null;
+	claimUntil?: Date | null;
 	createdAt: Date;
 	deliveredAt: Date | null;
 }
@@ -203,6 +205,8 @@ const ContactMessageSchema = new Schema<ContactMessageDoc>(
 		gmailMessageId: { type: String, default: null },
 		attempts: { type: Number, default: 0 },
 		lastError: { type: String, default: null },
+		claimedBy: { type: String, default: null },
+		claimUntil: { type: Date, default: null },
 		createdAt: { type: Date, required: true },
 		deliveredAt: { type: Date, default: null },
 	},
@@ -215,6 +219,11 @@ ContactMessageSchema.index({ createdAt: 1 }, { expireAfterSeconds: CONTACT_MESSA
 ContactMessageSchema.index({ contentHash: 1, createdAt: -1 });
 /** The delivery queue. */
 ContactMessageSchema.index({ status: 1, createdAt: 1 });
+/** Once per Gmail message: one stored Contact Us message per imported mail. */
+ContactMessageSchema.index(
+	{ gmailMessageId: 1 },
+	{ unique: true, partialFilterExpression: { gmailMessageId: { $type: 'string' } } },
+);
 
 export const ContactMessageModel: Model<ContactMessageDoc> =
 	(models.ContactMessage as Model<ContactMessageDoc>) ??

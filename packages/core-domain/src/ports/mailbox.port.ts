@@ -76,6 +76,11 @@ export interface ImportedMail {
 	replyTo: string;
 	subject: string;
 	text: string;
+	/**
+	 * The Message-ID header, fixed per stored message, so an import whose answer was lost can be
+	 * found again with `findByMessageId` instead of being imported twice.
+	 */
+	messageId: string;
 }
 
 /** Why a mailbox call failed, in words the API can act on. */
@@ -227,14 +232,32 @@ export interface MailboxTokenStore {
 	remove(mailboxId: string): Promise<void>;
 }
 
+/** A Contact Us message one API copy now holds, with the status it had before. */
+export interface ClaimedContactMessage {
+	message: ContactMessage;
+	/** `sending` means an earlier holder's time ran out mid-attempt: Gmail may already have it. */
+	previous: ContactMessage['status'];
+}
+
 /** Contact Us messages (`contactMessages`), deleted by the database 12 months after arrival. */
 export interface ContactMessageRepository {
 	save(message: ContactMessage): Promise<ContactMessage>;
 	findById(id: string): Promise<ContactMessage | null>;
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
-	/** Queued or failed messages due another delivery attempt, oldest first. */
+	/** Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. */
 	listPending(limit: number): Promise<ContactMessage[]>;
+	/**
+	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
+	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional
+	 * write, so of two copies asking at once exactly one gets it; null for the other.
+	 */
+	claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null>;
+	/**
+	 * Saves the attempt's outcome and lets go of the message, only while `holder` still holds it.
+	 * Null when the hold ran out and another copy took the message over.
+	 */
+	settle(message: ContactMessage, holder: string): Promise<ContactMessage | null>;
 }
 
 /** A saved reply as stored (C3): shared ones carry a mailbox, personal ones an owner. */

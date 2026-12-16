@@ -182,6 +182,85 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(pending.map((row) => row.id)).toEqual([`${prefix}q`, `${prefix}f`]);
 	});
 
+	describe('delivery claims (any number of API copies)', () => {
+		const queued = (name: string) =>
+			messages.save(
+				ContactMessage.parse({
+					id: `${prefix}${name}`,
+					name: 'Rina',
+					email: 'rina@x.test',
+					subject: 'Blouse',
+					message: 'Hello there',
+					locale: 'en',
+					status: 'queued',
+					contentHash: `${prefix}claim-${name}`,
+					createdAt: '2026-11-09T09:00:00.000Z',
+				}),
+			);
+
+		it('gives a message to exactly one of two copies claiming it at once', async () => {
+			const message = await queued('race');
+			const results = await Promise.all([
+				messages.claim(message.id, 'copy-a', 120_000),
+				messages.claim(message.id, 'copy-b', 120_000),
+			]);
+			const won = results.filter((result) => result !== null);
+			expect(won).toHaveLength(1);
+			expect(won[0]?.previous).toBe('queued');
+			expect(won[0]?.message.status).toBe('sending');
+			const stored = await messages.findById(message.id);
+			expect(stored?.claimedBy).toBe(won[0]?.message.claimedBy);
+			// The hold runs on the database's clock, about two minutes from now.
+			const until = new Date(stored?.claimUntil ?? 0).getTime();
+			expect(until).toBeGreaterThan(Date.now() + 60_000);
+			expect(until).toBeLessThan(Date.now() + 180_000);
+			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(false);
+		});
+
+		it('lets only the holder settle, and lets another copy take over once the hold runs out', async () => {
+			const message = await queued('takeover');
+			const claimed = await messages.claim(message.id, 'copy-a', 120_000);
+			expect(await messages.claim(message.id, 'copy-b', 120_000)).toBeNull();
+			expect(
+				await messages.settle({ ...(claimed?.message as ContactMessage), status: 'failed' }, 'copy-b'),
+			).toBeNull();
+			await ContactMessageModel.updateOne(
+				{ _id: message.id },
+				{ $set: { claimUntil: new Date(Date.now() - 1_000) } },
+			);
+			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(true);
+			const taken = await messages.claim(message.id, 'copy-b', 120_000);
+			expect(taken?.previous).toBe('sending');
+			expect(taken?.message.claimedBy).toBe('copy-b');
+			// The first holder's late answer no longer counts.
+			expect(
+				await messages.settle({ ...(claimed?.message as ContactMessage), status: 'delivered' }, 'copy-a'),
+			).toBeNull();
+			const settled = await messages.settle(
+				{ ...(taken?.message as ContactMessage), status: 'delivered', gmailMessageId: `${prefix}g-1` },
+				'copy-b',
+			);
+			expect(settled).toMatchObject({ status: 'delivered', claimedBy: null, claimUntil: null });
+			expect(await messages.claim(message.id, 'copy-a', 120_000)).toBeNull();
+			expect(await messages.claim(`${prefix}none`, 'copy-a', 120_000)).toBeNull();
+		});
+
+		it('keeps one stored message per Gmail message', async () => {
+			await messages.save({ ...(await queued('first')), status: 'delivered', gmailMessageId: `${prefix}g-2` });
+			const other = await queued('second');
+			await expect(messages.save({ ...other, gmailMessageId: `${prefix}g-2` })).rejects.toMatchObject({
+				code: 11000,
+			});
+			// Messages not placed yet share the empty id freely.
+			await queued('third');
+			const indexes = await ContactMessageModel.collection.indexes();
+			expect(indexes.find((index) => index.name === 'gmailMessageId_1')).toMatchObject({
+				unique: true,
+				partialFilterExpression: { gmailMessageId: { $type: 'string' } },
+			});
+		});
+	});
+
 	it('lets the database delete a message twelve months after it arrived', async () => {
 		const indexes = await ContactMessageModel.collection.indexes();
 		const ttl = indexes.find((index) => index.expireAfterSeconds !== undefined);

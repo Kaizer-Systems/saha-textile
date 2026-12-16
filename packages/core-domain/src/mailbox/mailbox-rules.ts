@@ -137,3 +137,19 @@ export function deletableForever(messages: readonly { id: string; labelIds: read
 export function replySubject(subject: string): string {
 	return /^re:/i.test(subject.trim()) ? subject.trim() : `Re: ${subject.trim()}`;
 }
+
+/** The domain part of the Message-ID every imported Contact Us message carries. */
+const CONTACT_MAIL_DOMAIN = 'sahatextile.com';
+
+/**
+ * The Message-ID a stored Contact Us message is imported with: its own id (`contact_<uuid>`) at the
+ * shop's domain. Fixed per message, so a repeated attempt finds the first import in the mailbox
+ * (`rfc822msgid:`) instead of placing the message twice.
+ */
+export const contactMailId = (contactMessageId: string): string => `<${contactMessageId}@${CONTACT_MAIL_DOMAIN}>`;
+
+/** Mail imported before the Message-ID was fixed (16 Dec 2026) carries a random one at this name. */
+const CONTACT_MAIL_ID = /^<?(?:contact_[^@\s<>]+@sahatextile\.com|contact-[^@\s<>]+@saha-textile\.local)>?$/i;
+
+/** True for a Message-ID header the Contact Us form's import wrote, in either form. */
+export const isContactMailId = (header: string): boolean => CONTACT_MAIL_ID.test(header.trim());

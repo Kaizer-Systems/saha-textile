@@ -729,7 +729,8 @@ export type ContactMessageParsed = z.output<typeof ContactMessageRequest>;
 
 export const CONTACT_MIN_ELAPSED_MS = 3_000;
 
-export const ContactMessageStatus = z.enum(['queued', 'delivered', 'failed', 'dropped']);
+/** `sending`: one API copy holds the message for a delivery attempt until `claimUntil`. */
+export const ContactMessageStatus = z.enum(['queued', 'sending', 'delivered', 'failed', 'dropped']);
 export type ContactMessageStatus = z.infer<typeof ContactMessageStatus>;
 
 /** A stored Contact Us message. Kept 12 months, then deleted. */
@@ -750,6 +751,10 @@ export const ContactMessage = z.object({
 	gmailMessageId: z.string().nullable().default(null),
 	attempts: z.number().int().nonnegative().default(0),
 	lastError: z.string().nullable().default(null),
+	/** The API copy holding the message while `sending`; null otherwise. */
+	claimedBy: z.string().nullable().default(null),
+	/** When that hold runs out (database time); another copy may then take the message over. */
+	claimUntil: IsoDateTime.nullable().default(null),
 	createdAt: IsoDateTime,
 	deliveredAt: IsoDateTime.nullable().default(null),
 });

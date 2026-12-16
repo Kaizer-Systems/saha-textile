@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { MailboxAccessRevoked } from '../src/ports/mailbox.port';
 import {
 	ACTION_RIGHT,
+	contactMailId,
 	FOLDER_LABELS,
+	isContactMailId,
 	labelChange,
 	legacyMailboxRights,
 	mailboxRights,
@@ -52,5 +54,14 @@ describe('mailbox rules', () => {
 
 	it('names a revoked mailbox', () => {
 		expect(new MailboxAccessRevoked('wecare@shop.test')).toMatchObject({ name: 'MailboxAccessRevoked' });
+	});
+
+	it('gives each Contact Us message one fixed Message-ID, and knows both forms of it', () => {
+		expect(contactMailId('contact_4b1d')).toBe('<contact_4b1d@sahatextile.com>');
+		expect(isContactMailId(contactMailId('contact_4b1d'))).toBe(true);
+		expect(isContactMailId(' contact_4b1d@sahatextile.com ')).toBe(true);
+		expect(isContactMailId('<contact-0b6e@saha-textile.local>')).toBe(true);
+		expect(isContactMailId('<contact_4b1d@example.test>')).toBe(false);
+		expect(isContactMailId('<order-1@sahatextile.com>')).toBe(false);
 	});
 });

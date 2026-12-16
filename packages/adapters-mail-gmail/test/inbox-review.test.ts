@@ -197,6 +197,13 @@ describe('list lines (E7)', () => {
 		});
 		expect(summary.participants).toEqual(['Priya Banerjee', 'Saha Textile']);
 		expect(summary.fromContactForm).toBe(true);
+		// The fixed id the API gives each stored message since 16 Dec 2026 reads the same way.
+		expect(
+			toThreadSummary({ id: 't3', messages: [from('a@x.test', '<contact_9f@sahatextile.com>')] }).fromContactForm,
+		).toBe(true);
+		expect(
+			toThreadSummary({ id: 't4', messages: [from('a@x.test', '<contact_9f@example.test>')] }).fromContactForm,
+		).toBe(false);
 		expect(toThreadSummary({ id: 't2', messages: [from('a@x.test')] })).toMatchObject({
 			participants: ['a@x.test'],
 			fromContactForm: false,

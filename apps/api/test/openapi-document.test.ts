@@ -31,6 +31,7 @@ import { accessBadges, accessSecurity, routeAccess } from '../src/openapi-access
 import { routeShapes } from '../src/openapi-routes';
 import { SchemaBook } from '../src/openapi-shapes';
 import { API_TAG_DESCRIPTIONS, API_TAG_GROUPS, API_TAGS } from '../src/openapi-tags';
+import { SharedLimit } from '../src/infra/cluster/shared-limit';
 import { OpsTokenGuard } from '../src/ops/ops-token.guard';
 
 const Item = z.object({ name: z.string(), count: z.number().int().default(1) });
@@ -187,6 +188,11 @@ classDecorate(DocumentTestModule, [
 			{
 				provide: APP_CONFIG,
 				useValue: loadConfig({ JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) }),
+			},
+			// The ops key's shared count (N-13); nothing here calls it.
+			{
+				provide: SharedLimit,
+				useValue: { take: async () => ({ allowed: true, remaining: 60, retryAfterMs: 0 }) },
 			},
 		],
 	}),

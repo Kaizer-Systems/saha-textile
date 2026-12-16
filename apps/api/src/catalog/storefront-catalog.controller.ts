@@ -14,6 +14,7 @@ import { API_TAGS } from '../openapi-tags';
 import { CatalogEtagInterceptor } from './catalog-etag.interceptor';
 import { CatalogLocaleInterceptor } from './catalog-locale';
 import { CatalogPublicService } from './catalog-public.service';
+import { LegacyAddressesService } from './legacy-addresses.service';
 import { RecentPurchasesService } from './recent-purchases.service';
 import { ShareSettingsService } from './share-settings.service';
 
@@ -31,6 +32,7 @@ export class StorefrontCatalogController {
 		private readonly recentPurchases: RecentPurchasesService,
 		private readonly blog: BlogPublicService,
 		private readonly share: ShareSettingsService,
+		private readonly legacy: LegacyAddressesService,
 	) {}
 
 	@Get('home')
@@ -100,6 +102,7 @@ export class StorefrontCatalogController {
 	@Header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
 	@ApiOperation({ operationId: 'catalogLivePaths', summary: 'Live product slugs and category paths' })
 	livePaths() {
-		return this.catalog.livePaths();
+		// Kept a few seconds per copy, so the work does not grow with the shop's copies (A-06).
+		return this.legacy.livePaths();
 	}
 }

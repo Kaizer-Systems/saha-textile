@@ -122,6 +122,58 @@ describe('live paths and the catalogue refresh', () => {
 		expect(fetcher).toHaveBeenCalledTimes(2);
 	});
 
+	it('sends back the tags it holds and keeps its lists when the API says they have not changed', async () => {
+		resetLegacyCatalog();
+		const seen: Array<[string, string | undefined]> = [];
+		const answers: Record<string, () => Response> = {
+			redirects: () =>
+				new Response(JSON.stringify([{ sourcePath: '/old', statusCode: 410 }]), {
+					headers: { etag: '"r1"' },
+				}),
+			live: () =>
+				new Response(JSON.stringify({ products: ['silk'], collections: [] }), { headers: { etag: '"l1"' } }),
+		};
+		vi.useFakeTimers();
+		const fetcher = vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+			const list = url.includes('legacy-redirects') ? 'redirects' : 'live';
+			seen.push([list, init?.headers?.['if-none-match']]);
+			return answers[list]!();
+		});
+		vi.stubGlobal('fetch', fetcher);
+		await refreshLegacyCatalog('https://api.test');
+		expect(seen).toEqual([
+			['redirects', undefined],
+			['live', undefined],
+		]);
+		// Unchanged: 304s, and the copy keeps both lists.
+		answers['redirects'] = () => new Response(null, { status: 304 });
+		answers['live'] = () => new Response(null, { status: 304 });
+		vi.advanceTimersByTime(15_000);
+		await refreshLegacyCatalog('https://api.test');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(seen.slice(2)).toEqual([
+			['redirects', '"r1"'],
+			['live', '"l1"'],
+		]);
+		expect(storefrontAddress('/old', undefined)).toEqual({ status: 410 });
+		expect(isLiveStorefrontPath('/product/silk')).toBe(true);
+		// One list changes: only it is replaced, and its new tag goes back next time; a list without a tag sends none.
+		answers['live'] = () => new Response(JSON.stringify({ products: ['cotton'], collections: [] }));
+		vi.advanceTimersByTime(15_000);
+		await refreshLegacyCatalog('https://api.test');
+		await vi.advanceTimersByTimeAsync(0);
+		expect([isLiveStorefrontPath('/product/silk'), isLiveStorefrontPath('/product/cotton')]).toEqual([false, true]);
+		expect(storefrontAddress('/old', undefined)).toEqual({ status: 410 });
+		vi.advanceTimersByTime(15_000);
+		await refreshLegacyCatalog('https://api.test');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(seen.slice(6)).toEqual([
+			['redirects', '"r1"'],
+			['live', undefined],
+		]);
+		vi.useRealTimers();
+	});
+
 	it('copes with replies of the wrong shape', async () => {
 		vi.stubGlobal(
 			'fetch',

@@ -118,16 +118,25 @@ export function storefrontAddress(
 	return localeRedirectFor(pathAndQuery, rememberedLocale);
 }
 
+/** What changed since the copy held: a list left out came back unchanged (304) and keeps the copy's own. */
 interface LiveCatalog {
-	rows: SeoRedirectRow[];
-	products: string[];
-	collections: string[];
+	rows?: SeoRedirectRow[];
+	products?: string[];
+	collections?: string[];
 }
 
-async function readJson(url: string, signal: AbortSignal): Promise<unknown> {
-	const response = await fetch(url, { signal });
+/**
+ * The tag each list came with. It goes back as `If-None-Match`, so a list that has not changed is answered 304 and
+ * the copy keeps what it holds, instead of every copy downloading every list every 15 s (A-06).
+ */
+const tags = { redirects: '', live: '' };
+
+/** A list, with its tag; null when the API says it has not changed since the tag this copy holds. */
+async function readJson(url: string, signal: AbortSignal, tag: string): Promise<{ body: unknown; tag: string } | null> {
+	const response = await fetch(url, { signal, headers: tag ? { 'if-none-match': tag } : {} });
+	if (response.status === 304) return null;
 	if (!response.ok) throw new Error(`${response.status} ${url}`);
-	return response.json();
+	return { body: await response.json(), tag: response.headers.get('etag') ?? '' };
 }
 
 function toRows(body: unknown): SeoRedirectRow[] {
@@ -151,16 +160,22 @@ const strings = (body: unknown, key: string): string[] => {
 async function loadCatalog(apiUrl: string): Promise<LiveCatalog> {
 	const signal = AbortSignal.timeout(3000);
 	const [redirects, live] = await Promise.all([
-		readJson(`${apiUrl}/catalog/products/legacy-redirects`, signal),
-		readJson(`${apiUrl}/catalog/live-paths`, signal),
+		readJson(`${apiUrl}/catalog/products/legacy-redirects`, signal, tags.redirects),
+		readJson(`${apiUrl}/catalog/live-paths`, signal, tags.live),
 	]);
-	return { rows: toRows(redirects), products: strings(live, 'products'), collections: strings(live, 'collections') };
+	// Both read: only now do the tags move, so a failed half never leaves a tag for a list the copy does not hold.
+	if (redirects) tags.redirects = redirects.tag;
+	if (live) tags.live = live.tag;
+	return {
+		...(redirects ? { rows: toRows(redirects.body) } : {}),
+		...(live ? { products: strings(live.body, 'products'), collections: strings(live.body, 'collections') } : {}),
+	};
 }
 
 async function refresh(apiUrl: string): Promise<void> {
 	try {
 		const next = await loadCatalog(apiUrl);
-		setLegacyRedirectRows(next.rows);
+		if (next.rows) setLegacyRedirectRows(next.rows);
 		setLiveCatalog(next);
 		catalogReady = true;
 		loadedAt = Date.now();
@@ -203,4 +218,6 @@ export function resetLegacyCatalog(): void {
 	backoffMs = 0;
 	catalogReady = false;
 	refreshing = null;
+	tags.redirects = '';
+	tags.live = '';
 }

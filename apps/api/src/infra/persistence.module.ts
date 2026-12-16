@@ -187,6 +187,7 @@ import { buildNotificationPort } from './notification-factory';
 import { MongoListing } from '../catalog/mongo-listing';
 import { storedSynonyms } from '../search/stored-synonyms';
 import { ChangeSignals } from './cluster/change-signals';
+import { signalledRedirects } from '../catalog/legacy-redirects-signal';
 import { SharedLimit } from './cluster/shared-limit';
 import { ResilientListing } from '../catalog/resilient-listing';
 import { readinessProbes } from '../health/readiness-probe';
@@ -401,7 +402,13 @@ import { LanguageStore } from '../languages/language-store';
 				new SaleAwareVariantRepository(new MongoProductVariantRepository(), book),
 			inject: [SALE_PRICE_BOOK],
 		},
-		{ provide: SEO_REDIRECT_REPOSITORY, useClass: MongoSeoRedirectRepository },
+		{
+			// Every redirect write raises the change record `legacy-redirects`, whichever service makes it (A-06).
+			provide: SEO_REDIRECT_REPOSITORY,
+			useFactory: (signals: ChangeSignals | undefined) =>
+				signalledRedirects(new MongoSeoRedirectRepository(), signals ?? null),
+			inject: [{ token: ChangeSignals, optional: true }],
+		},
 		{ provide: SEO_ROUTE_REPOSITORY, useClass: MongoSeoRouteRepository },
 		{ provide: STOCK_ALERT_REPOSITORY, useClass: MongoStockAlertRepository },
 		{ provide: FAQ_REPOSITORY, useClass: MongoFaqRepository },

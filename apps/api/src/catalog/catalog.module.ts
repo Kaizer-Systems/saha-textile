@@ -20,6 +20,7 @@ import { CatalogSearchController } from './catalog-search.controller';
 import { CatalogService } from './catalog.service';
 import { CategoriesController } from './categories.controller';
 import { ContentService } from './content.service';
+import { LegacyAddressesService } from './legacy-addresses.service';
 import { ProductBuilderService } from './product-builder.service';
 import { ProductsController } from './products.controller';
 import { RecentPurchasesService } from './recent-purchases.service';
@@ -64,6 +65,7 @@ import { TaxonomyService } from './taxonomy.service';
 		CatalogPublicService,
 		CatalogRateLimit,
 		ContentService,
+		LegacyAddressesService,
 		RecentPurchasesService,
 		SearchInsightsService,
 		SearchTermsService,

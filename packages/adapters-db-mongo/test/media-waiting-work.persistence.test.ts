@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { expectOneWinner } from '../../../scripts/test-support/race.mjs';
+
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { MediaAssetModel, MediaZipModel } from '../src/models/index';
 import { MongoMediaWaitingWorkRepository } from '../src/repositories/media-waiting-work.repository';
@@ -173,5 +175,20 @@ describe.runIf(hasMongoEnv())('MongoMediaWaitingWorkRepository (integration, rs0
 	it('lists .zip downloads still being made in the window, not swept, oldest first', async () => {
 		expect(await repo.zipsBeingMade(day(1, 4).toISOString(), BEFORE, 10)).toEqual([`${P}zip-adding`]);
 		expect(await repo.zipsBeingMade(day(1).toISOString(), BEFORE, 1)).toEqual([`${P}zip-too-old`]);
+	});
+
+	it('lets exactly one of several safety nets at once put a lost photo or Replace back (NCOPY §3.3)', async () => {
+		await Promise.all([
+			asset('race-photo', {
+				processing: { state: 'processing', attempts: 1, error: null, processedAt: null },
+				updatedAt: day(1, 8),
+			}),
+			asset('race-replace', { replacing: { phase: 'making', made: 1, error: null }, updatedAt: day(1, 8) }),
+		]);
+		const changedAt = day(1, 8).toISOString();
+		await expectOneWinner(5, () => repo.requeueProcessing(`${P}race-photo`, changedAt));
+		await expectOneWinner(5, () => repo.requeueReplace(`${P}race-replace`, changedAt));
+		expect((await stateOf('race-photo')).processing.state).toBe('queued');
+		expect((await stateOf('race-replace')).replacing?.phase).toBe('queued');
 	});
 });

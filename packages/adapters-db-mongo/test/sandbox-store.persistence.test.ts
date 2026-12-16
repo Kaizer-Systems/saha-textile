@@ -90,6 +90,29 @@ describe.skipIf(!hasMongoEnv())('the sandbox store (integration)', () => {
 		expect(await db?.collection('orders').countDocuments()).toBe(501);
 	});
 
+	it('keeps timed-job leases and runs through a reset, empties change records, and copies none of them', async () => {
+		const db = getMongoose().connection.db;
+		await db?.collection('jobLeases').insertOne({ _id: 'sandbox-nightly-reset' as never, holder: 'copy-a' });
+		await db?.collection('jobRuns').insertOne({ _id: 'sandbox-nightly-reset:t1' as never });
+		await db?.collection('changeSignals').insertOne({ _id: 'brand' as never, v: 3 });
+		const saved = await store.exportCollections({ exclude: [SANDBOX_OUTBOX_COLLECTION] });
+		expect(Object.keys(saved.collections)).not.toEqual(expect.arrayContaining(['jobLeases']));
+		expect(saved.collections).not.toHaveProperty('jobRuns');
+		expect(saved.collections).not.toHaveProperty('changeSignals');
+		const stale = {
+			jobLeases: [{ _id: 'stale' }],
+			jobRuns: [{ _id: 'stale' }],
+			changeSignals: [{ _id: 'stale', v: 1 }],
+		};
+		const result = await store.restore({ ...saved, collections: { ...saved.collections, ...stale } });
+		expect(result.collections).toBe(Object.keys(saved.collections).length);
+		expect(await db?.collection('jobLeases').find({}).toArray()).toEqual([
+			{ _id: 'sandbox-nightly-reset', holder: 'copy-a' },
+		]);
+		expect(await db?.collection('jobRuns').countDocuments()).toBe(1);
+		expect(await db?.collection('changeSignals').countDocuments()).toBe(0);
+	});
+
 	it('refuses a database whose name does not end in _sandbox', async () => {
 		await disconnectMongo();
 		await connectMongo({ dbName: 'saha_textile_it_sandbox_guard_it', autoIndex: false });

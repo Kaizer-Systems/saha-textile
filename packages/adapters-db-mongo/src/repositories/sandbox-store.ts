@@ -9,6 +9,7 @@ import type {
 } from '@saha-textile/core-domain';
 import type mongoose from 'mongoose';
 
+import { COLLECTION_NAMES } from '../collection-names';
 import { getMongoose } from '../connection';
 
 /** The outbox's collection. Machinery, like `mailboxOutbox`: it exists only in a sandbox database. */
@@ -18,6 +19,15 @@ export const SANDBOX_OUTBOX_COLLECTION = 'sandboxOutbox';
 export const SANDBOX_DATABASE_NAME = /_sandbox$/;
 
 type Db = mongoose.mongo.Db;
+
+/**
+ * The cluster's machinery (droplet brief round 3). Timed-job leases and their run records outlive a reset: the nightly
+ * reset itself runs under one of those leases. None of the three is ever saved into a copy or written back from one,
+ * where its times would be stale (a stale lease row would make the reset due again at once). Change records are
+ * emptied with the data, so every copy drops what it held about the old data.
+ */
+const KEPT_THROUGH_RESET: ReadonlySet<string> = new Set([COLLECTION_NAMES.JobLease, COLLECTION_NAMES.JobRun]);
+const NEVER_COPIED: ReadonlySet<string> = new Set([...KEPT_THROUGH_RESET, COLLECTION_NAMES.ChangeSignal]);
 
 /** Documents written back per round trip on restore. */
 const RESTORE_BATCH = 500;
@@ -88,7 +98,7 @@ export class MongoSandboxStore implements SandboxStore {
 		const leftOut = new Set(options.exclude ?? []);
 		const collections: Record<string, unknown[]> = {};
 		for (const name of await this.collectionNames(db)) {
-			if (leftOut.has(name)) continue;
+			if (leftOut.has(name) || NEVER_COPIED.has(name)) continue;
 			const cursor = db.collection(name).find({}).sort({ _id: 1 });
 			if (options.perCollection !== undefined) cursor.limit(options.perCollection);
 			const documents = await cursor.toArray();
@@ -103,9 +113,11 @@ export class MongoSandboxStore implements SandboxStore {
 		const db = this.db();
 		const { EJSON } = getMongoose().mongo.BSON;
 		// Emptied rather than dropped, so every index the API built stays in place.
-		for (const name of await this.collectionNames(db)) await db.collection(name).deleteMany({});
+		for (const name of await this.collectionNames(db))
+			if (!KEPT_THROUGH_RESET.has(name)) await db.collection(name).deleteMany({});
 		let documents = 0;
-		for (const [name, rows] of Object.entries(snapshot.collections)) {
+		const copied = Object.entries(snapshot.collections).filter(([name]) => !NEVER_COPIED.has(name));
+		for (const [name, rows] of copied) {
 			for (let start = 0; start < rows.length; start += RESTORE_BATCH) {
 				const batch = rows
 					.slice(start, start + RESTORE_BATCH)
@@ -114,6 +126,6 @@ export class MongoSandboxStore implements SandboxStore {
 				documents += batch.length;
 			}
 		}
-		return { collections: Object.keys(snapshot.collections).length, documents };
+		return { collections: copied.length, documents };
 	}
 }

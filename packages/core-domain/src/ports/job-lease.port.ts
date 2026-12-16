@@ -17,6 +17,8 @@ export interface JobLease {
 	readonly until: Date;
 	/** When a scheduled job is next due (database clock); null for a lease that is not a schedule. */
 	readonly nextRunAt: Date | null;
+	/** What the last holder finished, as it said on release (a start-up task: the release it ran for); null if none. */
+	readonly mark: string | null;
 }
 
 export interface JobLeaseAcquireOptions {
@@ -29,6 +31,8 @@ export interface JobLeaseAcquireOptions {
 export interface JobLeaseReleaseOptions {
 	/** When the job is next due; scheduled jobs set it after each run. */
 	readonly nextRunAt?: Date;
+	/** What this holder finished, kept on the lease for the next holder to read. */
+	readonly mark?: string;
 }
 
 export interface JobLeasePort {

@@ -1,0 +1,2133 @@
+{
+	"about": "Known single-copy shapes (scripts/check-single-copy.mjs, NCOPY-DESIGN §3.1), 16 Dec 2026. An entry with `mover` is being fixed by that builder (B2–B6, or wave 2): delete it when the fix lands. An entry with `reason` may stay; `acceptedBy` names who accepted it. Matching uses file, rule and symbol; the line and text are for reading. `ncopy` lists every problem of NCOPY-DESIGN §1, with why the check cannot see the ones that are not in code.",
+	"ncopy": {
+		"N-01": {
+			"title": "Contact-form messages imported twice into Gmail (no claim)"
+		},
+		"N-02": {
+			"title": "Recurring entries: two drafts for one day"
+		},
+		"N-03": {
+			"title": "Payment-request round: PayPal status and cancel calls from every copy"
+		},
+		"N-04": {
+			"title": "Bundle preview codes in a module Map"
+		},
+		"N-05": {
+			"title": "Search words cached until the saving copy invalidates them"
+		},
+		"N-06": {
+			"title": "General request limit counted in each copy"
+		},
+		"N-07": {
+			"title": "Gift card issued twice for one line",
+			"explained": "Fixed in fc36209e4 (MC-11, MC-12): order claim and the guarded unique key sold_card_order_line. The gift-card round’s timer is still listed under A-03."
+		},
+		"N-08": {
+			"title": "Coupon use counted twice; after-placing effects run by every settler",
+			"explained": "Fixed in fc36209e4 (MC-11, MC-12): placedEffectsAt decides one settler; the use row is written first in one transaction. The shop payment round’s timer is still listed under A-03."
+		},
+		"N-09": {
+			"title": "E-invoice / e-way bill status cached per copy"
+		},
+		"N-10": {
+			"title": "Meilisearch settings resent from each copy’s memory"
+		},
+		"N-11": {
+			"title": "Sale price book and event clock per copy"
+		},
+		"N-12": {
+			"title": "Default stock location cached, never invalidated"
+		},
+		"N-13": {
+			"title": "Operations address limit counted in each copy"
+		},
+		"N-14": {
+			"title": "Insights refresh single-flight per copy; delete-then-insert rows",
+			"explained": "The single-flight is found; the repository’s delete-then-insert (insights.repository.ts) is not a shape the check reads. B4: lease and upsert."
+		},
+		"N-15": {
+			"title": "Worker scheduled jobs can overlap"
+		},
+		"A-01": {
+			"title": "Worker cannot run copies (layout, 10 s stop)",
+			"explained": "Not code the check reads: scripts/deploy/layout/parts.mjs, docker/production (lib.sh, compose). B6 (copies, stop_grace_period) and B4 (worker drain)."
+		},
+		"A-02": {
+			"title": "Admin has no copies setting in the layout",
+			"explained": "Not code the check reads: scripts/deploy/layout/parts.mjs. B6."
+		},
+		"A-03": {
+			"title": "Every API timer runs in every copy"
+		},
+		"A-04": {
+			"title": "Shop critical CSS learned per copy"
+		},
+		"A-05": {
+			"title": "Page Builder warm reaches one shop copy",
+			"explained": "An HTTP call through the edge (apps/api/src/page-builder/page-warm.ts), not a code shape. Wave 2: F-SHARED-CSS (one warm fills the shared store)."
+		},
+		"A-06": {
+			"title": "Shop downloads the whole redirect list every 15 s per copy"
+		},
+		"A-07": {
+			"title": "Gmail parallel calls limited per process"
+		},
+		"A-08": {
+			"title": "GST e-document sign-ins held per copy"
+		},
+		"A-09": {
+			"title": "Sandbox nightly reset scheduled in every copy"
+		},
+		"A-10": {
+			"title": "Layout memory check ignores copies",
+			"explained": "Not code the check reads: scripts/deploy/layout/checks.mjs. B6."
+		},
+		"A-11": {
+			"title": "A changed copies count never reaches a running server",
+			"explained": "Not code the check reads: docker/production/bin/lib.sh. SC4 (wave 2)."
+		},
+		"A-12": {
+			"title": "Edge spreads requests in turn; swap waits for live, not ready",
+			"explained": "Not code the check reads: docker/production/nginx, docker/images/Dockerfile, lib.sh. B6 (Nginx), B2 (readiness drain)."
+		},
+		"S-01": {
+			"title": "A part runs on one server only",
+			"explained": "Not code the check reads: scripts/deploy/layout (checks, link), the console’s DNS writes, compose aliases. Phase C."
+		},
+		"S-02": {
+			"title": "MongoDB connection names one host with directConnection",
+			"explained": "packages/adapters-db-mongo/src/config.ts is a config default file (hosts are allowed there) and directConnection is not a host literal. Phase C: F-MONGO-SEEDS."
+		},
+		"S-03": {
+			"title": "MongoDB set-up initiates a one-member set everywhere",
+			"explained": "Not code the check reads: docker/production/bin/lib.sh. Phase C."
+		},
+		"S-04": {
+			"title": "Backups run on every server",
+			"explained": "Not code the check reads: docker/production/bin/backup.sh, deploy.sh, first-boot.yaml. Phase C."
+		},
+		"S-05": {
+			"title": "Redis: one address, four connection builders, no Sentinel",
+			"explained": "The address comes from config (app-config.ts), and the four builders are separate `connection` objects in the queue adapters, not a shape the check reads. B4: one redis-connection.ts."
+		},
+		"S-06": {
+			"title": "Meilisearch: one address, per-instance key and build record",
+			"explained": "The host comes from config; the key and build record are deploy and data concerns. Phase C: F-MEILI."
+		},
+		"S-07": {
+			"title": "Release steps have no database lock",
+			"explained": "apps/api/src/release-steps.ts runs once per deploy by design, which no code shape shows. B2: the release lease and migration claim."
+		},
+		"S-08": {
+			"title": "Change lock per server; deploy and restart in different queues",
+			"explained": "Not code the check reads: docker/production/bin/receive-release.sh, .github/workflows/deploy.yml. Phase C."
+		},
+		"S-09": {
+			"title": "Edge sign-in limit per edge; inside decided by subnet",
+			"explained": "Not code the check reads: docker/production/nginx. Phase C."
+		},
+		"S-10": {
+			"title": "Each server’s own clock decides expiries and watermarks",
+			"explained": "Reading the clock is right while clocks agree, so it is not listed. F-TIME: chrony, and database time for leases (B2’s leases use $$NOW)."
+		},
+		"S-11": {
+			"title": "Reboot check on every server at once",
+			"explained": "Not code the check reads: docker/production/first-boot.yaml. Phase C."
+		},
+		"S-12": {
+			"title": "Certificate renewal per edge server",
+			"explained": "Not code the check reads: docker/production/first-boot.yaml, bin/renew-certs.sh. Phase C."
+		}
+	},
+	"entries": [
+		{
+			"file": "apps/api/src/accounts-templates/accounts-templates.service.ts",
+			"line": 162,
+			"rule": "service-state",
+			"symbol": "AccountsTemplatesService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s library seeding; the writes are keyed by a unique code (NCOPY §1.4)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/accounts-templates/rule-use-registry.ts",
+			"line": 13,
+			"rule": "service-state",
+			"symbol": "RuleUseRegistry.sources",
+			"text": "private readonly sources: RuleUseSource[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "filled at start by code registrations; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/admin-orders/payment-request-sweep.ts",
+			"line": 35,
+			"rule": "hook",
+			"symbol": "PaymentRequestSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), REQUEST_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-03", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/admin-orders/payment-request-sweep.ts",
+			"line": 35,
+			"rule": "timer",
+			"symbol": "PaymentRequestSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), REQUEST_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-03", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/assets/recurring.service.ts",
+			"line": 53,
+			"rule": "hook",
+			"symbol": "RecurringService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.makeDue(), RECURRING_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-02", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/assets/recurring.service.ts",
+			"line": 53,
+			"rule": "timer",
+			"symbol": "RecurringService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.makeDue(), RECURRING_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-02", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/auth/auth.service.ts",
+			"line": 90,
+			"rule": "service-state",
+			"symbol": "AuthService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/auth/session.service.ts",
+			"line": 142,
+			"rule": "service-state",
+			"symbol": "SessionService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/bootstrap.ts",
+			"line": 167,
+			"rule": "rate-limit",
+			"symbol": "createApp",
+			"text": "await app.register(rateLimit, {",
+			"fix": "F-LIMIT",
+			"ncopy": "N-06",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/bootstrap.ts",
+			"line": 199,
+			"rule": "host",
+			"symbol": "createApp",
+			"text": "const document = createOpenApiDocument(app, `http://127.0.0.1:${config.port}`);",
+			"fix": "P8",
+			"reason": "the API’s own docs page names the address it is served on by this copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/cart/cart.service.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "CartService.tokenHasher",
+			"text": "private tokenHasher?: TokenHasher;",
+			"fix": "F-SIGNAL",
+			"reason": "built once from config on first use; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/cash/cash.service.ts",
+			"line": 147,
+			"rule": "hook",
+			"symbol": "CashService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), CASH_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/cash/cash.service.ts",
+			"line": 147,
+			"rule": "timer",
+			"symbol": "CashService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), CASH_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/catalog/search-insights.service.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "SearchInsightsService.cache",
+			"text": "private readonly cache = new Map<string, { at: number; value: CatalogSearchTrending }>();",
+			"fix": "F-SIGNAL",
+			"mover": "B3",
+			"note": "trending searches: a signalled cache (NCOPY §1.1 bounded caches)",
+			"maxStaleness": "5 min"
+		},
+		{
+			"file": "apps/api/src/catalog/search-insights.service.ts",
+			"line": 32,
+			"rule": "service-state",
+			"symbol": "SearchInsightsService.productCache",
+			"text": "private readonly productCache = new Map<string, { at: number; value: CatalogSearchTrending }>();",
+			"fix": "F-SIGNAL",
+			"mover": "B3",
+			"note": "trending searches: a signalled cache (NCOPY §1.1 bounded caches)",
+			"maxStaleness": "5 min"
+		},
+		{
+			"file": "apps/api/src/catalog/search-terms.service.ts",
+			"line": 74,
+			"rule": "service-state",
+			"symbol": "SearchTermsService.pending",
+			"text": "pending: Promise<void> = Promise.resolve();",
+			"fix": "F-SIGNAL",
+			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/catalog/search-vocabulary.service.ts",
+			"line": 20,
+			"rule": "service-state",
+			"symbol": "SearchVocabularyService.cached",
+			"text": "private cached: Promise<SearchVocabulary> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-05",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/company/company.service.ts",
+			"line": 112,
+			"rule": "hook",
+			"symbol": "CompanyService.onApplicationBootstrap",
+			"text": "await this.settleBooksStart();",
+			"fix": "F-LEASE",
+			"mover": "B2",
+			"note": "start-up task: books start (versioned), NCOPY §1.6"
+		},
+		{
+			"file": "apps/api/src/disputes/dispute-check.ts",
+			"line": 22,
+			"rule": "service-state",
+			"symbol": "DisputeCheck.warned",
+			"text": "private warned = false;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B2",
+			"note": "warns once per copy; goes with the timer"
+		},
+		{
+			"file": "apps/api/src/disputes/dispute-check.ts",
+			"line": 31,
+			"rule": "hook",
+			"symbol": "DisputeCheck.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.check(), DISPUTE_CHECK_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/disputes/dispute-check.ts",
+			"line": 31,
+			"rule": "timer",
+			"symbol": "DisputeCheck.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.check(), DISPUTE_CHECK_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/documents/document-signatures.service.ts",
+			"line": 58,
+			"rule": "service-state",
+			"symbol": "DocumentSignaturesService.images",
+			"text": "private readonly images = new Map<string, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "signature images by signature id, whose file never changes (NCOPY §1.4)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
+			"line": 35,
+			"rule": "service-state",
+			"symbol": "EDocsOrderBridge.status",
+			"text": "private status = { eInvoice: false, eWayBill: false };",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-09",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
+			"line": 45,
+			"rule": "hook",
+			"symbol": "EDocsOrderBridge.onModuleInit",
+			"text": "await this.refresh().catch(() => undefined);",
+			"fix": "F-LEASE",
+			"ncopy": "N-09",
+			"mover": "B2",
+			"note": "start-up task registered by B2; the status cache itself is B3 (N-09)"
+		},
+		{
+			"file": "apps/api/src/edocs/edocs.service.ts",
+			"line": 470,
+			"rule": "service-state",
+			"symbol": "EDocsService.ewbListeners",
+			"text": "private readonly ewbListeners: EWayBillChangeListener[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "in-process listeners other services register at start; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/events/event-clock.ts",
+			"line": 50,
+			"rule": "service-state",
+			"symbol": "EventClock.running",
+			"text": "private running: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/events/event-clock.ts",
+			"line": 65,
+			"rule": "hook",
+			"symbol": "EventClock.onApplicationBootstrap",
+			"text": "this.book.start();",
+			"fix": "F-LEASE",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/events/event-clock.ts",
+			"line": 66,
+			"rule": "timer",
+			"symbol": "EventClock.onApplicationBootstrap",
+			"text": "this.sweepTimer = setInterval(() => void this.sweep(), EVENT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/events/event-clock.ts",
+			"line": 117,
+			"rule": "timer",
+			"symbol": "EventClock.aim",
+			"text": "this.nextTimer = setTimeout(() => void this.sweep(), Math.max(0, wait) + 50);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/events/sale-price-book.ts",
+			"line": 48,
+			"rule": "service-state",
+			"symbol": "SalePriceBook.byProduct",
+			"text": "private byProduct = new Map<string, BookEntry[]>();",
+			"fix": "F-SIGNAL",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3",
+			"maxStaleness": "60 s until the change signal lands"
+		},
+		{
+			"file": "apps/api/src/events/sale-price-book.ts",
+			"line": 60,
+			"rule": "timer",
+			"symbol": "SalePriceBook.start",
+			"text": "this.timer = setInterval(() => void this.refresh(), SALE_BOOK_REFRESH_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-11", "A-03"],
+			"mover": "B3",
+			"maxStaleness": "60 s until the change signal lands"
+		},
+		{
+			"file": "apps/api/src/generate-openapi.ts",
+			"line": 30,
+			"rule": "disk",
+			"symbol": "generate",
+			"text": "await mkdir(dirname(outputPath), { recursive: true });",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/generate-openapi.ts",
+			"line": 31,
+			"rule": "disk",
+			"symbol": "generate",
+			"text": "await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\\n`, 'utf8');",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/geo/geo.module.ts",
+			"line": 43,
+			"rule": "hook",
+			"symbol": "GeoModule.onApplicationBootstrap",
+			"text": "void this.geo.countries().catch((error: unknown) => {",
+			"fix": "F-LEASE",
+			"reason": "reads the country list once so a missing upload shows in the log at start; read-only, safe at any count",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 19,
+			"rule": "service-state",
+			"symbol": "GiftCardSweep.running",
+			"text": "private running = false;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 20,
+			"rule": "service-state",
+			"symbol": "GiftCardSweep.worker",
+			"text": "private worker: ReturnType<typeof startGiftCardSendWorker> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 29,
+			"rule": "hook",
+			"symbol": "GiftCardSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.tick(), GIFT_CARD_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
+			"line": 29,
+			"rule": "timer",
+			"symbol": "GiftCardSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.tick(), GIFT_CARD_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/infra/location-stock-movement.ts",
+			"line": 26,
+			"rule": "service-state",
+			"symbol": "LocationStockMovement.placed",
+			"text": "private placed: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-12",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/infra/location-stock-movement.ts",
+			"line": 27,
+			"rule": "service-state",
+			"symbol": "LocationStockMovement.cached",
+			"text": "private cached: { id: string; at: number } | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-12",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/infra/persistence.module.ts",
+			"line": 909,
+			"rule": "hook",
+			"symbol": "PersistenceModule.onApplicationBootstrap",
+			"text": "await connectMongo();",
+			"fix": "F-LEASE",
+			"reason": "opens this copy’s own MongoDB connection: every copy needs one, and it changes no data",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/infra/structured-logger.ts",
+			"line": 55,
+			"rule": "service-state",
+			"symbol": "JsonLogger.enabled",
+			"text": "private readonly enabled: Set<LogLevel>;",
+			"fix": "F-SIGNAL",
+			"reason": "log levels set at start; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/insights/insights-context.ts",
+			"line": 111,
+			"rule": "service-state",
+			"symbol": "InsightsContext.refreshing",
+			"text": "private refreshing: Promise<unknown> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-14",
+			"mover": "B4"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 62,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 63,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "CapturingNotifications.captured",
+			"text": "public captured: NotificationMessage | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/invite-local-admin.ts",
+			"line": 91,
+			"rule": "host",
+			"symbol": "main",
+			"text": "const adminUrl = new URL(readArgument('--admin-url') ?? 'https://localhost:4300');",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 33,
+			"rule": "service-state",
+			"symbol": "LanguageStore.stored",
+			"text": "private stored: LanguageRecord[];",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B3",
+			"note": "languages: a signalled cache",
+			"maxStaleness": "30 s"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 34,
+			"rule": "service-state",
+			"symbol": "LanguageStore.current",
+			"text": "private current: LanguageSets;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B3",
+			"note": "languages: a signalled cache",
+			"maxStaleness": "30 s"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 96,
+			"rule": "hook",
+			"symbol": "LanguageStore.onApplicationBootstrap",
+			"text": "this.start();",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B3",
+			"note": "languages: a signalled cache",
+			"maxStaleness": "30 s"
+		},
+		{
+			"file": "apps/api/src/languages/language-store.ts",
+			"line": 106,
+			"rule": "timer",
+			"symbol": "LanguageStore.start",
+			"text": "this.timer ??= setInterval(() => void read(), LANGUAGE_REFRESH_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B3",
+			"note": "languages: a signalled cache",
+			"maxStaleness": "30 s"
+		},
+		{
+			"file": "apps/api/src/languages/languages.service.ts",
+			"line": 71,
+			"rule": "service-state",
+			"symbol": "LanguagesService.manifest",
+			"text": "private manifest: LanguageManifest | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the language manifest shipped with this release, read once; it cannot change while the copy runs",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ledger/books-catch-up.ts",
+			"line": 274,
+			"rule": "hook",
+			"symbol": "BooksCatchUpService.onApplicationBootstrap",
+			"text": "const { posted, held } = await this.releaseReceiptTdsLegs();",
+			"fix": "F-LEASE",
+			"mover": "B2",
+			"note": "start-up task: F-15 TDS legs (keyed), NCOPY §1.6"
+		},
+		{
+			"file": "apps/api/src/ledger/ledger.service.ts",
+			"line": 143,
+			"rule": "service-state",
+			"symbol": "LedgerService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s chart of accounts seeding; fixed ids, a duplicate is ignored (NCOPY §1.4)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ledger/ledger.service.ts",
+			"line": 145,
+			"rule": "service-state",
+			"symbol": "LedgerService.listeners",
+			"text": "private readonly listeners: ((voucher: JournalVoucher, context: TransactionContext) => Promise<void>)[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "in-process listeners other services register at start; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/locations/locations.service.ts",
+			"line": 88,
+			"rule": "service-state",
+			"symbol": "LocationsService.seeding",
+			"text": "private seeding: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "single-flight of this copy’s first-location seeding; the unique short code refuses a duplicate (NCOPY §1.5 note 7)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/mailboxes/contact-messages.service.ts",
+			"line": 74,
+			"rule": "hook",
+			"symbol": "ContactMessagesService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), CONTACT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-01", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/mailboxes/contact-messages.service.ts",
+			"line": 74,
+			"rule": "timer",
+			"symbol": "ContactMessagesService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.sweep(), CONTACT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": ["N-01", "A-03"],
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
+			"line": 16,
+			"rule": "service-state",
+			"symbol": "UndoSendDispatcher.running",
+			"text": "private running = false;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
+			"line": 22,
+			"rule": "hook",
+			"symbol": "UndoSendDispatcher.onApplicationBootstrap",
+			"text": "void this.round();",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
+			"line": 23,
+			"rule": "timer",
+			"symbol": "UndoSendDispatcher.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.round(), UNDO_SEND_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/main.ts",
+			"line": 45,
+			"rule": "host",
+			"symbol": "bootstrap",
+			"text": "`API listening on http://localhost:${config.port} (OpenAPI at /openapi.json, health at /health/live and /health/ready)`,",
+			"fix": "P8",
+			"reason": "words of a log line",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/media/brand.service.ts",
+			"line": 105,
+			"rule": "service-state",
+			"symbol": "BrandService.cached",
+			"text": "private cached: { brand: StorefrontBrand; until: number } | null = null;",
+			"fix": "F-SIGNAL",
+			"mover": "B3",
+			"note": "brand: a signalled cache (NCOPY §1.1 bounded caches)",
+			"maxStaleness": "60 s"
+		},
+		{
+			"file": "apps/api/src/media/media-profiles.service.ts",
+			"line": 53,
+			"rule": "hook",
+			"symbol": "MediaProfilesService.onApplicationBootstrap",
+			"text": "const added = await reconcileBuiltInProfiles(this.profiles);",
+			"fix": "F-LEASE",
+			"mover": "B2",
+			"note": "start-up task: image profiles (keyed), NCOPY §1.6"
+		},
+		{
+			"file": "apps/api/src/media/media.service.ts",
+			"line": 98,
+			"rule": "hook",
+			"symbol": "MediaService.onApplicationBootstrap",
+			"text": "const reconciled = await reconcileSeededRoles(this.roles);",
+			"fix": "F-LEASE",
+			"mover": "B2",
+			"note": "start-up task: media roles (keyed), NCOPY §1.6"
+		},
+		{
+			"file": "apps/api/src/openapi-shapes.ts",
+			"line": 65,
+			"rule": "service-state",
+			"symbol": "SchemaBook.names",
+			"text": "private readonly names = new Map<ZodType, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/openapi-shapes.ts",
+			"line": 66,
+			"rule": "service-state",
+			"symbol": "SchemaBook.converted",
+			"text": "private readonly converted = new Map<Io, Record<string, JsonSchema>>();",
+			"fix": "F-SIGNAL",
+			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/openapi.ts",
+			"line": 22,
+			"rule": "host",
+			"symbol": "DEFAULT_DOCUMENTATION_SERVER",
+			"text": "const DEFAULT_DOCUMENTATION_SERVER = 'https://localhost:4000';",
+			"fix": "P8",
+			"reason": "documentation default when no server address is given",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 30,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.held",
+			"text": "private held: { until: number | null; at: number } = { until: null, at: Number.NEGATIVE_INFINITY };",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 31,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.reading",
+			"text": "private reading: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ops/jobs-paused.service.ts",
+			"line": 33,
+			"rule": "service-state",
+			"symbol": "JobsPausedService.writes",
+			"text": "private writes = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
+			"maxStaleness": "5 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/ops/ops-token.guard.ts",
+			"line": 30,
+			"rule": "rate-limit",
+			"symbol": "OpsTokenGuard.seen",
+			"text": "private readonly seen = new Map<string, { start: number; count: number }>();",
+			"fix": "F-LIMIT",
+			"ncopy": "N-13",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/ops/ops-token.guard.ts",
+			"line": 30,
+			"rule": "service-state",
+			"symbol": "OpsTokenGuard.seen",
+			"text": "private readonly seen = new Map<string, { start: number; count: number }>();",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-13",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/page-builder/page-preview.service.ts",
+			"line": 29,
+			"rule": "module-state",
+			"symbol": "bundleCodes",
+			"text": "const bundleCodes = new Map<string, { productId: string; expiresAt: number }>();",
+			"fix": "F-PREVIEW",
+			"ncopy": "N-04",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/payroll/payroll-drafts.ts",
+			"line": 35,
+			"rule": "hook",
+			"symbol": "PayrollDraftsService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.makeDue(), PAYROLL_DRAFT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/payroll/payroll-drafts.ts",
+			"line": 35,
+			"rule": "timer",
+			"symbol": "PayrollDraftsService.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.makeDue(), PAYROLL_DRAFT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/purchasing/purchase-order-document.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "PurchaseOrderDocument.staticAssets",
+			"text": "private staticAssets: Promise<DocumentAsset[]> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "static files shipped in the image, loaded once; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/purchasing/purchasing-support.ts",
+			"line": 134,
+			"rule": "service-state",
+			"symbol": "PurchasingSupport.nameCache",
+			"text": "private readonly nameCache = new Map<string, { name: string; at: number }>();",
+			"fix": "F-SIGNAL",
+			"mover": "B3",
+			"note": "staff names: a signalled cache (NCOPY §1.1 bounded caches)",
+			"maxStaleness": "5 min"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 58,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/reset-local-customer.ts",
+			"line": 59,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 134,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.ids",
+			"text": "private readonly ids = new Map<number, string>();",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 135,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.broken",
+			"text": "private readonly broken = new Set<number>();",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 136,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.failures",
+			"text": "private readonly failures: DemoRunResult['failures'] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 137,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.bankLedgerId",
+			"text": "private bankLedgerId = '';",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 139,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.openingValueINR",
+			"text": "private openingValueINR = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 140,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.businessIds",
+			"text": "private businessIds: string[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 141,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.customers",
+			"text": "private customers: Array<{ id: string; name: string; phone: string | null }> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-run.ts",
+			"line": 142,
+			"rule": "service-state",
+			"symbol": "DemoOrdersRun.cards",
+			"text": "private cards: Shelf[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/demo-orders-tool.ts",
+			"line": 80,
+			"rule": "timer",
+			"symbol": "injectApi",
+			"text": "timer = setTimeout(",
+			"fix": "F-LEASE",
+			"reason": "time limit of one in-process request’s answer inside the demo-orders tool",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/paypal-test-requests.ts",
+			"line": 17,
+			"rule": "service-state",
+			"symbol": "PayPalTestRequests.made",
+			"text": "private readonly made = new Map<string, CreatePaymentRequestInput>();",
+			"fix": "F-SIGNAL",
+			"reason": "the sandbox demo tool’s own record of its PayPal test requests, for one run of the tool",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox-snapshot-file.ts",
+			"line": 26,
+			"rule": "disk",
+			"symbol": "writeSnapshotFile",
+			"text": "await writeFile(path, gzipped(path) ? gzipSync(text) : text);",
+			"fix": "P7",
+			"reason": "the sandbox snapshot file (NCOPY §1.4); the sandbox runs one API copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.module.ts",
+			"line": 20,
+			"rule": "timer",
+			"symbol": "systemClock",
+			"text": "setTimeout: (run, ms) => setTimeout(run, ms),",
+			"fix": "F-LEASE",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 100,
+			"rule": "service-state",
+			"symbol": "SandboxService.lastResetAt",
+			"text": "private lastResetAt: string | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 101,
+			"rule": "service-state",
+			"symbol": "SandboxService.resetting",
+			"text": "private resetting: Promise<SandboxResetResponse> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 102,
+			"rule": "service-state",
+			"symbol": "SandboxService.timer",
+			"text": "private timer: unknown = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 131,
+			"rule": "hook",
+			"symbol": "SandboxService.onApplicationBootstrap",
+			"text": "this.schedule();",
+			"fix": "F-LEASE",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/sandbox/sandbox.service.ts",
+			"line": 141,
+			"rule": "timer",
+			"symbol": "SandboxService.schedule",
+			"text": "const handle = this.clock.setTimeout(",
+			"fix": "F-LEASE",
+			"ncopy": "A-09",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/search/meilisearch-search.ts",
+			"line": 59,
+			"rule": "service-state",
+			"symbol": "MeilisearchSearch.settingsFor",
+			"text": "private settingsFor: string | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-10",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/search/meilisearch-search.ts",
+			"line": 62,
+			"rule": "service-state",
+			"symbol": "MeilisearchSearch.synonyms",
+			"text": "private synonyms: Readonly<Record<string, readonly string[]>> | null = null;",
+			"fix": "F-SIGNAL",
+			"ncopy": "N-10",
+			"mover": "B3"
+		},
+		{
+			"file": "apps/api/src/search/meilisearch-search.ts",
+			"line": 362,
+			"rule": "timer",
+			"symbol": "MeilisearchSearch.waitFor",
+			"text": "await new Promise((done) => setTimeout(done, pause));",
+			"fix": "F-LEASE",
+			"reason": "pause between polls of one Meilisearch task inside one call",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 53,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/set-local-test-credentials.ts",
+			"line": 54,
+			"rule": "host",
+			"symbol": "assertLocalOnly",
+			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
+			"fix": "P8",
+			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
+			"line": 17,
+			"rule": "service-state",
+			"symbol": "ShopPaymentSweep.running",
+			"text": "private running = false;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
+			"line": 23,
+			"rule": "hook",
+			"symbol": "ShopPaymentSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.tick(), SHOP_PAYMENT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
+			"line": 23,
+			"rule": "timer",
+			"symbol": "ShopPaymentSweep.onApplicationBootstrap",
+			"text": "this.timer = setInterval(() => void this.tick(), SHOP_PAYMENT_SWEEP_MS);",
+			"fix": "F-LEASE",
+			"ncopy": "A-03",
+			"mover": "B2"
+		},
+		{
+			"file": "apps/api/src/write-language-manifest.ts",
+			"line": 16,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "writeFileSync(join(__dirname, MANIFEST_FILE), `${JSON.stringify(manifest)}\\n`);",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
+			"line": 44,
+			"rule": "module-state",
+			"symbol": "runtimeConfig",
+			"text": "export const runtimeConfig: RuntimeConfig = { ...DEFAULTS };",
+			"fix": "F-SIGNAL",
+			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
+			"line": 71,
+			"rule": "module-state",
+			"symbol": "markReady",
+			"text": "let markReady: () => void;",
+			"fix": "F-SIGNAL",
+			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 48,
+			"rule": "module-state",
+			"symbol": "rows",
+			"text": "let rows: SeoRedirectRow[] = [];",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 49,
+			"rule": "module-state",
+			"symbol": "productSlugs",
+			"text": "let productSlugs = new Set<string>();",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 50,
+			"rule": "module-state",
+			"symbol": "collectionPaths",
+			"text": "let collectionPaths = new Set<string>();",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 51,
+			"rule": "module-state",
+			"symbol": "loadedAt",
+			"text": "let loadedAt = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 52,
+			"rule": "module-state",
+			"symbol": "retryAt",
+			"text": "let retryAt = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 53,
+			"rule": "module-state",
+			"symbol": "backoffMs",
+			"text": "let backoffMs = 0;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 54,
+			"rule": "module-state",
+			"symbol": "catalogReady",
+			"text": "let catalogReady = false;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 55,
+			"rule": "module-state",
+			"symbol": "refreshing",
+			"text": "let refreshing: Promise<void> | null = null;",
+			"fix": "F-VERSIONED-FETCH",
+			"ncopy": "A-06",
+			"mover": "wave 2",
+			"maxStaleness": "15 s"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 26,
+			"rule": "module-state",
+			"symbol": "locales",
+			"text": "let locales: readonly Locale[] = [PRIMARY_LOCALE];",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 28,
+			"rule": "module-state",
+			"symbol": "retired",
+			"text": "let retired: readonly Locale[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 29,
+			"rule": "module-state",
+			"symbol": "loaded",
+			"text": "let loaded = false;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 30,
+			"rule": "module-state",
+			"symbol": "loadedAt",
+			"text": "let loadedAt = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/locale.ts",
+			"line": 31,
+			"rule": "module-state",
+			"symbol": "refreshing",
+			"text": "let refreshing: Promise<void> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
+			"maxStaleness": "60 s",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/app/shared/ui/search-suggest/search-suggest.ts",
+			"line": 57,
+			"rule": "module-state",
+			"symbol": "instances",
+			"text": "let instances = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "counts the search boxes mounted in this browser page; nothing is shared between copies",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/admin-origin.ts",
+			"line": 2,
+			"rule": "host",
+			"symbol": "LOCAL_ADMIN_ORIGIN",
+			"text": "export const LOCAL_ADMIN_ORIGIN = 'https://localhost:4300';",
+			"fix": "P8",
+			"reason": "local-run default only: a deployment sets ADMIN_ORIGIN, and one without a valid value gets none",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 112,
+			"rule": "timer",
+			"symbol": "PageQueue.enter",
+			"text": "timer: setTimeout(() => {",
+			"fix": "F-LEASE",
+			"reason": "how long one request may wait in this copy’s page queue (SC2): per request, per copy by design",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 166,
+			"rule": "module-state",
+			"symbol": "shared",
+			"text": "let shared: PageQueue | null | undefined;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s page queue (SC2): each copy guards its own memory, so the queue is per copy by design",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 184,
+			"rule": "module-state",
+			"symbol": "lastLog",
+			"text": "let lastLog = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "when this copy last logged that it turned pages away; per copy by design",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/page-queue.ts",
+			"line": 185,
+			"rule": "module-state",
+			"symbol": "lastTurnedAway",
+			"text": "let lastTurnedAway = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "how many pages this copy had turned away at its last log line; per copy by design",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 115,
+			"rule": "timer",
+			"symbol": "pause",
+			"text": "const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));",
+			"fix": "F-LEASE",
+			"reason": "pause between warm-up page opens inside one warm-up run",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 140,
+			"rule": "module-state",
+			"symbol": "criticalCss.cache",
+			"text": "const cache = new Map<string, Entry>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 141,
+			"rule": "module-state",
+			"symbol": "criticalCss.pending",
+			"text": "const pending = new Map<string, Work>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 142,
+			"rule": "module-state",
+			"symbol": "criticalCss.waiting",
+			"text": "const waiting = new Map<string, Queue>();",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 144,
+			"rule": "module-state",
+			"symbol": "criticalCss.order",
+			"text": "const order: Array<{ key: string; job: Work }> = [];",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 146,
+			"rule": "module-state",
+			"symbol": "criticalCss.busy",
+			"text": "let busy = false;",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "apps/storefront/src/server/plugins/critical-css.ts",
+			"line": 147,
+			"rule": "module-state",
+			"symbol": "criticalCss.worker",
+			"text": "let worker: Worker | null = null;",
+			"fix": "F-SHARED-CSS",
+			"ncopy": "A-04",
+			"mover": "wave 2"
+		},
+		{
+			"file": "packages/adapters-db-mongo/src/connection.ts",
+			"line": 5,
+			"rule": "module-state",
+			"symbol": "connection",
+			"text": "let connection: typeof mongoose | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own MongoDB connection handle",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-db-mongo/src/release/coupon-counts.ts",
+			"line": 73,
+			"rule": "timer",
+			"symbol": "pause",
+			"text": "const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));",
+			"fix": "F-LEASE",
+			"reason": "pause inside one release step run; release steps run once per deploy (S-07 adds their lease)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-fx/src/exchangerate-api.ts",
+			"line": 55,
+			"rule": "timer",
+			"symbol": "ExchangeRateApiFxAdapter.getAllRatesFromINR",
+			"text": "const timer = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 104,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#current",
+			"text": "#current: LoadedManifest | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 105,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#first",
+			"text": "#first: Promise<GeoManifest> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 106,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#refreshing",
+			"text": "#refreshing = false;",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
+			"line": 107,
+			"rule": "service-state",
+			"symbol": "ManifestGeoDataAdapter.#cache",
+			"text": "#cache = new Map<string, Promise<unknown>>();",
+			"fix": "F-SIGNAL",
+			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
+			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/ewb-direct.ts",
+			"line": 76,
+			"rule": "service-state",
+			"symbol": "EwbDirectGateway.sessions",
+			"text": "private readonly sessions = new Map<string, Session>();",
+			"fix": "F-SHARED-SESSION",
+			"ncopy": "A-08",
+			"mover": "wave 2"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/http.ts",
+			"line": 28,
+			"rule": "timer",
+			"symbol": "callJson",
+			"text": "const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/irp-direct.ts",
+			"line": 86,
+			"rule": "service-state",
+			"symbol": "IrpDirectEInvoiceGateway.sessions",
+			"text": "private readonly sessions = new Map<string, Session>();",
+			"fix": "F-SHARED-SESSION",
+			"ncopy": "A-08",
+			"mover": "wave 2"
+		},
+		{
+			"file": "packages/adapters-gst-edocs/src/masters-india.ts",
+			"line": 43,
+			"rule": "service-state",
+			"symbol": "MastersIndiaClient.token",
+			"text": "private token: Token | null = null;",
+			"fix": "F-SHARED-SESSION",
+			"ncopy": "A-08",
+			"mover": "wave 2"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 74,
+			"rule": "module-state",
+			"symbol": "jxlDecoder",
+			"text": "let jxlDecoder: Promise<JxlDecode> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 112,
+			"rule": "module-state",
+			"symbol": "openJpeg",
+			"text": "let openJpeg: Promise<OpenJpeg> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
+			"line": 214,
+			"rule": "module-state",
+			"symbol": "psdReady",
+			"text": "let psdReady = false;",
+			"fix": "F-SIGNAL",
+			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-image-sharp/src/sharp-image-codec.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "SharpImageCodec.readables",
+			"text": "private readonly readables = new WeakMap<Uint8Array, Promise<Readable>>();",
+			"fix": "F-SIGNAL",
+			"reason": "which image formats this copy’s sharp build reads, found once; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 201,
+			"rule": "service-state",
+			"symbol": "Recent.entries",
+			"text": "private readonly entries = new Map<string, V>();",
+			"fix": "F-SIGNAL",
+			"reason": "Gmail page cache, checked against Gmail’s history id before use (NCOPY §1.4)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 226,
+			"rule": "service-state",
+			"symbol": "Limiter.running",
+			"text": "private running = 0;",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-07",
+			"mover": "B3"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 227,
+			"rule": "service-state",
+			"symbol": "Limiter.queue",
+			"text": "private readonly queue: (() => void)[] = [];",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-07",
+			"mover": "B3"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 262,
+			"rule": "service-state",
+			"symbol": "GmailMailbox.tokens",
+			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
+			"fix": "F-SIGNAL",
+			"reason": "short-lived access tokens from a stored refresh token; each copy may hold its own and Google accepts several",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
+			"line": 277,
+			"rule": "timer",
+			"symbol": "GmailMailbox.constructor",
+			"text": "this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));",
+			"fix": "F-LEASE",
+			"reason": "back-off wait between retries inside one Gmail call",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-notifications-msg91/src/client.ts",
+			"line": 27,
+			"rule": "timer",
+			"symbol": "Msg91HttpClient.postJson",
+			"text": "const timer = setTimeout(() => controller.abort(), this.timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "abort timeout of one outbound request",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-payments/src/paypal/paypal-gateway.ts",
+			"line": 109,
+			"rule": "service-state",
+			"symbol": "PayPalPaymentGateway.#token",
+			"text": "#token: { value: string; expiresAt: number } | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "PayPal OAuth access token of this copy; PayPal accepts several at once",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 35,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.browser",
+			"text": "private browser: Promise<Browser> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 37,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.running",
+			"text": "private running = 0;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 38,
+			"rule": "service-state",
+			"symbol": "ChromiumDocumentRenderer.waiting",
+			"text": "private readonly waiting: Array<() => void> = [];",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
+			"line": 94,
+			"rule": "timer",
+			"symbol": "ChromiumDocumentRenderer.release",
+			"text": "this.idleTimer = setTimeout(() => void this.close(), this.config.idleCloseMs);",
+			"fix": "F-LEASE",
+			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 41,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.queue",
+			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
+			"line": 42,
+			"rule": "service-state",
+			"symbol": "BullMqDocumentRenderer.events",
+			"text": "private events: QueueEvents | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",
+			"line": 22,
+			"rule": "service-state",
+			"symbol": "BullMqGiftCardSendQueue.queue",
+			"text": "private queue: Queue<SendJobData> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 73,
+			"rule": "service-state",
+			"symbol": "BullMqMediaJobQueue.instance",
+			"text": "private instance: Queue<MediaQueueJob> | null = null;",
+			"fix": "F-SIGNAL",
+			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 98,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.isReachable",
+			"text": "timer = setTimeout(() => done(false), timeoutMs);",
+			"fix": "F-LEASE",
+			"reason": "time limit of one reachability probe",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 138,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:media-gc",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 143,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:youtube-refresh",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 148,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:reprocess-stale",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 153,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:stock-alerts",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 159,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:product-videos-check",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 165,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:search-outbox",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 171,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:search-check",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 177,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:trash-purge",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 183,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:upload-sweep",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 189,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:cut-sweep",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 195,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:kept-files-sweep",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 201,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:spaces-check",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 207,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:zip-sweep",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 212,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:weekly-insight",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 218,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:page-go-live-waiting",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 225,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:page-builder-nightly",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 232,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:fx-fetch-due",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": "N-15",
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 238,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:insights-refresh",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": ["N-15", "N-14"],
+			"mover": "B4"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
+			"line": 243,
+			"rule": "timer",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:insights-nightly",
+			"text": "await this.queue.upsertJobScheduler(",
+			"fix": "F-LEASE",
+			"ncopy": ["N-15", "N-14"],
+			"mover": "B4"
+		},
+		{
+			"file": "packages/core-domain/src/catalog/legacy-resolve.ts",
+			"line": 29,
+			"rule": "module-state",
+			"symbol": "isLocalePrefix",
+			"text": "let isLocalePrefix: (segment: string) => boolean = (segment) => segment === 'en';",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-03",
+			"mover": "B3",
+			"note": "set by the language store; follows it",
+			"maxStaleness": "30 s"
+		},
+		{
+			"file": "packages/core-domain/src/page-builder/registry.ts",
+			"line": 55,
+			"rule": "module-state",
+			"symbol": "REGISTRY",
+			"text": "const REGISTRY = new Map<string, PageTypeRules>([[HOME.key, HOME]]);",
+			"fix": "F-SIGNAL",
+			"reason": "filled at import with the page types the code defines; the same in every copy",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 14,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "await mkdir(out, { recursive: true });",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 15,
+			"rule": "module-state",
+			"symbol": "problems",
+			"text": "const problems = [];",
+			"fix": "F-SIGNAL",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		},
+		{
+			"file": "packages/email-templates/src/build.mjs",
+			"line": 22,
+			"rule": "disk",
+			"symbol": "<module>",
+			"text": "await writeFile(join(out, `${template.name}_v1.html`), source);",
+			"fix": "P7",
+			"reason": "build-time tool (runs in the build, never in a running copy)",
+			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+		}
+	]
+}

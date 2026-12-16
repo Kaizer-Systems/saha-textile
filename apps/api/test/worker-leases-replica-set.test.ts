@@ -8,7 +8,7 @@ import {
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
 import type { MediaJobHandlers } from '@saha-textile/adapters-queue-bullmq';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { leaseScheduledHandlers } from '../src/worker/leased-schedules';
 import { runInsightsRefresh, INSIGHTS_REFRESH_LEASE } from '../src/insights/insights-refresh';
@@ -35,61 +35,79 @@ describe.skipIf(!hasMongoEnv())('worker leases on the replica set', () => {
 	beforeAll(async () => {
 		await connectMongo();
 		await Promise.all([JobLeaseModel.deleteMany({}), JobRunModel.deleteMany({})]);
-	});
+	}, 60_000);
 
 	afterAll(async () => {
 		await Promise.all([JobLeaseModel.deleteMany({}), JobRunModel.deleteMany({})]);
 		await disconnectMongo();
-	});
+	}, 60_000);
 
-	it('runs a recurring job once when two worker copies fire it at once, and records that one run (N-15)', async () => {
-		let running = 0;
-		let most = 0;
-		let runs = 0;
-		const gc = async () => {
-			running += 1;
-			runs += 1;
-			most = Math.max(most, running);
-			await new Promise((done) => setTimeout(done, 200));
-			running -= 1;
-			return { softDeleted: 0 };
-		};
-		const copy = (holder: string) =>
-			leaseScheduledHandlers({ gc } as unknown as MediaJobHandlers, {
-				leases: new MongoJobLeaseRepository(),
-				runs: new MongoJobRunRepository(),
-				holder,
-				warn: () => undefined,
-			});
-		const [a, b] = [copy('worker-a'), copy('worker-b')];
-		const answers = await Promise.all([a.gc({ type: 'gc' }), b.gc({ type: 'gc' }), a.gc({ type: 'gc' })]);
-		expect(runs).toBe(1);
-		expect(most).toBe(1);
-		expect(answers.filter((answer) => JSON.stringify(answer) === '{"skipped":"running-elsewhere"}')).toHaveLength(
-			2,
-		);
-		expect(await JobRunModel.countDocuments({ job: 'worker-media-gc' })).toBe(1);
-		// Given back: the next tick runs again.
-		await b.gc({ type: 'gc' });
-		expect(runs).toBe(2);
-	});
+	it(
+		'runs a recurring job once when two worker copies fire it at once, and records that one run (N-15)',
+		{ timeout: 30_000 },
+		async () => {
+			let runs = 0;
+			let release: () => void = () => {};
+			const gate = new Promise<void>((done) => (release = done));
+			const gc = async () => {
+				runs += 1;
+				await gate;
+				return { softDeleted: 0 };
+			};
+			const copy = (holder: string) =>
+				leaseScheduledHandlers({ gc } as unknown as MediaJobHandlers, {
+					leases: new MongoJobLeaseRepository(),
+					runs: new MongoJobRunRepository(),
+					holder,
+					warn: () => undefined,
+				});
+			const [a, b] = [copy('worker-a'), copy('worker-b')];
+			let answered = 0;
+			const fired = [a, b, a].map((worker) =>
+				worker.gc({ type: 'gc' }).then((answer) => {
+					answered += 1;
+					return answer;
+				}),
+			);
+			// The two that did not get the lease answer while the winner still runs.
+			await vi.waitFor(() => expect(answered).toBe(2), { timeout: 20_000 });
+			expect(runs).toBe(1);
+			release();
+			const answers = await Promise.all(fired);
+			expect(
+				answers.filter((answer) => JSON.stringify(answer) === '{"skipped":"running-elsewhere"}'),
+			).toHaveLength(2);
+			expect(await JobRunModel.countDocuments({ job: 'worker-media-gc' })).toBe(1);
+			// Given back: the next tick runs again.
+			await b.gc({ type: 'gc' });
+			expect(runs).toBe(2);
+		},
+	);
 
-	it('runs one Insights refresh when two copies ask at once (N-14)', async () => {
+	it('runs one Insights refresh when two copies ask at once (N-14)', { timeout: 30_000 }, async () => {
 		let refreshes = 0;
+		let release: () => void = () => {};
+		const gate = new Promise<void>((done) => (release = done));
 		const repo = {
 			settings: async () => ({}) as never,
 			refresh: async () => {
 				refreshes += 1;
-				await new Promise((done) => setTimeout(done, 200));
+				await gate;
 				return { orders: 0, rows: 0 };
 			},
 		};
 		const leases = new MongoJobLeaseRepository();
 		const now = new Date();
-		const [api, worker] = await Promise.all([
-			runInsightsRefresh(repo, 'changed', now, { leases, holder: 'api-a' }),
-			runInsightsRefresh(repo, 'changed', now, { leases, holder: 'worker-a' }),
-		]);
+		let answered = 0;
+		const asked = ['api-a', 'worker-a'].map((holder) =>
+			runInsightsRefresh(repo, 'changed', now, { leases, holder }).then((ran) => {
+				answered += 1;
+				return ran;
+			}),
+		);
+		await vi.waitFor(() => expect(answered).toBe(1), { timeout: 20_000 });
+		release();
+		const [api, worker] = await Promise.all(asked);
 		expect(refreshes).toBe(1);
 		expect([api, worker].filter((ran) => ran === null)).toHaveLength(1);
 		expect((await leases.read(INSIGHTS_REFRESH_LEASE))?.token).toBeFalsy();

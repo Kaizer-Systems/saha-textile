@@ -141,3 +141,38 @@ export interface EDocKeyStore {
 	get(gstin: string, path: string): Promise<EDocSecrets | null>;
 	remove(gstin: string, path: string): Promise<void>;
 }
+
+/**
+ * One sign-in to an e-invoice or e-way bill system (A-08): the token, NIC's session key sealed with it, and when it
+ * ends. Every API copy uses the same one, because a fresh sign-in can end the token the other copies hold.
+ */
+export interface EDocSession {
+	/** The IRP's AuthToken, the e-way bill system's authtoken, or a provider's access token. */
+	readonly token: string;
+	/** NIC's session encryption key (the SEK), base64; null for a provider that has none. */
+	readonly secret: string | null;
+	/** When the token ends, in milliseconds since 1970. */
+	readonly expiresAt: number;
+}
+
+/** Where the shared sign-ins are kept, sealed with EDOC_KEYS_KEY; never logged or returned. */
+export interface EDocSessionStore {
+	get(key: string): Promise<EDocSession | null>;
+	put(key: string, session: EDocSession): Promise<void>;
+}
+
+export interface EDocSessionRequest {
+	/** A stored session with less time left than this is signed in again. */
+	readonly marginMs: number;
+	/** A token the system just refused: never handed out again, and the next sign-in asks for a fresh token. */
+	readonly stale?: string;
+}
+
+/** How an adapter gets the one sign-in every copy shares. `signIn(force)` is called in at most one copy at a time. */
+export interface EDocSessionShare {
+	session(
+		key: string,
+		signIn: (force: boolean) => Promise<EDocSession>,
+		request: EDocSessionRequest,
+	): Promise<EDocSession>;
+}

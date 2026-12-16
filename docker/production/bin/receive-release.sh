@@ -21,6 +21,9 @@
 #   move <part> <step>  one step of moving a data part (bin/move-step.sh, scripts/deploy/move-part.sh)
 #   restart <part>      restarts a service of the live release, or one copy of it (bin/restart.sh; the Release
 #                       Console's Restart through scripts/deploy/restart-part.sh)
+#   scale <part> <n>    runs n copies of a part of the live release (bin/scale.sh; the Scale workflow through
+#                       scripts/deploy/scale-part.sh), followed by three lines: who asks, why, and the Release
+#                       Console's request id (an empty line when there is none)
 # A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
 # Nothing else is accepted.
 #
@@ -40,8 +43,8 @@ die() {
 [[ "$(id -u)" == 0 ]] || die 'Run through sudo: the release folder is root-only.'
 
 # One change at a time on this server (review R1 #6): receiving or deploying a release, a wave, an undo, a retire, a
-# move step, a rollback and a restart each hold this lock while they run. A change waits for it up to 10 minutes; a
-# restart never waits. A lock whose process has gone is taken over. A layout release received here stays marked as
+# move step, a rollback, a restart and a scale each hold this lock while they run. A change waits for it up to 10
+# minutes; a restart and a scale never wait. A lock whose process has gone is taken over. A layout release received here stays marked as
 # being deployed (`deploying`) until its last wave puts it live or it is undone, so no restart runs between its waves.
 LOCK="$ROOT/change.lock"
 DEPLOYING="$ROOT/deploying"
@@ -148,6 +151,25 @@ if [[ "$word" == restart && -n "${id:-}" && -z "${extra:-}" ]]; then
 		die 'A release is being deployed to this server: restart once it is live.'
 	hold 0 || die 'A deploy, a move or another restart is changing this server: restart once it has finished.'
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/restart.sh" "$id" "$(readlink "$ROOT/current")"
+	exit 0
+fi
+if [[ "$word" == scale && -n "${extra:-}" ]]; then
+	[[ "$id" =~ ^[a-z]{2,12}$ ]] || die 'Name a part that runs in copies: shop, api, admin or worker.'
+	[[ "$extra" =~ ^[1-4]$ ]] || die 'Copies are a whole number from 1 to 4.'
+	read -r who || die 'Say who asks for the change.'
+	read -r why || die 'Say why.'
+	read -r request || request=''
+	[[ "$who" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,62}(\[bot\])?$ ]] || die 'Who asks is a GitHub login or the scaler.'
+	# Any text of 3 to 200 characters on one line, no control characters: it is kept in status/scale.json, never run.
+	((${#why} >= 3 && ${#why} <= 200)) && [[ "$why" != *[[:cntrl:]]* ]] || die 'Why is one line of 3 to 200 characters.'
+	[[ -z "$request" || "$request" =~ ^[0-9a-f]{12}$ ]] || die "The request is the Release Console's own 12-character id."
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	[[ -f "$(readlink "$ROOT/current")/bin/scale.sh" ]] || die 'The live release cannot scale yet: deploy first.'
+	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
+		die 'A release is being deployed to this server: scale once it is live.'
+	hold 0 || die 'A deploy, a move, a restart or another scale is changing this server: scale once it has finished.'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/scale.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
+		"$who" "$why" "$request"
 	exit 0
 fi
 [[ "$word" == release && "$id" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && -z "${extra:-}" ]] ||

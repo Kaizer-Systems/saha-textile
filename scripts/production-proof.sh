@@ -5,7 +5,8 @@
 #   pnpm production:proof clean    remove what a run left behind
 #
 # Proves: images by digest from a registry, password-protected data services, first run, origin
-# refusals, deploys and rollbacks with no failed request, a bad deploy left out, backup, and restore. It stands in a local
+# refusals, deploys and rollbacks with no failed request, a bad deploy left out, backup, and restore, and
+# scaling the shop and the API up and down under load with no failed request, kept by the next deploy. It stands in a local
 # registry for GHCR, SeaweedFS for Spaces, and a self-made CA for Cloudflare's certificates. It uses its
 # own project and volumes, so it never touches the mode-3 stack or the developer database.
 set -euo pipefail
@@ -142,6 +143,12 @@ write_release() {
 	cp -R "$ROOT_DIR/docker/production/compose.yaml" "$ROOT_DIR/docker/production/nginx" \
 		"$ROOT_DIR/docker/production/required-secrets.txt" "$BIN" "$release/"
 	cp -R "$PROOF/secrets" "$release/secrets"
+	# What a layout's deploy writes beside each server's release (scripts/deploy/layout/split.mjs): the layout's own
+	# counts, and the room bin/scale.sh asks of a new copy. No idle core is asked for here: the load generator and the
+	# whole stack share this machine.
+	mkdir -p "$release/layout"
+	printf 'SCALE_IDLE_CORES=0\nSCALE_SPARE_MB=300\nSTANDING_STOREFRONT=2\nSTANDING_API=2\nSTANDING_ADMIN=1\nSTANDING_WORKER=1\n' \
+		>"$release/layout/scaling.env"
 	cat >"$release/release.env" <<VARS
 SAHA_TEXTILE_ROOT=$SAHA_TEXTILE_ROOT
 API_IMAGE=$REGISTRY/saha-textile-api@$API_DIGEST
@@ -601,6 +608,45 @@ printf '%s' "$PUBLIC_LINE" | grep -q '"ip":"[0-9a-f.:]\+"' && pass "the visitor'
 	fail "the edge logged no visitor address: $(printf '%s' "$PUBLIC_LINE" | cut -c1-160)"
 grep -q 'Asking Let' "$PROOF/public.log" && fail 'it asked Let'"'"'s Encrypt for a certificate that was current' ||
 	pass 'a current certificate is not fetched again'
+
+echo 'Scaling without a deploy, under load (droplet brief SC4)'
+LIVE="$(readlink "$SAHA_TEXTILE_ROOT/current")"
+# The room check reads /proc: on Linux the machine's own figures; on a Mac, which has none, stand-in figures with room.
+if [[ ! -r /proc/meminfo ]]; then
+	mkdir -p "$PROOF/proc"
+	printf 'cpu  0 0 0 10000 0 0 0 0 0 0\ncpu0 0 0 0 1 0 0 0 0 0 0\ncpu1 0 0 0 1 0 0 0 0 0 0\n' >"$PROOF/proc/stat"
+	printf 'MemAvailable: 8388608 kB\n' >"$PROOF/proc/meminfo"
+	export PROC_ROOT="$PROOF/proc"
+fi
+scale() { bash "$1/bin/scale.sh" "$2" "$3" "$1" proof "$4" >>"$PROOF/scale.log" 2>&1 || { tail -n 5 "$PROOF/scale.log" | sed 's/^/       /'; fail "scaling $2 to $3 failed"; }; }
+copies_of() { in_release "$LIVE" ps --quiet "$1" | wc -l | tr -d ' '; }
+load_start
+scale "$LIVE" shop 3 'The proof scales the shop up'
+expect 'the shop runs three copies' "$(copies_of storefront)" 3
+scale "$LIVE" api 3 'The proof scales the API up'
+scale "$LIVE" shop 2 'The proof scales the shop down'
+load_stop
+no_visible_gap 'no request failed while the shop and the API scaled up and down'
+expect 'the shop runs two copies again' "$(copies_of storefront)" 2
+expect 'the API runs three copies' "$(copies_of api)" 3
+grep -q '"why": "The proof scales the shop down"' "$SAHA_TEXTILE_ROOT/status/scale.json" && pass 'every change is recorded with its reason' ||
+	fail 'status/scale.json does not record the change'
+# The same settings as the live release (here the public mode, with its certificate), only newer.
+KEPT="$(write_release kept)"
+cp "$LIVE/release.env" "$KEPT/release.env"
+cp "$LIVE/secrets/"* "$KEPT/secrets/"
+load_start
+"$KEPT/bin/deploy.sh" "$KEPT" >"$PROOF/kept.log" 2>&1 || { tail -n 15 "$PROOF/kept.log" | sed 's/^/       /'; fail 'the deploy after a scale failed'; }
+load_stop
+no_visible_gap 'no request failed during a deploy with three API copies'
+LIVE="$KEPT"
+expect 'the deploy kept the three API copies a scale had set' "$(copies_of api)" 3
+expect 'the deploy kept the shop at its two' "$(copies_of storefront)" 2
+load_start
+scale "$LIVE" api 2 'The proof scales the API back'
+load_stop
+no_visible_gap 'no request failed while the API scaled down'
+expect 'the API runs two copies again' "$(copies_of api)" 2
 
 echo
 echo "Passed $PASSED checks. The stack is still running: pnpm production:proof clean removes it."

@@ -173,16 +173,58 @@ wait_ready() {
 	return 1
 }
 
-# Works for any number of copies, the worker's too: the new copies run beside the old ones, then the old ones go.
+# ---- How many copies run (droplet brief SC4) ---------------------------------------------------------------
+# A change of copies without a deploy (bin/scale.sh: a person through the Scale workflow, later the server's scaler) is
+# recorded in status/scale.json. A deploy keeps that count, never fewer than the layout's own count for the part
+# (layout/scaling.env, written by the deploy from the layout's copies), so a raised `copies:` reaches a running server
+# and a scale made since the last deploy survives the next one.
+SCALE_STATUS="$SAHA_TEXTILE_ROOT/status/scale.json"
+
+# One setting of a release's layout/scaling.env, or nothing (a release from before it).
+scaling_value() {
+	[[ -f "$1/layout/scaling.env" ]] || return 0
+	sed -n "s/^$2=//p" "$1/layout/scaling.env" | tail -n 1
+}
+
+# The count recorded for <service> by the last scale, or nothing.
+scale_recorded() {
+	[[ -s "$SCALE_STATUS" ]] || return 0
+	python3 - "$SCALE_STATUS" "$1" <<'PYTHON' 2>/dev/null || true
+import json, sys
+try:
+    copies = json.load(open(sys.argv[1])).get('services', {}).get(sys.argv[2], {}).get('copies')
+except Exception:
+    copies = None
+if isinstance(copies, int) and 1 <= copies <= 4:
+    print(copies)
+PYTHON
+}
+
+# How many copies of <service> a deploy runs: the count recorded by the last scale, else the <running> count, and never
+# fewer than the layout's own count. Nothing for a service no layout counts and that runs none (a first start).
+swap_target() {
+	local release="$1" service="$2" running="$3" target standing
+	target="$(scale_recorded "$service")"
+	target="${target:-$running}"
+	standing="$(scaling_value "$release" "STANDING_$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')")"
+	if [[ -n "$standing" ]] && ((standing > target)); then target="$standing"; fi
+	((target > 0)) && printf '%s' "$target"
+	return 0
+}
+
+# Works for any number of copies, the worker's too: the new copies run beside the old ones, then the old ones go. As
+# many new copies start as swap_target says, so the count is the one recorded, or the layout's own when higher.
 swap_in() {
-	local release="$1" service="$2" old new count container
+	local release="$1" service="$2" old new count target container
 	old="$(compose_for "$release" ps --quiet "$service")"
+	count="$(printf '%s' "$old" | grep -c . || true)"
+	target="$(swap_target "$release" "$service" "$count")"
 	if [[ -z "$old" ]]; then
-		compose_for "$release" up --detach --no-deps --wait --wait-timeout "${HEALTH_TIMEOUT:-180}" "$service" >/dev/null
+		compose_for "$release" up --detach --no-deps --wait --wait-timeout "${HEALTH_TIMEOUT:-180}" \
+			${target:+--scale "$service=$target"} "$service" >/dev/null
 		return
 	fi
-	count="$(printf '%s\n' "$old" | wc -l | tr -d ' ')"
-	compose_for "$release" up --detach --no-deps --no-recreate --scale "$service=$((count * 2))" "$service" >/dev/null 2>&1
+	compose_for "$release" up --detach --no-deps --no-recreate --scale "$service=$((count + target))" "$service" >/dev/null 2>&1
 	new="$(compose_for "$release" ps --quiet "$service" | grep -v -x -F "$old" || true)"
 	for container in $new; do
 		if ! wait_ready "$container" "$service"; then

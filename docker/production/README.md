@@ -123,6 +123,18 @@ deployed, a wave, an undo, a retire, a move step, a rollback, another restart) a
 layout is still being deployed in waves (`deploying`, removed when it goes live or is undone, ignored after 6 hours).
 A server whose live release predates `bin/restart.sh` says so until its next deploy.
 
+**Scaling a part without a deploy** (droplet brief SC4, SC5). The Scale workflow (`.github/workflows/scale.yml`:
+`environment`, `part` shop or api, `copies` 1 to 4, `reason`, and `request`, the console's own id) has its own
+concurrency group per environment and waits for the environment's reviewer. Its job `Scale on <environment>` finds the
+server the layout puts the part on and sends `scale <part> <copies>` with three lines (who, why, the request)
+(`scripts/deploy/scale-part.sh`). `bin/scale.sh` refuses while the server is busy (the same `change.lock` and
+`deploying` as a restart, and it never waits). Up checks the room first (about `idleCores` idle cores and the copy's
+memory ceiling plus `spareMb` free per added copy, from the layout's `scaling.guards`, in the release's
+`layout/scaling.env`) and refuses with the figures; each new copy must be ready within 3 minutes or every new one is
+removed. Down takes the highest-numbered copies out of the edge's traffic, then stops them within their grace. Each
+change is recorded in `/opt/saha-textile/status/scale.json` (count, from, the layout's count, who, why, when, request,
+and the last 200 changes). A deploy keeps the recorded count, never fewer than the layout's own.
+
 **The nightly backup** (plan §11). Besides the backup before every production deploy, the first boot's timer
 `saha-textile-backup.timer` runs `/opt/saha-textile/bin/nightly-backup.sh` at 02:30 IST (21:00 UTC, up to 10 minutes
 later at random), before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live

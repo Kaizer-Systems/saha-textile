@@ -329,7 +329,18 @@ describe('ScheduledJobs', () => {
 		await vi.waitFor(() => expect(started).toBe(2));
 		finish();
 		await again;
-		expect(warn).toHaveBeenCalledWith("slow: the run's end was not recorded (disk full).");
+		expect(warn).toHaveBeenCalledWith('slow: the run was not recorded (disk full).');
+		// The lease is still given back, with the next due time.
+		expect(leases.rows.get('slow')).toMatchObject({ holder: null, nextRunAt: new Date(now + 1_000) });
+
+		vi.spyOn(leases, 'release').mockRejectedValueOnce(new Error('no primary'));
+		now += 5_000;
+		const third = jobs.poll('slow');
+		await vi.waitFor(() => expect(started).toBe(3));
+		finish();
+		await third;
+		expect(warn).toHaveBeenCalledWith('slow: its lease was not given back (no primary); it lapses on its own.');
+		expect(runs.rows.at(-1)).toMatchObject({ job: 'slow', outcome: 'done' });
 
 		await draining.start('SIGTERM');
 		await expect(jobs.poll('slow')).resolves.toBe('stopped');

@@ -208,8 +208,8 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 			keeper.stop();
 		}
 		if (outcome === 'done' && !keeper.held()) outcome = 'lost';
+		// The run is recorded before the lease is given back, so its finish time is always before the next run's start.
 		try {
-			await this.leases.release(keeper.current(), { nextRunAt: this.nextRunAt(job, lease.acquiredAt) });
 			if (job.record !== 'work-only' || detail || outcome !== 'done')
 				await this.runs.record({
 					job: job.name,
@@ -220,7 +220,12 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 					detail,
 				});
 		} catch (error) {
-			this.logger.warn(`${job.name}: the run's end was not recorded (${errorText(error)}).`);
+			this.logger.warn(`${job.name}: the run was not recorded (${errorText(error)}).`);
+		}
+		try {
+			await this.leases.release(keeper.current(), { nextRunAt: this.nextRunAt(job, lease.acquiredAt) });
+		} catch (error) {
+			this.logger.warn(`${job.name}: its lease was not given back (${errorText(error)}); it lapses on its own.`);
 		}
 		return outcome === 'failed' ? 'failed' : 'ran';
 	}

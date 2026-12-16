@@ -684,7 +684,8 @@ UNIT
 sync_scaler() {
 	local release="$1"
 	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
-	mkdir -p "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out"
+	# status/ too: the scaler reads who is out and the last scale there (read only).
+	mkdir -p "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out" "$SAHA_TEXTILE_ROOT/status"
 	chmod 0755 "$SCALER_ROOT" "$SCALER_ROOT/host" "$SCALER_ROOT/requests" "$SCALER_ROOT/out"
 	chown "$SCALER_UID:$SCALER_UID" "$SCALER_ROOT/requests" "$SCALER_ROOT/out" 2>/dev/null ||
 		warn 'The scaler cannot write its requests: give scaler/requests and scaler/out to its user over SSH.'

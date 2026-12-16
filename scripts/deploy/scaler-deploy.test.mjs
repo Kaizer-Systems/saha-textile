@@ -129,6 +129,7 @@ test('sync_scaler: the scaler’s folder and rules, its settings readable by its
 	assert.equal(first.status, 0, first.stderr);
 	assert.equal(first.stderr, '');
 	for (const name of ['host', 'requests', 'out']) assert.ok(existsSync(join(s.root, 'scaler', name)), name);
+	assert.ok(existsSync(join(s.root, 'status')), 'status, which the scaler reads');
 	assert.equal(readFileSync(join(s.root, 'scaler', 'host', 'layout.json'), 'utf8'), '{"every":30}\n');
 	assert.equal(statSync(join(s.root, 'scaler', 'host', 'layout.json')).mode & 0o777, 0o644);
 	assert.equal(statSync(join(s.release, 'env', 'scaler.env')).mode & 0o777, 0o640);
@@ -239,6 +240,18 @@ test('the scaler part: on a server that runs a part that scales, once the releas
 	const compose = renderCompose(plan.servers[0], { copies: layout.copies, scaler: true, root: ROOT });
 	assert.match(compose, /\n {2}scaler:\n[\s\S]*?read_only: true\n[\s\S]*?cap_drop:\n {6}- ALL\n/);
 	assert.match(compose, /ipv4_address: \$\{PRIVATE_SCALER_ADDRESS:\?the deploy sets PRIVATE_SCALER_ADDRESS\}/);
+	// What it reads and writes: its rules, its requests and state, who is out and the last scale (read only).
+	const scalerBlock = compose.slice(compose.indexOf('\n  scaler:\n'), compose.indexOf('\n  ops:\n'));
+	for (const mount of [
+		'./env/scaler.env:/run/secrets/scaler.env:ro',
+		'${SAHA_TEXTILE_ROOT}/scaler/host:/scaler/host:ro',
+		'${SAHA_TEXTILE_ROOT}/scaler/requests:/scaler/requests',
+		'${SAHA_TEXTILE_ROOT}/scaler/out:/scaler/out',
+		'${SAHA_TEXTILE_ROOT}/status:/host/status:ro',
+		'/proc:/host/proc:ro',
+		'/sys/fs/cgroup:/host/sys/fs/cgroup:ro',
+	])
+		assert.ok(scalerBlock.includes(`      - ${mount}\n`), mount);
 	assert.doesNotMatch(compose.slice(compose.indexOf('\n  scaler:\n'), compose.indexOf('\n  ops:\n')), /docker\.sock/);
 	// The release decides.
 	const dir = mkdtempSync(join(tmpdir(), 'scaler-part-'));

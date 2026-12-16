@@ -17,6 +17,8 @@ services:
       - ${SAHA_TEXTILE_ROOT}/scaler/host:/scaler/host:ro
       - ${SAHA_TEXTILE_ROOT}/scaler/requests:/scaler/requests
       - ${SAHA_TEXTILE_ROOT}/scaler/out:/scaler/out
+      # Who is out of traffic (traffic.json) and the last scale (scale.json, for its cool-down), read only.
+      - ${SAHA_TEXTILE_ROOT}/status:/host/status:ro
       - /proc:/host/proc:ro
       - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
     read_only: true

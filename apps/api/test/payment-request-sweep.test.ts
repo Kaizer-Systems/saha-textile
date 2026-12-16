@@ -82,6 +82,7 @@ describe('the payment request expiry sweep (pl05, ol03)', () => {
 			} as never,
 			{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 			{ closeAtEnd: async () => 'expired' } as never,
+			{} as never,
 		);
 		expect(await sweep.sweep(new Date('2026-11-20T06:00:00.000Z'))).toBe(1);
 		expect(saved[0]?.status).toBe('expired');
@@ -106,6 +107,7 @@ describe('the payment request expiry sweep (pl05, ol03)', () => {
 				} as never,
 				{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 				{ closeAtEnd: async (...args: unknown[]) => (asked.push(args), end) } as never,
+				{} as never,
 			);
 			const marked = await sweep.sweep(new Date('2026-11-20T06:00:00.000Z'));
 			return { marked, saved, asked, settled };

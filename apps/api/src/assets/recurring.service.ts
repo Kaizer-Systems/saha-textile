@@ -7,8 +7,7 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
-	type OnApplicationBootstrap,
-	type OnApplicationShutdown,
+	type OnModuleInit,
 } from '@nestjs/common';
 import type { RecurringEntry, RecurringEntryEdit, RecurringEntryWrite } from '@saha-textile/contracts';
 import {
@@ -21,41 +20,49 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { defineJob, ScheduledJobs } from '../infra/cluster';
 import { RECURRING_ENTRY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 
 /** How often the job looks for entries due (it makes each one once). */
 export const RECURRING_SWEEP_MS = 60 * 60_000;
+/** The job's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
+export const RECURRING_LEASE_MS = 10 * 60_000;
 
 /**
  * Rent and recurring entries (accounts brief R5): each makes a voucher draft on its day (a day of the month, or month
  * end), for someone to check, fill any amount left at nothing, and post; a journal can undo itself the next day.
  * The job runs hourly and makes every draft that has come due, each once, moving the entry to its next day.
  *
- * Once per day with any number of API copies: the draft and the entry's move to its next day are saved in one
- * transaction, the entry's save checks its version, and the draft carries the key `recurring:<entryId>:<day>`, unique
- * in the store. Two runs at once leave one draft; a run that stops half-way leaves nothing to repeat.
+ * Once per day with any number of API copies: the job (`recurring-entries`) runs in one copy at a time under a
+ * lease, and even when two runs meet, the draft and the entry's move to its next day are saved in one transaction,
+ * the entry's save checks its version, and the draft carries the key `recurring:<entryId>:<day>`, unique in the store.
+ * Two runs at once leave one draft; a run that stops half-way leaves nothing to repeat.
  */
 @Injectable()
-export class RecurringService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class RecurringService implements OnModuleInit {
 	private readonly logger = new Logger('RecurringEntries');
-	private timer: NodeJS.Timeout | null = null;
 
 	constructor(
 		@Inject(RECURRING_ENTRY_REPOSITORY) private readonly entries: RecurringEntryRepository,
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'saveDraft'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		private readonly jobs: ScheduledJobs,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.makeDue(), RECURRING_SWEEP_MS);
-		this.timer.unref();
-	}
-
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
+	onModuleInit(): void {
+		this.jobs.register(
+			defineJob({
+				name: 'recurring-entries',
+				every: RECURRING_SWEEP_MS,
+				leaseMs: RECURRING_LEASE_MS,
+				run: async ({ signal }) => {
+					const made = await this.makeDue(new Date(), signal);
+					return made ? `${made} drafts made` : undefined;
+				},
+			}),
+		);
 	}
 
 	list(): Promise<RecurringEntry[]> {
@@ -122,11 +129,15 @@ export class RecurringService implements OnApplicationBootstrap, OnApplicationSh
 		await this.entries.remove(id);
 	}
 
-	/** One pass: a draft for every active entry due by today (within its end), each moved to its next day. */
-	async makeDue(now = new Date()): Promise<number> {
+	/**
+	 * One pass: a draft for every active entry due by today (within its end), each moved to its next day, until the
+	 * job is told to stop.
+	 */
+	async makeDue(now = new Date(), signal?: AbortSignal): Promise<number> {
 		const today = istDay(now);
 		let made = 0;
 		for (const entry of await this.entries.list()) {
+			if (signal?.aborted) break;
 			if (!entry.active || entry.nextOn > today || (entry.endOn && entry.nextOn > entry.endOn)) continue;
 			try {
 				await this.tx.withTransaction(async (context) => {

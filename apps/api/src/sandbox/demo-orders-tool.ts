@@ -2,19 +2,16 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
 import type { PaymentRequestPort } from '@saha-textile/core-domain';
 
-import { PaymentRequestSweep } from '../admin-orders/payment-request-sweep';
 import type { AppConfig } from '../config/app-config';
-import { DisputeCheck } from '../disputes/dispute-check';
 import { EventClock } from '../events/event-clock';
+import { ScheduledJobs } from '../infra/cluster';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
 import { PAYMENT_REQUEST_PORTS } from '../infra/tokens';
-import { ShopPaymentSweep } from '../shop-checkout/shop-payment-sweep';
 import { DEMO_ORDERS_WINDOW, planDemoOrders } from './demo-orders-plan';
 import { type DemoApi, DemoOrdersRun, type DemoRunResult } from './demo-orders-run';
 import type { DemoTypedStock } from './demo-typed-stock';
 import { PayPalTestRequests } from './paypal-test-requests';
 import type { ReplayClock } from './replay-clock';
-import { SandboxService } from './sandbox.service';
 
 export interface DemoOrdersOptions {
 	orders: number;
@@ -119,8 +116,11 @@ export function demoOrdersProblems(options: DemoOrdersOptions, deps: Pick<DemoOr
 	return problems;
 }
 
-/** Background jobs that read the clock: while fourteen months are replayed, none of them may act on its own. */
-const QUIET_WHILE_REPLAYING = [SandboxService, PaymentRequestSweep, ShopPaymentSweep, DisputeCheck, EventClock];
+/**
+ * Background jobs that read the clock: while fourteen months are replayed, none of them may act on its own. Timed jobs
+ * in the registry (`ScheduledJobs`) stop together; these still keep their own timers.
+ */
+const QUIET_WHILE_REPLAYING = [EventClock];
 
 /**
  * The sandbox's demo orders (brief 16.5): sets the demo shop up, replays the planned orders through the admin's
@@ -132,6 +132,7 @@ export async function runDemoOrders(options: DemoOrdersOptions, deps: DemoOrders
 	const app = await deps.createApp({ ...deps.config, rateLimitMax: 1_000_000 });
 	try {
 		await app.init();
+		await app.get(ScheduledJobs, { strict: false }).stop();
 		for (const job of QUIET_WHILE_REPLAYING) app.get(job, { strict: false }).onApplicationShutdown();
 		// PayPal's test mode for the replay: each foreign order's payment request is paid when it is checked.
 		(app.get(PAYMENT_REQUEST_PORTS) as Map<string, PaymentRequestPort>).set('paypal', new PayPalTestRequests());

@@ -3,9 +3,10 @@ import { Order } from '@saha-textile/contracts';
 import { StaleRevisionError } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PaymentRequestSweep } from '../src/admin-orders/payment-request-sweep';
+import { PaymentRequestSweep, REQUEST_SWEEP_MS } from '../src/admin-orders/payment-request-sweep';
 import { shopOrderSummary, shopOrderView } from '../src/orders/shop-order-view';
 import { auditOrdersChange, refuseStale } from '../src/orders-setup/orders-audit';
+import { clusterHarness } from './cluster-harness';
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -193,20 +194,50 @@ describe('why the shop cancelled an order itself (owner, 2026-11-27)', () => {
 });
 
 describe('expired payment requests: the remaining cases', () => {
-	it('sweeps on a timer outside tests until shutdown, and never while the documentation is built', async () => {
-		vi.useFakeTimers();
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
-		const requests = { listExpired: vi.fn(async () => []) };
-		const sweep = new PaymentRequestSweep({} as never, requests as never, {} as never, {} as never);
-		sweep.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-		expect(requests.listExpired).toHaveBeenCalled();
-		sweep.onApplicationShutdown();
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-		const quiet = new PaymentRequestSweep({} as never, requests as never, {} as never, {} as never);
-		quiet.onApplicationBootstrap();
-		quiet.onApplicationShutdown();
+	it('is the timed job payment-request-round: one copy a minute, a run row only when it marked a link (N-03)', async () => {
+		const requests = {
+			listExpired: vi.fn(async () => [{ number: 'PR-1', orderId: 'ord_1', gateway: 'ccavenue' }]),
+			save: async () => undefined,
+		};
+		const orders = { get: async () => ({ revision: 1 }), settle: async () => undefined };
+		const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work({}) };
+		const a = clusterHarness('copy-a');
+		const shared = clusterHarness('copy-b', Date.now, a.shared).jobs;
+		const copies = [a.jobs, shared].map(
+			(jobs) =>
+				new PaymentRequestSweep(orders as never, requests as never, transactions as never, {} as never, jobs),
+		);
+		copies.forEach((copy) => copy.onModuleInit());
+		expect(a.jobs.registered()).toEqual(['payment-request-round']);
+		const polls = await Promise.all([a.jobs.poll('payment-request-round'), shared.poll('payment-request-round')]);
+		expect(polls.sort()).toEqual(['not-taken', 'ran']);
+		expect(requests.listExpired).toHaveBeenCalledTimes(1);
+		expect(a.runs.rows).toEqual([
+			expect.objectContaining({ job: 'payment-request-round', detail: '1 marked expired' }),
+		]);
+		const lease = a.leases.rows.get('payment-request-round');
+		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + REQUEST_SWEEP_MS);
+		// A quiet minute leaves no row.
+		requests.listExpired.mockResolvedValueOnce([]);
+		a.due('payment-request-round');
+		expect(await a.jobs.poll('payment-request-round')).toBe('ran');
+		expect(a.runs.rows).toHaveLength(1);
+	});
+
+	it('stops between requests when the round is told to stop', async () => {
+		const requests = { listExpired: vi.fn(async () => [{ number: 'PR-1', orderId: 'ord_1' }]) };
+		const orders = { get: vi.fn() };
+		const sweep = new PaymentRequestSweep(
+			orders as never,
+			requests as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
+		const stop = new AbortController();
+		stop.abort();
+		expect(await sweep.sweep(new Date(), stop.signal)).toBe(0);
+		expect(orders.get).not.toHaveBeenCalled();
 	});
 
 	it('carries on past a request it cannot mark, and past a list it cannot read, whatever is thrown', async () => {
@@ -221,7 +252,13 @@ describe('expired payment requests: the remaining cases', () => {
 			get: vi.fn().mockRejectedValueOnce(new Error('order gone')).mockRejectedValueOnce('not an error'),
 		};
 		const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work({}) };
-		const sweep = new PaymentRequestSweep(orders as never, requests as never, transactions as never, {} as never);
+		const sweep = new PaymentRequestSweep(
+			orders as never,
+			requests as never,
+			transactions as never,
+			{} as never,
+			{} as never,
+		);
 		expect(await sweep.sweep()).toBe(0);
 		requests.listExpired.mockRejectedValueOnce(new Error('database down'));
 		expect(await sweep.sweep()).toBe(0);

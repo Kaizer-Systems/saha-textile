@@ -3,6 +3,7 @@ import type { RecurringEntry, RecurringEntryWrite } from '@saha-textile/contract
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
+import { clusterHarness } from './cluster-harness';
 
 /** Rent and recurring entries (accounts brief R5): a voucher draft made on each one's day, once. */
 
@@ -84,8 +85,15 @@ function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}
 			},
 		),
 	};
-	const make = () => new RecurringService(repo as never, ledger as never, tx as never);
-	return { service: make(), make, repo, ledger, store, keys, tx };
+	let copies = 0;
+	let cluster = clusterHarness();
+	/** One API copy: its own timed-job registry over the shared stores. */
+	const make = () => {
+		cluster = clusterHarness(`copy-${++copies}`);
+		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs);
+	};
+	const service = make();
+	return { service, make, repo, ledger, store, keys, tx, cluster: () => cluster };
 }
 
 afterEach(() => {
@@ -95,31 +103,28 @@ afterEach(() => {
 });
 
 describe('the hourly job', () => {
-	it('runs every hour once the app starts, and stops when it shuts down', async () => {
-		vi.useFakeTimers();
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
-		const { service } = build();
-		const sweep = vi.spyOn(service, 'makeDue');
-		service.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(RECURRING_SWEEP_MS);
-		expect(sweep).toHaveBeenCalledTimes(1);
-		service.onApplicationShutdown();
-		await vi.advanceTimersByTimeAsync(RECURRING_SWEEP_MS);
-		expect(sweep).toHaveBeenCalledTimes(1);
+	it('is the timed job recurring-entries, every hour under its lease, saying how many drafts it made', async () => {
+		const { service, cluster } = build();
+		service.onModuleInit();
+		const { jobs, runs, leases } = cluster();
+		expect(jobs.registered()).toEqual(['recurring-entries']);
+		const sweep = vi.spyOn(service, 'makeDue').mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(sweep).toHaveBeenCalledWith(expect.any(Date), expect.any(AbortSignal));
+		expect(runs.rows.at(-1)).toMatchObject({ job: 'recurring-entries', detail: '3 drafts made' });
+		const lease = leases.rows.get('recurring-entries');
+		expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + RECURRING_SWEEP_MS);
+		cluster().due('recurring-entries');
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(runs.rows.at(-1)).toMatchObject({ detail: '' });
 	});
 
-	it('doesn’t run under the tests or the documentation build, and shuts down with nothing to stop', async () => {
-		vi.useFakeTimers();
-		const { service } = build();
-		const sweep = vi.spyOn(service, 'makeDue');
-		service.onApplicationBootstrap();
-		vi.stubEnv('VITEST', '');
-		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-		service.onApplicationBootstrap();
-		await vi.advanceTimersByTimeAsync(RECURRING_SWEEP_MS * 2);
-		expect(sweep).not.toHaveBeenCalled();
-		service.onApplicationShutdown();
+	it('stops between entries when the job is told to stop', async () => {
+		const { service, ledger } = build({ entries: [entry('e_due')] });
+		const stop = new AbortController();
+		stop.abort();
+		expect(await service.makeDue(now, stop.signal)).toBe(0);
+		expect(ledger.saveDraft).not.toHaveBeenCalled();
 	});
 });
 

@@ -138,7 +138,7 @@ describe('the demo orders tool', () => {
 	});
 
 	function app() {
-		const quiet = { onApplicationShutdown: vi.fn() };
+		const quiet = { onApplicationShutdown: vi.fn(), stop: vi.fn(async () => undefined) };
 		const ports = new Map<string, unknown>();
 		const inject = vi.fn(async (request: { url: string }) =>
 			request.url === '/sandbox/sign-in-as'
@@ -179,7 +179,9 @@ describe('the demo orders tool', () => {
 			},
 		);
 		expect(createApp).toHaveBeenCalledWith({ ...config, rateLimitMax: 1_000_000 });
-		expect(quiet.onApplicationShutdown).toHaveBeenCalledTimes(5);
+		// The timed-job registry stops as a whole; the jobs still on their own timers stop one by one.
+		expect(quiet.stop).toHaveBeenCalledTimes(1);
+		expect(quiet.onApplicationShutdown).toHaveBeenCalledTimes(1);
 		expect(ports.get('paypal')).toBeInstanceOf(PayPalTestRequests);
 		expect(h.made[0]?.slice(1, 3)).toEqual([clock, 7]);
 		expect(h.made[0]?.[4]).toBe(typedStock);

@@ -6,7 +6,7 @@ import {
 	type OutboxItem,
 	type StoredSavedReply,
 } from '@saha-textile/core-domain';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { UnavailableMailboxAdapter, UnavailableMailboxTokenStore } from '../src/infra/unavailable-mailbox.adapter';
 import { AdminInboxController } from '../src/mailboxes/admin-inbox.controller';
@@ -24,6 +24,7 @@ import { MailboxesAdminService } from '../src/mailboxes/mailboxes-admin.service'
 import { MailboxSettingsService, SETTINGS_CHANGED } from '../src/mailboxes/mailbox-settings.service';
 import { SAVED_REPLY_CHANGED, SavedRepliesService } from '../src/mailboxes/saved-replies.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { clusterHarness } from './cluster-harness';
 
 const KEY = Buffer.alloc(32, 9).toString('base64');
 const mailConfig = (overrides: Record<string, unknown> = {}) =>
@@ -884,8 +885,12 @@ describe('ContactMessagesService', () => {
 			elapsedMs: 9_000,
 			...overrides,
 		}) as never;
-	const make = (config = mailConfig()) =>
-		new ContactMessagesService(
+	let cluster: ReturnType<typeof clusterHarness>;
+	let copies = 0;
+	/** One API copy: its own timed-job registry, drain and holder name, over the shared stores. */
+	const make = (config = mailConfig()) => {
+		cluster = clusterHarness(`copy-${++copies}`);
+		return new ContactMessagesService(
 			w.contactRepo as never,
 			gmail,
 			w.mailboxes as never,
@@ -893,7 +898,11 @@ describe('ContactMessagesService', () => {
 			w.settings as never,
 			config,
 			LanguageStore.fixed(['en', 'bn']),
+			cluster.jobs,
+			cluster.draining,
+			cluster.holder,
 		);
+	};
 	const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 	beforeEach(async () => {
@@ -1050,32 +1059,44 @@ describe('ContactMessagesService', () => {
 		expect([...w.contacts.values()][0]?.ipHash).toMatch(/^[0-9a-f]{64}$/);
 	});
 
-	describe('the retry timer', () => {
-		afterEach(() => {
-			vi.useRealTimers();
-			vi.unstubAllEnvs();
+	describe('the retry round', () => {
+		it('is the timed job contact-messages, every five minutes under its lease, saying what it delivered', async () => {
+			contact.onModuleInit();
+			expect(cluster.jobs.registered()).toEqual(['contact-messages']);
+			const sweep = vi.spyOn(contact, 'sweep').mockResolvedValueOnce(2).mockResolvedValueOnce(0);
+			expect(await cluster.jobs.poll('contact-messages')).toBe('ran');
+			expect(sweep).toHaveBeenCalledWith(expect.any(Date), expect.any(AbortSignal));
+			expect(cluster.runs.rows.at(-1)).toMatchObject({ job: 'contact-messages', detail: '2 delivered' });
+			const lease = cluster.leases.rows.get('contact-messages');
+			expect(lease?.nextRunAt?.getTime()).toBe((lease?.acquiredAt?.getTime() ?? 0) + CONTACT_SWEEP_MS);
+			// Not due again until five minutes have passed.
+			expect(await cluster.jobs.poll('contact-messages')).toBe('not-taken');
+			cluster.due('contact-messages');
+			expect(await cluster.jobs.poll('contact-messages')).toBe('ran');
+			expect(cluster.runs.rows.at(-1)).toMatchObject({ detail: '' });
 		});
 
-		it('sweeps every five minutes outside tests, and stops on shutdown', () => {
-			vi.useFakeTimers();
-			vi.stubEnv('VITEST', '');
-			const sweep = vi.spyOn(contact, 'sweep').mockResolvedValue(0);
-			contact.onApplicationBootstrap();
-			vi.advanceTimersByTime(CONTACT_SWEEP_MS);
-			expect(sweep).toHaveBeenCalledTimes(1);
-			contact.onApplicationShutdown();
-			vi.advanceTimersByTime(CONTACT_SWEEP_MS);
-			expect(sweep).toHaveBeenCalledTimes(1);
+		it('stops between messages when the round is told to stop', async () => {
+			w.settingMap.clear();
+			await contact.submit(form(), '1.1.1.1');
+			await contact.submit(form({ email: 'asha@x.test' }), '1.1.1.2');
+			await flush();
+			await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+			const stop = new AbortController();
+			stop.abort();
+			expect(await contact.sweep(new Date(), stop.signal)).toBe(0);
+			expect(gmail.importMessage).not.toHaveBeenCalled();
 		});
 
-		it('does not start under tests or the documentation build', () => {
-			contact.onApplicationBootstrap();
-			contact.onApplicationShutdown();
-			vi.stubEnv('VITEST', '');
-			vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-			const sweep = vi.spyOn(contact, 'sweep');
-			contact.onApplicationBootstrap();
-			expect(sweep).not.toHaveBeenCalled();
+		it('claims nothing new while this copy is stopping, leaving the message for another copy', async () => {
+			w.settingMap.clear();
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+			await cluster.draining.start('SIGTERM');
+			expect(await contact.sweep()).toBe(0);
+			expect([...w.contacts.values()][0]).toMatchObject({ status: 'queued', claimedBy: null });
+			expect(await make().sweep()).toBe(1);
 		});
 	});
 });

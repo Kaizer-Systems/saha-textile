@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import {
 	CONTACT_MIN_ELAPSED_MS,
 	normalisePhone,
@@ -18,6 +18,7 @@ import type {
 import { contactMailId, MailboxAccessRevoked } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { CLUSTER_HOLDER, defineJob, Draining, ScheduledJobs } from '../infra/cluster';
 import { LanguageStore } from '../languages/language-store';
 import {
 	CONTACT_MESSAGE_REPOSITORY,
@@ -38,6 +39,8 @@ export const CONTACT_RETRY_FOR_MS = 72 * 60 * 60 * 1000;
  * call; a copy that stops mid-attempt lets go when it runs out, and the next round takes over.
  */
 export const CONTACT_CLAIM_MS = 2 * 60 * 1000;
+/** The round's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
+export const CONTACT_ROUND_LEASE_MS = 5 * 60 * 1000;
 const SWEEP_BATCH = 20;
 
 /**
@@ -47,17 +50,15 @@ const SWEEP_BATCH = 20;
  * customer. Built-in spam checks only: a hidden field, time on the form, stored rate limits, a
  * link limit (in the contract) and a repeat check.
  *
- * Any number of API copies may run this. Each attempt first claims the message (`queued` → `sending`,
- * one conditional write), so a message is worked on by one copy at a time; it is imported with a
- * Message-ID fixed by its id, and an attempt that follows an unfinished or failed one first looks
- * for that Message-ID in the mailbox, so a lost answer never places the message twice.
+ * Any number of API copies may run this. The retry round is a timed job (`contact-messages`): one copy runs it at a
+ * time under a lease. Each attempt still claims its message first (`queued` → `sending`, one conditional write), so a
+ * message is worked on by one copy at a time; it is imported with a Message-ID fixed by its id, and an attempt that
+ * follows an unfinished or failed one first looks for that Message-ID in the mailbox, so a lost answer never places
+ * the message twice. A copy that is stopping claims nothing new.
  */
 @Injectable()
-export class ContactMessagesService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class ContactMessagesService implements OnModuleInit {
 	private readonly logger = new Logger(ContactMessagesService.name);
-	private timer: NodeJS.Timeout | null = null;
-	/** This copy's name on the messages it holds. */
-	private readonly holder = `contact:${randomUUID()}`;
 
 	constructor(
 		@Inject(CONTACT_MESSAGE_REPOSITORY) private readonly messages: ContactMessageRepository,
@@ -67,16 +68,24 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 		@Inject(SITE_SETTINGS_REPOSITORY) private readonly settings: SiteSettingsRepository,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly languages: LanguageStore,
+		private readonly jobs: ScheduledJobs,
+		private readonly draining: Draining,
+		/** This copy's name on the messages it holds. */
+		@Inject(CLUSTER_HOLDER) private readonly holder: string,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.sweep(), CONTACT_SWEEP_MS);
-		this.timer.unref();
-	}
-
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
+	onModuleInit(): void {
+		this.jobs.register(
+			defineJob({
+				name: 'contact-messages',
+				every: CONTACT_SWEEP_MS,
+				leaseMs: CONTACT_ROUND_LEASE_MS,
+				run: async ({ signal }) => {
+					const delivered = await this.sweep(new Date(), signal);
+					return delivered ? `${delivered} delivered` : undefined;
+				},
+			}),
+		);
 	}
 
 	/**
@@ -115,11 +124,12 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 		);
 	}
 
-	/** Tries every waiting message that is still within its retry window. */
-	async sweep(now = new Date()): Promise<number> {
+	/** Tries every waiting message that is still within its retry window, until the round is told to stop. */
+	async sweep(now = new Date(), signal?: AbortSignal): Promise<number> {
 		const pending = await this.messages.listPending(SWEEP_BATCH);
 		let delivered = 0;
 		for (const message of pending) {
+			if (signal?.aborted) break;
 			if (now.getTime() - new Date(message.createdAt).getTime() > CONTACT_RETRY_FOR_MS) continue;
 			if ((await this.deliver(message.id))?.status === 'delivered') delivered += 1;
 		}
@@ -127,10 +137,13 @@ export class ContactMessagesService implements OnApplicationBootstrap, OnApplica
 	}
 
 	/**
-	 * One attempt, under a claim. Null when another copy holds the message, or took it over while
-	 * this attempt ran past its hold. Without a chosen, connected mailbox the message keeps waiting.
+	 * One attempt, under a claim. Null when another copy holds the message, took it over while this
+	 * attempt ran past its hold, or this copy is stopping. Without a chosen, connected mailbox the
+	 * message keeps waiting.
 	 */
 	async deliver(id: string): Promise<ContactMessage | null> {
+		// A stopping copy leaves the message queued for another copy's round.
+		if (this.draining.isDraining()) return null;
 		const claimed = await this.messages.claim(id, this.holder, CONTACT_CLAIM_MS);
 		if (!claimed) return null;
 		const { message, previous } = claimed;

@@ -1,12 +1,15 @@
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { PaymentRequestRepository, TransactionManagerPort } from '@saha-textile/core-domain';
 
+import { defineJob, ScheduledJobs } from '../infra/cluster';
 import { PAYMENT_REQUEST_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { AdminOrdersService } from './admin-orders.service';
 import { PaymentRequestsService } from './payment-requests.service';
 
 /** Every minute: a £/$ link ends at its exact time (owner, 1 Dec), and PayPal is asked about it then. */
 export const REQUEST_SWEEP_MS = 60_000;
+/** The round's lease: one copy asks PayPal at a time; a copy that stops lets it lapse after this. */
+export const REQUEST_SWEEP_LEASE_MS = 5 * 60_000;
 const BATCH = 50;
 const SYSTEM = { id: null, name: 'System' };
 
@@ -17,35 +20,49 @@ const SYSTEM = { id: null, name: 'System' };
  * the list filter in step. A PayPal request is first asked about once (£/$ links brief, owner 1 Dec): paid, it is
  * recorded instead; open, PayPal's request is cancelled without an email; still processing or not answering, it waits
  * for the next pass.
+ *
+ * The round is a timed job (`payment-request-round`, N-03): one API copy runs it at a time under a lease, so each
+ * expired link is asked about and cancelled at PayPal once per round, not once per copy. The order's save stays
+ * guarded by its revision and a payment by its gateway key, for a round that outlives its lease.
  */
 @Injectable()
-export class PaymentRequestSweep implements OnApplicationBootstrap, OnApplicationShutdown {
+export class PaymentRequestSweep implements OnModuleInit {
 	private readonly logger = new Logger('PaymentRequestSweep');
-	private timer: NodeJS.Timeout | null = null;
 
 	constructor(
 		private readonly orders: AdminOrdersService,
 		@Inject(PAYMENT_REQUEST_REPOSITORY) private readonly requests: PaymentRequestRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(PaymentRequestsService) private readonly links: Pick<PaymentRequestsService, 'closeAtEnd'>,
+		private readonly jobs: ScheduledJobs,
 	) {}
 
-	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
-		this.timer = setInterval(() => void this.sweep(), REQUEST_SWEEP_MS);
-		this.timer.unref();
+	onModuleInit(): void {
+		this.jobs.register(
+			defineJob({
+				name: 'payment-request-round',
+				every: REQUEST_SWEEP_MS,
+				leaseMs: REQUEST_SWEEP_LEASE_MS,
+				// Every minute: a run row only when a link was marked or the round failed.
+				record: 'work-only',
+				run: async ({ signal }) => {
+					const marked = await this.sweep(new Date(), signal);
+					return marked ? `${marked} marked expired` : undefined;
+				},
+			}),
+		);
 	}
 
-	onApplicationShutdown(): void {
-		if (this.timer) clearInterval(this.timer);
-	}
-
-	/** One pass; returns how many requests it marked expired. A failure on one order never stops the rest. */
-	async sweep(now = new Date()): Promise<number> {
+	/**
+	 * One pass; returns how many requests it marked expired. A failure on one order never stops the rest; the round
+	 * stops between requests when it is told to.
+	 */
+	async sweep(now = new Date(), signal?: AbortSignal): Promise<number> {
 		let marked = 0;
 		try {
 			const expired = await this.requests.listExpired(now, BATCH);
 			for (const request of expired) {
+				if (signal?.aborted) break;
 				try {
 					const end = request.gateway === 'paypal' ? await this.links.closeAtEnd(request, now) : 'expired';
 					if (end === 'paid' || end === 'waiting') continue;

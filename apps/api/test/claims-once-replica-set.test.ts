@@ -19,6 +19,7 @@ import { RecurringService } from '../src/assets/recurring.service';
 import { LanguageStore } from '../src/languages/language-store';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { ContactMessagesService } from '../src/mailboxes/contact-messages.service';
+import { clusterHarness } from './cluster-harness';
 
 /**
  * N-01 and N-02 (droplet brief, round 3) on the real replica set: two API copies, each its own service instance over
@@ -70,8 +71,10 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 		});
 		const gmail = { importMessage, findByMessageId: vi.fn(async () => null) } as unknown as MailboxPort;
 		const mailbox = { id: 'care', address: 'care@shop.test', status: 'connected' };
-		const copy = () =>
-			new ContactMessagesService(
+		let copies = 0;
+		const copy = () => {
+			const cluster = clusterHarness(`copy-${++copies}`);
+			return new ContactMessagesService(
 				new MongoContactMessageRepository(),
 				gmail,
 				{ findById: async () => mailbox, save: async () => mailbox } as never,
@@ -79,7 +82,11 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 				{ get: async () => ({ mailboxId: 'care' }) } as never,
 				{ mail: { tokenKey: undefined } } as never,
 				LanguageStore.fixed(['en', 'bn']),
+				cluster.jobs,
+				cluster.draining,
+				cluster.holder,
 			);
+		};
 		const repo = new MongoContactMessageRepository();
 		await repo.save({
 			id: 'contact_race',
@@ -144,6 +151,7 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 					books: new MongoGeneralLedgerRepository(),
 				}),
 				new MongoTransactionManager(),
+				clusterHarness().jobs,
 			);
 		const now = new Date('2026-11-27T20:00:00.000Z');
 		const [first, second] = await Promise.all([copy().makeDue(now), copy().makeDue(now)]);

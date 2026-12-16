@@ -4262,3 +4262,121 @@ test('on the console’s server a device’s push changes only with the device c
 	await expect.poll(() => sent).toEqual([{ mode: 'critical', pin: PIN }]);
 	await expect(box).toBeHidden();
 });
+
+test('Run › Load balancing and Run › Servers › Scaling: this Mac, then a server’s copies, the Copies panel, Scale, Settings and Activity (droplet brief Parts 1, 6 and 7)', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	const box = (name: string, service: string) => ({
+		name: `saha-textile-${name}`,
+		service,
+		image: 'ghcr.io/example/shop',
+		digest: 'sha256:a',
+		state: 'running',
+		health: 'healthy',
+		restarts: 0,
+		startedAt: at,
+		release: null,
+		oomKilled: false,
+		cpu: 20,
+		mem: 300_000_000,
+		memLimit: 805_306_368,
+		netRx: 0,
+		netTx: 0,
+		blkRead: 0,
+		blkWrite: 0,
+	});
+	const frame = {
+		v: 1,
+		server: 'app-1',
+		environment: 'staging',
+		at,
+		seq: 1,
+		host: {
+			cores: [40, 40, 40, 40],
+			cpu: 40,
+			memTotal: 8e9,
+			memUsed: 3e9,
+			diskTotal: 8e10,
+			diskUsed: 2e10,
+			netRx: 0,
+			netTx: 0,
+			load1: 0.1,
+			uptimeS: 3600,
+		},
+		containers: [box('storefront-1', 'storefront'), box('storefront-2', 'storefront'), box('api-1', 'api')],
+		links: [],
+	};
+	const parts = ['mongo', 'redis', 'search', 'api', 'worker', 'shop', 'admin'];
+	const layout = {
+		version: 1,
+		environment: 'staging',
+		servers: { 'app-1': { region: 'blr1', size: 's-4vcpu-8gb', parts } },
+		copies: { shop: 2 },
+	};
+	await page.route('**/api/agents/stream**', (route) => route.abort());
+	await answerWith(page, '**/api/agents?**', {
+		everyMs: 30_000,
+		agents: [{ environment: 'staging', server: 'app-1', enrolledAt: at, lastAt: at, silent: false, frame }],
+	});
+	await answerWith(page, '**/balancing/staging', {
+		state: 'ok',
+		readAt: at,
+		data: {
+			environment: 'staging',
+			source: 'file',
+			servers: [{ name: 'app-1', parts, address: '203.0.113.10', neverLeads: false }],
+			copies: { shop: 2, api: 1, admin: 1, worker: 1 },
+			names: [{ part: 'shop', host: 'staging.example.com', addresses: ['203.0.113.10'] }],
+			zone: 'example.com',
+			dns: { state: 'ok', message: '' },
+			failover: null,
+			changes: [],
+		},
+	});
+	await answerWith(page, '**/scaling/staging', {
+		state: 'ok',
+		readAt: at,
+		data: {
+			environment: 'staging',
+			source: 'file',
+			branch: 'main',
+			file: 'docker/production/layouts/staging.yaml',
+			layout,
+			problems: [],
+		},
+	});
+	await answerWith(page, '**/scaling/staging/activity', { rows: [] });
+	await unlock(page);
+	// This Mac is not behind Cloudflare: its Servers tab says so.
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/balancing?tab=servers`);
+	await expect(page.getByText('This Mac isn’t behind Cloudflare').first()).toBeVisible();
+	// A server's copies, each with its Take out.
+	await pickEnvironment(page, 'Staging');
+	await page
+		.getByRole('tablist', { name: 'Load balancing' })
+		.getByRole('tab', { name: 'Copies', exact: true })
+		.click();
+	await expect(page.getByText('storefront-2').first()).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Take out' }).first()).toBeVisible();
+	// Tablet and phone Scaling wait for the owner's pictures: the rest is the desktop's.
+	if (isPhone(page)) return;
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/fleet`);
+	await pickEnvironment(page, 'Staging');
+	await page
+		.getByRole('link', { name: /Open app-1/ })
+		.first()
+		.click();
+	const shop = page.getByRole('radiogroup', { name: 'shop copies' });
+	await expect(shop.getByRole('radio', { name: '2 · now' })).toHaveAttribute('aria-checked', 'true');
+	await shop.getByRole('radio', { name: '3', exact: true }).click();
+	await page.getByRole('button', { name: 'Scale shop to 3 · PIN' }).click();
+	await expect(page.getByRole('dialog', { name: 'Scale shop on app-1: 2 → 3' })).toBeVisible();
+	await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('button', { name: 'Scaling settings' }).click();
+	await expect(page.getByText('Copies per part')).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'shop maximum' })).toHaveValue('3');
+	await expect(page.getByText('docker/production/layouts/staging.yaml').first()).toBeVisible();
+	await page.getByRole('tablist', { name: 'Scaling' }).getByRole('tab', { name: 'Activity' }).click();
+	await expect(page.getByText('No changes or decisions in the last 90 days.')).toBeVisible();
+});

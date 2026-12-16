@@ -8,6 +8,7 @@ source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
     - docker/production/bin/scale.sh
+    - docker/production/bin/traffic.sh
     - scripts/deploy/scale-part.sh
     - .github/workflows/scale.yml
     - docker/production/bin/deploy.sh
@@ -160,6 +161,24 @@ sends `scale <part> <copies>` with who, why and the request (`scripts/deploy/sca
 
 `pnpm production:proof` scales the shop and the API up and down under load, deploys with three API copies running,
 and requires zero failed requests throughout.
+
+### Taking one copy out of traffic
+
+One copy of the shop, the API, the admin or the worker can be taken out of traffic and put back without stopping it:
+by the server's scaler after failed health checks, or by a person (the Release Console's Take out and Put back). The
+request reaches the server as `traffic <copy> out|in` with who and why, under the server's lock, and
+`bin/traffic.sh` does it.
+
+| Part             | Out                                                                   | Back in                    |
+| ---------------- | --------------------------------------------------------------------- | -------------------------- |
+| Shop, API, admin | `down` in the edge's list, then a graceful reload                     | Back in the list, a reload |
+| Worker           | `POST /control/hold` on its loopback: no new job, it finishes its own | `POST /control/resume`     |
+
+The last copy of a part taking traffic or jobs is never taken out. `/opt/saha-textile/status/traffic.json` keeps who
+is out, by whom and why; every list of copies honours it, so a copy a person holds out stays out through deploys,
+restarts and scales until a person puts it back (a copy a deploy replaces is gone, and its entry with it). A person's
+Put back checks the copy's ready address twice, 5 seconds apart; a copy that fails stays out and the scaler brings it
+back once it is healthy.
 
 ### When a deploy fails
 

@@ -67,23 +67,129 @@ edge_port() {
 	return 0
 }
 
+# ---- Copies held out of traffic (scaler design §3) -----------------------------------------------------------
+# status/traffic.json, written only by bin/traffic.sh: each copy out of traffic by its container's name, with its
+# service, who took it out (the scaler, or a person's login), why and since when. Every list of copies honours it, so a
+# copy taken out stays out through a deploy's, a restart's or a scale's list until bin/traffic.sh puts it back. An
+# entry whose container no longer exists is dropped.
+TRAFFIC_STATUS="$SAHA_TEXTILE_ROOT/status/traffic.json"
+# Each service's ready address inside its copy (the scaler checks the same over the private network).
+READY_ROUTES='storefront:4200/health/live api:4000/health/ready admin:8080/ worker:4001/health/ready'
+
+# The names of <service>'s running copies, in number order.
+running_copies() {
+	docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+		--filter "label=com.docker.compose.service=$1" --format '{{.Names}}' | sort -V
+}
+
+# The copies held out, one per line: "<name> <service>" (and the file pruned of containers that are gone).
+traffic_held() {
+	[[ -s "$TRAFFIC_STATUS" ]] || return 0
+	python3 - "$TRAFFIC_STATUS" "$(docker ps --all --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
+		--format '{{.Names}}' | tr '\n' ' ')" <<'PYTHON'
+import json, os, sys
+path, existing = sys.argv[1], set(sys.argv[2].split())
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict):
+    status = {}
+held = status.get('copies') if isinstance(status.get('copies'), dict) else {}
+kept = {name: entry for name, entry in held.items() if name in existing and isinstance(entry, dict)}
+if kept != status.get('copies'):
+    status['copies'] = kept
+    with open(path + '.new', 'w') as new:
+        json.dump(status, new, indent=2)
+        new.write('\n')
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+for name in sorted(kept):
+    print(name, kept[name].get('service', ''))
+PYTHON
+}
+
+# Records <name> of <service> as out of traffic: by <who>, <kind> (failing: the scaler brings it back once healthy;
+# held: only a person does), <why>.
+traffic_record() {
+	install -d -m 0755 "$(dirname "$TRAFFIC_STATUS")"
+	python3 - "$TRAFFIC_STATUS" "$@" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PYTHON'
+import json, os, sys
+path, name, service, who, kind, why, since = sys.argv[1:]
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict):
+    status = {}
+if not isinstance(status.get('copies'), dict):
+    status['copies'] = {}
+status['copies'][name] = {'service': service, 'by': who, 'kind': kind, 'reason': why, 'since': since}
+with open(path + '.new', 'w') as new:
+    json.dump(status, new, indent=2)
+    new.write('\n')
+os.chmod(path + '.new', 0o644)
+os.replace(path + '.new', path)
+PYTHON
+}
+
+# Puts <name> back: its entry goes.
+traffic_forget() {
+	[[ -s "$TRAFFIC_STATUS" ]] || return 0
+	python3 - "$TRAFFIC_STATUS" "$1" <<'PYTHON'
+import json, os, sys
+path, name = sys.argv[1:]
+try:
+    with open(path) as old:
+        status = json.load(old)
+except (OSError, ValueError):
+    status = {}
+if not isinstance(status, dict) or not isinstance(status.get('copies'), dict):
+    status = {'copies': {}}
+status['copies'].pop(name, None)
+with open(path + '.new', 'w') as new:
+    json.dump(status, new, indent=2)
+    new.write('\n')
+os.chmod(path + '.new', 0o644)
+os.replace(path + '.new', path)
+PYTHON
+}
+
+# True when <container> of <service> answers its ready address from inside.
+copy_ready() {
+	local entry route=''
+	for entry in $READY_ROUTES; do
+		[[ "${entry%%:*}" == "$2" ]] && route="${entry#*:}"
+	done
+	[[ -n "$route" ]] && docker exec "$1" wget -q -O /dev/null -T 2 "http://127.0.0.1:$route" >/dev/null 2>&1
+}
+
 # Writes <service>'s list: with no copy named, by the service's name; else one line per copy, `name` taking traffic,
-# `name:down` taken out. Replaced in one move, so the edge never reads half a file.
+# `name:down` taken out. A copy held out (status/traffic.json) is `down` whatever the caller says, and while any copy
+# of the service is held the list names every running copy instead of the service. Replaced in one move, so the edge
+# never reads half a file.
 write_upstream() {
-	local service="$1" port file copy
+	local service="$1" port file copy name held
 	shift
 	port="$(edge_port "$service")"
 	[[ -n "$port" ]] || return 0
+	held=" $(traffic_held | awk -v service="$service" '$2 == service { print $1 }' | tr '\n' ' ')"
+	if (($# == 0)) && [[ -n "${held// /}" ]]; then
+		for name in $(running_copies "$service"); do set -- "$@" "$name"; done
+	fi
 	install -d -m 0755 "$EDGE_UPSTREAMS"
 	file="$EDGE_UPSTREAMS/$service.conf"
 	{
 		printf '# The edge'"'"'s copies of %s, written by bin/lib.sh; a deploy writes it again.\n' "$service"
 		(($# > 0)) || printf 'server %s:%s resolve %s;\n' "$service" "$port" "$UPSTREAM_CHECKS"
 		for copy in "$@"; do
-			if [[ "$copy" == *:down ]]; then
-				printf 'server %s:%s resolve down;\n' "${copy%:down}" "$port"
+			name="${copy%:down}"
+			if [[ "$copy" == *:down || "$held" == *" $name "* ]]; then
+				printf 'server %s:%s resolve down;\n' "$name" "$port"
 			else
-				printf 'server %s:%s resolve %s;\n' "$copy" "$port" "$UPSTREAM_CHECKS"
+				printf 'server %s:%s resolve %s;\n' "$name" "$port" "$UPSTREAM_CHECKS"
 			fi
 		done
 	} >"$file.new"
@@ -115,10 +221,12 @@ reload_edge() {
 }
 
 # Takes <leaving> (container ids, short or long) out of the edge's traffic for <service>, every other running copy
-# kept in; nothing when the edge does not front it here, or when no other copy would be left to answer.
+# kept in; nothing when the edge does not front it here, or when no other copy would be left to answer (a copy held
+# out of traffic answers nothing).
 take_out_of_traffic() {
-	local release="$1" service="$2" leaving=' ' copy name names=() others=0
+	local release="$1" service="$2" leaving=' ' copy name names=() others=0 held
 	fronted "$release" "$service" || return 0
+	held=" $(traffic_held | awk '{ print $1 }' | tr '\n' ' ')"
 	for copy in $3; do leaving+="$(container_name "$copy") "; done
 	for copy in $(compose_for "$release" ps --quiet "$service"); do
 		name="$(container_name "$copy")"
@@ -126,7 +234,7 @@ take_out_of_traffic() {
 			names+=("$name:down")
 		else
 			names+=("$name")
-			others=$((others + 1))
+			[[ "$held" == *" $name "* ]] || others=$((others + 1))
 		fi
 	done
 	((others > 0)) || return 0

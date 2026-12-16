@@ -24,6 +24,8 @@
 #   scale <part> <n>    runs n copies of a part of the live release (bin/scale.sh; the Scale workflow through
 #                       scripts/deploy/scale-part.sh), followed by three lines: who asks, why, and the Release
 #                       Console's request id (an empty line when there is none)
+#   traffic <copy> out|in   takes one copy of the live release out of traffic, or puts it back (bin/traffic.sh; the
+#                       server's scaler, or a person through the Release Console), followed by two lines: who, why
 # A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
 # Nothing else is accepted.
 #
@@ -153,21 +155,39 @@ if [[ "$word" == restart && -n "${id:-}" && -z "${extra:-}" ]]; then
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/restart.sh" "$id" "$(readlink "$ROOT/current")"
 	exit 0
 fi
+# Who asks for a change and why, the two lines after `scale` and `traffic`.
+who_and_why() {
+	read -r who || die 'Say who asks for the change.'
+	read -r why || die 'Say why.'
+	[[ "$who" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,62}(\[bot\])?$ ]] || die 'Who asks is a GitHub login or the scaler.'
+	# Any text of 3 to 200 characters on one line, no control characters: it is kept in a status file, never run.
+	((${#why} >= 3 && ${#why} <= 200)) && [[ "$why" != *[[:cntrl:]]* ]] || die 'Why is one line of 3 to 200 characters.'
+}
+# The live release's own script for a change, refused while a release is deployed in waves or another change holds
+# the server (a scale and a traffic change never wait).
+live_change() {
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	[[ -f "$(readlink "$ROOT/current")/bin/$1" ]] || die "The live release cannot $2 yet: deploy first."
+	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
+		die "A release is being deployed to this server: $2 once it is live."
+	hold 0 || die "A deploy, a move, a restart or another change is running on this server: $2 once it has finished."
+}
+if [[ "$word" == traffic && -n "${extra:-}" ]]; then
+	[[ "$id" =~ ^[a-z][a-z0-9-]{1,62}$ ]] || die 'Name the copy as Docker names it, such as saha-textile-api-2.'
+	[[ "$extra" == out || "$extra" == in ]] || die 'Say out or in.'
+	who_and_why
+	live_change traffic.sh 'take a copy out of traffic'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/traffic.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
+		"$who" "$why"
+	exit 0
+fi
 if [[ "$word" == scale && -n "${extra:-}" ]]; then
 	[[ "$id" =~ ^[a-z]{2,12}$ ]] || die 'Name a part that runs in copies: shop, api, admin or worker.'
 	[[ "$extra" =~ ^[1-4]$ ]] || die 'Copies are a whole number from 1 to 4.'
-	read -r who || die 'Say who asks for the change.'
-	read -r why || die 'Say why.'
+	who_and_why
 	read -r request || request=''
-	[[ "$who" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]{0,62}(\[bot\])?$ ]] || die 'Who asks is a GitHub login or the scaler.'
-	# Any text of 3 to 200 characters on one line, no control characters: it is kept in status/scale.json, never run.
-	((${#why} >= 3 && ${#why} <= 200)) && [[ "$why" != *[[:cntrl:]]* ]] || die 'Why is one line of 3 to 200 characters.'
 	[[ -z "$request" || "$request" =~ ^[0-9a-f]{12}$ ]] || die "The request is the Release Console's own 12-character id."
-	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
-	[[ -f "$(readlink "$ROOT/current")/bin/scale.sh" ]] || die 'The live release cannot scale yet: deploy first.'
-	[[ ! -f "$DEPLOYING" || -z "$(find "$DEPLOYING" -mmin -360)" ]] ||
-		die 'A release is being deployed to this server: scale once it is live.'
-	hold 0 || die 'A deploy, a move, a restart or another scale is changing this server: scale once it has finished.'
+	live_change scale.sh scale
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/scale.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
 		"$who" "$why" "$request"
 	exit 0

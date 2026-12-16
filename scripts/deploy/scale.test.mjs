@@ -298,7 +298,7 @@ test('the request is checked on the server, and a scale never runs while somethi
 	writeFileSync(join(s.root, 'change.lock', 'pid'), `${process.pid}\n`);
 	assert.match(
 		s.receive(['scale shop 3', 'owner', 'why not', '']).stderr,
-		/A deploy, a move, a restart or another scale is changing this server: scale once it has finished/,
+		/A deploy, a move, a restart or another change is running on this server: scale once it has finished/,
 	);
 	rmSync(join(s.root, 'change.lock'), { recursive: true });
 	// A release from before scaling, and a server with nothing live.

@@ -89,6 +89,8 @@ try:
         status = json.load(old)
 except (OSError, ValueError):
     status = {}
+if not isinstance(status, dict):
+    status = {}
 entry = {'part': part, 'copies': int(now), 'from': int(was), 'standing': int(standing) if standing else None,
          'by': who, 'why': why, 'request': request or None, 'at': at}
 status.setdefault('services', {})[service] = entry

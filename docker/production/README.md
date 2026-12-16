@@ -135,6 +135,17 @@ removed. Down takes the highest-numbered copies out of the edge's traffic, then 
 change is recorded in `/opt/saha-textile/status/scale.json` (count, from, the layout's count, who, why, when, request,
 and the last 200 changes). A deploy keeps the recorded count, never fewer than the layout's own.
 
+**Taking one copy out of traffic** (scaler design §3; droplet brief Part 6, dialog 1). `receive-release.sh` takes
+`traffic <copy> out|in` with two lines (who, why), under the same lock and refusals as a scale, and runs
+`bin/traffic.sh`. The copy is a container's name (`saha-textile-api-2`). The shop, the API and the admin leave the
+edge's list (`down`, a graceful reload); the worker stops taking jobs on its own `POST 127.0.0.1:4001/control/hold`
+and takes them again on `/control/resume`. The last copy of a part taking traffic or jobs is never taken out. Who is
+out is kept in `/opt/saha-textile/status/traffic.json` (service, by, `failing` from the scaler or `held` by a person,
+reason, since), and every list of copies `bin/lib.sh` writes honours it, a deploy's, a restart's and a scale's, so a
+copy a person holds out stays out until a person puts it back; an entry whose container is gone is dropped. A
+person's `in` checks the copy's ready address twice, 5 seconds apart; a copy that fails stays out, held now by the
+scaler, which puts it back once it is healthy.
+
 **The nightly backup** (plan §11). Besides the backup before every production deploy, the first boot's timer
 `saha-textile-backup.timer` runs `/opt/saha-textile/bin/nightly-backup.sh` at 02:30 IST (21:00 UTC, up to 10 minutes
 later at random), before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live

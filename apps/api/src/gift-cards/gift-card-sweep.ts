@@ -9,6 +9,8 @@ import {
 import { startGiftCardSendWorker } from '@saha-textile/adapters-queue-bullmq';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import type { ClusterOptions } from '../infra/cluster/cluster-config';
+import { CLUSTER_OPTIONS } from '../infra/cluster/cluster-tokens';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 
 import { GiftCardsService } from './gift-cards.service';
@@ -28,6 +30,7 @@ export class GiftCardSweep implements OnModuleInit, OnApplicationBootstrap, OnAp
 		private readonly giftCards: GiftCardsService,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
+		@Optional() @Inject(CLUSTER_OPTIONS) private readonly cluster: Pick<ClusterOptions, 'timers'> | null = null,
 	) {}
 
 	onModuleInit(): void {
@@ -41,9 +44,13 @@ export class GiftCardSweep implements OnModuleInit, OnApplicationBootstrap, OnAp
 		);
 	}
 
-	/** Cards set for a moment: their delayed jobs, kept in Redis, run in whichever copy takes them (sending nothing twice). */
+	/**
+	 * Cards set for a moment: their delayed jobs, kept in Redis, run in whichever API copy takes them (BullMQ hands each
+	 * job to one consumer, and a send checks `sentAt` and carries its message key). Only the long-running API consumes
+	 * them: a script or a test composes the application with background work off, and never opens the queue.
+	 */
 	onApplicationBootstrap(): void {
-		if (process.env.SAHA_TEXTILE_DOCUMENTATION_BUILD === '1' || process.env.VITEST) return;
+		if (!this.cluster?.timers) return;
 		this.worker = startGiftCardSendWorker(this.config.redis, async (cardId) => {
 			await this.giftCards.sendScheduled(cardId);
 		});

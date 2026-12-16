@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { type DynamicModule, Global, Module } from '@nestjs/common';
 import {
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
@@ -7,7 +7,7 @@ import {
 
 import { APP_CONFIG, type AppConfig } from '../../config/app-config';
 import { ChangeSignals } from './change-signals';
-import { clusterHolder, clusterOptionsFrom } from './cluster-config';
+import { type ClusterOptions, clusterHolder, clusterOptionsFrom } from './cluster-config';
 import {
 	CHANGE_SIGNAL_PORT,
 	CLUSTER_HOLDER,
@@ -21,49 +21,72 @@ import { ScheduledJobs } from './scheduled-jobs';
 import { RedisCounterStore, SharedLimit } from './shared-limit';
 import { StartupTasks } from './startup-tasks';
 
+export interface ClusterModuleOptions {
+	/**
+	 * True only in the long-running API (`main.ts`): timed jobs poll and the change stream opens. Every other context
+	 * (scripts, tools, tests) leaves both off, so nothing outlives its work and a one-shot script always exits.
+	 */
+	readonly background: boolean;
+}
+
+const PROVIDERS = [
+	{ provide: CLUSTER_HOLDER, useFactory: () => clusterHolder() },
+	{ provide: JOB_LEASES, useFactory: () => new MongoJobLeaseRepository() },
+	{ provide: JOB_RUNS, useFactory: () => new MongoJobRunRepository() },
+	{ provide: CHANGE_SIGNAL_PORT, useFactory: () => new MongoChangeSignalRepository() },
+	{
+		provide: SHARED_COUNTER_STORE,
+		useFactory: (config: AppConfig) => RedisCounterStore.connect(config.redis),
+		inject: [APP_CONFIG],
+	},
+	{
+		provide: SharedLimit,
+		// The connection opens in the long-running API only (timers on); a script never connects, so it exits.
+		useFactory: (store: RedisCounterStore, options: ClusterOptions) =>
+			new SharedLimit(store, Date.now, options.timers),
+		inject: [SHARED_COUNTER_STORE, CLUSTER_OPTIONS],
+	},
+	Draining,
+	ScheduledJobs,
+	StartupTasks,
+	ChangeSignals,
+];
+
 /**
  * Any number of copies (droplet brief round 3): leases for timed jobs, start-up tasks, change signals, shared limits
  * and the drain. Global, so every module's services can register their jobs and tasks.
  */
 @Global()
-@Module({
-	providers: [
-		{
-			provide: CLUSTER_OPTIONS,
-			useFactory: (config: AppConfig) => clusterOptionsFrom(config),
-			inject: [APP_CONFIG],
-		},
-		{ provide: CLUSTER_HOLDER, useFactory: () => clusterHolder() },
-		{ provide: JOB_LEASES, useFactory: () => new MongoJobLeaseRepository() },
-		{ provide: JOB_RUNS, useFactory: () => new MongoJobRunRepository() },
-		{ provide: CHANGE_SIGNAL_PORT, useFactory: () => new MongoChangeSignalRepository() },
-		{
-			provide: SHARED_COUNTER_STORE,
-			useFactory: (config: AppConfig) => RedisCounterStore.connect(config.redis),
-			inject: [APP_CONFIG],
-		},
-		{
-			provide: SharedLimit,
-			useFactory: (store: RedisCounterStore) => new SharedLimit(store),
-			inject: [SHARED_COUNTER_STORE],
-		},
-		Draining,
-		ScheduledJobs,
-		StartupTasks,
-		ChangeSignals,
-	],
-	exports: [
-		CLUSTER_OPTIONS,
-		CLUSTER_HOLDER,
-		JOB_LEASES,
-		JOB_RUNS,
-		CHANGE_SIGNAL_PORT,
-		SHARED_COUNTER_STORE,
-		SharedLimit,
-		Draining,
-		ScheduledJobs,
-		StartupTasks,
-		ChangeSignals,
-	],
-})
-export class ClusterModule {}
+@Module({})
+export class ClusterModule {
+	static forRoot(options: ClusterModuleOptions): DynamicModule {
+		return {
+			module: ClusterModule,
+			global: true,
+			providers: [
+				{
+					provide: CLUSTER_OPTIONS,
+					useFactory: (config: AppConfig) => {
+						const base = clusterOptionsFrom(config);
+						return { ...base, timers: base.timers && options.background };
+					},
+					inject: [APP_CONFIG],
+				},
+				...PROVIDERS,
+			],
+			exports: [
+				CLUSTER_OPTIONS,
+				CLUSTER_HOLDER,
+				JOB_LEASES,
+				JOB_RUNS,
+				CHANGE_SIGNAL_PORT,
+				SHARED_COUNTER_STORE,
+				SharedLimit,
+				Draining,
+				ScheduledJobs,
+				StartupTasks,
+				ChangeSignals,
+			],
+		};
+	}
+}

@@ -12,7 +12,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
 
-import { AppModule } from './app.module';
+import { AppModule, type AppModuleOptions } from './app.module';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { REQUEST_ID_HEADER, attachRequestContext, resolveRequestId } from './common/request-context';
 import { attachRequestLimitStore, requestLimitOptions, requestLimitStore } from './common/request-limit';
@@ -136,13 +136,17 @@ export function buildAdapter(config: AppConfig): FastifyAdapter {
  * connection settings from `process.env` at connect time, so a caller redirecting the
  * database must still set `MONGODB_DB_NAME` in the environment.
  */
-export async function createApp(config: AppConfig): Promise<NestFastifyApplication> {
-	const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config), buildAdapter(config), {
-		bufferLogs: true,
-		// Keeps each body's bytes beside the parsed one (`request.rawBody`): PayPal checks its webhook
-		// signature over the exact bytes it sent, so the webhook route forwards those, not a re-encoding.
-		rawBody: true,
-	});
+export async function createApp(config: AppConfig, options: AppModuleOptions = {}): Promise<NestFastifyApplication> {
+	const app = await NestFactory.create<NestFastifyApplication>(
+		AppModule.forRoot(config, options),
+		buildAdapter(config),
+		{
+			bufferLogs: true,
+			// Keeps each body's bytes beside the parsed one (`request.rawBody`): PayPal checks its webhook
+			// signature over the exact bytes it sent, so the webhook route forwards those, not a re-encoding.
+			rawBody: true,
+		},
+	);
 	app.useLogger(createAppLogger(config));
 	const instance = app.getHttpAdapter().getInstance();
 

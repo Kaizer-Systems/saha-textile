@@ -50,7 +50,20 @@ export function clusterHolder(prefix?: string): string {
 
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** Resolves after `ms`, without keeping the process alive. */
-export function pause(ms: number): Promise<void> {
-	return new Promise((done) => setTimeout(done, ms).unref());
+/**
+ * Resolves after `ms`, without keeping the process alive, or at once when `signal` aborts (a run's signal aborts when its
+ * lease is lost or its copy drains or closes), so a wait inside a run never holds up a drain or a script's exit.
+ */
+export function pause(ms: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) return Promise.resolve();
+	return new Promise((done) => {
+		const finish = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener('abort', finish);
+			done();
+		};
+		const timer = setTimeout(finish, ms);
+		timer.unref();
+		signal?.addEventListener('abort', finish, { once: true });
+	});
 }

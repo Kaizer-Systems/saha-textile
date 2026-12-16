@@ -772,7 +772,14 @@ describe('SharedLimit', () => {
 	it('lets requests through when Redis cannot answer, warning at most once a minute', async () => {
 		let now = 0;
 		const close = vi.fn(async () => undefined);
-		const limit = new SharedLimit({ hit: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')), close }, () => now);
+		const open = vi.fn();
+		const limit = new SharedLimit(
+			{ hit: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')), close, open },
+			() => now,
+			true,
+		);
+		limit.onApplicationBootstrap();
+		expect(open).toHaveBeenCalledOnce();
 		await expect(limit.take('k', 1, 1_000)).resolves.toEqual({ allowed: true, remaining: 1, retryAfterMs: 0 });
 		now = 59_999;
 		await limit.take('k', 1, 1_000);
@@ -792,7 +799,9 @@ describe('RedisCounterStore', () => {
 	it('counts with one script call and reads the window left', async () => {
 		const client = {
 			eval: vi.fn().mockResolvedValueOnce([3, 12_000]).mockResolvedValueOnce([1, -1]),
-			quit: vi.fn(),
+			disconnect: vi.fn(),
+			status: 'ready',
+			connect: vi.fn(),
 		};
 		const store = new RedisCounterStore(client);
 		await expect(store.hit('saha-textile:limit:k', 60_000)).resolves.toEqual({ count: 3, resetInMs: 12_000 });
@@ -805,8 +814,10 @@ describe('RedisCounterStore', () => {
 		);
 		client.eval.mockResolvedValueOnce('OK');
 		await expect(store.hit('k', 1)).rejects.toThrow();
-		client.quit.mockRejectedValueOnce(new Error('closed'));
 		await expect(store.close()).resolves.toBeUndefined();
+		// Closed at once, without a command: a QUIT would open the connection of a client that never counted.
+		expect(client.disconnect).toHaveBeenCalledOnce();
+		expect(client.eval).toHaveBeenCalledTimes(3);
 	});
 
 	it('connects lazily on the queues’ connection and fails fast when Redis is not there', async () => {
@@ -818,6 +829,31 @@ describe('RedisCounterStore', () => {
 			new Error('x'),
 		);
 		await store.close();
+		// Disconnected while connecting: no reconnect follows, and the client ends.
+		await vi.waitFor(() => expect((store as unknown as { client: { status: string } }).client.status).toBe('end'));
+	});
+
+	it('opens the connection once, only from a client that never connected', () => {
+		const client = { status: 'wait', connect: vi.fn(async () => undefined), eval: vi.fn(), disconnect: vi.fn() };
+		const store = new RedisCounterStore(client);
+		store.open();
+		client.status = 'connecting';
+		store.open();
+		expect(client.connect).toHaveBeenCalledOnce();
+		const refused = {
+			...client,
+			status: 'wait',
+			connect: vi.fn(async () => Promise.reject(new Error('ECONNREFUSED'))),
+		};
+		expect(() => new RedisCounterStore(refused).open()).not.toThrow();
+	});
+
+	it('closes a client that never counted without ever connecting it (one-shot scripts must exit)', async () => {
+		const store = RedisCounterStore.connect({ host: '127.0.0.1', port: 1, db: 0 });
+		const client = (store as unknown as { client: { status: string } }).client;
+		expect(client.status).toBe('wait');
+		await store.close();
+		expect(client.status).toBe('end');
 	});
 });
 
@@ -849,5 +885,25 @@ describe('readiness while draining', () => {
 		await expect(hook({ method: 'GET', url: '/health/live' }, quiet)).resolves.toBeUndefined();
 		await expect(hook({ method: 'HEAD', url: '/health/ready' }, quiet)).resolves.toBeUndefined();
 		expect(quiet.code).not.toHaveBeenCalled();
+	});
+});
+
+describe('pause', () => {
+	it('ends early, and at once, when its signal aborts, and lets go of its timer', async () => {
+		vi.useFakeTimers();
+		const stop = new AbortController();
+		const done = vi.fn();
+		void pause(60_000, stop.signal).then(done);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(done).not.toHaveBeenCalled();
+		stop.abort();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(done).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+		await expect(pause(60_000, stop.signal)).resolves.toBeUndefined();
+		const plain = vi.fn();
+		void pause(10, new AbortController().signal).then(plain);
+		await vi.advanceTimersByTimeAsync(10);
+		expect(plain).toHaveBeenCalledOnce();
 	});
 });

@@ -398,6 +398,8 @@ describe('main', () => {
 		h.config = { port: 3000, nodeEnv: 'development', deployEnv: 'local', otp: {} };
 		await run('main');
 		expect(app.listen).toHaveBeenCalledWith({ port: 3000, host: '0.0.0.0' });
+		// Only the long-running API runs timed jobs and follows change signals.
+		expect(h.createApp).toHaveBeenCalledWith(h.config, { background: true });
 		expect(log).toHaveBeenCalledWith('Non-strict environment (NODE_ENV=development, DEPLOY_ENV=local).');
 	});
 

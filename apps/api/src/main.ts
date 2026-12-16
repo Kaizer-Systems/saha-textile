@@ -38,7 +38,8 @@ async function bootstrap(): Promise<void> {
 			: `Non-strict environment (NODE_ENV=${config.nodeEnv}${config.deployEnv ? `, DEPLOY_ENV=${config.deployEnv}` : ''}).`,
 	);
 
-	const app = await createApp(config);
+	// The long-running API: its timed jobs poll and the change stream opens (scripts compose the app without both).
+	const app = await createApp(config, { background: true });
 
 	await app.listen({ port: config.port, host: '0.0.0.0' });
 	logger.log(

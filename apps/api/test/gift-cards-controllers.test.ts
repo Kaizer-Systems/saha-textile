@@ -200,35 +200,25 @@ describe('the module’s own makers', () => {
 describe('the gift card round', () => {
 	afterEach(() => vi.useRealTimers());
 
-	it('registers its round under the gift-card-round lease, and starts the job worker outside tests and the documentation build', async () => {
+	it('registers its round under the gift-card-round lease, and consumes the send queue only in the long-running API', async () => {
 		const giftCards = {
 			sweep: vi.fn(async () => ({ issued: 1, sent: 2, lapsed: 0, reminded: 3 })),
 			sendScheduled: vi.fn(async () => true),
 		};
 		const jobs = { register: vi.fn() };
-		const sweep = new GiftCardSweep(
-			giftCards as never,
-			{ redis: { host: 'h', port: 1, db: 0 } } as never,
-			jobs as never,
-		);
+		const redis = { redis: { host: 'h', port: 1, db: 0 } } as never;
+		const sweep = new GiftCardSweep(giftCards as never, redis, jobs as never, { timers: true });
 		sweep.onModuleInit();
 		const job = jobs.register.mock.calls[0]?.[0] as JobDefinition;
 		expect(job).toMatchObject({ name: 'gift-card-round', every: GIFT_CARD_SWEEP_MS, leaseMs: GIFT_CARD_SWEEP_MS });
 		await expect(job.run({} as never)).resolves.toBe('issued 1, sent 2, lapsed 0, reminded 3');
 		giftCards.sweep.mockRejectedValueOnce(new Error('db down'));
 		await expect(job.run({} as never)).rejects.toThrow('db down');
-		sweep.onApplicationBootstrap();
+		// A script, a test or a tool: background work off, so the queue is never opened.
+		new GiftCardSweep(giftCards as never, redis, jobs as never, { timers: false }).onApplicationBootstrap();
+		new GiftCardSweep(giftCards as never, redis).onApplicationBootstrap();
 		expect(worker.started).not.toHaveBeenCalled();
-		const vitest = process.env.VITEST;
-		delete process.env.VITEST;
-		try {
-			sweep.onApplicationBootstrap();
-			vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-			new GiftCardSweep(giftCards as never, {} as never).onApplicationBootstrap();
-			vi.unstubAllEnvs();
-		} finally {
-			process.env.VITEST = vitest;
-		}
+		sweep.onApplicationBootstrap();
 		expect(worker.started).toHaveBeenCalledTimes(1);
 		await (worker.send as (cardId: string) => Promise<void>)('gc_1');
 		expect(giftCards.sendScheduled).toHaveBeenCalledWith('gc_1');

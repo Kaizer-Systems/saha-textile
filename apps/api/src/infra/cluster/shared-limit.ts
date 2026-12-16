@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { createRedisClient, type RedisConnectionConfig } from '@saha-textile/adapters-queue-bullmq';
 import { z } from 'zod';
 
@@ -16,6 +16,8 @@ export interface SharedLimitResult {
 export interface SharedCounterStore {
 	/** Adds 1 to `key` in a window of `windowMs` and answers the count and the window's time left. */
 	hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }>;
+	/** Opens the connection (the long-running API, once it starts). */
+	open?(): void;
 	close?(): Promise<void>;
 }
 
@@ -29,14 +31,20 @@ const WARN_EVERY_MS = 60_000;
  * most once a minute, so a Redis outage never blocks the shop.
  */
 @Injectable()
-export class SharedLimit implements OnApplicationShutdown {
+export class SharedLimit implements OnApplicationBootstrap, OnApplicationShutdown {
 	private readonly logger = new Logger('SharedLimit');
 	private warnedAt = Number.NEGATIVE_INFINITY;
 
 	constructor(
 		@Inject(SHARED_COUNTER_STORE) private readonly store: SharedCounterStore,
 		private readonly now: () => number = Date.now,
+		/** True in the long-running API only: the connection opens at start. A script never connects, so it exits. */
+		private readonly openAtStart = false,
 	) {}
+
+	onApplicationBootstrap(): void {
+		if (this.openAtStart) this.store.open?.();
+	}
 
 	/** Counts one use of `key` against `max` uses per `windowMs`. */
 	async take(key: string, max: number, windowMs: number): Promise<SharedLimitResult> {
@@ -69,8 +77,10 @@ const HitReply = z.tuple([z.number().int(), z.number().int()]);
 
 /** The Redis commands the counter uses. */
 export interface CounterClient {
+	readonly status: string;
+	connect(): Promise<unknown>;
 	eval(script: string, keys: number, ...args: (string | number)[]): Promise<unknown>;
-	quit(): Promise<unknown>;
+	disconnect(): void;
 }
 
 /** The shared counter in Redis. */
@@ -79,7 +89,8 @@ export class RedisCounterStore implements SharedCounterStore {
 
 	/**
 	 * On the queues' own Redis connection (B4's builder: one Redis, or the Sentinels' main), failing fast: no queue of
-	 * commands while Redis is away, one try, a short time limit; it connects on first use.
+	 * commands while Redis is away, one try, a short time limit. Nothing connects until `open()`: with commands never
+	 * queued, a count sent before the connection opens is refused (and let through), never a reason to connect.
 	 */
 	static connect(config: RedisConnectionConfig): RedisCounterStore {
 		const client = createRedisClient(config, 'shared-limit', {
@@ -93,12 +104,21 @@ export class RedisCounterStore implements SharedCounterStore {
 		return new RedisCounterStore(client);
 	}
 
+	/** Opens the connection once; ioredis then reconnects by itself after Redis restarts. */
+	open(): void {
+		if (this.client.status === 'wait') this.client.connect().catch(() => undefined);
+	}
+
 	async hit(key: string, windowMs: number): Promise<{ count: number; resetInMs: number }> {
 		const [count, ttl] = HitReply.parse(await this.client.eval(HIT, 1, key, windowMs));
 		return { count, resetInMs: ttl < 0 ? windowMs : ttl };
 	}
 
+	/**
+	 * Closes the connection at once, without sending a command. A QUIT on a client that never connected (a script that
+	 * counted nothing) would itself open the connection, and that socket kept one-shot scripts from ever exiting.
+	 */
 	async close(): Promise<void> {
-		await this.client.quit().catch(() => undefined);
+		this.client.disconnect();
 	}
 }

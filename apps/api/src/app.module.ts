@@ -74,17 +74,23 @@ import { SandboxModule } from './sandbox/sandbox.module';
  * the application a caller composes is genuinely the one it was handed. Omitting the
  * argument loads from the environment, which is what process startup wants.
  */
+/** How the application is composed: `background` is true only for the long-running API (`main.ts`). */
+export interface AppModuleOptions {
+	readonly background?: boolean;
+}
+
 @Module({})
 export class AppModule {
-	static forRoot(config: AppConfig = loadConfig()): DynamicModule {
+	static forRoot(config: AppConfig = loadConfig(), options: AppModuleOptions = {}): DynamicModule {
 		return {
 			module: AppModule,
 			imports: [
 				ConfigModule.forRoot(config),
 				PersistenceModule,
 				// Leases for timed jobs, start-up tasks, change signals, shared limits and the drain (droplet brief
-				// round 3). After PersistenceModule, so the database connection starts before any start-up task runs.
-				ClusterModule,
+				// round 3). After PersistenceModule, so the database connection starts before any start-up task runs. Timed
+				// jobs and the change stream run only in the long-running API; scripts and tools always exit.
+				ClusterModule.forRoot({ background: options.background ?? false }),
 				HealthModule,
 				CatalogModule,
 				CurrencyModule,

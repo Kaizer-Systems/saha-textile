@@ -2,22 +2,26 @@
 	"about": "Known single-copy shapes (scripts/check-single-copy.mjs, NCOPY-DESIGN §3.1), 16 Dec 2026. An entry with `mover` is being fixed by that builder (B2–B6, or wave 2): delete it when the fix lands. An entry with `reason` may stay; `acceptedBy` names who accepted it. Matching uses file, rule and symbol; the line and text are for reading. `ncopy` lists every problem of NCOPY-DESIGN §1, with why the check cannot see the ones that are not in code.",
 	"ncopy": {
 		"N-01": {
-			"title": "Contact-form messages imported twice into Gmail (no claim)"
+			"title": "Contact-form messages imported twice into Gmail (no claim)",
+			"explained": "Fixed in 0d298f1e8: a claim, a fixed Message-ID and a unique gmailMessageId. Its round moves into the lease registry (B3)."
 		},
 		"N-02": {
-			"title": "Recurring entries: two drafts for one day"
+			"title": "Recurring entries: two drafts for one day",
+			"explained": "Fixed in b908d3a7e: one transaction, a keyed draft and its unique key. Its round moves into the lease registry (B3)."
 		},
 		"N-03": {
 			"title": "Payment-request round: PayPal status and cancel calls from every copy"
 		},
 		"N-04": {
-			"title": "Bundle preview codes in a module Map"
+			"title": "Bundle preview codes in a module Map",
+			"explained": "Fixed in 259762b46: preview codes kept in the database."
 		},
 		"N-05": {
 			"title": "Search words cached until the saving copy invalidates them"
 		},
 		"N-06": {
-			"title": "General request limit counted in each copy"
+			"title": "General request limit counted in each copy",
+			"explained": "Fixed in a8ec44fe1: the general limit counted in Redis."
 		},
 		"N-07": {
 			"title": "Gift card issued twice for one line",
@@ -182,26 +186,6 @@
 			"mover": "B3"
 		},
 		{
-			"file": "apps/api/src/assets/recurring.service.ts",
-			"line": 53,
-			"rule": "hook",
-			"symbol": "RecurringService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.makeDue(), RECURRING_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-02", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/assets/recurring.service.ts",
-			"line": 53,
-			"rule": "timer",
-			"symbol": "RecurringService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.makeDue(), RECURRING_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-02", "A-03"],
-			"mover": "B3"
-		},
-		{
 			"file": "apps/api/src/auth/auth.service.ts",
 			"line": 90,
 			"rule": "service-state",
@@ -223,17 +207,7 @@
 		},
 		{
 			"file": "apps/api/src/bootstrap.ts",
-			"line": 167,
-			"rule": "rate-limit",
-			"symbol": "createApp",
-			"text": "await app.register(rateLimit, {",
-			"fix": "F-LIMIT",
-			"ncopy": "N-06",
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/bootstrap.ts",
-			"line": 199,
+			"line": 192,
 			"rule": "host",
 			"symbol": "createApp",
 			"text": "const document = createOpenApiDocument(app, `http://127.0.0.1:${config.port}`);",
@@ -250,26 +224,6 @@
 			"fix": "F-SIGNAL",
 			"reason": "built once from config on first use; the same in every copy",
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
-		},
-		{
-			"file": "apps/api/src/cash/cash.service.ts",
-			"line": 147,
-			"rule": "hook",
-			"symbol": "CashService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), CASH_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/cash/cash.service.ts",
-			"line": 147,
-			"rule": "timer",
-			"symbol": "CashService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), CASH_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
 		},
 		{
 			"file": "apps/api/src/catalog/search-insights.service.ts",
@@ -325,7 +279,7 @@
 		},
 		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
-			"line": 22,
+			"line": 23,
 			"rule": "service-state",
 			"symbol": "DisputeCheck.warned",
 			"text": "private warned = false;",
@@ -333,26 +287,6 @@
 			"ncopy": "A-03",
 			"mover": "B2",
 			"note": "warns once per copy; goes with the timer"
-		},
-		{
-			"file": "apps/api/src/disputes/dispute-check.ts",
-			"line": 31,
-			"rule": "hook",
-			"symbol": "DisputeCheck.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.check(), DISPUTE_CHECK_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/disputes/dispute-check.ts",
-			"line": 31,
-			"rule": "timer",
-			"symbol": "DisputeCheck.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.check(), DISPUTE_CHECK_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
 		},
 		{
 			"file": "apps/api/src/documents/document-signatures.service.ts",
@@ -366,7 +300,7 @@
 		},
 		{
 			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
-			"line": 35,
+			"line": 36,
 			"rule": "service-state",
 			"symbol": "EDocsOrderBridge.status",
 			"text": "private status = { eInvoice: false, eWayBill: false };",
@@ -376,10 +310,10 @@
 		},
 		{
 			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
-			"line": 45,
+			"line": 48,
 			"rule": "hook",
 			"symbol": "EDocsOrderBridge.onModuleInit",
-			"text": "await this.refresh().catch(() => undefined);",
+			"text": "this.startup?.register({",
 			"fix": "F-LEASE",
 			"ncopy": "N-09",
 			"mover": "B2",
@@ -489,17 +423,7 @@
 		},
 		{
 			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
-			"line": 19,
-			"rule": "service-state",
-			"symbol": "GiftCardSweep.running",
-			"text": "private running = false;",
-			"fix": "F-SIGNAL",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
-			"line": 20,
+			"line": 25,
 			"rule": "service-state",
 			"symbol": "GiftCardSweep.worker",
 			"text": "private worker: ReturnType<typeof startGiftCardSendWorker> | null = null;",
@@ -509,20 +433,10 @@
 		},
 		{
 			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
-			"line": 29,
+			"line": 42,
 			"rule": "hook",
 			"symbol": "GiftCardSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.tick(), GIFT_CARD_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
-			"line": 29,
-			"rule": "timer",
-			"symbol": "GiftCardSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.tick(), GIFT_CARD_SWEEP_MS);",
+			"text": "this.worker = startGiftCardSendWorker(this.config.redis, async (cardId) => {",
 			"fix": "F-LEASE",
 			"ncopy": "A-03",
 			"mover": "B2"
@@ -569,13 +483,25 @@
 		},
 		{
 			"file": "apps/api/src/insights/insights-context.ts",
-			"line": 111,
+			"line": 120,
 			"rule": "service-state",
 			"symbol": "InsightsContext.refreshing",
-			"text": "private refreshing: Promise<unknown> | null = null;",
+			"text": "private refreshing: Promise<string> | null = null;",
 			"fix": "F-SIGNAL",
 			"ncopy": "N-14",
-			"mover": "B4"
+			"reason": "in-copy single-flight of the Insights refresh; the cross-copy rule is the insights-refresh lease (N-14)",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/insights/insights-context.ts",
+			"line": 147,
+			"rule": "timer",
+			"symbol": "InsightsContext.wait",
+			"text": "return new Promise((done) => setTimeout(done, ms));",
+			"fix": "F-LEASE",
+			"ncopy": "N-14",
+			"reason": "a page’s short wait for the refresh in progress: in-copy single-flight; the cross-copy rule is the insights-refresh lease (N-14)",
+			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -736,56 +662,6 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/mailboxes/contact-messages.service.ts",
-			"line": 74,
-			"rule": "hook",
-			"symbol": "ContactMessagesService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), CONTACT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-01", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/mailboxes/contact-messages.service.ts",
-			"line": 74,
-			"rule": "timer",
-			"symbol": "ContactMessagesService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.sweep(), CONTACT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": ["N-01", "A-03"],
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
-			"line": 16,
-			"rule": "service-state",
-			"symbol": "UndoSendDispatcher.running",
-			"text": "private running = false;",
-			"fix": "F-SIGNAL",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
-			"line": 22,
-			"rule": "hook",
-			"symbol": "UndoSendDispatcher.onApplicationBootstrap",
-			"text": "void this.round();",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/mailboxes/undo-send.dispatcher.ts",
-			"line": 23,
-			"rule": "timer",
-			"symbol": "UndoSendDispatcher.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.round(), UNDO_SEND_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
 			"file": "apps/api/src/main.ts",
 			"line": 45,
 			"rule": "host",
@@ -908,36 +784,6 @@
 			"fix": "F-SIGNAL",
 			"ncopy": "N-13",
 			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/page-builder/page-preview.service.ts",
-			"line": 29,
-			"rule": "module-state",
-			"symbol": "bundleCodes",
-			"text": "const bundleCodes = new Map<string, { productId: string; expiresAt: number }>();",
-			"fix": "F-PREVIEW",
-			"ncopy": "N-04",
-			"mover": "B3"
-		},
-		{
-			"file": "apps/api/src/payroll/payroll-drafts.ts",
-			"line": 35,
-			"rule": "hook",
-			"symbol": "PayrollDraftsService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.makeDue(), PAYROLL_DRAFT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/payroll/payroll-drafts.ts",
-			"line": 35,
-			"rule": "timer",
-			"symbol": "PayrollDraftsService.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.makeDue(), PAYROLL_DRAFT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
 		},
 		{
 			"file": "apps/api/src/purchasing/purchase-order-document.ts",
@@ -1241,34 +1087,24 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
-			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
-			"line": 17,
-			"rule": "service-state",
-			"symbol": "ShopPaymentSweep.running",
-			"text": "private running = false;",
-			"fix": "F-SIGNAL",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
-			"line": 23,
-			"rule": "hook",
-			"symbol": "ShopPaymentSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.tick(), SHOP_PAYMENT_SWEEP_MS);",
-			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
-		},
-		{
-			"file": "apps/api/src/shop-checkout/shop-payment-sweep.ts",
-			"line": 23,
+			"file": "apps/api/src/worker/media-worker.ts",
+			"line": 114,
 			"rule": "timer",
-			"symbol": "ShopPaymentSweep.onApplicationBootstrap",
-			"text": "this.timer = setInterval(() => void this.tick(), SHOP_PAYMENT_SWEEP_MS);",
+			"symbol": "finishedWithin",
+			"text": "timer = setTimeout(() => done(false), ms);",
 			"fix": "F-LEASE",
-			"ncopy": "A-03",
-			"mover": "B2"
+			"reason": "the drain deadline for the jobs this worker copy holds when it stops",
+			"acceptedBy": "lead, 16 Dec 2026"
+		},
+		{
+			"file": "apps/api/src/worker/worker-health.ts",
+			"line": 47,
+			"rule": "host",
+			"symbol": "startWorkerHealth",
+			"text": "server.listen(port, '127.0.0.1', () => {",
+			"fix": "P8",
+			"reason": "the worker container’s own loopback, for its health check; nothing outside the container reaches it",
+			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
 			"file": "apps/api/src/write-language-manifest.ts",
@@ -1465,17 +1301,17 @@
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
-			"line": 112,
+			"line": 109,
 			"rule": "timer",
 			"symbol": "PageQueue.enter",
-			"text": "timer: setTimeout(() => {",
+			"text": "place.timer = setTimeout(() => {",
 			"fix": "F-LEASE",
 			"reason": "how long one request may wait in this copy’s page queue (SC2): per request, per copy by design",
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
-			"line": 166,
+			"line": 169,
 			"rule": "module-state",
 			"symbol": "shared",
 			"text": "let shared: PageQueue | null | undefined;",
@@ -1485,7 +1321,7 @@
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
-			"line": 184,
+			"line": 187,
 			"rule": "module-state",
 			"symbol": "lastLog",
 			"text": "let lastLog = 0;",
@@ -1495,7 +1331,7 @@
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
-			"line": 185,
+			"line": 188,
 			"rule": "module-state",
 			"symbol": "lastTurnedAway",
 			"text": "let lastTurnedAway = 0;",
@@ -1729,7 +1565,7 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 201,
+			"line": 214,
 			"rule": "service-state",
 			"symbol": "Recent.entries",
 			"text": "private readonly entries = new Map<string, V>();",
@@ -1739,7 +1575,7 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 226,
+			"line": 239,
 			"rule": "service-state",
 			"symbol": "Limiter.running",
 			"text": "private running = 0;",
@@ -1749,7 +1585,7 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 227,
+			"line": 240,
 			"rule": "service-state",
 			"symbol": "Limiter.queue",
 			"text": "private readonly queue: (() => void)[] = [];",
@@ -1759,7 +1595,7 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 262,
+			"line": 275,
 			"rule": "service-state",
 			"symbol": "GmailMailbox.tokens",
 			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
@@ -1769,7 +1605,7 @@
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
-			"line": 277,
+			"line": 290,
 			"rule": "timer",
 			"symbol": "GmailMailbox.constructor",
 			"text": "this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));",
@@ -1869,7 +1705,7 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 73,
+			"line": 154,
 			"rule": "service-state",
 			"symbol": "BullMqMediaJobQueue.instance",
 			"text": "private instance: Queue<MediaQueueJob> | null = null;",
@@ -1879,7 +1715,7 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 98,
+			"line": 179,
 			"rule": "timer",
 			"symbol": "BullMqMediaJobQueue.isReachable",
 			"text": "timer = setTimeout(() => done(false), timeoutMs);",
@@ -1889,193 +1725,14 @@
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 138,
+			"line": 231,
 			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:media-gc",
+			"symbol": "BullMqMediaJobQueue.registerSchedules:schedule.scheduler",
 			"text": "await this.queue.upsertJobScheduler(",
 			"fix": "F-LEASE",
 			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 143,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:youtube-refresh",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 148,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:reprocess-stale",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 153,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:stock-alerts",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 159,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:product-videos-check",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 165,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:search-outbox",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 171,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:search-check",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 177,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:trash-purge",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 183,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:upload-sweep",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 189,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:cut-sweep",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 195,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:kept-files-sweep",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 201,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:spaces-check",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 207,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:zip-sweep",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 212,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:weekly-insight",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 218,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:page-go-live-waiting",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 225,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:page-builder-nightly",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 232,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:fx-fetch-due",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": "N-15",
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 238,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:insights-refresh",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": ["N-15", "N-14"],
-			"mover": "B4"
-		},
-		{
-			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
-			"line": 243,
-			"rule": "timer",
-			"symbol": "BullMqMediaJobQueue.registerSchedules:insights-nightly",
-			"text": "await this.queue.upsertJobScheduler(",
-			"fix": "F-LEASE",
-			"ncopy": ["N-15", "N-14"],
-			"mover": "B4"
+			"reason": "BullMQ makes one job per tick; every scheduled run is leased in the worker as worker-<scheduler> (apps/api/src/worker/leased-schedules.ts), so runs never overlap across copies (N-15)",
+			"acceptedBy": "lead, 16 Dec 2026"
 		},
 		{
 			"file": "packages/core-domain/src/catalog/legacy-resolve.ts",

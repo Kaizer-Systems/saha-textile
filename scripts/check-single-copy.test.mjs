@@ -206,6 +206,7 @@ describe('lifecycle hooks', () => {
 			"\t\tthis.logger.log('starting');",
 			"\t\tdefineJob({ name: 'x' });",
 			'\t\tthis.jobs.register(job);',
+			'\t\tthis.jobs?.register(other);',
 			'\t\tthis.ledger.onPosted((voucher) => voucher);',
 			'\t\tvoid this.events.on("x", () => 1);',
 			'\t\ttry { this.startupTasks.add(task); } catch {}',
@@ -227,11 +228,11 @@ describe('lifecycle hooks', () => {
 			'class Loops { onModuleInit() { for (;;) {} } }',
 		].join('\n');
 		assert.deepEqual(only('hook', source), [
-			'21 Busy.onApplicationBootstrap',
-			'22 Busy.onModuleInit',
-			'25 Others.onApplicationBootstrap',
-			'26 Others.onModuleInit',
-			'28 Loops.onModuleInit',
+			'22 Busy.onApplicationBootstrap',
+			'23 Busy.onModuleInit',
+			'26 Others.onApplicationBootstrap',
+			'27 Others.onModuleInit',
+			'29 Loops.onModuleInit',
 		]);
 		assert.deepEqual(
 			findingsIn(API, source)

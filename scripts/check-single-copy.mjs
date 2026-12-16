@@ -505,7 +505,8 @@ function plainStatement(statement) {
 	if (ts.isVariableStatement(statement)) return !containsCall(statement);
 	if (!ts.isExpressionStatement(statement)) return false;
 	const call = strip(statement.expression);
-	return ts.isCallExpression(call) && REGISTERS.test(call.expression.getText());
+	// `this.jobs?.register(…)` registers as surely as `this.jobs.register(…)`.
+	return ts.isCallExpression(call) && REGISTERS.test(call.expression.getText().replaceAll('?.', '.'));
 }
 
 function hooks(file, add) {

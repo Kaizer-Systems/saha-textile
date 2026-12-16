@@ -187,6 +187,7 @@ import { buildNotificationPort } from './notification-factory';
 import { MongoListing } from '../catalog/mongo-listing';
 import { storedSynonyms } from '../search/stored-synonyms';
 import { ChangeSignals } from './cluster/change-signals';
+import { SharedLimit } from './cluster/shared-limit';
 import { ResilientListing } from '../catalog/resilient-listing';
 import { readinessProbes } from '../health/readiness-probe';
 import { MeilisearchListing } from '../search/meilisearch-listing';
@@ -585,7 +586,12 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: MAILBOX_OUTBOX_REPOSITORY, useClass: MongoMailboxOutboxRepository },
 		{ provide: SAVED_REPLY_REPOSITORY, useClass: MongoSavedReplyRepository },
 		{ provide: MAILBOX_TOKEN_STORE, useFactory: buildMailboxTokenStore, inject: [APP_CONFIG] },
-		{ provide: MAILBOX_PORT, useFactory: buildMailboxPort, inject: [APP_CONFIG] },
+		// Each mailbox's Gmail calls paced across every API copy (A-07); unpaced outside the API app.
+		{
+			provide: MAILBOX_PORT,
+			useFactory: buildMailboxPort,
+			inject: [APP_CONFIG, { token: SharedLimit, optional: true }],
+		},
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
 		{ provide: SUPPLIER_REPOSITORY, useClass: MongoSupplierRepository },

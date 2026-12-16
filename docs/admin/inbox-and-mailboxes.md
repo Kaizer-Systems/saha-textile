@@ -186,17 +186,18 @@ Every send writes a `mailbox.message_sent` audit record with Gmail's message and
 
 `GmailMailbox` in `packages/adapters-mail-gmail` keeps Gmail traffic inside the mailbox quota.
 
-| Concern                 | Behaviour                                                                                         |
-| ----------------------- | ------------------------------------------------------------------------------------------------- |
-| Page size               | 20 conversations, so one page stays inside one second's quota                                     |
-| Parallel calls          | At most 8 Gmail calls in flight across all mailboxes; more queue                                  |
-| Rate-limit retries      | A call Gmail refuses as too fast is retried after 500 ms and again after 1,500 ms                 |
-| List cache              | A folder page is reused while the mailbox's `historyId` is unchanged (200 pages kept)             |
-| Conversation-line cache | A list line is reused while that conversation's `historyId` is unchanged (5,000 lines kept)       |
-| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 with no detail |
-| Last checked            | Written at most every 5 minutes per mailbox, however many people have it open                     |
-| Label list              | Reused while the mailbox's `historyId` is unchanged; counts read once per label otherwise         |
-| Batch changes           | `messages.batchModify` and `messages.batchDelete`, at most 1,000 ids per call                     |
+| Concern                 | Behaviour                                                                                                                                                                                                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page size               | 20 conversations, so one page stays inside one second's quota                                                                                                                                                                                                  |
+| Parallel calls          | At most 8 Gmail calls in flight in each API copy, across all mailboxes; more queue                                                                                                                                                                             |
+| Calls per mailbox       | At most 25 a second per mailbox across every API copy (`GMAIL_CALLS_PER_SECOND`), counted in Redis by `SharedLimit` (key `gmail:<address>`); a call waits for the next second, at most 5 seconds, then goes ahead. A Redis outage leaves only the per-copy cap |
+| Rate-limit retries      | A call Gmail refuses as too fast is retried after 500 ms and again after 1,500 ms                                                                                                                                                                              |
+| List cache              | A folder page is reused while the mailbox's `historyId` is unchanged (200 pages kept)                                                                                                                                                                          |
+| Conversation-line cache | A list line is reused while that conversation's `historyId` is unchanged (5,000 lines kept)                                                                                                                                                                    |
+| Errors                  | A withdrawn grant answers 409, Gmail's rate limit 429, any other Gmail failure 502 with no detail                                                                                                                                                              |
+| Last checked            | Written at most every 5 minutes per mailbox, however many people have it open                                                                                                                                                                                  |
+| Label list              | Reused while the mailbox's `historyId` is unchanged; counts read once per label otherwise                                                                                                                                                                      |
+| Batch changes           | `messages.batchModify` and `messages.batchDelete`, at most 1,000 ids per call                                                                                                                                                                                  |
 
 The API checks for new mail by reading on request. It uses no push notifications and no Google Cloud billing.
 

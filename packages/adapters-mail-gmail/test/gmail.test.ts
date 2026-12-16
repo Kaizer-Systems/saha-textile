@@ -2,6 +2,7 @@ import { MailboxAccessRevoked } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+	GMAIL_CALLS_PER_SECOND,
 	GmailApiError,
 	GmailMailbox,
 	buildImport,
@@ -607,5 +608,55 @@ describe('GmailMailbox tokens and failures', () => {
 			[/\/threads\/t1\/modify/, () => new Response(null, { status: 204 })],
 		]);
 		await expect(gmail.modifyThread(credentials, 't1', { add: [], remove: [] })).resolves.toBeUndefined();
+	});
+});
+
+describe('GmailMailbox shared pace (A-07)', () => {
+	const paced = (
+		pace: (key: string, max: number, windowMs: number) => Promise<{ allowed: boolean; retryAfterMs: number }>,
+	) => {
+		const fake = google([
+			[/token/, token],
+			[/labels\/INBOX/, () => json({ threadsUnread: 2 })],
+		]);
+		const sleep = vi.fn(async (_ms: number) => undefined);
+		const gmail = new GmailMailbox({
+			clientId: 'client',
+			clientSecret: 'secret',
+			redirectUri: 'https://api.test/admin/mailboxes/oauth/callback',
+			domain: 'shop.test',
+			fetch: fake.fetchImpl,
+			now: () => 1_000_000,
+			sleep,
+			pace,
+		});
+		return { gmail, sleep, calls: fake.calls };
+	};
+
+	it('counts each call against its mailbox’s second, shared by every API copy', async () => {
+		const pace = vi.fn(async () => ({ allowed: true, retryAfterMs: 0 }));
+		const { gmail, sleep } = paced(pace);
+		expect(await gmail.unreadCount({ address: 'Care@Shop.test', refreshToken: 'r1' })).toBe(2);
+		expect(pace).toHaveBeenCalledWith('gmail:care@shop.test', GMAIL_CALLS_PER_SECOND, 1_000);
+		expect(sleep).not.toHaveBeenCalled();
+	});
+
+	it('waits for the next second when the mailbox’s allowance is used up', async () => {
+		const pace = vi
+			.fn<() => Promise<{ allowed: boolean; retryAfterMs: number }>>()
+			.mockResolvedValueOnce({ allowed: false, retryAfterMs: 400 })
+			.mockResolvedValueOnce({ allowed: false, retryAfterMs: 0 })
+			.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+		const { gmail, sleep } = paced(pace);
+		expect(await gmail.unreadCount(credentials)).toBe(2);
+		expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([400, 1]);
+	});
+
+	it('goes ahead after five seconds without room, leaving Gmail’s own refusal to the retries', async () => {
+		const pace = vi.fn(async () => ({ allowed: false, retryAfterMs: 1_000 }));
+		const { gmail, sleep, calls } = paced(pace);
+		expect(await gmail.unreadCount(credentials)).toBe(2);
+		expect(sleep).toHaveBeenCalledTimes(5);
+		expect(calls.some((call) => call.url.includes('/labels/INBOX'))).toBe(true);
 	});
 });

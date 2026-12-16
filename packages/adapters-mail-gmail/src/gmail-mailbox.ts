@@ -61,8 +61,15 @@ const FEATURE_SCOPE: Readonly<Record<MailboxFeature, string>> = { delete_forever
 const PAGE_SIZE = 20;
 /** Refresh an access token this long before Google says it expires. */
 const EARLY_MS = 60_000;
-/** Gmail reads in flight at once, across all mailboxes; more queue. */
+/** Gmail reads in flight at once in this process, across all mailboxes; more queue. */
 const MAX_PARALLEL = 8;
+/**
+ * Calls a second per mailbox across every API copy, when the API passes a shared pace: Gmail allows 250 quota units
+ * per mailbox per second and a metadata read costs 10.
+ */
+export const GMAIL_CALLS_PER_SECOND = 25;
+/** The longest a call waits for room in its mailbox's second before it goes ahead anyway (Gmail's 429 retries remain). */
+const MAX_PACE_WAIT_MS = 5_000;
 /** Waits before retrying a call Gmail refused as too fast. */
 const RETRY_WAITS_MS = [500, 1500];
 /** Remembered list pages and conversation lines, oldest forgotten first. */
@@ -194,6 +201,12 @@ export interface GmailMailboxConfig {
 	now?: () => number;
 	/** Waits between retries; tests pass one that does not wait. */
 	sleep?: (ms: number) => Promise<void>;
+	/**
+	 * Paces each mailbox's calls across every API copy (A-07): counts one call to `key` against `max` per `windowMs`
+	 * in a store all copies share, and says when the window starts again when it is full. Absent: only this process's
+	 * parallel cap applies.
+	 */
+	pace?: (key: string, max: number, windowMs: number) => Promise<{ allowed: boolean; retryAfterMs: number }>;
 }
 
 /** A map that forgets its oldest entry past `max`, so memory stays bounded. */
@@ -768,26 +781,44 @@ export class GmailMailbox implements MailboxPort {
 		path: string,
 		options: { json?: unknown; missing?: boolean } = {},
 	): Promise<unknown> {
-		const first = await this.call(await this.accessToken(credentials), method, path, options);
+		const first = await this.call(await this.accessToken(credentials), method, path, options, credentials.address);
 		if (first !== UNAUTHORISED) return first;
 		this.tokens.delete(credentials.refreshToken);
-		const second = await this.call(await this.accessToken(credentials), method, path, options);
+		const second = await this.call(await this.accessToken(credentials), method, path, options, credentials.address);
 		if (second === UNAUTHORISED) throw new MailboxAccessRevoked(credentials.address);
 		return second;
 	}
 
 	/**
-	 * One Gmail call, at most eight at a time. "Too many requests" (429, or 403 with a rate-limit
-	 * reason) waits and tries again twice before giving up.
+	 * Waits until the mailbox's shared second has room for one more call, at most `MAX_PACE_WAIT_MS`, then goes ahead.
+	 * Without a shared pace (or for the sign-in's own profile read, before the mailbox is known) it never waits.
+	 */
+	private async paced(mailbox: string | null): Promise<void> {
+		const pace = this.config.pace;
+		if (!pace || !mailbox) return;
+		for (let waited = 0; waited < MAX_PACE_WAIT_MS;) {
+			const turn = await pace(`gmail:${mailbox.toLowerCase()}`, GMAIL_CALLS_PER_SECOND, 1_000);
+			if (turn.allowed) return;
+			const wait = Math.max(turn.retryAfterMs, 1);
+			await this.sleep(wait);
+			waited += wait;
+		}
+	}
+
+	/**
+	 * One Gmail call, at most eight at a time in this process and within the mailbox's shared pace. "Too many
+	 * requests" (429, or 403 with a rate-limit reason) waits and tries again twice before giving up.
 	 */
 	private async call(
 		accessToken: string,
 		method: Method,
 		path: string,
 		options: { json?: unknown; missing?: boolean } = {},
+		mailbox: string | null = null,
 	): Promise<unknown> {
 		let response: Response;
 		for (let attempt = 0; ; attempt++) {
+			await this.paced(mailbox);
 			response = await this.limiter.run(() =>
 				this.fetchImpl(`${API}${path}`, {
 					method,

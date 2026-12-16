@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { GmailMailbox } from '@saha-textile/adapters-mail-gmail';
 import { MongoMailboxTokenStore } from '@saha-textile/adapters-db-mongo';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { loadConfig } from '../src/config/app-config';
 import { buildMailboxPort, buildMailboxTokenStore } from '../src/infra/mail-adapters-factory';
@@ -47,10 +47,18 @@ describe('Gmail mailbox configuration', () => {
 		).not.toThrow();
 	});
 
-	it('builds the Gmail adapter and the encrypted token store only when configured', () => {
+	it('builds the Gmail adapter and the encrypted token store only when configured', async () => {
 		const on = load(mailEnv);
 		expect(buildMailboxPort(on)).toBeInstanceOf(GmailMailbox);
 		expect(buildMailboxTokenStore(on)).toBeInstanceOf(MongoMailboxTokenStore);
+		// In the API app each mailbox's calls are paced by the limit every copy shares (A-07).
+		const limit = { take: vi.fn(async () => ({ allowed: true, remaining: 24, retryAfterMs: 0 })) };
+		const paced = buildMailboxPort(on, limit) as unknown as {
+			config: { pace: (key: string, max: number, windowMs: number) => Promise<unknown> };
+		};
+		await paced.config.pace('gmail:care@shop.test', 25, 1_000);
+		expect(limit.take).toHaveBeenCalledWith('gmail:care@shop.test', 25, 1_000);
+		expect((buildMailboxPort(on) as unknown as { config: object }).config).not.toHaveProperty('pace');
 		const off = load();
 		expect(buildMailboxPort(off)).toBeInstanceOf(UnavailableMailboxAdapter);
 		expect(buildMailboxTokenStore(off)).toBeInstanceOf(UnavailableMailboxTokenStore);

@@ -13,7 +13,7 @@ export const RISE = 2;
  * draining", never "busy": a copy that is merely slow under a crowd stays in.
  */
 export const READY_ROUTE: Readonly<Record<ScalerPart, { port: number; path: string }>> = {
-	shop: { port: 4200, path: '/health/live' },
+	shop: { port: 4200, path: '/health/ready' },
 	api: { port: 4000, path: '/health/ready' },
 	admin: { port: 8080, path: '/' },
 	worker: { port: 4001, path: '/health/ready' },

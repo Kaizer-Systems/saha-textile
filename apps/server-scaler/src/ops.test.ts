@@ -1,3 +1,4 @@
+import { OpsSaleEvents } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { OpsReader, edgeConnections } from './ops.js';
@@ -47,6 +48,18 @@ describe('OpsReader', () => {
 		expect(await events('2026-12-20T08:00:00Z', null).saleNear(now, 30)).toBe(true);
 		expect(await events('2026-12-20T08:00:00Z', '2026-12-20T09:00:00Z').saleNear(now, 30)).toBe(false);
 		expect(await new OpsReader('http://api:4000', TOKEN, answer('', 404)).saleNear(now, 30)).toBe(false);
+	});
+
+	it('reads the API’s own answer (OpsSaleEvents) as the API sends it', async () => {
+		const now = Date.parse('2026-12-20T10:00:00Z');
+		const sent = OpsSaleEvents.parse({
+			at: '2026-12-20T10:00:00.000Z',
+			events: [{ id: 'evt_1', startsAt: '2026-12-20T10:15:00.000Z', endsAt: '2026-12-20T22:00:00.000Z' }],
+		});
+		expect(await new OpsReader('http://api:4000', TOKEN, answer(sent)).saleNear(now, 30)).toBe(true);
+		expect(await new OpsReader('http://api:4000', TOKEN, answer({ ...sent, events: [] })).saleNear(now, 30)).toBe(
+			false,
+		);
 	});
 });
 

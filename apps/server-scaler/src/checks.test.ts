@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { CheckBook, FALL, READY_ROUTE, RISE, probe, trafficMoves, type CopyInTraffic, type Streak } from './checks.js';
@@ -43,9 +47,19 @@ describe('probe', () => {
 		).toMatchObject({ detail: 'no connection' });
 	});
 
-	it('knows each part’s ready address, never a busy signal', () => {
-		expect(READY_ROUTE.shop).toEqual({ port: 4200, path: '/health/live' });
-		expect(READY_ROUTE.worker).toEqual({ port: 4001, path: '/health/ready' });
+	it('knows each part’s ready address, never a busy signal, the same as the deploy’s (lib.sh READY_ROUTES)', () => {
+		expect(READY_ROUTE.shop).toEqual({ port: 4200, path: '/health/ready' });
+		const lib = readFileSync(
+			resolve(dirname(fileURLToPath(import.meta.url)), '../../../docker/production/bin/lib.sh'),
+			'utf8',
+		);
+		const routes = /^READY_ROUTES='([^']+)'$/m.exec(lib)?.[1] ?? '';
+		const service = { shop: 'storefront', api: 'api', admin: 'admin', worker: 'worker' } as const;
+		expect(routes.split(' ').sort()).toEqual(
+			(Object.keys(READY_ROUTE) as Array<keyof typeof READY_ROUTE>)
+				.map((part) => `${service[part]}:${READY_ROUTE[part].port}${READY_ROUTE[part].path}`)
+				.sort(),
+		);
 	});
 });
 

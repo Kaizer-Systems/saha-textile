@@ -33,12 +33,12 @@ The decider has no Docker socket. A socket mount gives root on the host whatever
 
 Every 5 seconds the decider asks each copy's ready address over the private network, with a 2-second limit:
 
-| Part   | Address                                                                                         |
-| ------ | ----------------------------------------------------------------------------------------------- |
-| shop   | `:4200/health/live` (until the shop has a `/health/ready` that answers 503 only while draining) |
-| API    | `:4000/health/ready`                                                                            |
-| admin  | `:8080/`                                                                                        |
-| worker | `:4001/health/ready`                                                                            |
+| Part   | Address                                                    |
+| ------ | ---------------------------------------------------------- |
+| shop   | `:4200/health/ready` (503 only while starting or draining) |
+| API    | `:4000/health/ready`                                       |
+| admin  | `:8080/`                                                   |
+| worker | `:4001/health/ready`                                       |
 
 Readiness means "not started or draining", never "busy", so a crowd never takes copies out. After 3 failed checks in a row a copy leaves traffic (`traffic <copy> out`); after 2 passing ones it comes back (`traffic <copy> in`). The last copy of a part in traffic is never taken out. A copy a person held out (the Release Console's Take out) stays out until a person puts it back. The decider checks it and shows it, but never puts it back itself.
 

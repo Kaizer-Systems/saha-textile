@@ -70,12 +70,7 @@ jobs:
               optional: true,
             }
           # The server's scaler (droplet brief SC7): optional like the agent; a deploy without its image runs no scaler.
-          - {
-              target: scaler,
-              image: saha-textile-server-scaler,
-              file: docker/server-scaler/Dockerfile,
-              optional: true,
-            }
+          - { target: scaler, image: saha-textile-server-scaler, file: docker/server-scaler/Dockerfile, optional: true }
           - {
               target: portal,
               image: saha-textile-developer-portal,

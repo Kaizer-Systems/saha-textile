@@ -3,9 +3,10 @@ title: Release Steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-12'
+last_verified: '2026-12-16'
 source_of_truth:
     - apps/api/src/release-steps.ts
+    - apps/api/src/infra/cluster/release-lease.ts
     - packages/core-domain/src/release/release-steps.ts
     - packages/adapters-db-mongo/src/release/database-steps.ts
     - packages/adapters-db-mongo/src/release/data-migrations.ts
@@ -74,6 +75,30 @@ Options:
 - `--release <id>` names the release that the law rule sets step records its installs against. Deploys pass the release folder's name (`yyyymmdd-hhmmss-<commit>`); without it the id is `local-<yyyymmdd-hhmmss>`.
 
 The runner exits with code 1 at the first failed step.
+
+## One runner at a time
+
+Two runners must never work on one database at once: two servers deploying on their own, or a restart beside a deploy,
+would otherwise run a migration twice. Every caller runs this same script, and the script makes a second runner
+impossible:
+
+- **The `release` lease.** Before its first step the runner takes the `release` row in `jobLeases` with a conditional
+  write on the database's clock, and renews it every 40 seconds (it lapses after 2 minutes if the runner stops). A second
+  runner meanwhile stops at once, changing nothing, with:
+  `Another release-steps run holds the release lock (<holder>, until <time>). Nothing was changed; run again once it has finished.`
+  The holder is `release-steps:<host>:<process>:<random>`; in a deploy the host is the one-off container's id.
+- **Each step checks the lease is still its own.** If a renewal finds the lease taken over, the next step fails with
+  `The release lock was lost`, and the deploy stops before the switch.
+- **Each data migration is claimed.** Its row in `releaseMigrations` is inserted as `running` (with the runner and the
+  lease token) before its work starts; the id is unique, so a second claimer fails. It becomes `done` with its result, or
+  `failed` with the error, and a failed migration runs again in the next release. Rows written before claims existed
+  (no `status`) count as done.
+- **A migration left `running`** means a runner stopped part way, and its work may be half done. The step stops with
+  `migration <id> was left running by <holder> since <time>: check what it changed, then set its status to "done" (or delete its row) in releaseMigrations, and run the release again`.
+  Check the migration's effect on the data first; delete the row to have it run again (migrations are written to be safe
+  on a database they already ran on), or set `status: "done"` if its work is complete.
+- After a successful run the runner raises the change topic `release`, so start-up tasks marked `lease` run once for the
+  new release ([Many copies of the API](../backend/many-copies.md#start-up-tasks)).
 
 ## JSON events
 

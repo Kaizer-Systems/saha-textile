@@ -39,8 +39,15 @@ export const AGENT_COMPOSE_SOURCE = 'docker/release-console-agent/compose.yaml';
 export const DROPLET_ROOT = '/opt/saha-textile';
 
 /**
+ * The server's scaler's image (apps/server-scaler, scaler design §1): optional in the images file, like the agent's.
+ * When it is there, pinned by digest, release.env names it and a server running a part that scales runs the scaler.
+ */
+export const SCALER_IMAGE = 'SCALER_IMAGE';
+
+/**
  * Reads the deploy job's images file: one `NAME=<image>@sha256:<digest>` line per image, blank lines
- * and `#` comments allowed; AGENT_IMAGE (the server agent's) may be there or not. Needs no installed
+ * and `#` comments allowed; AGENT_IMAGE (the server agent's) and SCALER_IMAGE (the server's scaler's) may be there
+ * or not. Needs no installed
  * package, because the deploy job runs this in a bare checkout. Image references are not secrets, but
  * messages still name the line, not its value.
  * @param {string} text
@@ -54,9 +61,9 @@ export function parseImagesFile(text) {
 		const match = /^([A-Z_]+)=(\S+)$/.exec(line);
 		if (!match) throw new SecretsError(`Images file line ${index + 1} is not NAME=<image>@sha256:<digest>.`);
 		const [, name, image] = match;
-		if (!IMAGE_NAMES.includes(name) && name !== AGENT_IMAGE) {
+		if (!IMAGE_NAMES.includes(name) && name !== AGENT_IMAGE && name !== SCALER_IMAGE) {
 			throw new SecretsError(
-				`Images file line ${index + 1}: ${name} is not one of ${[...IMAGE_NAMES, AGENT_IMAGE].join(', ')}.`,
+				`Images file line ${index + 1}: ${name} is not one of ${[...IMAGE_NAMES, AGENT_IMAGE, SCALER_IMAGE].join(', ')}.`,
 			);
 		}
 		if (images.has(name)) throw new SecretsError(`Images file: ${name} is given twice.`);
@@ -118,8 +125,13 @@ export function tierReleaseSettings(tier, images) {
 			throw new SecretsError(`${name} is missing or not pinned by digest.`);
 		}
 	}
+	const scaler = images.get(SCALER_IMAGE);
+	if (scaler !== undefined && !scaler.includes('@sha256:')) {
+		throw new SecretsError(`${SCALER_IMAGE} is not pinned by digest.`);
+	}
 	return new Map([
 		...IMAGE_NAMES.map((name) => [name, /** @type {string} */ (images.get(name))]),
+		...(scaler ? [[SCALER_IMAGE, scaler]] : []),
 		['DEPLOY_ENV', tier],
 		// Cloudflare reaches the droplet's origin on 443.
 		['EDGE_PORT', '443'],

@@ -176,6 +176,8 @@ jobs:
       ops: ${{ steps.find.outputs.ops }}
       # Empty when this commit has no agent image: the release then carries no agent.
       agent: ${{ steps.find.outputs.agent }}
+      # Empty when this commit has no scaler image: the release then runs no scaler.
+      scaler: ${{ steps.find.outputs.scaler }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -295,11 +297,13 @@ jobs:
           ADMIN_IMAGE: ${{ needs.resolve.outputs.admin }}
           OPS_IMAGE: ${{ needs.resolve.outputs.ops }}
           AGENT_IMAGE: ${{ needs.resolve.outputs.agent }}
+          SCALER_IMAGE: ${{ needs.resolve.outputs.scaler }}
         run: |
           umask 077
           printf 'API_IMAGE=%s\nSTOREFRONT_IMAGE=%s\nADMIN_IMAGE=%s\nOPS_IMAGE=%s\n' \
             "$API_IMAGE" "$STOREFRONT_IMAGE" "$ADMIN_IMAGE" "$OPS_IMAGE" > "$RUNNER_TEMP/images.env"
           if [ -n "$AGENT_IMAGE" ]; then printf 'AGENT_IMAGE=%s\n' "$AGENT_IMAGE" >> "$RUNNER_TEMP/images.env"; fi
+          if [ -n "$SCALER_IMAGE" ]; then printf 'SCALER_IMAGE=%s\n' "$SCALER_IMAGE" >> "$RUNNER_TEMP/images.env"; fi
           mkdir "$RELEASE_DIR"
           # One --allow-blank NAME per allowed value (checked in the first step); the release records them.
           flags=()

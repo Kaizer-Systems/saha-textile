@@ -54,3 +54,11 @@ test("the server agent's image is written when it is there, and never decides fo
 	assert.match(without, /^found=true$/m);
 	assert.match(find(['release-console-agent']), /^found=false$/m);
 });
+
+test("the server's scaler's image is written when it is there, and never decides found", () => {
+	const all = find(['api', 'storefront', 'admin', 'ops', 'server-scaler']);
+	assert.match(all, /^scaler=ghcr\.io\/kaizer-systems\/saha-textile-server-scaler@sha256:a{64}$/m);
+	assert.match(all, /^found=true$/m);
+	assert.doesNotMatch(find(['api', 'storefront', 'admin', 'ops']), /^scaler=/m);
+	assert.match(find(['server-scaler']), /^found=false$/m);
+});

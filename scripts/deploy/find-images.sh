@@ -4,9 +4,10 @@
 # `found=true|false` and `<target>=ghcr.io/<owner>/saha-textile-<target>@sha256:…` to
 # $GITHUB_OUTPUT and prints nothing else. Needs a GHCR sign-in that can read the packages.
 #
-# The Release Console's server agent (saha-textile-release-console-agent) is looked up the same way and
-# written as `agent=…` when it is there. It never decides `found`: a deploy runs without it (the release
-# then carries no agent), so a commit published before the agent had an image still deploys.
+# The Release Console's server agent (saha-textile-release-console-agent) and the server's scaler
+# (saha-textile-server-scaler) are looked up the same way and written as `agent=…` and `scaler=…` when they are
+# there. Neither decides `found`: a deploy runs without them (the release then carries no agent, no scaler), so a
+# commit published before they had an image still deploys.
 set -euo pipefail
 
 owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER:?GITHUB_REPOSITORY_OWNER is not set}" | tr '[:upper:]' '[:lower:]')"
@@ -33,4 +34,7 @@ done
 ref="ghcr.io/$owner/saha-textile-release-console-agent"
 digest="$(digest_of "$ref")"
 if [[ -n "$digest" ]]; then printf 'agent=%s@%s\n' "$ref" "$digest" >>"$out"; fi
+ref="ghcr.io/$owner/saha-textile-server-scaler"
+digest="$(digest_of "$ref")"
+if [[ -n "$digest" ]]; then printf 'scaler=%s@%s\n' "$ref" "$digest" >>"$out"; fi
 printf 'found=%s\n' "$found" >>"$out"

@@ -11,6 +11,7 @@ import { parseEnvText } from './files.mjs';
 import { ROOT, SecretsError, loadInventory } from './inventory.mjs';
 import {
 	checkAllowBlankNames,
+	SCALER_IMAGE,
 	parseImagesFile,
 	parseReleaseArgs,
 	tierReleaseSettings,
@@ -235,6 +236,24 @@ test('the images file may name the server agent too; its image is optional', () 
 	);
 	assert.equal(parsed.get('AGENT_IMAGE'), AGENT_IMAGE);
 	assert.throws(() => parseImagesFile('AGENT_IMAGE=a\nAGENT_IMAGE=b'), /AGENT_IMAGE is given twice/);
+});
+
+test("the images file may name the server's scaler too: release.env then names it, pinned by digest", () => {
+	const scaler = `ghcr.io/x/saha-textile-server-scaler${DIGEST}`;
+	const parsed = parseImagesFile(
+		[...images, [SCALER_IMAGE, scaler]].map(([name, image]) => `${name}=${image}`).join('\n'),
+	);
+	assert.equal(parsed.get(SCALER_IMAGE), scaler);
+	assert.equal(tierReleaseSettings('staging', parsed).get(SCALER_IMAGE), scaler);
+	assert.equal(tierReleaseSettings('staging', images).has(SCALER_IMAGE), false);
+	assert.throws(
+		() =>
+			tierReleaseSettings(
+				'staging',
+				new Map([...images, [SCALER_IMAGE, 'ghcr.io/x/saha-textile-server-scaler:latest']]),
+			),
+		/SCALER_IMAGE is not pinned by digest/,
+	);
 });
 
 test("a deploy job finds the server's AGENT_KEY: the release carries agent/ (0600 settings) and the check passes", () => {

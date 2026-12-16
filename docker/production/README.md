@@ -82,16 +82,17 @@ rollback past a rotation reaches its data; after a leak, deploy a fix instead.
 
 ## Files in `secrets/`
 
-| File                  | Holds                                                                                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `api.env`             | API and worker settings. `required-secrets.txt` lists every name a deploy insists on                                           |
-| `backup.env`          | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_AGE_RECIPIENT` |
-| `mongo-keyfile`       | Replica set key, base64                                                                                                        |
-| `mongo-root-username` | Administrator name                                                                                                             |
-| `mongo-root-password` | Administrator password                                                                                                         |
-| `mongo-app-password`  | The API's database password, the same as `MONGODB_PASSWORD`                                                                    |
-| `redis-password`      | The same as `REDIS_PASSWORD`                                                                                                   |
-| `meilisearch.toml`    | `master_key`, `env = "production"`, `no_analytics = true`                                                                      |
+| File                  | Holds                                                                                                                                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.env`             | API and worker settings. `required-secrets.txt` lists every name a deploy insists on                                                                                                                                |
+| `backup.env`          | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_AGE_RECIPIENT`                                                                                      |
+| `mongo-keyfile`       | Replica set key, base64                                                                                                                                                                                             |
+| `mongo-root-username` | Administrator name                                                                                                                                                                                                  |
+| `mongo-root-password` | Administrator password                                                                                                                                                                                              |
+| `mongo-app-password`  | The API's database password, the same as `MONGODB_PASSWORD`                                                                                                                                                         |
+| `redis-password`      | The same as `REDIS_PASSWORD`                                                                                                                                                                                        |
+| `meilisearch.toml`    | `master_key`, `env = "production"`, `no_analytics = true`                                                                                                                                                           |
+| `storefront.env`      | Written by the deploy from `api.env` for a server that runs the shop: `SHOP_SERVER_TOKEN` only, the shop server's key for the API's `/internal/` routes, read as a server-only env file (never the public settings) |
 
 `api.env` must be readable by uid 1000, the user inside the API image.
 

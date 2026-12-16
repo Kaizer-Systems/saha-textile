@@ -156,7 +156,12 @@ services:
     <<: *hardened
     image: ${STOREFRONT_IMAGE}
     scale: 2
-    env_file: ./public/storefront.env
+    env_file:
+      - ./public/storefront.env
+      # Server-only (never in anything the browser loads): the shop's key for the API's /internal routes, which the
+      # edge never passes (SHOP_SERVER_TOKEN, written by the deploy from api.env; absent, the shop works as before).
+      - path: ./secrets/storefront.env
+        required: false
     environment:
       DEPLOY_ENV: ${DEPLOY_ENV}
       # The only page the admin may frame: the Page Builder's preview (server/middleware/preview.ts).

@@ -244,7 +244,14 @@ test('several servers: each its own secrets only, its link, its address, its age
 	);
 
 	const web = write('web-1');
-	assert.deepEqual(readdirSync(join(web.out, 'secrets')).sort(), ['backup.env', 'origin.key', 'origin.pem']);
+	// The shop's server-only key (blank here: this release's api.env has none), and nothing else of the API's.
+	assert.deepEqual(readdirSync(join(web.out, 'secrets')).sort(), [
+		'backup.env',
+		'origin.key',
+		'origin.pem',
+		'storefront.env',
+	]);
+	assert.equal(readFileSync(join(web.out, 'secrets', 'storefront.env'), 'utf8'), 'SHOP_SERVER_TOKEN=\n');
 	assert.ok(!existsSync(join(web.out, 'agent')));
 
 	const server1 = plan.servers.find((item) => item.name === 'db-1');

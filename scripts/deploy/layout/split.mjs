@@ -224,6 +224,17 @@ export function writeServerRelease({
 		]);
 		writeFileSync(join(out, 'secrets', 'data.env'), setEnvLines('', data));
 	}
+	// The shop's server-only key for the API's /internal routes, from the API's own settings (both come from Infisical
+	// /api): an env file the shop's container reads, never its public settings.
+	if (server.parts.includes('shop')) {
+		const api = existsSync(join(release, 'secrets', 'api.env'))
+			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))
+			: new Map();
+		writeFileSync(
+			join(out, 'secrets', 'storefront.env'),
+			setEnvLines('', new Map([['SHOP_SERVER_TOKEN', api.get('SHOP_SERVER_TOKEN') ?? '']])),
+		);
+	}
 	for (const file of readdirSync(join(out, 'secrets'))) chmodSync(join(out, 'secrets', file), 0o600);
 	// The server's scaler (scaler design §2), on a server that runs a part that scales: its one setting, the API's
 	// operations key for the read-only /ops (queue counts, sale events), from the API's own settings. The deploy makes

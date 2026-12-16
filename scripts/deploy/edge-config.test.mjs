@@ -387,6 +387,13 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 					.sort(),
 				[200, 503],
 			);
+			// The apps' own routes between their servers never come in through the edge.
+			for (const answer of ask([
+				['api.test', 'GET', '/internal/critical-css'],
+				['shop.test', 'POST', '/internal/x'],
+				['admin.test', 'GET', '/internal/'],
+			]))
+				assert.equal(answer.status, 404);
 			const api = ask([
 				['api.test', 'GET', '/a'],
 				['api.test', 'GET', '/b'],
@@ -414,6 +421,7 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 				assert.equal(crash(method).upstream.split(', ').length, 1, method);
 			assert.match(lines.find((line) => line.uri === '/a').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
 			assert.equal(lines.filter((line) => line.edge_cache === 'HIT').length, 1);
+			assert.ok(lines.filter((line) => line.uri.startsWith('/internal/')).every((line) => line.upstream === ''));
 			// The copies were reached on kept connections: no request asked for the connection to close.
 			const copyLog =
 				run('docker', ['logs', `${tag}-api-1`]).stdout + run('docker', ['logs', `${tag}-api-2`]).stdout;

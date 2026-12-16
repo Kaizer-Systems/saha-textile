@@ -376,3 +376,72 @@ test('the edge sends its scaler lines only where a scaler runs, and the deploy r
 		),
 	);
 });
+
+test('the shop’s server key for the API’s /internal routes: server-only, from the API’s settings; the edge never passes them', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'shop-key-'));
+	const release = join(dir, 'release');
+	mkdirSync(join(release, 'secrets'), { recursive: true });
+	writeFileSync(join(release, 'release.env'), 'DEPLOY_ENV=production\n');
+	writeFileSync(join(release, 'secrets', 'api.env'), 'SHOP_SERVER_TOKEN=shop-made-up\nOPS_TOKEN=ops\n');
+	const layout = defaultLayout('production');
+	const plan = buildPlan(layout);
+	writeServerRelease({
+		release,
+		plan,
+		server: plan.servers[0],
+		copies: layout.copies,
+		layoutText: 'x\n',
+		out: join(dir, 'one'),
+		root: ROOT,
+	});
+	assert.equal(
+		readFileSync(join(dir, 'one', 'secrets', 'storefront.env'), 'utf8'),
+		'SHOP_SERVER_TOKEN=shop-made-up\n',
+	);
+	assert.equal(statSync(join(dir, 'one', 'secrets', 'storefront.env')).mode & 0o777, 0o600);
+	// Never in the shop's public settings, which the browser's config comes from.
+	assert.ok(!readFileSync(join(dir, 'one', 'compose.yaml'), 'utf8').includes('SHOP_SERVER_TOKEN='));
+	assert.match(
+		readFileSync(join(dir, 'one', 'compose.yaml'), 'utf8'),
+		/\n {2}storefront:\n[\s\S]*?env_file:\n {6}- \.\/public\/storefront\.env\n(?: {6}#.*\n)* {6}- path: \.\/secrets\/storefront\.env\n {8}required: false\n/,
+	);
+	// A release with no API settings: blank, and the shop works as before.
+	writeFileSync(join(release, 'secrets', 'api.env'), 'OPS_TOKEN=ops\n');
+	writeServerRelease({
+		release,
+		plan,
+		server: plan.servers[0],
+		copies: layout.copies,
+		layoutText: 'x\n',
+		out: join(dir, 'two'),
+		root: ROOT,
+	});
+	assert.equal(readFileSync(join(dir, 'two', 'secrets', 'storefront.env'), 'utf8'), 'SHOP_SERVER_TOKEN=\n');
+	spawnSync('rm', [join(release, 'secrets', 'api.env')]);
+	writeServerRelease({
+		release,
+		plan,
+		server: plan.servers[0],
+		copies: layout.copies,
+		layoutText: 'x\n',
+		out: join(dir, 'three'),
+		root: ROOT,
+	});
+	assert.equal(readFileSync(join(dir, 'three', 'secrets', 'storefront.env'), 'utf8'), 'SHOP_SERVER_TOKEN=\n');
+	// A server without the shop has none.
+	const tools = defaultLayout('tools');
+	const toolsPlan = buildPlan(tools);
+	writeServerRelease({
+		release,
+		plan: toolsPlan,
+		server: toolsPlan.servers[0],
+		copies: tools.copies,
+		layoutText: 'x\n',
+		out: join(dir, 'tools'),
+		root: ROOT,
+	});
+	assert.ok(!existsSync(join(dir, 'tools', 'secrets', 'storefront.env')));
+	// The edge answers 404 for /internal/ on every public host.
+	const template = readFileSync(join(ROOT, 'docker/production/nginx/edge.conf.template'), 'utf8');
+	assert.equal(template.match(/\n\tlocation \^~ \/internal\/ \{\n\t\treturn 404;\n\t\}\n/g)?.length, 3);
+});

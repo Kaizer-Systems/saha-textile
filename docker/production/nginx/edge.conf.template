@@ -254,6 +254,12 @@ server {
 	# The micro-cache's answer for this request (HIT, MISS, BYPASS, …); no header where none was asked.
 	add_header X-Edge-Cache $upstream_cache_status always;
 
+	# The apps' own routes between their servers (the shop's server to the API's /internal/…) never come in from here:
+	# they are reached on the private network only.
+	location ^~ /internal/ {
+		return 404;
+	}
+
 	# Served here, never by the storefront container: its server sends public files at their
 	# build-time size, so a longer config.json is cut off and the app falls back to localhost.
 	location = /config.json {
@@ -325,6 +331,10 @@ server {
 	# connect-src: the API, the bucket (browser uploads) and its CDN (the Insights order globe's map files).
 	add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://${CDN_HOST}; media-src 'self' https://${CDN_HOST}; connect-src 'self' https://${API_HOST} https://${SPACES_HOST} https://${CDN_HOST}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'" always;
 
+	location ^~ /internal/ {
+		return 404;
+	}
+
 	error_page 502 503 504 =503 /__fallback/$fallback_language.html;
 	location /__fallback/ {
 		alias /etc/nginx/fallback/admin/;
@@ -346,6 +356,11 @@ server {
 	server_name ${API_HOST};
 	include /etc/nginx/snippets/tls-${EDGE_TLS}.conf;
 	if ($origin_refused) { return 403; }
+
+	# The API's routes for the shop's server (/internal/…) are reached on the private network only, at http://api:4000.
+	location ^~ /internal/ {
+		return 404;
+	}
 
 	# Dependency names are for the deploy, not the internet.
 	location = /health/ready {

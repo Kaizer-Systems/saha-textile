@@ -120,6 +120,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'PendingSignup',
 	'PinCredential',
 	'PostalPlace',
+	// A bundle builder preview code's hash, target and expiry: read only inside the page layout repository.
+	'PreviewCode',
 	'PurchaseInvoice',
 	'ReleaseMarker',
 	'ReleaseMigration',

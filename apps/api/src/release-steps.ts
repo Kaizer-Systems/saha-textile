@@ -7,12 +7,16 @@ import {
 	databaseIndexesStep,
 	disconnectMongo,
 	giftCardLineKeyStep,
+	MongoChangeSignalRepository,
+	MongoJobLeaseRepository,
 	systemRolesStep,
 } from '@saha-textile/adapters-db-mongo';
 import { runReleaseSteps, type ReleaseStep, type ReleaseStepEvent } from '@saha-textile/core-domain';
 
 import { releaseIdOf, templateInstallsReleaseStep } from './accounts-templates/template-installs-release';
 import { loadConfig } from './config/app-config';
+import { clusterHolder } from './infra/cluster/cluster-config';
+import { RELEASE_TOPIC, type ReleaseGuard, withReleaseLease } from './infra/cluster/release-lease';
 import { postalPlacesReleaseStep } from './insights/postal-places-release';
 import { releaseLanguages, releaseSearch, searchIndexStep } from './search/search-release';
 
@@ -36,14 +40,18 @@ const MARK: Record<ReleaseStepEvent['phase'], string> = {
  * - `--release <id>` names the release the law rule sets it installs are recorded against (`deploy.sh` passes the
  *   release folder's name; a run without it is `local-<time>`).
  *
+ * Two runners never work on one database at once (S-07): the run holds the `release` lease from before its first step
+ * to after its last, each step first checks the lease is still its own, and each data migration is claimed with the
+ * lease's token before it runs. A second runner meanwhile stops at once, saying who holds the lease. After a
+ * successful run the `release` change topic is raised, so start-up tasks marked `lease` run once for the new release.
+ *
  * Exits 1 at the first failed step; the deploy then stops before the switch.
  */
-async function main(): Promise<void> {
-	const json = process.argv.includes('--json');
-	const steps: ReleaseStep[] = [
+function releaseSteps(guard: ReleaseGuard): ReleaseStep[] {
+	return [
 		systemRolesStep(),
 		databaseIndexesStep(),
-		dataMigrationsStep(),
+		dataMigrationsStep(undefined, undefined, () => ({ holder: guard.holder, token: guard.token })),
 		// MC-11 and MC-12 (owner-approved 12 Dec 2026): the one-gift-card-per-order-line key, built once no line holds two
 		// (lines that do are listed for a person, never a stop), and coupon use counts set back to their use rows.
 		giftCardLineKeyStep(),
@@ -51,9 +59,11 @@ async function main(): Promise<void> {
 		// RI (owner-approved 12 Dec 2026): new law rule sets, and newer law versions that change no recorded document.
 		templateInstallsReleaseStep(releaseIdOf(process.argv)),
 	];
-	if (process.argv.includes('--postal-places')) steps.push(postalPlacesReleaseStep(loadConfig().spaces));
+}
+
+async function main(): Promise<void> {
+	const json = process.argv.includes('--json');
 	const languages = releaseLanguages();
-	if (!process.argv.includes('--without-search')) steps.push(searchIndexStep(releaseSearch(languages)));
 	const report = (event: ReleaseStepEvent) =>
 		// A person reading the deploy needs no "starting" line; the console does.
 		(json || event.phase !== 'start') &&
@@ -64,11 +74,19 @@ async function main(): Promise<void> {
 		);
 	await connectMongo();
 	try {
-		// The stored languages (seeded from ACTIVE_LOCALES on a first release) decide the search titles.
-		await languages.refresh();
-		const { ran, skipped } = await runReleaseSteps(steps, report);
-		if (!json)
-			process.stdout.write(`Release steps done: ${ran.length} ran, ${skipped.length} had nothing to do.\n`);
+		await withReleaseLease(new MongoJobLeaseRepository(), clusterHolder('release-steps'), async (guard) => {
+			const steps = releaseSteps(guard);
+			if (process.argv.includes('--postal-places')) steps.push(postalPlacesReleaseStep(loadConfig().spaces));
+			if (!process.argv.includes('--without-search')) steps.push(searchIndexStep(releaseSearch(languages)));
+			// The stored languages (seeded from ACTIVE_LOCALES on a first release) decide the search titles.
+			await languages.refresh();
+			const { ran, skipped } = await runReleaseSteps(steps, report, Date.now, {
+				beforeStep: () => guard.assertHeld(),
+			});
+			await new MongoChangeSignalRepository().bump(RELEASE_TOPIC);
+			if (!json)
+				process.stdout.write(`Release steps done: ${ran.length} ran, ${skipped.length} had nothing to do.\n`);
+		});
 	} finally {
 		await disconnectMongo();
 	}

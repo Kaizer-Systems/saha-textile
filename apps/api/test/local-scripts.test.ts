@@ -33,6 +33,8 @@ interface Harness {
 		caughtUp?: Mock;
 	};
 	failStep?: string;
+	/** The release lease: held by another runner when `heldBy` is set; raised topics and the migration claimant seen. */
+	release: { heldBy?: string; bumped: string[]; claimant?: () => { holder: string; token: string } };
 	files: { read: Mock; write: Mock; mkdir: Mock };
 	sharp: { metadata: Mock };
 	queue: { close: Mock };
@@ -69,6 +71,7 @@ const h = vi.hoisted(
 			config: {},
 			boot: { failed: [] },
 			invite: { deliver: true },
+			release: { bumped: [] },
 		}) as unknown as Harness,
 );
 
@@ -131,7 +134,34 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		systemRolesStep: () => fakeStep('system-roles'),
 		databaseIndexesStep: () => fakeStep('database-indexes', false),
-		dataMigrationsStep: () => fakeStep('data-migrations', false),
+		dataMigrationsStep: (
+			_migrations: unknown,
+			_clock: unknown,
+			claimant: () => { holder: string; token: string },
+		) => {
+			h.release.claimant = claimant;
+			return fakeStep('data-migrations', false);
+		},
+		MongoJobLeaseRepository: repository(() => {
+			const lease = {
+				name: 'release',
+				holder: 'me',
+				token: 'tok-release',
+				acquiredAt: new Date(0),
+				until: new Date(0),
+				nextRunAt: null,
+				mark: null,
+			};
+			return {
+				acquire: async () => (h.release.heldBy ? null : lease),
+				renew: async () => lease,
+				release: async () => undefined,
+				read: async () => ({ ...lease, holder: h.release.heldBy, until: new Date('2026-12-16T05:00:00Z') }),
+			};
+		}),
+		MongoChangeSignalRepository: repository(() => ({
+			bump: async (topic: string) => h.release.bumped.push(topic),
+		})),
 		giftCardLineKeyStep: () => fakeStep('gift-card-line-key', false),
 		couponCountsStep: () => fakeStep('coupon-counts', false),
 	};
@@ -533,7 +563,14 @@ describe('release-steps', () => {
 	});
 
 	it('runs every step in order and says what happened', async () => {
+		h.release = { bumped: [] };
 		const result = await run('releaseSteps');
+		// Under the release lease: migrations are claimed with its token, and the release topic is raised at the end.
+		expect(h.release.claimant?.()).toEqual({
+			holder: expect.stringMatching(/^release-steps:/),
+			token: 'tok-release',
+		});
+		expect(h.release.bumped).toEqual(['release']);
 		expect(result.out).toContain('▶ system-roles: test');
 		expect(result.out).toContain('– database-indexes: test; fine');
 		expect(result.out).toContain('✓ Search index: products_v1 is built and answering');
@@ -575,6 +612,18 @@ describe('release-steps', () => {
 		expect(result.out).not.toContain('database-indexes');
 		expect(result.err).toBe('Release step "system-roles" failed: system-roles broke\n');
 		expect(result.code).toBe(1);
+	});
+
+	it('stops before any step while another runner holds the release lease (S-07)', async () => {
+		h.release = { bumped: [], heldBy: 'release-steps:server-b:41:abcd1234' };
+		const result = await run('releaseSteps');
+		expect(result.err).toBe(
+			'Another release-steps run holds the release lock (release-steps:server-b:41:abcd1234, until 2026-12-16T05:00:00.000Z). Nothing was changed; run again once it has finished.\n',
+		);
+		expect(result.out).not.toContain('system-roles');
+		expect(h.release.bumped).toEqual([]);
+		expect(result.code).toBe(1);
+		h.release = { bumped: [] };
 	});
 
 	it('reports a connection failure of any kind', async () => {

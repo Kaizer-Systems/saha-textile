@@ -100,7 +100,10 @@ function memoryOutbox() {
 const product = (id: string, status: Product['status'] = 'live', updatedAt?: string) =>
 	({ id, status, updatedAt }) as Product;
 
-function deps(products: Record<string, Product | null>, apply = vi.fn(async () => undefined)) {
+/** What the index is told to do: it may name the copies that took the change. */
+type Apply = SearchSyncDeps['apply'];
+
+function deps(products: Record<string, Product | null>, apply = vi.fn<Apply>(async () => undefined)) {
 	let clock = Date.parse('2026-11-10T00:00:00Z');
 	const memory = memoryOutbox();
 	const d: SearchSyncDeps = {
@@ -174,9 +177,7 @@ describe('search sync with several search copies (R2-D a)', () => {
 	const copies = ['search-a', 'search-b'];
 
 	it('sends a change to every copy, and records it done only once every copy took it', async () => {
-		const apply = vi.fn(async (_live: readonly Product[], _removed: readonly string[], to?: readonly string[]) =>
-			to?.filter((copy) => copy !== 'search-b'),
-		);
+		const apply = vi.fn<Apply>(async (_live, _removed, to) => to?.filter((copy) => copy !== 'search-b'));
 		const { d, rows, outbox } = deps({ a: product('a') }, apply);
 		const several = { ...d, copies };
 		await expect(requestSearchSync(several, ['a'])).resolves.toEqual({ indexed: 1, removed: 0, failed: 1 });
@@ -210,9 +211,7 @@ describe('search sync with several search copies (R2-D a)', () => {
 	});
 
 	it('replays into the named copies only, and stops when one of them did not take it', async () => {
-		const apply = vi.fn(
-			async (_live: readonly Product[], _removed: readonly string[], to?: readonly string[]) => to,
-		);
+		const apply = vi.fn<Apply>(async (_live, _removed, to) => to);
 		const { d, outbox } = deps({ a: product('a') }, apply);
 		await outbox.request(['a'], new Date(10));
 		await expect(replaySearchChanges(d, new Date(5), 2, ['search-b'])).resolves.toBe(1);

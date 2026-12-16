@@ -158,6 +158,101 @@ describe('BullMqMediaJobQueue', () => {
 	});
 });
 
+describe('BullMqMediaJobQueue keys and the safety net', () => {
+	const held = (state: string, over: Record<string, unknown> = {}) => ({
+		isCompleted: async () => state === 'completed',
+		isFailed: async () => state === 'failed',
+		isActive: async () => state === 'active',
+		getState: async () => state,
+		remove: vi.fn(async () => undefined),
+		timestamp: Date.parse('2026-12-16T09:00:00.000Z'),
+		...over,
+	});
+
+	it('keys Replaces, cuts and .zip downloads by their record', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		await queue.enqueue({ type: 'zip', zipId: 'z1' });
+		expect(queueApi.add.mock.calls.map((call: unknown[]) => call[2])).toEqual([
+			{ jobId: 'replace-a1' },
+			{ jobId: 'cut-c1' },
+			{ jobId: 'zip-z1' },
+		]);
+		expect(queueApi.getJob.mock.calls).toEqual([['replace-a1'], ['cut-c1']]);
+	});
+
+	it('clears a finished Replace or cut so the next one runs, and lets a waiting one absorb the request', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const done = held('completed');
+		queueApi.getJob.mockResolvedValueOnce(done).mockResolvedValueOnce(held('waiting'));
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		expect(done.remove).toHaveBeenCalledTimes(1);
+		expect(queueApi.add).toHaveBeenLastCalledWith('cut', { type: 'cut', assetId: 'c1' }, { jobId: 'cut-c1' });
+	});
+
+	it('runs a cut asked for during its running cut after it, under its own id', async () => {
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_000);
+		const queue = new BullMqMediaJobQueue(connection);
+		queueApi.getJob.mockResolvedValueOnce(held('active')).mockResolvedValueOnce(held('active'));
+		await queue.enqueue({ type: 'cut', assetId: 'c1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'cut',
+			{ type: 'cut', assetId: 'c1' },
+			{ jobId: 'cut-c1-1700000000000' },
+		);
+		// A running Replace is never doubled: the API refuses a second Replace while one is in progress.
+		await queue.enqueue({ type: 'replace', assetId: 'a1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'replace',
+			{ type: 'replace', assetId: 'a1' },
+			{ jobId: 'replace-a1' },
+		);
+	});
+
+	it('tells the safety net what the queue holds under a job’s key', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const job = { type: 'process' as const, assetId: 'a1' };
+		expect(await queue.jobState(job)).toEqual({ state: 'missing' });
+		expect(queueApi.getJob).toHaveBeenLastCalledWith('process-a1');
+		for (const state of ['waiting', 'delayed', 'active', 'prioritized', 'waiting-children']) {
+			queueApi.getJob.mockResolvedValueOnce(held(state));
+			expect(await queue.jobState(job)).toEqual({ state: 'live' });
+		}
+		queueApi.getJob.mockResolvedValueOnce(held('unknown'));
+		expect(await queue.jobState(job)).toEqual({ state: 'missing' });
+		queueApi.getJob.mockResolvedValueOnce(
+			held('completed', { finishedOn: Date.parse('2026-12-16T09:30:00.000Z') }),
+		);
+		expect(await queue.jobState(job)).toEqual({ state: 'finished', finishedAt: '2026-12-16T09:30:00.000Z' });
+		queueApi.getJob.mockResolvedValueOnce(held('failed'));
+		expect(await queue.jobState(job)).toEqual({ state: 'finished', finishedAt: '2026-12-16T09:00:00.000Z' });
+	});
+
+	it('queues a job again under its key, clearing a finished one first', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed);
+		await queue.remake({ type: 'process', assetId: 'a1' });
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		expect(queueApi.add).toHaveBeenLastCalledWith(
+			'process',
+			{ type: 'process', assetId: 'a1' },
+			{ jobId: 'process-a1' },
+		);
+		await queue.remake({ type: 'zip', zipId: 'z1' });
+		expect(queueApi.add).toHaveBeenLastCalledWith('zip', { type: 'zip', zipId: 'z1' }, { jobId: 'zip-z1' });
+	});
+
+	it('refuses to look for a job that has no key', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const purge = { type: 'purge' as const, urls: [] };
+		await expect(queue.jobState(purge)).rejects.toThrow('A purge job has no key');
+		await expect(queue.remake(purge)).rejects.toThrow('A purge job has no key');
+	});
+});
+
 describe('startMediaWorker', () => {
 	const handlers = { gc: vi.fn(async () => 'collected') } as unknown as MediaJobHandlers;
 

@@ -140,6 +140,16 @@ MediaAssetSchema.index({ slug: 1 });
 MediaAssetSchema.index({ 'versions.profileKey': 1, 'versions.state': 1 });
 // The daily sweep of files kept after a Replace.
 MediaAssetSchema.index({ 'keptFiles.deleteAfter': 1 }, { sparse: true });
+// The Redis safety net (owner pick R3-D a): photos and cuts waiting for a worker, and Replaces waiting or being made,
+// oldest change first. Partial, so only the few records in those states are indexed.
+MediaAssetSchema.index(
+	{ 'processing.state': 1, updatedAt: 1 },
+	{ partialFilterExpression: { 'processing.state': { $in: ['queued', 'processing'] } } },
+);
+MediaAssetSchema.index(
+	{ 'replacing.phase': 1, updatedAt: 1 },
+	{ partialFilterExpression: { 'replacing.phase': { $in: ['queued', 'making'] } } },
+);
 /** Storage keys must not be claimed twice; partial because a purged master is null. */
 MediaAssetSchema.index(
 	{ originalStorageKey: 1 },

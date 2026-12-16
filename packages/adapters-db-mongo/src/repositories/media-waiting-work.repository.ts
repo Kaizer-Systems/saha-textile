@@ -1,0 +1,113 @@
+import type { MediaWaitingWorkPort, WaitingMediaAsset, WaitingMediaReplace } from '@saha-textile/core-domain';
+
+import { MediaZipModel } from '../models/media-library.model';
+import { MediaAssetModel } from '../models/media.model';
+
+interface WaitingAssetRow {
+	_id: string;
+	cutFrom?: { assetId?: string } | null;
+	processing: { attempts?: number };
+	updatedAt: Date;
+}
+
+interface ReplacingRow {
+	_id: string;
+	replacing: { phase: 'queued' | 'making'; startedAt?: string };
+	updatedAt: Date;
+}
+
+const toWaiting = (row: WaitingAssetRow): WaitingMediaAsset => ({
+	assetId: row._id,
+	cut: !!row.cutFrom?.assetId,
+	changedAt: row.updatedAt.toISOString(),
+	attempts: row.processing.attempts ?? 0,
+});
+
+/**
+ * The records the Redis safety net reads (owner pick R3-D a): media work MongoDB says is waiting. Reads use the
+ * partial indexes on `processing.state` and `replacing.phase` (and the .zip sweep's index); every reset is one
+ * conditional update that matches the record only while its state and `updatedAt` are still what was read.
+ */
+export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
+	private async assetsIn(state: 'queued' | 'processing', before: string, limit: number) {
+		const rows = await MediaAssetModel.find(
+			{ 'processing.state': state, updatedAt: { $lt: new Date(before) }, deletedAt: null },
+			{ cutFrom: 1, 'processing.attempts': 1, updatedAt: 1 },
+		)
+			.sort({ updatedAt: 1 })
+			.limit(limit)
+			.lean<WaitingAssetRow[]>()
+			.exec();
+		return rows.map(toWaiting);
+	}
+
+	queuedAssets(before: string, limit: number): Promise<WaitingMediaAsset[]> {
+		return this.assetsIn('queued', before, limit);
+	}
+
+	processingAssets(before: string, limit: number): Promise<WaitingMediaAsset[]> {
+		return this.assetsIn('processing', before, limit);
+	}
+
+	private async move(filter: Record<string, unknown>, $set: Record<string, unknown>): Promise<boolean> {
+		const result = await MediaAssetModel.updateOne(filter, { $set }).exec();
+		return result.modifiedCount === 1;
+	}
+
+	requeueProcessing(assetId: string, changedAt: string): Promise<boolean> {
+		return this.move(
+			{ _id: assetId, 'processing.state': 'processing', updatedAt: new Date(changedAt) },
+			{ 'processing.state': 'queued' },
+		);
+	}
+
+	failProcessing(assetId: string, changedAt: string, reason: string): Promise<boolean> {
+		return this.move(
+			{ _id: assetId, 'processing.state': 'processing', updatedAt: new Date(changedAt) },
+			{ 'processing.state': 'failed', 'processing.error': reason },
+		);
+	}
+
+	async replacingAssets(before: string, limit: number): Promise<WaitingMediaReplace[]> {
+		const rows = await MediaAssetModel.find(
+			{ 'replacing.phase': { $in: ['queued', 'making'] }, updatedAt: { $lt: new Date(before) }, deletedAt: null },
+			{ replacing: 1, updatedAt: 1 },
+		)
+			.sort({ updatedAt: 1 })
+			.limit(limit)
+			.lean<ReplacingRow[]>()
+			.exec();
+		return rows.map((row) => ({
+			assetId: row._id,
+			phase: row.replacing.phase,
+			changedAt: row.updatedAt.toISOString(),
+			startedAt: row.replacing.startedAt ?? row.updatedAt.toISOString(),
+		}));
+	}
+
+	requeueReplace(assetId: string, changedAt: string): Promise<boolean> {
+		return this.move(
+			{ _id: assetId, 'replacing.phase': 'making', updatedAt: new Date(changedAt) },
+			{ 'replacing.phase': 'queued', 'replacing.made': 0 },
+		);
+	}
+
+	failReplace(assetId: string, changedAt: string, reason: string): Promise<boolean> {
+		return this.move(
+			{ _id: assetId, 'replacing.phase': 'making', updatedAt: new Date(changedAt) },
+			{ 'replacing.phase': 'failed', 'replacing.error': reason },
+		);
+	}
+
+	async zipsBeingMade(after: string, before: string, limit: number): Promise<string[]> {
+		const rows = await MediaZipModel.find(
+			{ swept: false, state: 'adding', createdAt: { $gte: new Date(after), $lt: new Date(before) } },
+			{ _id: 1 },
+		)
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<Array<{ _id: string }>>()
+			.exec();
+		return rows.map((row) => row._id);
+	}
+}

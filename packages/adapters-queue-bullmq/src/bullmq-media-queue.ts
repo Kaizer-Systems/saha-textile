@@ -1,4 +1,4 @@
-import type { MediaJob, MediaJobQueuePort } from '@saha-textile/core-domain';
+import type { MediaJob, MediaJobPresencePort, MediaJobQueuePort, QueuedJobState } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
@@ -57,19 +57,48 @@ const DEFAULT_JOB_OPTIONS = {
 } as const;
 
 /**
- * A stable id per asset, so a double-clicked "finalize" or a reprocess requested while one
- * is still waiting collapses into a single job. Separators are `-`: BullMQ reserves `:`.
+ * A stable id per record, so a double-clicked "finalize" or a reprocess requested while one is still waiting collapses
+ * into a single job, and the safety net can ask whether a record's job is still there. Separators are `-`: BullMQ
+ * reserves `:`.
  */
 const jobIdFor = (job: MediaQueueJob): string | undefined => {
 	if (job.type === 'process') return `process-${job.assetId}`;
 	if (job.type === 'reprocess') return `reprocess-${job.assetId}-${job.reason}`;
+	if (job.type === 'replace') return `replace-${job.assetId}`;
+	if (job.type === 'cut') return `cut-${job.assetId}`;
+	if (job.type === 'zip') return `zip-${job.zipId}`;
 	// One warm per page and switch moment, however often the schedule is saved (Page Builder FX-8).
 	if (job.type === 'page-warm') return `page-warm-${job.pageType}-${Date.parse(job.at)}`;
 	return undefined;
 };
 
-/** BullMQ implementation of `MediaJobQueuePort`, used by the API to hand work to the worker. */
-export class BullMqMediaJobQueue implements MediaJobQueuePort {
+/**
+ * Keyed work a person (or a Replace) can ask for again on the same record. A finished job keeps its id for a day of
+ * history, which would silently swallow the next request, so a finished or failed one is cleared first.
+ */
+const ASKED_AGAIN = new Set<MediaQueueJob['type']>(['reprocess', 'replace', 'cut']);
+
+const keyOf = (job: MediaJob): string => {
+	const jobId = jobIdFor(job);
+	if (!jobId) throw new Error(`A ${job.type} job has no key, so the safety net cannot look for it.`);
+	return jobId;
+};
+
+/** Clears a finished or failed job; answers the job when one is still waiting, delayed or running there. */
+const unfinished = async (job: Job<MediaQueueJob> | undefined): Promise<Job<MediaQueueJob> | null> => {
+	if (!job) return null;
+	if ((await job.isCompleted()) || (await job.isFailed())) {
+		await job.remove();
+		return null;
+	}
+	return job;
+};
+
+/**
+ * BullMQ implementation of `MediaJobQueuePort`, used by the API to hand work to the worker, and of the safety net's
+ * `MediaJobPresencePort`.
+ */
+export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresencePort {
 	private instance: Queue<MediaQueueJob> | null = null;
 
 	constructor(private readonly config: RedisConnectionConfig) {}
@@ -109,19 +138,35 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort {
 	}
 
 	async enqueue(job: MediaJob, options?: { delayMs?: number }): Promise<void> {
-		const jobId = jobIdFor(job);
-		// The stable id folds a request into one still waiting or running. A finished job keeps
-		// its id for a day of history, which would silently swallow the next reprocess of the
-		// same picture (the admin's Reprocess button would work once a day), so a finished or
-		// failed reprocess is cleared first and the new one runs.
-		if (jobId && job.type === 'reprocess') {
-			const earlier = await this.queue.getJob(jobId);
-			if (earlier && ((await earlier.isCompleted()) || (await earlier.isFailed()))) await earlier.remove();
+		let jobId = jobIdFor(job);
+		if (jobId && ASKED_AGAIN.has(job.type)) {
+			const earlier = await unfinished(await this.queue.getJob(jobId));
+			// A cut asked for again while its earlier cut runs (a Replace of the photo just finished) runs after it, from
+			// the new original, instead of folding into the run that read the old one.
+			if (earlier && job.type === 'cut' && (await earlier.isActive())) jobId = `${jobId}-${Date.now()}`;
 		}
 		await this.queue.add(job.type, job, {
 			...(jobId ? { jobId } : {}),
 			...(options?.delayMs ? { delay: options.delayMs } : {}),
 		});
+	}
+
+	/** What the queue holds under this job's key (the safety net asks before it queues anything again). */
+	async jobState(job: MediaJob): Promise<QueuedJobState> {
+		const found = await this.queue.getJob(keyOf(job));
+		if (!found) return { state: 'missing' };
+		const state = await found.getState();
+		if (state === 'unknown') return { state: 'missing' };
+		if (state === 'completed' || state === 'failed')
+			return { state: 'finished', finishedAt: new Date(found.finishedOn ?? found.timestamp).toISOString() };
+		return { state: 'live' };
+	}
+
+	/** Queues the job again under its key: a finished one is cleared first, one waiting or running absorbs it. */
+	async remake(job: MediaJob): Promise<void> {
+		const jobId = keyOf(job);
+		await unfinished(await this.queue.getJob(jobId));
+		await this.queue.add(job.type, job, { jobId });
 	}
 
 	/**

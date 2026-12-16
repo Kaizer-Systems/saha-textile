@@ -95,3 +95,4 @@ export * from './gift-card.repository';
 export * from './gift-card-art.port';
 export * from './gift-card-send-queue.port';
 export * from './stock-events.port';
+export * from './lost-jobs.port';

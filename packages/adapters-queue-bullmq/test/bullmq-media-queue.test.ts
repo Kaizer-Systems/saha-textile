@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BullMqMediaJobQueue, startMediaWorker, type MediaQueueJob } from '../src/index.js';
+import { BullMqMediaJobQueue, startMediaWorker, type MediaJobHandlers, type MediaQueueJob } from '../src/index.js';
 
 /**
  * Runs against a real Redis when `RUN_REDIS_IT=1` (the mode-3 stack or `pnpm redis:up`; the local Redis asks for
@@ -127,4 +127,42 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 		expect(runs).toBe(2);
 		await queue.close();
 	});
+
+	it(
+		'queues a lost job again once, under its key, and again after it ran (safety net)',
+		{ timeout: 20_000 },
+		async () => {
+			const queue = new BullMqMediaJobQueue(connection);
+			const job = { type: 'process' as const, assetId: `it-lost-${Date.now()}` };
+			expect(await queue.jobState(job)).toEqual({ state: 'missing' });
+			await queue.remake(job);
+			await queue.remake(job);
+			expect(await queue.jobState(job)).toEqual({ state: 'live' });
+			let runs = 0;
+			let ran: () => void = () => {};
+			const idle = async () => {};
+			const handlers = new Proxy({} as MediaJobHandlers, {
+				get: (_target, type) =>
+					type === 'process'
+						? async () => {
+								runs += 1;
+								ran();
+							}
+						: idle,
+			});
+			const next = () => new Promise<void>((resolve) => (ran = resolve));
+			let done = next();
+			const worker = startMediaWorker({ connection, handlers, concurrency: 1 });
+			await done;
+			await new Promise((settle) => setTimeout(settle, 300));
+			expect(await queue.jobState(job)).toMatchObject({ state: 'finished' });
+			done = next();
+			await queue.remake(job);
+			await done;
+			await new Promise((settle) => setTimeout(settle, 300));
+			await worker.close();
+			expect(runs).toBe(2);
+			await queue.close();
+		},
+	);
 });

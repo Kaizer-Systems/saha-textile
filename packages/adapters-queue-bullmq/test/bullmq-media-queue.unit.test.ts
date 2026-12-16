@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BullMqMediaJobQueue, MEDIA_QUEUE_NAME, startMediaWorker, type MediaJobHandlers } from '../src/index.js';
+import {
+	BullMqMediaJobQueue,
+	MEDIA_QUEUE_NAME,
+	MEDIA_SCHEDULES,
+	startMediaWorker,
+	type MediaJobHandlers,
+} from '../src/index.js';
 
 const { queueCalls, queueApi, workerCalls, workerOn } = vi.hoisted(() => ({
 	queueCalls: [] as unknown[][],
@@ -134,6 +140,21 @@ describe('BullMqMediaJobQueue', () => {
 			'insights-refresh',
 			'insights-nightly',
 		]);
+		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
+			1,
+			'media-gc',
+			{ pattern: '30 3 * * *', tz: 'Asia/Kolkata' },
+			{ name: 'gc', data: { type: 'gc' } },
+		);
+		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
+			6,
+			'search-outbox',
+			{ every: 30_000 },
+			{ name: 'search-outbox', data: { type: 'search-outbox' } },
+		);
+		expect(MEDIA_SCHEDULES.map((schedule) => schedule.scheduler)).toEqual(
+			queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => call[0]),
+		);
 	});
 
 	it('reports Redis as down when a queue read fails', async () => {

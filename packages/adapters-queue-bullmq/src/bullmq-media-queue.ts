@@ -45,6 +45,58 @@ export type ScheduledMediaJob =
 	| { type: 'insights-nightly' };
 export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
+/** The time zone of every recurring job's clock time. */
+const SCHEDULE_TIME_ZONE = 'Asia/Kolkata';
+
+/** One recurring job: its scheduler's name (the worker's lease for it is `worker-<scheduler>`), its job, and when. */
+export interface MediaSchedule {
+	readonly scheduler: string;
+	readonly type: ScheduledMediaJob['type'];
+	/** A cron pattern in India time, or an interval in milliseconds. */
+	readonly when: { readonly pattern: string } | { readonly every: number };
+}
+
+/** Every recurring media job, in the order they are registered. */
+export const MEDIA_SCHEDULES: readonly MediaSchedule[] = [
+	// Media GC daily at 03:30 IST, outside shopping hours.
+	{ scheduler: 'media-gc', type: 'gc', when: { pattern: '30 3 * * *' } },
+	// YouTube rail refresh daily at 00:00 IST (owner lock).
+	{ scheduler: 'youtube-refresh', type: 'youtube-refresh', when: { pattern: '0 0 * * *' } },
+	// Stale derivatives every 15 minutes: a ladder edit is reprocessed in bounded batches, never one giant job.
+	{ scheduler: 'reprocess-stale', type: 'reprocess-stale', when: { every: 15 * 60_000 } },
+	{ scheduler: 'stock-alerts', type: 'stock-alerts', when: { every: 15 * 60_000 } },
+	// Product videos made private or deleted on YouTube since they were added (Mondays 04:30 IST).
+	{ scheduler: 'product-videos-check', type: 'product-videos-check', when: { pattern: '30 4 * * 1' } },
+	// Search changes that could not be sent at save time wait here; 30 s keeps search close.
+	{ scheduler: 'search-outbox', type: 'search-outbox', when: { every: 30_000 } },
+	// The nightly safety net for search, before the media GC (03:00 IST).
+	{ scheduler: 'search-check', type: 'search-check', when: { pattern: '0 3 * * *' } },
+	// The Media page's Trash: items 30 days old go for good (03:45 IST, after the media GC).
+	{ scheduler: 'trash-purge', type: 'trash-purge', when: { pattern: '45 3 * * *' } },
+	// Uploads never finished (a closed tab, a lost line): gone after a day (03:50 IST).
+	{ scheduler: 'upload-sweep', type: 'upload-sweep', when: { pattern: '50 3 * * *' } },
+	// Swatch cuts nothing uses, made over a day ago: deleted for good (03:52 IST).
+	{ scheduler: 'cut-sweep', type: 'cut-sweep', when: { pattern: '52 3 * * *' } },
+	// Files kept 7 days after a Replace (decision 11): deleted once due (03:55 IST).
+	{ scheduler: 'kept-files-sweep', type: 'kept-files-sweep', when: { pattern: '55 3 * * *' } },
+	// The nightly Spaces check, after the clean-ups so it sees what they left (04:15 IST).
+	{ scheduler: 'spaces-check', type: 'spaces-check', when: { pattern: '15 4 * * *' } },
+	// .zip downloads end 24 hours after they are ready: checked every hour.
+	{ scheduler: 'zip-sweep', type: 'zip-sweep', when: { every: 60 * 60_000 } },
+	{ scheduler: 'weekly-insight', type: 'weekly-insight', when: { pattern: '0 4 * * 1' } },
+	// A Go Live waiting for a picture goes within a minute of it being ready (Page Builder E5).
+	{ scheduler: 'page-go-live-waiting', type: 'page-go-live-waiting', when: { every: 60_000 } },
+	// Live and scheduled layouts checked again, then History kept to its limits (04:30 IST, after the nightly Spaces
+	// check, so a picture it found gone is caught too).
+	{ scheduler: 'page-builder-nightly', type: 'page-builder-nightly', when: { pattern: '30 4 * * *' } },
+	// Exchange rates (shipping rules brief fx01): the fetch time is set in the admin, so the job only checks every 15
+	// minutes whether today's fetch is due; a missed time catches up.
+	{ scheduler: 'fx-fetch-due', type: 'fx-fetch-due', when: { every: 15 * 60_000 } },
+	// Business Insights (owner, 2026-11-29): changed orders every 2 minutes, recent ones again nightly.
+	{ scheduler: 'insights-refresh', type: 'insights-refresh', when: { every: 2 * 60_000 } },
+	{ scheduler: 'insights-nightly', type: 'insights-nightly', when: { pattern: '30 2 * * *' } },
+];
+
 /**
  * Retries with backoff, and bounded history: completed jobs are kept a day for debugging,
  * failed ones a week, so Redis (`noeviction`, AOF everysec) never grows without bound.
@@ -170,126 +222,18 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 	}
 
 	/**
-	 * Registers the recurring jobs. Idempotent (`upsertJobScheduler`), so every worker boot
-	 * re-asserts the same schedule and an edited cron simply replaces the old one.
-	 *
-	 * - media GC daily at 03:30 IST, outside shopping hours;
-	 * - YouTube rail refresh daily at 00:00 IST (owner lock);
-	 * - stale-derivative sweep every 15 minutes, which finishes reprocessing a ladder edit in
-	 *   bounded batches instead of one giant job.
+	 * Registers the recurring jobs of `MEDIA_SCHEDULES`. Idempotent (`upsertJobScheduler`), so every worker boot, and
+	 * the safety net every few minutes, re-asserts the same schedule (a scheduler lost with Redis comes back), and an
+	 * edited cron simply replaces the old one.
 	 */
 	async registerSchedules(): Promise<void> {
-		const tz = 'Asia/Kolkata';
-		await this.queue.upsertJobScheduler(
-			'media-gc',
-			{ pattern: '30 3 * * *', tz },
-			{ name: 'gc', data: { type: 'gc' } },
-		);
-		await this.queue.upsertJobScheduler(
-			'youtube-refresh',
-			{ pattern: '0 0 * * *', tz },
-			{ name: 'youtube-refresh', data: { type: 'youtube-refresh' } },
-		);
-		await this.queue.upsertJobScheduler(
-			'reprocess-stale',
-			{ every: 15 * 60_000 },
-			{ name: 'reprocess-stale', data: { type: 'reprocess-stale' } },
-		);
-		await this.queue.upsertJobScheduler(
-			'stock-alerts',
-			{ every: 15 * 60_000 },
-			{ name: 'stock-alerts', data: { type: 'stock-alerts' } },
-		);
-		// Product videos made private or deleted on YouTube since they were added (Mondays 04:30 IST).
-		await this.queue.upsertJobScheduler(
-			'product-videos-check',
-			{ pattern: '30 4 * * 1', tz },
-			{ name: 'product-videos-check', data: { type: 'product-videos-check' } },
-		);
-		// Search changes that could not be sent at save time wait here; 30 s keeps search close.
-		await this.queue.upsertJobScheduler(
-			'search-outbox',
-			{ every: 30_000 },
-			{ name: 'search-outbox', data: { type: 'search-outbox' } },
-		);
-		// The nightly safety net for search, before the media GC (03:00 IST).
-		await this.queue.upsertJobScheduler(
-			'search-check',
-			{ pattern: '0 3 * * *', tz },
-			{ name: 'search-check', data: { type: 'search-check' } },
-		);
-		// The Media page's Trash: items 30 days old go for good (03:45 IST, after the media GC).
-		await this.queue.upsertJobScheduler(
-			'trash-purge',
-			{ pattern: '45 3 * * *', tz },
-			{ name: 'trash-purge', data: { type: 'trash-purge' } },
-		);
-		// Uploads never finished (a closed tab, a lost line): gone after a day (03:50 IST).
-		await this.queue.upsertJobScheduler(
-			'upload-sweep',
-			{ pattern: '50 3 * * *', tz },
-			{ name: 'upload-sweep', data: { type: 'upload-sweep' } },
-		);
-		// Swatch cuts nothing uses, made over a day ago: deleted for good (03:52 IST).
-		await this.queue.upsertJobScheduler(
-			'cut-sweep',
-			{ pattern: '52 3 * * *', tz },
-			{ name: 'cut-sweep', data: { type: 'cut-sweep' } },
-		);
-		// Files kept 7 days after a Replace (decision 11): deleted once due (03:55 IST).
-		await this.queue.upsertJobScheduler(
-			'kept-files-sweep',
-			{ pattern: '55 3 * * *', tz },
-			{ name: 'kept-files-sweep', data: { type: 'kept-files-sweep' } },
-		);
-		// The nightly Spaces check, after the clean-ups so it sees what they left (04:15 IST).
-		await this.queue.upsertJobScheduler(
-			'spaces-check',
-			{ pattern: '15 4 * * *', tz },
-			{ name: 'spaces-check', data: { type: 'spaces-check' } },
-		);
-		// .zip downloads end 24 hours after they are ready: checked every hour.
-		await this.queue.upsertJobScheduler(
-			'zip-sweep',
-			{ every: 60 * 60_000 },
-			{ name: 'zip-sweep', data: { type: 'zip-sweep' } },
-		);
-		await this.queue.upsertJobScheduler(
-			'weekly-insight',
-			{ pattern: '0 4 * * 1', tz },
-			{ name: 'weekly-insight', data: { type: 'weekly-insight' } },
-		);
-		// A Go Live waiting for a picture goes within a minute of it being ready (Page Builder E5).
-		await this.queue.upsertJobScheduler(
-			'page-go-live-waiting',
-			{ every: 60_000 },
-			{ name: 'page-go-live-waiting', data: { type: 'page-go-live-waiting' } },
-		);
-		// Live and scheduled layouts checked again, then History kept to its limits (04:30 IST, after the
-		// nightly Spaces check, so a picture it found gone is caught too).
-		await this.queue.upsertJobScheduler(
-			'page-builder-nightly',
-			{ pattern: '30 4 * * *', tz },
-			{ name: 'page-builder-nightly', data: { type: 'page-builder-nightly' } },
-		);
-		// Exchange rates (shipping rules brief fx01): the fetch time is set in the admin, so the job only
-		// checks every 15 minutes whether today's fetch is due; a missed time catches up.
-		await this.queue.upsertJobScheduler(
-			'fx-fetch-due',
-			{ every: 15 * 60_000 },
-			{ name: 'fx-fetch-due', data: { type: 'fx-fetch-due' } },
-		);
-		// Business Insights (owner, 2026-11-29): changed orders every 2 minutes, recent ones again nightly.
-		await this.queue.upsertJobScheduler(
-			'insights-refresh',
-			{ every: 2 * 60_000 },
-			{ name: 'insights-refresh', data: { type: 'insights-refresh' } },
-		);
-		await this.queue.upsertJobScheduler(
-			'insights-nightly',
-			{ pattern: '30 2 * * *', tz },
-			{ name: 'insights-nightly', data: { type: 'insights-nightly' } },
-		);
+		for (const schedule of MEDIA_SCHEDULES) {
+			await this.queue.upsertJobScheduler(
+				schedule.scheduler,
+				'pattern' in schedule.when ? { pattern: schedule.when.pattern, tz: SCHEDULE_TIME_ZONE } : schedule.when,
+				{ name: schedule.type, data: { type: schedule.type } },
+			);
+		}
 	}
 
 	/** Liveness for `/health`: true when Redis answers a queue read. */

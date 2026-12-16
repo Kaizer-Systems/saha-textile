@@ -49,7 +49,7 @@ export class EDocsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		const view = await this.edocs.saveSettings(body.settings, body.expectedUpdatedAt, by(principal));
-		await this.bridge.refresh();
+		await this.bridge.changed();
 		return view;
 	}
 
@@ -64,7 +64,7 @@ export class EDocsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		const view = await this.edocs.saveKeys(body, by(principal));
-		await this.bridge.refresh();
+		await this.bridge.changed();
 		return view;
 	}
 
@@ -76,7 +76,7 @@ export class EDocsController {
 	})
 	async removeKeys(@Param('path', new ZodValidationPipe(AutomaticEDocPath)) path: AutomaticEDocPath) {
 		const view = await this.edocs.removeKeys(path);
-		await this.bridge.refresh();
+		await this.bridge.changed();
 		return view;
 	}
 
@@ -89,7 +89,7 @@ export class EDocsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		const view = await this.edocs.test(path, by(principal));
-		await this.bridge.refresh();
+		await this.bridge.changed();
 		return view;
 	}
 

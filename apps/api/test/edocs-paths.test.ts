@@ -13,10 +13,18 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
-import { EDocsOrderBridge, eInvoicePortFrom, eWayBillPortFrom } from '../src/edocs/edocs-order-bridge';
+import {
+	EDOCS_STATUS_MAX_AGE_MS,
+	EDOCS_STATUS_TOPIC,
+	EDocsOrderBridge,
+	eInvoicePortFrom,
+	eWayBillPortFrom,
+} from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
+import type { ChangeSignals } from '../src/infra/cluster/change-signals';
 import { Draining } from '../src/infra/cluster/draining';
 import { StartupTasks } from '../src/infra/cluster/startup-tasks';
+import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
 
@@ -158,17 +166,22 @@ function setup(options: Options = {}) {
 		EINVOICE_LAW as never,
 		companyWithTurnover(options.turnoverINR) as never,
 	);
-	const bridge = new EDocsOrderBridge(
-		service,
-		{ listForOrder: async () => options.invoices ?? [] },
-		{
-			list: async () =>
-				(options.locations ?? [
-					{ id: 'loc_bar', address: 'K.B. Bose Road', city: 'Barasat', pin: '700124', phone: '' },
-				]) as never,
-		},
-		shop,
-	);
+	/** One API copy's bridge over this setup's stores; `signals` follows the change records it is given. */
+	const copy = (signals: ChangeSignals | null = null) =>
+		new EDocsOrderBridge(
+			service,
+			{ listForOrder: async () => options.invoices ?? [] },
+			{
+				list: async () =>
+					(options.locations ?? [
+						{ id: 'loc_bar', address: 'K.B. Bose Road', city: 'Barasat', pin: '700124', phone: '' },
+					]) as never,
+			},
+			shop,
+			null,
+			signals,
+		);
+	const bridge = copy();
 	const connect = async (path: 'irpDirect' | 'ewbDirect', enabledFrom: string | null = '2026-04-01') => {
 		await service.saveKeys({ ...KEYS, path, provider: path === 'ewbDirect' ? 'nicEwb' : 'irisIrp' }, 'usr_1');
 		const tested = await service.test(path, 'usr_1');
@@ -188,6 +201,7 @@ function setup(options: Options = {}) {
 	return {
 		service,
 		bridge,
+		copy,
 		docs,
 		calls,
 		sent,
@@ -345,6 +359,56 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		expect([eInvoice.connected, eWayBill.connected]).toEqual([true, false]);
 		expect(await eInvoice.raise(order())).toMatchObject({ kind: 'raised' });
 		expect(await eWayBill.raise(order())).toEqual({ kind: 'notConnected' });
+	});
+
+	it('shows the same Connected label in every API copy once one copy changes the settings (N-09)', async () => {
+		const a = clusterHarness('copy-a');
+		const b = clusterHarness('copy-b', Date.now, a.shared);
+		a.signals.start();
+		b.signals.start();
+		try {
+			const { copy, connect } = setup({ invoices: [INVOICE] });
+			const [here, there] = [copy(a.signals), copy(b.signals)];
+			await Promise.all([here.refresh(), there.refresh()]);
+			expect([here.connected('eInvoice'), there.connected('eInvoice')]).toEqual([false, false]);
+			await connect('irpDirect');
+			// Settings › E-invoice saved in copy A, as the controller does after each change.
+			await here.changed();
+			expect(here.connected('eInvoice')).toBe(true);
+			expect(a.records.versionsOf.get(EDOCS_STATUS_TOPIC)).toBe(1);
+			await vi.waitFor(() => expect(there.connected('eInvoice')).toBe(true));
+		} finally {
+			await Promise.all([a.signals.stop(), b.signals.stop()]);
+		}
+	});
+
+	it('loads a label again behind the first read past its age, and keeps the last one when that load fails', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			const { bridge, connect, service } = setup({ invoices: [INVOICE] });
+			await bridge.refresh();
+			await connect('irpDirect');
+			// Fresh, so the change made without a signal waits for the label's age.
+			expect(bridge.connected('eInvoice')).toBe(false);
+			vi.setSystemTime(Date.now() + EDOCS_STATUS_MAX_AGE_MS);
+			expect(bridge.connected('eInvoice')).toBe(false);
+			await vi.waitFor(() => expect(bridge.connected('eInvoice')).toBe(true));
+			const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+			vi.spyOn(service, 'automatic').mockRejectedValue(new Error('database down'));
+			vi.setSystemTime(Date.now() + EDOCS_STATUS_MAX_AGE_MS);
+			expect(bridge.connected('eInvoice')).toBe(true);
+			await vi.waitFor(() =>
+				expect(warn).toHaveBeenCalledWith('The e-document labels were not loaded again: database down'),
+			);
+			expect(bridge.connected('eInvoice')).toBe(true);
+			// Without change records a save only reloads this copy.
+			vi.mocked(service.automatic).mockResolvedValue(null);
+			await bridge.changed();
+			expect(bridge.connected('eInvoice')).toBe(false);
+		} finally {
+			vi.useRealTimers();
+			vi.restoreAllMocks();
+		}
 	});
 
 	it('leaves an automatic e-way bill by hand until Part B comes from the courier, and a wrong adapter too', async () => {

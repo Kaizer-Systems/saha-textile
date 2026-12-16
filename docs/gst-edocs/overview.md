@@ -88,6 +88,8 @@ Keys are entered in Settings and sealed with AES-256-GCM under the server key `E
 
 The order page uses its own endpoints: `POST /admin/orders/:id/e-invoice/raise` and `/e-way-bill/raise` go through `EDocsOrderBridge`, and `PUT /admin/orders/:id/e-invoice` and `/e-way-bill` record what was entered by hand.
 
+The order page's **Connected** label for each document comes from `EDocsOrderBridge`. Each API copy loads it at start (the `edocs-status` start-up task). A change in Settings › E-invoice (paths, keys, a test) loads it again in that copy and raises the change record `edocs-status`, so every other copy loads it again within moments. A copy that missed every signal loads the label again on the first read after 60 seconds (`EDOCS_STATUS_MAX_AGE_MS`). Raise always checks the path itself, so the document is right whatever the label said.
+
 With tax invoices switched on, Generate on a packed order issues the order's tax invoice first, and the e-document is recorded against it. An automatic e-invoice sends that invoice as it is; see [Tax invoices](../accounts/tax-invoices.md).
 
 ## After an e-way bill is made

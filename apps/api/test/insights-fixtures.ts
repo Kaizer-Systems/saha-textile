@@ -1,9 +1,11 @@
 import { InsightSettings } from '@saha-textile/contracts';
-import { emptySums, type InsightSums, type InsightsRepository } from '@saha-textile/core-domain';
+import { emptySums, type InsightSums, type InsightsRepository, type JobLeasePort } from '@saha-textile/core-domain';
 import { vi } from 'vitest';
 
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
 import { InsightsContext } from '../src/insights/insights-context';
+
+import { MemoryLeases } from './cluster-memory-ports';
 
 /** Shared fakes for the Business Insights API tests. Today is Sunday 29 Nov 2026 in India. */
 export const NOW = new Date('2026-11-29T06:00:00.000Z');
@@ -123,6 +125,7 @@ export function context(
 	users: Record<string, { displayName?: string; username?: string; email?: string }> = {
 		'u-owner': { displayName: 'Owner' },
 	},
+	leases: JobLeasePort = new MemoryLeases(),
 ): InsightsContext {
 	const ctx = new InsightsContext(
 		repo as never,
@@ -132,6 +135,8 @@ export function context(
 				userId === 'u-owner' ? [{ roleId: 'r-admin' }] : userId === 'u-mgr' ? [{ roleId: 'r-mgr' }] : [],
 		} as never,
 		{ findById: async (id: string) => users[id] ?? null } as never,
+		leases,
+		'api-a',
 	);
 	ctx.now = () => NOW;
 	return ctx;

@@ -17,6 +17,7 @@ import {
 	InsightRangeError,
 	type InsightSlice,
 	type InsightsRepository,
+	type JobLeasePort,
 	resolveInsightRange,
 	type RoleRepository,
 	SUPER_ADMIN_ROLE_KEY,
@@ -25,6 +26,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
+import { CLUSTER_HOLDER, JOB_LEASES } from '../infra/cluster';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -33,8 +35,14 @@ import {
 	ROLE_REPOSITORY,
 } from '../infra/tokens';
 
+import { runInsightsRefresh } from './insights-refresh';
+
 /** Summaries older than this are brought up to date before answering. */
 export const INSIGHTS_FRESH_MS = 2 * 60_000;
+/** While another copy (or the worker) refreshes, a page waits this long for it before answering from what is there. */
+export const INSIGHTS_WAIT_MS = 15_000;
+/** How often a waiting page looks again. */
+export const INSIGHTS_WAIT_STEP_MS = 500;
 
 const RANGE_FIELDS = [
 	'preset',
@@ -108,7 +116,8 @@ export interface InsightViewer {
  */
 @Injectable()
 export class InsightsContext {
-	private refreshing: Promise<unknown> | null = null;
+	/** This copy's refresh in progress, so a burst of page loads in one copy starts one refresh. */
+	private refreshing: Promise<string> | null = null;
 
 	constructor(
 		@Inject(INSIGHTS_REPOSITORY) readonly repo: InsightsRepository,
@@ -116,6 +125,9 @@ export class InsightsContext {
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'listActiveForUser'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly users: Pick<AdminUserRepository, 'findById'>,
+		/** The Insights refresh runs under one lease across every copy and the worker (N-14). */
+		@Inject(JOB_LEASES) private readonly leases: JobLeasePort,
+		@Inject(CLUSTER_HOLDER) private readonly holder: string,
 		/** Owner lock (12 Dec 2026): the company's year start; optional, so an older composition still starts. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
@@ -130,19 +142,39 @@ export class InsightsContext {
 		return indiaDay(this.now());
 	}
 
-	/** Brings the summaries up to date when they are older than two minutes; one refresh at a time. */
+	/** Resolves after `ms` (a page waiting for another copy's refresh). */
+	wait(ms: number): Promise<void> {
+		return new Promise((done) => setTimeout(done, ms));
+	}
+
+	private isFresh(refreshedAt: string | null): refreshedAt is string {
+		return !!refreshedAt && this.now().getTime() - Date.parse(refreshedAt) <= INSIGHTS_FRESH_MS;
+	}
+
+	/**
+	 * Brings the summaries up to date when they are older than two minutes. One refresh at a time anywhere: this copy
+	 * runs it under the Insights lease, or, while another copy or the worker holds it, waits for that refresh.
+	 */
 	async fresh(): Promise<string> {
 		const state = await this.repo.refreshState();
-		if (state.refreshedAt && this.now().getTime() - Date.parse(state.refreshedAt) <= INSIGHTS_FRESH_MS)
-			return state.refreshedAt;
-		this.refreshing ??= this.repo
-			.settings()
-			.then((settings) => this.repo.refresh({ mode: 'changed', settings, now: this.now() }))
-			.finally(() => {
-				this.refreshing = null;
-			});
-		await this.refreshing;
-		return this.now().toISOString();
+		if (this.isFresh(state.refreshedAt)) return state.refreshedAt;
+		this.refreshing ??= this.refreshOnce().finally(() => {
+			this.refreshing = null;
+		});
+		return this.refreshing;
+	}
+
+	private async refreshOnce(): Promise<string> {
+		const now = this.now();
+		if (await runInsightsRefresh(this.repo, 'changed', now, { leases: this.leases, holder: this.holder }))
+			return now.toISOString();
+		for (let waited = 0; waited < INSIGHTS_WAIT_MS; waited += INSIGHTS_WAIT_STEP_MS) {
+			await this.wait(INSIGHTS_WAIT_STEP_MS);
+			const state = await this.repo.refreshState();
+			if (this.isFresh(state.refreshedAt)) return state.refreshedAt;
+		}
+		// The other refresh is a long one (the nightly run): answer from the summaries as they stand.
+		return (await this.repo.refreshState()).refreshedAt ?? now.toISOString();
 	}
 
 	/** The person asking, their roles, and the tabs open to them. */

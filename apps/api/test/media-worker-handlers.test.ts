@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
-	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number }> => ({ orders: 0, rows: 0 })),
+	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
 	use: {
 		processMediaAsset: vi.fn(async (deps: { brandLogo(): unknown; brandColour(): Promise<unknown> }) => {
@@ -70,7 +70,8 @@ const h = vi.hoisted(() => ({
 	},
 }));
 
-vi.mock('@saha-textile/adapters-queue-bullmq', () => ({
+vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
+	...(await original<typeof import('@saha-textile/adapters-queue-bullmq')>()),
 	BullMqMediaJobQueue: class {
 		enqueue = vi.fn(async () => undefined);
 		registerSchedules = vi.fn(async () => undefined);
@@ -113,6 +114,34 @@ vi.mock('@saha-textile/adapters-fx', () => ({
 vi.mock('@saha-textile/adapters-db-mongo', () => {
 	const plain = class {};
 	return {
+		// Leases and run records (droplet brief R3-A): one holder at a time, as the database decides it.
+		MongoJobLeaseRepository: class {
+			held = new Set<string>();
+			acquire = async (name: string, holder: string) => {
+				if (this.held.has(name)) return null;
+				this.held.add(name);
+				return {
+					name,
+					holder,
+					token: `${name}-t`,
+					acquiredAt: new Date(0),
+					until: new Date(0),
+					nextRunAt: null,
+					mark: null,
+				};
+			};
+			renew = async (lease: unknown) => lease;
+			release = async (lease: { name: string }) => void this.held.delete(lease.name);
+			read = async () => null;
+		},
+		MongoJobRunRepository: class {
+			record = async () => undefined;
+			recent = async () => [];
+		},
+		MongoChangeSignalRepository: class {
+			versions = async () => ({});
+		},
+		MongoMediaWaitingWorkRepository: plain,
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
 		},
@@ -199,6 +228,7 @@ const config = (over: Record<string, unknown> = {}) =>
 	({
 		spaces: { key: 'k', secret: 's', bucket: 'b', region: 'r', endpoint: 'e', cdnUrl: 'c' },
 		redis: { host: 'h', port: 1, db: 0 },
+		cluster: { jobSpeed: 1, drainDelayMs: 0 },
 		media: { workerConcurrency: 2, gcLive: false },
 		notifications: { provider: 'console' },
 		search: { index: 'products' },
@@ -293,6 +323,17 @@ describe('the media worker’s jobs', () => {
 			'changed',
 			'recent',
 		]);
+		expect((h.runInsightsRefresh.mock.calls[0] as unknown[])[3]).toMatchObject({
+			holder: expect.stringMatching(/^worker:/),
+		});
+	});
+
+	it('skips the 2-minute Insights refresh while another runs, and lets the queue retry a waiting nightly one', async () => {
+		const all = await handlers();
+		h.runInsightsRefresh.mockResolvedValueOnce(null);
+		expect(await run(all, 'insights-refresh')).toEqual({ skipped: 'refreshing-elsewhere' });
+		h.runInsightsRefresh.mockResolvedValueOnce(null);
+		await expect(run(all, 'insights-nightly')).rejects.toThrow('another refresh is running');
 	});
 
 	it('sweeps .zip files, kept files, Trash and unfinished uploads, logging only when something went', async () => {

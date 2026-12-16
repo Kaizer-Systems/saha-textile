@@ -29,6 +29,10 @@ import {
 	MongoStockAlertRepository,
 	MongoStorageLedgerRepository,
 	MongoMediaZipRepository,
+	MongoChangeSignalRepository,
+	MongoJobLeaseRepository,
+	MongoJobRunRepository,
+	MongoMediaWaitingWorkRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
 import { SharpImageAnalysis, SharpImageCodec } from '@saha-textile/adapters-image-sharp';
@@ -64,9 +68,19 @@ import {
 	buildZip,
 	sweepZips,
 	measureWordSpots,
+	reconcileMediaJobs,
 } from '@saha-textile/core-domain';
 
 import type { AppConfig } from '../config/app-config';
+import {
+	Draining,
+	ScheduledJobs,
+	StartupTasks,
+	clusterHolder,
+	clusterOptionsFrom,
+	defineJob,
+	defineStartupTask,
+} from '../infra/cluster';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
 import { buildNotificationPort } from '../infra/notification-factory';
@@ -77,8 +91,34 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { leaseScheduledHandlers } from './leased-schedules';
+
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
 const STALE_BATCH = 50;
+/**
+ * The Redis safety net runs this often in one worker copy (owner pick R3-D a: a lost job is made again within 10
+ * minutes): every 5 minutes, looking at records unchanged for 2, so a lost job is queued again within about 7.
+ */
+export const SAFETY_NET_EVERY_MS = 5 * 60_000;
+/**
+ * On a stop the worker takes no new job and gives the ones running this long to finish; a job still running then goes
+ * back to the queue for another worker (every job is keyed and safe to run again). The container's stop grace must be
+ * longer: 90 s.
+ */
+export const WORKER_DRAIN_MS = 75_000;
+
+/** Waits for `work` at most `ms`; true when it finished in time. */
+const finishedWithin = async (work: Promise<unknown>, ms: number): Promise<boolean> => {
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<false>((done) => {
+		timer = setTimeout(() => done(false), ms);
+	});
+	try {
+		return await Promise.race([work.then(() => true as const), late]);
+	} finally {
+		clearTimeout(timer);
+	}
+};
 
 /**
  * Composes the media worker: the same use cases the API enqueues, bound to the edge adapters
@@ -117,6 +157,15 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		consent: new MongoConsentRepository(),
 		switches: new MongoCommunicationSwitchRepository(),
 	});
+
+	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.
+	const leases = new MongoJobLeaseRepository();
+	const runs = new MongoJobRunRepository();
+	const holder = clusterHolder('worker');
+	const cluster = clusterOptionsFrom(config);
+	const draining = new Draining(cluster);
+	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);
+	const startupTasks = () => new StartupTasks(leases, new MongoChangeSignalRepository(), holder, cluster, draining);
 
 	const processDeps = {
 		assets,
@@ -161,7 +210,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	// Page Builder (step 7): Go Lives waiting for pictures, the nightly check and History upkeep.
 	const pageBuilder = composePageBuilderJobs(languages, storage, queue);
 
-	const handlers: MediaJobHandlers = {
+	const plainHandlers: MediaJobHandlers = {
 		'page-go-live-waiting': async () => {
 			const went = await pageBuilder.waiting();
 			if (went) logger.log(`Page Builder: ${went} waiting Go Live went live`);
@@ -186,13 +235,20 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			);
 			return result;
 		},
+		// One Insights refresh at a time anywhere (N-14): a page in an API copy may be running one this moment.
 		'insights-refresh': async () => {
-			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'changed', now());
+			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'changed', now(), {
+				leases,
+				holder,
+			});
+			if (!result) return { skipped: 'refreshing-elsewhere' };
 			if (result.orders) logger.log(`Insights: ${result.orders} orders, ${result.rows} rows`);
 			return result;
 		},
 		'insights-nightly': async () => {
-			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'recent', now());
+			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'recent', now(), { leases, holder });
+			// The nightly run must not be lost to a page's refresh: failing it lets the queue try again shortly.
+			if (!result) throw new Error('Insights nightly waits: another refresh is running');
 			logger.log(`Insights nightly: ${result.orders} orders, ${result.rows} rows`);
 			return result;
 		},
@@ -439,15 +495,51 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		},
 	};
 
-	const reconciled = await reconcileSeededRoles(roles);
-	if (reconciled.length > 0) logger.log(`Media roles reconciled: ${reconciled.join(', ')}`);
+	// Recurring jobs, each run under its own lease, so runs never overlap however many worker copies run (N-15).
+	const handlers = leaseScheduledHandlers(plainHandlers, {
+		leases,
+		runs,
+		holder,
+		warn: (message) => logger.warn(message),
+	});
+
+	// The Redis safety net (owner pick R3-D a): schedulers lost with Redis come back, and media work the database says
+	// is waiting but Redis no longer holds is queued again under its own key. One worker copy at a time runs it.
+	scheduled.register(
+		defineJob({
+			name: 'worker-safety-net',
+			every: SAFETY_NET_EVERY_MS,
+			leaseMs: 4 * 60_000,
+			record: 'work-only',
+			run: async () => {
+				await queue.registerSchedules();
+				const found = await reconcileMediaJobs({
+					waiting: new MongoMediaWaitingWorkRepository(),
+					jobs: queue,
+					now,
+				});
+				if (found.remade + found.requeued + found.failed === 0) return;
+				const said = `Safety net: ${found.remade} jobs queued again, ${found.requeued} put back, ${found.failed} ended as failed`;
+				logger.warn(said);
+				return said;
+			},
+		}),
+	);
+
+	// Before taking jobs: the seeded image roles, so the first photo is made with every size (same result twice).
+	const beforeJobs = startupTasks();
+	beforeJobs.register(
+		defineStartupTask({
+			name: 'media-roles',
+			safeTwice: 'keyed',
+			run: async () => {
+				const reconciled = await reconcileSeededRoles(roles);
+				return reconciled.length > 0 ? `Media roles reconciled: ${reconciled.join(', ')}` : undefined;
+			},
+		}),
+	);
+	await beforeJobs.onApplicationBootstrap();
 	await queue.registerSchedules();
-	// Changes the old release took while this one's index was built or switched in.
-	void catchUpSearch(search)
-		.then((replayed) => {
-			if (replayed) logger.log(`Search caught up: ${replayed} changes replayed`);
-		})
-		.catch((error: unknown) => logger.warn(`Search catch-up waits for the nightly check: ${String(error)}`));
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers,
@@ -468,12 +560,40 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	});
 	const documentWorker = startDocumentWorker(config.redis, documents, 2);
 	documentWorker.on('failed', (job, error) => logger.warn(`Document ${job?.id ?? ''} failed: ${error.message}`));
+	let consuming = true;
+	scheduled.onApplicationBootstrap();
+
+	// After the queues are served: changes the old release took while this one's search index was built or switched in,
+	// replayed once per release by one worker copy. It may wait for the search server; jobs never wait for it.
+	const afterJobs = startupTasks();
+	afterJobs.register(
+		defineStartupTask({
+			name: 'search-catch-up',
+			safeTwice: 'lease',
+			leaseMs: 5 * 60_000,
+			run: async () => {
+				const replayed = await catchUpSearch(search);
+				return replayed ? `Search caught up: ${replayed} changes replayed` : undefined;
+			},
+		}),
+	);
+	void afterJobs.onApplicationBootstrap();
 
 	return {
-		async close() {
+		/** True while the worker takes jobs: false from the first moment of a stop. */
+		isReady: () => consuming && !draining.isDraining(),
+		/**
+		 * Stops taking jobs at once, lets the running ones finish within `graceMs`, and gives back every lease (the
+		 * scheduled runs release theirs as they end; the safety net's timer stops). A job still running after the grace
+		 * goes back to the queue for another worker once its lock lapses.
+		 */
+		async close(graceMs = WORKER_DRAIN_MS) {
+			consuming = false;
+			const jobsDone = Promise.all([worker.close(), documentWorker.close()]);
+			const [finished] = await Promise.all([finishedWithin(jobsDone, graceMs), draining.start('stop')]);
+			if (!finished)
+				logger.warn(`Jobs still running after ${graceMs / 1000} s go back to the queue for another worker`);
 			languages.onModuleDestroy();
-			await worker.close();
-			await documentWorker.close();
 			await documents.close();
 			await queue.close();
 		},

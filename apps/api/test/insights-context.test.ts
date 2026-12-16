@@ -2,8 +2,20 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { CompanyProfile } from '@saha-textile/contracts';
 
-import { filtersOf, INSIGHTS_FRESH_MS, InsightsContext } from '../src/insights/insights-context';
-import { runInsightsRefresh } from '../src/insights/insights-refresh';
+import {
+	filtersOf,
+	INSIGHTS_FRESH_MS,
+	INSIGHTS_WAIT_MS,
+	INSIGHTS_WAIT_STEP_MS,
+	InsightsContext,
+} from '../src/insights/insights-context';
+import {
+	INSIGHTS_REFRESH_LEASE,
+	INSIGHTS_REFRESH_LEASE_MS,
+	runInsightsRefresh,
+} from '../src/insights/insights-refresh';
+
+import { MemoryLeases } from './cluster-memory-ports';
 
 import { context, fakeRepo, NOW, principal, SETTINGS, type FakeRepo } from './insights-fixtures';
 
@@ -58,7 +70,14 @@ describe('filtersOf', () => {
 
 describe('InsightsContext', () => {
 	it('reads the clock and today in India by default', () => {
-		const ctx = new InsightsContext(fakeRepo() as never, {} as never, {} as never, {} as never);
+		const ctx = new InsightsContext(
+			fakeRepo() as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			new MemoryLeases(),
+			'api-a',
+		);
 		expect(ctx.now()).toBeInstanceOf(Date);
 		expect(ctx.today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 	});
@@ -95,6 +114,8 @@ describe('InsightsContext', () => {
 			{ findByKey: async () => null } as never,
 			{ listActiveForUser: async () => [{ roleId: 'r-admin' }] } as never,
 			{ findById: async () => null } as never,
+			new MemoryLeases(),
+			'api-a',
 		);
 		expect((await noRole.viewer(principal())).admin).toBe(false);
 	});
@@ -105,6 +126,8 @@ describe('InsightsContext', () => {
 			{ findByKey: async () => null } as never,
 			{ listActiveForUser: async () => [] } as never,
 			{ findById: async () => null } as never,
+			new MemoryLeases(),
+			'api-a',
 		] as const;
 		const saved = new InsightsContext(...repos, {
 			getProfile: async () => ({ financialYearStartMonth: 1 }),
@@ -204,12 +227,103 @@ describe('InsightsContext', () => {
 		const never = context(fakeRepo({ refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })) }));
 		await never.fresh();
 	});
+
+	it('refreshes under the one Insights lease and gives it back (N-14)', async () => {
+		const leases = new MemoryLeases();
+		const repo = fakeRepo({
+			refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })),
+			refresh: vi.fn(async () => {
+				expect((await leases.read(INSIGHTS_REFRESH_LEASE))?.holder).toBe('api-a');
+				return { orders: 1, rows: 2 };
+			}),
+		});
+		expect(await context(repo, undefined, leases).fresh()).toBe(NOW.toISOString());
+		expect((await leases.read(INSIGHTS_REFRESH_LEASE))?.holder).toBe('');
+	});
+
+	it('waits for the refresh another copy or the worker is running, then answers from it', async () => {
+		const leases = new MemoryLeases();
+		await leases.acquire(INSIGHTS_REFRESH_LEASE, 'worker-b', 60_000);
+		const stale = new Date(NOW.getTime() - INSIGHTS_FRESH_MS - 1).toISOString();
+		const done = new Date(NOW.getTime() - 1_000).toISOString();
+		const states = [stale, stale, done];
+		const repo = fakeRepo({
+			refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: states.shift() ?? done })),
+		});
+		const ctx = context(repo, undefined, leases);
+		const waits: number[] = [];
+		ctx.wait = async (ms) => void waits.push(ms);
+		expect(await ctx.fresh()).toBe(done);
+		expect(repo.refresh).not.toHaveBeenCalled();
+		expect(waits).toEqual([INSIGHTS_WAIT_STEP_MS, INSIGHTS_WAIT_STEP_MS]);
+	});
+
+	it('answers from the summaries as they stand when the other refresh is a long one', async () => {
+		const leases = new MemoryLeases();
+		await leases.acquire(INSIGHTS_REFRESH_LEASE, 'worker-b', 60_000);
+		const stale = new Date(NOW.getTime() - INSIGHTS_FRESH_MS - 1).toISOString();
+		const ctx = context(
+			fakeRepo({ refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: stale })) }),
+			undefined,
+			leases,
+		);
+		let waited = 0;
+		ctx.wait = async (ms) => void (waited += ms);
+		expect(await ctx.fresh()).toBe(stale);
+		expect(waited).toBe(INSIGHTS_WAIT_MS);
+		const never = context(
+			fakeRepo({ refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })) }),
+			undefined,
+			leases,
+		);
+		never.wait = async () => undefined;
+		expect(await never.fresh()).toBe(NOW.toISOString());
+	});
+
+	it('waits on the real clock by default', async () => {
+		vi.useFakeTimers();
+		const waiting = context(fakeRepo()).wait(INSIGHTS_WAIT_STEP_MS);
+		await vi.advanceTimersByTimeAsync(INSIGHTS_WAIT_STEP_MS);
+		await expect(waiting).resolves.toBeUndefined();
+		vi.useRealTimers();
+	});
+
+	it('fails the page when the refresh fails, and tries again on the next one', async () => {
+		const repo = fakeRepo({
+			refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })),
+			refresh: vi
+				.fn()
+				.mockRejectedValueOnce(new Error('no primary'))
+				.mockResolvedValueOnce({ orders: 0, rows: 0 }),
+		});
+		const ctx = context(repo);
+		await expect(ctx.fresh()).rejects.toThrow('no primary');
+		expect(await ctx.fresh()).toBe(NOW.toISOString());
+	});
 });
 
 describe('runInsightsRefresh', () => {
-	it('refreshes with the current settings', async () => {
+	it('refreshes with the current settings under the Insights lease', async () => {
+		const leases = new MemoryLeases();
 		const repo = fakeRepo({ refresh: vi.fn(async () => ({ orders: 3, rows: 7 })) });
-		expect(await runInsightsRefresh(repo as never, 'recent', NOW)).toEqual({ orders: 3, rows: 7 });
+		const acquire = vi.spyOn(leases, 'acquire');
+		expect(await runInsightsRefresh(repo as never, 'recent', NOW, { leases, holder: 'worker-a' })).toEqual({
+			orders: 3,
+			rows: 7,
+		});
 		expect(repo.refresh).toHaveBeenCalledWith({ mode: 'recent', settings: SETTINGS, now: NOW });
+		expect(acquire).toHaveBeenCalledWith(INSIGHTS_REFRESH_LEASE, 'worker-a', INSIGHTS_REFRESH_LEASE_MS);
+	});
+
+	it('does nothing while another holds the lease, and passes a failure on', async () => {
+		const leases = new MemoryLeases();
+		await leases.acquire(INSIGHTS_REFRESH_LEASE, 'api-b', 60_000);
+		const repo = fakeRepo();
+		expect(await runInsightsRefresh(repo as never, 'changed', NOW, { leases, holder: 'worker-a' })).toBeNull();
+		expect(repo.refresh).not.toHaveBeenCalled();
+		const failing = fakeRepo({ refresh: vi.fn().mockRejectedValueOnce(new Error('boom')) });
+		await expect(
+			runInsightsRefresh(failing as never, 'changed', NOW, { leases: new MemoryLeases(), holder: 'worker-a' }),
+		).rejects.toThrow('boom');
 	});
 });

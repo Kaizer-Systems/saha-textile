@@ -10,7 +10,8 @@ import { UnavailableNotificationAdapter } from '../src/infra/unavailable-notific
 import { UnavailableYouTubeAdapter } from '../src/infra/unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from '../src/infra/unconfigured-storage.adapter';
 import { MeilisearchSearch } from '../src/search/meilisearch-search';
-import { composeMediaWorker } from '../src/worker/media-worker';
+import { ScheduledJobs, type JobDefinition } from '../src/infra/cluster';
+import { SAFETY_NET_EVERY_MS, WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker';
 
 const hoisted = vi.hoisted(() => ({
 	started: [] as Array<{
@@ -55,6 +56,8 @@ const hoisted = vi.hoisted(() => ({
 		requested: 1,
 	})),
 	catchUp: vi.fn(async () => 0),
+	reconcileJobs: vi.fn(async () => ({ remade: 0, requeued: 0, failed: 0 })),
+	recordRun: vi.fn(async () => undefined),
 }));
 
 vi.mock('../src/search/search-release', () => ({
@@ -63,7 +66,8 @@ vi.mock('../src/search/search-release', () => ({
 	catchUpSearch: hoisted.catchUp,
 }));
 
-vi.mock('@saha-textile/adapters-queue-bullmq', () => ({
+vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
+	...(await original<typeof import('@saha-textile/adapters-queue-bullmq')>()),
 	BullMqMediaJobQueue: class {
 		enqueue = hoisted.queue.enqueue;
 		registerSchedules = hoisted.queue.registerSchedules;
@@ -107,6 +111,34 @@ vi.mock('@saha-textile/adapters-youtube', () => ({
 vi.mock('@saha-textile/adapters-db-mongo', () => {
 	const plain = class {};
 	return {
+		// Leases and run records (droplet brief R3-A): one holder at a time, as the database decides it.
+		MongoJobLeaseRepository: class {
+			held = new Set<string>();
+			acquire = async (name: string, holder: string) => {
+				if (this.held.has(name)) return null;
+				this.held.add(name);
+				return {
+					name,
+					holder,
+					token: `${name}-t`,
+					acquiredAt: new Date(0),
+					until: new Date(0),
+					nextRunAt: null,
+					mark: null,
+				};
+			};
+			renew = async (lease: unknown) => lease;
+			release = async (lease: { name: string }) => void this.held.delete(lease.name);
+			read = async () => null;
+		},
+		MongoJobRunRepository: class {
+			record = hoisted.recordRun;
+			recent = async () => [];
+		},
+		MongoChangeSignalRepository: class {
+			versions = async () => ({});
+		},
+		MongoMediaWaitingWorkRepository: plain,
 		// Settings › Languages: the worker reads the stored list (none here, so ACTIVE_LOCALES stands in).
 		MongoLanguageRepository: class {
 			async seedIfEmpty() {
@@ -163,12 +195,14 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	checkProductVideos: hoisted.videoCheck,
 	runWeeklyInsight: hoisted.weekly,
 	deliverStockAlerts: hoisted.alerts,
+	reconcileMediaJobs: hoisted.reconcileJobs,
 }));
 
 const config = (overrides: Record<string, unknown> = {}) =>
 	({
 		spaces: { key: 'k', secret: 's', bucket: 'b', region: 'r', endpoint: 'e', cdnUrl: 'c' },
 		redis: { host: 'h', port: 1, db: 0 },
+		cluster: { jobSpeed: 1, drainDelayMs: 0 },
 		media: { workerConcurrency: 2, gcLive: false },
 		notifications: { provider: 'console' },
 		search: { index: 'products' },
@@ -312,13 +346,15 @@ describe('composeMediaWorker', () => {
 		await expect(entry.handlers['search-check']?.({} as never)).resolves.toMatchObject({ missing: 1 });
 	});
 
-	it('catches search up at start, and survives a failed catch-up', async () => {
+	it('catches search up once the queues are served, saying how much, and survives a failed catch-up', async () => {
 		hoisted.catchUp.mockResolvedValueOnce(3);
 		await started();
-		expect(hoisted.catchUp).toHaveBeenCalledTimes(1);
+		await vi.waitFor(() => expect(hoisted.catchUp).toHaveBeenCalledTimes(1));
+		await started();
+		await vi.waitFor(() => expect(hoisted.catchUp).toHaveBeenCalledTimes(2));
 		hoisted.catchUp.mockRejectedValueOnce(new Error('search down'));
 		await expect(started()).resolves.toBeDefined();
-		await new Promise((done) => setImmediate(done));
+		await vi.waitFor(() => expect(hoisted.catchUp).toHaveBeenCalledTimes(3));
 	});
 
 	it('runs the weekly insight and stock alerts', async () => {
@@ -601,5 +637,61 @@ describe('MeilisearchSearch', () => {
 		await expect(search().search({ q: 'x' } as never)).rejects.toBeInstanceOf(SearchUnavailableError);
 		fetcher.mockResolvedValueOnce(reply(500));
 		await expect(search().search({ q: 'x' } as never)).rejects.toBeInstanceOf(SearchUnavailableError);
+	});
+});
+
+describe('the worker with many copies', () => {
+	const jobContext = {
+		name: 'worker-safety-net',
+		holder: 'w',
+		token: 't',
+		startedAt: new Date(0),
+		signal: new AbortController().signal,
+	};
+
+	it('runs the Redis safety net every five minutes: schedules again, then lost media work queued again', async () => {
+		const registered: JobDefinition[] = [];
+		const register = vi.spyOn(ScheduledJobs.prototype, 'register').mockImplementation((job) => {
+			registered.push(job);
+		});
+		await started();
+		register.mockRestore();
+		const [net] = registered;
+		expect(net).toMatchObject({ name: 'worker-safety-net', every: SAFETY_NET_EVERY_MS, record: 'work-only' });
+		vi.clearAllMocks();
+		expect(await net?.run(jobContext)).toBeUndefined();
+		expect(hoisted.queue.registerSchedules).toHaveBeenCalledTimes(1);
+		expect(hoisted.reconcileJobs).toHaveBeenCalledTimes(1);
+		const deps = (hoisted.reconcileJobs.mock.calls as unknown as Array<[{ now: () => Date }]>)[0]?.[0];
+		expect(deps?.now()).toBeInstanceOf(Date);
+		hoisted.reconcileJobs.mockResolvedValueOnce({ remade: 2, requeued: 1, failed: 0 });
+		expect(await net?.run(jobContext)).toBe('Safety net: 2 jobs queued again, 1 put back, 0 ended as failed');
+	});
+
+	it('runs a recurring job under its lease and warns when its run cannot be recorded', async () => {
+		const { Logger } = await import('@nestjs/common');
+		const warn = vi.spyOn(Logger.prototype, 'warn');
+		const { entry } = await started();
+		hoisted.recordRun.mockRejectedValueOnce(new Error('not written'));
+		await entry.handlers['gc']?.({ type: 'gc' } as never);
+		expect(warn).toHaveBeenCalledWith('Run of worker-media-gc not recorded: not written');
+		warn.mockRestore();
+	});
+
+	it('is ready while it takes jobs, and not from the first moment of a stop', async () => {
+		const { worker } = await started();
+		expect(worker.isReady()).toBe(true);
+		const closing = worker.close();
+		expect(worker.isReady()).toBe(false);
+		await closing;
+		expect(WORKER_DRAIN_MS).toBe(75_000);
+	});
+
+	it('gives running jobs the grace, then goes on and leaves them to the queue', async () => {
+		const { worker } = await started();
+		hoisted.workerClose.mockImplementationOnce(() => new Promise(() => undefined));
+		await worker.close(5);
+		expect(hoisted.queue.close).toHaveBeenCalledTimes(1);
+		expect(hoisted.rendererClose).toHaveBeenCalledTimes(1);
 	});
 });

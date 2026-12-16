@@ -157,6 +157,19 @@ describe('BullMqMediaJobQueue', () => {
 		);
 	});
 
+	it('runs every interval JOB_SPEED times faster, keeping clock times, and refuses a speed that cannot work', async () => {
+		await new BullMqMediaJobQueue(connection).registerSchedules({ speed: 60 });
+		const asked = new Map(queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => [call[0], call[1]]));
+		expect(asked.get('search-outbox')).toEqual({ every: 500 });
+		expect(asked.get('insights-refresh')).toEqual({ every: 2_000 });
+		expect(asked.get('media-gc')).toEqual({ pattern: '30 3 * * *', tz: 'Asia/Kolkata' });
+		vi.clearAllMocks();
+		await new BullMqMediaJobQueue(connection).registerSchedules({ speed: 3_600 });
+		expect(queueApi.upsertJobScheduler).toHaveBeenCalledWith('search-outbox', { every: 8 }, expect.anything());
+		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 0 })).rejects.toThrow();
+		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 1.5 })).rejects.toThrow();
+	});
+
 	it('reports Redis as down when a queue read fails', async () => {
 		const queue = new BullMqMediaJobQueue(connection);
 		expect(await queue.ping()).toBe(true);

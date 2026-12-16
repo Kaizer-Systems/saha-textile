@@ -512,7 +512,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			leaseMs: 4 * 60_000,
 			record: 'work-only',
 			run: async () => {
-				await queue.registerSchedules();
+				await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 				const found = await reconcileMediaJobs({
 					waiting: new MongoMediaWaitingWorkRepository(),
 					jobs: queue,
@@ -539,7 +539,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		}),
 	);
 	await beforeJobs.onApplicationBootstrap();
-	await queue.registerSchedules();
+	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers,

@@ -1,5 +1,6 @@
 import type { MediaJob, MediaJobPresencePort, MediaJobQueuePort, QueuedJobState } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
+import { z } from 'zod';
 
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
@@ -47,6 +48,8 @@ export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
 /** The time zone of every recurring job's clock time. */
 const SCHEDULE_TIME_ZONE = 'Asia/Kolkata';
+/** How many times faster than real the intervals run (JOB_SPEED: 1, or 60 in the two-copy test stack). */
+const JOB_SPEED = z.number().int().min(1).max(3_600).default(1);
 
 /** One recurring job: its scheduler's name (the worker's lease for it is `worker-<scheduler>`), its job, and when. */
 export interface MediaSchedule {
@@ -224,13 +227,17 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort, MediaJobPresenceP
 	/**
 	 * Registers the recurring jobs of `MEDIA_SCHEDULES`. Idempotent (`upsertJobScheduler`), so every worker boot, and
 	 * the safety net every few minutes, re-asserts the same schedule (a scheduler lost with Redis comes back), and an
-	 * edited cron simply replaces the old one.
+	 * edited cron simply replaces the old one. `speed` (JOB_SPEED, 1 in every deployment) divides every interval, as the
+	 * API's timed jobs do, so the two-copy test stack makes runs collide; clock times stay as they are.
 	 */
-	async registerSchedules(): Promise<void> {
+	async registerSchedules(options: { speed?: number } = {}): Promise<void> {
+		const speed = JOB_SPEED.parse(options.speed);
 		for (const schedule of MEDIA_SCHEDULES) {
 			await this.queue.upsertJobScheduler(
 				schedule.scheduler,
-				'pattern' in schedule.when ? { pattern: schedule.when.pattern, tz: SCHEDULE_TIME_ZONE } : schedule.when,
+				'pattern' in schedule.when
+					? { pattern: schedule.when.pattern, tz: SCHEDULE_TIME_ZONE }
+					: { every: Math.max(1, Math.round(schedule.when.every / speed)) },
 				{ name: schedule.type, data: { type: schedule.type } },
 			);
 		}

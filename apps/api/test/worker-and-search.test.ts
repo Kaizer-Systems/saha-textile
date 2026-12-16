@@ -661,6 +661,7 @@ describe('the worker with many copies', () => {
 		vi.clearAllMocks();
 		expect(await net?.run(jobContext)).toBeUndefined();
 		expect(hoisted.queue.registerSchedules).toHaveBeenCalledTimes(1);
+		expect(hoisted.queue.registerSchedules).toHaveBeenCalledWith({ speed: 1 });
 		expect(hoisted.reconcileJobs).toHaveBeenCalledTimes(1);
 		const deps = (hoisted.reconcileJobs.mock.calls as unknown as Array<[{ now: () => Date }]>)[0]?.[0];
 		expect(deps?.now()).toBeInstanceOf(Date);
@@ -676,6 +677,11 @@ describe('the worker with many copies', () => {
 		await entry.handlers['gc']?.({ type: 'gc' } as never);
 		expect(warn).toHaveBeenCalledWith('Run of worker-media-gc not recorded: not written');
 		warn.mockRestore();
+	});
+
+	it('runs its recurring jobs JOB_SPEED times faster when the test stack asks', async () => {
+		await started(config({ cluster: { jobSpeed: 60, drainDelayMs: 0 } }));
+		expect(hoisted.queue.registerSchedules).toHaveBeenCalledWith({ speed: 60 });
 	});
 
 	it('is ready while it takes jobs, and not from the first moment of a stop', async () => {

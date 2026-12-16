@@ -58,7 +58,7 @@ Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payl
 
 ## Operations counts
 
-The Release Console reads two routes that answer with counts only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set.
+The Release Console reads two routes that answer with counts only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set. They answer at most 60 reads a minute per client address across every API copy: `OpsTokenGuard` counts in Redis through `SharedLimit` (key `ops:<address>`), and a Redis outage lets the read through.
 
 | Route               | Answer                                                                                                   |
 | ------------------- | -------------------------------------------------------------------------------------------------------- |

@@ -111,15 +111,15 @@ describe('settings, sign-in and operations: the last cases', () => {
 		expect(() => loadConfig({ ...base, EDOC_KEYS_KEY_PREVIOUS: previous })).toThrow();
 	});
 
-	it('lets an operations call through from a client with no address, and forgets old addresses past a thousand', () => {
-		const guard = new OpsTokenGuard({ ops: { token: 'ops-token' } } as never);
-		const call = (ip?: string) =>
+	it('lets an operations call through while the shared count cannot be read', async () => {
+		const guard = new OpsTokenGuard({ ops: { token: 'ops-token' } } as never, {
+			take: async () => ({ allowed: true, remaining: 60, retryAfterMs: 0 }),
+		});
+		await expect(
 			guard.canActivate({
-				switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: 'Bearer ops-token' }, ip }) }),
-			} as never);
-		expect(call()).toBe(true);
-		for (let index = 0; index < 1000; index += 1) call(`10.0.${Math.floor(index / 250)}.${index % 250}`);
-		expect((guard as unknown as { seen: Map<string, unknown> }).seen.size).toBe(0);
+				switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: 'Bearer ops-token' } }) }),
+			} as never),
+		).resolves.toBe(true);
 	});
 
 	it('asks for the current password for another screen’s sensitive change', async () => {

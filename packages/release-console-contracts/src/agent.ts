@@ -99,6 +99,21 @@ export const agentBackupSchema = z.object({
 });
 export type AgentBackup = z.infer<typeof agentBackupSchema>;
 
+/**
+ * The server's clock as chrony keeps it (first-boot part F-TIME writes status/clock.json every minute): its offset from
+ * true time in milliseconds (signed: positive when the clock is ahead), its stratum and leap status, and when it was
+ * read. Nulls when chrony did not answer.
+ */
+export const agentClockSchema = z.object({
+	offsetMs: z.number().finite().nullable(),
+	stratum: z.number().int().min(0).max(16).nullable(),
+	leap: z.string().max(40).nullable(),
+	at: z.string().max(40),
+});
+export type AgentClock = z.infer<typeof agentClockSchema>;
+/** Past this many milliseconds either way the console raises the clock alert (F-TIME). */
+export const CLOCK_ALERT_MS = 500;
+
 /** Which latency bucket (LATENCY_BUCKETS_MS, milliseconds) a request's duration falls in; the last one has no end. */
 export function latencyBucketOf(ms: number): number {
 	const i = LATENCY_BUCKETS_MS.findIndex((b) => ms <= b);
@@ -225,6 +240,8 @@ export const agentFrameSchema = z.object({
 	volumes: z.array(agentVolumeSchema).max(64).optional(),
 	/** The nightly backup's state, where the server keeps one (a server running MongoDB or Redis); none elsewhere. */
 	backup: agentBackupSchema.optional(),
+	/** The server's clock, from status/clock.json (F-TIME); none before the server writes it, and from older agents. */
+	clock: agentClockSchema.optional(),
 	/**
 	 * The edge's requests since the frame before, on a server that runs the edge; none elsewhere, on an agent's first
 	 * frame, and from older agents.

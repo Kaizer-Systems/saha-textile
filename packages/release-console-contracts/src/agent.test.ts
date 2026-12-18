@@ -6,6 +6,7 @@ import {
 	agentConsoleMessageSchema,
 	agentEnvelopeSchema,
 	agentFrameSchema,
+	CLOCK_ALERT_MS,
 	agentHistoryQuerySchema,
 	agentNameSchema,
 	agentPaceSchema,
@@ -99,6 +100,16 @@ describe('the server agent’s shapes (brief D1)', () => {
 		expect(read.cpuPressurePct).toBe(2);
 		expect(agentFrameSchema.parse({ ...frame, scaler: null }).scaler).toBeNull();
 		expect(agentFrameSchema.parse(frame).scaler).toBeUndefined();
+	});
+
+	it('reads the server’s clock when a frame carries it, with nulls where chrony did not answer (F-TIME)', () => {
+		const clock = { offsetMs: -612.5, stratum: 3, leap: 'Normal', at: '2026-12-19T05:00:00Z' };
+		expect(agentFrameSchema.parse({ ...frame, clock }).clock).toEqual(clock);
+		const silent = { offsetMs: null, stratum: null, leap: null, at: '2026-12-19T05:00:00Z' };
+		expect(agentFrameSchema.parse({ ...frame, clock: silent }).clock).toEqual(silent);
+		expect(agentFrameSchema.parse(frame).clock).toBeUndefined();
+		expect(agentFrameSchema.safeParse({ ...frame, clock: { ...clock, stratum: 17 } }).success).toBe(false);
+		expect(CLOCK_ALERT_MS).toBe(500);
 	});
 
 	it('reads a backlog frame, marked inside the frame, and nothing but true as the mark', () => {

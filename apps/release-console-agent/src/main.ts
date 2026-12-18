@@ -31,7 +31,10 @@ export const agentEnvSchema = z.object({
 	/** The host's cgroup v2 tree, mounted read-only: each container's own counters. */
 	CGROUP_ROOT: z.string().default('/host/sys/fs/cgroup'),
 	DISK_PATH: z.string().default('/host/disk'),
-	/** The host's /opt/saha-textile/status, mounted read-only: the nightly backup's state (first-boot part backup). */
+	/**
+	 * The host's /opt/saha-textile/status, mounted read-only: the nightly backup's state (first-boot part backup) and
+	 * the clock (F-TIME).
+	 */
 	STATUS_DIR: z.string().default('/host/status'),
 	/** The host's /etc/os-release, mounted read-only: the system D2.3's title names (round-7 brief Q6 A). */
 	OS_RELEASE: z.string().default('/host/os-release'),

@@ -8,6 +8,7 @@ import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 import { type ProcTicks, readProcesses } from './processes.js';
 import { ReadyMemory } from './ready.js';
+import { clockOf } from './clock.js';
 import { scalerFields } from './scaler.js';
 import { SlowQueryReader } from './slow-log.js';
 import { dockerVersion, osName } from './system.js';
@@ -38,7 +39,7 @@ export interface AgentConfig {
 	hostProc: string;
 	/** Where the host's cgroup v2 tree is mounted (read only), with no slash at the end. */
 	cgroupRoot: string;
-	/** Where the host's /opt/saha-textile/status is mounted (read only): the nightly backup's state. */
+	/** Where the host's /opt/saha-textile/status is mounted (read only): the nightly backup's state and the clock. */
 	statusDir?: string;
 	/** Where the host's /etc/os-release is mounted (read only): the system D2.3's title names. */
 	osRelease?: string;
@@ -165,6 +166,7 @@ export class Agent {
 		const backup = this.cfg.statusDir
 			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
 			: null;
+		const clock = this.cfg.statusDir ? clockOf(await this.status('clock.json')) : null;
 		const scaler = await scalerFields(
 			(path) => this.io.readFile(path),
 			{ scalerDir: this.cfg.scalerDir, hostProc: this.cfg.hostProc },
@@ -194,6 +196,7 @@ export class Agent {
 			links: linksOf(tables, ips),
 			...(volumes ? { volumes } : {}),
 			...(backup ? { backup } : {}),
+			...(clock ? { clock } : {}),
 			...(requests ? { requests } : {}),
 			...(slowQueries ? { slowQueries } : {}),
 		});

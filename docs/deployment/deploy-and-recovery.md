@@ -203,6 +203,14 @@ request id; production waits for the environment's reviewer.
   the shop's zone only; the zone is `CLOUDFLARE_ZONE_ID` in `/api` (`scripts/deploy/rotate-server.sh`,
   `rotate-server.mjs`).
 
+The server's scaler can take another server out of the rotation by itself, when its watchers find that server's edge
+failing (B4's watchers ask each edge's private health listener, `PRIVATE_IP:8091/ready/shop|api|admin`, which answers
+through that edge's own list of copies). The request goes through the host helper to `receive-release.sh rotation
+<server> out|in` with who, why, the server's public address and its public parts, under the server's lock and refused
+while a release is deployed there. It runs the scaler image's `rotate.js` with `env/rotation.env` (the zone's DNS
+token, the zone and the public hosts), which only root reads: the scaler's own user never sees the token. The release
+carries the token as `secrets/cloudflare-dns-token`; only scaler servers of a several-server layout get the file.
+
 ### One change at a time across the environment
 
 Every change a server receives takes the environment's change lock first, then the server's own `change.lock`: a

@@ -430,7 +430,15 @@ test('the Cloud Firewall: the edge from Cloudflare, each link port from its name
 		ports: '443',
 		sources: { addresses: ranges.slice(0, 6) },
 	});
+	// The edge's private health listener, for the other servers' watchers (several servers only).
 	assert.deepEqual(body.inbound_rules[1], {
+		protocol: 'tcp',
+		ports: '8091',
+		sources: { tags: ['saha-textile-production-app-1', 'saha-textile-production-db-1'] },
+	});
+	assert.deepEqual(serverOf(plan, 'web-1').checkedBy, ['app-1', 'db-1']);
+	assert.deepEqual(serverOf(plan, 'db-1').checkedBy, [], 'no edge, nothing to ask');
+	assert.deepEqual(body.inbound_rules[2], {
 		protocol: 'tcp',
 		ports: '4200',
 		sources: { tags: ['saha-textile-production-app-1'] },

@@ -295,6 +295,32 @@ export function writeServerRelease({
 		);
 	}
 
+	// The scaler's watchers take a server out of Cloudflare's rotation through this server's host helper and
+	// receive-release.sh `rotation` (several servers only): the zone's DNS-only token, the zone and the public hosts,
+	// read by root alone (0600 in the release's own 0700 folder; never given to the scaler's user).
+	if (several && scaler) {
+		const api = existsSync(join(release, 'secrets', 'api.env'))
+			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))
+			: new Map();
+		const tokenFile = join(release, 'secrets', 'cloudflare-dns-token');
+		const token = existsSync(tokenFile) ? readFileSync(tokenFile, 'utf8').trim() : '';
+		mkdirSync(join(out, 'env'), { recursive: true, mode: 0o700 });
+		writeFileSync(
+			join(out, 'env', 'rotation.env'),
+			setEnvLines(
+				'',
+				new Map([
+					['CLOUDFLARE_DNS_TOKEN', token],
+					['CLOUDFLARE_ZONE_ID', api.get('CLOUDFLARE_ZONE_ID') ?? ''],
+					...['STOREFRONT_HOST', 'API_HOST', 'ADMIN_HOST'].map(
+						(name) => /** @type {[string, string]} */ ([name, releaseValues.get(name) ?? '']),
+					),
+				]),
+			),
+			{ mode: 0o600 },
+		);
+	}
+
 	if (server.link) {
 		if (!certificate) throw new LayoutError(`${server.name} needs its link certificate.`);
 		mkdirSync(join(out, 'link', 'certs'), { recursive: true, mode: 0o700 });

@@ -48,6 +48,7 @@ function edgeFolder(lists = []) {
 	assert.equal(written.status, 0, written.stderr);
 	// No scaler on this server: the scaler's line is an empty file (lib.sh sync_edge).
 	writeFileSync(join(snippets, 'scaler-log.conf'), '');
+	writeFileSync(join(snippets, 'private-health.conf'), '');
 	const key = join(dir, 'certs', 'origin.key');
 	const made = run('openssl', [
 		'req',
@@ -186,6 +187,29 @@ test('the lists of copies, as bin/lib.sh writes them', () => {
 	assert.throws(() => list('ops.conf'));
 });
 
+/** The private health listener as lib.sh's sync_edge writes it on a server of several. */
+const PRIVATE_HEALTH = `${
+	/cat >"\$edge\/snippets\/private-health\.conf" <<'NGINX'\n([\s\S]*?)\nNGINX\n/.exec(
+		readFileSync(join(ROOT, 'docker/production/bin/lib.sh'), 'utf8'),
+	)?.[1]
+}\n`;
+
+test('the private health listener: each part’s readiness through its own upstream, 404 for anything else', () => {
+	assert.match(PRIVATE_HEALTH, /^server \{\n\tlisten 8091;\n/);
+	for (const [path, target] of [
+		['/ready/shop', 'http://storefront/health/ready'],
+		['/ready/api', 'http://api/health/ready'],
+		['/ready/admin', 'http://admin/'],
+	]) {
+		assert.match(PRIVATE_HEALTH, new RegExp(`location = ${path} \\{\\n\\t\\tproxy_pass ${target};`), path);
+	}
+	assert.match(PRIVATE_HEALTH, /location \/ \{\n\t\treturn 404;/);
+	assert.match(
+		readFileSync(join(ROOT, 'docker/production/nginx/edge.conf.template'), 'utf8'),
+		/\ninclude \/etc\/nginx\/snippets\/private-health\.conf;\n/,
+	);
+});
+
 test(
 	'Nginx in the stack’s image takes the edge file, in both TLS modes and both forms of the lists',
 	{ skip: !docker && 'Docker is not installed' },
@@ -204,6 +228,8 @@ test(
 					? 'access_log syslog:server=172.30.0.254:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n'
 					: '',
 			);
+			// And, in the public run, the private health listener of a server of several (sync_edge's own text).
+			writeFileSync(join(folder.snippets, 'private-health.conf'), tls === 'public' ? PRIVATE_HEALTH : '');
 			const checked = run('docker', [
 				'run',
 				'--rm',

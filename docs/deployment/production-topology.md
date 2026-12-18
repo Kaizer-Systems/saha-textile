@@ -132,6 +132,10 @@ The edge has two modes, chosen by `EDGE_TLS` in the release's `release.env`. `ng
 | `cloudflare` | The default: the domain is proxied by Cloudflare             | Cloudflare Origin Certificate (`tls-cloudflare.conf`), client certificate check for Authenticated Origin Pulls, visitor address from `CF-Connecting-IP`                                                                                                                                                |
 | `public`     | A domain whose DNS is at DigitalOcean, not behind Cloudflare | A Let's Encrypt certificate that `bin/renew-certs.sh` gets by DNS-01 (when a deploy finds it missing or within 30 days of its end, and daily from the server's timer); visitor address from the connection; no Cloudflare firewall, protection or cache. The Cloud Firewall then opens 443 to everyone |
 
+With several servers each edge also answers its parts' readiness on the server's private address, port 8091
+(`/ready/shop`, `/ready/api`, `/ready/admin` through its own list of copies, its own first and the others' as backup;
+404 for anything else), for the other servers' watchers; the Cloud Firewall lets in only the layout's other servers.
+
 In `public` mode with several edges, the certificate is renewed once per environment (F-CERT-ONCE). The API keeps
 the environment's current certificate (`GET` and `PUT /ops/certificates/public`, behind the operations key), and each
 edge takes that copy while it has more than 30 days left. When it has not, one edge renews it under the environment's

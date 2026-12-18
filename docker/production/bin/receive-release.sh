@@ -28,6 +28,10 @@
 #                       server's scaler, or a person through the Release Console), followed by two lines: who, why
 #   address             this server's own public IPv4 address, from its droplet's metadata, for the Rotation workflow
 #                       (scripts/deploy/rotate-server.sh), which keeps it out of its log
+#   rotation <server> out|in   takes another server's address out of Cloudflare's DNS for its public names, or puts
+#                       it back (the server's scaler's watchers, through its host helper), followed by four lines: who,
+#                       why, that server's public IPv4 address and its public parts (shop api admin, space-separated).
+#                       It runs the scaler's image's rotate.js with env/rotation.env, which only root reads
 # A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
 # Nothing else is accepted.
 #
@@ -220,6 +224,23 @@ if [[ "$word" == traffic && -n "${extra:-}" ]]; then
 	live_change traffic.sh 'take a copy out of traffic' traffic
 	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/traffic.sh" "$id" "$extra" "$(readlink "$ROOT/current")" \
 		"$who" "$why"
+	exit 0
+fi
+if [[ "$word" == rotation && -n "${extra:-}" ]]; then
+	[[ "$id" =~ ^[a-z](-?[a-z0-9])*$ ]] || die 'Name the server as the layout names it.'
+	[[ "$extra" == out || "$extra" == in ]] || die 'Say out or in.'
+	who_and_why
+	read -r target || die "Give the server's public address."
+	read -r parts || die 'Name its public parts.'
+	[[ "$target" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "The server's public address is an IPv4 address."
+	[[ "$parts" =~ ^(shop|api|admin)( (shop|api|admin)){0,2}$ ]] || die 'Its public parts are shop, api and admin.'
+	live="$(readlink "$ROOT/current" 2>/dev/null || true)"
+	[[ -s "$live/env/rotation.env" ]] || die 'This server cannot change the rotation: its release has no env/rotation.env.'
+	image="$(sed -n 's/^SCALER_IMAGE=//p' "$live/release.env" | tail -n 1)"
+	[[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || die "This server's release names no scaler image."
+	live_change scaler-host.sh 'change the rotation' traffic
+	# shellcheck disable=SC2086 # one part per word
+	docker run --rm --env-file "$live/env/rotation.env" "$image" node dist/rotate.js "$id" "$extra" "$target" $parts
 	exit 0
 fi
 if [[ "$word" == scale && -n "${extra:-}" ]]; then

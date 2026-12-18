@@ -11,6 +11,9 @@ import { LayoutError } from './yaml.mjs';
 /** The edge's port, as servers.mjs opens it today. */
 export const EDGE_PORT = 443;
 
+/** The edge's private health listener (several servers only): the other servers' watchers ask it each part's readiness. */
+export const EDGE_HEALTH_PORT = 8091;
+
 /** The droplet tags of one server: the brand, the environment, and the server itself. */
 export function serverTags(environment, server) {
 	return ['saha-textile', `saha-textile-${environment}`, `saha-textile-${environment}-${server}`];
@@ -31,6 +34,15 @@ export function firewallPlan(server, environment) {
 	/** @type {FirewallRule[]} */
 	const inbound = [];
 	if (server.edge) inbound.push({ port: EDGE_PORT, from: { cloudflare: true } });
+	if (server.checkedBy.length > 0) {
+		inbound.push({
+			port: EDGE_HEALTH_PORT,
+			from: {
+				servers: [...server.checkedBy],
+				tags: server.checkedBy.map((name) => serverTags(environment, name)[2]),
+			},
+		});
+	}
 	for (const item of server.inbound) {
 		inbound.push({
 			port: item.port,

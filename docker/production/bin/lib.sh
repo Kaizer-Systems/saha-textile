@@ -369,6 +369,33 @@ sync_edge() {
 	else
 		: >"$edge/snippets/scaler-log.conf"
 	fi
+	# The private health listener (several servers only): /ready/<part> through the part's own upstream, 404 else.
+	if [[ -n "$(layout_value "$release" PRIVATE_IP)" ]]; then
+		cat >"$edge/snippets/private-health.conf" <<'NGINX'
+server {
+	listen 8091;
+	access_log off;
+	proxy_http_version 1.1;
+	proxy_set_header Connection "";
+	proxy_connect_timeout 2s;
+	proxy_read_timeout 5s;
+	location = /ready/shop {
+		proxy_pass http://storefront/health/ready;
+	}
+	location = /ready/api {
+		proxy_pass http://api/health/ready;
+	}
+	location = /ready/admin {
+		proxy_pass http://admin/;
+	}
+	location / {
+		return 404;
+	}
+}
+NGINX
+	else
+		: >"$edge/snippets/private-health.conf"
+	fi
 	cp "$release/nginx/edge.conf.template" "$edge/templates/default.conf.template"
 	cp "$release"/nginx/proxy.conf "$release"/nginx/tls-*.conf "$release"/nginx/edge-*.conf "$edge/snippets/"
 	cp "$release/public/storefront.config.json" "$edge/public/storefront.config.json"

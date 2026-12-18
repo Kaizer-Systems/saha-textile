@@ -445,6 +445,11 @@ server {
 	}
 }
 
+# With several servers: each part's readiness through this edge's own list of copies (its own first, the others'
+# as backup), for the watchers on the other servers, on the private address only (snippets/private-health.conf,
+# written by bin/lib.sh; empty with one server).
+include /etc/nginx/snippets/private-health.conf;
+
 # Anything else: refuse rather than guess.
 server {
 	access_log /var/log/nginx/access.log edge;

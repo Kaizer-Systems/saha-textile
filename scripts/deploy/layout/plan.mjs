@@ -49,8 +49,10 @@ export const PART_IMAGES = {
  * @typedef {{ name: string, region: string, size: string, volume: number | null, parts: string[], edge: boolean,
  *   link: boolean, leaving: boolean, forwards: string[], services: string[], outbound: Outbound[], inbound: Inbound[],
  *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
- *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null }} ServerPlan
+ *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null,
+ *   checkedBy: string[] }} ServerPlan
  *   memory: each container's ceiling on the server and the release.env settings for them (memory.mjs)
+ *   checkedBy: the servers whose watchers ask this server's edge each part's readiness (its private health listener)
  * @typedef {{ server: string, host: string, port: number, neverLeads: boolean }} Member
  * @typedef {{ kind: string, words: string }} Change
  * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
@@ -206,6 +208,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 					? dataVolumePath(env, server.name)
 					: null,
 			memory: null,
+			checkedBy:
+				multi && edge && !isLeaving
+					? layout.servers.map((other) => other.name).filter((name) => name !== server.name)
+					: [],
 		};
 	});
 

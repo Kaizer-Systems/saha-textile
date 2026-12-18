@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { EDGE_HEALTH_PORT } from './firewall.mjs';
 import { INBOUND_OFFSET, copiesOf, partOfService } from './parts.mjs';
 import { LayoutError } from './yaml.mjs';
 
@@ -206,6 +207,20 @@ export function fillLink(block, server) {
 }
 
 /**
+ * The edge's private health listener (several servers only), published on the server's private address.
+ * @param {string[]} block
+ */
+export function addHealthPort(block) {
+	const at = block.indexOf('    ports:');
+	if (at < 0) throw new LayoutError('The edge has no "ports:" to add its health listener to.');
+	return [
+		...block.slice(0, at + 2),
+		`      - '\${PRIVATE_IP:?the layout sets PRIVATE_IP}:${EDGE_HEALTH_PORT}:${EDGE_HEALTH_PORT}'`,
+		...block.slice(at + 2),
+	];
+}
+
+/**
  * A named volume kept on the server's attached DigitalOcean volume instead of Docker's own folder.
  * @param {string[]} entry  `  name:` (one line)
  */
@@ -269,6 +284,7 @@ export function renderCompose(server, { copies, scaler = false, read, root = pro
 					if (server.aliases[service]) block = addAliases(block, server.aliases[service]);
 					if (service === 'ops' && !server.edge) block = dropVolumes(block);
 					if (service === 'link') block = fillLink(block, server);
+					if (service === 'edge' && server.checkedBy.length > 0) block = addHealthPort(block);
 					bodies.services.push(block);
 				}
 			} else if (section.key === 'volumes' && server.dataVolume) {

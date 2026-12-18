@@ -69,6 +69,10 @@ export class BackInStockMovement implements StockMovementPort {
 		return this.inner.locationStock(variantIds);
 	}
 
+	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext) {
+		return this.inner.reservedFor(referenceType, referenceId, context);
+	}
+
 	placeUnlocatedStock(locationId: string) {
 		return this.inner.placeUnlocatedStock(locationId);
 	}

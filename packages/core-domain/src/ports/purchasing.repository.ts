@@ -352,6 +352,12 @@ export interface StockMovementPort {
 	/** Each variant's stock split by location (N1); variants with no split yet return no rows. */
 	locationStock(variantIds: readonly string[]): Promise<LocationStock[]>;
 	/**
+	 * What one document still keeps for itself, per variant and location, from its own ledger rows (the sum of their
+	 * `reservedDelta`; rows netting to nought are left out). A release or a sale then happens where the pieces were kept,
+	 * not wherever the default stock location is by then (relayed by the droplet scaling chat, 19 Dec 2026).
+	 */
+	reservedFor(referenceType: string, referenceId: string, context?: TransactionContext): Promise<ReservedAt[]>;
+	/**
 	 * §2, decision 4: works out again every variant's free stock kept off the website from its split by location, given
 	 * the locations whose stock stays off it (after a location's switches change, and once on release). Answers the
 	 * products whose figure changed, for the shop to refresh.
@@ -367,6 +373,13 @@ export interface StockMovementPort {
 	 * draw by (audit V-11); left out, today in India.
 	 */
 	consumeLayer(layerId: string, quantity: number, context?: TransactionContext, on?: string | null): Promise<void>;
+}
+
+/** One document's pieces still kept at one place: null is stock kept before the business had any location. */
+export interface ReservedAt {
+	variantId: string;
+	locationId: string | null;
+	reserved: number;
 }
 
 /** What purchase lines, stock rows and counts need to know about a variant and its product. */

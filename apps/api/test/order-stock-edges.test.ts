@@ -40,6 +40,7 @@ function helper(options: {
 		{
 			move: options.move ?? (async () => undefined),
 			locationStock: async () => [],
+			reservedFor: async () => [],
 		} as never,
 		{
 			findById: async (id: string) => (id in (options.stocks ?? {}) ? (options.stocks ?? {})[id] : null),

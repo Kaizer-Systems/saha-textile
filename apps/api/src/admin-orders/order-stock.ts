@@ -35,6 +35,37 @@ const SOURCE: Record<Move, string> = {
 	sell: 'order_placed',
 };
 
+/** An order's pieces still kept: variant → location (null: kept before the business had a location) → pieces. */
+type Kept = Map<string, Map<string | null, number>>;
+
+/**
+ * Where a line's pieces are let go of or sold: the places the order kept that variant, the ships-from location first,
+ * then the others in a fixed order, each up to what it still keeps (taken off as it goes, so two lines of one variant
+ * don't count the same pieces twice). Pieces the ledger doesn't account for (rows from before it named the order) go
+ * where they always did: the ships-from location, else the default stock location.
+ */
+export function takeKept(
+	kept: Kept,
+	variantId: string,
+	quantity: number,
+	shipsFrom: string | null,
+): { locationId: string | null; quantity: number }[] {
+	const places = kept.get(variantId) ?? new Map<string | null, number>();
+	const rank = (id: string | null) => (id === shipsFrom ? '0' : `1${id ?? ''}`);
+	const order = [...places.keys()].sort((a, b) => rank(a).localeCompare(rank(b)));
+	const parts: { locationId: string | null; quantity: number }[] = [];
+	let left = quantity;
+	for (const locationId of order) {
+		const take = Math.min(places.get(locationId) as number, left);
+		if (take <= 0) continue;
+		parts.push({ locationId, quantity: take });
+		places.set(locationId, (places.get(locationId) as number) - take);
+		left -= take;
+	}
+	if (left > 0) parts.push({ locationId: shipsFrom, quantity: left });
+	return parts;
+}
+
 /**
  * An order's pieces in stock (`DEC-STOCK-RESERVE`; K7, owner 2026-11-20: an admin order holds its
  * pieces from the moment it is saved, paid or not, until a line is removed or the order cancelled).
@@ -244,51 +275,87 @@ export class OrderStock {
 			const ids = lines.map((line) => line.productId);
 			setTimeout(() => void this.bundleStock?.refreshContaining(ids), 1500).unref();
 		}
+		// Released and sold where the order's own ledger rows kept them, never at whichever location is the default by
+		// then (relayed by the droplet scaling chat, 19 Dec 2026): a cancel after the default changed must not leave the
+		// old warehouse holding pieces the new one shows as reserved below nought.
+		const kept = kind === 'reserve' ? null : await this.keptAt(order, context);
+		const shipsFrom = order.shipsFromLocationId ?? null;
 		for (const line of lines) {
 			// A set's own line has no stock: its pieces, free items and extras are held one by one (brief E08).
 			if (line.madeToOrder || line.role === 'bundle') continue;
 			// Only pieces this order actually keeps are released or sold.
 			if (kind !== 'reserve' && !line.held) continue;
 			const variantId = await this.variantIdOf(line);
-			const delta = kind === 'reserve' ? line.quantity : -line.quantity;
-			try {
-				await this.stock.move(
-					{
-						variantId,
-						productId: line.productId,
-						quantityDelta: kind === 'sell' ? -line.quantity : 0,
-						heldDelta: 0,
-						reservedDelta: delta,
-						source: SOURCE[kind],
-						reasonCode: null,
-						note: `Order ${order.orderNumber}`,
-						referenceType: 'order',
-						referenceId: order.id,
-						referenceNumber: order.orderNumber,
-						actorUserId: actorId,
-						approverUserId: null,
-						at,
-						on,
-						// Kept and sold at the order's ships-from location; not assigned → the default stock location.
-						locationId: order.shipsFromLocationId ?? null,
-						// Only a shop checkout sets a hold time: letting go of it while the order still waits for
-						// payment never starts Back in stock (owner, 2026-12-05).
-						checkoutHoldEnded:
-							kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
-						...(guardLocation && order.shipsFromLocationId ? { guardLocation: true } : {}),
-					},
-					context,
+			const parts = kept
+				? takeKept(kept, variantId, line.quantity, shipsFrom)
+				: [{ locationId: shipsFrom, quantity: line.quantity }];
+			for (const part of parts)
+				await this.movePart(kind, order, line, variantId, part, actorId, context, at, guardLocation, on);
+		}
+	}
+
+	/** What the order still keeps, per variant and location, from its own stock ledger rows. */
+	private async keptAt(order: Order, context: TransactionContext): Promise<Kept> {
+		const kept: Kept = new Map();
+		for (const row of await this.stock.reservedFor('order', order.id, context)) {
+			if (row.reserved <= 0) continue;
+			const places = kept.get(row.variantId) ?? new Map<string | null, number>();
+			places.set(row.locationId, row.reserved);
+			kept.set(row.variantId, places);
+		}
+		return kept;
+	}
+
+	private async movePart(
+		kind: Move,
+		order: Order,
+		line: OrderLine,
+		variantId: string,
+		part: { locationId: string | null; quantity: number },
+		actorId: string | null,
+		context: TransactionContext,
+		at: string,
+		guardLocation: boolean,
+		on: string | undefined,
+	): Promise<void> {
+		const delta = kind === 'reserve' ? part.quantity : -part.quantity;
+		try {
+			await this.stock.move(
+				{
+					variantId,
+					productId: line.productId,
+					quantityDelta: kind === 'sell' ? -part.quantity : 0,
+					heldDelta: 0,
+					reservedDelta: delta,
+					source: SOURCE[kind],
+					reasonCode: null,
+					note: `Order ${order.orderNumber}`,
+					referenceType: 'order',
+					referenceId: order.id,
+					referenceNumber: order.orderNumber,
+					actorUserId: actorId,
+					approverUserId: null,
+					at,
+					on,
+					// Kept at the order's ships-from location (not assigned → the default stock location); released and
+					// sold where they were kept.
+					locationId: part.locationId,
+					// Only a shop checkout sets a hold time: letting go of it while the order still waits for
+					// payment never starts Back in stock (owner, 2026-12-05).
+					checkoutHoldEnded: kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
+					...(guardLocation && order.shipsFromLocationId ? { guardLocation: true } : {}),
+				},
+				context,
+			);
+		} catch (error) {
+			if (error instanceof StockMovementRefusedError) {
+				throw new ConflictException(
+					codedRefusal('out_of_stock', `Not enough free stock for ${line.sku}`, 'lines', {
+						sku: line.sku,
+					}),
 				);
-			} catch (error) {
-				if (error instanceof StockMovementRefusedError) {
-					throw new ConflictException(
-						codedRefusal('out_of_stock', `Not enough free stock for ${line.sku}`, 'lines', {
-							sku: line.sku,
-						}),
-					);
-				}
-				throw error;
 			}
+			throw error;
 		}
 	}
 

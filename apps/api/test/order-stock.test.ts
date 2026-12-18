@@ -41,6 +41,7 @@ function stock(refuse = false) {
 				moves.push(input);
 				return { ledgerId: 'x', onHandAfter: 0, heldAfter: 0 };
 			},
+			reservedFor: async () => [],
 		} as never,
 		{ listForProduct: async () => [{ id: 'v_base', isBaseVariant: true }] } as never,
 		{

@@ -35,6 +35,7 @@ import {
 	type StockItemFacts,
 	type StockLayerRow,
 	type StockLedgerRow,
+	type ReservedAt,
 	type StockMovementPort,
 	type StockPlaceFilter,
 	type StockReadRepository,
@@ -1110,6 +1111,30 @@ export class MongoStockMovement implements StockMovementPort {
 		).exec();
 		if (moved.matchedCount === 0) throw new StockMovementRefusedError(input.variantId);
 		return true;
+	}
+
+	async reservedFor(referenceType: string, referenceId: string, context?: TransactionContext): Promise<ReservedAt[]> {
+		const rows = await InventoryLedgerModel.aggregate<{
+			_id: { variantId: string; locationId: string | null };
+			reserved: number;
+		}>([
+			{ $match: { referenceType, referenceId, reservedDelta: { $ne: 0 } } },
+			{
+				$group: {
+					_id: { variantId: '$variantId', locationId: { $ifNull: ['$locationId', null] } },
+					reserved: { $sum: '$reservedDelta' },
+				},
+			},
+			{ $match: { reserved: { $ne: 0 } } },
+			{ $sort: { '_id.variantId': 1, '_id.locationId': 1 } },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return rows.map((row) => ({
+			variantId: String(row._id.variantId),
+			locationId: row._id.locationId,
+			reserved: row.reserved,
+		}));
 	}
 
 	async locationStock(variantIds: readonly string[]): Promise<LocationStock[]> {

@@ -9,6 +9,7 @@ import { type Subscription, firstValueFrom } from 'rxjs';
 
 import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { EDITOR_TOOLBAR, frameDocument } from './inbox-drafts';
 import {
@@ -102,6 +103,8 @@ export class MailboxSettingsPanel {
 		this.problem.set(null);
 		this.filterToDelete.set(null);
 		this.filterEdit.set(filter ? filterForm(filter) : emptyFilterForm());
+		// The form takes the list's place at the top of the tab: bring it into view, cursor in From (ib-off).
+		revealOpened(document, 'inbox_filter_from');
 	}
 
 	editFilter<K extends keyof FilterForm>(field: K, value: FilterForm[K]) {

@@ -837,7 +837,7 @@ describe('Inbox drafts', () => {
 		expect(toastr.info).toHaveBeenCalledWith(
 			'inbox_sending_in',
 			undefined,
-			expect.objectContaining({ payload: { action: 'inbox_undo_send' } }),
+			expect.objectContaining({ payload: { action: 'inbox_undo_send', timed: true } }),
 		);
 		expect(page.announcement()).toBe('inbox_sending_in');
 		expect(page.draft()).toBeNull();

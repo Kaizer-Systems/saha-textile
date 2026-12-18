@@ -40,6 +40,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import {
 	AUTOSAVE_MS,
@@ -84,8 +85,6 @@ import {
 	readQuery,
 } from './inbox-search';
 import { MailboxSettingsPanel } from './mailbox-settings';
-// The theme's toast with one action link, as the file manager's Undo uses it (DEC-UI-REUSE).
-import { FmUndoToast } from '../media/file-manager/fm-undo-toast';
 
 import type {
 	InboxAttachment,
@@ -1307,12 +1306,14 @@ export class Inbox {
 		void this.router.navigate(this.listLink(), { queryParams: { ...this.listQuery(), draft: 'new' } });
 	}
 
+	/** Reply, Reply all, Forward (top bar and bottom): the reply box opens, comes into view with the cursor in it (ib-reply). */
 	startDraft(mode: Exclude<DraftMode, 'new'>) {
 		void this.router.navigate([], {
 			relativeTo: this.route,
 			queryParams: { draft: mode },
 			queryParamsHandling: 'merge',
 		});
+		revealOpened(document, 'inbox_reply', { block: 'start', ring: true });
 	}
 
 	// ── Conversation actions ──────────────────────────────────────────────────────
@@ -1796,16 +1797,15 @@ export class Inbox {
 		}
 	}
 
-	/** "Sending in 10 seconds. Undo": the theme's toast with one link, for as long as Undo works. */
+	/** "Sending in 10 seconds. Undo": the admin's toast with one link and a ×, for as long as Undo works (timed). */
 	private offerUndo(mailboxId: string, queued: InboxSendQueued) {
 		const wait = Math.max(1_000, Date.parse(queued.sendAt) - Date.now());
 		const seconds = Math.round(wait / 1_000);
 		const note = this.transloco.translate('inbox_sending_in', { seconds });
 		this.announcement.set(note);
 		const toast = this.toastr.info(note, undefined, {
-			toastComponent: FmUndoToast,
 			timeOut: wait,
-			payload: { action: this.transloco.translate('inbox_undo_send') },
+			payload: { action: this.transloco.translate('inbox_undo_send'), timed: true },
 		});
 		toast.onAction.subscribe(() => void this.undoSend(mailboxId, queued));
 		void this.followSend(mailboxId, queued, wait);

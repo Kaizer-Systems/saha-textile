@@ -2,33 +2,43 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
 	DASHBOARD_LIST_LIMITS,
 	DashboardCustomersResponse,
+	type DashboardMonthlyQuery,
 	DashboardMonthlyRevenueResponse,
 	DashboardOrdersResponse,
 	type DashboardPeriodQuery,
 	DashboardRecentOrdersResponse,
 	DashboardReviewsResponse,
 	DashboardRevenueResponse,
+	DashboardSalesByStoreResponse,
 	DashboardStockResponse,
 	type DashboardStockQuery,
 	DashboardTopProductsResponse,
 	type MediaAsset,
 } from '@saha-textile/contracts';
 import {
+	type CompanyRepository,
 	type CustomerRepository,
 	type DashboardRepository,
-	dashboardChartMonths,
 	dashboardStockState,
+	defaultStockLocation,
+	type LocationRepository,
 	type MediaAssetRepository,
+	monthAYearEarlier,
 	type ProductRepository,
 	type ProductVariantRepository,
+	resolveDashboardMonths,
 	resolveDashboardPeriod,
 	resolveImage,
 	type StoragePort,
+	yearEarlierRange,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import {
+	COMPANY_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	DASHBOARD_REPOSITORY,
+	LOCATION_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
@@ -51,6 +61,8 @@ export class AdminDashboardService {
 		@Inject(PRODUCT_VARIANT_REPOSITORY) private readonly variants: ProductVariantRepository,
 		@Inject(MEDIA_ASSET_REPOSITORY) private readonly media: MediaAssetRepository,
 		@Inject(STORAGE_PORT) private readonly storage: StoragePort,
+		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile'>,
+		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 	) {}
 
 	async revenue(query: DashboardPeriodQuery): Promise<DashboardRevenueResponse> {
@@ -65,13 +77,60 @@ export class AdminDashboardService {
 		return DashboardOrdersResponse.parse({ ...range, orders });
 	}
 
-	async monthlyRevenue(): Promise<DashboardMonthlyRevenueResponse> {
-		const now = new Date();
-		const sold = await this.dashboard.revenueByMonth(resolveDashboardPeriod({ period: 'last_12_months' }, now));
-		const byMonth = new Map(sold.map((row) => [row.month, row.revenueINR]));
+	/**
+	 * The Monthly Revenue chart (da-period, da-line, 19 Dec 2026): each month of the chosen period with its revenue,
+	 * orders, what credit notes gave back, and the same month a year earlier. The financial years follow Settings ›
+	 * Company's "Financial year starts".
+	 */
+	async monthlyRevenue(query: DashboardMonthlyQuery): Promise<DashboardMonthlyRevenueResponse> {
+		const yearStartMonth = yearStartMonthOf(await this.company.getProfile());
+		const { range, months } = resolveDashboardMonths(query, new Date(), yearStartMonth);
+		const [sold, returned, before] = await Promise.all([
+			this.dashboard.revenueByMonth(range),
+			this.dashboard.returnsByMonth(range),
+			this.dashboard.revenueByMonth(yearEarlierRange(months)),
+		]);
+		const soldIn = new Map(sold.map((row) => [row.month, row]));
+		const returnedIn = new Map(returned.map((row) => [row.month, row.returnsINR]));
+		const beforeIn = new Map(before.map((row) => [row.month, row.revenueINR]));
 		return DashboardMonthlyRevenueResponse.parse({
-			months: dashboardChartMonths(now).map((month) => ({ month, revenueINR: byMonth.get(month) ?? 0 })),
+			months: months.map((month) => ({
+				month,
+				revenueINR: soldIn.get(month)?.revenueINR ?? 0,
+				orders: soldIn.get(month)?.orders ?? 0,
+				returnsINR: returnedIn.get(month) ?? 0,
+				lastYearRevenueINR: beforeIn.get(monthAYearEarlier(month)) ?? 0,
+			})),
 		});
+	}
+
+	/**
+	 * Sales by store (da-right, 19 Dec 2026): the last 12 months' orders by the location they ship from. An order with
+	 * none belongs to the default stock location; every active store and warehouse is listed, the best first.
+	 */
+	async salesByStore(): Promise<DashboardSalesByStoreResponse> {
+		const range = resolveDashboardPeriod({ period: 'last_12_months' }, new Date());
+		const [rows, locations] = await Promise.all([this.dashboard.salesByLocation(range), this.locations.list()]);
+		const home = defaultStockLocation(locations);
+		const totals = new Map<string | null, { revenueINR: number; orders: number }>();
+		for (const row of rows) {
+			const id = row.locationId ?? home;
+			const seen = totals.get(id) ?? { revenueINR: 0, orders: 0 };
+			totals.set(id, { revenueINR: seen.revenueINR + row.revenueINR, orders: seen.orders + row.orders });
+		}
+		for (const location of locations)
+			if (location.active && (location.store || location.warehouse) && !totals.has(location.id))
+				totals.set(location.id, { revenueINR: 0, orders: 0 });
+		const names = new Map(locations.map((location) => [location.id, location.name]));
+		const stores = [...totals]
+			.map(([locationId, sales]) => {
+				const name = locationId ? (names.get(locationId) ?? null) : null;
+				return { row: { locationId, name, ...sales }, key: name ?? '' };
+			})
+			// The best first; equal sales by name.
+			.sort((a, b) => b.row.revenueINR - a.row.revenueINR || a.key.localeCompare(b.key))
+			.map(({ row }) => row);
+		return DashboardSalesByStoreResponse.parse({ ...range, stores });
 	}
 
 	async recentOrders(): Promise<DashboardRecentOrdersResponse> {

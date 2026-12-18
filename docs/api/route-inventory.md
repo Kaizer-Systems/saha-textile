@@ -274,16 +274,17 @@ Every route needs an admin session and the named permission. Effective permissio
 
 The home Dashboard tiles. Each route needs its own `dashboard.*` permission.
 
-| Method | Route                              | Access                   | Purpose                                        |
-| ------ | ---------------------------------- | ------------------------ | ---------------------------------------------- |
-| `GET`  | `/admin/dashboard/revenue`         | `dashboard.revenue`      | Revenue for one period (Total Revenue tile)    |
-| `GET`  | `/admin/dashboard/revenue/monthly` | `dashboard.revenue`      | Revenue by month for the last 12 months        |
-| `GET`  | `/admin/dashboard/orders`          | `dashboard.orders`       | Order count for one period (Total Orders tile) |
-| `GET`  | `/admin/dashboard/orders/recent`   | `dashboard.orders`       | The newest orders                              |
-| `GET`  | `/admin/dashboard/customers`       | `dashboard.customers`    | Customer count, leaving out deleted accounts   |
-| `GET`  | `/admin/dashboard/top-products`    | `dashboard.top_products` | Best sellers for one period                    |
-| `GET`  | `/admin/dashboard/stock`           | `dashboard.stock`        | Live variants with the lowest stock            |
-| `GET`  | `/admin/dashboard/reviews`         | `dashboard.reviews`      | The newest reviews, in any moderation state    |
+| Method | Route                              | Access                   | Purpose                                                                         |
+| ------ | ---------------------------------- | ------------------------ | ------------------------------------------------------------------------------- |
+| `GET`  | `/admin/dashboard/revenue`         | `dashboard.revenue`      | Revenue for one period (Total Revenue tile)                                     |
+| `GET`  | `/admin/dashboard/revenue/monthly` | `dashboard.revenue`      | Revenue, orders, returns and the same month last year, by month, for one period |
+| `GET`  | `/admin/dashboard/sales-by-store`  | `dashboard.revenue`      | The last 12 months of sales by store                                            |
+| `GET`  | `/admin/dashboard/orders`          | `dashboard.orders`       | Order count for one period (Total Orders tile)                                  |
+| `GET`  | `/admin/dashboard/orders/recent`   | `dashboard.orders`       | The newest orders                                                               |
+| `GET`  | `/admin/dashboard/customers`       | `dashboard.customers`    | Customer count, leaving out deleted accounts                                    |
+| `GET`  | `/admin/dashboard/top-products`    | `dashboard.top_products` | Best sellers for one period                                                     |
+| `GET`  | `/admin/dashboard/stock`           | `dashboard.stock`        | Live variants with the lowest stock                                             |
+| `GET`  | `/admin/dashboard/reviews`         | `dashboard.reviews`      | The newest reviews, in any moderation state                                     |
 
 ## Admin notification routes
 

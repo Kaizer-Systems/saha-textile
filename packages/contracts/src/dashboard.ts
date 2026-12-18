@@ -55,6 +55,26 @@ function monthsBetween(from: string, to: string): number {
 	return toDay > fromDay ? months + 1 : months;
 }
 
+/** A custom period needs both days, in order, and no more than the most months a period may span. */
+function checkCustomRange(query: { period: string; from?: string; to?: string }, ctx: z.RefinementCtx): void {
+	if (query.period !== 'custom') return;
+	if (!query.from || !query.to) {
+		ctx.addIssue({ code: 'custom', message: 'a custom period needs a start and an end', path: ['from'] });
+		return;
+	}
+	if (query.from > query.to) {
+		ctx.addIssue({ code: 'custom', message: 'the start must not be after the end', path: ['from'] });
+		return;
+	}
+	if (monthsBetween(query.from, query.to) > DASHBOARD_CUSTOM_RANGE_MAX_MONTHS) {
+		ctx.addIssue({
+			code: 'custom',
+			message: `a custom period can cover at most ${DASHBOARD_CUSTOM_RANGE_MAX_MONTHS} months`,
+			path: ['to'],
+		});
+	}
+}
+
 /** `?period=` plus, for `custom` only, `from` and `to` as calendar days. */
 export const DashboardPeriodQuery = z
 	.object({
@@ -62,25 +82,25 @@ export const DashboardPeriodQuery = z
 		from: CalendarDay.optional(),
 		to: CalendarDay.optional(),
 	})
-	.superRefine((query, ctx) => {
-		if (query.period !== 'custom') return;
-		if (!query.from || !query.to) {
-			ctx.addIssue({ code: 'custom', message: 'a custom period needs a start and an end', path: ['from'] });
-			return;
-		}
-		if (query.from > query.to) {
-			ctx.addIssue({ code: 'custom', message: 'the start must not be after the end', path: ['from'] });
-			return;
-		}
-		if (monthsBetween(query.from, query.to) > DASHBOARD_CUSTOM_RANGE_MAX_MONTHS) {
-			ctx.addIssue({
-				code: 'custom',
-				message: `a custom period can cover at most ${DASHBOARD_CUSTOM_RANGE_MAX_MONTHS} months`,
-				path: ['to'],
-			});
-		}
-	});
+	.superRefine(checkCustomRange);
 export type DashboardPeriodQuery = z.infer<typeof DashboardPeriodQuery>;
+
+/**
+ * The Monthly Revenue chart's own period (brief "Dropdowns, alerts and screen polish", da-period, 19 Dec 2026). The
+ * financial years follow the company's year (Settings › Company), which the API reads; none is assumed here.
+ */
+export const DashboardMonthlyPeriod = z.enum(['last_12_months', 'this_fy', 'last_fy', 'custom']);
+export type DashboardMonthlyPeriod = z.infer<typeof DashboardMonthlyPeriod>;
+
+/** `?period=` for the chart plus, for `custom` only, `from` and `to` as calendar days. */
+export const DashboardMonthlyQuery = z
+	.object({
+		period: DashboardMonthlyPeriod.default('last_12_months'),
+		from: CalendarDay.optional(),
+		to: CalendarDay.optional(),
+	})
+	.superRefine(checkCustomRange);
+export type DashboardMonthlyQuery = z.infer<typeof DashboardMonthlyQuery>;
 
 /** `?categoryId=` on the stock report. */
 export const DashboardStockQuery = z.object({ categoryId: Id.optional() });
@@ -98,11 +118,40 @@ export type DashboardRevenueResponse = z.infer<typeof DashboardRevenueResponse>;
 export const DashboardOrdersResponse = DashboardRange.extend({ orders: z.number().int().nonnegative() });
 export type DashboardOrdersResponse = z.infer<typeof DashboardOrdersResponse>;
 
-/** TEMPORARY SHAPE. `GET /admin/dashboard/revenue/monthly`: 12 months, oldest first, gaps as 0. */
+/**
+ * TEMPORARY SHAPE. `GET /admin/dashboard/revenue/monthly`: each month of the chosen period, oldest first, gaps as 0
+ * (da-line, 19 Dec 2026): revenue, the number of orders, what went back on credit notes (returns and refunds) and the
+ * same month a year earlier, which fills in as the shop's history grows.
+ */
 export const DashboardMonthlyRevenueResponse = z.object({
-	months: z.array(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), revenueINR: PriceINR })),
+	months: z.array(
+		z.object({
+			month: z.string().regex(/^\d{4}-\d{2}$/),
+			revenueINR: PriceINR,
+			orders: z.number().int().nonnegative(),
+			returnsINR: PriceINR,
+			lastYearRevenueINR: PriceINR,
+		}),
+	),
 });
 export type DashboardMonthlyRevenueResponse = z.infer<typeof DashboardMonthlyRevenueResponse>;
+
+/**
+ * TEMPORARY SHAPE. `GET /admin/dashboard/sales-by-store` (da-right, 19 Dec 2026): the last 12 months' orders by the
+ * location they ship from (an order with none belongs to the default stock location), every active store and
+ * warehouse listed, the best first. `locationId: null` holds orders no location can take (no warehouse yet).
+ */
+export const DashboardSalesByStoreResponse = DashboardRange.extend({
+	stores: z.array(
+		z.object({
+			locationId: Id.nullable(),
+			name: z.string().nullable(),
+			revenueINR: PriceINR,
+			orders: z.number().int().nonnegative(),
+		}),
+	),
+});
+export type DashboardSalesByStoreResponse = z.infer<typeof DashboardSalesByStoreResponse>;
 
 /** TEMPORARY SHAPE. `GET /admin/dashboard/orders/recent`. */
 export const DashboardRecentOrdersResponse = z.object({
@@ -131,7 +180,9 @@ export const DashboardTopProductsResponse = z.object({
 			title: I18nString,
 			thumbnailUrl: z.string().nullable(),
 			lastSoldAt: IsoDateTime,
-			unitPriceINR: PriceINR,
+			/** Amount ÷ pieces (da-top, 19 Dec 2026), not the price of the last sale. */
+			averagePriceINR: PriceINR,
+			/** Orders it sold in, each order once however many lines it had. */
 			orders: z.number().int().nonnegative(),
 			quantitySold: z.number().int().nonnegative(),
 			revenueINR: PriceINR,

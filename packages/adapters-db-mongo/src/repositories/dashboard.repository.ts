@@ -5,16 +5,20 @@ import {
 	PURCHASED_STORED_ORDER_STATUSES,
 	type Review,
 } from '@saha-textile/contracts';
-import type {
-	DashboardMonthRevenue,
-	DashboardProductSales,
-	DashboardRepository,
-	DashboardSalesTotals,
-	DashboardVariantStock,
+import {
+	type DashboardLocationSales,
+	type DashboardMonthReturns,
+	type DashboardMonthRevenue,
+	type DashboardProductSales,
+	type DashboardRepository,
+	type DashboardSalesTotals,
+	type DashboardVariantStock,
+	istDay,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
 import {
+	CreditNoteModel,
 	CustomerModel,
 	type OrderDoc,
 	OrderModel,
@@ -52,10 +56,37 @@ export class MongoDashboardRepository implements DashboardRepository {
 				$group: {
 					_id: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: SHOP_TIME_ZONE } },
 					revenueINR: { $sum: '$totalINR' },
+					orders: { $sum: 1 },
 				},
 			},
-			{ $project: { _id: 0, month: '$_id', revenueINR: 1 } },
+			{ $project: { _id: 0, month: '$_id', revenueINR: 1, orders: 1 } },
 			{ $sort: { month: 1 } },
+		]).exec();
+	}
+
+	/** A credit note's own `date` is an India day, so the range's instants become India days (the end exclusive). */
+	returnsByMonth(range: DashboardRange): Promise<DashboardMonthReturns[]> {
+		const lastDay = istDay(new Date(new Date(range.to).getTime() - 1));
+		return CreditNoteModel.aggregate<DashboardMonthReturns>([
+			{ $match: { status: 'issued', date: { $gte: istDay(range.from), $lte: lastDay } } },
+			{ $group: { _id: { $substrBytes: ['$date', 0, 7] }, returnsINR: { $sum: '$totalINR' } } },
+			{ $project: { _id: 0, month: '$_id', returnsINR: 1 } },
+			{ $sort: { month: 1 } },
+		]).exec();
+	}
+
+	salesByLocation(range: DashboardRange): Promise<DashboardLocationSales[]> {
+		return OrderModel.aggregate<DashboardLocationSales>([
+			{ $match: purchasedWithin(range) },
+			{
+				$group: {
+					_id: { $ifNull: ['$shipsFromLocationId', null] },
+					revenueINR: { $sum: '$totalINR' },
+					orders: { $sum: 1 },
+				},
+			},
+			{ $project: { _id: 0, locationId: '$_id', revenueINR: 1, orders: 1 } },
+			{ $sort: { revenueINR: -1, locationId: 1 } },
 		]).exec();
 	}
 
@@ -69,7 +100,6 @@ export class MongoDashboardRepository implements DashboardRepository {
 			_id: string;
 			title: I18nString;
 			lastSoldAt: Date;
-			unitPriceINR: number;
 			orders: number;
 			quantitySold: number;
 			revenueINR: number;
@@ -82,12 +112,14 @@ export class MongoDashboardRepository implements DashboardRepository {
 					_id: '$lines.productId',
 					title: { $last: '$lines.title' },
 					lastSoldAt: { $last: '$createdAt' },
-					unitPriceINR: { $last: '$lines.unitPriceINR' },
-					orders: { $sum: 1 },
+					// da-top (19 Dec 2026): each order once, however many of its lines carry the product.
+					orderIds: { $addToSet: '$_id' },
 					quantitySold: { $sum: '$lines.quantity' },
 					revenueINR: { $sum: '$lines.lineTotalINR' },
 				},
 			},
+			{ $addFields: { orders: { $size: '$orderIds' } } },
+			{ $project: { orderIds: 0 } },
 			{ $sort: { quantitySold: -1, revenueINR: -1, _id: 1 } },
 			{ $limit: limit },
 		]).exec();
@@ -95,6 +127,8 @@ export class MongoDashboardRepository implements DashboardRepository {
 			...row,
 			productId: _id,
 			lastSoldAt: new Date(lastSoldAt).toISOString(),
+			// Every line sold at least one piece; the floor of 1 only keeps a broken row from dividing by zero.
+			averagePriceINR: Math.round(row.revenueINR / Math.max(1, row.quantitySold)),
 		}));
 	}
 

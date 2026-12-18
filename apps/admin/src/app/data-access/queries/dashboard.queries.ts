@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 
-import { type DashboardPeriodQuery } from '@saha-textile/contracts';
+import { type DashboardMonthlyQuery, type DashboardPeriodQuery } from '@saha-textile/contracts';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -40,11 +40,21 @@ export function injectDashboardRevenueQuery(period: () => DashboardPeriodQuery, 
 	}));
 }
 
-export function injectDashboardMonthlyRevenueQuery(enabled: () => boolean) {
+export function injectDashboardMonthlyRevenueQuery(period: () => DashboardMonthlyQuery, enabled: () => boolean) {
 	const dashboardService = inject(DashboardService);
 	return injectQuery(() => ({
-		queryKey: ['dashboard-monthly-revenue'],
-		queryFn: () => firstValueFrom(dashboardService.getMonthlyRevenue()),
+		queryKey: ['dashboard-monthly-revenue', period()],
+		queryFn: () => firstValueFrom(dashboardService.getMonthlyRevenue(period())),
+		enabled: enabled(),
+		placeholderData: keepPreviousData,
+	}));
+}
+
+export function injectDashboardSalesByStoreQuery(enabled: () => boolean) {
+	const dashboardService = inject(DashboardService);
+	return injectQuery(() => ({
+		queryKey: ['dashboard-sales-by-store'],
+		queryFn: () => firstValueFrom(dashboardService.getSalesByStore()),
 		enabled: enabled(),
 	}));
 }

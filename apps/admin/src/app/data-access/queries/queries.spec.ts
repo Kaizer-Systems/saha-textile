@@ -51,6 +51,7 @@ import { injectCurrenciesQuery } from './currency.queries';
 import {
 	injectDashboardCustomersQuery,
 	injectDashboardMonthlyRevenueQuery,
+	injectDashboardSalesByStoreQuery,
 	injectDashboardOrdersQuery,
 	injectDashboardRecentOrdersQuery,
 	injectDashboardReviewsQuery,
@@ -125,6 +126,7 @@ beforeEach(() => {
 					'getRevenueChart',
 					'getRevenue',
 					'getMonthlyRevenue',
+					'getSalesByStore',
 					'getOrders',
 					'getRecentOrders',
 					'getCustomers',
@@ -177,7 +179,12 @@ describe('list queries', () => {
 			() => injectDashboardRevenueQuery(period, on),
 			['dashboard-revenue', { period: 'last_month' }],
 		],
-		['dashboard months', () => injectDashboardMonthlyRevenueQuery(on), ['dashboard-monthly-revenue']],
+		[
+			'dashboard months',
+			() => injectDashboardMonthlyRevenueQuery(() => ({ period: 'this_fy' }), on),
+			['dashboard-monthly-revenue', { period: 'this_fy' }],
+		],
+		['dashboard sales by store', () => injectDashboardSalesByStoreQuery(on), ['dashboard-sales-by-store']],
 		[
 			'dashboard orders',
 			() => injectDashboardOrdersQuery(period, on),

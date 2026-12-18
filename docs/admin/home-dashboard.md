@@ -51,18 +51,19 @@ sequenceDiagram
 
 ### Widgets
 
-| Widget               | Permission               | Source                                          | Shows                                                                 |
-| -------------------- | ------------------------ | ----------------------------------------------- | --------------------------------------------------------------------- |
-| Total Revenue        | `dashboard.revenue`      | `GET /admin/dashboard/revenue`                  | Amount paid in the chosen period                                      |
-| Monthly Revenue      | `dashboard.revenue`      | `GET /admin/dashboard/revenue/monthly`          | Amount paid in each of the last 12 months                             |
-| Total Orders         | `dashboard.orders`       | `GET /admin/dashboard/orders`                   | Purchased orders in the chosen period                                 |
-| Recent Orders        | `dashboard.orders`       | `GET /admin/dashboard/orders/recent`            | The 5 newest orders in any status                                     |
-| Total Customers      | `dashboard.customers`    | `GET /admin/dashboard/customers`                | Customer accounts, leaving out deleted ones                           |
-| Top Selling Products | `dashboard.top_products` | `GET /admin/dashboard/top-products`             | The 4 products with the most units sold in the chosen period          |
-| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the lowest stock, optionally in one category |
-| Latest reviews       | `dashboard.reviews`      | `GET /admin/dashboard/reviews`                  | The 4 newest reviews in any moderation state                          |
-| Total Stores         | `setting.index`          | Settings › Stores (`injectStoreLocationsQuery`) | Active store locations                                                |
-| Latest blogs         | `blog.index`             | `GET /admin/blog/posts`                         | The 2 newest blog posts                                               |
+| Widget               | Permission               | Source                                          | Shows                                                                                                              |
+| -------------------- | ------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Total Revenue        | `dashboard.revenue`      | `GET /admin/dashboard/revenue`                  | Amount paid in the chosen period                                                                                   |
+| Monthly Revenue      | `dashboard.revenue`      | `GET /admin/dashboard/revenue/monthly`          | Revenue, orders, returns and refunds, and the same month last year, by month, for the chart's own period           |
+| Sales by store       | `dashboard.revenue`      | `GET /admin/dashboard/sales-by-store`           | The last 12 months' revenue and orders for each active store and warehouse                                         |
+| Total Orders         | `dashboard.orders`       | `GET /admin/dashboard/orders`                   | Purchased orders in the chosen period                                                                              |
+| Recent Orders        | `dashboard.orders`       | `GET /admin/dashboard/orders/recent`            | The 5 newest orders in any status                                                                                  |
+| Total Customers      | `dashboard.customers`    | `GET /admin/dashboard/customers`                | Customer accounts, leaving out deleted ones                                                                        |
+| Top Selling Products | `dashboard.top_products` | `GET /admin/dashboard/top-products`             | The 4 products with the most pieces sold in the chosen period: average price, pieces in N orders, stock and amount |
+| Product Stock Report | `dashboard.stock`        | `GET /admin/dashboard/stock`                    | The 8 live variants with the lowest stock, optionally in one category                                              |
+| Latest reviews       | `dashboard.reviews`      | `GET /admin/dashboard/reviews`                  | The 4 newest reviews in any moderation state                                                                       |
+| Total Stores         | `setting.index`          | Settings › Stores (`injectStoreLocationsQuery`) | Active store locations                                                                                             |
+| Latest blogs         | `blog.index`             | `GET /admin/blog/posts`                         | The 2 newest blog posts                                                                                            |
 
 The six `dashboard.*` codes live in the closed permission registry in `packages/contracts/src/permission.ts` and appear on the role screen under **Dashboard**. No navigation entry uses them, so the registry marks them server-only. The `administrator` system role receives them from `seed:system-roles`, which does not run when the API starts.
 
@@ -74,6 +75,11 @@ The category filter on Product Stock Report reads categories, so it shows only w
 - A purchased order has a status in `PURCHASED_ORDER_STATUSES`: `paid`, `processing`, `shipped` or `delivered`. Revenue, order counts and top sellers leave out pending, cancelled and refunded orders.
 - Recent Orders lists orders in any status, newest first, so the operator also sees pending and cancelled orders. A row opens `/order/details/:order_number`.
 - Monthly Revenue groups orders by calendar month in India time (`Asia/Kolkata`), so an order placed late at night lands in the right month. A month without sales shows zero.
+- The chart draws four lines, each with a legend entry that turns it off and on: **Revenue**; **Same month last year** (dashed grey), the whole of each month a year earlier, which stays at zero until the shop has that much history; **Orders**, the number of purchased orders, on its own scale on the right; and **Returns and refunds**, the total of issued credit notes (returns, undelivered and lost parcels, price adjustments) by the month of their own date. Cancelled and draft credit notes are left out.
+- The chart has its own period picker (`?period=` on `revenue/monthly`): **Last 12 months**, **This financial year** (from its first month to now), **Last financial year** (all twelve months) and **Custom range** (every month the range touches). The financial year starts in the month set in Settings › Company ("Financial year starts"); the API reads it through `yearStartMonthOf` and `resolveDashboardMonths` (`packages/core-domain/src/dashboard/period.ts`), so no month is assumed in code.
+- **Sales by store** sits to the right of the chart. It adds up the last 12 months' purchased orders by the location they ship from (`shipsFromLocationId`); an order with no location counts for the default stock location (`defaultStockLocation`), and when the business has no warehouse yet those orders show apart as "No location yet". Every active store and warehouse is listed, the best first, each with a bar against the best one, its amount and its order count, and the card links to Insights › Sales.
+- **Top Selling Products** ranks products by pieces sold. **Avg. price** is the amount divided by the pieces, in whole rupees; **Pieces** says how many were sold and in how many orders, each order counted once however many of its lines carry the product; **Amount** adds up every line. The figures used to show the last sale's unit price and a count of order lines.
+- From 1200 px wide, Top Selling Products and Recent Orders share the row half and half, and the home page's table columns take only the room they need, so neither card scrolls sideways. Recent Orders heads its status column **Status**.
 
 ### Periods
 
@@ -110,12 +116,13 @@ Only live variants of live products with tracked stock appear, sorted by quantit
 
 `DASHBOARD_LIST_LIMITS` sets the row count of each list: recent orders 5, top products 4, stock 8, reviews 4. The API never returns more.
 
-| Collection        | Index                                                            | Serves                             |
-| ----------------- | ---------------------------------------------------------------- | ---------------------------------- |
-| `orders`          | `{ createdAt: -1 }`                                              | Recent Orders                      |
-| `orders`          | `{ status: 1, createdAt: -1 }`                                   | Revenue, order counts, top sellers |
-| `productVariants` | `{ status: 1, 'stock.tracked': 1, 'stock.quantity': 1, _id: 1 }` | Product Stock Report               |
-| `reviews`         | `{ createdAt: -1 }`                                              | Latest reviews                     |
+| Collection        | Index                                                            | Serves                                             |
+| ----------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
+| `orders`          | `{ createdAt: -1 }`                                              | Recent Orders                                      |
+| `orders`          | `{ status: 1, createdAt: -1 }`                                   | Revenue, order counts, top sellers, sales by store |
+| `creditNotes`     | `{ date: -1 }`                                                   | Returns and refunds on the chart                   |
+| `productVariants` | `{ status: 1, 'stock.tracked': 1, 'stock.quantity': 1, _id: 1 }` | Product Stock Report                               |
+| `reviews`         | `{ createdAt: -1 }`                                              | Latest reviews                                     |
 
 ## Procedures
 
@@ -148,7 +155,8 @@ Until you run it, the administrator's new widgets stay hidden and their routes r
 ## Limitations
 
 - The response shapes in `packages/contracts/src/dashboard.ts` serve the home page only, so nothing else should depend on them.
-- The Monthly Revenue chart draws a commission line from JSON demo data (`injectRevenueChartQuery`) beside the real revenue line, matched to the twelve months by position. It is not real money.
+- Insights has no Monthly Revenue view with the home page's measure yet; Insights › Sales over time measures sales after coupons from the daily summary.
+- `injectRevenueChartQuery` and `DashboardService.getRevenueChart` (the demo commission line's data) are no longer used by the home page; they stay until the end-of-project clean-up.
 - The home page's charts use ApexCharts.
 
 ## Related pages

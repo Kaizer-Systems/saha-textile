@@ -2,12 +2,14 @@ import { Controller, Get, Header, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	type DashboardCustomersResponse,
+	DashboardMonthlyQuery,
 	type DashboardMonthlyRevenueResponse,
 	type DashboardOrdersResponse,
 	DashboardPeriodQuery,
 	type DashboardRecentOrdersResponse,
 	type DashboardReviewsResponse,
 	type DashboardRevenueResponse,
+	type DashboardSalesByStoreResponse,
 	type DashboardStockResponse,
 	DashboardStockQuery,
 	type DashboardTopProductsResponse,
@@ -44,9 +46,22 @@ export class AdminDashboardController {
 	@Get('revenue/monthly')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('dashboard.revenue')
-	@ApiOperation({ operationId: 'getDashboardMonthlyRevenue', summary: 'Revenue by month for the last 12 months' })
-	monthlyRevenue(): Promise<DashboardMonthlyRevenueResponse> {
-		return this.dashboard.monthlyRevenue();
+	@ApiOperation({
+		operationId: 'getDashboardMonthlyRevenue',
+		summary: 'Revenue, orders, returns and the same month last year, by month, for one period',
+	})
+	monthlyRevenue(
+		@Query(new ZodValidationPipe(DashboardMonthlyQuery)) query: DashboardMonthlyQuery,
+	): Promise<DashboardMonthlyRevenueResponse> {
+		return this.dashboard.monthlyRevenue(query);
+	}
+
+	@Get('sales-by-store')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('dashboard.revenue')
+	@ApiOperation({ operationId: 'getDashboardSalesByStore', summary: 'The last 12 months of sales by store' })
+	salesByStore(): Promise<DashboardSalesByStoreResponse> {
+		return this.dashboard.salesByStore();
 	}
 
 	@Get('orders')

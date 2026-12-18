@@ -6,10 +6,24 @@ export interface DashboardSalesTotals {
 	orders: number;
 }
 
-/** One `YYYY-MM` month in India with its revenue. Months with no sales are absent. */
+/** One `YYYY-MM` month in India with its revenue and order count. Months with no sales are absent. */
 export interface DashboardMonthRevenue {
 	month: string;
 	revenueINR: number;
+	orders: number;
+}
+
+/** One `YYYY-MM` month in India with what issued credit notes gave back. Months with none are absent. */
+export interface DashboardMonthReturns {
+	month: string;
+	returnsINR: number;
+}
+
+/** Sales from one location (the one the orders ship from; null: orders with none). */
+export interface DashboardLocationSales {
+	locationId: string | null;
+	revenueINR: number;
+	orders: number;
 }
 
 /** A product's sales within a range, from the order-line snapshots. */
@@ -17,7 +31,9 @@ export interface DashboardProductSales {
 	productId: string;
 	title: I18nString;
 	lastSoldAt: string;
-	unitPriceINR: number;
+	/** Amount ÷ pieces, rounded to the rupee. */
+	averagePriceINR: number;
+	/** Orders it sold in, each once however many of its lines it had. */
 	orders: number;
 	quantitySold: number;
 	revenueINR: number;
@@ -45,6 +61,10 @@ export interface DashboardRepository {
 	/** Purchased orders only. Pending, cancelled and refunded orders are not sales. */
 	salesTotals(range: DashboardRange): Promise<DashboardSalesTotals>;
 	revenueByMonth(range: DashboardRange): Promise<DashboardMonthRevenue[]>;
+	/** Issued credit notes (returns, undelivered and lost parcels, price adjustments) by their own date's month. */
+	returnsByMonth(range: DashboardRange): Promise<DashboardMonthReturns[]>;
+	/** Purchased orders by the location they ship from. */
+	salesByLocation(range: DashboardRange): Promise<DashboardLocationSales[]>;
 	/** Newest first, in any status. */
 	recentOrders(limit: number): Promise<Order[]>;
 	topProducts(range: DashboardRange, limit: number): Promise<DashboardProductSales[]>;

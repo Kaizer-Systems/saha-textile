@@ -155,7 +155,12 @@ describe('read services', () => {
 			() => TestBed.inject(DashboardService).getRevenue({ period: 'last_month' }),
 			'/admin/dashboard/revenue',
 		],
-		['months', () => TestBed.inject(DashboardService).getMonthlyRevenue(), '/admin/dashboard/revenue/monthly'],
+		[
+			'months',
+			() => TestBed.inject(DashboardService).getMonthlyRevenue({ period: 'last_fy' }),
+			'/admin/dashboard/revenue/monthly',
+		],
+		['sales by store', () => TestBed.inject(DashboardService).getSalesByStore(), '/admin/dashboard/sales-by-store'],
 		[
 			'orders',
 			() => TestBed.inject(DashboardService).getOrders({ period: 'last_month' }),

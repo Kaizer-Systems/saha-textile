@@ -69,7 +69,7 @@
 	</div>
 </section>
 
-<!-- revenue & top vendor -->
+<!-- revenue & sales by store -->
 <section>
 	<div class="row m-0">
 		<div
@@ -80,13 +80,63 @@
 				[gridClass]="'col-sm-12'"
 				[title]="'monthly_revenue'"
 			>
+				<!-- da-period: the chart's own period, in the theme dropdown's closed box. -->
+				<div button>
+					<app-period-picker
+						[choices]="chartChoices"
+						[labelPrefix]="'period_'"
+						[anchorClass]="'form-select text-nowrap'"
+						[placement]="['bottom-end', 'top-end']"
+						(picked)="pickChartPeriod($event)"
+					/>
+				</div>
 				<div #chart></div>
+			</app-page-wrapper>
+		</div>
+		<!-- da-right: where Top Stores stood, the last 12 months by store. -->
+		<div
+			class="col-xl-4 col-md-6 p-0"
+			*hasPermission="'dashboard.revenue'"
+		>
+			<app-page-wrapper
+				[gridClass]="'col-sm-12'"
+				[title]="'dash_sales_by_store'"
+			>
+				<p class="small text-muted mb-4">{{ 'dash_sales_by_store_hint' | transloco }}</p>
+				@for (row of salesByStore(); track row.locationId) {
+				<div class="mb-3">
+					<div class="d-flex justify-content-between gap-2">
+						<span>{{ row.name ?? ('dash_no_location' | transloco) }}</span>
+						<b class="text-nowrap">{{ row.amount }}</b>
+					</div>
+					<div
+						class="progress mt-2"
+						[style.height.px]="8"
+					>
+						<div
+							class="progress-bar theme-bg-color"
+							[style.width.%]="row.share"
+						></div>
+					</div>
+					<small class="text-muted">{{ 'dash_n_orders' | transloco: { count: row.orders } }}</small>
+				</div>
+				} @empty {
+				<div class="no-data-added">
+					<h4>{{ 'no_records_found' | transloco }}</h4>
+				</div>
+				}
+				<a
+					class="txt-primary small"
+					[routerLink]="['/insights/sales']"
+				>
+					{{ 'dash_open_insights_sales' | transloco }}
+				</a>
 			</app-page-wrapper>
 		</div>
 	</div>
 	<div class="row m-0">
 		<div
-			class="col-xl-5 col-md-6 p-0"
+			class="col-xl-6 col-md-6 p-0"
 			*hasPermission="'dashboard.top_products'"
 		>
 			<app-page-wrapper
@@ -126,12 +176,17 @@
 								</div>
 							</td>
 							<td>
-								<h6>{{ 'price' | transloco }}</h6>
-								<h5>{{ product.unitPriceINR | currencySymbol }}</h5>
+								<h6>{{ 'dash_avg_price' | transloco }}</h6>
+								<h5>{{ averagePrice(product.averagePriceINR) }}</h5>
 							</td>
 							<td>
-								<h6>{{ 'orders' | transloco }}</h6>
-								<h5>{{ product.orders }}</h5>
+								<h6>{{ 'dash_pieces' | transloco }}</h6>
+								<h5>
+									{{ product.quantitySold }}
+									<small class="text-muted fw-normal">
+										{{ 'dash_in_n_orders' | transloco: { count: product.orders } }}
+									</small>
+								</h5>
 							</td>
 							<td>
 								<h6>{{ 'stock' | transloco }}</h6>
@@ -156,7 +211,7 @@
 			</app-page-wrapper>
 		</div>
 		<div
-			class="col-xl-7 col-md-6 p-0"
+			class="col-xl-6 col-md-6 p-0"
 			*hasPermission="'dashboard.orders'"
 		>
 			<app-page-wrapper

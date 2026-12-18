@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthStore } from '@core/state/auth.store';
 
-import { Dashboard } from './dashboard';
+import { chartPeriodOf, Dashboard } from './dashboard';
 
 const blogs = signal<unknown>(undefined);
 const statistics = signal<unknown>(undefined);
@@ -17,6 +17,7 @@ const categories = signal<unknown>(undefined);
 const stores = signal<unknown>(undefined);
 const revenue = signal<unknown>(undefined);
 const monthly = signal<unknown>(undefined);
+const salesByStore = signal<unknown>(undefined);
 const orders = signal<unknown>(undefined);
 const recent = signal<unknown>(undefined);
 const customers = signal<unknown>(undefined);
@@ -63,7 +64,8 @@ vi.mock('@data-access/queries/dashboard.queries', () => {
 		injectDashboardOrdersQuery: withInput('orders', () => orders),
 		injectDashboardTopProductsQuery: withInput('top', () => top),
 		injectDashboardStockQuery: withInput('stock', () => stock),
-		injectDashboardMonthlyRevenueQuery: plain('monthly', () => monthly),
+		injectDashboardMonthlyRevenueQuery: withInput('monthly', () => monthly),
+		injectDashboardSalesByStoreQuery: plain('salesByStore', () => salesByStore),
 		injectDashboardRecentOrdersQuery: plain('recent', () => recent),
 		injectDashboardCustomersQuery: plain('customers', () => customers),
 		injectDashboardReviewsQuery: plain('reviews', () => reviews),
@@ -107,7 +109,15 @@ const render = ({ platform = 'browser', permissions = [] as string[], template =
 const settle = async () => {
 	await new Promise((done) => setTimeout(done, 0));
 };
-const months = { months: [{ month: '2026-10', revenueINR: 900 }] };
+const month = (over: Record<string, unknown> = {}) => ({
+	month: '2026-10',
+	revenueINR: 900,
+	orders: 3,
+	returnsINR: 150,
+	lastYearRevenueINR: 400,
+	...over,
+});
+const months = { months: [month()] };
 
 afterEach(() => {
 	for (const value of [
@@ -118,6 +128,7 @@ afterEach(() => {
 		stores,
 		revenue,
 		monthly,
+		salesByStore,
 		orders,
 		recent,
 		customers,
@@ -137,6 +148,7 @@ describe('Dashboard permissions', () => {
 	const QUERIES = [
 		['revenue', 'dashboard.revenue'],
 		['monthly', 'dashboard.revenue'],
+		['salesByStore', 'dashboard.revenue'],
 		['orders', 'dashboard.orders'],
 		['recent', 'dashboard.orders'],
 		['customers', 'dashboard.customers'],
@@ -272,6 +284,36 @@ describe('Dashboard data', () => {
 		]);
 	});
 
+	it('lists sales by store, each bar against the best one and never less than a sliver (da-right)', () => {
+		const { page } = render();
+		expect(page.salesByStore()).toEqual([]);
+		salesByStore.set({
+			stores: [
+				{ locationId: 'bar', name: 'Barasat warehouse', revenueINR: 445076, orders: 24 },
+				{ locationId: 'mad', name: 'Madhyamgram store', revenueINR: 900, orders: 1 },
+				{ locationId: 'hin', name: 'Hindustan Park store', revenueINR: 0, orders: 0 },
+			],
+		});
+		expect(page.salesByStore().map((row) => [row.locationId, row.amount, row.share])).toEqual([
+			['bar', '₹4,45,076', 100],
+			['mad', '₹900', 1],
+			['hin', '₹0', 1],
+		]);
+		// No sales anywhere: every bar a sliver.
+		salesByStore.set({ stores: [{ locationId: 'bar', name: 'Barasat', revenueINR: 0, orders: 0 }] });
+		expect(page.salesByStore()[0]?.share).toBe(1);
+	});
+
+	it('shows the average price in whole rupees (da-top)', () => {
+		expect(render().page.averagePrice(4285)).toBe('₹4,285');
+	});
+
+	it('heads the recent orders’ status column Status (da-scroll)', () => {
+		const { page } = render();
+		expect(page.orderTableConfig().columns.map((column) => column.title)).toContain('status');
+		expect(page.orderTableConfig().columns.map((column) => column.title)).not.toContain('payment');
+	});
+
 	it('mirrors the fetch state', () => {
 		const { page } = render();
 		fetching.set(true);
@@ -282,17 +324,51 @@ describe('Dashboard data', () => {
 });
 
 describe('Dashboard chart', () => {
-	it('draws real revenue, then updates it', async () => {
+	it('draws revenue, the same month last year (dashed grey), orders on their own scale and returns, then updates', async () => {
 		const { page } = render();
 		monthly.set(months);
 		TestBed.tick();
 		await settle();
-		expect(page.chartOptions.series?.[0]).toMatchObject({ name: 'Revenue', data: [900] });
+		expect(page.chartOptions.series).toEqual([
+			{ name: 't:dash_revenue', data: [900], color: '#0da487' },
+			{ name: 't:dash_same_month_last_year', data: [400], color: '#8a9592' },
+			{ name: 't:dash_orders', data: [3], color: '#ffa53b' },
+			{ name: 't:dash_returns_refunds', data: [150], color: '#ff6161' },
+		]);
+		expect(page.chartOptions.stroke).toMatchObject({ dashArray: [0, 6, 0, 0] });
+		// Each legend entry turns its line off and on.
+		expect(page.chartOptions.legend).toMatchObject({ show: true, onItemClick: { toggleDataSeries: true } });
+		const axes = page.chartOptions.yaxis as Array<{ seriesName?: string; opposite?: boolean; show?: boolean }>;
+		expect(axes.map((axis) => [axis.seriesName, axis.opposite ?? false, axis.show ?? true])).toEqual([
+			['t:dash_revenue', false, true],
+			['t:dash_revenue', false, false],
+			['t:dash_orders', true, true],
+			['t:dash_revenue', false, false],
+		]);
+		const orderLabels = (axes[2] as { labels: { formatter: (value: number) => string } }).labels;
+		expect(orderLabels.formatter(2.6)).toBe('3');
 		expect(apex.created).toHaveLength(1);
 		expect(apex.render).toHaveBeenCalledOnce();
-		monthly.set({ months: [{ month: '2026-11', revenueINR: 5 }] });
+		monthly.set({ months: [month({ month: '2026-11', revenueINR: 5 })] });
 		TestBed.tick();
 		expect(apex.updateOptions).toHaveBeenCalledOnce();
+	});
+
+	it('asks for the chart’s own period, the last 12 months at first (da-period)', () => {
+		const { page } = render();
+		expect(asked.inputs['monthly']?.()).toEqual({ period: 'last_12_months' });
+		expect(page.chartChoices).toEqual(['last_12_months', 'this_fy', 'last_fy', 'custom']);
+		page.pickChartPeriod({ period: 'this_fy' });
+		expect(asked.inputs['monthly']?.()).toEqual({ period: 'this_fy' });
+		page.pickChartPeriod({ period: 'custom', from: '2026-01-01', to: '2026-03-31' });
+		expect(asked.inputs['monthly']?.()).toEqual({ period: 'custom', from: '2026-01-01', to: '2026-03-31' });
+	});
+
+	it('reads only the chart’s periods, dates only for a custom one', () => {
+		expect(chartPeriodOf({ period: 'last_fy', from: '2026-01-01', to: '2026-01-02' })).toEqual({
+			period: 'last_fy',
+		});
+		expect(chartPeriodOf({ period: 'today' })).toEqual({ period: 'last_12_months' });
 	});
 
 	it('labels months in the admin language', async () => {
@@ -302,15 +378,6 @@ describe('Dashboard chart', () => {
 		await settle();
 		// Bengali month name, English digits (BN-3).
 		expect(page.chartOptions.xaxis?.categories).toEqual(["অক্টোঃ '26"]);
-	});
-
-	it('keeps the demo commission line, cut to the months shown', async () => {
-		const { page } = render();
-		commission.set({ commissions: [30, 60, 90] });
-		monthly.set(months);
-		TestBed.tick();
-		await settle();
-		expect(page.chartOptions.series?.[1]).toMatchObject({ data: [30] });
 	});
 
 	it('draws nothing on the server', async () => {

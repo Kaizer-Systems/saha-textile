@@ -37,7 +37,7 @@ import { Observable } from 'rxjs';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { intlLocale } from '@core/i18n/localized-fields';
 import { ORDER_STATUS_PILL } from '@core/orders/order-format';
-import { pill } from '@core/purchasing/purchasing-format';
+import { pill, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { injectStoreLocationsQuery } from '@core/stores/store-location.gateway';
 import { IBaseRow, ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -50,17 +50,43 @@ import {
 	injectDashboardRecentOrdersQuery,
 	injectDashboardReviewsQuery,
 	injectDashboardRevenueQuery,
+	injectDashboardSalesByStoreQuery,
 	injectDashboardStockQuery,
 	injectDashboardTopProductsQuery,
-	injectRevenueChartQuery,
 } from '@data-access/queries/dashboard.queries';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { CurrencySymbolPipe as CurrencySymbolPipe_1, CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
-import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { type PeriodChoice, type PeriodPreset, PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { Table } from '@shared/ui/table/table';
 
-import type { DashboardPeriodQuery, DashboardStockState, I18nString, PermissionCode } from '@saha-textile/contracts';
+import type {
+	DashboardMonthlyQuery,
+	DashboardPeriodQuery,
+	DashboardStockState,
+	I18nString,
+	PermissionCode,
+} from '@saha-textile/contracts';
+
+/** The Monthly Revenue chart's periods (da-period, 19 Dec 2026); the financial years are the company's own. */
+export const CHART_PERIODS: readonly DashboardMonthlyQuery['period'][] = [
+	'last_12_months',
+	'this_fy',
+	'last_fy',
+	'custom',
+];
+
+/** A choice from the chart's period picker as the API reads it; anything else is the default 12 months. */
+export function chartPeriodOf(choice: PeriodChoice): DashboardMonthlyQuery {
+	const period = CHART_PERIODS.find((preset) => preset === choice.period) ?? 'last_12_months';
+	return { period, ...(period === 'custom' ? { from: choice.from, to: choice.to } : {}) };
+}
+
+/** da-line: the grey of the dashed "same month last year" line, as drawn in the brief. */
+const LAST_YEAR_GREY = '#8a9592';
+/** The Total Orders and the red tiles' colours, so each line matches a figure already on the page. */
+const ORDERS_COLOUR = '#ffa53b';
+const RETURNS_COLOUR = '#ff6161';
 
 /**
  * What each widget needs, in one place so the template, the queries and the empty-page message
@@ -82,7 +108,7 @@ export interface ChartOptions {
 	series: ApexAxisChartSeries;
 	chart: ApexChart;
 	xaxis: ApexXAxis;
-	yaxis: ApexYAxis;
+	yaxis: ApexYAxis | ApexYAxis[];
 	stroke: ApexStroke;
 	tooltip: ApexTooltip;
 	dataLabels: ApexDataLabels;
@@ -154,7 +180,25 @@ export class Dashboard {
 	private readonly customersQuery = injectDashboardCustomersQuery(() => this.can('dashboard.customers'));
 	readonly customerCount = computed(() => this.customersQuery.data()?.customers);
 
-	private readonly monthlyRevenueQuery = injectDashboardMonthlyRevenueQuery(() => this.can('dashboard.revenue'));
+	/** da-period: the chart's own period, the last 12 months until another is picked. */
+	readonly chartPeriod = signal<DashboardMonthlyQuery>({ period: 'last_12_months' });
+	readonly chartChoices: readonly PeriodPreset[] = CHART_PERIODS;
+	private readonly monthlyRevenueQuery = injectDashboardMonthlyRevenueQuery(
+		() => this.chartPeriod(),
+		() => this.can('dashboard.revenue'),
+	);
+
+	/** da-right: the last 12 months by store, each bar against the best one (at least a sliver, as drawn). */
+	private readonly salesByStoreQuery = injectDashboardSalesByStoreQuery(() => this.can('dashboard.revenue'));
+	readonly salesByStore = computed(() => {
+		const stores = this.salesByStoreQuery.data()?.stores ?? [];
+		const best = Math.max(1, ...stores.map((row) => row.revenueINR));
+		return stores.map((row) => ({
+			...row,
+			amount: rupees(row.revenueINR),
+			share: Math.max(1, Math.round((row.revenueINR / best) * 100)),
+		}));
+	});
 	private readonly recentOrdersQuery = injectDashboardRecentOrdersQuery(() => this.can('dashboard.orders'));
 
 	private readonly topProductsQuery = injectDashboardTopProductsQuery(
@@ -180,9 +224,6 @@ export class Dashboard {
 	/** The Stores tile: how many stores show on Contact Us. */
 	private readonly storesQuery = injectStoreLocationsQuery(() => this.can('setting.index'));
 	readonly activeStores = computed(() => (this.storesQuery.data() ?? []).filter((row) => row.store.active).length);
-
-	/** Demo data for the commission line, kept until that line is replaced. */
-	private readonly commissionQuery = injectRevenueChartQuery();
 
 	private readonly categoriesQuery = injectCategoriesQuery(
 		() => ({ type: 'product', status: 1 }),
@@ -242,7 +283,8 @@ export class Dashboard {
 			{ title: 'date', dataField: 'created_at', type: 'date', date_format: 'dd MMM yyyy' },
 			{ title: 'name', dataField: 'consumer_name' },
 			{ title: 'amount', dataField: 'total', type: 'price' },
-			{ title: 'payment', dataField: 'order_payment_status' },
+			// da-scroll: the column shows the order's status (it was headed "Payment").
+			{ title: 'status', dataField: 'order_payment_status' },
 		],
 		rowActions: [{ label: 'view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.edit' }],
 		data: [],
@@ -282,24 +324,37 @@ export class Dashboard {
 		config.max = 5;
 		config.readonly = true;
 
-		// Revenue is real. The commission line is demo data kept by owner decision, drawn by
-		// position against the same twelve months until it is replaced.
+		// da-line (19 Dec 2026): revenue, the same month last year (grey, dashed), the number of orders on its own scale
+		// and what credit notes gave back. Each legend entry turns its line off and on.
 		effect(() => {
 			const monthly = this.monthlyRevenueQuery.data();
-			const commissions = this.commissionQuery.data()?.commissions ?? [];
 			if (monthly) {
+				const revenue = this.transloco.translate('dash_revenue');
+				const orders = this.transloco.translate('dash_orders');
 				this.chartOptions = {
 					series: [
+						{ name: revenue, data: monthly.months.map((row) => row.revenueINR), color: this.themeColor() },
 						{
-							name: 'Revenue',
-							data: monthly.months.map((row) => row.revenueINR),
-							color: this.themeColor(),
+							name: this.transloco.translate('dash_same_month_last_year'),
+							data: monthly.months.map((row) => row.lastYearRevenueINR),
+							color: LAST_YEAR_GREY,
 						},
+						{ name: orders, data: monthly.months.map((row) => row.orders), color: ORDERS_COLOUR },
 						{
-							name: 'Comission',
-							data: commissions.slice(0, monthly.months.length),
-							color: '#FFA53B',
+							name: this.transloco.translate('dash_returns_refunds'),
+							data: monthly.months.map((row) => row.returnsINR),
+							color: RETURNS_COLOUR,
 						},
+					],
+					yaxis: [
+						{ seriesName: revenue },
+						{ seriesName: revenue, show: false },
+						{
+							seriesName: orders,
+							opposite: true,
+							labels: { formatter: (value: number) => String(Math.round(value)) },
+						},
+						{ seriesName: revenue, show: false },
 					],
 					chart: {
 						height: 350,
@@ -329,7 +384,8 @@ export class Dashboard {
 					stroke: {
 						curve: 'smooth',
 						lineCap: 'butt',
-						width: 4,
+						width: [4, 2.5, 3, 3],
+						dashArray: [0, 6, 0, 0],
 					},
 					grid: {
 						xaxis: {
@@ -343,8 +399,15 @@ export class Dashboard {
 							},
 						},
 					},
+					// One row of line marks over the chart, as drawn, not grouped by scale.
 					legend: {
-						show: false,
+						show: true,
+						position: 'top',
+						// Centred, clear of the chart's ≡ menu in the top right corner.
+						horizontalAlign: 'center',
+						clusterGroupedSeries: false,
+						markers: { shape: 'line' },
+						onItemClick: { toggleDataSeries: true },
 					},
 					responsive: [
 						{
@@ -355,6 +418,8 @@ export class Dashboard {
 										right: -95,
 									},
 								},
+								// A half-width chart has no room for the legend's row beside the ≡ menu.
+								legend: { position: 'bottom' },
 							},
 						},
 						{
@@ -483,6 +548,16 @@ export class Dashboard {
 		if (this.chartInstance || this.chart()?.nativeElement !== element) return;
 		this.chartInstance = new ApexCharts(element, this.chartOptions);
 		void this.chartInstance.render();
+	}
+
+	/** da-period: a complete choice from the chart's period picker. */
+	pickChartPeriod(choice: PeriodChoice): void {
+		this.chartPeriod.set(chartPeriodOf(choice));
+	}
+
+	/** da-top: the average price as the brief draws it, whole rupees in Indian grouping. */
+	averagePrice(amount: number): string {
+		return rupees(amount);
 	}
 
 	filterTopProduct(data: Select2UpdateEvent) {

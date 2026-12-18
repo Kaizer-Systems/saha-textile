@@ -28,6 +28,8 @@ const setup = () => {
 	const dashboard = {
 		salesTotals: vi.fn(async () => ({ revenueINR: 1500, orders: 3 })),
 		revenueByMonth: vi.fn(async (): Promise<unknown[]> => []),
+		returnsByMonth: vi.fn(async (): Promise<unknown[]> => []),
+		salesByLocation: vi.fn(async (): Promise<unknown[]> => []),
 		recentOrders: vi.fn(async (): Promise<unknown[]> => []),
 		topProducts: vi.fn(async (): Promise<unknown[]> => []),
 		customerCount: vi.fn(async () => 78),
@@ -39,6 +41,8 @@ const setup = () => {
 	const variants = { listForProducts: vi.fn(async (): Promise<unknown[]> => []) };
 	const media = { findManyByIds: vi.fn(async (): Promise<unknown[]> => []) };
 	const storage = { getUrl: vi.fn((key: string) => `https://cdn.test/${key}`) };
+	const company = { getProfile: vi.fn(async (): Promise<unknown> => null) };
+	const locations = { list: vi.fn(async (): Promise<unknown[]> => []) };
 	const service = new AdminDashboardService(
 		dashboard as never,
 		customers as never,
@@ -46,8 +50,10 @@ const setup = () => {
 		variants as never,
 		media as never,
 		storage as never,
+		company as never,
+		locations as never,
 	);
-	return { service, dashboard, customers, products, variants, media };
+	return { service, dashboard, customers, products, variants, media, company, locations };
 };
 
 describe('AdminDashboardService', () => {
@@ -65,14 +71,106 @@ describe('AdminDashboardService', () => {
 		expect(dashboard.salesTotals).toHaveBeenCalledTimes(2);
 	});
 
-	it('fills months with no sales with zero', async () => {
+	it('fills months with no sales with zero, beside the same month last year and what went back', async () => {
 		vi.useFakeTimers({ now: new Date('2026-11-07T06:00:00.000Z') });
 		const { service, dashboard } = setup();
-		dashboard.revenueByMonth.mockResolvedValue([{ month: '2026-10', revenueINR: 900 }]);
-		const { months } = await service.monthlyRevenue();
+		dashboard.revenueByMonth
+			.mockResolvedValueOnce([{ month: '2026-10', revenueINR: 900, orders: 3 }])
+			.mockResolvedValueOnce([{ month: '2025-10', revenueINR: 400, orders: 1 }]);
+		dashboard.returnsByMonth.mockResolvedValue([{ month: '2026-10', returnsINR: 150 }]);
+		const { months } = await service.monthlyRevenue({ period: 'last_12_months' });
 		expect(months).toHaveLength(12);
-		expect(months[0]).toEqual({ month: '2025-12', revenueINR: 0 });
-		expect(months[10]).toEqual({ month: '2026-10', revenueINR: 900 });
+		expect(months[0]).toEqual({ month: '2025-12', revenueINR: 0, orders: 0, returnsINR: 0, lastYearRevenueINR: 0 });
+		expect(months[10]).toEqual({
+			month: '2026-10',
+			revenueINR: 900,
+			orders: 3,
+			returnsINR: 150,
+			lastYearRevenueINR: 400,
+		});
+		// Last year: the whole months, December 2024 to November 2025, in India.
+		expect(dashboard.revenueByMonth).toHaveBeenLastCalledWith({
+			from: '2024-11-30T18:30:00.000Z',
+			to: '2025-11-30T18:30:00.000Z',
+		});
+	});
+
+	it('follows the company’s own financial year for this and last year', async () => {
+		vi.useFakeTimers({ now: new Date('2026-11-07T06:00:00.000Z') });
+		const { service, dashboard, company } = setup();
+		company.getProfile.mockResolvedValue({ financialYearStartMonth: 7 });
+		const thisYear = await service.monthlyRevenue({ period: 'this_fy' });
+		expect(thisYear.months.map((row) => row.month)).toEqual([
+			'2026-07',
+			'2026-08',
+			'2026-09',
+			'2026-10',
+			'2026-11',
+		]);
+		expect(dashboard.revenueByMonth).toHaveBeenNthCalledWith(1, {
+			from: '2026-06-30T18:30:00.000Z',
+			to: '2026-11-07T06:00:00.000Z',
+		});
+		const lastYear = await service.monthlyRevenue({ period: 'last_fy' });
+		expect(lastYear.months).toHaveLength(12);
+		expect(lastYear.months[0]?.month).toBe('2025-07');
+	});
+
+	it('lists every active store and warehouse by sales, orders with no location at the default one', async () => {
+		vi.useFakeTimers({ now: new Date('2026-11-07T06:00:00.000Z') });
+		const { service, dashboard, locations } = setup();
+		const place = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+			id,
+			name,
+			active: true,
+			store: false,
+			warehouse: false,
+			shipsOnline: false,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			...over,
+		});
+		locations.list.mockResolvedValue([
+			place('loc_bar', 'Barasat warehouse', { warehouse: true, shipsOnline: true }),
+			place('loc_mad', 'Madhyamgram store', { store: true }),
+			place('loc_aga', 'Agartala store', { store: true }),
+			place('loc_off', 'Office'),
+			place('loc_shut', 'Closed store', { store: true, active: false }),
+		]);
+		dashboard.salesByLocation.mockResolvedValue([
+			{ locationId: 'loc_bar', revenueINR: 1000, orders: 2 },
+			{ locationId: null, revenueINR: 500, orders: 1 },
+			{ locationId: 'loc_mad', revenueINR: 900, orders: 1 },
+			{ locationId: 'loc_gone', revenueINR: 10, orders: 1 },
+		]);
+		const view = await service.salesByStore();
+		expect(view.from).toBe('2025-11-30T18:30:00.000Z');
+		expect(view.stores).toEqual([
+			{ locationId: 'loc_bar', name: 'Barasat warehouse', revenueINR: 1500, orders: 3 },
+			{ locationId: 'loc_mad', name: 'Madhyamgram store', revenueINR: 900, orders: 1 },
+			{ locationId: 'loc_gone', name: null, revenueINR: 10, orders: 1 },
+			{ locationId: 'loc_aga', name: 'Agartala store', revenueINR: 0, orders: 0 },
+		]);
+	});
+
+	it('keeps orders no location can take apart when there is no warehouse yet, equal sales by name', async () => {
+		const { service, dashboard, locations } = setup();
+		const store = (id: string, name: string) => ({
+			id,
+			name,
+			active: true,
+			store: true,
+			warehouse: false,
+			shipsOnline: false,
+			createdAt: '2026-01-01T00:00:00.000Z',
+		});
+		locations.list.mockResolvedValue([store('loc_b', 'Barasat store'), store('loc_a', 'Agartala store')]);
+		// A free order (a promotional gift card paid all of it) still counts as an order.
+		dashboard.salesByLocation.mockResolvedValue([{ locationId: null, revenueINR: 0, orders: 1 }]);
+		expect((await service.salesByStore()).stores).toEqual([
+			{ locationId: null, name: null, revenueINR: 0, orders: 1 },
+			{ locationId: 'loc_a', name: 'Agartala store', revenueINR: 0, orders: 0 },
+			{ locationId: 'loc_b', name: 'Barasat store', revenueINR: 0, orders: 0 },
+		]);
 	});
 
 	it('names the customer on each recent order, with room for a guest', async () => {
@@ -108,7 +206,7 @@ describe('AdminDashboardService', () => {
 		const sales = {
 			title,
 			lastSoldAt: '2026-11-01T00:00:00.000Z',
-			unitPriceINR: 100,
+			averagePriceINR: 100,
 			orders: 2,
 			quantitySold: 3,
 			revenueINR: 300,
@@ -211,6 +309,7 @@ describe('admin dashboard routes', () => {
 	const ROUTES = [
 		['revenue', 'dashboard.revenue'],
 		['monthlyRevenue', 'dashboard.revenue'],
+		['salesByStore', 'dashboard.revenue'],
 		['orders', 'dashboard.orders'],
 		['recentOrders', 'dashboard.orders'],
 		['customers', 'dashboard.customers'],
@@ -234,6 +333,7 @@ describe('admin dashboard routes', () => {
 		const service = {
 			revenue: vi.fn(),
 			monthlyRevenue: vi.fn(),
+			salesByStore: vi.fn(),
 			orders: vi.fn(),
 			recentOrders: vi.fn(),
 			customerCount: vi.fn(),
@@ -244,7 +344,8 @@ describe('admin dashboard routes', () => {
 		const controller = new AdminDashboardController(service as never);
 		const period = { period: 'last_month' } as const;
 		await controller.revenue(period);
-		await controller.monthlyRevenue();
+		await controller.monthlyRevenue({ period: 'this_fy' });
+		await controller.salesByStore();
 		await controller.orders(period);
 		await controller.recentOrders();
 		await controller.customers();
@@ -255,7 +356,8 @@ describe('admin dashboard routes', () => {
 		expect(service.orders).toHaveBeenCalledWith(period);
 		expect(service.topProducts).toHaveBeenCalledWith(period);
 		expect(service.stock).toHaveBeenCalledWith({ categoryId: 'c' });
-		for (const spy of [service.monthlyRevenue, service.recentOrders, service.customerCount, service.reviews]) {
+		expect(service.monthlyRevenue).toHaveBeenCalledWith({ period: 'this_fy' });
+		for (const spy of [service.salesByStore, service.recentOrders, service.customerCount, service.reviews]) {
 			expect(spy).toHaveBeenCalledOnce();
 		}
 	});

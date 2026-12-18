@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
-import { CustomerModel, OrderModel, ProductModel, ProductVariantModel, ReviewModel } from '../src/models/index';
+import {
+	CreditNoteModel,
+	CustomerModel,
+	OrderModel,
+	ProductModel,
+	ProductVariantModel,
+	ReviewModel,
+} from '../src/models/index';
 import { MongoDashboardRepository } from '../src/repositories/index';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
@@ -22,8 +29,16 @@ const line = (productId: string, quantity: number, unit: number) => ({
 	lineTotalINR: unit * quantity,
 });
 
-const order = (id: string, status: string, createdAt: Date, totalINR: number, lines: unknown[] = []) => ({
+const order = (
+	id: string,
+	status: string,
+	createdAt: Date,
+	totalINR: number,
+	lines: unknown[] = [],
+	shipsFromLocationId?: string,
+) => ({
 	_id: `${P}${id}`,
+	...(shipsFromLocationId ? { shipsFromLocationId: `${P}${shipsFromLocationId}` } : {}),
 	orderNumber: `${P}${id}`,
 	userId: null,
 	currency: 'INR',
@@ -42,8 +57,16 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 		await connectMongo();
 		await Promise.all([ProductVariantModel.syncIndexes(), OrderModel.syncIndexes(), ReviewModel.syncIndexes()]);
 		for (const doc of [
-			order('paid', 'paid', at('2090-03-10'), 1000, [line(`${P}a`, 2, 400), line(`${P}b`, 1, 200)]),
-			order('delivered', 'delivered', at('2090-03-20'), 500, [line(`${P}a`, 1, 500)]),
+			order('paid', 'paid', at('2090-03-10'), 1000, [line(`${P}a`, 2, 400), line(`${P}b`, 1, 200)], 'store'),
+			// The same product on two lines of one order is one order (da-top).
+			order(
+				'delivered',
+				'delivered',
+				at('2090-03-20'),
+				500,
+				[line(`${P}a`, 1, 300), line(`${P}a`, 1, 200)],
+				'store',
+			),
 			order('shipped', 'shipped', at('2090-06-01'), 300, [line(`${P}b`, 1, 300)]),
 			order('pending', 'pending', at('2090-03-11'), 9999, [line(`${P}c`, 99, 100)]),
 			order('refunded', 'refunded', at('2090-03-12'), 9999, [line(`${P}c`, 99, 100)]),
@@ -52,6 +75,25 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 			order('late', 'paid', new Date('2090-03-31T19:00:00.000Z'), 700),
 		]) {
 			await insertRaw(OrderModel, doc);
+		}
+		const note = (id: string, status: string, date: string, totalINR: number) => ({
+			_id: `${P}${id}`,
+			gstin: `${P}gstin`,
+			status,
+			kind: 'goods_returned',
+			date,
+			totalINR,
+		});
+		for (const doc of [
+			note('cn1', 'issued', '2090-03-05', 250),
+			note('cn2', 'issued', '2090-03-28', 100),
+			note('cn3', 'issued', '2090-05-01', 75),
+			note('cancelled', 'cancelled', '2090-03-06', 9999),
+			note('draft', 'draft', '2090-03-07', 9999),
+			// The range ends at midnight UTC, 05:30 on 1 January in India, so 1 January is its last day.
+			note('after', 'issued', '2091-01-02', 9999),
+		]) {
+			await insertRaw(CreditNoteModel, doc);
 		}
 	});
 
@@ -63,6 +105,7 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 			ProductVariantModel.deleteMany(byId),
 			ReviewModel.deleteMany(byId),
 			CustomerModel.deleteMany(byId),
+			CreditNoteModel.deleteMany(byId),
 		]);
 		await disconnectMongo();
 	});
@@ -76,26 +119,49 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 		await expect(repo.salesTotals(empty)).resolves.toEqual({ revenueINR: 0, orders: 0 });
 	});
 
-	it('groups revenue by month in India time', async () => {
+	it('groups revenue and orders by month in India time', async () => {
 		await expect(repo.revenueByMonth(range)).resolves.toEqual([
-			{ month: '2090-03', revenueINR: 1500 },
-			{ month: '2090-04', revenueINR: 700 },
-			{ month: '2090-06', revenueINR: 300 },
+			{ month: '2090-03', revenueINR: 1500, orders: 2 },
+			{ month: '2090-04', revenueINR: 700, orders: 1 },
+			{ month: '2090-06', revenueINR: 300, orders: 1 },
 		]);
 	});
 
-	it('ranks products by units sold, keeping the latest price and title', async () => {
+	it('adds up issued credit notes by the month of their own date, the last day of the range included', async () => {
+		await expect(repo.returnsByMonth(range)).resolves.toEqual([
+			{ month: '2090-03', returnsINR: 350 },
+			{ month: '2090-05', returnsINR: 75 },
+		]);
+		// An end at midnight in India leaves that day out.
+		const march = { from: '2090-02-28T18:30:00.000Z', to: '2090-03-27T18:30:00.000Z' };
+		await expect(repo.returnsByMonth(march)).resolves.toEqual([{ month: '2090-03', returnsINR: 250 }]);
+	});
+
+	it('adds up sales by the location orders ship from, the best first', async () => {
+		await expect(repo.salesByLocation(range)).resolves.toEqual([
+			{ locationId: `${P}store`, revenueINR: 1500, orders: 2 },
+			{ locationId: null, revenueINR: 1000, orders: 2 },
+		]);
+	});
+
+	it('ranks products by units sold, keeping the latest title, with the average price and orders counted once', async () => {
 		const [first, second] = await repo.topProducts(range, 2);
 		expect(first).toEqual({
 			productId: `${P}a`,
 			title: title(`${P}a`),
 			lastSoldAt: at('2090-03-20').toISOString(),
-			unitPriceINR: 500,
+			averagePriceINR: 325,
 			orders: 2,
-			quantitySold: 3,
+			quantitySold: 4,
 			revenueINR: 1300,
 		});
-		expect(second).toMatchObject({ productId: `${P}b`, orders: 2, quantitySold: 2, revenueINR: 500 });
+		expect(second).toMatchObject({
+			productId: `${P}b`,
+			orders: 2,
+			quantitySold: 2,
+			revenueINR: 500,
+			averagePriceINR: 250,
+		});
 	});
 
 	it('stops at the limit', async () => {

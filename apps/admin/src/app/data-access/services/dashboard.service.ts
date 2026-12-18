@@ -9,18 +9,20 @@ import { environment } from '../../../../public/environments/environment';
 
 import type {
 	DashboardCustomersResponse,
+	DashboardMonthlyQuery,
 	DashboardMonthlyRevenueResponse,
 	DashboardOrdersResponse,
 	DashboardPeriodQuery,
 	DashboardRecentOrdersResponse,
 	DashboardReviewsResponse,
 	DashboardRevenueResponse,
+	DashboardSalesByStoreResponse,
 	DashboardStockResponse,
 	DashboardTopProductsResponse,
 } from '@saha-textile/contracts';
 
 /** Drops the fields a preset does not use, so the query string carries only what was chosen. */
-function periodParams(query: DashboardPeriodQuery): Record<string, string> {
+function periodParams(query: DashboardPeriodQuery | DashboardMonthlyQuery): Record<string, string> {
 	return { period: query.period, ...(query.from ? { from: query.from } : {}), ...(query.to ? { to: query.to } : {}) };
 }
 
@@ -39,8 +41,15 @@ export class DashboardService {
 		return this.http.get<DashboardRevenueResponse>(`${this.url}/revenue`, { params: periodParams(query) });
 	}
 
-	getMonthlyRevenue(): Observable<DashboardMonthlyRevenueResponse> {
-		return this.http.get<DashboardMonthlyRevenueResponse>(`${this.url}/revenue/monthly`);
+	getMonthlyRevenue(query: DashboardMonthlyQuery): Observable<DashboardMonthlyRevenueResponse> {
+		return this.http.get<DashboardMonthlyRevenueResponse>(`${this.url}/revenue/monthly`, {
+			params: periodParams(query),
+		});
+	}
+
+	/** Sales by store (da-right): the last 12 months by the location orders ship from. */
+	getSalesByStore(): Observable<DashboardSalesByStoreResponse> {
+		return this.http.get<DashboardSalesByStoreResponse>(`${this.url}/sales-by-store`);
 	}
 
 	getOrders(query: DashboardPeriodQuery): Observable<DashboardOrdersResponse> {

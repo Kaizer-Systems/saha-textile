@@ -300,14 +300,25 @@ export async function waitFor(io, check, withinMs, everyMs = 2_000) {
 /**
  * What the run asks of every edge once deployed: the shop in both languages, search, and the admin; `held` ones also
  * through the other edges while a drill holds.
- * @type {Array<{ host: keyof typeof HOSTS, path: string, words: string, held: boolean }>}
+ * @type {Array<{ host: keyof typeof HOSTS, part: string, path: string, words: string, held: boolean }>}
  */
 export const FLOWS = [
-	{ host: 'site', path: '/en/', words: 'the shop in English', held: true },
-	{ host: 'site', path: '/bn/', words: 'the shop in Bengali', held: false },
-	{ host: 'api', path: '/catalog/search?q=saree', words: 'search', held: true },
-	{ host: 'admin', path: '/', words: 'the admin', held: false },
+	{ host: 'site', part: 'shop', path: '/en/', words: 'the shop in English', held: true },
+	{ host: 'site', part: 'shop', path: '/bn/', words: 'the shop in Bengali', held: false },
+	{ host: 'api', part: 'api', path: '/catalog/search?q=saree', words: 'search', held: true },
+	{ host: 'admin', part: 'admin', path: '/', words: 'the admin', held: false },
 ];
+
+/**
+ * The parts a server's edge answers for: its own and those its link reaches (the plan's LAYOUT_REACHES). An edge is
+ * asked only for those: Cloudflare sends a public name only to the servers that answer for it.
+ * @param {{ servers: Array<{ name: string, parts: string[], outbound: Array<{ part: string }> }> }} plan
+ * @param {string} name
+ */
+export function reaches(plan, name) {
+	const server = plan.servers.find((item) => item.name === name);
+	return new Set(server ? [...server.parts, ...server.outbound.map((item) => item.part)] : []);
+}
 
 /**
  * One flow through one server's edge, with the stand-in Cloudflare client certificate: the status code (0 when
@@ -827,7 +838,7 @@ export async function runDrills(io, servers, work, drills) {
 		io.log(`  ${ok ? 'ok  ' : 'FAIL'} ${words}`);
 	};
 	for (const server of servers) {
-		for (const flow of FLOWS) {
+		for (const flow of FLOWS.filter((item) => reaches(plan, server.name).has(item.part))) {
 			record((await through(io, server, client, flow)) === 200, `${flow.words} through ${server.name}'s edge`);
 		}
 	}
@@ -854,7 +865,7 @@ export async function runDrills(io, servers, work, drills) {
 			);
 		}
 		for (const server of servers.filter((item) => item.name !== acted.target)) {
-			for (const flow of FLOWS.filter((item) => item.held)) {
+			for (const flow of FLOWS.filter((item) => item.held && reaches(plan, server.name).has(item.part))) {
 				record(
 					(await through(io, server, client, flow)) === 200,
 					`${acted.words}: ${flow.words} through ${server.name}'s edge`,

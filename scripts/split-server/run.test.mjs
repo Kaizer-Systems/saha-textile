@@ -22,6 +22,7 @@ import {
 	openDoors,
 	parseArgs,
 	primaryDoor,
+	reaches,
 	readPlan,
 	realIo,
 	runDrills,
@@ -509,6 +510,33 @@ test('a recovery that fails is a failed check of its own', async () => {
 		]);
 		assert.ok(results.some((result) => !result.ok && result.words === 'odd: no way back'));
 		assert.ok(results.some((result) => !result.ok && result.words === 'odder: nothing'));
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+});
+
+test("an edge is asked only for the public parts it answers for, its own and its link's", async () => {
+	const plan = {
+		servers: [
+			{ name: 'split-a', parts: ['shop', 'admin'], outbound: [{ part: 'api' }] },
+			{ name: 'split-b', parts: ['shop'], outbound: [{ part: 'mongo' }] },
+		],
+	};
+	assert.deepEqual([...reaches(plan, 'split-a')].sort(), ['admin', 'api', 'shop']);
+	assert.deepEqual([...reaches(plan, 'split-b')].sort(), ['mongo', 'shop']);
+	assert.equal(reaches(plan, 'split-z').size, 0);
+	const { work } = await deployed();
+	try {
+		const asked = [];
+		const box = machine();
+		box.io.get = async ({ port, host }) => {
+			asked.push(`${port} ${host}`);
+			return 200;
+		};
+		await runDrills(box.io, servers, work, []);
+		assert.ok(asked.includes('9451 admin-split.saha-textile.test'));
+		assert.ok(!asked.includes('9452 admin-split.saha-textile.test'));
+		assert.ok(asked.includes('9452 api-split.saha-textile.test'));
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}

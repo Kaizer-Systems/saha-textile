@@ -20,6 +20,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	changeSignals: 'platform-sequencing',
 	criticalCssAnswers: 'content-seo-media',
 	edocSessions: 'tax-documents',
+	sharedCertificates: 'platform-sequencing',
 };
 
 export type NebulaCluster = { id: string; label: string; summary: string };

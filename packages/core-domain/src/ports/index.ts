@@ -61,6 +61,7 @@ export * from './orders-build.port';
 export * from './queue-stats.port';
 export * from './job-lease.port';
 export * from './change-signal.port';
+export * from './ops-certificate.port';
 export * from './document-format.repository';
 export * from './document-issuer.repository';
 export * from './company.repository';

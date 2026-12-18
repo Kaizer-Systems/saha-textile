@@ -39,6 +39,7 @@ export * from './auth-token.model';
 export * from './auth-rate-limit.model';
 export * from './release-migration.model';
 export * from './cluster.model';
+export * from './shared-certificate.model';
 export * from './server-watch.model';
 export * from './critical-css.model';
 export * from './search-outbox.model';

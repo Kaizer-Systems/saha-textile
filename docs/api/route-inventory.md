@@ -80,7 +80,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1209 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1211 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -118,6 +118,8 @@ The `/internal/critical-css` routes are the shop's server only, over the private
 | `GET`    | `/ops/jobs-paused`                           | Ops key         | The background-jobs-paused notice the admin shows                                 |
 | `PUT`    | `/ops/jobs-paused`                           | Ops key         | Show the admin the background-jobs-paused notice for up to an hour                |
 | `DELETE` | `/ops/jobs-paused`                           | Ops key         | Take the background-jobs-paused notice down                                       |
+| `GET`    | `/ops/certificates/public`                   | Ops key         | The environment's public certificate, for the edges                               |
+| `PUT`    | `/ops/certificates/public`                   | Ops key         | Hand over the environment's renewed public certificate                            |
 | `POST`   | `/ops/locks/:name/take`                      | Ops key         | Take an environment-wide lock for a while                                         |
 | `POST`   | `/ops/locks/:name/renew`                     | Ops key         | Keep an environment-wide lock for longer                                          |
 | `POST`   | `/ops/locks/:name/release`                   | Ops key         | Give an environment-wide lock back                                                |

@@ -94,16 +94,17 @@ export const OpsSaleEvents = z.object({
 export type OpsSaleEvents = z.infer<typeof OpsSaleEvents>;
 
 /**
- * Environment-wide locks for the deploy tools (droplet brief round 3, F-GLOBAL-LOCK and F-BACKUP-ONCE): one change at
- * a time across every server of an environment (`environment`), and one backup per database (`backup`). Taken, renewed
+ * Environment-wide locks for the deploy tools (droplet brief round 3, F-GLOBAL-LOCK, F-BACKUP-ONCE and F-CERT-ONCE):
+ * one change at a time across every server of an environment (`environment`), one backup per database (`backup`), and
+ * one public certificate renewal per environment (`certificate`). Taken, renewed
  * and given back on the operations address by the server scripts; each lapses by itself at its until time, measured by
  * the database's clock, so a script that stops never leaves the environment locked.
  */
-export const OpsLockName = z.enum(['environment', 'backup']);
+export const OpsLockName = z.enum(['environment', 'backup', 'certificate']);
 export type OpsLockName = z.infer<typeof OpsLockName>;
 
 /** What the holder is doing, shown to a second taker that is refused. */
-export const OpsLockKind = z.enum(['deploy', 'restart', 'scale', 'traffic', 'move', 'backup']);
+export const OpsLockKind = z.enum(['deploy', 'restart', 'scale', 'traffic', 'move', 'backup', 'certificate']);
 export type OpsLockKind = z.infer<typeof OpsLockKind>;
 
 /** How long one take or renewal holds the lock, in whole seconds. */
@@ -148,7 +149,10 @@ export type OpsLockConflict = z.infer<typeof OpsLockConflict>;
  * been unwell for 30 seconds, one of them takes that server's address out of Cloudflare, and puts it back after a
  * minute of good health seen by two. One watcher alone changes nothing. Server names are the layout's.
  */
-export const OpsWatchServer = z.string().regex(/^[a-z](?:-?[a-z0-9])*$/).max(40);
+export const OpsWatchServer = z
+	.string()
+	.regex(/^[a-z](?:-?[a-z0-9])*$/)
+	.max(40);
 export type OpsWatchServer = z.infer<typeof OpsWatchServer>;
 /** The public parts a server's edge serves, each with its public name. */
 export const OpsWatchPart = z.enum(['shop', 'api', 'admin']);
@@ -210,3 +214,40 @@ export type OpsWatchRotated = z.infer<typeof OpsWatchRotated>;
 /** A claim or a record refused: the watcher holding that server's change, and until when (nulls when nobody does). */
 export const OpsWatchConflict = z.object({ holder: z.string().nullable(), until: z.iso.datetime().nullable() });
 export type OpsWatchConflict = z.infer<typeof OpsWatchConflict>;
+
+/** The text a base64 value stands for, or '' when it is not base64 (`atob`: the same in a browser and in Node). */
+const decoded = (value: string): string => {
+	try {
+		return atob(value);
+	} catch {
+		return '';
+	}
+};
+
+/** Base64 of a PEM file, at most 32 KiB of text. */
+const pemBase64 = (label: RegExp) =>
+	z
+		.string()
+		.min(1)
+		.max(32_768)
+		.regex(/^[A-Za-z0-9+/]+={0,2}$/)
+		.refine((value) => label.test(decoded(value)), { message: 'not the expected PEM file' });
+
+/**
+ * The environment's public certificate (F-CERT-ONCE, `GET` and `PUT /ops/certificates/public`): the edge that renewed
+ * it hands it to the API, and every other edge takes this copy while it has more than 30 days left. Both files in
+ * base64, so no escaping on the way. The key is sealed at rest and never logged.
+ */
+export const OpsCertificate = z.object({
+	pem: pemBase64(/-----BEGIN CERTIFICATE-----/),
+	key: pemBase64(/-----BEGIN [A-Z ]*PRIVATE KEY-----/),
+});
+export type OpsCertificate = z.infer<typeof OpsCertificate>;
+
+/** What `GET /ops/certificates/public` answers: the pair, and when it was handed over. */
+export const OpsCertificateStored = z.object({
+	pem: z.string(),
+	key: z.string(),
+	storedAt: z.iso.datetime(),
+});
+export type OpsCertificateStored = z.infer<typeof OpsCertificateStored>;

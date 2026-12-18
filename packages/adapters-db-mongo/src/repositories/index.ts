@@ -44,6 +44,7 @@ export * from './search-term.repository';
 export * from './shop-event.repository';
 export * from './search-outbox.repository';
 export * from './cluster.repository';
+export * from './ops-certificate.repository';
 export * from './server-watch.repository';
 export * from './critical-css.repository';
 export * from './communication-switch.repository';

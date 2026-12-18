@@ -53,7 +53,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	coupons: 'One coupon code, with its channels, validity dates and use count.',
 	couponUses: 'One use of a coupon by a buyer on an order.',
 	creditNotes: 'One credit note issued to a customer, with its GSTIN.',
-	criticalCssAnswers: 'One critical CSS answer for a shop page type, shared by every shop copy, with its sample pages.',
+	criticalCssAnswers:
+		'One critical CSS answer for a shop page type, shared by every shop copy, with its sample pages.',
 	currencies: 'Current INR-derived currency and PayPal gross-up configuration.',
 	customers: 'Storefront customer profile, consent, and address scaffold (credentials extracted).',
 	customerWallets: 'The wallet of one customer, with its balance.',
@@ -191,6 +192,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	serverWatches:
 		'The servers’ health watchers: each watcher’s latest report of every server, and each server’s address in or out of Cloudflare’s rotation (R3-E d).',
 	settlements: 'One payout settlement from a payment provider, with its rows.',
+	sharedCertificates:
+		'The environment’s public certificate as one edge handed it over, its key sealed, for the other edges.',
 	shipments: 'One parcel shipped for an order, with its courier and tracking key.',
 	shippingExceptions: 'One product or category with its own domestic and international shipping charge.',
 	shippingProviderConfigs: 'The shipping provider settings, kept as one revisioned document.',

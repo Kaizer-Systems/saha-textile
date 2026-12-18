@@ -331,7 +331,33 @@ const ConfigSchema = z.object({
 	 * sent as its `token` query value so every log shows it as `{{token}}`; blank turns that address
 	 * off. Both are never logged.
 	 */
-	ops: z.object({ token: z.string().min(1).optional(), msg91ReceiptToken: z.string().min(1).optional() }).default({}),
+	ops: z
+		.object({
+			token: z.string().min(1).optional(),
+			msg91ReceiptToken: z.string().min(1).optional(),
+			/**
+			 * `sealKey` (OPS_SEAL_KEY, 32 bytes base64) seals the key of the environment's public certificate the edges hand
+			 * over (F-CERT-ONCE). Optional: without it `/ops/certificates/public` answers 404 and each edge renews its own.
+			 */
+			sealKey: z
+				.string()
+				.optional()
+				.refine((value) => value === undefined || Buffer.from(value, 'base64').length === 32, {
+					message: 'OPS_SEAL_KEY must be 32 bytes, base64',
+				}),
+			/** The key before the last planned change: a key sealed with it is sealed again under the new one when read. */
+			sealKeyPrevious: z
+				.string()
+				.optional()
+				.refine((value) => value === undefined || Buffer.from(value, 'base64').length === 32, {
+					message: 'OPS_SEAL_KEY_PREVIOUS must be 32 bytes, base64',
+				}),
+		})
+		.refine((ops) => !ops.sealKeyPrevious || !!ops.sealKey, {
+			message: 'OPS_SEAL_KEY_PREVIOUS goes only with OPS_SEAL_KEY.',
+			path: ['sealKeyPrevious'],
+		})
+		.default({}),
 	/**
 	 * The shop's server calling the API's internal routes (`/internal/critical-css`, droplet brief round 3,
 	 * F-SHARED-CSS) over the private network. `token` (SHOP_SERVER_TOKEN) is the bearer key the shop's server sends;
@@ -684,7 +710,12 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		},
 		fx: { exchangeRateApiKey: env.EXCHANGERATE_API_KEY || undefined },
 		geo: { dataDir: env.GEO_DATA_DIR || undefined },
-		ops: { token: env.OPS_TOKEN || undefined, msg91ReceiptToken: env.MSG91_RECEIPT_TOKEN || undefined },
+		ops: {
+			token: env.OPS_TOKEN || undefined,
+			msg91ReceiptToken: env.MSG91_RECEIPT_TOKEN || undefined,
+			sealKey: env.OPS_SEAL_KEY || undefined,
+			sealKeyPrevious: env.OPS_SEAL_KEY_PREVIOUS || undefined,
+		},
 		shopServer: { token: env.SHOP_SERVER_TOKEN || undefined },
 		sandbox: { enabled: env.SANDBOX_MODE || undefined, snapshotFile: env.SANDBOX_SNAPSHOT_FILE || undefined },
 		documents: {

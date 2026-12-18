@@ -81,6 +81,8 @@ export const COLLECTION_NAMES = {
 	JobRun: 'jobRuns',
 	/** Change records every copy follows to drop what changed (owner pick R3-B d). */
 	ChangeSignal: 'changeSignals',
+	/** The environment's public certificate, its key sealed, handed between edges (F-CERT-ONCE). */
+	SharedCertificate: 'sharedCertificates',
 	/** The shop's critical CSS answers, shared by every shop copy (F-SHARED-CSS); rebuilt from pages, kept a month. */
 	CriticalCss: 'criticalCssAnswers',
 	/** Products whose search entry waits to be refreshed (search change queue). */
@@ -369,6 +371,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'serverWatches',
 	'jobRuns',
 	'changeSignals',
+	'sharedCertificates',
 	'criticalCssAnswers',
 	'edocSessions',
 	'searchOutbox',

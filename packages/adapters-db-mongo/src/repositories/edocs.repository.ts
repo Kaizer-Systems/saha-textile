@@ -1,5 +1,3 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-
 import { EDocCall, EDocSettings, EDocument } from '@saha-textile/contracts';
 import {
 	type EDocKeyStore,
@@ -21,6 +19,7 @@ import {
 	type EDocSessionDoc,
 } from '../models/edocs.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { open, seal, type Sealed } from '../sealing';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
@@ -154,26 +153,6 @@ export class MongoEDocRepository implements EDocRepository {
 			EDocCallModel.countDocuments(query).exec(),
 		]);
 		return { rows: docs.map((doc) => EDocCall.parse({ ...strip(doc), id: doc._id })), total };
-	}
-}
-
-const ALGORITHM = 'aes-256-gcm';
-type Sealed = { iv: string; tag: string; data: string };
-
-function seal(key: Buffer, text: string): Sealed {
-	const iv = randomBytes(12);
-	const cipher = createCipheriv(ALGORITHM, key, iv);
-	const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
-	return { iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
-}
-
-function open(key: Buffer, sealed: Sealed): string | null {
-	try {
-		const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(sealed.iv, 'base64'));
-		decipher.setAuthTag(Buffer.from(sealed.tag, 'base64'));
-		return Buffer.concat([decipher.update(Buffer.from(sealed.data, 'base64')), decipher.final()]).toString('utf8');
-	} catch {
-		return null;
 	}
 }
 

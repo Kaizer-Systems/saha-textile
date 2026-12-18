@@ -119,6 +119,8 @@
 		"MSG91_WHATSAPP_NUMBER",
 		"NODE_ENV",
 		"NOTIFICATION_PROVIDER",
+		"OPS_SEAL_KEY",
+		"OPS_SEAL_KEY_PREVIOUS",
 		"OPS_TOKEN",
 		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
 		"OTP_MAX_ATTEMPTS",
@@ -272,7 +274,8 @@
 		"2026-12-06: new folder /tools in saha-textile-local · dev for the tools server (Release Console on its own server, developer portal): console server settings and tunnel token, the push key pair, the portal's tunnel token and release-gate names. Nothing is stored yet; the names are listed so the check reads them in scripts/.",
 		"2026-12-06: layouts (Servers Anywhere brief A) read /servers/<server> SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP and DEPLOY_SSH_KEY for each server of a layout with more than one server, and the new folder /internal-tls (CA_CERT, CA_KEY) in each server project. Nothing is stored yet.",
 		"2026-12-16: REDIS_SENTINELS, REDIS_MASTER_NAME and REDIS_SENTINEL_PASSWORD (optional; unset means the one Redis, as before) let every queue and the shared request limits follow the main Redis the Sentinels name; DRAIN_DELAY_MS (optional, default 0) is how long a stopping API copy keeps serving with readiness at 503; JOB_SPEED is for the two-copies CI job only (development-only). Nothing is stored yet.",
-		"2026-12-16: MONGODB_HOSTS (optional): the replica set's members as the layout writes them, comma-separated host:port. Set with more than one member, the apps name them all as seeds and follow the primary through an election; unset, MONGODB_HOST and MONGODB_PORT name the one member, as before. Nothing is stored yet."
+		"2026-12-16: MONGODB_HOSTS (optional): the replica set's members as the layout writes them, comma-separated host:port. Set with more than one member, the apps name them all as seeds and follow the primary through an election; unset, MONGODB_HOST and MONGODB_PORT name the one member, as before. Nothing is stored yet.",
+		"2026-12-19: OPS_SEAL_KEY (optional, 32 bytes base64; OPS_SEAL_KEY_PREVIOUS during a planned change) seals the key of the environment's public certificate the edges hand between them through /ops/certificates/public (F-CERT-ONCE). Unset: that address answers 404 and each edge renews its own. Make one per environment: openssl rand -base64 32. Nothing is stored yet."
 	],
 	"serverFolder": {
 		"description": "Each server's own folder, /servers/<server>, in its environment's project (Servers Anywhere brief A8: every new name joins the Secrets screen's expected list). SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP and DEPLOY_SSH_KEY: a server of a layout with more than one server (docker/production/layouts), read by scripts/deploy/plan-layout.mjs, which stops without them; today's single server deploys through its GitHub environment instead. AGENT_KEY and that server's own Access service token AGENT_ACCESS_CLIENT_ID / AGENT_ACCESS_CLIENT_SECRET: its agent (scripts/secrets/agent.mjs), only when the console enrolled it. The Secrets screen lists one folder per server found under /servers and per server the environment's layout file names (scripts/release-console/secret-names.mjs).",

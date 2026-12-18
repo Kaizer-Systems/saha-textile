@@ -1,14 +1,17 @@
 ---
 title: Server Scaler
-description: The on-server scaler's two halves, its health checks, its scaling decisions, the files it reads and writes, and how it is installed and tested.
+description: The on-server scaler's two halves, its health checks, its scaling decisions, the servers' health watchers and Cloudflare rotation, the files it reads and writes, and how it is installed and tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-16'
+last_verified: '2026-12-19'
 source_of_truth:
     - apps/server-scaler/src/scaler.ts
     - apps/server-scaler/src/rules.ts
     - apps/server-scaler/src/checks.ts
     - apps/server-scaler/src/edge.ts
+    - apps/server-scaler/src/watch.ts
+    - apps/server-scaler/src/rotate.ts
+    - apps/api/src/ops/ops-watch.service.ts
     - docker/production/bin/scaler-host.sh
     - docker/production/parts/scaler.yaml
     - docker/server-scaler/Dockerfile
@@ -56,6 +59,31 @@ Every `every` seconds (30 by default), each part in mode `watch` or `on` is deci
 
 In `on` mode the decider asks for the scale (`scale <part> <n>`, who `scaler`, why the line in words). In `watch` mode it only writes what it would do. In `off` mode it does nothing for that part. The p95 and error figures come from the edge's per-request lines, sent over UDP syslog to the decider (`edge/snippets/scaler-log.conf`). Micro-cache hits are left out, so the figures are upstream time. The per-copy CPU comes from each copy's cgroup counters, and the server's from `/proc`.
 
+## Server health watchers
+
+On a layout of several servers, each scaler also runs a watcher (droplet brief R3-E d). Every 10 seconds it checks every server that holds a public address, itself included, at that server's edge on the private network: `http://<private address>:8091/ready/<part>` for each public part the server serves (shop, API, admin). That listener answers through the edge's own list of copies, so a server counts as well while its edge can still serve its names.
+
+The watchers share what they see through the API's operations address, with the scaler's operations key:
+
+| Route                              | Use                                                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| `PUT /ops/watch/<watcher>`         | a watcher's report: its own server's addresses and public parts, and its view of every server |
+| `GET /ops/watch`                   | every report of the last 2 minutes, each server's rotation, and the database's clock          |
+| `POST /ops/watch/<server>/claim`   | one watcher claims a server's change for 2 minutes; another watcher's claim answers 409       |
+| `POST /ops/watch/<server>/rotated` | the claimant records the change it made and gives the claim back                              |
+
+The reports and rotations are in the `serverWatches` collection, and every claim and change is in the audit trail as a system action. A watcher's view counts only while its report is under 30 seconds old on the database's clock.
+
+- **Out:** when two watchers have seen a server unwell for 30 seconds, one of them claims its change and asks its own host helper for `rotation <server> out`. One watcher alone changes nothing.
+- **Back in:** when two watchers have seen a server well for a minute, it is put back with `rotation <server> in`.
+- **The last address stays:** a server is kept in while any of its public parts has no other server in the rotation that is well. Its row then says `kept`, with a warning. `rotate.js` checks again against Cloudflare's own records, and changes nothing if any name would lose its last address.
+- **A person's take-out stays theirs:** a server that holds none of its names was taken out by a person (the Rotation workflow). The watchers' change is refused, nothing is recorded, and they never put it back.
+- **Without the operations address**, nobody votes and nothing changes. A change the host helper refused or could not make is not tried again for 5 minutes.
+
+The host helper carries `rotation` like the other words, under the server's lock and the environment's change lock. `receive-release.sh` runs the scaler image's `node dist/rotate.js <server> out|in <address> <parts>` as a one-off container with `env/rotation.env`, which only root reads and which holds the DNS-only Cloudflare token (`CLOUDFLARE_DNS_TOKEN`), the zone and the three public names. The decider never holds that token. `rotate.js` follows the same rules as `scripts/deploy/rotate-server.mjs`, and prints names and counts only.
+
+The watchers' matrix goes into `state.json` under `watchers`: each server's public parts, its rotation, the verdict (`well`, `unwell`, `kept` or not agreed yet), a note, and each watcher's view with whether it is fresh. A server out of the rotation whose own watcher has stopped reporting is listed too. The server agent passes the matrix on for the Release Console's Servers tab. It is null on a one-server layout and without the operations key.
+
 ## Files
 
 Under `/opt/saha-textile/` on the server (shapes in `@saha-textile/release-console-contracts/scaler`):
@@ -63,6 +91,7 @@ Under `/opt/saha-textile/` on the server (shapes in `@saha-textile/release-conso
 | File                              | Written by                                            | Read by                         |
 | --------------------------------- | ----------------------------------------------------- | ------------------------------- |
 | `scaler/host/copies.json`         | host helper, every 5 s                                | decider                         |
+| `scaler/host/self.json`           | host helper, every 5 s                                | decider's watcher               |
 | `scaler/host/layout.json`         | the deploy (the live release's `layout/scaling.json`) | decider                         |
 | `scaler/requests/<id>.json`       | decider                                               | host helper (then removed)      |
 | `scaler/host/results/<id>.json`   | host helper (kept an hour)                            | decider                         |
@@ -76,11 +105,13 @@ The server agent mounts `scaler/out` read-only and adds three fields to each fra
 ## Installing and running
 
 - The image `saha-textile-server-scaler` is built with the others (`publish-images.yml`, optional like the agent's). A deploy finds it by the code's tree tag and writes `SCALER_IMAGE` into `release.env`. The part runs only where the release names it.
-- Its one setting, the API's read-only operations key (`OPS_TOKEN`, for queue counts and sale events), comes in `env/scaler.env`. Without it the decider runs, reading neither.
+- Its one setting, the API's operations key (`OPS_TOKEN`, for queue counts, sale events and the watchers' routes), comes in `env/scaler.env`. Without it the decider runs, reading neither, and its watcher stays idle.
 - The host helper's unit is in `first-boot.yaml`; the deploy installs it on servers made before that.
 
 ## Tests
 
 - `apps/server-scaler`: unit tests at 100% for the rules on a fake clock, the checks, the edge lines, the readers, the requests and the state.
 - `src/host-helper.test.ts`: the host helper with a stand-in Docker and `receive-release.sh`.
+- `src/rotate.test.ts`: `rotate.js` against a stand-in of Cloudflare's DNS records API.
+- `src/watch.test.ts`: three servers' watchers on a stand-in operations address: two votes for 30 seconds take a server out through one claim, a minute well puts it back, one watcher's word changes nothing, stale reports do not vote, the last address of a name stays, a refusal is waited out, and a change made while the operations address was away is recorded later. It ends with three stand-in servers, each with its own scaler, host helper and the shipped `receive-release.sh`, whose Docker runs `rotate.ts` against a stand-in zone file.
 - `src/stand-in.test.ts`: the decider, the host helper and the shipped `receive-release.sh`, `bin/traffic.sh` and `lib.sh` together on a stand-in server. A failing copy leaves the edge's list within three checks and comes back after two passing ones; a held copy stays out through a deploy's list; the last copy is never taken out; and a refusal under the server's lock reaches the decider.

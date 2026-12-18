@@ -45,13 +45,14 @@ function machine(overrides = {}) {
 	const settings = {
 		dockerInfo: 0,
 		leftovers: ['saha-textile-split-a', 'other-container'],
-		networks: ['saha-textile-split-lan', 'bridge'],
+		networks: ['saha-textile-split-lan', 'saha-textile-split-public', 'bridge'],
 		volumes: ['saha-textile-split-a-docker'],
 		reports: '[]',
 		reportStatus: 0,
 		duplicates: 0,
 		pages: () => 200,
 		mongo: ['m1'],
+		listed: 'saha-textile-api-1 Up 2 minutes\n',
 		...overrides,
 	};
 	const answer = (stdout = '', status = 0) => ({ status, stdout, stderr: status ? 'it went wrong' : '' });
@@ -64,10 +65,12 @@ function machine(overrides = {}) {
 		const inner = args.filter((arg) => !arg.startsWith('--interactive') && !arg.startsWith('--detach')).slice(2);
 		if (inner[0] === 'docker' && inner[1] === 'info') return answer('', settings.dockerInfo);
 		if (inner[0] === 'docker' && inner[1] === 'ps') {
-			if (inner.includes('--all')) return answer('saha-textile-api-1 Up 2 minutes\n');
+			if (inner.includes('--all')) return answer(settings.listed);
 			const service = /service=(.+)$/.exec(inner.at(-1) ?? '')?.[1];
 			return answer(service === 'mongo' ? settings.mongo.join('\n') : `${service}-1`);
 		}
+		if (inner[0] === 'docker' && inner[1] === 'logs')
+			return { status: 0, stdout: 'last line\n', stderr: 'an error line\n' };
 		if (inner.includes('mongosh') && inner.includes('-u'))
 			return answer(`noise\n${settings.reports}\n`, settings.reportStatus);
 		if (inner.includes('mongosh')) return answer('split-b.mongo.staging.internal:27018\n');
@@ -156,7 +159,7 @@ test("clean removes only the run's containers, network and volumes", () => {
 	clean(io);
 	const args = docker(calls);
 	assert.deepEqual(args[1], ['rm', '--force', '--volumes', 'saha-textile-split-a']);
-	assert.deepEqual(args[3], ['network', 'rm', 'saha-textile-split-lan']);
+	assert.deepEqual(args[3], ['network', 'rm', 'saha-textile-split-lan', 'saha-textile-split-public']);
 	assert.deepEqual(args[5], ['volume', 'rm', '--force', 'saha-textile-split-a-docker']);
 	const empty = machine({ leftovers: [], networks: [], volumes: [] });
 	clean(empty.io);
@@ -168,6 +171,21 @@ test("logs list each server's containers by name and state", () => {
 	const { io } = machine();
 	logs({ ...io, log: (line) => lines.push(line) }, servers.slice(0, 1));
 	assert.deepEqual(lines, ['split-a:', '  saha-textile-api-1 Up 2 minutes']);
+	const mixed = [];
+	const box = machine({
+		listed: 'saha-textile-api-1 Up 2 minutes (healthy)\nsaha-textile-shop-1 Up 1 minute (unhealthy)\nsaha-textile-ops-1 Exited (1)\n',
+	});
+	logs({ ...box.io, log: (line) => mixed.push(line) }, servers.slice(0, 1));
+	assert.deepEqual(mixed, [
+		'split-a:',
+		'  saha-textile-api-1 Up 2 minutes (healthy)',
+		'  saha-textile-shop-1 Up 1 minute (unhealthy)',
+		'      last line',
+		'      an error line',
+		'  saha-textile-ops-1 Exited (1)',
+		'      last line',
+		'      an error line',
+	]);
 });
 
 test('the layout file names three servers', () => {

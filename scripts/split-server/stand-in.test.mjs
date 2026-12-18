@@ -7,12 +7,14 @@ import test from 'node:test';
 import {
 	EDGE,
 	LAN,
+	PUBLIC,
 	REGISTRY,
 	SERVER_IMAGE,
 	inServer,
 	joinLanArgs,
 	lanArgs,
 	leaveLanArgs,
+	publicArgs,
 	registryArgs,
 	registryLanArgs,
 	serverArgs,
@@ -46,6 +48,7 @@ test('a layout with no server, too many, or a name a layout would refuse is refu
 
 test('the network, the registry and each server are started with fixed names and loopback-only ports', () => {
 	assert.deepEqual(lanArgs(), ['network', 'create', '--internal', '--subnet', LAN.subnet, LAN.name]);
+	assert.deepEqual(publicArgs(), ['network', 'create', '--subnet', '10.78.0.0/24', PUBLIC.name]);
 	assert.ok(registryArgs().includes(`127.0.0.1:${REGISTRY.hostPort}:${REGISTRY.port}`));
 	assert.deepEqual(registryLanArgs(), [
 		'network',
@@ -57,6 +60,7 @@ test('the network, the registry and each server are started with fixed names and
 	]);
 	const args = serverArgs(b);
 	assert.ok(args.includes('--privileged'));
+	assert.equal(args[args.indexOf('--network') + 1], 'saha-textile-split-public');
 	assert.ok(args.includes(`127.0.0.1:9452:${EDGE.port}`));
 	assert.ok(args.includes('saha-textile-split-b-docker:/var/lib/docker'));
 	assert.equal(args.at(-2), SERVER_IMAGE);

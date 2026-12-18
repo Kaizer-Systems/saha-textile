@@ -29,7 +29,6 @@ import { chosenDrills, primarySeenBy } from './drills.mjs';
 import { serverOfMember } from './stand-in.mjs';
 import {
 	EDGE,
-	LAN,
 	PREFIX,
 	REGISTRY,
 	SERVER_IMAGE,
@@ -37,6 +36,7 @@ import {
 	inServer,
 	joinLanArgs,
 	lanArgs,
+	publicArgs,
 	registryArgs,
 	registryLanArgs,
 	serverArgs,
@@ -235,8 +235,8 @@ export function clean(io) {
 			.filter((name) => name.startsWith(`${PREFIX}-`));
 	const containers = names(['ps', '--all', '--format', '{{.Names}}']);
 	if (containers.length > 0) io.run('docker', ['rm', '--force', '--volumes', ...containers]);
-	if (names(['network', 'ls', '--format', '{{.Name}}']).includes(LAN.name))
-		io.run('docker', ['network', 'rm', LAN.name]);
+	const networks = names(['network', 'ls', '--format', '{{.Name}}']);
+	if (networks.length > 0) io.run('docker', ['network', 'rm', ...networks]);
 	const volumes = names(['volume', 'ls', '--format', '{{.Name}}']);
 	if (volumes.length > 0) io.run('docker', ['volume', 'rm', '--force', ...volumes]);
 	io.log(`Removed ${containers.length} containers and ${volumes.length} volumes.`);
@@ -251,7 +251,13 @@ export function logs(io, servers) {
 	for (const server of servers) {
 		const ran = io.run('docker', inServer(server, ['docker', 'ps', '--all', '--format', '{{.Names}} {{.Status}}']));
 		io.log(`${server.name}:`);
-		for (const line of `${ran.stdout}`.split('\n').filter(Boolean)) io.log(`  ${line}`);
+		for (const line of `${ran.stdout}`.split('\n').filter(Boolean)) {
+			io.log(`  ${line}`);
+			// A container that is not up and healthy shows its last lines (the apps never log a secret).
+			if (/ \(healthy\)$/.test(line) || /^\S+ Up [^(]*$/.test(line)) continue;
+			const tail = io.run('docker', inServer(server, ['docker', 'logs', '--tail', '30', line.split(' ')[0]]));
+			for (const out of `${tail.stdout}\n${tail.stderr}`.split('\n').filter(Boolean)) io.log(`      ${out}`);
+		}
 	}
 }
 
@@ -287,14 +293,27 @@ export async function waitFor(io, check, withinMs, everyMs = 2_000) {
 }
 
 /**
- * The shop's Home through one server's edge, with the stand-in Cloudflare client certificate: the status code
- * (0 when nothing answered).
+ * What the run asks of every edge once deployed: the shop in both languages, search, and the admin; `held` ones also
+ * through the other edges while a drill holds.
+ * @type {Array<{ host: keyof typeof HOSTS, path: string, words: string, held: boolean }>}
+ */
+export const FLOWS = [
+	{ host: 'site', path: '/en/', words: 'the shop in English', held: true },
+	{ host: 'site', path: '/bn/', words: 'the shop in Bengali', held: false },
+	{ host: 'api', path: '/catalog/search?q=saree', words: 'search', held: true },
+	{ host: 'admin', path: '/', words: 'the admin', held: false },
+];
+
+/**
+ * One flow through one server's edge, with the stand-in Cloudflare client certificate: the status code (0 when
+ * nothing answered).
  * @param {Io} io
  * @param {import('./stand-in.mjs').StandIn} server
  * @param {{ cert: string, key: string }} client
+ * @param {{ host: keyof typeof HOSTS, path: string }} [flow]  the shop's Home unless named
  */
-export function shopThrough(io, server, client, path = '/en/') {
-	return io.get({ port: server.edgePort, host: HOSTS.site, path, cert: client });
+export function through(io, server, client, flow = FLOWS[0]) {
+	return io.get({ port: server.edgePort, host: HOSTS[flow.host], path: flow.path, cert: client });
 }
 
 /**
@@ -397,6 +416,7 @@ export async function deployStandIns(io, servers, work, options) {
 		'docker/split-server',
 	]);
 	docker(io, lanArgs());
+	docker(io, publicArgs());
 	docker(io, registryArgs());
 	docker(io, registryLanArgs());
 	for (const [index, server] of servers.entries()) {
@@ -764,8 +784,11 @@ export async function runDrills(io, servers, work, drills) {
 		results.push({ ok, words });
 		io.log(`  ${ok ? 'ok  ' : 'FAIL'} ${words}`);
 	};
-	for (const server of servers)
-		record((await shopThrough(io, server, client)) === 200, `the shop answers through ${server.name}'s edge`);
+	for (const server of servers) {
+		for (const flow of FLOWS) {
+			record((await through(io, server, client, flow)) === 200, `${flow.words} through ${server.name}'s edge`);
+		}
+	}
 	for (const drill of drills) {
 		const pending = drill.pending?.(ctx);
 		if (pending) {
@@ -789,14 +812,16 @@ export async function runDrills(io, servers, work, drills) {
 			);
 		}
 		for (const server of servers.filter((item) => item.name !== acted.target)) {
-			record(
-				(await shopThrough(io, server, client)) === 200,
-				`${acted.words}: the shop answers through ${server.name}'s edge`,
-			);
+			for (const flow of FLOWS.filter((item) => item.held)) {
+				record(
+					(await through(io, server, client, flow)) === 200,
+					`${acted.words}: ${flow.words} through ${server.name}'s edge`,
+				);
+			}
 		}
 		await acted.recover();
 		for (const server of servers) {
-			const back = await waitFor(io, async () => (await shopThrough(io, server, client)) === 200, BACK_MS, 5_000);
+			const back = await waitFor(io, async () => (await through(io, server, client)) === 200, BACK_MS, 5_000);
 			record(back, `after ${acted.words}: ${server.name}'s edge answers again`);
 		}
 		if (WATCHED.includes(drill.id)) {

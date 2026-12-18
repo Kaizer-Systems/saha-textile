@@ -13,6 +13,11 @@ import { join } from 'node:path';
 export const PREFIX = 'saha-textile-split';
 /** The stand-in private network: its name, range, and the first server's host number. */
 export const LAN = { name: `${PREFIX}-lan`, subnet: '10.77.0.0/24', first: 11 };
+/**
+ * The servers' public side: their edges are published from it, and their own Docker reaches image registries through
+ * it. A fixed range, so it never overlaps the range a server's own Compose network takes (172.30.0.0/24).
+ */
+export const PUBLIC = { name: `${PREFIX}-public`, subnet: '10.78.0.0/24' };
 /** The registry standing in for GHCR: its name on the network, and its port on this machine for the pushes. */
 export const REGISTRY = { container: `${PREFIX}-registry`, alias: 'registry.split.test', port: 5000, hostPort: 5056 };
 /** The stand-in server image, built from docker/split-server/server.Dockerfile. */
@@ -52,6 +57,11 @@ export function lanArgs() {
 	return ['network', 'create', '--internal', '--subnet', LAN.subnet, LAN.name];
 }
 
+/** The docker arguments that make the servers' public network. */
+export function publicArgs() {
+	return ['network', 'create', '--subnet', PUBLIC.subnet, PUBLIC.name];
+}
+
 /** The docker arguments that start the registry, published on this machine's loopback for the pushes. */
 export function registryArgs() {
 	return [
@@ -84,6 +94,8 @@ export function serverArgs(server) {
 		server.container,
 		'--hostname',
 		server.name,
+		'--network',
+		PUBLIC.name,
 		'--publish',
 		`127.0.0.1:${server.edgePort}:${EDGE.port}`,
 		'--volume',

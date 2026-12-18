@@ -89,6 +89,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	giftCards: 'One gift card: its masked code, buyer, holder, design version, expiry and money left.',
 	giftCardSettings: 'The gift card rules in Settings › Gift cards (one document).',
 	giftCardWrongCodes: 'One wrong gift card code an account tried; removed by itself after two hours.',
+	govCorrections:
+		'One correction filed with, or demanded by, the government, with its payments, appeal and decision.',
 	gstAnnualNotes: 'One note kept for the annual GST return.',
 	gstr2bImports: 'One GSTR-2B import for a registration and month.',
 	gstRegistrations: 'One GST registration, with its GSTIN.',

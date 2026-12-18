@@ -370,6 +370,18 @@ test('main: a whole run passes, keeps the servers when asked, and fails on a fai
 		assert.equal(await main(['--drills=edge', '--keep'], failing.io), 1);
 		const removals = docker(failing.calls).filter((args) => args[0] === 'rm');
 		assert.equal(removals.length, 1);
+		const kept = machine();
+		const lines = [];
+		kept.io.log = (line) => lines.push(line);
+		kept.io.run = ((run) => (command, args, options) =>
+			command === 'docker' && args[0] === 'info'
+				? { status: 1, stdout: '', stderr: '' }
+				: run(command, args, options))(kept.io.run);
+		kept.settings.dockerInfo = 1;
+		await assert.rejects(main(['--keep'], kept.io), /Docker did not start/);
+		const keptAt = /^Kept: the servers, and the work folder (.+)$/.exec(lines.at(-1) ?? '')?.[1] ?? '';
+		assert.ok(existsSync(join(keptAt, 'servers', 'plan.json')));
+		rmSync(keptAt, { recursive: true, force: true });
 		const own = machine({ pages: () => 503 });
 		own.io.random = () => 0;
 		assert.equal(await main(['--drills=edge', '--skip-build'], own.io), 1);

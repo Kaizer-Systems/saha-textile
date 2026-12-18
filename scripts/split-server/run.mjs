@@ -194,7 +194,8 @@ export function writeWholeRelease(dir, { images, certs }) {
 		SPACES_CDN_URL: 'https://cdn-split.saha-textile.test',
 		OPS_TOKEN: secret(32),
 		SHOP_SERVER_TOKEN: secret(32),
-		CLOUDFLARE_ZONE_ID: secret(16),
+		// No CLOUDFLARE_ZONE_ID: the API wants its purge token beside it, and nothing here reaches Cloudflare (the watchers'
+		// rotation is refused for want of a zone, after their votes are recorded).
 	};
 	writeFileSync(
 		join(dir, 'secrets', 'api.env'),
@@ -395,8 +396,11 @@ export async function main(argv, io) {
 		io.log(failed.length ? `${failed.length} of ${results.length} failed.` : `Passed ${results.length} checks.`);
 		return failed.length ? 1 : 0;
 	} finally {
-		if (!options.keep) clean(io);
-		if (!io.work) rmSync(work, { recursive: true, force: true });
+		// Kept servers keep their work folder too (the release folders, the plan, the stand-in client certificate),
+		// so what they run can be read and reached afterwards; `clean` does not remove it.
+		if (options.keep) io.log(`Kept: the servers, and the work folder ${work}`);
+		else clean(io);
+		if (!io.work && !options.keep) rmSync(work, { recursive: true, force: true });
 	}
 }
 

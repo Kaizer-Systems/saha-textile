@@ -249,7 +249,9 @@ test('the deploy starts the network, registry and servers, builds and pins the i
 			3,
 		);
 		assert.equal(readPlan(work).members.length, 3);
-		const seeding = calls.find((call) => call.command === 'pnpm');
+		const pnpm = calls.filter((call) => call.command === 'pnpm');
+		assert.deepEqual(pnpm[0].args, ['turbo', 'run', 'build', '--filter=@saha-textile/adapters-db-mongo^...']);
+		const seeding = pnpm[1];
 		assert.equal(seeding?.options?.env?.MONGODB_DB_NAME, DB_NAME);
 		assert.match(seeding?.options?.env?.MONGODB_URI ?? '', /127\.0\.0\.1:27112\/.*readPreference=primary&/);
 		assert.ok(args.some((item) => item.includes('dist/create-first-admin.js')));

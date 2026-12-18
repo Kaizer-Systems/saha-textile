@@ -593,6 +593,13 @@ export function primaryDoor(io, servers, work) {
  */
 export function seed(io, servers, work) {
 	io.log('Seeding the demo catalogue');
+	// The seed runs the Mongo adapter's own source through tsx; the workspace packages it imports load from their builds.
+	must(io, 'Building the packages the demo catalogue needs', 'pnpm', [
+		'turbo',
+		'run',
+		'build',
+		'--filter=@saha-textile/adapters-db-mongo^...',
+	]);
 	const uri = doorUri({
 		hostPort: primaryDoor(io, servers, work),
 		password: appPassword(work),

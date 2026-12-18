@@ -169,6 +169,15 @@ A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a per
 filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
 order (`gst_earlier_period_unfiled:<month>`).
 
+## Approving on today's books
+
+A draft keeps the figures the books gave at Prepare. Approve works the return out again exactly as Prepare did, with
+the accountant's own changes, the PMT-06 method it was prepared by and its stored GSTR-6A file, and compares the
+summary, the problems, the portal file, the set-off and the ISD shares with the draft's own copy (key order, row order
+and rounding noise aside). When they differ the approval is refused with `gst_return_figures_changed`, nothing is
+saved, and the return page shows a warning above its tables until **Prepare again** works it out afresh. The check
+runs last, after the step, permission, problems and period-order checks.
+
 ## Quarterly filers (QRMP)
 
 - **IFF** in a quarter's first two months carries the month's B2B invoices and notes to registered buyers, up to

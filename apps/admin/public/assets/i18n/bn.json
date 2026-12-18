@@ -11075,6 +11075,7 @@
 	"gstr3b_change_save": "সেভ করে আবার তৈরি করুন",
 	"gstr3b_check_gstr2b_missing": "এই মাসের GSTR-2B ইমপোর্ট করুন: ক্রেডিট শুধু এখান থেকেই আসে (রুল 36(4))।",
 	"gstr3b_check_accepted_not_in_books": "{{document}}টি লাইন পোর্টালে গ্রহণ করা কিন্তু আমাদের খাতায় এন্ট্রি হয়নি: আগে বিলগুলো এন্ট্রি করুন।",
+	"gst_problem_return_figures_changed": "এই রিটার্ন তৈরি করার পরে হিসাবের অঙ্ক বদলে গেছে। আবার তৈরি করুন, তারপর যাচাই করে অনুমোদন করুন।",
 	"gstr3b_check_credit_over_2b": "একটি বদলে ইনপুট ক্রেডিট GSTR-2B-র বেশি হয়েছে, যা আইনে চলে না।",
 	"gstr3b_check_adjustment_reason": "প্রতিটি বদলের কারণ লাগবে।",
 	"gstr3b_set_off_title": "সেট-অফ (CGST Act s.49)",

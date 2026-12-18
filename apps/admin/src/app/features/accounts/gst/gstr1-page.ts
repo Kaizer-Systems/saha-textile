@@ -19,7 +19,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import { GST_STATUS_PILL, gstProblem } from './gst-returns-page';
+import { FIGURES_CHANGED, GST_STATUS_PILL, gstProblem } from './gst-returns-page';
 
 import type { GstReturnDraft, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -74,6 +74,8 @@ export class Gstr1Page {
 		enabled: !!this.id(),
 	}));
 	readonly busy = signal(false);
+	/** Copy check 6: Approve found the books changed since Prepare; the page says so until it is prepared again. */
+	readonly figuresChanged = signal(false);
 	readonly arn = signal('');
 	readonly filedOn = signal(today());
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
@@ -273,11 +275,14 @@ export class Gstr1Page {
 		this.busy.set(true);
 		try {
 			await work();
+			this.figuresChanged.set(false);
 			this.notifier.showSuccess(this.transloco.translate(done));
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
 			return true;
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(gstProblem(error)));
+			const problem = gstProblem(error);
+			this.figuresChanged.set(problem === FIGURES_CHANGED);
+			this.notifier.showError(this.transloco.translate(problem));
 			return false;
 		} finally {
 			this.busy.set(false);

@@ -64,7 +64,11 @@ const GST_PROBLEMS = new Set([
 	'books_need_a_location',
 	'challan_shape',
 	'gst_annual_changed',
+	'gst_return_figures_changed',
 ]);
+
+/** Copy check 6: Approve refused because the books changed after Prepare (the return pages show it as a warning). */
+export const FIGURES_CHANGED = 'gst_problem_return_figures_changed';
 
 /** A prepared return's page: GSTR-3B has its own (G6), GSTR-1 the tables page (G4). */
 export function returnLink(returnType: GstCalendarRow['returnType'], id: string): string[] {

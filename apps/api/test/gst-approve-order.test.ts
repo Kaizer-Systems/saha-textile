@@ -52,7 +52,10 @@ function build(drafts: GstReturnDraft[], filings: unknown[] = [], booksStartOn: 
 		{} as never,
 		{} as never,
 	);
-	return service;
+	// Copy check 6: Approve works the return out again; here the books are as each draft was prepared from.
+	return Object.assign(service, {
+		work: async () => ({ summary: [], problems: [], portal: {}, setOff: null, inward6a: null, isdShares: null }),
+	});
 }
 const approve = (service: GstReturnsService, month: string) =>
 	service.step(`g_GSTR-3B_${month}`, { to: 'approved', version: 0 }, ca);

@@ -11075,6 +11075,7 @@
 	"gstr3b_change_save": "Save and prepare again",
 	"gstr3b_check_gstr2b_missing": "Import this month's GSTR-2B: credit comes only from it (rule 36(4)).",
 	"gstr3b_check_accepted_not_in_books": "{{document}} lines are accepted on the portal but not entered in our books: enter the bills first.",
+	"gst_problem_return_figures_changed": "The figures changed since this return was prepared. Prepare it again, then check and approve it.",
 	"gstr3b_check_credit_over_2b": "A change raises input credit above GSTR-2B, which the law doesn't allow.",
 	"gstr3b_check_adjustment_reason": "Every change needs its reason.",
 	"gstr3b_set_off_title": "Set-off (CGST Act s.49)",

@@ -618,7 +618,11 @@ describe('checking and approving a return (G4)', () => {
 		await expect(prepared.service.step('gsr_1', { to: 'approved', version: 0 }, ca, now)).rejects.toMatchObject(
 			refusal('gst_return_wrong_step'),
 		);
-		const checked = build({ drafts: [draft('gsr_1', { status: 'checked' })] });
+		// Copy check 6: Approve compares with the books, so the checked draft holds what the books give now.
+		const fresh = await build().service.prepare(prepare(), accountant, now);
+		const checked = build({
+			drafts: [draft('gsr_1', { status: 'checked', summary: fresh.summary, portal: fresh.portal })],
+		});
 		await expect(
 			checked.service.step('gsr_1', { to: 'approved', version: 0 }, accountant, now),
 		).rejects.toMatchObject(refusal('gst_return_approver_only'));

@@ -92,6 +92,10 @@
 			}
 		</div>
 	</div>
+	<!-- Copy check 6: Approve found the books changed since Prepare; Prepare again (above) works it out afresh. -->
+	@if (figuresChanged()) {
+	<div class="alert alert-warning py-2">{{ 'gst_problem_return_figures_changed' | transloco }}</div>
+	}
 	<div class="row g-3">
 		<div class="col-xl-8">
 			<div class="card">

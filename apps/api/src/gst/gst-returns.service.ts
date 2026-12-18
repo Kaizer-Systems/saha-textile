@@ -66,6 +66,7 @@ import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
 import { OpeningGstCredit } from './opening-gst-credit';
+import { sameReturnFigures } from './return-figures';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -417,6 +418,10 @@ export class GstReturnsService {
 		if (draft.problems.length) throw refuse('gst_return_has_problems');
 		const earlier = await this.earlierUnapproved(draft);
 		if (earlier) throw refuse(`gst_earlier_period_unapproved:${earlier}`);
+		// Copy check 6 (owner, C1, 19 Dec 2026): the draft's figures are a copy of the books as they stood at Prepare;
+		// they never follow a later change by themselves, so Approve works the return out again and refuses when they
+		// no longer agree (prepare it again). Last, as it costs a whole Prepare.
+		if (await this.figuresMoved(draft)) throw refuse('gst_return_figures_changed');
 		return this.save(
 			{
 				...draft,
@@ -427,6 +432,23 @@ export class GstReturnsService {
 			},
 			write.version,
 		);
+	}
+
+	/**
+	 * Whether the books moved since the draft was prepared: the return worked out again exactly as Prepare did it, with
+	 * the accountant's own changes, the PMT-06 method it was prepared by (named in its portal file) and its stored GSTR-6A
+	 * file, then compared with the draft's own figures.
+	 */
+	private async figuresMoved(draft: GstReturnDraft): Promise<boolean> {
+		const registration = await this.registration(draft.gstRegistrationId);
+		const write: GstReturnPrepare = {
+			gstRegistrationId: draft.gstRegistrationId,
+			returnType: draft.returnType,
+			month: draft.month,
+			adjustments: draft.adjustments,
+			pmt06Method: draft.portal['reason'] === 'FIXED_SUM' ? 'fixed_sum' : 'self_assessment',
+		};
+		return !sameReturnFigures(draft, await this.work(registration, write, draft));
 	}
 
 	/**

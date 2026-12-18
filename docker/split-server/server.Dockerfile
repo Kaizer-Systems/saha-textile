@@ -3,4 +3,5 @@
 # the link's ports on its private address unchanged. The tools a server's release scripts use (bin/deploy-wave.sh,
 # bin/lib.sh, bin/scaler-host.sh) are added. Test support only: never published, never deployed.
 FROM docker:28.5.1-dind
-RUN apk add --no-cache bash coreutils curl findutils gzip jq openssl tar util-linux
+# python3: the host helper (bin/scaler-host.sh) writes the watcher's self.json with it, as on an Ubuntu droplet.
+RUN apk add --no-cache bash coreutils curl findutils gzip jq openssl python3 tar util-linux

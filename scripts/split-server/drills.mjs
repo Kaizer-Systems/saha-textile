@@ -8,6 +8,7 @@
  *   docker(args)      runs docker on this machine, its standard output back (throws on failure)
  *   servers           the stand-in servers
  *   members           each database member's server name and port, in the layout's order
+ *   database          the shop database's name and the app's login (a write after the primary moved)
  *   redis             the layout's Redis: its first main's server, its copies (server, port), its Sentinels (server,
  *                     port), the Redis password and the Sentinels' password
  *   random()          a number from 0 to 1
@@ -19,7 +20,8 @@ import { inServer, joinLanArgs, leaveLanArgs, serverOfMember } from './stand-in.
 /**
  * @typedef {import('./stand-in.mjs').StandIn} StandIn
  * @typedef {{ docker: (args: string[]) => string, servers: StandIn[], members: Array<{ server: string, port: number }>,
- *   redis: RedisFacts, random: () => number, sleep: (ms: number) => Promise<void>,
+ *   redis: RedisFacts, database: { name: string, user: string, password: string }, random: () => number,
+ *   sleep: (ms: number) => Promise<void>,
  *   log: (line: string) => void }} DrillContext
  * @typedef {{ main: string, copies: number, redises: Array<{ server: string, port: number }>,
  *   sentinels: Array<{ server: string, port: number }>, password: string, sentinelPassword: string }} RedisFacts
@@ -203,6 +205,43 @@ export function redisRole(ctx, server) {
 	}
 }
 
+/**
+ * One write through a member (the new primary), with the app's login: true when it was acknowledged.
+ * @param {DrillContext} ctx
+ * @param {string} host  `<server>.mongo.<environment>.internal:<port>`
+ */
+export function writeThrough(ctx, host) {
+	const server = serverOfMember(host, ctx.servers);
+	const member = ctx.members.find((item) => item.server === server?.name);
+	const [mongo] = server ? containersOf(ctx, server, 'mongo') : [];
+	if (!server || !member || !mongo) return false;
+	try {
+		const answer = ctx.docker(
+			inServer(server, [
+				'docker',
+				'exec',
+				mongo,
+				'mongosh',
+				'--quiet',
+				'--port',
+				String(member.port),
+				'-u',
+				ctx.database.user,
+				'-p',
+				ctx.database.password,
+				'--authenticationDatabase',
+				ctx.database.name,
+				ctx.database.name,
+				'--eval',
+				'db.splitServerProbes.insertOne({ at: new Date() }).acknowledged',
+			]),
+		);
+		return answer.trim().split('\n').at(-1) === 'true';
+	} catch {
+		return false;
+	}
+}
+
 /** @type {Drill[]} */
 export const DRILLS = [
 	{
@@ -243,9 +282,12 @@ export const DRILLS = [
 			ctx.docker(inServer(server, ['docker', 'stop', mongo]));
 			const elected = await newPrimary(ctx, primary);
 			ctx.log(`new primary: ${elected.split('.')[0]}`);
+			const wrote = writeThrough(ctx, elected);
+			if (!wrote) throw new Error(`${elected.split('.')[0]} leads but took no write.`);
 			return {
-				target: server.name,
-				words: `${server.name}'s member stopped; ${elected.split('.')[0]} leads`,
+				// Only the member stopped: every edge must keep answering.
+				target: '',
+				words: `${server.name}'s member stopped; ${elected.split('.')[0]} leads and takes writes`,
 				recover: async () => {
 					ctx.docker(inServer(server, ['docker', 'start', mongo]));
 				},

@@ -522,18 +522,7 @@ export async function deployStandIns(io, servers, work, options) {
 			must(io, `Wave ${wave} on ${server.name}`, 'docker', waveArgs(server, id, wave));
 		}
 	}
-	for (const server of servers) {
-		docker(
-			io,
-			inServer(
-				server,
-				['env', `SAHA_TEXTILE_ROOT=${SERVER_ROOT}`, 'bash', `${SERVER_ROOT}/current/bin/scaler-host.sh`],
-				{
-					detach: true,
-				},
-			),
-		);
-	}
+	startHostHelpers(io, servers);
 	await openDoors(io, servers, work);
 	seed(io, servers, work);
 	return { id, client: certs.client };
@@ -708,6 +697,27 @@ export function watcherReports(io, servers, work, away) {
 	return [];
 }
 
+/** The host helper's command line inside a server, as its systemd unit runs it (lib.sh scaler_host_unit). */
+export const HOST_HELPER = `bash ${SERVER_ROOT}/current/bin/scaler-host.sh`;
+
+/**
+ * Each server's host helper (the scaler's hands, and its watcher's self.json), started where it does not run: after
+ * the deploy, and after a drill that restarted a whole server. On a droplet systemd starts it at every boot; the
+ * stand-in servers have no systemd (lib.sh sync_scaler skips without systemctl).
+ * @param {Io} io
+ * @param {import('./stand-in.mjs').StandIn[]} servers
+ */
+export function startHostHelpers(io, servers) {
+	for (const server of servers) {
+		const running = io.run('docker', inServer(server, ['pgrep', '-f', `^${HOST_HELPER}$`])).status === 0;
+		if (running) continue;
+		docker(
+			io,
+			inServer(server, ['env', `SAHA_TEXTILE_ROOT=${SERVER_ROOT}`, ...HOST_HELPER.split(' ')], { detach: true }),
+		);
+	}
+}
+
 /**
  * The stand-in for Cloudflare's certificates (production-proof's make_certificates): an origin authority and the
  * edge's certificate for the three names, and Cloudflare's pull client. Release secrets and the servers' own files.
@@ -827,6 +837,7 @@ export async function runDrills(io, servers, work, drills) {
 			password: apiValue(work, 'REDIS_PASSWORD'),
 			sentinelPassword: apiValue(work, 'REDIS_SENTINEL_PASSWORD'),
 		},
+		database: { name: DB_NAME, user: apiValue(work, 'MONGODB_USERNAME'), password: appPassword(work) },
 		random: io.random,
 		sleep: io.sleep,
 		log: io.log,
@@ -877,6 +888,8 @@ export async function runDrills(io, servers, work, drills) {
 		} catch (error) {
 			record(false, `${acted.words}: ${error instanceof Error ? error.message : String(error)}`);
 		}
+		// A server started again (a whole-server drill) comes back without its host helper: systemd's job on a droplet.
+		startHostHelpers(io, servers);
 		for (const server of servers) {
 			const back = await waitFor(io, async () => (await through(io, server, client)) === 200, BACK_MS, 5_000);
 			record(back, `after ${acted.words}: ${server.name}'s edge answers again`);

@@ -8,6 +8,7 @@ import {
 	newPrimary,
 	pick,
 	primarySeenBy,
+	writeThrough,
 	redisMain,
 	redisRole,
 	sentinelMain,
@@ -27,7 +28,7 @@ const members = [
  * A scripted docker: `containers[server][service]` lists ids; `primary(server, calls)` answers db.hello().primary, or
  * throws for a member that does not answer. Every call is recorded.
  */
-function scripted({ containers = {}, primary = () => '' } = {}) {
+function scripted({ containers = {}, primary = () => '', write = () => 'true' } = {}) {
 	/** @type {string[][]} */
 	const calls = [];
 	const docker = (/** @type {string[]} */ args) => {
@@ -37,6 +38,7 @@ function scripted({ containers = {}, primary = () => '' } = {}) {
 			const service = /service=(.+)$/.exec(args.at(-1) ?? '')?.[1] ?? '';
 			return (containers[server?.name ?? '']?.[service] ?? []).join('\n');
 		}
+		if (args.some((arg) => arg.includes('insertOne'))) return write(server?.name ?? '');
 		if (args.includes('mongosh')) return primary(server?.name ?? '', calls);
 		return '';
 	};
@@ -50,6 +52,7 @@ function context(docker, overrides = {}) {
 		servers,
 		members,
 		redis: standbys({ copies: 1, redises: [{ server: 'split-a', port: 6379 }], sentinels: [] }),
+		database: { name: 'saha_textile_split_e2e', user: 'saha_textile_app', password: 'app-pw' },
 		random: () => 0.99,
 		sleep: async () => {},
 		log: () => {},
@@ -164,8 +167,9 @@ test("mongo-primary: the primary's member is stopped, a new one elected, and the
 	});
 	const acted = await drill('mongo-primary').act(context(docker));
 	assert.ok(calls.some((args) => args.join(' ') === 'exec saha-textile-split-b docker stop m2'));
-	assert.equal(acted.target, 'split-b');
-	assert.equal(acted.words, "split-b's member stopped; split-c leads");
+	assert.equal(acted.target, '');
+	assert.equal(acted.words, "split-b's member stopped; split-c leads and takes writes");
+	assert.ok(calls.some((args) => args.includes('saha-textile-split-c') && args.includes('-u')));
 	await acted.recover();
 	assert.deepEqual(calls.at(-1), ['exec', 'saha-textile-split-b', 'docker', 'start', 'm2']);
 });
@@ -348,4 +352,35 @@ test('every drill by default, or those named; an unknown name is refused', () =>
 		DRILLS.map((item) => item.id),
 		['copies', 'mongo-primary', 'redis-main', 'whole-server', 'freeze', 'edge', 'cut-off'],
 	);
+});
+
+test('a write through the new primary: acknowledged, refused, or with no member, server or database there', () => {
+	const box = scripted({ containers: { 'split-c': { mongo: ['m3'] } } });
+	const ctx = context(box.docker);
+	assert.equal(writeThrough(ctx, 'split-c.mongo.staging.internal:27019'), true);
+	assert.equal(writeThrough(ctx, 'split-a.mongo.staging.internal:27017'), false);
+	assert.equal(writeThrough(ctx, 'db-9.mongo.staging.internal:27017'), false);
+	assert.equal(writeThrough(context(box.docker, { members: [] }), 'split-c.mongo.staging.internal:27019'), false);
+	const refused = scripted({ containers: { 'split-c': { mongo: ['m3'] } }, write: () => 'false' });
+	assert.equal(writeThrough(context(refused.docker), 'split-c.mongo.staging.internal:27019'), false);
+	const broken = scripted({
+		containers: { 'split-c': { mongo: ['m3'] } },
+		write: () => {
+			throw new Error('not primary');
+		},
+	});
+	assert.equal(writeThrough(context(broken.docker), 'split-c.mongo.staging.internal:27019'), false);
+});
+
+test('mongo-primary fails when the new primary takes no write', async () => {
+	let stopped = false;
+	const box = scripted({
+		containers: { 'split-a': { mongo: ['m1'] }, 'split-b': { mongo: ['m2'] }, 'split-c': { mongo: ['m3'] } },
+		primary: (server, recorded) => {
+			stopped ||= recorded.some((args) => args.includes('stop'));
+			return stopped ? 'split-c.mongo.staging.internal:27019' : 'split-b.mongo.staging.internal:27018';
+		},
+		write: () => 'false',
+	});
+	await assert.rejects(drill('mongo-primary').act(context(box.docker)), /split-c leads but took no write/);
 });

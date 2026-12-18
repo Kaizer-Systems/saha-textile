@@ -24,6 +24,7 @@ import {
 	primaryDoor,
 	reaches,
 	readPlan,
+	startHostHelpers,
 	realIo,
 	runDrills,
 	secret,
@@ -55,6 +56,7 @@ function machine(overrides = {}) {
 		pages: () => 200,
 		mongo: ['m1'],
 		listed: 'saha-textile-api-1 Up 2 minutes\n',
+		helper: 1,
 		...overrides,
 	};
 	const answer = (stdout = '', status = 0) => ({ status, stdout, stderr: status ? 'it went wrong' : '' });
@@ -66,6 +68,7 @@ function machine(overrides = {}) {
 		if (args[0] !== 'exec') return answer();
 		const inner = args.filter((arg) => !arg.startsWith('--interactive') && !arg.startsWith('--detach')).slice(2);
 		if (inner[0] === 'docker' && inner[1] === 'info') return answer('', settings.dockerInfo);
+		if (inner[0] === 'pgrep') return answer('', settings.helper);
 		if (inner[0] === 'docker' && inner[1] === 'ps') {
 			if (inner.includes('--all')) return answer(settings.listed);
 			const service = /service=(.+)$/.exec(inner.at(-1) ?? '')?.[1];
@@ -248,6 +251,13 @@ test('the deploy starts the network, registry and servers, builds and pins the i
 		assert.equal(
 			args.filter((item) => item.includes('--detach') && item.at(-1)?.endsWith('scaler-host.sh')).length,
 			3,
+		);
+		assert.ok(
+			args.some(
+				(item) =>
+					item.join(' ') ===
+					'exec saha-textile-split-a pgrep -f ^bash /opt/saha-textile/current/bin/scaler-host.sh$',
+			),
 		);
 		assert.equal(readPlan(work).members.length, 3);
 		const pnpm = calls.filter((call) => call.command === 'pnpm');
@@ -540,4 +550,21 @@ test("an edge is asked only for the public parts it answers for, its own and its
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
+});
+
+test('a host helper that runs is left alone; a missing one is started', () => {
+	const running = machine({ helper: 0 });
+	startHostHelpers(running.io, servers);
+	assert.equal(docker(running.calls).filter((args) => args.includes('--detach')).length, 0);
+	const missing = machine({ helper: 1 });
+	startHostHelpers(missing.io, servers.slice(0, 1));
+	assert.deepEqual(docker(missing.calls).at(-1), [
+		'exec',
+		'--detach',
+		'saha-textile-split-a',
+		'env',
+		'SAHA_TEXTILE_ROOT=/opt/saha-textile',
+		'bash',
+		'/opt/saha-textile/current/bin/scaler-host.sh',
+	]);
 });

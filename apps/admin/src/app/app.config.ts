@@ -37,6 +37,7 @@ import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profil
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
 import { CartEffects } from '@core/state/cart/cart.effects';
 import { cartReducer } from '@core/state/cart/cart.reducer';
+import { AdminToast } from '@shared/ui/toast/admin-toast';
 
 import { routes } from './app.routes';
 import { TranslocoHttpLoader } from './core/i18n/transloco-loader';
@@ -115,8 +116,17 @@ export const appConfig: ApplicationConfig = {
 		provideEffects(CartEffects),
 		provideTanStackQuery(new QueryClient()),
 		provideHttpClient(withInterceptorsFromDi(), withFetch()),
+		// The admin's one toast (brief "Dropdowns, alerts and screen polish", N4–N6): a × on every toast, 5 seconds
+		// paused while the pointer is on it, no timer when it carries an action, closed when you move to another page.
+		// A message already on screen is not shown again (a failed read is retried three times): its clock restarts.
 		provideToastr({
 			positionClass: 'toast-top-center',
+			toastComponent: AdminToast,
+			timeOut: 5000,
+			closeButton: true,
+			preventDuplicates: true,
+			includeTitleDuplicates: true,
+			resetTimeoutOnDuplicate: true,
 		}),
 	],
 };

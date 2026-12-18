@@ -14,6 +14,8 @@ import {
 	joinLanArgs,
 	lanArgs,
 	leaveLanArgs,
+	mirrorArgs,
+	mirrorLanArgs,
 	publicArgs,
 	registryArgs,
 	registryLanArgs,
@@ -63,8 +65,18 @@ test('the network, the registry and each server are started with fixed names and
 	assert.equal(args[args.indexOf('--network') + 1], 'saha-textile-split-public');
 	assert.ok(args.includes(`127.0.0.1:9452:${EDGE.port}`));
 	assert.ok(args.includes('saha-textile-split-b-docker:/var/lib/docker'));
-	assert.equal(args.at(-2), SERVER_IMAGE);
-	assert.equal(args.at(-1), `--insecure-registry=${REGISTRY.alias}:${REGISTRY.port}`);
+	assert.equal(args.at(-3), SERVER_IMAGE);
+	assert.equal(args.at(-2), `--insecure-registry=${REGISTRY.alias}:${REGISTRY.port}`);
+	assert.equal(args.at(-1), '--registry-mirror=http://mirror.split.test:5000');
+	assert.ok(mirrorArgs().includes('REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io'));
+	assert.deepEqual(mirrorLanArgs(), [
+		'network',
+		'connect',
+		'--alias',
+		'mirror.split.test',
+		LAN.name,
+		'saha-textile-split-mirror',
+	]);
 });
 
 test('a server joins the network at its own address and is cut off by name', () => {

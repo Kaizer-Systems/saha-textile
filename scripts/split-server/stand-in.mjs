@@ -20,6 +20,11 @@ export const LAN = { name: `${PREFIX}-lan`, subnet: '10.77.0.0/24', first: 11 };
 export const PUBLIC = { name: `${PREFIX}-public`, subnet: '10.78.0.0/24' };
 /** The registry standing in for GHCR: its name on the network, and its port on this machine for the pushes. */
 export const REGISTRY = { container: `${PREFIX}-registry`, alias: 'registry.split.test', port: 5000, hostPort: 5056 };
+/**
+ * A pull-through copy of Docker Hub on the stand-in network, which every server's Docker asks first: each public image
+ * (MongoDB, Redis, Nginx, Meilisearch) comes from Docker Hub once, not once per server.
+ */
+export const MIRROR = { container: `${PREFIX}-mirror`, alias: 'mirror.split.test', port: 5000 };
 /** The stand-in server image, built from docker/split-server/server.Dockerfile. */
 export const SERVER_IMAGE = `${PREFIX}-server:run`;
 /** The edge's port inside each server, and the first of the ports this machine reaches the edges on. */
@@ -80,6 +85,24 @@ export function registryLanArgs() {
 	return ['network', 'connect', '--alias', REGISTRY.alias, LAN.name, REGISTRY.container];
 }
 
+/** The docker arguments that start the Docker Hub mirror (on the default network, so it reaches Docker Hub). */
+export function mirrorArgs() {
+	return [
+		'run',
+		'--detach',
+		'--name',
+		MIRROR.container,
+		'--env',
+		'REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io',
+		'registry:3',
+	];
+}
+
+/** The docker arguments that put the mirror on the stand-in network under its name. */
+export function mirrorLanArgs() {
+	return ['network', 'connect', '--alias', MIRROR.alias, LAN.name, MIRROR.container];
+}
+
 /**
  * The docker arguments that start one stand-in server: its own Docker, its data on a named volume (a server stopped
  * and started keeps its containers, as a reboot does), its edge on this machine's loopback, the registry trusted.
@@ -102,6 +125,7 @@ export function serverArgs(server) {
 		`${server.volume}:/var/lib/docker`,
 		SERVER_IMAGE,
 		`--insecure-registry=${REGISTRY.alias}:${REGISTRY.port}`,
+		`--registry-mirror=http://${MIRROR.alias}:${MIRROR.port}`,
 	];
 }
 

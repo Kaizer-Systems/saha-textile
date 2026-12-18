@@ -192,6 +192,20 @@ test.describe('settings seen by both API copies', () => {
 					.findOne({ referenceType: 'order', referenceId: orderId, source: 'reservation' });
 				return row ? String(row['locationId']) : null;
 			});
+		/** What an order still keeps by location, from its stock ledger rows: nothing once it is cancelled. */
+		const stillKept = (orderId: string) =>
+			withDatabase(async (db) => {
+				const rows = await db
+					.collection('inventoryLedger')
+					.aggregate<{ _id: string | null; reserved: number }>([
+						{ $match: { referenceType: 'order', referenceId: orderId, reservedDelta: { $ne: 0 } } },
+						{ $group: { _id: '$locationId', reserved: { $sum: '$reservedDelta' } } },
+					])
+					.toArray();
+				return Object.fromEntries(
+					rows.filter((row) => row.reserved !== 0).map((row) => [row._id, row.reserved]),
+				);
+			});
 		const save = (place: Place, shipsOnline: boolean) => {
 			const { id, isDefault: _d, people: _p, needsBank: _n, stockValuePaise: _s, ...fields } = place;
 			return one.ok('PUT', `/admin/locations/${id}`, {
@@ -246,21 +260,25 @@ test.describe('settings seen by both API copies', () => {
 			orders.push(await adminOrder(two, product));
 			expect(await heldAt(orders[1] as string)).toBe(created.id);
 		} finally {
-			// A cancelled order's pieces go back to the default location of the moment, not to where they were held, so
-			// each order is cancelled while its own location is the default: the new warehouse's first.
-			const [first, ...rest] = orders;
-			for (const orderId of rest) expect((await cancelOrder(one, orderId)).status).toBeLessThan(300);
+			// Both orders are cancelled while the new warehouse is the default: each lets go of its pieces where they were
+			// kept (255a7e6e3), the first at the older warehouse, so neither keeps anything anywhere afterwards.
+			const kept: Record<string, unknown> = {};
+			for (const orderId of orders) {
+				expect((await cancelOrder(one, orderId)).status).toBeLessThan(300);
+				kept[orderId] = await stillKept(orderId);
+			}
 			if (stocked) await stock('remove', created.id);
 			for (const place of older) {
 				const now = (await places()).find((row) => row.id === place.id) as Place;
 				await save(now, true);
 			}
-			await new Promise((done) => setTimeout(done, 3_000));
-			if (first) expect((await cancelOrder(one, first)).status).toBeLessThan(300);
 			const mine = (await places()).find((row) => row.id === created.id) as Place;
 			await save(mine, false);
 			await one.call('POST', `/admin/locations/${created.id}/active`, { data: { active: false } });
 			if (routing['mode'] !== 'manual') await setRouting(routing['mode']);
+			expect(kept, 'pieces each cancelled order still keeps, by location').toEqual(
+				Object.fromEntries(orders.map((orderId) => [orderId, {}])),
+			);
 		}
 	});
 });

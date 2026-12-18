@@ -67,6 +67,7 @@ const container = (id: string, service: string | null, number: string, extra: Re
 	...extra,
 });
 
+/** One pass of the helper; its Python and stand-ins take seconds on a busy machine, so each describe allows a minute. */
 const run = () =>
 	spawnSync('bash', [SCRIPT, '--once'], {
 		encoding: 'utf8',
@@ -119,7 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe('scaler-host.sh: the copies', () => {
+describe('scaler-host.sh: the copies', { timeout: 60_000 }, () => {
 	it('lists the stack’s copies with their private address, cgroup and health', () => {
 		expect(run().status).toBe(0);
 		expect(copies()).toMatchObject({
@@ -167,7 +168,7 @@ describe('scaler-host.sh: the copies', () => {
 	});
 });
 
-describe('scaler-host.sh: the server, for the watchers', () => {
+describe('scaler-host.sh: the server, for the watchers', { timeout: 60_000 }, () => {
 	it('describes a server of several: its name, private and public addresses, and public parts', () => {
 		layout('LAYOUT_SERVER=web-2\nLAYOUT_PARTS=shop mongo api\nPRIVATE_IP=10.10.0.2\n');
 		writeFileSync(join(standIn, 'public'), '203.0.113.2\n');
@@ -201,7 +202,7 @@ describe('scaler-host.sh: the server, for the watchers', () => {
 	});
 });
 
-describe('scaler-host.sh: the requests', () => {
+describe('scaler-host.sh: the requests', { timeout: 60_000 }, () => {
 	it('carries a scale through receive-release.sh as the scaler, and writes its outcome', () => {
 		request('0000000001aaaa', {
 			id: '0000000001aaaa',

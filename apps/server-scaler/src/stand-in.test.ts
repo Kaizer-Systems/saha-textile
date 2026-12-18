@@ -174,7 +174,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-describe('the scaler on a stand-in server', () => {
+// Each check spawns the host helper and its scripts: a busy machine can take seconds over them.
+describe('the scaler on a stand-in server', { timeout: 60_000 }, () => {
 	it('takes a failing copy out of the edge’s list within three checks, and puts it back after two passing ones', async () => {
 		const { scaler, helper } = server();
 		helper();

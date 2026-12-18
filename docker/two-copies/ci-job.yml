@@ -1,10 +1,11 @@
 # =============================================================================
 #  "Business flows with two of every part": the CI job of NCOPY-DESIGN §3.4
-#  (owner pick R3-F a: on every pull request). PREPARED, NOT WIRED.
+#  (owner pick R3-F a: on every pull request).
 #
-#  This file is outside .github/workflows on purpose: GitHub runs only the files there. To wire it, paste the
-#  `two-copies:` job below under `jobs:` in .github/workflows/ci.yml and make it a required check in the dev ruleset
-#  (a person does both, once the job passes on dev).
+#  WIRED: the live job is `two-copies` in .github/workflows/ci.yml (19 Dec 2026), with a second Meilisearch service
+#  and the two-server search copies test added. This prepared copy stays until the end-of-project clean-up; change
+#  ci.yml, not this file. A person makes the job a required check in the dev ruleset once it passes on dev. The nightly
+#  pull-the-plug run is .github/workflows/two-copies-nightly.yml.
 #
 #  Which job uses which file:
 #   - This job runs on the e2e stack, like the "Browser tests on production builds" job: `pnpm e2e:stack --

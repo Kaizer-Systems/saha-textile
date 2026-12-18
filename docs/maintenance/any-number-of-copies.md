@@ -3,7 +3,7 @@ title: Any Number of Copies
 description: The guard rails that keep code right with any number of copies of each part, on one server or many.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-16'
+last_verified: '2026-12-19'
 source_of_truth:
     - scripts/check-single-copy.mjs
     - scripts/single-copy-allowlist.json
@@ -12,10 +12,13 @@ source_of_truth:
     - scripts/assert-no-duplicates.mjs
     - docker/two-copies/two-copies.compose.yaml
     - docker/two-copies/race-specs.json
-    - docker/two-copies/ci-job.yml
+    - .github/workflows/ci.yml
+    - .github/workflows/two-copies-nightly.yml
     - e2e/stack/run.mjs
     - e2e/stack/copies-proxy.mjs
     - e2e/two-copies/copies.ts
+    - e2e/two-copies/selling.ts
+    - scripts/test-support/plug-puller.mjs
 ---
 
 # Any number of copies
@@ -122,21 +125,25 @@ Each caller should be its own service instance on the one test database, outside
 
 ## Two of every part in CI
 
-The job "Business flows with two of every part" runs the browser suite with two copies of the API, storefront and
-worker, and every timed job 60 times as often (`JOB_SPEED=60`), so the copies' rounds collide many times in one run.
-It runs on the e2e stack, like the browser job:
+The job "Business flows with two of every part" (`two-copies` in `.github/workflows/ci.yml`, on every pull request)
+runs the browser suite with two copies of the API, storefront and worker, and every timed job 60 times as often
+(`JOB_SPEED=60`), so the copies' rounds collide many times in one run. It runs on the e2e stack, like the browser job:
 
 ```sh
 pnpm e2e:stack -- --two-copies
 ```
 
-| Part            | With `--two-copies`                                                                            |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| API             | Two copies on 4101 and 4102, behind a round-robin front on 4000 (`e2e/stack/copies-proxy.mjs`) |
-| Storefront      | Two copies on 4211 and 4212, behind a front on 4210, which the TLS proxy on 4200 forwards to   |
-| Worker          | Two copies                                                                                     |
-| Timed jobs      | `JOB_SPEED=60` on every API and worker copy                                                    |
-| After the suite | The gateway round (both copies on the gateway simulator), the races, then the duplicate checks |
+| Part            | With `--two-copies`                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| API             | Two copies on 4101 and 4102, behind a round-robin front on 4000 (`e2e/stack/copies-proxy.mjs`)                              |
+| Storefront      | Two copies on 4211 and 4212, behind a front on 4210, which the TLS proxy on 4200 forwards to                                |
+| Worker          | Two copies                                                                                                                  |
+| Timed jobs      | `JOB_SPEED=60` on every API and worker copy                                                                                 |
+| Shared keys     | A throwaway `SHOP_SERVER_TOKEN` for the API and the shop (shared critical CSS), `OPS_TOKEN`, and `EDOC_KEYS_KEY` when unset |
+| After the suite | The gateway round (both copies on the gateway simulator), the races, then the duplicate checks                              |
+
+The shop's server reaches the API on the stack's own address (`ST_API_INTERNAL_URL`), one copy or two. After the stack,
+the job runs the two-server search copies test (`RUN_SEARCH_COPIES_IT`) against a second Meilisearch service on 7701.
 
 The front hands each new connection to the next copy and skips a copy that refuses, as the edge does. It is test
 support: nothing shipped imports it. Without `--two-copies` the stack runs one copy of each part, as before.
@@ -150,15 +157,36 @@ directly, at the same moment where the race needs it. `docker/two-copies/race-sp
 must leave and the commit whose fix it checks; a race whose fix or stand-in is missing is marked `fixme` with what it
 waits for, so it still shows in every run.
 
-| Race                                                                                | Checks                                                                                                                        |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `limits-across-copies`                                                              | One caller's requests to each copy in turn draw down one count (N-06)                                                         |
-| `bundle-preview-across-copies`                                                      | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                           |
-| `recurring-entry-rounds`                                                            | An entry due today gets one draft while both copies run the round (N-02)                                                      |
-| `search-word-across-copies`                                                         | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write) |
-| `contact-message-rounds`                                                            | One Contact Us message is imported once (needs a stand-in Gmail)                                                              |
-| `ccavenue-return-and-notice`, `paypal-webhook-beside-return`, `money-actions-twice` | Payments, gift cards, coupons and refunds once each, on the gateway simulator                                                 |
-| `settings-seen-by-both`                                                             | E-invoice status, sale prices and the online warehouse seen by both copies (N-09, N-11, N-12)                                 |
+| Race                           | Checks                                                                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count (N-06)                                                             |
+| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                               |
+| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round (N-02)                                                          |
+| `search-word-across-copies`    | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write)     |
+| `contact-message-rounds`       | One Contact Us message is imported once (needs a stand-in Gmail)                                                                  |
+| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed (N-07, N-08)    |
+| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment (N-08)                              |
+| `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies |
+| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s (N-09, N-11, N-12)                      |
+
+The money races pay at the gateway simulator and post the gateway's answer to the copy they choose, since the
+simulator itself knows only the front. `e2e/two-copies/selling.ts` holds what they share: the shop set up to sell,
+seeded shoppers signed in through the API with the stack's fixed one-time code, admin orders, and the simulator's
+pages and webhooks. A race that shows a fault still to be fixed is marked as an expected failure (`test.fail`) with
+the fault in words; Playwright reports it as passing unexpectedly once the fix lands, and the mark goes.
+
+### The nightly drill
+
+`.github/workflows/two-copies-nightly.yml` runs the same stack with the pull-the-plug drill (NCOPY-DESIGN §3.6):
+
+```sh
+pnpm e2e:stack -- --two-copies --pull-the-plug
+```
+
+During the browser suite, every 20 to 40 seconds one API, worker or storefront copy is killed outright and started
+again 3 seconds later (`scripts/test-support/plug-puller.mjs`), one copy at a time, as a crash and a container's
+restart policy would. The suite gets two retries for a request cut with its copy. After the drill the races and the
+duplicate checks run as usual, with `--after-drill`: no photo may still be waiting for its versions 10 minutes later.
 
 ### The duplicate checks
 
@@ -180,8 +208,10 @@ It only reads, so it can also check a staging database for duplicates made befor
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `e2e/stack/run.mjs`                         | The `--two-copies` mode                                                                           |
 | `e2e/stack/copies-proxy.mjs`                | The round-robin front                                                                             |
-| `e2e/two-copies/`                           | The races and their helper (`copies.ts`)                                                          |
+| `e2e/two-copies/`                           | The races and their helpers (`copies.ts`, `selling.ts`)                                           |
+| `scripts/test-support/plug-puller.mjs`      | The pull-the-plug drill                                                                           |
+| `.github/workflows/two-copies-nightly.yml`  | The nightly drill                                                                                 |
 | `docker/two-copies/race-specs.json`         | The races, what each must leave, and the checks after the run                                     |
-| `docker/two-copies/ci-job.yml`              | The job, kept outside `.github/workflows` until it joins `ci.yml` as a required check             |
+| `docker/two-copies/ci-job.yml`              | The prepared copy of the job; the live one is `two-copies` in `ci.yml`                            |
 | `docker/two-copies/two-copies.compose.yaml` | Two of every part on the production compose, for the nightly split-server job (NCOPY-DESIGN §3.5) |
 | `scripts/assert-no-duplicates.mjs`          | The read-only database checks                                                                     |

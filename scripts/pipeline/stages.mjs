@@ -17,6 +17,11 @@ export const CHECKS = [
 	{ name: 'Tests at 100% coverage', run: 'pnpm coverage' },
 	{ name: 'Production builds', run: 'pnpm build:product-apps' },
 	{ name: 'Browser tests on production builds', run: 'pnpm e2e:stack' },
+	{ name: 'Business flows with two of every part', run: 'pnpm e2e:stack -- --two-copies' },
+	{
+		name: 'Two search copies kept in step',
+		run: 'pnpm --filter @saha-textile/api exec vitest run search-copies-two-servers',
+	},
 	{ name: 'Speed gate', run: 'pnpm e2e:stack -- --speed' },
 ];
 

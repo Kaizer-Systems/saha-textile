@@ -11,6 +11,7 @@ import { rupees } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice, type PeriodPreset } from '@shared/ui/period-picker/period-picker';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { accountsHint, accountsRange } from '../accounts-period';
 import { monthName } from '../accounts-overview';
@@ -41,6 +42,12 @@ export class ShippingMonthPage {
 	readonly month = signal(accountsRange({ period: 'this_month' }).from.slice(0, 7));
 	/** The parcels no bill covers yet, opened from the warning. */
 	readonly showUnbilled = signal(false);
+
+	/** "Show them" at the end of the page opens the list below it: it comes into view (ib-off). */
+	toggleUnbilled(): void {
+		this.showUnbilled.set(!this.showUnbilled());
+		revealOpened(document, 'ms_unbilled_list', { focus: false });
+	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: DELIVERY_BILL_KEYS.month(this.month()),

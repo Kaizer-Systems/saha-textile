@@ -66,7 +66,10 @@
 		<h5>{{ 'bundle_method_numbers' | transloco }}</h5>
 	</div>
 	@for (input of m.inputs; track $index; let at = $index) {
-	<div class="row g-2 align-items-end mb-2">
+	<div
+		class="row g-2 align-items-end mb-2"
+		[id]="'bpm_input_' + at"
+	>
 		<div class="col-md-2">
 			<input
 				class="form-control"

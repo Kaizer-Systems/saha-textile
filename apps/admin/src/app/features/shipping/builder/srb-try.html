@@ -234,6 +234,7 @@
 			} @if (mode() === 'ruleSet' && !readOnly() && lines().length) { @if (naming()) {
 			<input
 				class="form-control w-auto"
+				id="ship_try_cart_name"
 				maxlength="80"
 				[placeholder]="'ship_test_cart_name' | transloco"
 				[attr.aria-label]="'ship_test_cart_name' | transloco"
@@ -254,7 +255,7 @@
 				type="button"
 				class="btn btn-outline btn-sm"
 				id="ship_try_keep"
-				(click)="naming.set(true)"
+				(click)="startNaming()"
 			>
 				<i
 					class="ri-bookmark-line me-1"

@@ -13,6 +13,7 @@ import { apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
 import { newKey } from './template-builder';
@@ -153,7 +154,13 @@ export class ReportBuilderPage {
 		const label = this.transloco.translate('rb_new_line');
 		const key = newKey(label, new Set(this.content()?.lines.map((row) => row.key)));
 		this.edit((content) => ({ ...content, lines: [...content.lines, { key, label, parentKey, sources: [] }] }));
+		this.choose(key);
+	}
+
+	/** A line picked or added: its editor opens at the top of the right column, in view with the cursor in Label (ib-off). */
+	choose(key: string): void {
 		this.selected.set(key);
+		revealOpened(document, 'rb_label');
 	}
 
 	patchLine(key: string, change: Partial<ReportLine>): void {

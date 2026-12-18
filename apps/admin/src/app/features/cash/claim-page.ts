@@ -12,6 +12,7 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { CLAIM_PILL } from './claims-list';
 
@@ -88,6 +89,12 @@ export class CashClaimPage {
 				version: claim.version,
 			}),
 		);
+	}
+
+	/** Reject opens the reason card below the details: it comes into view with the cursor in the reason (ib-off). */
+	toggleReject(): void {
+		this.rejecting.update((open) => !open);
+		revealOpened(document, 'claim_reason');
 	}
 
 	async reject(): Promise<void> {

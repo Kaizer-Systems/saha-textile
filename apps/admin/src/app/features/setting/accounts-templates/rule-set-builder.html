@@ -82,7 +82,7 @@
 						@for (e of c.entries; track e.key) {
 						<tr
 							[class.table-active]="selected() === e.key"
-							(click)="selected.set(e.key)"
+							(click)="choose(e.key)"
 						>
 							<td>
 								<a

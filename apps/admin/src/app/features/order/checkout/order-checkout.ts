@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, type WritableSignal } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -21,6 +21,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
 import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { OrderCouponPopup } from './order-coupon-popup';
 
@@ -141,6 +142,12 @@ export class OrderCheckout {
 	readonly billingSame = signal(true);
 	readonly billingPick = signal<AddressPick | null>(null);
 	readonly newBilling = signal<PostalAddressInput | null>(null);
+
+	/** Add new opens the address form below every saved card: it comes into view with the cursor in it (ib-off). */
+	addNew(pick: WritableSignal<AddressPick | null>, prefix: string): void {
+		pick.set({ kind: 'new' });
+		revealOpened(document, `${prefix}_name`);
+	}
 
 	readonly invoice = signal({ fullName: '', line1: '', city: '', subdivisionCode: '', postalCode: '' });
 	readonly couponCodes = signal<string[]>([]);

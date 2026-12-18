@@ -197,12 +197,15 @@
 					type="button"
 					class="btn btn-link btn-sm p-0 align-baseline"
 					id="ms_unbilled_toggle"
-					(click)="showUnbilled.set(!showUnbilled())"
+					(click)="toggleUnbilled()"
 				>
 					{{ (showUnbilled() ? 'ms_unbilled_hide' : 'ms_unbilled_show') | transloco }}
 				</button>
 				@if (showUnbilled()) {
-				<ul class="mt-2 mb-0">
+				<ul
+					class="mt-2 mb-0"
+					id="ms_unbilled_list"
+				>
 					@for (parcel of unbilled(); track $index) {
 					<li>
 						<a [routerLink]="['/order/details', parcel.orderId]">{{ parcel.parcelNumber }}</a>

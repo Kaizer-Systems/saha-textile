@@ -10,6 +10,7 @@ import { EDOC_KEYS, EDocsGateway, type EDocSettingsView } from '@core/edocs/edoc
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
 	AutomaticEDocPath,
@@ -149,6 +150,8 @@ export class EDocSettingsPage {
 		this.clientId.set('');
 		this.clientSecret.set('');
 		this.publicKeyPem.set('');
+		// The keys form opens below the table (ib-off).
+		revealOpened(document, 'edoc_keys_form');
 	}
 
 	providersOf(path: AutomaticEDocPath): EDocProvider[] {

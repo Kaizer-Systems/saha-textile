@@ -17,6 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
 	GatewayCharge,
@@ -231,6 +232,8 @@ export class PaymentMethodsPage {
 	openFees(row: PaymentMethodRowView): void {
 		this.form.set(null);
 		this.fees.set({ row, supplierId: row.feeInvoicesFrom ?? '', ledgerId: row.chargesLedgerId ?? '' });
+		// The side card opens at the top of the right column, or below the table on a narrow screen (ib-off).
+		revealOpened(document, 'pm_fees_card');
 	}
 
 	patchFees(change: Partial<{ supplierId: string; ledgerId: string }>): void {
@@ -350,6 +353,7 @@ export class PaymentMethodsPage {
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set(blank(null));
+		revealOpened(document, 'pm_form_name');
 	}
 
 	addInside(row: PaymentMethodRowView): void {
@@ -357,6 +361,7 @@ export class PaymentMethodsPage {
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set(blank(row));
+		revealOpened(document, 'pm_form_name');
 	}
 
 	/** A bank of its own, from today unless another day is typed (a change asks the day it applies from). */
@@ -393,6 +398,7 @@ export class PaymentMethodsPage {
 			isDefault: !!row.defaultAt?.length,
 			movesOn: indiaToday(),
 		});
+		revealOpened(document, 'pm_form_name');
 	}
 
 	patch(change: Partial<MethodForm>): void {

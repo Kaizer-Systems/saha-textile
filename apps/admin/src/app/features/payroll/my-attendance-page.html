@@ -55,7 +55,7 @@ other on a phone; the month's days full width below. -->
 			[class.btn-theme]="showDays()"
 			[class.btn-outline]="!showDays()"
 			[attr.aria-pressed]="showDays()"
-			(click)="showDays.set(!showDays())"
+			(click)="toggleDays()"
 		>
 			<i class="ri-list-check"></i>
 			{{ 'att_my_days' | transloco }}
@@ -129,7 +129,10 @@ other on a phone; the month's days full width below. -->
 	</div>
 	<!-- My days opens under the cards, where E06 and E-L12 draw it; the calendar follows. -->
 	@if (showDays()) {
-	<div class="table-responsive datatable-wrapper border-table">
+	<div
+		class="table-responsive datatable-wrapper border-table"
+		id="att_days"
+	>
 		<table class="theme-table no-footer table-fit table">
 			<thead>
 				<tr>

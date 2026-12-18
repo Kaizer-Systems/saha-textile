@@ -101,7 +101,7 @@
 	type="button"
 	class="btn btn-theme"
 	[disabled]="control().value.length >= max"
-	(click)="adding.set(true)"
+	(click)="addAnother()"
 >
 	<i class="ri-add-line"></i>
 	{{ 'product_video_add_another' | transloco }}

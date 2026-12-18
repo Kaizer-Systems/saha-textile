@@ -17,6 +17,7 @@ import { DocumentFormatService } from '@data-access/services/document-format.ser
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { locationProblemText } from './location-problems';
 
@@ -209,6 +210,8 @@ export class LocationFormPage {
 				{ key: `S${n}`, name: '', start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 10 },
 			],
 		}));
+		// The new row goes to the end of the table, below the button: in view with the cursor in its name (ib-off).
+		revealOpened(document, `location_shift_name_${shifts.length}`);
 	}
 
 	setShift(

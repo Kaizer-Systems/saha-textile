@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
 
@@ -59,6 +60,12 @@ export class TransferPage {
 	readonly asking = signal<'reject' | 'cancel' | null>(null);
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
+
+	/** Reject or Cancel opens the reason card: it comes into view with the cursor in the reason (ib-off). */
+	ask(kind: 'reject' | 'cancel'): void {
+		this.asking.set(kind);
+		revealOpened(document, 'tr_reason');
+	}
 
 	/** The checklists hold only what was changed here; the rest is what was saved. */
 	readonly packedEdits = signal<Record<string, number>>({});

@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { Button } from '../button/button';
 
@@ -49,6 +50,12 @@ export class YouTubeVideosField {
 	readonly checking = signal(false);
 	/** The link box shows while the list is empty, or after "Add another video". */
 	readonly adding = signal(false);
+
+	/** "Add another video" swaps the button for the link box: the cursor goes into it (ib-off). */
+	addAnother(): void {
+		this.adding.set(true);
+		revealOpened(document, this.id());
+	}
 
 	edit(value: string): void {
 		this.text.set(value);

@@ -102,6 +102,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { YouTubeVideosField } from '@shared/ui/youtube-videos-field/youtube-videos-field';
+import { revealOpened } from '@shared/utils/reveal-opened';
 import { priceValidator } from '@shared/validators/price-validator';
 
 import { DRAFT_MARKS, DraftMarkDirective, type DraftMarks } from './draft-mark';
@@ -1328,7 +1329,10 @@ export class FormProduct implements DraftMarks {
 	/** A line of the Go Live alert opens the tab, and the language, where the gap can be fixed. */
 	openGap({ field, locale }: GoLiveGap) {
 		if (locale) this.switchLanguage(locale);
-		this.nav()?.select(GAP_TABS[field.split(':')[0] as string] ?? 'inventory');
+		const key = field.split(':')[0] as string;
+		this.nav()?.select(GAP_TABS[key] ?? 'inventory');
+		// The fields sit at the top of the tab, the alert at the bottom: bring the field into view, cursor in it (ib-off).
+		revealOpened(this.document, `#${key}, [formcontrolname="${key}"], [formarrayname="${key}"]`);
 	}
 
 	gapLabels(): string[] {
@@ -1546,6 +1550,8 @@ export class FormProduct implements DraftMarks {
 		if (tab) {
 			this.nav()?.select(tab);
 			this.tabError = tab;
+			// The tab opens; the field with the problem comes into view with the cursor in it (ib-off).
+			revealOpened(this.document, `#${invalidField}, [formarrayname="${invalidField}"]`);
 		}
 	}
 

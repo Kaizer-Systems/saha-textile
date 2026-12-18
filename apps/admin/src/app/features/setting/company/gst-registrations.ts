@@ -18,6 +18,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 interface Draft {
 	id: string | null;
@@ -120,6 +121,7 @@ export class GstRegistrationsSettings {
 			lutArn: '',
 			lutValidTill: '',
 		});
+		this.revealForm();
 	}
 
 	edit(registration: GstRegistration): void {
@@ -139,6 +141,12 @@ export class GstRegistrationsSettings {
 			lutArn: registration.lut?.arn ?? '',
 			lutValidTill: registration.lut?.validTill ?? '',
 		});
+		this.revealForm();
+	}
+
+	/** The form opens below the table: in view with the cursor in its first field (ib-off). */
+	private revealForm(): void {
+		revealOpened(document, 'gst_form');
 	}
 
 	patch(change: Partial<Draft>): void {

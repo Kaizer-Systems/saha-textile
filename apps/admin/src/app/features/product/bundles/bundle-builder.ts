@@ -17,6 +17,7 @@ import { ProductService } from '@data-access/services/product.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { BundleRuleRows } from './bundle-rule-rows';
 import { ruleSentence } from './rule-words';
@@ -270,6 +271,12 @@ export class BundleBuilder {
 				},
 			},
 		}));
+	}
+
+	/** Add Product (in a level) or Add extra: the product search opens below the levels, in view with the cursor in it (ib-off). */
+	startAdding(where: string): void {
+		this.addingTo.set(where);
+		revealOpened(document, 'bundle_add_search');
 	}
 
 	addLevel(): void {

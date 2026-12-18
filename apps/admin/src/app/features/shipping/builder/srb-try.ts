@@ -21,6 +21,7 @@ import { blockId } from '@core/shipping/blocks';
 import { ShippingGateway, shippingProblemKey } from '@core/shipping/shipping.gateway';
 import { lineFigures, lineSubline, rupees, tryExplanation, type TryLineFigures } from '@core/shipping/try-words';
 import { AuthStore } from '@core/state/auth.store';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
 	AdminProductRow,
@@ -123,6 +124,12 @@ export class SrbTry {
 	readonly outcome = signal<AnyResult | null>(null);
 	readonly problem = signal<string | null>(null);
 	readonly naming = signal(false);
+
+	/** "Save this test cart" swaps the button for a name box: the cursor goes into it (ib-off). */
+	startNaming(): void {
+		this.naming.set(true);
+		revealOpened(document, 'ship_try_cart_name');
+	}
 	readonly cartName = signal('');
 
 	private readonly asks = new Subject<{ live: boolean; request: TryRequest } | null>();

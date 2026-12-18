@@ -12,6 +12,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { type ChartNode, chartTree, drCr } from './ledger-helpers';
 import { MoneyLandingCard } from './money-landing-card';
@@ -101,6 +102,7 @@ export class ChartOfAccountsPage {
 	addGroup(): void {
 		const first = this.tree()[0]?.group.id ?? '';
 		this.editing.set({ kind: 'group', name: '', parentId: first });
+		this.revealForm();
 	}
 
 	addLedger(): void {
@@ -114,6 +116,7 @@ export class ChartOfAccountsPage {
 			expectedUpdatedAt: null,
 			system: false,
 		});
+		this.revealForm();
 	}
 
 	editLedger(ledger: Ledger): void {
@@ -126,6 +129,12 @@ export class ChartOfAccountsPage {
 			expectedUpdatedAt: ledger.updatedAt,
 			system: !!ledger.systemKey,
 		});
+		this.revealForm();
+	}
+
+	/** The form opens at the top of the right column (below the tree on a narrow screen): in view, cursor in Name (ib-off). */
+	private revealForm(): void {
+		revealOpened(document, 'accounts_form_name');
 	}
 
 	patch(change: Partial<Editing>): void {

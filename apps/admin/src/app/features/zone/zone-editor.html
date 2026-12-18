@@ -118,6 +118,7 @@
 						<div
 							class="srb-step"
 							cdkDrag
+							[id]="'zone_rule_' + rule.id"
 							[class.srb-err]="problemsOf(rule).length > 0"
 						>
 							<div class="srb-step-head">

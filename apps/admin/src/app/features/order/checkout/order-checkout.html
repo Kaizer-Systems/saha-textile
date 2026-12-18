@@ -64,7 +64,7 @@
 										<a
 											href="javascript:void(0)"
 											class="d-flex align-items-center fw-bold"
-											(click)="deliveryPick.set({ kind: 'new' })"
+											(click)="addNew(deliveryPick, 'delivery_new')"
 										>
 											<i class="ri-add-line me-1"></i>
 											{{ 'ord_add_new' | transloco }}
@@ -227,7 +227,7 @@
 										<a
 											href="javascript:void(0)"
 											class="d-flex align-items-center fw-bold"
-											(click)="billingPick.set({ kind: 'new' })"
+											(click)="addNew(billingPick, 'billing_new')"
 										>
 											<i class="ri-add-line me-1"></i>
 											{{ 'ord_add_new' | transloco }}

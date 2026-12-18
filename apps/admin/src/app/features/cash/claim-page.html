@@ -25,7 +25,7 @@
 				class="btn btn-outline text-danger"
 				id="claim_reject_open"
 				[disabled]="busy()"
-				(click)="rejecting.set(!rejecting())"
+				(click)="toggleReject()"
 			>
 				{{ 'cash_reject' | transloco }}
 			</button>

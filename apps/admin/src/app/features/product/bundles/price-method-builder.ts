@@ -11,6 +11,7 @@ import { BundleService } from '@data-access/services/bundle.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { omit } from '@shared/util/omit';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { BundleRuleRows } from './bundle-rule-rows';
 
@@ -102,7 +103,10 @@ export class PriceMethodBuilder {
 			max: null,
 			default: null,
 		};
+		const at = this.method().inputs.length;
 		this.set({ inputs: [...this.method().inputs, input] });
+		// The new box goes to the end of the list, below the button (ib-off).
+		revealOpened(document, `bpm_input_${at}`);
 	}
 
 	setInput(at: number, patch: Partial<BundleMethodInput>): void {

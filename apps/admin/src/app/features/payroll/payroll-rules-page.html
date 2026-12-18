@@ -599,7 +599,10 @@
 			</div>
 			@if (openType(); as t) { @if (openRule(); as r) {
 			<!-- Brief 26 LV2: one type's rules, the first whose condition matches applying; Try it beside them. -->
-			<div class="row g-3 mt-2">
+			<div
+				class="row g-3 mt-2"
+				id="pr_leave_builder"
+			>
 				<div class="col-lg-8">
 					<h6 class="mb-2">{{ 'payroll_leave_rules_for' | transloco: { name: t.name || t.key } }}</h6>
 					@if (t.rules.length > 1) {
@@ -1204,7 +1207,7 @@
 									type="button"
 									class="btn btn-sm btn-outline"
 									[id]="'pr_pn_open_' + set.key"
-									(click)="penaltyOpen.set(penaltyOpen() === set.key ? '' : set.key)"
+									(click)="togglePenalty(set.key)"
 								>
 									{{ (penaltyOpen() === set.key ? 'pn_close' : 'pn_rules_button') | transloco }}
 								</button>
@@ -1233,7 +1236,10 @@
 				</table>
 			</div>
 			@if (openPenaltySet(); as set) {
-			<div class="row g-3">
+			<div
+				class="row g-3"
+				id="pr_pn_builder"
+			>
 				<div class="col-lg-8">
 					@for (rule of set.rules; track rule.key; let i = $index) {
 					<div class="card mb-3">

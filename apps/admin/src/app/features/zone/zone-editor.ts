@@ -25,6 +25,7 @@ import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { ZoneConditions } from './zone-conditions';
 import { ZoneFormula } from './zone-formula';
@@ -204,8 +205,11 @@ export class ZoneEditor {
 		this.setRule(rule.id, change);
 	}
 
+	/** A new rule card goes to the end of its tier: it comes into view with the cursor in its name (ib-off). */
 	addRule(tier: ZoneRuleScope['tier']): void {
-		this.rules.update((rules) => [...rules, newZoneRule(tier)]);
+		const rule = newZoneRule(tier);
+		this.rules.update((rules) => [...rules, rule]);
+		revealOpened(document, `zone_rule_${rule.id}`);
 	}
 
 	duplicate(rule: ZoneRule): void {

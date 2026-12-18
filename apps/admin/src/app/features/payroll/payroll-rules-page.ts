@@ -32,6 +32,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
 	BonusRules,
@@ -864,6 +865,13 @@ export class PayrollRulesPage {
 			],
 		});
 		this.penaltyOpen.set(key);
+		revealOpened(document, `pr_pn_set_name_${key}`);
+	}
+
+	/** A penalty set's Rules opens its builder below the table, in view (ib-off); pressed again it closes. */
+	togglePenalty(key: string): void {
+		this.penaltyOpen.set(this.penaltyOpen() === key ? '' : key);
+		revealOpened(document, 'pr_pn_builder');
 	}
 
 	setPenaltySet(key: string, fields: { name?: string; isDefault?: boolean }): void {
@@ -1043,7 +1051,10 @@ export class PayrollRulesPage {
 	addWageSet(): void {
 		const st = this.picked();
 		const levels = Object.fromEntries(SKILL_LEVELS.map((l) => [l, null])) as WageSetForm['levels'];
-		if (st) this.patchState({ minimumWages: [...st.minimumWages, { from: this.today, levels }] });
+		if (!st) return;
+		this.patchState({ minimumWages: [...st.minimumWages, { from: this.today, levels }] });
+		// The row goes to the end of the list (ib-off).
+		revealOpened(document, `pr_wages_from_${st.minimumWages.length}`);
 	}
 
 	setWageSet(index: number, from: string | null, level: SkillLevel | null, value: unknown): void {
@@ -1102,6 +1113,8 @@ export class PayrollRulesPage {
 			const key = `T${n}`;
 			this.leaveOpen.set(key);
 			this.leaveRuleAt.set(0);
+			// The row goes to the end and its builder opens below: in view with the cursor in its name (ib-off).
+			revealOpened(document, `pr_leave_name_${key}`);
 			return [
 				...types,
 				{ key, name: '', paid: 'full', active: true, rules: [base] } as StateForm['leaveTypes'][number],
@@ -1132,7 +1145,10 @@ export class PayrollRulesPage {
 	/** LV1, AT2: a holiday of the State, today's date and every store until changed. */
 	addHoliday(): void {
 		const st = this.picked();
-		if (st) this.patchState({ holidays: [...st.holidays, { day: this.today, name: '', locationId: null }] });
+		if (!st) return;
+		this.patchState({ holidays: [...st.holidays, { day: this.today, name: '', locationId: null }] });
+		// The row goes to the end of a long list (ib-off).
+		revealOpened(document, `pr_holiday_day_${st.holidays.length}`);
 	}
 
 	setHoliday(index: number, fields: Partial<Holiday>): void {
@@ -1170,6 +1186,7 @@ export class PayrollRulesPage {
 				},
 			],
 		});
+		revealOpened(document, `pr_shift_store_${f.shifts.length}`);
 	}
 
 	setShift(index: number, fields: Partial<StoreShift>): void {
@@ -1208,6 +1225,8 @@ export class PayrollRulesPage {
 	openLeave(key: string): void {
 		this.leaveOpen.set(this.leaveOpen() === key ? '' : key);
 		this.leaveRuleAt.set(0);
+		// The rules builder opens below the leave-type table (ib-off).
+		revealOpened(document, 'pr_leave_builder');
 	}
 
 	/** LV2: the open type and its rule shown. */

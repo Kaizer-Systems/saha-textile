@@ -215,7 +215,7 @@ left and the shop's own set block on the right. -->
 							<button
 								type="button"
 								class="btn btn-sm btn-theme mt-2"
-								(click)="addingTo.set(level.code)"
+								(click)="startAdding(level.code)"
 							>
 								<i class="ri-add-line"></i>
 								{{ 'add_product' | transloco }}
@@ -245,7 +245,7 @@ left and the shop's own set block on the right. -->
 							<button
 								type="button"
 								class="btn btn-sm btn-theme mt-2"
-								(click)="addingTo.set('extras')"
+								(click)="startAdding('extras')"
 							>
 								<i class="ri-add-line"></i>
 								{{ 'add_extra' | transloco }}
@@ -254,7 +254,10 @@ left and the shop's own set block on the right. -->
 					</div>
 
 					@if (addingTo()) {
-					<div class="card mb-3">
+					<div
+						class="card mb-3"
+						id="bundle_add_search"
+					>
 						<div class="card-body">
 							<input
 								class="form-control"

@@ -13,6 +13,7 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
 
@@ -165,7 +166,7 @@ export class TemplateBuilderPage {
 				{ key, name: key, parentKey, nature: parent?.nature ?? 'expense', tradingAccount: false, roles: [] },
 			],
 		}));
-		this.selected.set({ kind: 'group', key });
+		this.choose({ kind: 'group', key });
 	}
 
 	addLedger(groupKey: string): void {
@@ -177,7 +178,13 @@ export class TemplateBuilderPage {
 				{ key, name: key, groupKey, handPosting: true, roles: [], ruleSetCode: null, source: '' },
 			],
 		}));
-		this.selected.set({ kind: 'ledger', key });
+		this.choose({ kind: 'ledger', key });
+	}
+
+	/** A node picked or added: its editor opens at the top of the right column, in view with the cursor in Name (ib-off). */
+	choose(pick: { kind: 'group' | 'ledger'; key: string }): void {
+		this.selected.set(pick);
+		revealOpened(document, 'tb_name');
 	}
 
 	patchGroup(key: string, change: Partial<ChartTemplateGroup>): void {

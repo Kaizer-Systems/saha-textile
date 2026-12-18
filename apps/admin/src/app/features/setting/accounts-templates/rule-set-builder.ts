@@ -12,6 +12,7 @@ import { apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateWords } from './accounts-templates-page';
 import { newKey } from './template-builder';
@@ -160,7 +161,13 @@ export class RuleSetBuilderPage {
 						: null,
 			},
 		]);
+		this.choose(key);
+	}
+
+	/** A row picked or added: its editor opens below the whole table, in view with the cursor in it (ib-off). */
+	choose(key: string): void {
 		this.selected.set(key);
+		revealOpened(document, 'rs_name');
 	}
 
 	/** One field of a due-date rule changed. */

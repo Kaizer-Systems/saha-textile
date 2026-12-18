@@ -296,7 +296,7 @@
 			href="javascript:void(0)"
 			class="text-reset fw-semibold"
 			[class.text-primary]="selected()?.key === node.group.key"
-			(click)="selected.set({ kind: 'group', key: node.group.key })"
+			(click)="choose({ kind: 'group', key: node.group.key })"
 		>
 			<i class="ri-folder-line me-1"></i>
 			{{ node.group.name }}
@@ -339,7 +339,7 @@
 			href="javascript:void(0)"
 			class="text-reset"
 			[class.text-primary]="selected()?.key === l.key"
-			(click)="selected.set({ kind: 'ledger', key: l.key })"
+			(click)="choose({ kind: 'ledger', key: l.key })"
 		>
 			<i class="ri-file-list-3-line me-1"></i>
 			{{ l.name }}

@@ -13,6 +13,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
+import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { monthChoices, weekdayDate, weekdayShort } from './attendance-words';
 import { daysBetween, leaveLook, leaveRank } from './calendars/calendar-model';
@@ -100,13 +101,19 @@ export class MyAttendancePage {
 			run: () => this.openAsk(),
 		},
 	]);
+	/** My days opens its table under two cards (far down on a phone): it comes into view (ib-off). */
+	toggleDays(): void {
+		this.showDays.set(!this.showDays());
+		revealOpened(document, 'att_days', { focus: false });
+	}
+
 	readonly daysEntries = computed<ToolEntry[]>(() => [
 		{
 			id: 'att_more_days',
 			label: 'att_my_days',
 			icon: 'ri-list-check',
 			active: this.showDays(),
-			run: () => this.showDays.set(!this.showDays()),
+			run: () => this.toggleDays(),
 		},
 	]);
 

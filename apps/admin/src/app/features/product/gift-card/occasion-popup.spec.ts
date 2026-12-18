@@ -92,6 +92,9 @@ describe('Add an occasion', () => {
 		const { popup, gateway, modal } = render();
 		popup.edit(durga);
 		expect([popup.name(), popup.kind(), popup.live()]).toEqual(['Durga Puja', 'festival', true]);
+		popup.pickKind({ value: 'life_event' });
+		expect(popup.kind()).toBe('life_event');
+		expect(popup.kindData().map((o) => o.value)).toEqual([...popup.kinds]);
 		await popup.save();
 		expect(gateway.saveOccasion).toHaveBeenCalledWith('o1', expect.objectContaining({ season: durga.season }));
 		expect(modal.close).toHaveBeenCalledWith({ id: 'o1' });

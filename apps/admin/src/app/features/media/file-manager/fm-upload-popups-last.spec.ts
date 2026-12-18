@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FmPhone } from './fm-phone';
@@ -43,6 +44,7 @@ function make(template: string) {
 			{
 				provide: TranslocoService,
 				useValue: {
+					selectTranslation: () => of({}),
 					translate: (key: string, params?: Record<string, unknown>) =>
 						params ? `${key}(${Object.values(params).join(',')})` : key,
 				},
@@ -81,6 +83,12 @@ describe('the upload popups host', () => {
 		expect(popups.profileName('gone')).toBe('gone');
 		expect(popups.profileName('own')).toBe('Lookbook');
 		expect(popups.profileName('product_3x4')).toBe('profile_name_product_3x4');
+		expect(popups.bulkProfileData().map((o) => o.label)).toEqual([
+			'fm_choose_profile',
+			'profile_name_product_3x4',
+			'Lookbook',
+			'profile_name_icon',
+		]);
 		expect(popups.pickLabels({ profileKey: 'product_3x4', fills: ['as_is', 'white'] } as never)).toEqual([
 			'profile_name_product_3x4',
 			'profile_name_product_3x4 · profile_fill_white',

@@ -99,6 +99,28 @@ Large forms such as product editing combine:
 
 That complexity makes separation important. A form component may coordinate the form, but mapping, validation, variant generation, and mutation payload construction should move into small typed helpers when they become independently testable concerns.
 
+## Dropdowns
+
+A list of choices is the theme dropdown, `<select2 class="custom-select">` from `ng-select2-component`, not the
+browser's own `<select>`. The same component shows a search box once its list is long enough.
+
+- **Search box from 10 options.** `provideSearchThreshold()` in `app.config.ts`
+  (`shared/ui/select/search-threshold.ts`) makes 10 the number for every theme dropdown that sets none. A field sets
+  its own with `[minCountForSearch]`: `0` always shows the search box (customers, countries, States, calling codes),
+  a large number never shows it.
+- **Words that follow the language.** `translatedOptions(() => [...])` (`shared/ui/select/translated-options.ts`)
+  builds a list's options from translation keys (`{ value, key, params?, suffix? }`), or from words the screen
+  already has (`{ value, label }`, such as a name staff typed). It rebuilds when the admin's language changes. Add
+  `keep-case` to the class so the words keep their own capitals; without it the theme capitalises every word.
+- **Under the cursor and chosen.** The option under the cursor, or reached with the arrow keys, is a filled
+  theme-colour bar with white text. The chosen option is theme-colour text on white. The menus built on
+  ng-bootstrap's dropdown (locations, Export, More, bulk actions, Upload, the language switch), the header's profile
+  and language menus, and the rich-text editor's Paragraph and Table lists follow the same two looks, in light and
+  dark mode (`layout/_select2.scss`, `themes/_update.scss`, `components/_dropdown.scss`, `layout/_sidebar.scss`,
+  dark twins in `themes/_dark-contrast.scss`).
+- The custom menus (More, bulk actions, Export, the header menus, the date-range picker's panel) stay menus; only
+  lists of values are theme dropdowns.
+
 ## Validation layers
 
 | Layer               | Responsibility                                            |

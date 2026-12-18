@@ -101,6 +101,7 @@ describe('the Media page reads its view from the address', () => {
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string) => key,
 						getActiveLang: () => 'en',
 						getTranslation: () => ({}),
@@ -225,6 +226,12 @@ describe('the Media page reads its view from the address', () => {
 		);
 		page.setSort('name');
 		expect(router.navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParams: { sort: null } }));
+		// Sort and the filter lists as theme dropdowns (dd-p1_041): "any" first, then each choice.
+		expect(page.sortOptions().map((o) => o.value)).toEqual(page.sorts.map((sort) => sort.key));
+		expect(page.stateOptions().map((o) => o.value)).toEqual(['', 'ready', 'processing', 'failed']);
+		expect(page.upOptions()[0].label).toBe('fm_any_time');
+		expect(page.sizeOptions().map((o) => o.value)).toEqual(['', 'under1', '1to25', 'over25']);
+		expect(page.usedOptions().map((o) => o.label)).toEqual(['fm_any', 'fm_used_in', 'fm_used_out']);
 		vi.useRealTimers();
 	});
 });
@@ -287,6 +294,7 @@ describe('Trash on the Media page (A18, A19)', () => {
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string) => key,
 						getActiveLang: () => 'en',
 						getTranslation: () => ({}),
@@ -402,6 +410,7 @@ describe('selection, stars and New folder (A17, A23, A27)', () => {
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string) => key,
 						getActiveLang: () => 'en',
 						getTranslation: () => ({}),
@@ -590,6 +599,7 @@ describe('menus, Move, Rename, Trash, Undo, drag and keys (A20–A28, A37, A39)'
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string, params?: Record<string, unknown>) =>
 							params ? `${key} ${JSON.stringify(params)}` : key,
 						getActiveLang: () => 'en',
@@ -930,6 +940,7 @@ describe('Reprocess from the Media page (C01, C03, C07, step 3a)', () => {
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string) => key,
 						getActiveLang: () => 'en',
 						getTranslation: () => ({}),

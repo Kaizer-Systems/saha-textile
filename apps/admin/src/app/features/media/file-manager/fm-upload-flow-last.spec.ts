@@ -127,7 +127,10 @@ function setup(options: Options = {}) {
 			{ provide: MediaLibraryGateway, useValue: gateway },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifications },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 			{ provide: MediaUploads, useValue: uploads },
 		],
 	});

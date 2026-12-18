@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
+import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { OCCASION_KINDS } from '@core/gift-cards/gift-card-words';
@@ -11,6 +12,7 @@ import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { SeasonPicker } from '@shared/ui/season-picker/season-picker';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import type { GiftCardOccasion, GiftCardOccasionKind, GiftCardSeason } from '@saha-textile/contracts';
 
@@ -22,7 +24,7 @@ import type { GiftCardOccasion, GiftCardOccasionKind, GiftCardSeason } from '@sa
 @Component({
 	selector: 'app-occasion-popup',
 	templateUrl: './occasion-popup.html',
-	imports: [TranslocoModule, FormsModule, SeasonPicker],
+	imports: [TranslocoModule, FormsModule, SeasonPicker, Select2],
 })
 export class OccasionPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -31,6 +33,8 @@ export class OccasionPopup {
 	readonly locales = inject(ActiveLanguages).list();
 
 	readonly kinds = OCCASION_KINDS;
+	/** Kind as the theme dropdown lists it (dd-kind): three options, so no search box (it appears from 10). */
+	readonly kindData = translatedOptions(() => this.kinds.map((k) => ({ value: k, key: 'gh_kind_' + k })));
 	/** Set by the page when editing. */
 	readonly occasion = signal<GiftCardOccasion | null>(null);
 	readonly language = signal(this.locales[0] ?? 'en');
@@ -55,6 +59,10 @@ export class OccasionPopup {
 		this.kind.set(occasion.kind);
 		this.season.set(occasion.season);
 		this.live.set(occasion.live);
+	}
+
+	pickKind(event: Pick<Select2UpdateEvent, 'value'>): void {
+		this.kind.set(event.value as GiftCardOccasionKind);
 	}
 
 	setName(value: string): void {

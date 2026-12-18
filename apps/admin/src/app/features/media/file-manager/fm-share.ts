@@ -4,6 +4,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
@@ -16,6 +17,7 @@ import {
 } from '@core/media-library/media-library.gateway';
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { fileKind } from './file-kinds';
 
@@ -36,7 +38,7 @@ export const shareAddress = (code: string): string => `${runtimeConfig.siteUrl.r
 @Component({
 	selector: 'app-fm-share',
 	templateUrl: './fm-share.html',
-	imports: [AdminDatePipe, TranslocoModule, FileSizePipe, PluralPipe],
+	imports: [AdminDatePipe, TranslocoModule, FileSizePipe, PluralPipe, Select2],
 })
 export class FmShare {
 	readonly modal = inject(NgbActiveModal);
@@ -68,6 +70,20 @@ export class FmShare {
 	readonly copied = signal<string | null>(null);
 	/** The link whose end is being changed, with the choice so far. */
 	readonly changing = signal<{ id: string; expiry: FmShareExpiry; date: string } | null>(null);
+	/** The popup's lists as theme dropdowns (brief "Dropdowns, alerts and screen polish", dd-u_fm_share). */
+	readonly whoData = translatedOptions(() =>
+		(['anyone', 'admins'] as const).map((who) => ({ value: who, key: 'fm_share_' + who })),
+	);
+	readonly expiryData = translatedOptions(() =>
+		this.expiries.map((option) => ({ value: option, key: 'fm_share_expiry_' + option })),
+	);
+	/** The website picture's one size, shown as a closed theme dropdown. */
+	readonly pictureData = translatedOptions(() => {
+		const picture = this.data()?.publicPicture;
+		return picture
+			? [{ value: picture.width, key: 'fm_share_picture_size', params: { width: picture.width } }]
+			: [];
+	});
 
 	readonly isPhoto = computed(() => this.file()?.kind === 'image');
 	readonly isPublic = computed(() => this.data()?.visibility === 'public' && !this.isPhoto());

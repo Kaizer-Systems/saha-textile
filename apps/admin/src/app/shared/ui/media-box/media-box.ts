@@ -19,6 +19,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbDropdown, NgbDropdownItem, NgbDropdownMenu, NgbDropdownToggle } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { Observable, debounceTime, distinctUntilChanged } from 'rxjs';
 
 import { AuthStore } from '@core/state/auth.store';
@@ -31,6 +32,7 @@ import { MediaDetailsModal } from '@shared/ui/modal/media-details-modal/media-de
 
 import { NoData } from '../no-data/no-data';
 import { Pagination } from '../pagination/pagination';
+import { translatedOptions } from '../select/translated-options';
 
 @Component({
 	selector: 'app-media-box',
@@ -48,6 +50,7 @@ import { Pagination } from '../pagination/pagination';
 		NoData,
 		DeleteModalComponent_1,
 		TranslocoModule,
+		Select2,
 		AsyncPipe,
 	],
 })
@@ -111,8 +114,16 @@ export class MediaBox {
 		this.params.set({ ...filter });
 	}
 
-	onMediaChange(event: Event) {
-		this.filter.sort = (<HTMLInputElement>event.target).value;
+	/** Sort as a theme dropdown (brief "Dropdowns, alerts and screen polish", dd-x_media_prev). */
+	readonly sortOptions = translatedOptions(() =>
+		['desc', 'newest', 'oldest', 'smallest', 'largest'].map((sort) => ({
+			value: sort === 'desc' ? '' : sort,
+			key: 'sort_by_' + sort,
+		})),
+	);
+
+	onMediaChange(event: Pick<Select2UpdateEvent, 'value'>) {
+		this.filter.sort = String(event.value ?? '');
 		this.getAttachments(this.filter);
 	}
 

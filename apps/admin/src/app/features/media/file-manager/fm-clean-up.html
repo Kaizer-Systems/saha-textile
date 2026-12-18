@@ -177,22 +177,13 @@
 	>
 		{{ 'fm_email_filter' | transloco }}
 	</label>
-	<select
-		class="form-select"
+	<select2
+		class="custom-select min-w-cls keep-case"
 		id="fm_email_sent"
-		style="width: auto"
+		[data]="sentData()"
 		[value]="sent()"
-		(change)="setSent($any($event.target).value)"
-	>
-		@for (option of sentOptions; track option) {
-		<option
-			[value]="option"
-			[selected]="option === sent()"
-		>
-			{{ 'fm_email_sent_' + option | transloco }}@if (option === sent()) { · {{ data.matching }} }
-		</option>
-		}
-	</select>
+		(update)="setSent($any($event.value))"
+	/>
 </div>
 
 @if (chosen().length) {

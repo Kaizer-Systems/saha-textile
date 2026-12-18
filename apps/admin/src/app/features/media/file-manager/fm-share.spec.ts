@@ -49,7 +49,10 @@ const setup = (answer: object, stopAnswer: 'yes' | 'no' = 'yes') => {
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 		],
 	});
 	TestBed.overrideComponent(FmShare, { set: { imports: [], template: '<ng-template #fmStopAsk></ng-template>' } });
@@ -148,7 +151,12 @@ describe('Share (A35–A35D)', () => {
 			links: [],
 		});
 		const photoShare = TestBed.createComponent(FmShare).componentInstance;
+		expect(photoShare.pictureData()).toEqual([]);
 		await photoShare.start(photo);
+		// The popup's lists as theme dropdowns (dd-u_fm_share).
+		expect(photoShare.pictureData()).toEqual([{ value: 1600, label: 'fm_share_picture_size' }]);
+		expect(photoShare.whoData().map((o) => o.value)).toEqual(['anyone', 'admins']);
+		expect(photoShare.expiryData().length).toBe(photoShare.expiries.length);
 		expect(photoShare.isPhoto()).toBe(true);
 		expect(photoShare.isPublic()).toBe(false);
 		expect(picture.gateway.links).toHaveBeenCalledWith('med_img');

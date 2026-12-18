@@ -82,6 +82,7 @@
 			class="custom-select intl-tel-input"
 			[templates]="{ option: template, templateSelection: template }"
 			[data]="codes"
+			[minCountForSearch]="0"
 			formControlName="country_code"
 		>
 			<ng-template
@@ -443,6 +444,7 @@
 							class="custom-select intl-tel-input"
 							[templates]="{ option: template, templateSelection: template }"
 							[data]="codes"
+							[minCountForSearch]="0"
 							formControlName="country_code"
 						>
 							<ng-template
@@ -544,6 +546,7 @@
 						id="address_country_id"
 						[data]="(countries$ | async)?.length ? (countries$ | async) : []"
 						[placeholder]="'select_country' | transloco"
+						[minCountForSearch]="0"
 						formControlName="country_id"
 						(update)="modalCountryChange($event)"
 						resettable
@@ -567,6 +570,7 @@
 						id="address_state_id"
 						[data]="(modalStates$ | async)?.length ? (modalStates$ | async) : []"
 						[placeholder]="'select_state' | transloco"
+						[minCountForSearch]="0"
 						formControlName="state_id"
 						resettable
 					/>

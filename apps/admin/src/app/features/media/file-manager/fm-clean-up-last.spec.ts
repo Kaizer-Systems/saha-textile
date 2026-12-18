@@ -68,7 +68,10 @@ const setup = (
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: ToastrService, useValue: toastr },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 		],
 	});
 	TestBed.overrideComponent(FmCleanUp, {

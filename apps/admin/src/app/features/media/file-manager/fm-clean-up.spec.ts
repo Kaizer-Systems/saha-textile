@@ -56,7 +56,10 @@ const setup = (rows: EmailPictureRow[], answer: unknown = 'yes') => {
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(async () => undefined) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: ToastrService, useValue: toastr },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 		],
 	});
 	TestBed.overrideComponent(FmCleanUp, {
@@ -114,6 +117,16 @@ describe('Clean up › Email pictures (A50, A51; media step 3f)', () => {
 		expect([...clean.picked()]).toEqual(['email/a.jpg']);
 		clean.setSent('nonsense');
 		expect(clean.sent()).toBe('over_2y');
+		// The list as a theme dropdown (dd-b2_fm_email): the chosen line carries its count, until the list has none.
+		expect(clean.sentData().map((o) => o.label)).toEqual([
+			'fm_email_sent_all',
+			'fm_email_sent_never',
+			'fm_email_sent_over_1y',
+			'fm_email_sent_over_2y · 1',
+		]);
+		data.value = undefined;
+		clean.setSent('never');
+		expect(clean.sentData()[1].label).toBe('fm_email_sent_never');
 	});
 });
 

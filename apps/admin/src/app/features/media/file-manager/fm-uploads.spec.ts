@@ -195,7 +195,10 @@ describe('the upload flow: popup, duplicates, storage, folders (B03, B10, B11, B
 				{ provide: MediaLibraryGateway, useValue: gateway },
 				{ provide: NgbModal, useValue: modals },
 				{ provide: NotificationService, useValue: notifications },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+				{
+					provide: TranslocoService,
+					useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				},
 				{ provide: MediaUploads, useValue: uploads },
 			],
 		});
@@ -411,6 +414,7 @@ describe('the upload tray head', () => {
 				{
 					provide: TranslocoService,
 					useValue: {
+						selectTranslation: () => of({}),
 						translate: (key: string, params?: { count?: string }) => `${key}:${params?.count ?? ''}`,
 						getActiveLang: () => 'en',
 						getTranslation: () => ({}),
@@ -445,7 +449,10 @@ describe('bulk changes in the tray (A48, A49)', () => {
 			providers: [
 				{ provide: MediaLibraryGateway, useValue: {} },
 				{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+				{
+					provide: TranslocoService,
+					useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				},
 			],
 		});
 		return TestBed.inject(MediaUploads);
@@ -561,7 +568,10 @@ describe('photos in the upload popup (media step 2d: B01, B02, B02b, B04, B05, B
 				{ provide: MediaLibraryGateway, useValue: gateway },
 				{ provide: NgbModal, useValue: modals },
 				{ provide: NotificationService, useValue: { showError: vi.fn() } },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+				{
+					provide: TranslocoService,
+					useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				},
 				{ provide: MediaUploads, useValue: uploads },
 			],
 		});
@@ -613,7 +623,10 @@ describe('photos in the upload popup (media step 2d: B01, B02, B02b, B04, B05, B
 					{ provide: MediaLibraryGateway, useValue: gateway },
 					{ provide: NgbModal, useValue: modals },
 					{ provide: NotificationService, useValue: { showError: vi.fn() } },
-					{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+					{
+						provide: TranslocoService,
+						useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+					},
 					{ provide: MediaUploads, useValue: uploads },
 				],
 			});

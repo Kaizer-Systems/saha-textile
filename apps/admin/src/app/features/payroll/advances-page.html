@@ -129,17 +129,13 @@
 			>
 				{{ 'payroll_col_employee' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="adv_emp"
-				[ngModel]="f.employeeId"
-				(ngModelChange)="patch({ employeeId: $event })"
-			>
-				<option value="">—</option>
-				@for (e of staff(); track e.id) {
-				<option [value]="e.id">{{ e.name }}</option>
-				}
-			</select>
+				[data]="staffOptions()"
+				[value]="f.employeeId"
+				(update)="patch({ employeeId: $any($event.value) ?? '' })"
+			/>
 			<div class="row g-3 mt-1">
 				<div class="col-sm-6">
 					<label
@@ -179,17 +175,13 @@
 					>
 						{{ 'payroll_paid_from' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="adv_from"
-						[ngModel]="f.ledgerId"
-						(ngModelChange)="patch({ ledgerId: $event })"
-					>
-						<option value="">—</option>
-						@for (b of banks(); track b.id) {
-						<option [value]="b.id">{{ b.name }}</option>
-						}
-					</select>
+						[data]="bankOptions()"
+						[value]="f.ledgerId"
+						(update)="patch({ ledgerId: $any($event.value) ?? '' })"
+					/>
 				</div>
 				<div class="col-sm-6">
 					<label

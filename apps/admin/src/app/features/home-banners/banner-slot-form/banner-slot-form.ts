@@ -2,6 +2,7 @@ import { Component, OnInit, inject, input, output, signal } from '@angular/core'
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -12,6 +13,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 type Band = 'desktop' | 'tablet' | 'phone';
 const WIDE_SLOTS = new Set([
@@ -40,7 +42,7 @@ const clean = (map: Record<string, string>) =>
 @Component({
 	selector: 'app-banner-slot-form',
 	templateUrl: './banner-slot-form.html',
-	imports: [ReactiveFormsModule, TranslocoModule, FormFields, ImageUpload, Button],
+	imports: [ReactiveFormsModule, TranslocoModule, FormFields, ImageUpload, Button, Select2],
 })
 export class BannerSlotForm implements OnInit {
 	private readonly gateway = inject(ContentBlocksGateway);
@@ -59,6 +61,11 @@ export class BannerSlotForm implements OnInit {
 	/** The version each chosen picture shows (R4-1; media step 4d), by photo id. */
 	readonly imageVersions = signal<Record<string, string>>({});
 	readonly saving = signal(false);
+
+	/** Status as the theme dropdown lists it (brief "Dropdowns, alerts and screen polish", dd-p1_033). */
+	readonly statusOptions = translatedOptions(() =>
+		(['draft', 'active', 'archived'] as const).map((status) => ({ value: status, key: 'banner_status_' + status })),
+	);
 
 	readonly form = new FormGroup({
 		desktop: new FormControl<string | null>(null),

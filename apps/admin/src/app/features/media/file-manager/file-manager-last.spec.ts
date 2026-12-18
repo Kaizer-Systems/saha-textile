@@ -170,6 +170,7 @@ function setup(options: Options = {}) {
 			{
 				provide: TranslocoService,
 				useValue: {
+					selectTranslation: () => of({}),
 					translate: (key: string, values?: Record<string, unknown>) =>
 						values ? `${key} ${JSON.stringify(values)}` : key,
 					getActiveLang: () => 'en',

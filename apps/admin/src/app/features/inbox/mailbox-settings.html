@@ -93,17 +93,13 @@
 	>
 		{{ 'inbox_filter_label' | transloco }}
 	</label>
-	<select
-		class="form-select"
+	<select2
+		class="custom-select keep-case"
 		id="inbox_filter_label"
+		[data]="labelOptions()"
 		[value]="form.labelId"
-		(change)="editFilter('labelId', $any($event.target).value)"
-	>
-		<option value="">{{ 'inbox_filter_no_label' | transloco }}</option>
-		@for (label of userLabels(); track label.id) {
-		<option [value]="label.id">{{ label.name }}</option>
-		}
-	</select>
+		(update)="editFilter('labelId', $any($event.value) ?? '')"
+	/>
 	@if (form.replaces) {
 	<p class="help-text mt-2">{{ 'inbox_filter_change_help' | transloco }}</p>
 	}

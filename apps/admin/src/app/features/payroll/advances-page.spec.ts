@@ -154,6 +154,11 @@ describe('everyone given an advance', () => {
 		expect(page.given(SCHEDULE as never)).toBe(500_000);
 		expect(page.staff().map((e) => e.id)).toEqual(['e1']);
 		expect(page.banks()).toEqual([{ id: 'hdfc', name: 'HDFC current' }]);
+		expect(page.bankOptions()).toEqual([
+			{ value: '', label: '—' },
+			{ value: 'hdfc', label: 'HDFC current' },
+		]);
+		expect(page.staffOptions().map((o) => o.value)).toEqual(['', 'e1']);
 		expect(page.month('2026-11')).toBe('November 2026');
 		expect(page.day('2026-09-05')).toBeTruthy();
 	});
@@ -187,10 +192,12 @@ describe('giving an advance', () => {
 		expect(page.form()).toMatchObject({ employeeId: 'e1', amountINR: 0, ledgerId: '', perMonthINR: 0, note: '' });
 		const confirm = [...document.querySelectorAll('.adv-test-modal button')].at(-1) as HTMLButtonElement;
 		expect(confirm.disabled).toBe(true);
-		expect([...(modal('#adv_emp') as HTMLSelectElement).options].map((o) => o.value)).toContain('e1');
+		// Employee and Paid from are theme dropdowns (dd-u_adv_give): their picks go through patch().
+		expect(modal('select2#adv_emp')).not.toBeNull();
+		expect(page.staffOptions().map((o) => o.value)).toContain('e1');
 		enter(modal('#adv_amount'), '6000');
 		enter(modal('#adv_on'), '2026-11-20');
-		enter(modal('#adv_from'), 'hdfc');
+		page.patch({ ledgerId: 'hdfc' });
 		enter(modal('#adv_month'), '1000');
 		enter(modal('#adv_note'), 'Festival advance');
 		popup.view.detectChanges();
@@ -220,7 +227,7 @@ describe('giving an advance', () => {
 		const { fixture, page, opened, notifier } = await advances({ giveAdvance });
 		(giveButton(fixture) as HTMLButtonElement).click();
 		expect(page.form().employeeId).toBe('');
-		enter(modal('#adv_emp'), 'e1');
+		page.patch({ employeeId: 'e1' });
 		expect(page.form().employeeId).toBe('e1');
 		page.patch({ employeeId: 'e9', amountINR: 100, ledgerId: 'hdfc' });
 		await page.give();

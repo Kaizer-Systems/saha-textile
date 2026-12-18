@@ -4,6 +4,7 @@ import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -21,6 +22,7 @@ import {
 	injectEmailPicturesQuery,
 } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { fileKind, fileTypeLabel } from './file-kinds';
 
@@ -49,7 +51,7 @@ export function monthlyCost(bytes: number): number {
 @Component({
 	selector: 'app-fm-clean-up',
 	templateUrl: './fm-clean-up.html',
-	imports: [AdminDatePipe, FileSizePipe, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, FileSizePipe, PluralPipe, TranslocoModule, Select2],
 })
 export class FmCleanUp {
 	/** A44: the chosen files, for the Media page's Trash. */
@@ -153,6 +155,15 @@ export class FmCleanUp {
 		sent: this.sent(),
 		...(this.after() ? { after: this.after() as string } : {}),
 	}));
+	/** The "last sent in an email" list as a theme dropdown (dd-b2_fm_email); the chosen line keeps its count. */
+	readonly sentData = translatedOptions(() => {
+		const matching = this.list.data()?.matching;
+		return this.sentOptions.map((option) => ({
+			value: option,
+			key: 'fm_email_sent_' + option,
+			suffix: option === this.sent() && matching !== undefined ? ` · ${matching}` : '',
+		}));
+	});
 	/** Rows shown so far: earlier pages are kept as more are asked for. */
 	readonly shown = signal<EmailPictureRow[]>([]);
 	readonly rows = computed(() => {

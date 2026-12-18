@@ -45,16 +45,13 @@
 		>
 			{{ 'gh_kind' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case d-block"
 			id="gh_occasion_kind"
-			[ngModel]="kind()"
-			(ngModelChange)="kind.set($event)"
-		>
-			@for (k of kinds; track k) {
-			<option [value]="k">{{ 'gh_kind_' + k | transloco }}</option>
-			}
-		</select>
+			[data]="kindData()"
+			[value]="kind()"
+			(update)="pickKind($event)"
+		/>
 	</div>
 	<div class="mb-3">
 		<span class="form-label-title d-block">{{ 'gh_first_in_shop' | transloco }}</span>

@@ -256,14 +256,16 @@
 <div class="show-box">
 	<div class="selection-box">
 		<label>{{ 'show' | transloco }} :</label>
-		<select
-			class="form-control"
-			(change)="onChangeTable($event, 'paginate')"
-		>
-			@for (item of rows; track item) {
-			<option [value]="item">{{item}}</option>
-			}
-		</select>
+		@if (isBrowser) {
+		<select2
+			class="custom-select"
+			id="table_page_size"
+			[style.width.px]="92"
+			[data]="pageSizes"
+			[value]="tableData['paginate']"
+			(update)="onChangeTable($event, 'paginate')"
+		/>
+		}
 		<label>{{ 'items_per_page' | transloco }}</label>
 		<!-- A page's own filter buttons (All, Drafts, Late…), as the purchases and stock lists draw them. -->
 		<ng-content select="[tableFilters]"></ng-content>

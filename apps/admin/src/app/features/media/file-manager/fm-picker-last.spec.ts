@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MediaLibraryGateway, type MediaFileRow } from '@core/media-library/media-library.gateway';
@@ -87,7 +87,11 @@ function setup(options: Options = {}) {
 			{ provide: MediaUploads, useValue: uploads },
 			{
 				provide: TranslocoService,
-				useValue: { translate: vi.fn((key: string) => key), getActiveLang: () => 'en' },
+				useValue: {
+					translate: vi.fn((key: string) => key),
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
 			},
 			{ provide: QueryClient, useValue: queries },
 		],

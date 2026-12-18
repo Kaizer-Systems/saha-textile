@@ -24,6 +24,7 @@ import {
 	NgbRating,
 	NgbRatingConfig,
 } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -94,6 +95,7 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe,
+		Select2,
 	],
 })
 export class Table<T extends IBaseRow = IBaseRow> {
@@ -105,7 +107,7 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	readonly loader = inject(LoaderStore);
 	private readonly injector = inject(Injector);
 	private authStore = inject(AuthStore);
-	private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+	protected readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
 	private config: ITableConfig<T>;
 	// TODO: Skipped for migration because:
@@ -143,6 +145,8 @@ export class Table<T extends IBaseRow = IBaseRow> {
 
 	public term = new FormControl();
 	public rows = [30, 50, 100];
+	/** The "Show N" list as the theme dropdown draws it (brief "Dropdowns, alerts and screen polish", dd-p4_039). */
+	readonly pageSizes: Select2Data = this.rows.map((n) => ({ value: n, label: String(n) }));
 	public tableData: TableState = {
 		search: '',
 		field: '',
@@ -213,7 +217,7 @@ export class Table<T extends IBaseRow = IBaseRow> {
 	}
 
 	onChangeTable(data: ITableColumn, type: 'sort'): void;
-	onChangeTable(data: Event, type: 'paginate'): void;
+	onChangeTable(data: Pick<Select2UpdateEvent, 'value'>, type: 'paginate'): void;
 	onChangeTable(data: number, type: 'page'): void;
 	onChangeTable(data: string, type: 'search'): void;
 	onChangeTable(data: TableDateRange | null, type: 'daterange'): void;
@@ -235,9 +239,9 @@ export class Table<T extends IBaseRow = IBaseRow> {
 			this.tableData['field'] = column.dataField!;
 			this.tableData['sort'] = this.tableData['sort'] === 'desc' ? 'asc' : 'desc';
 		} else if (type === 'paginate') {
-			// The page-size box's text, kept as the number it is.
-			const size = (<HTMLInputElement>(data as Event).target)?.value;
-			if (size !== undefined) this.tableData['paginate'] = Number(size);
+			// The page size the "Show" list picked; a cleared list keeps the size it had.
+			const size = Number((data as Pick<Select2UpdateEvent, 'value'>).value);
+			if (size > 0) this.tableData['paginate'] = size;
 		} else if (type === 'page') {
 			this.tableData['page'] = data as number;
 		} else if (type === 'search') {

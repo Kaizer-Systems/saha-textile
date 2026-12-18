@@ -51,7 +51,11 @@ const setup = (max = 6, already = 2, withPopups = false) => {
 	const gateway = { details: vi.fn(() => of({ versions: [] })), addVersions: vi.fn(() => of({ added: 1 })) };
 	const uploads = { watchVersions: vi.fn() };
 	const flow = { open: vi.fn() };
-	const transloco = { translate: vi.fn((key: string) => key), getActiveLang: () => 'en' };
+	const transloco = {
+		translate: vi.fn((key: string) => key),
+		getActiveLang: () => 'en',
+		selectTranslation: () => of({}),
+	};
 	const queries = { invalidateQueries: vi.fn(async () => undefined) };
 	const details = { start: vi.fn(async () => undefined), details: vi.fn(() => ({ text: { alt: { bn: 'লাল' } } })) };
 	const folderPopup = { start: vi.fn() };

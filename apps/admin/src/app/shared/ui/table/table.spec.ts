@@ -160,10 +160,15 @@ describe('Table changes', () => {
 
 	it('changes the page size and the page', () => {
 		const { table } = render();
-		table.onChangeTable({ target: { value: '50' } } as unknown as Event, 'paginate');
+		table.onChangeTable({ value: 50 }, 'paginate');
 		expect(table.tableData['paginate']).toBe(50);
-		table.onChangeTable({ target: null } as unknown as Event, 'paginate');
+		table.onChangeTable({ value: null }, 'paginate');
 		expect(table.tableData['paginate']).toBe(50);
+		expect(table.pageSizes).toEqual([
+			{ value: 30, label: '30' },
+			{ value: 50, label: '50' },
+			{ value: 100, label: '100' },
+		]);
 		table.onChangeTable(2, 'page');
 		expect(table.tableData['page']).toBe(2);
 	});

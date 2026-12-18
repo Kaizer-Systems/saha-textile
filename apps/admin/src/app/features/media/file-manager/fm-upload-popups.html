@@ -70,18 +70,14 @@
 			id="fm_review_bar"
 		>
 			<strong>{{ 'fm_for_ticked_images' | transloco }}</strong>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="fm_bulk_profile"
 				[attr.aria-label]="'image_profiles' | transloco"
+				[data]="bulkProfileData()"
 				[value]="flow.bulkProfile()"
-				(change)="flow.bulkProfile.set($any($event.target).value)"
-			>
-				<option value="">{{ 'fm_choose_profile' | transloco }}</option>
-				@for (profile of flow.profiles(); track profile.key) {
-				<option [value]="profile.key">{{ profileName(profile.key) }}</option>
-				}
-			</select>
+				(update)="flow.bulkProfile.set($any($event.value) ?? '')"
+			/>
 			<button
 				type="button"
 				class="btn btn-outline btn-sm"

@@ -3,9 +3,11 @@ import { Component, type TemplateRef, computed, inject, viewChild } from '@angul
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbDropdown, NgbDropdownMenu, NgbDropdownToggle } from '@ng-bootstrap/ng-bootstrap';
+import { Select2 } from 'ng-select2-component';
 
 import { injectMediaStorageQuery } from '@data-access/queries/media-library.queries';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { fileKind, fileTypeLabel } from './file-kinds';
 import { FmPhone } from './fm-phone';
@@ -29,11 +31,17 @@ import { fillKey, isIconProfile, profileNameKey } from '../../setting/image-prof
 		NgbDropdownToggle,
 		NgTemplateOutlet,
 		PluralPipe,
+		Select2,
 		TranslocoModule,
 	],
 })
 export class FmUploadPopups {
 	readonly flow = inject(FmUploadFlow);
+	/** "For the ticked images" profile list as a theme dropdown (brief "Dropdowns, alerts and screen polish", dd-u_fm_upload). */
+	readonly bulkProfileData = translatedOptions(() => [
+		{ value: '', key: 'fm_choose_profile' },
+		...this.flow.profiles().map((profile) => ({ value: profile.key, label: this.profileName(profile.key) })),
+	]);
 	/** G03: on a phone the review lists each file as a card instead of the wide table. */
 	readonly phone = inject(FmPhone).is;
 	private readonly transloco = inject(TranslocoService);

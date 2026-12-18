@@ -91,7 +91,10 @@ const setup = () => {
 			{ provide: MailboxGateway, useValue: gateway },
 			{ provide: QueryClient, useValue: client },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 		],
 	});
 	TestBed.overrideComponent(MailboxSettingsPanel, { set: { imports: [], template: '' } });
@@ -205,6 +208,8 @@ describe('MailboxSettingsPanel (G1)', () => {
 			expect(page.failure()).toBe(key);
 		}
 		expect(page.userLabels().map((label) => label.id)).toEqual(['Label_1']);
+		expect(page.labelOptions().map((option) => option.value)).toEqual(['', 'Label_1']);
+		expect(page.labelOptions()[0].label).toBe('inbox_filter_no_label');
 		expect(page.domain()).toBe('shop.test');
 	});
 

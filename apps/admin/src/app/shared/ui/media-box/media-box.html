@@ -7,16 +7,12 @@
 			[formControl]="term"
 		/>
 	</div>
-	<select
-		class="form-select"
-		(change)="onMediaChange($event)"
-	>
-		<option value="">{{ 'sort_by_desc' | transloco }}</option>
-		<option value="newest">{{ 'sort_by_newest' | transloco }}</option>
-		<option value="oldest">{{ 'sort_by_oldest' | transloco }}</option>
-		<option value="smallest">{{ 'sort_by_smallest' | transloco }}</option>
-		<option value="largest">{{ 'sort_by_largest' | transloco }}</option>
-	</select>
+	<select2
+		class="custom-select min-w-cls keep-case"
+		[data]="sortOptions()"
+		[value]="filter.sort"
+		(update)="onMediaChange($event)"
+	/>
 </div>
 <div class="content-section select-file-section ratio2_3 custom-box-loader py-0">
 	@if (loading) {

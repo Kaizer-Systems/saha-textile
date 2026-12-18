@@ -46,13 +46,13 @@
 	<div class="row g-2 mb-4">
 		@if (d.publicPicture; as picture) {
 		<div class="col-md-4">
-			<select
-				class="form-select"
-				disabled
+			<select2
+				class="custom-select keep-case"
+				[disabled]="true"
 				[attr.aria-label]="'fm_share_website_picture' | transloco"
-			>
-				<option>{{ 'fm_share_picture_size' | transloco: { width: picture.width } }}</option>
-			</select>
+				[data]="pictureData()"
+				[value]="picture.width"
+			/>
 		</div>
 		}
 		<div [class]="d.publicPicture ? 'col-md-8' : 'col-12'">
@@ -157,24 +157,13 @@
 				>
 					{{ 'fm_share_who' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="fm_share_who"
-					(change)="who.set($any($event.target).value)"
-				>
-					<option
-						value="anyone"
-						[selected]="who() === 'anyone'"
-					>
-						{{ 'fm_share_anyone' | transloco }}
-					</option>
-					<option
-						value="admins"
-						[selected]="who() === 'admins'"
-					>
-						{{ 'fm_share_admins' | transloco }}
-					</option>
-				</select>
+					[data]="whoData()"
+					[value]="who()"
+					(update)="who.set($any($event.value))"
+				/>
 			</div>
 			<div class="col-md-4">
 				<label
@@ -183,20 +172,13 @@
 				>
 					{{ 'fm_share_stops' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="fm_share_expiry"
-					(change)="expiry.set($any($event.target).value)"
-				>
-					@for (option of expiries; track option) {
-					<option
-						[value]="option"
-						[selected]="expiry() === option"
-					>
-						{{ 'fm_share_expiry_' + option | transloco }}
-					</option>
-					}
-				</select>
+					[data]="expiryData()"
+					[value]="expiry()"
+					(update)="expiry.set($any($event.value))"
+				/>
 			</div>
 			<div class="col-md-3">
 				<button
@@ -311,20 +293,13 @@
 					<td>
 						@if (changing()?.id === link.id) { @if (changing(); as change) {
 						<div class="d-flex gap-2">
-							<select
-								class="form-select form-select-sm"
+							<select2
+								class="custom-select min-w-cls keep-case"
 								[attr.aria-label]="'fm_share_stops' | transloco"
-								(change)="changing.set({ id: link.id, expiry: $any($event.target).value, date: change.date })"
-							>
-								@for (option of expiries; track option) {
-								<option
-									[value]="option"
-									[selected]="change.expiry === option"
-								>
-									{{ 'fm_share_expiry_' + option | transloco }}
-								</option>
-								}
-							</select>
+								[data]="expiryData()"
+								[value]="change.expiry"
+								(update)="changing.set({ id: link.id, expiry: $any($event.value), date: change.date })"
+							/>
 							@if (change.expiry === 'date') {
 							<input
 								type="date"

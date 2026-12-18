@@ -81,14 +81,12 @@
 					}
 				</div>
 				<div class="col-2">
-					<select
-						class="form-control"
+					<select2
+						class="custom-select keep-case"
+						[data]="unitOptions"
 						[value]="row.unit"
-						(change)="setUnit(index, $any($event.target).value)"
-					>
-						<option value="in">in</option>
-						<option value="cm">cm</option>
-					</select>
+						(update)="setUnit(index, $any($event.value))"
+					/>
 				</div>
 				<div class="col-2">
 					<input

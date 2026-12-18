@@ -4,11 +4,13 @@ import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
 import { INBOX_KEY, MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { EDITOR_TOOLBAR, frameDocument } from './inbox-drafts';
@@ -46,7 +48,7 @@ const SAVE_FAILED: Readonly<Record<number, string>> = {
 	selector: 'app-mailbox-settings',
 	templateUrl: './mailbox-settings.html',
 	styleUrls: ['./inbox.scss'],
-	imports: [TranslocoModule, NgxEditorModule],
+	imports: [TranslocoModule, NgxEditorModule, Select2],
 })
 export class MailboxSettingsPanel {
 	private readonly gateway = inject(MailboxGateway);
@@ -87,6 +89,11 @@ export class MailboxSettingsPanel {
 		return 'inbox_gmail_unavailable';
 	});
 	readonly userLabels = computed(() => this.labels().filter((label) => label.kind === 'label'));
+	/** "Apply a label" as a theme dropdown (brief "Dropdowns, alerts and screen polish", dd-b2_ib_filter). */
+	readonly labelOptions = translatedOptions(() => [
+		{ value: '', key: 'inbox_filter_no_label' },
+		...this.userLabels().map((label) => ({ value: label.id, label: label.name })),
+	]);
 	private readonly labelNames = computed(() => new Map(this.labels().map((label) => [label.id, label.name])));
 	readonly domain = computed(() => this.address().split('@')[1] ?? '');
 

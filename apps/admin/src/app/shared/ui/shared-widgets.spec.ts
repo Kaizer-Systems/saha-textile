@@ -349,6 +349,10 @@ describe('MediaBox', () => {
 		const fixture = bare(MediaBox, [
 			{ provide: QueryClient, useValue: { invalidateQueries } },
 			{ provide: AuthStore, useValue: { permissions } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+			},
 		]);
 		fixture.detectChanges();
 		TestBed.tick();
@@ -388,8 +392,11 @@ describe('MediaBox', () => {
 		box.term.setValue('silk');
 		vi.advanceTimersByTime(400);
 		expect(box.filter.search).toBe('silk');
-		box.onMediaChange({ target: { value: 'newest' } } as never);
+		box.onMediaChange({ value: 'newest' });
 		expect(box.filter.sort).toBe('newest');
+		box.onMediaChange({ value: null });
+		expect(box.filter.sort).toBe('');
+		expect(box.sortOptions().map((o) => o.value)).toEqual(['', 'newest', 'oldest', 'smallest', 'largest']);
 		box.setPaginate(2);
 		expect(box.filter.page).toBe(2);
 		expect(document.body.classList.contains('loader-none')).toBe(true);

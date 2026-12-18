@@ -22,6 +22,7 @@ import { estimateVersionBytes, looksLikeHeic } from '@saha-textile/core-domain/m
 import { PHOTO_KIND_TYPES, type PhotoKind, photoKindOf } from '@saha-textile/core-domain/photo-header';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { type Observable, lastValueFrom } from 'rxjs';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -49,6 +50,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FileSizePipe, PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { MissingLanguageNotice } from '@shared/ui/missing-language-notice/missing-language-notice';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { fileKind } from './file-kinds';
 import { FmCleanUp } from './fm-clean-up';
@@ -186,6 +188,7 @@ const typing = (target: EventTarget | null): boolean => {
 	templateUrl: './file-manager.html',
 	imports: [
 		AdminDatePipe,
+		Select2,
 		FmUploadPopups,
 		FmCleanUp,
 		PageWrapper,
@@ -259,6 +262,11 @@ export class FileManager {
 	readonly filtersOpen = signal(false);
 	readonly categoryOptions = FM_CATEGORIES;
 	readonly filterOptions = FM_FILTER_OPTIONS;
+	/** The filter menu's lists as theme dropdowns (brief "Dropdowns, alerts and screen polish", dd-p1_041). */
+	readonly stateOptions = this.filterList('state', 'fm_any_status', 'fm_state_');
+	readonly upOptions = this.filterList('up', 'fm_any_time', 'fm_up_');
+	readonly sizeOptions = this.filterList('size', 'fm_any_size', 'fm_size_');
+	readonly usedOptions = this.filterList('used', 'fm_any', 'fm_used_');
 
 	readonly query = computed<Partial<MediaBrowseQuery>>(() => {
 		const sort = FM_SORTS[this.sortKey()];
@@ -302,6 +310,7 @@ export class FileManager {
 		return summary && summary.percent >= STORAGE_ALERT_PERCENT ? summary : null;
 	});
 	readonly sorts = Object.entries(FM_SORTS).map(([key, value]) => ({ key: key as FmSort, label: value.label }));
+	readonly sortOptions = translatedOptions(() => this.sorts.map((sort) => ({ value: sort.key, key: sort.label })));
 
 	readonly result = computed(() => this.browse.data());
 	readonly folderName = computed(() => this.result()?.folder?.name ?? null);
@@ -350,6 +359,14 @@ export class FileManager {
 	typed(value: string): void {
 		if (this.searchTimer) clearTimeout(this.searchTimer);
 		this.searchTimer = setTimeout(() => this.go({ q: value.trim() || null }), SEARCH_PAUSE_MS);
+	}
+
+	/** One filter list: "any" first, then its choices. */
+	private filterList(field: keyof typeof FM_FILTER_OPTIONS, anyKey: string, prefix: string) {
+		return translatedOptions(() => [
+			{ value: '', key: anyKey },
+			...FM_FILTER_OPTIONS[field].map((option) => ({ value: option, key: prefix + option })),
+		]);
 	}
 
 	setSort(key: string): void {

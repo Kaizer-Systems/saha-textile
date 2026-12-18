@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { BehaviorSubject, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -16,6 +17,7 @@ function configure(query: Record<string, string> = {}) {
 	const params = new BehaviorSubject(convertToParamMap(query));
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
 			{
 				provide: ContentBlocksGateway,

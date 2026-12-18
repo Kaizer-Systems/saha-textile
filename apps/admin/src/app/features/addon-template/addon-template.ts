@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, type Select2Data } from 'ng-select2-component';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import {
@@ -50,9 +51,15 @@ const number = (text: string): number | null => (text.trim() === '' ? null : Num
 		Button,
 		RouterLink,
 		LanguageSwitch,
+		Select2,
 	],
 })
 export class AddonTemplate {
+	/** A measurement's unit as a theme dropdown (brief "Dropdowns, alerts and screen polish", dd-p4b_012). */
+	readonly unitOptions: Select2Data = [
+		{ value: 'in', label: 'in' },
+		{ value: 'cm', label: 'cm' },
+	];
 	private page = inject<Document>(DOCUMENT);
 	private api = inject(AddonTemplateService);
 	private fb = inject(FormBuilder);

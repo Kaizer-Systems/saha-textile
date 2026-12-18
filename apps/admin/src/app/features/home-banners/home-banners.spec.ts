@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +32,7 @@ const setup = () => {
 	const notifications = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
 			{ provide: ContentBlocksGateway, useValue: gateway },
 			{ provide: MediaGateway, useValue: media },
@@ -124,6 +126,11 @@ describe('BannerSlotForm', () => {
 		await page.ngOnInit();
 		expect(page.form.value.desktop).toBeNull();
 		expect(media.get).not.toHaveBeenCalled();
+	});
+
+	it('lists Status as a theme dropdown: draft, active, archived (dd-p1_033)', async () => {
+		const { page } = await render();
+		expect(page.statusOptions().map((o) => o.value)).toEqual(['draft', 'active', 'archived']);
 	});
 
 	it('fills from a block and loads its previews', async () => {

@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -34,7 +35,7 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
  */
 @Component({
 	selector: 'app-advances-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, Select2],
 	templateUrl: './advances-page.html',
 })
 export class AdvancesPage {
@@ -74,6 +75,15 @@ export class AdvancesPage {
 		return chart ? payingFrom(chart) : [];
 	});
 	readonly staff = computed(() => (this.employees.data() ?? []).filter((e) => !e.leftOn));
+	/** Give an advance: Employee and Paid from as theme dropdowns (brief "Dropdowns, alerts and screen polish", dd-u_adv_give). */
+	readonly staffOptions = computed<Select2Option[]>(() => [
+		{ value: '', label: '—' },
+		...this.staff().map((e) => ({ value: e.id, label: e.name })),
+	]);
+	readonly bankOptions = computed<Select2Option[]>(() => [
+		{ value: '', label: '—' },
+		...this.banks().map((b) => ({ value: b.id, label: b.name })),
+	]);
 	readonly form = signal({
 		employeeId: '',
 		amountINR: 0,

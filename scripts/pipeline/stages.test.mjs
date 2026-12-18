@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { ROOT } from '../secrets/inventory.mjs';
-import { CHECKS, CI_ONLY, PROOF } from './stages.mjs';
+import { CHECKS, CI_ONLY, NIGHTLY, PROOF } from './stages.mjs';
 
 /** Every command line in a workflow's `run:` steps, single-line or block, whitespace collapsed. */
 function runLines(file) {
@@ -31,6 +31,7 @@ function runLines(file) {
 
 const ci = runLines('ci.yml');
 const publish = runLines('publish-images.yml');
+const nightly = runLines('two-copies-nightly.yml');
 
 test('every check the local pipeline runs is a command CI runs', () => {
 	for (const { run } of CHECKS) assert.ok(ci.includes(run), `ci.yml does not run: ${run}`);
@@ -42,5 +43,25 @@ test('every pnpm or bash command CI runs is a local check, or a step only a fres
 	for (const command of [...ci, ...publish]) {
 		if (!/^(pnpm|bash) /.test(command)) continue;
 		assert.ok(listed.has(command), `CI runs "${command}", which scripts/pipeline/stages.mjs does not list`);
+	}
+});
+
+test('the nightly workflow runs every nightly run, and only listed pnpm or bash commands', () => {
+	for (const { run, after } of NIGHTLY) {
+		for (const command of [run, ...after]) {
+			assert.ok(nightly.includes(command), `two-copies-nightly.yml does not run: ${command}`);
+		}
+	}
+	const listed = new Set([
+		...NIGHTLY.flatMap(({ run, after }) => [run, ...after]),
+		...CHECKS.map(({ run }) => run),
+		...CI_ONLY,
+	]);
+	for (const command of nightly) {
+		if (!/^(pnpm|bash) /.test(command)) continue;
+		assert.ok(
+			listed.has(command),
+			`the nightly runs "${command}", which scripts/pipeline/stages.mjs does not list`,
+		);
 	}
 });

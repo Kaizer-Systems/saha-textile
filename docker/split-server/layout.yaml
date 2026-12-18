@@ -1,0 +1,41 @@
+# The split-server run's layout (droplet brief R3-F a): three stand-in servers on one machine, each its own Docker host
+# (scripts/split-server/run.mjs). Read only by that run and its tests: no environment deploys it.
+version: 1
+environment: staging
+servers:
+  split-a: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, redis, search, api, shop, admin] }
+  split-b: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, search, api, worker, shop] }
+  split-c: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, api, worker, shop, admin] }
+copies:
+  mongo: 3
+  search: 2
+  api: 1
+  shop: 1
+  worker: 1
+  admin: 1
+accepted:
+  - check: copies-one
+    by: split-server run
+    date: 2026-12-19
+    reason: three servers each run one copy, three in all; the drills stop whole servers
+    warning: 'One copy of the API instead of two.'
+  - check: copies-one
+    by: split-server run
+    date: 2026-12-19
+    reason: three servers each run one copy, three in all; the drills stop whole servers
+    warning: 'One copy of the shop instead of two.'
+  - check: data-volume
+    by: split-server run
+    date: 2026-12-19
+    reason: stand-in servers on one machine have no attached volumes
+    warning: 'mongo, redis and search on split-a would sit on a server with no attached volume.'
+  - check: data-volume
+    by: split-server run
+    date: 2026-12-19
+    reason: stand-in servers on one machine have no attached volumes
+    warning: 'mongo and search on split-b would sit on a server with no attached volume.'
+  - check: data-volume
+    by: split-server run
+    date: 2026-12-19
+    reason: stand-in servers on one machine have no attached volumes
+    warning: 'mongo on split-c would sit on a server with no attached volume.'

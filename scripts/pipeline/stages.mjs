@@ -25,6 +25,20 @@ export const CHECKS = [
 	{ name: 'Speed gate', run: 'pnpm e2e:stack -- --speed' },
 ];
 
+/**
+ * The nightly runs (`.github/workflows/two-copies-nightly.yml`, owner pick R3-F a): the pull-the-plug drill on the e2e
+ * stack, and the split-server run on the production images, which also follows every layout change. `after` lists a
+ * run's own follow-up commands (its logs on a failure, its clean-up). stages.test.mjs keeps the workflow in step.
+ */
+export const NIGHTLY = [
+	{ name: 'Two of every part with plugs pulled', run: 'pnpm e2e:stack -- --two-copies --pull-the-plug', after: [] },
+	{
+		name: 'Three servers with plugs pulled',
+		run: 'pnpm split-server:proof',
+		after: ['pnpm split-server:proof logs', 'pnpm split-server:proof clean'],
+	},
+];
+
 /** Stage 2: the production stack proof on throwaway values (publish-images.yml). */
 export const PROOF = { name: 'Production stack proof', run: 'bash scripts/production-proof.sh' };
 

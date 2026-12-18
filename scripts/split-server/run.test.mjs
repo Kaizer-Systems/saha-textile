@@ -225,6 +225,13 @@ test('the deploy starts the network, registry and servers, builds and pins the i
 		assert.equal(args.filter((item) => item[0] === 'build').length, 6);
 		const run = args.find((item) => item[0] === 'run' && item.includes('saha-textile-split-b'));
 		assert.ok(run?.includes('127.0.0.1:27112:37017'));
+		assert.ok(
+			args.some(
+				(item) =>
+					item.join(' ') ===
+					'exec saha-textile-split-c chown -R 0:0 /opt/saha-textile/releases /opt/saha-textile/certs',
+			),
+		);
 		const release = readFileSync(join(work, 'release', 'release.env'), 'utf8');
 		assert.match(
 			release,

@@ -490,6 +490,10 @@ export async function deployStandIns(io, servers, work, options) {
 		for (const name of Object.keys(certs.server)) {
 			docker(io, ['cp', join(work, 'certs', name), `${server.container}:${SERVER_ROOT}/certs/${name}`]);
 		}
+		// Root's, as receive-release.sh unpacks a release (--no-same-owner) and first-boot writes the certificates:
+		// the data services read their secret files as root with no capabilities, so another owner's 0600 file is shut.
+		docker(io, inServer(server, ['chown', '-R', '0:0', `${SERVER_ROOT}/releases`, `${SERVER_ROOT}/certs`]));
+		docker(io, inServer(server, ['chmod', '700', `${SERVER_ROOT}/releases`]));
 	}
 	const shipped = readFileSync(join(work, 'servers', 'servers.txt'), 'utf8')
 		.split('\n')

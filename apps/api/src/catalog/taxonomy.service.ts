@@ -16,6 +16,7 @@ import type {
 	CategoryPlacementRepository,
 	CategoryRepository,
 	ProductRepository,
+	SearchOutboxRepository,
 } from '@saha-textile/core-domain';
 
 import { SearchVocabularyService } from './search-vocabulary.service';
@@ -26,9 +27,19 @@ import {
 	CATEGORY_PLACEMENT_REPOSITORY,
 	CATEGORY_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	SEARCH_OUTBOX,
 } from '../infra/tokens';
 
 const collectionPath = (placement: CategoryPlacement): string => `/collections/${placement.pathSlugs.join('/')}`;
+
+/** Products read a page at a time when a renamed category's search entries are refreshed (copy check 8). */
+const PRODUCT_PAGE = 200;
+
+/** Whether two names say the same in every language (a name added, changed or dropped in one counts). */
+function sameNames(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+	const languages = new Set([...Object.keys(a), ...Object.keys(b)]);
+	return [...languages].every((language) => a[language] === b[language]);
+}
 
 /** Undefined leaves an image alone, and null clears it. */
 function imageChange(key: 'bannerImage' | 'iconImage', id: string | null | undefined, existing: Category | null) {
@@ -67,6 +78,10 @@ export class TaxonomyService {
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
 		private readonly publicCatalog: CatalogPublicService,
 		@Optional() @Inject(SearchVocabularyService) private readonly vocabulary: SearchVocabularyService | null = null,
+		/** Copy check 8: a renamed category's products wait in the search change queue, as a saved product does. */
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
 	) {}
 
 	async listCategories(): Promise<AdminCategoryRow[]> {
@@ -180,11 +195,20 @@ export class TaxonomyService {
 				: [];
 		const current = await this.placements.findCanonical(categoryId);
 		const oldPaths = current ? await this.subtreePaths(current.id) : new Map<string, string>();
+		// Copy check 8: each product's search entry holds its categories' names, so a rename refreshes them: queued in
+		// the save's own transaction (a committed rename is never missing from the queue), then sent at once.
+		const named = existing && !sameNames(existing.name, category.name) ? await this.productsIn(categoryId) : [];
 		await this.catalog.inTransaction(async () => {
 			await this.categories.save(category);
 			await this.syncPlacements(category, existing, body.alsoUnder);
 			for (const product of followers) await this.products.save({ ...product, hsnCode: category.hsnCode });
+			if (named.length)
+				await this.searchOutbox?.request(
+					named.map((product) => product.id),
+					new Date(),
+				);
 		});
+		if (named.length) await this.catalog.syncSearchMany(named);
 		await this.forwardMovedPaths(category, oldPaths);
 		await this.catalog.record(actorUserId, 'catalog.category.save', categoryId, {
 			slug: body.slug,
@@ -196,6 +220,16 @@ export class TaxonomyService {
 				: {}),
 		});
 		return { id: categoryId };
+	}
+
+	/** Every product filed under the category (any status), read a page at a time. */
+	private async productsIn(categoryId: string): Promise<Product[]> {
+		const found: Product[] = [];
+		for (let page = 1; ; page += 1) {
+			const { items } = await this.products.list({ audience: 'admin', categoryId, page, pageSize: PRODUCT_PAGE });
+			found.push(...items);
+			if (items.length < PRODUCT_PAGE) return found;
+		}
 	}
 
 	private async syncPlacements(category: Category, before: Category | null, alsoUnder: readonly string[]) {

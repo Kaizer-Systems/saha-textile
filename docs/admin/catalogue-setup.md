@@ -56,6 +56,8 @@ Changing a saved category's HSN asks **Also update the products?**. The answer c
 
 `POST /admin/catalog/categories` creates and `POST /admin/catalog/categories/:id` updates. In one transaction the API writes the category and syncs its placements. After the commit, every address that changed because of a move or a slug rename gets a 301 redirect from the old path to the new one (reason `category_move`), so old links keep working. The save is audited as `catalog.category.save`, with the HSN and returnable changes in its details.
 
+A product's shop search entry holds the names of its categories, so a change to a category's name in any language refreshes the search entries of every product filed under it (any status): the products join the search change queue in the save's own transaction, as a product save does, and are sent to search at once after the commit; whatever search refuses waits in the queue for the worker.
+
 `DELETE /admin/catalog/categories/:id` is refused while the category has child categories ("Move or delete its child categories first") or products ("Move its products to another category first").
 
 | Method and path                                | Permission         |

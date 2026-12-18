@@ -125,6 +125,8 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'ShippingException.domestic': 'a choice and a rule set id',
 	'ShippingException.international': 'a choice and a rule set id',
 	'ShippingProviderConfig.settings': 'ids, amounts and choices',
+	'ServerWatch.self': 'a server watcher’s own addresses and public parts (droplet brief R3-E d)',
+	'ServerWatch.views': 'each server’s health as one watcher saw it: a server name, a flag, a time and a check result',
 };
 
 const registered = (model: WalkableModel): string[] =>

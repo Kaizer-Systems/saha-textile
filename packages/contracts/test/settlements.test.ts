@@ -136,6 +136,27 @@ describe('payout files', () => {
 		);
 	});
 
+	it('takes refunds a gateway or card machine took out of a payout, each on a row of its own (F1, 19 Dec 2026)', () => {
+		const refund = { ...row, grossPaise: 0, refundPaise: 48_000, chargesPaise: 280, gstPaise: 50 };
+		const gateway = { kind: 'gateway', provider: 'CCAvenue', bankAccountId: 'ba_hdfc', rows: [row, refund] };
+		expect(SettlementImportWrite.parse(gateway).rows.map((r) => [r.grossPaise, r.refundPaise])).toEqual([
+			[1_250_000, undefined],
+			[0, 48_000],
+		]);
+		accepted(SettlementImportWrite.safeParse({ ...gateway, kind: 'card_machine', locationId: 'loc_gar' }).success);
+		// A row of no refund reads as a payment, whatever its gross.
+		accepted(SettlementImportWrite.safeParse({ ...gateway, rows: [{ ...row, refundPaise: 0 }] }).success);
+		const both = SettlementImportWrite.safeParse({ ...gateway, rows: [{ ...row, refundPaise: 100 }] });
+		expect([both.success, both.error?.issues[0]?.message]).toEqual([false, 'settlement_row_payment_or_refund']);
+		const courier = SettlementImportWrite.safeParse({ ...gateway, kind: 'cod' });
+		expect([courier.success, courier.error?.issues[0]?.message]).toEqual([
+			false,
+			'settlement_refund_gateway_or_machine',
+		]);
+		refused(SettlementRowWrite.safeParse({ ...refund, refundPaise: -1 }).success);
+		refused(SettlementRowWrite.safeParse({ ...refund, refundPaise: 0.5 }).success);
+	});
+
 	it('refuses an import of an unknown kind, a provider name under 2 or over 40 letters, no bank account, or a long file name', () => {
 		const file = { kind: 'gateway', provider: 'CCAvenue', bankAccountId: 'ba_hdfc', rows: [row] };
 		refused(SettlementImportWrite.safeParse({ ...file, kind: 'upi' }).success);
@@ -168,6 +189,29 @@ describe('saved payouts', () => {
 		refused(SettlementRow.safeParse({ ...loose, cardSalesPaise: -1 }).success);
 		refused(SettlementRow.safeParse({ ...loose, orderId: undefined }).success);
 		refused(SettlementRow.safeParse({ ...loose, paymentId: '' }).success);
+	});
+
+	it('keeps a refund row with the refund voucher or credit note it was matched to, and the payout’s refunds (F1)', () => {
+		const refundRow = {
+			...saved.rows[0],
+			grossPaise: 0,
+			refundPaise: 48_000,
+			paymentId: null,
+			refundDocument: { type: 'refundVoucher', id: 'rf_1', number: 'RF/26-27/000014' },
+		};
+		expect(SettlementRow.parse(refundRow)).toEqual(refundRow);
+		expect(
+			SettlementRow.parse({ ...refundRow, refundDocument: { type: 'creditNote', id: 'cn_1', number: 'CN/1' } })
+				.refundDocument?.type,
+		).toBe('creditNote');
+		expect(SettlementRow.parse({ ...refundRow, refundDocument: null }).refundDocument).toBeNull();
+		refused(
+			SettlementRow.safeParse({ ...refundRow, refundDocument: { type: 'invoice', id: 'x', number: 'y' } })
+				.success,
+		);
+		expect(Settlement.parse({ ...saved, refundPaise: 48_000 }).refundPaise).toBe(48_000);
+		expect(Settlement.parse(saved).refundPaise).toBeUndefined();
+		refused(Settlement.safeParse({ ...saved, refundPaise: -1 }).success);
 	});
 
 	it('drops the payout’s reference and date from each saved row, which the payout holds once', () => {

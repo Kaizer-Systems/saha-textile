@@ -19,6 +19,13 @@
 			<b>{{ 'stl_col_gross' | transloco }}</b>
 			<span class="d-block">{{ rupees(s.grossPaise) }}</span>
 		</li>
+		@if (s.refundPaise) {
+		<!-- Brief "Refunds, fees and draft entries" F1: refunds the gateway or machine took out of the payout. -->
+		<li class="col-md-3">
+			<b>{{ 'stl_col_refund' | transloco }}</b>
+			<span class="d-block">−{{ rupees(s.refundPaise) }}</span>
+		</li>
+		}
 		<li class="col-md-3">
 			<b>{{ 'stl_col_charges' | transloco }}</b>
 			<span class="d-block">{{ rupees(s.chargesPaise) }} + {{ rupees(s.gstPaise) }}</span>
@@ -55,6 +62,9 @@
 					<th>{{ 'reference' | transloco }}</th>
 					<th>{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+					@if (s.kind !== 'cod') {
+					<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+					}
 					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
 				</tr>
 			</thead>
@@ -62,12 +72,22 @@
 				@for (r of s.rows; track $index) {
 				<tr>
 					<td>{{ r.reference }}</td>
-					@if (s.kind === 'card_machine') {
+					@if (r.refundDocument) {
+					<td>
+						{{ r.orderNumber }}
+						<small class="text-muted d-block">
+							{{ 'stl_row_refund' | transloco: { number: r.refundDocument.number } }}
+						</small>
+					</td>
+					} @else if (s.kind === 'card_machine') {
 					<td>{{ 'stl_card_sales_of' | transloco: { days: day(r.salesDate ?? s.date) } }}</td>
 					} @else {
 					<td [class.text-danger]="!r.paymentId">{{ r.orderNumber ?? ('stl_not_matched' | transloco) }}</td>
 					}
-					<td class="text-end text-nowrap">{{ rupees(r.grossPaise) }}</td>
+					<td class="text-end text-nowrap">{{ r.refundPaise ? '' : rupees(r.grossPaise) }}</td>
+					@if (s.kind !== 'cod') {
+					<td class="text-end text-nowrap">{{ r.refundPaise ? '−' + rupees(r.refundPaise) : '' }}</td>
+					}
 					<td class="text-end text-nowrap">{{ rupees(r.chargesPaise + r.gstPaise) }}</td>
 				</tr>
 				}

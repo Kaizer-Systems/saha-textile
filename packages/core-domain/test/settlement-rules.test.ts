@@ -230,3 +230,70 @@ describe('a payout against what its payments should have brought (brief 26 revis
 		expect(payoutExpectation([])).toEqual({ expectedPaise: null, differencePaise: 0, differingRows: 0 });
 	});
 });
+
+describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 2026)', () => {
+	// The brief's picture: two CCAvenue payments and a ₹480 refund taken back with a ₹2.80 fee and ₹0.50 GST.
+	const refund = { ...row('UTR-AX', '2026-12-18', 0, 280, 50), reference: 'ST-2612-000044', refundPaise: 48_000 };
+	const rows = [row('UTR-AX', '2026-12-18', 450_000, 8_100, 1_458), row('UTR-AX', '2026-12-18', 250_000, 4_500, 810)];
+
+	it('takes the refunds off what reaches the bank, with their fee and its GST among the charges', () => {
+		const [payout] = payoutsOf([...rows, refund]);
+		expect(payout).toMatchObject({
+			grossPaise: 700_000,
+			refundPaise: 48_000,
+			chargesPaise: 12_880,
+			gstPaise: 2_318,
+			netPaise: 636_802,
+		});
+		expect(payoutsOf(rows)[0]?.refundPaise).toBe(0);
+		// Only refunds and nothing paid: nothing to post.
+		expect(payoutProblem(payoutsOf([refund])[0] as never)).toBe('settlement_empty');
+		expect(
+			payoutProblem(payoutsOf([row('P', '2026-12-18', 1_000), { ...refund, payoutReference: 'P' }])[0] as never),
+		).toBe('settlement_net_negative');
+	});
+
+	it('clears the payments less the refunds, never crediting the clearing for a refund again, and balances', () => {
+		const [payout] = payoutsOf([...rows, refund]);
+		const lines = settlementRows('gateway', payout as never, { id: 'led_hdfc' }, landing);
+		expect(lines).toEqual([
+			{ ledger: { id: 'led_hdfc' }, debitPaise: 636_802 },
+			{ ledger: { role: 'gateway_charges' }, debitPaise: 12_880 },
+			{ ledger: { role: 'input_igst' }, debitPaise: 2_318 },
+			{ ledger: { role: 'gateway_clearing' }, creditPaise: 652_000 },
+		]);
+		const total = (side: 'debitPaise' | 'creditPaise') => lines.reduce((sum, l) => sum + (l[side] ?? 0), 0);
+		expect(total('debitPaise')).toBe(total('creditPaise'));
+		// Each clearing as the service works it out: a ledger left below nothing by its refund is debited.
+		expect(
+			settlementRows('gateway', payout as never, { id: 'led_hdfc' }, landing, [
+				{ ledger: { id: 'led_ccav' }, paise: 700_000 },
+				{ ledger: { id: 'led_shared' }, paise: -48_000 },
+			]).slice(3),
+		).toEqual([
+			{ ledger: { id: 'led_ccav' }, creditPaise: 700_000 },
+			{ ledger: { id: 'led_shared' }, debitPaise: 48_000 },
+		]);
+		// A card machine's refund comes off the UPI and card clearing it was paid from.
+		const machine = settlementRows('card_machine', payout as never, { id: 'led_hdfc' }, landing);
+		expect(machine.at(-1)).toEqual({ ledger: { role: 'upi_card_clearing' }, creditPaise: 652_000 });
+		expect(
+			settlementRows('card_machine', payout as never, { id: 'b' }, landing, [
+				{ ledger: { id: 'clr_plutus' }, paise: 652_000 },
+			]).at(-1),
+		).toEqual({ ledger: { id: 'clr_plutus' }, creditPaise: 652_000 });
+	});
+
+	it('takes refunds off both what was expected and what reached the bank, so only the charges differ', () => {
+		const matched = [
+			{ ...rows[0], expectedChargesPaise: 9_558, cardSalesPaise: null } as never,
+			{ ...refund, expectedChargesPaise: null } as never,
+		];
+		expect(payoutExpectation(matched)).toEqual({ expectedPaise: 392_112, differencePaise: 0, differingRows: 0 });
+		const dearer = [
+			{ ...rows[0], expectedChargesPaise: 9_000 } as never,
+			{ ...refund, expectedChargesPaise: null } as never,
+		];
+		expect(payoutExpectation(dearer)).toEqual({ expectedPaise: 392_670, differencePaise: -558, differingRows: 1 });
+	});
+});

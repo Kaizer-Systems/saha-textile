@@ -144,6 +144,23 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect(await repo.payoutsOf([])).toEqual([]);
 	});
 
+	it('says which refunds a payout’s refund rows took already, and keeps each refund row’s refund (F1)', async () => {
+		const base = settlement('r1', { payoutReference: 'UTR_r1', refundPaise: 48_000 });
+		const refundRow = {
+			...base.rows[0],
+			reference: 'ST-2612-000044',
+			grossPaise: 0,
+			refundPaise: 48_000,
+			paymentId: null,
+			refundDocument: { type: 'refundVoucher' as const, id: 'rf_14', number: 'RF/26-27/000014' },
+		};
+		await repo.insert({ ...base, rows: [base.rows[0], refundRow] as typeof base.rows });
+		const kept = await repo.get('r1');
+		expect([kept?.refundPaise, kept?.rows[1]?.refundDocument?.number]).toEqual([48_000, 'RF/26-27/000014']);
+		expect([...(await repo.refundDocumentsTaken(['rf_14', 'cn_2']))]).toEqual(['rf_14']);
+		expect([...(await repo.refundDocumentsTaken([]))]).toEqual([]);
+	});
+
 	it('lists gateway payments that came in between two days', async () => {
 		await payments.save(payment('stl_a'));
 		await payments.save(payment('stl_b', { receivedOn: '2026-11-20' }));

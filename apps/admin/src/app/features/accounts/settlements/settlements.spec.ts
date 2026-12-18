@@ -39,6 +39,7 @@ const payoutRow = (over: Record<string, unknown> = {}) => ({
 	grossPaise: 118_000,
 	chargesPaise: 2_360,
 	gstPaise: 425,
+	keptBackPaise: 0,
 	...over,
 });
 const UNMATCHED = payoutRow({ reference: 'T2', orderId: null, orderNumber: null, paymentId: null });
@@ -264,8 +265,9 @@ describe('a payout’s view', () => {
 		const cells = [...fixture.nativeElement.querySelectorAll('tbody td')] as HTMLElement[];
 		expect(cells[1]?.textContent).toContain('SO-1');
 		expect(cells[1]?.classList.contains('text-danger')).toBe(false);
-		expect(cells[5]?.textContent).toContain('stl_not_matched');
-		expect(cells[5]?.classList.contains('text-danger')).toBe(true);
+		// Reference, order, gross, refund taken, charges: the second row starts at the sixth cell.
+		expect(cells[6]?.textContent).toContain('stl_not_matched');
+		expect(cells[6]?.classList.contains('text-danger')).toBe(true);
 		const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
 		(element(fixture, '#stl_view_print') as HTMLButtonElement).click();
 		expect(print).toHaveBeenCalledTimes(1);
@@ -323,16 +325,18 @@ describe('what a gateway kept back from a payout (revision 7, D2)', () => {
 
 	it('shows it beside the charges when checking a gateway’s payouts, and on the payout’s own page', async () => {
 		const kept = { ...settlement({ keptBackPaise: 105_000, netPaise: 125_430 }), already: false };
-		const preview = vi.fn(() => of({ payouts: [kept, { ...settlement(), keptBackPaise: 0, already: false }] }));
+		const preview = vi.fn(() =>
+			of({ payouts: [kept, { ...settlement({ payoutReference: 'UTR2' }), keptBackPaise: 0, already: false }] }),
+		);
 		const { fixture, page } = mount(SettlementImportPopup, { preview });
 		await settle(fixture);
 		await page.readFile(csv('paypal.csv', PAYPAL_FILE));
 		page.bankAccountId.set('bank_1');
 		await page.check();
 		fixture.detectChanges();
-		const text = fixture.nativeElement.textContent as string;
-		expect(text).toContain('stl_col_kept_back');
-		expect(text).toContain('—');
+		// Only the payout something was kept back from has the column.
+		expect(element(fixture, '#stl_payout_0')?.textContent).toContain('stl_col_kept_back');
+		expect(element(fixture, '#stl_payout_1')?.textContent).not.toContain('stl_col_kept_back');
 		page.setKind('cod');
 		fixture.detectChanges();
 		expect(fixture.nativeElement.textContent).not.toContain('stl_col_kept_back');
@@ -388,6 +392,8 @@ describe('importing a payout file', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		});
 		expect(page.dateFormat()).toBe('YYYY-MM-DD');
 		expect(page.read().rows).toHaveLength(2);
@@ -813,5 +819,201 @@ describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
 		closeWith(Promise.reject(new Error('closed')));
 		await page.addFeeInvoice();
 		expect(invalidate).not.toHaveBeenCalled();
+	});
+});
+
+describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 2026)', () => {
+	const REFUND_FILE = [
+		'Settlement Date,UTR No,Order No,Txn Type,Txn Amount,TDR,GST',
+		'2026-12-18,AXISN26350118842,ST-51,Sale,"4,500.00",81.00,14.58',
+		'2026-12-18,AXISN26350118842,ST-58,Sale,"2,500.00",45.00,8.10',
+		'2026-12-18,AXISN26350118842,ST-44,Refund,480.00,2.80,0.50',
+	].join('\n');
+	const refundRow = (over: Record<string, unknown> = {}) =>
+		payoutRow({
+			reference: 'ST-44',
+			orderNumber: 'ST-44',
+			paymentId: null,
+			grossPaise: 0,
+			refundPaise: 48_000,
+			chargesPaise: 280,
+			gstPaise: 50,
+			refundDocument: { type: 'refundVoucher', id: 'rf_14', number: 'RF/26-27/000014' },
+			...over,
+		});
+	// The brief's picture: two payments matched by the gateway's id and a ₹480 refund taken back.
+	const PICTURE = {
+		...settlement({
+			payoutReference: 'AXISN26350118842',
+			rows: [
+				payoutRow({
+					reference: 'tr_51',
+					orderNumber: 'ST-51',
+					grossPaise: 450_000,
+					chargesPaise: 8_100,
+					gstPaise: 1_458,
+				}),
+				payoutRow({
+					reference: 'st-58 ',
+					orderNumber: 'ST-58',
+					grossPaise: 250_000,
+					chargesPaise: 4_500,
+					gstPaise: 810,
+				}),
+				refundRow(),
+			],
+			grossPaise: 700_000,
+			refundPaise: 48_000,
+			chargesPaise: 12_880,
+			gstPaise: 2_318,
+			netPaise: 636_802,
+			matched: 3,
+		}),
+		already: false,
+	};
+
+	it('reads a refund row from a gateway’s file and offers the refund columns, never on a courier’s', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		await page.readFile(csv('ccavenue.csv', REFUND_FILE));
+		fixture.detectChanges();
+		expect([page.columns().rowType, page.fields()]).toEqual([3, expect.arrayContaining(['refund', 'rowType'])]);
+		expect(element(fixture, '#stl_col_rowType')).not.toBeNull();
+		expect(page.read().rows.map((r) => [r.grossPaise, r.refundPaise])).toEqual([
+			[450_000, undefined],
+			[250_000, undefined],
+			[0, 48_000],
+		]);
+		page.setKind('card_machine');
+		expect(page.fields()).toContain('refund');
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(page.fields()).not.toContain('refund');
+		expect(element(fixture, '#stl_col_rowType')).toBeNull();
+		expect(page.read().rows.map((r) => r.refundPaise)).toEqual([undefined, undefined, undefined]);
+	});
+
+	it('checks the payout as drawn: each row with what it matched, the refund taken, and the bank’s money', async () => {
+		const preview = vi.fn(() => of({ payouts: [PICTURE] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('ccavenue.csv', REFUND_FILE));
+		page.bankAccountId.set('bank_1');
+		await page.check();
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_import_title')?.textContent).toContain('stl_import_check');
+		const block = element(fixture, '#stl_payout_0') as HTMLElement;
+		const text = block.textContent ?? '';
+		expect(text).toContain('HDFC 1234');
+		expect(text).toContain('₹6,368.02');
+		expect(text).toContain('stl_col_refund');
+		expect(text).toContain('−480.00');
+		expect(text).toContain('−483.30');
+		expect(text).toContain('stl_refund_note_gateway');
+		expect(text).not.toContain('stl_col_kept_back');
+		expect(text).not.toContain('stl_col_expected');
+		const rows = [...block.querySelectorAll('.d-none tbody tr')] as HTMLElement[];
+		expect(rows.map((r) => r.querySelector('small')?.textContent?.trim() ?? '')).toEqual([
+			'stl_row_by_gateway',
+			'stl_row_by_order',
+			'stl_row_refund',
+			'',
+		]);
+		// Phones: one card a row, the refund's card without a gross.
+		const cards = [...block.querySelectorAll('.d-md-none .rounded.border')] as HTMLElement[];
+		expect(cards).toHaveLength(3);
+		expect(cards[2]?.textContent).not.toContain('stl_col_gross');
+		expect(cards[2]?.textContent).toContain('stl_col_refund');
+		expect(block.querySelector('.d-md-none p')?.textContent).toContain('stl_sum_refund');
+		// A bank no longer listed shows a dash.
+		page.bankAccountId.set('bank_gone');
+		expect(page.bankName()).toBe('—');
+	});
+
+	it('names a refund that matches nothing, an unmatched payment and a card machine’s batches in red', () => {
+		const { page } = mount(SettlementImportPopup, {});
+		const loose = refundRow({ refundDocument: null });
+		expect(page.rowWhat(loose as never)).toEqual({ key: 'stl_row_refund_none', params: {}, bad: true });
+		expect(page.rowWhat(UNMATCHED as never)).toMatchObject({ key: 'stl_row_not_matched', bad: true });
+		// A payment found by the gateway's id whose order is gone.
+		expect(page.rowWhat(payoutRow({ orderNumber: null }) as never).key).toBe('stl_row_by_gateway');
+		page.setKind('card_machine');
+		expect(page.rowWhat(payoutRow({ salesDate: '2026-12-17', cardSalesPaise: 100 }) as never)).toMatchObject({
+			key: 'stl_card_sales_of',
+			bad: false,
+		});
+		expect(page.rowWhat(payoutRow({ salesDate: '2026-12-17', cardSalesPaise: 0 }) as never).bad).toBe(true);
+		expect(page.rowWhat(refundRow() as never).key).toBe('stl_row_refund');
+		expect(page.rowCells(payoutRow({ keptBackPaise: 1_000 }) as never).map((c) => c.key)).toEqual([
+			'stl_col_gross',
+			'stl_col_kept_back',
+			'stl_col_charges_only',
+			'stl_col_gst',
+			'stl_col_row_net',
+		]);
+		expect(page.sumParts({ ...PICTURE, keptBackPaise: 500 } as never).map((p) => p.key)).toEqual([
+			'stl_sum_gross',
+			'stl_sum_refund',
+			'stl_sum_kept_back',
+			'stl_sum_charges',
+			'stl_sum_gst',
+		]);
+		expect([page.amount(-48_330), page.amount(0)]).toEqual(['−483.30', '0.00']);
+	});
+
+	it('words a card machine’s refund note, and keeps a courier’s check without the column', async () => {
+		const machine = { ...PICTURE, rows: [payoutRow({ salesDate: '2026-12-17', cardSalesPaise: 1 }), refundRow()] };
+		const preview = vi.fn(() => of({ payouts: [machine, { ...settlement(), already: false }] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		page.start('card_machine');
+		page.locationId.set('loc_gar');
+		await page.readFile(csv('pos.csv', REFUND_FILE));
+		page.bankAccountId.set('bank_1');
+		await page.check();
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_payout_0')?.textContent).toContain('stl_refund_note_card_machine');
+		expect(element(fixture, '#stl_payout_1')?.textContent).not.toContain('stl_refund_note');
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(element(fixture, '#stl_payout_1')?.textContent).not.toContain('stl_col_refund');
+	});
+
+	it('shows the refund on the payout’s page and in the list, never for a courier', async () => {
+		const view = mount(SettlementView, {});
+		view.page.start(PICTURE as never, false);
+		view.fixture.detectChanges();
+		const text = view.fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_col_refund');
+		expect(text).toContain('−₹480.00');
+		expect(text).toContain('stl_row_refund');
+		view.page.start(settlement({ kind: 'cod' }) as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).not.toContain('stl_col_refund');
+
+		const list = vi.fn(() => of({ ...LIST, items: [PICTURE, settlement()] }));
+		const { fixture, page } = mount(SettlementsPage, { list, feeInvoices: vi.fn(() => of([])) });
+		await settle(fixture);
+		const listed = fixture.nativeElement.textContent as string;
+		expect(listed).toContain('stl_col_refund');
+		expect(listed).toContain('−₹480.00');
+		page.setKind('cod');
+		await settle(fixture);
+		expect(fixture.nativeElement.textContent).not.toContain('stl_col_refund');
+	});
+
+	it('spans every column when a tab has no payouts', async () => {
+		const { fixture, page } = mount(SettlementsPage, {
+			list: vi.fn(() => of(EMPTY)),
+			feeInvoices: vi.fn(() => of([])),
+		});
+		await settle(fixture);
+		const span = () => element(fixture, 'tbody td[colspan]')?.getAttribute('colspan');
+		expect(span()).toBe('9');
+		page.setKind('cod');
+		await settle(fixture);
+		expect(span()).toBe('8');
+		page.setKind('card_machine');
+		await settle(fixture);
+		expect(span()).toBe('11');
 	});
 });

@@ -3,7 +3,7 @@
 		class="mb-0"
 		id="stl_import_title"
 	>
-		{{ 'stl_import' | transloco }}
+		{{ (step() === 'check' ? 'stl_import_check' : 'stl_import') | transloco }}
 	</h5>
 	<button
 		type="button"
@@ -184,63 +184,150 @@
 		}
 	</small>
 	} } @case ('check') {
-	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
-			<thead>
-				<tr>
-					<th>{{ 'stl_col_payout' | transloco }}</th>
-					<th>{{ 'date' | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
-					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
-					@if (kind() === 'gateway') {
-					<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
+	<!-- Brief "Refunds, fees and draft entries" F1 (picture b1): each payout with its rows, refunds taken among them. -->
+	@for (p of preview()?.payouts ?? []; track p.payoutReference; let last = $last) {
+	<div
+		[id]="'stl_payout_' + $index"
+		[class.mb-4]="!last"
+		[class.text-muted]="p.already"
+	>
+		<div class="row g-2 small mb-3">
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_payout' | transloco }}</span>
+				<b>{{ 'stl_payout_utr' | transloco: { provider: provider(), reference: p.payoutReference } }}</b>
+				<small class="text-muted d-block">
+					{{ day(p.date) }}@if (p.already) { · {{ 'stl_already' | transloco }} }
+				</small>
+			</div>
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_bank' | transloco }}</span>
+				<b>{{ bankName() }}</b>
+			</div>
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_reached_bank' | transloco }}</span>
+				<b>{{ rupees(p.netPaise) }}</b>
+			</div>
+			@if (difference(p); as d) {
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_expected' | transloco }}</span>
+				<b [class.text-danger]="d.differs">
+					{{ rupees(p.expectedPaise ?? 0) }} · {{ d.key | transloco: d.params }}
+				</b>
+			</div>
+			} @if (kind() === 'card_machine') { @let m = cardMatch(p);
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_matched' | transloco }}</span>
+				<b [class.text-danger]="p.matched < p.rows.length">{{ m.key | transloco: { days: m.days } }}</b>
+			</div>
+			@if (providerPicked()) {
+			<div class="col-md-4">
+				<span class="text-muted d-block">{{ 'stl_col_machines' | transloco }}</span>
+				<b>{{ machinesOf(p.rows) || '—' }}</b>
+			</div>
+			} }
+		</div>
+		<!-- Phones: the payout's money in one line, then each row as its own card (entry-check.html, d-md-none). -->
+		<div class="d-md-none">
+			<p class="small mb-2">
+				<b>{{ 'stl_col_payout' | transloco }}:</b>
+				@for (part of sumParts(p); track part.key) { {{ part.key | transloco: { amount: part.amount } }} · } {{
+				'stl_sum_reaches' | transloco }}
+				<b>{{ amount(p.netPaise) }}</b>
+			</p>
+			@for (r of p.rows; track $index) { @let what = rowWhat(r);
+			<div class="mb-2 rounded border p-2">
+				<div class="mb-2">
+					<h6 class="mb-0">{{ r.orderNumber ?? r.reference }}</h6>
+					<small [class]="what.bad ? 'text-danger' : 'text-muted'">
+						{{ what.key | transloco: what.params }}
+					</small>
+				</div>
+				<div class="d-flex small flex-wrap gap-3">
+					@for (c of rowCells(r); track c.key) {
+					<div>
+						<span class="d-block text-muted">{{ c.key | transloco }}</span>
+						<b>{{ c.value }}</b>
+					</div>
 					}
-					<th class="text-end">{{ 'stl_col_net' | transloco }}</th>
-					@if (kind() === 'gateway') {
-					<th class="text-end">{{ 'stl_col_expected' | transloco }}</th>
-					<th>{{ 'stl_col_difference' | transloco }}</th>
-					}
-					<th>{{ 'stl_col_matched' | transloco }}</th>
-					@if (providerPicked() && kind() === 'card_machine') {
-					<th>{{ 'stl_col_machines' | transloco }}</th>
-					}
-				</tr>
-			</thead>
-			<tbody>
-				@for (p of preview()?.payouts ?? []; track p.payoutReference) {
-				<tr [class.text-muted]="p.already">
-					<td>
-						{{ p.payoutReference }} @if (p.already) {
-						<small class="d-block">{{ 'stl_already' | transloco }}</small>
+				</div>
+			</div>
+			}
+		</div>
+		<div class="d-none d-md-block">
+			<div class="table-responsive datatable-wrapper border-table mb-2">
+				<table class="theme-table mb-0 table">
+					<thead>
+						<tr>
+							<th>{{ 'stl_col_row' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+							@if (takesRefunds()) {
+							<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
+							}
+							<th class="text-end">{{ 'stl_col_charges_only' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_gst' | transloco }}</th>
+							<th class="text-end">{{ 'stl_col_row_net' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (r of p.rows; track $index) { @let what = rowWhat(r);
+						<tr>
+							<td style="min-width: 230px">
+								{{ r.orderNumber ?? r.reference }}
+								<small
+									class="d-block"
+									[class]="what.bad ? 'text-danger' : 'text-muted'"
+								>
+									{{ what.key | transloco: what.params }}
+								</small>
+							</td>
+							<td class="text-end text-nowrap">{{ r.refundPaise ? '' : amount(r.grossPaise) }}</td>
+							@if (takesRefunds()) {
+							<td class="text-end text-nowrap">{{ r.refundPaise ? amount(-r.refundPaise) : '' }}</td>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<td class="text-end text-nowrap">{{ r.keptBackPaise ? amount(r.keptBackPaise) : '' }}</td>
+							}
+							<td class="text-end text-nowrap">{{ amount(r.chargesPaise) }}</td>
+							<td class="text-end text-nowrap">{{ amount(r.gstPaise) }}</td>
+							<td class="text-end text-nowrap">{{ amount(rowNet(r)) }}</td>
+						</tr>
 						}
-					</td>
-					<td class="text-nowrap">{{ day(p.date) }}</td>
-					<td class="text-end text-nowrap">{{ rupees(p.grossPaise) }}</td>
-					<td class="text-end text-nowrap">{{ rupees(p.chargesPaise + p.gstPaise) }}</td>
-					@if (kind() === 'gateway') {
-					<td class="text-end text-nowrap">{{ p.keptBackPaise ? rupees(p.keptBackPaise) : '—' }}</td>
-					}
-					<td class="text-end text-nowrap">{{ rupees(p.netPaise) }}</td>
-					@if (kind() === 'gateway') { @let d = difference(p);
-					<td class="text-end text-nowrap">{{ p.expectedPaise === null ? '—' : rupees(p.expectedPaise) }}</td>
-					<td [class.text-danger]="d?.differs">{{ d ? (d.key | transloco: d.params) : '—' }}</td>
-					} @if (kind() === 'card_machine') { @let m = cardMatch(p);
-					<td [class.text-danger]="p.matched < p.rows.length">
-						{{ m.key | transloco: { days: m.days } }} @if (p.matched === p.rows.length) {
-						<i class="ri-check-line text-success"></i>
-						}
-					</td>
-					} @else {
-					<td>{{ 'stl_matched_n' | transloco: { matched: p.matched, total: p.rows.length } }}</td>
-					} @if (providerPicked() && kind() === 'card_machine') {
-					<td class="small">{{ machinesOf(p.rows) || '—' }}</td>
-					}
-				</tr>
-				}
-			</tbody>
-		</table>
+						<tr>
+							<td>
+								<b>{{ 'stl_col_payout' | transloco }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.grossPaise) }}</b>
+							</td>
+							@if (takesRefunds()) {
+							<td class="text-end text-nowrap">
+								<b>{{ p.refundPaise ? amount(-p.refundPaise) : '' }}</b>
+							</td>
+							} @if (kind() === 'gateway' && p.keptBackPaise) {
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.keptBackPaise) }}</b>
+							</td>
+							}
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.chargesPaise) }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.gstPaise) }}</b>
+							</td>
+							<td class="text-end text-nowrap">
+								<b>{{ amount(p.netPaise) }}</b>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+		@if (p.refundPaise) {
+		<p class="small text-muted mb-0">{{ 'stl_refund_note_' + kind() | transloco: { provider: provider() } }}</p>
+		}
 	</div>
-	} }
+	} } }
 </div>
 <div class="modal-footer">
 	@if (step() === 'map') {

@@ -14,6 +14,7 @@ import type {
 	SettlementList,
 	SettlementListQuery,
 	SettlementPreview,
+	SettlementRefundDocument,
 	SettlementRow,
 	SettlementRowWrite,
 } from '@saha-textile/contracts';
@@ -38,9 +39,11 @@ import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BankRepository,
+	type CreditNoteRepository,
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type OrderPaymentRepository,
+	type RefundVoucherRepository,
 	type SettlementRepository,
 	type SupplierRepository,
 	type TransactionManagerPort,
@@ -52,9 +55,11 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
+	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
+	REFUND_VOUCHER_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -81,6 +86,19 @@ const PAID_OUT_BY: Record<'gateway' | 'cod', ReadonlySet<OrderPayment['method']>
 	gateway: new Set(['gateway', 'upi', 'card']),
 	cod: new Set(['cashOnDelivery']),
 };
+
+/**
+ * Brief "Refunds, fees and draft entries" F1 (19 Dec 2026): the refunds a payout can take back, by how they were made:
+ * a gateway's refunds made through it, a card machine's made on it. A courier takes none.
+ */
+const REFUNDED_BY: Record<'gateway' | 'card_machine', ReadonlySet<string>> = {
+	gateway: new Set(['gateway']),
+	card_machine: new Set(['card_machine']),
+};
+
+/** F1: the books entry a refund posted, by its document. */
+const refundKey = (document: SettlementRefundDocument): string =>
+	document.type === 'refundVoucher' ? `refundVoucher:${document.id}` : `creditNoteRefund:${document.id}`;
 
 /** Money that was taken and can be paid out: not a payment still waiting, failed or voided. */
 const TAKEN: ReadonlySet<OrderPayment['state']> = new Set(['received', 'refunded', 'partRefunded']);
@@ -126,6 +144,13 @@ export class SettlementsService {
 		@Optional()
 		@Inject(SUPPLIER_REPOSITORY)
 		private readonly suppliers: Pick<SupplierRepository, 'findById'> | null = null,
+		/** F1: the refunds a payout's refund rows are matched to: refund vouchers, and credit notes paid back. */
+		@Optional()
+		@Inject(REFUND_VOUCHER_REPOSITORY)
+		private readonly refundVouchers: Pick<RefundVoucherRepository, 'listForOrder'> | null = null,
+		@Optional()
+		@Inject(CREDIT_NOTE_REPOSITORY)
+		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -216,21 +241,120 @@ export class SettlementsService {
 		return (inside.length ? inside : own).map((row) => ({ id: row.id, terminalId: row.terminalId }));
 	}
 
-	/** F5: a provider's payout clears each machine's own clearing, the shared one for a machine without. */
+	/**
+	 * F5: a provider's payout clears each machine's own clearing, the shared one for a machine without. F1: a refund the
+	 * machine took out of the payout comes off the ledger its refund was paid from.
+	 */
 	private async machineClearing(
 		rows: readonly SettlementRow[],
 		by: string | null,
 	): Promise<{ ledger: LedgerRef; paise: number }[]> {
 		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
 		for (const row of rows) {
-			const own = (await this.paymentMethods?.clearingFor(row.instrumentId, by)) ?? null;
+			const own =
+				(await this.refundLedger(row)) ??
+				(await this.paymentMethods?.clearingFor(row.instrumentId, by)) ??
+				null;
 			const ledger: LedgerRef = own ?? { role: 'upi_card_clearing' };
 			const key = JSON.stringify(ledger);
 			const found = byLedger.get(key) ?? { ledger, paise: 0 };
-			found.paise += row.grossPaise;
+			found.paise += row.grossPaise - (row.refundPaise ?? 0);
 			byLedger.set(key, found);
 		}
 		return [...byLedger.values()];
+	}
+
+	/** F1: the books entry of a refund, and so the ledger it was paid from and how much: its first credit line. */
+	private async refundPosted(
+		document: SettlementRefundDocument,
+	): Promise<{ ledger: LedgerRef; paise: number } | null> {
+		const posted = await this.ledger.voucherByKey(refundKey(document));
+		const line = posted?.lines.find((l) => l.creditPaise > 0);
+		return line ? { ledger: { id: line.ledgerId }, paise: line.creditPaise } : null;
+	}
+
+	/** F1: the ledger a refund row's refund was paid from (null: not a refund row, or its entry can't be read). */
+	private async refundLedger(row: SettlementRow): Promise<LedgerRef | null> {
+		return row.refundDocument ? ((await this.refundPosted(row.refundDocument))?.ledger ?? null) : null;
+	}
+
+	/**
+	 * F1: the refunds of an order made through this kind of payout's gateway or machine, of its refunded payment when
+	 * known: refund vouchers refunded, and credit notes paid back.
+	 */
+	private async refundsOf(
+		kind: 'gateway' | 'card_machine',
+		orderId: string,
+		paymentId: string | null,
+	): Promise<SettlementRefundDocument[]> {
+		const ways = REFUNDED_BY[kind];
+		const [vouchers, notes] = await Promise.all([
+			this.refundVouchers?.listForOrder(orderId) ?? [],
+			this.creditNotes?.listForOrder(orderId) ?? [],
+		]);
+		const ofPayment = (id: string | null) => !paymentId || id === paymentId;
+		return [
+			...vouchers
+				.filter((v) => v.status === 'refunded' && ways.has(v.how) && ofPayment(v.paymentId))
+				.map((v): SettlementRefundDocument => ({ type: 'refundVoucher', id: v.id, number: v.number })),
+			...notes
+				.filter(
+					(n) =>
+						!!n.number &&
+						n.refund?.status === 'paid' &&
+						ways.has(n.refund.method ?? '') &&
+						ofPayment(n.refund.paymentId),
+				)
+				.map((n): SettlementRefundDocument => ({ type: 'creditNote', id: n.id, number: n.number as string })),
+		];
+	}
+
+	/**
+	 * F1: a refund row matched to its refund: the refunded payment by the gateway's own id, else the order by its number;
+	 * then, among that order's refunds made through the same gateway or machine, the first whose books entry paid out
+	 * exactly the row's refund, not taken by an earlier payout or another row of the file. Its order is kept; its
+	 * `paymentId` stays null, so the refunded payment is never read as paid by this payout.
+	 */
+	private async matchRefundRow(
+		kind: 'gateway' | 'card_machine',
+		provider: string,
+		row: SettlementRowWrite,
+		taken: Set<string>,
+		already: boolean,
+	): Promise<SettlementRow> {
+		const base: SettlementRow = {
+			reference: row.reference,
+			grossPaise: row.grossPaise,
+			chargesPaise: row.chargesPaise,
+			gstPaise: row.gstPaise,
+			salesDate: row.salesDate,
+			keptBackPaise: row.keptBackPaise,
+			refundPaise: row.refundPaise,
+			cardSalesPaise: null,
+			expectedChargesPaise: null,
+			orderId: null,
+			orderNumber: null,
+			paymentId: null,
+			refundDocument: null,
+			...(row.terminalId ? { terminalId: row.terminalId } : {}),
+		};
+		const gateway = kind === 'gateway' ? GATEWAYS[provider.trim().toLowerCase()] : undefined;
+		const paid = gateway ? await this.payments.findByGatewayReference(gateway, row.reference) : null;
+		const order = paid ? await this.orders.findById(paid.orderId) : await this.orders.findByNumber(row.reference);
+		const orderId = paid?.orderId ?? order?.id;
+		if (!orderId) return base;
+		const refunds = await this.refundsOf(kind, orderId, paid?.id ?? null);
+		// An imported payout shows its own refunds again; a new one never takes a refund an earlier payout took.
+		const before = already ? new Set<string>() : await this.repo.refundDocumentsTaken(refunds.map((r) => r.id));
+		for (const refund of refunds) {
+			if (before.has(refund.id)) continue;
+			const posted = await this.refundPosted(refund);
+			// Another row of the file may have taken it while its entry was read.
+			if (posted?.paise !== row.refundPaise || taken.has(refund.id)) continue;
+			taken.add(refund.id);
+			return { ...base, orderId, orderNumber: order?.orderNumber ?? null, refundDocument: refund };
+		}
+		return { ...base, orderId, orderNumber: order?.orderNumber ?? null };
 	}
 
 	/** Revision 6, C2: what the store's counter took by card on a day, each day read once per file. */
@@ -300,7 +424,8 @@ export class SettlementsService {
 	/**
 	 * Brief 26 revision 8: what a gateway payout clears, row by row: the ledger the row's payment landed in (its receipt's
 	 * debit), else the gateway's own clearing once it has a bank, else Where money lands. What a row kept back is not
-	 * cleared again (revision 7, D2). A payment that landed in a bank or cash ledger never reaches here (F-23, P7).
+	 * cleared again (revision 7, D2). A payment that landed in a bank or cash ledger never reaches here (F-23, P7). F1:
+	 * a refund the gateway took out of the payout is cleared that much less from the ledger its refund was paid from.
 	 */
 	private async clearingOf(
 		provider: string,
@@ -316,10 +441,11 @@ export class SettlementsService {
 		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
 		for (const row of rows) {
 			const landed = row.paymentId ? await this.landedOf(row.paymentId) : null;
-			const ledger: LedgerRef = landed ? { id: landed } : otherwise;
+			// F1: a refund taken comes off the ledger its refund was paid from.
+			const ledger: LedgerRef = (await this.refundLedger(row)) ?? (landed ? { id: landed } : otherwise);
 			const key = JSON.stringify(ledger);
 			const found = byLedger.get(key) ?? { ledger, paise: 0 };
-			found.paise += row.grossPaise - row.keptBackPaise;
+			found.paise += row.grossPaise - row.keptBackPaise - (row.refundPaise ?? 0);
 			byLedger.set(key, found);
 		}
 		return [...byLedger.values()];
@@ -410,7 +536,8 @@ export class SettlementsService {
 
 	/**
 	 * What a payout clears: a gateway's rows each payment's clearing (revision 8); a provider's machines their own
-	 * clearings, and a courier's rows its own clearing (revision 9, F5); else one landing.
+	 * clearings, and a courier's rows its own clearing (revision 9, F5); a store's card machine taking refunds back, its
+	 * sales from the shared clearing and its refunds from where they were paid (F1); else one landing.
 	 */
 	private async clearingFor(
 		write: SettlementImportWrite,
@@ -419,8 +546,9 @@ export class SettlementsService {
 		by: string | null,
 	): Promise<{ ledger: LedgerRef; paise: number }[]> {
 		if (write.kind === 'gateway') return this.clearingOf(write.provider, rows, landing, by);
+		if (write.kind === 'card_machine' && (write.methodRowId || rows.some((row) => row.refundDocument)))
+			return this.machineClearing(rows, by);
 		if (!write.methodRowId) return [];
-		if (write.kind === 'card_machine') return this.machineClearing(rows, by);
 		const courier = (await this.paymentMethods?.clearingFor(write.methodRowId, by)) ?? null;
 		return courier ? this.clearingOf(write.provider, rows, landing, by, courier) : [];
 	}
@@ -440,16 +568,21 @@ export class SettlementsService {
 		const read = new Map<string, Promise<number>>();
 		const machines =
 			write.kind === 'card_machine' && write.methodRowId ? await this.machinesOf(write.methodRowId) : null;
-		const match = (row: SettlementRowWrite) =>
-			machines
-				? this.matchMachineRow(machines, row, read)
-				: write.kind === 'card_machine'
-					? this.matchCardRow(write.locationId as string, row, read)
-					: this.matchRow(write.kind, write.provider, row, chart);
+		// F1: the refunds the file's refund rows took, each once.
+		const taken = new Set<string>();
+		const match = (row: SettlementRowWrite, already: boolean) =>
+			row.refundPaise && write.kind !== 'cod'
+				? this.matchRefundRow(write.kind, write.provider, row, taken, already)
+				: machines
+					? this.matchMachineRow(machines, row, read)
+					: write.kind === 'card_machine'
+						? this.matchCardRow(write.locationId as string, row, read)
+						: this.matchRow(write.kind, write.provider, row, chart);
 		return {
 			payouts: await Promise.all(
 				payouts.map(async (payout) => {
-					const rows = await Promise.all(payout.rows.map(match));
+					const done = already.has(payout.payoutReference);
+					const rows = await Promise.all(payout.rows.map((row) => match(row, done)));
 					return {
 						payoutReference: payout.payoutReference,
 						date: payout.date,
@@ -458,10 +591,11 @@ export class SettlementsService {
 						chargesPaise: payout.chargesPaise,
 						gstPaise: payout.gstPaise,
 						keptBackPaise: payout.keptBackPaise,
+						refundPaise: payout.refundPaise,
 						netPaise: payout.netPaise,
 						...payoutExpectation(rows),
-						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise).length,
-						already: already.has(payout.payoutReference),
+						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise || r.refundDocument).length,
+						already: done,
 					};
 				}),
 			),
@@ -480,6 +614,11 @@ export class SettlementsService {
 			throw refuse('location_unknown');
 		const chart = this.chartOnce();
 		const preview = await this.preview(write, chart);
+		// F1: a refund taken out of a new payout must be one made here, through the same gateway or machine.
+		for (const payout of preview.payouts) {
+			const loose = payout.already ? undefined : payout.rows.find((r) => r.refundPaise && !r.refundDocument);
+			if (loose) throw refuse(`settlement_refund_unmatched:${payout.payoutReference}:${loose.reference}`);
+		}
 		const card = write.kind === 'card_machine';
 		const unmatched = preview.payouts.filter((p) => card && !p.already && p.matched < p.rows.length);
 		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p));
@@ -538,6 +677,7 @@ export class SettlementsService {
 					chargesPaise: payout.chargesPaise,
 					gstPaise: payout.gstPaise,
 					keptBackPaise: payout.keptBackPaise,
+					refundPaise: payout.refundPaise,
 					netPaise: payout.netPaise,
 					expectedPaise: payout.expectedPaise,
 					differencePaise: payout.differencePaise,

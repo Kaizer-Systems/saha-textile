@@ -25,6 +25,8 @@ const NO_COLUMNS: PayoutColumns = {
 	keptBack: null,
 	terminalId: null,
 	cardType: null,
+	refund: null,
+	rowType: null,
 };
 
 describe('guessing a payout file’s columns', () => {
@@ -40,6 +42,8 @@ describe('guessing a payout file’s columns', () => {
 			'keptBack',
 			'terminalId',
 			'cardType',
+			'refund',
+			'rowType',
 		]);
 	});
 
@@ -58,6 +62,8 @@ describe('guessing a payout file’s columns', () => {
 				keptBack: null,
 				terminalId: null,
 				cardType: null,
+				refund: null,
+				rowType: null,
 			},
 		});
 	});
@@ -76,6 +82,8 @@ describe('guessing a payout file’s columns', () => {
 				keptBack: null,
 				terminalId: null,
 				cardType: null,
+				refund: null,
+				rowType: null,
 			},
 		});
 	});
@@ -92,6 +100,8 @@ describe('guessing a payout file’s columns', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		});
 		expect(guessPayoutColumns([['UTR', 'Date', 'Reference', 'Tax amount']]).columns.gross).toBeNull();
 	});
@@ -111,6 +121,8 @@ describe('guessing a payout file’s columns', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		});
 		expect(
 			guessPayoutColumns([['Settlement Ref', 'Settled Date', 'Transaction ID', 'Commission', 'Txn Amount']])
@@ -126,6 +138,8 @@ describe('guessing a payout file’s columns', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		});
 	});
 
@@ -155,6 +169,8 @@ describe('reading a payout file’s rows', () => {
 		keptBack: null,
 		terminalId: null,
 		cardType: null,
+		refund: null,
+		rowType: null,
 	};
 
 	it('reads each row after the heading in paise, skipping blank rows', () => {
@@ -205,6 +221,8 @@ describe('reading a payout file’s rows', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		};
 		const rows = [SHIPROCKET_HEADING, ['RM-7', '2026-11-20', 'AWB9', 'SO-9', '2,499.00']];
 		expect(payoutRows(rows, 0, shiprocket, 'YYYY-MM-DD')).toEqual({
@@ -285,6 +303,8 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 			keptBack: null,
 			terminalId: null,
 			cardType: null,
+			refund: null,
+			rowType: null,
 		});
 	});
 
@@ -392,5 +412,60 @@ describe('a card machine file’s card type (brief 26 revision 10, R10-D7)', () 
 		];
 		const read = payoutRows(rows, 0, guessed.columns, 'YYYY-MM-DD');
 		expect(read.rows.map((r) => r.cardType)).toEqual(['RuPay Debit', undefined]);
+	});
+});
+
+describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 2026)', () => {
+	it('finds a Refund taken column and a row type column, never taking a refund’s reference, day or fee for its money', () => {
+		const heading = [
+			'Settlement Date',
+			'UTR',
+			'Order No',
+			'Txn Type',
+			'Txn Amount',
+			'Chargeback Refund',
+			'TDR',
+			'GST',
+		];
+		expect(guessPayoutColumns([heading]).columns).toMatchObject({ rowType: 3, gross: 4, refund: 5, charges: 6 });
+		expect(
+			guessPayoutColumns([['UTR', 'Date', 'Refund Reference', 'Refund date', 'Refund fee', 'Refund amount']])
+				.columns,
+		).toMatchObject({ reference: 2, refund: 5, charges: 4 });
+		expect(guessPayoutColumns([['UTR', 'Date', 'Order No', 'Transaction type', 'Amount']]).columns.rowType).toBe(3);
+	});
+
+	it('reads a refund from its own column, a row its type calls a refund, or an amount below nothing', () => {
+		const heading = ['Settlement Date', 'UTR', 'Order No', 'Txn Type', 'Txn Amount', 'Refund', 'TDR', 'GST'];
+		const columns = guessPayoutColumns([heading]).columns;
+		const read = payoutRows(
+			[
+				heading,
+				['18/12/2026', 'AX1', 'ST-51', 'Sale', '4,500.00', '', '81.00', '14.58'],
+				['18/12/2026', 'AX1', 'ST-44', 'Sale', '', '480.00', '2.80', '0.50'],
+				['18/12/2026', 'AX1', 'ST-45', 'REFUND', '300.00', '', '1.00', '0.18'],
+				['18/12/2026', 'AX1', 'ST-46', 'Sale', '-200.00', '', '0', '0'],
+				['18/12/2026', 'AX1', 'ST-47', 'Sale', '100', 'none', '0', '0'],
+			],
+			0,
+			columns,
+			'DD/MM/YYYY',
+		);
+		expect(read.problems).toEqual([6]);
+		expect(read.rows.map((r) => [r.reference, r.grossPaise, r.refundPaise, r.chargesPaise])).toEqual([
+			['ST-51', 450_000, undefined, 8_100],
+			['ST-44', 0, 48_000, 280],
+			['ST-45', 0, 30_000, 100],
+			['ST-46', 0, 20_000, 0],
+		]);
+		// A courier's file takes no refunds: an amount below nothing reads as the amount, as before.
+		const courier = payoutRows(
+			[heading, ['18/12/2026', 'AX1', 'ST-46', 'Refund', '-200.00', '50', '0', '0']],
+			0,
+			columns,
+			'DD/MM/YYYY',
+			false,
+		);
+		expect(courier.rows.map((r) => [r.grossPaise, r.refundPaise])).toEqual([[20_000, undefined]]);
 	});
 });

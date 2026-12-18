@@ -139,7 +139,9 @@
 				<tr>
 					<td>
 						{{ f.provider }}
-						<small class="text-muted d-block">{{ f.supplierName }}@if (f.supplierGstin) { · {{ f.supplierGstin }} }</small>
+						<small class="text-muted d-block">
+							{{ f.supplierName }}@if (f.supplierGstin) { · {{ f.supplierGstin }} }
+						</small>
 					</td>
 					<td>
 						{{ f.number }}
@@ -148,7 +150,9 @@
 					<td class="text-end text-nowrap">{{ rupees(feeTotal(f)) }}</td>
 					<td class="text-end text-nowrap">
 						{{ rupees(f.booked.chargesPaise + f.booked.gstPaise) }}
-						<small class="text-muted d-block">{{ 'fee_payouts_n' | transloco: { count: f.booked.payouts } }}</small>
+						<small class="text-muted d-block">
+							{{ 'fee_payouts_n' | transloco: { count: f.booked.payouts } }}
+						</small>
 					</td>
 					<td>
 						<div [class]="f.status === 'matched' ? 'status-success' : 'status-pending'">
@@ -200,6 +204,10 @@
 					<th>{{ 'date' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_orders' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
+					@if (kind() !== 'cod') {
+					<!-- Brief "Refunds, fees and draft entries" F1: refunds taken out of each payout. -->
+					<th class="text-end">{{ 'stl_col_refund' | transloco }}</th>
+					}
 					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_net' | transloco }}</th>
 					@if (kind() === 'card_machine') {
@@ -220,6 +228,9 @@
 					<td class="text-nowrap">{{ day(row.date) }}</td>
 					<td class="text-end">{{ row.rows.length }}</td>
 					<td class="text-end text-nowrap">{{ rupees(row.grossPaise) }}</td>
+					@if (kind() !== 'cod') {
+					<td class="text-end text-nowrap">{{ row.refundPaise ? '−' + rupees(row.refundPaise) : '—' }}</td>
+					}
 					<td class="text-end text-nowrap">{{ rupees(row.chargesPaise + row.gstPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(row.netPaise) }}</td>
 					@if (kind() === 'card_machine') {
@@ -261,7 +272,7 @@
 				} @empty {
 				<tr>
 					<td
-						[attr.colspan]="kind() === 'card_machine' ? 10 : 8"
+						[attr.colspan]="kind() === 'card_machine' ? 11 : kind() === 'gateway' ? 9 : 8"
 						class="text-muted"
 					>
 						{{ 'stl_empty' | transloco }}

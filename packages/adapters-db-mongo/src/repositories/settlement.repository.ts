@@ -100,6 +100,14 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return new Set(ids.map(String).filter((id) => asked.has(id)));
 	}
 
+	async refundDocumentsTaken(documentIds: readonly string[]): Promise<Set<string>> {
+		const ids = await SettlementModel.distinct('rows.refundDocument.id', {
+			'rows.refundDocument.id': { $in: [...documentIds] },
+		}).exec();
+		const asked = new Set(documentIds);
+		return new Set(ids.map(String).filter((id) => asked.has(id)));
+	}
+
 	async feeInvoices(month?: string): Promise<FeeInvoice[]> {
 		const docs = await FeeInvoiceModel.find(month ? { month } : {})
 			.sort({ month: -1, _id: 1 })

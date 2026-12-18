@@ -24,6 +24,11 @@ export interface SettlementRepository {
 	payoutReferencesIn(kind: SettlementKind, provider: string, references: readonly string[]): Promise<Set<string>>;
 	/** Which of these order payments some payout has paid. */
 	settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>>;
+	/**
+	 * Brief "Refunds, fees and draft entries" F1: which of these refunds (refund voucher or credit note ids) a payout's
+	 * refund row took already.
+	 */
+	refundDocumentsTaken(documentIds: readonly string[]): Promise<Set<string>>;
 	/** Brief 26 revision 8 (E3): the payout that paid each of these payments, for those a payout has paid. */
 	payoutsOf(paymentIds: readonly string[]): Promise<
 		{

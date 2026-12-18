@@ -32,6 +32,12 @@ export const SettlementRowWrite = z.object({
 	terminalId: z.string().trim().max(60).nullable().optional(),
 	/** Revision 10, R10-D7: the card type or network the file names ("RuPay debit", "Visa credit", "UPI"). */
 	cardType: z.string().trim().max(40).nullable().optional(),
+	/**
+	 * Brief "Refunds, fees and draft entries" F1 (19 Dec 2026): a refund the gateway or card machine took out of this
+	 * payout ("Refund taken"). Such a row is a refund row: its gross is 0, its reference the refunded payment's gateway id
+	 * or order number, and its charges and GST the fee on the refund. Left out: 0.
+	 */
+	refundPaise: z.number().int().nonnegative().optional(),
 });
 export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 
@@ -58,8 +64,29 @@ export const SettlementImportWrite = z
 	.refine((write) => write.kind === 'gateway' || write.rows.every((row) => row.keptBackPaise === 0), {
 		message: 'settlement_kept_back_gateway_only',
 		path: ['rows'],
+	})
+	// F1: a row pays a payment or takes a refund, never both.
+	.refine((write) => write.rows.every((row) => !row.refundPaise || row.grossPaise === 0), {
+		message: 'settlement_row_payment_or_refund',
+		path: ['rows'],
+	})
+	// F1: only a gateway or a card machine takes refunds out of its payouts; a courier remits cash it collected.
+	.refine((write) => write.kind !== 'cod' || write.rows.every((row) => !row.refundPaise), {
+		message: 'settlement_refund_gateway_or_machine',
+		path: ['rows'],
 	});
 export type SettlementImportWrite = z.infer<typeof SettlementImportWrite>;
+
+/**
+ * F1: what a refund row was matched to: the refund voucher of a refund before any invoice (RF/…), or the credit note a
+ * refund after the invoice paid back (CN/…), each refunded through the same gateway or card machine.
+ */
+export const SettlementRefundDocument = z.object({
+	type: z.enum(['refundVoucher', 'creditNote']),
+	id: Id,
+	number: z.string(),
+});
+export type SettlementRefundDocument = z.infer<typeof SettlementRefundDocument>;
 
 export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, date: true }).extend({
 	orderId: Id.nullable(),
@@ -71,6 +98,11 @@ export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, da
 	expectedChargesPaise: z.number().int().nonnegative().nullable().default(null),
 	/** Revision 9 (F5): the machine its terminal ID matched (null: none, or a payout matched by store). */
 	instrumentId: Id.nullable().optional(),
+	/**
+	 * F1: a refund row's refund (null: none matched, which Import refuses). Its order is the refunded order; its
+	 * `paymentId` stays null, so the refunded payment is never read as paid by this payout.
+	 */
+	refundDocument: SettlementRefundDocument.nullable().optional(),
 });
 export type SettlementRow = z.infer<typeof SettlementRow>;
 
@@ -88,7 +120,9 @@ export const Settlement = z.object({
 	gstPaise: z.number().int(),
 	/** Revision 7, D2: what the gateway kept back from the payout to make up its balance below zero. */
 	keptBackPaise: z.number().int().nonnegative().default(0),
-	/** What reached the bank: gross less charges, their GST and anything kept back. */
+	/** F1: refunds the gateway or card machine took out of the payout (left out: none). */
+	refundPaise: z.number().int().nonnegative().optional(),
+	/** What reached the bank: gross less refunds taken, charges, their GST and anything kept back. */
 	netPaise: z.number().int(),
 	/**
 	 * Revision 8 (R8-D2, E4): what should have reached the bank (null: no payment in it said what it would cost), what
@@ -125,6 +159,7 @@ export const SettlementPreview = z.object({
 			chargesPaise: true,
 			gstPaise: true,
 			keptBackPaise: true,
+			refundPaise: true,
 			netPaise: true,
 			expectedPaise: true,
 			differencePaise: true,

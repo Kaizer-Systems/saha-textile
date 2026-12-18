@@ -130,6 +130,16 @@ function build(
 		suppliers?: Record<string, { stateCode: string }>;
 		/** F-23: the orders' payments, when a test needs its own. */
 		payments?: Payment[];
+		/**
+		 * F1: refund vouchers and credit notes by order (left out: not wired), each refund's books entry by its key (the
+		 * ledger it was paid from and how much), and the refunds earlier payouts took.
+		 */
+		refunds?: {
+			vouchers?: Record<string, unknown>[];
+			notes?: Record<string, unknown>[];
+			posted?: Record<string, { ledgerId: string; paise: number } | 'no credit'>;
+			taken?: string[];
+		};
 	} = {},
 ) {
 	// F-23 (review P7): the chart says which ledgers are bank accounts and cash; every other ledger is a clearing.
@@ -161,6 +171,9 @@ function build(
 		})),
 		get: async (id: string) => (options.settlements ?? []).find((s) => s.id === id) ?? null,
 		settledPaymentIds: vi.fn(async (_ids: string[]) => new Set(options.settled ?? [])),
+		refundDocumentsTaken: vi.fn(
+			async (ids: string[]) => new Set(ids.filter((id) => (options.refunds?.taken ?? []).includes(id))),
+		),
 	};
 	const payments = {
 		findByGatewayReference: vi.fn(
@@ -208,6 +221,15 @@ function build(
 			post,
 			chart,
 			voucherByKey: async (key: string) => {
+				const refund = options.refunds?.posted?.[key];
+				if (refund === 'no credit') return { lines: [{ ledgerId: 'led_adv', debitPaise: 1, creditPaise: 0 }] };
+				if (refund)
+					return {
+						lines: [
+							{ ledgerId: 'led_adv', debitPaise: refund.paise, creditPaise: 0 },
+							{ ledgerId: refund.ledgerId, debitPaise: 0, creditPaise: refund.paise },
+						],
+					};
 				const landed = options.receipts?.[key];
 				if (!landed) return null;
 				// A receipt with no debit line can't say where its money landed.
@@ -229,6 +251,18 @@ function build(
 				}
 			: null) as never,
 		(options.suppliers ? { findById: async (id: string) => options.suppliers?.[id] ?? null } : null) as never,
+		(options.refunds?.vouchers
+			? {
+					listForOrder: async (orderId: string) =>
+						options.refunds?.vouchers?.filter((v) => v['orderId'] === orderId),
+				}
+			: null) as never,
+		(options.refunds?.notes
+			? {
+					listForOrder: async (orderId: string) =>
+						options.refunds?.notes?.filter((n) => n['orderId'] === orderId),
+				}
+			: null) as never,
 	);
 	return { service, repo, payments, orders, audit, post, inserted, chart };
 }
@@ -1169,5 +1203,282 @@ describe('a provider’s charges by its State, its card types and its stores (br
 		expect(repo.list).toHaveBeenLastCalledWith({ ...query, locationId: 'loc_gar' }, ['pm_plutus1']);
 		await service.list({ ...query, locationId: 'loc_none' }, new Date('2026-11-30T06:00:00.000Z'));
 		expect(repo.list).toHaveBeenLastCalledWith({ ...query, locationId: 'loc_none' }, []);
+	});
+});
+
+describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 2026)', () => {
+	/** RF/26-27/000014: ₹480 back to order ST-1's CCAvenue payment, paid out of the shared gateway clearing. */
+	const voucher = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		number: `RF/26-27/${id}`,
+		orderId: 'ord_1',
+		paymentId: 'pay_1',
+		how: 'gateway',
+		status: 'refunded',
+		...over,
+	});
+	const note = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		number: `CN/26-27/${id}`,
+		orderId: 'ord_2',
+		refund: { status: 'paid', method: 'gateway', paymentId: 'pay_x' },
+		...over,
+	});
+	const refundRow = (over: Partial<SettlementRowWrite> = {}) =>
+		row({ grossPaise: 0, refundPaise: 48_000, chargesPaise: 280, gstPaise: 50, ...over });
+	const REFUNDS = {
+		vouchers: [voucher('rf_14')],
+		notes: [note('cn_5')],
+		posted: {
+			'refundVoucher:rf_14': { ledgerId: 'led_shared', paise: 48_000 },
+			'creditNoteRefund:cn_5': { ledgerId: 'led_ccav', paise: 20_000 },
+		},
+	};
+
+	it('matches a refund row to its refund voucher by the gateway’s id, else to a credit note by the order number', async () => {
+		const { service, repo } = build({ refunds: REFUNDS });
+		const preview = await service.preview(
+			write({
+				rows: [
+					row(),
+					refundRow(),
+					refundRow({ reference: 'ST-2', refundPaise: 20_000, terminalId: '8812' }),
+					refundRow({ reference: 'ST-404' }),
+				],
+			}),
+		);
+		const [payout] = preview.payouts;
+		expect(
+			payout?.rows.slice(1).map((r) => [r.orderNumber, r.paymentId, r.refundDocument?.number ?? null]),
+		).toEqual([
+			['ST-1', null, 'RF/26-27/rf_14'],
+			['ST-2', null, 'CN/26-27/cn_5'],
+			[null, null, null],
+		]);
+		expect(payout?.rows[2]).toMatchObject({ terminalId: '8812', refundPaise: 20_000, cardSalesPaise: null });
+		// Gross ₹1,000; ₹480 + ₹200 + ₹480 refunds taken; charges ₹20 + 3 × ₹2.80 and GST ₹3.60 + 3 × ₹0.50.
+		expect(payout).toMatchObject({ grossPaise: 100_000, refundPaise: 116_000, netPaise: -19_350, matched: 3 });
+		expect(repo.refundDocumentsTaken).toHaveBeenCalledWith(['rf_14']);
+	});
+
+	it('takes only a refund made through the same gateway, refunded, of the same payment and amount, once', async () => {
+		const { service } = build({
+			refunds: {
+				vouchers: [
+					voucher('rf_bank', { how: 'bank_transfer' }),
+					voucher('rf_waiting', { status: 'waiting_for_gateway' }),
+					voucher('rf_other_payment', { paymentId: 'pay_9' }),
+					voucher('rf_unposted'),
+					voucher('rf_no_credit'),
+					voucher('rf_earlier'),
+					voucher('rf_small'),
+					voucher('rf_a'),
+				],
+				notes: [
+					note('cn_draft', { number: null }),
+					note('cn_due', { refund: { status: 'due', method: 'gateway', paymentId: null } }),
+					note('cn_none', { refund: null }),
+					note('cn_no_method', { refund: { status: 'paid', method: null, paymentId: null } }),
+					note('cn_other', {
+						orderId: 'ord_1',
+						refund: { status: 'paid', method: 'gateway', paymentId: 'pay_9' },
+					}),
+				],
+				posted: {
+					'refundVoucher:rf_bank': { ledgerId: 'led_hdfc', paise: 48_000 },
+					'refundVoucher:rf_waiting': { ledgerId: 'led_shared', paise: 48_000 },
+					'refundVoucher:rf_other_payment': { ledgerId: 'led_shared', paise: 48_000 },
+					'refundVoucher:rf_no_credit': 'no credit',
+					'refundVoucher:rf_earlier': { ledgerId: 'led_shared', paise: 48_000 },
+					'refundVoucher:rf_small': { ledgerId: 'led_shared', paise: 47_000 },
+					'refundVoucher:rf_a': { ledgerId: 'led_shared', paise: 48_000 },
+					'creditNoteRefund:cn_no_method': { ledgerId: 'led_shared', paise: 48_000 },
+				},
+				taken: ['rf_earlier'],
+			},
+		});
+		// Two rows for the same ₹480: the first takes RF rf_a, the second finds none left.
+		const preview = await service.preview(
+			write({ rows: [refundRow(), refundRow(), refundRow({ reference: 'ST-2' })] }),
+		);
+		expect(preview.payouts[0]?.rows.map((r) => r.refundDocument?.id ?? null)).toEqual(['rf_a', null, null]);
+		expect(preview.payouts[0]?.matched).toBe(1);
+	});
+
+	it('shows an imported payout’s own refunds again, and leaves a refund unread without its books entry', async () => {
+		const { service, repo } = build({
+			already: ['UTR_1'],
+			refunds: { ...REFUNDS, taken: ['rf_14'] },
+			payments: PAYMENTS.filter((p) => p.id !== 'pay_1'),
+		});
+		const preview = await service.preview(write({ rows: [refundRow()] }));
+		expect(preview.payouts[0]?.rows[0]?.refundDocument?.id).toBe('rf_14');
+		expect(repo.refundDocumentsTaken).not.toHaveBeenCalled();
+		// The refunded payment found, its order gone: no order number.
+		const gone = build({
+			refunds: { vouchers: [voucher('rf_9', { orderId: 'ord_gone', paymentId: 'pay_gone' })], posted: {} },
+		});
+		const unread = await gone.service.preview(
+			write({ provider: 'PayPal', rows: [refundRow({ reference: 'PP_9' })] }),
+		);
+		expect(unread.payouts[0]?.rows[0]).toMatchObject({
+			orderId: 'ord_gone',
+			orderNumber: null,
+			refundDocument: null,
+		});
+		const read = build({
+			refunds: {
+				vouchers: [voucher('rf_9', { orderId: 'ord_gone', paymentId: 'pay_gone' })],
+				posted: { 'refundVoucher:rf_9': { ledgerId: 'led_shared', paise: 48_000 } },
+			},
+		});
+		const found = await read.service.preview(
+			write({ provider: 'PayPal', rows: [refundRow({ reference: 'PP_9' })] }),
+		);
+		expect(found.payouts[0]?.rows[0]).toMatchObject({ orderNumber: null, refundDocument: { id: 'rf_9' } });
+	});
+
+	it('finds no refund when refund vouchers and credit notes aren’t wired, and reads a courier’s row as a payment', async () => {
+		const { service } = build();
+		const preview = await service.preview(write({ rows: [refundRow()] }));
+		expect(preview.payouts[0]?.rows[0]).toMatchObject({ orderId: 'ord_1', refundDocument: null });
+		// The contract refuses refunds on a courier's file; were one to arrive, it is matched as a payment.
+		const courier = await service.preview(
+			write({ kind: 'cod', provider: 'Shiprocket', rows: [refundRow({ reference: 'ST-2' })] }),
+		);
+		expect(courier.payouts[0]?.rows[0]).toMatchObject({ paymentId: 'pay_2' });
+	});
+
+	it('posts the bank what reached it and clears the payments less the refund, from where the refund was paid', async () => {
+		const { service, post, inserted } = build({
+			refunds: REFUNDS,
+			receipts: { 'receipt:pay_1': 'led_ccav' },
+			payments: [payment('pay_1', { gateway: { id: 'ccavenue', reference: 'tr_1' } })],
+		});
+		const done = await service.import(
+			write({ rows: [row({ grossPaise: 250_000 }), refundRow({ reference: 'ST-2', refundPaise: 20_000 })] }),
+			poster,
+			now,
+		);
+		expect(done.saved).toHaveLength(1);
+		const lines = (post.mock.calls[0]?.[0] as { lines: Record<string, unknown>[] }).lines;
+		// ₹2,500 less the ₹200 refund, ₹22.80 charges and ₹4.10 GST reach the bank; the refund was paid from CCAvenue's
+		// own clearing too, so that clearing is credited ₹2,300.
+		expect(lines.map((l) => [l['ledger'], l['debitPaise'] ?? 0, l['creditPaise'] ?? 0])).toEqual([
+			[{ id: 'led_bank' }, 227_310, 0],
+			[{ role: 'gateway_charges' }, 2_280, 0],
+			[{ role: 'input_igst' }, 410, 0],
+			[{ id: 'led_ccav' }, 0, 230_000],
+		]);
+		expect(inserted[0]).toMatchObject({ refundPaise: 20_000, netPaise: 227_310, matched: 2 });
+		expect(inserted[0]?.rows[1]?.refundDocument).toEqual({
+			type: 'creditNote',
+			id: 'cn_5',
+			number: 'CN/26-27/cn_5',
+		});
+		// A refund paid from another clearing: that clearing is debited back.
+		const other = build({ refunds: REFUNDS, receipts: { 'receipt:pay_1': 'led_ccav' } });
+		await other.service.import(write({ rows: [row(), refundRow()] }), poster, now);
+		const otherLines = (other.post.mock.calls[0]?.[0] as { lines: Record<string, unknown>[] }).lines;
+		expect(otherLines.slice(-2).map((l) => [l['ledger'], l['debitPaise'] ?? 0, l['creditPaise'] ?? 0])).toEqual([
+			[{ id: 'led_ccav' }, 0, 100_000],
+			[{ id: 'led_shared' }, 48_000, 0],
+		]);
+	});
+
+	it('refuses a new payout whose refund row matches no refund, but skips one imported before', async () => {
+		const { service, post } = build({ refunds: REFUNDS });
+		await expect(
+			service.import(write({ rows: [row(), refundRow({ reference: 'ST-404' })] }), poster, now),
+		).rejects.toMatchObject(refusal('settlement_refund_unmatched:UTR_1:ST-404'));
+		expect(post).not.toHaveBeenCalled();
+		const again = build({ refunds: REFUNDS, already: ['UTR_1'] });
+		const done = await again.service.import(
+			write({ rows: [row(), refundRow({ reference: 'ST-404' })] }),
+			poster,
+			now,
+		);
+		expect([done.saved, done.skipped]).toEqual([[], ['UTR_1']]);
+	});
+
+	it('takes a card machine’s refund back from where it was paid, with or without its provider (F1)', async () => {
+		const machineRefunds = {
+			vouchers: [voucher('rf_card', { orderId: 'ord_g1', paymentId: 'card_1', how: 'card_machine' })],
+			posted: { 'refundVoucher:rf_card': { ledgerId: 'led_plutus_refunds', paise: 50_000 } },
+		};
+		const stores = [
+			{ id: 'loc_bar', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-01-01' },
+			{ id: 'loc_gar', active: true, warehouse: false, shipsOnline: false, createdAt: '2026-02-01' },
+		];
+		const store = build({ refunds: machineRefunds, locations: stores });
+		await store.service.import(
+			write({
+				kind: 'card_machine',
+				provider: 'HDFC POS',
+				locationId: 'loc_gar',
+				rows: [
+					row({ reference: 'B-1', grossPaise: 1_850_000, salesDate: '2026-11-11' }),
+					refundRow({ reference: 'ST-G1', refundPaise: 50_000 }),
+				],
+			}),
+			poster,
+			now,
+		);
+		const storeLines = (store.post.mock.calls[0]?.[0] as { lines: Record<string, unknown>[] }).lines;
+		expect(storeLines.slice(-2).map((l) => [l['ledger'], l['debitPaise'] ?? 0, l['creditPaise'] ?? 0])).toEqual([
+			[{ role: 'upi_card_clearing' }, 0, 1_850_000],
+			[{ id: 'led_plutus_refunds' }, 50_000, 0],
+		]);
+		// The same refund on a provider's payout, its batch matched to Plutus 1 by terminal ID.
+		const provider = build({
+			refunds: machineRefunds,
+			locations: stores,
+			methods: {
+				rows: [
+					{
+						id: 'pm_pine',
+						parentId: null,
+						kind: 'card',
+						name: { en: 'Pine Labs', bn: '' },
+						terminalId: null,
+					},
+					{
+						id: 'pm_plutus1',
+						parentId: 'pm_pine',
+						kind: 'card',
+						name: { en: 'Plutus 1', bn: '' },
+						terminalId: '8812',
+					},
+				],
+				clearing: { pm_plutus1: 'led_plutus1' },
+			},
+		});
+		await provider.service.import(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [
+					row({ reference: 'B-1', grossPaise: 1_200_000, salesDate: '2026-11-11', terminalId: '8812' }),
+					refundRow({ reference: 'ST-G1', refundPaise: 50_000, terminalId: '8812' }),
+				],
+			}),
+			poster,
+			now,
+		);
+		const providerLines = (provider.post.mock.calls[0]?.[0] as { lines: Record<string, unknown>[] }).lines;
+		expect(providerLines.slice(-2).map((l) => [l['ledger'], l['debitPaise'] ?? 0, l['creditPaise'] ?? 0])).toEqual([
+			[{ id: 'led_plutus1' }, 0, 1_200_000],
+			[{ id: 'led_plutus_refunds' }, 50_000, 0],
+		]);
+	});
+
+	it('clears a refund whose entry can no longer be read like any other row', async () => {
+		const { service } = build({ refunds: REFUNDS });
+		const read = service as unknown as { refundLedger(row: unknown): Promise<unknown> };
+		expect(
+			await read.refundLedger({ refundDocument: { type: 'creditNote', id: 'cn_gone', number: 'CN/9' } }),
+		).toBeNull();
+		expect(await read.refundLedger({ refundDocument: null })).toBeNull();
 	});
 });

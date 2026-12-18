@@ -14557,6 +14557,7 @@
 	"supplier_used": "{{amount}} used",
 	"supplier_pay_advance": "Pay in advance",
 	"supplier_used_this_month": "Used this month",
+	"ins_d30_none": "No returns or undelivered parcels in these dates.",
 	"supplier_prepay_title_advance": "Pay {{name}} in advance",
 	"supplier_prepay_title_use": "Used this month · {{name}}",
 	"supplier_prepay_help_advance": "A payment voucher to Advances to suppliers. Their next bills are set against it from the bill's Pay pop-up.",

@@ -64,11 +64,14 @@ import {
 	rfmSegments,
 	seasonalEstimate,
 	seasonsWithin,
+	type ShippingRuleRepository,
 	tidy,
 	weekStart,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { SHIPPING_RULE_REPOSITORY } from '../infra/tokens';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { InsightsContext, type InsightsContextApi, type InsightViewer } from './insights-context';
 
 const TIME_DIMENSIONS: readonly InsightDimension[] = ['day', 'week', 'month', 'quarter', 'fy', 'weekday', 'hour'];
@@ -178,7 +181,11 @@ export function totalsOf(sums: InsightSums, returns: number, cost: boolean): Ins
 /** Figures for the Overview, Sales, Customers and Money tabs, and the Deep dive groups A, D, E, F and G. */
 @Injectable()
 export class InsightsSalesService {
-	constructor(@Inject(InsightsContext) private readonly ctx: InsightsContextApi) {}
+	constructor(
+		@Inject(InsightsContext) private readonly ctx: InsightsContextApi,
+		/** The company's own country (Settings › Shipping), the States D30 lists unless the filter bar names one. */
+		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shipping: Pick<ShippingRuleRepository, 'getSettings'>,
+	) {}
 
 	private get repo() {
 		return this.ctx.repo;
@@ -828,7 +835,11 @@ export class InsightsSalesService {
 		const viewer = await this.ctx.allow(principal, ['deep']);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer);
-		const slice = this.ctx.slice(range, query);
+		const asked = this.ctx.slice(range, query);
+		// One country's States (brief "Dropdowns, alerts and screen polish", ins-d30): the one the filter bar names,
+		// else the company's own; never a fixed country.
+		const home = ((await this.shipping.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS).homeCountry;
+		const slice = { ...asked, filters: { ...asked.filters, country: asked.filters.country ?? home } };
 		const [sold, returned, lost] = await Promise.all([
 			this.repo.grouped(slice, 'state', null),
 			this.repo.returnsGrouped(slice, 'state'),

@@ -1211,6 +1211,9 @@ export const WIDGETS: readonly WidgetDef[] = [
 		height: 300,
 		ready: 'ready',
 		empty: (d) => !d.rows.length,
+		// Sales but not one return or parcel back: said in words, not drawn as empty bars (brief ins-d30).
+		blank: (_ctx, d) =>
+			d.rows.length > 0 && d.rows.every((row) => !row.returned && !row.undelivered) ? 'ins_d30_none' : null,
 		option: ({ t, w, lang }, d) => returnsByState(t, w, d, lang),
 		table: ({ w, lang }, d) => ({
 			columns: [

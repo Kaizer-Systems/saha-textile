@@ -1011,6 +1011,52 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			await repo.refresh({ mode: 'all', settings: settings(), now: new Date() });
 		});
 
+		it('catches, nightly, a paid order older than the watermark and drops the rows of a deleted one (ins-d30)', async () => {
+			const late = order('o40', {
+				status: 'delivered',
+				buyer: { kind: 'person', customerId: `${P}c1` },
+				userId: `${P}c1`,
+				addresses: {
+					delivery: { state: 'West Bengal', city: 'Kolkata', postalCode: '700001', countryCode: 'IN' },
+				},
+				lines: [line({ lineId: 'l1' })],
+				// Saved with times before the watermark (an import, a back-dated order): the change refresh never sees it.
+				createdAt: at('2031-03-04T05:00:00Z'),
+				updatedAt: at('2031-01-01T00:00:00Z'),
+			});
+			await insertRaw(OrderModel, late);
+			expect((await repo.refresh({ mode: 'changed', settings: settings(), now: new Date() })).orders).toBe(0);
+			expect(await rowsOf('o40')).toEqual([]);
+			// A summarised order then deleted from the books.
+			await AnalyticsDailyAggregateModel.collection.insertOne(
+				raw({
+					_id: `2031-03-06:sales:${P}o41:l1`,
+					date: '2031-03-06',
+					grain: 'sales',
+					key: `${P}o41:l1`,
+					dims: { orderId: `${P}o41`, state: 'MH' },
+					metrics: { sales: 900 },
+					updatedAt: new Date(),
+					expiresAt: null,
+				}),
+			);
+			// The nightly run, long after both were created.
+			const nightly = await repo.refresh({
+				mode: 'recent',
+				settings: settings(),
+				now: at('2031-09-01T00:00:00Z'),
+			});
+			expect(nightly.orders).toBeGreaterThanOrEqual(1);
+			expect((await rowsOf('o40')).map((row) => row.date)).toEqual(['2031-03-04']);
+			expect(await rowsOf('o41')).toEqual([]);
+			// Already summarised: the next night finds nothing more to do for it.
+			await repo.refresh({ mode: 'recent', settings: settings(), now: at('2031-09-02T00:00:00Z') });
+			expect((await rowsOf('o40')).length).toBe(1);
+			await OrderModel.collection.deleteOne(raw({ _id: `${P}o40` }));
+			await repo.refresh({ mode: 'recent', settings: settings(), now: at('2031-09-03T00:00:00Z') });
+			expect(await rowsOf('o40')).toEqual([]);
+		});
+
 		it('lets two refreshes run at once: both finish and every order keeps one set of rows (N-14)', async () => {
 			const ours = {
 				grain: { $in: ['sales' as const, 'returns' as const] },

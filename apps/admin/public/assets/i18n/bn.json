@@ -14557,6 +14557,7 @@
 	"supplier_used": "{{amount}} খরচ হয়েছে",
 	"supplier_pay_advance": "অগ্রিম দিন",
 	"supplier_used_this_month": "এই মাসে খরচ",
+	"ins_d30_none": "এই দিনগুলোয় কোনো রিটার্ন বা না-পৌঁছানো পার্সেল নেই।",
 	"supplier_prepay_title_advance": "{{name}}-কে অগ্রিম দিন",
 	"supplier_prepay_title_use": "এই মাসে খরচ · {{name}}",
 	"supplier_prepay_help_advance": "Advances to suppliers-এ একটা পেমেন্ট ভাউচার। ওদের পরের বিলগুলো বিলের Pay পপ-আপ থেকে এর সঙ্গে কাটা যাবে।",

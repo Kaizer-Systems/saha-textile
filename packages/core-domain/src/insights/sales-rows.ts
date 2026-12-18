@@ -169,10 +169,11 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 	const shipTo = shipToOf(order, ctx);
 	const place = shipTo ? placeOf(shipTo, ctx.place?.(shipTo) ?? null) : NO_PLACE;
 	const country = shipTo?.country ?? (order.shipping?.deliveryCountry ?? 'IN').toUpperCase();
-	// A counter sale has no delivery address: its State, city and PIN are the store's.
-	const rawState = delivery
-		? (delivery.subdivisionCode ?? delivery.state ?? null)
-		: (place.state?.replace(/^[A-Z]{2}-/, '') ?? null);
+	// A counter sale has no delivery address: its State, city and PIN are the store's. An address naming its State
+	// only in words takes the code the PIN or city reference knows, so "West Bengal" and "WB" are one State (brief
+	// "Dropdowns, alerts and screen polish", ins-d30); the words stay only when nothing else is known.
+	const known = place.state?.replace(/^[A-Z]{2}-/, '') ?? null;
+	const rawState = delivery ? (delivery.subdivisionCode ?? known ?? delivery.state ?? null) : known;
 	const markupPercent = order.currency !== 'INR' ? (order.currencyRecord?.markupPercent ?? 0) : 0;
 	const shippingINR = order.shipping?.chargeINR ?? 0;
 

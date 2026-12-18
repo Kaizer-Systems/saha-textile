@@ -12,7 +12,14 @@ import { context, fakeRepo, NOW, principal, SETTINGS, sums } from './insights-fi
 const OWNER = principal(['insights.index', 'stock.cost', 'accounts.index']);
 const NO_COST = principal(['insights.index']);
 const q = (over: Record<string, unknown> = {}) => ({ preset: 'this_month', compare: 'last_year', ...over }) as never;
-const service = (repo = fakeRepo()) => ({ repo, sales: new InsightsSalesService(context(repo)) });
+/** Settings › Shipping as saved: India the company's own country unless a test says otherwise. */
+const shipping = (homeCountry: string | null = 'IN') => ({
+	getSettings: vi.fn(async () => (homeCountry ? ({ homeCountry } as never) : null)),
+});
+const service = (repo = fakeRepo(), home: string | null = 'IN') => ({
+	repo,
+	sales: new InsightsSalesService(context(repo), shipping(home)),
+});
 const day = (key: string | null, over = {}, split: string | null = null) => ({ key, split, sums: sums(over) });
 
 describe('price bands', () => {
@@ -403,7 +410,7 @@ describe('A, why sales moved', () => {
 		const repo = fakeRepo({ grouped });
 		const ctx = context(repo);
 		Object.assign(ctx, { company: { getProfile: async () => ({ financialYearStartMonth: 7 }) } });
-		const wheel = await new InsightsSalesService(ctx).seasonWheel(OWNER);
+		const wheel = await new InsightsSalesService(ctx, shipping()).seasonWheel(OWNER);
 		expect(grouped).toHaveBeenCalledWith(
 			{ range: { from: '2024-07-01', to: '2026-11-29' }, filters: {} },
 			'month',
@@ -705,6 +712,41 @@ describe('F, orders and delivery', () => {
 			{ state: 'WB', label: { en: 'L:WB' }, orders: 10, pieces: 14, returned: 2, undelivered: 1 },
 			{ state: 'unlabelled', label: 'unlabelled', orders: 3, pieces: 3, returned: 0, undelivered: 0 },
 		]);
+		// The company's own country's States unless the filter bar names a country (ins-d30), never a fixed one.
+		expect(repo.grouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: 'IN' }) }),
+			'state',
+			null,
+		);
+	});
+
+	it('lists the States of the country the filter bar names, else of the company’s country', async () => {
+		const asked = fakeRepo({ grouped: vi.fn(async () => []) });
+		await service(asked, 'NP').sales.returnsByState(OWNER, q({ country: 'US' }));
+		expect(asked.grouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: 'US' }) }),
+			'state',
+			null,
+		);
+		expect(asked.returnsGrouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: 'US' }) }),
+			'state',
+		);
+		const own = fakeRepo({ grouped: vi.fn(async () => []) });
+		await service(own, 'NP').sales.returnsByState(OWNER, q());
+		expect(own.grouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: 'NP' }) }),
+			'state',
+			null,
+		);
+		// Nothing saved in Settings › Shipping yet: the settings' own default country.
+		const unset = fakeRepo({ grouped: vi.fn(async () => []) });
+		await service(unset, null).sales.returnsByState(OWNER, q());
+		expect(unset.grouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: 'IN' }) }),
+			'state',
+			null,
+		);
 	});
 
 	it('shares out return reasons', async () => {

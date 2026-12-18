@@ -293,6 +293,22 @@ describe('buildSalesRows', () => {
 		expect(bare[0]?.dims.country).toBe('IN');
 	});
 
+	it('gives a State named only in words the code its PIN shows, so one State is one row (ins-d30)', () => {
+		const words = order({
+			addresses: {
+				delivery: { city: 'Kolkata', state: 'West Bengal', postalCode: '700001', countryCode: 'in' },
+			},
+		});
+		const pinKnown = ctx({
+			place: () => ({ state: 'IN-WB', city: 'Kolkata', at: [88.36, 22.57], cityAt: [88.36, 22.57] }),
+		});
+		expect(buildSalesRows(words, pinKnown)[0]?.dims).toMatchObject({ state: 'WB', stateName: 'West Bengal' });
+		// The code typed on the address wins over the reference.
+		expect(buildSalesRows(order(), pinKnown)[0]?.dims.state).toBe('WB');
+		// Nothing known about the PIN: the words, as before.
+		expect(buildSalesRows(words, ctx({ place: () => null }))[0]?.dims.state).toBe('WEST BENGAL');
+	});
+
 	it('puts expensive pieces in the top band', () => {
 		const [row] = buildSalesRows(
 			order({ lines: [line({ quantity: 1, lineTotalINR: 12000, couponINR: 0 })] }),

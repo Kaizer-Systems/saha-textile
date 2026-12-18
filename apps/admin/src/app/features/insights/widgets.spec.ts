@@ -1180,6 +1180,12 @@ describe('Layer 2 · Deep dive', () => {
 			['West Bengal', 60, 70, 2, 1],
 			['MH', 10, 11, 0, 0],
 		]);
+		// Sales with no return and no parcel back: words instead of empty bars (ins-d30).
+		const quiet = { state: 'WB', label: 'West Bengal', orders: 4, pieces: 5, returned: 0, undelivered: 0 };
+		expect(blank('D30', { rows: [quiet] })).toBe('ins_d30_none');
+		expect(blank('D30', { rows: [quiet, { ...quiet, state: 'MH', undelivered: 1 }] })).toBeNull();
+		expect(blank('D30', { rows: [quiet, { ...quiet, state: 'MH', returned: 2 }] })).toBeNull();
+		expect(blank('D30', { rows: [] })).toBeNull();
 	});
 
 	it('D31 demand: parts of the score, and a click on a saree', () => {

@@ -489,11 +489,76 @@ export class MongoInsightsRepository implements InsightsRepository {
 				watermark = last.toISOString();
 			if (docs.length < this.batchSize) break;
 		}
+		if (input.mode === 'recent') {
+			const caught = await this.reconcile(categories, input.settings);
+			orders += caught.orders;
+			rows += caught.rows;
+		}
 		await InsightSettingModel.updateOne(
 			{ _id: 'refresh' },
 			{ $set: { watermark, refreshedAt: input.now.toISOString() } },
 			{ upsert: true },
 		).exec();
+		return { orders, rows };
+	}
+
+	/**
+	 * What the change watermark cannot see, checked with the nightly refresh (brief "Dropdowns, alerts and screen
+	 * polish", ins-d30): the rows of orders that no longer exist are removed, and paid orders with no rows at all (saved
+	 * with a time older than the watermark, such as an import or a back-dated order) are summarised.
+	 */
+	private async reconcile(
+		categories: Map<string, string[]>,
+		settings: InsightSettings,
+	): Promise<{ orders: number; rows: number }> {
+		const grains = { $in: ['sales' as const, 'returns' as const] };
+		const gone = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
+			{ $match: { grain: grains, 'dims.orderId': { $type: 'string' } } },
+			{ $group: { _id: '$dims.orderId' } },
+			{
+				$lookup: {
+					from: OrderModel.collection.name,
+					localField: '_id',
+					foreignField: '_id',
+					pipeline: [{ $project: { _id: 1 } }],
+					as: 'order',
+				},
+			},
+			{ $match: { order: { $size: 0 } } },
+		])
+			.allowDiskUse(true)
+			.exec();
+		if (gone.length)
+			await AnalyticsDailyAggregateModel.deleteMany({
+				grain: grains,
+				'dims.orderId': { $in: gone.map((row) => row._id) },
+			}).exec();
+		const missing = await OrderModel.aggregate<{ _id: string }>([
+			{ $match: { status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] } } },
+			{ $project: { _id: 1 } },
+			{
+				$lookup: {
+					from: AnalyticsDailyAggregateModel.collection.name,
+					localField: '_id',
+					foreignField: 'dims.orderId',
+					pipeline: [{ $match: { grain: 'sales' } }, { $limit: 1 }, { $project: { _id: 1 } }],
+					as: 'rows',
+				},
+			},
+			{ $match: { rows: { $size: 0 } } },
+		])
+			.allowDiskUse(true)
+			.exec();
+		let orders = 0;
+		let rows = 0;
+		for (let at = 0; at < missing.length; at += this.batchSize) {
+			const ids = missing.slice(at, at + this.batchSize).map((row) => row._id);
+			const docs = await OrderModel.find({ _id: { $in: ids } })
+				.lean<OrderDoc[]>()
+				.exec();
+			rows += await this.rewrite(docs, categories, settings);
+			orders += docs.length;
+		}
 		return { orders, rows };
 	}
 

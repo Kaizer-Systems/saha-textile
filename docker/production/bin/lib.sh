@@ -544,6 +544,41 @@ DATA_SECRETS="$SAHA_TEXTILE_ROOT/data-secrets"
 # The order changes are made in: the administrator first, because every later step logs in with it.
 ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml mongo-keyfile'
 
+# ---- Who may read each secret file ----------------------------------------------------------------
+# Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), so the container
+# meets the host's owner and mode. Each file belongs to the user its container runs as and is readable by that user
+# alone (0400): the API's settings to the node image's user (the API and the worker run as it), the database's files
+# to MongoDB's user (its image reads MONGO_INITDB_ROOT_*_FILE after dropping to it), a tunnel's token to cloudflared's
+# (it runs as distroless's nonroot user), and every other file to root (Redis, its Sentinels and search run as root;
+# Docker itself reads the env files). Root in a container still reads them all. secret-owners.test.mjs checks these
+# users against the images.
+NODE_UID=1000
+MONGO_UID=999
+TUNNEL_UID=65532
+
+# The owner of the secret file <name>.
+secret_owner() {
+	case "$1" in
+	api.env) printf '%s' "$NODE_UID" ;;
+	mongo-*) printf '%s' "$MONGO_UID" ;;
+	*-tunnel-token) printf '%s' "$TUNNEL_UID" ;;
+	*) printf '0' ;;
+	esac
+}
+
+# Gives every file in <folder> to its owner, readable by it alone. A file rewritten in place later keeps both. Only
+# root can give a file away, and a server's deploy always runs as root; the production proof runs as the Mac's own
+# user, so it checks secret_owner against each running container's user instead (scripts/production-proof.sh).
+own_secrets() {
+	local folder="$1" file owner
+	[[ "$(id -u)" == 0 && -d "$folder" ]] || return 0
+	for file in "$folder"/*; do
+		[[ -f "$file" ]] || continue
+		owner="$(secret_owner "${file##*/}")"
+		chown "$owner:$owner" "$file" && chmod 0400 "$file" || die "${file##*/} could not be given to its reader."
+	done
+}
+
 # The names whose file in <release>/secrets differs from the server's copy (a missing copy is not a change).
 data_secrets_changed() {
 	local release="$1" name out=''

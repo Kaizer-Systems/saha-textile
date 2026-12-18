@@ -55,6 +55,17 @@ This page describes an environment on one server, the arrangement used when the 
 
 Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
 
+Compose mounts each secret file into its container as the file itself, so the container sees the file's owner and mode on the server. The release arrives owned by root, so the deploy gives each file in the release's `secrets/` and in `data-secrets/` to the user its container runs as, readable by that user alone (`0400`). It does this right after its checks, or in the stage wave on each server of a layout:
+
+| File                                          | Owner                       | Read by                                                                                                  |
+| --------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `api.env`                                     | 1000, the node image's user | the API and the worker                                                                                   |
+| `mongo-*`                                     | 999, MongoDB's user         | MongoDB, which reads the administrator's name and password after dropping to that user                   |
+| `portal-tunnel-token`, `console-tunnel-token` | 65532, cloudflared's user   | the tunnels                                                                                              |
+| every other file                              | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |
+
+No other account can read any of them. `pnpm production:proof` runs as the Mac's own user, which cannot give a file away, and Docker Desktop shows every shared file as readable. So the proof checks each secret a container mounts against the user that container runs as. `scripts/deploy/secret-owners.test.mjs` sets the owners as root on a Docker volume and reads every file as each service's user, as on a Linux server.
+
 ## Deploy
 
 The deploy workflow ships the release folder through the Cloudflare tunnel to the `deploy` user, whose key can run only `bin/receive-release.sh`. That script signs in to GHCR with the job's own token, runs `bin/deploy.sh <release-folder>` and signs out. `deploy.sh` runs these steps, and every step is safe to repeat.

@@ -152,6 +152,7 @@ sync_data_secrets() {
 		cp -p "$SECRETS/$name" "$DATA_SECRETS/$name"
 		say "data-secrets/$name from the release"
 	done
+	own_secrets "$DATA_SECRETS"
 }
 
 # rotation.txt: `rotate`, and `restart-database` only with it. Anything else is refused.
@@ -486,6 +487,8 @@ if [[ "$CHECK_ONLY" == 1 ]]; then
 	exit 0
 fi
 check_inputs
+# Each secret file its reader's alone: the folder arrives root's (receive-release.sh unpacks it as root).
+own_secrets "$SECRETS"
 sync_data_secrets
 mkdir -p "$PUBLIC"
 touch "$PUBLIC/storefront.env" "$PUBLIC/storefront.config.json" "$PUBLIC/admin.config.json"

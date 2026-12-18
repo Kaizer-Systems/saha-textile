@@ -9,6 +9,11 @@
 # scaling the shop and the API up and down under load with no failed request, kept by the next deploy. It stands in a local
 # registry for GHCR, SeaweedFS for Spaces, and a self-made CA for Cloudflare's certificates. It uses its
 # own project and volumes, so it never touches the mode-3 stack or the developer database.
+#
+# It runs as this machine's own user, so the deploy leaves the secret files' owners as they are (only root gives a file
+# away, and Docker Desktop shows every shared file as readable). It checks instead that each secret a container mounts
+# is one a server gives to that container's own user; scripts/deploy/secret-owners.test.mjs sets the owners as root on
+# a Docker volume and reads every file as each service's user, as on a Linux server.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -267,6 +272,33 @@ DATA_MOUNTS="$(docker inspect --format '{{range .Mounts}}{{.Destination}}{{"\t"}
 	$(in_release "$FIRST" ps -q mongo redis meilisearch) | awk -F '\t' '$1 ~ "^/run/secrets/" { print $2 }')"
 expect 'the data services read seven secret files' "$(printf '%s\n' "$DATA_MOUNTS" | grep -c .)" 7
 expect "none of them from a release folder" "$(printf '%s\n' "$DATA_MOUNTS" | grep -v -c -F "$SAHA_TEXTILE_ROOT/data-secrets/" || true)" 0
+# On a server the deploy gives each secret file to the user its container runs as, readable by that user alone (lib.sh
+# own_secrets, as root). Here it cannot: the proof runs as this machine's own user, and Docker Desktop shows every
+# shared file as readable, so a file a container could not read on a Linux server would pass unseen. So each secret a
+# container mounts is checked against the user that container's process runs as (an init's first child where it has one).
+user_of() {
+	local main
+	main="$(docker inspect --format '{{.State.Pid}}' "$1")"
+	docker top "$1" -o uid,pid,ppid,comm | awk -v main="$main" '
+		NR > 1 && $2 == main { uid = $1; init = ($4 == "docker-init" || $4 == "tini") }
+		NR > 1 && $3 == main && child == "" { child = $1 }
+		END { print (init && child != "" ? child : uid) }'
+}
+OWNED=0
+for id in $(in_release "$FIRST" ps -q); do
+	service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")"
+	user="$(user_of "$id")"
+	while IFS= read -r source; do
+		[[ -n "$source" ]] || continue
+		owner="$(bash -c 'source "$1/lib.sh" && secret_owner "$2"' _ "$BIN" "${source##*/}")"
+		[[ "$owner" == "$user" ]] ||
+			fail "$service reads ${source##*/} as user $user, but a server gives that file to user $owner alone"
+		OWNED=$((OWNED + 1))
+	done < <(docker inspect --format '{{range .Mounts}}{{.Destination}}{{"\t"}}{{.Source}}{{"\n"}}{{end}}' "$id" |
+		awk -F '\t' '$1 ~ "^/run/secrets/" { print $2 }')
+done
+[[ "$OWNED" -gt 0 ]] || fail 'no container mounts a secret file'
+pass "each of the $OWNED secret files the containers mount belongs to its container's user on a server"
 
 echo 'The observer'"'"'s read-only command'
 observe() { SSH_ORIGINAL_COMMAND="$1" bash "$FIRST/bin/observe.sh"; }

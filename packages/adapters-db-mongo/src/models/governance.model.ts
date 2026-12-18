@@ -161,6 +161,8 @@ export interface MessageOutboxDoc {
 	errorMessage: string | null;
 	attempts: number;
 	idempotencyKey: string | null;
+	/** When a send under the idempotency key was claimed, on the database's clock (`claimSend`). */
+	claimedAt?: Date;
 	createdAt: Date;
 	sentAt: Date | null;
 }
@@ -182,6 +184,7 @@ const MessageOutboxSchema = new Schema<MessageOutboxDoc>(
 		errorMessage: { type: String, default: null },
 		attempts: { type: Number, default: 0 },
 		idempotencyKey: { type: String, default: null },
+		claimedAt: { type: Date },
 		sentAt: { type: Date, default: null },
 	},
 	{ collection: 'messageOutbox', timestamps: { createdAt: true, updatedAt: false } },

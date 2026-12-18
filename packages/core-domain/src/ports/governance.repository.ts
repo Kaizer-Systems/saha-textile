@@ -63,6 +63,14 @@ export interface NotificationSettingsRepository {
 		category: NotificationCategory;
 		by: number;
 	}): Promise<number>;
+	/**
+	 * Takes `by` sends from the period's plan before sending, so parallel sends on several API copies never pass the
+	 * limit: one atomic write adds to the counter only while it stays within `planLimit` (no limit: always). False when
+	 * the plan is used up. No settings row: true, with nothing counted, as `incrementUsage` counts nothing there.
+	 */
+	reserveUsage(input: { channel: NotificationChannel; category: NotificationCategory; by: number }): Promise<boolean>;
+	/** Gives back sends taken with `reserveUsage` that were not sent; never below zero (a period reset meanwhile). */
+	releaseUsage(input: { channel: NotificationChannel; category: NotificationCategory; by: number }): Promise<void>;
 }
 
 export interface NotificationTemplateRepository {
@@ -80,8 +88,18 @@ export interface MessageOutboxFilter extends PageQuery {
 	to?: string;
 }
 
+/** Who sends under an idempotency key: this caller (`claimed`), or another caller whose row answers (`existing`). */
+export type MessageOutboxClaim = { claimed: MessageOutboxEntry } | { existing: MessageOutboxEntry };
+
 export interface MessageOutboxRepository {
 	append(entry: MessageOutboxEntry, context?: TransactionContext): Promise<MessageOutboxEntry>;
+	/**
+	 * Takes the send under `idempotencyKey`, so two API copies sending with one key reach the provider once: the row is
+	 * written first, `queued` (being sent), under the key's unique index. A row already under the key is taken over only
+	 * when it `failed` (a retry), or when it is still `queued` more than `forMs` after it was claimed, on the database's
+	 * clock (a copy that stopped mid-send); the row taken over keeps its id. Otherwise it comes back as `existing`.
+	 */
+	claimSend(entry: MessageOutboxEntry, idempotencyKey: string, forMs: number): Promise<MessageOutboxClaim>;
 	/** Returns a previous attempt for the same idempotency key, if any. */
 	findByIdempotencyKey(key: string): Promise<MessageOutboxEntry | null>;
 	updateStatus(input: {

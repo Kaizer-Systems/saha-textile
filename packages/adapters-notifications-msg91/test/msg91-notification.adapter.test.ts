@@ -26,6 +26,13 @@ function memoryOutbox(): MessageOutboxRepository & {
 			}
 			return null;
 		},
+		async claimSend(entry, idempotencyKey) {
+			const earlier = await this.findByIdempotencyKey(idempotencyKey);
+			if (earlier && earlier.status !== 'failed') return { existing: earlier };
+			const row = { ...(earlier ?? entry), status: 'queued' as const, idempotencyKey };
+			entries.set(row.id, row);
+			return { claimed: row };
+		},
 		async updateStatus(input) {
 			const current = entries.get(input.entryId);
 			if (!current) return;
@@ -63,6 +70,8 @@ describe('Msg91NotificationAdapter', () => {
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
 			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
 		};
 		const templates: NotificationTemplateRepository = {
 			findByKey: async () => null,
@@ -130,6 +139,13 @@ describe('Msg91NotificationAdapter', () => {
 			incrementUsage: async ({ by }) => {
 				usage += by;
 				return usage;
+			},
+			reserveUsage: async ({ by }) => {
+				usage += by;
+				return true;
+			},
+			releaseUsage: async ({ by }) => {
+				usage -= by;
 			},
 		};
 		const templates: NotificationTemplateRepository = {
@@ -222,6 +238,8 @@ describe('Msg91NotificationAdapter', () => {
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
 			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
 		};
 		const templates: NotificationTemplateRepository = {
 			findByKey: async () =>
@@ -296,6 +314,8 @@ describe('Msg91NotificationAdapter and Settings › Communications', () => {
 			listSettings: async () => [],
 			upsertSettings: async (s) => s,
 			incrementUsage: async () => 0,
+			reserveUsage: async () => true,
+			releaseUsage: async () => undefined,
 		};
 		const adapter = new Msg91NotificationAdapter({
 			config: { authKey: 'test-key', emailFromFor: () => 'no-reply@example.test' },

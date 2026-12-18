@@ -21,6 +21,12 @@ import { Msg91HttpClient } from './client.js';
 import { CHANNEL_TOOL, dispatchMsg91Tool } from './tools/registry.js';
 import type { Msg91AdapterConfig, Msg91Fetch } from './types.js';
 
+/**
+ * How long one API copy holds a send under its idempotency key (`claimSend`, database clock) before another copy may
+ * take it over: well past MSG91's 15 s answer limit, short enough that a copy which stopped mid-send holds nobody up.
+ */
+export const MSG91_SEND_CLAIM_MS = 60_000;
+
 export interface Msg91NotificationAdapterDeps {
 	config: Msg91AdapterConfig;
 	settings: NotificationSettingsRepository;
@@ -73,27 +79,13 @@ export class Msg91NotificationAdapter implements NotificationPort {
 	}
 
 	async send(message: NotificationMessage): Promise<NotificationResult> {
-		const destinationHash = hashDestination(message.destination);
 		const nowIso = this.now().toISOString();
-
-		if (message.idempotencyKey) {
-			const prior = await this.outbox.findByIdempotencyKey(message.idempotencyKey);
-			if (prior) {
-				return {
-					status: prior.status,
-					providerMessageId: prior.providerMessageId,
-					outboxEntryId: prior.id,
-				};
-			}
-		}
-
-		const outboxEntryId = this.idFactory();
-		await this.outbox.append({
-			id: outboxEntryId,
+		const entry = {
+			id: this.idFactory(),
 			channel: message.channel,
 			category: message.category,
 			templateKey: message.templateKey,
-			destinationHash,
+			destinationHash: hashDestination(message.destination),
 			userId: message.userId ?? null,
 			status: 'queued',
 			providerMessageId: null,
@@ -101,8 +93,23 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			attempts: 1,
 			createdAt: nowIso,
 			sentAt: null,
-			idempotencyKey: message.idempotencyKey ?? null,
-		} as Parameters<MessageOutboxRepository['append']>[0]);
+		} as const;
+
+		// The outbox row is the claim (copy safety): two API copies sending under one key reach MSG91 once. The other
+		// gets the row's result, `queued` while the first is still sending; a failed send is tried again.
+		let outboxEntryId = entry.id;
+		if (message.idempotencyKey) {
+			const claim = await this.outbox.claimSend(entry, message.idempotencyKey, MSG91_SEND_CLAIM_MS);
+			if ('existing' in claim) {
+				const { status, providerMessageId, id } = claim.existing;
+				return { status, providerMessageId, outboxEntryId: id };
+			}
+			outboxEntryId = claim.claimed.id;
+		} else {
+			await this.outbox.append({ ...entry, idempotencyKey: null } as Parameters<
+				MessageOutboxRepository['append']
+			>[0]);
+		}
 
 		const enabled = await this.isChannelEnabled(message.channel, message.category);
 		if (!enabled) {
@@ -114,15 +121,27 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			return this.finish(outboxEntryId, 'suppressed_use_disabled', null, null);
 		}
 
-		const settings = await this.settings.findSettings(message.channel, message.category);
-		if (
-			settings?.planLimit !== null &&
-			settings?.planLimit !== undefined &&
-			settings.usedThisPeriod >= settings.planLimit
-		) {
+		// The plan's place is taken before sending, in one atomic write, so parallel sends never pass the limit. Only a
+		// message MSG91 took keeps it: anything else gives it back, so refusals are never counted.
+		const usage = { channel: message.channel, category: message.category, by: 1 };
+		if (!(await this.settings.reserveUsage(usage))) {
 			return this.finish(outboxEntryId, 'suppressed_plan_limit', null, null);
 		}
+		let result: NotificationResult | null = null;
+		try {
+			result = await this.deliver(message, outboxEntryId, nowIso);
+			return result;
+		} finally {
+			if (result?.status !== 'sent') await this.settings.releaseUsage(usage);
+		}
+	}
 
+	/** Consent, the template, then MSG91 itself, once the send holds its place in the plan. */
+	private async deliver(
+		message: NotificationMessage,
+		outboxEntryId: string,
+		nowIso: string,
+	): Promise<NotificationResult> {
 		if (message.category === 'marketing') {
 			const allowed = await this.hasMarketingConsent(message.userId);
 			if (!allowed) {
@@ -162,12 +181,6 @@ export class Msg91NotificationAdapter implements NotificationPort {
 		if (!toolResult.ok) {
 			return this.finish(outboxEntryId, 'failed', toolResult.providerMessageId, toolResult.errorMessage);
 		}
-
-		await this.settings.incrementUsage({
-			channel: message.channel,
-			category: message.category,
-			by: 1,
-		});
 
 		return this.finish(outboxEntryId, 'sent', toolResult.providerMessageId, null, nowIso);
 	}

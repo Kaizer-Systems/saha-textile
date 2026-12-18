@@ -74,6 +74,11 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 
 `buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated.
 
+With any number of API copies, a message reaches MSG91 once and the plan limit holds:
+
+- **One send per idempotency key.** The outbox row is the claim: the sender writes it first, `queued`, under the key's unique index (`claimSend`). A second copy sending under the same key gets that row back, `queued` while the first is still sending, then its result, and never calls MSG91. A `failed` send can be tried again under the same key, on the same row. A row left `queued` by a copy that stopped is taken over 60 seconds after it was claimed, on the database's clock (`MSG91_SEND_CLAIM_MS`).
+- **The plan's place is taken before sending.** One conditional write adds the send to the period's usage only while it stays within the plan limit (`reserveUsage`), so parallel sends never pass it; the losers are recorded as `suppressed_plan_limit`. A send MSG91 refuses, a network failure, or a message stopped after the reservation (no consent, a missing or disabled template) gives its place back (`releaseUsage`, never below zero), so only messages MSG91 took are counted.
+
 Each email is sent from the address of its message's group. The API reads four settings, `MSG91_EMAIL_FROM_ACCOUNT`, `MSG91_EMAIL_FROM_ORDERS`, `MSG91_EMAIL_FROM_SHOP` and `MSG91_EMAIL_FROM_MARKETING`; a blank value falls back to the default address for that group, and a template outside the table sends as the account group.
 
 ## The page

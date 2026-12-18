@@ -9,6 +9,7 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 
 import { Msg91NotificationAdapter, resolveProviderTemplateId } from '../src/msg91-notification.adapter.js';
+import { claimsFrom, planFrom, type PlanRow } from './plan-and-claims.js';
 
 const template = (overrides: Record<string, unknown> = {}) =>
 	({
@@ -43,6 +44,7 @@ const build = (options: {
 			return entry;
 		}),
 		findByIdempotencyKey: vi.fn(async () => null),
+		claimSend: claimsFrom(() => null, appended),
 		updateStatus: vi.fn(async (input: Record<string, unknown>) => {
 			updates.push(input);
 		}),
@@ -50,6 +52,7 @@ const build = (options: {
 	const settings = {
 		findSettings: vi.fn(async () => options.settings ?? null),
 		incrementUsage: vi.fn(async () => 1),
+		...planFrom(() => (options.settings ?? null) as PlanRow),
 	} as unknown as NotificationSettingsRepository;
 	const templates = {
 		findByKey: vi.fn(async () => (options.found === undefined ? template() : options.found)),
@@ -77,7 +80,8 @@ describe('send decisions', () => {
 		expect(result.outboxEntryId).toMatch(/^outbox_/);
 		expect(updates[0]?.['sentAt']).toEqual(expect.any(String));
 		expect(appended[0]).toMatchObject({ userId: null, idempotencyKey: null });
-		expect(settings.incrementUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
+		expect(settings.reserveUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
+		expect(settings.releaseUsage).not.toHaveBeenCalled();
 		expect(fetchImpl).toHaveBeenCalledTimes(1);
 	});
 
@@ -153,7 +157,7 @@ describe('send decisions', () => {
 		const result = await adapter.send(message({ variables: { orderId: 'o1' } }));
 		expect(result).toMatchObject({ status: 'failed', providerMessageId: 'r9' });
 		expect(updates[0]?.['errorMessage']).toBe('MSG91 HTTP 402: no credit');
-		expect(settings.incrementUsage).not.toHaveBeenCalled();
+		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 	});
 });
 

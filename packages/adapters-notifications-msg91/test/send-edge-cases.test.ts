@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Msg91HttpClient } from '../src/client.js';
 import { Msg91NotificationAdapter } from '../src/msg91-notification.adapter.js';
+import { claimsFrom, planFrom } from './plan-and-claims.js';
 
 const template = (overrides: Record<string, unknown> = {}) =>
 	({
@@ -50,6 +51,7 @@ const build = (options: {
 			return entry;
 		}),
 		findByIdempotencyKey: vi.fn(async () => options.prior ?? null),
+		claimSend: claimsFrom(() => options.prior ?? null, appended),
 		updateStatus: vi.fn(async (input: Record<string, unknown>) => {
 			updates.push(input);
 		}),
@@ -59,6 +61,7 @@ const build = (options: {
 			options.settingsFor ? options.settingsFor(channel, category) : null,
 		),
 		incrementUsage: vi.fn(async () => 1),
+		...planFrom((channel, category) => (options.settingsFor ? options.settingsFor(channel, category) : null)),
 	} as unknown as NotificationSettingsRepository;
 	const templates = {
 		findByKey: vi.fn(async () => (options.found === undefined ? template() : options.found)),
@@ -143,7 +146,8 @@ describe('plan limits and usage', () => {
 			settingsFor: () => ({ enabled: true, planLimit: 3, usedThisPeriod: 2 }),
 		});
 		expect((await adapter.send(message())).status).toBe('sent');
-		expect(settings.incrementUsage).toHaveBeenCalledTimes(1);
+		expect(settings.reserveUsage).toHaveBeenCalledTimes(1);
+		expect(settings.releaseUsage).not.toHaveBeenCalled();
 	});
 
 	it('never counts usage for a send MSG91 refused', async () => {
@@ -153,7 +157,7 @@ describe('plan limits and usage', () => {
 		const result = await adapter.send(message());
 		expect(result).toEqual({ status: 'failed', providerMessageId: 'rq9', outboxEntryId: 'outbox_fixed' });
 		expect(updates.at(-1)).toMatchObject({ errorMessage: 'MSG91 HTTP 402: low balance', sentAt: null });
-		expect(settings.incrementUsage).not.toHaveBeenCalled();
+		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 	});
 
 	it('marks a network failure failed with the error and no usage', async () => {
@@ -164,7 +168,7 @@ describe('plan limits and usage', () => {
 		});
 		expect((await adapter.send(message())).status).toBe('failed');
 		expect(updates.at(-1)).toMatchObject({ status: 'failed', errorMessage: 'socket hang up' });
-		expect(settings.incrementUsage).not.toHaveBeenCalled();
+		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'email', category: 'transactional', by: 1 });
 	});
 });
 
@@ -350,7 +354,7 @@ describe('WhatsApp and email through the adapter', () => {
 		expect(result.status).toBe('failed');
 		expect(updates.at(-1)).toMatchObject({ errorMessage: 'MSG91_WHATSAPP_NUMBER is not configured' });
 		expect(fetchImpl).not.toHaveBeenCalled();
-		expect(settings.incrementUsage).not.toHaveBeenCalled();
+		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'whatsapp', category: 'transactional', by: 1 });
 	});
 
 	it('an email goes to the template key as its MSG91 template id, with the address untouched', async () => {

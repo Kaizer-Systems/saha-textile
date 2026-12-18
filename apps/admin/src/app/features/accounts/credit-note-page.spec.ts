@@ -17,7 +17,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CreditNotePage } from './credit-note-page';
 
-import type { CreditNote, SetOffView } from '@saha-textile/contracts';
+import type { CreditNote, CreditNoteRefundSplit, SetOffView } from '@saha-textile/contracts';
 
 /** W24: a business account that owes on two invoices, the older first. */
 const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
@@ -96,6 +96,8 @@ function setup(
 					giftCardINR?: number;
 					giftCardLots?: unknown[];
 					paidINR?: { giftCard: number; wallet: number; rest: number };
+					/** Each payment the rest goes back to, one row each (19 Dec 2026). */
+					rest?: CreditNoteRefundSplit['rest'];
 			  }
 			| 'down';
 		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
@@ -335,64 +337,86 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 	it('pays a rupee note into the wallet only with the buyer’s request, starting from its return’s (owner, 7 Dec 2026)', async () => {
 		const request = { how: 'phone', words: 'Keep it', recordedBy: null, recordedAt: '2026-12-07T05:00:00.000Z' };
 		const upi = [{ method: 'upi', gateway: null, reference: 'UTR1' }];
+		const upiRow: NonNullable<CreditNoteRefundSplit['rest']>[number] = {
+			paymentId: 'pm_upi',
+			method: 'upi',
+			gateway: null,
+			reference: 'UTR1',
+			instrumentName: null,
+			paidINR: 6_680,
+			backINR: 6_680,
+		};
+		const rupees = { walletINR: 0, restINR: 6_680, paidFrom: upi, walletAskable: true, rest: [upiRow] };
+		const paidINR = { giftCard: 0, wallet: 0, rest: 6_680 };
 		const planned = note({
 			status: 'issued',
 			refundTo: 'wallet',
 			buyerAsked: request as never,
 			refund: { status: 'due' } as never,
 		});
-		const made = setup({
-			current: planned,
-			split: { walletINR: 0, restINR: 6_680, paidFrom: upi, walletAskable: true },
-		});
+		const made = setup({ current: planned, split: { ...rupees, paidINR } });
 		await made.page.openRefund('refund' as never, planned);
-		expect([
-			made.page.refundHow(),
-			made.page.askedHow(),
-			made.page.askedWords(),
-			made.page.viaGateway(),
-			made.page.toWalletAsked(),
-			made.page.toWalletAll(),
-		]).toEqual(['wallet', 'phone', 'Keep it', false, true, 6_680]);
-		expect(made.page.originalLabel()).toContain('rf_choose_original');
-		made.page.askedWords.set('  ');
+		const choice = () => made.page.rowChoices()['pm_upi'];
+		expect(choice()).toMatchObject({ open: true, how: 'wallet', askedHow: 'phone', askedWords: 'Keep it' });
+		expect(made.page.refundTable()?.rows[0]?.label).toContain('rf_own_upi');
+		made.page.rowChoices.update((all) => ({ pm_upi: { ...all['pm_upi']!, askedWords: '  ' } }));
 		expect(made.page.canConfirm()).toBe(false);
-		made.page.askedWords.set(' Keep it, please ');
+		made.page.rowChoices.update((all) => ({ pm_upi: { ...all['pm_upi']!, askedWords: ' Keep it, please ' } }));
 		expect(made.page.canConfirm()).toBe(true);
 		await made.page.refund(planned);
 		expect(made.gateway.refund).toHaveBeenLastCalledWith('cn_1', {
-			how: 'wallet',
-			buyerAsked: { how: 'phone', words: 'Keep it, please' },
+			how: 'each',
+			payments: [
+				{ paymentId: 'pm_upi', way: { how: 'wallet', buyerAsked: { how: 'phone', words: 'Keep it, please' } } },
+			],
 		});
 		// The page shows the return's request while the wallet is planned.
 		await vi.waitFor(() => expect(made.page.asked()).toEqual(request));
 
 		// No request on the return and nothing taken by a gateway: by hand first, the fields empty.
 		const plain = note({ status: 'issued', refund: { status: 'due' } as never });
-		const hand = setup({
-			current: plain,
-			split: { walletINR: 0, restINR: 6_680, paidFrom: upi, walletAskable: true },
-		});
+		const hand = setup({ current: plain, split: { ...rupees, paidINR } });
 		await hand.page.openRefund('refund' as never, plain);
-		expect([hand.page.refundHow(), hand.page.askedHow(), hand.page.askedWords()]).toEqual(['by_hand', '', '']);
-		// A payment by the gateway: the gateway first.
+		expect(hand.page.rowChoices()['pm_upi']).toMatchObject({ open: false, how: 'upi', askedHow: '' });
+		// Its own way needs its UTR.
+		expect(hand.page.canConfirm()).toBe(false);
+		// A payment by the gateway: the gateway first, nothing to type.
 		const online = setup({
 			current: plain,
 			split: {
-				walletINR: 0,
-				restINR: 6_680,
-				paidFrom: [{ method: 'gateway', gateway: 'ccavenue', reference: '113000123' }],
-				walletAskable: true,
+				...rupees,
+				paidINR,
+				rest: [
+					{ ...upiRow, paymentId: 'pm_on', method: 'gateway', gateway: 'ccavenue', reference: '113000123' },
+				],
 			},
 		});
-		// Before Refund now reads the split, the first choice names no payment and the wallet gets nothing extra.
-		expect([online.page.originalLabel(), online.page.toWalletAll()]).toEqual(['rf_choose_original_plain', 0]);
+		// Before Refund now reads the split, there is no table.
+		expect(online.page.refundTable()).toBeNull();
 		await online.page.openRefund('refund' as never, plain);
-		expect([online.page.refundHow(), online.page.canConfirm()]).toEqual(['gateway', true]);
+		expect([online.page.rowChoices()['pm_on']?.how, online.page.canConfirm()]).toEqual(['gateway', true]);
 		// A planned wallet with no customer account to hold it starts the usual way.
-		const guest = setup({ current: planned, split: { walletINR: 0, restINR: 6_680, walletAskable: false } });
+		const guest = setup({ current: planned, split: { ...rupees, paidINR, walletAskable: false } });
 		await guest.page.openRefund('refund' as never, planned);
-		expect([guest.page.refundHow(), guest.page.askedHow()]).toEqual(['gateway', '']);
+		expect(guest.page.rowChoices()['pm_upi']).toMatchObject({ how: 'upi', askedHow: '' });
+		// Start a return's pick for the payment: Refund now opens on it.
+		const picked = note({
+			status: 'issued',
+			refund: { status: 'due' } as never,
+			refundWays: [{ paymentId: 'pm_upi', how: 'cash' }],
+		});
+		const cash = setup({ current: picked, split: { ...rupees, paidINR } });
+		await cash.page.openRefund('refund' as never, picked);
+		expect(cash.page.rowChoices()['pm_upi']).toMatchObject({ open: true, how: 'cash' });
+		// A plan for the wallet with no request kept: its own way.
+		const unasked = note({
+			status: 'issued',
+			refund: { status: 'due' } as never,
+			refundWays: [{ paymentId: 'pm_upi', how: 'wallet' }],
+		});
+		const own = setup({ current: unasked, split: { ...rupees, paidINR } });
+		await own.page.openRefund('refund' as never, unasked);
+		expect(own.page.rowChoices()['pm_upi']).toMatchObject({ open: false, how: 'upi' });
 		// Paid to the wallet at the buyer's request: the request kept with the refund is the one shown.
 		const paid = setup({
 			current: note({ status: 'issued', refund: { status: 'paid', buyerAsked: request } as never }),
@@ -425,22 +449,28 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 				giftCardINR: 1200,
 				giftCardLots: lots,
 				paidINR: { giftCard: 3000, wallet: 1500, rest: 4500 },
+				rest: [
+					{
+						paymentId: 'pm_upi',
+						method: 'upi',
+						gateway: null,
+						reference: 'UTR1',
+						instrumentName: null,
+						paidINR: 4500,
+						backINR: 1800,
+					},
+				],
 			},
 		});
-		expect(mixed.page.giftSplit()).toBeNull();
+		expect(mixed.page.refundTable()).toBeNull();
 		await mixed.page.openRefund('refund' as never, due);
-		const rows = () => mixed.page.giftSplit()?.rows.map((row) => [row.by, row.paidINR, row.backINR, row.to]);
-		expect(rows()).toEqual([
-			['gc_split_by_card', 3000, 1200, 'gc_split_to_card'],
-			['ord_method_upi', 4500, 1800, 'cn_refund_how_by_hand'],
-			['ord_method_wallet', 1500, 600, 'rf_how_wallet'],
+		expect(mixed.page.refundTable()?.rows.map((row) => [row.kind, row.by, row.paidINR, row.backINR])).toEqual([
+			['card', 'gc_split_by_card', 3000, 1200],
+			['rupee', 'ord_method_upi', 4500, 1800],
+			['wallet', 'ord_method_wallet', 1500, 600],
 		]);
-		expect(mixed.page.giftSplit()?.share).toBe('gc_split_share');
+		expect(mixed.page.refundTable()?.share).toBe('gc_split_share');
 		expect(mixed.page.giftOnly()).toBe(false);
-		mixed.page.refundHow.set('wallet');
-		expect(rows()?.[1]?.[3]).toBe('rf_how_wallet');
-		mixed.page.refundHow.set('gateway');
-		expect(rows()?.[1]?.[3]).toBe('rf_choose_original');
 
 		// Paid wholly by gift card: all of it comes back as lots, with no way back to choose.
 		const only = setup({
@@ -455,8 +485,8 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 			},
 		});
 		await only.page.openRefund('refund' as never, due);
-		expect([only.page.giftOnly(), only.page.refundHow(), only.page.canConfirm()]).toEqual([true, 'gateway', true]);
-		expect(only.page.giftSplit()?.rows).toHaveLength(1);
+		expect([only.page.giftOnly(), only.page.canConfirm()]).toEqual([true, true]);
+		expect(only.page.refundTable()?.rows).toHaveLength(1);
 		await only.page.refund(due);
 		expect(only.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
 	});
@@ -465,22 +495,14 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const wallet = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
 		await wallet.page.openRefund('refund' as never, due);
-		expect([wallet.page.walletOnly(), wallet.page.refundHow(), wallet.page.canConfirm()]).toEqual([
-			true,
-			'wallet',
-			true,
-		]);
+		expect([wallet.page.walletOnly(), wallet.page.canConfirm()]).toEqual([true, true]);
 		expect(wallet.opened).toEqual(['refund']);
 		await wallet.page.refund(due);
 		expect(wallet.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'wallet', buyerAsked: null });
 
 		const mixed = setup({ current: due, split: { walletINR: 2_004, restINR: 4_676 } });
 		await mixed.page.openRefund('refund' as never, due);
-		expect([mixed.page.walletOnly(), mixed.page.refundHow(), mixed.page.split()?.walletINR]).toEqual([
-			false,
-			'gateway',
-			2_004,
-		]);
+		expect([mixed.page.walletOnly(), mixed.page.split()?.walletINR]).toEqual([false, 2_004]);
 
 		const down = setup({ current: due, split: 'down' });
 		await down.page.openRefund('refund' as never, due);
@@ -528,25 +550,46 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 
 	it('offers Refund now on an issued note with a refund due, paying by gateway or by hand from a cash or bank ledger', async () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
-		const { fixture, page, gateway, opened } = setup({ current: due });
-		expect(page.payFrom()).toEqual([]);
+		const onlineRow: NonNullable<CreditNoteRefundSplit['rest']>[number] = {
+			paymentId: 'pm_on',
+			method: 'gateway',
+			gateway: 'ccavenue',
+			reference: '113000123',
+			instrumentName: null,
+			paidINR: 6_680,
+			backINR: 6_680,
+		};
+		const { fixture, page, gateway, opened } = setup({
+			current: due,
+			split: {
+				walletINR: 0,
+				restINR: 6_680,
+				rest: [onlineRow],
+				paidINR: { giftCard: 0, wallet: 0, rest: 6_680 },
+			},
+		});
+		expect([page.bankLedgers(), page.cashLedgers()]).toEqual([[], []]);
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.canRefund()).toBe(true));
-		await vi.waitFor(() => expect(page.payFrom().map((l) => l.id)).toEqual(['led_hdfc']));
+		await vi.waitFor(() => expect(page.bankLedgers().map((l) => l.id)).toEqual(['led_hdfc']));
+		expect(page.cashLedgers()).toEqual([]);
 		await page.openRefund('refund' as never, due);
 		expect(opened).toEqual(['refund']);
-		expect([page.walletOnly(), page.refundHow()]).toEqual([false, 'gateway']);
-		await page.refund(due);
-		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
-		page.refundHow.set('by_hand');
-		page.refundLedger.set('led_hdfc');
-		page.refundReference.set('UTR123456');
+		expect(page.walletOnly()).toBe(false);
 		await page.refund(due);
 		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', {
-			how: 'by_hand',
-			method: 'bank_transfer',
-			ledgerId: 'led_hdfc',
-			reference: 'UTR123456',
+			how: 'each',
+			payments: [{ paymentId: 'pm_on', way: { how: 'gateway' } }],
+		});
+		page.rowChoices.update((all) => ({
+			pm_on: { ...all['pm_on']!, open: true, how: 'bank_transfer', reference: 'UTR123456' },
+		}));
+		await page.refund(due);
+		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', {
+			how: 'each',
+			payments: [
+				{ paymentId: 'pm_on', way: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' } },
+			],
 		});
 		for (const current of [
 			note({ status: 'issued', refund: { status: 'kept' } as never }),
@@ -588,38 +631,54 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		]);
 		expect(whole.page.setOffPlan()).toMatchObject({ offINR: 6_000, restINR: 0 });
 		expect(whole.page.setOffInvoices()).toBe('INV/26-27/000041 paid; INV/26-27/000057 has ₹1,200.00 left.');
-		// A refund by hand with no ledger doesn't hold back a set-off that pays nothing out.
-		whole.page.refundHow.set('by_hand');
+		// A row not ready doesn't hold back a set-off that pays nothing out.
 		expect(whole.page.canConfirm()).toBe(true);
 		await whole.page.refund(due);
 		expect(whole.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'set_off', rest: null });
 		expect(whole.notifier.showSuccess).toHaveBeenLastCalledWith('cn_set_off_done');
 
 		// They owe less than the note: the rest goes back the way picked, a refund by hand naming its ledger.
-		const part = setup({ current: due, setOff: owes({ rows: [owes().rows[1] as never], owedINR: 3_000 }) });
+		const part = setup({
+			current: due,
+			setOff: owes({ rows: [owes().rows[1] as never], owedINR: 3_000 }),
+			split: {
+				walletINR: 0,
+				restINR: 6_000,
+				paidINR: { giftCard: 0, wallet: 0, rest: 6_000 },
+				rest: [
+					{
+						paymentId: 'pm_upi',
+						method: 'upi',
+						gateway: null,
+						reference: 'UTR9',
+						instrumentName: null,
+						paidINR: 6_000,
+						backINR: 6_000,
+					},
+				],
+			},
+		});
 		part.fixture.detectChanges();
-		await vi.waitFor(() => expect(part.page.note.data()).toBeTruthy());
+		await vi.waitFor(() => expect(part.page.bankLedgers()).toHaveLength(1));
 		await part.page.openRefund('refund' as never, due);
 		expect(part.page.setOffPlan()).toMatchObject({ offINR: 3_000, restINR: 3_000 });
 		expect(part.page.payoutShown()).toBe(true);
-		part.page.refundHow.set('by_hand');
 		expect(part.page.canConfirm()).toBe(false);
-		part.page.refundLedger.set('led_hdfc');
-		part.page.refundReference.set('UTR123456');
+		part.page.rowChoices.update((all) => ({ pm_upi: { ...all['pm_upi']!, reference: 'UTR123456' } }));
 		expect(part.page.canConfirm()).toBe(true);
 		await part.page.refund(due);
-		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', {
-			how: 'set_off',
-			rest: { how: 'by_hand', method: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' },
-		});
+		const upiWay = {
+			how: 'each',
+			payments: [{ paymentId: 'pm_upi', way: { how: 'upi', ledgerId: 'led_hdfc', reference: 'UTR123456' } }],
+		};
+		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'set_off', rest: upiWay });
 		part.page.busy.set(true);
 		expect(part.page.canConfirm()).toBe(false);
 		part.page.busy.set(false);
 		// Picking "Refund it" sends it back the usual way.
 		part.page.setOffPick.set(false);
-		part.page.refundHow.set('gateway');
 		await part.page.refund(due);
-		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
+		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', upiWay);
 		expect(part.notifier.showSuccess).toHaveBeenLastCalledWith('cn_refunded');
 	});
 

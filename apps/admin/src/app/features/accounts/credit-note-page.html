@@ -617,8 +617,7 @@
 	>
 		<div class="modal-header">
 			<h5 class="mb-0">
-				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : toWalletAsked() ?
-				toWalletAll() : n.totalINR) } }}
+				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : n.totalINR) } }}
 			</h5>
 			<button
 				type="button"
@@ -628,41 +627,19 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			@if (giftSplit(); as g) {
-			<!-- Brief "Gift cards" A3: split by how it was paid; the gift card share comes back as a dated lot. -->
-			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table
-					class="theme-table mb-0 table"
-					id="cn_refund_split"
-				>
-					<thead>
-						<tr>
-							<th>{{ 'gc_split_paid_by' | transloco }}</th>
-							<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
-							<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
-							<th>{{ 'gc_split_goes_to' | transloco }}</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (r of g.rows; track $index) {
-						<tr>
-							<td>{{ r.by }}</td>
-							<td class="text-end">{{ plain(r.paidINR) }}</td>
-							<td class="text-end">{{ plain(r.backINR) }}</td>
-							<td>
-								{{ r.to }} @if (r.until) {
-								<b>{{ r.until }}</b>
-								} @if (r.why) {
-								<small class="d-block text-muted">{{ r.why }}</small>
-								}
-							</td>
-						</tr>
-						}
-					</tbody>
-				</table>
+			@if (refundTable(); as tbl) { @if (!walletOnly()) {
+			<!-- Brief "Refunds, fees and draft entries" §1 (picture a6): the same table, the choices in each payment's row. -->
+			<div class="mb-3">
+				<app-refund-ways-table
+					prefix="cn"
+					[table]="tbl"
+					[cashLedgers]="cashLedgers()"
+					[bankLedgers]="bankLedgers()"
+					[walletAskable]="!!split()?.walletAskable"
+					[(choices)]="rowChoices"
+				/>
 			</div>
-			<p class="small text-muted mb-3">{{ g.share }}</p>
-			} @if (setOffView(); as v) { @if (v.rows.length) {
+			} } @if (setOffView(); as v) { @if (v.rows.length) {
 			<!-- Wallet brief W24: what the business still owes, and where the money goes. -->
 			<app-set-off-choice
 				[view]="v"
@@ -723,12 +700,7 @@
 			<span class="d-block small text-muted mb-3">
 				{{ 'cn_refund_wallet_help' | transloco: { number: n.number } }}
 			</span>
-			} } @else if (split()?.walletINR && !giftSplit()) {
-			<p class="small text-muted">
-				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(toWallet()), rest: inr(split()?.restINR ?? 0) }
-				}}
-			</p>
-			} @if (walletOnly()) { @if (!setOffShown()) { @for (h of ['gateway', 'by_hand']; track h) {
+			} @if (!setOffShown()) { @for (h of ['gateway', 'by_hand']; track h) {
 			<label class="form-check d-block text-muted">
 				<input
 					class="form-check-input"
@@ -739,121 +711,7 @@
 				{{ 'cn_refund_how_' + h | transloco }}
 				<span class="small">({{ 'cn_refund_not_paypal' | transloco }})</span>
 			</label>
-			} } } @else {
-			<!-- Owner, 7 Dec 2026 (brief §4): the way it was paid first; the wallet only when the buyer asked. -->
-			<label
-				class="form-check d-block mb-2"
-				for="cn_refund_how_gateway"
-			>
-				<input
-					class="form-check-input"
-					type="radio"
-					name="cn_refund_how"
-					id="cn_refund_how_gateway"
-					[disabled]="!viaGateway()"
-					[checked]="refundHow() === 'gateway'"
-					(change)="refundHow.set('gateway')"
-				/>
-				<span class="form-check-label">{{ originalLabel() }}</span>
-				<small class="help-text d-block">
-					{{ (viaGateway() ? 'rf_original_help' : 'rf_original_help_by_hand') | transloco }}
-				</small>
-			</label>
-			@if (split()?.walletAskable) {
-			<label
-				class="form-check d-block mb-2"
-				for="cn_refund_how_wallet_asked"
-			>
-				<input
-					class="form-check-input"
-					type="radio"
-					name="cn_refund_how"
-					id="cn_refund_how_wallet_asked"
-					[checked]="refundHow() === 'wallet'"
-					(change)="refundHow.set('wallet')"
-				/>
-				<span class="form-check-label">{{ 'rf_choose_wallet_asked' | transloco }}</span>
-				<small class="help-text d-block">{{ 'rf_wallet_asked_help' | transloco }}</small>
-			</label>
-			@if (refundHow() === 'wallet') {
-			<app-buyer-asked-fields
-				prefix="cn"
-				[(how)]="askedHow"
-				[(words)]="askedWords"
-			/>
-			} }
-			<label
-				class="form-check d-block mb-2"
-				for="cn_refund_how_by_hand"
-			>
-				<input
-					class="form-check-input"
-					type="radio"
-					name="cn_refund_how"
-					id="cn_refund_how_by_hand"
-					[checked]="refundHow() === 'by_hand'"
-					(change)="refundHow.set('by_hand')"
-				/>
-				<span class="form-check-label">{{ 'cn_refund_how_by_hand' | transloco }}</span>
-				<small class="help-text d-block">
-					{{ (viaGateway() ? 'rf_bank_help' : 'rf_bank_help_by_hand') | transloco }}
-				</small>
-			</label>
-			} @if (refundHow() === 'by_hand') {
-			<div class="row g-2 mt-2">
-				<div class="col-md-4">
-					<label
-						class="form-label-title"
-						for="cn_refund_method"
-					>
-						{{ 'cn_refund_method' | transloco }}
-					</label>
-					<select
-						class="form-select"
-						id="cn_refund_method"
-						[ngModel]="refundMethod()"
-						(ngModelChange)="refundMethod.set($event)"
-					>
-						<option value="bank_transfer">{{ 'ret_refund_bank_transfer' | transloco }}</option>
-						<option value="upi">UPI</option>
-					</select>
-				</div>
-				<div class="col-md-4">
-					<label
-						class="form-label-title"
-						for="cn_refund_ledger"
-					>
-						{{ 'cn_refund_from' | transloco }}
-					</label>
-					<select
-						class="form-select"
-						id="cn_refund_ledger"
-						[ngModel]="refundLedger()"
-						(ngModelChange)="refundLedger.set($event)"
-					>
-						<option value="">—</option>
-						@for (l of payFrom(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
-						}
-					</select>
-				</div>
-				<div class="col-md-4">
-					<label
-						class="form-label-title"
-						for="cn_refund_reference"
-					>
-						{{ 'cn_refund_reference' | transloco }}
-					</label>
-					<input
-						class="form-control"
-						id="cn_refund_reference"
-						maxlength="60"
-						[ngModel]="refundReference()"
-						(ngModelChange)="refundReference.set($event)"
-					/>
-				</div>
-			</div>
-			} } @if (settingOff()) {
+			} } } } @if (settingOff()) {
 			<!-- W24: what setting it off changes. -->
 			<p class="form-label mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
 			<ul class="list-unstyled small mb-0">
@@ -900,9 +758,9 @@
 				(click)="refund(n)"
 			>
 				@if (settingOff()) { {{ (setOffPlan().restINR > 0 ? 'so_button_rest' : 'so_button') | transloco: { off:
-				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ||
-				toWalletAsked() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ?
-				toWallet() : toWalletAsked() ? toWalletAll() : n.totalINR) } }} }
+				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ?
+				'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ? toWallet() :
+				n.totalINR) } }} }
 			</button>
 		</div>
 	</ng-template>

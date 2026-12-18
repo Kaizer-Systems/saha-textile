@@ -250,41 +250,14 @@
 			<div class="col-12">
 				<span class="form-label-title d-block">{{ 'ret_refund_to' | transloco }}</span>
 				@if (returnTable(); as tbl) {
-				<!-- Owner, 12 Dec 2026 (option B): the table of brief "Gift cards" A3, one row per way the order was paid. -->
-				<div class="table-responsive datatable-wrapper border-table mb-2">
-					<table
-						class="theme-table mb-0 table"
-						id="ret_refund_split"
-					>
-						<thead>
-							<tr>
-								<th>{{ 'gc_split_paid_by' | transloco }}</th>
-								<th class="text-end">{{ 'gc_split_paid' | transloco }}</th>
-								<th class="text-end">{{ 'gc_split_back' | transloco }}</th>
-								<th class="w-50">{{ 'gc_split_goes_to' | transloco }}</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (row of tbl.rows; track $index) {
-							<tr>
-								<td>{{ row.by }}</td>
-								<td class="text-end">{{ plain(row.paidINR) }}</td>
-								<td class="text-end">{{ plain(row.backINR) }}</td>
-								<td class="text-start">
-									@switch (row.kind) { @case ('card') { {{ 'rf_gift_card_back_plain' | transloco }}
-									<small class="d-block text-muted">
-										{{ 'ret_original_help_gift_card' | transloco }}
-									</small>
-									} @case ('wallet') { {{ 'rf_choose_wallet' | transloco }} } @default {
-									<ng-container [ngTemplateOutlet]="refundChoices" />
-									} }
-								</td>
-							</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<p class="small text-muted mb-0">{{ tbl.share }}</p>
+				<!-- Brief "Refunds, fees and draft entries" §1: the same table, each payment's pick kept for Refund now. -->
+				<app-refund-ways-table
+					prefix="ret"
+					[table]="tbl"
+					[planOnly]="true"
+					[walletAskable]="walletAskable()"
+					[(choices)]="rowChoices"
+				/>
 				} @else {
 				<ng-container [ngTemplateOutlet]="refundChoices" />
 				}

@@ -1,24 +1,56 @@
+import { dayMonth, whyText } from '@core/gift-cards/gift-card-words';
 import { giftCardBackLines } from '@core/gift-cards/refund-split-rows';
 
-import { giftCardBound, rupeeChosen, walletBound } from './refund-choice';
+import {
+	giftCardBound,
+	originalChoice,
+	ownChoice,
+	type OwnWay,
+	ownWayOf,
+	paidFromOf,
+	type RefundRowChoice,
+	rupeeChosen,
+	wayWrite,
+} from './refund-choice';
 
-import type { GiftCardRefundLot, OrderPayment } from '@saha-textile/contracts';
+import type {
+	CreditNoteRefundSplit,
+	GiftCardRefundLot,
+	OrderPayment,
+	PaymentMethod,
+	RefundWay,
+} from '@saha-textile/contracts';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
 /**
- * One row of a refund's "Paid by · Paid · Back · Goes to" table: a gift card (back to the card, dated with why), the
- * rupee money (where it goes is chosen in its own cell) or the customer's wallet (a PayPal payment or the wallet's share).
+ * One row of a refund's "Paid by · Paid · Back · Goes to" table (brief "Refunds, fees and draft entries" §1, pictures
+ * a1–a6): a gift card (back to the card, dated with why), one rupee payment (back its own way, "Change" offering the
+ * others), the customer's wallet (the wallet's own share) or PayPal money (to the wallet, with its rate and mark-up).
  */
 export interface RefundTableRow {
-	kind: 'card' | 'rupee' | 'wallet';
+	kind: 'card' | 'rupee' | 'wallet' | 'paypal';
+	/** The payment a rupee row's choice is kept under; empty for the others. */
+	paymentId: string;
 	by: string;
+	/** Under "Paid by": "card machine", "to our account"; empty when none. */
+	sub: string;
 	paidINR: number;
 	backINR: number;
 	/** A gift card's "usable until 5 Apr 2027"; empty when not known yet. */
 	until: string;
 	/** Why that date. */
 	why: string;
+	/** A rupee row's own way back; null for the others. */
+	own: OwnWay | null;
+	/** What the cell says: a rupee row's own way, or where a wallet or PayPal row's money goes. */
+	label: string;
+	/** The line under it while closed. */
+	help: string;
+	/** The line under its own way once "Change" is open. */
+	openHelp: string;
+	/** More small lines under a PayPal row: never through PayPal, its rupee value, its mark-up. */
+	notes: string[];
 }
 
 /** The table and its last line: each way of paying gets back the share it paid. */
@@ -28,7 +60,77 @@ export interface RefundTable {
 }
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
+
+/** A rupee row's choice: the one picked in its cell, else its own way. */
+export const rowChoice = (
+	row: Pick<RefundTableRow, 'paymentId' | 'own'>,
+	choices: Readonly<Record<string, RefundRowChoice>>,
+): RefundRowChoice => choices[row.paymentId] ?? ownChoice(row.own as OwnWay);
+
+/** Each rupee row with its instruction as it stands (null while not ready), for Save and for "What this changes". */
+export function tableWays(
+	table: RefundTable | null,
+	choices: Readonly<Record<string, RefundRowChoice>>,
+	ledgers: { cash: readonly { id: string }[]; bank: readonly { id: string }[] },
+): { row: RefundTableRow; choice: RefundRowChoice; way: RefundWay | null }[] {
+	return (table?.rows ?? [])
+		.filter((row) => row.kind === 'rupee')
+		.map((row) => {
+			const choice = rowChoice(row, choices);
+			return { row, choice, way: wayWrite(choice, ledgers) };
+		});
+}
 const sumINR = (list: readonly number[]): number => list.reduce((sum, value) => sum + paise(value), 0) / 100;
+
+/** A row with nothing to choose and nothing under it yet. */
+const row = (patch: Partial<RefundTableRow> & Pick<RefundTableRow, 'kind' | 'by' | 'paidINR' | 'backINR'>) => ({
+	paymentId: '',
+	sub: '',
+	until: '',
+	why: '',
+	own: null,
+	label: '',
+	help: '',
+	openHelp: '',
+	notes: [],
+	...patch,
+});
+
+/** Under "Paid by" (pictures a3, a4): a card machine's payment and UPI straight to our account say so. */
+const SUB: Partial<Record<PaymentMethod, string>> = { card: 'rf_sub_card_machine', upi: 'rf_sub_upi' };
+
+/**
+ * A rupee payment's own way in words (pictures a1–a4): back to the online payment through the gateway; refunded on the
+ * card machine it was paid on; UPI back to the UPI it came from; back in cash; back by bank transfer.
+ */
+export function ownWords(
+	payment: Pick<OrderPayment, 'method' | 'gateway' | 'reference' | 'receiptNumber' | 'instrumentName'>,
+	t: Translate,
+): Pick<RefundTableRow, 'own' | 'label' | 'help' | 'openHelp'> {
+	const own = ownWayOf(payment);
+	if (own === 'gateway') {
+		const label = originalChoice([paidFromOf(payment)], t);
+		return { own, label, help: t('rf_original_help'), openHelp: t('rf_own_gateway_open_help') };
+	}
+	const words: Record<Exclude<OwnWay, 'gateway'>, () => string> = {
+		card_machine: () =>
+			[payment.instrumentName, payment.reference].some(Boolean)
+				? t('rf_own_card_machine', {
+						details: [
+							payment.instrumentName ?? '',
+							payment.reference ? t('rf_own_approval', { ref: payment.reference }) : '',
+						]
+							.filter(Boolean)
+							.join(', '),
+					})
+				: t('rf_own_card_machine_plain'),
+		upi: () => (payment.reference ? t('rf_own_upi', { ref: payment.reference }) : t('rf_own_upi_plain')),
+		cash: () => t('rf_own_cash'),
+		bank_transfer: () => t('rf_own_bank_transfer'),
+	};
+	const help = t(`rf_own_${own}_help`);
+	return { own, label: words[own](), help, openHelp: help };
+}
 
 /**
  * What goes back of each payment: all of it, or its share of `partINR` as the order was paid (pieces, a return), less
@@ -53,10 +155,11 @@ export function paymentBacks<T extends Pick<OrderPayment, 'amountINR'>>(
 }
 
 /**
- * Owner, 12 Dec 2026 (option B, the table of brief "Gift cards" A3, picture gc-a3-refund.png): a refund split the way the
- * order was paid, one row per way. Each gift card's share comes back to its card (with its new date and why when the
- * server has said, else one row for the payment); the rupee money is one row whose cell holds the choice; PayPal money and
- * the wallet's own share go to the customer's wallet, a PayPal mark-up on top when it goes back. Null without money paid.
+ * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026; R1 approved 18 Dec): a refund split the way the order
+ * was paid, one row per payment. Each gift card's share comes back to its card (with its new date and why when the server
+ * has said, else one row for the payment); each rupee payment is its own row, going back its own way unless "Change"
+ * picks another; the wallet's own share goes back to the wallet; PayPal money goes to the wallet, a mark-up on top when it
+ * goes back. A rupee payment with nothing to give back (a set-off took it) has no row. Null without money paid.
  */
 export function refundTableOf(input: {
 	payments: readonly OrderPayment[];
@@ -64,6 +167,10 @@ export function refundTableOf(input: {
 	offINR: number;
 	lots: Readonly<Record<string, readonly GiftCardRefundLot[]>> | undefined;
 	markup: { percent: number; ours: boolean };
+	/** The PayPal row's small lines, as the popup words them (its rate and its mark-up). */
+	paypalNotes?: readonly string[];
+	/** Why a gift card row has no date yet (Start a return: set when the credit note is refunded). */
+	undatedWhy?: string;
 	t: Translate;
 	money: (value: number) => string;
 }): RefundTable | null {
@@ -71,58 +178,146 @@ export function refundTableOf(input: {
 	const paid = input.payments.filter((p) => p.amountINR > 0);
 	if (!paid.length) return null;
 	const payments = paymentBacks(paid, input.partINR, input.offINR);
-	const back = (list: readonly { backINR: number }[]) => sumINR(list.map((p) => p.backINR));
 	const rows: RefundTableRow[] = [];
 	for (const p of payments.filter(giftCardBound)) {
-		const lines = giftCardBackLines(input.lots?.[p.id] ?? [], back([p]), t);
+		const lines = giftCardBackLines(input.lots?.[p.id] ?? [], p.backINR, t);
 		// No dates from the server (Start a return: they are set when the credit note is refunded): one row, named by the
 		// cards it drew from when the payment says.
 		const cards = [...new Set((p.giftCardDraws ?? []).map((draw) => draw.last4))].join(', ');
 		if (!lines.length)
-			rows.push({
-				kind: 'card',
-				by: cards ? t('gc_split_by_card', { last4: cards }) : t('ord_method_giftCard'),
-				paidINR: p.amountINR,
-				backINR: back([p]),
-				until: '',
-				why: '',
-			});
+			rows.push(
+				row({
+					kind: 'card',
+					by: cards ? t('gc_split_by_card', { last4: cards }) : t('ord_method_giftCard'),
+					paidINR: p.amountINR,
+					backINR: p.backINR,
+					why: input.undatedWhy ?? '',
+				}),
+			);
 		for (const line of lines)
-			rows.push({
-				kind: 'card',
-				by: t('gc_split_by_card', { last4: line.last4 }),
-				paidINR: line.paidINR,
-				backINR: line.amountINR,
-				until: line.until,
-				why: line.why,
-			});
+			rows.push(
+				row({
+					kind: 'card',
+					by: t('gc_split_by_card', { last4: line.last4 }),
+					paidINR: line.paidINR,
+					backINR: line.amountINR,
+					until: line.until,
+					why: line.why,
+				}),
+			);
 	}
-	const rupee = payments.filter(rupeeChosen);
-	const [first] = rupee;
-	if (first)
-		rows.push({
-			kind: 'rupee',
-			by: t(`ord_method_${first.method}`),
-			paidINR: sumINR(rupee.map((p) => p.amountINR)),
-			backINR: back(rupee),
-			until: '',
-			why: '',
-		});
-	const wallet = payments.filter(walletBound);
-	if (wallet.length) {
-		const paypal = wallet.filter((p) => p.method === 'gateway');
-		const markupINR = input.markup.ours ? Math.round(back(paypal) * input.markup.percent) / 100 : 0;
-		rows.push({
-			kind: 'wallet',
-			by: t(paypal.length ? 'ord_gateway_paypal' : 'ord_method_wallet'),
-			paidINR: sumINR(wallet.map((p) => p.amountINR)),
-			backINR: sumINR([back(wallet), markupINR]),
-			until: '',
-			why: '',
-		});
+	for (const p of payments.filter(rupeeChosen))
+		if (p.backINR > 0)
+			rows.push(
+				row({
+					kind: 'rupee',
+					paymentId: p.id,
+					by: t(`ord_method_${p.method}`),
+					sub: SUB[p.method] ? t(SUB[p.method] as string) : '',
+					paidINR: p.amountINR,
+					backINR: p.backINR,
+					...ownWords(p, t),
+				}),
+			);
+	const own = payments.filter((p) => p.method === 'wallet');
+	if (own.length)
+		rows.push(
+			row({
+				kind: 'wallet',
+				by: t('ord_method_wallet'),
+				paidINR: sumINR(own.map((p) => p.amountINR)),
+				backINR: sumINR(own.map((p) => p.backINR)),
+				label: t('rf_back_to_wallet'),
+			}),
+		);
+	const paypal = payments.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal');
+	if (paypal.length) {
+		const backINR = sumINR(paypal.map((p) => p.backINR));
+		const markupINR = input.markup.ours ? Math.round(backINR * input.markup.percent) / 100 : 0;
+		rows.push(
+			row({
+				kind: 'paypal',
+				by: t('ord_gateway_paypal'),
+				paidINR: sumINR(paypal.map((p) => p.amountINR)),
+				backINR: sumINR([backINR, markupINR]),
+				label: t('rf_choose_wallet'),
+				notes: [t('rf_wallet_paypal_help'), ...(input.paypalNotes ?? [])],
+			}),
+		);
 	}
 	const paidINR = sumINR(payments.map((p) => p.amountINR));
-	const returned = sumINR(rows.map((row) => row.backINR));
+	const returned = sumINR(rows.map((r) => r.backINR));
 	const percent = Math.round((returned / paidINR) * 100);
 	return { rows, share: t('gc_split_share', { back: input.money(returned), paid: input.money(paidINR), percent }) };
+}
+
+/**
+ * A credit note's Refund now (picture a6): the same table from what the server says the refund splits into. Each gift
+ * card lot back to its card with its date and why, each payment the rest goes back to as its own row, and the wallet's
+ * share (PayPal money and the wallet's own, with any mark-up) to the wallet. Null with nothing in it.
+ */
+export function creditNoteTableOf(
+	split: CreditNoteRefundSplit | null,
+	t: Translate,
+	money: (value: number) => string,
+): RefundTable | null {
+	if (!split?.paidINR) return null;
+	const rows: RefundTableRow[] = (split.giftCardLots ?? []).map((lot) =>
+		row({
+			kind: 'card',
+			by: t('gc_split_by_card', { last4: lot.last4 }),
+			paidINR: lot.paidINR,
+			backINR: lot.backINR,
+			until: t('gc_split_until', { date: dayMonth(lot.until, true) }),
+			why: whyText(lot.why, t),
+		}),
+	);
+	// A gift card share the server gave no lots for (its dates are set when it is refunded): one row for it.
+	if (!rows.length && (split.giftCardINR ?? 0) > 0)
+		rows.push(
+			row({
+				kind: 'card',
+				by: t('ord_method_giftCard'),
+				paidINR: split.paidINR.giftCard,
+				backINR: split.giftCardINR as number,
+			}),
+		);
+	for (const p of split.rest ?? [])
+		rows.push(
+			row({
+				kind: 'rupee',
+				paymentId: p.paymentId,
+				by: t(`ord_method_${p.method}`),
+				sub: SUB[p.method] ? t(SUB[p.method] as string) : '',
+				paidINR: p.paidINR,
+				backINR: p.backINR,
+				...ownWords(
+					{
+						method: p.method,
+						gateway: p.gateway
+							? { id: p.gateway, attemptId: '', reference: p.reference, requestId: null }
+							: null,
+						reference: p.reference,
+						receiptNumber: null,
+						instrumentName: p.instrumentName,
+					},
+					t,
+				),
+			}),
+		);
+	if (split.paidINR.wallet > 0)
+		rows.push(
+			row({
+				kind: 'wallet',
+				by: t(split.markupPercent > 0 ? 'ord_gateway_paypal' : 'ord_method_wallet'),
+				paidINR: split.paidINR.wallet,
+				backINR: Math.round((split.walletINR + split.markupINR) * 100) / 100,
+				label: t('rf_back_to_wallet'),
+			}),
+		);
+	if (!rows.length) return null;
+	const paid = sumINR([split.paidINR.giftCard, split.paidINR.wallet, split.paidINR.rest]);
+	const back = sumINR([split.giftCardINR ?? 0, split.walletINR, split.restINR]);
+	const percent = paid > 0 ? Math.round((back / paid) * 100) : 0;
+	return { rows, share: t('gc_split_share', { back: money(back), paid: money(paid), percent }) };
 }

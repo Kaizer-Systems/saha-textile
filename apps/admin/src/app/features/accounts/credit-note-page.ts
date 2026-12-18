@@ -11,12 +11,12 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
-import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
-import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { choiceFromPlan, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
+import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
+import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
-import { tableAmount } from '@core/gift-cards/gift-card-words';
-import { giftCardOnly, refundSplitView } from '@core/gift-cards/refund-split-rows';
+import { giftCardOnly } from '@core/gift-cards/refund-split-rows';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -24,14 +24,13 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 
-import { BuyerAskedFields } from './buyer-asked-fields';
-import { cashAndBankLedgers } from './cash-bank-ledgers';
+import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
+import { RefundWaysTable } from './refund-ways-table';
 import { SetOffChoice } from './set-off-choice';
 
 import type {
-	BuyerAskedHow,
 	CreditNote,
 	CreditNoteCancelChecks,
 	CreditNoteLine,
@@ -63,7 +62,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 		StockQuantityPipe,
 		LowerCasePipe,
 		SetOffChoice,
-		BuyerAskedFields,
+		RefundWaysTable,
 	],
 	templateUrl: './credit-note-page.html',
 })
@@ -102,10 +101,12 @@ export class CreditNotePage {
 			this.auth.permissions().includes('refund.action')
 		);
 	});
-	readonly refundHow = signal<'gateway' | 'by_hand' | 'wallet'>('gateway');
-	/** Owner, 7 Dec 2026: the buyer's request for the wallet (rupee money): how they asked and their words. */
-	readonly askedHow = signal<BuyerAskedHow | ''>('');
-	readonly askedWords = signal('');
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (picture a6): each payment the rest goes back to is a row of the refund
+	 * table, back its own way unless "Change" picks a bank transfer, cash, or the buyer's shop wallet because the buyer
+	 * asked. By payment; Refund now opens with what Start a return picked.
+	 */
+	readonly rowChoices = signal<Readonly<Record<string, RefundRowChoice>>>({});
 	/** The request kept with this note: the one its refund went with, else its return's while the wallet is planned. */
 	readonly asked = computed(() => {
 		const n = this.note.data();
@@ -139,39 +140,24 @@ export class CreditNotePage {
 		const split = this.split();
 		return split ? Math.round((split.walletINR + split.markupINR) * 100) / 100 : 0;
 	});
-	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the payments the rest goes back to. */
-	readonly originalLabel = computed(() =>
-		originalChoice(this.split()?.paidFrom ?? [], (key, params) => this.transloco.translate(key, params)),
-	);
-	/** The gateway can send the rest back: some payment was taken through one (older servers name none: offered). */
-	readonly viaGateway = computed(() => {
-		const paid = this.split()?.paidFrom ?? [];
-		return !paid.length || paid.some((p) => p.method === 'gateway' && !!p.gateway && !!p.reference);
-	});
-	/** Where the rest goes, as the choice below says it, for the gift card table's "Goes to". */
-	private readonly restTo = computed(() => {
-		const how = this.refundHow();
-		if (how === 'wallet') return this.transloco.translate('rf_how_wallet');
-		return how === 'by_hand' ? this.transloco.translate('cn_refund_how_by_hand') : this.originalLabel();
-	});
-	/** Brief "Gift cards" A3 (7 Dec 2026): the refund split by how the order was paid, when a gift card paid some of it. */
-	readonly giftSplit = computed(() =>
-		refundSplitView(
+	/**
+	 * Picture a6: the refund split by how the order was paid, one row per payment: each gift card lot back to its card,
+	 * each payment the rest goes back to, the wallet's share to the wallet. The last line in whole rupees where it can
+	 * ("₹3,600 of ₹9,000 is 40%").
+	 */
+	readonly refundTable = computed(() =>
+		creditNoteTableOf(
 			this.split(),
-			this.restTo(),
 			(key, params) => this.transloco.translate(key, params),
-			// The last line in whole rupees where it can ("₹4,200 of ₹10,500 is 40%").
 			(value) => this.inr(value).replace(/\.00$/, ''),
 		),
 	);
-	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
-	readonly plain = tableAmount;
+	/** Each rupee row with its instruction as it stands; null while not ready. */
+	private readonly rowWays = computed(() =>
+		tableWays(this.refundTable(), this.rowChoices(), { cash: this.cashLedgers(), bank: this.bankLedgers() }),
+	);
 	/** All of it goes back to gift cards: no way back to choose. */
 	readonly giftOnly = computed(() => giftCardOnly(this.split()));
-	/** The rest goes to the wallet too, because the buyer asked. */
-	readonly toWalletAsked = computed(() => !this.walletOnly() && this.refundHow() === 'wallet');
-	/** What reaches the wallet then: the whole note, and the PayPal share's mark-up when it goes back. */
-	readonly toWalletAll = computed(() => Math.round((this.toWallet() + (this.split()?.restINR ?? 0)) * 100) / 100);
 	/**
 	 * Wallet brief W24 (approved 30 Nov): the unpaid invoices this note could be set off against (a business account's
 	 * only), and whether set-off is picked. Null until Refund now opens, or when the read failed: the refund goes on.
@@ -190,16 +176,16 @@ export class CreditNotePage {
 	readonly setOffInvoices = computed(() =>
 		invoicesAfter(this.setOffPlan(), (key, params) => this.transloco.translate(key, params), this.inr),
 	);
-	readonly refundMethod = signal<'bank_transfer' | 'upi'>('bank_transfer');
-	readonly refundLedger = signal('');
-	readonly refundReference = signal('');
 	readonly chart = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.ledgers.chart()),
 		enabled: this.canRefund(),
 	}));
-	/** Cash and bank ledgers for a refund by hand. */
-	readonly payFrom = computed(() => cashAndBankLedgers(this.chart.data()));
+	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
+	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
+	readonly cashLedgers = computed(() =>
+		cashAndBankLedgers(this.chart.data()).filter((l) => !this.bankLedgers().includes(l)),
+	);
 	readonly goodsKind = computed(() => this.note.data()?.kind !== 'price_adjustment');
 	/** B7: this person holds the draft (the lock banner says so); others only read it. */
 	readonly editable = signal(false);
@@ -311,7 +297,15 @@ export class CreditNotePage {
 		} catch (error) {
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 			const problem = returnProblemKey(message);
-			this.notifier.showError(problem ? this.transloco.translate(problem.key, problem.params) : message);
+			// A refund's own refusals (one way per payment, 19 Dec 2026) read as Cancel and refund's do.
+			const refusal = refundProblemKey(message);
+			this.notifier.showError(
+				problem
+					? this.transloco.translate(problem.key, problem.params)
+					: refusal
+						? this.transloco.translate(refusal)
+						: message,
+			);
 		} finally {
 			this.busy.set(false);
 		}
@@ -369,7 +363,6 @@ export class CreditNotePage {
 	}
 
 	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {
-		this.refundReference.set('');
 		this.setOffPick.set(true);
 		try {
 			const [split, setOff] = await Promise.all([
@@ -384,43 +377,49 @@ export class CreditNotePage {
 			return;
 		}
 		const split = this.split() as CreditNoteRefundSplit;
-		// Owner, 7 Dec 2026: a return the buyer asked to have in the wallet starts there, with their request filled in.
-		const planned = note.refundTo === 'wallet' && split.walletAskable ? note.buyerAsked : null;
-		this.askedHow.set(planned?.how ?? '');
-		this.askedWords.set(planned?.words ?? '');
-		this.refundHow.set(this.walletOnly() || planned ? 'wallet' : this.viaGateway() ? 'gateway' : 'by_hand');
+		// Owner, 7 Dec 2026: a return the buyer asked to have in the wallet starts there, with their request filled in; each
+		// payment starts from what Start a return picked for it (19 Dec 2026), the wallet only for a customer account.
+		const asked = split.walletAskable ? note.buyerAsked : null;
+		const wallet = note.refundTo === 'wallet' && asked ? 'wallet' : undefined;
+		const choices: Record<string, RefundRowChoice> = {};
+		for (const row of this.refundTable()?.rows ?? [])
+			if (row.kind === 'rupee') {
+				const plan = note.refundWays?.find((p) => p.paymentId === row.paymentId)?.how ?? wallet;
+				choices[row.paymentId] = choiceFromPlan(
+					row.own as OwnWay,
+					plan === 'wallet' && !asked ? undefined : plan,
+					asked,
+				);
+			}
+		this.rowChoices.set(choices);
 		// The large popup: 724 px on a tablet (wallet brief version 3).
 		this.modal = this.modals.open(refundModal, { centered: true, size: 'lg' });
 	}
 
 	/**
-	 * Refund now can go: a refund by hand names its ledger and reference, the wallet for rupee money how the buyer asked
-	 * and their words, unless all of it is set off.
+	 * Refund now can go: every payment's row is ready (a card machine refund with the machine's refund reference, money
+	 * paid by hand with its ledger and reference, the wallet with how the buyer asked and their words), unless all of it
+	 * is set off.
 	 */
 	readonly canConfirm = computed(() => {
 		if (this.busy()) return false;
-		if (!this.payoutShown()) return true;
-		if (this.toWalletAsked()) return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
-		if (this.refundHow() !== 'by_hand') return true;
-		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
+		return !this.payoutShown() || this.rowWays().every(({ way }) => way !== null);
 	});
 
 	refund(note: CreditNote): Promise<void> {
-		const how = this.refundHow();
-		const payout =
-			how === 'wallet'
-				? ({
-						how,
-						buyerAsked: this.walletOnly() ? null : buyerAskedWrite(this.askedHow(), this.askedWords()),
-					} as const)
-				: how === 'gateway'
-					? ({ how } as const)
-					: ({
-							how: 'by_hand',
-							method: this.refundMethod(),
-							ledgerId: this.refundLedger(),
-							reference: this.refundReference(),
-						} as const);
+		const rows = this.rowWays();
+		// The wallet's share alone goes to the wallet; gift cards alone come back to their cards whatever is sent.
+		const payout: Exclude<CreditNoteRefundWrite, { how: 'set_off' }> = rows.length
+			? {
+					how: 'each',
+					payments: rows.map(({ row, way }) => ({
+						paymentId: row.paymentId,
+						way: way as NonNullable<typeof way>,
+					})),
+				}
+			: this.walletOnly()
+				? { how: 'wallet', buyerAsked: null }
+				: { how: 'gateway' };
 		// W24: set off what they owe; anything over goes back the usual way, which the server checks again at save.
 		const write: CreditNoteRefundWrite = this.settingOff()
 			? { how: 'set_off', rest: this.setOffPlan().restINR > 0 ? payout : null }

@@ -8,10 +8,15 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
-import { refundTableOf } from '@core/accounts/refund-table';
+import {
+	buyerAskedWrite,
+	originalChoice,
+	type OwnWay,
+	type RefundRowChoice,
+	wayPlan,
+} from '@core/accounts/refund-choice';
+import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
-import { tableAmount } from '@core/gift-cards/gift-card-words';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -19,6 +24,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { OrderDocuments } from './order-documents';
 import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
+import { RefundWaysTable } from '../../accounts/refund-ways-table';
 
 import type {
 	BuyerAskedHow,
@@ -28,7 +34,11 @@ import type {
 	RefundTo,
 	ReturnHow,
 	ReturnReason,
+	ReturnStart,
 } from '@saha-textile/contracts';
+
+/** Start a return asks for no ledger: a by-hand pick is planned only (its ledger is typed at Refund now). */
+const NO_LEDGERS = { cash: [], bank: [] };
 
 export const RETURN_REASONS: readonly ReturnReason[] = [
 	'damaged_on_arrival',
@@ -60,6 +70,7 @@ export const ADJUSTMENT_REASONS = [
 		OrderDocuments,
 		StockQuantityPipe,
 		BuyerAskedFields,
+		RefundWaysTable,
 	],
 	templateUrl: './order-returns.html',
 })
@@ -166,12 +177,22 @@ export class OrderReturnsCard {
 					(r) => r !== 'wallet' || (this.walletAskable() && this.paidFrom().length > 0),
 				),
 	);
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): Start a return's table row by row, what staff picked for
+	 * each rupee payment. Nothing is paid yet: the ledger and the reference are typed at the credit note's Refund now.
+	 */
+	readonly rowChoices = signal<Readonly<Record<string, RefundRowChoice>>>({});
+	/** Each rupee row with its pick; the wallet's request is checked as it is typed. */
+	private readonly rowWays = computed(() => tableWays(this.returnTable(), this.rowChoices(), NO_LEDGERS));
+	/** A rupee row picked the buyer's shop wallet, because the buyer asked. */
+	private readonly walletRow = computed(() => this.rowWays().find(({ choice }) => choice.how === 'wallet'));
 	/** The form can be sent: pieces picked, and for the wallet how the buyer asked and their words. */
-	readonly startReady = computed(
-		() =>
-			this.picked() &&
-			(this.refundTo() !== 'wallet' || buyerAskedWrite(this.askedHow(), this.askedWords()) !== null),
-	);
+	readonly startReady = computed(() => {
+		if (!this.picked()) return false;
+		const wallet = this.walletRow();
+		if (this.returnTable()) return !wallet || wallet.way !== null;
+		return this.refundTo() !== 'wallet' || buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
+	});
 
 	/** A Refund to choice in words, as drawn: the way it was paid first, named; the wallet; a bank transfer. */
 	refundLabel(to: RefundTo): string {
@@ -247,13 +268,12 @@ export class OrderReturnsCard {
 			offINR: 0,
 			lots: undefined,
 			markup: { percent: 0, ours: false },
+			undatedWhy: this.transloco.translate('ret_original_help_gift_card'),
 			t: (key, params) => this.transloco.translate(key, params),
 			// The last line in whole rupees where it can, as the credit note's ("₹750 of ₹2,250 is 33%").
 			money: (value) => this.rupees(value).replace(/\.00$/, ''),
 		}),
 	);
-	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
-	readonly plain = tableAmount;
 	readonly lowered = computed(() => Object.values(this.lowerBy()).some((q) => q > 0));
 
 	open(template: TemplateRef<unknown>, parcel: OrderReturnsView['parcels'][number] | null = null): void {
@@ -264,6 +284,7 @@ export class OrderReturnsCard {
 		this.refundTo.set('original_payment');
 		this.askedHow.set('');
 		this.askedWords.set('');
+		this.rowChoices.set({});
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
 
@@ -281,6 +302,26 @@ export class OrderReturnsCard {
 		}
 	}
 
+	/**
+	 * Where the return's refund is planned: with the table, each rupee row's pick (the wallet's request with it, and the
+	 * return's Refund to reading the wallet when a row picked it); without one, the choice under it.
+	 */
+	private refundPlan(): Pick<ReturnStart, 'refundTo' | 'buyerAsked' | 'refundWays'> {
+		if (!this.returnTable()) {
+			const refundTo = this.refundTo();
+			return {
+				refundTo,
+				buyerAsked: refundTo === 'wallet' ? buyerAskedWrite(this.askedHow(), this.askedWords()) : null,
+			};
+		}
+		const wallet = this.walletRow()?.way;
+		return {
+			refundTo: wallet ? 'wallet' : 'original_payment',
+			buyerAsked: wallet?.how === 'wallet' ? wallet.buyerAsked : null,
+			refundWays: this.rowWays().map(({ row, choice }) => wayPlan(row.paymentId, row.own as OwnWay, choice)),
+		};
+	}
+
 	/** B2: Start the return; the return's page takes it from there. */
 	start(): Promise<void> {
 		return this.run(async () => {
@@ -290,9 +331,7 @@ export class OrderReturnsCard {
 					lines,
 					reason: this.reason(),
 					how: this.how(),
-					refundTo: this.refundTo(),
-					buyerAsked:
-						this.refundTo() === 'wallet' ? buyerAskedWrite(this.askedHow(), this.askedWords()) : null,
+					...this.refundPlan(),
 					note: this.note(),
 					shipmentId: this.fromParcel()?.shipmentId ?? null,
 				}),

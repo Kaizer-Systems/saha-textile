@@ -7,24 +7,22 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { buyerAskedWrite, giftCardBound, originalChoice, paidFromOf, rupeeChosen } from '@core/accounts/refund-choice';
-import { refundTableOf } from '@core/accounts/refund-table';
+import { giftCardBound, type RefundRowChoice, rupeeChosen } from '@core/accounts/refund-choice';
+import { refundTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
-import { tableAmount } from '@core/gift-cards/gift-card-words';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
-import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
-import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { bankLedgers, cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { RefundWaysTable } from '../../accounts/refund-ways-table';
 import { SetOffChoice } from '../../accounts/set-off-choice';
 
 import type {
 	AdminOrderDetail,
 	AllowedNextStatus,
-	BuyerAskedHow,
 	Ledger,
 	ParcelPiece,
 	RefundHowWrite,
@@ -66,7 +64,7 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective, BuyerAskedFields],
+	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective, RefundWaysTable],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -90,16 +88,14 @@ export class OrderStatusPopup {
 	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
 	readonly cancelNote = signal('');
 	/**
-	 * C1: a paid order not yet invoiced gives its money back with a refund voucher, by gateway or bank transfer; or, for
-	 * rupee money, to the buyer's shop wallet because the buyer asked (owner, 7 Dec 2026).
+	 * C1: a paid order not yet invoiced gives its money back with a refund voucher. Brief "Refunds, fees and draft entries"
+	 * §1 (R1–R4, 18 Dec 2026): each rupee payment its own way for its own share, unless "Change" in its row picks a bank
+	 * transfer, cash, or the buyer's shop wallet because the buyer asked (owner, 7 Dec 2026). By payment.
 	 */
-	readonly refundHow = signal<'gateway' | 'bank_transfer' | 'wallet'>('gateway');
-	/** The buyer's request for the wallet: how they asked and their words (both required). */
-	readonly askedHow = signal<BuyerAskedHow | ''>('');
-	readonly askedWords = signal('');
-	readonly refundLedger = signal('');
-	readonly refundReference = signal('');
-	readonly payFrom = signal<Ledger[]>([]);
+	readonly rowChoices = signal<Readonly<Record<string, RefundRowChoice>>>({});
+	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
+	readonly cashLedgers = signal<Ledger[]>([]);
+	readonly bankLedgers = signal<Ledger[]>([]);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly today = indiaToday();
@@ -359,36 +355,27 @@ export class OrderStatusPopup {
 	private readonly paidWithReceipt = computed(() =>
 		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber),
 	);
-	/**
-	 * C1: the received payments with their receipts, what they add up to, and whether all came by the gateway. A gift card
-	 * payment is left out of the last: its share always comes back to the cards (brief "Gift cards" A3).
-	 */
+	/** C1: the received payments with their receipts, and what they add up to. */
 	readonly refunding = computed(() => {
 		const paid = this.paidWithReceipt();
 		const paidINR = sumINR(paid);
-		const other = paid.filter((p) => !giftCardBound(p));
-		return {
-			paidINR,
-			amount: rupees(paidINR),
-			receipts: paid.map((p) => p.receiptNumber).join(', '),
-			viaGateway: other.length > 0 && other.every((p) => p.method === 'gateway' && !!p.gateway?.reference),
-		};
+		return { paidINR, amount: rupees(paidINR), receipts: paid.map((p) => p.receiptNumber).join(', ') };
 	});
 	/**
-	 * "Paid": each way the order was paid, as the refund gives it back: "₹750.00 · Gift card balance", then the rest as
-	 * "₹500.00 · Online", "· paid by hand" or "£106.00 by PayPal".
+	 * "Paid": each way the order was paid, as the refund gives it back (picture a1): "₹1,750 · Gift card balance + ₹500 ·
+	 * Online", each rupee payment by its own way ("₹1,000 · UPI"), PayPal money as "£106.00 by PayPal".
 	 */
 	readonly paidText = computed(() => {
-		const r = this.refunding();
-		const cardINR = sumINR(this.paidWithReceipt().filter(giftCardBound));
-		const restINR = Math.round((r.paidINR - cardINR) * 100) / 100;
+		const paid = this.paidWithReceipt();
+		const cardINR = sumINR(paid.filter(giftCardBound));
 		const pp = this.walletRefund()?.paypal;
-		const rest = pp
-			? this.t('rf_paid_paypal', { amount: money(pp.paid, pp.currency) })
-			: restINR > 0
-				? this.t(r.viaGateway ? 'rf_paid_online' : 'rf_paid_other', { amount: rupees(restINR) })
-				: '';
-		return [cardINR > 0 ? this.t('rf_paid_gift_card', { amount: rupees(cardINR) }) : '', rest]
+		return [
+			cardINR > 0 ? this.t('rf_paid_gift_card', { amount: rupees(cardINR) }) : '',
+			...paid
+				.filter((p) => rupeeChosen(p) || p.method === 'wallet')
+				.map((p) => `${rupees(p.amountINR)} · ${this.t(`ord_method_${p.method}`)}`),
+			pp ? this.t('rf_paid_paypal', { amount: money(pp.paid, pp.currency) }) : '',
+		]
 			.filter(Boolean)
 			.join(' + ');
 	});
@@ -423,41 +410,66 @@ export class OrderStatusPopup {
 				percent: this.detail()?.order.currencyRecord?.markupPercent ?? 0,
 				ours: this.cancelReason() !== 'customerAsked',
 			},
+			paypalNotes: this.paypalNotes(),
 			t: this.t,
 			money: rupees,
 		}),
 	);
-	/** The table's amounts as the picture writes them, without ₹ ("3,000.00"). */
-	readonly plain = tableAmount;
+	/** Picture a5: the PayPal row's rupee value at the order's rate, and its mark-up given back or kept. */
+	private readonly paypalNotes = computed(() => {
+		const w = this.walletRefund();
+		if (!w?.paypal) return [];
+		const pp = w.paypal;
+		return [
+			`${this.t('rf_wallet_value')} (${this.t('rf_wallet_value_rate', {
+				amount: money(pp.amount, pp.currency),
+				unit: this.unitOf(pp.currency),
+				rate: rupees(pp.rate),
+			})})`,
+			`${this.t(w.ours ? 'rf_markup_back' : 'rf_markup_kept', { percent: w.percent })} · ${this.t(
+				w.ours ? 'rf_markup_ours' : 'rf_markup_asked',
+			)}`,
+		];
+	});
+	/** Each rupee row (a payment with something to give back) with its instruction as it stands; null while not ready. */
+	private readonly rowWays = computed(() =>
+		tableWays(this.refundTable(), this.rowChoices(), { cash: this.cashLedgers(), bank: this.bankLedgers() }),
+	);
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
 	/** Owner, 7 Dec 2026: what the choices give back, "Refund ₹4,725.00" (the pieces' value when cancelling pieces). */
 	readonly refundAmount = computed(() =>
 		this.mode() === 'cancelPieces' ? rupees(this.backValue()) : this.refunding().amount,
 	);
-	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the rupee payments it goes back to. */
-	readonly originalLabel = computed(() =>
-		originalChoice(this.paidWithReceipt().filter(rupeeChosen).map(paidFromOf), this.t),
-	);
 	/** The wallet is offered for rupee money only to an order with a customer account to hold it. */
 	readonly walletAskable = computed(() => {
 		const buyer = this.detail()?.order.buyer;
 		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
 	});
-	/** The rupee money goes to the wallet too, because the buyer asked. */
-	readonly toWalletAsked = computed(() => this.rupeeShown() && this.refundHow() === 'wallet');
+	/** Some rupee money goes to the wallet too, because the buyer asked. */
+	readonly toWalletAsked = computed(() => this.rowWays().some(({ choice }) => choice.how === 'wallet'));
 	/**
-	 * What reaches the wallet when the buyer asked: the rupee money and any PayPal share (its mark-up included); a gift card
-	 * share still goes back to its cards.
+	 * What reaches the wallet: any PayPal or wallet share (its mark-up included), and the rupee rows the buyer asked to
+	 * have in the wallet; a gift card share still goes back to its cards.
 	 */
 	readonly toWalletAskedINR = computed(() => {
-		const wallet = this.walletRefund();
-		const base = this.mode() === 'cancelPieces' ? this.backValue() : this.refunding().paidINR;
-		const cards = this.giftCardRefund()?.backINR ?? 0;
-		return Math.round((base - cards - (wallet?.paidINR ?? 0) + (wallet?.backINR ?? 0)) * 100) / 100;
+		const asked = this.rowWays()
+			.filter(({ choice }) => choice.how === 'wallet')
+			.reduce((sum, { row }) => sum + Math.round(row.backINR * 100), 0);
+		return (asked + Math.round((this.walletRefund()?.backINR ?? 0) * 100)) / 100;
+	});
+	/** "What this changes" › Payment: a gateway refund, money paid back by hand or on the card machine, or both. */
+	readonly paymentLines = computed(() => {
+		const ways = this.rowWays().map(({ choice }) => choice.how);
+		return [
+			...(ways.includes('gateway') ? ['rf_change_payment_gateway'] : []),
+			...(ways.some((how) => how !== 'gateway' && how !== 'wallet') ? ['rf_change_payment_by_hand'] : []),
+		];
 	});
 	/** The customer's wallet gets money: all of what isn't gift card money, or the rupee money too at the buyer's request. */
-	readonly toWalletLine = computed(() => (!!this.walletRefund() && !this.rupeeShown()) || this.toWalletAsked());
+	readonly toWalletLine = computed(() => !!this.walletRefund() || this.toWalletAsked());
+	/** Everything goes to the wallet: the voucher and the email say so. */
+	readonly allToWallet = computed(() => this.toWalletLine() && !this.paymentLines().length);
 	/**
 	 * Wallet brief W24 (approved 30 Nov): a business account's unpaid invoices that Cancel and refund can set the paid
 	 * money off against, read when the popup opens. Only the whole order's cancel offers it, never cancelled pieces.
@@ -529,10 +541,12 @@ export class OrderStatusPopup {
 		return money(amount, currency);
 	}
 
-	async chooseRefund(how: 'gateway' | 'bank_transfer' | 'wallet'): Promise<void> {
-		this.refundHow.set(how);
-		if (how === 'bank_transfer' && !this.payFrom().length)
-			this.payFrom.set(cashAndBankLedgers(await firstValueFrom(this.ledgerGateway.chart())));
+	/** The ledgers money paid back by hand leaves from, read once when the popup has rupee money to give back. */
+	private async readLedgers(): Promise<void> {
+		const chart = await firstValueFrom(this.ledgerGateway.chart()).catch(() => undefined);
+		const bank = bankLedgers(chart);
+		this.bankLedgers.set(bank);
+		this.cashLedgers.set(cashAndBankLedgers(chart).filter((l) => !bank.includes(l)));
 	}
 
 	readonly cancelReasons: ReadonlyArray<NonNullable<StatusChangeWrite['cancel']>['reason']> = [
@@ -546,7 +560,7 @@ export class OrderStatusPopup {
 	start(detail: AdminOrderDetail): void {
 		this.detail.set(detail);
 		this.to.set(detail.allowedNext.find((option) => option.allowed)?.to ?? null);
-		if (!this.refunding().viaGateway && this.rupeeShown()) void this.chooseRefund('bank_transfer');
+		if (this.rupeeShown()) void this.readLedgers();
 		// W24: only a business account buys on account, so only its money can be set off.
 		if (detail.order.buyer?.businessId && this.refunding().paidINR > 0) void this.readSetOff(detail.order.id);
 	}
@@ -566,7 +580,7 @@ export class OrderStatusPopup {
 	startCancelPieces(detail: AdminOrderDetail): void {
 		this.mode.set('cancelPieces');
 		this.detail.set(detail);
-		if (!this.refunding().viaGateway && this.rupeeShown()) void this.chooseRefund('bank_transfer');
+		if (this.rupeeShown()) void this.readLedgers();
 	}
 
 	/** A4: one parcel moves on, or its courier details are corrected. */
@@ -659,14 +673,12 @@ export class OrderStatusPopup {
 	}
 
 	/**
-	 * A bank-transfer refund names the ledger it is paid from and its reference; the wallet for rupee money, how the
-	 * buyer asked and their words. Without rupee money there is nothing to choose.
+	 * Every rupee row is ready: a card machine refund has the machine's refund reference (R2), money paid by hand its
+	 * ledger and reference, the wallet how the buyer asked and their words. Without rupee money there is nothing to choose.
 	 */
 	private refundReady(): boolean {
-		if (!this.refundsOnCancel() || !this.payoutShown() || !this.rupeeShown()) return true;
-		if (this.refundHow() === 'wallet') return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
-		if (this.refundHow() !== 'bank_transfer') return true;
-		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
+		if (!this.refundsOnCancel() || !this.payoutShown()) return true;
+		return this.rowWays().every(({ way }) => way !== null);
 	}
 
 	private refundWrite(): RefundHowWrite {
@@ -678,20 +690,16 @@ export class OrderStatusPopup {
 	private payoutWrite(): Exclude<RefundHowWrite, { how: 'set_off' }> {
 		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs. Brief
 		// "Gift cards" A3: with gift card money and no rupee money, the gift card balance is the way named.
-		if (!this.rupeeShown())
+		const rows = this.rowWays();
+		if (!rows.length)
 			return this.giftCardRefund()
 				? ({ how: 'gift_card' } as const)
 				: ({ how: 'wallet', buyerAsked: null } as const);
-		// Owner, 7 Dec 2026: the rupee part too, because the buyer asked (Save waits until both fields are filled).
-		if (this.refundHow() === 'wallet')
-			return { how: 'wallet', buyerAsked: buyerAskedWrite(this.askedHow(), this.askedWords()) } as const;
-		return this.refundHow() === 'gateway'
-			? ({ how: 'gateway' } as const)
-			: ({
-					how: 'bank_transfer',
-					ledgerId: this.refundLedger(),
-					reference: this.refundReference().trim(),
-				} as const);
+		// Brief "Refunds, fees and draft entries" §1: one instruction per payment (Save waits until every row is ready).
+		return {
+			how: 'each',
+			payments: rows.map(({ row, way }) => ({ paymentId: row.paymentId, way: way as NonNullable<typeof way> })),
+		};
 	}
 
 	/** OD11: another parcel, one parcel moved on or corrected, or pieces still at the shop cancelled (Q2). */

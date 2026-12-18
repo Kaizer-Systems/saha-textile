@@ -3,11 +3,19 @@ import { describe, expect, it } from 'vitest';
 import {
 	BUYER_ASKED_HOWS,
 	buyerAskedWrite,
+	choiceFromPlan,
 	giftCardBound,
+	ledgerOf,
 	originalChoice,
+	ownChoice,
+	ownWayOf,
+	paidByHand,
 	paidFromOf,
 	rupeeChosen,
 	walletBound,
+	wayChoices,
+	wayPlan,
+	wayWrite,
 } from './refund-choice';
 
 /** Owner, 7 Dec 2026: the same refund choice in Cancel and refund, Start a return and Refund now. */
@@ -70,5 +78,82 @@ describe('the refund choice for rupee money', () => {
 			'rf_choose_original_plain {"method":"rf_from_cash"}',
 		);
 		expect(originalChoice([], t)).toBe('rf_choose_original_plain {"method":"rf_from_gateway"}');
+	});
+});
+
+/** Brief "Refunds, fees and draft entries" §1 (R1–R4, 18 Dec 2026): each payment back its own way, for its own share. */
+describe('each payment’s own way back and the choices under Change', () => {
+	const online = { method: 'gateway', gateway: { id: 'ccavenue', reference: '110' } } as never;
+
+	it('knows each payment’s own way: gateway, card machine, UPI, cash, else a bank transfer', () => {
+		expect(ownWayOf(online)).toBe('gateway');
+		expect(ownWayOf({ method: 'gateway', gateway: { id: 'ccavenue', reference: null } } as never)).toBe(
+			'bank_transfer',
+		);
+		expect(ownWayOf({ method: 'card', gateway: null })).toBe('card_machine');
+		expect(ownWayOf({ method: 'upi', gateway: null })).toBe('upi');
+		expect(ownWayOf({ method: 'cash', gateway: null })).toBe('cash');
+		expect(ownWayOf({ method: 'cashOnDelivery', gateway: null })).toBe('cash');
+		expect(ownWayOf({ method: 'bankTransfer', gateway: null })).toBe('bank_transfer');
+	});
+
+	it('offers its own way, then bank transfer, then cash, then the wallet if asked (R3), never twice', () => {
+		expect(wayChoices('gateway', true)).toEqual(['gateway', 'bank_transfer', 'cash', 'wallet']);
+		expect(wayChoices('cash', false)).toEqual(['cash', 'bank_transfer']);
+		expect(wayChoices('bank_transfer', true)).toEqual(['bank_transfer', 'cash', 'wallet']);
+		expect(paidByHand('upi') && paidByHand('cash') && paidByHand('bank_transfer')).toBe(true);
+		expect(paidByHand('card_machine') || paidByHand('gateway') || paidByHand('wallet')).toBe(false);
+	});
+
+	it('pays by hand from the ledger picked, else the first of its kind', () => {
+		const ledgers = { cash: [{ id: 'led_cash' }], bank: [{ id: 'led_hdfc' }, { id: 'led_sbi' }] };
+		expect(ledgerOf({ how: 'cash', ledgerId: '' }, ledgers)).toBe('led_cash');
+		expect(ledgerOf({ how: 'upi', ledgerId: '' }, ledgers)).toBe('led_hdfc');
+		expect(ledgerOf({ how: 'bank_transfer', ledgerId: 'led_sbi' }, ledgers)).toBe('led_sbi');
+		expect(ledgerOf({ how: 'cash', ledgerId: '' }, { cash: [], bank: [] })).toBe('');
+	});
+
+	it('sends each way with what it needs, or nothing while it is missing', () => {
+		const ledgers = { cash: [{ id: 'led_cash' }], bank: [{ id: 'led_hdfc' }] };
+		const write = (patch: object) => wayWrite({ ...ownChoice('gateway'), ...patch }, ledgers);
+		expect(write({})).toEqual({ how: 'gateway' });
+		expect(write({ how: 'card_machine', reference: 'RFD' })).toBeNull();
+		expect(write({ how: 'card_machine', reference: ' RFD4512 ' })).toEqual({
+			how: 'card_machine',
+			reference: 'RFD4512',
+		});
+		expect(write({ how: 'cash', reference: 'Till 2' })).toEqual({
+			how: 'cash',
+			ledgerId: 'led_cash',
+			reference: 'Till 2',
+		});
+		expect(wayWrite({ ...ownChoice('upi'), reference: 'UTR412' }, { cash: [], bank: [] })).toBeNull();
+		expect(write({ how: 'wallet', askedHow: 'phone' })).toBeNull();
+		expect(write({ how: 'wallet', askedHow: 'phone', askedWords: 'Keep it' })).toEqual({
+			how: 'wallet',
+			buyerAsked: { how: 'phone', words: 'Keep it' },
+		});
+	});
+
+	it('keeps Start a return’s pick, and opens Refund now with it', () => {
+		expect(wayPlan('pm_1', 'gateway', { how: 'gateway' })).toEqual({ paymentId: 'pm_1', how: 'own' });
+		expect(wayPlan('pm_1', 'cash', { how: 'cash' })).toEqual({ paymentId: 'pm_1', how: 'own' });
+		expect(wayPlan('pm_1', 'gateway', { how: 'cash' })).toEqual({ paymentId: 'pm_1', how: 'cash' });
+		expect(wayPlan('pm_1', 'gateway', { how: 'upi' })).toEqual({ paymentId: 'pm_1', how: 'own' });
+		expect(choiceFromPlan('gateway', undefined, null)).toEqual(ownChoice('gateway'));
+		expect(choiceFromPlan('cash', 'cash', null)).toEqual(ownChoice('cash'));
+		expect(choiceFromPlan('gateway', 'own', null)).toEqual(ownChoice('gateway'));
+		expect(choiceFromPlan('gateway', 'bank_transfer', null)).toMatchObject({
+			open: true,
+			how: 'bank_transfer',
+			askedHow: '',
+		});
+		expect(choiceFromPlan('upi', 'wallet', { how: 'email', words: 'Wallet please' })).toMatchObject({
+			open: true,
+			how: 'wallet',
+			askedHow: 'email',
+			askedWords: 'Wallet please',
+		});
+		expect(choiceFromPlan('upi', 'wallet', null)).toMatchObject({ how: 'wallet', askedHow: '', askedWords: '' });
 	});
 });

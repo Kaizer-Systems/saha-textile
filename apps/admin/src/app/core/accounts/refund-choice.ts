@@ -1,4 +1,12 @@
-import type { BuyerAskedHow, BuyerAskedWrite, OrderPayment, RefundPaidFrom } from '@saha-textile/contracts';
+import type {
+	BuyerAskedHow,
+	BuyerAskedWrite,
+	OrderPayment,
+	RefundPaidFrom,
+	RefundWay,
+	RefundWayHow,
+	RefundWayPlan,
+} from '@saha-textile/contracts';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
@@ -57,4 +65,109 @@ export function originalChoice(paid: readonly RefundPaidFrom[], t: Translate): s
 		.filter(Boolean)
 		.join('; ');
 	return details ? t('rf_choose_original', { method, details }) : t('rf_choose_original_plain', { method });
+}
+
+/**
+ * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026; R1–R4 approved 18 Dec): each rupee payment goes back its
+ * own way for its own share. An online payment through its gateway, a card machine payment on its machine, UPI straight
+ * to our account as UPI from our bank, cash in cash, a bank transfer by bank transfer. A gateway payment without the
+ * gateway's reference can't go back through it, so it goes by bank transfer.
+ */
+export type OwnWay = Exclude<RefundWayHow, 'wallet'>;
+
+export function ownWayOf(payment: Pick<OrderPayment, 'method' | 'gateway'>): OwnWay {
+	if (payment.method === 'gateway') return payment.gateway?.reference ? 'gateway' : 'bank_transfer';
+	if (payment.method === 'card') return 'card_machine';
+	if (payment.method === 'upi') return 'upi';
+	if (payment.method === 'cash' || payment.method === 'cashOnDelivery') return 'cash';
+	return 'bank_transfer';
+}
+
+/**
+ * The choices under "Change", in the approved order (R3): its own way, then by bank transfer, then in cash, then the
+ * buyer's shop wallet if the buyer asked (R4, only for an order with a customer account). Cash and bank transfer, being by
+ * hand, are the only ways that can pay out more than a payment's own share.
+ */
+export function wayChoices(own: OwnWay, walletAskable: boolean): RefundWayHow[] {
+	const ways = [...new Set<RefundWayHow>([own, 'bank_transfer', 'cash'])];
+	return walletAskable ? [...ways, 'wallet'] : ways;
+}
+
+/** What one rupee row's cell holds: whether "Change" was opened, the way picked and what it asks for. */
+export interface RefundRowChoice {
+	open: boolean;
+	how: RefundWayHow;
+	/** Empty: the first ledger of the kind the way pays from. */
+	ledgerId: string;
+	reference: string;
+	askedHow: BuyerAskedHow | '';
+	askedWords: string;
+}
+
+/** A row as it opens: its own way, nothing typed. */
+export const ownChoice = (own: OwnWay): RefundRowChoice => ({
+	open: false,
+	how: own,
+	ledgerId: '',
+	reference: '',
+	askedHow: '',
+	askedWords: '',
+});
+
+/** The ways paid by hand from one of our cash or bank ledgers. */
+export const paidByHand = (how: RefundWayHow): how is 'upi' | 'bank_transfer' | 'cash' =>
+	how === 'upi' || how === 'bank_transfer' || how === 'cash';
+
+/** The ledger a way pays from: the one picked, else the first of its kind (cash for cash, a bank for the others). */
+export function ledgerOf(
+	choice: Pick<RefundRowChoice, 'how' | 'ledgerId'>,
+	ledgers: { cash: readonly { id: string }[]; bank: readonly { id: string }[] },
+): string {
+	return choice.ledgerId || (choice.how === 'cash' ? ledgers.cash : ledgers.bank)[0]?.id || '';
+}
+
+/**
+ * The instruction a row sends, or null while it is not ready: a card machine refund needs the machine's refund reference
+ * (R2), money paid by hand its ledger and a reference of 4 or more characters, the wallet how the buyer asked and their
+ * words.
+ */
+export function wayWrite(
+	choice: RefundRowChoice,
+	ledgers: { cash: readonly { id: string }[]; bank: readonly { id: string }[] },
+): RefundWay | null {
+	const reference = choice.reference.trim();
+	if (choice.how === 'gateway') return { how: 'gateway' };
+	if (choice.how === 'wallet') {
+		const asked = buyerAskedWrite(choice.askedHow, choice.askedWords);
+		return asked ? { how: 'wallet', buyerAsked: asked } : null;
+	}
+	if (reference.length < 4) return null;
+	if (choice.how === 'card_machine') return { how: 'card_machine', reference };
+	const ledgerId = ledgerOf(choice, ledgers);
+	return ledgerId ? { how: choice.how, ledgerId, reference } : null;
+}
+
+/**
+ * Start a return (the same table, 19 Dec 2026): nothing is paid yet, so a row keeps only the way picked (its own, a bank
+ * transfer, cash or the wallet); the ledger and the reference are typed at the credit note's Refund now.
+ */
+export function wayPlan(paymentId: string, own: OwnWay, choice: Pick<RefundRowChoice, 'how'>): RefundWayPlan {
+	const how = choice.how === own ? 'own' : choice.how;
+	return { paymentId, how: how === 'bank_transfer' || how === 'cash' || how === 'wallet' ? how : 'own' };
+}
+
+/** A plan picked at Start a return, as the row's choice at Refund now (the wallet's request comes with it). */
+export function choiceFromPlan(
+	own: OwnWay,
+	plan: RefundWayPlan['how'] | undefined,
+	asked: Pick<BuyerAskedWrite, 'how' | 'words'> | null,
+): RefundRowChoice {
+	if (!plan || plan === 'own' || plan === own) return ownChoice(own);
+	return {
+		...ownChoice(own),
+		open: true,
+		how: plan,
+		askedHow: plan === 'wallet' ? (asked?.how ?? '') : '',
+		askedWords: plan === 'wallet' ? (asked?.words ?? '') : '',
+	};
 }

@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ownChoice } from '@core/accounts/refund-choice';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -225,13 +226,67 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 			['card', 'en.ord_method_giftCard', 1_750, 583.33],
 			['rupee', 'en.ord_method_upi', 500, 166.67],
 		]);
-		expect(card.plain(583.33)).toBe('583.33');
+		expect(card.returnTable()?.rows[0]?.why).toBe('en.ret_original_help_gift_card');
 		const translate = vi.spyOn(TestBed.inject(TranslocoService), 'translate');
 		fixture.componentRef.setInput('payments', [pay('u', 'upi', 1_500)]);
 		card.returnTable();
 		expect(translate).toHaveBeenCalledWith('gc_split_share', { back: '₹750', paid: '₹1,500', percent: 50 });
 		card.setQuantity('b', 2);
 		expect(card.pickedINR()).toBe(750);
+	});
+
+	it('keeps each payment’s pick from the table for Refund now, the wallet with the buyer’s words (19 Dec 2026)', async () => {
+		const returnable = [
+			{
+				lineId: 'a',
+				sku: 'STL-1',
+				title: 'Stole',
+				bought: 3,
+				returnedBefore: 0,
+				unit: 'PCS',
+				returnable: true,
+				categoryName: null,
+				unitPriceINR: 750,
+			},
+		];
+		const { fixture, card, gateway } = setup(false, { ...view, returnable });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		const pay = (id: string, method: string, amountINR: number) => ({ id, method, amountINR, gateway: null });
+		fixture.componentRef.setInput('payments', [pay('u', 'upi', 500), pay('c', 'cash', 1_000)]);
+		card.setQuantity('a', 1);
+		// Nothing is paid yet: its own way needs no UTR here.
+		expect(card.startReady()).toBe(true);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				refundTo: 'original_payment',
+				buyerAsked: null,
+				refundWays: [
+					{ paymentId: 'u', how: 'own' },
+					{ paymentId: 'c', how: 'own' },
+				],
+			}),
+		);
+		card.setQuantity('a', 1);
+		const wallet = { ...ownChoice('upi'), open: true, how: 'wallet' as const };
+		card.rowChoices.set({ u: wallet, c: { ...ownChoice('cash'), open: true, how: 'bank_transfer' } });
+		expect(card.startReady()).toBe(false);
+		card.rowChoices.update((all) => ({ ...all, u: { ...wallet, askedHow: 'phone', askedWords: 'Wallet please' } }));
+		expect(card.startReady()).toBe(true);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				refundTo: 'wallet',
+				buyerAsked: { how: 'phone', words: 'Wallet please' },
+				refundWays: [
+					{ paymentId: 'u', how: 'wallet' },
+					{ paymentId: 'c', how: 'bank_transfer' },
+				],
+			}),
+		);
 	});
 
 	it('says why a start or a draft was refused', async () => {

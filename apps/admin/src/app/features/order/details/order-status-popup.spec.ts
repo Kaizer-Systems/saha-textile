@@ -6,6 +6,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { ownChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
@@ -33,6 +34,11 @@ const gatewayPayment = {
 	receiptNumber: 'RC/26-27/000013',
 	gateway: { id: 'ccavenue', attemptId: 'a', reference: '113000123', requestId: null },
 };
+/** Brief "Refunds, fees and draft entries" §1: one instruction per payment, its own way unless changed. */
+const each = (...payments: [string, Record<string, unknown>][]) => ({
+	how: 'each',
+	payments: payments.map(([paymentId, way]) => ({ paymentId, way })),
+});
 const detail = (patch: { status?: string; payments?: unknown[]; lines?: number[]; allowedNext?: unknown[] } = {}) =>
 	({
 		order: {
@@ -74,8 +80,14 @@ function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) 
 	};
 	const chart = vi.fn(() =>
 		of({
-			groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
-			ledgers: [{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true }],
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+				{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			],
+			ledgers: [
+				{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_bank', active: true },
+				{ id: 'led_cash', name: 'Cash in hand', groupId: 'g_cash', active: true },
+			],
 		}),
 	);
 	TestBed.resetTestingModule();
@@ -248,45 +260,62 @@ describe('Cancel and refund a paid order (C1)', () => {
 		const { popup, refunds, close, chart } = setup();
 		popup.start(detail({ payments: [gatewayPayment, { ...gatewayPayment, id: 'pay_x', receiptNumber: null }] }));
 		popup.to.set('cancelled');
-		expect(popup.refunding()).toMatchObject({ paidINR: 2_600, receipts: 'RC/26-27/000013', viaGateway: true });
-		expect([popup.refundsOnCancel(), popup.refundHow(), popup.canSave()]).toEqual([true, 'gateway', true]);
+		expect(popup.refunding()).toEqual({ paidINR: 2_600, amount: '₹2,600', receipts: 'RC/26-27/000013' });
+		expect([popup.refundsOnCancel(), popup.canSave(), popup.paymentLines()]).toEqual([
+			true,
+			true,
+			['rf_change_payment_gateway'],
+		]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith('ord_1', {
 			comment: null,
 			cancel: { reason: 'customerAsked', note: null },
 			revision: 4,
-			refund: { how: 'gateway' },
+			refund: each(['pay_1', { how: 'gateway' }]),
 		});
 		expect(close).toHaveBeenCalledWith([{ id: 'rf_1' }]);
-		expect(chart).not.toHaveBeenCalled();
+		expect(chart).toHaveBeenCalledTimes(1);
 	});
 
-	it('offers only a bank transfer for money that didn’t come by the gateway, from a cash or bank ledger', async () => {
-		const { popup, refunds, chart } = setup();
+	it('sends UPI money back by UPI from our bank with its UTR, or in cash when Change picks it', async () => {
+		const { popup, refunds } = setup();
 		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'upi', gateway: null }] }));
-		await vi.waitFor(() => expect(popup.payFrom().map((l) => l.id)).toEqual(['led_hdfc']));
+		await vi.waitFor(() => expect(popup.bankLedgers().map((l) => l.id)).toEqual(['led_hdfc']));
+		expect(popup.cashLedgers().map((l) => l.id)).toEqual(['led_cash']);
 		popup.to.set('cancelled');
-		expect([popup.refunding().viaGateway, popup.refundHow(), popup.canSave()]).toEqual([
-			false,
-			'bank_transfer',
-			false,
-		]);
-		popup.refundLedger.set('led_hdfc');
-		popup.refundReference.set(' NEFT0001 ');
-		expect(popup.canSave()).toBe(true);
-		await popup.chooseRefund('bank_transfer');
-		expect(chart).toHaveBeenCalledTimes(1);
+		// Its own way needs its UTR before Save.
+		expect(popup.canSave()).toBe(false);
+		popup.rowChoices.set({ pay_1: { ...ownChoice('upi'), reference: ' UTR0001 ' } });
+		expect([popup.canSave(), popup.paymentLines()]).toEqual([true, ['rf_change_payment_by_hand']]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
 			'ord_1',
-			expect.objectContaining({ refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0001' } }),
+			expect.objectContaining({
+				refund: each(['pay_1', { how: 'upi', ledgerId: 'led_hdfc', reference: 'UTR0001' }]),
+			}),
 		);
-		await popup.chooseRefund('gateway');
-		expect(popup.refundHow()).toBe('gateway');
+		popup.rowChoices.set({ pay_1: { ...ownChoice('upi'), open: true, how: 'cash', reference: 'Till 2 slip' } });
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				refund: each(['pay_1', { how: 'cash', ledgerId: 'led_cash', reference: 'Till 2 slip' }]),
+			}),
+		);
 		const unpaid = setup().popup;
-		expect(unpaid.refunding()).toMatchObject({ paidINR: 0, viaGateway: false });
+		expect(unpaid.refunding()).toMatchObject({ paidINR: 0 });
 		unpaid.start(detail({ payments: [{ ...gatewayPayment, amountINR: 0 }] }));
-		expect([unpaid.refunding().viaGateway, unpaid.refundsOnCancel()]).toEqual([false, false]);
+		expect(unpaid.refundsOnCancel()).toBe(false);
+	});
+
+	it('pays nothing by hand when the books can’t be read: the row waits for a ledger', async () => {
+		const { popup, chart } = setup();
+		chart.mockReturnValueOnce(throwError(() => new Error('down')));
+		popup.start(detail({ payments: [{ ...gatewayPayment, method: 'upi', gateway: null }] }));
+		popup.to.set('cancelled');
+		await vi.waitFor(() => expect(chart).toHaveBeenCalled());
+		popup.rowChoices.set({ pay_1: { ...ownChoice('upi'), reference: 'UTR0001' } });
+		expect([popup.bankLedgers(), popup.canSave()]).toEqual([[], false]);
 	});
 
 	describe('split shipments (OD11, brief approved 28 Nov)', () => {
@@ -581,19 +610,19 @@ describe('Cancel and refund a paid order (C1)', () => {
 				comment: null,
 				cancel: { reason: 'customerAsked', note: 'changed her mind' },
 				revision: 4,
-				refund: { how: 'gateway' },
+				refund: each(['pay_1', { how: 'gateway' }]),
 				pieces: [{ lineId: 'a', quantity: 1 }],
 			});
 			expect(close).toHaveBeenCalledWith({ vouchers: [], creditNoteId: null });
-			await popup.chooseRefund('bank_transfer');
+			popup.rowChoices.set({ pay_1: { ...ownChoice('gateway'), open: true, how: 'bank_transfer' } });
 			expect(popup.canSave()).toBe(false);
-			popup.refundLedger.set('led_hdfc');
-			popup.refundReference.set('UTR123456');
+			popup.rowChoices.update((all) => ({ pay_1: { ...all['pay_1']!, reference: 'UTR123456' } }));
 			popup.cancelNote.set('');
+			await vi.waitFor(() => expect(popup.canSave()).toBe(true));
 			await popup.save();
 			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({
 				cancel: { note: null },
-				refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' },
+				refund: each(['pay_1', { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' }]),
 			});
 			popup.setCount('a', 0);
 			expect(popup.canSave()).toBe(false);
@@ -730,11 +759,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 				['card', 1_000, 200, 'en.gc_split_until'],
 				['rupee', 1_300, 500, ''],
 			]);
-			expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([
-				true,
-				true,
-				'gateway',
-			]);
+			expect([popup.rupeeShown(), popup.paymentLines()]).toEqual([true, ['rf_change_payment_gateway']]);
 		});
 
 		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', () => {
@@ -755,19 +780,15 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.pieceRows().map((row) => [row.lineId, row.unitINR])).toEqual([['a', 900]]);
 		});
 
-		it('asks for a bank transfer by hand when the money didn’t come by a gateway', () => {
+		it('asks for the UTR when the money came by UPI to our account', () => {
 			const { popup } = setup();
 			const upi = { ...gatewayPayment, method: 'upi', gateway: null };
 			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [upi] } as AdminOrderDetail);
-			expect([popup.refundsOnCancel(), popup.refundHow(), popup.canSave()]).toEqual([
-				true,
-				'bank_transfer',
-				false,
-			]);
+			expect([popup.refundsOnCancel(), popup.canSave()]).toEqual([true, false]);
 			// With no rupee money there is no way to choose, so nothing is asked.
 			const none = setup().popup;
 			none.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);
-			expect([none.refundsOnCancel(), none.refundHow(), none.canSave()]).toEqual([false, 'gateway', true]);
+			expect([none.refundsOnCancel(), none.canSave()]).toEqual([false, true]);
 		});
 
 		it('says why a parcel was refused, in words', async () => {
@@ -815,9 +836,10 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		popup.cancelReason.set('outOfStock');
 		expect(popup.walletRefund()).toMatchObject({ ours: true, markupINR: 600, backINR: 10_600 });
 		// Option B: one row, PayPal's, its mark-up in what goes back to the wallet.
-		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.by, r.paidINR, r.backINR])).toEqual([
-			['wallet', 'en.ord_gateway_paypal', 10_000, 10_600],
+		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.by, r.paidINR, r.backINR, r.notes.length])).toEqual([
+			['paypal', 'en.ord_gateway_paypal', 10_000, 10_600, 3],
 		]);
+		expect([popup.toWalletLine(), popup.allToWallet(), popup.toWalletAskedINR()]).toEqual([true, true, 10_600]);
 		popup.cancelReason.set('customerAsked');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
@@ -848,12 +870,17 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		popup.cancelReason.set('customerAsked');
 		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund');
 		expect(popup.canSave()).toBe(false);
-		popup.refundLedger.set('led_hdfc');
-		popup.refundReference.set('NEFT0002');
+		popup.rowChoices.set({
+			pay_u: { ...ownChoice('upi'), open: true, how: 'bank_transfer', reference: 'NEFT0002' },
+		});
+		await vi.waitFor(() => expect(popup.canSave()).toBe(true));
+		expect([popup.toWalletLine(), popup.allToWallet()]).toEqual([true, false]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
 			'ord_1',
-			expect.objectContaining({ refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0002' } }),
+			expect.objectContaining({
+				refund: each(['pay_u', { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0002' }]),
+			}),
 		);
 	});
 
@@ -920,13 +947,13 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 			await popup.save();
 			expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
 				'ord_1',
-				expect.objectContaining({ refund: { how: 'set_off', rest: { how: 'gateway' } } }),
+				expect.objectContaining({ refund: { how: 'set_off', rest: each(['pay_1', { how: 'gateway' }]) } }),
 			);
 			popup.setOffPick.set(false);
 			await popup.save();
 			expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
 				'ord_1',
-				expect.objectContaining({ refund: { how: 'gateway' } }),
+				expect.objectContaining({ refund: each(['pay_1', { how: 'gateway' }]) }),
 			);
 		});
 
@@ -982,23 +1009,29 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 		popup.start(withBuyer([gatewayPayment]));
 		popup.to.set('cancelled');
 		expect(popup.refundAmount()).toBe('₹2,600');
-		expect(popup.originalLabel()).toContain('rf_choose_original');
-		expect([popup.walletAskable(), popup.refundHow(), popup.toWalletAsked()]).toEqual([true, 'gateway', false]);
-		await popup.chooseRefund('wallet');
+		expect(popup.refundTable()?.rows[0]?.label).toContain('rf_choose_original');
+		expect([popup.walletAskable(), popup.toWalletAsked()]).toEqual([true, false]);
+		const wallet = { ...ownChoice('gateway'), open: true, how: 'wallet' as const };
+		popup.rowChoices.set({ pay_1: wallet });
 		expect(popup.toWalletAsked()).toBe(true);
 		// Both fields are required before Save.
 		expect(popup.canSave()).toBe(false);
-		popup.askedHow.set('whatsapp');
+		popup.rowChoices.set({ pay_1: { ...wallet, askedHow: 'whatsapp' } });
 		expect(popup.canSave()).toBe(false);
-		popup.askedWords.set('  Please keep it in my wallet  ');
-		expect(popup.canSave()).toBe(true);
+		popup.rowChoices.set({
+			pay_1: { ...wallet, askedHow: 'whatsapp', askedWords: '  Please keep it in my wallet  ' },
+		});
+		expect([popup.canSave(), popup.paymentLines(), popup.allToWallet()]).toEqual([true, [], true]);
 		expect(popup.toWalletAskedINR()).toBe(2_600);
 		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund_wallet');
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
 			'ord_1',
 			expect.objectContaining({
-				refund: { how: 'wallet', buyerAsked: { how: 'whatsapp', words: 'Please keep it in my wallet' } },
+				refund: each([
+					'pay_1',
+					{ how: 'wallet', buyerAsked: { how: 'whatsapp', words: 'Please keep it in my wallet' } },
+				]),
 			}),
 		);
 	});
@@ -1015,7 +1048,7 @@ describe('Cancel and refund a rupee order: to the wallet only when the buyer ask
 		};
 		popup.start(withBuyer([paypal, gatewayPayment]));
 		popup.to.set('cancelled');
-		await popup.chooseRefund('wallet');
+		popup.rowChoices.set({ pay_1: { ...ownChoice('gateway'), open: true, how: 'wallet' } });
 		expect(popup.toWalletAskedINR()).toBe(3_600);
 		popup.mode.set('cancelPieces');
 		// Cancelling pieces: their value (none picked here), less the PayPal share, plus what reaches the wallet from it.
@@ -1071,23 +1104,24 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 			rows: [
 				{
 					kind: 'card',
+					paymentId: '',
 					by: 'en.gc_split_by_card',
+					sub: '',
 					paidINR: 750,
 					backINR: 750,
 					until: 'en.gc_split_until',
 					why: 'en.gc_why_card_date',
+					own: null,
+					label: '',
+					help: '',
+					openHelp: '',
+					notes: [],
 				},
 			],
 			share: 'en.gc_split_share',
 		});
-		expect(popup.plain(750)).toBe('750.00');
 		expect(popup.paidText()).toBe('en.rf_paid_gift_card');
-		expect([popup.rupeeShown(), popup.refundHow(), popup.toWalletLine(), popup.canSave()]).toEqual([
-			false,
-			'gateway',
-			false,
-			true,
-		]);
+		expect([popup.rupeeShown(), popup.toWalletLine(), popup.canSave()]).toEqual([false, false, true]);
 		expect(popup.cancelView()?.button).toBe('en.ord_cancel_and_refund');
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
@@ -1101,27 +1135,28 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		const { popup, refunds } = setup();
 		popup.start(paid([card, gatewayPayment]));
 		popup.to.set('cancelled');
-		expect(popup.paidText()).toBe('en.rf_paid_gift_card + en.rf_paid_online');
+		expect(popup.paidText()).toBe('en.rf_paid_gift_card + ₹2,600 · en.ord_method_gateway');
 		// The way it was paid names the online payment only, never the gift card it was also paid with.
 		const translate = vi.spyOn(TestBed.inject(TranslocoService), 'translate');
-		popup.originalLabel();
+		popup.detail.set({ ...popup.detail()! });
+		expect(popup.refundTable()?.rows.at(-1)?.label).toContain('rf_choose_original');
 		expect(translate).toHaveBeenCalledWith('rf_from_gateway', undefined);
 		expect(translate).not.toHaveBeenCalledWith('rf_from_giftCard', undefined);
 		expect(translate).not.toHaveBeenCalledWith('rf_from_ref', { ref: 'BCX4' });
-		expect([popup.rupeeShown(), popup.refunding().viaGateway, popup.refundHow()]).toEqual([true, true, 'gateway']);
+		expect([popup.rupeeShown(), popup.paymentLines()]).toEqual([true, ['rf_change_payment_gateway']]);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
 			'ord_1',
-			expect.objectContaining({ refund: { how: 'gateway' } }),
+			expect.objectContaining({ refund: each(['pay_1', { how: 'gateway' }]) }),
 		);
 		// At the buyer's request the rupee money goes to the wallet; the card's share still goes to the card.
-		await popup.chooseRefund('wallet');
+		popup.rowChoices.set({ pay_1: { ...ownChoice('gateway'), open: true, how: 'wallet' } });
 		expect([popup.toWalletAsked(), popup.toWalletLine(), popup.toWalletAskedINR()]).toEqual([true, true, 2_600]);
 		const byHand = setup().popup;
 		byHand.start(paid([card, { ...gatewayPayment, method: 'upi', gateway: null }]));
-		expect([byHand.paidText(), byHand.refundHow()]).toEqual([
-			'en.rf_paid_gift_card + en.rf_paid_other',
-			'bank_transfer',
+		expect([byHand.paidText(), byHand.refundTable()?.rows.at(-1)?.own]).toEqual([
+			'en.rf_paid_gift_card + ₹2,600 · en.ord_method_upi',
+			'upi',
 		]);
 	});
 

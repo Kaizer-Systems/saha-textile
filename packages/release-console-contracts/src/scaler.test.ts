@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	SCALER_CLOCK_AHEAD_MS,
 	SCALER_PARTS,
+	SCALER_STATE_FRESH_MS,
 	SERVICE_OF_PART,
 	agentScalerFields,
 	agentScalerFieldsSchema,
 	edgeUpstreamLineSchema,
+	isScalerTimeFresh,
 	scalerCopiesSchema,
 	scalerRequestSchema,
 	scalerResultSchema,
@@ -254,5 +257,23 @@ describe('the servers’ health watchers (R3-E d)', () => {
 		const withWatchers = scalerStateSchema.parse({ ...state(), watchers });
 		expect(agentScalerFields(withWatchers, null).scaler?.watchers).toEqual(watchers);
 		expect(agentScalerFields(state(), null).scaler?.watchers).toBeNull();
+	});
+});
+
+describe('a scaler’s time', () => {
+	const NOW = Date.parse('2026-12-19T06:00:00.000Z');
+	const at = (ms: number) => new Date(NOW + ms).toISOString();
+
+	it('counts from 5 s ahead of the reader’s clock to 60 s behind it, and never an unreadable time', () => {
+		expect(SCALER_CLOCK_AHEAD_MS).toBe(5_000);
+		expect(SCALER_STATE_FRESH_MS).toBe(60_000);
+		expect(isScalerTimeFresh(at(0), NOW)).toBe(true);
+		expect(isScalerTimeFresh(at(SCALER_CLOCK_AHEAD_MS), NOW)).toBe(true);
+		expect(isScalerTimeFresh(at(SCALER_CLOCK_AHEAD_MS + 1), NOW)).toBe(false);
+		expect(isScalerTimeFresh(at(-SCALER_STATE_FRESH_MS), NOW)).toBe(true);
+		expect(isScalerTimeFresh(at(-SCALER_STATE_FRESH_MS - 1), NOW)).toBe(false);
+		expect(isScalerTimeFresh('2099-01-01T00:00:00.000Z', NOW)).toBe(false);
+		expect(isScalerTimeFresh('garbage', NOW)).toBe(false);
+		expect(isScalerTimeFresh('', NOW)).toBe(false);
 	});
 });

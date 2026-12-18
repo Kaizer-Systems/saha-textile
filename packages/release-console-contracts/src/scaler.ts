@@ -318,6 +318,20 @@ export const watchMatrixSchema = z.object({
 });
 export type WatchMatrix = z.infer<typeof watchMatrixSchema>;
 
+/** A scaler's time (its state.json, or its watchers' matrix) counts while it is at most this old (written every 5 s)… */
+export const SCALER_STATE_FRESH_MS = 60_000;
+/** …and at most this far ahead of the reader's clock: the servers' clocks are kept by chrony, a few seconds apart at most. */
+export const SCALER_CLOCK_AHEAD_MS = 5_000;
+
+/**
+ * True while <at> lies between 5 s ahead of <now> and 60 s before it. A time further ahead (a wrong clock, a file left
+ * with a far-future time) or unreadable never counts, so it can never stand for a live scaler.
+ */
+export function isScalerTimeFresh(at: string, now: number): boolean {
+	const age = now - Date.parse(at);
+	return age >= -SCALER_CLOCK_AHEAD_MS && age <= SCALER_STATE_FRESH_MS;
+}
+
 /** `scaler/out/state.json`. */
 export const scalerStateSchema = z.object({
 	at,

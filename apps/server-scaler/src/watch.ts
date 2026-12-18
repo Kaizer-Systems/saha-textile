@@ -144,6 +144,12 @@ export class Watcher {
 	/** Changes the host helper refused or failed, by server: not tried again before `until`. */
 	private readonly refused = new Map<string, { until: number; detail: string }>();
 	private matrixNow: WatchMatrix | null = null;
+	/**
+	 * The database's clock minus this server's, from the last read of the operations address. Each view's `since` is
+	 * on the database's clock, the clock of the reports' times it is weighed against, so a server whose clock is wrong
+	 * can neither vote early (behind) nor never (ahead).
+	 */
+	private clockOffset = 0;
 
 	constructor(private readonly deps: WatcherDeps) {}
 
@@ -192,10 +198,11 @@ export class Watcher {
 		}
 		for (const [server, change] of this.unrecorded) await this.record(client, self.server, server, change);
 		const before = await client.state();
+		if (before) this.clockOffset = Date.parse(before.at) - this.deps.now();
 		const targets = new Map<string, z.infer<typeof watchReportSelf>>();
 		for (const report of before?.watchers ?? []) targets.set(report.watcher, report.self);
 		targets.set(self.server, self);
-		const at = new Date(this.deps.now()).toISOString();
+		const at = new Date(this.deps.now() + this.clockOffset).toISOString();
 		const checked = [...targets].flatMap(([server, target]) =>
 			target.privateAddress !== null && target.parts.length > 0
 				? [{ server, address: target.privateAddress, parts: target.parts }]

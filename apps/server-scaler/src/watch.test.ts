@@ -144,14 +144,18 @@ const selfFile = (server: StandInServer | null, over: Record<string, unknown> = 
 	});
 
 /** Three servers' watchers on one operations address, each with its own desk (the host helper answered by hand). */
-function fleet(options: { servers?: StandInServer[]; self?: Record<string, string> } = {}) {
+function fleet(
+	options: { servers?: StandInServer[]; self?: Record<string, string>; skew?: Record<string, number> } = {},
+) {
 	const clock: Clock = { now: START };
 	const api = opsApi(clock);
 	const net = network();
 	const servers = options.servers ?? SERVERS;
 	const members = servers.map((server) => {
 		const io = memoryIo({ '/h/self.json': options.self?.[server.name] ?? selfFile(server) });
-		const desk = new RequestDesk(io, { requests: '/r', results: '/h/results' }, () => clock.now);
+		// This server's own clock, as wrong as the test says.
+		const own = () => clock.now + (options.skew?.[server.name] ?? 0);
+		const desk = new RequestDesk(io, { requests: '/r', results: '/h/results' }, own);
 		const alerts: Array<{ kind: string; server?: string; text: string }> = [];
 		const activity: string[] = [];
 		const watcher = new Watcher({
@@ -160,7 +164,7 @@ function fleet(options: { servers?: StandInServer[]; self?: Record<string, strin
 			client: new WatchClient(OPS, OPS_TOKEN, api.fetch),
 			desk,
 			fetch: net.from(server.name),
-			now: () => clock.now,
+			now: own,
 			alert: (alert) => void alerts.push({ kind: alert.kind, server: alert.server, text: alert.text }),
 			activity: async (entry) => void activity.push(entry.text),
 		});
@@ -357,6 +361,20 @@ describe('the servers’ health watchers (R3-E d)', () => {
 		await lone.round(10);
 		expect(lone.requests()).toEqual([]);
 		expect(lone.row('web-2', 'web-2')).toMatchObject({ verdict: 'unknown', note: 'in the rotation' });
+	});
+
+	it('weigh each view on the database’s clock, so a server with a wrong clock votes neither early nor never', async () => {
+		for (const skew of [-120_000, 120_000]) {
+			// web-1's and db-1's clocks are 2 minutes off; only they see web-2 fail (its own watcher sees it well).
+			const world = fleet({ skew: { 'web-1': skew, 'db-1': skew } });
+			world.net.cut.add('web-1>web-2');
+			world.net.cut.add('db-1>web-2');
+			await world.round(4);
+			expect(world.requests()).toEqual([]);
+			expect(world.row('web-1', 'web-2')?.views['db-1']?.since).toBe(new Date(START).toISOString());
+			await world.round();
+			expect(world.requests()).toEqual([expect.objectContaining({ server: 'web-2', direction: 'out' })]);
+		}
 	});
 
 	it('count only fresh reports: a watcher that stopped reporting no longer votes', async () => {
@@ -665,6 +683,8 @@ globalThis.fetch = async (input, init = {}) => {
 	return Response.json({ success: true, result: {} });
 };
 `;
+	/** Every round spawns three host helpers and their scripts: a busy machine can take minutes over a run. */
+	const STAND_IN_MS = 240_000;
 	let dir = '';
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -794,77 +814,92 @@ globalThis.fetch = async (input, init = {}) => {
 		[NAMES.admin]: servers,
 	});
 
-	it('take a server two watchers saw unwell for 30 s out of Cloudflare, and put it back after a minute well', async () => {
-		const world = stage();
-		await world.round();
-		expect(JSON.parse(readFileSync(join(world.by('web-2').root, 'scaler', 'host', 'self.json'), 'utf8'))).toEqual({
-			server: 'web-2',
-			privateAddress: '10.10.0.2',
-			publicAddress: '203.0.113.2',
-			parts: ['shop', 'api', 'admin'],
-		});
-		world.net.unwell.add('web-2');
-		await world.round(3);
-		expect(world.dns()).toEqual(everywhere(['web-1', 'web-2']));
-		// Within a minute of the first failed check: one watcher's host helper has taken it out, once.
-		await world.round(3);
-		expect(world.dns()).toEqual(everywhere(['web-1']));
-		expect(world.runs()).toEqual(['web-2 out']);
-		expect(world.carried.join('')).toMatch(/scaler request \w+: rotation web-2 out -> exit 0/);
-		expect(world.api.rotation.get('web-2')?.state).toBe('out');
-		// The watcher that made the change says so in its state.json, for the console's Servers tab.
-		const changer = world.by(world.api.rotation.get('web-2')?.by ?? '').state();
-		expect(changer.alerts[0]).toMatchObject({ kind: 'server-out', level: 'red' });
-		expect(changer.watchers?.servers.find((row) => row.server === 'web-2')).toMatchObject({
-			rotation: 'out',
-			verdict: 'unwell',
-			views: { 'web-1': { ok: false, detail: 'shop answered 503', fresh: true } },
-		});
-		// Well again: back within a minute and a half, and only then.
-		world.net.unwell.clear();
-		await world.round(5);
-		expect(world.dns()).toEqual(everywhere(['web-1']));
-		await world.round(4);
-		expect(world.dns()).toEqual(everywhere(['web-1', 'web-2']));
-		expect(world.runs()).toEqual(['web-2 out', 'web-2 in']);
-		expect(world.api.rotation.get('web-2')?.state).toBe('in');
-	}, 60_000);
+	it(
+		'take a server two watchers saw unwell for 30 s out of Cloudflare, and put it back after a minute well',
+		async () => {
+			const world = stage();
+			await world.round();
+			expect(
+				JSON.parse(readFileSync(join(world.by('web-2').root, 'scaler', 'host', 'self.json'), 'utf8')),
+			).toEqual({
+				server: 'web-2',
+				privateAddress: '10.10.0.2',
+				publicAddress: '203.0.113.2',
+				parts: ['shop', 'api', 'admin'],
+			});
+			world.net.unwell.add('web-2');
+			await world.round(3);
+			expect(world.dns()).toEqual(everywhere(['web-1', 'web-2']));
+			// Within a minute of the first failed check: one watcher's host helper has taken it out, once.
+			await world.round(3);
+			expect(world.dns()).toEqual(everywhere(['web-1']));
+			expect(world.runs()).toEqual(['web-2 out']);
+			expect(world.carried.join('')).toMatch(/scaler request \w+: rotation web-2 out -> exit 0/);
+			expect(world.api.rotation.get('web-2')?.state).toBe('out');
+			// The watcher that made the change says so in its state.json, for the console's Servers tab.
+			const changer = world.by(world.api.rotation.get('web-2')?.by ?? '').state();
+			expect(changer.alerts[0]).toMatchObject({ kind: 'server-out', level: 'red' });
+			expect(changer.watchers?.servers.find((row) => row.server === 'web-2')).toMatchObject({
+				rotation: 'out',
+				verdict: 'unwell',
+				views: { 'web-1': { ok: false, detail: 'shop answered 503', fresh: true } },
+			});
+			// Well again: back within a minute and a half, and only then.
+			world.net.unwell.clear();
+			await world.round(5);
+			expect(world.dns()).toEqual(everywhere(['web-1']));
+			await world.round(4);
+			expect(world.dns()).toEqual(everywhere(['web-1', 'web-2']));
+			expect(world.runs()).toEqual(['web-2 out', 'web-2 in']);
+			expect(world.api.rotation.get('web-2')?.state).toBe('in');
+		},
+		STAND_IN_MS,
+	);
 
-	it('never take the last address of a name, and leave a server a person took out to that person', async () => {
-		const both = stage();
-		both.net.unwell.add('web-1');
-		both.net.unwell.add('web-2');
-		await both.round(8);
-		// The first two watchers agreed on leaves; the other then holds every name's last address and stays.
-		expect(both.runs()).toHaveLength(1);
-		const [gone] = both.runs()[0]?.split(' ') ?? [];
-		const kept = gone === 'web-1' ? 'web-2' : 'web-1';
-		expect(both.dns()).toEqual(everywhere([kept]));
-		expect(
-			both
-				.by('db-1')
-				.state()
-				.watchers?.servers.find((row) => row.server === kept),
-		).toMatchObject({
-			verdict: 'kept',
-			note: 'kept in: it holds the last address of shop, api, admin',
-		});
-		rmSync(dir, { recursive: true, force: true });
+	it(
+		'never take the last address of a name',
+		async () => {
+			const both = stage();
+			both.net.unwell.add('web-1');
+			both.net.unwell.add('web-2');
+			await both.round(8);
+			// The first two watchers agreed on leaves; the other then holds every name's last address and stays.
+			expect(both.runs()).toHaveLength(1);
+			const [gone] = both.runs()[0]?.split(' ') ?? [];
+			const kept = gone === 'web-1' ? 'web-2' : 'web-1';
+			expect(both.dns()).toEqual(everywhere([kept]));
+			expect(
+				both
+					.by('db-1')
+					.state()
+					.watchers?.servers.find((row) => row.server === kept),
+			).toMatchObject({
+				verdict: 'kept',
+				note: 'kept in: it holds the last address of shop, api, admin',
+			});
+		},
+		STAND_IN_MS,
+	);
 
-		// web-2 was taken out by a person: unwell, the watchers' change is refused and nothing recorded, so once well
-		// it is not put back by them.
-		const held = stage({ dns: ['web-1'] });
-		held.net.unwell.add('web-2');
-		await held.round(6);
-		expect(held.runs()).toEqual(['web-2 out']);
-		expect(held.dns()).toEqual(everywhere(['web-1']));
-		expect(held.api.rotation.has('web-2')).toBe(false);
-		const asker = held.by('db-1').state();
-		expect(asker.alerts[0]).toMatchObject({ kind: 'refused', part: null });
-		expect(asker.alerts[0]?.text).toContain('web-2 holds none of');
-		held.net.unwell.clear();
-		await held.round(10);
-		expect(held.runs()).toEqual(['web-2 out']);
-		expect(held.dns()).toEqual(everywhere(['web-1']));
-	}, 60_000);
+	it(
+		'leave a server a person took out to that person',
+		async () => {
+			// web-2 was taken out by a person: unwell, the watchers' change is refused and nothing recorded, so once well
+			// it is not put back by them.
+			const held = stage({ dns: ['web-1'] });
+			held.net.unwell.add('web-2');
+			await held.round(6);
+			expect(held.runs()).toEqual(['web-2 out']);
+			expect(held.dns()).toEqual(everywhere(['web-1']));
+			expect(held.api.rotation.has('web-2')).toBe(false);
+			const asker = held.by('db-1').state();
+			expect(asker.alerts[0]).toMatchObject({ kind: 'refused', part: null });
+			expect(asker.alerts[0]?.text).toContain('web-2 holds none of');
+			held.net.unwell.clear();
+			await held.round(10);
+			expect(held.runs()).toEqual(['web-2 out']);
+			expect(held.dns()).toEqual(everywhere(['web-1']));
+		},
+		STAND_IN_MS,
+	);
 });

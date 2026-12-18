@@ -1,11 +1,12 @@
 import {
 	agentScalerFields,
+	isScalerTimeFresh,
 	scalerStateSchema,
 	type AgentScalerFields,
 } from '@saha-textile/release-console-contracts/scaler';
 
-/** The scaler's state counts only while it is this fresh (it writes every 5 s); older, the server has no scaler running. */
-export const SCALER_STATE_FRESH_MS = 60_000;
+/** The scaler's state counts only while it is this fresh, and at most this far ahead of the agent's clock. */
+export { SCALER_CLOCK_AHEAD_MS, SCALER_STATE_FRESH_MS } from '@saha-textile/release-console-contracts/scaler';
 
 /** /proc/pressure/cpu's `some avg10`: the share of the last 10 s tasks waited for a core, in %. */
 export function cpuPressureOf(text: string): number | null {
@@ -34,6 +35,7 @@ export async function scalerFields(
 		// No state yet, or half a file: no scaler fields this frame.
 	}
 	const state = scalerStateSchema.safeParse(raw);
-	const fresh = state.success && now - Date.parse(state.data.at) <= SCALER_STATE_FRESH_MS;
+	// Older, the server has no scaler running; dated further ahead than clock skew allows, or unreadable, it never counts.
+	const fresh = state.success && isScalerTimeFresh(state.data.at, now);
 	return agentScalerFields(fresh ? state.data : null, pressure);
 }

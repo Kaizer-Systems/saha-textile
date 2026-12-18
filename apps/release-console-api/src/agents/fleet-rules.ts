@@ -1,4 +1,5 @@
 import { type AgentFrame, type AlertRule, CLOCK_ALERT_MS } from '@saha-textile/release-console-contracts';
+import { isScalerTimeFresh } from '@saha-textile/release-console-contracts/scaler';
 
 import type { Finding } from '../local/local-alerts.js';
 
@@ -123,7 +124,9 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
  */
 export function watchFindings(frame: AgentFrame): Finding[] | null {
 	const matrix = frame.scaler?.watchers ?? null;
-	if (!matrix) return null;
+	// A matrix its watcher could not refresh (the operations address away), or dated ahead of the frame by more than
+	// clock skew, says nothing new: the environment's watcher alerts stay as they are.
+	if (!matrix || !isScalerTimeFresh(matrix.at, Date.parse(frame.at))) return null;
 	return matrix.servers.flatMap((row): Finding[] => {
 		const subject = `${frame.environment}/${row.server}`;
 		const why = row.note ? ` ${row.note}` : '';

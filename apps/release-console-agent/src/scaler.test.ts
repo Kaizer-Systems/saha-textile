@@ -3,7 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { Agent, type AgentIo } from './agent.js';
-import { SCALER_STATE_FRESH_MS, cpuPressureOf, scalerFields } from './scaler.js';
+import { SCALER_CLOCK_AHEAD_MS, SCALER_STATE_FRESH_MS, cpuPressureOf, scalerFields } from './scaler.js';
 import { signer } from './sign.js';
 
 const NOW = Date.parse('2026-12-16T10:00:00.000Z');
@@ -109,6 +109,20 @@ describe('the scaler’s three fields', () => {
 		expect(
 			await scalerFields(reader({ '/s/state.json': state(old) }), { scalerDir: '/s', hostProc: '/p' }, NOW),
 		).toEqual(empty);
+	});
+
+	it('counts a state from 5 s ahead of the agent’s clock to 60 s old, and never one dated further ahead or unreadable', async () => {
+		const fieldsAt = async (at: string) =>
+			(await scalerFields(reader({ '/s/state.json': state(at) }), { scalerDir: '/s', hostProc: '/p' }, NOW))
+				.scaler;
+		const offset = (ms: number) => new Date(NOW + ms).toISOString();
+		expect(await fieldsAt(offset(SCALER_CLOCK_AHEAD_MS))).not.toBeNull();
+		expect(await fieldsAt(offset(SCALER_CLOCK_AHEAD_MS + 1))).toBeNull();
+		expect(await fieldsAt(offset(-SCALER_STATE_FRESH_MS))).not.toBeNull();
+		expect(await fieldsAt(offset(-SCALER_STATE_FRESH_MS - 1))).toBeNull();
+		// A server with a wrong clock, or a file left with a far-future time, never counts as a live scaler.
+		expect(await fieldsAt('2099-01-01T00:00:00.000Z')).toBeNull();
+		expect(await fieldsAt('garbage')).toBeNull();
 	});
 
 	it('travels in the signed frame beside the console’s own fields', async () => {

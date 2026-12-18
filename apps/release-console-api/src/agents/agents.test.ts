@@ -163,6 +163,30 @@ describe('a server’s own rules', () => {
 		]);
 	});
 
+	it('reads nothing new from a matrix its watcher could not refresh, or dated ahead of the frame past clock skew', () => {
+		const out = [watchRow('app-2', { rotation: 'out', verdict: 'unwell' })];
+		const matrixAt = (ms: number) => {
+			const frame = watched(T0, out);
+			const scaler = frame.scaler as NonNullable<AgentFrame['scaler']>;
+			scaler.watchers = {
+				...(scaler.watchers as NonNullable<typeof scaler.watchers>),
+				at: new Date(T0 + ms).toISOString(),
+			};
+			return watchFindings(frame);
+		};
+		expect(matrixAt(5_000)).toHaveLength(1);
+		expect(matrixAt(5_001)).toBeNull();
+		expect(matrixAt(-60_000)).toHaveLength(1);
+		expect(matrixAt(-60_001)).toBeNull();
+		const garbage = watched(T0, out);
+		(garbage.scaler as NonNullable<AgentFrame['scaler']>).watchers = {
+			at: 'garbage',
+			self: 'app-1',
+			servers: out,
+		} as never;
+		expect(watchFindings(garbage)).toBeNull();
+	});
+
 	it('holds a restart for 10 minutes, and says when memory ran out', () => {
 		const mem = freshMemory();
 		expect(frameFindings(frameAt(T0), mem, T0)).toEqual([]);

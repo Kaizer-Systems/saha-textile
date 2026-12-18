@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Logger,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	CreateCustomerAddressRequest,
 	CreateCustomerRequest,
@@ -15,6 +23,7 @@ import type {
 	UpdateCustomerRequest,
 } from '@saha-textile/contracts';
 import {
+	type AdminOrderRepository,
 	type CustomerRepository,
 	DuplicateIdentifierError,
 	type NotificationPort,
@@ -26,6 +35,7 @@ import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
 import {
+	ADMIN_ORDER_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	NOTIFICATION_PORT,
 	ORDER_REPOSITORY,
@@ -45,6 +55,10 @@ export class AdminCustomersService {
 		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
+		/** Copy check 9: a renamed customer's orders are found by the new name too. */
+		@Optional()
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orderSearch: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
 	) {}
 
 	list(query: CustomerListQuery): Promise<CustomerListResponse> {
@@ -185,6 +199,11 @@ export class AdminCustomersService {
 
 		const updated = await this.withIdentifierGuard(() => this.customers.update(customerId, patch));
 		if (!updated) throw new NotFoundException('Customer not found');
+		// Copy check 9: the customer's orders keep the name they were placed under (as issued) and copy it into their
+		// search words; a name sent here joins those words right after the save. Adding is idempotent, so saving the same
+		// name again repairs a step that failed.
+		if (patch.displayName !== undefined && this.orderSearch)
+			await this.orderSearch.addBuyerSearchName({ customerId }, patch.displayName);
 		return updated;
 	}
 

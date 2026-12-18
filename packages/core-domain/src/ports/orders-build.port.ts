@@ -126,6 +126,16 @@ export interface AdminOrderRepository {
 	 * settler of the same payment (the gateway's return and its server notice, a second API copy) gets false.
 	 */
 	markPlacedEffects(orderId: string, at: string): Promise<boolean>;
+	/**
+	 * Copy check 9 (owner, 19 Dec 2026): a buyer renamed after ordering. Each of their orders keeps the name it was placed
+	 * under, as issued, and is found by the new name too (and each of its words): added to the order's own search words,
+	 * which later saves keep. Joins the caller's transaction when one is passed.
+	 */
+	addBuyerSearchName(
+		buyer: { customerId: string } | { businessId: string },
+		name: string,
+		context?: TransactionContext,
+	): Promise<void>;
 }
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */

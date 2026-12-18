@@ -66,6 +66,8 @@ A customer made here has no password. The API creates the account and sends a on
 
 **Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
 
+Orders keep the customer's name as it was when they were placed. Renaming the customer, here or in the shop account, adds the new name and each of its words to their orders' search words right after the save, so the admin orders list finds them by the old name or the new one; adding is idempotent, so saving the same name again repairs a step that failed.
+
 **Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The previous channel choice is not remembered, so the form asks again.
 
 Under the customer's page, two cards show the wallet and what the customer still owes after a lost PayPal dispute. Both are read only. Their rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).

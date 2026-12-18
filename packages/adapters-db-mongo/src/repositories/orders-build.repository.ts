@@ -229,6 +229,31 @@ function withinReach(
 const joined = () => sessionFrom() ?? null;
 
 export class MongoAdminOrderRepository implements AdminOrderRepository {
+	/**
+	 * Copy check 9: the new name and each of its words join the buyer's orders' search words (`searchExtras`, which every
+	 * later save folds back into `searchKeys`). The order's own buyer name stays as it was placed.
+	 */
+	async addBuyerSearchName(
+		buyer: { customerId: string } | { businessId: string },
+		name: string,
+		context?: TransactionContext,
+	): Promise<void> {
+		const words = [...new Set([name, ...name.split(/\s+/)])].filter((word) => normalizeForSearch(word).length >= 2);
+		if (!words.length) return;
+		const filter =
+			'customerId' in buyer ? { 'buyer.customerId': buyer.customerId } : { 'buyer.businessId': buyer.businessId };
+		await OrderModel.updateMany(
+			filter,
+			{
+				$addToSet: {
+					searchExtras: { $each: words },
+					searchKeys: { $each: [...new Set(words.map((word) => normalizeForSearch(word)))] },
+				},
+			},
+			{ session: sessionFrom(context) },
+		).exec();
+	}
+
 	async findById(id: string): Promise<Order | null> {
 		const doc = await OrderModel.findById(id).session(joined()).lean<OrderDoc>().exec();
 		return doc ? toOrder(doc) : null;

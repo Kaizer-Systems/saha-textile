@@ -27,6 +27,7 @@ import {
 	checkSetOff,
 	entryOutstanding,
 	istDay,
+	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BusinessRepository,
 	type LedgerRepository,
@@ -38,6 +39,7 @@ import {
 
 import { codedRefusal } from '../common/coded-refusal';
 import {
+	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	LEDGER_REPOSITORY,
@@ -102,6 +104,10 @@ export class BusinessesService {
 		@Optional()
 		@Inject(PURCHASE_ENTRY_REPOSITORY)
 		private readonly purchases: PurchaseEntryRepository | null = null,
+		/** Copy check 9: a renamed business's orders are found by the new name too. */
+		@Optional()
+		@Inject(ADMIN_ORDER_REPOSITORY)
+		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
 	) {}
 
 	/**
@@ -304,8 +310,16 @@ export class BusinessesService {
 			updatedAt: new Date().toISOString(),
 		});
 		const revision = input.revision;
+		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
+		// search words; a new legal name joins those words in the rename's own transaction.
+		const orders = next.legalName !== current.legalName ? this.orders : null;
+		const write = async (context?: TransactionContext) => {
+			const done = await this.businesses.save(next, revision, context);
+			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			return done;
+		};
 		const saved = await refuseStale(
-			() => this.businesses.save(next, revision),
+			() => (orders ? this.transactions.withTransaction(write) : write()),
 			'Someone else saved this business first',
 		);
 		await auditOrdersChange(this.audit, actor, 'business.update', 'business', id, { roles: saved.roles });

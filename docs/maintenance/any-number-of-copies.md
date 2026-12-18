@@ -221,7 +221,7 @@ Infisical folders it reads are written by the run), and runs the waves of `waves
 | Drill           | What it does                                                                                                            |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `copies`        | Three random API, worker or shop copies killed outright, each started 3 s later                                         |
-| `mongo-primary` | The database's primary stopped; a new primary must be elected within 60 s                                               |
+| `mongo-primary` | The database's primary stopped; a new primary must be elected within 60 s and take a write                              |
 | `redis-main`    | Redis's main stopped; a standby must be the main within 45 s, and the old main a standby again within 60 s of its start |
 | `whole-server`  | One server stopped, then started                                                                                        |
 | `freeze`        | One server paused, then unpaused                                                                                        |
@@ -230,9 +230,9 @@ Infisical folders it reads are written by the run), and runs the waves of `waves
 
 Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per server. A layout whose Redis has no
 standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
-each drill the run checks the shop's pages through the other servers' edges while it holds, every edge again after it
-is put right, and, for a server taken away, the watchers' votes in `serverWatches` (at least two see it unwell, then
-none). At the end, `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server:
+each drill the run checks the shop's pages and search through the other servers' edges (each edge only for the
+public parts it answers for) while it holds, every edge again after it is put right, and, for a server taken away,
+the watchers' votes in `serverWatches` (at least two see it unwell, then none). At the end, `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server:
 nothing done twice, and every photo job finished within 10 minutes. The watchers cannot reach Cloudflare here, so the
 rotation call itself is left to the server scaler's own tests.
 

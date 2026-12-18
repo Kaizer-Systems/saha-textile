@@ -448,3 +448,13 @@ test('buildRelease: certificates in /infrastructure ride along for deploy.sh to 
 		/origin-ca\.pem is not a PEM certificate/,
 	);
 });
+
+test('buildRelease: a workflow-only name in /infrastructure is accepted and never reaches a server', () => {
+	assert.deepEqual(inventory.workflowInfrastructure, ['CLOUDFLARE_DNS_TOKEN']);
+	const project = completeProject();
+	project.infrastructure.set('CLOUDFLARE_DNS_TOKEN', `${MARK}dns-edit-token`);
+	const { files, notes } = buildRelease(project, { tier: 'production', inventory, source: 's', release });
+	assert.deepEqual(notes, []);
+	assert.equal(files.has('secrets/CLOUDFLARE_DNS_TOKEN'), false);
+	for (const [name, value] of files) assert.ok(!value.includes('dns-edit-token'), `${name} carries the DNS token`);
+});

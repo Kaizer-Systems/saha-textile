@@ -216,6 +216,7 @@
 	],
 	"certificateFileNames": ["cloudflare-client-ca.pem", "origin-ca.pem", "origin.key", "origin.pem"],
 	"optionalInfrastructureFileNames": ["do-dns-token", "mongo-monitor-password"],
+	"workflowInfrastructureNames": ["CLOUDFLARE_DNS_TOKEN"],
 	"infrastructureSecretFileNames": [
 		"meilisearch.toml",
 		"mongo-keyfile",
@@ -252,6 +253,7 @@
 		"unexpectedNames": 0
 	},
 	"changesSinceVerification": [
+		"2026-12-19: CLOUDFLARE_DNS_TOKEN added to /infrastructure as a workflow-only name (workflowInfrastructureNames): the Rotation workflow (.github/workflows/rotation.yml, scripts/deploy/rotate-server.mjs) reads it to take a server out of Cloudflare's DNS rotation and put it back. A release never carries it to a server. Optional: a Cloudflare API token with Zone › DNS › Edit on the shop's zone only, one per server project; blank leaves Rotation refusing with its own message.",
 		"2026-12-16: MEILISEARCH_HOSTS added (several Meilisearch copies, droplet brief R2-D a / F-MEILI; optional). Blank keeps the one copy at MEILISEARCH_HOST, exactly as before. With several search servers it lists every copy, comma-separated, this server's own first; every copy accepts the same MEILISEARCH_API_KEY (the fixed-id key). Nothing to fill in Infisical while there is one search server.",
 		"2026-12-16: SHOP_SERVER_TOKEN added (the shop's server on the API's internal routes, shared critical CSS, droplet brief F-SHARED-CSS; optional, blank keeps each shop copy's own answers). Add it to /api in each server project (`openssl rand -hex 48`); the release gives the storefront's server the same value.",
 		"2026-12-07 (owner): Infisical stays on the Free plan (no custom roles, no folder-level access), so the Release Console's values move to a project of their own, saha-textile-tools (one environment, prod): /tools and /release-console, moved from saha-textile-local, one copy each. One machine identity is Viewer on that project only: github-deploy-tools (OIDC, subject repo:Kaizer-Systems/saha-textile:environment:tools); the Free plan refused a third identity, so the console on its server has none: Deploy tools writes its key file from /release-console (changing a console key = save it in Infisical, then Deploy tools · start), and its /servers writes (a layout server's names, an agent's AGENT_KEY) stay on the Mac. CONSOLE_INFISICAL_* in /tools are optional now. /release-console gains the optional CONSOLE_FLEET_URL, CONSOLE_FLEET_ACCESS_ID and CONSOLE_FLEET_ACCESS_SECRET (the Mac reading Fleet from the console on its server); /tools gains PORTAL_ACCESS_AUD (the portal's Access application, saved by pnpm portal:access). Each server's /servers/<server> may also hold AGENT_ACCESS_CLIENT_ID / AGENT_ACCESS_CLIENT_SECRET, written by the console's create (its agent's own Access service token).",

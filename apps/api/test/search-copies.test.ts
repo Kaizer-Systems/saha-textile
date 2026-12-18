@@ -12,7 +12,7 @@ import { MeilisearchSearch, SEARCH_COPY_LAG_GRACE_MS, searchCopyName } from '../
 const A = 'http://search-a.test';
 const B = 'http://search-b.test';
 
-type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'down' | 'refuses';
+type CopyMode = 'ready' | 'missing' | 'unbuilt' | 'unrecorded' | 'blank' | 'down' | 'refuses';
 
 const reply = (status: number, body: unknown = {}) =>
 	new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -32,7 +32,13 @@ function copies(modes: Record<string, CopyMode>) {
 		if (method === 'GET' && path === '/indexes/products_v1')
 			return mode === 'missing' ? reply(404) : reply(200, {});
 		if (method === 'GET' && path.startsWith('/indexes/products_builds/documents/'))
-			return mode === 'unbuilt' ? reply(200, { status: 'building' }) : reply(200, { status: 'complete' });
+			return mode === 'unbuilt'
+				? reply(200, { status: 'building' })
+				: mode === 'unrecorded'
+					? reply(404)
+					: mode === 'blank'
+						? reply(200, {})
+						: reply(200, { status: 'complete' });
 		if (path === '/indexes/products_v1/search')
 			return reply(200, { hits: [{ id: `p-${copy}` }], estimatedTotalHits: 1 });
 		if (path === '/multi-search') return reply(200, { results: [{ copy }] });
@@ -144,6 +150,26 @@ describe('several Meilisearch copies: writes', () => {
 		modes[B] = 'ready';
 		expect(await search.indexedIds(B)).toEqual([`p-${B}`]);
 		expect(await search.buildRecord(B)).toBeNull();
+	});
+
+	it('says which copy lacks what when this version is not built there, for the release check', async () => {
+		const { modes } = copies({ [A]: 'missing', [B]: 'unbuilt' });
+		expect(await make().whyNotBuilt()).toEqual([
+			`no index products_v1 on ${A}`,
+			`a build record that says building on ${B}`,
+		]);
+		modes[A] = 'unrecorded';
+		modes[B] = 'blank';
+		expect(await make().whyNotBuilt()).toEqual([
+			`no build record on ${A}`,
+			`a build record that says nothing on ${B}`,
+		]);
+		modes[A] = 'ready';
+		modes[B] = 'down';
+		expect(await make().whyNotBuilt()).toEqual([]);
+		// One copy: no address in the words.
+		modes[A] = 'unrecorded';
+		expect(await make(undefined, [A]).whyNotBuilt()).toEqual(['no build record']);
 	});
 
 	it('tells the readiness probe how many copies answer', async () => {

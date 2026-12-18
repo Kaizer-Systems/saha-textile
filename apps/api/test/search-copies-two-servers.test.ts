@@ -1,8 +1,10 @@
+import { connectMongo, disconnectMongo } from '@saha-textile/adapters-db-mongo';
 import { Product } from '@saha-textile/contracts';
 import type { SearchCopyLag } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { MeilisearchSearch } from '../src/search/meilisearch-search';
+import { searchIndexStep } from '../src/search/search-release';
 
 /**
  * Two real Meilisearch servers as two copies of the search index (owner pick R2-D a): a build reaches both, a change
@@ -13,6 +15,9 @@ import { MeilisearchSearch } from '../src/search/meilisearch-search';
  *   docker run -d --rm -p 127.0.0.1:7812:7700 -e MEILI_MASTER_KEY=copies-test-key getmeili/meilisearch:v1.16.0
  *   RUN_SEARCH_COPIES_IT=1 MEILISEARCH_HOSTS=http://127.0.0.1:7811,http://127.0.0.1:7812 \
  *     MEILISEARCH_API_KEY=copies-test-key pnpm exec vitest run search-copies-two-servers
+ *
+ * The release step's case also needs MongoDB (`RUN_DB_IT=1`, through `scripts/secrets/test-login.mjs run`), on a
+ * database of its own.
  */
 const hosts = (process.env['MEILISEARCH_HOSTS'] ?? '').split(',').filter(Boolean);
 const key = process.env['MEILISEARCH_API_KEY'];
@@ -120,3 +125,45 @@ describe.skipIf(!process.env['RUN_SEARCH_COPIES_IT'] || hosts.length < 2)('two r
 		expect(await titles(make([B]), 'kurti')).toEqual(['Cotton Kurti Set']);
 	}, 60_000);
 });
+
+describe.skipIf(!process.env['RUN_SEARCH_COPIES_IT'] || hosts.length < 2 || process.env['RUN_DB_IT'] !== '1')(
+	'the release step with two real Meilisearch copies',
+	() => {
+		const RELEASE_INDEX = 'products_release_copies_test';
+		const empty = async () => [];
+
+		beforeAll(async () => {
+			process.env['MONGODB_DB_NAME'] = 'saha_textile_it_search_copies';
+			await connectMongo();
+		});
+
+		afterAll(async () => {
+			for (const host of [A, B]) {
+				await send(host, `/indexes/${RELEASE_INDEX}_v1`, 'DELETE');
+				await send(host, `/indexes/${RELEASE_INDEX}_builds`, 'DELETE');
+			}
+			await disconnectMongo();
+		});
+
+		it('builds the copy that lacks this version, keeps the built one, and its check passes', async () => {
+			// Copy A already has this version; copy B is a new, empty server (the split-server run's first release).
+			await new MeilisearchSearch([A], key, empty, RELEASE_INDEX, ['en']).rebuildCopies([]);
+			const search = new MeilisearchSearch([A, B], key, empty, RELEASE_INDEX, ['en']);
+			expect(await search.copyStates()).toEqual({ [A]: 'ready', [B]: 'missing' });
+			const step = searchIndexStep(search);
+			expect(await step.needed()).toMatchObject({ needed: true });
+			expect(await step.run()).toBe(
+				`Search index ${search.index} is already built on ${A}; settings and search words applied. ` +
+					`Indexed 0 live products of 0 into ${search.index} on ${B}; replayed 0 changes saved meanwhile.`,
+			);
+			expect(await step.check()).toEqual({ ok: true, detail: `${search.index} is built and answering` });
+			// With the build record gone from one copy, the check says which copy and what it lacks.
+			await send(B, `/indexes/${RELEASE_INDEX}_builds`, 'DELETE');
+			await until(B, `/indexes/${RELEASE_INDEX}_builds`, (status) => status === 404);
+			expect(await step.check()).toEqual({
+				ok: false,
+				detail: `${search.index} was not recorded as built: no build record on ${B}`,
+			});
+		}, 120_000);
+	},
+);

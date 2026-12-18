@@ -3,7 +3,7 @@ title: Search Index
 description: The versioned Meilisearch index, its copies, the search change queue, search at release time and the nightly check.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-16'
+last_verified: '2026-12-19'
 source_of_truth:
     - apps/api/src/search/search-index-version.ts
     - apps/api/src/search/meilisearch-search.ts
@@ -63,6 +63,7 @@ The release steps include a search step (see [Release steps](../deployment/relea
 - If this release's search version is already built, the step only applies current settings and search words.
 - If it is missing, the step builds it before the apps switch.
 - With several copies, the step does this per copy: settings where the version is built, a build where it is missing. A copy that does not answer is named in the step's output and is caught up by the worker when it is back. The step stops only when no copy answers.
+- The step's check passes once every copy that answers has this version built. When one has not, the check names the copy and what it lacks: the index, the build record, or a finished build record (for example `products_v1 was not recorded as built: no build record on http://split-b.search.staging.internal:7701`).
 - If Meilisearch is down and the search version has not changed, the release goes ahead with search marked `degraded`; queued changes are applied when search returns. A release that needs a new search version waits for search.
 - The deployed version is recorded in the `releaseMarkers` collection.
 

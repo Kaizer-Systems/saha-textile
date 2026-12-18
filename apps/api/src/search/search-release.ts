@@ -290,9 +290,13 @@ export function searchIndexStep(search: MeilisearchSearch): ReleaseStep {
 		run: () => prepareSearchIndex(search, { release: true }),
 		check: async () => {
 			if (down) return { ok: true, detail: 'skipped while search is down' };
-			return (await search.buildState()) === 'ready'
-				? { ok: true, detail: `${search.index} is built and answering` }
-				: { ok: false, detail: `${search.index} was not recorded as built` };
+			if ((await search.buildState()) === 'ready')
+				return { ok: true, detail: `${search.index} is built and answering` };
+			// Says where and what is lacking, so a failed release names the copy to look at.
+			return {
+				ok: false,
+				detail: `${search.index} was not recorded as built: ${(await search.whyNotBuilt()).join('; ')}`,
+			};
 		},
 	};
 }

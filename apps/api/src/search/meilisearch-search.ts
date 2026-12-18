@@ -514,15 +514,33 @@ export class MeilisearchSearch implements SearchPort, MeilisearchClient {
 	}
 
 	private async stateOf(copy: MeilisearchCopy): Promise<SearchCopyState> {
+		return (await this.inspect(copy)).state;
+	}
+
+	/**
+	 * What each copy without this version's build lacks, for a release check that has to say where and why: the
+	 * index, the build record, or a finished one. Named by copy when there are several.
+	 */
+	async whyNotBuilt(): Promise<string[]> {
+		const found = await Promise.all(this.copies.map((copy) => this.inspect(copy)));
+		return found.flatMap(({ state, lacks }, at) =>
+			state === 'missing' ? [this.copies.length > 1 ? `${lacks} on ${this.copies[at]?.name}` : lacks] : [],
+		);
+	}
+
+	private async inspect(copy: MeilisearchCopy): Promise<{ state: SearchCopyState; lacks: string }> {
+		let lacks = `no index ${this.index}`;
 		try {
 			await copy.send(`/indexes/${this.index}`, 'GET');
+			lacks = 'no build record';
 			const record = await copy.send<{ status?: string }>(
 				`/indexes/${this.builds}/documents/v${SEARCH_INDEX_VERSION}`,
 				'GET',
 			);
-			return record.status === 'complete' ? 'ready' : 'missing';
+			if (record.status === 'complete') return { state: 'ready', lacks: '' };
+			return { state: 'missing', lacks: `a build record that says ${record.status ?? 'nothing'}` };
 		} catch (error) {
-			return error instanceof SearchNotFoundError ? 'missing' : 'down';
+			return { state: error instanceof SearchNotFoundError ? 'missing' : 'down', lacks };
 		}
 	}
 

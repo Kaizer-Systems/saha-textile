@@ -243,6 +243,7 @@ vi.mock('../src/search/meilisearch-search', () => ({
 			return h.search.state ?? 'missing';
 		};
 		copyStates = async () => ({ 'http://search': h.search.down ? 'down' : (h.search.state ?? 'missing') });
+		whyNotBuilt = async () => ['no build record'];
 		applyCurrentSettings = async () => {
 			h.search.settings?.();
 			return this.copyNames;
@@ -689,7 +690,7 @@ describe('release-steps', () => {
 		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
 		const result = await run('releaseSteps');
 		expect(result.out).toContain('search version 1 is new: full build of products_v1');
-		expect(result.err).toContain('products_v1 was not recorded as built');
+		expect(result.err).toContain('products_v1 was not recorded as built: no build record');
 		expect(result.code).toBe(1);
 	});
 });

@@ -1016,16 +1016,18 @@
 
 					li {
 						padding: 3px 10px !important;
+						border-radius: 4px;
 
+						// dd-highlight (owner, 19 Dec 2026): the line under the cursor is a filled theme-colour bar with
+						// white text, as in every other menu (header profile and language menus).
 						&:hover {
-							a {
-								span {
-									color: var(--theme-ink);
-									transition: color 0.3s ease;
-								}
+							background-color: var(--theme-strong);
 
+							a {
+								span,
 								i {
-									color: var(--theme-color);
+									color: $white !important;
+									transition: color 0.3s ease;
 								}
 							}
 						}

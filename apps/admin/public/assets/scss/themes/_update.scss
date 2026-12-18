@@ -217,16 +217,27 @@
 		border-top: 1px solid $light-semi-gray;
 		background: $white;
 
-		&:hover {
-			background-color: $white;
-		}
-
 		// K2 A (owner, 5 Dec 2026): the current choice is marked (it read like every other line): full strength, in the
-		// theme's own text colour. Dark mode marks it with its own fill (themes/_dark-contrast.scss).
+		// theme's own text colour, in both modes (dd-highlight, 19 Dec 2026).
 		&.active {
 			opacity: 1;
 			color: var(--theme-ink);
 			font-weight: 600;
+		}
+
+		// dd-highlight (owner, 19 Dec 2026): the line under the cursor, or reached with the keyboard, is a filled
+		// theme-colour bar with white text in every menu (locations, Export, More, bulk actions, Upload…), the chosen
+		// one included; its icon turns white with it, and a red (danger) line too.
+		&:not(.disabled, :disabled):hover,
+		&:not(.disabled, :disabled):focus-visible {
+			opacity: 1;
+			color: $white !important;
+			background-color: var(--theme-strong);
+
+			i,
+			small {
+				color: inherit !important;
+			}
 		}
 	}
 

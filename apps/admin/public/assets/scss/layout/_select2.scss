@@ -179,13 +179,13 @@
 			background: $white !important;
 		}
 
-		.select2-results__option--highlighted[aria-selected] {
-			background: $white !important;
-			color: var(--theme-ink) !important;
-
-			&:hover {
-				color: var(--theme-ink) !important;
-			}
+		// dd-highlight (owner, 19 Dec 2026): the chosen option stays theme-colour text on white; the option under the
+		// cursor (or reached with the arrow keys) is a filled theme-colour bar with white text. The library also marks
+		// the chosen option when the list opens: it keeps the chosen look until the cursor is on it.
+		.select2-results__option--highlighted[aria-selected='false'],
+		.select2-results__option[aria-selected]:hover {
+			background: var(--theme-strong) !important;
+			color: $white !important;
 		}
 	}
 

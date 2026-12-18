@@ -47,10 +47,16 @@ function connectTo(host) {
 /** The connection commands for `host` go to: this server's own login when it is this member (prepare). */
 const on = (host) => (host === me && env.MODE === 'prepare' ? db : connectTo(host));
 
-/** A command's answer from a member (by name) or a connection, or null when it is refused or not reached. */
+/**
+ * A command's answer from a member (by name) or a connection, or null when it is refused or not reached.
+ * The answer is held before it is returned: mongosh runs a script's calls asynchronously and does not wait for a call
+ * returned straight from inside a try, so its error would pass the catch (database-members.test.mjs runs this in the
+ * database's own image).
+ */
 function attempt(target, command) {
 	try {
-		return (typeof target === 'string' ? on(target) : target).adminCommand(command);
+		const answer = (typeof target === 'string' ? on(target) : target).adminCommand(command);
+		return answer;
 	} catch (error) {
 		return null;
 	}

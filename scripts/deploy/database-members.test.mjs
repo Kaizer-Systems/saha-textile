@@ -2,11 +2,20 @@
  * The database's members (F-MONGO-SET; owner pick R3-C a): the layout's `neverLeads` and copies.mongo, the members'
  * ports and the plan checks against the live release's layout, each server's links and settings, the compose file's
  * port, and bin/mongo-members.js (the reconcile and the rolling restart) run in a stand-in mongosh against a replica
- * set kept in memory.
+ * set kept in memory, then in the database's own image against fresh members (skipped where Docker is not installed).
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import test from 'node:test';
@@ -724,3 +733,281 @@ test('a new keyfile for a set: both keys first, every member restarted from a on
 	assert.equal(readFileSync(join(single.root, 'data-secrets', 'mongo-keyfile'), 'utf8'), 'NEWKEY\n');
 	assert.match(single.calls(), /docker restart mongo0001/);
 });
+
+// ---- bin/mongo-members.js in the database's own image -------------------------------------------------------------
+
+/** The text inside each `try { … }` of a script, braces counted. */
+function tryBodies(text) {
+	const bodies = [];
+	for (let at = text.indexOf('try {'); at !== -1; at = text.indexOf('try {', at + 1)) {
+		let depth = 0;
+		for (let index = at + 4; index < text.length; index += 1) {
+			if (text[index] === '{') depth += 1;
+			if (text[index] === '}') depth -= 1;
+			if (depth === 0) {
+				bodies.push(text.slice(at + 5, index));
+				break;
+			}
+		}
+	}
+	return bodies;
+}
+
+test('mongosh scripts: a try returns only an answer it already holds', () => {
+	// mongosh runs a script's calls asynchronously and does not wait for a call returned straight from inside a try, so
+	// that call's error passes the catch (the image test below shows it): `const answer = …; return answer;` instead.
+	const scripts = [
+		SCRIPT,
+		...readdirSync(BIN)
+			.filter((name) => name.endsWith('.sh'))
+			.map((name) => readFileSync(join(BIN, name), 'utf8')),
+	];
+	const bodies = scripts.flatMap(tryBodies);
+	assert.ok(bodies.length >= 5, 'every try of the scripts is read');
+	for (const body of bodies) assert.doesNotMatch(body, /\breturn\s+(?![A-Za-z_$][\w$]*\s*;)[^;\s]/, body);
+	assert.deepEqual(tryBodies('try { return x.adminCommand({ a: 1 }); } catch {}'), [
+		' return x.adminCommand({ a: 1 }); ',
+	]);
+	assert.match(tryBodies('try { return x.adminCommand({ a: 1 }); }')[0], /\breturn\s+(?![A-Za-z_$][\w$]*\s*;)[^;\s]/);
+});
+
+const MONGO_PART = readFileSync(join(ROOT, 'docker/production/parts/mongo.yaml'), 'utf8');
+const MONGO_IMAGE = /image: (mongo:\S+)/.exec(MONGO_PART)?.[1] ?? 'mongo';
+const LIB_TEXT = readFileSync(join(BIN, 'lib.sh'), 'utf8');
+/** ensure_database's command in the member's container, and roll_database's in its one-off container (lib.sh). */
+const PREPARE = /^MONGO_SCRIPT='([^']*)'$/m.exec(LIB_TEXT)?.[1] ?? '';
+const ROLL = /MODE=roll[\s\S]*?mongo -c '([^']*)'/.exec(LIB_TEXT)?.[1] ?? '';
+const dockerHere = spawnSync('docker', ['version'], { encoding: 'utf8' }).status === 0;
+const sh = (args, input = '') => spawnSync('docker', args, { encoding: 'utf8', input, timeout: 600_000 });
+
+/** A member's start as the part runs it (its entrypoint lines), on <port> with a small cache. */
+const memberStart = (port) =>
+	(/entrypoint:\n\s+- sh\n\s+- -c\n\s+- >-\n((?:\s{8}\S.*\n)+)/.exec(MONGO_PART)?.[1] ?? '')
+		.split('\n')
+		.map((line) => line.trim())
+		.filter(Boolean)
+		.join(' ')
+		.replace('${MONGO_PORT:-27017}', String(port))
+		.replace('${MONGO_CACHE_GB:-1.5}', '0.25');
+
+/** A Docker volume holding <files>, owned as a server's deploy owns them (lib.sh own_secrets, run as root). */
+function secretsVolume(volume, files) {
+	const lines = Object.entries(files)
+		.map(([name, text]) => `${name} ${Buffer.from(text).toString('base64')}\n`)
+		.join('');
+	const made = sh(
+		[
+			'run',
+			'--rm',
+			'-i',
+			'-v',
+			`${volume}:/s`,
+			'-v',
+			`${BIN}:/st-bin:ro`,
+			'--entrypoint',
+			'bash',
+			MONGO_IMAGE,
+			'-c',
+			'while read -r name data; do printf %s "$data" | base64 -d >"/s/$name"; done && source /st-bin/lib.sh && own_secrets /s',
+		],
+		lines,
+	);
+	assert.equal(made.status, 0, made.stderr);
+}
+
+/** A mongosh script `as root` in a member's container, logged in as the database's administrator. */
+const asAdministrator = (container, port, script) =>
+	sh(
+		[
+			'exec',
+			'-i',
+			container,
+			'sh',
+			'-c',
+			`cat >/tmp/check.js && mongosh --quiet --port ${port} -u "$(cat /run/secrets/mongo-root-username)" -p "$(cat /run/secrets/mongo-root-password)" --authenticationDatabase admin admin /tmp/check.js`,
+		],
+		script,
+	);
+
+test(
+	'in the database’s own image: a fresh member started alone, then three members by their waves and a rolling restart',
+	{ skip: !dockerHere && 'Docker is not installed', timeout: 600_000 },
+	(t) => {
+		const tag = `saha-textile-members-${process.pid}`;
+		const volume = `${tag}-secrets`;
+		const containers = [];
+		t.after(() => {
+			if (containers.length > 0) sh(['rm', '-f', '-v', ...containers]);
+			sh(['volume', 'rm', '-f', volume]);
+			sh(['network', 'rm', tag]);
+		});
+		// Owned as on a server: MongoDB's image reads the administrator's name and password as its own user.
+		secretsVolume(volume, {
+			'mongo-keyfile': `${Buffer.from('k'.repeat(96)).toString('base64')}\n`,
+			'mongo-root-username': 'root\n',
+			'mongo-root-password': 'p@ss:word\n',
+			'mongo-app-password': 'app-password\n',
+			'mongo-monitor-password': '',
+		});
+		assert.equal(sh(['network', 'create', tag]).status, 0);
+		const container = (name) => `${tag}-${name}`;
+		const start = (name, port) => {
+			containers.push(container(name));
+			const started = sh([
+				'run',
+				'-d',
+				'--name',
+				container(name),
+				'--network',
+				tag,
+				'--network-alias',
+				name,
+				'--restart',
+				'unless-stopped',
+				'-e',
+				'MONGO_INITDB_ROOT_USERNAME_FILE=/run/secrets/mongo-root-username',
+				'-e',
+				'MONGO_INITDB_ROOT_PASSWORD_FILE=/run/secrets/mongo-root-password',
+				'-e',
+				`MONGO_PORT=${port}`,
+				'-v',
+				`${volume}:/run/secrets:ro`,
+				'--entrypoint',
+				'sh',
+				MONGO_IMAGE,
+				'-c',
+				memberStart(port),
+			]);
+			assert.equal(started.status, 0, started.stderr);
+		};
+		// Up once the member started with --replSet answers (the image's first-run setup starts it without, briefly).
+		const ready = (name, port) => {
+			for (let tries = 0; tries < 120; tries += 1) {
+				const asked = sh([
+					'exec',
+					container(name),
+					'mongosh',
+					'--quiet',
+					'--port',
+					String(port),
+					'--eval',
+					'const hello = db.hello(); print(hello.isreplicaset === true || Boolean(hello.setName))',
+				]);
+				if (asked.stdout.trim() === 'true') return;
+				spawnSync('sleep', ['1']);
+			}
+			assert.fail(`${name} did not start: ${sh(['logs', '--tail', '20', container(name)]).stdout}`);
+		};
+		const prepare = (name, port, members = '', neverLeads = '') => {
+			const env = { MODE: 'prepare', APP_DATABASE: 'shop', APP_USER: 'shop_app', MEMBER: `${name}:${port}` };
+			const flags = Object.entries({ ...env, MEMBERS: members, NEVER_LEADS: neverLeads }).flatMap(
+				([key, value]) => ['-e', `${key}=${value}`],
+			);
+			const prepared = sh(['exec', '-i', ...flags, container(name), 'sh', '-c', PREPARE], SCRIPT);
+			assert.equal(prepared.status, 0, `${name}: ${prepared.stderr}`);
+		};
+		const appSignsIn = (name, port) =>
+			sh([
+				'exec',
+				container(name),
+				'mongosh',
+				'--quiet',
+				'--port',
+				String(port),
+				'-u',
+				'shop_app',
+				'-p',
+				'app-password',
+				'--authenticationDatabase',
+				'shop',
+				'shop',
+				'--eval',
+				'print(db.runCommand({ ping: 1 }).ok)',
+			]).stdout.trim();
+
+		// One server: a fresh member, as a first deploy finds it.
+		start('mongo', 27017);
+		ready('mongo', 27017);
+		const premise = asAdministrator(
+			container('mongo'),
+			27017,
+			[
+				'function straight() { try { return db.adminCommand({ replSetGetStatus: 1 }); } catch (error) { return "caught"; } }',
+				'function held() { try { const answer = db.adminCommand({ replSetGetStatus: 1 }); return answer; } catch (error) { return "caught"; } }',
+				'print(`held: ${held()}`);',
+				'try { print(`straight: ${straight()}`); } catch (error) { print("straight: passed the catch"); }',
+			].join('\n'),
+		);
+		assert.equal(premise.stdout.trim(), 'held: caught\nstraight: passed the catch', premise.stderr);
+		prepare('mongo', 27017);
+		prepare('mongo', 27017);
+		const solo = asAdministrator(
+			container('mongo'),
+			27017,
+			'print(rs.status().members.map((member) => `${member.name} ${member.stateStr}`).join(","))',
+		);
+		assert.equal(solo.stdout.trim(), 'mongo:27017 PRIMARY', solo.stderr);
+		assert.equal(appSignsIn('mongo', 27017), '1');
+
+		// Three servers: each member's own wave, in the layout's order; the third never leads.
+		const members = 'a:27017,b:27018,c:27019';
+		for (const [name, port] of [
+			['a', 27017],
+			['b', 27018],
+			['c', 27019],
+		]) {
+			start(name, port);
+			ready(name, port);
+			prepare(name, port, members, 'c:27019');
+		}
+		const set = () =>
+			asAdministrator(
+				container('a'),
+				27017,
+				[
+					'const status = rs.status();',
+					'const priorities = Object.fromEntries(rs.conf().members.map((member) => [member.host, member.priority]));',
+					'print(status.members.map((member) => `${member.name} ${member.stateStr} ${priorities[member.name]}`).join(","));',
+				].join('\n'),
+			).stdout.trim();
+		assert.equal(set(), 'a:27017 PRIMARY 1,b:27018 SECONDARY 1,c:27019 SECONDARY 0');
+		assert.equal(appSignsIn('a', 27017), '1');
+
+		// A new keyfile's rolling restart, from a one-off container of the image with the same files.
+		const rolled = sh(
+			[
+				'run',
+				'--rm',
+				'-i',
+				'--network',
+				tag,
+				'-v',
+				`${volume}:/run/secrets:ro`,
+				'--entrypoint',
+				'sh',
+				'-e',
+				'MODE=roll',
+				'-e',
+				'MEMBER=a:27017',
+				'-e',
+				`MEMBERS=${members}`,
+				MONGO_IMAGE,
+				'-c',
+				ROLL,
+			],
+			SCRIPT,
+		);
+		assert.equal(rolled.status, 0, rolled.stderr);
+		for (const name of ['a', 'b', 'c']) {
+			assert.equal(
+				sh(['inspect', '--format', '{{.RestartCount}}', container(name)]).stdout.trim(),
+				'1',
+				`${name} restarted once`,
+			);
+		}
+		const after = set().split(',');
+		assert.equal(after.length, 3);
+		assert.ok(after.includes('b:27018 PRIMARY 1'), after.join(','));
+		assert.ok(after.includes('a:27017 SECONDARY 1') && after.includes('c:27019 SECONDARY 0'), after.join(','));
+	},
+);

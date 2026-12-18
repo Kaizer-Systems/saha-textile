@@ -582,8 +582,11 @@ change_redis_password() {
 	exec_one "$release" redis sh -c '
 		read -r current || [ -n "$current" ]
 		target="$(cat /run/secrets/redis-password)"
-		REDISCLI_AUTH="$target" redis-cli --no-auth-warning ping 2>/dev/null | grep -q PONG && exit 0
-		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli --no-auth-warning -x CONFIG SET requirepass | grep -q OK
+		port="${REDIS_PORT:-6379}"
+		REDISCLI_AUTH="$target" redis-cli -p "$port" --no-auth-warning ping 2>/dev/null | grep -q PONG && exit 0
+		# A standby logs in to the main with the same password (masterauth), so both change together.
+		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET masterauth >/dev/null &&
+		printf "%s" "$target" | REDISCLI_AUTH="$current" redis-cli -p "$port" --no-auth-warning -x CONFIG SET requirepass | grep -q OK
 	' <"$current"
 }
 

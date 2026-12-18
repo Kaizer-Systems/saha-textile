@@ -16,11 +16,13 @@ import {
 	SHOP_ENVIRONMENTS,
 	copiesOf,
 	copiesOnServers,
+	REDIS_MASTER,
 	dataVolumePath,
 	internalName,
 	memberName,
 	mongoMembers,
 	searchKeyUid,
+	sentinelServers,
 	serverName,
 } from './parts.mjs';
 
@@ -50,18 +52,21 @@ export const PART_IMAGES = {
  *   link: boolean, leaving: boolean, forwards: string[], services: string[], outbound: Outbound[], inbound: Inbound[],
  *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
  *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null,
- *   checkedBy: string[], backups: string[] }} ServerPlan
+ *   checkedBy: string[], backups: string[], sentinel: boolean }} ServerPlan
  *   memory: each container's ceiling on the server and the release.env settings for them (memory.mjs)
  *   checkedBy: the servers whose watchers ask this server's edge each part's readiness (its private health listener)
  *   backups: `<service>:<name>:<port>` for each public part this server runs that other servers run too: its edge's
  *   backup list (the other servers' copies, through the link)
+ *   sentinel: this server runs one of Redis's three Sentinels
  * @typedef {{ server: string, host: string, port: number, neverLeads: boolean }} Member
  * @typedef {{ kind: string, words: string }} Change
  * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
  * @typedef {{ environment: string, source: 'file' | 'default', multi: boolean, servers: ServerPlan[],
  *   waves: { name: string, servers: string[] }[], changes: Change[], dns: { part: string, host: string, from: string,
  *   to: string }[], findings: Finding[], notes: string[], verdict: 'go' | 'stop', searchKeyUid: string | null,
- *   moving: Moving | null, scaling: import('./scaling.mjs').Scaling, members: Member[] }} Plan
+ *   moving: Moving | null, scaling: import('./scaling.mjs').Scaling, members: Member[],
+ *   redises: Member[], sentinels: { server: string, host: string, port: number }[] }} Plan
+ *   redises: Redis's copies in the layout's order (the first is the main at the start); sentinels: its three Sentinels
  *   scaling: the layout's resolved scaling block (scaling.mjs); each server's release carries its own part of it
  *   members: the database's members in the layout's order, each with its port (parts.mjs mongoMembers)
  */
@@ -114,6 +119,19 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	if (searchSet && moving?.part === 'search') {
 		throw new LayoutError('Several search copies change by adding and removing copies, not by a move.');
 	}
+	// Redis with standbys (owner pick R3-D a): the main and each standby on a server of its own and its own port, and
+	// three Sentinels on three servers (sentinelServers), each with its own port too. The apps ask the Sentinels for
+	// the main (REDIS_SENTINELS); every Redis copy and Sentinel reaches the others by name through the link.
+	const redises = copiesOnServers('redis', layout.servers, env);
+	const redisSet = redises.length > 1;
+	if (redisSet && moving?.part === 'redis') {
+		throw new LayoutError('Redis with standbys changes by adding and removing standbys, not by a move.');
+	}
+	const sentinels = sentinelServers(layout.servers).map((name, place) => ({
+		server: name,
+		host: memberName('sentinel', name, env),
+		port: /** @type {number} */ (PARTS.sentinel.port) + place,
+	}));
 
 	/** @type {ServerPlan[]} */
 	const servers = all.map((server) => {
@@ -136,7 +154,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 					where.has(part) &&
 					!server.parts.includes(part) &&
 					!(set && part === 'mongo') &&
-					!(searchSet && part === 'search'),
+					!(searchSet && part === 'search') &&
+					!(redisSet && part === 'redis'),
 			)
 			.flatMap((part) =>
 				homesOf(part).map((home) => ({
@@ -177,6 +196,21 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 				outbound.push({ part: 'search', server: copy.server, port: copy.port, names: [copy.host] });
 			}
 		}
+		const sentinel = sentinels.some((one) => one.server === server.name);
+		// The apps reach every Redis copy and every Sentinel; each copy reaches the others (a standby follows whichever
+		// is the main); each Sentinel reaches every copy and the other Sentinels.
+		if (redisSet && (needs.includes('redis') || server.parts.includes('redis') || sentinel)) {
+			for (const copy of redises) {
+				if (copy.server === server.name) continue;
+				outbound.push({ part: 'redis', server: copy.server, port: copy.port, names: [copy.host] });
+			}
+		}
+		if (redisSet && (needs.includes('redis') || sentinel)) {
+			for (const one of sentinels) {
+				if (one.server === server.name) continue;
+				outbound.push({ part: 'sentinel', server: one.server, port: one.port, names: [one.host] });
+			}
+		}
 		const edge = server.parts.some(isPublic) || forwards.length > 0;
 		const link = linked && (!isLeaving || forwards.length > 0);
 		/** @type {Record<string, string[]>} */
@@ -188,13 +222,16 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 				}
 			}
 		}
+		if (sentinel) aliases['redis-sentinel'] = [memberName('sentinel', server.name, env)];
 		const services = [
 			...server.parts.flatMap((part) => PARTS[part].services),
+			...(sentinel ? PARTS.sentinel.services : []),
 			...(edge ? ['edge'] : []),
 			...(link ? ['link'] : []),
 		];
 		const secrets = unique([
 			...server.parts.flatMap((part) => PARTS[part].secrets),
+			...(sentinel ? PARTS.sentinel.secrets : []),
 			...(edge ? EDGE_SECRETS : []),
 			...(server.parts.includes('mongo') && multi ? ['data.env'] : []),
 		]);
@@ -204,7 +241,12 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		if (multi && (server.parts.includes('api') || server.parts.includes('worker'))) {
 			appEnv.MONGODB_HOST = internalName('mongo', env);
 			if (set) appEnv.MONGODB_HOSTS = members.map((member) => `${member.host}:${member.port}`).join(',');
-			appEnv.REDIS_HOST = internalName('redis', env);
+			if (redisSet) {
+				appEnv.REDIS_SENTINELS = sentinels.map((one) => `${one.host}:${one.port}`).join(',');
+				appEnv.REDIS_MASTER_NAME = REDIS_MASTER;
+			} else {
+				appEnv.REDIS_HOST = internalName('redis', env);
+			}
 			appEnv.MEILISEARCH_HOST = `http://${internalName('search', env)}:${PARTS.search.port}`;
 			if (searchSet) {
 				const own = searches.filter((copy) => copy.server === server.name);
@@ -236,6 +278,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 					? dataVolumePath(env, server.name)
 					: null,
 			memory: null,
+			sentinel,
 			checkedBy:
 				multi && edge && !isLeaving
 					? layout.servers.map((other) => other.name).filter((name) => name !== server.name)
@@ -253,7 +296,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			edge: server.edge,
 			link: server.link,
 			// Every server of several runs the scaler, for its watcher, even with no part that scales (R3-E d).
-			watcher: multi && !server.leaving && !server.parts.some((part) => SCALED_PARTS.includes(part)),
+			scaler: multi && !server.leaving && !server.parts.some((part) => SCALED_PARTS.includes(part)),
+			sentinel: server.sentinel,
 		});
 	}
 	for (const server of servers) {
@@ -272,6 +316,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			...DATA_PARTS.filter((part) => server.services.includes(PARTS[part].services[0])).map((part) =>
 				memberName(part, server.name, env),
 			),
+			...(server.sentinel ? [memberName('sentinel', server.name, env)] : []),
 		]);
 	}
 
@@ -279,7 +324,10 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		servers.filter(test).map((server) => server.name);
 	const appsFirst = named((server) => server.parts.includes('api') || server.parts.includes('worker'));
 	const waves = [
-		{ name: 'data', servers: named((server) => server.parts.some((part) => DATA_PARTS.includes(part))) },
+		{
+			name: 'data',
+			servers: named((server) => server.sentinel || server.parts.some((part) => DATA_PARTS.includes(part))),
+		},
 		// The release steps once, from the first server that runs the API.
 		{ name: 'steps', servers: named((server) => server.parts.includes('api')).slice(0, 1) },
 		{ name: 'apps', servers: appsFirst },
@@ -369,6 +417,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		moving,
 		scaling: layout.scaling,
 		members,
+		redises,
+		sentinels,
 	};
 }
 

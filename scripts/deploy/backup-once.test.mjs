@@ -37,7 +37,8 @@ log('calls', tail.join(' '));
 if (tail[0] === 'config') { console.log(world.services.join('\\n')); process.exit(0); }
 if (tail[0] === 'exec') {
 	log('execs', tail.filter((arg) => arg.startsWith('DATABASE=') || arg.startsWith('MEMBERS=')).join(' '));
-	process.stdout.write(tail.includes('mongo') ? 'DUMP' : 'RDB');
+	if (tail.join(' ').includes('INFO replication')) process.stdout.write('role:' + (world.role || 'master') + '\\r\\n');
+	else process.stdout.write(tail.includes('mongo') ? 'DUMP' : 'RDB');
 	process.exit(0);
 }
 const url = tail.find((arg) => arg.startsWith('http://'));
@@ -125,7 +126,11 @@ test('one member: saved every night and before a change, from its own port, with
 		/^Backing up MongoDB\nBacking up Redis\nBackup finished: \d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\n$/,
 	);
 	const state = s.state();
-	assert.deepEqual(state.execs, ['DATABASE=shop MEMBERS=', ''], 'the database from its own port, then Redis');
+	assert.deepEqual(
+		state.execs,
+		['DATABASE=shop MEMBERS=', '', ''],
+		'the database from its own port, then Redis (its role, then its file)',
+	);
 	assert.equal(state.uploads.length, 2);
 	assert.match(state.uploads[0], /^daily\/[^/]+\/mongo\.archive\.gz\.age <- DUMP$/);
 	assert.match(state.uploads[1], /^daily\/[^/]+\/redis\.rdb\.age <- RDB$/);
@@ -189,7 +194,17 @@ test('several members, nightly: another server holds the lock, or tonight’s co
 		tonight.stdout,
 		/The database was saved tonight already \(\d{4}-[^)]+\)\.\nBacking up Redis\nBackup finished/,
 	);
-	assert.deepEqual(saved.state().execs, [''], 'Redis only');
+	assert.deepEqual(saved.state().execs, ['', ''], 'Redis only: its role, then its file');
+	// A Redis standby's server saves no Redis: the main's server does.
+	const standby = server({ services: ['redis'], members: [] });
+	const world = JSON.parse(readFileSync(join(standby.root, '..', 'world.json'), 'utf8'));
+	writeFileSync(join(standby.root, '..', 'world.json'), JSON.stringify({ ...world, role: 'slave' }));
+	const skipped = standby.backup();
+	assert.equal(skipped.status, 0, skipped.stderr);
+	assert.equal(
+		skipped.stdout,
+		"This server's Redis is a standby: the main's server saves Redis.\nNothing for this server to save this time.\n",
+	);
 	assert.deepEqual(saved.state().released, ['backup']);
 });
 

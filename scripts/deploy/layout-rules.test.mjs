@@ -213,7 +213,8 @@ test("today's arrangement, written out, and loading a file or none", () => {
 test('the guideline checks: every stop', () => {
 	const ids = (layout, context) => runChecks(layout, context).findings.map((item) => `${item.level}:${item.check}`);
 	const twice = valid(file());
-	twice.servers[0].parts.push('redis');
+	twice.servers[0].parts.push('portal');
+	twice.servers[1].parts.push('portal');
 	assert.ok(ids(twice).includes('stop:part-twice'));
 	// The database on two servers is its members' count, not a part placed twice.
 	const members = valid(file());

@@ -85,10 +85,19 @@ if [[ "$SERVICES" == *' mongo '* ]] && database_turn; then
 	SAVED=1
 fi
 
-if [[ "$SERVICES" == *' redis '* ]]; then
+# Redis from its main only: with standbys (several servers), a server whose Redis follows another saves nothing of it.
+redis_main() {
+	[[ "$(compose_for "$RELEASE" exec -T redis sh -c \
+		'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning INFO replication' |
+		tr -d '\r' | sed -n 's/^role://p')" != slave ]] && return 0
+	say "This server's Redis is a standby: the main's server saves Redis."
+	return 1
+}
+
+if [[ "$SERVICES" == *' redis '* ]] && redis_main; then
 	say 'Backing up Redis'
 	compose_for "$RELEASE" exec -T redis sh -c \
-		'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli --no-auth-warning --rdb - 2>/dev/null' |
+		'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning --rdb - 2>/dev/null' |
 		upload "daily/$STAMP/redis.rdb.age"
 	SAVED=1
 fi

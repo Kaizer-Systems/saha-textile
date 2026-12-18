@@ -61,7 +61,7 @@ mongo_js() {
 
 # Runs one redis-cli command with this server's Redis password (read inside the container).
 redis_cli() {
-	docker exec -i "$(running)" sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli --no-auth-warning "$@"' sh "$@"
+	docker exec -i "$(running)" sh -c 'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning "$@"' sh "$@"
 }
 redis_info() { redis_cli INFO replication | tr -d '\r' | sed -n "s/^$1://p"; }
 
@@ -206,7 +206,7 @@ JS
 redis:follow)
 	need_value
 	docker exec -i "$(running)" sh -c 'printf "%s" "$(cat /run/secrets/redis-password)" |
-		REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli --no-auth-warning -x CONFIG SET masterauth >/dev/null'
+		REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning -x CONFIG SET masterauth >/dev/null'
 	redis_cli REPLICAOF "${VALUE%%:*}" "${VALUE##*:}" >/dev/null
 	say 'following'
 	;;

@@ -78,9 +78,14 @@ services:
       - -c
       - >-
         umask 077 &&
-        printf 'requirepass %s\n' "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
-        exec redis-server /tmp/redis.conf --appendonly yes --appendfsync everysec
-        --maxmemory-policy noeviction --maxmemory ${REDIS_MAXMEMORY:-192mb}
+        printf 'requirepass %s\nmasterauth %s\n' "$$(cat /run/secrets/redis-password)"
+        "$$(cat /run/secrets/redis-password)" > /tmp/redis.conf &&
+        exec redis-server /tmp/redis.conf --port ${REDIS_PORT:-6379} --appendonly yes --appendfsync everysec
+        --maxmemory-policy noeviction --maxmemory ${REDIS_MAXMEMORY:-192mb} ${REDIS_REPLICA:-}
+    # Its port: 6379, or its place among Redis's copies (the layout; scripts read REDIS_PORT here). REDIS_REPLICA
+    # makes a standby follow the main and every copy announce its own name (empty with one Redis).
+    environment:
+      REDIS_PORT: ${REDIS_PORT:-6379}
     secrets:
       - redis-password
     volumes:
@@ -91,7 +96,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli ping | grep -q PONG
+        - REDISCLI_AUTH="$$(cat /run/secrets/redis-password)" redis-cli -p "$$REDIS_PORT" ping | grep -q PONG
       interval: 5s
       timeout: 5s
       retries: 20

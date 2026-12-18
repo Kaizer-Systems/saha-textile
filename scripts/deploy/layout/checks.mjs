@@ -82,6 +82,25 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 			),
 		);
 	}
+	// Redis's main copy and its standbys, each on a server of its own; standbys need three Sentinels on three servers.
+	const redises = copiesOnServers('redis', layout.servers, layout.environment).map((copy) => copy.server);
+	const redisCopies = copiesOf(layout.copies, 'redis');
+	if (redises.length > 0 && redises.length !== redisCopies) {
+		found.push(
+			finding(
+				'redis-copies',
+				`redis is placed on ${list(redises)}, but copies.redis is ${redisCopies}: the main Redis and each standby run on a server of their own.`,
+			),
+		);
+	}
+	if (Math.max(redises.length, redisCopies) > 1 && layout.servers.length < 3) {
+		found.push(
+			finding(
+				'redis-copies',
+				`Redis standbys need three Sentinels on three servers, and the layout has ${layout.servers.length}.`,
+			),
+		);
+	}
 	if (SHOP_ENVIRONMENTS.includes(layout.environment)) {
 		for (const part of REQUIRED_SHOP_PARTS) {
 			if (!where.has(part)) found.push(finding('part-missing', `${part} is not placed on any server.`));

@@ -306,11 +306,45 @@ flowchart LR
     - **Nightly:** the database is saved under the environment's `backup` lock (`POST /ops/locks/backup/take`, the same address as the change lock), so of the members' servers whose timers start at the same hour one saves it and the others print who does. In a database of several members, a server that finds tonight's copy in the bucket (a `database-nightly` mark in a `daily/` folder of the last 20 hours) does not save it again. With one member, or no lock to take, the database is saved every night as before.
     - **Before a production deploy or a move:** the safety copy of the database is taken by the layout's first member's server only (by the one member's, with one), in the data wave, before the release steps change anything; Redis is saved where it runs.
     - **A database of several members is read from a secondary** when there is one (`--readPreference=secondaryPreferred` on the set's members), so the primary keeps serving; the dump of one member reads it on its own port.
+    - **Redis from its main only:** with standbys, a server whose Redis is a standby saves no Redis (`INFO replication`).
     - A server that saved nothing this time (another server saved the database, and it runs no Redis) prints so and leaves `status/last-backup` as it was.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
 - **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** already lives in Spaces.
 - A total disk loss can lose up to a day of orders.
+
+### Redis Sentinels: the two steps done by hand
+
+With Redis standbys (`docker/production/layouts/README.md`, "Redis standbys and Sentinels"), two changes are made over
+SSH on each of the three Sentinels' servers, one server at a time. Nothing is printed: each value is read from the
+server's own files.
+
+1. **After a deploy that changed the Redis password** (`rotate`): the deploy changes the password and the standbys'
+   `masterauth`, but each Sentinel still logs in to Redis with the old one. On each Sentinel's server, once the release
+   is live:
+
+    ```bash
+    cd /opt/saha-textile/current
+    docker compose --project-name saha-textile --env-file release.env -f compose.yaml exec -T redis-sentinel sh -c \
+      'printf "%s" "$(cat /run/secrets/sentinel-redis-password)" | REDISCLI_AUTH="$(cat /run/secrets/redis-sentinel-password)" \
+       redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x SENTINEL SET saha-textile auth-pass'
+    ```
+
+2. **Changing the Sentinels' own password:** put the new `REDIS_SENTINEL_PASSWORD` in Infisical `/api` and deploy with
+   `rotate`, so the apps and every Sentinel's `secrets/redis-sentinel-password` carry it. Then, on each Sentinel's
+   server, tell the running Sentinel its new password and the other Sentinels' (they all share it), logging in with the
+   old one from the previous release:
+
+    ```bash
+    cd /opt/saha-textile/current
+    old="$(readlink /opt/saha-textile/previous)/secrets/redis-sentinel-password"
+    docker compose --project-name saha-textile --env-file release.env -f compose.yaml exec -T redis-sentinel sh -c \
+      'read -r old; new="$(cat /run/secrets/redis-sentinel-password)";
+       printf "%s" "$new" | REDISCLI_AUTH="$old" redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x CONFIG SET requirepass &&
+       printf "%s" "$new" | REDISCLI_AUTH="$new" redis-cli -p "$SENTINEL_PORT" --no-auth-warning -x CONFIG SET sentinel-pass' <"$old"
+    ```
+
+    Check each with `SENTINEL ckquorum saha-textile` (it answers `OK 3 usable Sentinels`) before the next server.
 
 ## Restore
 

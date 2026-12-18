@@ -38,6 +38,10 @@ export const CHECKS = {
 		level: 'stop',
 		why: 'Each search copy runs on a server of its own, as many servers as copies.search.',
 	},
+	'redis-copies': {
+		level: 'stop',
+		why: 'The main Redis and each standby run on a server of their own, and three Sentinels on three servers choose a new main when it stops.',
+	},
 	'acceptance-ended': {
 		level: 'stop',
 		why: 'An acceptance ends when its warning no longer applies; if the warning comes back it must be accepted again.',

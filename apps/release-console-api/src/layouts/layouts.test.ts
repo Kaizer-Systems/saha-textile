@@ -533,12 +533,12 @@ describe('Run › Layout', () => {
 			...draft,
 			servers: {
 				...draft.servers,
-				// Redis twice is a part placed twice (app and web parts, search copies and database members may spread).
+				// Redis on a second server with copies.redis 1: refused (each Redis copy on a server of its own).
 				'db-2': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['redis', 'admin'], volume: 20 },
 			},
 		});
 		expect(planned.source).toBe('file');
-		expect(planned.plan?.findings.some((f) => f.check === 'part-twice')).toBe(true);
+		expect(planned.plan?.findings.some((f) => f.check === 'redis-copies')).toBe(true);
 	});
 
 	it('says what GitHub or the planner refused, and throws what it does not know', async () => {
@@ -579,7 +579,7 @@ describe('Run › Layout', () => {
 					'app-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['api', 'worker', 'redis'] },
 				},
 			}),
-		).rejects.toThrow('The plan stops: redis is placed on app-1 and db-1.');
+		).rejects.toThrow('The plan stops: redis is placed on app-1 and db-1, but copies.redis is 1');
 		const one = { ...layout, copies: { api: 1, shop: 2 } };
 		await expect(save(one)).rejects.toThrow(
 			'Accept or change the layout first: One copy of the API instead of two.',

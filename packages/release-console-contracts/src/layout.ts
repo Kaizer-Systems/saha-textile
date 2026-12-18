@@ -59,6 +59,7 @@ export const LAYOUT_CHECKS = {
 	'mongo-members': 'stop',
 	'mongo-ports': 'stop',
 	'search-copies': 'stop',
+	'redis-copies': 'stop',
 	'acceptance-ended': 'stop',
 	'api-db-same-region': 'warn',
 	'shop-api-same-region': 'warn',
@@ -106,9 +107,9 @@ export type LayoutAcceptance = z.infer<typeof layoutAcceptanceSchema>;
 
 /**
  * How many copies of each part a layout may write today (scripts/deploy/layout/parts.mjs PARTS[part].copies): the app
- * and web parts 1 to 4; the database 1, 3 or 5 members and search 1 to 3 copies, each on a server of its own; Redis,
- * whose standbys need servers of their own, and a part that always runs once (the portal, the console) only 1, until
- * servers share parts. A test compares the two.
+ * and web parts 1 to 4; the database 1, 3 or 5 members, search 1 to 3 copies and Redis 1 to 4 (the main and its
+ * standbys), each on a server of its own; a part that always runs once (the portal, the console) only 1. A test
+ * compares the two.
  */
 export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
 	shop: [1, 2, 3, 4],
@@ -116,7 +117,7 @@ export const LAYOUT_COPY_COUNTS: Record<LayoutPart, readonly number[]> = {
 	api: [1, 2, 3, 4],
 	worker: [1, 2, 3, 4],
 	mongo: [1, 3, 5],
-	redis: [1],
+	redis: [1, 2, 3, 4],
 	search: [1, 2, 3],
 	portal: [1],
 	console: [1],
@@ -305,6 +306,9 @@ export const layoutFindingSchema = z.object({
 });
 export type LayoutFinding = z.infer<typeof layoutFindingSchema>;
 
+/** A part a link carries: a layout's parts, and Redis's Sentinels, which the plan places itself (scripts/deploy parts.mjs). */
+export const layoutLinkPartSchema = z.enum([...LAYOUT_PARTS, 'sentinel']);
+
 /** One server in a plan: its parts, what it reaches elsewhere and who reaches it, and what it receives. */
 export const layoutServerPlanSchema = z.object({
 	name: z.string(),
@@ -319,9 +323,14 @@ export const layoutServerPlanSchema = z.object({
 	forwards: z.array(layoutPartSchema),
 	services: z.array(z.string()),
 	outbound: z.array(
-		z.object({ part: layoutPartSchema, server: z.string(), port: z.number().int(), names: z.array(z.string()) }),
+		z.object({
+			part: layoutLinkPartSchema,
+			server: z.string(),
+			port: z.number().int(),
+			names: z.array(z.string()),
+		}),
 	),
-	inbound: z.array(z.object({ part: layoutPartSchema, port: z.number().int(), from: z.array(z.string()) })),
+	inbound: z.array(z.object({ part: layoutLinkPartSchema, port: z.number().int(), from: z.array(z.string()) })),
 	aliases: z.record(z.string(), z.array(z.string())),
 	certificate: z.array(z.string()),
 	secrets: z.array(z.string()),

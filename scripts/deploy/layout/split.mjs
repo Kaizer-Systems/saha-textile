@@ -186,6 +186,29 @@ export function writeServerRelease({
 				settings.set('MONGO_NEVER_LEADS', named(plan.members.filter((member) => member.neverLeads)));
 			}
 		}
+		// Redis with standbys (owner pick R3-D a): each copy's port and the name it announces; a standby follows the
+		// first copy, the main at the start (the Sentinels move the main later); each Sentinel's port and name, and the
+		// main it starts watching.
+		if (plan.redises.length > 1) {
+			const [main] = plan.redises;
+			const copy = plan.redises.find((one) => one.server === server.name);
+			if (copy) {
+				settings.set('REDIS_PORT', String(copy.port));
+				settings.set(
+					'REDIS_REPLICA',
+					[
+						...(copy === main ? [] : [`--replicaof ${main.host} ${main.port}`]),
+						`--replica-announce-ip ${copy.host} --replica-announce-port ${copy.port}`,
+					].join(' '),
+				);
+			}
+			const sentinel = plan.sentinels.find((one) => one.server === server.name);
+			if (sentinel) {
+				settings.set('SENTINEL_PORT', String(sentinel.port));
+				settings.set('SENTINEL_ANNOUNCE', sentinel.host);
+				settings.set('REDIS_MAIN', `${main.host} ${main.port}`);
+			}
+		}
 		if (plan.moving?.phase === 'join' && plan.moving.to === server.name) {
 			settings.set('MOVE_JOINING', PARTS[plan.moving.part].services[0]);
 		}
@@ -212,7 +235,18 @@ export function writeServerRelease({
 			: [],
 	);
 	const releaseSettings = new Map([
-		...[...settings].filter(([name]) => ['PRIVATE_IP', 'DATA_VOLUME_PATH', 'MONGO_PORT'].includes(name)),
+		...[...settings].filter(([name]) =>
+			[
+				'PRIVATE_IP',
+				'DATA_VOLUME_PATH',
+				'MONGO_PORT',
+				'REDIS_PORT',
+				'REDIS_REPLICA',
+				'SENTINEL_PORT',
+				'SENTINEL_ANNOUNCE',
+				'REDIS_MAIN',
+			].includes(name),
+		),
 		...searchSettings,
 		// The ceilings Compose reads for this server's parts (the part files' ${MONGO_MEMORY:-…} and the rest).
 		...Object.entries(/** @type {import('./memory.mjs').ServerMemory} */ (server.memory).settings),
@@ -227,6 +261,17 @@ export function writeServerRelease({
 	for (const name of server.secrets) {
 		const from = join(release, 'secrets', name);
 		if (existsSync(from)) cpSync(from, join(out, 'secrets', name));
+	}
+	// A Sentinel's own password, from the API's settings (/api REDIS_SENTINEL_PASSWORD, which the apps use to ask the
+	// Sentinels): kept like redis-password, among the data services' files.
+	if (server.sentinel) {
+		const password = envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8')).get(
+			'REDIS_SENTINEL_PASSWORD',
+		);
+		if (!password) {
+			throw new LayoutError('Redis standbys need REDIS_SENTINEL_PASSWORD in /api: the Sentinels ask for it.');
+		}
+		writeFileSync(join(out, 'secrets', 'redis-sentinel-password'), `${password}\n`);
 	}
 	// The tools container reads backup.env wherever it runs; a server that backs nothing up gets an empty one.
 	if (!existsSync(join(out, 'secrets', 'backup.env'))) writeFileSync(join(out, 'secrets', 'backup.env'), '');

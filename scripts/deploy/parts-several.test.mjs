@@ -41,15 +41,17 @@ const layoutOf = (text = TEXT) => {
 	return /** @type {import('./layout/layout.mjs').Layout} */ (layout);
 };
 
-test('the checks: an app or web part on several servers is allowed; a data part still is not', () => {
+test('the checks: an app or web part on several servers is allowed; Redis on two needs its copies and Sentinels', () => {
 	const layout = layoutOf();
 	assert.ok(!runChecks(layout).findings.some((item) => item.check === 'part-twice'));
 	const redis = layoutOf(TEXT.replace('parts: [shop, admin, api] }', 'parts: [shop, admin, api, redis] }'));
 	assert.deepEqual(
 		runChecks(redis)
-			.findings.filter((item) => item.check === 'part-twice')
+			.findings.filter((item) => item.check === 'part-twice' || item.check === 'redis-copies')
 			.map((item) => item.wording),
-		['redis is placed on web-1 and db-1.'],
+		[
+			'redis is placed on web-1 and db-1, but copies.redis is 1: the main Redis and each standby run on a server of their own.',
+		],
 	);
 });
 

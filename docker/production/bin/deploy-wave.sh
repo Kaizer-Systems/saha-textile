@@ -39,7 +39,8 @@ read_rotation
 # Only the data services this server runs have their files here.
 DATA_SECRET_FILES=''
 if runs mongo; then DATA_SECRET_FILES+=' mongo-keyfile mongo-root-username mongo-root-password mongo-app-password mongo-monitor-password'; fi
-if runs redis; then DATA_SECRET_FILES+=' redis-password'; fi
+if runs redis || runs redis-sentinel; then DATA_SECRET_FILES+=' redis-password'; fi
+if runs redis-sentinel; then DATA_SECRET_FILES+=' redis-sentinel-password'; fi
 if runs meilisearch; then DATA_SECRET_FILES+=' meilisearch.toml'; fi
 DATA_SECRET_FILES="${DATA_SECRET_FILES# }"
 
@@ -143,10 +144,24 @@ wave_stage() {
 	say 'Staged'
 }
 
+# A standby has copied the main (Redis with standbys, owner pick R3-D a): its replication link is up, within
+# HEALTH_TIMEOUT seconds. The main itself has nothing to copy.
+redis_synced() {
+	local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-180}))
+	[[ "$(layout_value "$RELEASE" REDIS_REPLICA)" == *--replicaof* ]] || return 0
+	while ((SECONDS < deadline)); do
+		compose_for "$RELEASE" exec -T redis sh -c \
+			'REDISCLI_AUTH="$(cat /run/secrets/redis-password)" redis-cli -p "${REDIS_PORT:-6379}" --no-auth-warning INFO replication' |
+			tr -d '\r' | grep -q '^master_link_status:up$' && return 0
+		sleep 2
+	done
+	return 1
+}
+
 wave_data() {
 	local services path name
 	services="$(local_data_services)"
-	[[ -n "$services" ]] || die 'This server runs no data service.'
+	[[ -n "$services" ]] || runs redis-sentinel || die 'This server runs no data service.'
 	sync_data_secrets
 	# The safety copy before the change: Redis where it runs, the database once (its first member's server).
 	if [[ "$(release_value "$RELEASE" DEPLOY_ENV)" == production && -L "$CURRENT" ]]; then
@@ -161,7 +176,14 @@ wave_data() {
 	sync_link "$RELEASE"
 	say 'Starting data services'
 	# shellcheck disable=SC2086 # one service per word
-	compose_for "$RELEASE" up --detach --wait --wait-timeout "$HEALTH_TIMEOUT" $services
+	[[ -z "$services" ]] || compose_for "$RELEASE" up --detach --wait --wait-timeout "$HEALTH_TIMEOUT" $services
+	# A Sentinel starts once this server's Redis, when it is a standby, has copied the main: from one Redis to three,
+	# the standbys sync before any Sentinel could choose one of them.
+	if runs redis-sentinel; then
+		if runs redis; then redis_synced || die "This server's Redis did not finish copying the main."; fi
+		say 'Starting the Redis Sentinel'
+		compose_for "$RELEASE" up --detach --no-deps --wait --wait-timeout "$HEALTH_TIMEOUT" redis-sentinel
+	fi
 	set +e
 	(
 		set -e

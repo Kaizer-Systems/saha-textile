@@ -20,6 +20,8 @@ import {
 	isTimeZone,
 	layoutFileSchema,
 	layoutPlanSchema,
+	layoutLinkPartSchema,
+	layoutPartSchema,
 } from './layout.js';
 import { layoutPlanAnswerSchema } from './layout-screen.js';
 
@@ -341,6 +343,11 @@ describe('layouts', () => {
 		const saved = layoutPlanAnswerSchema.parse(await screen.layoutPlan({ environment: 'production', text, draft }));
 		expect(saved.problems).toEqual([]);
 		expect(saved.text).toBe(text);
+	});
+
+	it('a plan’s links carry Redis’s Sentinels too, which a layout never names', () => {
+		expect(layoutLinkPartSchema.parse('sentinel')).toBe('sentinel');
+		expect(layoutPartSchema.safeParse('sentinel').success).toBe(false);
 	});
 
 	it('names the same parts, ports and checks as the deploy', () => {

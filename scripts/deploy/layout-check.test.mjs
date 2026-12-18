@@ -69,7 +69,11 @@ test('plans: no layout file passes; each file is planned as the deploy plans it'
 		);
 		const stopped = collect();
 		assert.equal(checkPlans({ ...stopped, root: s.root }), 1);
-		assert.ok(stopped.out.some((line) => line.includes('✗ stops: redis is placed on app-1 and db-1.')));
+		assert.ok(
+			stopped.out.some((line) =>
+				line.includes('✗ stops: redis is placed on app-1 and db-1, but copies.redis is 1'),
+			),
+		);
 		assert.ok(stopped.err.some((line) => line.startsWith('FAILED: Name the environment')));
 		assert.equal(stopped.out.at(-1), '3 layout files would stop the deploy.');
 		assert.deepEqual(

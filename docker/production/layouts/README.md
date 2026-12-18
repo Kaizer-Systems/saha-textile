@@ -72,6 +72,31 @@ running the part's `copies`. Then:
 - The release steps run once, from the first server in the file that runs the API.
 - Data parts stay on one server each (`part-twice`), except the database's members and the search copies (below).
 
+## Redis standbys and Sentinels
+
+With `copies.redis: 2` to `4` (owner pick R3-D a) the main Redis and each standby run on a server of their own that
+lists `redis`, each on its own port, 6379 plus its place among them. The layout needs at least three servers: the plan
+places three Sentinels on three servers, the servers that run Redis first, then the other data servers, then the rest,
+each on port 26379 plus its place. When two Sentinels agree the main has been down for 5 seconds, they promote a
+standby within 30 seconds, and the apps follow it.
+
+- **The apps** get `REDIS_SENTINELS` (every Sentinel's name and port), `REDIS_MASTER_NAME` (`saha-textile`) and the
+  Sentinels' password `REDIS_SENTINEL_PASSWORD` (Infisical `/api`), instead of one `REDIS_HOST`. With one Redis nothing
+  changes.
+- **Names, not addresses.** Every copy and every Sentinel answers to its server's own name
+  (`<server>.redis.<environment>.internal`, `<server>.sentinel.<environment>.internal`) through the link, which carries
+  it over TLS: the Sentinels announce names (`resolve-hostnames`, `announce-hostnames`), and a standby follows the
+  main's name. Their ports are open only to the layout's servers that use them (Cloud Firewall by droplet tag).
+- **Starting.** The data wave starts each server's Redis first; a standby copies the main before that server's Sentinel
+  starts. A Sentinel writes its settings once, at its first start, and keeps what it learns (the current main) across
+  restarts. A deploy restarts no running data service, and the waves go one server at a time under the change lock.
+- **Secrets.** The Sentinel's password comes from `/api REDIS_SENTINEL_PASSWORD` into `secrets/redis-sentinel-password` on
+  the Sentinels' servers; a layout with standbys and no such password is refused. Changing the Redis password also
+  changes the standbys' `masterauth`; the Sentinels' `auth-pass` and the Sentinel password itself are changed by hand over SSH (`docs/deployment/deploy-and-recovery.md`, "Redis Sentinels: the two steps done by hand").
+- **Memory.** A standby is counted like the main; a Sentinel 16 MB.
+- **Backups.** The nightly Redis backup reads the main only: a server whose Redis is a standby saves no Redis.
+- Several Redis copies never move with the move action: add a standby on the new server, then remove the old one.
+
 ## Search copies
 
 With `copies.search: 2` (or 3) a search copy runs on each of the servers that list `search`, each on its own port,
@@ -200,26 +225,27 @@ never fewer than the layout's own.
 the deploy order, what changes since the last release, and the guideline checks. The pull request's check, the
 deploy and the Release Console's Layout screen run the same code.
 
-| Check                  | Result | Why                                                                      |
-| ---------------------- | ------ | ------------------------------------------------------------------------ |
-| `part-twice`           | Stops  | Redis runs on one server; app and web parts may run on several           |
-| `part-missing`         | Stops  | The shop needs every one of its parts                                    |
-| `server-folder`        | Stops  | No `/servers/<name>` folder in Infisical                                 |
-| `server-address`       | Stops  | No `PRIVATE_IP`: the other servers cannot reach it                       |
-| `server-unreachable`   | Stops  | The deploy cannot reach the server                                       |
-| `data-move`            | Stops  | A data part runs elsewhere than the layout says: move it first (below)   |
-| `move-disk`            | Stops  | The new server has less than 1.5 × the data's size free                  |
-| `volume-change`        | Stops  | A server running a data part would gain or lose its volume               |
-| `mongo-members`        | Stops  | Members on as many servers as `copies.mongo`, two able to lead, one kept |
-| `mongo-ports`          | Stops  | A kept member would move to another port (its place in the order)        |
-| `search-copies`        | Stops  | Search on as many servers as `copies.search`                             |
-| `acceptance-ended`     | Stops  | An accepted warning no longer applies: remove it                         |
-| `api-db-same-region`   | Warns  | Every request pays the round trip between regions                        |
-| `shop-api-same-region` | Warns  | Server-side rendering waits for the API on every page                    |
-| `console-with-shop`    | Warns  | The console beside production's shop parts                               |
-| `server-memory`        | Warns  | Smaller than its parts' memory at last week's peak                       |
-| `copies-one`           | Warns  | One copy of the API or the shop                                          |
-| `data-volume`          | Warns  | A data part on a server with no attached volume                          |
+| Check                  | Result | Why                                                                             |
+| ---------------------- | ------ | ------------------------------------------------------------------------------- |
+| `part-twice`           | Stops  | Redis runs on one server; app and web parts may run on several                  |
+| `part-missing`         | Stops  | The shop needs every one of its parts                                           |
+| `server-folder`        | Stops  | No `/servers/<name>` folder in Infisical                                        |
+| `server-address`       | Stops  | No `PRIVATE_IP`: the other servers cannot reach it                              |
+| `server-unreachable`   | Stops  | The deploy cannot reach the server                                              |
+| `data-move`            | Stops  | A data part runs elsewhere than the layout says: move it first (below)          |
+| `move-disk`            | Stops  | The new server has less than 1.5 × the data's size free                         |
+| `volume-change`        | Stops  | A server running a data part would gain or lose its volume                      |
+| `mongo-members`        | Stops  | Members on as many servers as `copies.mongo`, two able to lead, one kept        |
+| `mongo-ports`          | Stops  | A kept member would move to another port (its place in the order)               |
+| `search-copies`        | Stops  | Search on as many servers as `copies.search`                                    |
+| `redis-copies`         | Stops  | Redis on as many servers as `copies.redis`, and three servers for its Sentinels |
+| `acceptance-ended`     | Stops  | An accepted warning no longer applies: remove it                                |
+| `api-db-same-region`   | Warns  | Every request pays the round trip between regions                               |
+| `shop-api-same-region` | Warns  | Server-side rendering waits for the API on every page                           |
+| `console-with-shop`    | Warns  | The console beside production's shop parts                                      |
+| `server-memory`        | Warns  | Smaller than its parts' memory at last week's peak                              |
+| `copies-one`           | Warns  | One copy of the API or the shop                                                 |
+| `data-volume`          | Warns  | A data part on a server with no attached volume                                 |
 
 A warning stops the deploy until it is changed or accepted. To accept one, add the lines the plan prints under
 `accepted:`, with your name and your reason; the warning's exact words are part of it, so a different warning needs

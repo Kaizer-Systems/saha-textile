@@ -20,13 +20,11 @@ export const SHOP_ENVIRONMENTS = ['development', 'staging', 'production'];
  * may run (layout `copies`, droplet brief R2-C), and the secrets/ files a server running it receives (brief A4, least
  * privilege). `edge` is never written in a layout: every server that runs a part with a public host gets one.
  *
- * Copies: `counts` the numbers a layout may write, `default` today's count. `apart` says why a part's copies beyond
- * the first each need a server of their own (a Redis standby: a second one on the same machine adds nothing); a
- * layout places such a part on one server today (`part-twice`), so only 1 is taken for them until servers share
- * parts. `members` says each copy runs on a server of its own (the database's members, the search copies): a layout
- * places the part on as many servers as it has copies (the plan checks `mongo-members` and `search-copies`). `fixed`
- * says why a part always runs once.
- * @typedef {{ counts: number[], default: number, apart?: string, members?: string, fixed?: string }} CopiesRule
+ * Copies: `counts` the numbers a layout may write, `default` today's count. `members` says each copy runs on a server
+ * of its own (the database's members, Redis's main and standbys, the search copies): a layout places the part on as
+ * many servers as it has copies (the plan checks `mongo-members`, `redis-copies` and `search-copies`). `fixed` says
+ * why a part always runs once.
+ * @typedef {{ counts: number[], default: number, members?: string, fixed?: string }} CopiesRule
  * @type {Record<string, { kind: 'edge' | 'web' | 'app' | 'data' | 'tool', services: string[], port: number | null,
  *   host: string | null, needs: string[], copies: CopiesRule, secrets: string[] }>}
  */
@@ -104,13 +102,26 @@ export const PARTS = {
 		port: 6379,
 		host: null,
 		needs: [],
-		// The main copy and up to three standbys.
+		// The main copy and up to three standbys, each on a server of its own; with standbys, three Sentinels on three
+		// servers (the plan places them: the sentinel part below; owner pick R3-D a).
 		copies: {
 			counts: [1, 2, 3, 4],
 			default: 1,
-			apart: 'Redis standbys run on other servers, with three Sentinels on three servers',
+			members:
+				'the main Redis and its standbys each run on a server of their own, with three Sentinels on three servers',
 		},
 		secrets: ['redis-password', 'backup.env'],
+	},
+	// Redis's Sentinels: three, on three servers, whenever Redis has standbys. Never written in a layout: the plan places
+	// them (sentinelServers), on the servers that run Redis first, then the other data servers, then the rest.
+	sentinel: {
+		kind: 'data',
+		services: ['redis-sentinel'],
+		port: 26379,
+		host: null,
+		needs: [],
+		copies: { counts: [1], default: 1, fixed: 'the plan places three Sentinels when Redis has standbys' },
+		secrets: ['redis-sentinel-password', 'redis-password'],
 	},
 	search: {
 		kind: 'data',
@@ -141,8 +152,30 @@ export const PARTS = {
 	},
 };
 
-/** Every part a layout file may name (edge is added by the plan). */
-export const PLACEABLE = Object.keys(PARTS).filter((part) => part !== 'edge');
+/** Every part a layout file may name (the plan adds the edge and Redis's Sentinels). */
+export const PLACEABLE = Object.keys(PARTS).filter((part) => part !== 'edge' && part !== 'sentinel');
+
+/** The name the Sentinels know the main Redis by (REDIS_MASTER_NAME). */
+export const REDIS_MASTER = 'saha-textile';
+
+/** How many Sentinels watch Redis when it has standbys, and how many must agree it is down. */
+export const SENTINELS = 3;
+export const SENTINEL_QUORUM = 2;
+
+/**
+ * The servers Redis's three Sentinels run on (owner pick R3-D a): the servers that run Redis first, then the other
+ * servers with a data part, then the rest, in the layout's order; none when Redis has no standby.
+ * @param {{ name: string, parts: string[] }[]} servers
+ */
+export function sentinelServers(servers) {
+	if (servers.filter((server) => server.parts.includes('redis')).length < 2) return [];
+	const rank = (/** @type {{ parts: string[] }} */ server) =>
+		server.parts.includes('redis') ? 0 : server.parts.some((part) => DATA_PARTS.includes(part)) ? 1 : 2;
+	return [...servers]
+		.sort((a, b) => rank(a) - rank(b))
+		.slice(0, SENTINELS)
+		.map((server) => server.name);
+}
 
 /** Parts whose data lives on their server: they move only through move-part.sh (brief A6). */
 export const DATA_PARTS = ['mongo', 'redis', 'search'];
@@ -169,6 +202,7 @@ export function copiesOf(copies, part) {
 export const COMPOSE_ORDER = [
 	'mongo',
 	'redis',
+	'sentinel',
 	'search',
 	'api',
 	'worker',

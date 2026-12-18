@@ -226,10 +226,6 @@ function readCopies(given, problems) {
 			problems.push(`copies.${part} is always 1: ${rule.fixed}.`);
 		} else if (typeof value !== 'number' || !rule.counts.includes(value)) {
 			problems.push(`copies.${part} must be ${countWords(rule.counts)}.`);
-		} else if (rule.apart && value > 1) {
-			problems.push(
-				`copies.${part} is 1 until servers share parts: ${rule.apart}, and a layout places ${part} on one server.`,
-			);
 		} else {
 			copies[part] = value;
 		}

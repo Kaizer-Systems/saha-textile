@@ -56,10 +56,6 @@ test('copies for every part: each within its own counts, today at today’s coun
 		[{ mongo: 2 }, 'copies.mongo must be 1, 3 or 5.'],
 		[{ search: 4 }, 'copies.search must be a whole number from 1 to 3.'],
 		[{ worker: '2' }, 'copies.worker must be a whole number from 1 to 4.'],
-		[
-			{ redis: 2 },
-			'copies.redis is 1 until servers share parts: Redis standbys run on other servers, with three Sentinels on three servers, and a layout places redis on one server.',
-		],
 		[{ console: 2 }, 'copies.console is always 1: the Release Console keeps its own database, so it runs once.'],
 		[{ portal: 3 }, 'copies.portal is always 1: the developer portal is a tool, not customer traffic.'],
 	];
@@ -69,6 +65,8 @@ test('copies for every part: each within its own counts, today at today’s coun
 	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { mongo: 3 })), '');
 	// So are the search copies, one per server (F-MEILI).
 	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { search: 2 })), '');
+	// And Redis's standbys, with three Sentinels the plan places (redis-copies counts the servers).
+	assert.equal(problems(one({ size: 's-4vcpu-8gb', parts: FULL }, { redis: 2 })), '');
 	assert.equal(PARTS.edge.copies.fixed, 'every server that serves a public host runs one edge');
 });
 
@@ -174,6 +172,7 @@ test('the part files read every fitted ceiling from release.env, with production
 			console: limit('console', 'console'),
 			'console-tunnel': limit('console', 'console-tunnel'),
 			scaler: limit('scaler', 'scaler'),
+			'redis-sentinel': limit('sentinel', 'redis-sentinel'),
 		},
 		Object.fromEntries(Object.entries(FIXED_MB).map(([name, mb]) => [name, String(mb)])),
 	);

@@ -510,6 +510,18 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		expect(down.notifier.showError).toHaveBeenCalled();
 	});
 
+	it('words a refund refused by its own rules as Cancel and refund does (one way per payment, 19 Dec 2026)', async () => {
+		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const refused = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
+		refused.gateway.refund.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { message: 'refund_way_not_offered' } } })) as never,
+		);
+		await refused.page.openRefund('refund' as never, due);
+		await refused.page.refund(due);
+		expect(refused.notifier.showError).toHaveBeenCalledWith('rf_problem_refund_way_not_offered');
+		expect(refused.page.busy()).toBe(false);
+	});
+
 	it('shows the PayPal mark-up given back or kept, by the return’s reason, and what reaches the wallet (W10, version 4)', async () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const back = setup({

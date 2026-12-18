@@ -919,7 +919,9 @@ export class ReconcileService implements OnModuleInit {
 		context: TransactionContext,
 	): Promise<void> {
 		const start = Date.now();
-		const also = await Promise.all((found.alsoPays ?? []).map((v) => this.entryOf(account, v)));
+		// One read at a time: the books' reads join this transaction's session (MC-04).
+		const also: (BookEntry | null)[] = [];
+		for (const voucherId of found.alsoPays ?? []) also.push(await this.entryOf(account, voucherId));
 		const paid = also
 			.filter((e): e is BookEntry => !!e)
 			.map((e) => ({

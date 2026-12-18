@@ -20,29 +20,29 @@
 		{
 			"id": "ccavenue-return-and-notice",
 			"what": "CCAvenue's return and its server notice for one payment, each to a different API copy at the same moment",
-			"expect": "one payment, the bag cleared once, the coupon counted once (one use row), one gift card per bought line, one card notice, one sale journal, one Order confirmed",
+			"expect": "one payment, the bag cleared, the coupon counted once (one use row), one gift card for the card line, at most one receipt journal, one Order confirmed, the order paid exactly its total",
 			"ncopy": ["N-07", "N-08"],
 			"spec": "e2e/two-copies/ccavenue-return-and-notice.race.spec.ts",
-			"status": "fixme",
-			"landedIn": "B1: to write on the gateway simulator (fixes landed in fc36209e4)"
+			"status": "written",
+			"landedIn": "fc36209e4 (gift cards, coupons), MC-12 (after-placing steps once)"
 		},
 		{
 			"id": "paypal-webhook-beside-return",
 			"what": "PayPal's webhook to one copy while the buyer's return reaches the other",
-			"expect": "one capture per PayPal-Request-Id at the gateway simulator, one payment",
+			"expect": "one capture at the gateway simulator for the order’s PayPal-Request-Id, one payment, the order placed once, one Order confirmed",
 			"ncopy": ["N-08"],
 			"spec": "e2e/two-copies/paypal-webhook-beside-return.race.spec.ts",
-			"status": "fixme",
-			"landedIn": "B1: to write on the gateway simulator"
+			"status": "written",
+			"landedIn": "the payment kept once by its gateway reference (unique gatewayKey)"
 		},
 		{
 			"id": "money-actions-twice",
-			"what": "every money action sent twice at once, once to each copy: refund, cancel payment request, wallet refund, a refund that races a cancel (§1.5 note 8)",
+			"what": "every money action sent twice at once, once to each copy: a refund to the card, a refund to the wallet, a payment request’s cancel, a PayPal payment landing while staff cancel its order (§1.5 note 8)",
 			"expect": "one accepted refund per refund reference at the simulator, one cancel call, one wallet entry and one refund voucher per action",
 			"ncopy": ["N-03"],
 			"spec": "e2e/two-copies/money-actions-twice.race.spec.ts",
-			"status": "fixme",
-			"landedIn": "B1: to write on the gateway simulator"
+			"status": "written; two expected failures (test.fail) for what the race found on 19 Dec 2026: a payment request’s cancel calls PayPal from both copies, and a payment saved after a staff cancel stays on the cancelled order with no refund and no flag",
+			"landedIn": "refunds: the order revision and the unique refund voucher per payment; the two findings wait for their fixes"
 		},
 		{
 			"id": "contact-message-rounds",
@@ -95,8 +95,8 @@
 			"expect": "copy 2 prices the item, places stock and shows Connected the same way within the change signal's time",
 			"ncopy": ["N-09", "N-11", "N-12"],
 			"spec": "e2e/two-copies/settings-seen-by-both.race.spec.ts",
-			"status": "fixme",
-			"landedIn": "B1: to write; fixes landed in 6e112b548 (N-09), 480114414 (N-11), b95f481be (N-12)"
+			"status": "written",
+			"landedIn": "6e112b548 (N-09), 480114414 (N-11), b95f481be (N-12)"
 		}
 	],
 	"afterRun": [
@@ -108,7 +108,7 @@
 		{
 			"what": "the gateway simulator saw at most one accepted refund per refund reference and one capture per PayPal request id",
 			"command": "the simulator's own counts, read by the money race specs",
-			"status": "to write"
+			"status": "built: the money race specs read the simulator’s state"
 		},
 		{
 			"what": "receipts per series gapless and unique; each variant's ledger moves add up to its stock fields",

@@ -15,8 +15,6 @@ export function needTwoCopies(): void {
 /** A race whose fix has not landed yet, or whose stand-in the stack lacks: listed, with who or what it waits for. */
 export const WAITS_FOR = {
 	gmail: 'needs a stand-in Gmail in the e2e stack (the import count is the stand-in mailbox’s)',
-	simulatorRace:
-		'B1: written on the gateway simulator next; the fixes it checks landed in fc36209e4 (gift cards, coupons)',
 	toWrite: (commits: string) => `B1: to write; the fix it checks landed in ${commits}`,
 };
 
@@ -67,7 +65,11 @@ export class CopyApi {
  * The test administrator signed in on the first copy; the same cookies open every copy (they are host cookies of
  * `localhost`, which every port shares). Dispose of it at the end.
  */
-export async function adminOnEveryCopy(): Promise<{ copies: CopyApi[]; dispose: () => Promise<void> }> {
+export async function adminOnEveryCopy(): Promise<{
+	copies: CopyApi[];
+	context: APIRequestContext;
+	dispose: () => Promise<void>;
+}> {
 	const email = process.env['E2E_ADMIN_EMAIL'];
 	const password = process.env['E2E_ADMIN_PASSWORD'];
 	test.skip(!email || !password, 'needs the test administrator: pnpm e2e:stack creates it');
@@ -84,7 +86,24 @@ export async function adminOnEveryCopy(): Promise<{ copies: CopyApi[]; dispose: 
 	await copies[0]?.ok('POST', '/auth/admin/login', { identifier: email, password });
 	// A new session gets a new CSRF token.
 	token = '';
-	return { copies, dispose: () => context.dispose() };
+	return { copies, context, dispose: () => context.dispose() };
+}
+
+/**
+ * What a gateway's own server sends one copy (CCAvenue's return or notice, PayPal's webhook): from a context with no
+ * cookies, as a gateway has none (a live session cookie on a public route asks for the CSRF token). Its status.
+ */
+export async function asGateway(
+	url: string,
+	options: { form?: Record<string, string>; data?: string; headers?: Record<string, string> },
+): Promise<number> {
+	const context = await request.newContext({ ignoreHTTPSErrors: true });
+	try {
+		const answer = await context.post(url, { ...options, maxRedirects: 0 });
+		return answer.status();
+	} finally {
+		await context.dispose();
+	}
 }
 
 /** The race helper of the guard rails (scripts/test-support/race.mjs). */

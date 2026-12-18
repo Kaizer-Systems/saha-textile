@@ -71,7 +71,7 @@ Each figure is defined once in `core-domain/src/insights/measures.ts` (`measureV
 | Margin %                  | Margin ÷ sales without GST                                                          |
 | Discounts, GST, cost      | The summed parts                                                                    |
 
-A line's GST is the tax it stored, else the rate it stored, else the rate RS-HSN-RATES gives its HSN (the line's, else the product's) and its price (per piece, per metre of fabric) on the order's day, as installed for the company; with none known no GST is taken out of the line. No rate is fixed in code (owner lock, 12 Dec 2026).
+A line's GST is the tax it stored, else the rate it stored, else the rate RS-HSN-RATES gives its HSN (the line's, else the product's) and its price (per piece, per metre of fabric) on the order's day, as installed for the company; with none known no GST is taken out of the line. No rate is fixed in code.
 
 Money is always rupees. Foreign orders count at the rupee amount the shop received; the currency is a filter. Average bill and margin % are ratios: they are never stacked or drawn as a pie.
 

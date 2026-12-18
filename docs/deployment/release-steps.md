@@ -40,7 +40,7 @@ One runner does every refresh a release needs, in order, before the new apps tak
 
 ### Gift cards and coupon counts
 
-These two steps keep a gift card's issue and a coupon's use to once per order (owner decisions MC-11 and MC-12, 12 Dec 2026).
+These two steps keep a gift card's issue and a coupon's use to once per order (audit findings MC-11 and MC-12).
 
 **One gift card per order line.** The key `sold_card_order_line` on `giftCards` is unique on order and line for live sold cards (neither blocked nor refunded). It is a guarded index (`packages/adapters-db-mongo/src/models/guarded-indexes.ts`): no schema declares it, so neither an API start nor the database index step can fail on old rows, and the index step never drops it. The step first lists every order line that already holds more than one live sold card. When there are none, it builds the key. When there are some, it names each line in its output, with the card the order keeps and the extra ones, and writes a warning row per line in Governance › Audit (`giftCard.issued_twice`, on the order). The release then goes on without the key. To clear a line, block the extra card in Customers › Gift cards (reason: issued twice) and reverse its sale journal. The next release builds the key. A second card that the serving release makes while the key is being built is reported the same way.
 

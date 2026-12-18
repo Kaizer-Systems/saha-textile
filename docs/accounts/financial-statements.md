@@ -135,8 +135,8 @@ its own GSTIN.
 The PDF prints through the documents' renderer with their fonts, on A4: a centred header with the trade name, then
 the proprietor and PAN (partners for a firm, the LLPIN for an LLP, the CIN for a company), the address, and every active
 GSTIN with its State (the principal place's first); the title with the period; the table; signature blocks for the
-CA ("As per our report of even date", firm, FRN, partner, membership number, UDIN) and for the business ("For <trade
-name>" over each person who signs); the place from Shop details; the notes on the pages after; and a footer with the
+CA ("As per our report of even date", firm, FRN, partner, membership number, UDIN) and for the business ("For" and the trade
+name, over each person who signs); the place from Shop details; the notes on the pages after; and a footer with the
 statement and "Page x of y". Profit and loss by location prints without signatures, across the page when it has more
 than four locations.
 

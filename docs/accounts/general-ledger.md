@@ -179,7 +179,7 @@ deductor test (`tdsSectionsOn`): 194C, 194J, 194H, 194-I and 194A always for a f
 proprietor only when the preceding year's turnover (Settings › Company, confirmed each year for the whole PAN) crossed
 RS-LIMITS' business or profession limit; 194M and 194-IB only for a proprietor with no duty under those, paid by PAN
 (Forms 26QD and 26QC) with no TAN; 194-IA by PAN for anyone; 194Q from the buyer's own turnover; 194T for firms. A year
-not yet confirmed counts as owed. The TDS quote (`GET /admin/accounts/tds/quote`) gives `duty`: required or not, why,
+whose turnover is unconfirmed counts as owed. The TDS quote (`GET /admin/accounts/tds/quote`) gives `duty`: required or not, why,
 and for a proprietor under the limits the preceding year, its confirmed turnover and the limits, for the words "not
 required this year"; deducting by choice stays allowed. 194-IB is deducted once (`deductAt`): nothing before the
 income-tax year's last month (`deferred`, and a payment carrying it is refused `tds_deducted_at_year_end`) unless the

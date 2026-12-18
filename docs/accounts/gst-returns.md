@@ -124,7 +124,7 @@ reverse charge, each at the GSTIN's locations.
 ## Law values as dated rule data
 
 Every GST law value the returns use is an entry of the RS-GST rule set (Settings › Accounts templates), read by the
-date the law tests (owner lock, 12 December 2026); a change in law is a new dated entry, never a code change:
+date the law tests; a change in law is a new dated entry, never a code change:
 
 | Entry                     | Read by                     | Used for                                                        |
 | ------------------------- | --------------------------- | --------------------------------------------------------------- |

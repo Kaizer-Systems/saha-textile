@@ -62,6 +62,7 @@ test('the network, the registry and each server are started with fixed names and
 	]);
 	const args = serverArgs(b);
 	assert.ok(args.includes('--privileged'));
+	assert.equal(args[args.indexOf('--restart') + 1], 'on-failure:5');
 	assert.equal(args[args.indexOf('--network') + 1], 'saha-textile-split-public');
 	assert.ok(args.includes(`127.0.0.1:9452:${EDGE.port}`));
 	assert.ok(args.includes('saha-textile-split-b-docker:/var/lib/docker'));

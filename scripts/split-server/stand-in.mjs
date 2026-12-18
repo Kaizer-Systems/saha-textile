@@ -113,6 +113,10 @@ export function serverArgs(server) {
 		'run',
 		'--detach',
 		'--privileged',
+		// Its own Docker can give up on a busy machine at its start ("timeout waiting for containerd"): started again,
+		// as a droplet's would be. A server a drill stops by hand stays stopped.
+		'--restart',
+		'on-failure:5',
 		'--name',
 		server.container,
 		'--hostname',

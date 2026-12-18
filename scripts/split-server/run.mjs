@@ -482,7 +482,7 @@ export async function deployStandIns(io, servers, work, options) {
 		const ready = await waitFor(
 			io,
 			() => io.run('docker', inServer(server, ['docker', 'info'])).status === 0,
-			60_000,
+			180_000,
 		);
 		if (!ready) throw new Error(`${server.name}'s Docker did not start.`);
 		docker(io, inServer(server, ['mkdir', '-p', `${SERVER_ROOT}/releases`, `${SERVER_ROOT}/certs`]));

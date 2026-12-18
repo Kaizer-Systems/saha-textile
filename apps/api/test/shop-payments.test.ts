@@ -1,4 +1,4 @@
-import type { Order } from '@saha-textile/contracts';
+import { type Order, OrderPayment } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { harness, makeOrder } from './shop-payments-harness';
@@ -118,6 +118,13 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		});
 		expect(await h.service.paypalWebhook({}, body, new Date('2026-11-20T10:03:00.000Z'))).toBe('handled');
 		expect(h.payments[0]?.paypal).toMatchObject({ receivableINR: 21_100.5, exchangeRate: { value: 92.08 } });
+		// PayPal credits ₹21,100.50 for a ₹20,000 order: no charges and the extra a gain, a record the database takes.
+		expect(OrderPayment.parse(h.payments[0]).expected).toEqual({
+			chargesPaise: 0,
+			gstPaise: 0,
+			netPaise: 2_110_050,
+			source: 'gateway',
+		});
 		expect(h.orders.get('ord_1')?.status).toBe('placed');
 	});
 

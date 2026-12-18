@@ -610,11 +610,15 @@ export class Details {
 		}
 		const expected = payment.expected;
 		if (!expected || !payment.gateway) return null;
+		// PayPal crediting more rupees than were paid kept nothing: the extra is an exchange gain, not a charge below zero.
+		const charges = expected.chargesPaise + expected.gstPaise;
+		const gain = expected.netPaise + charges - Math.round(payment.amountINR * 100);
 		// The gateway's own name, as its clearing account is named ("waiting in CCAvenue clearing").
-		return this.t(`ord_payment_expected_${expected.source}`, {
+		return this.t(gain > 0 ? 'ord_payment_expected_gain' : `ord_payment_expected_${expected.source}`, {
 			gateway: GATEWAY_NAMES[payment.gateway.id],
 			gross: rupees(payment.amountINR),
-			charges: rupees((expected.chargesPaise + expected.gstPaise) / 100),
+			charges: rupees(charges / 100),
+			gain: rupees(gain / 100),
 			net: rupees(expected.netPaise / 100),
 		});
 	}

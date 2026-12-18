@@ -3,7 +3,7 @@ title: PayPal
 description: The gateway for every currency except rupees, its settings, and the PayPal calls the API makes.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-07'
+last_verified: '2026-12-19'
 search_keywords: PayPal non-INR international markup invoicing webhook
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -67,7 +67,7 @@ PayPal is on only when the client id, the secret and `PAYPAL_ENV` are all set an
 
 PayPal needs a bank to pay into. **Settings › Payment methods** has a **Pays into** setting for each gateway, and PayPal takes new payments only when its keys are set and a bank is chosen (`gatewayReady`). The choice keeps its start day: payouts from that day go to the new account and earlier payouts keep theirs.
 
-Each gateway's money waits in its own clearing ledger, made when its bank is first chosen: **PayPal clearing** (role `gateway_clearing_paypal`), **CCAvenue clearing** (`gateway_clearing_ccavenue`) and **Razorpay clearing** (`gateway_clearing_razorpay`). PayPal's are never mixed with CCAvenue's. Each PayPal payment records what it should bring into a payout, from PayPal's own figures (`seller_receivable_breakdown`), so a payout and its bank line can be checked against it. The order page shows this as the expected payout, the charges and the net, and the worklist lists gateway payments that are in no payout after 7 days. PayPal refunds and disputes post through PayPal's own clearing ledger once it has a bank.
+Each gateway's money waits in its own clearing ledger, made when its bank is first chosen: **PayPal clearing** (role `gateway_clearing_paypal`), **CCAvenue clearing** (`gateway_clearing_ccavenue`) and **Razorpay clearing** (`gateway_clearing_razorpay`). PayPal's are never mixed with CCAvenue's. Each PayPal payment records what it should bring into a payout, from PayPal's own figures (`seller_receivable_breakdown`), so a payout and its bank line can be checked against it: the rupees PayPal credits, and as charges the rupees paid less those credited. When PayPal's conversion credits more rupees than the order's value (the 6% markup, or a better rate on the day), PayPal kept nothing: the charges are ₹0 and the order page names the extra as an exchange gain. The order page shows this as the expected payout, the charges and the net, and the worklist lists gateway payments that are in no payout after 7 days. PayPal refunds and disputes post through PayPal's own clearing ledger once it has a bank.
 
 The routing screen reads and saves through `GET` and `POST /admin/payments/routing` (`setting.index` to read, `setting.edit` to save).
 

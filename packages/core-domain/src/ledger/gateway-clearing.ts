@@ -46,6 +46,10 @@ const paise = (inr: number) => Math.round(inr * 100);
  * for the way of paying (card when it isn't known), with GST on the charge: the rate agreed for it when one is set, else
  * `feeGstRate`, the rate the law gives the fee's service on the payment's day (RS-HSN-RATES, SAC 997158; owner lock:
  * no rate in code), else none. Null for a payment that isn't a gateway's.
+ *
+ * PayPal's charges are what it keeps of the payment's rupees: paid less what it credits. When its conversion credits
+ * more rupees than the order's value (the 6% markup of DEC-PAYPAL-FX, or a better rate on the day), it kept nothing:
+ * the charges are ₹0 and the extra is an exchange gain, never a charge below zero (a record that can't be saved).
  */
 export function expectedSettlement(
 	payment: Pick<OrderPayment, 'amountINR' | 'gateway' | 'paypal'>,
@@ -58,7 +62,7 @@ export function expectedSettlement(
 	const received = payment.paypal?.receivableINR;
 	if (payment.gateway.id === 'paypal' && received !== null && received !== undefined) {
 		const net = paise(received);
-		return { chargesPaise: gross - net, gstPaise: 0, netPaise: net, source: 'gateway' };
+		return { chargesPaise: Math.max(0, gross - net), gstPaise: 0, netPaise: net, source: 'gateway' };
 	}
 	const rate = agreed[payment.gateway.id]?.[way];
 	if (!rate) return null;

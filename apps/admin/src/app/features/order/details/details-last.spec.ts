@@ -532,6 +532,11 @@ describe('the order page: words', () => {
 		const line = page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected } as never);
 		expect(line).toContain('ord_payment_expected_gateway');
 		expect(line).toContain('ord_payment_expected_gateway(PayPal|');
+		// PayPal credits ₹5,100.00 for ₹5,040.00 paid: no charges, and ₹60.00 of exchange gain.
+		const gained = { chargesPaise: 0, gstPaise: 0, netPaise: 510_000, source: 'gateway' };
+		expect(
+			page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected: gained } as never),
+		).toBe('ord_payment_expected_gain(PayPal|₹5,040|₹0|₹60|₹5,100)');
 		expect(page.payoutLine({ id: 'pay_paid', gateway: { id: 'paypal' } } as never)).toContain(
 			'ord_payment_paid_out_bank',
 		);

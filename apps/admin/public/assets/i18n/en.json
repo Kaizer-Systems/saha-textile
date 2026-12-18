@@ -6824,6 +6824,7 @@
 	"ord_receipt_number": "Receipt {{number}}",
 	"ord_payment_expected_gateway": "Expected in a {{gateway}} payout: {{gross}} less charges {{charges}} = {{net}} · from {{gateway}}'s record · waiting in {{gateway}} clearing",
 	"ord_payment_expected_agreed": "Expected in a {{gateway}} payout: {{gross}} less charges {{charges}} = {{net}} · the agreed charges · waiting in {{gateway}} clearing",
+	"ord_payment_expected_gain": "Expected in a {{gateway}} payout: {{net}}, which is {{gross}} and an exchange gain of {{gain}} · from {{gateway}}'s record · waiting in {{gateway}} clearing",
 	"ord_payment_paid_out": "Paid out on {{date}} in {{reference}}",
 	"ord_payment_paid_out_bank": "Paid out on {{date}} in {{reference}} into {{bank}}",
 	"ord_payment_paid_out_matched": "Paid out on {{date}} in {{reference}} · matched to {{bank}} on {{matched}}",

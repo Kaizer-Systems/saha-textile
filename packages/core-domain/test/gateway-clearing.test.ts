@@ -63,6 +63,18 @@ describe('what a payment should bring into a payout (R8-D2, E3)', () => {
 		).toEqual({ chargesPaise: 20_640, gstPaise: 0, netPaise: 483_360, source: 'gateway' });
 	});
 
+	it('takes no charges, never charges below zero, when PayPal credits more rupees than were paid', () => {
+		// The 6% markup or a better rate on the day: ₹5,040.00 paid, PayPal credits ₹5,100.00; the ₹60.00 is a gain.
+		expect(
+			expectedSettlement(
+				{ amountINR: 5_040, gateway: gateway('paypal'), paypal: paypalRecord(5_100) },
+				{},
+				'card',
+				18,
+			),
+		).toEqual({ chargesPaise: 0, gstPaise: 0, netPaise: 510_000, source: 'gateway' });
+	});
+
 	it('works the agreed charge for the way of paying, card when it isn’t known, with GST on the charge', () => {
 		const payment = { amountINR: 1_180, gateway: gateway('ccavenue'), paypal: null };
 		expect(expectedSettlement(payment, { ccavenue: CCAVENUE }, 'card', null)).toEqual({

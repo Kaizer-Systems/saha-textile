@@ -4,10 +4,11 @@ wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-19'
 source_of_truth:
     - apps/storefront/src/app/pages/auth
     - apps/admin/src/app/features/auth
+    - apps/admin/src/app/shared/ui/pin-pad
     - apps/api/src/auth
     - apps/api/src/admin
     - apps/api/src/first-admin.ts
@@ -114,7 +115,7 @@ Operators sign in with a password or PIN, using email or username. The guard enf
 
 Accounts come from an invite, or from the first-administrator command. Accepting an invite creates the account but no session, so the new operator signs in afterwards.
 
-Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too.
+Recovery uses a single-use emailed token, never an OTP. The route `/auth/otp` is a step for pasting that token. It verifies nothing and cannot sign anyone in. The PIN is entered on an on-screen keypad with no text field, and digit keys on a physical keyboard work too. Where a screen shows two keypads (Set a PIN and Confirm PIN), typed digits fill the first, then the second; Backspace and Escape act on the keypad last used; a keypad in a pop-up, such as the lock's, takes the keys ahead of the page behind it.
 
 ## Sign-in records and session notices
 

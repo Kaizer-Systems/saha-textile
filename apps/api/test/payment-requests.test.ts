@@ -2,6 +2,7 @@ import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@s
 import { describe, expect, it } from 'vitest';
 
 import { isIndianMobile, PaymentRequestsService, hashPayToken } from '../src/admin-orders/payment-requests.service';
+import { cancelClaims } from './payment-request-claims';
 
 const order = Order.parse({
 	id: 'ord_1',
@@ -117,6 +118,7 @@ function harness(gatewayPayments: Array<{ gatewayReference: string; amountMinor:
 			listByOrder: async () => requests,
 			findById: async (id: string) => requests.find((row) => row.id === id) ?? null,
 			findByTokenHash: async (hash: string) => requests.find((row) => row.tokenHash === hash) ?? null,
+			...cancelClaims(() => requests),
 			save: async (request: PaymentRequest) => {
 				const index = requests.findIndex((row) => row.id === request.id);
 				if (index >= 0) requests[index] = request;

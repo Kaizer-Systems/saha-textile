@@ -128,10 +128,8 @@ test.describe('money actions sent twice across two API copies', () => {
 
 	test('a payment request’s cancel sent to both copies at once calls PayPal once', async () => {
 		test.skip(!SIMULATOR, NEEDS_SIMULATOR);
-		// Found by this race (19 Dec 2026): cancel() checks that the request is active, calls PayPal, and only then saves,
-		// so both copies call PayPal's cancel (the order write refuses the second). Expected to fail until the request is
-		// claimed before the call; Playwright then reports it as passing unexpectedly, and this line goes.
-		test.fail(true, 'both copies call PayPal’s cancel: the request is not claimed before the call');
+		// Found by this race (19 Dec 2026): cancel() called PayPal before saving, so both copies called PayPal's cancel.
+		// The request is now claimed before the call (claimCancel), and the copy that loses the claim answers 409.
 		test.setTimeout(120_000);
 		const one = copies[0] as CopyApi;
 		const orderId = await adminOrder(one, 'prd_1284', { method: 'paymentLink' }, 'USD');

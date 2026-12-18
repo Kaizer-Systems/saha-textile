@@ -58,6 +58,11 @@ export const hashPayToken = (token: string): string => createHash('sha256').upda
 const minor = (amount: number): number => Math.round(amount * 100);
 /** Who acts when the expiry job records or ends a link. */
 const SYSTEM: Actor = { id: null, name: 'System' };
+/**
+ * How long one copy holds the right to cancel a request at its gateway (`claimCancel`, database clock): well past the
+ * gateway's own 15 s answer limit, short enough that a copy which stopped mid-cancel holds nobody up for long.
+ */
+export const PAYMENT_REQUEST_CANCEL_CLAIM_MS = 60_000;
 
 /**
  * What the expiry job does with a link at its end (owner, 1 Dec): paid (recorded), cancelled at the gateway then ended,
@@ -427,22 +432,35 @@ export class PaymentRequestsService {
 		return 'cancelled';
 	}
 
+	/**
+	 * Cancels a live request at its gateway, then here. The request is claimed first, so the same cancel sent to two API
+	 * copies at once calls the gateway once (B1b's race test, 19 Dec 2026): the copy that loses the claim answers as for
+	 * a request that is no longer active. The claim is given back at the end either way: a cancel that did not go through
+	 * leaves the request active for staff to try again.
+	 */
 	async cancel(orderId: string, requestId: string, actor: Actor, now = new Date()): Promise<PaymentRequest> {
-		const request = await this.requestOf(orderId, requestId);
-		if (!isRequestActive(request, now)) {
-			throw new ConflictException(codedRefusal('request_not_active', 'That request is not active', 'requestId'));
-		}
-		if (request.gatewayRequestId)
-			await this.ports.get(request.gateway)?.cancelPaymentRequest(request.gatewayRequestId);
-		const order = await this.orders.get(orderId);
-		const at = now.toISOString();
-		await this.transactions.withTransaction(async (context) => {
-			await this.requests.save({ ...request, status: 'cancelled' }, context);
-			await this.orders.settle(order, order.revision, actor, at, context, {
-				kind: 'paymentRequest',
-				detail: { number: request.number, cancelled: true },
+		const notActive = () =>
+			new ConflictException(codedRefusal('request_not_active', 'That request is not active', 'requestId'));
+		const found = await this.requestOf(orderId, requestId);
+		if (!isRequestActive(found, now)) throw notActive();
+		const holder = `cancel_${randomUUID()}`;
+		const request = await this.requests.claimCancel(found.id, holder, PAYMENT_REQUEST_CANCEL_CLAIM_MS);
+		if (!request) throw notActive();
+		try {
+			if (request.gatewayRequestId)
+				await this.ports.get(request.gateway)?.cancelPaymentRequest(request.gatewayRequestId);
+			const order = await this.orders.get(orderId);
+			const at = now.toISOString();
+			await this.transactions.withTransaction(async (context) => {
+				await this.requests.save({ ...request, status: 'cancelled' }, context);
+				await this.orders.settle(order, order.revision, actor, at, context, {
+					kind: 'paymentRequest',
+					detail: { number: request.number, cancelled: true },
+				});
 			});
-		});
+		} finally {
+			await this.requests.releaseCancel(request.id, holder);
+		}
 		return this.requestOf(orderId, requestId);
 	}
 

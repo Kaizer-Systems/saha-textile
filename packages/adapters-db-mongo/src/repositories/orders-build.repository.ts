@@ -622,6 +622,29 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 			.exec();
 		return docs.map((doc) => PaymentRequest.parse(fromDoc(doc)));
 	}
+
+	async claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null> {
+		const doc = await PaymentRequestModel.findOneAndUpdate(
+			{
+				_id: id,
+				status: 'active',
+				// Nobody holds it, or the holder's time ran out (database clock): a copy that stopped never blocks for ever.
+				$or: [{ cancelClaimUntil: null }, { $expr: { $lt: ['$cancelClaimUntil', '$$NOW'] } }],
+			},
+			[{ $set: { cancelClaimBy: holder, cancelClaimUntil: { $add: ['$$NOW', forMs] } } }],
+			{ returnDocument: 'after', updatePipeline: true },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return doc ? PaymentRequest.parse(fromDoc(doc)) : null;
+	}
+
+	async releaseCancel(id: string, holder: string): Promise<void> {
+		await PaymentRequestModel.updateOne(
+			{ _id: id, cancelClaimBy: holder },
+			{ $set: { cancelClaimBy: null, cancelClaimUntil: null } },
+		).exec();
+	}
 }
 
 export class MongoShipmentRepository implements ShipmentRepository {

@@ -163,6 +163,15 @@ export interface PaymentRequestRepository {
 	save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest>;
 	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
 	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;
+	/**
+	 * Takes the right to cancel this request at its gateway, so two API copies sent the same cancel call the gateway
+	 * once (B1b's race test, 19 Dec 2026). One conditional write that only one caller wins: the request must still be
+	 * active and nobody else may hold it, unless the holder's `forMs` ran out on the database's clock (a copy that
+	 * stopped mid-cancel). The request as claimed, or null when another caller holds it or it is no longer active.
+	 */
+	claimCancel(id: string, holder: string, forMs: number): Promise<PaymentRequest | null>;
+	/** Gives the claim back when the cancel did not go through, so a person can try again; only the holder's own. */
+	releaseCancel(id: string, holder: string): Promise<void>;
 }
 
 export interface ShipmentRepository {

@@ -3,6 +3,7 @@ import { Order, OrderSettings, type PaymentRequest } from '@saha-textile/contrac
 import { describe, expect, it } from 'vitest';
 
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
+import { cancelClaims } from './payment-request-claims';
 
 const NOW = new Date('2026-11-20T06:00:00.000Z');
 const balance = {
@@ -61,6 +62,7 @@ function harness(options: Options = {}) {
 		{
 			listByOrder: async () => options.requests ?? [],
 			findById: async (id: string) => (options.requests ?? []).find((row) => row.id === id) ?? null,
+			...cancelClaims(() => options.requests ?? []),
 			save: async (request: PaymentRequest) => void saved.push(request),
 		} as never,
 		{} as never,

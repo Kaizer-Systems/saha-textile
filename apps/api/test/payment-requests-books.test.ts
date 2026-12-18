@@ -1,7 +1,8 @@
 import { Order, OrderSettings, type OrderPayment, type PaymentRequest } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
+import { PAYMENT_REQUEST_CANCEL_CLAIM_MS, PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
+import { cancelClaims } from './payment-request-claims';
 
 /**
  * Payment requests (pl01–pl05, pr01–pr02): every path, and a captured payment posted to the books in the same
@@ -70,6 +71,14 @@ function setup(o: Options = {}) {
 	const told: string[] = [];
 	const noticed: unknown[] = [];
 	const order = o.order ?? orderOf();
+	/** Every cancel the gateways were asked for, and the database's clock the cancel claims follow. */
+	const gatewayCancels: string[] = [];
+	const heldAtCancel: Array<{ holder: string; until: number }> = [];
+	const time = { ms: NOW.getTime() };
+	const claims = cancelClaims(
+		() => requests,
+		() => time.ms,
+	);
 	const port = (gateway: string) => ({
 		gateway,
 		createPaymentRequest: async (input: { reference: string }) => ({
@@ -88,7 +97,9 @@ function setup(o: Options = {}) {
 			})),
 			auditRecord: {},
 		}),
-		cancelPaymentRequest: async () => {
+		cancelPaymentRequest: async (id: string) => {
+			gatewayCancels.push(id);
+			heldAtCancel.push(...claims.held.values());
 			if (o.cancelFails) throw new Error('gateway down');
 		},
 	});
@@ -120,6 +131,7 @@ function setup(o: Options = {}) {
 			listByOrder: async () => requests,
 			findById: async (id: string) => requests.find((r) => r.id === id) ?? null,
 			findByTokenHash: async () => requests[0] ?? null,
+			...claims,
 			save: async (request: PaymentRequest) => {
 				const at = requests.findIndex((r) => r.id === request.id);
 				if (at >= 0) requests[at] = request;
@@ -149,7 +161,7 @@ function setup(o: Options = {}) {
 				} as never),
 		o.noBooks ? null : ({ paymentReceived: async (...args: unknown[]) => void posted.push(args) } as never),
 	);
-	return { svc, requests, posted, told, noticed };
+	return { svc, requests, posted, told, noticed, claims, time, gatewayCancels, heldAtCancel };
 }
 
 const refusal = async (work: Promise<unknown>) =>
@@ -304,6 +316,50 @@ describe('cancelling, the pay page and messages', () => {
 		expect(await refusal(svc.cancel('ord_1', request.id, actor, NOW))).toBe('request_not_active');
 		requests[0] = { ...request, status: 'active', gatewayRequestId: null, gateway: 'paypal' } as never;
 		expect((await svc.cancel('ord_1', request.id, actor, NOW)).status).toBe('cancelled');
+	});
+
+	it('claims the request before the gateway: of two cancels at once, one reaches the gateway', async () => {
+		const { svc, requests, gatewayCancels, claims, heldAtCancel } = setup({ ports: ['ccavenue'] });
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		const answers = await Promise.allSettled([
+			svc.cancel('ord_1', request.id, actor, NOW),
+			svc.cancel('ord_1', request.id, actor, NOW),
+		]);
+		expect(answers.map((answer) => answer.status).sort()).toEqual(['fulfilled', 'rejected']);
+		const lost = answers.find((answer) => answer.status === 'rejected');
+		expect(await refusal(Promise.reject(lost?.reason))).toBe('request_not_active');
+		expect(gatewayCancels).toEqual([request.gatewayRequestId]);
+		expect(requests[0]?.status).toBe('cancelled');
+		// The claim was held for the set time on the database's clock while the gateway was asked, then given back.
+		expect(heldAtCancel).toEqual([
+			{ holder: expect.stringMatching(/^cancel_/), until: NOW.getTime() + PAYMENT_REQUEST_CANCEL_CLAIM_MS },
+		]);
+		expect(claims.held.size).toBe(0);
+	});
+
+	it('refuses a cancel while another copy holds the claim, and takes over a claim whose time ran out', async () => {
+		const { svc, requests, gatewayCancels, claims, time } = setup({ ports: ['ccavenue'] });
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		// A copy that stopped mid-cancel, after its claim and before the gateway.
+		await claims.claimCancel(request.id, 'cancel_stopped', PAYMENT_REQUEST_CANCEL_CLAIM_MS);
+		expect(await refusal(svc.cancel('ord_1', request.id, actor, NOW))).toBe('request_not_active');
+		expect(gatewayCancels).toEqual([]);
+		time.ms += PAYMENT_REQUEST_CANCEL_CLAIM_MS + 1;
+		expect((await svc.cancel('ord_1', request.id, actor, NOW)).status).toBe('cancelled');
+		expect(gatewayCancels).toEqual([request.gatewayRequestId]);
+		expect(requests[0]?.status).toBe('cancelled');
+	});
+
+	it('gives the claim back when the gateway refuses the cancel, so staff can try again', async () => {
+		const options = { ports: ['ccavenue'], cancelFails: true };
+		const { svc, requests, gatewayCancels, claims } = setup(options);
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		await expect(svc.cancel('ord_1', request.id, actor, NOW)).rejects.toThrow('gateway down');
+		expect(claims.held.size).toBe(0);
+		expect(requests[0]?.status).toBe('active');
+		options.cancelFails = false;
+		expect((await svc.cancel('ord_1', request.id, actor, NOW)).status).toBe('cancelled');
+		expect(gatewayCancels).toEqual([request.gatewayRequestId, request.gatewayRequestId]);
 	});
 
 	it('shows paid, payable or expired with the shop’s contact', async () => {

@@ -54,6 +54,9 @@ const PaymentRequestSchema = new Schema<OrdersBuildDoc>(
 		gatewayKey: { type: String, default: null },
 		/** The expiry job's queue order (£/$ links, owner 1 Dec): declared, as every field a read sorts or filters by. */
 		lastCheckedAt: { type: String, default: null },
+		/** Who is cancelling the request at its gateway, and until when on the database's clock (`claimCancel`). */
+		cancelClaimBy: { type: String, default: null },
+		cancelClaimUntil: { type: Date, default: null },
 		createdAt: { type: String, required: true },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.PaymentRequest },

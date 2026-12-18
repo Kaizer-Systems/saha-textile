@@ -367,20 +367,12 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'pendingSignups',
 	'pendingContactChanges',
 	'releaseMigrations',
-	'jobLeases',
-	'serverWatches',
-	'jobRuns',
-	'changeSignals',
-	'sharedCertificates',
-	'criticalCssAnswers',
-	'edocSessions',
 	'searchOutbox',
 	'searchChecks',
 	'releaseMarkers',
 	'storageReservations',
 	'mailboxOutbox',
 	'giftCardWrongCodes',
-	'previewCodes',
 ] as const;
 
 /**

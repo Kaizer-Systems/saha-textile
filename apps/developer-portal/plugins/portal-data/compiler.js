@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 197;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 180;
+const SCHEMA_NEBULA_NODE_COUNT = 214;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 197;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['categoryPlacements', 'catalog-structure.model.ts'],
 	['categoryFacetConfigs', 'catalog-structure.model.ts'],
@@ -51,6 +51,8 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['pageLayouts', 'page-layout.model.ts'],
 	['pageLayoutRevisions', 'page-layout.model.ts'],
 	['savedBlocks', 'page-layout.model.ts'],
+	['previewCodes', 'page-layout.model.ts'],
+	['criticalCssAnswers', 'critical-css.model.ts'],
 	['contentBlocks', 'content-block.model.ts'],
 	['blogPosts', 'blog.model.ts'],
 	['blogCategories', 'blog.model.ts'],
@@ -129,6 +131,8 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['featureSwitches', 'company.model.ts'],
 	['locations', 'locations.model.ts'],
 	['adminUserLocations', 'locations.model.ts'],
+	['locationVersions', 'locations.model.ts'],
+	['documentIssuers', 'locations.model.ts'],
 	['locationStock', 'location-stock.model.ts'],
 	['stockTransfers', 'transfer.model.ts'],
 	['accountGroups', 'ledger.model.ts'],
@@ -165,8 +169,15 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['eDocuments', 'edocs.model.ts'],
 	['edocCalls', 'edocs.model.ts'],
 	['edocKeys', 'edocs.model.ts'],
+	['edocSessions', 'edocs.model.ts'],
 	['customerWallets', 'wallet.model.ts'],
 	['walletEntries', 'wallet.model.ts'],
+	['giftCards', 'gift-card.model.ts'],
+	['giftCardLots', 'gift-card.model.ts'],
+	['giftCardEntries', 'gift-card.model.ts'],
+	['giftCardOccasions', 'gift-card.model.ts'],
+	['giftCardDesigns', 'gift-card.model.ts'],
+	['giftCardSettings', 'gift-card.model.ts'],
 	['paypalRefunds', 'paypal-refund.model.ts'],
 	['paymentDisputes', 'payment-dispute.model.ts'],
 	['paymentMethods', 'payment-method.model.ts'],
@@ -199,6 +210,11 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['statutoryFilings', 'bank.model.ts'],
 	['statutoryPayments', 'bank.model.ts'],
 	['payrollAdvances', 'bank.model.ts'],
+	['jobLeases', 'cluster.model.ts'],
+	['jobRuns', 'cluster.model.ts'],
+	['changeSignals', 'cluster.model.ts'],
+	['serverWatches', 'server-watch.model.ts'],
+	['sharedCertificates', 'shared-certificate.model.ts'],
 ]);
 const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	// The auth architecture keeps transient runtime machinery outside the locked

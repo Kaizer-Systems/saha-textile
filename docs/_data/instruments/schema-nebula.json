@@ -31,8 +31,8 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 205,
-		"existingModelCount": 188,
+		"nodeCount": 214,
+		"existingModelCount": 197,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -101,8 +101,8 @@
 		{
 			"id": "platform-sequencing",
 			"label": "Platform sequencing",
-			"summary": "Transactional allocation state for human-readable business documents.",
-			"owningChunks": ["G", "H"]
+			"summary": "Transactional allocation state for human-readable business documents, and the records every server copy shares: job leases and runs, change signals, health watchers and the shared certificate.",
+			"owningChunks": ["G", "H", "J"]
 		},
 		{
 			"id": "company-locations",
@@ -1203,6 +1203,71 @@
 			"currentModel": "packages/adapters-db-mongo/src/models/purchasing.model.ts"
 		},
 		{
+			"id": "jobLeases",
+			"label": "jobLeases",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "One lease per timed job, release task or operations lock: which copy holds it and until when on the database’s clock, and when the job is next due for every copy.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, R3-A",
+			"currentModel": "packages/adapters-db-mongo/src/models/cluster.model.ts",
+			"references": []
+		},
+		{
+			"id": "jobRuns",
+			"label": "jobRuns",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "One finished run of a timed job: which copy ran it, from when to when on the database’s clock, and how it ended; kept 14 days.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, R3-A",
+			"currentModel": "packages/adapters-db-mongo/src/models/cluster.model.ts",
+			"references": ["jobLeases"]
+		},
+		{
+			"id": "changeSignals",
+			"label": "changeSignals",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "One change record per topic, whose version a save raises; every API copy follows the records through a change stream, reads them again every 30 seconds and drops what changed.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, R3-B d",
+			"currentModel": "packages/adapters-db-mongo/src/models/cluster.model.ts",
+			"references": []
+		},
+		{
+			"id": "serverWatches",
+			"label": "serverWatches",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "The servers’ health watchers: each watcher’s latest report of every server, removed a day after its last write, and each server’s address in or out of Cloudflare’s rotation.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, R3-E d",
+			"currentModel": "packages/adapters-db-mongo/src/models/server-watch.model.ts",
+			"references": ["jobLeases"]
+		},
+		{
+			"id": "sharedCertificates",
+			"label": "sharedCertificates",
+			"cluster": "platform-sequencing",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "The environment’s public certificate as the renewing edge handed it over, its key sealed with OPS_SEAL_KEY, so the other edges take that copy instead of renewing their own.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, F-CERT-ONCE",
+			"currentModel": "packages/adapters-db-mongo/src/models/shared-certificate.model.ts",
+			"references": ["jobLeases"]
+		},
+		{
 			"id": "blogPosts",
 			"label": "blogPosts",
 			"cluster": "content-seo-media",
@@ -1396,6 +1461,32 @@
 			"currentModel": "packages/adapters-db-mongo/src/models/page-layout.model.ts",
 			"purpose": "A section saved to reuse in other layouts, copied or linked.",
 			"references": ["pageLayouts", "mediaAssets"]
+		},
+		{
+			"id": "previewCodes",
+			"label": "previewCodes",
+			"cluster": "content-seo-media",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["I"],
+			"blockingDecisions": [],
+			"purpose": "One one-minute preview code with no layout record (the bundle builder’s), kept as its hash only and removed by the database when its minute ends.",
+			"source": "decisions § Page Builder revision 2, every recommendation accepted (2026-11-17); single-copy fix N-04",
+			"currentModel": "packages/adapters-db-mongo/src/models/page-layout.model.ts",
+			"references": ["products", "adminUsers"]
+		},
+		{
+			"id": "criticalCssAnswers",
+			"label": "criticalCssAnswers",
+			"cluster": "content-seo-media",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["J"],
+			"blockingDecisions": [],
+			"purpose": "One critical CSS answer per shop page type, language, set of stylesheets and section outline, shared by every shop copy with its sample pages; worked out again from the pages, so it expires after a month without a write.",
+			"source": "decisions § deployment (2026-11-08), two copies of each app; droplet scaling brief, F-SHARED-CSS",
+			"currentModel": "packages/adapters-db-mongo/src/models/critical-css.model.ts",
+			"references": []
 		},
 		{
 			"id": "mediaZips",
@@ -2295,6 +2386,19 @@
 			"references": ["gstRegistrations"]
 		},
 		{
+			"id": "edocSessions",
+			"label": "edocSessions",
+			"cluster": "tax-documents",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "One sign-in to the e-invoice or e-way bill service per path and GSTIN, shared by every API copy under a lease, sealed with EDOC_KEYS_KEY and removed by the database when its token ends.",
+			"source": "decisions § accounts, orders and wallet; single-copy fix A-08",
+			"currentModel": "packages/adapters-db-mongo/src/models/edocs.model.ts",
+			"references": ["gstRegistrations", "edocKeys", "jobLeases"]
+		},
+		{
 			"id": "customerWallets",
 			"label": "customerWallets",
 			"cluster": "commerce-fulfilment",
@@ -2719,7 +2823,7 @@
 			"owningChunks": ["G"],
 			"blockingDecisions": [],
 			"purpose": "PF, ESI, professional tax and welfare fund returns paid, with the voucher that cleared each payable (audit F-19).",
-			"source": "audit findings brief, 12 Dec 2026",
+			"source": "decisions § accounts, orders and wallet (audit findings brief F-19, 12 Dec 2026)",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["statutoryFilings", "payrollRuns"]
 		},

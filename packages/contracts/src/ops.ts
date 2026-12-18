@@ -141,3 +141,72 @@ export const OpsLockConflict = z.object({
 	until: z.iso.datetime().nullable(),
 });
 export type OpsLockConflict = z.infer<typeof OpsLockConflict>;
+
+/**
+ * The servers' health watchers (droplet brief R3-E d): one on every server (the server's scaler), each checking every
+ * server that holds a public address every 10 seconds. Each reports what it sees here; when two agree a server has
+ * been unwell for 30 seconds, one of them takes that server's address out of Cloudflare, and puts it back after a
+ * minute of good health seen by two. One watcher alone changes nothing. Server names are the layout's.
+ */
+export const OpsWatchServer = z.string().regex(/^[a-z](?:-?[a-z0-9])*$/).max(40);
+export type OpsWatchServer = z.infer<typeof OpsWatchServer>;
+/** The public parts a server's edge serves, each with its public name. */
+export const OpsWatchPart = z.enum(['shop', 'api', 'admin']);
+export type OpsWatchPart = z.infer<typeof OpsWatchPart>;
+
+/** What a watcher tells about its own server: where the others check it, and what it serves. */
+export const OpsWatchSelf = z.object({
+	/** Its address on the servers' private network, where its edge answers `/ready/<part>` on port 8091. */
+	privateAddress: z.ipv4().nullable(),
+	/** Its public address in Cloudflare's records (kept on the operations address only, never shown in full). */
+	publicAddress: z.ipv4().nullable(),
+	parts: z.array(OpsWatchPart).max(3),
+});
+export type OpsWatchSelf = z.infer<typeof OpsWatchSelf>;
+
+/** One watcher's view of one server: well or not, since when (the watcher's clock), and the check's short words. */
+export const OpsWatchView = z.object({
+	server: OpsWatchServer,
+	ok: z.boolean(),
+	since: z.iso.datetime(),
+	detail: z.string().max(120),
+});
+export type OpsWatchView = z.infer<typeof OpsWatchView>;
+
+/** `PUT /ops/watch/:watcher`: a watcher's report, every 10 seconds. */
+export const OpsWatchReport = z.object({ self: OpsWatchSelf, views: z.array(OpsWatchView).max(32) });
+export type OpsWatchReport = z.infer<typeof OpsWatchReport>;
+
+/** Whether a server's address is in Cloudflare's rotation, as the watchers last set it, by whom and when. */
+export const OpsWatchRotation = z.object({
+	server: OpsWatchServer,
+	state: z.enum(['in', 'out']),
+	by: z.string().max(80),
+	at: z.iso.datetime(),
+});
+export type OpsWatchRotation = z.infer<typeof OpsWatchRotation>;
+
+/** `GET /ops/watch`: every watcher's last report (the last 2 minutes'), and the rotation, at the database's time. */
+export const OpsWatchState = z.object({
+	at: z.iso.datetime(),
+	watchers: z.array(OpsWatchReport.extend({ watcher: OpsWatchServer, at: z.iso.datetime() })).max(32),
+	rotation: z.array(OpsWatchRotation).max(32),
+});
+export type OpsWatchState = z.infer<typeof OpsWatchState>;
+
+/** `POST /ops/watch/:server/claim`: one watcher takes the change of that server's rotation, for two minutes. */
+export const OpsWatchClaim = z.object({ watcher: OpsWatchServer, direction: z.enum(['in', 'out']) });
+export type OpsWatchClaim = z.infer<typeof OpsWatchClaim>;
+export const OpsWatchClaimed = z.object({ token: z.string(), until: z.iso.datetime() });
+export type OpsWatchClaimed = z.infer<typeof OpsWatchClaimed>;
+
+/** `POST /ops/watch/:server/rotated`: the claimant records the change made, and gives the claim back. */
+export const OpsWatchRotated = z.object({
+	watcher: OpsWatchServer,
+	token: z.string().min(1).max(80),
+	state: z.enum(['in', 'out']),
+});
+export type OpsWatchRotated = z.infer<typeof OpsWatchRotated>;
+/** A claim or a record refused: the watcher holding that server's change, and until when (nulls when nobody does). */
+export const OpsWatchConflict = z.object({ holder: z.string().nullable(), until: z.iso.datetime().nullable() });
+export type OpsWatchConflict = z.infer<typeof OpsWatchConflict>;

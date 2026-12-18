@@ -29,6 +29,8 @@ import {
 	matrixOf,
 	watchOf,
 	watchWords,
+	watchersOf,
+	heardWords,
 } from './lb-model';
 import { LbOverview } from './lb-overview';
 import { LbRotation } from './lb-rotation';
@@ -350,6 +352,116 @@ describe('the servers’ health watchers (R3-E d)', () => {
 			words: 'not agreed yet',
 		});
 	});
+
+	it('reads each watcher’s fresh views and when it was last heard, and the Watchers heard figure', () => {
+		const second = frame('saha-textile-production-2', [['storefront-1', 'storefront']], [], {
+			scaler: {
+				...(frame('x', []).scaler as NonNullable<AgentFrame['scaler']>),
+				at: iso(3000),
+				watchers: matrix(),
+			},
+		});
+		const m = balancingModel(three(), [
+			{ name: 'saha-textile-production', frame: watching(matrix()), silent: false },
+			{ name: 'saha-textile-production-2', frame: second, silent: false },
+			{ name: 'saha-textile-production-3', frame: null, silent: true },
+		]);
+		expect(m.watchers).toEqual([
+			{
+				name: 'saha-textile-production',
+				views: {
+					'saha-textile-production': { ok: true, detail: '4 ms' },
+					'saha-textile-production-2': { ok: true, detail: '4 ms' },
+					'saha-textile-production-3': { ok: false, detail: 'no answer in 3 s' },
+				},
+				heardAt: iso(0),
+				silent: false,
+			},
+			{
+				name: 'saha-textile-production-2',
+				views: {
+					'saha-textile-production': { ok: true, detail: '4 ms' },
+					'saha-textile-production-2': null,
+					'saha-textile-production-3': { ok: false, detail: 'no answer in 3 s' },
+				},
+				heardAt: iso(3000),
+				silent: false,
+			},
+			{
+				name: 'saha-textile-production-3',
+				views: {
+					'saha-textile-production': null,
+					'saha-textile-production-2': null,
+					'saha-textile-production-3': null,
+				},
+				heardAt: null,
+				silent: true,
+			},
+		]);
+		expect(watchersOf(null, m.servers)).toBeNull();
+		const [one, two, three3] = m.watchers as NonNullable<typeof m.watchers>;
+		expect(heardWords(two as NonNullable<typeof two>, NOW)).toBe('3 s ago');
+		expect(heardWords(three3 as NonNullable<typeof three3>, NOW)).toBe('silent');
+		expect(heardWords({ ...(one as NonNullable<typeof one>), silent: true, heardAt: iso(40_000) }, NOW)).toBe(
+			'silent 40 s',
+		);
+		expect(heardWords({ ...(one as NonNullable<typeof one>), heardAt: null }, NOW)).toBe('—');
+		const fig = rotationFigures(m, { requests: [], p95: [], errors: [] }, { rotation: [] }, NOW).find(
+			(x) => x.label === 'Watchers heard',
+		);
+		expect(fig).toMatchObject({ value: '2', unit: '/ 3', sub: 'production-3 silent', tone: 'a', subTone: 'a' });
+		expect(fig?.phone).toEqual({ label: 'watchers', value: '2/3' });
+		const calm = { ...m, watchers: m.watchers?.slice(0, 2) ?? null };
+		expect(rotationFigures(calm, { requests: [], p95: [], errors: [] }, { rotation: [] }).at(-1)).toMatchObject({
+			value: '2',
+			sub: 'one on every server',
+			tone: 'c',
+		});
+		expect(
+			rotationFigures({ ...m, watchers: null }, { requests: [], p95: [], errors: [] }, { rotation: [] }).at(-1)
+				?.value,
+		).toBe('—');
+	});
+
+	it(
+		'fills the watchers grid on a desktop and a phone: each view, when each was last heard, a silent one in amber',
+		{ timeout: 20_000 },
+		async () => {
+			const second = frame('saha-textile-production-2', [['storefront-1', 'storefront']], [], {
+				scaler: {
+					...(frame('x', []).scaler as NonNullable<AgentFrame['scaler']>),
+					at: iso(3000),
+					watchers: matrix(),
+				},
+			});
+			api = makeApi(three(), [
+				seen(watching(matrix()), 'saha-textile-production'),
+				seen(second, 'saha-textile-production-2'),
+				seen(null, 'saha-textile-production-3', true),
+			]);
+			const f = draw(BalancingScreen, false, { tab: 'servers' });
+			await settle(f, () => expect(said(f)).toContain('✓ 4 ms'));
+			const grid = [...el(f).querySelectorAll('table')].find((t) => t.textContent?.includes('Watcher on'));
+			const rows = [...(grid?.querySelectorAll('tbody tr') ?? [])].map((r) =>
+				[...r.children].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()),
+			);
+			expect(rows[0]).toEqual([
+				'saha-textile-production',
+				'✓ 4 ms',
+				'✓ 4 ms',
+				'✗ no answer in 3 s',
+				expect.stringMatching(/ ago$/),
+			]);
+			expect(rows[1]?.[2]).toBe('—');
+			expect(rows[2]).toEqual(['saha-textile-production-3', '—', '—', '—', 'silent']);
+			expect(grid?.querySelectorAll('tbody tr')[2]?.classList.contains('hot')).toBe(true);
+			expect(said(f)).toContain('production-3 silent');
+			const p = draw(BalancingScreen, true, { tab: 'servers' });
+			await settle(p, () => expect(said(p)).toMatch(/on production\s*✓ ✓ ✗ · \d+ (s|min|h) ago/));
+			expect(said(p)).toMatch(/on production-2\s*✓ — ✗ · \d+ (s|min|h) ago/);
+			expect(said(p)).toMatch(/on production-3\s*silent/);
+		},
+	);
 
 	it('fills the Servers tab’s watchers cell on a desktop and a phone, and keeps — without the matrix', async () => {
 		api = makeApi(three(), [seen(watching(matrix()), 'saha-textile-production')]);

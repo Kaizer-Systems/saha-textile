@@ -95,6 +95,16 @@ export interface LbServer {
 	/** What the servers' health watchers agree on about it (R3-E d); null before they report, on one server, here. */
 	watch: LbWatch | null;
 }
+/** One server's watcher (R3-E d): its fresh view of each server holding an address, and when it was last heard. */
+export interface LbWatcher {
+	name: string;
+	/** By the server it checks: the view's tick and words, or null when it has no fresh view of it. */
+	views: Record<string, { ok: boolean; detail: string } | null>;
+	/** Its own server's scaler's last state, the last time it was heard; null when it has not sent. */
+	heardAt: string | null;
+	/** None of its views is fresh, or its server's agent has gone silent. */
+	silent: boolean;
+}
 /** The watchers' verdict on a server, and how many of their fresh views agree with it. */
 export interface LbWatch {
 	verdict: WatchMatrix['servers'][number]['verdict'];
@@ -115,6 +125,8 @@ export interface LbModel {
 	dns: BalancingView['dns'];
 	failover: boolean | null;
 	changes: BalancingChange[];
+	/** Each server's watcher, from the watchers' matrix; null without it (one server, no operations key, this Mac). */
+	watchers: LbWatcher[] | null;
 	/** Every server's edge figures together: requests a second, p95 and the server-error share. */
 	requests: { perS: number | null; p95: number | null; errPct: number | null };
 }
@@ -322,6 +334,7 @@ export function balancingModel(
 		dns: view.dns,
 		failover: view.failover,
 		changes: view.changes,
+		watchers: watchersOf(matrix, servers),
 	});
 }
 
@@ -402,6 +415,7 @@ export function localModel(docker: DockerSnapshot | null): LbModel {
 		dns: { state: 'not-connected', message: 'This Mac isn’t behind Cloudflare' },
 		failover: null,
 		changes: [],
+		watchers: null,
 	});
 }
 
@@ -501,4 +515,28 @@ export function watchWords(w: LbWatch): { ticks: string; tone: 'tg' | 'tr' | 'tm
 		tone: w.verdict === 'unwell' ? 'tr' : w.verdict === 'unknown' ? 'tm' : 'tg',
 		words: { well: 'healthy', unwell: 'unwell', kept: 'kept in', unknown: 'not agreed yet' }[w.verdict],
 	};
+}
+
+/**
+ * Each server's watcher from the watchers' matrix: its fresh view of each server holding an address (a view older than
+ * 30 seconds counts for nothing), and when its own server's scaler was last heard. Null without the matrix.
+ */
+export function watchersOf(matrix: WatchMatrix | null, servers: LbServer[]): LbWatcher[] | null {
+	if (!matrix) return null;
+	return servers.map((s) => {
+		const mine = matrix.servers.map((row) => [row.server, row.views[s.name] ?? null] as const);
+		return {
+			name: s.name,
+			views: Object.fromEntries(mine.map(([t, v]) => [t, v?.fresh ? { ok: v.ok, detail: v.detail } : null])),
+			heardAt: s.frame?.scaler?.at ?? null,
+			silent: s.silent || !mine.some(([, v]) => v?.fresh),
+		};
+	});
+}
+
+/** When a watcher was last heard, as the pictures write it: "3 s ago", or "silent 40 s" once it has gone quiet. */
+export function heardWords(w: LbWatcher, now: number): string {
+	if (w.heardAt === null) return w.silent ? 'silent' : '—';
+	const ago = agoWords(w.heardAt, now);
+	return w.silent ? `silent ${ago.replace(/ ago$/, '')}` : ago;
 }

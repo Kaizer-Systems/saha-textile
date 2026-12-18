@@ -4392,3 +4392,108 @@ test('Run › Load balancing and Run › Servers › Scaling: this Mac, then a s
 	await page.getByRole('tablist', { name: 'Scaling' }).getByRole('tab', { name: 'Activity' }).click();
 	await expect(page.getByText('No changes or decisions in the last 90 days.')).toBeVisible();
 });
+
+test('Edge › Cloudflare › Server rotation: the rotation Load balancing shows, with what each watcher says (R3-E d)', async ({
+	page,
+}, info) => {
+	const at = new Date().toISOString();
+	const view = (ok: boolean) => ({ ok, since: at, detail: ok ? '4 ms' : 'no answer in 3 s', fresh: true });
+	const matrix = {
+		at,
+		self: 'web-1',
+		servers: [
+			{
+				server: 'web-1',
+				parts: ['shop', 'api'],
+				rotation: 'in',
+				verdict: 'well',
+				note: '',
+				views: { 'web-1': view(true), 'web-2': view(true) },
+			},
+			{
+				server: 'web-2',
+				parts: ['shop', 'api'],
+				rotation: 'out',
+				verdict: 'unwell',
+				note: 'no answer in 3 s',
+				views: { 'web-1': view(false), 'web-2': view(false) },
+			},
+		],
+	};
+	const frame = (server: string) => ({
+		v: 1,
+		server,
+		environment: 'production',
+		at,
+		seq: 1,
+		host: {
+			cores: [20, 20],
+			cpu: 20,
+			memTotal: 8e9,
+			memUsed: 3e9,
+			diskTotal: 8e10,
+			diskUsed: 2e10,
+			netRx: 0,
+			netTx: 0,
+			load1: 0.1,
+			uptimeS: 3600,
+		},
+		containers: [],
+		links: [],
+		scaler: {
+			at,
+			busy: false,
+			parts: Object.fromEntries(
+				['shop', 'api', 'admin', 'worker'].map((p) => [
+					p,
+					{ mode: 'off', running: 1, inTraffic: 1, lastDecision: null },
+				]),
+			),
+			out: [],
+			alerts: [],
+			watchers: matrix,
+		},
+	});
+	await page.route('**/api/agents/stream**', (route) => route.abort());
+	await answerWith(page, '**/api/agents?**', {
+		everyMs: 30_000,
+		agents: ['web-1', 'web-2'].map((server) => ({
+			environment: 'production',
+			server,
+			enrolledAt: at,
+			lastAt: at,
+			silent: false,
+			frame: frame(server),
+		})),
+	});
+	await answerWith(page, '**/balancing/production', {
+		state: 'ok',
+		readAt: at,
+		data: {
+			environment: 'production',
+			source: 'file',
+			servers: [
+				{ name: 'web-1', parts: ['shop', 'api'], address: '203.0.113.21', neverLeads: false },
+				{ name: 'web-2', parts: ['shop', 'api'], address: '203.0.113.22', neverLeads: false },
+			],
+			copies: { shop: 2, api: 2, admin: 1, worker: 1 },
+			names: [
+				{ part: 'shop', host: 'example.com', addresses: ['203.0.113.21'] },
+				{ part: 'api', host: 'api.example.com', addresses: ['203.0.113.21'] },
+				{ part: 'admin', host: null, addresses: [] },
+			],
+			zone: 'example.com',
+			dns: { state: 'ok', message: '' },
+			failover: null,
+			changes: [],
+		},
+	});
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/cfrotation`);
+	await expect(page.getByText('✓ ✓ healthy').first()).toBeVisible();
+	await expect(page.getByText('✗ ✗ unwell').first()).toBeVisible();
+	if (!isPhone(page)) {
+		await expect(page.getByText('✓ 4 ms').first()).toBeVisible();
+		await expect(page.getByRole('button', { name: /Open in Run › Load balancing/ })).toBeVisible();
+	}
+});

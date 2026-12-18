@@ -1,6 +1,6 @@
 import { VISITOR_PARTS } from '@saha-textile/release-console-contracts';
 
-import { type LbModel, fmt, short } from './lb-model';
+import { type LbModel, fmt, heardWords, short } from './lb-model';
 
 import type { LbFigure } from './lb-figures';
 import type { Beat } from '../kit/beats';
@@ -105,8 +105,16 @@ export function overviewFigures(
 }
 
 /** Servers' (and Server rotation's) five figures (picture 4). */
-export function rotationFigures(m: LbModel, lines: LbLines, beats: { rotation: boolean[] }): LbFigure[] {
+export function rotationFigures(
+	m: LbModel,
+	lines: LbLines,
+	beats: { rotation: boolean[] },
+	now = Date.now(),
+): LbFigure[] {
 	const r = rotation(m);
+	// The watchers heard, and the first that has gone quiet (R3-E d); — without the watchers' matrix.
+	const heard = m.watchers ? String(m.watchers.filter((w) => !w.silent).length) : '—';
+	const quiet = m.watchers?.find((w) => w.silent) ?? null;
 	const served = VISITOR_PARTS.filter((p) => m.holders[p].length > 0).length;
 	const short4 = r.inRot < r.pub;
 	return [
@@ -147,12 +155,17 @@ export function rotationFigures(m: LbModel, lines: LbLines, beats: { rotation: b
 		},
 		{
 			label: 'Watchers heard',
-			value: '—',
+			value: heard,
 			unit: `/ ${m.servers.length}`,
-			sub: r.pub === 1 ? 'one server: nothing is ever removed' : 'one on every server',
-			tone: 'c',
+			sub: quiet
+				? `${short(quiet.name)} ${heardWords(quiet, now)}`
+				: r.pub === 1
+					? 'one server: nothing is ever removed'
+					: 'one on every server',
+			tone: quiet ? 'a' : 'c',
+			subTone: quiet ? 'a' : 'm',
 			beats: beatsOf([]),
-			phone: { label: 'watchers', value: `—/${m.servers.length}` },
+			phone: { label: 'watchers', value: `${heard}/${m.servers.length}` },
 		},
 	];
 }

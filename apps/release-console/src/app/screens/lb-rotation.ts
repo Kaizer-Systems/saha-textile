@@ -4,7 +4,17 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { VISITOR_PARTS, type VisitorPart } from '@saha-textile/release-console-contracts';
 
 import { type LbFigure, LbFigures } from './lb-figures';
-import { type LbModel, type LbServer, changeTime, lastNamesOf, serverRefusal, short, watchWords } from './lb-model';
+import {
+	type LbModel,
+	type LbServer,
+	type LbWatcher,
+	changeTime,
+	heardWords,
+	lastNamesOf,
+	serverRefusal,
+	short,
+	watchWords,
+} from './lb-model';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 
 const ROLE: Record<string, string> = {
@@ -144,8 +154,25 @@ const ROLE: Record<string, string> = {
 					style="font-size: 11px; gap: 5px 10px"
 				>
 					@for (w of m.servers; track w.name) {
+						@let v = watcher(w.name);
 						<dt>on {{ short(w.name) }}</dt>
-						<dd>—</dd>
+						<dd>
+							@if (!v) {
+								—
+							} @else if (v.silent) {
+								<span class="ta">{{ heard(v) }}</span>
+							} @else {
+								@for (t of pub(); track t.name) {
+									<!-- One tick a server, a space after each, as the phone picture writes them. -->
+									@if (v.views[t.name]; as c) {
+										<span [class]="c.ok ? 'tg' : 'tr'">{{ (c.ok ? '✓' : '✗') + ' ' }}</span>
+									} @else {
+										<span class="tm">{{ '— ' }}</span>
+									}
+								}
+								· {{ heard(v) }}
+							}
+						</dd>
 					}
 					@if (pub().length === 1) {
 						<dt>note</dt>
@@ -379,14 +406,28 @@ const ROLE: Record<string, string> = {
 						</thead>
 						<tbody>
 							@for (w of m.servers; track w.name) {
-								<tr>
+								@let v = watcher(w.name);
+								<tr [class.hot]="!!v?.silent">
 									<td style="white-space: nowrap">
 										<b>{{ w.name }}</b>
 									</td>
 									@for (t of pub(); track t.name) {
-										<td class="xm">—</td>
+										<td class="xm">
+											@if (v?.views?.[t.name]; as c) {
+												<span [class]="c.ok ? 'tg' : 'tr'">{{ c.ok ? '✓' : '✗' }}</span>
+												{{ c.detail }}
+											} @else {
+												—
+											}
+										</td>
 									}
-									<td class="xm">—</td>
+									<td class="xm">
+										@if (v) {
+											<span [class.ta]="v.silent">{{ heard(v) }}</span>
+										} @else {
+											—
+										}
+									</td>
 								</tr>
 							}
 						</tbody>
@@ -526,6 +567,13 @@ export class LbRotation {
 	protected readonly parts: readonly VisitorPart[] = VISITOR_PARTS;
 	protected readonly short = short;
 	protected readonly watchWords = watchWords;
+	/** A server's watcher in the watchers' matrix, or null without it. */
+	protected watcher(name: string): LbWatcher | null {
+		return this.model().watchers?.find((w) => w.name === name) ?? null;
+	}
+	protected heard(w: LbWatcher): string {
+		return heardWords(w, this.now());
+	}
 	protected readonly stillFailing = 'Still failing its check; it comes back by itself once healthy for a minute';
 	protected readonly pub = computed(() => this.model().servers.filter((s) => s.names.length));
 	/** Servers with no public address: not in Cloudflare. */

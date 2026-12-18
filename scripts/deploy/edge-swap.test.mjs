@@ -230,7 +230,7 @@ test('a restart or a one-copy part: out of traffic only when another copy can ta
 	assert.equal(s.sh('edge_port worker; edge_port admin').stdout, '8080');
 });
 
-test('sync_edge puts every list back by name and keeps the backup copies a later step wrote', () => {
+test('sync_edge puts every list back by name and writes the backup copies the layout gives (R3-E d)', () => {
 	const s = server({ copies: { api: 2 } });
 	mkdirSync(join(s.release, 'nginx'));
 	mkdirSync(join(s.release, 'public'));
@@ -238,9 +238,11 @@ test('sync_edge puts every list back by name and keeps the backup copies a later
 		writeFileSync(join(s.release, 'nginx', name), `# ${name}\n`);
 	writeFileSync(join(s.release, 'public', 'storefront.config.json'), '{}\n');
 	assert.equal(s.sh(`write_upstream api saha-textile-api-2 saha-textile-api-1:down`).status, 0);
+	writeFileSync(join(s.root, 'edge', 'snippets', 'upstreams', 'admin-backup.conf'), 'server old:8080 backup;\n');
+	mkdirSync(join(s.release, 'layout'), { recursive: true });
 	writeFileSync(
-		join(s.root, 'edge', 'snippets', 'upstreams', 'api-backup.conf'),
-		'server api.db-1.test:4000 resolve backup;\n',
+		join(s.release, 'layout', 'server.env'),
+		'LAYOUT_SERVER=web-1\nEDGE_BACKUPS=api:api.production.internal:4000 storefront:shop.production.internal:4200\n',
 	);
 	const synced = s.sh(`sync_edge "${s.release}"`);
 	assert.equal(synced.status, 0, synced.stderr);
@@ -255,7 +257,17 @@ test('sync_edge puts every list back by name and keeps the backup copies a later
 		);
 	assert.equal(
 		readFileSync(join(s.root, 'edge', 'snippets', 'upstreams', 'api-backup.conf'), 'utf8'),
-		'server api.db-1.test:4000 resolve backup;\n',
+		'server api.production.internal:4000 resolve backup max_fails=3 fail_timeout=10s;\n',
 	);
-	assert.equal(readFileSync(join(s.root, 'edge', 'snippets', 'upstreams', 'admin-backup.conf'), 'utf8'), '');
+	assert.equal(
+		readFileSync(join(s.root, 'edge', 'snippets', 'upstreams', 'storefront-backup.conf'), 'utf8'),
+		'server shop.production.internal:4200 resolve backup max_fails=3 fail_timeout=10s;\n',
+	);
+	assert.equal(
+		readFileSync(join(s.root, 'edge', 'snippets', 'upstreams', 'admin-backup.conf'), 'utf8'),
+		'',
+		'a part on this server only: none',
+	);
+	// The link gets the same lists, for the other servers' connections to these copies.
+	assert.equal(readFileSync(join(s.root, 'link', 'upstreams', 'api.conf'), 'utf8'), s.list('api'));
 });

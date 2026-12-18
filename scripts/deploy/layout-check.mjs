@@ -31,8 +31,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { LAYOUTS_DIR, loadLayout } from './layout/layout.mjs';
+import { LAYOUTS_DIR, isPublic, loadLayout } from './layout/layout.mjs';
 import { renderLinkConf } from './layout/link.mjs';
+import { PARTS, PLACEABLE } from './layout/parts.mjs';
 import { buildPlan } from './layout/plan.mjs';
 import { LayoutError, parseYaml } from './layout/yaml.mjs';
 import { ROOT, main as planLayout } from './plan-layout.mjs';
@@ -156,6 +157,15 @@ export function checkLinks(io) {
 					join(dir, 'nginx.conf'),
 					renderLinkConf(server, { environment: layout.environment, addresses }),
 				);
+				// The lists of copies the link includes for its public parts, as bin/lib.sh writes them at first.
+				mkdirSync(join(dir, 'upstreams'), { recursive: true });
+				for (const part of PLACEABLE.filter(isPublic)) {
+					const service = PARTS[part].services[0];
+					writeFileSync(
+						join(dir, 'upstreams', `${service}.conf`),
+						`server ${service}:${PARTS[part].port} resolve max_fails=3 fail_timeout=10s;\n`,
+					);
+				}
 				const result = run('docker', [
 					'run',
 					'--rm',

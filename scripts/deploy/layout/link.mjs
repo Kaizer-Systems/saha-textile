@@ -10,6 +10,7 @@
  * never printed (split.mjs).
  */
 import { INBOUND_OFFSET, PARTS, internalName } from './parts.mjs';
+import { isPublic } from './layout.mjs';
 import { LayoutError } from './yaml.mjs';
 
 /** Where the link's files sit inside its container. */
@@ -53,31 +54,76 @@ export function renderLinkConf(server, { environment, addresses }) {
 		'\tproxy_ssl_verify on;',
 		'\tproxy_ssl_verify_depth 2;',
 	];
-	for (const out of server.outbound) {
-		const address = addresses[out.server];
+	const addressOf = (/** @type {string} */ name) => {
+		const address = addresses[name];
 		if (!address || !PRIVATE_ADDRESS.test(address)) {
-			throw new LayoutError(`${out.server} has no private address (PRIVATE_IP in /servers/${out.server}).`);
+			throw new LayoutError(`${name} has no private address (PRIVATE_IP in /servers/${name}).`);
+		}
+		return address;
+	};
+	// A part on several servers (R3-E d) is one listener with several addresses: a server that does not answer is
+	// skipped for 10 seconds and the connection tries the next.
+	for (const port of [...new Set(server.outbound.map((out) => out.port))]) {
+		const group = server.outbound.filter((out) => out.port === port);
+		const [first] = group;
+		const names = [...new Set(group.flatMap((out) => out.names))];
+		const servers = group.map((out) => out.server);
+		if (group.length === 1) {
+			lines.push(
+				'',
+				`\t# Out: ${first.part} on ${first.server}, as ${names.join(' and ')}.`,
+				'\tserver {',
+				`\t\tlisten ${port};`,
+				`\t\tproxy_pass ${addressOf(first.server)}:${port};`,
+				'\t\tproxy_ssl on;',
+				`\t\tproxy_ssl_name ${internalName(first.part, environment)};`,
+				'\t}',
+			);
+			continue;
 		}
 		lines.push(
 			'',
-			`\t# Out: ${out.part} on ${out.server}, as ${out.names.join(' and ')}.`,
+			`\t# Out: ${first.part} on ${servers.join(', ')}, as ${names.join(' and ')}.`,
+			`\tupstream out_${port} {`,
+			...servers.map((name) => `\t\tserver ${addressOf(name)}:${port} max_fails=1 fail_timeout=10s;`),
+			'\t}',
 			'\tserver {',
-			`\t\tlisten ${out.port};`,
-			`\t\tproxy_pass ${address}:${out.port};`,
+			`\t\tlisten ${port};`,
+			`\t\tproxy_pass out_${port};`,
+			'\t\tproxy_next_upstream on;',
+			'\t\tproxy_next_upstream_tries 2;',
+			'\t\tproxy_next_upstream_timeout 10s;',
 			'\t\tproxy_ssl on;',
-			`\t\tproxy_ssl_name ${internalName(out.part, environment)};`,
+			`\t\tproxy_ssl_name ${internalName(first.part, environment)};`,
 			'\t}',
 		);
 	}
 	for (const item of server.inbound) {
+		const service = PARTS[item.part].services[0];
+		// A public part goes to the same list of copies as this server's edge (bin/lib.sh writes upstreams/<service>.conf
+		// beside it), so a copy taken out of traffic, or stopping within its grace, gets no new connection from the
+		// other servers either; the data parts by their Compose name.
 		lines.push(
 			'',
 			`\t# In: ${item.part} here, for ${item.from.join(', ')}.`,
-			'\tserver {',
-			`\t\tlisten ${item.port + INBOUND_OFFSET} ssl;`,
-			`\t\tset $part ${PARTS[item.part].services[0]}:${item.port};`,
-			'\t\tproxy_pass $part;',
-			'\t}',
+			...(isPublic(item.part)
+				? [
+						`\tupstream in_${service} {`,
+						`\t\tzone in_${service} 64k;`,
+						`\t\tinclude ${LINK_DIR}/upstreams/${service}.conf;`,
+						'\t}',
+						'\tserver {',
+						`\t\tlisten ${item.port + INBOUND_OFFSET} ssl;`,
+						`\t\tproxy_pass in_${service};`,
+						'\t}',
+					]
+				: [
+						'\tserver {',
+						`\t\tlisten ${item.port + INBOUND_OFFSET} ssl;`,
+						`\t\tset $part ${service}:${item.port};`,
+						'\t\tproxy_pass $part;',
+						'\t}',
+					]),
 		);
 	}
 	if (server.outbound.length === 0 && server.inbound.length === 0) {

@@ -183,7 +183,7 @@ export function dropVolumes(/** @type {string[]} */ block) {
  * @param {import('./plan.mjs').ServerPlan} server
  */
 export function fillLink(block, server) {
-	const names = server.outbound.flatMap((out) => out.names);
+	const names = [...new Set(server.outbound.flatMap((out) => out.names))];
 	const ports = server.inbound.map((item) => item.port);
 	/** @type {string[]} */
 	const out = [];

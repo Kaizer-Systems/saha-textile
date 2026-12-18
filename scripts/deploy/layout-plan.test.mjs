@@ -380,10 +380,13 @@ test("the link's settings: out over TLS to private addresses, in with client cer
 		app,
 		/# Out: mongo on db-1, as mongo\.production\.internal\.\n\tserver \{\n\t\tlisten 27017;\n\t\tproxy_pass 10\.0\.0\.21:27017;\n\t\tproxy_ssl on;\n\t\tproxy_ssl_name mongo\.production\.internal;/,
 	);
+	// A public part through the same list of copies as the edge (lib.sh writes upstreams/api.conf); data parts by name.
 	assert.match(
 		app,
-		/# In: api here, for web-1, db-1\.\n\tserver \{\n\t\tlisten 14000 ssl;\n\t\tset \$part api:4000;/,
+		/# In: api here, for web-1, db-1\.\n\tupstream in_api \{\n\t\tzone in_api 64k;\n\t\tinclude \/etc\/nginx\/link\/upstreams\/api\.conf;\n\t\}\n\tserver \{\n\t\tlisten 14000 ssl;\n\t\tproxy_pass in_api;/,
 	);
+	const db = renderLinkConf(serverOf(plan, 'db-1'), { environment: 'production', addresses });
+	assert.match(db, /# In: mongo here, for app-1\.\n\tserver \{\n\t\tlisten 37017 ssl;\n\t\tset \$part mongo:27017;/);
 	assert.match(app, /ssl_verify_client on;/);
 	assert.throws(
 		() => renderLinkConf(serverOf(plan, 'app-1'), { environment: 'production', addresses: { 'db-1': '8.8.8.8' } }),

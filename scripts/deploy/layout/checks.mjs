@@ -63,10 +63,11 @@ export function runChecks(layout, { facts = {}, previous = null } = {}) {
 	const serverOf = (/** @type {string} */ name) => layout.servers.find((server) => server.name === name);
 	const multi = layout.servers.length > 1;
 
-	// Stops. The database's members and the search copies, one per server, are counted by their own checks.
+	// Stops. The database's members and the search copies, one per server, are counted by their own checks; an app or
+	// web part may run on several servers (R3-E d), each with its own copies.
 	for (const part of Object.keys(PARTS)) {
 		const on = layout.servers.filter((server) => server.parts.includes(part)).map((server) => server.name);
-		if (on.length > 1 && !PARTS[part].copies.members) {
+		if (on.length > 1 && !PARTS[part].copies.members && !['app', 'web'].includes(PARTS[part].kind)) {
 			found.push(finding('part-twice', `${part} is placed on ${list(on)}.`));
 		}
 	}

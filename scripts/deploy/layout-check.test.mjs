@@ -65,11 +65,11 @@ test('plans: no layout file passes; each file is planned as the deploy plans it'
 			join(s.root, LAYOUTS_DIR, 'development.yaml'),
 			grouped
 				.replace('environment: production', 'environment: development')
-				.replace('[api, worker]', '[api, worker, shop]'),
+				.replace('[api, worker]', '[api, worker, redis]'),
 		);
 		const stopped = collect();
 		assert.equal(checkPlans({ ...stopped, root: s.root }), 1);
-		assert.ok(stopped.out.some((line) => line.includes('✗ stops: shop is placed on web-1 and app-1.')));
+		assert.ok(stopped.out.some((line) => line.includes('✗ stops: redis is placed on app-1 and db-1.')));
 		assert.ok(stopped.err.some((line) => line.startsWith('FAILED: Name the environment')));
 		assert.equal(stopped.out.at(-1), '3 layout files would stop the deploy.');
 		assert.deepEqual(

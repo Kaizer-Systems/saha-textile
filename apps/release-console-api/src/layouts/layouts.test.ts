@@ -533,7 +533,8 @@ describe('Run › Layout', () => {
 			...draft,
 			servers: {
 				...draft.servers,
-				'db-2': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['search', 'admin'], volume: 20 },
+				// Redis twice is a part placed twice (app and web parts, search copies and database members may spread).
+				'db-2': { region: 'blr1', size: 's-1vcpu-2gb', parts: ['redis', 'admin'], volume: 20 },
 			},
 		});
 		expect(planned.source).toBe('file');
@@ -575,10 +576,10 @@ describe('Run › Layout', () => {
 				...layout,
 				servers: {
 					...layout.servers,
-					'app-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['api', 'worker', 'shop'] },
+					'app-1': { region: 'blr1', size: 's-2vcpu-4gb', parts: ['api', 'worker', 'redis'] },
 				},
 			}),
-		).rejects.toThrow('The plan stops: shop is placed on web-1 and app-1.');
+		).rejects.toThrow('The plan stops: redis is placed on app-1 and db-1.');
 		const one = { ...layout, copies: { api: 1, shop: 2 } };
 		await expect(save(one)).rejects.toThrow(
 			'Accept or change the layout first: One copy of the API instead of two.',

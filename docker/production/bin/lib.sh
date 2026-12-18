@@ -53,6 +53,8 @@ ops() {
 # `backup`), written by a later step; it starts empty. The edge mounts snippets/ as a folder, so it sees the files
 # without a restart.
 EDGE_UPSTREAMS="$SAHA_TEXTILE_ROOT/edge/snippets/upstreams"
+# The same lists for the link (several servers only; its settings include them).
+LINK_UPSTREAMS="$SAHA_TEXTILE_ROOT/link/upstreams"
 # A copy that fails three times in 10 seconds is skipped for the next 10.
 UPSTREAM_CHECKS='max_fails=3 fail_timeout=10s'
 # The services the edge fronts, with the port each listens on.
@@ -194,6 +196,10 @@ write_upstream() {
 		done
 	} >"$file.new"
 	chmod 0644 "$file.new"
+	# The link takes the same list for the other servers' connections to these copies (several servers only), so a
+	# copy taken out of traffic, or stopping within its grace, gets none from them either.
+	install -d -m 0755 "$LINK_UPSTREAMS"
+	cp "$file.new" "$LINK_UPSTREAMS/$service.conf.new" && mv "$LINK_UPSTREAMS/$service.conf.new" "$LINK_UPSTREAMS/$service.conf"
 	mv "$file.new" "$file"
 	file="$EDGE_UPSTREAMS/$service-backup.conf"
 	[[ -e "$file" ]] || { : >"$file" && chmod 0644 "$file"; }
@@ -214,6 +220,13 @@ container_name() {
 # list the edge has, so a swap goes on as before.
 reload_edge() {
 	local release="$1"
+	# The link, when it runs and reads the lists too.
+	if grep -qF 'upstreams/' "$SAHA_TEXTILE_ROOT/link/nginx.conf" 2>/dev/null &&
+		[[ -n "$(compose_for "$release" ps --quiet link 2>/dev/null)" ]]; then
+		compose_for "$release" exec -T link sh -c \
+			'nginx -t -q -c /etc/nginx/link/nginx.conf && nginx -s reload -c /etc/nginx/link/nginx.conf' >/dev/null 2>&1 ||
+			warn 'The link did not take its new list of copies; it keeps the one it has.'
+	fi
 	grep -qF 'snippets/upstreams/' "$SAHA_TEXTILE_ROOT/edge/templates/default.conf.template" 2>/dev/null || return 0
 	[[ -n "$(compose_for "$release" ps --quiet edge 2>/dev/null)" ]] || return 0
 	compose_for "$release" exec -T edge sh -c 'nginx -t -q && nginx -s reload' >/dev/null 2>&1 ||
@@ -362,6 +375,12 @@ sync_edge() {
 	local release="$1" edge="$SAHA_TEXTILE_ROOT/edge" fingerprint entry
 	mkdir -p "$edge/templates" "$edge/snippets" "$edge/public" "$edge/fallback"
 	for entry in $EDGE_SERVICES; do write_upstream "${entry%%:*}"; done
+	# The other servers' copies of the public parts this server runs, as backup (R3-E d): used only when none of this
+	# server's own copies can answer. Empty for a part on this server only.
+	for entry in $EDGE_SERVICES; do : >"$EDGE_UPSTREAMS/${entry%%:*}-backup.conf"; done
+	for entry in $(layout_value "$release" EDGE_BACKUPS); do
+		printf 'server %s resolve backup %s;\n' "${entry#*:}" "$UPSTREAM_CHECKS" >"$EDGE_UPSTREAMS/${entry%%:*}-backup.conf"
+	done
 	# One more line per request that reached a copy, to the server's scaler (scaler design §2); none without a scaler.
 	if [[ "$(release_services "$release")" == *" scaler "* ]]; then
 		printf 'access_log syslog:server=%s:5514,tag=edge_upstream,nohostname edge_upstream if=$upstream_used;\n' \
@@ -458,6 +477,10 @@ sync_link() {
 	install -m 0644 "$release/link/nginx.conf" "$link/nginx.conf"
 	for name in ca.pem link.pem; do install -m 0644 "$release/link/certs/$name" "$link/certs/$name"; done
 	install -m 0600 "$release/link/certs/link.key" "$link/certs/link.key"
+	# The lists of copies the link's settings include, by the part's name until a change writes them (write_upstream).
+	for name in $EDGE_SERVICES; do
+		[[ -f "$LINK_UPSTREAMS/${name%%:*}.conf" ]] || write_upstream "${name%%:*}"
+	done
 	compose_for "$release" up --detach --no-deps link >/dev/null
 	compose_for "$release" exec -T link sh -c \
 		'nginx -t -q -c /etc/nginx/link/nginx.conf && nginx -s reload -c /etc/nginx/link/nginx.conf 2>/dev/null'

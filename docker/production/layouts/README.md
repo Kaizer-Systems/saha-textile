@@ -56,6 +56,22 @@ database, and search's copies are whole copies of the index: list `mongo` or `se
 say (below). The compose file gets each
 count as its service's `scale`; a running server keeps the count it runs until the next deploy.
 
+## A part on several servers
+
+The shop, the admin, the API and the worker may each be listed on several servers (round 3, R3-E d), each server
+running the part's `copies`. Then:
+
+- Each server's edge sends visitors to its own copies first and lists the other servers' copies as `backup`
+  (`<service>-backup.conf`, from `EDGE_BACKUPS` in the server's release), reached through its link by the part's
+  internal name, so a server whose own copies are all down still serves every page.
+- A server that runs none of the part reaches every server that does through one listener of its link with several
+  addresses: a server that does not answer is skipped for 10 seconds and the connection tries the next.
+- The other servers reach a server's copies through the same list of copies as its edge (the link reads
+  `link/upstreams/<service>.conf`, which `bin/lib.sh` writes beside the edge's), so a copy taken out of traffic, or
+  stopping within its grace, gets no new connection from them either.
+- The release steps run once, from the first server in the file that runs the API.
+- Data parts stay on one server each (`part-twice`), except the database's members and the search copies (below).
+
 ## Search copies
 
 With `copies.search: 2` (or 3) a search copy runs on each of the servers that list `search`, each on its own port,
@@ -186,7 +202,7 @@ deploy and the Release Console's Layout screen run the same code.
 
 | Check                  | Result | Why                                                                      |
 | ---------------------- | ------ | ------------------------------------------------------------------------ |
-| `part-twice`           | Stops  | A part runs on one server                                                |
+| `part-twice`           | Stops  | Redis runs on one server; app and web parts may run on several           |
 | `part-missing`         | Stops  | The shop needs every one of its parts                                    |
 | `server-folder`        | Stops  | No `/servers/<name>` folder in Infisical                                 |
 | `server-address`       | Stops  | No `PRIVATE_IP`: the other servers cannot reach it                       |

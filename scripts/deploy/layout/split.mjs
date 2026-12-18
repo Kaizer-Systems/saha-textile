@@ -186,6 +186,8 @@ export function writeServerRelease({
 			settings.set('MOVE_JOINING', PARTS[plan.moving.part].services[0]);
 		}
 		if (plan.searchKeyUid && server.parts.includes('search')) settings.set('SEARCH_KEY_UID', plan.searchKeyUid);
+		// The other servers' copies of the public parts it runs, its edge's backup (lib.sh sync_edge).
+		if (server.backups.length > 0) settings.set('EDGE_BACKUPS', server.backups.join(' '));
 		// Its own reboot slot (F-REBOOT, bin/reboot-check.sh): minutes after 04:00 IST, 20 apart in the plan's order, so no
 		// two servers reboot together.
 		settings.set('REBOOT_SLOT', String(plan.servers.indexOf(server) * 20));

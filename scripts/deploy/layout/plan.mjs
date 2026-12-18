@@ -50,9 +50,11 @@ export const PART_IMAGES = {
  *   link: boolean, leaving: boolean, forwards: string[], services: string[], outbound: Outbound[], inbound: Inbound[],
  *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
  *   env: Record<string, string>, dataVolume: string | null, memory: import('./memory.mjs').ServerMemory | null,
- *   checkedBy: string[] }} ServerPlan
+ *   checkedBy: string[], backups: string[] }} ServerPlan
  *   memory: each container's ceiling on the server and the release.env settings for them (memory.mjs)
  *   checkedBy: the servers whose watchers ask this server's edge each part's readiness (its private health listener)
+ *   backups: `<service>:<name>:<port>` for each public part this server runs that other servers run too: its edge's
+ *   backup list (the other servers' copies, through the link)
  * @typedef {{ server: string, host: string, port: number, neverLeads: boolean }} Member
  * @typedef {{ kind: string, words: string }} Change
  * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
@@ -121,22 +123,48 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		// lock that each deploy, restart, scale, traffic change and move on it takes first (F-GLOBAL-LOCK).
 		const lock = SHOP_ENVIRONMENTS.includes(env) && !isLeaving ? ['api'] : [];
 		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards, ...lock]);
+		// An app or web part may run on several servers (R3-E d): a server that needs it and runs none reaches every
+		// one of them through its link; a server that runs it reaches the others' as its edge's backup (below).
+		const homesOf = (/** @type {string} */ part) =>
+			DATA_PARTS.includes(part)
+				? [/** @type {string} */ (where.get(part))]
+				: layout.servers.filter((one) => one.parts.includes(part)).map((one) => one.name);
 		/** @type {Outbound[]} */
 		const outbound = needs
 			.filter(
 				(part) =>
 					where.has(part) &&
-					where.get(part) !== server.name &&
+					!server.parts.includes(part) &&
 					!(set && part === 'mongo') &&
 					!(searchSet && part === 'search'),
 			)
-			.map((part) => ({
-				part,
-				server: /** @type {string} */ (where.get(part)),
-				port: /** @type {number} */ (PARTS[part].port),
-				// A public part's Compose name too, so the edge's fixed routes (http://api:4000) reach it unchanged.
-				names: [...(isPublic(part) ? PARTS[part].services.slice(0, 1) : []), internalName(part, env)],
-			}));
+			.flatMap((part) =>
+				homesOf(part).map((home) => ({
+					part,
+					server: home,
+					port: /** @type {number} */ (PARTS[part].port),
+					// A public part's Compose name too, so the edge's fixed routes (http://api:4000) reach it unchanged.
+					names: [...(isPublic(part) ? PARTS[part].services.slice(0, 1) : []), internalName(part, env)],
+				})),
+			);
+		// The other servers' copies of a public part this server runs: its edge's backup, by the part's internal name
+		// only, so the Compose name keeps meaning this server's own copies.
+		/** @type {string[]} */
+		const backups = [];
+		for (const part of server.parts.filter(isPublic)) {
+			const others = homesOf(part).filter((home) => home !== server.name);
+			for (const home of others) {
+				outbound.push({
+					part,
+					server: home,
+					port: /** @type {number} */ (PARTS[part].port),
+					names: [internalName(part, env)],
+				});
+			}
+			if (others.length > 0) {
+				backups.push(`${PARTS[part].services[0]}:${internalName(part, env)}:${PARTS[part].port}`);
+			}
+		}
 		if (set && (needs.includes('mongo') || server.parts.includes('mongo'))) {
 			for (const member of members) {
 				if (member.server === server.name) continue;
@@ -212,6 +240,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 				multi && edge && !isLeaving
 					? layout.servers.map((other) => other.name).filter((name) => name !== server.name)
 					: [],
+			backups,
 		};
 	});
 
@@ -245,7 +274,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	const appsFirst = named((server) => server.parts.includes('api') || server.parts.includes('worker'));
 	const waves = [
 		{ name: 'data', servers: named((server) => server.parts.some((part) => DATA_PARTS.includes(part))) },
-		{ name: 'steps', servers: named((server) => server.parts.includes('api')) },
+		// The release steps once, from the first server that runs the API.
+		{ name: 'steps', servers: named((server) => server.parts.includes('api')).slice(0, 1) },
 		{ name: 'apps', servers: appsFirst },
 		{
 			name: 'apps',

@@ -58,15 +58,17 @@
 		id="voucher_through_document"
 	>
 		<b>{{ 'accounts_change_through_document' | transloco }}</b>
-		@if (sourceDocument(); as doc) { {{ 'accounts_posted_by_document' | transloco: { document: doc.number } }} @if
-		(doc.link) {
+		@if (sourceDocument(); as doc) { @if (doc.number) { {{ 'accounts_posted_by_document' | transloco: { kind:
+		doc.kind, document: doc.number, kindLower: doc.kindLower } }} } @else { {{ 'accounts_posted_by_kind' |
+		transloco: { kind: doc.kind, kindLower: doc.kindLower } }} } @if (doc.link) {
 		<a
 			class="text-nowrap"
+			id="voucher_open_document"
 			[routerLink]="doc.link"
 		>
-			{{ 'accounts_open_document' | transloco: { document: doc.number } }}
+			{{ 'accounts_open_document' | transloco: { document: doc.number ?? doc.kind } }}
 		</a>
-		} } @else { {{ 'accounts_posted_by_a_document' | transloco }} }
+		} }
 	</div>
 	} @if (v.latestId) {
 	<div

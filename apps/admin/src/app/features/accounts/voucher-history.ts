@@ -19,8 +19,9 @@ export interface HistoryWords {
 	inr: (paise: number) => string;
 	ledger: (id: string) => string;
 	location: (id: string) => string;
-	/** E3: a document posted this entry, so its first step is "Posted by its document". */
+	/** E3: a document posted this entry, so its first step is "Posted by its document", naming its kind. */
 	byDocument: boolean;
+	documentKind: string;
 }
 
 /** "18 Dec 2026, 10:02", as drawn; Bengali month words in Bengali (BN-3). */
@@ -290,7 +291,7 @@ export function historySteps(history: VoucherHistory, w: HistoryWords): HistoryS
 					what: t(w.byDocument ? 'vh_posted_by_document' : 'vh_posted'),
 					lines: [
 						w.byDocument
-							? t('vh_document_posted', { number: first.source?.number ?? number })
+							? t('vh_document_posted', { kind: w.documentKind, number: first.source?.number ?? number })
 							: t('vh_posted_as', { number, version: 1 }),
 						versionLines(first, w),
 					],

@@ -40,6 +40,16 @@ const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> 
 	refundVoucher: { page: '/accounts/refund-vouchers', byId: true },
 };
 
+/**
+ * A document's name inside a sentence ("the refund voucher does"): its first letter small, unless the name starts with
+ * a short form ("GST challan"); scripts without capitals are left as they are.
+ */
+export function inSentence(name: string): string {
+	return name.length > 1 && name.charAt(1) === name.charAt(1).toLowerCase()
+		? `${name.charAt(0).toLowerCase()}${name.slice(1)}`
+		: name;
+}
+
 /** The link to a voucher's document, when the admin has a page for that kind of document. */
 export function documentLink(source: { type: string; id: string } | null): string[] | null {
 	const target = source ? DOCUMENT_PAGES[source.type] : undefined;
@@ -104,16 +114,20 @@ export class VoucherViewPage {
 			ledger: (id) => this.ledgerName(id),
 			location: (id) => this.locationName(id),
 			byDocument: voucher.postedByDocument,
+			documentKind: voucher.source ? this.transloco.translate(`accounts_doc_${voucher.source.type}`) : '',
 		});
 	});
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
-	/** The document that posted this entry, by its number, with its page when the admin has one (E3). */
+	/** G4c: the document that posted this entry, by its kind and number, with its own page's link (E3). */
 	readonly sourceDocument = computed(() => {
+		this.lang();
 		const source = this.voucher.data()?.source;
-		return source?.number ? { number: source.number, link: documentLink(source) } : null;
+		if (!source) return null;
+		const kind = this.transloco.translate(`accounts_doc_${source.type}`);
+		return { kind, kindLower: inSentence(kind), number: source.number, link: documentLink(source) };
 	});
 	readonly ledgerName = (id: string) => this.chart.data()?.ledgers.find((l) => l.id === id)?.name ?? id;
 	readonly locationName = (id: string) => this.locations.data()?.find((l) => l.id === id)?.name ?? id;

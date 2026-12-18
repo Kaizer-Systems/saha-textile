@@ -13,7 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rupees } from './ledger-helpers';
-import { VoucherViewPage, documentLink } from './voucher-view';
+import { VoucherViewPage, documentLink, inSentence } from './voucher-view';
 
 /** One voucher with its lines, and Reverse on a date with a reason (accounts brief Q3, Q5). */
 
@@ -292,12 +292,28 @@ describe('an entry a document posted (E3)', () => {
 			},
 		});
 		expect(el(fixture, '#voucher_through_document a')).toBeNull();
-		expect(el(fixture, '#voucher_through_document')?.textContent).toContain('accounts_posted_by_a_document');
+		expect(el(fixture, '#voucher_through_document')?.textContent).toContain('accounts_posted_by_kind');
 		expect(documentLink(null)).toBeNull();
 		expect(documentLink({ type: 'creditNote', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
 		expect(documentLink({ type: 'yearClose', id: '2025-26' })).toEqual(['/accounts/year-close']);
 		// A supplier payment opens from its purchase entry, whose id the voucher doesn't carry.
 		expect(documentLink({ type: 'supplierPayment', id: 'sp_1' })).toBeNull();
+	});
+
+	it('links a document with a page of its own but no number by its kind, and names kinds inside a sentence', async () => {
+		const { fixture, page } = await opened({
+			voucher: { ...VOUCHER, source: { type: 'yearClose', id: '2025-26', number: null }, postedByDocument: true },
+		});
+		expect(el(fixture, 'a#voucher_open_document')?.getAttribute('href')).toBe('/accounts/year-close');
+		expect(page.sourceDocument()).toMatchObject({ kind: 'accounts_doc_yearClose', number: null });
+		expect([
+			inSentence('Refund voucher'),
+			inSentence('GST challan'),
+			inSentence('X'),
+			inSentence('রিফান্ড ভাউচার'),
+		]).toEqual(['refund voucher', 'GST challan', 'X', 'রিফান্ড ভাউচার']);
+		const plain = await opened({ voucher: { ...VOUCHER, source: null } });
+		expect(plain.page.sourceDocument()).toBeNull();
 	});
 
 	it('names the refusal when the server says a document posted it', async () => {

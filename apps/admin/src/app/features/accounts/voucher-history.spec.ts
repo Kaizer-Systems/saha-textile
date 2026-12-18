@@ -20,6 +20,7 @@ const words = (patch: Partial<HistoryWords> = {}): HistoryWords => ({
 	ledger: (id) => `L:${id}`,
 	location: (id) => `P:${id}`,
 	byDocument: false,
+	documentKind: 'Refund voucher',
 	...patch,
 });
 const line = (ledgerId: string, debitPaise: number, creditPaise: number, locationId = 'kol') => ({
@@ -195,12 +196,15 @@ describe('the history beneath a voucher (D5)', () => {
 			words({ byDocument: true }),
 		);
 		expect(document[0]).toMatchObject({ icon: 'ri-file-text-line', what: 'vh_posted_by_document' });
-		expect(document[0]?.lines).toEqual(['vh_document_posted{"number":"RF/26-27/000014"}', 'L:a ₹1.00 · L:b ₹1.00']);
+		expect(document[0]?.lines).toEqual([
+			'vh_document_posted{"kind":"Refund voucher","number":"RF/26-27/000014"}',
+			'L:a ₹1.00 · L:b ₹1.00',
+		]);
 		const noNumber = historySteps(
 			history([entry('accounts.voucher.post', { metadata: { number: 'JV/9' } })]),
 			words({ byDocument: true }),
 		);
-		expect(noNumber[0]?.lines[0]).toBe('vh_document_posted{"number":"JV/9"}');
+		expect(noNumber[0]?.lines[0]).toBe('vh_document_posted{"kind":"Refund voucher","number":"JV/9"}');
 		// No versions read (never in practice): the posting has nothing to tell.
 		expect(historySteps(history([entry('accounts.voucher.post')], []), words())).toEqual([]);
 	});

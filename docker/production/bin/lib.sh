@@ -736,6 +736,59 @@ sync_scaler() {
 	return 0
 }
 
+# ---- The reboot rule (F-REBOOT) ------------------------------------------------------------------------------
+# The server's timer runs /usr/local/sbin/saha-textile-reboot-check every 10 minutes, which hands the decision to the
+# live release's bin/reboot-check.sh (its slot from the layout, the database's other members healthy, a primary stepped
+# down and the app copies stopped first). first-boot.yaml installs both; a server made before them gets them here (a
+# test keeps the two in step).
+REBOOT_CHECK="${REBOOT_CHECK:-/usr/local/sbin/saha-textile-reboot-check}"
+REBOOT_TIMER="${REBOOT_TIMER:-/etc/systemd/system/saha-textile-reboot-check.timer}"
+
+reboot_check_script() {
+	cat <<'SCRIPT'
+#!/bin/sh
+# A reboot that has waited 7 days: the live release decides when (its bin/reboot-check.sh).
+release="$(readlink -f /opt/saha-textile/current 2>/dev/null)"
+if [ -n "$release" ] && [ -f "$release/bin/reboot-check.sh" ]; then
+  exec bash "$release/bin/reboot-check.sh" "$release"
+fi
+flag=/var/run/reboot-required
+[ -f "$flag" ] || exit 0
+age=$(( $(date +%s) - $(stat -c %Y "$flag") ))
+[ "$age" -ge 604800 ] && exec /sbin/shutdown -r now 'Saha Textile: a pending reboot waited 7 days'
+exit 0
+SCRIPT
+}
+
+reboot_check_timer() {
+	cat <<'UNIT'
+[Unit]
+Description=Reboot check every 10 minutes (each server reboots in its own slot from 04:00 IST)
+[Timer]
+OnCalendar=*:0/10
+Persistent=false
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+# The reboot rule follows <release>, once it is live. Never fails a deploy: a problem is one WARNING line.
+sync_reboot() {
+	local release="$1"
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local && -f "$release/bin/reboot-check.sh" ]] || return 0
+	if ! cmp -s <(reboot_check_script) "$REBOOT_CHECK"; then
+		{ reboot_check_script >"$REBOOT_CHECK.new" && chmod 0755 "$REBOOT_CHECK.new" && mv "$REBOOT_CHECK.new" "$REBOOT_CHECK"; } ||
+			warn 'The reboot check could not be brought up to date: install it over SSH.'
+	fi
+	if ! cmp -s <(reboot_check_timer) "$REBOOT_TIMER"; then
+		reboot_check_timer >"$REBOOT_TIMER" || warn 'The reboot timer could not be brought up to date: install it over SSH.'
+		command -v systemctl >/dev/null 2>&1 || return 0
+		systemctl daemon-reload >/dev/null 2>&1 && systemctl restart saha-textile-reboot-check.timer >/dev/null 2>&1 ||
+			warn 'The reboot timer could not be restarted: restart it over SSH.'
+	fi
+	return 0
+}
+
 # ---- The Release Console's server agent ------------------------------------------------------
 # Servers Anywhere brief D1, owner decision E2 A: a release carries agent/ (compose.yaml, the agent's Compose
 # part as it is, and env/agent.env, which it mounts) and AGENT_IMAGE only when Infisical holds the server's

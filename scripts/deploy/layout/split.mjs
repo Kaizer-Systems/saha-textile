@@ -186,6 +186,9 @@ export function writeServerRelease({
 			settings.set('MOVE_JOINING', PARTS[plan.moving.part].services[0]);
 		}
 		if (plan.searchKeyUid && server.parts.includes('search')) settings.set('SEARCH_KEY_UID', plan.searchKeyUid);
+		// Its own reboot slot (F-REBOOT, bin/reboot-check.sh): minutes after 04:00 IST, 20 apart in the plan's order, so no
+		// two servers reboot together.
+		settings.set('REBOOT_SLOT', String(plan.servers.indexOf(server) * 20));
 		writeFileSync(
 			join(out, 'layout', 'server.env'),
 			[...settings].map(([name, value]) => `${name}=${value}\n`).join(''),

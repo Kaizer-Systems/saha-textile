@@ -272,6 +272,7 @@ wave_live() {
 	say 'Release is live'
 	sync_agent "$RELEASE" || warn 'The server agent step stopped early. The release is live all the same.'
 	sync_scaler "$RELEASE"
+	sync_reboot "$RELEASE"
 }
 
 wave_undo() {

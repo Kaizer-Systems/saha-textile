@@ -221,11 +221,19 @@ write_files:
       OnUnitActiveSec=1min
       [Install]
       WantedBy=timers.target
+  # The reboot rule (F-REBOOT): every 10 minutes the live release's bin/reboot-check.sh decides, in this server's own
+  # slot from the layout, after the database's other members are healthy, stepping a primary down and stopping the app
+  # copies first. Before the first deploy, a reboot that has waited 7 days happens at once. Kept in step with
+  # REBOOT_CHECK in bin/lib.sh, which installs it on a server made before it.
   - path: /usr/local/sbin/saha-textile-reboot-check
     permissions: '0755'
     content: |
       #!/bin/sh
-      # A reboot that has waited 7 days happens now (the timer runs at 04:00 IST).
+      # A reboot that has waited 7 days: the live release decides when (its bin/reboot-check.sh).
+      release="$(readlink -f /opt/saha-textile/current 2>/dev/null)"
+      if [ -n "$release" ] && [ -f "$release/bin/reboot-check.sh" ]; then
+        exec bash "$release/bin/reboot-check.sh" "$release"
+      fi
       flag=/var/run/reboot-required
       [ -f "$flag" ] || exit 0
       age=$(( $(date +%s) - $(stat -c %Y "$flag") ))
@@ -235,7 +243,7 @@ write_files:
     permissions: '0644'
     content: |
       [Unit]
-      Description=Reboot when a pending reboot has waited 7 days
+      Description=Reboot when a pending reboot has waited 7 days, in this server's slot
       [Service]
       Type=oneshot
       ExecStart=/usr/local/sbin/saha-textile-reboot-check
@@ -243,9 +251,9 @@ write_files:
     permissions: '0644'
     content: |
       [Unit]
-      Description=Daily reboot check at 04:00 IST
+      Description=Reboot check every 10 minutes (each server reboots in its own slot from 04:00 IST)
       [Timer]
-      OnCalendar=*-*-* 22:30:00 UTC
+      OnCalendar=*:0/10
       Persistent=false
       [Install]
       WantedBy=timers.target

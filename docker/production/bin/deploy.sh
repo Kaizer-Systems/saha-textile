@@ -548,3 +548,4 @@ say 'Release is live'
 # After the switch, so the agent never holds a deploy back; sync_agent answers 0 whatever happens.
 sync_agent "$RELEASE" || warn 'The server agent step stopped early. The release is live all the same.'
 sync_scaler "$RELEASE"
+sync_reboot "$RELEASE"

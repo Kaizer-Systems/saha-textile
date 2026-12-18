@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { RULE_ICONS, RULE_TROUBLE } from './alerts-screen';
+import { alertMetric } from './fleet-alerts';
 import { TROUBLE_STEPS, troubleFor } from './trouble';
 
 describe('troubleshooting steps', () => {
@@ -18,6 +20,14 @@ describe('troubleshooting steps', () => {
 		expect(troubleFor('write ENOSPC')).toBe('disk');
 		expect(troubleFor('Local pipeline (only record): passed.')).toBeNull();
 		expect(troubleFor('')).toBeNull();
+	});
+
+	it('walks the owner through a server’s clock that is off, drawn as the other server alerts are (F-TIME)', () => {
+		expect(RULE_TROUBLE['server-clock']).toBe('server-clock');
+		expect(RULE_ICONS['server-clock']).toBe('tabler/clock');
+		expect(TROUBLE_STEPS['server-clock'].join(' ')).toContain('`chronyc tracking`');
+		const alert = { rule: 'server-clock' } as Parameters<typeof alertMetric>[0];
+		expect(alertMetric(alert)).toBeNull();
 	});
 
 	it('names only commands that exist in the root package.json', () => {

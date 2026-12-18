@@ -10,7 +10,7 @@ import { Loading } from '../shared/loading';
 import type { Alert, AlertRule, AlertsView } from '@saha-textile/release-console-contracts';
 
 /** Each rule's icon on the Rules table. */
-const RULE_ICONS: Record<AlertRule, string> = {
+export const RULE_ICONS: Record<AlertRule, string> = {
 	disk: 'tabler/device-floppy',
 	'container-down': 'tabler/brand-docker',
 	'helper-down': 'tabler/plug-connected',
@@ -22,6 +22,7 @@ const RULE_ICONS: Record<AlertRule, string> = {
 	'container-memory': 'tabler/gauge',
 	'server-disk': 'tabler/device-floppy',
 	'agent-silent': 'tabler/plug-connected',
+	'server-clock': 'tabler/clock',
 };
 
 /** Each rule's steps on Firing now, from the shared troubleshooting list. */
@@ -37,6 +38,7 @@ export const RULE_TROUBLE: Record<AlertRule, Trouble> = {
 	'container-memory': 'server-container',
 	'server-disk': 'server-disk',
 	'agent-silent': 'agent',
+	'server-clock': 'server-clock',
 };
 
 const at = (iso: string | null) =>

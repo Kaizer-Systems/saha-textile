@@ -10,6 +10,12 @@ describe('what gets pushed, in one list (D2.8)', () => {
 		expect(kindOfAlert({ rule: 'container-unhealthy', level: 'red' })).toEqual(pushKind('unhealthy'));
 		expect(kindOfAlert({ rule: 'agent-silent', level: 'red' }).level).toBe('warning');
 		expect(kindOfAlert({ rule: 'server-disk', level: 'amber' }).words).toBe('disk over 85%');
+		// A server's clock off (F-TIME): a warning, never more.
+		expect(kindOfAlert({ rule: 'server-clock', level: 'amber' })).toEqual({
+			id: 'clock',
+			level: 'warning',
+			words: 'a server’s clock over 500 ms off',
+		});
 		expect(kindOfAlert({ rule: 'container-restarting', level: 'red' }).words).toBe(
 			'container down or restarting in a loop',
 		);

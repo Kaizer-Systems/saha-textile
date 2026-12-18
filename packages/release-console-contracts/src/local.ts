@@ -226,6 +226,8 @@ export const ALERT_RULES = [
 	'container-memory',
 	'server-disk',
 	'agent-silent',
+	// The server's clock off by over CLOCK_ALERT_MS (chrony's offset, F-TIME).
+	'server-clock',
 ] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;

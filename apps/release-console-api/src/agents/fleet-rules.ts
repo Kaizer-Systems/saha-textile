@@ -1,4 +1,4 @@
-import type { AgentFrame, AlertRule } from '@saha-textile/release-console-contracts';
+import { type AgentFrame, type AlertRule, CLOCK_ALERT_MS } from '@saha-textile/release-console-contracts';
 
 import type { Finding } from '../local/local-alerts.js';
 
@@ -9,6 +9,7 @@ export const AGENT_RULES = [
 	'container-memory',
 	'server-disk',
 	'agent-silent',
+	'server-clock',
 ] as const satisfies readonly AlertRule[];
 
 /** How long a restart keeps its alert open, and how long a container must fail its check before it fires. */
@@ -48,6 +49,19 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
 				title: `${frame.server} disk ${p}% full`,
 				detail: `${((h.diskTotal - h.diskUsed) / GB).toFixed(1)} GB free of ${(h.diskTotal / GB).toFixed(1)} GB.`,
 			});
+	}
+	// The clock off by over half a second either way (chrony's offset, F-TIME): leases, expiries and watermarks lean
+	// on it.
+	const offset = frame.clock?.offsetMs ?? null;
+	if (offset !== null && Math.abs(offset) > CLOCK_ALERT_MS) {
+		const clock = frame.clock as NonNullable<AgentFrame['clock']>;
+		out.push({
+			rule: 'server-clock',
+			subject: where,
+			level: 'amber',
+			title: `${frame.server}’s clock is ${Math.round(Math.abs(offset)).toLocaleString('en-IN')} ms ${offset > 0 ? 'slow' : 'fast'}`,
+			detail: `chrony’s offset at ${clock.at.slice(11, 16)} UTC${clock.stratum === null ? '' : `, stratum ${clock.stratum}`}${clock.leap ? `, ${clock.leap.toLowerCase()}` : ''}. Alert past ${CLOCK_ALERT_MS} ms either way.`,
+		});
 	}
 	for (const c of frame.containers) {
 		const subject = `${where}/${c.name}`;

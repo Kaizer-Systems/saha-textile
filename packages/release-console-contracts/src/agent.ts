@@ -101,8 +101,8 @@ export type AgentBackup = z.infer<typeof agentBackupSchema>;
 
 /**
  * The server's clock as chrony keeps it (first-boot part F-TIME writes status/clock.json every minute): its offset from
- * true time in milliseconds (signed: positive when the clock is ahead), its stratum and leap status, and when it was
- * read. Nulls when chrony did not answer.
+ * true time in milliseconds, signed as `chronyc -c tracking` gives its System time (positive when the clock is slow,
+ * negative when it is fast), its stratum and leap status, and when it was read. Nulls when chrony did not answer.
  */
 export const agentClockSchema = z.object({
 	offsetMs: z.number().finite().nullable(),

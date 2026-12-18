@@ -37,6 +37,7 @@ const SENTENCES: Record<AlertRule, string> = {
 	'container-memory': 'A container is near its memory limit.',
 	'server-disk': 'A server’s disk is filling up.',
 	'agent-silent': 'A server has stopped sending its figures.',
+	'server-clock': 'A server’s clock is off.',
 };
 
 /**

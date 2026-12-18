@@ -111,6 +111,13 @@ export const RULES: Record<AlertRule, Omit<AlertRuleState, 'state' | 'note'>> = 
 		firesWhen: 'over 85% used (red over 95%)',
 		sendsTo: 'Attention and this screen',
 	},
+	'server-clock': {
+		rule: 'server-clock',
+		label: 'Server clock off',
+		watches: 'each server’s agent',
+		firesWhen: 'chrony finds its clock over 500 ms slow or fast',
+		sendsTo: 'Attention and this screen',
+	},
 	'agent-silent': {
 		rule: 'agent-silent',
 		label: 'Agent silent',
@@ -127,6 +134,7 @@ const AGENT_JUDGED = new Set<AlertRule>([
 	'container-memory',
 	'server-disk',
 	'agent-silent',
+	'server-clock',
 ]);
 
 /** How many 5-second checks in a row a finding needs before it fires (this computer's rules only). */

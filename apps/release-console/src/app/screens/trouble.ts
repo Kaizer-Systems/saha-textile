@@ -19,6 +19,7 @@ export type Trouble =
 	| 'errors'
 	| 'server-container'
 	| 'server-disk'
+	| 'server-clock'
 	| 'agent';
 
 /** Each failure's steps, in order; text between backticks is a command, shown as code. */
@@ -92,6 +93,11 @@ export const TROUBLE_STEPS: Record<Trouble, string[]> = {
 		'Run › Fleet › the server shows what fills its disk.',
 		'Each release keeps the files of the last 3 releases; older ones go when the next release finishes.',
 		'If the data itself has grown, resize the server’s volume in DigitalOcean (Cloud › Droplets).',
+	],
+	'server-clock': [
+		'The alert names how far off the clock is and when chrony said so; its server writes that every minute to /opt/saha-textile/status/clock.json, which its agent sends.',
+		'On the server, `chronyc tracking` shows the offset and `chronyc sources` the time servers it reads; `systemctl status chrony` shows whether it runs.',
+		'chrony steps a clock that starts over a second off, then slews it a little at a time: the alert ends by itself once the offset is back under 500 ms.',
 	],
 	agent: [
 		'If DigitalOcean still shows the server running (Cloud › Droplets), the agent or its way out to the console is down.',

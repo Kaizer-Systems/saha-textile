@@ -331,6 +331,7 @@ const SERVER_RULES = new Set<string>([
 	'container-memory',
 	'server-disk',
 	'agent-silent',
+	'server-clock',
 ]);
 
 /**

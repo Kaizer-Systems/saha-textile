@@ -505,8 +505,24 @@ test.describe('The whole business, end to end', () => {
 			withDatabase(
 				async (db) => (await db.collection('productVariants').findOne({ _id: variant.id as never }))?.['stock'],
 			);
+		// Copy check 5 (19 Dec 2026): a paid order is never cancelled from the status menu; Cancel and refund does it.
+		const paid = await place(api, orderBody({ kind: 'person', customerId: buyer.id }, upi(4_780), { delivery }));
+		const refusedPaid = await api.try('POST', `/admin/orders/${paid.id}/status`, {
+			to: 'cancelled',
+			cancel: { reason: 'customerAsked', note: null },
+			revision: (await detail(api, paid.id)).order.revision,
+		});
+		expect(codeOf(refusedPaid.body)).toBe('refund_cancel_needs_cancel_and_refund');
+		expect((await detail(api, paid.id)).order.status).toBe('placed');
 		const before = (await stockOf()) as { held?: number; reserved?: number } | undefined;
-		const created = await place(api, orderBody({ kind: 'person', customerId: buyer.id }, upi(4_780), { delivery }));
+		const created = await place(
+			api,
+			orderBody(
+				{ kind: 'person', customerId: buyer.id },
+				{ method: 'cashOnDelivery', collector: 'staff' },
+				{ delivery },
+			),
+		);
 		const during = (await stockOf()) as Record<string, number> | undefined;
 		expect(JSON.stringify(during)).not.toBe(JSON.stringify(before));
 		const refused = await api.try('POST', `/admin/orders/${created.id}/status`, {

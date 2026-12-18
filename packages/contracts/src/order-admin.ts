@@ -836,6 +836,11 @@ export type AdminOrderDetail = z.infer<typeof AdminOrderDetail>;
 
 /** One Pack list tick (bundle builder brief E08): a line goes in the parcel, or comes back out. */
 export const PackTickWrite = z.object({
+	/**
+	 * Copy check 10 (owner, 19 Dec 2026): true once a tax invoice of the order is issued, so the page locks the invoice
+	 * address (the invoice keeps the one it printed); absent before. Older clients may ignore it.
+	 */
+	invoiceIssued: z.boolean().optional(),
 	lineId: z.string().min(1).max(200),
 	ticked: z.boolean(),
 	revision: z.number().int().nonnegative(),

@@ -15,6 +15,7 @@ import {
 	type EInvoiceWrite,
 	type EWayBillWrite,
 	type InvoiceAddressWrite,
+	type LedgerEntry,
 	type ManualPaymentWrite,
 	type MarkPaymentReceivedWrite,
 	type Order,
@@ -74,6 +75,9 @@ import {
 	type PaymentRequestRepository,
 	type PaypalRefundRepository,
 	piecesOf,
+	refundablePayments,
+	refundLeft,
+	type RefundVoucherRepository,
 	remittanceFigures,
 	type SettlementRepository,
 	shipmentProgress,
@@ -100,6 +104,7 @@ import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
@@ -116,6 +121,7 @@ import {
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	PAYPAL_REFUND_REPOSITORY,
+	REFUND_VOUCHER_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
@@ -133,6 +139,9 @@ export interface Actor {
 	id: string | null;
 	name: string | null;
 }
+
+/** A business account read a page at a time when an order's on-account entries are looked for (copy check 5). */
+const ACCOUNT_PAGE = 500;
 
 /** The status machine's view of an order. */
 export function machineOrder(order: Order, shipments: readonly Shipment[] = []): StatusMachineOrder {
@@ -389,6 +398,10 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(LOCATION_REPOSITORY)
 		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+		/** Copy check 5: what Cancel and refund already gave back on each payment, for the status menu's cancel check. */
+		@Optional()
+		@Inject(REFUND_VOUCHER_REPOSITORY)
+		private readonly refundVouchers: Pick<RefundVoucherRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -711,6 +724,8 @@ export class AdminOrdersService implements OnModuleInit {
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
 			]),
+			// Copy check 10: the page locks the invoice address once a tax invoice stands; absent before.
+			...((await this.invoiceIssued(id)) ? { invoiceIssued: true } : {}),
 			// Decision 7: only while export is on, so the page reads exactly as before while it is off.
 			...(exporting.on ? { exportOn: true } : {}),
 			...(exporting.shipment ? { exportShipment: true } : {}),
@@ -732,6 +747,60 @@ export class AdminOrdersService implements OnModuleInit {
 			standing: customer.standing,
 			creditDays: customer.creditDays,
 		};
+	}
+
+	/**
+	 * The status menu's own step (`POST :id/status`). Copy check 5 (owner, C1, 19 Dec 2026): a cancel is refused while the
+	 * order's tax invoice stands (a credit note corrects it) or a received payment still has money to give back (Cancel
+	 * and refund gives it back). Cancel and refund cancels through `changeStatus` itself once its own checks have passed.
+	 */
+	async changeStatusFromMenu(id: string, input: StatusChangeWrite, actor: Actor, now = new Date()) {
+		if (input.to === 'cancelled') {
+			const refusal = await this.cancelRefusal(id);
+			if (refusal) throw new ConflictException(accountsRefusal(refusal));
+		}
+		return this.changeStatus(id, input, actor, now);
+	}
+
+	/**
+	 * Why the menu may not cancel an order, as Cancel and refund reads the same facts: an issued tax invoice first (Cancel
+	 * and refund refuses it too), then a received payment with money left after its refund vouchers. Without the vouchers
+	 * (tests), every received payment counts.
+	 */
+	private async cancelRefusal(id: string): Promise<string | null> {
+		if (await this.invoiceIssued(id)) return 'refund_cancel_needs_credit_note';
+		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
+		const left = refundablePayments(await this.payments.listByOrder(id)).some(
+			(payment) => refundLeft(payment, vouchers).inrPaise > 0,
+		);
+		return left ? 'refund_cancel_needs_cancel_and_refund' : null;
+	}
+
+	/** Whether a tax invoice of the order stands (issued, not cancelled); none can be read without the repository. */
+	private async invoiceIssued(id: string): Promise<boolean> {
+		return ((await this.taxInvoices?.listForOrder(id)) ?? []).some((invoice) => invoice.status === 'issued');
+	}
+
+	/**
+	 * Copy check 5: the order's on-account entries in its business account not reversed yet, read from the order's own day
+	 * (each is written when it is placed on account, or closed to the account later). Only an order placed on account for
+	 * a business has any.
+	 */
+	private async onAccountLeft(order: Order): Promise<LedgerEntry[]> {
+		const businessId = order.buyer?.kind === 'business' ? order.buyer.businessId : null;
+		if (!businessId || order.placedWith !== 'onAccount') return [];
+		const rows: LedgerEntry[] = [];
+		// An order saved before it carried its own day is looked for in the whole account.
+		const from = order.createdAt ? { from: istDay(new Date(order.createdAt)) } : {};
+		for (let page = 1; ; page += 1) {
+			const found = await this.ledgers.list(businessId, 'receivable', { ...from, page, pageSize: ACCOUNT_PAGE });
+			rows.push(...found.rows);
+			if (found.rows.length < ACCOUNT_PAGE) break;
+		}
+		const reversed = new Set(rows.flatMap((row) => (row.reversalOf ? [row.reversalOf] : [])));
+		return rows.filter(
+			(row) => row.kind === 'orderOnAccount' && row.documentId === order.id && !reversed.has(row.id),
+		);
 	}
 
 	/** One step on the status machine; the server decides, the menu only shows its answer (K4). */
@@ -788,6 +857,7 @@ export class AdminOrdersService implements OnModuleInit {
 		const told = this.notices?.plan(order, tells, splitting) ?? [];
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
+		const onAccount = input.to === 'cancelled' ? await this.onAccountLeft(order) : [];
 		const saved = await this.transactions.withTransaction(async (context) => {
 			let lines = order.lines;
 			let parcelsAfter: readonly Shipment[] = parcelsBefore;
@@ -795,6 +865,28 @@ export class AdminOrdersService implements OnModuleInit {
 				// Cancelled: the kept pieces go back on sale at once.
 				await this.stock.release(order, lines, actor.id, context, at);
 				lines = lines.map((line) => ({ ...line, held: false }));
+				// Copy check 5: the business account's copy of what the order owes follows the cancel in this same
+				// transaction, as a reversing entry for each on-account entry (entries are never edited or deleted).
+				for (const original of onAccount)
+					await this.ledgers.append(
+						{
+							id: `led_${randomUUID()}`,
+							businessId: original.businessId,
+							side: original.side,
+							kind: 'reversal',
+							amountINR: -original.amountINR,
+							documentType: 'order',
+							documentId: order.id,
+							documentNumber: order.orderNumber,
+							dueOn: null,
+							note: 'Order cancelled',
+							reversalOf: original.id,
+							agreement: null,
+							at,
+							by: actor.id ?? 'unknown',
+						},
+						context,
+					);
 			}
 			if (input.shipped) {
 				leaving.parcel = await this.shipParcel(
@@ -925,11 +1017,24 @@ export class AdminOrdersService implements OnModuleInit {
 		return this.detail(id, now);
 	}
 
-	/** The staff-only invoice address (od04): checked like every address, recorded with how it was confirmed. */
+	/**
+	 * The staff-only invoice address (od04): checked like every address, recorded with how it was confirmed. Copy check
+	 * 10 (owner, C1, 19 Dec 2026): once a tax invoice is issued it keeps the address it printed, on purpose, so the
+	 * order's copy is locked with it; a credit note against the invoice and a new invoice correct it.
+	 */
 	async setInvoiceAddress(id: string, input: InvoiceAddressWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
 		if (!order.addresses) {
 			throw new ConflictException(codedRefusal('no_addresses', 'This order has no addresses to add to', 'id'));
+		}
+		if (await this.invoiceIssued(id)) {
+			throw new ConflictException(
+				codedRefusal(
+					'invoice_address_after_invoice',
+					'The tax invoice is issued: correct the address with a credit note and a new invoice',
+					'address',
+				),
+			);
 		}
 		if (input.address.countryCode !== 'IN') {
 			throw new BadRequestException(

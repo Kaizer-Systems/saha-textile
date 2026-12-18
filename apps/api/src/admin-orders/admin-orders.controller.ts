@@ -229,7 +229,8 @@ export class AdminOrdersController {
 		@Body(new ZodValidationPipe(StatusChangeWrite)) body: StatusChangeWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.orders.changeStatus(id, body, actorOf(principal));
+		// Copy check 5: the menu's step refuses a cancel whose money or tax invoice still stands.
+		return this.orders.changeStatusFromMenu(id, body, actorOf(principal));
 	}
 
 	@Post(':id/parcels')

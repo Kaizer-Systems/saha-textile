@@ -300,10 +300,16 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 					history: [
 						...order.history,
 						{
+							at: NOW.toISOString(),
+							by: null,
+							byName: null,
 							kind: 'status',
+							from: 'awaiting_payment',
 							to: 'cancelled',
+							comment: null,
+							messages: [],
 							detail: { reason: 'notPaid', auto: true },
-						} as Order['history'][number],
+						},
 					],
 				});
 			},

@@ -58,7 +58,7 @@ export const FIXED_MB = {
 	console: 512,
 	'console-tunnel': 128,
 	// The server's scaler (parts/scaler.yaml), wherever it runs: a server with a part that scales, and every server of
-	// several for its watcher (R3-E d). Its room comes out of the data share, MongoDB's first (serverMemory).
+	// several for its watcher (R3-E d). Its room comes out of a data part's figure (serverMemory).
 	scaler: 64,
 	// One of Redis's three Sentinels (when Redis has standbys).
 	'redis-sentinel': 16,
@@ -121,9 +121,10 @@ export function amount(mb) {
  * parts fit with their copies.
  * @param {{ name: string, size: string, parts: string[] }} server
  * @param {{ copies: Record<string, number>, edge: boolean, link: boolean, scaler?: boolean, sentinel?: boolean }} context
- *   scaler: the server runs the scaler (a part that scales, or a server of several); its 64 MB come out of the first
- *   data part's figure (MongoDB's, else Redis's, else search's), never out of the system's reserve, and out of what is
- *   left for the apps on a server with no data part
+ *   scaler: the server runs the scaler (a part that scales, or a server of several); its 64 MB never come out of the
+ *   system's reserve. Beside the apps they come out of search's figure, so MongoDB keeps its load-tested figure and
+ *   cache and no app copy goes below its own (lead, 19 Dec); with no search there, out of what is left for the apps. On
+ *   a server of data parts only, out of the first data part's figure (MongoDB's, else Redis's, else search's)
  *   sentinel: the server runs one of Redis's Sentinels
  * @returns {ServerMemory}
  */
@@ -166,8 +167,8 @@ export function serverMemory(server, { copies, edge, link, scaler = false, senti
 	let left = out.usableMb - total(fixed);
 	const data = DATA_FITTED.filter((part) => server.parts.includes(part));
 	const apps = APP_FITTED.filter((part) => server.parts.includes(part));
-	// The scaler's room from the data share, MongoDB's cache first (lead, 19 Dec): the system's reserve stays whole.
-	const lender = scaler ? (data[0] ?? null) : null;
+	// The part whose figure makes room for the scaler: search beside the apps, else the first data part.
+	const lender = !scaler ? null : apps.length > 0 ? (data.includes('search') ? 'search' : null) : data[0];
 	const figure = (/** @type {string} */ part) =>
 		row.perCopy[/** @type {keyof MemorySize['perCopy']} */ (part)] - (part === lender ? FIXED_MB.scaler : 0);
 	const dataFigures = data.reduce((sum, part) => sum + figure(part), 0);

@@ -132,7 +132,7 @@ test("one server: the whole release, today's compose file, the layout recorded, 
 			.map(([name, value]) => `${name}=${value}\n`)
 			.join('')}`,
 	);
-	assert.match(readFileSync(join(out, 'release.env'), 'utf8'), /^MONGO_CACHE_GB=1\.25$/m);
+	assert.match(readFileSync(join(out, 'release.env'), 'utf8'), /^MONGO_CACHE_GB=1\.5$/m);
 	// One server too: the API's search key is the fixed id's (F-MEILI); nothing else of its settings changes.
 	const toml = readFileSync(join(release, 'secrets', 'meilisearch.toml'), 'utf8');
 	assert.equal(

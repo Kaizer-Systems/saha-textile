@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { resolveScaling } from '@saha-textile/release-console-contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FleetCopies, FleetCopiesPage, layoutOr } from './fleet-copies';
 import { FleetScreen } from './fleet-screen';
@@ -30,7 +30,8 @@ import type {
  * Scale dialog that runs GitHub's Scale workflow and follows it like Restart, and Run › Servers › Scaling's Settings
  * (saved as a pull request that keeps the layout file's servers, `neverLeads` included) and Activity.
  */
-const NOW = Date.now();
+// 20:00 IST: every "today" on screen is today, whenever the tests run.
+const NOW = Date.parse('2026-12-16T14:30:00.000Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -327,6 +328,9 @@ const typePin = (f: ComponentFixture<unknown>, pin: string) => {
 	tick(f);
 };
 
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+});
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();

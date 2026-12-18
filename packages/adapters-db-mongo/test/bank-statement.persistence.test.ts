@@ -195,7 +195,9 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 		expect((await repo.linesHolding('jv_2')).map((l) => l.id)).toEqual(['m2']);
 		expect(await repo.linesHolding('jv_3')).toEqual([]);
 		await tx.withTransaction(async (context) => {
-			expect((await repo.linesHolding('jv_1', context)).map((l) => [l.id, l.note])).toEqual([['m2', null]]);
+			expect((await repo.linesHolding('jv_1', context)).map((l) => [l.id, l.status, l.note])).toEqual([
+				['m2', 'accepted', undefined],
+			]);
 		});
 	});
 });

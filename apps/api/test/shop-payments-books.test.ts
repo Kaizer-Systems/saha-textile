@@ -258,6 +258,63 @@ describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
 		expect(h.calls.flags).toEqual([]);
 	});
 
+	it('a staff cancel landing between the order’s read and the payment’s save sends the money to the wallet, never onto the cancelled order', async () => {
+		const asked: unknown[][] = [];
+		let cancelled = false;
+		const h = harness({
+			order: makeOrder({ currency: 'USD' }),
+			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			// Found by the two-copy race (19 Dec): the cancel commits after paid() read the order as awaiting payment.
+			atTransaction: (orders) => {
+				if (cancelled) return;
+				cancelled = true;
+				orders.set('ord_1', { ...(orders.get('ord_1') as Order), status: 'cancelled' });
+			},
+		});
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		await h.service.settle(attempt, undefined, NOW);
+		expect((h.orders.get('ord_1') as Order).status).toBe('cancelled');
+		// The payment never settled onto the cancelled order: its only entry is the refund's. One row, refunded once.
+		expect(
+			h.calls.entries
+				.filter((entry) => entry.kind === 'payment')
+				.map((entry) => 'refund' in (entry.detail ?? {})),
+		).toEqual([true]);
+		expect(h.payments.map((payment) => payment.state)).toEqual(['refunded']);
+		expect(asked).toHaveLength(1);
+		expect(asked[0]?.[2]).toMatchObject({ reason: 'paid_after_cancel', outcome: 'accepted' });
+		expect(h.calls.refunds).toEqual([]);
+	});
+
+	it('after the not-paid cancel lands in that gap, the payment keeps the pieces again and places the order', async () => {
+		let cancelled = false;
+		const h = harness({
+			order: makeOrder({ currency: 'USD', held: false, holdUntil: null }),
+			atTransaction: (orders) => {
+				if (cancelled) return;
+				cancelled = true;
+				const order = orders.get('ord_1') as Order;
+				orders.set('ord_1', {
+					...order,
+					status: 'cancelled',
+					history: [
+						...order.history,
+						{
+							kind: 'status',
+							to: 'cancelled',
+							detail: { reason: 'notPaid', auto: true },
+						} as Order['history'][number],
+					],
+				});
+			},
+		});
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		await h.service.settle(attempt, undefined, NOW);
+		expect((h.orders.get('ord_1') as Order).status).toBe('placed');
+		expect(h.calls.entries.find((entry) => entry.kind === 'payment')?.detail).toMatchObject({ afterCancel: true });
+		expect(h.payments.map((payment) => payment.state)).toEqual(['received']);
+	});
+
 	it('names a sell-out as the reason when the pieces went before the PayPal payment landed', async () => {
 		const asked: unknown[][] = [];
 		const h = harness({

@@ -104,6 +104,8 @@ export interface Options {
 	beforeKeep?: (orders: Map<string, Order>) => void;
 	/** The currencies the shop sells (`GET /currency`): rupees alone while PayPal's keys are missing. */
 	sold?: string[];
+	/** Runs as each transaction starts (a staff cancel landing between the order's read and the payment's save). */
+	atTransaction?: (orders: Map<string, Order>) => void;
 }
 
 export function harness(options: Options = {}) {
@@ -339,7 +341,12 @@ export function harness(options: Options = {}) {
 			},
 		} as never,
 		{ getSettings: async () => null } as never,
-		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
+		{
+			withTransaction: async <T>(work: (context: object) => Promise<T>) => {
+				options.atTransaction?.(orders);
+				return work({});
+			},
+		} as never,
 		{ send: async (_order: Order, templates: string[]) => void calls.told.push(...templates) } as never,
 		(options.books ?? null) as never,
 		(options.refundVouchers ?? null) as never,

@@ -172,11 +172,9 @@ test.describe('money actions sent twice across two API copies', () => {
 
 	test('a PayPal payment that lands while staff cancel its order goes back once, to the wallet', async () => {
 		test.skip(!SIMULATOR, NEEDS_SIMULATOR);
-		// Found by this race (19 Dec 2026, every local run): the copy taking the payment reads the order before the cancel
-		// and saves the payment after it, inside the transaction that re-reads the order (record() in
-		// shop-payments.service.ts). It records the money on the cancelled order and neither refunds it nor flags it for a
-		// person. Expected to fail until record() sends a cancelled order to the refund path; then this line goes.
-		test.fail(true, 'a payment saved after the cancel stays on the cancelled order with no refund and no flag');
+		// Found by this race (19 Dec 2026): the copy taking the payment read the order before the cancel and saved the
+		// payment onto the cancelled order. record() in shop-payments.service.ts now reads the order again before saving
+		// and, finding it cancelled, undoes the save so the payment goes the cancelled order's way (to the wallet).
 		test.setTimeout(180_000);
 		const shopper = await Shopper.signIn('varun.sharma.037@example.com');
 		// PayPal's own rate, under the stored one (see the PayPal race).

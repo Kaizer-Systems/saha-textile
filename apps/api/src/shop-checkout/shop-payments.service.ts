@@ -111,6 +111,13 @@ export function reasonOf(error: unknown): string {
 	return error instanceof Error ? error.message : 'unknown';
 }
 
+/** Thrown inside a payment's save when the order was cancelled after it was read: the save is undone. */
+class OrderCancelledMeanwhile extends Error {
+	constructor() {
+		super('The order was cancelled before the payment was saved');
+	}
+}
+
 /** Cancelled by the sweep because it was not paid in time (owner, 2026-11-27), not by a person. */
 export function cancelledAsUnpaid(order: Order): boolean {
 	const last = order.history.findLast((entry) => entry.kind === 'status' && entry.to === 'cancelled');
@@ -539,6 +546,18 @@ export class ShopPaymentsService {
 	/* ------------------------------------------------------------------ paid */
 
 	private async paid(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
+		try {
+			return await this.paidAsFound(attempt, status, now);
+		} catch (error) {
+			// Staff cancelled the order between reading it and saving the payment (on this API copy or another): the save
+			// was undone, so the payment now takes the cancelled order's way, read afresh: refunded in full (wallet brief v4
+			// Q18 A), or kept again after the not-paid cancel (OD1). A cancelled order never meets this again.
+			if (!(error instanceof OrderCancelledMeanwhile)) throw error;
+			return this.paidAsFound(attempt, status, now);
+		}
+	}
+
+	private async paidAsFound(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
 		const order = await this.orders.get(attempt.orderId);
 		const reference = attempt.gatewayReference ?? attempt.id;
 		if (order.status === 'cancelled') {
@@ -602,14 +621,18 @@ export class ShopPaymentsService {
 		const saved = await this.transactions.withTransaction(async (context) => {
 			const savedAttempt = await this.attempts.save(attempt, context);
 			if (await this.payments.findByGatewayReference(attempt.gateway, reference)) return savedAttempt;
+			// The order as it is now, before the payment is saved: staff may have cancelled it since it was read.
+			let current = await this.orders.get(order.id);
+			if (current.status === 'cancelled') {
+				// Never onto a cancelled order: undone here, and paid() sends it the cancelled order's way.
+				if (!reopen) throw new OrderCancelledMeanwhile();
+				// Cancelled as not paid, paid now with every piece free: it waits for this payment again, which places it.
+				current = { ...current, status: 'awaiting_payment', closedAt: null };
+			}
 			const payment = await this.paymentOf(attempt, status, reference, now, context);
 			await this.payments.save(payment, context);
 			// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
 			await this.books?.paymentReceived(payment, order, context, null);
-			let current = await this.orders.get(order.id);
-			// Cancelled as not paid, paid now with every piece free: it waits for this payment again, which places it.
-			if (reopen && current.status === 'cancelled')
-				current = { ...current, status: 'awaiting_payment', closedAt: null };
 			if (current.status === 'awaiting_payment') {
 				if (reserveAgain) await this.stock.reserve(current, current.lines, null, context, at);
 				current = {

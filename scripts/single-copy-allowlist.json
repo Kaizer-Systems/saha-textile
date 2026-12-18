@@ -215,6 +215,17 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
+			"file": "apps/api/src/catalog/catalog-etag.interceptor.ts",
+			"line": 15,
+			"rule": "module-state",
+			"symbol": "tags",
+			"text": "const tags = new WeakMap<object, string>();",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-06",
+			"reason": "tags of answer bodies this copy already hashed, keyed weakly by the body object; a rebuilt list is a new object with its own tag; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
 			"file": "apps/api/src/catalog/search-terms.service.ts",
 			"line": 74,
 			"rule": "service-state",
@@ -888,8 +899,9 @@
 			"text": "let rows: SeoRedirectRow[] = [];",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -899,8 +911,9 @@
 			"text": "let productSlugs = new Set<string>();",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -910,8 +923,9 @@
 			"text": "let collectionPaths = new Set<string>();",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -921,8 +935,9 @@
 			"text": "let loadedAt = 0;",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -932,8 +947,9 @@
 			"text": "let retryAt = 0;",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -943,8 +959,9 @@
 			"text": "let backoffMs = 0;",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -954,8 +971,9 @@
 			"text": "let catalogReady = false;",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -965,8 +983,20 @@
 			"text": "let refreshing: Promise<void> | null = null;",
 			"fix": "F-VERSIONED-FETCH",
 			"ncopy": "A-06",
-			"mover": "wave 2",
-			"maxStaleness": "15 s"
+			"maxStaleness": "15 s",
+			"reason": "this copy’s own copy of the old-address lists, re-read every 15 s with If-None-Match (304 until a list changes, f3d1ddc51); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
+			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
+			"line": 132,
+			"rule": "module-state",
+			"symbol": "tags",
+			"text": "const tags = { redirects: '', live: '' };",
+			"fix": "F-SIGNAL",
+			"ncopy": "A-06",
+			"reason": "the version tags of the lists this copy holds, sent back as If-None-Match; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/locale.ts",
@@ -1044,6 +1074,17 @@
 			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
 		},
 		{
+			"file": "apps/storefront/src/server/critical-css-store.ts",
+			"line": 26,
+			"rule": "host",
+			"symbol": "SETTINGS",
+			"text": "ST_API_INTERNAL_URL: z.preprocess(blankIsUnset, z.url({ protocol: /^https?$/ }).default('http://api:4000')),",
+			"fix": "P8",
+			"ncopy": "A-04",
+			"reason": "the default address of the API on the private network, overridden by ST_API_INTERNAL_URL; each copy calls the API by name, which the edge spreads; per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
+		},
+		{
 			"file": "apps/storefront/src/server/page-queue.ts",
 			"line": 109,
 			"rule": "timer",
@@ -1101,7 +1142,8 @@
 			"text": "const cache = new Map<string, Entry>();",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1111,7 +1153,8 @@
 			"text": "const pending = new Map<string, Work>();",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1121,7 +1164,8 @@
 			"text": "const waiting = new Map<string, Queue>();",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1131,7 +1175,8 @@
 			"text": "const order: Array<{ key: string; job: Work }> = [];",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1141,7 +1186,8 @@
 			"text": "let busy = false;",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1151,7 +1197,8 @@
 			"text": "let worker: Worker | null = null;",
 			"fix": "F-SHARED-CSS",
 			"ncopy": "A-04",
-			"mover": "wave 2"
+			"reason": "this copy’s working copy of critical CSS answers and its one worker queue; the answers are shared through the API’s store when SHOP_SERVER_TOKEN is set (debe5bb3a); per copy by design",
+			"acceptedBy": "lead (18 Dec 2026, B1b brief)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/readiness.ts",

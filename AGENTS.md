@@ -78,6 +78,12 @@ project-context/   nextjs-context/ (superseded — ignore)
   service. The admin never keeps its own copy of a rate or rule list. A law change must be a data change.
   `pnpm check:law-values` (in `pnpm lint`) fails on a new State code, ISO date, rate or money-limit literal in shipping
   source; today's known cases sit in `scripts/law-values-allowlist.json`, each with its reason or the builder moving it.
+- **Every copied value says how it follows its source (owner, 2026-12-19, brief "Refunds, fees and draft entries" C3).**
+  Any new value copied into another collection or document (a name, address, amount, search word, balance, index
+  entry) says, in a code comment where the copy is written and in its commit or PR text, how it follows a change to its
+  source: in the **same transaction**, by a **queued refresh** (the search change queue, a job), or **kept as issued on
+  purpose** (a posted document keeps the name, GSTIN and address of its day). A copy with none of the three is a bug.
+  Reviewers check it on every change.
 - **No `mock` in shipping names (owner lock 2026-08-16).** No class, service, function, variable, file, route or CSS class that ships may contain `mock`, `fake`, `dummy` or `stub`. Those words belong only inside `*.test.ts` / `*.spec.ts` and test helpers, where something is genuinely being mocked. Everything written here goes to production; a name that is only defensible because the code is temporary is an argument for **deleting the code**, not labelling it. Name the thing for what it IS — an SSR interceptor returning an empty 200 is `emptyResponse`, not `mockResponse` — and when the honest name would need "mock", delete instead of renaming. Vendor demo JSON under `public/assets/data/` is data, not a name, and is out of scope.
 - **Brand naming law (owner lock 2026-07-24): never bare `saha`.** Every identifier — containers, volumes, DB names, env values, service names, paths, mock-data strings — and all prose uses the full brand: `saha-textile` / `saha_textile` / "Saha Textile". Enforced by `scripts/check-naming.sh` in `pnpm lint`. Exceptions: geography data (Sahara/Saharsa/the town "Saha"), the 6-char TRAI DLT sender `SAHATX`, and compact `st_*` cookie names. See owner-decisions-log §2026-07-24. <!-- naming-law:allow -->
 

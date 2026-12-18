@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRegistry, signedBy } from './agent-registry.js';
 import { AgentsController } from './agents.controller.js';
-import { frameFindings, frameRows, freshMemory, silentFinding } from './fleet-rules.js';
+import { frameFindings, frameRows, freshMemory, silentFinding, watchFindings } from './fleet-rules.js';
 import { LocalAlerts } from '../local/local-alerts.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -60,6 +60,34 @@ const frameAt = (ms: number, over: Partial<AgentFrame> = {}, host: Partial<Agent
 	links: [],
 	...over,
 });
+type WatchRow = NonNullable<NonNullable<NonNullable<AgentFrame['scaler']>['watchers']>['servers'][number]>;
+const watchRow = (server: string, over: Partial<WatchRow> = {}): WatchRow => ({
+	server,
+	parts: ['shop', 'api'],
+	rotation: 'in',
+	verdict: 'well',
+	note: '',
+	views: { 'app-1': { ok: true, since: '2026-12-05T09:59:00Z', detail: '4 ms', fresh: true } },
+	...over,
+});
+/** A frame whose scaler sends the servers' health watchers' matrix (R3-E d). */
+const watched = (ms: number, rows: WatchRow[] | null, over: Partial<AgentFrame> = {}): AgentFrame =>
+	frameAt(ms, {
+		scaler: {
+			at: new Date(ms).toISOString(),
+			busy: false,
+			parts: Object.fromEntries(
+				['shop', 'api', 'admin', 'worker'].map((p) => [
+					p,
+					{ mode: 'off', running: 1, inTraffic: 1, lastDecision: null },
+				]),
+			) as NonNullable<AgentFrame['scaler']>['parts'],
+			out: [],
+			alerts: [],
+			watchers: rows === null ? null : { at: new Date(ms).toISOString(), self: 'app-1', servers: rows },
+		},
+		...over,
+	});
 const seal = (frame: AgentFrame | string, privateKey: string): AgentEnvelope => {
 	const text = typeof frame === 'string' ? frame : JSON.stringify(frame);
 	const key = createPrivateKey({ key: Buffer.from(privateKey, 'base64'), format: 'der', type: 'pkcs8' });
@@ -103,6 +131,36 @@ describe('a server’s own rules', () => {
 		expect(frameFindings(clock(-500), mem, T0)).toEqual([]);
 		expect(frameFindings(clock(null), mem, T0)).toEqual([]);
 		expect(frameFindings(frameAt(T0), mem, T0)).toEqual([]);
+	});
+
+	it('reads the watchers’ matrix: a server they took out, an unwell one kept in, and none for one taken out by you', () => {
+		expect(watchFindings(frameAt(T0))).toBeNull();
+		expect(watchFindings(watched(T0, null))).toBeNull();
+		expect(
+			watchFindings(
+				watched(T0, [
+					watchRow('app-1'),
+					watchRow('app-2', { rotation: 'out', verdict: 'unwell', note: 'no answer in 3 s' }),
+					watchRow('app-3', { verdict: 'kept' }),
+					watchRow('app-4', { rotation: 'out' }),
+				]),
+			),
+		).toEqual([
+			{
+				rule: 'server-out',
+				subject: 'staging/app-2',
+				level: 'amber',
+				title: 'app-2 is out of Cloudflare’s rotation',
+				detail: 'Two watchers saw its ready address fail. no answer in 3 s It goes back by itself once two see it healthy for a minute.',
+			},
+			{
+				rule: 'server-kept',
+				subject: 'staging/app-3',
+				level: 'amber',
+				title: 'app-3 is unwell but kept in the rotation',
+				detail: 'Two watchers saw it fail, but it holds a name’s last address, which is never removed.',
+			},
+		]);
 	});
 
 	it('holds a restart for 10 minutes, and says when memory ran out', () => {
@@ -252,6 +310,30 @@ describe('the agents the console keeps', () => {
 		expect(() => agents.accept(seal(frameAt(T0 + 99_000), privateKey), T0 + 100_000)).toThrow('Refused.');
 		// A new key starts with no last frame, so an earlier clock reading is taken too.
 		expect(agents.accept(seal(frameAt(T0 + 1000), again.privateKey), T0 + 100_000).everyMs).toBe(30_000);
+	});
+
+	it('raises the watchers’ alerts for the environment from any server’s frame, ends them when the server is back', () => {
+		const a = agents.enrol('staging', 'app-1', T0);
+		const b = agents.enrol('staging', 'app-2', T0);
+		const out = watchRow('app-3', { rotation: 'out', verdict: 'unwell' });
+		agents.accept(seal(watched(T0, [watchRow('app-1'), out]), a.privateKey), T0);
+		expect(open()).toEqual([{ rule: 'server-out', subject: 'staging/app-3', resolved_at: null }]);
+		// Another server's frame says the same: still one alert. Its own frame's rules leave the watchers' alone.
+		agents.accept(seal(watched(T0 + 1000, [out], { server: 'app-2' }), b.privateKey), T0 + 1000);
+		agents.accept(seal(watched(T0 + 2000, [out]), a.privateKey), T0 + 2000);
+		expect(open()).toHaveLength(1);
+		// A frame without the matrix (an older agent) changes nothing.
+		agents.accept(seal(frameAt(T0 + 3000, { server: 'app-2' }), b.privateKey), T0 + 3000);
+		expect(open()[0]?.resolved_at).toBeNull();
+		// Back in (server-back): the alert ends; kept in on a name's last address raises its own.
+		agents.accept(
+			seal(watched(T0 + 4000, [watchRow('app-3', { verdict: 'kept' })], { server: 'app-2' }), b.privateKey),
+			T0 + 4000,
+		);
+		expect(open()).toEqual([
+			{ rule: 'server-out', subject: 'staging/app-3', resolved_at: new Date(T0 + 4000).toISOString() },
+			{ rule: 'server-kept', subject: 'staging/app-3', resolved_at: null },
+		]);
 	});
 
 	it('judges each frame, ends what is fixed, and raises a silent agent after 2 minutes', () => {

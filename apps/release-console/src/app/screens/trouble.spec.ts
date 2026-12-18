@@ -26,6 +26,16 @@ describe('troubleshooting steps', () => {
 		expect(RULE_TROUBLE['server-clock']).toBe('server-clock');
 		expect(RULE_ICONS['server-clock']).toBe('tabler/clock');
 		expect(TROUBLE_STEPS['server-clock'].join(' ')).toContain('`chronyc tracking`');
+		// The watchers' alerts (R3-E d) share their steps.
+		expect([RULE_TROUBLE['server-out'], RULE_TROUBLE['server-kept']]).toEqual([
+			'server-rotation',
+			'server-rotation',
+		]);
+		expect([RULE_ICONS['server-out'], RULE_ICONS['server-kept']]).toEqual([
+			'tabler/arrows-shuffle',
+			'tabler/alert-triangle',
+		]);
+		expect(TROUBLE_STEPS['server-rotation'].join(' ')).toContain('comes back by itself');
 		const alert = { rule: 'server-clock' } as Parameters<typeof alertMetric>[0];
 		expect(alertMetric(alert)).toBeNull();
 	});

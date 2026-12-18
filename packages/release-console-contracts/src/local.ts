@@ -228,6 +228,9 @@ export const ALERT_RULES = [
 	'agent-silent',
 	// The server's clock off by over CLOCK_ALERT_MS (chrony's offset, F-TIME).
 	'server-clock',
+	// The servers' health watchers (R3-E d): a server they took out of Cloudflare's rotation, an unwell one kept in.
+	'server-out',
+	'server-kept',
 ] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;

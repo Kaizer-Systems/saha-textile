@@ -27,11 +27,13 @@ import {
 	AGENT_RULES,
 	REQUESTS_SOURCE,
 	SILENT_MS,
+	WATCH_RULES,
 	frameFindings,
 	frameRows,
 	freshMemory,
 	latencyName,
 	silentFinding,
+	watchFindings,
 } from './fleet-rules.js';
 import type { RuleMemory } from './fleet-rules.js';
 import type { Finding } from '../local/local-alerts.js';
@@ -288,6 +290,9 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		if (backlog) return { seq: frame.seq, everyMs: this.pace(now) };
 		live.frame = frame;
 		this.apply(findings, AGENT_RULES, key, now);
+		// The watchers' alerts are the environment's, whichever server's frame carries the matrix.
+		const watched = watchFindings(frame);
+		if (watched) this.apply(watched, WATCH_RULES, frame.environment, now);
 		for (const listener of this.frameListeners) listener(frame.environment);
 		return { seq: frame.seq, everyMs: this.pace(now) };
 	}

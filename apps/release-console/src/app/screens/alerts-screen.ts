@@ -23,6 +23,8 @@ export const RULE_ICONS: Record<AlertRule, string> = {
 	'server-disk': 'tabler/device-floppy',
 	'agent-silent': 'tabler/plug-connected',
 	'server-clock': 'tabler/clock',
+	'server-out': 'tabler/arrows-shuffle',
+	'server-kept': 'tabler/alert-triangle',
 };
 
 /** Each rule's steps on Firing now, from the shared troubleshooting list. */
@@ -39,6 +41,8 @@ export const RULE_TROUBLE: Record<AlertRule, Trouble> = {
 	'server-disk': 'server-disk',
 	'agent-silent': 'agent',
 	'server-clock': 'server-clock',
+	'server-out': 'server-rotation',
+	'server-kept': 'server-rotation',
 };
 
 const at = (iso: string | null) =>

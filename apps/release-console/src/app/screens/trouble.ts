@@ -20,6 +20,7 @@ export type Trouble =
 	| 'server-container'
 	| 'server-disk'
 	| 'server-clock'
+	| 'server-rotation'
 	| 'agent';
 
 /** Each failure's steps, in order; text between backticks is a command, shown as code. */
@@ -98,6 +99,11 @@ export const TROUBLE_STEPS: Record<Trouble, string[]> = {
 		'The alert names how far off the clock is and when chrony said so; its server writes that every minute to /opt/saha-textile/status/clock.json, which its agent sends.',
 		'On the server, `chronyc tracking` shows the offset and `chronyc sources` the time servers it reads; `systemctl status chrony` shows whether it runs.',
 		'chrony steps a clock that starts over a second off, then slews it a little at a time: the alert ends by itself once the offset is back under 500 ms.',
+	],
+	'server-rotation': [
+		'Run › Load balancing › Servers (and Edge › Cloudflare › Server rotation) shows what each watcher sees of each server and whether its addresses are in Cloudflare.',
+		'A server taken out comes back by itself once two watchers see it healthy for a minute; the alert then ends. Run › Fleet › the server and its live logs show why it fails its ready address.',
+		'A server kept in holds a name’s last address, which is never removed: until it is healthy again, its visitors may see errors. Another server holding the same names lets the watchers take it out.',
 	],
 	agent: [
 		'If DigitalOcean still shows the server running (Cloud › Droplets), the agent or its way out to the console is down.',

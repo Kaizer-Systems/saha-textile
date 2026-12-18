@@ -10,6 +10,11 @@ describe('what gets pushed, in one list (D2.8)', () => {
 		expect(kindOfAlert({ rule: 'container-unhealthy', level: 'red' })).toEqual(pushKind('unhealthy'));
 		expect(kindOfAlert({ rule: 'agent-silent', level: 'red' }).level).toBe('warning');
 		expect(kindOfAlert({ rule: 'server-disk', level: 'amber' }).words).toBe('disk over 85%');
+		// The watchers' alerts (R3-E d): warnings; a server back ends its alert.
+		expect(kindOfAlert({ rule: 'server-out', level: 'amber' }).words).toBe(
+			'a server taken out of Cloudflare’s rotation by its watchers',
+		);
+		expect(kindOfAlert({ rule: 'server-kept', level: 'red' }).level).toBe('warning');
 		// A server's clock off (F-TIME): a warning, never more.
 		expect(kindOfAlert({ rule: 'server-clock', level: 'amber' })).toEqual({
 			id: 'clock',

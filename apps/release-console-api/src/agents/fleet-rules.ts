@@ -12,6 +12,13 @@ export const AGENT_RULES = [
 	'server-clock',
 ] as const satisfies readonly AlertRule[];
 
+/**
+ * The servers' health watchers' rules (R3-E d), judged from the watchers' matrix every server's frame carries, for the
+ * whole environment at once: a server they took out of Cloudflare's rotation, and an unwell one they had to keep in.
+ * Its coming back (server-back) ends the alert.
+ */
+export const WATCH_RULES = ['server-out', 'server-kept'] as const satisfies readonly AlertRule[];
+
 /** How long a restart keeps its alert open, and how long a container must fail its check before it fires. */
 const RESTART_HOLD_MS = 10 * 60_000;
 const UNHEALTHY_MS = 60_000;
@@ -107,6 +114,41 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
 	for (const m of [mem.restarts, mem.restartedAt, mem.unhealthySince])
 		for (const name of [...m.keys()]) if (!names.has(name)) m.delete(name);
 	return out;
+}
+
+/**
+ * What the watchers' matrix in a frame says is wrong: a server out of the rotation because two watchers saw it fail
+ * (not one you took out, which they still see well), and an unwell server kept in as a name's last address. None on a
+ * frame without the matrix (one server, no operations key), which leaves the environment's watcher alerts as they are.
+ */
+export function watchFindings(frame: AgentFrame): Finding[] | null {
+	const matrix = frame.scaler?.watchers ?? null;
+	if (!matrix) return null;
+	return matrix.servers.flatMap((row): Finding[] => {
+		const subject = `${frame.environment}/${row.server}`;
+		const why = row.note ? ` ${row.note}` : '';
+		if (row.rotation === 'out' && row.verdict === 'unwell')
+			return [
+				{
+					rule: 'server-out',
+					subject,
+					level: 'amber',
+					title: `${row.server} is out of Cloudflare’s rotation`,
+					detail: `Two watchers saw its ready address fail.${why} It goes back by itself once two see it healthy for a minute.`,
+				},
+			];
+		if (row.verdict === 'kept')
+			return [
+				{
+					rule: 'server-kept',
+					subject,
+					level: 'amber',
+					title: `${row.server} is unwell but kept in the rotation`,
+					detail: `Two watchers saw it fail, but it holds a name’s last address, which is never removed.${why}`,
+				},
+			];
+		return [];
+	});
 }
 
 /** The finding for an agent that has gone quiet. */

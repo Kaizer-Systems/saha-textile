@@ -118,6 +118,21 @@ export const RULES: Record<AlertRule, Omit<AlertRuleState, 'state' | 'note'>> = 
 		firesWhen: 'chrony finds its clock over 500 ms slow or fast',
 		sendsTo: 'Attention and this screen',
 	},
+	'server-out': {
+		rule: 'server-out',
+		label: 'Server out of rotation',
+		watches: 'the servers’ health watchers',
+		firesWhen:
+			'two watchers see a server fail for 30 s and take its addresses out of Cloudflare; ends when it is back',
+		sendsTo: 'Attention and this screen',
+	},
+	'server-kept': {
+		rule: 'server-kept',
+		label: 'Unwell server kept in',
+		watches: 'the servers’ health watchers',
+		firesWhen: 'two watchers see a server fail, but it holds a name’s last address and stays in',
+		sendsTo: 'Attention and this screen',
+	},
 	'agent-silent': {
 		rule: 'agent-silent',
 		label: 'Agent silent',
@@ -135,6 +150,8 @@ const AGENT_JUDGED = new Set<AlertRule>([
 	'server-disk',
 	'agent-silent',
 	'server-clock',
+	'server-out',
+	'server-kept',
 ]);
 
 /** How many 5-second checks in a row a finding needs before it fires (this computer's rules only). */

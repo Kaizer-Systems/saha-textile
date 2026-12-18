@@ -254,7 +254,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect(await templates.service.booksSetUp()).toBe(false);
 		const library = await service.setUpBooks('adm_owner');
 		expect(templates.installs.rows.map(({ code, version }) => [code, version])).toEqual([
-			['CH-COMMON', 12],
+			['CH-COMMON', 13],
 			['RS-DOC-FIELDS', 1],
 			['RS-DUE', 2],
 			['RS-GST', 1],
@@ -267,8 +267,8 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			['RS-TDS-DUE', 1],
 			['RS-YEARS', 1],
 			['CH-PVT', 3],
-			['RP-SCH3-BS', 5],
-			['RP-SCH3-PL', 2],
+			['RP-SCH3-BS', 6],
+			['RP-SCH3-PL', 3],
 			['RS-CARO', 1],
 		]);
 		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({ installedVersion: 1, locked: false });

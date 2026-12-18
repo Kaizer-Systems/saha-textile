@@ -650,7 +650,11 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			['UPI SETTLEMENT UPI 6029', 'upi_ref', 'upi_settlement'],
 			['SMS ALERT CHARGES', 'rule:SMS ALERT', 'bank_charge'],
 		]);
-		for (const line of before.items) await reconcile.accept(ids.hdfc, line.id, august, owner);
+		// A suggested entry the app drafts (the UPI settlement, the charges) posts only through Confirm (refunds brief D1).
+		for (const line of before.items)
+			await (line.draft
+				? reconcile.confirm(ids.hdfc, line.id, { ...august, lines: null, narration: null }, owner)
+				: reconcile.accept(ids.hdfc, line.id, august, owner));
 		const after = await reconcile.view(ids.hdfc, { ...august, tab: 'accepted' });
 		expect(after.counts).toEqual({ suggested: 0, unmatched: 0, accepted: 3 });
 		// The statement and the books agree on 31 August: nothing waits on either side.
@@ -1301,11 +1305,13 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			inPaise: rs(rupees),
 			balancePaise: null,
 		});
-		/** Accept every suggestion, then link each line left to the entry of its amount nearest its day. */
+		/** Accept every suggestion (confirm a draft), then link each line left to the entry of its amount nearest its day. */
 		const matchAll = async (bankId: string, from: string, to: string) => {
 			const period = { from, to };
 			for (const line of (await reconcile.view(bankId, { ...period, tab: 'suggested' })).items)
-				await reconcile.accept(bankId, line.id, period, owner);
+				await (line.draft
+					? reconcile.confirm(bankId, line.id, { ...period, lines: null, narration: null }, owner)
+					: reconcile.accept(bankId, line.id, period, owner));
 			for (const line of (await reconcile.view(bankId, { ...period, tab: 'unmatched' })).items) {
 				const day = Date.parse(line.date);
 				const [entry] = (await reconcile.findEntries(bankId, '', new Date(`${line.date}T12:00:00Z`)))
@@ -1428,6 +1434,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			expenses: rs(1_051_400),
 			direct: rs(54_000),
 			other_expenses: rs(997_400),
+			// The layout's prior-period line (government corrections, E9): nothing belongs to an earlier year here.
+			prior_period: 0,
 			profit: rs(-1_028_226.24),
 		});
 		// Hand-worked balance sheet, 31 March 2027: capital 3,46,773.76 (the loss shown beneath it, already inside);

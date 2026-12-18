@@ -214,12 +214,12 @@ describe('Import (AT2) and installed charts (AT4)', () => {
 		const { service, stores } = await setup([{ code: 'CH-COMMON', version: 1 }]);
 		expect((await service.library()).find((r) => r.code === 'CH-COMMON')?.updateAvailable).toBe(true);
 		await service.recordInstall(
-			{ code: 'CH-COMMON', version: 12, actor: { by: 'person', userId: 'adm_owner' }, reason: 'CA asked' },
+			{ code: 'CH-COMMON', version: 13, actor: { by: 'person', userId: 'adm_owner' }, reason: 'CA asked' },
 			now,
 		);
 		expect(stores.installs.rows.find((r) => r.code === 'CH-COMMON')).toEqual({
 			code: 'CH-COMMON',
-			version: 12,
+			version: 13,
 			installedAt: now.toISOString(),
 			installedBy: 'adm_owner',
 			actor: { by: 'person', userId: 'adm_owner' },

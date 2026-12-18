@@ -572,8 +572,11 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		);
 		const reconcile = service(app, ReconcileService);
 		const period = { from: '2026-04-01', to: '2027-03-31' };
+		// A suggested entry the app drafts posts only through Confirm (refunds brief D1).
 		for (const line of (await reconcile.view(ids.hdfc, { ...period, tab: 'suggested' })).items)
-			await reconcile.accept(ids.hdfc, line.id, period, owner);
+			await (line.draft
+				? reconcile.confirm(ids.hdfc, line.id, { ...period, lines: null, narration: null }, owner)
+				: reconcile.accept(ids.hdfc, line.id, period, owner));
 		for (const line of (await reconcile.view(ids.hdfc, { ...period, tab: 'unmatched' })).items) {
 			const day = Date.parse(line.date);
 			const [entry] = (await reconcile.findEntries(ids.hdfc, '', new Date(`${line.date}T12:00:00Z`)))
@@ -676,6 +679,8 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			expenses: rs(1_219_320),
 			direct: rs(1_000_000),
 			other_expenses: rs(219_320),
+			// The layout's prior-period line (government corrections, E9): nothing belongs to an earlier year here.
+			prior_period: 0,
 			profit: rs(580_680),
 		});
 		// Balance sheet, 31 March 2027: capitals 11,00,000; current accounts 4,52,085; dues TDS 48,595 + PF 2,950 + ESI

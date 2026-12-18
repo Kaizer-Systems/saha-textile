@@ -2,14 +2,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import {
+import { z } from 'zod';
+
+import type {
 	CriticalCssAnswer,
-	type CriticalCssResultRequest,
 	CriticalCssResultAnswer,
-	type CriticalCssSampleRequest,
+	CriticalCssResultRequest,
+	CriticalCssRun,
+	CriticalCssSampleRequest,
 	CriticalCssSampleResult,
 } from '@saha-textile/contracts';
-import { z } from 'zod';
 
 /**
  * The shop's side of the shared critical CSS store (droplet brief round 3, F-SHARED-CSS): the API's internal routes,
@@ -65,6 +67,29 @@ export function unpackBody(packed: string): string {
 	return gunzipSync(Buffer.from(packed, 'base64'), { maxOutputLength: MAX_BODY_BYTES }).toString('utf8');
 }
 
+/*
+ * The answers' shapes, checked as they arrive. The shop imports only types from `@saha-textile/contracts` (the
+ * browser cannot load its CommonJS build, and the same rule holds for all of `src`), so the schemas are written here;
+ * `satisfies` makes the build fail if one ever drifts from the contract's type.
+ */
+const Shape = z.array(z.string());
+const Run = z.object({
+	token: z.string().min(1),
+	from: z.number().int().min(1),
+	samples: z.array(z.string().min(1)).min(1),
+}) satisfies z.ZodType<CriticalCssRun>;
+const Answer = z.object({
+	css: z.string(),
+	shape: Shape,
+	samples: z.number().int().min(0),
+	full: z.boolean(),
+}) satisfies z.ZodType<CriticalCssAnswer>;
+const SampleResult = z.object({ added: z.boolean(), run: Run.nullable() }) satisfies z.ZodType<CriticalCssSampleResult>;
+const ResultAnswer = z.object({
+	stored: z.boolean(),
+	next: Run.nullable(),
+}) satisfies z.ZodType<CriticalCssResultAnswer>;
+
 /** How long a call may take: the answers are small, and a run's samples about a megabyte. */
 const CALL_MS = 10_000;
 
@@ -73,7 +98,7 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 /** The store did not answer as it should (unreachable, a key it does not hold, or routes switched off). */
 export class StoreUnavailable extends Error {}
 
-/** The API's internal critical CSS routes. Every answer is checked against its contract. */
+/** The API's internal critical CSS routes. Every answer is checked against its contract's shape. */
 export class CriticalCssStoreClient {
 	constructor(
 		private readonly settings: CriticalCssStoreSettings,
@@ -84,15 +109,15 @@ export class CriticalCssStoreClient {
 	async answer(id: string): Promise<CriticalCssAnswer | null> {
 		const response = await this.call(id, '', 'GET');
 		if (response.status === 404) return null;
-		return CriticalCssAnswer.parse(await this.read(response));
+		return Answer.parse(await this.read(response));
 	}
 
 	async sample(id: string, request: CriticalCssSampleRequest): Promise<CriticalCssSampleResult> {
-		return CriticalCssSampleResult.parse(await this.read(await this.call(id, '/samples', 'POST', request)));
+		return SampleResult.parse(await this.read(await this.call(id, '/samples', 'POST', request)));
 	}
 
 	async result(id: string, request: CriticalCssResultRequest): Promise<CriticalCssResultAnswer> {
-		return CriticalCssResultAnswer.parse(await this.read(await this.call(id, '', 'PUT', request)));
+		return ResultAnswer.parse(await this.read(await this.call(id, '', 'PUT', request)));
 	}
 
 	private async call(id: string, tail: string, method: string, body?: unknown): Promise<Response> {

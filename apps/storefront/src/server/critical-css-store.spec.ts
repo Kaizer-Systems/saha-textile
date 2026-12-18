@@ -107,6 +107,16 @@ describe('the store client', () => {
 		await expect(client.result(ID, result)).rejects.toThrow();
 	});
 
+	it('refuses an answer of the wrong shape, as a run without samples', async () => {
+		const fetcher = vi
+			.fn()
+			.mockResolvedValueOnce(json({ css: 'a{}', shape: ['div'], samples: -1, full: false }))
+			.mockResolvedValueOnce(json({ added: true, run: { token: 't', from: 1, samples: [] } }));
+		const client = new CriticalCssStoreClient(settings, fetcher);
+		await expect(client.answer(ID)).rejects.toThrow();
+		await expect(client.sample(ID, { key: 'k', shape: [], body: 'H4sI', holder: 'h' })).rejects.toThrow();
+	});
+
 	it('says the store is unavailable on any other answer', async () => {
 		const client = new CriticalCssStoreClient(
 			settings,

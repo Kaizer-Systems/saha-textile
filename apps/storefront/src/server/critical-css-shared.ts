@@ -1,7 +1,7 @@
-import { CRITICAL_CSS_MAX_SAMPLES, type CriticalCssAnswer } from '@saha-textile/contracts';
-
-import { covers, pageShape, samplesDocument } from './critical-css';
+import { MAX_SAMPLES, covers, pageShape, samplesDocument } from './critical-css';
 import { type CriticalCssStoreClient, answerId, packBody, unpackBody } from './critical-css-store';
+
+import type { CriticalCssAnswer } from '@saha-textile/contracts';
 
 /** One page's sample: its body for the document Beasties reads, and its shape. */
 export interface SharedSample {
@@ -100,7 +100,7 @@ export class SharedAnswers {
 				shape: [...shape],
 				from: run.from,
 			});
-			if (saved.stored) this.hooks.answer(key, { css, shape, full: run.from >= CRITICAL_CSS_MAX_SAMPLES });
+			if (saved.stored) this.hooks.answer(key, { css, shape, full: run.from >= MAX_SAMPLES });
 			run = saved.next;
 		}
 	}

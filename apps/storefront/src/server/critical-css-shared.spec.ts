@@ -1,6 +1,8 @@
 /** The shared critical CSS answers (F-SHARED-CSS) with the store and the plugin stood in for. */
+import { CRITICAL_CSS_MAX_SAMPLES } from '@saha-textile/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MAX_SAMPLES } from './critical-css';
 import { LOOKUP_GAP_MS, STORE_DOWN_MS, SharedAnswers, type SharedHooks } from './critical-css-shared';
 import { answerId, packBody } from './critical-css-store';
 
@@ -28,6 +30,10 @@ const setup = (store: Partial<Record<'answer' | 'sample' | 'result', ReturnType<
 afterEach(() => vi.restoreAllMocks());
 
 describe('shared critical CSS answers', () => {
+	it('count an answer full at the same number of samples as the API', () => {
+		expect(MAX_SAMPLES).toBe(CRITICAL_CSS_MAX_SAMPLES);
+	});
+
 	it('uses a stored answer that covers the page, and asks nothing more', async () => {
 		const answer = vi.fn(async () => ({ css: 'a{}', shape: ['div', '.x'], samples: 2, full: false }));
 		const { shared, hooks, client, settle } = setup({ answer });

@@ -13,6 +13,7 @@ import { CompanyModule } from './company/company.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { ReturnsModule } from './returns/returns.module';
 import { SelfInvoicesModule } from './self-invoices/self-invoices.module';
+import { GovCorrectionsModule } from './gov-corrections/gov-corrections.module';
 import { CashModule } from './cash/cash.module';
 import { CounterModule } from './counter/counter.module';
 import { TransfersModule } from './transfers/transfers.module';
@@ -124,6 +125,7 @@ export class AppModule {
 				LedgerModule,
 				ReturnsModule,
 				SelfInvoicesModule,
+				GovCorrectionsModule,
 				CashModule,
 				CounterModule,
 				TransfersModule,

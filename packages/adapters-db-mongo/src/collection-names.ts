@@ -185,6 +185,8 @@ export const COLLECTION_NAMES = {
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
 	PaymentVoucher: 'paymentVouchers',
+	/** Corrections filed with, or demanded by, the government (E7, 19 Dec 2026). */
+	GovCorrection: 'govCorrections',
 	LedgerSetting: 'ledgerSettings',
 	/** Cash (accounts brief O): settings, boxes, sheets and their lines, petty expenses, staff claims. */
 	CashSetting: 'cashSettings',

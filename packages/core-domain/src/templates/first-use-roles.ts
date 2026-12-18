@@ -42,6 +42,20 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	// TDS late, made the first time one is paid.
 	'late_payment_interest',
 	'late_payment_damages',
+	// Government corrections (E7, 19 Dec 2026): CH-COMMON v13's ledgers, made the first time a correction posts there in
+	// books set up before it (GOV_CORRECTION_LEDGERS), and its Prior-period items group, which such books lack until
+	// they install v13 (their prior-period ledgers sit under Indirect expenses meanwhile).
+	'prior_period_items',
+	'tax_earlier_years',
+	'gst_earlier_periods',
+	'tds_earlier_periods',
+	'interest_on_taxes',
+	'late_fees',
+	'penalties',
+	'tax_paid_under_protest',
+	'tax_refund_due',
+	'tax_demands_payable',
+	'interest_on_tax_refunds',
 ]);
 
 /** F-19: the ledgers interest and damages on late statutory payments go to, made at first use. */

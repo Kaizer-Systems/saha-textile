@@ -791,6 +791,77 @@ export const SCHEDULE_III_PROFIT_AND_LOSS_V2: ReportTemplateContent = {
 	}),
 };
 
+/**
+ * E9 (19 Dec 2026): what a prior-period items line reads, wherever its ledger was made: the group by its role (books set
+ * up before CH-COMMON v13 have none yet, and a first-use role adds nothing until something plays it), or each ledger by
+ * its role.
+ */
+const PRIOR_PERIOD: ReportSource[] = roles(
+	'prior_period_items',
+	'tax_earlier_years',
+	'gst_earlier_periods',
+	'tds_earlier_periods',
+);
+const PRIOR_PERIOD_LINE =
+	'Adds Prior-period items: corrections of earlier periods from the government corrections register, on their own line with a note naming the period each belongs to (brief "Refunds, fees and draft entries", E9, 19 Dec 2026); to be confirmed by the CA.';
+
+/**
+ * Version 2 of the non-corporate profit and loss (E9): Other expenses leave the prior-period items to their own line,
+ * whose note names the period each amount belongs to. Version 1 stays exactly as installed.
+ */
+export const NCE_PROFIT_AND_LOSS_V2: ReportTemplateContent = {
+	...NCE_PROFIT_AND_LOSS,
+	lines: NCE_PROFIT_AND_LOSS.lines.flatMap((l) =>
+		l.key === 'other_expenses'
+			? [
+					{ ...l, except: PRIOR_PERIOD },
+					{
+						...line('prior_period', 'Prior-period items', 'expenses', PRIOR_PERIOD),
+						noteRows: 'periods' as const,
+					},
+				]
+			: [l],
+	),
+};
+
+/**
+ * Version 3 of the company statement of profit and loss (E9): income tax for earlier years under tax expense, GST and
+ * TDS for earlier periods on a Prior-period items line with its note of periods, and interest on taxes, late fees and
+ * penalties among other expenses. Versions 1 and 2 stay exactly as installed.
+ */
+export const SCHEDULE_III_PROFIT_AND_LOSS_V3: ReportTemplateContent = {
+	...SCHEDULE_III_PROFIT_AND_LOSS_V2,
+	lines: SCHEDULE_III_PROFIT_AND_LOSS_V2.lines.flatMap((l) => {
+		if (l.key === 'other_expenses')
+			return [
+				{ ...l, sources: [...l.sources, ...roles('interest_on_taxes', 'late_fees', 'penalties')] },
+				{
+					...line(
+						'prior_period',
+						'Prior-period items',
+						'expenses',
+						roles('gst_earlier_periods', 'tds_earlier_periods'),
+					),
+					noteRows: 'periods' as const,
+				},
+			];
+		if (l.key === 'tax') return [{ ...l, sources: [...l.sources, ...roles('tax_earlier_years')] }];
+		return [l];
+	}),
+};
+
+/**
+ * Version 6 of a balance sheet (E10, 19 Dec 2026): the note of contingent liabilities under the layout's own title,
+ * every demand under appeal less what was paid, as at the statement's day. Versions 1 to 5 stay.
+ */
+const contingentVersion = (sheet: ReportTemplateContent, title: string) => ({
+	content: { ...withMethodClearings(withGatewayClearings(withWalletAndDisputes(sheet))), contingentNote: title },
+	source: 'Adds the note of contingent liabilities: demands under appeal, less what was paid under protest (brief "Refunds, fees and draft entries", E10, 19 Dec 2026); to be confirmed by the CA.',
+	validFrom: '2026-12-19',
+});
+const CONTINGENT = 'Contingent liabilities';
+const CONTINGENT_SCH3 = 'Contingent liabilities and commitments (to the extent not provided for)';
+
 /** The report templates the starter library ships, with the kinds each is for and its source. */
 export const STARTER_REPORTS: {
 	code: string;
@@ -798,8 +869,8 @@ export const STARTER_REPORTS: {
 	kinds: BusinessKind[];
 	source: string;
 	content: ReportTemplateContent;
-	/** Versions after the first, each from its date. */
-	later?: { content: ReportTemplateContent; source: string; validFrom: string }[];
+	/** Versions after the first, each from its date (every starter report has one since E9, 19 Dec 2026). */
+	later: { content: ReportTemplateContent; source: string; validFrom: string }[];
 }[] = [
 	{
 		code: 'RP-NCE-PL',
@@ -807,6 +878,7 @@ export const STARTER_REPORTS: {
 		kinds: ['proprietorship', 'partnership'],
 		source: 'ICAI Guidance Note on Financial Statements of Non-Corporate Entities; to be confirmed by the CA.',
 		content: NCE_PROFIT_AND_LOSS,
+		later: [{ content: NCE_PROFIT_AND_LOSS_V2, source: PRIOR_PERIOD_LINE, validFrom: '2026-12-19' }],
 	},
 	{
 		code: 'RP-NCE-BS-PROP',
@@ -819,6 +891,7 @@ export const STARTER_REPORTS: {
 			disputesVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 			gatewaysVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 			methodsVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
+			contingentVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP, CONTINGENT),
 		],
 	},
 	{
@@ -832,6 +905,7 @@ export const STARTER_REPORTS: {
 			disputesVersion(NCE_BALANCE_SHEET_FIRM),
 			gatewaysVersion(NCE_BALANCE_SHEET_FIRM),
 			methodsVersion(NCE_BALANCE_SHEET_FIRM),
+			contingentVersion(NCE_BALANCE_SHEET_FIRM, CONTINGENT),
 		],
 	},
 	{
@@ -859,6 +933,7 @@ export const STARTER_REPORTS: {
 			disputesVersion(LLP_BALANCE_SHEET),
 			gatewaysVersion(LLP_BALANCE_SHEET),
 			methodsVersion(LLP_BALANCE_SHEET),
+			contingentVersion(LLP_BALANCE_SHEET, CONTINGENT),
 		],
 	},
 	{
@@ -867,6 +942,9 @@ export const STARTER_REPORTS: {
 		kinds: ['llp'],
 		source: 'ICAI Guidance Note on Financial Statements of LLPs; to be confirmed by the CA.',
 		content: { ...NCE_PROFIT_AND_LOSS, level: null },
+		later: [
+			{ content: { ...NCE_PROFIT_AND_LOSS_V2, level: null }, source: PRIOR_PERIOD_LINE, validFrom: '2026-12-19' },
+		],
 	},
 	{
 		code: 'RP-SCH3-BS',
@@ -879,6 +957,7 @@ export const STARTER_REPORTS: {
 			disputesVersion(SCHEDULE_III_BALANCE_SHEET),
 			gatewaysVersion(SCHEDULE_III_BALANCE_SHEET),
 			methodsVersion(SCHEDULE_III_BALANCE_SHEET),
+			contingentVersion(SCHEDULE_III_BALANCE_SHEET, CONTINGENT_SCH3),
 		],
 	},
 	{
@@ -892,6 +971,11 @@ export const STARTER_REPORTS: {
 				content: SCHEDULE_III_PROFIT_AND_LOSS_V2,
 				source: `Lists payroll's expense heads under employee benefits, and the expense ledgers made later under other expenses (owner, 29 Nov 2026). ${SCHEDULE_III}`,
 				validFrom: '2026-11-30',
+			},
+			{
+				content: SCHEDULE_III_PROFIT_AND_LOSS_V3,
+				source: `Adds income tax for earlier years under tax expense, a Prior-period items line for GST and TDS of earlier periods, and interest on taxes, late fees and penalties under other expenses (E9, 19 Dec 2026). ${SCHEDULE_III}`,
+				validFrom: '2026-12-19',
 			},
 		],
 	},

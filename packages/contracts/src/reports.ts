@@ -178,7 +178,8 @@ export const StatementNote = z.object({
 	number: z.number().int().positive(),
 	key: z.string(),
 	title: z.string(),
-	kind: z.enum(['ledgers', 'capital']),
+	/** `contingent` (E10): demands under appeal, not paid, as at the statement's day; it sits under no line. */
+	kind: z.enum(['ledgers', 'capital', 'contingent']),
 	rows: z.array(StatementNoteRow),
 	paise: z.number().int(),
 	openingOn: IsoDate.nullable(),

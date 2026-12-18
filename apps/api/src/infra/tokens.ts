@@ -163,6 +163,8 @@ export const LAW_UPDATES_REPOSITORY = Symbol('LawUpdatesRepository');
 export const ACCOUNTS_LISTS_READER = Symbol('AccountsListsReader');
 /** Self-invoices and payment vouchers (accounts brief D). */
 export const SELF_INVOICE_REPOSITORY = Symbol('SelfInvoiceRepository');
+/** Accounts › Government corrections (E7, 19 Dec 2026). */
+export const GOV_CORRECTION_REPOSITORY = Symbol('GovCorrectionRepository');
 /** Cash boxes, sheets, petty expenses and claims (accounts brief O). */
 export const CASH_REPOSITORY = Symbol('CashRepository');
 /** Brief 26 B5: deposits and cash moves waiting for a second person. */

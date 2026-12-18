@@ -3,8 +3,8 @@ title: Financial statements
 description: The profit and loss account for a period, the balance sheet as at a day and profit and loss by location; how their lines, notes and checks are worked out, the bank overdraft rule, and the PDF and Excel files.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
-search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
+last_verified: '2026-12-19'
+search_keywords: profit and loss account balance sheet statement of profit and loss notes to accounts prior-period items contingent liabilities bank overdraft overdrawn borrowings capital account balanced opening balance difference compare year before whole business location PDF Excel workbook CA signature UDIN
 source_of_truth:
     - packages/contracts/src/reports.ts
     - packages/core-domain/src/templates/report-rules.ts
@@ -14,6 +14,7 @@ source_of_truth:
     - apps/api/src/reports/statement-files.service.ts
     - apps/admin/src/app/features/accounts/reports/statement-page.ts
     - apps/admin/src/app/features/accounts/reports/pl-by-location-page.ts
+    - packages/core-domain/src/gov-corrections/gov-correction-rules.ts
 ---
 
 # Financial statements
@@ -100,6 +101,20 @@ after those of the profit and loss account for its year. A note lists the line's
 statement's own column (the period for profit and loss, the day for the balance sheet), overdrafts first, then the
 largest figure first. On a balance sheet a line holding the year's income and expense (a firm's profit after
 appropriation) lists them as one row, "Profit for the year" or "Loss for the year".
+
+**Prior-period items.** A layout line marked `noteRows: 'periods'` (the profit and loss layouts' Prior-period items
+line, from version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL`) notes what it holds by the period
+each amount belongs to, from the [government corrections](./government-corrections.md) posted in the statement's
+period at the locations it covers: one row per correction ("Oct 2025 · GSTR-1 · GC/26-27/0002"), and anything else its
+ledgers hold (an entry typed by hand) as Other entries. A line can leave ledgers to another line that its sources also
+reach (`except`): Other expenses reads Indirect expenses but leaves Prior-period items to their own line, so nothing is
+counted twice.
+
+**Contingent liabilities.** A balance sheet layout with a `contingentNote` title (version 6 of every balance sheet)
+adds a note after the lines' notes: each demand under appeal on the statement's day, less what was paid towards it and
+under protest, from the day the appeal was filed until its decision, largest first ("GC/26-27/0001 · Income tax, FY
+2023-24: assessment order of 12 Nov 2026, under appeal"), and their total. It sits under no line and changes no figure;
+it prints in the PDF and the Excel file like every note, and on screen below the statement when Show notes is on.
 
 A proprietor's owner's funds note is the capital account: As on the first day of the year, Add: capital brought in,
 Add: profit or Less: loss for the year, Less: drawings, Other entries when something else touched the capital, and As

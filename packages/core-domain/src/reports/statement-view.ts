@@ -28,6 +28,13 @@ export interface StatementShape {
 	span: 'year' | 'period';
 	/** A proprietor's profit or loss is taken to the capital account, and its last line says so. */
 	toCapital: boolean;
+	/**
+	 * E9: for each line whose layout notes it by period (`noteRows: 'periods'`), what the government corrections register
+	 * posted to its ledgers, one row per correction, debit positive.
+	 */
+	periodRows?: Readonly<Record<string, readonly { label: string; paise: number }[]>>;
+	/** E10: a balance sheet's contingent liabilities note (the layout's title), after the lines' notes; none when empty. */
+	contingent?: { title: string; rows: readonly { label: string; paise: number }[] } | null;
 }
 
 export interface StatementView {
@@ -135,7 +142,8 @@ export function statementView(shape: StatementShape): StatementView {
 				openingOn: capital.openingOn,
 			};
 		}
-		const found = ledgerRows(row, shape);
+		const byPeriod = shape.periodRows?.[row.key];
+		const found = byPeriod ? periodNoteRows(row, byPeriod) : ledgerRows(row, shape);
 		return found.length
 			? {
 					key: row.key,
@@ -175,7 +183,38 @@ export function statementView(shape: StatementShape): StatementView {
 		under.forEach(walk);
 	};
 	tops.forEach(({ index }) => walk(index));
+	const contingent = shape.contingent;
+	if (contingent?.rows.length)
+		notes.push({
+			number: shape.firstNote + notes.length,
+			key: 'contingent',
+			title: contingent.title,
+			kind: 'contingent',
+			rows: contingent.rows.map((r) => ({ ledgerId: null, label: r.label, words: null, paise: r.paise })),
+			paise: contingent.rows.reduce((sum, r) => sum + r.paise, 0),
+			openingOn: null,
+		});
 	return { lines, notes, checks: shape.kind === 'balanceSheet' ? balanceChecks(rows, lines, shape) : [] };
+}
+
+/**
+ * E9: a prior-period line's note by the period each amount belongs to ("FY 2023-24 · GC/26-27/0001"), as the line reads
+ * its side, and whatever else its ledgers hold (an entry typed by hand) as Other entries.
+ */
+function periodNoteRows(
+	row: ReportPreviewRow,
+	byPeriod: readonly { label: string; paise: number }[],
+): StatementNoteRow[] {
+	const shown = (paise: number) => (row.side === 'credit' ? 0 - paise : paise);
+	const out: StatementNoteRow[] = byPeriod.map((r) => ({
+		ledgerId: null,
+		label: r.label,
+		words: null,
+		paise: shown(r.paise),
+	}));
+	const other = row.thisYearPaise - out.reduce((sum, r) => sum + r.paise, 0);
+	if (other) out.push({ ledgerId: null, label: 'Other entries', words: null, paise: other });
+	return out;
 }
 
 /**

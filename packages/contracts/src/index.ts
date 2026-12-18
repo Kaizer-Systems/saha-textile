@@ -95,6 +95,7 @@ export * from './paypal-refunds';
 export * from './refund-vouchers';
 export * from './refund-ways';
 export * from './self-invoices';
+export * from './gov-corrections';
 export * from './cash';
 export * from './counter';
 export * from './transfers';

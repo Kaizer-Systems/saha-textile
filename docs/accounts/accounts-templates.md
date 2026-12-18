@@ -3,7 +3,7 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-12'
+last_verified: '2026-12-19'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS deductor turnover books start release step law updates waiting not now always ask installed by
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -143,22 +143,29 @@ A tax rule set is read from the version the company has installed, and each of i
 
 Each `RS-TDS` entry names its deductor classes and test (`tds`). A company's kind gives its class (`kindEffects().tdsDeductorClass`): a proprietorship deducts as an individual, a partnership or LLP as a firm, a private limited or one person company as a company. Firms and companies deduct under 194A, 194C, 194H, 194-I and 194J always; an individual only when the preceding year's turnover crossed `RS-LIMITS`' limits (business or profession). 194M and 194-IB fall to an individual with no duty under those, by PAN without a TAN. A turnover not yet confirmed counts as above the limit until it is.
 
-`CH-COMMON` is at version 11. Each version adds to the one before:
+`CH-COMMON` is at version 13. Each version adds to the one before:
 
-| Version | Adds                                                                                                                     |
-| ------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 2       | the expense ledgers the reverse-charge list posts to                                                                     |
-| 3       | the petty expense heads and the ledgers cash differences and staff claims post to                                        |
-| 4       | transit loss, or a claim on the carrier, for a piece lost between locations                                              |
-| 5       | where a bank's interest goes, and the other side of opening balances typed in one by one                                 |
-| 6       | the shop wallet, a current liability                                                                                     |
-| 7       | what payment gateways hold back in disputes, what customers owe after a lost dispute, and bad debts written off          |
-| 8       | the wallet ledger named **Customer wallet balances**                                                                     |
-| 9       | the group **Money on its way to the bank** under current assets, where each payment method's and gateway's clearing sits |
-| 10      | Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances                                      |
-| 11      | PayPal mark-up refunded, under indirect expenses                                                                         |
+| Version | Adds                                                                                                                                                                                                                                                                                                             |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2       | the expense ledgers the reverse-charge list posts to                                                                                                                                                                                                                                                             |
+| 3       | the petty expense heads and the ledgers cash differences and staff claims post to                                                                                                                                                                                                                                |
+| 4       | transit loss, or a claim on the carrier, for a piece lost between locations                                                                                                                                                                                                                                      |
+| 5       | where a bank's interest goes, and the other side of opening balances typed in one by one                                                                                                                                                                                                                         |
+| 6       | the shop wallet, a current liability                                                                                                                                                                                                                                                                             |
+| 7       | what payment gateways hold back in disputes, what customers owe after a lost dispute, and bad debts written off                                                                                                                                                                                                  |
+| 8       | the wallet ledger named **Customer wallet balances**                                                                                                                                                                                                                                                             |
+| 9       | the group **Money on its way to the bank** under current assets, where each payment method's and gateway's clearing sits                                                                                                                                                                                         |
+| 10      | Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances                                                                                                                                                                                                                              |
+| 11      | PayPal mark-up refunded, under indirect expenses                                                                                                                                                                                                                                                                 |
+| 12      | Gift cards outstanding under current liabilities and Gift cards lapsed under indirect incomes                                                                                                                                                                                                                    |
+| 13      | the [government corrections](./government-corrections.md) ledgers: the group Prior-period items (Tax for earlier years, GST and TDS for earlier periods), Interest on taxes, Late fees on returns, Penalties and fines, Tax paid under protest, Tax refunds due, Tax demands payable and Interest on tax refunds |
 
-The four balance sheets are at version 5: other current assets read the group **Money on its way to the bank** ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the group existed sits in Current assets). `payment_method_clearing` is a first-use role.
+Version 6 of the four balance sheets adds the note of contingent liabilities under the layout's own title
+(`contingentNote`), and version 2 of `RP-NCE-PL` and `RP-LLP-PL` and version 3 of `RP-SCH3-PL` add the Prior-period
+items line, noted by period (`noteRows: 'periods'`), with Other expenses leaving it to its own line (`except`); a
+company's adds income tax for earlier years to tax expense and interest on taxes, late fees and penalties to other
+expenses ([Financial statements](./financial-statements.md)). A report line's `except` sources are checked like its
+sources when it is published. Version 5 of the balance sheets: other current assets read the group **Money on its way to the bank** ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the group existed sits in Current assets). `payment_method_clearing` is a first-use role.
 
 ### Updates
 

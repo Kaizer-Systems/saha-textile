@@ -297,6 +297,16 @@ export const ReportLine = z.object({
 	label: z.string().trim().min(1).max(160),
 	parentKey: Key.nullable().default(null),
 	sources: z.array(ReportSource).default([]),
+	/**
+	 * Government corrections (E9, 19 Dec 2026): what this line leaves to another line, though its sources reach it (Other
+	 * expenses reads Indirect expenses but leaves Prior-period items to their own line).
+	 */
+	except: z.array(ReportSource).optional(),
+	/**
+	 * How the line's note reads: its ledgers (the default), or (`periods`) what it holds by the period each amount belongs
+	 * to, from the government corrections register, with anything else as other entries (the prior-period items line).
+	 */
+	noteRows: z.enum(['ledgers', 'periods']).optional(),
 });
 export type ReportLine = z.infer<typeof ReportLine>;
 
@@ -309,6 +319,11 @@ export const ReportTemplateContent = z.object({
 	/** Non-corporate statements' level (ICAI Level I–IV), or worked out from turnover and borrowings. */
 	level: z.enum(['auto', 'I', 'II', 'III', 'IV']).nullable().default(null),
 	lines: z.array(ReportLine).default([]),
+	/**
+	 * E10 (19 Dec 2026): a balance sheet's note of contingent liabilities, under this title (the layout's own words):
+	 * every demand under appeal, less what was paid, as at the statement's day. Left out: no such note.
+	 */
+	contingentNote: z.string().trim().min(1).max(160).optional(),
 });
 export type ReportTemplateContent = z.infer<typeof ReportTemplateContent>;
 

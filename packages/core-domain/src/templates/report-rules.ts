@@ -52,7 +52,7 @@ export function reportProblems(
 		if (line.parentKey !== null && !keys.has(line.parentKey)) problems.add(`template_unknown_parent:${line.key}`);
 	const placed = new Set(reportOrder(content.lines).map((row) => row.line.key));
 	for (const line of content.lines) if (!placed.has(line.key)) problems.add(`template_report_cycle:${line.key}`);
-	const sources = content.lines.flatMap((line) => line.sources);
+	const sources = content.lines.flatMap((line) => [...line.sources, ...(line.except ?? [])]);
 	if (!sources.length) return [...problems];
 	for (const kind of kindsOf(template)) {
 		let chart: ReturnType<typeof chartFor>;
@@ -229,6 +229,9 @@ export function reportRows(
 				problems.add(`report_source_unknown:${source.kind}:${source.key}`);
 			for (const ledger of ledgers ?? []) found.set(ledger.id, ledger);
 		}
+		// E9: what the line leaves to another line (Other expenses leaves Prior-period items to their own).
+		for (const source of line.except ?? [])
+			for (const ledger of ledgersOf(source, books) ?? []) found.delete(ledger.id);
 		own.set(line.key, found);
 	}
 	// Brief 26 B13: a report that holds balance-sheet ledgers holds them all. One with a balance that no line reads (a

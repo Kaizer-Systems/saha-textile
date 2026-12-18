@@ -154,7 +154,8 @@ describe('the starter library after brief 25', () => {
 			'to_partners',
 			'balance',
 		]);
-		for (const starter of STARTER_REPORTS.filter((s) => !s.later))
-			expect(byCode(starter.code).versions).toHaveLength(1);
+		// Every starter report has later versions since E9 (19 Dec 2026): each ships its first and every later one.
+		for (const starter of STARTER_REPORTS)
+			expect(byCode(starter.code).versions).toHaveLength(1 + starter.later.length);
 	});
 });

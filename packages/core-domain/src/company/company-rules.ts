@@ -113,6 +113,11 @@ export interface KindEffects {
 	 * `company_books_year_start`, never a constant. Other kinds choose their own books year.
 	 */
 	booksYearFixedByLaw: boolean;
+	/**
+	 * Government corrections (E7, 19 Dec 2026): whether income tax is the owner's own (a proprietor's tax, its interest and
+	 * penalty, paid from the business, are drawings) rather than the business's (a firm, an LLP or a company).
+	 */
+	incomeTaxIsOwners: boolean;
 }
 
 export function kindEffects(kind: BusinessKind): KindEffects {
@@ -128,6 +133,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				tdsDeductorClass: 'individual_huf',
 				caroMayApply: false,
 				booksYearFixedByLaw: false,
+				incomeTaxIsOwners: true,
 			};
 		case 'partnership':
 			return {
@@ -140,6 +146,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				tdsDeductorClass: 'firm',
 				caroMayApply: false,
 				booksYearFixedByLaw: false,
+				incomeTaxIsOwners: false,
 			};
 		case 'llp':
 			return {
@@ -152,6 +159,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				tdsDeductorClass: 'firm',
 				caroMayApply: false,
 				booksYearFixedByLaw: false,
+				incomeTaxIsOwners: false,
 			};
 		case 'private_limited_opc':
 		case 'private_limited':
@@ -165,6 +173,7 @@ export function kindEffects(kind: BusinessKind): KindEffects {
 				tdsDeductorClass: 'company',
 				caroMayApply: true,
 				booksYearFixedByLaw: true,
+				incomeTaxIsOwners: false,
 			};
 	}
 }

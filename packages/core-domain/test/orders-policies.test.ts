@@ -915,6 +915,7 @@ describe('document numbering (DEC-NUMBERING)', () => {
 			stockTransfer: series('TR', 6),
 			payslip: series('PS', 6),
 			expenseBill: series('EB', 6),
+			govCorrection: series('GC', 4),
 		},
 		lockedTypes: [],
 		revision: 0,

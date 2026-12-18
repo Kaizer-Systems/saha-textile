@@ -359,6 +359,7 @@ const numbering = (order: DocumentNumberingSettings['order']): DocumentNumbering
 		stockTransfer: series('TR'),
 		payslip: series('PS'),
 		expenseBill: series('EB'),
+		govCorrection: series('GC'),
 	},
 	lockedTypes: [],
 	revision: 0,

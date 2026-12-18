@@ -37,3 +37,4 @@ export * from './setup/index';
 export * from './disputes/index';
 export * from './wallet/index';
 export * from './gift-cards/index';
+export * from './gov-corrections/index';

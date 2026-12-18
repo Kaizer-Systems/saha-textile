@@ -37,6 +37,9 @@ import {
 	type YearCloseRepository,
 	type GiftCardRepository,
 	giftCardsStatementCheck,
+	contingentRows,
+	type GovCorrectionRepository,
+	priorPeriodRows,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -45,6 +48,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	COMPANY_REPOSITORY,
 	GIFT_CARD_REPOSITORY,
+	GOV_CORRECTION_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	YEAR_CLOSE_REPOSITORY,
 } from '../infra/tokens';
@@ -147,7 +151,39 @@ export class StatementsService {
 		@Optional()
 		@Inject(GIFT_CARD_REPOSITORY)
 		private readonly giftCards: Pick<GiftCardRepository, 'outstandingPaiseBefore'> | null = null,
+		/** Government corrections (E9, E10): the prior-period note by period, and the contingent liabilities note. */
+		@Optional()
+		@Inject(GOV_CORRECTION_REPOSITORY)
+		private readonly corrections: Pick<GovCorrectionRepository, 'forStatements'> | null = null,
 	) {}
+
+	/**
+	 * E9, E10: from the government corrections register, what each prior-period line's note lists by period, and a
+	 * balance sheet's contingent liabilities (when its layout has the note), at the locations the statement covers.
+	 */
+	private async registerNotes(
+		content: ReportTemplateContent,
+		rows: readonly { key: string; ledgers: readonly { id: string }[] }[],
+		period: { from: string; to: string },
+		locationIds: ReadonlySet<string>,
+	) {
+		const byPeriod = content.lines.filter((l) => l.noteRows === 'periods');
+		const title = content.contingentNote;
+		if (!this.corrections || (!byPeriod.length && !title)) return { periodRows: undefined, contingent: null };
+		const list = await this.corrections.forStatements();
+		const periodRows = Object.fromEntries(
+			byPeriod.map((line) => {
+				// Every placed line has its row (`reportRows`); a line in a loop is never placed, so reads nothing.
+				const row = rows.find((r) => r.key === line.key) ?? { ledgers: [] };
+				const ledgerIds = new Set(row.ledgers.map((l) => l.id));
+				return [line.key, priorPeriodRows(list, ledgerIds, period, locationIds)];
+			}),
+		);
+		return {
+			periodRows,
+			contingent: title ? { title, rows: contingentRows(list, period.to, locationIds) } : null,
+		};
+	}
 
 	/**
 	 * Statements brief v2: the business as a statement's header prints it. The names, PAN, CIN or LLPIN and who signs
@@ -311,7 +347,10 @@ export class StatementsService {
 			: null;
 		const company = await this.header(profile, location);
 		const firstNote = sheet ? 1 + (await this.profitNotes(chart, { closing, opening })) : 1;
+		const covered = new Set(only.length ? only : (await this.locations.list(principal)).map((l) => l.id));
+		const register = await this.registerNotes(layout.content, rows, own, covered);
 		const view = statementView({
+			...register,
 			kind,
 			rows,
 			books: chart,

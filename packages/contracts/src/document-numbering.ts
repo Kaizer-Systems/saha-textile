@@ -44,6 +44,8 @@ export const NumberedDocumentType = z.enum([
 	'payslip',
 	/** Bills for services and expenses (brief 25 EB1). */
 	'expenseBill',
+	/** Corrections filed with, or demanded by, the government (brief "Refunds, fees and draft entries", E7). */
+	'govCorrection',
 ]);
 export type NumberedDocumentType = z.infer<typeof NumberedDocumentType>;
 
@@ -155,6 +157,7 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	stockTransfer: { prefix: 'TR', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	payslip: { prefix: 'PS', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	expenseBill: { prefix: 'EB', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
+	govCorrection: { prefix: 'GC', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
 };
 
 export const DocumentNumberingSettings = z.object({

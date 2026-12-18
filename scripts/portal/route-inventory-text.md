@@ -370,7 +370,7 @@ file ^(expense-bills|delivery-bills|self-invoices)/
 ## Admin accounts: GST and TDS routes
 
 <!-- routes
-file ^(gst/|ledger/tds)
+file ^(gst/|ledger/tds|gov-corrections/)
 -->
 
 ## Admin accounts: reports routes

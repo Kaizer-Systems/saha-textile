@@ -364,6 +364,8 @@ describe('a profit and loss that lists its expense ledgers one by one (owner, 29
 		expect(versions.map((v) => v.validFrom.slice(0, 10))).toEqual([
 			versions[0]?.validFrom.slice(0, 10),
 			'2026-11-30',
+			// Version 3 (E9, 19 Dec 2026): the prior-period line (gov-corrections-statements.test.ts).
+			'2026-12-19',
 		]);
 		expect(sourcesOf(versions[0]?.content, 'employees')).toEqual(['salaries']);
 		expect(sourcesOf(versions[1]?.content, 'employees')).toEqual([
@@ -392,7 +394,7 @@ describe('balance sheets reading each gateway’s own clearing (brief 26 revisio
 	it('version 4 adds the three gateway clearings to other current assets, keeping version 3’s lines', () => {
 		for (const code of ['RP-NCE-BS-PROP', 'RP-NCE-BS-FIRM', 'RP-LLP-BS', 'RP-SCH3-BS']) {
 			const versions = byCode(code).versions;
-			const [third, fourth] = versions.slice(-3, -1).map((v) => v.content as ReportTemplateContent);
+			const [third, fourth] = versions.slice(2, 4).map((v) => v.content as ReportTemplateContent);
 			const assets = (content: ReportTemplateContent | undefined) =>
 				content?.lines.find((l) => l.key === 'other_current_assets')?.sources.map((s) => s.key);
 			expect(
@@ -424,7 +426,7 @@ describe('balance sheets reading Money on its way to the bank (brief 26 revision
 	it('version 5 adds the group and every payment method’s clearing to other current assets, keeping version 4’s lines', () => {
 		for (const code of ['RP-NCE-BS-PROP', 'RP-NCE-BS-FIRM', 'RP-LLP-BS', 'RP-SCH3-BS']) {
 			const versions = byCode(code).versions;
-			const [fourth, fifth] = versions.slice(-2).map((v) => v.content as ReportTemplateContent);
+			const [fourth, fifth] = versions.slice(3, 5).map((v) => v.content as ReportTemplateContent);
 			const assets = (content: ReportTemplateContent | undefined) =>
 				content?.lines.find((l) => l.key === 'other_current_assets')?.sources.map((s) => `${s.kind}:${s.key}`);
 			expect(
@@ -436,7 +438,7 @@ describe('balance sheets reading Money on its way to the bank (brief 26 revision
 				'group:money_on_its_way',
 				'role:payment_method_clearing',
 			]);
-			expect(versions[versions.length - 1]?.validFrom.slice(0, 10)).toBe('2026-12-01');
+			expect(versions[4]?.validFrom.slice(0, 10)).toBe('2026-12-01');
 		}
 	});
 });
@@ -478,11 +480,12 @@ describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)'
 
 	it('adds Gift cards outstanding and Gift cards lapsed in version 12, keeping version 11’s ledgers (gift cards brief)', () => {
 		const versions = byCode('CH-COMMON').versions;
-		const latest = versions.at(-1);
+		// Version 13 (government corrections, 19 Dec 2026) follows it (gov-corrections-statements.test.ts).
+		const latest = versions[11];
 		expect(latest?.version).toBe(12);
 		expect(latest?.validFrom).toBe('2026-12-07');
 		const keys = (v: typeof latest) => (v?.content as { ledgers: { key: string }[] }).ledgers.map((l) => l.key);
-		expect(keys(latest)).toEqual([...keys(versions.at(-2)), 'gift_cards_outstanding', 'gift_cards_lapsed']);
+		expect(keys(latest)).toEqual([...keys(versions[10]), 'gift_cards_outstanding', 'gift_cards_lapsed']);
 		expect(latest?.source).toContain('Gift cards outstanding');
 	});
 });

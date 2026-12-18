@@ -109,6 +109,7 @@ const sidebars: SidebarsConfig = {
 				'accounts/returns-and-credit-notes',
 				'accounts/refund-vouchers',
 				'accounts/self-invoices',
+				'accounts/government-corrections',
 				'accounts/expense-bills',
 				'accounts/delivery-bills',
 				'accounts/gst-returns',

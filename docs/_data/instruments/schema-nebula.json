@@ -31,8 +31,8 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 214,
-		"existingModelCount": 197,
+		"nodeCount": 215,
+		"existingModelCount": 198,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -2267,6 +2267,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/bank.model.ts",
 			"references": ["gstRegistrations"]
+		},
+		{
+			"id": "govCorrections",
+			"label": "govCorrections",
+			"cluster": "tax-documents",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "Corrections filed with, or demanded by, the government for a period already filed or a year already closed: the demand split into tax, interest, late fee and penalty, its payments (challans), the appeal and its decision, each posting in the open year; the number is unique.",
+			"source": "decisions § accounts, orders and wallet",
+			"currentModel": "packages/adapters-db-mongo/src/models/gov-corrections.model.ts",
+			"references": ["locations", "journalVouchers", "ledgers"]
 		},
 		{
 			"id": "taxInvoices",

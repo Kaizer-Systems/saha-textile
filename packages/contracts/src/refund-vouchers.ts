@@ -5,6 +5,7 @@ import { StatusChangeWrite } from './order-admin';
 import { ParcelPiece } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
+import { RefundPaymentWays } from './refund-ways';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
@@ -28,7 +29,21 @@ export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
  */
 /** `set_off` (wallet brief W24): the money stays on the business account and settles its unpaid tax invoices. */
 /** `gift_card` (brief "Gift cards", 7 Dec 2026): a gift card payment's share comes back to the gift card balance as a lot. */
-export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet', 'set_off', 'gift_card']);
+/**
+ * `card_machine`, `upi`, `cash` (brief "Refunds, fees and draft entries" §1, 19 Dec 2026): a card machine payment refunded
+ * on its machine (against that machine's clearing, with the machine's refund reference), UPI sent back from one of our
+ * bank accounts with its UTR, cash from a cash ledger with a receipt or note.
+ */
+export const RefundVoucherHow = z.enum([
+	'gateway',
+	'bank_transfer',
+	'wallet',
+	'set_off',
+	'gift_card',
+	'card_machine',
+	'upi',
+	'cash',
+]);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
 /** `kept`: set off against the buyer's unpaid invoices (W24), nothing paid out or printed as paid. */
@@ -52,13 +67,16 @@ export const RefundVoucher = z.object({
 	currency: z.string().length(3),
 	amount: z.number().nonnegative(),
 	how: RefundVoucherHow,
-	/** Gateway: our own refund reference (a retry never refunds twice). Bank transfer: the UTR typed in. */
+	/**
+	 * Gateway: our own refund reference (a retry never refunds twice). Bank transfer and UPI: the UTR typed in. Cash: the
+	 * receipt or note typed in. Card machine: the machine's refund reference.
+	 */
 	reference: z.string(),
 	reason: RefundVoucherReason,
 	status: RefundVoucherStatus,
 	/** The gateway's words when it refused; never shown to customers. */
 	refusal: z.string().nullable().default(null),
-	/** The cash or bank ledger a bank transfer was paid from. */
+	/** The cash or bank ledger a bank transfer, UPI or cash refund was paid from; a card machine refund's clearing. */
 	ledgerId: Id.nullable().default(null),
 	/** Rupees kept as "PayPal charges" on a cancelled PayPal order (6%, a setting); the rest went to the wallet. */
 	chargeINR: z.number().nonnegative().default(0),
@@ -99,11 +117,17 @@ export type RefundByHand = z.infer<typeof RefundByHand>;
  * refuses `gift_card` while some rupee money needs a way (`refund_gift_card_rest_needs_a_way`), and any other way when
  * there is none (`refund_gift_card_goes_back_to_card`).
  */
+/**
+ * `each` (brief "Refunds, fees and draft entries" §1, 19 Dec 2026): one instruction per payment, each going back its own
+ * way for its own share (`RefundWay`), so an order paid online and by hand refunds both. Every rupee payment that gets
+ * money back needs its instruction (`refund_payment_way_missing`); gift card, wallet and PayPal money ignore theirs.
+ */
 const RefundPayout = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
 	RefundByHand.extend({ how: z.literal('bank_transfer') }),
 	z.object({ how: z.literal('wallet'), buyerAsked: BuyerAskedWrite.nullable().default(null) }),
 	z.object({ how: z.literal('gift_card') }),
+	z.object({ how: z.literal('each'), payments: RefundPaymentWays }),
 ]);
 
 export const RefundHowWrite = z.discriminatedUnion('how', [

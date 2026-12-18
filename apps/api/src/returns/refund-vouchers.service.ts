@@ -17,6 +17,7 @@ import {
 	type RefundByHand,
 	type RefundHowWrite,
 	type RefundVoucherReason,
+	type RefundWay,
 	type WaitingPiecesCancelResult,
 	type WaitingPiecesCancelWrite,
 } from '@saha-textile/contracts';
@@ -33,11 +34,13 @@ import {
 	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
+	refundLedgerRefusal,
 	refundLeft,
 	refundStatusOf,
 	refundsToGiftCard,
 	refundsToWallet,
 	refundVoucherPosting,
+	refundWayRefusal,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	type RefundVoucherRepository,
 	type TaxInvoiceRepository,
@@ -66,6 +69,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { ReturnsService } from './returns.service';
 import { SetOffService } from './set-off.service';
 
@@ -86,7 +90,12 @@ export const paidPerPiece = (line: Pick<Order['lines'][number], 'lineTotalINR' |
 
 type Refunding =
 	| { how: 'gateway' }
-	| ({ how: 'bank_transfer' } & RefundByHand)
+	// Paid by hand (brief "Refunds, fees and draft entries" §1): a bank transfer from a cash or bank ledger, UPI back from a
+	// bank, or cash from a cash ledger, each with its reference.
+	| ({ how: 'bank_transfer' | 'upi' | 'cash' } & RefundByHand)
+	// R2: on the card machine it was paid on, with the machine's refund reference; `ledgerId` is that machine's clearing,
+	// found when the voucher is made (null: the shared UPI and card clearing).
+	| { how: 'card_machine'; reference: string; ledgerId?: string | null }
 	// Owner, 7 Dec 2026: a rupee payment goes to the wallet only with the buyer's request, kept here; PayPal money has none.
 	| { how: 'wallet'; buyerAsked: BuyerAsked | null }
 	// Wallet brief W24: set off against the business account's unpaid tax invoices.
@@ -94,14 +103,37 @@ type Refunding =
 	// Brief "Gift cards" (7 Dec 2026): a gift card payment comes back to the gift card balance as new lots.
 	| { how: 'gift_card' };
 
-/** How a write asked the money back, the buyer's request (if any) stamped with who recorded it and when. */
-function refundingOf(write: Exclude<RefundHowWrite, { how: 'set_off' }>, actor: Actor, now: Date): Refunding {
+/** How a refund was asked: one way for all the rupee money, or (19 Dec 2026) one way per payment. */
+type Asked = Refunding | { how: 'each'; ways: ReadonlyMap<string, Refunding> };
+
+/** Paid back by hand from one of our cash or bank ledgers. */
+const byHand = (how: Refunding): how is Extract<Refunding, { how: 'bank_transfer' | 'upi' | 'cash' }> =>
+	how.how === 'bank_transfer' || how.how === 'upi' || how.how === 'cash';
+
+/** One way back, the buyer's request (if any) stamped with who recorded it and when. */
+function wayOf(
+	write: Exclude<RefundHowWrite, { how: 'set_off' | 'each' }> | RefundWay,
+	actor: Actor,
+	now: Date,
+): Refunding {
 	if (write.how !== 'wallet') return write;
 	return {
 		how: 'wallet',
 		buyerAsked: write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actor.id, now.toISOString()) : null,
 	};
 }
+
+/** How a write asked the money back: one way, or one per payment (brief "Refunds, fees and draft entries" §1). */
+function refundingOf(write: Exclude<RefundHowWrite, { how: 'set_off' }>, actor: Actor, now: Date): Asked {
+	if (write.how !== 'each') return wayOf(write, actor, now);
+	return { how: 'each', ways: new Map(write.payments.map((p) => [p.paymentId, wayOf(p.way, actor, now)])) };
+}
+
+/** Some rupee money goes to the wallet because the buyer asked (the cancel email says so, owner 7 Dec 2026). */
+const walletAtRequest = (asked: Asked | null): boolean =>
+	asked?.how === 'each'
+		? [...asked.ways.values()].some((way) => walletAtRequest(way))
+		: asked?.how === 'wallet' && !!asked.buyerAsked;
 
 /**
  * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced. Cancel and refund
@@ -140,22 +172,29 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(GiftCardsService)
 		private readonly giftCards: Pick<GiftCardsService, 'refundToCards'> | null = null,
+		// Brief "Refunds, fees and draft entries" §1: a card machine refund goes against that machine's clearing; last.
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
 	) {}
 
 	/**
 	 * Where one payment goes back: the customer's wallet for a PayPal payment or the wallet's own share, whatever was asked;
 	 * otherwise as asked. The wallet for a rupee payment needs the buyer's request (owner, 7 Dec 2026), else refused.
 	 */
-	private howFor(payment: OrderPayment, asked: Refunding): Refunding {
+	private howFor(payment: OrderPayment, asked: Asked): Refunding {
 		// A gift card payment always comes back to the gift card balance, whatever was asked (7 Dec 2026).
 		if (refundsToGiftCard(payment)) return { how: 'gift_card' };
 		if (refundsToWallet(payment)) return { how: 'wallet', buyerAsked: null };
+		// One way per payment (19 Dec 2026): every rupee payment that gets money back names its own.
+		const way = asked.how === 'each' ? asked.ways.get(payment.id) : asked;
+		if (!way) throw new BadRequestException(accountsRefusal('refund_payment_way_missing'));
 		// The gift card balance takes only gift card money: rupee money still needs its own way back (brief A3).
-		if (asked.how === 'gift_card')
+		if (way.how === 'gift_card')
 			throw new BadRequestException(accountsRefusal('refund_gift_card_rest_needs_a_way'));
-		if (asked.how === 'wallet' && !walletRefundAllowed(payment, asked.buyerAsked))
+		if (way.how === 'wallet' && !walletRefundAllowed(payment, way.buyerAsked))
 			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
-		return asked;
+		return way;
 	}
 
 	private async order(id: string): Promise<Order> {
@@ -174,12 +213,15 @@ export class RefundVouchersService {
 		return this.vouchers.listForOrder(orderId);
 	}
 
-	/** A bank transfer is paid from a cash or bank ledger (its group, or one above it). */
-	private async refuseUnlessCashOrBank(ledgerId: string): Promise<void> {
+	/**
+	 * Money paid back by hand leaves from the right kind of ledger (its group, or one above it): a bank transfer from cash
+	 * or bank, UPI from a bank, cash from a cash ledger.
+	 */
+	private async refuseLedger(how: 'bank_transfer' | 'upi' | 'cash', ledgerId: string): Promise<void> {
 		const chart = await this.ledger.chart();
 		const from = chart.ledgers.find((l) => l.id === ledgerId);
-		if (!from || ledgerClass(from, chart.groups) === 'other')
-			throw new BadRequestException(accountsRefusal('refund_needs_cash_or_bank'));
+		const refusal = refundLedgerRefusal(how, from ? ledgerClass(from, chart.groups) : 'other');
+		if (refusal) throw new BadRequestException(accountsRefusal(refusal));
 	}
 
 	/** C1: cancel a paid order that has no tax invoice yet, and give its money back with a voucher for each payment. */
@@ -204,9 +246,9 @@ export class RefundVouchersService {
 						write.refund.rest ? refundingOf(write.refund.rest, actor, now) : null,
 					)
 				: null;
-		// The rest's route is checked as any refund's is; all of it set off needs no route.
+		// The rest's route is checked as any refund's is, for the payments it gives back; all of it set off needs no route.
 		const route = setOff ? setOff.rest : asked;
-		if (route) await this.refuseFor(paid, route, before);
+		if (route) await this.refuseFor(setOff ? setOff.restPaid : paid, route, before);
 		// Every voucher is kept at a location: with none, refused before the order is cancelled, never after it (found by
 		// the W24 browser check: the order stayed cancelled with its money neither refunded nor set off).
 		await this.locationOf(before);
@@ -227,7 +269,7 @@ export class RefundVouchersService {
 			// the buyer's request says so (owner, 7 Dec 2026).
 			{
 				...(setOff ? { setOffINR: setOff.setOffINR } : {}),
-				...(route?.how === 'wallet' && route.buyerAsked ? { toWalletAtRequest: true } : {}),
+				...(walletAtRequest(route) ? { toWalletAtRequest: true } : {}),
 			},
 		);
 		const order = await this.order(orderId);
@@ -238,7 +280,7 @@ export class RefundVouchersService {
 				await this.refund(
 					order,
 					payment,
-					this.howFor(payment, asked as Refunding),
+					this.howFor(payment, asked as Asked),
 					'order_cancelled',
 					actor,
 					now,
@@ -251,9 +293,10 @@ export class RefundVouchersService {
 
 	/**
 	 * Before anything moves: each payment's own destination must work. A gateway refund only for money that came by a
-	 * gateway with its reference; a bank transfer from a cash or bank ledger; the wallet only for PayPal money.
+	 * gateway with its reference, a card machine refund only for a card payment, UPI back only for UPI money; money paid
+	 * back by hand from the right kind of ledger; the wallet only with a customer account.
 	 */
-	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding, order: Order): Promise<void> {
+	private async refuseFor(paid: readonly OrderPayment[], refund: Asked, order: Order): Promise<void> {
 		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
 		// Brief "Gift cards" A3: with no rupee money to choose a way for and a gift card among the payments, the gift card
 		// balance is the only way named, as the refund popup shows it; a bank transfer or gateway refund asked for here
@@ -266,15 +309,15 @@ export class RefundVouchersService {
 		// before anything is cancelled, never halfway (a counter sale with no customer has none).
 		if (own.some(({ how }) => how.how === 'wallet') && (!walletOwner(order.buyer) || !this.wallet))
 			throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
-		if (
-			own.some(
-				({ payment, how }) =>
-					how.how === 'gateway' && (payment.method !== 'gateway' || !payment.gateway?.reference),
-			)
-		)
-			throw new BadRequestException(accountsRefusal('refund_payment_not_by_gateway'));
-		if (refund.how === 'bank_transfer' && own.some(({ how }) => how.how === 'bank_transfer'))
-			await this.refuseUnlessCashOrBank(refund.ledgerId);
+		// Brief "Refunds, fees and draft entries" §1: each payment's own way only for its own kind of payment.
+		for (const { payment, how } of own) {
+			const refusal =
+				how.how === 'gateway' || how.how === 'card_machine' || how.how === 'upi'
+					? refundWayRefusal(payment, how.how)
+					: null;
+			if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+		}
+		for (const { how } of own) if (byHand(how)) await this.refuseLedger(how.how, how.ledgerId);
 	}
 
 	/**
@@ -374,8 +417,8 @@ export class RefundVouchersService {
 		orderId: string,
 		paid: OrderPayment[],
 		earlier: RefundVoucher[],
-		rest: Refunding | null,
-	): Promise<{ owedINR: number; setOffINR: number; rest: Refunding | null }> {
+		rest: Asked | null,
+	): Promise<{ owedINR: number; setOffINR: number; rest: Asked | null; restPaid: OrderPayment[] }> {
 		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
 		const view = await this.setOff.view(orderId);
 		if (view.blocked) throw new ConflictException(accountsRefusal('set_off_paypal_off'));
@@ -383,7 +426,15 @@ export class RefundVouchersService {
 		const leftPaise = paid.reduce((sum, payment) => sum + refundLeft(payment, earlier).inrPaise, 0);
 		const owedPaise = Math.round(view.owedINR * 100);
 		if (owedPaise < leftPaise && !rest) throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
-		return { owedINR: view.owedINR, setOffINR: Math.min(owedPaise, leftPaise) / 100, rest };
+		// The payments the rest gives back: what each has left once the set-off has taken its part, payment by payment.
+		let owed = owedPaise;
+		const restPaid = paid.filter((payment) => {
+			const left = refundLeft(payment, earlier).inrPaise;
+			const taken = Math.min(left, owed);
+			owed -= taken;
+			return left > taken;
+		});
+		return { owedINR: view.owedINR, setOffINR: Math.min(owedPaise, leftPaise) / 100, rest, restPaid };
 	}
 
 	/**
@@ -395,7 +446,7 @@ export class RefundVouchersService {
 		order: Order,
 		paid: OrderPayment[],
 		earlier: RefundVoucher[],
-		plan: { owedINR: number; setOffINR: number; rest: Refunding | null },
+		plan: { owedINR: number; setOffINR: number; rest: Asked | null },
 		write: CancelAndRefundWrite,
 		actor: Actor,
 		now: Date,
@@ -425,7 +476,7 @@ export class RefundVouchersService {
 					await this.refund(
 						order,
 						payment,
-						this.howFor(payment, plan.rest as Refunding),
+						this.howFor(payment, plan.rest as Asked),
 						'order_cancelled',
 						actor,
 						now,
@@ -454,6 +505,13 @@ export class RefundVouchersService {
 		}
 	}
 
+	/** The clearing a card machine payment waited in: the one fixed when it was taken, else its machine's, else none. */
+	private async machineClearing(payment: OrderPayment, by: string | null): Promise<string | null> {
+		if (payment.ledgerId) return payment.ledgerId;
+		const own = await this.paymentMethods?.landingFor(payment.methodId, payment.instrumentId, by);
+		return own?.id ?? null;
+	}
+
 	private async locationOf(order: Order): Promise<string> {
 		const id = order.shipsFromLocationId ?? defaultStockLocation(await this.locations.list());
 		if (!id) throw new ConflictException(accountsRefusal('refund_needs_a_location'));
@@ -479,6 +537,8 @@ export class RefundVouchersService {
 		buyerAsked = false,
 	): Promise<RefundVoucher> {
 		const locationId = await this.locationOf(order);
+		// R2: a card machine refund goes against the clearing the payment waited in (its machine's), else the shared one.
+		if (how.how === 'card_machine') how = { ...how, ledgerId: await this.machineClearing(payment, actor.id) };
 		const left = refundLeft(payment, await this.vouchers.listForOrder(order.id));
 		const rest = partINR === undefined || Math.round(partINR * 100) >= left.inrPaise;
 		const amount = rest
@@ -487,7 +547,7 @@ export class RefundVouchersService {
 		// Each refund of a payment has its own reference: the first keeps the one it always had.
 		const prefix = left.count ? `RF${left.count + 1}` : 'RF';
 		const reference =
-			how.how === 'bank_transfer'
+			byHand(how) || how.how === 'card_machine'
 				? how.reference
 				: gatewayRefundReference(
 						how.how === 'wallet' ? `W${prefix}` : how.how === 'gift_card' ? `G${prefix}` : prefix,
@@ -552,7 +612,7 @@ export class RefundVouchersService {
 			const take = Math.min(left, refundLeft(payment, earlier).inrPaise);
 			if (take <= 0) continue;
 			const how = this.howFor(payment, { how: 'gateway' });
-			if (how.how === 'gateway' && (payment.method !== 'gateway' || !payment.gateway?.reference))
+			if (how.how === 'gateway' && refundWayRefusal(payment, 'gateway'))
 				throw new ConflictException(accountsRefusal('gift_card_refund_needs_gateway'));
 			parts.push([payment, take / 100]);
 			left -= take;
@@ -679,7 +739,7 @@ export class RefundVouchersService {
 			// W24: money set off is kept on the business account: nothing paid out.
 			status: how.how === 'set_off' ? 'kept' : refundStatusOf(answer.outcome),
 			refusal: answer.refusal,
-			ledgerId: how.how === 'bank_transfer' ? how.ledgerId : null,
+			ledgerId: byHand(how) || how.how === 'card_machine' ? (how.ledgerId ?? null) : null,
 			buyerAsked: how.how === 'wallet' ? how.buyerAsked : null,
 			locationId,
 			createdAt: at,
@@ -762,7 +822,13 @@ export class RefundVouchersService {
 									{ role: 'debtors_control' }
 								: voucher.ledgerId
 									? { id: voucher.ledgerId }
-									: { role: 'gateway_clearing' },
+									: // A card machine with no clearing of its own: the shared UPI and card clearing.
+										{
+											role:
+												voucher.how === 'card_machine'
+													? 'upi_card_clearing'
+													: 'gateway_clearing',
+										},
 					voucher.chargeINR,
 					voucher.markupINR > 0
 						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }
@@ -872,7 +938,7 @@ export class RefundVouchersService {
 	/** A refund the gateway wouldn't make, paid by bank transfer instead (from a cash or bank ledger, with its UTR). */
 	async byHand(id: string, write: RefundByHand, actorId: string | null, now = new Date()): Promise<RefundVoucher> {
 		const { voucher, payment } = await this.open(id);
-		await this.refuseUnlessCashOrBank(write.ledgerId);
+		await this.refuseLedger('bank_transfer', write.ledgerId);
 		const next: RefundVoucher = {
 			...voucher,
 			how: 'bank_transfer',

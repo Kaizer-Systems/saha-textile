@@ -1,4 +1,4 @@
-import type { OrderPayment, RefundVoucher, RefundVoucherStatus } from '@saha-textile/contracts';
+import type { OrderPayment, RefundVoucher, RefundVoucherStatus, RefundWayHow } from '@saha-textile/contracts';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -21,6 +21,34 @@ export function refundStatusOf(outcome: 'accepted' | 'duplicate' | 'refused' | n
 /** C1: the payments a cancelled order gives back, each in full: received money with its receipt. */
 export function refundablePayments(payments: readonly OrderPayment[]): OrderPayment[] {
 	return payments.filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber);
+}
+
+/**
+ * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026): which way a payment can go back. Its own way only for
+ * its own kind: a gateway refund for money a gateway took (with the gateway's reference), a card machine refund for a card
+ * payment, UPI back for UPI money. A bank transfer, cash or the buyer's shop wallet (at the buyer's request, checked on
+ * its own) suit any rupee payment. Null when it fits, else the refusal.
+ */
+export function refundWayRefusal(payment: Pick<OrderPayment, 'method' | 'gateway'>, how: RefundWayHow): string | null {
+	if (how === 'gateway')
+		return payment.method === 'gateway' && payment.gateway?.reference ? null : 'refund_payment_not_by_gateway';
+	if (how === 'card_machine') return payment.method === 'card' ? null : 'refund_card_machine_not_card';
+	if (how === 'upi') return payment.method === 'upi' ? null : 'refund_upi_not_upi';
+	return null;
+}
+
+/**
+ * The ledger money paid back by hand leaves from: UPI from one of our bank accounts, cash from a cash ledger, a bank
+ * transfer from a cash or bank ledger (as before). Null when it fits, else the refusal.
+ */
+export function refundLedgerRefusal(
+	how: 'upi' | 'bank_transfer' | 'cash',
+	kind: 'cash' | 'bank' | 'other',
+): string | null {
+	if (kind === 'other') return 'refund_needs_cash_or_bank';
+	if (how === 'upi' && kind !== 'bank') return 'refund_upi_needs_bank';
+	if (how === 'cash' && kind !== 'cash') return 'refund_cash_needs_cash_ledger';
+	return null;
 }
 
 /**

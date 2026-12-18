@@ -23,8 +23,17 @@ export function refundMethodWords(voucher: Pick<RefundVoucher, 'how' | 'buyerAsk
 	if (voucher.how === 'wallet') return voucher.buyerAsked ? WALLET_AT_REQUEST_WORDS : 'To your shop wallet';
 	if (voucher.how === 'set_off') return 'Set off against your unpaid invoices';
 	if (voucher.how === 'gift_card') return 'To your gift card balance';
-	return voucher.how === 'gateway' ? 'Gateway refund' : 'Bank transfer';
+	return REFUND_WAY_WORDS[voucher.how];
 }
+
+/** Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): each payment back its own way, or by hand. */
+const REFUND_WAY_WORDS: Record<Exclude<RefundVoucher['how'], 'wallet' | 'set_off' | 'gift_card'>, string> = {
+	gateway: 'Gateway refund',
+	bank_transfer: 'Bank transfer',
+	card_machine: 'Refunded on the card machine',
+	upi: 'UPI',
+	cash: 'Cash',
+};
 
 /** C2 print (Rule 51): the receipt it gives back, how and to whom; an advance for goods carries no GST. */
 export function refundVoucherData(voucher: RefundVoucher, seller: { name: string; lines: string[] }): DocumentData {

@@ -3,9 +3,10 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-07'
-search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words
+last_verified: '2026-12-19'
+search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words one refund instruction per payment each way card machine refund machine refund reference UPI back cash refund change link refund table
 source_of_truth:
+    - packages/contracts/src/refund-ways.ts
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/refund-voucher-rules.ts
     - packages/adapters-db-mongo/src/repositories/returns.repository.ts
@@ -15,6 +16,9 @@ source_of_truth:
     - apps/api/src/documents/refund-voucher-print.ts
     - apps/admin/src/app/features/order/details/order-status-popup.ts
     - apps/admin/src/app/features/accounts/refund-voucher-page.ts
+    - apps/admin/src/app/features/accounts/refund-ways-table.ts
+    - apps/admin/src/app/core/accounts/refund-table.ts
+    - apps/admin/src/app/core/accounts/refund-choice.ts
     - apps/api/src/shop-checkout/shop-payments.service.ts
 ---
 
@@ -24,28 +28,48 @@ Money paid for an order that is cancelled before anything was invoiced is an adv
 
 ## Cancel and refund
 
-On a paid order before Packed, Update status › Cancelled shows what was paid, its receipt, and that it has no invoice. The Refund choice is either:
+On a paid order before Packed, Update status › Cancelled shows what was paid (each payment by its own way: "₹1,750 · Gift card balance + ₹500 · Online"), its receipt, and that it has no invoice.
 
-- **To the original payment, through the gateway**: offered only when every payment came through the gateway.
-- **By bank transfer**: choose the cash or bank ledger it is paid from and type its reference (UTR).
+## The refund table: each payment back its own way
 
-The refund shows as a table, one row per way the order was paid (Paid by · Paid · Back · Goes to), with the choices above inside the rupee row's Goes to cell. A gift card payment's share always goes back to the cards it was paid from, as new lots: its row says "Back to the card, usable until …" with the reason, and asks nothing. PayPal money and the wallet's own share have their own row, to the customer's wallet. With no rupee money the popup sends `gift_card`, and the API refuses any other way (`refund_gift_card_goes_back_to_card`). See [Gift cards](../business-flows/gift-cards.md#refunds).
+The same table is used in all four refund popups: Cancel and refund, Cancel pieces still at the shop, Start a return, and a credit note's Refund now. It has one row per payment (Paid by · Paid · Back · Goes to). Each rupee payment is its own row; a part refund gives each row its share as the order was paid, and a payment a set-off took all of has no row. On a phone (below 768 px) each row is its own bordered card, as the purchase check screen does.
 
-"What this changes" lists the order (cancelled, held pieces free to sell), the payment, the refund voucher against its receipt, and the cancellation and refund message to the customer.
+Each rupee row says where it goes by default, in plain words, for that payment's own share only:
 
-The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). The API then gives back each received payment in full, each with its own voucher. A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
+| Paid by                         | Goes back by default                                                           | Asks for                                        |
+| ------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- |
+| Online, through the INR gateway | A refund request to that gateway, for this payment's share                     | Nothing                                         |
+| Card machine                    | Refunded on the machine it was paid on, posted against that machine's clearing | The machine's refund reference (required)       |
+| UPI straight to our account     | UPI back from one of our bank accounts                                         | Paid from (a bank) and the UTR                  |
+| Cash (or cash on delivery)      | Back in cash from a cash ledger                                                | Paid from (a cash ledger) and a receipt or note |
+| Bank transfer                   | Back by bank transfer                                                          | Paid from and the UTR                           |
+
+A rupee row has the purchase bill form's underlined small **Change** link. It opens the row's choices inside its cell, in this order: its own way, **By bank transfer** (Paid from and Reference (UTR)), **In cash** (Paid from a cash ledger and Receipt or note), and **To the buyer’s shop wallet, because the buyer asked** (How the buyer asked and Their words), the last only for an order with a customer account. Cash and bank transfer, being by hand, are the only ways that can pay out more than a payment's own share. Gift card, wallet and PayPal rows have no Change: a gift card's share goes back to its cards as new lots ("Back to the card, usable until …" with the reason), the wallet's own share goes back to the wallet, and PayPal money goes to the wallet in rupees with its rate and mark-up line. With no rupee money the popup sends `gift_card`, and the API refuses any other way (`refund_gift_card_goes_back_to_card`). See [Gift cards](../business-flows/gift-cards.md#refunds).
+
+The popup sends one instruction per payment: `refund: { how: 'each', payments: [{ paymentId, way }] }`, where `way` is `gateway`, `card_machine` (`reference`), `upi`, `bank_transfer` or `cash` (`ledgerId`, `reference`), or `wallet` (`buyerAsked`). Save waits until every row is ready. The API checks every payment's way before anything is cancelled:
+
+- every rupee payment it gives money back to has an instruction (`refund_payment_way_missing`);
+- a gateway refund only for money a gateway took with its reference (`refund_payment_not_by_gateway`), a card machine refund only for a card payment (`refund_card_machine_not_card`), UPI back only for UPI money (`refund_upi_not_upi`);
+- UPI is paid from a bank (`refund_upi_needs_bank`), cash from a cash ledger (`refund_cash_needs_cash_ledger`), a bank transfer from a cash or bank ledger (`refund_needs_cash_or_bank`);
+- the wallet needs the buyer's request and a customer account, as before.
+
+Then each payment goes back its own way, each with its own voucher in its own transaction, so a gateway refund already made is never undone by a later one. An order paid online and by hand is refunded both ways in one Cancel and refund. The older single `how` (`gateway`, `bank_transfer`, `wallet`, `gift_card`) still works for every payment at once.
+
+"What this changes" lists the order (cancelled, held pieces free to sell), the gift card balance, the customer wallet, the payment (a gateway refund, money paid back by hand or on the card machine, or both), the refund voucher against its receipt, and the cancellation and refund message to the customer.
+
+The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
 
 ## The voucher
 
-| Field              | Detail                                                                                       |
-| ------------------ | -------------------------------------------------------------------------------------------- |
-| Number             | `RF/26-27/000003` (the RF series in Settings › Document numbers)                             |
-| Date               | The refund's date                                                                            |
-| Against receipt    | The payment's RC number and date                                                             |
-| How                | Gateway refund with our own reference, or Bank transfer with its UTR                         |
-| Status             | Refunded · Waiting for the gateway (no answer yet) · Failed: try again (the gateway refused) |
-| Tax on the advance | None: an advance for goods carries no GST                                                    |
-| Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                 |
+| Field              | Detail                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Number             | `RF/26-27/000003` (the RF series in Settings › Document numbers)                                                                                                                                 |
+| Date               | The refund's date                                                                                                                                                                                |
+| Against receipt    | The payment's RC number and date                                                                                                                                                                 |
+| How                | Gateway refund (our own reference), Card machine refund (the machine's refund reference), UPI or Bank transfer (its UTR), Cash (its receipt or note), Shop wallet, Gift card balance, or Set off |
+| Status             | Refunded · Waiting for the gateway (no answer yet) · Failed: try again (the gateway refused)                                                                                                     |
+| Tax on the advance | None: an advance for goods carries no GST                                                                                                                                                        |
+| Can be cancelled   | No. A voucher is made with the refund and never edited, deleted or cancelled                                                                                                                     |
 
 A failed or waiting voucher offers **Try again** (the gateway is asked again with the same reference, so it can never refund twice) and **Pay by bank transfer** (from a cash or bank ledger, with its UTR). The page shows the edit log (issue, the gateway's answer, retries, payment by hand, prints) and what it changed.
 
@@ -55,9 +79,11 @@ The gateway reference is `RF` followed by the payment's id with everything but l
 
 Once the money has gone back (refunded):
 
-| Debit            | Credit                                                              |
-| ---------------- | ------------------------------------------------------------------- |
-| Customer advance | Gateway clearing (gateway refund) or the chosen cash or bank ledger |
+| Debit            | Credit                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Customer advance | Gateway clearing (gateway refund), the card machine's clearing (card machine refund), or the chosen cash or bank ledger |
+
+A card machine refund goes against the clearing the payment waited in: the ledger fixed when it was taken, else its Settings › Payment methods row's clearing, else the shared UPI and card clearing.
 
 The payment is marked Refunded in the same transaction. Nothing is posted while a voucher waits or has failed.
 
@@ -78,15 +104,13 @@ A rupee payment (gateway, UPI, bank transfer, cash or card) goes back the way it
 customer's shop wallet only when the buyer asked for it. The shop has no Cancel or Return button, so the buyer asks by
 WhatsApp, email, phone or at a store, and staff record it in the refund popup:
 
-- **The choices**, in this order: "Back to the … it was paid from (…)" (the first rupee payment's method, each payment's
-  gateway and reference; greyed when the money didn't come through a gateway), "To the buyer’s shop wallet, because the
-  buyer asked", and "By bank transfer". Each has a help line. The wallet is offered only when the order has a customer
-  account (a person's or a business's).
+- **The choice** is the last one under a rupee row's Change: "To the buyer’s shop wallet, because the buyer asked", with
+  its help line. It is offered only when the order has a customer account (a person's or a business's).
 - **The request.** Choosing the wallet shows two required fields: **How the buyer asked** (WhatsApp message, Email, Phone
   call, In person at a store) and **Their words** (up to 500 characters). The popup's button stays off until both are
   filled.
-- **Sent as** `refund: { how: 'wallet', buyerAsked: { how, words } }` on `cancel-and-refund` and
-  `cancel-waiting-pieces` (also as a set-off's `rest`). Without `buyerAsked` the wallet is refused for rupee money:
+- **Sent as** that payment's `way: { how: 'wallet', buyerAsked: { how, words } }` in `refund: { how: 'each', … }` on
+  `cancel-and-refund` and `cancel-waiting-pieces` (also as a set-off's `rest`). Without `buyerAsked` the wallet is refused for rupee money:
   `refund_wallet_needs_buyer_request`, before anything is cancelled. PayPal money still goes to the wallet without asking.
 - **Kept.** The voucher records `buyerAsked` (how, words, who recorded it, when); its log gets a
   `refundVoucher.buyer_asked` row; the voucher's page shows How the buyer asked and Their words. An order paid partly by
@@ -134,7 +158,7 @@ A business account that buys on account can have a refund set off against what i
 | POST   | `/admin/accounts/refund-vouchers/:id/retry`             | `refund.action`                  |
 | POST   | `/admin/accounts/refund-vouchers/:id/by-hand`           | `refund.action`                  |
 
-Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_not_by_gateway`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
+Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_way_missing`, `refund_payment_not_by_gateway`, `refund_card_machine_not_card`, `refund_upi_not_upi`, `refund_upi_needs_bank`, `refund_cash_needs_cash_ledger`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 
 ## Collection
 

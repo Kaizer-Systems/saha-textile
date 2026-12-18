@@ -19,6 +19,7 @@ import {
 	type CreditNoteDraftWrite,
 	type CreditNoteLine,
 	type CreditNoteRefund,
+	type CreditNoteRefundPart,
 	type CreditNoteRefundSplit,
 	type CreditNoteRefundWrite,
 	DebitNote,
@@ -77,8 +78,10 @@ import {
 	priceAdjustmentLines,
 	type ProductVariantRepository,
 	refundInPaymentCurrency,
+	refundLedgerRefusal,
 	refundsToGiftCard,
 	refundsToWallet,
+	refundWayRefusal,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	rupeeShareToWallet,
 	buyerAskedRecord,
@@ -133,6 +136,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { SetOffService } from './set-off.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
@@ -232,6 +236,10 @@ export class ReturnsService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		// Brief "Refunds, fees and draft entries" §1: a card machine refund goes against that machine's clearing; last.
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
 	) {}
 
 	/**
@@ -455,6 +463,8 @@ export class ReturnsService {
 			how: write.how,
 			refundTo: write.refundTo,
 			buyerAsked,
+			// The refund table's pick for each payment (19 Dec 2026), for the credit note's Refund now to start from.
+			...(write.refundWays?.length ? { refundWays: write.refundWays } : {}),
 			note: write.note,
 			shipmentId: write.shipmentId,
 			createdAt: at,
@@ -573,7 +583,7 @@ export class ReturnsService {
 	private async draft(
 		invoice: TaxInvoice,
 		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
-			Partial<Pick<CreditNote, 'buyerAsked'>>,
+			Partial<Pick<CreditNote, 'buyerAsked' | 'refundWays'>>,
 		lines: CreditNoteLine[],
 		actorId: string | null,
 		now: Date,
@@ -650,6 +660,8 @@ export class ReturnsService {
 				refundTo: entry.refundTo,
 				// Owner, 7 Dec 2026: the buyer's request for the wallet goes with the note, for Refund now to start from.
 				buyerAsked: entry.buyerAsked,
+				// And the refund table's pick for each payment (19 Dec 2026).
+				...(entry.refundWays?.length ? { refundWays: entry.refundWays } : {}),
 				returnId: entry.id,
 				shipmentId: null,
 			},
@@ -1448,6 +1460,14 @@ export class ReturnsService {
 		return { paise: markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent), percent, why };
 	}
 
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): the rest shared between the payments it goes back to, in the
+	 * proportion they paid, to the paisa (the last takes what rounding leaves).
+	 */
+	private restShares(pays: readonly OrderPayment[], restPaise: number): [OrderPayment, number][] {
+		return this.giftCardShares(pays, restPaise);
+	}
+
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
 	async refundSplit(id: string, now = new Date()): Promise<CreditNoteRefundSplit> {
 		const note = await this.creditNote(id);
@@ -1475,6 +1495,16 @@ export class ReturnsService {
 				([payment, share]) => this.giftCards?.refundPreview(payment, share / 100, istDay(now)) ?? [],
 			),
 			paidINR: { giftCard: sumOf(giftPays), wallet: sumOf(walletPays), rest: sumOf(otherPays) },
+			// One row per payment the rest goes back to, each its own way (19 Dec 2026).
+			rest: this.restShares(otherPays, restPaise).map(([p, share]) => ({
+				paymentId: p.id,
+				method: p.method,
+				gateway: p.gateway?.id ?? null,
+				reference: p.gateway?.reference ?? p.reference ?? p.receiptNumber,
+				instrumentName: p.instrumentName ?? null,
+				paidINR: p.amountINR,
+				backINR: share / 100,
+			})),
 		};
 	}
 
@@ -1648,6 +1678,19 @@ export class ReturnsService {
 				}),
 				note.version,
 			);
+		// One instruction per payment (19 Dec 2026): the rest goes back payment by payment, each its own way; with no rest,
+		// the wallet's share is all there is.
+		if (write.how === 'each' && restPaise > 0)
+			return this.refundEach(note, write, actorId, now, {
+				walletPays,
+				otherPays,
+				giftPays,
+				walletPaise,
+				giftPaise,
+				restPaise,
+				setOffINR,
+			});
+		if (write.how === 'each') return this.refund(id, { how: 'wallet', buyerAsked: null }, actorId, now);
 		if (restPaise === 0 && walletPaise > 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
 		// Owner, 7 Dec 2026: the rupee share goes to the wallet only when the buyer asked, recorded with their words; then
@@ -1842,6 +1885,287 @@ export class ReturnsService {
 				);
 			return next;
 		});
+	}
+
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (owner, 16 Dec 2026): Refund now with one instruction per payment. The rest
+	 * is shared between its payments as they paid; each share goes back its own way (a gateway refund for that share only,
+	 * the card machine against its clearing, UPI from a bank, cash from a cash ledger), by hand as the fallback, or to the
+	 * wallet because the buyer asked. Everything is checked before any gateway is asked; then one transaction posts a
+	 * voucher per share, the wallet's own share and the gift card share as before, and marks the note paid.
+	 */
+	private async refundEach(
+		note: CreditNote,
+		write: Extract<CreditNoteRefundWrite, { how: 'each' }>,
+		actorId: string | null,
+		now: Date,
+		share: {
+			walletPays: OrderPayment[];
+			otherPays: OrderPayment[];
+			giftPays: OrderPayment[];
+			walletPaise: number;
+			giftPaise: number;
+			restPaise: number;
+			setOffINR: number;
+		},
+	): Promise<CreditNote> {
+		const { walletPays, walletPaise, giftPays, giftPaise, restPaise, setOffINR } = share;
+		const ways = new Map(write.payments.map((p) => [p.paymentId, p.way]));
+		const chart = await this.ledger.chart();
+		const at = now.toISOString();
+		// Every share's way is checked first: nothing is asked of a gateway until all of them fit.
+		const parts = this.restShares(share.otherPays, restPaise)
+			.filter(([, paise]) => paise > 0)
+			.map(([payment, paise]) => {
+				const way = ways.get(payment.id);
+				if (!way) throw new BadRequestException(accountsRefusal('refund_payment_way_missing'));
+				const refusal =
+					refundWayRefusal(payment, way.how) ??
+					(way.how === 'upi' || way.how === 'bank_transfer' || way.how === 'cash'
+						? refundLedgerRefusal(way.how, this.ledgerKind(chart, way.ledgerId))
+						: null);
+				if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+				if (way.how !== 'wallet') return { payment, paise, way, asked: null };
+				// Owner, 7 Dec 2026: a rupee share to the wallet only because the buyer asked, with their words.
+				if (!rupeeShareToWallet(way.buyerAsked))
+					throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+				return { payment, paise, way, asked: way.buyerAsked };
+			});
+		const order = await this.order(note.orderId);
+		const asked = parts.find((part) => part.asked)?.asked;
+		const buyerAsked = asked ? buyerAskedRecord(asked, actorId, at) : null;
+		let customerId: string | null = null;
+		let walletLedger = '';
+		let markupPaise = 0;
+		let markupLedger: string | null = null;
+		if (walletPaise > 0 || asked) {
+			customerId = walletOwner(order.buyer);
+			if (!customerId || !this.wallet)
+				throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+			walletLedger = await this.ledger.ensureRoleLedger(
+				'customer_wallet',
+				CUSTOMER_WALLET_LEDGER_NAME,
+				'current_liabilities',
+				actorId,
+			);
+			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletPays, walletPaise)).paise : 0;
+			if (markupPaise > 0)
+				markupLedger = await this.ledger.ensureRoleLedger(
+					'paypal_markup_refunded',
+					PAYPAL_MARKUP_LEDGER_NAME,
+					'indirect_expenses',
+					actorId,
+				);
+		}
+		// Each share where it goes: the gateway asked now (its own reference), the others as typed.
+		const earlier = await this.notes.listForOrder(note.orderId);
+		const done: (Omit<CreditNoteRefundPart, 'voucherId'> & { ledger: { role: string } | { id: string } })[] = [];
+		for (const [index, { payment, paise, way }] of parts.entries()) {
+			const own = { paymentId: payment.id, how: way.how, amountINR: paise / 100, currency: null, amount: null };
+			if (way.how === 'gateway') {
+				const gateway = payment.gateway as NonNullable<OrderPayment['gateway']>;
+				const port = this.gateways ? gatewayNamed(this.gateways, gateway.id) : null;
+				if (!port) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+				// What earlier refunds already took from this payment, in its own currency (FX8): each note's parts, or its one
+				// refund.
+				const before = earlier
+					.flatMap(
+						(other): { paymentId: string | null; amount: number | null }[] =>
+							other.refund?.parts ?? (other.refund ? [other.refund] : []),
+					)
+					.filter((taken) => taken.paymentId === payment.id)
+					.reduce((sum, taken) => sum + Math.round((taken.amount ?? 0) * 100), 0);
+				const money = refundInPaymentCurrency(payment, paise / 100, before);
+				if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
+				const reference = gatewayRefundReference(index ? `CN${index + 1}` : 'CN', note.id);
+				const result = await port.refundPayment({
+					gatewayReference: gateway.reference as string,
+					refundReference: reference,
+					amountMinor: money.amountMinor,
+					currency: money.currency,
+				});
+				if (result.outcome === 'refused')
+					throw new ConflictException(
+						accountsRefusal(`credit_note_refund_refused:${result.refusalCode ?? 'gateway'}`),
+					);
+				done.push({
+					...own,
+					currency: money.currency,
+					amount: money.amountMinor / 100,
+					reference,
+					ledgerId: null,
+					ledger: { role: 'gateway_clearing' },
+				});
+			} else if (way.how === 'card_machine') {
+				const clearing = await this.machineClearing(payment, actorId);
+				done.push({
+					...own,
+					reference: way.reference,
+					ledgerId: clearing,
+					ledger: clearing ? { id: clearing } : { role: 'upi_card_clearing' },
+				});
+			} else if (way.how === 'wallet') {
+				const reference = gatewayRefundReference(`WCN${index + 1}`, note.id);
+				done.push({ ...own, reference, ledgerId: null, ledger: { id: walletLedger } });
+			} else
+				done.push({ ...own, reference: way.reference, ledgerId: way.ledgerId, ledger: { id: way.ledgerId } });
+		}
+		const walletReference = gatewayRefundReference('WCN', note.id);
+		const atRequestPaise = done
+			.filter((part) => part.how === 'wallet')
+			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		return this.tx.withTransaction(async (context) => {
+			const saved: CreditNoteRefundPart[] = [];
+			for (const [index, { ledger, ...part }] of done.entries()) {
+				const paise = Math.round(part.amountINR * 100);
+				const voucher = await this.ledger.post(
+					{
+						date: istDay(now),
+						narration: `Refund for credit note ${note.number} · ${part.reference}`,
+						lines: [
+							{ ledger: { role: 'debtors_control' }, locationId: note.locationId, debitPaise: paise },
+							{ ledger, locationId: note.locationId, creditPaise: paise },
+						],
+						source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+						idempotencyKey: index
+							? `creditNoteRefund:${note.id}:${part.paymentId}`
+							: `creditNoteRefund:${note.id}`,
+					},
+					context,
+					actorId,
+				);
+				saved.push({ ...part, voucherId: voucher.id });
+			}
+			// The wallet's own share (PayPal money, or the wallet's): its own voucher with any mark-up (wallet brief Q5 A).
+			const walletVoucher =
+				walletPaise > 0
+					? await this.ledger.post(
+							{
+								date: istDay(now),
+								narration: `Refund for credit note ${note.number} · ${walletReference}`,
+								lines: [
+									{
+										ledger: { role: 'debtors_control' },
+										locationId: note.locationId,
+										debitPaise: walletPaise,
+									},
+									...(markupLedger
+										? [
+												{
+													ledger: { id: markupLedger },
+													locationId: note.locationId,
+													debitPaise: markupPaise,
+												},
+											]
+										: []),
+									{
+										ledger: { id: walletLedger },
+										locationId: note.locationId,
+										creditPaise: walletPaise + markupPaise,
+									},
+								],
+								source: { type: 'creditNoteRefund', id: note.id, number: note.number },
+								idempotencyKey: `creditNoteRefund:${note.id}:wallet`,
+							},
+							context,
+							actorId,
+						)
+					: null;
+			const giftCard =
+				giftPaise > 0 ? await this.giftCardShare(note, giftPays, giftPaise, actorId, now, context) : null;
+			await this.account(
+				order,
+				note,
+				'refund',
+				(walletPaise + restPaise + giftPaise) / 100,
+				actorId,
+				at,
+				context,
+			);
+			if (customerId)
+				await (this.wallet as Pick<WalletService, 'move'>).move(
+					{
+						customerId,
+						kind: 'refund',
+						amountINR: (walletPaise + atRequestPaise + markupPaise) / 100,
+						order: { id: note.orderId, number: note.orderNumber },
+						document: { type: 'creditNote', id: note.id, number: note.number },
+						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
+						by: actorId,
+					},
+					now,
+					context,
+				);
+			const [first] = saved as [CreditNoteRefundPart, ...CreditNoteRefundPart[]];
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						status: 'paid',
+						paidAt: at,
+						paidBy: actorId,
+						method: first.how,
+						reference: first.reference,
+						voucherId: first.voucherId,
+						paymentId: first.paymentId,
+						currency: first.currency ?? 'INR',
+						amount: first.amount ?? first.amountINR,
+						wallet: walletVoucher
+							? {
+									amountINR: walletPaise / 100,
+									paymentId: (walletPays[0] as OrderPayment).id,
+									voucherId: walletVoucher.id,
+									reference: walletReference,
+								}
+							: null,
+						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
+						...(setOffINR ? { setOffINR } : {}),
+						buyerAsked,
+						...(giftCard ? { giftCard } : {}),
+						parts: saved,
+					},
+				}),
+				note.version,
+				context,
+			);
+			if (note.returnId) {
+				const entry = await this.returns.get(note.returnId, context);
+				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+			}
+			await this.log(
+				actorId,
+				'creditNote.refund',
+				'creditNote',
+				note.id,
+				{ how: 'each', reference: first.reference },
+				context,
+			);
+			if (buyerAsked)
+				await this.log(
+					actorId,
+					'creditNote.buyer_asked',
+					'creditNote',
+					note.id,
+					{ how: buyerAsked.how, words: buyerAsked.words },
+					context,
+				);
+			return next;
+		});
+	}
+
+	/** Cash, bank or neither: the kind of ledger money paid back by hand leaves from (unknown: neither). */
+	private ledgerKind(
+		chart: Awaited<ReturnType<LedgerService['chart']>>,
+		ledgerId: string,
+	): 'cash' | 'bank' | 'other' {
+		const from = chart.ledgers.find((l) => l.id === ledgerId);
+		return from ? ledgerClass(from, chart.groups) : 'other';
+	}
+
+	/** The clearing a card machine payment waited in: the one fixed when it was taken, else its machine's, else none. */
+	private async machineClearing(payment: OrderPayment, by: string | null): Promise<string | null> {
+		if (payment.ledgerId) return payment.ledgerId;
+		return (await this.paymentMethods?.landingFor(payment.methodId, payment.instrumentId, by))?.id ?? null;
 	}
 
 	/** An order paid wholly by gift card: all of the note comes back to the gift card balance as new lots. */

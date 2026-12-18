@@ -33,7 +33,7 @@ A return changes nothing in stock or the books until its credit note is issued. 
 3. **Check each piece**: back to stock (for sale), damaged and kept (on hand but held, reason `damaged`, shown in Stock › Held), or written off (not added back).
 4. **Make the credit note**: a draft with the checked pieces' share of their invoice lines, a delivery share line, the s.34 deadline, and the pieces' own cost.
 5. **Issue** (one transaction): the `CN/` number for the invoice's GSTIN, pieces back at the invoice's location in a cost layer at their own cost (held when damaged), the posting, and the return moves to Credit note.
-6. **Refund now**: back through the gateway, or paid by hand. The return moves to Refunded.
+6. **Refund now**: each payment back its own way, in the refund table ([Refund vouchers](./refund-vouchers.md#the-refund-table-each-payment-back-its-own-way)). The return moves to Refunded.
 
 A **price adjustment** is a credit note without goods: each line lowered by an amount, with the tax taken out at the line's rate. A **parcel brought back** undelivered gets a credit note for all of its invoice's pieces, back to stock.
 
@@ -82,10 +82,24 @@ mark-up goes back for these:
 
 The rule is `markupBackOnCreditNote` in `packages/core-domain/src/wallet/wallet-rules.ts`. A refund popup shows the mark-up given back or kept, with the reason. A refund can also be set off against what a business account owes ([Refund vouchers](./refund-vouchers.md#set-off-against-unpaid-invoices)).
 
-**Rupee money to the wallet, when the buyer asks.** Start a return's **Refund to** and a credit note's **Refund now**
-offer the same three choices as Cancel and refund ([Refund vouchers](./refund-vouchers.md#rupee-money-to-the-wallet-when-the-buyer-asks)):
-the way it was paid first, then "To the buyer’s shop wallet, because the buyer asked" with **How the buyer asked** and
-**Their words**, then a bank transfer (Refund now keeps its own "Paid by hand (bank transfer or UPI)").
+**The refund table.** Start a return's **Refund to** and a credit note's **Refund now** use the same table as Cancel and
+refund ([Refund vouchers](./refund-vouchers.md#the-refund-table-each-payment-back-its-own-way)): one row per payment,
+each rupee row back its own way, its **Change** link offering a bank transfer, cash, or "To the buyer’s shop wallet,
+because the buyer asked" with **How the buyer asked** and **Their words**.
+
+- **Start a return** moves no money, so its rows ask for no ledger or reference. Each rupee row's pick is kept as
+  `OrderReturn.refundWays` (`own`, `bank_transfer`, `cash` or `wallet` per payment), copied to the credit note made from
+  it (`CreditNote.refundWays`); Refund now opens with each row on that pick. A row picking the wallet makes the return's
+  `refundTo` `wallet` with its `buyerAsked`.
+- **Refund now** sends `{ how: 'each', payments: [{ paymentId, way }] }`. The rest of the note (after the gift card and
+  wallet shares) is shared between its payments as they paid, to the paisa; each share goes back its own way: a gateway
+  refund for that share only (`CN`, then `CN2`, `CN3`… for further gateway shares on the same note, each checked against
+  what earlier notes took from that payment), the card machine against its clearing, UPI from a bank, cash from a cash
+  ledger, or the wallet at the buyer's request. Every share is checked before any gateway is asked; then one transaction
+  posts a voucher per share (Debit Sundry debtors, Credit where it went), the wallet's own share and the gift card share
+  as before, and marks the note paid. `CreditNote.refund.parts` lists each share (payment, how, amount, reference,
+  ledger, voucher); the note's other refund fields name the first. `GET …/refund-split` returns `rest`: one row per
+  payment with what it paid and its share.
 
 - A return started to the wallet (`refundTo: 'wallet'`, with `buyerAsked`) keeps the request; the credit note made from it
   carries it (`CreditNote.buyerAsked`), and Refund now opens on the wallet with the request filled in. Without the request

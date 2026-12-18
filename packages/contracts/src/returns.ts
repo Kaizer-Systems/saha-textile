@@ -5,6 +5,7 @@ import { PaymentGateway } from './order';
 import { ParcelPiece, PaymentMethod } from './order-payment';
 import { GiftCardRefundLot } from './gift-cards';
 import { IsoDate } from './purchasing';
+import { RefundPaymentWays, RefundWayPlan } from './refund-ways';
 import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
@@ -80,6 +81,8 @@ export const OrderReturn = z.object({
 	refundTo: RefundTo,
 	/** Refund to the wallet: how the buyer asked and their words, as staff recorded them (owner, 7 Dec 2026). */
 	buyerAsked: BuyerAsked.nullable().default(null),
+	/** What Start a return picked for each payment (19 Dec 2026); its credit note's Refund now opens with them. */
+	refundWays: z.array(RefundWayPlan).optional(),
 	note: z.string().trim().max(500).default(''),
 	creditNoteId: Id.nullable().default(null),
 	/** OD11 Q3: the parcel it was asked from, so its pieces leave that parcel's window (older rows: null). */
@@ -97,6 +100,11 @@ export const ReturnStart = z.object({
 	refundTo: RefundTo,
 	/** Needed for `refundTo: 'wallet'` (refused `refund_wallet_needs_buyer_request` without); ignored otherwise. */
 	buyerAsked: BuyerAskedWrite.nullable().default(null),
+	/**
+	 * The refund table's pick for each payment (brief "Refunds, fees and draft entries" §1): its own way, a bank transfer,
+	 * cash, or the wallet because the buyer asked (then `refundTo` is `wallet` with `buyerAsked`). Kept for Refund now.
+	 */
+	refundWays: z.array(RefundWayPlan).max(50).optional(),
 	note: z.string().trim().max(500).default(''),
 	/** OD11 Q3: a return from one parcel of a split order; its window counts from that parcel's delivery day. */
 	shipmentId: Id.nullable().default(null),
@@ -146,6 +154,22 @@ export const CreditNoteLine = TaxInvoiceLine.extend({
 });
 export type CreditNoteLine = z.infer<typeof CreditNoteLine>;
 
+/** One payment's part of a credit note's refund: how it went, how much, and its voucher. */
+export const CreditNoteRefundPart = z.object({
+	paymentId: Id,
+	how: z.enum(['gateway', 'card_machine', 'upi', 'bank_transfer', 'cash', 'wallet']),
+	amountINR: z.number().positive(),
+	/** A gateway refund: the money in the payment's own currency (FX8); null for the others. */
+	currency: z.string().length(3).nullable().default(null),
+	amount: z.number().nonnegative().nullable().default(null),
+	/** Our gateway refund reference, the UTR, receipt or note typed in, or the machine's refund reference. */
+	reference: z.string().min(1),
+	/** The cash or bank ledger it was paid from, or the card machine's clearing; null for a gateway or the wallet. */
+	ledgerId: Id.nullable().default(null),
+	voucherId: Id,
+});
+export type CreditNoteRefundPart = z.infer<typeof CreditNoteRefundPart>;
+
 export const CreditNoteRefund = z.object({
 	status: z.enum(['due', 'paid', 'kept']),
 	paidAt: IsoDateTime.nullable().default(null),
@@ -155,7 +179,7 @@ export const CreditNoteRefund = z.object({
 	 * wallet (an order paid through PayPal, owner 29 Nov), or by staff inside PayPal itself (W11, a PayPal refund record).
 	 */
 	method: z
-		.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal', 'set_off', 'gift_card'])
+		.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal', 'set_off', 'gift_card', 'card_machine'])
 		.nullable()
 		.default(null),
 	/** Wallet brief W24: the part set off against the business account's unpaid tax invoices; left out when none. */
@@ -198,6 +222,11 @@ export const CreditNoteRefund = z.object({
 		})
 		.nullable()
 		.optional(),
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): the rest given back one payment at a time, each its own
+	 * way for its own share, each with its own voucher. The fields above name the first; left out when it went one way.
+	 */
+	parts: z.array(CreditNoteRefundPart).optional(),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 
@@ -264,6 +293,8 @@ export const CreditNote = z.object({
 	refundTo: RefundTo,
 	/** From its return: the buyer's request for the wallet, which Refund now starts from (owner, 7 Dec 2026). */
 	buyerAsked: BuyerAsked.nullable().default(null),
+	/** From its return: the pick for each payment, which Refund now starts from (19 Dec 2026). */
+	refundWays: z.array(RefundWayPlan).optional(),
 	lines: z.array(CreditNoteLine).min(1),
 	taxableINR: z.number().nonnegative(),
 	cgstINR: z.number().nonnegative(),
@@ -322,6 +353,11 @@ const CreditNotePayout = z.discriminatedUnion('how', [
 		ledgerId: Id,
 		reference: z.string().trim().min(4).max(60),
 	}),
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): one instruction per payment the rest goes back to, each
+	 * its own way for its own share (`RefundWay`); the gift card and wallet shares go back where they always do.
+	 */
+	z.object({ how: z.literal('each'), payments: RefundPaymentWays }),
 ]);
 
 export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
@@ -341,6 +377,19 @@ export const RefundPaidFrom = z.object({
 	reference: z.string().nullable(),
 });
 export type RefundPaidFrom = z.infer<typeof RefundPaidFrom>;
+
+/** One payment the rest of a credit note's refund goes back to, as its row in the refund table shows it. */
+export const CreditNoteRefundSplitPayment = z.object({
+	paymentId: Id,
+	method: PaymentMethod,
+	gateway: PaymentGateway.nullable(),
+	reference: z.string().nullable(),
+	/** The card machine or QR it was taken on, "Pine Labs › Plutus 2"; null when none was picked. */
+	instrumentName: z.string().nullable().default(null),
+	paidINR: z.number().nonnegative(),
+	backINR: z.number().nonnegative(),
+});
+export type CreditNoteRefundSplitPayment = z.infer<typeof CreditNoteRefundSplitPayment>;
 
 /** Wallet brief W10: how much of a credit note's refund goes back to the customer's wallet, and the rest. */
 export const CreditNoteRefundSplit = z.object({
@@ -364,6 +413,11 @@ export const CreditNoteRefundSplit = z.object({
 	 */
 	giftCardINR: z.number().nonnegative().optional(),
 	giftCardLots: z.array(GiftCardRefundLot).optional(),
+	/**
+	 * Brief "Refunds, fees and draft entries" §1 (19 Dec 2026): each payment the rest goes back to, one row each, with what
+	 * it paid and its share of the rest. Older servers leave it out.
+	 */
+	rest: z.array(CreditNoteRefundSplitPayment).optional(),
 	/** What each way of paying paid, for the popup's "Paid by · Paid · Back · Goes to" table. */
 	paidINR: z
 		.object({

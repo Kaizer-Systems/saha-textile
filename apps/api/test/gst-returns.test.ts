@@ -601,7 +601,9 @@ describe('checking and approving a return (G4)', () => {
 	});
 
 	it('the accountant checks a prepared draft, once', async () => {
-		const { service } = build({ drafts: [draft('gsr_1')] });
+		// Round 4 G4a: Accountant checked compares with the books too, so the draft holds what they give now.
+		const fresh = await build().service.prepare(prepare(), accountant, now);
+		const { service } = build({ drafts: [draft('gsr_1', { summary: fresh.summary, portal: fresh.portal })] });
 		expect(await service.step('gsr_1', { to: 'checked', version: 0 }, accountant, now)).toMatchObject({
 			status: 'checked',
 			checkedBy: 'adm_acc',
@@ -649,13 +651,15 @@ describe('checking and approving a return (G4)', () => {
 	});
 
 	it('says someone saved first, and passes on any other failure to save', async () => {
-		const stale = build({ drafts: [draft('gsr_1', { version: 2 })] });
+		const fresh = await build().service.prepare(prepare(), accountant, now);
+		const figures = { summary: fresh.summary, portal: fresh.portal };
+		const stale = build({ drafts: [draft('gsr_1', { version: 2, ...figures })] });
 		const changed = stale.service.step('gsr_1', { to: 'checked', version: 1 }, accountant, now);
 		await expect(changed).rejects.toBeInstanceOf(ConflictException);
 		await expect(changed).rejects.toMatchObject(refusal('gst_draft_changed'));
 		const diskFull = new Error('disk full');
 		await expect(
-			build({ drafts: [draft('gsr_1')], saveFails: diskFull }).service.step(
+			build({ drafts: [draft('gsr_1', figures)], saveFails: diskFull }).service.step(
 				'gsr_1',
 				{ to: 'checked', version: 0 },
 				accountant,

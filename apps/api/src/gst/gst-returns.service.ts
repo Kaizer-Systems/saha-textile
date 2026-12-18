@@ -13,6 +13,8 @@ import type {
 	GstCalendar,
 	GstCalendarQuery,
 	GstCalendarRow,
+	GstReturnChange,
+	GstReturnChanges,
 	GstReturnDraft,
 	GstReturnPrepare,
 	GstReturnStep,
@@ -80,6 +82,15 @@ const addMonths = (month: string, n: number) => {
 	const at = new Date(Date.UTC(y, m - 1 + n, 1));
 	return at.toISOString().slice(0, 7);
 };
+/** GSTR-1's portal lists that carry a document's own number, and the table each is (copy check 6, round 4 G4a). */
+const PORTAL_TABLES: ReadonlyArray<readonly [string, string]> = [
+	['b2b', '4A'],
+	['b2cl', '5'],
+	['exp', '6A'],
+	['cdnr', '9B'],
+	['cdnur', '9B'],
+];
+
 /** How many months back the calendar lists. */
 const CALENDAR_MONTHS = 12;
 
@@ -402,6 +413,8 @@ export class GstReturnsService {
 		const at = now.toISOString();
 		if (write.to === 'checked') {
 			if (draft.status !== 'prepared') throw refuse('gst_return_wrong_step');
+			// Round 4 G4a: nobody checks figures the books no longer give.
+			if (await this.figuresMoved(draft)) throw refuse('gst_return_figures_changed');
 			return this.save(
 				{
 					...draft,
@@ -440,6 +453,11 @@ export class GstReturnsService {
 	 * file, then compared with the draft's own figures.
 	 */
 	private async figuresMoved(draft: GstReturnDraft): Promise<boolean> {
+		return !sameReturnFigures(draft, await this.workAgain(draft));
+	}
+
+	/** The return worked out from the books now, exactly as Prepare worked out this draft. */
+	private async workAgain(draft: GstReturnDraft): Promise<SchemeWork> {
 		const registration = await this.registration(draft.gstRegistrationId);
 		const write: GstReturnPrepare = {
 			gstRegistrationId: draft.gstRegistrationId,
@@ -448,7 +466,73 @@ export class GstReturnsService {
 			adjustments: draft.adjustments,
 			pmt06Method: draft.portal['reason'] === 'FIXED_SUM' ? 'fixed_sum' : 'self_assessment',
 		};
-		return !sameReturnFigures(draft, await this.work(registration, write, draft));
+		return this.work(registration, write, draft);
+	}
+
+	/**
+	 * Round 4 G4a (owner, 19 Dec 2026, "checked when the return opens and again when it is moved on"): whether a draft not
+	 * yet approved still has the books' figures, and if not, each document of its period issued or cancelled after it was
+	 * prepared. Other changes (GSTR-2B, the books' reversals) move the figures with no document to name. An approved or
+	 * filed return keeps its figures, so it is never checked.
+	 */
+	async changes(id: string): Promise<GstReturnChanges> {
+		const draft = await this.get(id);
+		if (draft.status !== 'prepared' && draft.status !== 'checked') return { changed: false, documents: [] };
+		const now = await this.workAgain(draft);
+		if (sameReturnFigures(draft, now)) return { changed: false, documents: [] };
+		return { changed: true, documents: await this.changedDocuments(draft, now.portal) };
+	}
+
+	/**
+	 * The period's invoices, credit notes and debit notes issued or cancelled after the draft, oldest first. GSTR-1 names
+	 * the tables each touches: where its number sits in the portal file (the draft's for a cancelled one, today's for an
+	 * issued one), else table 7 (sales to consumers by State and rate), and always 12 (HSN) and 13 (documents issued).
+	 */
+	private async changedDocuments(
+		draft: GstReturnDraft,
+		portalNow: Record<string, unknown>,
+	): Promise<GstReturnChange[]> {
+		const registration = await this.registration(draft.gstRegistrationId);
+		const quarterly =
+			(draft.returnType === 'CMP-08' ||
+				((draft.returnType === 'GSTR-1' || draft.returnType === 'GSTR-3B') &&
+					termsOn(registration, `${draft.month}-01`)?.scheme === 'qrmp')) &&
+			quarterOf(draft.month).months[2] === draft.month;
+		const from = `${quarterly ? quarterOf(draft.month).months[0] : draft.month}-01`;
+		const to = monthEnd(draft.month);
+		const [invoices, credits, debits] = await Promise.all([
+			this.invoices.listForGstin(draft.gstin, from, to),
+			this.creditNotes.listForGstin(draft.gstin, from, to),
+			this.debitNotes.listForGstin(draft.gstin, from, to),
+		]);
+		const tables = (portal: Record<string, unknown>, number: string): string[] => {
+			if (draft.returnType !== 'GSTR-1') return [];
+			const held = PORTAL_TABLES.find(([key]) =>
+				String(JSON.stringify(portal[key])).includes(JSON.stringify(number)),
+			);
+			return [held?.[1] ?? '7', '12', '13'];
+		};
+		const after = (at: string | null | undefined): at is string => !!at && at > draft.preparedAt;
+		const documents: GstReturnChange[] = [];
+		const add = (kind: GstReturnChange['kind'], number: string, issuedAt: string, cancelledAt: string | null) => {
+			if (after(cancelledAt))
+				documents.push({
+					number,
+					kind,
+					change: 'cancelled',
+					at: cancelledAt,
+					tables: tables(draft.portal, number),
+				});
+			else if (!cancelledAt && after(issuedAt))
+				documents.push({ number, kind, change: 'issued', at: issuedAt, tables: tables(portalNow, number) });
+		};
+		for (const invoice of invoices)
+			add('invoice', invoice.number, invoice.createdAt, invoice.cancellation?.at ?? null);
+		// Only issued notes carry a number; a draft is no document yet.
+		for (const note of credits.filter((row): row is typeof row & { number: string } => row.number !== null))
+			add('creditNote', note.number, note.issuedAt ?? note.createdAt, note.cancellation?.at ?? null);
+		for (const note of debits) add('debitNote', note.number, note.createdAt, null);
+		return documents.sort((a, b) => a.at.localeCompare(b.at));
 	}
 
 	/**

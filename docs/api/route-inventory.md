@@ -1319,6 +1319,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`  | `/admin/accounts/gst/returns/calendar`         | `accounts.index`                     | A GSTIN’s returns with due dates and status               |
 | `POST` | `/admin/accounts/gst/returns`                  | `accounts.edit`                      | Prepare a return from the books                           |
 | `GET`  | `/admin/accounts/gst/returns/:id`              | `accounts.index`                     | A prepared return with its tables and checks              |
+| `GET`  | `/admin/accounts/gst/returns/:id/changes`      | `accounts.index`                     | What changed in the books since a draft                   |
 | `POST` | `/admin/accounts/gst/returns/:id/step`         | `accounts.post`                      | Accountant checked, or approved by the CA                 |
 | `POST` | `/admin/accounts/gst/returns/:id/set-off`      | `accounts.post`                      | Post a GSTR-3B’s set-off and challan payment              |
 | `POST` | `/admin/accounts/gst/returns/:id/distribute`   | `accounts.post`                      | Post an approved GSTR-6’s distribution to each GSTIN      |

@@ -114,7 +114,7 @@ function harness(
 		order?: Order;
 		payments?: OrderPayment[];
 		vouchers?: Array<{ paymentId: string; amountINR: number; amount: number }> | null;
-		invoices?: Array<{ status: 'issued' | 'cancelled' }> | null;
+		invoices?: Array<{ status: 'issued' | 'cancelled'; id?: string; number?: string }> | null;
 		ledger?: LedgerEntry[];
 	} = {},
 ) {
@@ -358,10 +358,16 @@ describe('the invoice address stays as invoiced (copy check 10)', () => {
 		expect(h.update).not.toHaveBeenCalled();
 	});
 
-	it('tells the order page the invoice stands, so it locks the address; nothing before', async () => {
-		expect((await harness({ invoices: [{ status: 'issued' }] }).service.detail('ord_1', NOW)).invoiceIssued).toBe(
-			true,
-		);
+	it('tells the order page which invoice stands, so the Buyer card locks the address with it; nothing before', async () => {
+		const invoices = [
+			{ status: 'cancelled' as const, id: 'ti_0', number: 'TI/26-27/000230' },
+			{ status: 'issued' as const, id: 'ti_1', number: 'TI/26-27/000231' },
+			{ status: 'issued' as const, id: 'ti_2', number: 'TI/26-27/000240' },
+		];
+		expect((await harness({ invoices }).service.detail('ord_1', NOW)).invoiceIssued).toEqual({
+			id: 'ti_1',
+			number: 'TI/26-27/000231',
+		});
 		expect(await harness({ invoices: [{ status: 'cancelled' }] }).service.detail('ord_1', NOW)).not.toHaveProperty(
 			'invoiceIssued',
 		);

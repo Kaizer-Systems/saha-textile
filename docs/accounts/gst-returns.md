@@ -171,12 +171,20 @@ order (`gst_earlier_period_unfiled:<month>`).
 
 ## Approving on today's books
 
-A draft keeps the figures the books gave at Prepare. Approve works the return out again exactly as Prepare did, with
-the accountant's own changes, the PMT-06 method it was prepared by and its stored GSTR-6A file, and compares the
-summary, the problems, the portal file, the set-off and the ISD shares with the draft's own copy (key order, row order
-and rounding noise aside). When they differ the approval is refused with `gst_return_figures_changed`, nothing is
-saved, and the return page shows a warning above its tables until **Prepare again** works it out afresh. The check
-runs last, after the step, permission, problems and period-order checks.
+A draft keeps the figures the books gave at Prepare. The return is checked against the books when its page opens
+(`GET /admin/accounts/gst/returns/:id/changes`) and again when it is moved on: **Accountant checked** and **Approve**
+work it out again exactly as Prepare did, with the accountant's own changes, the PMT-06 method it was prepared by and
+its stored GSTR-6A file, and compare the summary, the problems, the portal file, the set-off and the ISD shares with
+the draft's own copy (key order, row order and rounding noise aside). When they differ the step is refused with
+`gst_return_figures_changed` and nothing is saved; the approval check runs last, after the step, permission,
+problems and period-order checks. An approved or filed return is never checked: its figures are fixed.
+
+While the figures differ, the page shows the yellow warning **Figures changed since this draft was prepared** with a
+line for each invoice, credit note or debit note of the return's period (its quarter for a quarterly return) issued
+or cancelled after the draft, and for GSTR-1 the tables each touches: where its number sits in the portal file (4A,
+5, 6A or 9B), else 7, and always 12 and 13. Changes with no document behind them (GSTR-2B, the books' reversals) show
+the warning with no lines. **Prepare again** sits inside the warning, and **Accountant checked** and **Approve (CA)**
+are greyed until the return is prepared again.
 
 ## Quarterly filers (QRMP)
 

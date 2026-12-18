@@ -41,6 +41,14 @@ export class GstReturnsController {
 		return this.returns.get(id);
 	}
 
+	@Get(':id/changes')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'gstReturnChanges', summary: 'What changed in the books since a draft (G4a)' })
+	changes(@Param('id') id: string) {
+		return this.returns.changes(id);
+	}
+
 	@Post(':id/step')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'gstReturnStep', summary: 'Accountant checked, or approved by the CA (G4)' })

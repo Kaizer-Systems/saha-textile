@@ -173,7 +173,7 @@ On **Admin › Customers**, a saved customer's page has four tabs: Details, Addr
 
 An order whose billing and delivery addresses are both outside India, with no complete Indian address given at checkout, shows **Invoice address needed** to staff only and can't be packed. **Add invoice address** on that notice takes the name, street, city, State and 6-digit PIN code in India; a full PIN fills the State and the city from India Post's directory, and the server checks the address against the country data. How the address was confirmed (a phone call, an email, a chat message, in person) is kept in the order's history.
 
-Once a tax invoice of the order is issued, the invoice keeps the address it printed and the order's invoice address is locked with it: the notice shows how to correct it instead of **Add invoice address** (the order page reads `invoiceIssued` on the order's details), and `PUT /admin/orders/:id/invoice-address` is refused with `invoice_address_after_invoice`. A credit note against the invoice, then a new invoice with the right address, corrects it.
+Once a tax invoice of the order is issued, the invoice keeps the address it printed and the order's invoice address is locked with it: the Buyer card shows, under the invoice address, "Locked: tax invoice INV/… was issued with this address. Correct it with a credit note and a new invoice.", the number linking to the invoice (the order's details carry `invoiceIssued`, the first issued invoice's id and number), and `PUT /admin/orders/:id/invoice-address` is refused with `invoice_address_after_invoice`. A credit note against the invoice, then a new invoice with the right address, corrects it; when every invoice of the order is cancelled, the lock lifts.
 
 ## Paying at the shop
 

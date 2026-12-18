@@ -44,10 +44,6 @@
 				<div>
 					<b>{{ 'ord_attention_invoiceAddressNeeded' | transloco }}.</b>
 					{{ 'ord_invoice_address_needed_body' | transloco }}
-					<!-- Copy check 10: the issued tax invoice keeps its address; the note says how to correct it. -->
-					@if (d.invoiceIssued) {
-					<div class="mt-2">{{ 'ord_invoice_address_locked' | transloco }}</div>
-					} @else {
 					<div
 						class="mt-2"
 						*hasPermission="'order.address'"
@@ -61,7 +57,6 @@
 							{{ 'ord_add_invoice_address' | transloco }}
 						</button>
 					</div>
-					}
 				</div>
 			</div>
 			} @if (o.paymentReview; as review) {
@@ -1367,6 +1362,18 @@
 										</span>
 										}
 									</h4>
+									<!-- Round 4 G4b: the issued tax invoice keeps this address; how to correct it. -->
+									@if (d.invoiceIssued; as issued) {
+									<small
+										class="text-muted d-block mt-1"
+										id="ord_invoice_address_locked"
+									>
+										<i class="ri-lock-line me-1"></i>
+										{{ 'ord_invoice_address_locked_lead' | transloco }}
+										<a [routerLink]="['/accounts/invoices', issued.id]">{{ issued.number }}</a>
+										{{ 'ord_invoice_address_locked_rest' | transloco }}
+									</small>
+									}
 								</li>
 								} @if (o.channel === 'admin') {
 								<li>

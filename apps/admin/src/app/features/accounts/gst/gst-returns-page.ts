@@ -9,12 +9,12 @@ import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import type { GstCalendarChip, GstCalendarRow } from '@saha-textile/contracts';
+import type { GstCalendarChip, GstCalendarRow, GstReturnChange } from '@saha-textile/contracts';
 
 export const GST_CHIPS: readonly GstCalendarChip[] = ['due', 'filed', 'all'];
 export const GST_STATUS_PILL: Record<GstCalendarRow['status'], string> = {
@@ -69,6 +69,18 @@ const GST_PROBLEMS = new Set([
 
 /** Copy check 6: Approve refused because the books changed after Prepare (the return pages show it as a warning). */
 export const FIGURES_CHANGED = 'gst_problem_return_figures_changed';
+
+/**
+ * Round 4 G4a: one line of the warning, a document that changed after the draft, with the tables it touches: "TI/26-27/
+ * 000431 was issued on 31 Oct 2026, 7:10 pm, after the draft (7 B2C others, 12 HSN summary, 13 Documents issued)."
+ */
+export function changeLine(doc: GstReturnChange, t: (key: string, params?: Record<string, unknown>) => string): string {
+	const names = doc.tables.map((code) => t(`gst_changed_table_${code}`)).join(', ');
+	const tables = names ? ` (${names})` : '';
+	return doc.change === 'issued'
+		? t('gst_changed_issued', { number: doc.number, when: shortDateTime(doc.at), tables })
+		: t('gst_changed_cancelled', { number: doc.number, when: shortDate(doc.at), tables });
+}
 
 /** A prepared return's page: GSTR-3B has its own (G6), GSTR-1 the tables page (G4). */
 export function returnLink(returnType: GstCalendarRow['returnType'], id: string): string[] {

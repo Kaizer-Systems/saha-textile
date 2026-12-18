@@ -64,7 +64,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_checked"
-				[disabled]="busy()"
+				[disabled]="busy() || changed()"
 				(click)="step(d, 'checked')"
 			>
 				{{ 'gstr3b_send_for_approval' | transloco }}
@@ -75,7 +75,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="gst_approve"
-				[disabled]="busy() || d.problems.length > 0"
+				[disabled]="busy() || d.problems.length > 0 || changed()"
 				(click)="step(d, 'approved')"
 			>
 				{{ 'gst_approve' | transloco }}
@@ -83,9 +83,35 @@
 			}
 		</div>
 	</div>
-	<!-- Copy check 6: Approve found the books changed since Prepare; Prepare again (above) works it out afresh. -->
-	@if (figuresChanged()) {
-	<div class="alert alert-warning py-2">{{ 'gst_problem_return_figures_changed' | transloco }}</div>
+	<!-- Round 4 G4a: the books changed since the draft was prepared; the next step waits until it is prepared again. -->
+	@if (changed()) {
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="alert"
+		id="gst_figures_changed"
+	>
+		<i class="ri-file-warning-line mt-1"></i>
+		<div>
+			<b>{{ 'gst_changed_lead' | transloco }}</b>
+			{{ 'gst_changed_body' | transloco: { month: monthName() } }} @for (line of changeLines(); track $index) {
+			<div class="small ms-3">{{ line }}</div>
+			}
+			<div
+				class="mt-2"
+				*hasPermission="'accounts.edit'"
+			>
+				<button
+					type="button"
+					class="btn btn-theme btn-sm"
+					[disabled]="busy()"
+					(click)="prepareAgain(d)"
+				>
+					<i class="ri-refresh-line me-1"></i>
+					{{ 'gst_prepare_again' | transloco }}
+				</button>
+			</div>
+		</div>
+	</div>
 	}
 	<div class="row g-3">
 		<div class="col-xl-8">

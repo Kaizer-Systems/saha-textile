@@ -9,6 +9,7 @@ import type {
 	GstAnnualQuery,
 	GstCalendar,
 	GstCalendarQuery,
+	GstReturnChanges,
 	GstReturnDraft,
 	GstReturnPrepareInput,
 	GstReturnStep,
@@ -26,6 +27,8 @@ export const GST_KEYS = {
 	all: ['gst-returns'] as const,
 	calendar: (query: GstCalendarQuery) => ['gst-returns', 'calendar', query] as const,
 	one: (id: string) => ['gst-returns', 'one', id] as const,
+	/** Round 4 G4a: whether the books still give the draft's figures. */
+	changes: (id: string) => ['gst-returns', 'changes', id] as const,
 	twoB: (query: Gstr2bQuery) => ['gst-returns', '2b', query] as const,
 	annual: (query: GstAnnualQuery) => ['gst-returns', 'annual', query] as const,
 	byMonth: (query: GstMonthQuery) => ['gst-returns', 'by-month', query] as const,
@@ -47,6 +50,11 @@ export class GstReturnsGateway {
 
 	one(id: string): Observable<GstReturnDraft> {
 		return this.http.get<GstReturnDraft>(this.api(`/${encodeURIComponent(id)}`));
+	}
+
+	/** Round 4 G4a: whether the books still give the draft's figures, and the documents that changed since. */
+	changes(id: string): Observable<GstReturnChanges> {
+		return this.http.get<GstReturnChanges>(this.api(`/${encodeURIComponent(id)}/changes`));
 	}
 
 	step(id: string, write: GstReturnStep): Observable<GstReturnDraft> {

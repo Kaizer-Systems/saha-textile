@@ -724,8 +724,8 @@ export class AdminOrdersService implements OnModuleInit {
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
 			]),
-			// Copy check 10: the page locks the invoice address once a tax invoice stands; absent before.
-			...((await this.invoiceIssued(id)) ? { invoiceIssued: true } : {}),
+			// Copy check 10, round 4 G4b: the Buyer card locks the invoice address and names the invoice; absent before.
+			...((await this.issuedInvoice(id)) ?? {}),
 			// Decision 7: only while export is on, so the page reads exactly as before while it is off.
 			...(exporting.on ? { exportOn: true } : {}),
 			...(exporting.shipment ? { exportShipment: true } : {}),
@@ -768,7 +768,7 @@ export class AdminOrdersService implements OnModuleInit {
 	 * (tests), every received payment counts.
 	 */
 	private async cancelRefusal(id: string): Promise<string | null> {
-		if (await this.invoiceIssued(id)) return 'refund_cancel_needs_credit_note';
+		if (await this.issuedInvoice(id)) return 'refund_cancel_needs_credit_note';
 		const vouchers = (await this.refundVouchers?.listForOrder(id)) ?? [];
 		const left = refundablePayments(await this.payments.listByOrder(id)).some(
 			(payment) => refundLeft(payment, vouchers).inrPaise > 0,
@@ -776,9 +776,15 @@ export class AdminOrdersService implements OnModuleInit {
 		return left ? 'refund_cancel_needs_cancel_and_refund' : null;
 	}
 
-	/** Whether a tax invoice of the order stands (issued, not cancelled); none can be read without the repository. */
-	private async invoiceIssued(id: string): Promise<boolean> {
-		return ((await this.taxInvoices?.listForOrder(id)) ?? []).some((invoice) => invoice.status === 'issued');
+	/**
+	 * The order's first tax invoice that stands (issued, not cancelled), as the order page names it; null with none, or
+	 * none can be read without the repository.
+	 */
+	private async issuedInvoice(id: string): Promise<{ invoiceIssued: { id: string; number: string } } | null> {
+		const issued = ((await this.taxInvoices?.listForOrder(id)) ?? []).find(
+			(invoice) => invoice.status === 'issued',
+		);
+		return issued ? { invoiceIssued: { id: issued.id, number: issued.number } } : null;
 	}
 
 	/**
@@ -1027,7 +1033,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (!order.addresses) {
 			throw new ConflictException(codedRefusal('no_addresses', 'This order has no addresses to add to', 'id'));
 		}
-		if (await this.invoiceIssued(id)) {
+		if (await this.issuedInvoice(id)) {
 			throw new ConflictException(
 				codedRefusal(
 					'invoice_address_after_invoice',

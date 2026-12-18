@@ -19,7 +19,7 @@ import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import { FIGURES_CHANGED, GST_STATUS_PILL, gstProblem } from './gst-returns-page';
+import { FIGURES_CHANGED, GST_STATUS_PILL, changeLine, gstProblem } from './gst-returns-page';
 
 import type { GstReturnDraft, VoucherAttachment } from '@saha-textile/contracts';
 
@@ -74,8 +74,21 @@ export class Gstr1Page {
 		enabled: !!this.id(),
 	}));
 	readonly busy = signal(false);
-	/** Copy check 6: Approve found the books changed since Prepare; the page says so until it is prepared again. */
-	readonly figuresChanged = signal(false);
+	/**
+	 * Round 4 G4a (owner, 19 Dec 2026): checked when the return opens and again when it is moved on: whether the books
+	 * still give the draft's figures. While they don't, the warning lists what changed and the next step waits.
+	 */
+	readonly changes = injectQuery(() => ({
+		queryKey: GST_KEYS.changes(this.id()),
+		queryFn: () => firstValueFrom(this.gateway.changes(this.id())),
+		enabled: ['prepared', 'checked'].includes(this.draft.data()?.status ?? ''),
+	}));
+	readonly changed = computed(() => this.changes.data()?.changed === true);
+	readonly changeLines = computed(() =>
+		(this.changes.data()?.documents ?? []).map((doc) =>
+			changeLine(doc, (key, params) => this.transloco.translate(key, params)),
+		),
+	);
 	readonly arn = signal('');
 	readonly filedOn = signal(today());
 	readonly acknowledgement = signal<VoucherAttachment | null>(null);
@@ -275,13 +288,13 @@ export class Gstr1Page {
 		this.busy.set(true);
 		try {
 			await work();
-			this.figuresChanged.set(false);
 			this.notifier.showSuccess(this.transloco.translate(done));
 			await this.queries.invalidateQueries({ queryKey: GST_KEYS.all });
 			return true;
 		} catch (error) {
 			const problem = gstProblem(error);
-			this.figuresChanged.set(problem === FIGURES_CHANGED);
+			// The books moved while the page was open: the warning reads what changed, as on opening.
+			if (problem === FIGURES_CHANGED) await this.changes.refetch();
 			this.notifier.showError(this.transloco.translate(problem));
 			return false;
 		} finally {

@@ -191,6 +191,23 @@ export const GstReturnPrepare = z.object({
 export type GstReturnPrepare = z.infer<typeof GstReturnPrepare>;
 export type GstReturnPrepareInput = z.input<typeof GstReturnPrepare>;
 
+/**
+ * Copy check 6, brief round 4 G4a (owner, 19 Dec 2026): a document of the return's period issued or cancelled after the
+ * draft was prepared, with the return's tables it touches (GSTR-1's table codes; none for the other returns).
+ */
+export const GstReturnChange = z.object({
+	number: z.string(),
+	kind: z.enum(['invoice', 'creditNote', 'debitNote']),
+	change: z.enum(['issued', 'cancelled']),
+	at: IsoDateTime,
+	tables: z.array(z.string()),
+});
+export type GstReturnChange = z.infer<typeof GstReturnChange>;
+
+/** Whether the books still give a draft's figures (G4a), checked when the return opens and when it is moved on. */
+export const GstReturnChanges = z.object({ changed: z.boolean(), documents: z.array(GstReturnChange) });
+export type GstReturnChanges = z.infer<typeof GstReturnChanges>;
+
 /** The next step: the accountant has checked it, or the CA approves it. */
 export const GstReturnStep = z.object({
 	to: z.enum(['checked', 'approved']),

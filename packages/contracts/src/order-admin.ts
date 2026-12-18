@@ -836,16 +836,17 @@ export const AdminOrderDetail = z.object({
 	exportOn: z.boolean().optional(),
 	/** Decision 7: true while export is on and the order goes abroad, so Shipped asks for the shipping bill and port. */
 	exportShipment: z.boolean().optional(),
+	/**
+	 * Copy check 10 (owner, 19 Dec 2026; brief round 4 G4b): the order's first issued tax invoice, once there is one, so the
+	 * Buyer card locks the invoice address and names the invoice it was issued with; absent before. Older clients may
+	 * ignore it.
+	 */
+	invoiceIssued: z.object({ id: Id, number: z.string() }).optional(),
 });
 export type AdminOrderDetail = z.infer<typeof AdminOrderDetail>;
 
 /** One Pack list tick (bundle builder brief E08): a line goes in the parcel, or comes back out. */
 export const PackTickWrite = z.object({
-	/**
-	 * Copy check 10 (owner, 19 Dec 2026): true once a tax invoice of the order is issued, so the page locks the invoice
-	 * address (the invoice keeps the one it printed); absent before. Older clients may ignore it.
-	 */
-	invoiceIssued: z.boolean().optional(),
 	lineId: z.string().min(1).max(200),
 	ticked: z.boolean(),
 	revision: z.number().int().nonnegative(),

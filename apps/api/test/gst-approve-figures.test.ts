@@ -2,6 +2,7 @@ import type { GstReturnDraft, TaxInvoice } from '@saha-textile/contracts';
 import { DUE_DATES, GST_LAW, HSN_RATES, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { sameReturnFigures } from '../src/gst/return-figures';
 
@@ -91,7 +92,12 @@ const NO_BOOKS = {
 
 function build(options: { filings?: unknown[] } = {}) {
 	const store = new Map<string, GstReturnDraft>();
-	const books = { invoices: [invoice('ti_1', 'TI/26-27/000001')], inputs: { ...NO_BOOKS } };
+	const books = {
+		invoices: [invoice('ti_1', 'TI/26-27/000001')],
+		credits: [] as unknown[],
+		debits: [] as unknown[],
+		inputs: { ...NO_BOOKS },
+	};
 	const drafts = {
 		get: async (id: string) => store.get(id) ?? null,
 		find: async (registrationId: string, returnType: string, month: string) =>
@@ -107,6 +113,7 @@ function build(options: { filings?: unknown[] } = {}) {
 			return saved;
 		}),
 	};
+	const invoices = { listForGstin: vi.fn(async (..._range: string[]) => books.invoices), get: async () => null };
 	const schemes = {
 		work: vi.fn(async (_registration: unknown, write: { pmt06Method: string }, _existing?: unknown) => ({
 			summary: [{ table: 'pmt06_cgst', records: 0, taxable: 0, tax: books.inputs.rule37.cgst }],
@@ -126,9 +133,9 @@ function build(options: { filings?: unknown[] } = {}) {
 			getRegistration: async (id: string) => REGISTRATIONS[id] ?? null,
 			getProfile: async () => ({ booksStartOn: '2026-11-01' }),
 		} as never,
-		{ listForGstin: async () => books.invoices, get: async () => null } as never,
-		{ listForGstin: async () => [] } as never,
-		{ listForGstin: async () => [] } as never,
+		invoices as never,
+		{ listForGstin: async () => books.credits } as never,
+		{ listForGstin: async () => books.debits } as never,
 		{
 			ruleSetEntries: async (code: string) =>
 				code === 'RS-YEARS'
@@ -145,7 +152,7 @@ function build(options: { filings?: unknown[] } = {}) {
 		{ branchInvoicesFrom: async () => [] } as never,
 		{ forMonth: async () => undefined } as never,
 	);
-	return { service, store, books, drafts, schemes };
+	return { service, store, books, drafts, schemes, invoices };
 }
 const prepare = (over: Record<string, unknown> = {}) =>
 	({
@@ -280,5 +287,166 @@ describe('the same figures, however they were kept', () => {
 				problems: [{ table: '12', problem: 'hsn_digits', document: 'x' }],
 			}),
 		).toBe(false);
+	});
+});
+
+describe('what changed since a draft was prepared (round 4 G4a)', () => {
+	const later = '2026-12-19T07:10:00.000Z';
+	const note = (id: string, number: string, over: Record<string, unknown> = {}) => ({
+		...invoice(id, number),
+		date: '2026-11-20',
+		invoiceId: 'ti_1',
+		invoiceNumber: 'TI/26-27/000001',
+		invoiceDate: '2026-11-10',
+		kind: 'goods_returned',
+		createdAt: later,
+		...over,
+	});
+
+	it('says nothing changed while the books give the draft’s figures', async () => {
+		const h = build();
+		const prepared = await h.service.prepare(prepare(), accountant, now);
+		expect(await h.service.changes(prepared.id)).toEqual({ changed: false, documents: [] });
+	});
+
+	it('lists each document issued or cancelled after the draft, with the tables it touches', async () => {
+		const h = build();
+		const b2b = {
+			...invoice('ti_b2b', 'TI/26-27/000003'),
+			buyer: { name: 'Basak', gstin: '19AABCK5566L1Z0', address: '', stateCode: '19' },
+		};
+		h.books.invoices = [...h.books.invoices, b2b];
+		const prepared = await h.service.prepare(prepare(), accountant, now);
+		h.books.invoices = [
+			{
+				...invoice('ti_1', 'TI/26-27/000001'),
+				status: 'cancelled',
+				cancellation: { at: later, by: null, reason: 'x' },
+			} as never,
+			{
+				...b2b,
+				status: 'cancelled',
+				cancellation: { at: '2026-12-19T08:00:00.000Z', by: null, reason: 'x' },
+			} as never,
+			{ ...invoice('ti_2', 'TI/26-27/000002', 2000), createdAt: '2026-12-19T06:30:00.000Z' },
+		];
+		h.books.credits = [
+			note('cn_1', 'CN/26-27/000001', { issuedAt: '2026-12-19T09:00:00.000Z' }),
+			note('cn_2', 'CN/26-27/000002', { issuedAt: null, createdAt: '2026-12-19T09:30:00.000Z' }),
+		];
+		h.books.debits = [
+			note('dn_1', 'DN/26-27/000001', { lines: [{ ...invoice('x', 'x').lines[0], outcome: null }] }),
+		];
+		expect(await h.service.changes(prepared.id)).toEqual({
+			changed: true,
+			documents: [
+				{
+					number: 'TI/26-27/000002',
+					kind: 'invoice',
+					change: 'issued',
+					at: '2026-12-19T06:30:00.000Z',
+					tables: ['7', '12', '13'],
+				},
+				{
+					number: 'TI/26-27/000001',
+					kind: 'invoice',
+					change: 'cancelled',
+					at: later,
+					tables: ['7', '12', '13'],
+				},
+				{
+					number: 'DN/26-27/000001',
+					kind: 'debitNote',
+					change: 'issued',
+					at: later,
+					tables: ['7', '12', '13'],
+				},
+				{
+					number: 'TI/26-27/000003',
+					kind: 'invoice',
+					change: 'cancelled',
+					at: '2026-12-19T08:00:00.000Z',
+					tables: ['4A', '12', '13'],
+				},
+				{
+					number: 'CN/26-27/000001',
+					kind: 'creditNote',
+					change: 'issued',
+					at: '2026-12-19T09:00:00.000Z',
+					tables: ['7', '12', '13'],
+				},
+				{
+					number: 'CN/26-27/000002',
+					kind: 'creditNote',
+					change: 'issued',
+					at: '2026-12-19T09:30:00.000Z',
+					tables: ['7', '12', '13'],
+				},
+			],
+		});
+	});
+
+	it('names no tables for a return other than GSTR-1, and says changed with no document when only other books moved', async () => {
+		const filed = { gstRegistrationId: 'reg_wb', returnType: 'GSTR-1', month: '2026-11', arn: 'AA19112612345' };
+		const h = build({ filings: [filed] });
+		const prepared = await h.service.prepare(prepare({ returnType: 'GSTR-3B' }), accountant, now);
+		h.books.inputs = { ...NO_BOOKS, itc2b: { igst: 0, cgst: 300, sgst: 300 } };
+		expect(await h.service.changes(prepared.id)).toEqual({ changed: true, documents: [] });
+		h.books.invoices = [...h.books.invoices, { ...invoice('ti_9', 'TI/26-27/000009'), createdAt: later }];
+		expect((await h.service.changes(prepared.id)).documents).toEqual([
+			{ number: 'TI/26-27/000009', kind: 'invoice', change: 'issued', at: later, tables: [] },
+		]);
+	});
+
+	it('reads a quarterly filer’s quarter, and leaves an approved or filed return alone', async () => {
+		const h = build();
+		const prepared = await h.service.prepare(
+			prepare({ gstRegistrationId: 'reg_q', returnType: 'PMT-06' }),
+			accountant,
+			now,
+		);
+		h.books.invoices = [{ ...invoice('ti_q', 'TI/26-27/000010'), createdAt: later }];
+		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 3, sgst: 3 } };
+		expect((await h.service.changes(prepared.id)).changed).toBe(true);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-11-01', '2026-11-30']);
+		h.store.set(prepared.id, { ...(h.store.get(prepared.id) as GstReturnDraft), status: 'approved' });
+		expect(await h.service.changes(prepared.id)).toEqual({ changed: false, documents: [] });
+		// A quarterly return reads its whole quarter.
+		const cmp = await h.service.prepare(
+			prepare({ gstRegistrationId: 'reg_q', returnType: 'CMP-08', month: '2026-12' }),
+			accountant,
+			now,
+		);
+		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 5, sgst: 5 } };
+		await h.service.changes(cmp.id);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-10-01', '2026-12-31']);
+		// A QRMP GSTIN's GSTR-1 or GSTR-3B in a quarter's first months stays monthly.
+		const iff = await h.service.prepare(
+			prepare({ gstRegistrationId: 'reg_q', returnType: 'IFF', month: '2026-11' }),
+			accountant,
+			now,
+		);
+		h.books.inputs = { ...NO_BOOKS, rule37: { igst: 0, cgst: 6, sgst: 6 } };
+		await h.service.changes(iff.id);
+		expect(h.invoices.listForGstin.mock.calls.at(-1)).toEqual([GSTIN, '2026-11-01', '2026-11-30']);
+	});
+
+	it('keeps the accountant from checking old figures', async () => {
+		const h = build();
+		const prepared = await h.service.prepare(prepare(), accountant, now);
+		h.books.invoices = [...h.books.invoices, { ...invoice('ti_2', 'TI/26-27/000002'), createdAt: later }];
+		await expect(
+			h.service.step(prepared.id, { to: 'checked', version: prepared.version }, accountant, now),
+		).rejects.toMatchObject(refusal('gst_return_figures_changed'));
+		expect(h.store.get(prepared.id)?.status).toBe('prepared');
+	});
+});
+
+describe('the changes route (round 4 G4a)', () => {
+	it('answers with the service’s check', async () => {
+		const changes = vi.fn(async () => ({ changed: false, documents: [] }));
+		const controller = new GstReturnsController({ changes } as never);
+		await expect(controller.changes('gsr_1')).resolves.toEqual({ changed: false, documents: [] });
+		expect(changes).toHaveBeenCalledWith('gsr_1');
 	});
 });

@@ -6,38 +6,66 @@ import type { JournalVoucher } from '@saha-textile/contracts';
  */
 
 /**
- * Sources that only say where an entry came from (an entry made from a bank statement line, drafted and confirmed
- * by a person): the entry is still the person's own and is edited or reversed on its own page. Every other source is
- * a document (a receipt, a bill, a refund, a payroll run…) that posts and changes its own entry.
+ * E3 (owner, 19 Dec 2026), as an allow-list (the audit chat's finding the same day): the source kinds whose document
+ * has its own way to undo or correct it, so its entry follows the document and is never changed on the voucher page.
+ * Each, with where its undo lives (apps/api/src):
+ * - paymentVoucher: cancel (self-invoices/self-invoices.service.ts cancelPaymentVoucher)
+ * - supplierPayment: reverse (purchasing/purchase-entries.service.ts reversePayment)
+ * - stockAdjustment: reverse (purchasing/stock-adjustment-pages.ts reverse), but not a count's own rows
+ * - selfInvoice: cancel (self-invoices/self-invoices.service.ts cancel)
+ * - purchaseEntry: void (purchasing/purchase-entries.service.ts void)
+ * - giftCard: the sale undone (gift-cards/gift-cards.service.ts undoSale)
+ * - expenseBill: cancel (expense-bills/expense-bills.ts cancel)
+ * - yearClose, profitShare: posted again (ledger/year-close.ts postClosing)
+ * - import: undone (ledger/books-import.ts undo)
+ * - creditNote, creditNoteInputTax: cancel or a debit note (returns/returns.service.ts cancel, debitNote)
+ * - taxInvoice: corrected only by a credit note against it (returns/returns.service.ts)
+ * - refundVoucher: never edited or cancelled; a refused refund is tried again or paid by hand on the refund voucher
+ *   (returns/refund-vouchers.service.ts)
+ * Every other source (a bank line, a bank transfer, a cash move, a depreciation run, a petty refill…) has no undo of
+ * its own, so its entry stays editable and reversible on its own voucher page.
  */
-export const ENTRY_SOURCES: readonly string[] = ['bankLine'];
+export const DOCUMENT_SOURCES: readonly string[] = [
+	'paymentVoucher',
+	'supplierPayment',
+	'stockAdjustment',
+	'selfInvoice',
+	'purchaseEntry',
+	'giftCard',
+	'expenseBill',
+	'yearClose',
+	'profitShare',
+	'import',
+	'creditNote',
+	'creditNoteInputTax',
+	'taxInvoice',
+	'refundVoucher',
+];
 
 /**
  * E3: an entry a document posted is changed only through its document, never on its own page: its Edit and Reverse
- * are hidden there and the server refuses both.
+ * are hidden there and the server refuses both. A stock count's own adjustment rows (`<countId>:<variantId>`) have no
+ * reverse of their own, so they stay the voucher page's to change.
  */
 export function postedByDocument(voucher: Pick<JournalVoucher, 'source'>): boolean {
-	return !!voucher.source && !ENTRY_SOURCES.includes(voucher.source.type);
+	const source = voucher.source;
+	if (!source || !DOCUMENT_SOURCES.includes(source.type)) return false;
+	return !(source.type === 'stockAdjustment' && source.id.includes(':'));
 }
 
 /** Why a voucher can't be edited into its next version, or null when it can (E1b's edge cases). */
 export type EditRefusal =
 	'voucher_posted_by_document' | 'voucher_not_editable' | 'voucher_changed' | 'voucher_problem:already_reversed';
 
-type Editable = Pick<
-	JournalVoucher,
-	'source' | 'kind' | 'reversalOfId' | 'reversedById' | 'supersededById' | 'version'
->;
+type Editable = Pick<JournalVoucher, 'source' | 'reversalOfId' | 'reversedById' | 'supersededById' | 'version'>;
 
 /**
- * E1b: a document's entry changes through its document (E3); a reversal, an opening entry or a document posting is
- * never edited; a save made on a version someone has since replaced is refused ("changed by someone else, reload");
- * an entry already reversed can't be edited.
+ * E1b: a document's entry changes through its document (E3); a reversal is never edited; a save made on a version
+ * someone has since replaced is refused ("changed by someone else, reload"); an entry already reversed can't be edited.
  */
 export function editRefusal(voucher: Editable, expectedVersion: number): EditRefusal | null {
 	if (postedByDocument(voucher)) return 'voucher_posted_by_document';
-	if (voucher.reversalOfId || voucher.kind === 'opening' || voucher.kind === 'document')
-		return 'voucher_not_editable';
+	if (voucher.reversalOfId) return 'voucher_not_editable';
 	if (voucher.supersededById || voucher.version !== expectedVersion) return 'voucher_changed';
 	if (voucher.reversedById) return 'voucher_problem:already_reversed';
 	return null;

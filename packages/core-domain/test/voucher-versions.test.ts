@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	ENTRY_SOURCES,
+	DOCUMENT_SOURCES,
 	bankMatchKept,
 	editRefusal,
 	netOn,
@@ -10,14 +10,18 @@ import {
 } from '../src/ledger/voucher-versions';
 
 describe('editing posted entries (brief §4, E3)', () => {
-	it('treats every source but a bank line as a document that changes its own entry', () => {
-		expect(ENTRY_SOURCES).toEqual(['bankLine']);
+	const source = (type: string, id = 'doc_1') => ({ source: { type, id, number: null } });
+
+	it('keeps only documents with their own undo to their documents', () => {
+		expect(DOCUMENT_SOURCES).toContain('refundVoucher');
 		expect(postedByDocument({ source: null })).toBe(false);
-		expect(postedByDocument({ source: { type: 'bankLine', id: 'bl_1', number: null } })).toBe(false);
-		expect(postedByDocument({ source: { type: 'refundVoucher', id: 'rf_1', number: 'RF/26-27/000014' } })).toBe(
-			true,
-		);
-		expect(postedByDocument({ source: { type: 'yearClose', id: '2025-26', number: null } })).toBe(true);
+		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'purchaseEntry', 'stockAdjustment'])
+			expect(postedByDocument(source(kind))).toBe(true);
+		// No undo of their own: their entries stay the voucher page's to change.
+		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'depreciation', 'pettyRefill'])
+			expect(postedByDocument(source(kind))).toBe(false);
+		// A stock count's own rows have no reverse of their own.
+		expect(postedByDocument(source('stockAdjustment', 'cnt_1:var_1'))).toBe(false);
 	});
 });
 
@@ -45,15 +49,13 @@ const v1 = {
 };
 
 describe('editing a posted entry into its next version (E1, E1b)', () => {
-	it('refuses a document’s entry, reversals and system entries, a replaced or older version, and a reversed one', () => {
+	it('refuses a document’s entry, a reversal, a replaced or older version, and a reversed one', () => {
 		expect(editRefusal(v1, 1)).toBeNull();
-		expect(editRefusal({ ...v1, source: { type: 'bankLine', id: 'bl_1', number: null } }, 1)).toBeNull();
+		expect(editRefusal({ ...v1, source: { type: 'bankTransfer', id: 'btr_1', number: null } }, 1)).toBeNull();
 		expect(editRefusal({ ...v1, source: { type: 'refundVoucher', id: 'rf_1', number: null } }, 1)).toBe(
 			'voucher_posted_by_document',
 		);
 		expect(editRefusal({ ...v1, reversalOfId: 'jv_0' }, 1)).toBe('voucher_not_editable');
-		expect(editRefusal({ ...v1, kind: 'opening' }, 1)).toBe('voucher_not_editable');
-		expect(editRefusal({ ...v1, kind: 'document' }, 1)).toBe('voucher_not_editable');
 		expect(editRefusal({ ...v1, supersededById: 'jv_2', reversedById: 'jv_r' }, 1)).toBe('voucher_changed');
 		expect(editRefusal({ ...v1, version: 2 }, 1)).toBe('voucher_changed');
 		expect(editRefusal({ ...v1, reversedById: 'jv_r' }, 1)).toBe('voucher_problem:already_reversed');

@@ -19,20 +19,32 @@ import { historySteps } from './voucher-history';
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
-/** The admin page of a document that posts its own entry, where that entry is changed (E3). */
-const DOCUMENT_PAGES: Readonly<Record<string, string>> = {
-	taxInvoice: '/accounts/invoices',
-	creditNote: '/accounts/credit-notes',
-	refundVoucher: '/accounts/refund-vouchers',
-	selfInvoice: '/accounts/self-invoices',
-	paymentVoucher: '/accounts/payment-vouchers',
-	fixedAsset: '/accounts/assets',
+/**
+ * The admin page of each document that undoes or corrects its own entry (E3, the allow-list in core's
+ * `DOCUMENT_SOURCES`): by the document's id, or a page with no id. A supplier payment opens from its purchase entry,
+ * whose id the voucher doesn't carry, so it has none.
+ */
+const DOCUMENT_PAGES: Readonly<Record<string, { page: string; byId: boolean }>> = {
+	paymentVoucher: { page: '/accounts/payment-vouchers', byId: true },
+	stockAdjustment: { page: '/stock/adjustments', byId: true },
+	selfInvoice: { page: '/accounts/self-invoices', byId: true },
+	purchaseEntry: { page: '/purchase-entries', byId: true },
+	giftCard: { page: '/gift-cards', byId: true },
+	expenseBill: { page: '/expense-bills', byId: true },
+	yearClose: { page: '/accounts/year-close', byId: false },
+	profitShare: { page: '/accounts/year-close', byId: false },
+	import: { page: '/accounts/import', byId: false },
+	creditNote: { page: '/accounts/credit-notes', byId: true },
+	creditNoteInputTax: { page: '/accounts/credit-notes', byId: true },
+	taxInvoice: { page: '/accounts/invoices', byId: true },
+	refundVoucher: { page: '/accounts/refund-vouchers', byId: true },
 };
 
 /** The link to a voucher's document, when the admin has a page for that kind of document. */
 export function documentLink(source: { type: string; id: string } | null): string[] | null {
-	const page = source ? DOCUMENT_PAGES[source.type] : undefined;
-	return page && source ? [page, source.id] : null;
+	const target = source ? DOCUMENT_PAGES[source.type] : undefined;
+	if (!target || !source) return null;
+	return target.byId ? [target.page, source.id] : [target.page];
 }
 
 /**

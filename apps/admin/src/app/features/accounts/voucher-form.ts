@@ -204,7 +204,9 @@ export class VoucherFormPage {
 		effect(() => {
 			const voucher = this.editing.data();
 			if (!voucher) return;
-			untracked(() => this.fill({ ...voucher, kind: voucher.kind as HandKind }));
+			// A document's posting (a bank transfer, a depreciation run…) is edited as a journal; it keeps its kind.
+			const kind = (this.kinds as string[]).includes(voucher.kind) ? (voucher.kind as HandKind) : 'journal';
+			untracked(() => this.fill({ ...voucher, kind }));
 		});
 		effect(() => {
 			const draft = this.draft.data();

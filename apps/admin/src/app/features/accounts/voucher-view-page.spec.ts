@@ -285,12 +285,19 @@ describe('an entry a document posted (E3)', () => {
 
 	it('says so without a link when the admin has no page for that document, or it has no number', async () => {
 		const { fixture } = await opened({
-			voucher: { ...VOUCHER, source: { type: 'payroll', id: 'pr_1', number: null }, postedByDocument: true },
+			voucher: {
+				...VOUCHER,
+				source: { type: 'supplierPayment', id: 'sp_1', number: null },
+				postedByDocument: true,
+			},
 		});
 		expect(el(fixture, '#voucher_through_document a')).toBeNull();
 		expect(el(fixture, '#voucher_through_document')?.textContent).toContain('accounts_posted_by_a_document');
 		expect(documentLink(null)).toBeNull();
 		expect(documentLink({ type: 'creditNote', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
+		expect(documentLink({ type: 'yearClose', id: '2025-26' })).toEqual(['/accounts/year-close']);
+		// A supplier payment opens from its purchase entry, whose id the voucher doesn't carry.
+		expect(documentLink({ type: 'supplierPayment', id: 'sp_1' })).toBeNull();
 	});
 
 	it('names the refusal when the server says a document posted it', async () => {

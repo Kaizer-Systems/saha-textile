@@ -185,6 +185,11 @@ describe('editing a posted voucher (E1)', () => {
 		expect(page.posting()).toBe(false);
 	});
 
+	it('edits a document’s posting (a bank transfer) on the Journal tab', async () => {
+		const { page } = await opened({ voucher: { ...POSTED, kind: 'document', source: { type: 'bankTransfer' } } });
+		expect(page.kind()).toBe('journal');
+	});
+
 	it('holds nothing while someone else edits it, and fills a contra’s own fields', async () => {
 		const contra = {
 			...POSTED,

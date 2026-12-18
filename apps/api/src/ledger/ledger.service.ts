@@ -19,6 +19,7 @@ import {
 	type ChartOfAccounts,
 	type DocumentLock,
 	GST_RETURN_LOCKS,
+	HAND_VOUCHER_KINDS,
 	filingMonths,
 	GstReturnFiling,
 	type GstReturnFilingWrite,
@@ -747,7 +748,10 @@ export class LedgerService {
 				);
 				const next = await this.insert(
 					{
-						kind: write.kind,
+						// A document's posting (a bank transfer, a depreciation run…) stays one; a hand kind may change.
+						kind: (HAND_VOUCHER_KINDS as readonly string[]).includes(previous.kind)
+							? write.kind
+							: previous.kind,
 						date: write.date,
 						narration: write.narration,
 						lines,

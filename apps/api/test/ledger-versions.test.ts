@@ -246,7 +246,7 @@ const bankLine = (id: string, voucherIds: string[], bankAccountId = 'ba_hdfc'): 
 });
 
 describe('an entry a document posted changes only through its document (E3)', () => {
-	it('refuses Reverse on its own page and says so on the voucher; a bank line’s entry and a hand entry reverse', async () => {
+	it('refuses Reverse on its own page for a document with its own undo, and says so on the voucher', async () => {
 		const { service, books } = setup();
 		const byHand = await service.postByHand(rentPaid(), owner);
 		const fromBank = await service.postByHand(rentPaid({ idempotencyKey: 'rent-nov-0002' }), owner);
@@ -278,6 +278,53 @@ describe('an entry a document posted changes only through its document (E3)', ()
 		);
 		// A document undoing its own entry (year close, an import undone) still reverses it.
 		expect((await service.reverse(fromRefund.id, undo('undo-doc-0001'), owner)).reversalOfId).toBe(fromRefund.id);
+	});
+
+	it('keeps Reverse for documents with no undo of their own, and refuses it for a tax invoice, credit note and refund voucher', async () => {
+		const { service, books } = setup();
+		const posted = async (type: string, n: number) => {
+			const voucher = await service.postByHand(
+				rentPaid({ idempotencyKey: `doc-kind-${String(n).padStart(4, '0')}` }),
+				owner,
+			);
+			Object.assign(books.vouchers.at(-1) as JournalVoucher, {
+				kind: 'document',
+				source: { type, id: `${type}_1`, number: null },
+			});
+			return voucher;
+		};
+		let n = 0;
+		for (const kind of ['bankTransfer', 'cashMove', 'depreciation', 'pettyRefill']) {
+			const voucher = await posted(kind, (n += 1));
+			expect((await service.voucher(voucher.id)).postedByDocument).toBe(false);
+			const reversal = await service.reverseEntry(
+				voucher.id,
+				undo(`undo-kind-${String(n).padStart(4, '0')}`),
+				owner,
+			);
+			expect(reversal.reversalOfId).toBe(voucher.id);
+		}
+		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher']) {
+			const voucher = await posted(kind, (n += 1));
+			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);
+			await expect(
+				service.reverseEntry(voucher.id, undo(`undo-kind-${String(n).padStart(4, '0')}`), owner),
+			).rejects.toThrow('voucher_posted_by_document');
+			await expect(
+				service.edit(
+					voucher.id,
+					toRepairs({ idempotencyKey: `edit-kind-${String(n).padStart(4, '0')}` }),
+					owner,
+				),
+			).rejects.toThrow('voucher_posted_by_document');
+		}
+		// A bank transfer edited keeps its kind: a document posting stays one.
+		const transfer = await posted('bankTransfer', n + 1);
+		expect(await service.edit(transfer.id, toRepairs({ kind: 'journal' }), owner)).toMatchObject({
+			kind: 'document',
+			version: 2,
+			source: { type: 'bankTransfer' },
+		});
 	});
 });
 
@@ -339,7 +386,9 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 		await expect(service.edit('jv_missing', toRepairs(), owner)).rejects.toBeInstanceOf(NotFoundException);
 		const v1 = await service.postByHand(rentPaid(), owner);
 		const doc = await service.postByHand(rentPaid({ idempotencyKey: 'rent-doc-0001' }), owner);
-		Object.assign(books.vouchers[1] as JournalVoucher, { source: { type: 'payroll', id: 'pr_1', number: null } });
+		Object.assign(books.vouchers[1] as JournalVoucher, {
+			source: { type: 'taxInvoice', id: 'inv_1', number: null },
+		});
 		await expect(service.edit(doc.id, toRepairs(), owner)).rejects.toThrow('voucher_posted_by_document');
 		await expect(service.edit(v1.id, toRepairs({ expectedVersion: 2 }), owner)).rejects.toBeInstanceOf(
 			ConflictException,

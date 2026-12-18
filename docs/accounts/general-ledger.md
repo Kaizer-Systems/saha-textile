@@ -43,7 +43,9 @@ Ledgers with `handPosting: false` are control ledgers: only documents post to th
 | Opening  | the system                     | opening balances             |
 | Document | a document's posting           | may use control ledgers      |
 
-Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. A posted voucher is never edited: **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A journal may carry a reversal date; it then undoes itself on that day.
+Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A journal may carry a reversal date; it then undoes itself on that day.
+
+**An entry a document posted** (a receipt, a bill, a refund, a payroll run; E3, owner 19 Dec 2026) changes only through its document. Its voucher page hides Reverse and shows "Change this through its document.", naming the document and linking to its page where the admin has one (`documentLink` in `voucher-view.ts`). The API refuses Reverse for it on the voucher route with `voucher_posted_by_document` (`LedgerService.reverseEntry`). Every source counts as a document except `bankLine`, an entry a person made from a bank statement line (`ENTRY_SOURCES` and `postedByDocument` in `packages/core-domain/src/ledger/voucher-versions.ts`); the voucher detail carries `postedByDocument` for the page. Documents that undo their own entries (year close posting again, an import undone) call `LedgerService.reverse` directly.
 
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 

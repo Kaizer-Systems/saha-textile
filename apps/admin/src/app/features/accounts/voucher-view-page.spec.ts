@@ -13,7 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rupees } from './ledger-helpers';
-import { VoucherViewPage } from './voucher-view';
+import { VoucherViewPage, documentLink } from './voucher-view';
 
 /** One voucher with its lines, and Reverse on a date with a reason (accounts brief Q3, Q5). */
 
@@ -174,6 +174,42 @@ describe('a voucher (Q3)', () => {
 		const none = await opened({ id: null });
 		expect(none.page.id()).toBe('');
 		expect(none.calls.voucher).not.toHaveBeenCalled();
+	});
+});
+
+describe('an entry a document posted (E3)', () => {
+	it('hides Reverse, says it changes through its document and links to the document’s page', async () => {
+		const { fixture } = await opened({
+			voucher: {
+				...VOUCHER,
+				source: { type: 'refundVoucher', id: 'rf_1', number: 'RF/26-27/000014' },
+				postedByDocument: true,
+			},
+		});
+		expect(el(fixture, '#voucher_reverse_open')).toBeNull();
+		const note = el(fixture, '#voucher_through_document');
+		expect(note?.textContent).toContain('accounts_change_through_document');
+		expect(note?.textContent).toContain('accounts_posted_by_document');
+		expect(el(fixture, 'a[href="/accounts/refund-vouchers/rf_1"]')?.textContent).toContain(
+			'accounts_open_document',
+		);
+	});
+
+	it('says so without a link when the admin has no page for that document, or it has no number', async () => {
+		const { fixture } = await opened({
+			voucher: { ...VOUCHER, source: { type: 'payroll', id: 'pr_1', number: null }, postedByDocument: true },
+		});
+		expect(el(fixture, '#voucher_through_document a')).toBeNull();
+		expect(el(fixture, '#voucher_through_document')?.textContent).toContain('accounts_posted_by_a_document');
+		expect(documentLink(null)).toBeNull();
+		expect(documentLink({ type: 'creditNote', id: 'cn_1' })).toEqual(['/accounts/credit-notes', 'cn_1']);
+	});
+
+	it('names the refusal when the server says a document posted it', async () => {
+		const reverse = vi.fn(() => throwError(() => refusal('voucher_posted_by_document')));
+		const { page, notifier } = await opened({ reverse });
+		await page.reverse();
+		expect(notifier.showError).toHaveBeenLastCalledWith('accounts_refused_posted_by_document');
 	});
 });
 

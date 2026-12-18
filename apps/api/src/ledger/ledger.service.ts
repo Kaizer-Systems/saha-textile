@@ -72,6 +72,7 @@ import {
 	periodStateOf,
 	PROFIT_LEDGERS,
 	partnerRole,
+	postedByDocument,
 	resolveRole,
 	rolesOf,
 	termsOn,
@@ -662,7 +663,23 @@ export class LedgerService {
 		await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, []);
 	}
 
-	/** A posted voucher is never edited: a reversal on a date undoes it (super admin only, brief tests). */
+	/**
+	 * Reverse on a voucher's own page (Accounts › Vouchers). E3 (owner, 19 Dec 2026): an entry a document posted is
+	 * changed only through its document, so it is refused here; documents that undo their own entries (year close,
+	 * an import undone) call `reverse` directly.
+	 */
+	async reverseEntry(
+		id: string,
+		write: VoucherReverse,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<JournalVoucher> {
+		const original = await this.books.getVoucher(id);
+		if (original && postedByDocument(original))
+			throw new BadRequestException(accountsRefusal('voucher_posted_by_document'));
+		return this.reverse(id, write, principal);
+	}
+
+	/** A reversal on a date undoes a posted voucher (super admin only, brief tests). */
 	async reverse(
 		id: string,
 		write: VoucherReverse,
@@ -736,7 +753,11 @@ export class LedgerService {
 	async voucher(id: string): Promise<VoucherDetail> {
 		const voucher = await this.books.getVoucher(id);
 		if (!voucher) throw new NotFoundException('voucher_not_found');
-		return { ...voucher, attachmentLinks: await this.attachmentLinks(voucher.attachments) };
+		return {
+			...voucher,
+			attachmentLinks: await this.attachmentLinks(voucher.attachments),
+			postedByDocument: postedByDocument(voucher),
+		};
 	}
 
 	/** Files kept with a document, each with a link to open it (revision 10, H6: bills and self-invoices too). */

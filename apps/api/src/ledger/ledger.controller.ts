@@ -175,13 +175,16 @@ export class LedgerController {
 	@Post('vouchers/:id/reverse')
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
-	@ApiOperation({ operationId: 'reverseVoucher', summary: 'Undo a posted voucher on a date (super admin)' })
+	@ApiOperation({
+		operationId: 'reverseVoucher',
+		summary: 'Undo a posted voucher on a date (super admin; an entry a document posted is changed there)',
+	})
 	reverse(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(VoucherReverse)) body: VoucherReverse,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.ledger.reverse(id, body, principal);
+		return this.ledger.reverseEntry(id, body, principal);
 	}
 
 	@Get('periods')

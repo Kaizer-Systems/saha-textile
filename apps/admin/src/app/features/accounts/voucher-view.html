@@ -23,7 +23,7 @@
 			>
 				{{ 'accounts_vouchers' | transloco }}
 			</a>
-			@if (canPost() && !v.reversedById && !v.reversalOfId) {
+			@if (canPost() && !v.postedByDocument && !v.reversedById && !v.reversalOfId) {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -35,7 +35,23 @@
 			}
 		</div>
 	</div>
-	@if (v.reversedById) {
+	@if (v.postedByDocument) {
+	<div
+		class="alert alert-light border"
+		id="voucher_through_document"
+	>
+		<b>{{ 'accounts_change_through_document' | transloco }}</b>
+		@if (sourceDocument(); as doc) { {{ 'accounts_posted_by_document' | transloco: { document: doc.number } }} @if
+		(doc.link) {
+		<a
+			class="text-nowrap"
+			[routerLink]="doc.link"
+		>
+			{{ 'accounts_open_document' | transloco: { document: doc.number } }}
+		</a>
+		} } @else { {{ 'accounts_posted_by_a_document' | transloco }} }
+	</div>
+	} @if (v.reversedById) {
 	<div class="alert alert-light border">
 		{{ 'accounts_reversed_by' | transloco }}
 		<a [routerLink]="['/accounts/vouchers', v.reversedById]">{{ 'accounts_open_reversal' | transloco }}</a>

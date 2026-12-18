@@ -17,9 +17,26 @@ import { rupees } from './ledger-helpers';
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
+/** The admin page of a document that posts its own entry, where that entry is changed (E3). */
+const DOCUMENT_PAGES: Readonly<Record<string, string>> = {
+	taxInvoice: '/accounts/invoices',
+	creditNote: '/accounts/credit-notes',
+	refundVoucher: '/accounts/refund-vouchers',
+	selfInvoice: '/accounts/self-invoices',
+	paymentVoucher: '/accounts/payment-vouchers',
+	fixedAsset: '/accounts/assets',
+};
+
+/** The link to a voucher's document, when the admin has a page for that kind of document. */
+export function documentLink(source: { type: string; id: string } | null): string[] | null {
+	const page = source ? DOCUMENT_PAGES[source.type] : undefined;
+	return page && source ? [page, source.id] : null;
+}
+
 /**
- * One voucher with its lines (accounts brief Q3, Q5). A posted voucher is never edited: Reverse posts the opposite
- * entry on a chosen date with a reason (super admin; the API refuses anyone else).
+ * One voucher with its lines (accounts brief Q3, Q5). Reverse posts the opposite entry on a chosen date with a reason
+ * (super admin; the API refuses anyone else). E3: an entry a document posted is changed through that document, so
+ * the page hides its Reverse, says why and links to the document.
  */
 @Component({
 	selector: 'app-voucher-view',
@@ -57,6 +74,11 @@ export class VoucherViewPage {
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
+	/** The document that posted this entry, by its number, with its page when the admin has one (E3). */
+	readonly sourceDocument = computed(() => {
+		const source = this.voucher.data()?.source;
+		return source?.number ? { number: source.number, link: documentLink(source) } : null;
+	});
 	readonly ledgerName = (id: string) => this.chart.data()?.ledgers.find((l) => l.id === id)?.name ?? id;
 	readonly locationName = (id: string) => this.locations.data()?.find((l) => l.id === id)?.name ?? id;
 
@@ -80,9 +102,11 @@ export class VoucherViewPage {
 				this.transloco.translate(
 					code === 'reverse_super_admin_only'
 						? 'accounts_reverse_super_admin'
-						: code.startsWith('voucher_problem:')
-							? `accounts_problem_${code.split(':')[1]}`
-							: 'accounts_post_failed',
+						: code === 'voucher_posted_by_document'
+							? 'accounts_refused_posted_by_document'
+							: code.startsWith('voucher_problem:')
+								? `accounts_problem_${code.split(':')[1]}`
+								: 'accounts_post_failed',
 				),
 			);
 		} finally {

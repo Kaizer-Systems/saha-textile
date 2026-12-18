@@ -369,6 +369,8 @@ export type VoucherDraftWrite = z.infer<typeof VoucherDraftWrite>;
 /** A voucher as its page reads it: with each attachment's link. */
 export const VoucherDetail = JournalVoucher.extend({
 	attachmentLinks: z.array(VoucherAttachment.extend({ url: z.string().nullable() })).default([]),
+	/** E3: a document posted it, so it changes only through that document (its Edit and Reverse are hidden). */
+	postedByDocument: z.boolean().default(false),
 });
 export type VoucherDetail = z.infer<typeof VoucherDetail>;
 

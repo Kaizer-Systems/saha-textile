@@ -61,7 +61,7 @@ describe('Accounts routes', () => {
 			'deleteDraft',
 			'voucher',
 			'postByHand',
-			'reverse',
+			'reverseEntry',
 			'periodGrid',
 			'markFiled',
 			'periodChecks',

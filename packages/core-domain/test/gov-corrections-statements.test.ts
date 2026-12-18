@@ -1,4 +1,3 @@
-import { AccountsTemplate as AccountsTemplateShape } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type {
@@ -197,11 +196,6 @@ describe('the starter data (CH-COMMON v13, the layouts)', () => {
 		const t = library.find((x) => x.code === code) as AccountsTemplate;
 		return t.versions[t.versions.length - 1] as AccountsTemplate['versions'][number];
 	};
-
-	it('ships every starter template in a shape the library keeps (a source fits its 500 characters)', () => {
-		for (const template of library)
-			expect(AccountsTemplateShape.safeParse(template).success, template.code).toBe(true);
-	});
 
 	it('adds the register’s group and ledgers to the shared chart', () => {
 		const v13 = latest('CH-COMMON');

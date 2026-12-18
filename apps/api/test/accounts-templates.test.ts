@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import type { AccountsTemplate } from '@saha-textile/contracts';
+import { AccountsTemplate } from '@saha-textile/contracts';
 import { starterTemplates } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -62,8 +62,8 @@ describe('accounts templates library (T2)', () => {
 			updateAvailable: false,
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 12,
-			validFrom: '2026-12-07',
+			latestVersion: 13,
+			validFrom: '2026-12-19',
 			caReview: 'pending',
 		});
 		expect(rows.every((r) => !('versions' in r))).toBe(true);
@@ -71,6 +71,11 @@ describe('accounts templates library (T2)', () => {
 		expect(stores.templates.rows).toHaveLength(CODES.length);
 		expect((await service.get('CH-FIRM')).versions[0]?.content.kind).toBe('chart');
 		await expect(service.get('CH-NONE')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('ships every starter template in a shape the library keeps (a source fits its 500 characters)', () => {
+		for (const template of starterTemplates(at))
+			expect(AccountsTemplate.safeParse(template).success, template.code).toBe(true);
 	});
 
 	it('adds a newer starter version to a library seeded before it, as an update to install (AT7)', async () => {
@@ -81,7 +86,7 @@ describe('accounts templates library (T2)', () => {
 		] as never[]);
 		const rows = await service.library();
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 12,
+			latestVersion: 13,
 			installedVersion: 1,
 			updateAvailable: true,
 		});
@@ -129,14 +134,14 @@ describe('accounts templates library (T2)', () => {
 		const { stores, service } = serviceFor(null);
 		const { chart, picks } = await service.startingChart();
 		expect(picks).toEqual([
-			{ code: 'CH-COMMON', version: 12 },
+			{ code: 'CH-COMMON', version: 13 },
 			{ code: 'CH-PROP', version: 2 },
 		]);
 		expect(chart.ledgers.find((l) => l.key === 'legal_fees')?.roles).toEqual(['legal_fees']);
 		await service.recordInstalls(picks);
 		await service.recordInstalls([{ code: 'CH-FIRM', version: 1 }]);
 		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([
-			['CH-COMMON', 12],
+			['CH-COMMON', 13],
 			['CH-PROP', 2],
 		]);
 		expect(await service.kind()).toBe('proprietorship');
@@ -239,7 +244,7 @@ describe('accounts templates library (T2)', () => {
 		expect(opens).toMatchObject({ locked: 10, booksSetUp: false });
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-SCH3-BS', 'RP-SCH3-PL']);
 		expect(opens.charts.map((c) => [c.code, c.version])).toEqual([
-			['CH-COMMON', 12],
+			['CH-COMMON', 13],
 			['CH-PVT', 3],
 		]);
 		expect(opens.taxRules).toEqual([
@@ -273,8 +278,8 @@ describe('accounts templates library (T2)', () => {
 			['RS-TDS-DUE', 1, 'usr_owner'],
 			['RS-YEARS', 1, 'usr_owner'],
 			['CH-PVT', 3, 'usr_owner'],
-			['RP-SCH3-BS', 5, 'usr_owner'],
-			['RP-SCH3-PL', 2, 'usr_owner'],
+			['RP-SCH3-BS', 6, 'usr_owner'],
+			['RP-SCH3-PL', 3, 'usr_owner'],
 			['RS-CARO', 1, 'usr_owner'],
 		]);
 		expect(await service.booksSetUp()).toBe(true);
@@ -315,7 +320,7 @@ describe('limits from the limits rule set (accounts brief O4)', () => {
 		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy, i.actor])).toEqual([
 			['CH-COMMON', 1, null, undefined],
 			['RP-SCH3-PL', 1, null, undefined],
-			['RP-SCH3-BS', 5, null, { by: 'system', reason: 'first_use' }],
+			['RP-SCH3-BS', 6, null, { by: 'system', reason: 'first_use' }],
 		]);
 	});
 });

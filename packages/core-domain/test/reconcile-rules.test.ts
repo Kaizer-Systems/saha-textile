@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	BUILT_IN_RULES,
 	type Candidate,
+	draftDiffs,
 	normalText,
 	partyWords,
 	ruleEntryRows,
@@ -246,5 +247,132 @@ describe('money paid to a payment gateway (brief 26 revision 8, E5)', () => {
 		const rule = { when: 'words' as const, then: 'gateway_topup' as const, words: ['PAYPAL'], gstPercent: null };
 		expect(ruleProblem(rule)).toBe('match_rule_needs_gateway');
 		expect(ruleProblem({ ...rule, gateway: 'paypal' })).toBeNull();
+	});
+});
+
+describe('a line larger than the entry it pays (refunds brief D4)', () => {
+	const refund = entry({
+		voucherId: 'rf_14',
+		date: '2026-12-18',
+		inPaise: 0,
+		outPaise: 10_000,
+		text: 'RF/26-27/000014 Refund to Shreya Ghosh for ST-2612-000044',
+	});
+	const out = (description: string, outPaise = 10_500) =>
+		line({ date: '2026-12-18', description, inPaise: 0, outPaise });
+
+	it('suggests the entry it pays and a bank-charges draft for the rest when its words say a charge', () => {
+		expect(suggestMatch(out('IMPS/RFND/SHREYA GHOSH/CHG INCL'), [refund], rules)).toEqual({
+			kind: 'new',
+			entry: 'bank_charge',
+			gstPercent: null,
+			why: 'split:amount_party:CHG',
+			ruleId: 'rule_bank_charges',
+			alsoPays: ['rf_14'],
+			amountPaise: 500,
+		});
+		// Found by a reference the books hold, the nearest day first, then the larger entry.
+		const byRef = {
+			...refund,
+			voucherId: 'rf_ref',
+			text: 'RF/2',
+			references: [{ kind: 'upi' as const, value: '612000044' }],
+		};
+		const smallerSameDay = { ...byRef, voucherId: 'rf_small', outPaise: 9_000 };
+		const earlier = { ...byRef, voucherId: 'rf_early', date: '2026-12-15', outPaise: 10_400 };
+		expect(suggestMatch(out('IMPS 612000044 CHG'), [earlier, smallerSameDay, byRef], rules)).toMatchObject({
+			why: 'split:upi_ref:CHG',
+			alsoPays: ['rf_ref'],
+			amountPaise: 500,
+		});
+	});
+
+	it('leaves the line for a person when its first words to match a rule are not a charge’s, or none do', () => {
+		expect(suggestMatch(out('IMPS/RFND/SHREYA GHOSH'), [refund], rules)).toBeNull();
+		const leave = { ...BUILT_IN_RULES[3]!, id: 'rule_leave', order: 3, words: ['INCL'], then: 'leave' as const };
+		const later = { ...BUILT_IN_RULES[3]!, order: 4 };
+		expect(suggestMatch(out('SHREYA GHOSH CHG INCL'), [refund], [...rules.slice(0, 3), leave, later])).toBeNull();
+		// With no rule on words at all, the split is tried last, and still needs a charge's words.
+		expect(suggestMatch(out('SHREYA GHOSH CHG'), [refund], rules.slice(0, 3))).toBeNull();
+		expect(suggestMatch(out('NOBODY CHG'), [refund], rules.slice(0, 3))).toBeNull();
+	});
+
+	it('never splits around an entry worth half the line or less, a clearing, money in, or an entry taken', () => {
+		expect(suggestMatch(out('SHREYA GHOSH CHG', 20_000), [refund], rules)).toEqual({
+			kind: 'new',
+			entry: 'bank_charge',
+			gstPercent: null,
+			why: 'rule:CHG',
+			ruleId: 'rule_bank_charges',
+		});
+		expect(suggestMatch(out('SHREYA GHOSH CHG'), [{ ...refund, clearing: true }], rules)).toMatchObject({
+			why: 'rule:CHG',
+		});
+		expect(suggestMatch(out('SHREYA GHOSH CHG'), [refund], rules, new Set(['rf_14']))).toMatchObject({
+			why: 'rule:CHG',
+		});
+		const moneyIn = line({ date: '2026-12-18', description: 'SHREYA GHOSH CHG', inPaise: 10_500 });
+		expect(suggestMatch(moneyIn, [{ ...refund, inPaise: 10_000, outPaise: 0 }], rules)).toBeNull();
+		// An exact entry always comes first.
+		expect(suggestMatch(out('SHREYA GHOSH CHG', 10_000), [refund], rules)).toMatchObject({
+			kind: 'entries',
+			voucherIds: ['rf_14'],
+		});
+	});
+});
+
+describe('what an edit before confirming changed (refunds brief D1 note)', () => {
+	const at = (ledgerId: string, ledgerName: string, debitPaise: number, creditPaise = 0) => ({
+		ledgerId,
+		ledgerName,
+		locationId: 'loc_kol',
+		locationName: 'Kolkata warehouse',
+		debitPaise,
+		creditPaise,
+	});
+	const drafted = [
+		at('led_charges', 'Bank charges', 424),
+		at('led_cgst', 'Input CGST', 76),
+		at('led_bank', 'HDFC', 0, 500),
+	];
+
+	it('names each field changed, from what to what, lines numbered from 1', () => {
+		const moved = { ...at('led_rent', 'Rent', 500), locationId: 'loc_salt', locationName: 'Salt Lake store' };
+		expect(
+			draftDiffs(
+				drafted,
+				[moved, at('led_bank', 'HDFC', 0, 450), at('led_tds', 'TDS', 0, 50), at('x', 'X', 0, 0)],
+				{
+					before: 'IMPS CHG',
+					after: 'Locker rent',
+				},
+			),
+		).toEqual([
+			{ field: 'lines[1].ledger', before: 'Bank charges', after: 'Rent' },
+			{ field: 'lines[1].location', before: 'Kolkata warehouse', after: 'Salt Lake store' },
+			{ field: 'lines[1].debit', before: 424, after: 500 },
+			{ field: 'lines[2].ledger', before: 'Input CGST', after: 'HDFC' },
+			{ field: 'lines[2].debit', before: 76, after: 0 },
+			{ field: 'lines[2].credit', before: 0, after: 450 },
+			{ field: 'lines[3].ledger', before: 'HDFC', after: 'TDS' },
+			{ field: 'lines[3].credit', before: 500, after: 50 },
+			{
+				field: 'lines[4]',
+				before: null,
+				after: { ledger: 'X', location: 'Kolkata warehouse', debitPaise: 0, creditPaise: 0 },
+			},
+			{ field: 'narration', before: 'IMPS CHG', after: 'Locker rent' },
+		]);
+	});
+
+	it('names a line taken out, and nothing when nothing changed', () => {
+		expect(draftDiffs(drafted, drafted.slice(0, 2), { before: 'A', after: 'A' })).toEqual([
+			{
+				field: 'lines[3]',
+				before: { ledger: 'HDFC', location: 'Kolkata warehouse', debitPaise: 0, creditPaise: 500 },
+				after: null,
+			},
+		]);
+		expect(draftDiffs(drafted, drafted, { before: 'A', after: 'A' })).toEqual([]);
 	});
 });

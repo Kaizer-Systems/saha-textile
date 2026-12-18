@@ -191,5 +191,11 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 		expect([...(await repo.heldVoucherIds('bank_1', ['accepted']))].sort()).toEqual(['jv_1', 'jv_2']);
 		// Brief 26 revision 8 (E3): only an accepted line counts as matched.
 		expect(await repo.acceptedDays(['jv_2', 'jv_3', 'jv_none'])).toEqual(new Map([['jv_2', '2026-11-01']]));
+		// Copy-check fix 7: the accepted lines holding an entry, read inside a transaction or outside one.
+		expect((await repo.linesHolding('jv_2')).map((l) => l.id)).toEqual(['m2']);
+		expect(await repo.linesHolding('jv_3')).toEqual([]);
+		await tx.withTransaction(async (context) => {
+			expect((await repo.linesHolding('jv_1', context)).map((l) => [l.id, l.note])).toEqual([['m2', null]]);
+		});
 	});
 });

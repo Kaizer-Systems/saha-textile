@@ -14,6 +14,7 @@ import { ReconcileService } from '../src/banks/reconcile.service';
 const at = '2026-11-28T06:00:00.000Z';
 const period = { from: '2026-11-01', to: '2026-11-30' };
 const poster = { userId: 'adm_1', permissions: ['accounts.edit'] } as never;
+const asDrafted = { ...period, lines: null, narration: null };
 
 const line = (id: string, over: Partial<BankLine> = {}): BankLine => ({
 	id,
@@ -150,6 +151,7 @@ function build(
 				posted.push(request);
 				return { id: `jv_new${posted.length}` };
 			}),
+			voucherByKey: async () => null,
 			// Brief 26 B13: no UPI and card clearing in these books, so no counter payment waits in it.
 			chart: async () => ({ groups: [], ledgers: [] }),
 		} as never,
@@ -390,7 +392,7 @@ describe('reconciling (BA7)', () => {
 		// 18% in force from 1 Dec 2026 only: the 28 Nov SMS charge at the rule's 18% is refused, with the rates that work.
 		const law = [rate(5, '2017-07-01'), rate(18, '2026-12-01')];
 		const { service, posted } = build(LINES(), BOOKS, { law });
-		await expect(service.accept('bank_1', 'l_sms', period, poster)).rejects.toMatchObject({
+		await expect(service.confirm('bank_1', 'l_sms', asDrafted, poster)).rejects.toMatchObject({
 			response: {
 				issues: [
 					{
@@ -413,24 +415,28 @@ describe('reconciling (BA7)', () => {
 		await expect(service.saveRule({ ...rule, gstPercent: null } as never, poster)).resolves.toBeTruthy();
 	});
 
-	it('accepts a suggestion, posts the entry a rule makes, and accepts every sure match at once', async () => {
+	it('accepts a suggestion, posts the entry a rule makes on Confirm, and accepts every sure match at once', async () => {
 		const { service, store, posted } = build(LINES(), BOOKS);
 		const upi = await service.accept('bank_1', 'l_upi', period, poster);
 		expect(upi).toMatchObject({
 			status: 'accepted',
 			match: { voucherIds: ['jv_upi'], by: 'adm_1', why: 'upi_ref' },
 		});
-		await service.accept('bank_1', 'l_sms', period, poster);
+		// Refunds brief D1: a rule's entry is a draft, posted only by Confirm.
+		await expect(service.accept('bank_1', 'l_sms', period, poster)).rejects.toMatchObject({
+			response: { message: 'bank_line_draft_needs_confirm' },
+		});
+		await service.confirm('bank_1', 'l_sms', asDrafted, poster);
 		expect(posted[0]).toMatchObject({
 			kind: 'payment',
 			date: '2026-11-28',
 			source: { type: 'bankLine', id: 'l_sms' },
 			idempotencyKey: 'bankLine:l_sms',
 			lines: [
-				{ ledger: { id: 'led_bank' }, creditPaise: 5_900, locationId: 'loc_bar' },
 				{ ledger: { role: 'bank_charges' }, debitPaise: 5_000, locationId: 'loc_bar' },
 				{ ledger: { role: 'input_cgst' }, debitPaise: 450 },
 				{ ledger: { role: 'input_sgst' }, debitPaise: 450 },
+				{ ledger: { id: 'led_bank' }, creditPaise: 5_900, locationId: 'loc_bar' },
 			],
 		});
 		expect(store.get('l_sms')?.match?.voucherIds).toEqual(['jv_new1']);
@@ -455,16 +461,16 @@ describe('reconciling (BA7)', () => {
 	it('posts interest received on a deposit, at the account’s own location, and needs a location for a rule’s entry', async () => {
 		const interest = line('l_int', { description: 'INT CR FD 0042', inPaise: 41_200 });
 		const own = build([interest], [], { locationId: 'loc_gar' });
-		await own.service.accept('bank_1', 'l_int', period, poster);
+		await own.service.confirm('bank_1', 'l_int', asDrafted, poster);
 		expect(own.posted[0]).toMatchObject({
 			kind: 'receipt',
 			lines: [
-				{ ledger: { id: 'led_bank' }, debitPaise: 41_200, locationId: 'loc_gar' },
 				{ ledger: { role: 'interest_received' }, creditPaise: 41_200, locationId: 'loc_gar' },
+				{ ledger: { id: 'led_bank' }, debitPaise: 41_200, locationId: 'loc_gar' },
 			],
 		});
 		const nowhere = build([interest], [], { locations: [] });
-		await expect(nowhere.service.accept('bank_1', 'l_int', period, poster)).rejects.toMatchObject({
+		await expect(nowhere.service.confirm('bank_1', 'l_int', asDrafted, poster)).rejects.toMatchObject({
 			response: { message: 'books_need_a_location' },
 		});
 	});
@@ -541,7 +547,7 @@ describe('linking by hand and breaking a match (BA8)', () => {
 });
 
 describe('the reconcile routes', () => {
-	it('hand each call to the service, reading needs accounts.index and deciding accounts.edit', async () => {
+	it('hand each call to the service, reading needs accounts.index, deciding accounts.edit, confirming accounts.post', async () => {
 		const rc = new Proxy(
 			{},
 			{
@@ -563,6 +569,8 @@ describe('the reconcile routes', () => {
 			c.rejectLine('b', 'l', period, p),
 			c.linkLine('b', 'l', { voucherIds: ['v'], topUp: null }, p),
 			c.unmatchLine('b', 'l', p),
+			c.confirmDraft('b', 'l', asDrafted, p),
+			c.confirmDrafts('b', { ...period, lineIds: ['l'] }, p),
 		]).toEqual([
 			['rulesShown'],
 			['saveRule', { when: 'words' }, p],
@@ -574,6 +582,8 @@ describe('the reconcile routes', () => {
 			['reject', 'b', 'l', period, p],
 			['link', 'b', 'l', { voucherIds: ['v'], topUp: null }, p],
 			['unmatch', 'b', 'l', p],
+			['confirm', 'b', 'l', asDrafted, p],
+			['confirmMany', 'b', { ...period, lineIds: ['l'] }, p],
 		]);
 		const perm = (m: keyof BanksController) => new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m]);
 		expect([perm('matchRules'), perm('reconcileView'), perm('reconcileEntries'), perm('brs')]).toEqual(
@@ -582,6 +592,8 @@ describe('the reconcile routes', () => {
 		expect(
 			(['saveMatchRule', 'acceptSure', 'acceptLine', 'rejectLine', 'linkLine', 'unmatchLine'] as const).map(perm),
 		).toEqual(Array(6).fill(['accounts.edit']));
+		// Refunds brief D3: anyone who may post vouchers confirms a draft.
+		expect([perm('confirmDraft'), perm('confirmDrafts')]).toEqual(Array(2).fill(['accounts.post']));
 		expect(Reflect.getMetadata('providers', BanksModule)).toContain(ReconcileService);
 	});
 });
@@ -684,8 +696,8 @@ describe('money paid to a payment gateway (brief 26 revision 8, E5)', () => {
 		const entry = posted[0] as Posted;
 		expect(entry.kind).toBe('payment');
 		expect(entry.lines.map((l) => [l.ledger, l.debitPaise ?? 0, l.creditPaise ?? 0])).toEqual([
-			[{ id: 'led_bank' }, 0, 1_200_000],
 			[{ id: 'led_paypal_clearing' }, 1_200_000, 0],
+			[{ id: 'led_bank' }, 0, 1_200_000],
 		]);
 		await expect(service.link('bank_1', 'l_in', { voucherIds: [], topUp: 'paypal' }, poster)).rejects.toMatchObject(
 			{
@@ -701,9 +713,9 @@ describe('money paid to a payment gateway (brief 26 revision 8, E5)', () => {
 			landing: { get: async () => ({ receivedByGateway: 'led_cc_old' }) },
 		});
 		await shared.service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'ccavenue' }, poster);
-		expect((shared.posted[0] as Posted).lines[1]?.ledger).toEqual({ id: 'led_cc_old' });
+		expect((shared.posted[0] as Posted).lines[0]?.ledger).toEqual({ id: 'led_cc_old' });
 		const bare = build(lines(), BOOKS);
 		await bare.service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'ccavenue' }, poster);
-		expect((bare.posted[0] as Posted).lines[1]?.ledger).toEqual({ role: 'gateway_clearing' });
+		expect((bare.posted[0] as Posted).lines[0]?.ledger).toEqual({ role: 'gateway_clearing' });
 	});
 });

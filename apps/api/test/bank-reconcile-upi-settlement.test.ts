@@ -13,6 +13,7 @@ const at = '2026-11-28T06:00:00.000Z';
 const period = { from: '2026-11-01', to: '2026-11-30' };
 const owner = { userId: 'adm_acc', permissions: [] } as never;
 const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
+const confirmAsDrafted = { ...period, lines: null, narration: null };
 
 const line = (id: string, over: Partial<BankLine> = {}): BankLine => ({
 	id,
@@ -126,6 +127,7 @@ function build(options: Options = {}) {
 	const ledger = {
 		chart: vi.fn(async () => options.chart ?? CHART),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'rv_settle' })),
+		voucherByKey: async () => null,
 	};
 	const service = new ReconcileService(
 		{
@@ -166,9 +168,13 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 		expect(payments.findById.mock.calls).toEqual([['opay_1']]);
 	});
 
-	it('posts the money from the clearing, where the counter took it, to the bank on Accept, holding both', async () => {
+	it('posts the money from the clearing, where the counter took it, to the bank on Confirm, holding both', async () => {
 		const { service, lines, ledger } = build();
-		const accepted = await service.accept('bank_1', 'l_upi', period, owner);
+		// Refunds brief D1: the entry is a draft, posted by Confirm only.
+		expect(await service.accept('bank_1', 'l_upi', period, owner).catch(code)).toBe(
+			'bank_line_draft_needs_confirm',
+		);
+		const accepted = await service.confirm('bank_1', 'l_upi', confirmAsDrafted, owner);
 		expect(ledger.post).toHaveBeenCalledWith(
 			{
 				kind: 'receipt',
@@ -177,8 +183,13 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 				source: { type: 'bankLine', id: 'l_upi', number: null },
 				idempotencyKey: 'bankLine:l_upi',
 				lines: [
-					{ ledger: { id: 'led_hdfc' }, debitPaise: 250_000, locationId: 'loc_office' },
-					{ ledger: { role: 'upi_card_clearing' }, creditPaise: 250_000, locationId: 'loc_gariahat' },
+					{
+						ledger: { role: 'upi_card_clearing' },
+						debitPaise: 0,
+						creditPaise: 250_000,
+						locationId: 'loc_gariahat',
+					},
+					{ ledger: { id: 'led_hdfc' }, debitPaise: 250_000, creditPaise: 0, locationId: 'loc_office' },
 				],
 			},
 			{ session: 'tx' },
@@ -193,7 +204,7 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 
 	it('is never offered to another line once settled', async () => {
 		const { service } = build({ lines: [line('l_upi'), line('l_again', { date: '2026-11-24' })] });
-		await service.accept('bank_1', 'l_upi', period, owner);
+		await service.confirm('bank_1', 'l_upi', confirmAsDrafted, owner);
 		const view = await service.view('bank_1', { ...period, tab: 'unmatched' });
 		expect(view.counts).toEqual({ suggested: 0, unmatched: 1, accepted: 1 });
 		expect(await service.accept('bank_1', 'l_again', period, owner).catch(code)).toBe(
@@ -205,7 +216,7 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 		const noDebit = { ...COUNTER, lines: COUNTER.lines.map((l) => ({ ...l, debitPaise: 0 })) };
 		for (const atAccept of [noDebit, null]) {
 			const { service, ledger } = build({ atAccept });
-			await service.accept('bank_1', 'l_upi', period, owner);
+			await service.confirm('bank_1', 'l_upi', confirmAsDrafted, owner);
 			const posted = ledger.post.mock.calls[0]?.[0] as { lines: { locationId: string }[] };
 			expect(posted.lines.map((l) => l.locationId)).toEqual(['loc_office', 'loc_office']);
 		}

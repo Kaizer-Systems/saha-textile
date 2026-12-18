@@ -71,14 +71,49 @@ export const ReconcileQuery = z.object({
 });
 export type ReconcileQuery = z.infer<typeof ReconcileQuery>;
 
-export const ReconcileRow = BankLine.extend({ entries: z.array(BookEntry) });
+/**
+ * One line of a draft entry (refunds brief D1, picture c1): its ledger and location (L1: one ledger, each line tagged
+ * with its location), with their names as the page shows them. A role the chart maps to no ledger leaves `ledgerId`
+ * empty, and Confirm is refused until a ledger is picked.
+ */
+export const DraftLine = z.object({
+	ledgerId: z.string(),
+	ledgerName: z.string(),
+	locationId: z.string(),
+	locationName: z.string(),
+	debitPaise: z.number().int().nonnegative(),
+	creditPaise: z.number().int().nonnegative(),
+});
+export type DraftLine = z.infer<typeof DraftLine>;
+
+/**
+ * D1: the entry the app suggests for a line (a rule's bank charges, interest, counter UPI money or money paid to a
+ * gateway; or the rest of a split line), shown with its lines before anything is posted.
+ */
+export const ReconcileDraft = z.object({
+	kind: z.enum(['receipt', 'payment']),
+	date: IsoDate,
+	narration: z.string(),
+	/** The draft's own amount: the line's, less what the entries it also pays come to. */
+	amountPaise: z.number().int().positive(),
+	lines: z.array(DraftLine),
+});
+export type ReconcileDraft = z.infer<typeof ReconcileDraft>;
+
+export const ReconcileRow = BankLine.extend({
+	entries: z.array(BookEntry),
+	/** The draft a suggested line carries until it is confirmed; null for every other line. */
+	draft: ReconcileDraft.nullable().default(null),
+});
 export type ReconcileRow = z.infer<typeof ReconcileRow>;
 
 export const ReconcileView = z.object({
 	items: z.array(ReconcileRow),
 	counts: z.record(ReconcileTab, z.number().int().nonnegative()),
-	/** Suggestions marked sure, which "Accept all sure matches" takes. */
+	/** Suggestions marked sure, which "Accept all sure matches" takes (never a draft, D2). */
 	sure: z.number().int().nonnegative(),
+	/** L2: drafts show each line's location only when the company has more than one location. */
+	showLocation: z.boolean().default(true),
 });
 export type ReconcileView = z.infer<typeof ReconcileView>;
 
@@ -98,6 +133,29 @@ export type BookEntryQuery = z.infer<typeof BookEntryQuery>;
 /** The period the person is looking at: Accept, Reject and Accept all act on the suggestions shown for it. */
 export const ReconcilePeriod = z.object({ from: IsoDate, to: IsoDate });
 export type ReconcilePeriod = z.infer<typeof ReconcilePeriod>;
+
+/** D1 "Edit before confirming": a draft's line as the person leaves it (the New voucher lines: any ledger, any split). */
+export const DraftLineWrite = z.object({
+	ledgerId: Id,
+	locationId: Id,
+	debitPaise: z.number().int().nonnegative().max(1_000_000_000_000),
+	creditPaise: z.number().int().nonnegative().max(1_000_000_000_000),
+});
+export type DraftLineWrite = z.infer<typeof DraftLineWrite>;
+
+/**
+ * D1 Confirm: posts the draft shown for the line in the period and matches the line. `lines` null posts it as drafted;
+ * edited lines must still take the draft's amount out of (or into) the bank's ledger.
+ */
+export const DraftConfirm = ReconcilePeriod.extend({
+	lines: z.array(DraftLineWrite).min(2).max(100).nullable().default(null),
+	narration: z.string().trim().max(500).nullable().default(null),
+});
+export type DraftConfirm = z.infer<typeof DraftConfirm>;
+
+/** D2: drafts ticked in the list, confirmed together, each as drafted. */
+export const DraftsConfirm = ReconcilePeriod.extend({ lineIds: z.array(Id).min(1).max(200) });
+export type DraftsConfirm = z.infer<typeof DraftsConfirm>;
 
 /** BA9: the bank reconciliation statement as at a day. */
 export const BrsQuery = z.object({ asAt: IsoDate });

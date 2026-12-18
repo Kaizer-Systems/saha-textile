@@ -60,7 +60,9 @@ export const BankLine = z.object({
 	status: BankLineStatus.default('unmatched'),
 	/**
 	 * What it is matched to in the books (B1c, BA7): the entries suggested or accepted, why, and how sure; or an entry
-	 * a rule makes on Accept (bank charges, interest), with its GST rate.
+	 * a rule makes (bank charges, interest), with its GST rate, drafted until a person confirms it (refunds brief D1).
+	 * A draft that also names entries (`entry` and `voucherIds` both set) splits the line: the line pays those entries
+	 * and the draft takes the rest (D4: a ₹105 line = a ₹100 refund + a ₹5 bank-charges draft).
 	 */
 	match: z
 		.object({
@@ -81,6 +83,14 @@ export const BankLine = z.object({
 		.default(null),
 	/** Suggestions turned down (voucher ids or rule ids), never offered again for this line. */
 	rejectedKeys: z.array(z.string()).max(100).default([]),
+	/**
+	 * Copy-check fix 7: why a line once matched is back to Not matched (an entry it was matched to was reversed, by any
+	 * route); cleared when the line is matched again.
+	 */
+	note: z
+		.object({ kind: z.enum(['entry_reversed']), voucherId: Id, number: z.string(), at: IsoDateTime })
+		.nullable()
+		.optional(),
 	createdAt: IsoDateTime,
 });
 export type BankLine = z.infer<typeof BankLine>;

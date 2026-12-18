@@ -8,6 +8,8 @@ import {
 	BrsItem,
 	BrsQuery,
 	BrsRowKind,
+	DraftConfirm,
+	DraftsConfirm,
 	MatchRule,
 	MatchRuleWrite,
 	MatchThen,
@@ -162,6 +164,7 @@ describe('the reconcile screens', () => {
 			match: null,
 			rejectedKeys: [],
 			entries: [entry],
+			draft: null,
 		});
 		expect(ReconcileRow.parse({ ...line, entries: [] }).entries).toEqual([]);
 		refused(ReconcileRow.safeParse(line).success);
@@ -344,5 +347,61 @@ describe('bank statement lines: what reconciling added', () => {
 		accepted(BankLine.safeParse({ ...line, rejectedKeys: keys(100) }).success);
 		refused(BankLine.safeParse({ ...line, rejectedKeys: keys(101) }).success);
 		refused(BankLine.safeParse({ ...line, rejectedKeys: [7] }).success);
+	});
+});
+
+describe('draft entries on Reconcile (refunds brief D1, D2, copy-check fix 7)', () => {
+	const period = { from: '2026-12-01', to: '2026-12-31' };
+	const draftLine = {
+		ledgerId: 'led_charges',
+		ledgerName: 'Bank charges',
+		locationId: 'loc_kol',
+		locationName: 'Kolkata warehouse',
+		debitPaise: 424,
+		creditPaise: 0,
+	};
+
+	it('carries a suggested line’s draft with its lines, and none on other lines', () => {
+		const draft = {
+			kind: 'payment',
+			date: '2026-12-18',
+			narration: 'IMPS CHG',
+			amountPaise: 500,
+			lines: [draftLine],
+		};
+		expect(ReconcileRow.parse({ ...line, entries: [], draft }).draft).toEqual(draft);
+		expect(ReconcileRow.parse({ ...line, entries: [] }).draft).toBeNull();
+		expect(ReconcileRow.safeParse({ ...line, entries: [], draft: { ...draft, amountPaise: 0 } }).success).toBe(
+			false,
+		);
+		const counts = { suggested: 1, unmatched: 0, accepted: 0 };
+		expect(ReconcileView.parse({ items: [], counts, sure: 0 }).showLocation).toBe(true);
+	});
+
+	it('confirms a draft as drafted or with its lines edited, and ticked drafts together', () => {
+		expect(DraftConfirm.parse(period)).toEqual({ ...period, lines: null, narration: null });
+		const lines = [
+			{ ledgerId: 'led_rent', locationId: 'loc_kol', debitPaise: 500, creditPaise: 0 },
+			{ ledgerId: 'led_bank', locationId: 'loc_kol', debitPaise: 0, creditPaise: 500 },
+		];
+		expect(DraftConfirm.parse({ ...period, lines, narration: ' Locker rent ' }).narration).toBe('Locker rent');
+		expect(DraftConfirm.safeParse({ ...period, lines: lines.slice(0, 1) }).success).toBe(false);
+		expect(DraftConfirm.safeParse({ ...period, lines: [{ ...lines[0], ledgerId: '' }, lines[1]] }).success).toBe(
+			false,
+		);
+		expect(DraftsConfirm.parse({ ...period, lineIds: ['bl_1'] }).lineIds).toEqual(['bl_1']);
+		expect(DraftsConfirm.safeParse({ ...period, lineIds: [] }).success).toBe(false);
+	});
+
+	it('keeps a note on a line whose entry was reversed, and reads older lines without one', () => {
+		const note = {
+			kind: 'entry_reversed',
+			voucherId: 'jv_1',
+			number: 'RF/26-27/000014',
+			at: '2026-12-19T05:00:00.000Z',
+		};
+		expect(BankLine.parse({ ...line, note }).note).toEqual(note);
+		expect(BankLine.parse(line).note).toBeUndefined();
+		expect(BankLine.safeParse({ ...line, note: { ...note, kind: 'other' } }).success).toBe(false);
 	});
 });

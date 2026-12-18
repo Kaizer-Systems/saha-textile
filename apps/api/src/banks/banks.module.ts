@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { LedgerModule } from '../ledger/ledger.module';
+import { LocationsModule } from '../locations/locations.module';
 import { BanksController } from './banks.controller';
 import { BanksService } from './banks.service';
 import { ReconcileService } from './reconcile.service';
@@ -12,7 +13,7 @@ import { StatementsService } from './statements.service';
 
 /** Bank accounts (accounts brief BA). */
 @Module({
-	imports: [LedgerModule, AccountsTemplatesModule],
+	imports: [LedgerModule, AccountsTemplatesModule, LocationsModule],
 	controllers: [BanksController, SettlementsController, StatementLineRemovalController],
 	providers: [BanksService, StatementsService, ReconcileService, SettlementsService, StatementLineRemovalService],
 	exports: [BanksService],

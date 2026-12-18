@@ -32,4 +32,6 @@ export interface BankStatementRepository {
 	heldVoucherIds(bankAccountId: string, statuses: readonly BankLine['status'][]): Promise<Set<string>>;
 	/** Brief 26 revision 8 (E3): the day of the accepted bank line that holds each of these entries, for those matched. */
 	acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>>;
+	/** Copy-check fix 7: the accepted lines, on any account, whose match holds this entry (read in the transaction). */
+	linesHolding(voucherId: string, context?: TransactionContext): Promise<BankLine[]>;
 }

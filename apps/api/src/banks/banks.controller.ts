@@ -9,6 +9,8 @@ import {
 	BankTransferWrite,
 	BookEntryQuery,
 	BrsQuery,
+	DraftConfirm,
+	DraftsConfirm,
 	IfscQuery,
 	LocationBanksWrite,
 	MatchRuleWrite,
@@ -106,6 +108,35 @@ export class BanksController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.reconcile.accept(id, lineId, body, principal);
+	}
+
+	@Post(':id/lines/:lineId/confirm')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'bankLineConfirmDraft',
+		summary: 'Post a line’s draft entry, as drafted or edited, and match the line (refunds brief D1, D3)',
+	})
+	confirmDraft(
+		@Param('id') id: string,
+		@Param('lineId') lineId: string,
+		@Body(new ZodValidationPipe(DraftConfirm)) body: DraftConfirm,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.reconcile.confirm(id, lineId, body, principal);
+	}
+
+	@Post(':id/reconcile/confirm-drafts')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'bankConfirmDrafts',
+		summary: 'Post the draft entries ticked in the list, each as drafted (refunds brief D2)',
+	})
+	confirmDrafts(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DraftsConfirm)) body: DraftsConfirm,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.reconcile.confirmMany(id, body, principal);
 	}
 
 	@Post(':id/lines/:lineId/reject')

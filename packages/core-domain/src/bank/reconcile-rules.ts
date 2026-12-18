@@ -1,4 +1,4 @@
-import type { BankLine, MatchRule, PaymentGatewayId } from '@saha-textile/contracts';
+import type { AuditFieldDiff, BankLine, DraftLine, MatchRule, PaymentGatewayId } from '@saha-textile/contracts';
 
 import type { LedgerRef, MoneyRow } from '../ledger/money-postings';
 
@@ -36,6 +36,13 @@ export type Suggestion =
 			gateway?: PaymentGatewayId;
 			/** A UPI settlement: the counter payment it clears. */
 			settles?: string;
+			/**
+			 * Refunds brief D4: entries the line also pays, so the entry made takes only the rest (`amountPaise`): a ₹105
+			 * line = a ₹100 refund + a ₹5 bank-charges draft.
+			 */
+			alsoPays?: string[];
+			/** The entry's own amount when the line also pays other entries; the line's whole amount otherwise. */
+			amountPaise?: number;
 	  };
 
 type Rule = Omit<MatchRule, 'updatedAt'>;
@@ -157,7 +164,8 @@ const dayGap = (a: string, b: string) =>
 
 /**
  * BA7's suggestion for a line: the first rule (in order, switched on, not turned down for this line) that finds
- * something. Entries must move the same money the same way; `taken` are entries other lines already hold.
+ * something. Entries must move the same money the same way; `taken` are entries other lines already hold. Before the
+ * first rule on words, a line of money out larger than an entry a reference or party rule finds is split (D4).
  */
 export function suggestMatch(
 	line: Pick<BankLine, 'date' | 'description' | 'reference' | 'inPaise' | 'outPaise' | 'rejectedKeys'>,
@@ -168,19 +176,68 @@ export function suggestMatch(
 	const isIn = line.inPaise > 0;
 	const text = normalText(`${line.description} ${line.reference}`);
 	const rejected = new Set(line.rejectedKeys);
-	const open = candidates.filter(
-		(c) =>
-			!taken.has(c.voucherId) &&
-			!rejected.has(c.voucherId) &&
-			(isIn ? c.inPaise === line.inPaise : c.outPaise === line.outPaise && c.outPaise > 0),
+	const free = candidates.filter((c) => !taken.has(c.voucherId) && !rejected.has(c.voucherId));
+	const open = free.filter((c) =>
+		isIn ? c.inPaise === line.inPaise : c.outPaise === line.outPaise && c.outPaise > 0,
 	);
-	const ordered = [...rules].filter((rule) => rule.on && !rejected.has(rule.id)).sort((a, b) => a.order - b.order);
+	const ordered = [...rules]
+		.filter((rule) => rule.on && !rejected.has(rule.id) && (isIn || !rule.onlyIn))
+		.sort((a, b) => a.order - b.order);
+	let splitTried = isIn;
 	for (const rule of ordered) {
-		if (rule.onlyIn && !isIn) continue;
+		if (rule.when === 'words' && !splitTried) {
+			splitTried = true;
+			const split = trySplit(line, text, free, ordered);
+			if (split !== undefined) return split;
+		}
 		const found = tryRule(rule, line.date, text, isIn, open);
 		if (found !== undefined) return found;
 	}
-	return null;
+	return splitTried ? null : (trySplit(line, text, free, ordered) ?? null);
+}
+
+/**
+ * Refunds brief D4: a line of money out larger than one entry a reference or party rule finds (the rest smaller than
+ * the entry). The rest becomes a bank-charges draft only when the line's first words to match a rule are a bank-charge
+ * rule's; otherwise the line is left for a person to split (null). Undefined when no such entry is found.
+ */
+function trySplit(
+	line: Pick<BankLine, 'date' | 'outPaise'>,
+	text: string,
+	free: readonly Candidate[],
+	ordered: readonly Rule[],
+): Suggestion | null | undefined {
+	const smaller = free.filter((c) => !c.clearing && c.outPaise < line.outPaise && c.outPaise * 2 > line.outPaise);
+	for (const rule of ordered) {
+		if (rule.when === 'words') continue;
+		const [hit] = finds(rule, line.date, text, smaller).sort(
+			(a, b) => dayGap(a.date, line.date) - dayGap(b.date, line.date) || b.outPaise - a.outPaise,
+		);
+		if (!hit) continue;
+		const words = ordered.find((r) => r.when === 'words' && r.words.some((w) => text.includes(normalText(w))));
+		if (words?.then !== 'bank_charge') return null;
+		const word = words.words.find((w) => text.includes(normalText(w))) as string;
+		return {
+			kind: 'new',
+			entry: 'bank_charge',
+			gstPercent: words.gstPercent,
+			why: `split:${rule.when}:${word}`,
+			ruleId: words.id,
+			alsoPays: [hit.voucherId],
+			amountPaise: line.outPaise - hit.outPaise,
+		};
+	}
+	return undefined;
+}
+
+/** The entries a reference or party rule picks out among some, whatever their amount. */
+function finds(rule: Rule, date: string, text: string, among: readonly Candidate[]): Candidate[] {
+	if (rule.when === 'amount_party')
+		return among.filter((c) => dayGap(c.date, date) <= 3 && partyWords(c.text).some((word) => text.includes(word)));
+	const kind = rule.when === 'gateway_ref' ? 'payout' : 'upi';
+	return among.filter((c) =>
+		c.references.some((r) => r.kind === kind && r.value.length >= 6 && text.includes(normalText(r.value))),
+	);
 }
 
 /** One rule on one line: a suggestion, null for "leave it for a person", or undefined to try the next rule. */
@@ -199,10 +256,7 @@ function tryRule(
 		ruleId: rule.id,
 	});
 	if (rule.when === 'gateway_ref' || rule.when === 'upi_ref') {
-		const kind = rule.when === 'gateway_ref' ? 'payout' : 'upi';
-		const hits = open.filter((c) =>
-			c.references.some((r) => r.kind === kind && r.value.length >= 6 && text.includes(normalText(r.value))),
-		);
+		const hits = finds(rule, date, text, open);
 		const onAccount = hits.filter((c) => !c.clearing);
 		if (onAccount.length) return entries(onAccount, rule.when);
 		// Otherwise a counter payment waiting in UPI and card clearing (money in, so only a line of money in reaches it).
@@ -219,12 +273,12 @@ function tryRule(
 			: undefined;
 	}
 	if (rule.when === 'amount_party') {
-		const hits = open
-			.filter(
-				(c) =>
-					!c.clearing && dayGap(c.date, date) <= 3 && partyWords(c.text).some((word) => text.includes(word)),
-			)
-			.sort((a, b) => dayGap(a.date, date) - dayGap(b.date, date));
+		const hits = finds(
+			rule,
+			date,
+			text,
+			open.filter((c) => !c.clearing),
+		).sort((a, b) => dayGap(a.date, date) - dayGap(b.date, date));
 		if (!hits.length) return undefined;
 		// A party with one entry of that amount is sure; several leave the nearest as a guess.
 		return { ...entries(hits, rule.when), sure: hits.length === 1 };
@@ -283,4 +337,48 @@ export function ruleProblem(
 		return rule.then === 'gateway_topup' && !rule.gateway ? 'match_rule_needs_gateway' : null;
 	}
 	return ['match', 'suggest'].includes(rule.then) ? null : 'match_rule_then_wrong';
+}
+
+/** A draft line as the edit log names it: its ledger and location by name, and its money. */
+const lineWords = (line: DraftLine) => ({
+	ledger: line.ledgerName,
+	location: line.locationName,
+	debitPaise: line.debitPaise,
+	creditPaise: line.creditPaise,
+});
+
+/**
+ * Refunds brief D1 note: what "Edit before confirming" changed in a draft, field by field, for the entry's history.
+ * Lines are numbered from 1; a line added has no `before`, a line taken out no `after`.
+ */
+export function draftDiffs(
+	drafted: readonly DraftLine[],
+	confirmed: readonly DraftLine[],
+	narration: { before: string; after: string },
+): AuditFieldDiff[] {
+	const diffs: AuditFieldDiff[] = [];
+	for (let i = 0; i < Math.max(drafted.length, confirmed.length); i += 1) {
+		const before = drafted[i];
+		const after = confirmed[i];
+		const field = `lines[${i + 1}]`;
+		if (!before || !after) {
+			diffs.push({
+				field,
+				before: before ? lineWords(before) : null,
+				after: after ? lineWords(after) : null,
+			});
+			continue;
+		}
+		if (before.ledgerId !== after.ledgerId)
+			diffs.push({ field: `${field}.ledger`, before: before.ledgerName, after: after.ledgerName });
+		if (before.locationId !== after.locationId)
+			diffs.push({ field: `${field}.location`, before: before.locationName, after: after.locationName });
+		if (before.debitPaise !== after.debitPaise)
+			diffs.push({ field: `${field}.debit`, before: before.debitPaise, after: after.debitPaise });
+		if (before.creditPaise !== after.creditPaise)
+			diffs.push({ field: `${field}.credit`, before: before.creditPaise, after: after.creditPaise });
+	}
+	if (narration.before !== narration.after)
+		diffs.push({ field: 'narration', before: narration.before, after: narration.after });
+	return diffs;
 }

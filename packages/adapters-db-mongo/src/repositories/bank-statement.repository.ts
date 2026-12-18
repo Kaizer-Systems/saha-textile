@@ -141,4 +141,12 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 			lines.flatMap((line) => line.match.voucherIds.filter((id) => asked.has(id)).map((id) => [id, line.date])),
 		);
 	}
+
+	async linesHolding(voucherId: string, context?: TransactionContext): Promise<BankLine[]> {
+		const docs = await BankLineModel.find({ status: 'accepted', 'match.voucherIds': voucherId })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => BankLine.parse(withId(doc)));
+	}
 }

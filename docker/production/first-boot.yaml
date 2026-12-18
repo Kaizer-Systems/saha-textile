@@ -5,9 +5,9 @@
 #
 # What it sets up: the admin and deploy users, SSH reachable only through the Cloudflare tunnel,
 # Docker with the `local` log driver and live-restore, cloudflared as a service, UFW as a second
-# layer behind the DigitalOcean Cloud Firewall, 4 GiB swap, UTC, automatic security patches with
-# the 7-day reboot rule, MongoDB's host settings, the nightly backup, and /opt/saha-textile with the deploy user's one
-# command.
+# layer behind the DigitalOcean Cloud Firewall, 4 GiB swap, UTC kept by chrony (its offset written every minute for
+# the Release Console's agent), automatic security patches with the 7-day reboot rule, MongoDB's host settings, the
+# nightly backup, and /opt/saha-textile with the deploy user's one command.
 #
 # Parts: the lines between "# first-boot part <name>" and "# end of first-boot part <name>" are only for a server
 # that runs that part. Today's one server (pnpm server:create, the console's create job) keeps mongo, edge and backup
@@ -21,6 +21,8 @@ package_update: true
 package_upgrade: true
 packages:
   - ca-certificates
+  # Time from one place (F-TIME): chrony takes over from systemd-timesyncd.
+  - chrony
   - curl
   - git
   - gnupg
@@ -180,6 +182,45 @@ write_files:
       // Security patches install by themselves; the owner decides when to reboot.
       Unattended-Upgrade::Allowed-Origins { "${distro_id}:${distro_codename}-security"; };
       Unattended-Upgrade::Automatic-Reboot "false";
+  # Time from one place (F-TIME): leases, expiries that decide money and watermarks lean on the clock. chrony steps it
+  # in its first three updates when it is more than a second off, then slews it; every minute the offset is written
+  # to status/clock.json (whole, never half), which the Release Console's agent reports, with an alert past 500 ms.
+  - path: /etc/chrony/conf.d/saha-textile.conf
+    permissions: '0644'
+    content: |
+      makestep 1 3
+  - path: /usr/local/sbin/saha-textile-clock-status
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The clock's offset from chrony (its System time in milliseconds, signed as `chronyc -c tracking` gives it), its
+      # stratum and leap status, and when it was read. Nulls when chrony does not answer.
+      dir="${SAHA_TEXTILE_ROOT:-/opt/saha-textile}/status"
+      mkdir -p "$dir"
+      at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      chronyc -c tracking 2>/dev/null | awk -F, -v at="$at" '
+        NF >= 14 && !done { printf "{\"offsetMs\":%.3f,\"stratum\":%d,\"leap\":\"%s\",\"at\":\"%s\"}\n", $5 * 1000, $3, $14, at; done = 1 }
+        END { if (!done) printf "{\"offsetMs\":null,\"stratum\":null,\"leap\":null,\"at\":\"%s\"}\n", at }' >"$dir/clock.json.new"
+      mv "$dir/clock.json.new" "$dir/clock.json"
+  - path: /etc/systemd/system/saha-textile-clock-status.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Write the clock's offset for the Release Console's agent
+      After=chrony.service
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/saha-textile-clock-status
+  - path: /etc/systemd/system/saha-textile-clock-status.timer
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=The clock's offset, every minute
+      [Timer]
+      OnBootSec=1min
+      OnUnitActiveSec=1min
+      [Install]
+      WantedBy=timers.target
   - path: /usr/local/sbin/saha-textile-reboot-check
     permissions: '0755'
     content: |
@@ -390,6 +431,9 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
+  - [systemctl, enable, --now, chrony]
+  - [systemctl, restart, chrony]
+  - [systemctl, enable, --now, saha-textile-clock-status.timer]
   - [systemctl, enable, --now, saha-textile-scaler-host.service]
   # first-boot part backup
   - [systemctl, enable, --now, saha-textile-backup.timer]

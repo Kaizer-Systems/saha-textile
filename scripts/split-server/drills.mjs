@@ -8,7 +8,8 @@
  *   docker(args)      runs docker on this machine, its standard output back (throws on failure)
  *   servers           the stand-in servers
  *   members           each database member's server name and port, in the layout's order
- *   redis             { main: <server>, copies: <n> } from the layout
+ *   redis             the layout's Redis: its first main's server, its copies (server, port), its Sentinels (server,
+ *                     port), the Redis password and the Sentinels' password
  *   random()          a number from 0 to 1
  *   sleep(ms)         a pause
  *   log(line)
@@ -18,8 +19,10 @@ import { inServer, joinLanArgs, leaveLanArgs, serverOfMember } from './stand-in.
 /**
  * @typedef {import('./stand-in.mjs').StandIn} StandIn
  * @typedef {{ docker: (args: string[]) => string, servers: StandIn[], members: Array<{ server: string, port: number }>,
- *   redis: { main: string, copies: number }, random: () => number, sleep: (ms: number) => Promise<void>,
+ *   redis: RedisFacts, random: () => number, sleep: (ms: number) => Promise<void>,
  *   log: (line: string) => void }} DrillContext
+ * @typedef {{ main: string, copies: number, redises: Array<{ server: string, port: number }>,
+ *   sentinels: Array<{ server: string, port: number }>, password: string, sentinelPassword: string }} RedisFacts
  * @typedef {{ target: string, words: string, recover: () => Promise<void> }} Acted
  * @typedef {{ id: string, words: string, pending?: (ctx: DrillContext) => string | null,
  *   act: (ctx: DrillContext) => Promise<Acted> }} Drill
@@ -120,6 +123,86 @@ export async function newPrimary(ctx, not, withinMs = 60_000, everyMs = 2_000) {
 	throw new Error(`No new primary was elected within ${withinMs / 1000} s of stopping ${stopped}'s member.`);
 }
 
+/** How long the Sentinels have to promote a standby (5 s down, then the failover), and to settle afterwards. */
+export const PROMOTE_MS = 45_000;
+export const SETTLE_MS = 60_000;
+
+/**
+ * The main one Sentinel names (`<server>.redis.<environment>.internal`), or '' when it does not answer.
+ * @param {DrillContext} ctx
+ * @param {{ server: string, port: number }} sentinel
+ */
+export function sentinelMain(ctx, sentinel) {
+	const server = serverNamed(ctx, sentinel.server);
+	const [container] = containersOf(ctx, server, 'redis-sentinel');
+	if (!container) return '';
+	try {
+		return ctx
+			.docker(
+				inServer(server, [
+					'docker',
+					'exec',
+					'--env',
+					`REDISCLI_AUTH=${ctx.redis.sentinelPassword}`,
+					container,
+					'redis-cli',
+					'-p',
+					String(sentinel.port),
+					'SENTINEL',
+					'get-master-addr-by-name',
+					'saha-textile',
+				]),
+			)
+			.split('\n')[0]
+			.trim();
+	} catch {
+		return '';
+	}
+}
+
+/**
+ * Redis's main as the first Sentinel that answers names it, leaving out the Sentinel on `skip`'s server.
+ * @param {DrillContext} ctx
+ */
+export function redisMain(ctx, skip = '') {
+	for (const sentinel of ctx.redis.sentinels.filter((item) => item.server !== skip)) {
+		const main = sentinelMain(ctx, sentinel);
+		if (main) return main;
+	}
+	return '';
+}
+
+/**
+ * A server's Redis copy's role (`master` or `slave`), or '' when it does not answer.
+ * @param {DrillContext} ctx
+ * @param {StandIn} server
+ */
+export function redisRole(ctx, server) {
+	const copy = ctx.redis.redises.find((item) => item.server === server.name);
+	const [container] = containersOf(ctx, server, 'redis');
+	if (!copy || !container) return '';
+	try {
+		return ctx
+			.docker(
+				inServer(server, [
+					'docker',
+					'exec',
+					'--env',
+					`REDISCLI_AUTH=${ctx.redis.password}`,
+					container,
+					'redis-cli',
+					'-p',
+					String(copy.port),
+					'ROLE',
+				]),
+			)
+			.split('\n')[0]
+			.trim();
+	} catch {
+		return '';
+	}
+}
+
 /** @type {Drill[]} */
 export const DRILLS = [
 	{
@@ -171,17 +254,44 @@ export const DRILLS = [
 	},
 	{
 		id: 'redis-main',
-		words: "Redis's main stopped: Sentinel makes a standby the main and jobs go on",
+		words: "Redis's main stopped: the Sentinels make a standby the main, and the old main comes back as a standby",
 		pending: (ctx) => (ctx.redis.copies > 1 ? null : 'waits for Redis standbys and Sentinels in the layout'),
 		async act(ctx) {
-			const server = serverNamed(ctx, ctx.redis.main);
+			const main = redisMain(ctx);
+			const server = main ? serverOfMember(main, ctx.servers) : null;
+			if (!server) throw new Error('No Sentinel names a Redis main on a stand-in server.');
 			const [redis] = containersOf(ctx, server, 'redis');
 			ctx.docker(inServer(server, ['docker', 'stop', redis]));
+			let promoted = '';
+			let waited = 0;
+			for (; waited <= PROMOTE_MS; waited += 1_000) {
+				promoted = redisMain(ctx, server.name);
+				if (promoted && promoted !== main) break;
+				await ctx.sleep(1_000);
+			}
+			if (!promoted || promoted === main) {
+				throw new Error(
+					`No standby became Redis's main within ${PROMOTE_MS / 1000} s of stopping ${server.name}'s.`,
+				);
+			}
+			const now = promoted.split('.')[0];
+			ctx.log(`Redis's main moved to ${now} in about ${waited / 1000} s`);
 			return {
-				target: server.name,
-				words: `Redis's main on ${server.name} stopped`,
+				target: '',
+				words: `Redis's main on ${server.name} stopped; ${now}'s became the main in about ${waited / 1000} s`,
 				recover: async () => {
 					ctx.docker(inServer(server, ['docker', 'start', redis]));
+					// It starts as the layout made it (a main, for the first copy) until a Sentinel turns it into a
+					// standby of the new main: that must settle, with every Sentinel naming the same main.
+					for (let tries = 0; tries <= SETTLE_MS / 2_000; tries += 1) {
+						const role = redisRole(ctx, server);
+						const named = ctx.redis.sentinels.map((sentinel) => sentinelMain(ctx, sentinel));
+						if (role === 'slave' && named.every((host) => host === promoted)) return;
+						await ctx.sleep(2_000);
+					}
+					throw new Error(
+						`${server.name}'s Redis did not settle as a standby of ${now} within ${SETTLE_MS / 1000} s.`,
+					);
 				},
 			};
 		},

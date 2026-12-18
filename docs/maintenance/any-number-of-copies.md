@@ -25,9 +25,11 @@ source_of_truth:
 
 # Any number of copies
 
-Every part of the platform must stay correct with 1, 2 or N copies, on one server or several. Staging and production
-already run two copies of the API and of the shop. Code that is right only while one copy runs is caught in four
-places:
+Every part of the platform must stay correct with 1, 2 or N copies, on one server or several. Redis runs as one main
+with up to three standbys and three Sentinels on three servers (owner pick R3-D a; `docker/production/layouts/README.md`,
+"Redis standbys and Sentinels"): code reaches it only through `createRedisClient`, which follows the Sentinels. Staging
+and production already run two copies of the API and of the shop. Code that is right only while one copy runs is
+caught in four places:
 
 | Guard rail                | Where                                                                           | When                                  |
 | ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
@@ -210,27 +212,28 @@ test database `saha_textile_split_e2e`, lets `plan-layout.mjs prepare` cut it in
 Infisical folders it reads are written by the run), and runs the waves of `waves.txt` inside each server with
 `bin/deploy-wave.sh`. Then it loads the demo catalogue, rebuilds the search copies and makes the first administrator.
 
-| Server  | Parts                                  |
-| ------- | -------------------------------------- |
-| split-a | mongo, redis, search, api, shop, admin |
-| split-b | mongo, search, api, worker, shop       |
-| split-c | mongo, api, worker, shop, admin        |
+| Server  | Parts                                   |
+| ------- | --------------------------------------- |
+| split-a | mongo, redis, search, api, shop, admin  |
+| split-b | mongo, redis, search, api, worker, shop |
+| split-c | mongo, api, worker, shop, admin         |
 
-| Drill           | What it does                                                                    |
-| --------------- | ------------------------------------------------------------------------------- |
-| `copies`        | Three random API, worker or shop copies killed outright, each started 3 s later |
-| `mongo-primary` | The database's primary stopped; a new primary must be elected within 60 s       |
-| `redis-main`    | Redis's main stopped (runs once the layout has Redis standbys and Sentinels)    |
-| `whole-server`  | One server stopped, then started                                                |
-| `freeze`        | One server paused, then unpaused                                                |
-| `edge`          | One server's edge Nginx stopped, then started                                   |
-| `cut-off`       | One server cut off the private network, then joined again at its address        |
+| Drill           | What it does                                                                                                            |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `copies`        | Three random API, worker or shop copies killed outright, each started 3 s later                                         |
+| `mongo-primary` | The database's primary stopped; a new primary must be elected within 60 s                                               |
+| `redis-main`    | Redis's main stopped; a standby must be the main within 45 s, and the old main a standby again within 60 s of its start |
+| `whole-server`  | One server stopped, then started                                                                                        |
+| `freeze`        | One server paused, then unpaused                                                                                        |
+| `edge`          | One server's edge Nginx stopped, then started                                                                           |
+| `cut-off`       | One server cut off the private network, then joined again at its address                                                |
 
-While a server holds only Redis's main, the drills that take a whole server away pick another one. After each drill
-the run checks the shop's pages through the other servers' edges while it holds, every edge again after it is put
-right, and, for a server taken away, the watchers' votes in `serverWatches` (at least two see it unwell, then none).
-At the end, `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server: nothing
-done twice, and every photo job finished within 10 minutes. The watchers cannot reach Cloudflare here, so the
+Redis runs a main and a standby (split-a, split-b) with three Sentinels, one per server. A layout whose Redis has no
+standby marks `redis-main` as waiting, and its drills that take a whole server away never pick Redis's server. After
+each drill the run checks the shop's pages through the other servers' edges while it holds, every edge again after it
+is put right, and, for a server taken away, the watchers' votes in `serverWatches` (at least two see it unwell, then
+none). At the end, `assert-no-duplicates.mjs --after-drill` reads the database through a door on the first server:
+nothing done twice, and every photo job finished within 10 minutes. The watchers cannot reach Cloudflare here, so the
 rotation call itself is left to the server scaler's own tests.
 
 ### The duplicate checks

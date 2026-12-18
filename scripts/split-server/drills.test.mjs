@@ -8,6 +8,9 @@ import {
 	newPrimary,
 	pick,
 	primarySeenBy,
+	redisMain,
+	redisRole,
+	sentinelMain,
 	serverNamed,
 	serversToTake,
 } from './drills.mjs';
@@ -46,7 +49,7 @@ function context(docker, overrides = {}) {
 		docker,
 		servers,
 		members,
-		redis: { main: 'split-a', copies: 1 },
+		redis: standbys({ copies: 1, redises: [{ server: 'split-a', port: 6379 }], sentinels: [] }),
 		random: () => 0.99,
 		sleep: async () => {},
 		log: () => {},
@@ -92,7 +95,7 @@ test("a whole server is never the Redis main's while Redis has no standby", () =
 		serversToTake(context(docker)).map((server) => server.name),
 		['split-b', 'split-c'],
 	);
-	assert.equal(serversToTake(context(docker, { redis: { main: 'split-a', copies: 2 } })).length, 3);
+	assert.equal(serversToTake(context(docker, { redis: standbys() })).length, 3);
 });
 
 test("a member's view of the primary, or none when it has no database or does not answer", () => {
@@ -177,16 +180,133 @@ test('mongo-primary: no primary, or a primary on no stand-in server, fails the d
 	await assert.rejects(drill('mongo-primary').act(context(elsewhere.docker)), /on no stand-in server/);
 });
 
-test("redis-main waits for standbys; with them, the main's Redis is stopped and started again", async () => {
-	const { calls, docker } = scripted({ containers: { 'split-a': { redis: ['r1'] } } });
+/** Redis with a standby: a, b copies on 6379/6380, Sentinels on a, b, c. */
+const standbys = (overrides = {}) => ({
+	main: 'split-a',
+	copies: 2,
+	redises: [
+		{ server: 'split-a', port: 6379 },
+		{ server: 'split-b', port: 6380 },
+	],
+	sentinels: [
+		{ server: 'split-a', port: 26379 },
+		{ server: 'split-b', port: 26380 },
+		{ server: 'split-c', port: 26381 },
+	],
+	password: 'redis-pw',
+	sentinelPassword: 'sentinel-pw',
+	...overrides,
+});
+
+/**
+ * A scripted Redis: `main()` is the host the Sentinels name (or throws for one that does not answer), `role(server)`
+ * a copy's role. Containers: redis on a and b, a Sentinel on every server.
+ */
+function redisMachine({ main, role = () => 'slave' }) {
+	const box = scripted({
+		containers: {
+			'split-a': { redis: ['r1'], 'redis-sentinel': ['s1'] },
+			'split-b': { redis: ['r2'], 'redis-sentinel': ['s2'] },
+			'split-c': { 'redis-sentinel': ['s3'] },
+		},
+	});
+	const docker = (/** @type {string[]} */ args) => {
+		const server = servers.find((item) => item.container === args[1])?.name ?? '';
+		if (args.includes('SENTINEL')) return `${main(server, box.calls)}\n6380\n`;
+		if (args.includes('ROLE')) return `${role(server, box.calls)}\nsplit-b.redis.staging.internal\n`;
+		return box.docker(args);
+	};
+	return { calls: box.calls, docker };
+}
+
+test('redis-main waits for standbys and Sentinels in the layout', () => {
+	const { docker } = scripted();
 	assert.match(drill('redis-main').pending?.(context(docker)) ?? '', /waits for Redis standbys/);
-	const ctx = context(docker, { redis: { main: 'split-a', copies: 2 } });
-	assert.equal(drill('redis-main').pending?.(ctx), null);
+	assert.equal(drill('redis-main').pending?.(context(docker, { redis: standbys() })), null);
+});
+
+test("a Sentinel's main and a copy's role, or none when it has no container or does not answer", () => {
+	const { docker } = redisMachine({
+		main: (server) => {
+			if (server === 'split-a') throw new Error('down');
+			return 'split-b.redis.staging.internal';
+		},
+		role: (server) => {
+			if (server === 'split-a') throw new Error('down');
+			return 'master';
+		},
+	});
+	const ctx = context(docker, { redis: standbys() });
+	assert.equal(sentinelMain(ctx, { server: 'split-a', port: 26379 }), '');
+	assert.equal(sentinelMain(ctx, { server: 'split-b', port: 26380 }), 'split-b.redis.staging.internal');
+	assert.equal(redisMain(ctx), 'split-b.redis.staging.internal');
+	assert.equal(redisMain(ctx, 'split-b'), 'split-b.redis.staging.internal');
+	assert.equal(redisRole(ctx, servers[0]), '');
+	assert.equal(redisRole(ctx, servers[1]), 'master');
+	assert.equal(redisRole(ctx, servers[2]), '');
+	const empty = scripted();
+	const bare = context(empty.docker, { redis: standbys() });
+	assert.equal(sentinelMain(bare, { server: 'split-c', port: 26381 }), '');
+	assert.equal(redisMain(bare), '');
+	assert.equal(redisRole(bare, servers[0]), '');
+	const quiet = redisMachine({ main: () => '' });
+	assert.equal(redisMain(context(quiet.docker, { redis: standbys() })), '');
+});
+
+test("redis-main stops the main's Redis, sees a standby promoted, and waits for the old main to settle as a standby", async () => {
+	let promotedAfter = 0;
+	const { calls, docker } = redisMachine({
+		main: (server, recorded) => {
+			if (!recorded.some((args) => args.includes('stop'))) return 'split-a.redis.staging.internal';
+			promotedAfter += 1;
+			return promotedAfter < 3 ? 'split-a.redis.staging.internal' : 'split-b.redis.staging.internal';
+		},
+		role: (() => {
+			let asked = 0;
+			return () => (++asked < 2 ? 'master' : 'slave');
+		})(),
+	});
+	const logged = [];
+	const ctx = context(docker, { redis: standbys(), log: (line) => logged.push(line) });
 	const acted = await drill('redis-main').act(ctx);
-	assert.deepEqual(calls.at(-1), ['exec', 'saha-textile-split-a', 'docker', 'stop', 'r1']);
+	assert.ok(calls.some((args) => args.join(' ') === 'exec saha-textile-split-a docker stop r1'));
+	assert.equal(acted.target, '');
+	assert.match(acted.words, /Redis's main on split-a stopped; split-b's became the main in about 2 s/);
+	assert.match(logged[0], /moved to split-b/);
 	await acted.recover();
-	assert.deepEqual(calls.at(-1), ['exec', 'saha-textile-split-a', 'docker', 'start', 'r1']);
-	assert.equal(acted.target, 'split-a');
+	assert.ok(calls.some((args) => args.join(' ') === 'exec saha-textile-split-a docker start r1'));
+});
+
+test('redis-main fails when no Sentinel names a main, when none is promoted, or when the old main never settles', async () => {
+	const none = redisMachine({ main: () => '' });
+	await assert.rejects(
+		drill('redis-main').act(context(none.docker, { redis: standbys() })),
+		/No Sentinel names a Redis main/,
+	);
+	const elsewhere = redisMachine({ main: () => 'db-9.redis.staging.internal' });
+	await assert.rejects(
+		drill('redis-main').act(context(elsewhere.docker, { redis: standbys() })),
+		/No Sentinel names/,
+	);
+	const stuck = redisMachine({ main: () => 'split-a.redis.staging.internal' });
+	await assert.rejects(
+		drill('redis-main').act(context(stuck.docker, { redis: standbys() })),
+		/No standby became Redis's main within 45 s/,
+	);
+	const gone = redisMachine({
+		main: (server, recorded) =>
+			recorded.some((args) => args.includes('stop')) ? '' : 'split-a.redis.staging.internal',
+	});
+	await assert.rejects(drill('redis-main').act(context(gone.docker, { redis: standbys() })), /No standby became/);
+	const unsettled = redisMachine({
+		main: (server, recorded) =>
+			recorded.some((args) => args.includes('stop'))
+				? 'split-b.redis.staging.internal'
+				: 'split-a.redis.staging.internal',
+		role: () => 'master',
+	});
+	const acted = await drill('redis-main').act(context(unsettled.docker, { redis: standbys() }));
+	await assert.rejects(acted.recover(), /split-a's Redis did not settle as a standby of split-b within 60 s/);
 });
 
 test('whole-server, freeze and cut-off act on a server that is not the Redis main, and put it right', async () => {

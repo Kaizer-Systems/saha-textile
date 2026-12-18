@@ -183,6 +183,8 @@ export function writeWholeRelease(dir, { images, certs }) {
 		REDIS_HOST: 'redis',
 		REDIS_PORT: '6379',
 		REDIS_PASSWORD: redisPassword,
+		// The Sentinels' own password (/api REDIS_SENTINEL_PASSWORD), which a layout with standbys needs.
+		REDIS_SENTINEL_PASSWORD: secret(),
 		MEILISEARCH_HOST: 'http://meilisearch:7700',
 		SPACES_KEY: 'split-only',
 		SPACES_SECRET: 'split-only-not-a-real-key',
@@ -386,15 +388,23 @@ export async function main(argv, io) {
 		clean(io);
 		await deployStandIns(io, servers, work, options);
 		const results = await runDrills(io, servers, work, options.drills);
-		const failed = results.filter((result) => !result.ok);
-		for (const result of results)
-			io.log(`  ${result.ok ? 'ok  ' : result.pending ? 'wait' : 'FAIL'} ${result.words}`);
+		const failed = results.filter((result) => !result.ok && !result.pending);
+		for (const result of results) io.log(`  ${mark(result)} ${result.words}`);
 		io.log(failed.length ? `${failed.length} of ${results.length} failed.` : `Passed ${results.length} checks.`);
-		return failed.some((result) => !result.pending) ? 1 : 0;
+		return failed.length ? 1 : 0;
 	} finally {
 		if (!options.keep) clean(io);
 		if (!io.work) rmSync(work, { recursive: true, force: true });
 	}
+}
+
+/**
+ * A result's mark in the summary: passed, waiting for something not built yet, or failed.
+ * @param {{ ok: boolean, pending?: boolean }} result
+ */
+export function mark(result) {
+	if (result.ok) return 'ok  ';
+	return result.pending ? 'wait' : 'FAIL';
 }
 
 /**
@@ -506,14 +516,21 @@ export async function deployStandIns(io, servers, work, options) {
 	return { id, client: certs.client };
 }
 
-/** The app login's password, from the whole release's api.env. @param {string} work */
-export function appPassword(work) {
+/**
+ * One setting of the whole release's api.env.
+ * @param {string} work
+ * @param {string} name
+ */
+export function apiValue(work, name) {
 	const line = readFileSync(join(work, 'release', 'secrets', 'api.env'), 'utf8')
 		.split('\n')
-		.find((item) => item.startsWith('MONGODB_PASSWORD='));
-	if (!line) throw new Error('The release has no MONGODB_PASSWORD.');
-	return line.slice('MONGODB_PASSWORD='.length);
+		.find((item) => item.startsWith(`${name}=`));
+	if (!line) throw new Error(`The release has no ${name}.`);
+	return line.slice(name.length + 1);
 }
+
+/** The app login's password. @param {string} work */
+export const appPassword = (work) => apiValue(work, 'MONGODB_PASSWORD');
 
 /** The run's plan (plan-layout.mjs prepare's plan.json). @param {string} work */
 export function readPlan(work) {
@@ -762,9 +779,8 @@ export async function runDrills(io, servers, work, drills) {
 		cert: readFileSync(join(work, 'certs', 'client.pem'), 'utf8'),
 		key: readFileSync(join(work, 'certs', 'client.key'), 'utf8'),
 	};
-	const redisServers = plan.servers.filter((/** @type {{ parts: string[] }} */ server) =>
-		server.parts.includes('redis'),
-	);
+	/** @type {(list: Array<{ server: string, port: number }>) => Array<{ server: string, port: number }>} */
+	const placed = (list) => list.map((item) => ({ server: item.server, port: item.port }));
 	/** @type {import('./drills.mjs').DrillContext} */
 	const ctx = {
 		docker: (args) => docker(io, args),
@@ -773,7 +789,14 @@ export async function runDrills(io, servers, work, drills) {
 			server: member.server,
 			port: member.port,
 		})),
-		redis: { main: redisServers[0]?.name ?? '', copies: redisServers.length },
+		redis: {
+			main: plan.redises[0]?.server ?? '',
+			copies: plan.redises.length,
+			redises: placed(plan.redises),
+			sentinels: placed(plan.sentinels),
+			password: apiValue(work, 'REDIS_PASSWORD'),
+			sentinelPassword: apiValue(work, 'REDIS_SENTINEL_PASSWORD'),
+		},
 		random: io.random,
 		sleep: io.sleep,
 		log: io.log,
@@ -819,7 +842,11 @@ export async function runDrills(io, servers, work, drills) {
 				);
 			}
 		}
-		await acted.recover();
+		try {
+			await acted.recover();
+		} catch (error) {
+			record(false, `${acted.words}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 		for (const server of servers) {
 			const back = await waitFor(io, async () => (await through(io, server, client)) === 200, BACK_MS, 5_000);
 			record(back, `after ${acted.words}: ${server.name}'s edge answers again`);

@@ -4,10 +4,11 @@ version: 1
 environment: staging
 servers:
   split-a: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, redis, search, api, shop, admin] }
-  split-b: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, search, api, worker, shop] }
+  split-b: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, redis, search, api, worker, shop] }
   split-c: { region: blr1, size: s-2vcpu-4gb, parts: [mongo, api, worker, shop, admin] }
 copies:
   mongo: 3
+  redis: 2
   search: 2
   api: 1
   shop: 1
@@ -33,7 +34,7 @@ accepted:
     by: split-server run
     date: 2026-12-19
     reason: stand-in servers on one machine have no attached volumes
-    warning: 'mongo and search on split-b would sit on a server with no attached volume.'
+    warning: 'mongo, redis and search on split-b would sit on a server with no attached volume.'
   - check: data-volume
     by: split-server run
     date: 2026-12-19

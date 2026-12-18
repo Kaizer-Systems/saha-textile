@@ -17,6 +17,7 @@ import {
 	layoutServers,
 	logs,
 	main,
+	mark,
 	must,
 	openDoors,
 	parseArgs,
@@ -323,13 +324,12 @@ test('the drills: each holds, the other edges answer, everything comes back, the
 			box.io,
 			servers,
 			work,
-			DRILLS.filter((drill) => ['freeze', 'redis-main', 'edge'].includes(drill.id)),
+			DRILLS.filter((drill) => ['freeze', 'edge'].includes(drill.id)),
 		);
 		assert.ok(
 			results.every((result) => result.ok || result.pending),
 			JSON.stringify(results.filter((r) => !r.ok)),
 		);
-		assert.ok(results.some((result) => result.pending && /waits for Redis standbys/.test(result.words)));
 		assert.ok(results.some((result) => /2 watchers see split-c unwell/.test(result.words)));
 		assert.ok(results.some((result) => /the watchers see split-c well again/.test(result.words)));
 		assert.match(results.at(-1)?.words ?? '', /assert-no-duplicates --after-drill/);
@@ -353,7 +353,7 @@ test('main: a whole run passes, keeps the servers when asked, and fails on a fai
 	try {
 		const passing = machine();
 		passing.io.work = join(work, 'one');
-		assert.equal(await main(['--drills=redis-main,edge'], passing.io), 0);
+		assert.equal(await main(['--drills=edge'], passing.io), 0);
 		const clear = machine();
 		clear.io.work = join(work, 'clear');
 		assert.equal(await main(['--drills=edge'], clear.io), 0);
@@ -365,7 +365,7 @@ test('main: a whole run passes, keeps the servers when asked, and fails on a fai
 		assert.equal(removals.length, 1);
 		const own = machine({ pages: () => 503 });
 		own.io.random = () => 0;
-		assert.equal(await main(['--drills=redis-main', '--skip-build'], own.io), 1);
+		assert.equal(await main(['--drills=edge', '--skip-build'], own.io), 1);
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
@@ -446,7 +446,8 @@ test('a member on no stand-in server gets no door, and a plan with no Redis give
 		await openDoors(box.io, servers.slice(0, 1), work);
 		assert.equal(box.calls.filter((call) => call.options?.input).length, 1);
 		const plan = readPlan(work);
-		for (const server of plan.servers) server.parts = server.parts.filter((part) => part !== 'redis');
+		plan.redises = [];
+		plan.sentinels = [];
 		writeFileSync(join(work, 'servers', 'plan.json'), JSON.stringify(plan));
 		const results = await runDrills(
 			machine().io,
@@ -455,6 +456,38 @@ test('a member on no stand-in server gets no door, and a plan with no Redis give
 			DRILLS.filter((drill) => drill.id === 'redis-main'),
 		);
 		assert.ok(results.some((result) => result.pending));
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+});
+
+test('a result is marked passed, waiting or failed', () => {
+	assert.equal(mark({ ok: true }), 'ok  ');
+	assert.equal(mark({ ok: false, pending: true }), 'wait');
+	assert.equal(mark({ ok: false }), 'FAIL');
+});
+
+test('a recovery that fails is a failed check of its own', async () => {
+	const { work } = await deployed();
+	try {
+		const results = await runDrills(machine().io, servers, work, [
+			{
+				id: 'odd',
+				words: 'an odd drill',
+				act: async () => ({
+					target: '',
+					words: 'odd',
+					recover: async () => Promise.reject(new Error('no way back')),
+				}),
+			},
+			{
+				id: 'odder',
+				words: 'an odder drill',
+				act: async () => ({ target: '', words: 'odder', recover: async () => Promise.reject('nothing') }),
+			},
+		]);
+		assert.ok(results.some((result) => !result.ok && result.words === 'odd: no way back'));
+		assert.ok(results.some((result) => !result.ok && result.words === 'odder: nothing'));
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}

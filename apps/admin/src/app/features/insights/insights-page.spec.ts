@@ -239,7 +239,7 @@ describe('Insights page', () => {
 		expect(navigate).toHaveBeenCalledWith(['/insights', 'sales'], { queryParams: page.state.toQuery() });
 
 		page.go('overview');
-		expect(navigate).toHaveBeenLastCalledWith(['/insights'], { queryParams: page.state.toQuery() });
+		expect(navigate).toHaveBeenLastCalledWith(['/insights', 'overview'], { queryParams: page.state.toQuery() });
 	});
 
 	it('moves the clock every minute and stops it when the page closes', () => {

@@ -300,3 +300,9 @@ The owner chose to remove these with the Legal Pages build instead of keeping th
 The owner chose to remove this with the page-change loader instead of keeping it for the end (page-change loader brief, question 9, answer 9A):
 
 - The shop's top progress bar on page changes: `<ngx-loading-bar>` in `layout.html`, `LoadingBarModule` (`layout.ts`), `LoadingBarRouterModule` (`app.config.ts`), its `.loader-bg` styles and the shop's two `@ngx-loading-bar` packages. The admin keeps its own bar.
+## Dropdowns, alerts and screen polish build (Insights part, 19 Dec 2026)
+
+| #   | Piece                                 | Files                                                                                                                      | Replaced by                                                                                    | The removal also touches                                  |
+| --- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| DI1 | The side menu's first-segment matcher | `Sidebar.activeMenuRecursive` and the `onRoute` path of `onItemSelected` in `apps/admin/src/app/layout/sidebar/sidebar.ts` | `menuTrail` (the whole path, longest entry first), which the sidebar calls on every navigation | Their cases in `apps/admin/src/app/layout/layout.spec.ts` |
+

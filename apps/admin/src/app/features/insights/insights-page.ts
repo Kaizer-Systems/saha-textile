@@ -187,10 +187,9 @@ export class InsightsPage {
 		}
 	}
 
+	/** Every tab has its own address, the Overview too (/insights/overview), so the menu marks the tab you are on. */
 	go(tab: string): void {
-		void this.router.navigate(tab === 'overview' ? ['/insights'] : ['/insights', tab], {
-			queryParams: this.state.toQuery(),
-		});
+		void this.router.navigate(['/insights', tab], { queryParams: this.state.toQuery() });
 	}
 
 	setPatterns(on: boolean): void {

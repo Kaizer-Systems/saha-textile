@@ -5,11 +5,15 @@ import { menu } from './menu';
 /** Business Insights in the menu (brief "The screen"): under Dashboard, and its settings under Settings. */
 
 describe('the Insights menu entries', () => {
-	it('puts Insights right under Dashboard, with its four pages, for those with insights.index', () => {
+	it('puts Insights right under Dashboard, with all eight tabs as pages, for those with insights.index', () => {
 		expect(menu[1]?.title).toBe('ins_menu');
 		expect(menu[1]?.acl_permission).toEqual(['insights.index']);
 		expect(menu[1]?.children?.map((child) => child.path)).toEqual([
 			'/insights/overview',
+			'/insights/sales',
+			'/insights/products',
+			'/insights/customers',
+			'/insights/money',
 			'/insights/deep',
 			'/insights/boards',
 			'/insights/reports',

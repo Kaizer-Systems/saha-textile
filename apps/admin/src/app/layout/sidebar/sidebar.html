@@ -87,7 +87,7 @@
 							[routerLink]="menu.path"
 							[queryParams]="menu.params"
 							routerLinkActive="active"
-							[routerLinkActiveOptions]="{ exact: true }"
+							[routerLinkActiveOptions]="activeMatch"
 							(click)="onItemSelected(menu)"
 						>
 							<span>
@@ -120,7 +120,7 @@
 							[routerLink]="menu.path"
 							[queryParams]="menu.params"
 							routerLinkActive="active"
-							[routerLinkActiveOptions]="{ exact: true }"
+							[routerLinkActiveOptions]="activeMatch"
 							(click)="closeSidebar()"
 						>
 							<div>{{ menu.title.replace(' ', '_') | transloco }}</div>

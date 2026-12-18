@@ -5,7 +5,8 @@ import { InsightsPage } from './insights-page';
 
 /** Admin › Insights (Business Insights brief): the tabs, and the chart builder. */
 export default [
-	{ path: '', component: InsightsPage },
+	// /insights opens the Overview at its own address, so the menu marks it (dates in the query carry over).
+	{ path: '', pathMatch: 'full', redirectTo: 'overview' },
 	{ path: 'builder', component: InsBuilderPage },
 	{ path: ':tab', component: InsightsPage },
 ] as Routes;

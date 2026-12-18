@@ -3,7 +3,7 @@ title: Deploy and Recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-16'
+last_verified: '2026-12-19'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -89,8 +89,10 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 12. Swap the apps side by side.
 13. Install the back-in-a-moment pages, with the shop's name and logo.
 14. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
-15. Mark the release as current.
+15. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
 16. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
+17. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
+18. Bring the reboot check up to date: `/usr/local/sbin/saha-textile-reboot-check` and its 10-minute timer, which hand the decision to the live release's `bin/reboot-check.sh` (see [Hosting topology](./production-topology.md#droplet-hardening)). This step never fails a deploy either.
 
 ### Side-by-side swap
 
@@ -275,7 +277,7 @@ docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | h
 
 ## Rollback
 
-`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. The server agent follows the release it returns to: that release's agent, or none. After a leak, deploy a fix instead.
+`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. The server agent follows the release it returns to: that release's agent, or none. The server's scaler and the reboot check follow it too. After a leak, deploy a fix instead.
 
 From GitHub or the Release Console, run the deploy workflow with `action: rollback`: it sends the server the single line `rollback`, and the live release's `bin/rollback.sh` does the swap. Every live release is also tagged `<environment>-<release id>`, so an older version can be deployed again.
 
@@ -310,7 +312,7 @@ flowchart LR
     S -.->|"restore: private key<br/>brought by the operator"| X["mongorestore"]
 ```
 
-- **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the 04:00 IST reboot check; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
+- **Nightly**, plus before every production deploy. The server's own timer (`saha-textile-backup.timer`, set up by the first boot) starts at 02:30 IST, up to 10 minutes later at random, before the first reboot slot at 04:00 IST; a night the server was off runs after it boots. It runs the live release's `bin/backup.sh` on that release, as the deploy does: in production only, and not before the first deploy.
 - **Where the result is written:** `/opt/saha-textile/status/last-backup` holds the time of the last backup. A failed nightly backup writes `status/last-backup-failed`, with its time and one line of why (the script's `FAILED:` line, or the step it stopped in); the next backup that works removes it. The run's own lines go to the server's journal (`journalctl -u saha-textile-backup`), step names only.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
 - **Each server backs up what it runs**: Redis where Redis runs, and the database once per database, however many of its members run (F-BACKUP-ONCE). With a layout, the nightly timer is on every server that runs MongoDB or Redis.

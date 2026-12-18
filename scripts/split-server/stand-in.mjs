@@ -117,6 +117,10 @@ export function serverArgs(server) {
 		// as a droplet's would be. A server a drill stops by hand stays stopped.
 		'--restart',
 		'on-failure:5',
+		// Its /run empties at every start, as a droplet's does at boot: a pid file kept from before a stop would make its
+		// Docker wait for a containerd that is not there ("containerd is still running" … "timeout").
+		'--tmpfs',
+		'/run',
 		'--name',
 		server.container,
 		'--hostname',

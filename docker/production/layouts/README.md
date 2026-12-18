@@ -154,8 +154,9 @@ copies:
 
 Each server's containers get memory ceilings fitted to its size (`scripts/deploy/layout/memory.mjs`): the system keeps
 a share (256 MB on 2 and 4 GB, 448 MB on 8 GB), the fixed parts take theirs (admin 64 MB a copy, edge 128 MB, link
-64 MB, portal and console with their tunnels), MongoDB, Redis and search take their figure for the size (or share all
-that is left on a server of their own), and the API, worker and shop share the rest in proportion to their figure times
+64 MB, the scaler 64 MB wherever it runs, a Redis Sentinel 16 MB, portal and console with their tunnels), MongoDB, Redis
+and search take their figure for the size (or share all that is left on a server of their own), the scaler's 64 MB
+coming out of the first of them on the server (MongoDB's first), never out of the system's share, and the API, worker and shop share the rest in proportion to their figure times
 their copies, each copy between its figure and twice it. The ceilings on a server never add up to more than its memory.
 
 | Size  | MongoDB (cache)  | Redis  | Search | API    | Worker | Shop (heap)     | Room for, whole stack |
@@ -164,7 +165,8 @@ their copies, each copy between its figure and twice it. The ceilings on a serve
 | 8 GB  | 2.25 GB (1.5 GB) | 256 MB | 512 MB | 512 MB | 1 GB   | 640 MB (384 MB) | 3 shop, 3 API         |
 | 16 GB | 5.5 GB (3.5 GB)  | 512 MB | 1 GB   | 768 MB | 1.5 GB | 896 MB          | 4 shop, 4 API         |
 
-The figures are per copy before the rest is shared. A part the scaler changes by itself (`scaling`, below, mode `on`)
+The figures are per copy before the rest is shared. With the scaler beside it, MongoDB's figure is 64 MB less: on
+production's 8 GB server about 2.19 GB, its cache 1.25 GB (two thirds in quarter-GB steps), on 4 GB 960 MB. A part the scaler changes by itself (`scaling`, below, mode `on`)
 is counted at its maximum, so the server keeps room for what the scaler may start: production today, the shop and the
 API on 8 GB at up to 3 copies each, gives each API copy 512 MB, each shop copy 640 MB (heap 384 MB) and the worker
 1 GB, with room for one more shop copy and one more API copy beside the two of each that run. MongoDB's cache is two thirds of its ceiling in quarter-GB steps,

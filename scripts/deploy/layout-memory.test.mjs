@@ -110,9 +110,10 @@ test('the compose file runs each part’s copies; the worker reports ready and s
 test('memory fitted to today’s servers: production on 8 GB, staging and development on 4 GB, tools on 1 GB', () => {
 	const [production] = layoutMemory(defaultLayout('production'));
 	assert.equal(production.fits, true);
+	// The scaler's 64 MB come out of MongoDB's figure (lead, 19 Dec): 2.25 GB less 64 MB, its cache in quarter-GB steps.
 	assert.deepEqual(production.settings, {
-		MONGO_MEMORY: '2304m',
-		MONGO_CACHE_GB: '1.5',
+		MONGO_MEMORY: '2240m',
+		MONGO_CACHE_GB: '1.25',
 		REDIS_MEMORY: '256m',
 		REDIS_MAXMEMORY: '192mb',
 		SEARCH_MEMORY: '512m',
@@ -126,7 +127,7 @@ test('memory fitted to today’s servers: production on 8 GB, staging and develo
 	assert.equal(
 		describeMemory(production),
 		// Counted at the scaling maximum (3 shop, 3 API copies: production scales them from the first day).
-		'mongo 2.25 GB (cache 1.5 GB), redis 256 MB, search 512 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 640 MB (heap 384 MB), admin 64 MB, edge 128 MB: 7.56 GB of 7.56 GB',
+		'mongo 2.19 GB (cache 1.25 GB), redis 256 MB, search 512 MB, api 3 × 512 MB, worker 1 GB, shop 3 × 640 MB (heap 384 MB), admin 64 MB, edge 128 MB, scaler 64 MB: 7.56 GB of 7.56 GB',
 	);
 	for (const environment of ['staging', 'development']) {
 		const [memory] = layoutMemory(defaultLayout(environment));
@@ -144,7 +145,7 @@ test('memory fitted to today’s servers: production on 8 GB, staging and develo
 	assert.deepEqual(tools.settings, {});
 	assert.match(
 		describePlan(buildPlan(defaultLayout('production')), { today: 'x' }).join('\n'),
-		/\n {4}memory: mongo 2\.25 GB[\s\S]*\n {4}scaling: shop 2 to 3 \(on\), api 2 to 3 \(on\)/,
+		/\n {4}memory: mongo 2\.19 GB[\s\S]*\n {4}scaling: shop 2 to 3 \(on\), api 2 to 3 \(on\)/,
 	);
 });
 
@@ -184,11 +185,11 @@ test('a layout whose parts and copies do not fit is refused before it runs, with
 	const staging = (copies) => ({ ...one({ size: 's-2vcpu-4gb', parts: FULL }, copies), environment: 'staging' });
 	assert.equal(
 		problems(staging({ shop: 3 })),
-		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, mongo 1 GB, redis 192 MB, search 320 MB, api 2 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.13 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size.',
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 64 MB, mongo 960 MB, redis 192 MB, search 320 MB, api 2 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.13 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size.',
 	);
 	assert.equal(
 		problems(one({ size: 's-2vcpu-4gb', parts: FULL })),
-		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, mongo 1 GB, redis 192 MB, search 320 MB, api 3 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.5 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size. Counted at its scaling maximum: api 3, shop 3 (scaling.parts).',
+		'Server one-1 (s-2vcpu-4gb) cannot hold its parts with these copies: admin 64 MB, edge 128 MB, scaler 64 MB, mongo 960 MB, redis 192 MB, search 320 MB, api 3 × 384 MB, worker 576 MB, shop 3 × 384 MB need 4.5 GB, and it has 3.75 GB once 256 MB is kept for the system. Run fewer copies, move a part, or give it a bigger size. Counted at its scaling maximum: api 3, shop 3 (scaling.parts).',
 	);
 	assert.equal(
 		problems({

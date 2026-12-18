@@ -238,10 +238,8 @@ test('every server of several runs the scaler for its watcher, a data server too
 	const web = /** @type {import('./layout/plan.mjs').ServerPlan} */ (
 		plan.servers.find((item) => item.name === 'web-1')
 	);
-	assert.ok(
-		!web.memory?.ceilings.some((item) => item.service === 'scaler'),
-		'counted only where it runs for its watcher',
-	);
+	// And wherever a part that scales runs, taken from MongoDB's figure where it runs, else from the apps' share.
+	assert.ok(web.memory?.ceilings.some((item) => item.service === 'scaler' && item.mb === 64));
 	// 4. Its public parts, as the host helper's self.json takes them: the parts it runs, never the ones it forwards.
 	assert.equal(
 		envLines(readFileSync(join(out, 'layout', 'server.env'), 'utf8')).get('LAYOUT_PARTS'),

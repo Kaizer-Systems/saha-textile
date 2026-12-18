@@ -40,7 +40,7 @@ services:
       - >-
         install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
         exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --port ${MONGO_PORT:-27017}
-        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.5}
+        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB ${MONGO_CACHE_GB:-1.25}
     environment:
       MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
       MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
@@ -57,7 +57,7 @@ services:
       - mongo_configdb:/data/configdb
     # Fitted to the server's size by the layout (scripts/deploy/layout/memory.mjs), like every ceiling with a
     # ${…:-default}; the default is the production server's.
-    mem_limit: ${MONGO_MEMORY:-2304m}
+    mem_limit: ${MONGO_MEMORY:-2240m}
     # Time to write its data out cleanly on a stop (Docker's default is 10 s).
     stop_grace_period: 60s
     healthcheck:

@@ -295,8 +295,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 			copies: peaks,
 			edge: server.edge,
 			link: server.link,
-			// Every server of several runs the scaler, for its watcher, even with no part that scales (R3-E d).
-			scaler: multi && !server.leaving && !server.parts.some((part) => SCALED_PARTS.includes(part)),
+			// The scaler runs where a part that scales runs, and on every server of several for its watcher (R3-E d).
+			scaler: !server.leaving && (multi || server.parts.some((part) => SCALED_PARTS.includes(part))),
 			sentinel: server.sentinel,
 		});
 	}

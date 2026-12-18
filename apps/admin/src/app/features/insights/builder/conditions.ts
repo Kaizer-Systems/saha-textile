@@ -2,7 +2,7 @@ import { Component, computed, inject, input, output } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
+import { Select2, type Select2Option, type Select2UpdateValue } from 'ng-select2-component';
 
 import { type ConditionField, NUMBER_TESTS, TEXT_TESTS } from '@core/insights/insights-constants';
 
@@ -66,19 +66,19 @@ export class InsConditions {
 	readonly listy = (op: InsightConditionOp) => LIST_TESTS.includes(op);
 
 	/** The three lists as theme dropdowns (brief "Dropdowns, alerts and screen polish", + Filter). */
-	readonly matchOptions = computed<Select2Data>(() => this.options(this.matches, 'report_match_'));
-	readonly fieldOptions = computed<Select2Data>(() =>
+	readonly matchOptions = computed<Select2Option[]>(() => this.options(this.matches, 'report_match_'));
+	readonly fieldOptions = computed<Select2Option[]>(() =>
 		this.options(
 			this.fields().map((field) => field.key),
 			'ins_dim_',
 		),
 	);
-	readonly opOptions = computed<Record<'number' | 'text', Select2Data>>(() => ({
+	readonly opOptions = computed<Record<'number' | 'text', Select2Option[]>>(() => ({
 		number: this.options(NUMBER_TESTS, 'report_op_'),
 		text: this.options(TEXT_TESTS, 'report_op_'),
 	}));
 
-	private options(values: readonly string[], prefix: string): Select2Data {
+	private options(values: readonly string[], prefix: string): Select2Option[] {
 		this.lang();
 		return values.map((value) => ({ value, label: this.transloco.translate(prefix + value) }));
 	}

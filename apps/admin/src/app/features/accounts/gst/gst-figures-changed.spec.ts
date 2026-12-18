@@ -21,6 +21,8 @@ import { FIGURES_CHANGED, changeLine, gstProblem } from './gst-returns-page';
 import { Gstr1Page } from './gstr1-page';
 import { Gstr3bPage } from './gstr3b-page';
 
+import type { GstReturnChange } from '@saha-textile/contracts';
+
 /**
  * Copy check 6, brief round 4 G4a (owner, 19 Dec 2026, "checked when the return opens and again when it is moved on"):
  * a return whose books changed after Prepare shows the admin's yellow warning listing what changed, with Prepare again
@@ -35,14 +37,14 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 	}
 };
 const refused = { error: { message: 'gst_return_figures_changed' } };
-const issued = {
+const issued: GstReturnChange = {
 	number: 'INV/26-27/000431',
 	kind: 'invoice',
 	change: 'issued',
 	at: '2026-10-31T13:40:00.000Z',
 	tables: ['7', '12', '13'],
-} as const;
-const cancelled = { ...issued, number: 'INV/26-27/000398', change: 'cancelled', tables: [] } as const;
+};
+const cancelled: GstReturnChange = { ...issued, number: 'INV/26-27/000398', change: 'cancelled', tables: [] };
 const draft = (returnType: string, status = 'checked') => ({
 	id: 'd1',
 	gstRegistrationId: 'reg_wb',

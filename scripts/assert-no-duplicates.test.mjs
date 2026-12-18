@@ -3,7 +3,15 @@ import { spawnSync } from 'node:child_process';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { CHECKS, connect, findDuplicates, main } from './assert-no-duplicates.mjs';
+import {
+	AFTER_DRILL,
+	CHECKS,
+	DRILL_WAIT_MS,
+	connect,
+	findDuplicates,
+	main,
+	recovered,
+} from './assert-no-duplicates.mjs';
 import { localMongoTarget, testDatabaseUri } from './secrets/test-login.mjs';
 
 /** The duplicate checks after a two-copy run (NCOPY-DESIGN §3.4). */
@@ -78,7 +86,7 @@ describe('main', () => {
 		assert.match(run.lines.error[0], /^coupons: the use count equals the coupon’s use rows:\n\[/);
 		assert.equal(
 			run.lines.log.at(-1),
-			`assert-no-duplicates: 2 of ${CHECKS.length} checks found something done twice`,
+			`assert-no-duplicates: 2 of ${CHECKS.length} checks found something done twice or left undone`,
 		);
 	});
 
@@ -102,6 +110,77 @@ describe('main', () => {
 		const list = quiet();
 		assert.equal(await main(['--list'], {}, list.out), 0);
 		assert.equal(JSON.parse(list.lines.log[0]).length, CHECKS.length);
+	});
+
+	test('after the drill, also waits for photos to be made, then fails on any still left', async () => {
+		const run = quiet();
+		const stuck = { mediaAssets: [{ _id: 'med_1', slug: 'saree', processing: { state: 'processing' } }] };
+		const code = await main(['--after-drill', '--wait-ms=0'], env, run.out, async () => ({
+			db: fakeDb(stuck).db,
+			close: async () => {},
+		}));
+		assert.equal(code, 1);
+		assert.match(
+			run.lines.log.find((line) => line.includes('photos')),
+			/^ {2}FAIL photos/,
+		);
+		assert.equal(
+			run.lines.log.at(-1),
+			`assert-no-duplicates: 1 of ${CHECKS.length + AFTER_DRILL.length} checks found something done twice or left undone`,
+		);
+		const clean = quiet();
+		assert.equal(
+			await main(['--after-drill'], env, clean.out, async () => ({ db: fakeDb().db, close: async () => {} })),
+			0,
+		);
+		assert.equal(clean.lines.log.at(-1), `assert-no-duplicates: OK (${CHECKS.length + AFTER_DRILL.length} checks)`);
+		const list = quiet();
+		assert.equal(await main(['--list', '--after-drill'], {}, list.out), 0);
+		assert.equal(JSON.parse(list.lines.log[0]).length, CHECKS.length + AFTER_DRILL.length);
+		assert.equal(DRILL_WAIT_MS, 600_000);
+	});
+
+	test('reads again until the photos are made, or until the time is up', async () => {
+		let readings = 0;
+		const db = {
+			collection: () => ({
+				aggregate: () => ({ toArray: async () => (++readings < 3 ? [{ _id: 'med_1' }] : []) }),
+			}),
+		};
+		const pauses = [];
+		let clock = 0;
+		const found = await recovered(
+			db,
+			AFTER_DRILL,
+			60_000,
+			10_000,
+			async (ms) => {
+				pauses.push(ms);
+				clock += ms;
+			},
+			() => clock,
+		);
+		assert.deepEqual(found[0].rows, []);
+		assert.deepEqual(pauses, [10_000, 10_000]);
+		readings = -100;
+		clock = 0;
+		const late = await recovered(
+			db,
+			AFTER_DRILL,
+			15_000,
+			10_000,
+			async (ms) => {
+				clock += ms;
+			},
+			() => clock,
+		);
+		assert.equal(late[0].rows.length, 1);
+		// The default pause and clock: a check that finds nothing returns at once, one that keeps finding rows when the
+		// time is up.
+		assert.deepEqual((await recovered(fakeDb().db, AFTER_DRILL, 0))[0].rows, []);
+		const stuck = fakeDb({ mediaAssets: [{ _id: 'med_2' }] });
+		assert.equal((await recovered(stuck.db, AFTER_DRILL, 20, 5))[0].rows.length, 1);
+		assert.ok(stuck.asked.length >= 2);
 	});
 
 	test('runs as a command', () => {

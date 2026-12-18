@@ -5,6 +5,8 @@
  * overlapped. Read-only (aggregations only), so it can also check a staging database (§0.2).
  *
  *   MONGODB_URI=… MONGODB_DB_NAME=… node scripts/assert-no-duplicates.mjs   exits 1 when any check finds rows
+ *   node scripts/assert-no-duplicates.mjs --after-drill [--wait-ms=600000]   also what must recover after the
+ *                                                                             pull-the-plug drill (NCOPY §3.6)
  *   node scripts/assert-no-duplicates.mjs --list                              the checks, as JSON
  *
  * The checks that need the gateway simulator's or the fake mailbox's own counts (one accepted refund per refund
@@ -85,6 +87,44 @@ export const CHECKS = [
 	},
 ];
 
+/**
+ * After the pull-the-plug drill (NCOPY-DESIGN §3.6), what must have recovered within its time: no photo still waiting
+ * for its versions or being made (the worker's safety net re-makes a job a killed copy lost).
+ */
+export const AFTER_DRILL = [
+	{
+		name: 'photos: none left waiting or being made after the drill',
+		collection: 'mediaAssets',
+		pipeline: [
+			{ $match: { 'processing.state': { $in: ['queued', 'processing'] } } },
+			{ $project: { slug: 1, processing: 1 } },
+		],
+	},
+];
+
+/** The drill's default time to recover: 10 minutes. */
+export const DRILL_WAIT_MS = 600_000;
+
+/**
+ * Reads `checks` until none finds rows or `waitMs` has gone by, a reading every `everyMs`; the last reading.
+ * @param {{ collection: (name: string) => { aggregate: (pipeline: unknown[]) => { toArray: () => Promise<unknown[]> } } }} db
+ */
+export async function recovered(
+	db,
+	checks,
+	waitMs,
+	everyMs = 10_000,
+	pause = (ms) => new Promise((done) => setTimeout(done, ms)),
+	now = Date.now,
+) {
+	const until = now() + waitMs;
+	for (;;) {
+		const found = await findDuplicates(db, checks);
+		if (found.every((check) => check.rows.length === 0) || now() >= until) return found;
+		await pause(everyMs);
+	}
+}
+
 /** Runs every check on `db` (a MongoDB driver `Db`): the problems of each, by check. */
 export async function findDuplicates(db, checks = CHECKS) {
 	const found = [];
@@ -105,23 +145,27 @@ export async function connect(uri, dbName, timeoutMs = 10_000) {
 }
 
 export async function main(argv, env = process.env, out = console, open = connect) {
+	const drill = argv.includes('--after-drill');
 	if (argv.includes('--list')) {
-		out.log(JSON.stringify(CHECKS, null, '\t'));
+		out.log(JSON.stringify(drill ? [...CHECKS, ...AFTER_DRILL] : CHECKS, null, '\t'));
 		return 0;
 	}
+	const waitMs = Number(
+		/^--wait-ms=(\d+)$/.exec(argv.find((arg) => arg.startsWith('--wait-ms=')) ?? '')?.[1] ?? DRILL_WAIT_MS,
+	);
 	if (!env.MONGODB_URI || !env.MONGODB_DB_NAME) {
 		out.error('assert-no-duplicates: set MONGODB_URI and MONGODB_DB_NAME to the database the run used.');
 		return 2;
 	}
 	const { db, close } = await open(env.MONGODB_URI, env.MONGODB_DB_NAME);
 	try {
-		const found = await findDuplicates(db);
+		const found = [...(await findDuplicates(db)), ...(drill ? await recovered(db, AFTER_DRILL, waitMs) : [])];
 		const failed = found.filter((check) => check.rows.length);
 		for (const check of found) out.log(`  ${check.rows.length ? 'FAIL' : 'ok  '} ${check.name}`);
 		for (const check of failed) out.error(`${check.name}:\n${JSON.stringify(check.rows, null, '\t')}`);
 		out.log(
 			failed.length
-				? `assert-no-duplicates: ${failed.length} of ${found.length} checks found something done twice`
+				? `assert-no-duplicates: ${failed.length} of ${found.length} checks found something done twice or left undone`
 				: `assert-no-duplicates: OK (${found.length} checks)`,
 		);
 		return failed.length ? 1 : 0;

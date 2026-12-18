@@ -13,6 +13,11 @@
  *                                      every timed job 60 times as often (JOB_SPEED=60), then the races between the
  *                                      API copies (`--project=races`, e2e/two-copies) and the duplicate checks
  *                                      (scripts/assert-no-duplicates.mjs)
+ *   pnpm e2e:stack -- --two-copies --pull-the-plug
+ *                                      the same, with the pull-the-plug drill (NCOPY-DESIGN §3.6) during the browser
+ *                                      suite: every 20–40 s one API, worker or storefront copy is killed outright and
+ *                                      started again 3 s later; the suite gets two retries, and afterwards no photo
+ *                                      may be left waiting (scripts/test-support/plug-puller.mjs)
  *
  * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
  * `_e2e`) and the `products_e2e` search index, never in the working database. The test
@@ -33,6 +38,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { testDatabaseUri } from '../../scripts/secrets/test-login.mjs';
+import { pullPlugs } from '../../scripts/test-support/plug-puller.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
@@ -50,9 +56,10 @@ const keep = args.includes('--keep');
 const serveOnly = args.includes('--serve');
 const speed = args.includes('--speed');
 const twoCopies = args.includes('--two-copies');
-const playwrightArgs = args.filter(
-	(arg) => arg !== '--keep' && arg !== '--serve' && arg !== '--speed' && arg !== '--two-copies',
-);
+const pullThePlug = args.includes('--pull-the-plug');
+if (pullThePlug && !twoCopies) throw new Error('--pull-the-plug needs --two-copies: a part with one copy just stops.');
+const OWN_FLAGS = new Set(['--keep', '--serve', '--speed', '--two-copies', '--pull-the-plug']);
+const playwrightArgs = args.filter((arg) => !OWN_FLAGS.has(arg));
 /** With --two-copies: each API copy's own HTTPS port behind 4000, each storefront copy's behind STOREFRONT_PORT. */
 const API_COPY_PORTS = ['4101', '4102'];
 const STOREFRONT_COPY_PORTS = ['4211', '4212'];
@@ -188,28 +195,61 @@ run('Fill the search index', 'pnpm', ['--filter', '@saha-textile/api', 'search:r
 // The same release steps a deployment runs (legal pages, Today's home page, picture versions…), each once.
 run('Release steps', 'node', ['dist/release-steps.js'], { cwd: resolve(ROOT, 'apps/api') });
 
-/** The API (or, with --two-copies, each copy on its own port behind the front on 4000). */
+/**
+ * With --two-copies, every copy of the API, the worker and the storefront, each able to start again in its place: the
+ * pull-the-plug drill kills one and starts it again, as a container's restart policy would.
+ */
+const copies = [];
+function copyOf(label, launch) {
+	const copy = {
+		label,
+		child: null,
+		start: () => (copy.child = launch()),
+		kill: () => copy.child?.kill('SIGKILL'),
+	};
+	copy.start();
+	copies.push(copy);
+	return copy;
+}
+
+/** The API copies' label and extra settings of the moment (the gateway round changes them), used by every start. */
+let apiLabel = 'API';
+let apiExtra = {};
+let apiCopies = [];
+
+/** The API (or, with --two-copies, each copy on its own port behind the front on 4000); the running processes. */
 function startApis(label, extra = {}) {
 	if (!twoCopies)
 		return [start(label, 'node', ['dist/main.js'], { cwd: resolve(ROOT, 'apps/api'), env: { ...env, ...extra } })];
-	return API_COPY_PORTS.map((port, index) =>
-		start(`${label}, copy ${index + 1}`, 'node', ['dist/main.js'], {
-			cwd: resolve(ROOT, 'apps/api'),
-			env: { ...env, ...extra, PORT: port },
-		}),
-	);
+	apiLabel = label;
+	apiExtra = extra;
+	if (apiCopies.length) for (const copy of apiCopies) copy.start();
+	else
+		apiCopies = API_COPY_PORTS.map((port, index) =>
+			copyOf(`API, copy ${index + 1}`, () =>
+				start(`${apiLabel}, copy ${index + 1}`, 'node', ['dist/main.js'], {
+					cwd: resolve(ROOT, 'apps/api'),
+					env: { ...env, ...apiExtra, PORT: port },
+				}),
+			),
+		);
+	return apiCopies.map((copy) => copy.child);
 }
 
 let apis = startApis('API');
 if (twoCopies) {
 	start('API copies front', 'node', ['e2e/stack/copies-proxy.mjs', '4000', ...API_COPY_PORTS]);
 	for (const index of [1, 2])
-		start(`Worker, copy ${index}`, 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') });
+		copyOf(`Worker, copy ${index}`, () =>
+			start(`Worker, copy ${index}`, 'node', ['dist/worker.js'], { cwd: resolve(ROOT, 'apps/api') }),
+		);
 	STOREFRONT_COPY_PORTS.forEach((port, index) =>
-		start(`Storefront, copy ${index + 1}`, 'node', ['dist/analog/server/index.mjs'], {
-			cwd: resolve(ROOT, 'apps/storefront'),
-			env: { ...env, PORT: port },
-		}),
+		copyOf(`Storefront, copy ${index + 1}`, () =>
+			start(`Storefront, copy ${index + 1}`, 'node', ['dist/analog/server/index.mjs'], {
+				cwd: resolve(ROOT, 'apps/storefront'),
+				env: { ...env, PORT: port },
+			}),
+		),
 	);
 	start('Storefront copies front', 'node', ['e2e/stack/copies-proxy.mjs', STOREFRONT_PORT, ...STOREFRONT_COPY_PORTS]);
 } else {
@@ -263,11 +303,30 @@ if (speed) {
 	process.exit(gate.status ?? 1);
 }
 
-const tests = spawnSync('pnpm', ['exec', 'playwright', 'test', ...playwrightArgs], {
-	cwd: ROOT,
-	env: playwrightEnv,
-	stdio: 'inherit',
-});
+/** A command run to its end without blocking this process, so the drill's timers keep running; its exit status. */
+function runToEnd(command, commandArgs, options) {
+	return new Promise((done) => {
+		const child = spawn(command, commandArgs, { cwd: ROOT, stdio: 'inherit', ...options });
+		child.on('exit', (code) => done(code ?? 1));
+	});
+}
+
+const drill = pullThePlug
+	? pullPlugs({
+			copies,
+			everyMs: [20_000, 40_000],
+			backMs: 3_000,
+			log: (line) => process.stdout.write(`> Drill: ${line}\n`),
+		})
+	: null;
+// Under the drill a request can be cut when its copy is killed, as on a server; the retry finds another copy.
+const testsStatus = await runToEnd(
+	'pnpm',
+	['exec', 'playwright', 'test', ...(pullThePlug ? ['--retries=2'] : []), ...playwrightArgs],
+	{ env: playwrightEnv },
+);
+drill?.stop();
+if (drill) process.stdout.write(`> Drill: ${drill.pulled.length} plugs pulled during the browser suite\n`);
 
 let onTheSimulator = false;
 
@@ -283,8 +342,9 @@ async function apisOnTheSimulator() {
 	const port = new URL(GATEWAY_SIMULATOR).port;
 	start('Gateway simulator', 'node', ['packages/gateway-simulator/src/cli.ts', '--port', port, '--api', API_ORIGIN]);
 	await waitFor('Gateway simulator', `${GATEWAY_SIMULATOR}/simulator`);
-	const stopped = Promise.all(apis.map((api) => new Promise((done) => api.once('exit', done))));
-	for (const api of apis) api.kill('SIGTERM');
+	const running = twoCopies ? apiCopies.map((copy) => copy.child) : apis;
+	const stopped = Promise.all(running.map((api) => new Promise((done) => api.once('exit', done))));
+	for (const api of running) api.kill('SIGTERM');
 	await stopped;
 	apis = startApis('API on the gateway simulator', {
 		...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
@@ -323,7 +383,11 @@ async function twoCopiesRound() {
 		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
 		stdio: 'inherit',
 	});
-	const duplicates = spawnSync('node', ['scripts/assert-no-duplicates.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
+	const duplicates = spawnSync(
+		'node',
+		['scripts/assert-no-duplicates.mjs', ...(pullThePlug ? ['--after-drill'] : [])],
+		{ cwd: ROOT, env, stdio: 'inherit' },
+	);
 	return (races.status ?? 1) || (duplicates.status ?? 1);
 }
 const twoCopiesStatus = twoCopies ? await twoCopiesRound() : 0;
@@ -333,4 +397,4 @@ if (keep) {
 	await new Promise(() => {});
 }
 stopAll();
-process.exit((tests.status ?? 1) || gatewayStatus || twoCopiesStatus);
+process.exit(testsStatus || gatewayStatus || twoCopiesStatus);

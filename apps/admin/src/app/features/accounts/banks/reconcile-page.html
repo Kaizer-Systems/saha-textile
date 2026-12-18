@@ -22,8 +22,8 @@
 			>
 				{{ 'bank_match_rules' | transloco }}
 			</a>
+			@if (mayEdit()) {
 			<button
-				*hasPermission="'accounts.edit'"
 				type="button"
 				class="btn btn-theme"
 				id="bank_accept_sure"
@@ -33,6 +33,19 @@
 				<i class="ri-check-double-line"></i>
 				{{ 'bank_accept_sure' | transloco: { count: view.data()?.sure ?? 0 } }}
 			</button>
+			} @if (ticks()) {
+			<!-- Refunds brief D2: drafts ticked in the list, confirmed together. -->
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="bank_confirm_ticked"
+				[disabled]="busy() || !tickedHere().length"
+				(click)="confirmTicked()"
+			>
+				<i class="ri-check-line"></i>
+				{{ 'bank_drafts_confirm_ticked' | transloco: { count: tickedHere().length } }}
+			</button>
+			}
 		</div>
 	</div>
 	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
@@ -58,10 +71,245 @@
 			(picked)="setPeriod($event)"
 		/>
 	</div>
-	<div class="table-responsive datatable-wrapper border-table">
+
+	<!-- What a line is matched to: entries by number; a draft names the entries it also pays, then the entry it makes. -->
+	<ng-template
+		#matchCell
+		let-row
+	>
+		@if (draft(row)) { @for (e of row.entries; track e.voucherId) {
+		<b>{{ e.number }}</b>
+		{{ rupees(e.inPaise + e.outPaise) }} + }
+		<b>{{ 'bank_new_entry' | transloco }}</b>
+		{{ newText(row) }} } @else { {{ matchText(row) }} }
+	</ng-template>
+
+	<ng-template
+		#actions
+		let-row
+	>
+		@switch (row.status) { @case ('suggested') { @if (draft(row)) { @if (mayPost()) {
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_draft_edit' | transloco"
+				(click)="editDraft(row)"
+			>
+				<i class="ri-edit-line"></i>
+			</button>
+		</li>
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_draft_confirm' | transloco"
+				(click)="confirm(row)"
+			>
+				<i class="ri-check-line"></i>
+			</button>
+		</li>
+		} } @else if (mayEdit()) {
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_accept' | transloco"
+				(click)="accept(row)"
+			>
+				<i class="ri-check-line"></i>
+			</button>
+		</li>
+		} @if (mayEdit()) {
+		<li>
+			@if (sure(row) === 'unsure') {
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_relink' | transloco"
+				(click)="relink(row)"
+			>
+				<i class="ri-link-unlink"></i>
+			</button>
+			} @else {
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_reject' | transloco"
+				(click)="reject(row)"
+			>
+				<i class="ri-close-line"></i>
+			</button>
+			}
+		</li>
+		} } @case ('accepted') { @if (mayEdit()) {
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_unmatch' | transloco"
+				(click)="unmatch(row)"
+			>
+				<i class="ri-link-unlink-m"></i>
+			</button>
+		</li>
+		} } @default { @if (mayEdit()) {
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[title]="'bank_make_entry' | transloco"
+				(click)="makeEntry(row)"
+			>
+				<i class="ri-add-line"></i>
+			</button>
+		</li>
+		<li>
+			<button
+				type="button"
+				class="btn btn-sm p-0"
+				[disabled]="busy()"
+				[title]="'bank_link' | transloco"
+				(click)="relink(row)"
+			>
+				<i class="ri-link"></i>
+			</button>
+		</li>
+		} } }
+	</ng-template>
+
+	<!-- Refunds brief D1 (picture c1): the draft's lines under its row, nothing posted until Confirm. -->
+	<ng-template
+		#draftPanel
+		let-row
+	>
+		<div class="bg-light mt-2 rounded p-3 text-start">
+			<p class="form-label mb-1">
+				{{ 'bank_draft_title' | transloco: { amount: rupees(row.draft.amountPaise) } }}
+			</p>
+			<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'accounts_ledger' | transloco }}</th>
+							@if (showLocation()) {
+							<th>{{ 'accounts_location' | transloco }}</th>
+							}
+							<th class="text-end">{{ 'accounts_debit' | transloco }}</th>
+							<th class="text-end">{{ 'accounts_credit' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (l of row.draft.lines; track $index) {
+						<tr>
+							<td>{{ l.ledgerName || '—' }}</td>
+							@if (showLocation()) {
+							<td>{{ l.locationName }}</td>
+							}
+							<td class="text-end">{{ money(l.debitPaise) }}</td>
+							<td class="text-end">{{ money(l.creditPaise) }}</td>
+						</tr>
+						}
+						<tr>
+							<td [attr.colspan]="showLocation() ? 2 : 1">
+								<b>{{ 'accounts_total' | transloco }}</b>
+							</td>
+							<td class="text-end">
+								<b>{{ total(row) }}</b>
+							</td>
+							<td class="text-end">
+								<b>{{ total(row) }}</b>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="d-md-none">
+				@for (l of row.draft.lines; track $index) {
+				<div class="mb-2 rounded border p-2">
+					<div class="mb-2">
+						<h6 class="mb-0">{{ l.ledgerName || '—' }}</h6>
+						@if (showLocation()) {
+						<small class="text-muted">{{ l.locationName }}</small>
+						}
+					</div>
+					<div class="small">
+						@if (l.debitPaise) { {{ 'accounts_debit' | transloco }}
+						<b>{{ money(l.debitPaise) }}</b>
+						} @else { {{ 'accounts_credit' | transloco }}
+						<b>{{ money(l.creditPaise) }}</b>
+						}
+					</div>
+				</div>
+				}
+				<p class="small mb-0">
+					<b>{{ 'accounts_total' | transloco }} {{ total(row) }} · {{ total(row) }}</b>
+				</p>
+			</div>
+			<p class="small text-muted mt-2 mb-2">{{ draftNote(row) }}</p>
+			@if (mayPost()) {
+			<div class="d-flex justify-content-end gap-2">
+				<button
+					type="button"
+					class="btn btn-outline"
+					[disabled]="busy()"
+					(click)="editDraft(row)"
+				>
+					{{ 'bank_draft_edit' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-theme"
+					[disabled]="busy()"
+					(click)="confirm(row)"
+				>
+					{{ 'bank_draft_confirm' | transloco }}
+				</button>
+			</div>
+			}
+		</div>
+	</ng-template>
+
+	<ng-template
+		#tickBox
+		let-row
+	>
+		<div class="custom-control custom-checkbox">
+			<input
+				type="checkbox"
+				class="custom-control-input checkbox_animated"
+				[id]="'bank_tick_' + row.id"
+				[checked]="ticked().has(row.id)"
+				[attr.aria-label]="'bank_draft_tick' | transloco"
+				(change)="tick(row)"
+			/>
+		</div>
+	</ng-template>
+
+	<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
 		<table class="all-package theme-table no-footer table">
 			<thead>
 				<tr>
+					@if (ticks()) {
+					<th class="sm-width">
+						<div class="custom-control custom-checkbox">
+							<input
+								type="checkbox"
+								class="custom-control-input checkbox_animated"
+								id="bank_tick_all"
+								[checked]="allTicked()"
+								[attr.aria-label]="'bank_draft_tick_all' | transloco"
+								(change)="tickAll()"
+							/>
+						</div>
+					</th>
+					}
 					<th>{{ 'bank_col_line' | transloco }}</th>
 					<th class="text-end">{{ 'bank_col_amount' | transloco }}</th>
 					<th>{{ 'bank_col_match' | transloco }}</th>
@@ -73,12 +321,24 @@
 			<tbody>
 				@for (row of rows(); track row.id) {
 				<tr>
+					@if (ticks()) {
+					<td class="sm-width">
+						@if (draft(row)) {
+						<ng-container *ngTemplateOutlet="tickBox; context: { $implicit: row }" />
+						}
+					</td>
+					}
 					<td>
 						{{ row.description }}
 						<small class="text-muted d-block">{{ day(row.date) }}</small>
+						@if (noteText(row); as note) {
+						<small class="text-muted d-block">{{ note }}</small>
+						}
 					</td>
 					<td class="text-end text-nowrap">{{ amount(row) }}</td>
-					<td>{{ matchText(row) }}</td>
+					<td>
+						<ng-container *ngTemplateOutlet="matchCell; context: { $implicit: row }" />
+					</td>
 					<td>{{ whyText(row) }}</td>
 					<td>
 						<div [class]="pill[sure(row)]">
@@ -86,84 +346,18 @@
 						</div>
 					</td>
 					<td class="text-nowrap">
-						<ul
-							*hasPermission="'accounts.edit'"
-							class="list-unstyled d-flex mb-0 gap-2"
-						>
-							@switch (row.status) { @case ('suggested') {
-							<li>
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[disabled]="busy()"
-									[title]="'bank_accept' | transloco"
-									(click)="accept(row)"
-								>
-									<i class="ri-check-line"></i>
-								</button>
-							</li>
-							<li>
-								@if (sure(row) === 'unsure') {
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[disabled]="busy()"
-									[title]="'bank_relink' | transloco"
-									(click)="relink(row)"
-								>
-									<i class="ri-link-unlink"></i>
-								</button>
-								} @else {
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[disabled]="busy()"
-									[title]="'bank_reject' | transloco"
-									(click)="reject(row)"
-								>
-									<i class="ri-close-line"></i>
-								</button>
-								}
-							</li>
-							} @case ('accepted') {
-							<li>
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[disabled]="busy()"
-									[title]="'bank_unmatch' | transloco"
-									(click)="unmatch(row)"
-								>
-									<i class="ri-link-unlink-m"></i>
-								</button>
-							</li>
-							} @default {
-							<li>
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[title]="'bank_make_entry' | transloco"
-									(click)="makeEntry(row)"
-								>
-									<i class="ri-add-line"></i>
-								</button>
-							</li>
-							<li>
-								<button
-									type="button"
-									class="btn btn-sm p-0"
-									[disabled]="busy()"
-									[title]="'bank_link' | transloco"
-									(click)="relink(row)"
-								>
-									<i class="ri-link"></i>
-								</button>
-							</li>
-							} }
+						<ul class="list-unstyled d-flex mb-0 gap-2">
+							<ng-container *ngTemplateOutlet="actions; context: { $implicit: row }" />
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				@if (draft(row)) {
+				<tr>
+					<td [attr.colspan]="ticks() ? 7 : 6">
+						<ng-container *ngTemplateOutlet="draftPanel; context: { $implicit: row }" />
+					</td>
+				</tr>
+				} } @empty {
 				<tr>
 					<td
 						colspan="6"
@@ -175,5 +369,45 @@
 				}
 			</tbody>
 		</table>
+	</div>
+
+	<!-- Phones: each line is its own bordered card, as the purchase check screen does (pictures c1, c2 on a phone). -->
+	<div class="d-md-none">
+		@for (row of rows(); track row.id) {
+		<div class="mb-2 rounded border p-2">
+			<div class="d-flex mb-2 gap-2">
+				@if (ticks() && draft(row)) {
+				<ng-container *ngTemplateOutlet="tickBox; context: { $implicit: row }" />
+				}
+				<div>
+					<h6 class="mb-0">{{ row.description }}</h6>
+					<small class="text-muted">{{ day(row.date) }} · {{ amount(row) }}</small>
+					@if (noteText(row); as note) {
+					<small class="text-muted d-block">{{ note }}</small>
+					}
+				</div>
+			</div>
+			<p class="small mb-1">
+				<span class="text-muted me-1">{{ 'bank_col_match' | transloco }}:</span>
+				<ng-container *ngTemplateOutlet="matchCell; context: { $implicit: row }" />
+			</p>
+			<p class="small mb-2">
+				<span class="text-muted">{{ 'bank_col_why' | transloco }}:</span>
+				{{ whyText(row) }}
+			</p>
+			<div class="d-flex align-items-center justify-content-between">
+				<div [class]="pill[sure(row)]">
+					<span>{{ 'bank_sure_' + sure(row) | transloco }}</span>
+				</div>
+				<ul class="list-unstyled d-flex mb-0 gap-3">
+					<ng-container *ngTemplateOutlet="actions; context: { $implicit: row }" />
+				</ul>
+			</div>
+		</div>
+		@if (draft(row)) {
+		<ng-container *ngTemplateOutlet="draftPanel; context: { $implicit: row }" />
+		} } @empty {
+		<p class="text-muted">{{ 'bank_rec_empty' | transloco }}</p>
+		}
 	</div>
 </app-page-wrapper>

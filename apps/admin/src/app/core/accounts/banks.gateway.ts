@@ -17,6 +17,8 @@ import type {
 	BankTransferWrite,
 	BookEntry,
 	Brs,
+	DraftConfirm,
+	DraftsConfirm,
 	IfscLookup,
 	JournalVoucher,
 	MatchRule,
@@ -114,6 +116,19 @@ export class BanksGateway {
 
 	accept(id: string, lineId: string, period: ReconcilePeriod): Observable<BankLine> {
 		return this.http.post<BankLine>(this.line(id, lineId, 'accept'), period);
+	}
+
+	/** Refunds brief D1: post a line's draft entry, as drafted (`lines` null) or as edited, and match the line. */
+	confirmDraft(id: string, lineId: string, write: DraftConfirm): Observable<BankLine> {
+		return this.http.post<BankLine>(this.line(id, lineId, 'confirm'), write);
+	}
+
+	/** D2: the drafts ticked in the list, each confirmed as drafted. */
+	confirmDrafts(id: string, write: DraftsConfirm): Observable<{ confirmed: number }> {
+		return this.http.post<{ confirmed: number }>(
+			this.api(`/${encodeURIComponent(id)}/reconcile/confirm-drafts`),
+			write,
+		);
 	}
 
 	reject(id: string, lineId: string, period: ReconcilePeriod): Observable<BankLine> {

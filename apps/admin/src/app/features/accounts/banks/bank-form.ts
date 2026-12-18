@@ -37,6 +37,11 @@ const BANK_CODES = new Set([
 	'bank_transfer_same_account',
 	'bank_account_off',
 	'location_unknown',
+	// Refunds brief D1: draft entries on Reconcile.
+	'bank_line_draft_needs_confirm',
+	'bank_line_no_draft',
+	'bank_draft_bank_amount_differs',
+	'location_out_of_scope',
 ]);
 
 /** A refusal in the bank screens' words; anything else is the general failure. */

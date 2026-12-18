@@ -288,6 +288,8 @@ describe('the bank gateway', () => {
 			[() => gateway.acceptSure('b/1', {} as never), 'POST', '/b%2F1/reconcile/accept-sure'],
 			[() => gateway.accept('b/1', 'l/1', {} as never), 'POST', '/b%2F1/lines/l%2F1/accept'],
 			[() => gateway.reject('b/1', 'l/1', {} as never), 'POST', '/b%2F1/lines/l%2F1/reject'],
+			[() => gateway.confirmDraft('b/1', 'l/1', {} as never), 'POST', '/b%2F1/lines/l%2F1/confirm'],
+			[() => gateway.confirmDrafts('b/1', {} as never), 'POST', '/b%2F1/reconcile/confirm-drafts'],
 			[() => gateway.link('b/1', 'l/1', ['v']), 'POST', '/b%2F1/lines/l%2F1/link'],
 			[() => gateway.unmatch('b/1', 'l/1'), 'POST', '/b%2F1/lines/l%2F1/unmatch'],
 			[() => gateway.entries('b/1', 'nila'), 'GET', '/b%2F1/reconcile/entries?q=nila'],

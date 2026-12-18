@@ -75,18 +75,87 @@ const ROWS = [
 		outPaise: 5_900,
 		entries: [],
 		match: match({ voucherIds: [], why: 'rule:SMS ALERT', sure: false, entry: 'bank_charge', gstPercent: 18 }),
+		draft: {
+			kind: 'payment',
+			date: '2026-11-26',
+			narration: 'SMS ALERT CHG (bank statement)',
+			amountPaise: 5_900,
+			lines: [
+				{
+					ledgerId: 'led_c',
+					ledgerName: 'Bank charges',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 5_000,
+					creditPaise: 0,
+				},
+				{
+					ledgerId: 'led_cg',
+					ledgerName: 'Input CGST',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 450,
+					creditPaise: 0,
+				},
+				{
+					ledgerId: 'led_sg',
+					ledgerName: 'Input SGST',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 450,
+					creditPaise: 0,
+				},
+				{
+					ledgerId: 'led_bank',
+					ledgerName: 'HDFC',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 0,
+					creditPaise: 5_900,
+				},
+			],
+		},
 	}),
 	row('l_int', {
 		description: 'INT CR',
 		inPaise: 41_200,
 		entries: [],
 		match: match({ voucherIds: [], why: 'rule:INT CR', sure: false, entry: 'interest' }),
+		draft: {
+			kind: 'receipt',
+			date: '2026-11-26',
+			narration: 'INT CR (bank statement)',
+			amountPaise: 41_200,
+			lines: [
+				{
+					ledgerId: 'led_i',
+					ledgerName: '',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 0,
+					creditPaise: 41_200,
+				},
+				{
+					ledgerId: 'led_bank',
+					ledgerName: 'HDFC',
+					locationId: 'loc_bar',
+					locationName: 'Barasat',
+					debitPaise: 41_200,
+					creditPaise: 0,
+				},
+			],
+		},
 	}),
 	row('l_nadia', { status: 'unmatched', match: null, entries: [], inPaise: 0, outPaise: 1_200_000 }),
 	row('l_done', { status: 'accepted', match: match({ why: 'linked' }) }),
 ];
 
-function mount<T>(component: Type<T>, gateway: Record<string, unknown>, id = 'bank_1') {
+function mount<T>(
+	component: Type<T>,
+	gateway: Record<string, unknown>,
+	id = 'bank_1',
+	permissions = ['accounts.index', 'accounts.edit'],
+) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const opened: { componentInstance: { start: ReturnType<typeof vi.fn> } }[] = [];
@@ -105,7 +174,7 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, id = 'ba
 			provideRouter([]),
 			{ provide: BanksGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
+			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: NgbActiveModal, useValue: { close: vi.fn(), dismiss: vi.fn() } },
 			{
 				provide: NgbModal,
@@ -136,8 +205,8 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, id = 'ba
 }
 
 describe('how sure a match is, and bank charges', () => {
-	it('words sure, unsure, rule and not matched, and takes the GST out of a charge', () => {
-		expect(ROWS.map((r) => sureness(r as never))).toEqual(['sure', 'unsure', 'rule', 'rule', 'none', 'sure']);
+	it('words sure, unsure, draft and not matched, and takes the GST out of a charge', () => {
+		expect(ROWS.map((r) => sureness(r as never))).toEqual(['sure', 'unsure', 'draft', 'draft', 'none', 'sure']);
 		expect(chargeSplit(5_900, 18)).toEqual({ taxable: 5_000, tax: 900 });
 		expect(chargeSplit(100, null)).toEqual({ taxable: 100, tax: 0 });
 	});
@@ -165,21 +234,21 @@ describe('the reconcile page (BA7)', () => {
 		expect(text).toContain('bank_sure_unsure');
 		expect(page.amount({ inPaise: 0, outPaise: 5_900 })).toBe('−₹59.00');
 		expect(page.matchText(ROWS[4] as never)).toBe('—');
-		expect(page.matchText(ROWS[3] as never)).toBe('bank_new_interest');
+		expect(page.newText(ROWS[3] as never)).toBe('bank_new_interest');
 		expect([
 			page.whyText(ROWS[0] as never),
 			page.whyText(ROWS[2] as never),
+			page.whyText(ROWS[3] as never),
 			page.whyText(ROWS[4] as never),
-		]).toEqual(['bank_why_upi_ref', 'bank_why_rule', 'bank_why_none']);
+		]).toEqual(['bank_why_upi_ref', 'bank_why_rule', 'bank_why_rule_in', 'bank_why_none']);
+		// Without accounts.post a draft can only be turned down (refunds brief D3).
 		const titles = [...fixture.nativeElement.querySelectorAll('tbody button')].map((b) => (b as HTMLElement).title);
 		expect(titles).toEqual([
 			'bank_accept',
 			'bank_reject',
 			'bank_accept',
 			'bank_relink',
-			'bank_accept',
 			'bank_reject',
-			'bank_accept',
 			'bank_reject',
 			'bank_make_entry',
 			'bank_link',

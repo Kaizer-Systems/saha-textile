@@ -3,7 +3,7 @@ title: Inbox and Mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-19'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -150,6 +150,7 @@ Mail HTML passes two barriers before anyone sees it.
 
 ### Drafts and Undo Send
 
+- **Opening the reply box.** Reply, Reply all and Forward, in the top bar and under the conversation, open the reply box under the conversation, scroll it to the top of the mail pane, outline it for a moment and put the cursor in the message (`revealOpened`, see Admin Forms, Tables, and CRUD). A filter's Edit and New filter in Mailbox settings bring the filter form into view with the cursor in From.
 - **Saved to Gmail.** The compose box saves to a Gmail draft three seconds after typing stops (`AUTOSAVE_MS`). A reply opened and left untouched makes no draft. The line beside **Send** says **Saved to Gmail** with the time only after the API has answered, and says when a save failed or the browser is offline.
 - **What a draft holds.** A draft holds the typed text, the addresses and the uploaded files. The signature, the quote and a forward's original files are added when it is sent. Two headers, `X-Saha-Textile-Quote` and `X-Saha-Textile-Forward`, record the quote and forward choices so a draft reopens as it was left; a sent message carries neither.
 - **Files.** A file is uploaded with the first save after it is picked. Later saves ask the API to keep the files already in the draft (`keepAttachments`), and the API copies them from Gmail into the new version.

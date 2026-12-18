@@ -4,7 +4,7 @@ wide: true
 description: Conventions for operator forms, data tables, validation and actions.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-19'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -12,6 +12,8 @@ source_of_truth:
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/shared/ui/tool-row
     - apps/admin/src/app/features/product/form-product
+    - apps/admin/src/app/shared/ui/toast
+    - apps/admin/src/app/shared/utils/reveal-opened.ts
     - apps/admin/src/app/features
 ---
 
@@ -156,6 +158,49 @@ jumps. Use it for any toolbar that must stay one line; a part that never gives w
 Storybook › Admin › Layout › Tool Row shows the attendance toolbar with the admin's own words, in English and বাংলা: on
 a wide card with every part on the row, then narrower, on a tablet and on a phone with More open. Its width control
 narrows the card to watch the parts fold and come back.
+
+## Toasts
+
+Every toast in the admin is `AdminToast` (`shared/ui/toast/admin-toast.ts`), set once in `app.config.ts`. Call
+`NotificationService.showSuccess` or `showError`; pass a second argument for a title line, a fix link and who can do
+the fix:
+
+```ts
+this.notifier.showError(text, { title, fix: { label, link: '/setting/cash-boxes' }, who });
+```
+
+- Every toast has a visible × with a translated hover name. A click anywhere else on it also closes it, unless it
+  carries an action.
+- A toast closes after 5 seconds. The clock stops while the pointer is on it and goes on from where it stopped when
+  the pointer leaves.
+- A toast with a fix link or an action has no timer. Only its × or its action closes it. Following the fix link
+  closes the toast and opens the page. A timed action, such as Undo before a mail goes, keeps its timer
+  (`payload.timed`), so the toast never offers an action that no longer works.
+- Moving to another page closes every toast already on screen. A toast raised by the step that moves you, such as
+  "Saved" before the list opens, goes with you. A filter change in the address is not another page.
+- The same words are not shown twice: a repeated message restarts the clock of the one on screen. A failed read that
+  is retried three times shows one toast.
+- Light mode draws a filled box per kind (theme colour, amber with dark text, red; info in the admin's blue) with its
+  icon. Dark mode draws a white card with a coloured left edge. The styles live in `base/_reset.scss`. The dark
+  twins change colours only, so both modes keep the same box.
+
+## Things that open out of sight
+
+A button that opens a form, a reply box or a list away from itself brings it into view with
+`revealOpened(document, idOrSelector, options)` (`shared/utils/reveal-opened.ts`). The helper waits for the opened
+part to be drawn, scrolls it into view and puts the cursor in its first editor or field. Options:
+
+- `block: 'start'` puts it at the top of its scroll box. The default, `nearest`, moves it only as far as needed.
+- `ring: true` outlines it for a moment in the theme colour. The Inbox reply uses it.
+- `focus: false` only scrolls, for a list or a table.
+
+It is used by the Inbox's Reply, Reply all and Forward, the mailbox filter form, Cash › claim Reject, Stock ›
+transfer Reject and Cancel, the bundle builder's product search, bundle price numbers, the product form's go-live
+links and invalid fields, Accounts › Ledgers, the delivery-bills unbilled list, Settings › Payment methods,
+GST registrations, E-documents keys, the accounts template, report and rule builders, location shifts, buyer zone
+rules, payroll rules (leave types, leave and penalty rules, holidays, minimum wages, shifts), My attendance › My
+days, the shared YouTube field, the shipping Try it test cart and the order checkout's new addresses. Give the
+opened part an `id` when it has none.
 
 ## Coding rules
 

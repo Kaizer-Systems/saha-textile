@@ -13,7 +13,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { scalerCopiesSchema, scalerResultSchema } from '@saha-textile/release-console-contracts/scaler';
+import {
+	scalerCopiesSchema,
+	scalerResultSchema,
+	scalerSelfSchema,
+} from '@saha-textile/release-console-contracts/scaler';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
@@ -33,7 +37,14 @@ if (args[0] === 'inspect') for (const id of args.slice(3)) console.log(JSON.stri
 `;
 
 const RECEIVE = `#!/usr/bin/env bash
-cat > "$STAND_IN/received.txt"
+input="$(cat)"
+if [[ "$input" == address ]]; then
+	echo asked >>"$STAND_IN/asked"
+	[[ -f "$STAND_IN/public" ]] || { echo 'FAILED: This server does not know its public address.' >&2; exit 1; }
+	cat "$STAND_IN/public"
+	exit 0
+fi
+printf '%s\\n' "$input" > "$STAND_IN/received.txt"
 case "$(cat "$STAND_IN/answer")" in
 done) echo 'Scaled'; echo 'shop runs 3 copies.' ;;
 refused) echo 'FAILED: A deploy, a move, a restart or another scale is changing this server.' >&2; exit 1 ;;
@@ -78,6 +89,12 @@ const resultOf = (id: string) =>
 	scalerResultSchema.parse(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'results', `${id}.json`), 'utf8')));
 const copies = () =>
 	scalerCopiesSchema.parse(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'copies.json'), 'utf8')));
+const self = () => scalerSelfSchema.parse(JSON.parse(readFileSync(join(root, 'scaler', 'host', 'self.json'), 'utf8')));
+/** The live release's layout/server.env. */
+const layout = (text: string) => {
+	mkdirSync(join(root, 'current', 'layout'), { recursive: true });
+	writeFileSync(join(root, 'current', 'layout', 'server.env'), text);
+};
 
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'saha-textile-scaler-host-'));
@@ -150,6 +167,40 @@ describe('scaler-host.sh: the copies', () => {
 	});
 });
 
+describe('scaler-host.sh: the server, for the watchers', () => {
+	it('describes a server of several: its name, private and public addresses, and public parts', () => {
+		layout('LAYOUT_SERVER=web-2\nLAYOUT_PARTS=shop mongo api\nPRIVATE_IP=10.10.0.2\n');
+		writeFileSync(join(standIn, 'public'), '203.0.113.2\n');
+		expect(run().status).toBe(0);
+		expect(self()).toEqual({
+			server: 'web-2',
+			privateAddress: '10.10.0.2',
+			publicAddress: '203.0.113.2',
+			parts: ['shop', 'api'],
+		});
+		expect(existsSync(join(standIn, 'received.txt'))).toBe(false);
+	});
+
+	it('names no server on a one-server layout, and asks for no address', () => {
+		run();
+		expect(self()).toEqual({ server: null, privateAddress: null, publicAddress: null, parts: [] });
+		layout('PRIVATE_IP=10.10.0.2\n');
+		run();
+		expect(self().server).toBeNull();
+		expect(existsSync(join(standIn, 'asked'))).toBe(false);
+	});
+
+	it('leaves out what it cannot vouch for', () => {
+		layout('LAYOUT_SERVER=web-2\nLAYOUT_PARTS=worker\nPRIVATE_IP=10.10.0.300\nnot a line\n');
+		run();
+		expect(self()).toEqual({ server: 'web-2', privateAddress: null, publicAddress: null, parts: [] });
+		expect(readFileSync(join(standIn, 'asked'), 'utf8')).toBe('asked\n');
+		layout('LAYOUT_SERVER=Web 2\n');
+		run();
+		expect(self().server).toBeNull();
+	});
+});
+
 describe('scaler-host.sh: the requests', () => {
 	it('carries a scale through receive-release.sh as the scaler, and writes its outcome', () => {
 		request('0000000001aaaa', {
@@ -197,7 +248,25 @@ describe('scaler-host.sh: the requests', () => {
 		expect(resultOf('0000000003aaaa')).toMatchObject({ outcome: 'failed', detail: 'exit 3' });
 	});
 
-	it('refuses anything that is not one of its two words, and runs nothing for it', () => {
+	it('carries a rotation with the server’s public address and parts on their own lines', () => {
+		request('0000000004aaaa', {
+			id: '0000000004aaaa',
+			at: 't',
+			word: 'rotation',
+			server: 'web-2',
+			direction: 'out',
+			address: '203.0.113.2',
+			parts: ['shop', 'api'],
+			why: '2 watchers saw it unwell for 30 s',
+		});
+		expect(run().stdout).toContain('scaler request 0000000004aaaa: rotation web-2 out -> exit 0');
+		expect(readFileSync(join(standIn, 'received.txt'), 'utf8')).toBe(
+			'rotation web-2 out\nscaler\n2 watchers saw it unwell for 30 s\n203.0.113.2\nshop api\n',
+		);
+		expect(resultOf('0000000004aaaa').outcome).toBe('done');
+	});
+
+	it('refuses anything that is not one of its three words, and runs nothing for it', () => {
 		const base = { at: 't', why: 'a good reason' };
 		const cases: Array<[string, unknown, string]> = [
 			['0000000010aaaa', '{"word":', 'the request is not JSON'],
@@ -234,8 +303,33 @@ describe('scaler-host.sh: the requests', () => {
 			[
 				'0000000017aaaa',
 				{ ...base, id: '0000000017aaaa', word: 'restart', part: 'shop' },
-				'only scale and traffic are carried',
+				'only scale, traffic and rotation are carried',
 			],
+			...(
+				[
+					['0000000021aaaa', { server: 'Web-2' }],
+					['0000000022aaaa', { server: 'w'.repeat(41) }],
+					['0000000023aaaa', { direction: 'sideways' }],
+					['0000000024aaaa', { address: '203.0.113.256' }],
+					['0000000025aaaa', { address: 7 }],
+					['0000000026aaaa', { parts: [] }],
+					['0000000027aaaa', { parts: ['shop', 'worker'] }],
+					['0000000028aaaa', { parts: 'shop' }],
+				] as Array<[string, Record<string, unknown>]>
+			).map(([id, over]): [string, unknown, string] => [
+				id,
+				{
+					...base,
+					id,
+					word: 'rotation',
+					server: 'web-2',
+					direction: 'out',
+					address: '203.0.113.2',
+					parts: ['shop'],
+					...over,
+				},
+				'a rotation names a server, out or in, its public IPv4 address and its public parts',
+			]),
 			['0000000018aaaa', [], 'the request names another id'],
 		];
 		for (const [id, body] of cases) request(id, body);

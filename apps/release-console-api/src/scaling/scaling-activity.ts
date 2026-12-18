@@ -41,6 +41,9 @@ const ALERT_WORDS: Record<ScalerAlert['kind'], string> = {
 	'copy-failing': 'copy failing',
 	'copy-back': 'copy back',
 	refused: 'refused',
+	'server-out': 'server out of rotation',
+	'server-back': 'server back in rotation',
+	'server-kept': 'server kept in rotation',
 };
 const ALERT_TONES: Record<ScalerAlert['level'], ScalingActivityRow['result']['tone']> = {
 	info: 'c',
@@ -76,11 +79,12 @@ export function linesOf(frame: AgentFrame): { kind: string; part: string; row: S
 		const refused = a.kind === 'server-full' || a.kind === 'refused';
 		out.push({
 			kind: a.kind,
-			part: a.part ?? '-',
+			// A watcher's alert names the server it is about, so two servers' alerts in one second are two lines.
+			part: a.part ?? (a.server ? `server:${a.server}` : '-'),
 			row: {
 				at: a.at,
 				kind: refused ? 'refused' : a.kind === 'scaled' ? 'change' : 'alert',
-				part: a.part ?? 'server',
+				part: a.part ?? a.server ?? 'server',
 				change: ALERT_WORDS[a.kind],
 				why: a.text,
 				by: 'scaler',

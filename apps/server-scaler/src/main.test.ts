@@ -149,7 +149,16 @@ describe('start', () => {
 
 	it('refuses a port it cannot take', async () => {
 		const port = 20_000 + Math.floor(Math.random() * 20_000);
-		const first = await start(settings(port), () => undefined);
+		// With the ops key its watcher runs too: idle here, with no host/self.json.
+		const first = await start(
+			readSettings({
+				...settings(port),
+				SYSLOG_PORT: String(port),
+				OPS_TOKEN: 'o'.repeat(32),
+				OPS_URL: 'http://127.0.0.1:9',
+			}),
+			() => undefined,
+		);
 		await expect(start(settings(port), () => undefined)).rejects.toThrow(/EADDRINUSE/);
 		await first.stop();
 	});

@@ -58,6 +58,28 @@ export const scalerCopiesSchema = z.object({
 });
 export type ScalerCopies = z.infer<typeof scalerCopiesSchema>;
 
+/** A server's public parts, each with its public name in Cloudflare (the shop, the API, the admin). */
+export const WATCH_PARTS = ['shop', 'api', 'admin'] as const;
+export const watchPartSchema = z.enum(WATCH_PARTS);
+/** A server as the layout names it. */
+export const watchServerSchema = z
+	.string()
+	.regex(/^[a-z](?:-?[a-z0-9])*$/)
+	.max(40);
+
+/**
+ * `scaler/host/self.json`, written by the host helper: this server's name in the layout, its private address (where
+ * the other servers' watchers check it), its public address (Cloudflare's records) and the public parts its edge
+ * serves. `server` is null on a server of a one-server layout: its watcher then checks nobody, and changes nothing.
+ */
+export const scalerSelfSchema = z.object({
+	server: watchServerSchema.nullable(),
+	privateAddress: z.ipv4().nullable(),
+	publicAddress: z.ipv4().nullable(),
+	parts: z.array(watchPartSchema).max(3),
+});
+export type ScalerSelf = z.infer<typeof scalerSelfSchema>;
+
 /** One copy out of traffic in `status/traffic.json`: the scaler's (failing) or a person's (held). */
 export const scalerTrafficEntrySchema = z.object({
 	service: z.string(),
@@ -149,6 +171,18 @@ export const scalerRequestSchema = z.discriminatedUnion('word', [
 	z.object({
 		id: scalerRequestIdSchema,
 		at,
+		word: z.literal('rotation'),
+		/** The server whose address leaves or rejoins Cloudflare's rotation (R3-E d). */
+		server: watchServerSchema,
+		direction: z.enum(['out', 'in']),
+		/** That server's public address, and the public parts whose names hold it. */
+		address: z.ipv4(),
+		parts: z.array(watchPartSchema).min(1).max(3),
+		why: z.string().min(3).max(200),
+	}),
+	z.object({
+		id: scalerRequestIdSchema,
+		at,
 		word: z.literal('traffic'),
 		copy: scalerCopyNameSchema,
 		direction: z.enum(['out', 'in']),
@@ -235,11 +269,54 @@ export type ScalerCopyState = z.infer<typeof scalerCopyStateSchema>;
 export const scalerAlertSchema = z.object({
 	at,
 	level: z.enum(['info', 'warning', 'red']),
-	kind: z.enum(['scaled', 'server-full', 'at-max', 'queue-long', 'copy-failing', 'copy-back', 'refused']),
+	kind: z.enum([
+		'scaled',
+		'server-full',
+		'at-max',
+		'queue-long',
+		'copy-failing',
+		'copy-back',
+		'refused',
+		'server-out',
+		'server-back',
+		'server-kept',
+	]),
 	part: scalerPartSchema.nullable(),
+	/** The server a watcher's alert is about (R3-E d): `server-out`, `server-back`, `server-kept`, a refused rotation. */
+	server: watchServerSchema.optional(),
 	text: z.string().max(240),
 });
 export type ScalerAlert = z.infer<typeof scalerAlertSchema>;
+
+/** One watcher's view of one server, as the watchers' matrix shows it. */
+export const watchCellSchema = z.object({
+	ok: z.boolean(),
+	since: at,
+	detail: z.string().max(120),
+	/** The watcher reported within the last 30 seconds: only then does its view count. */
+	fresh: z.boolean(),
+});
+
+/** One server in the watchers' matrix (the console's Servers tab, R3-E d). */
+export const watchServerRowSchema = z.object({
+	server: watchServerSchema,
+	parts: z.array(watchPartSchema).max(3),
+	rotation: z.enum(['in', 'out']),
+	/** What two watchers agree on: well for a minute, unwell for 30 seconds, kept in (the last address of a name), or not yet agreed. */
+	verdict: z.enum(['well', 'unwell', 'kept', 'unknown']),
+	note: z.string().max(240),
+	/** Each watcher's view, by the watcher's server. */
+	views: z.record(watchServerSchema, watchCellSchema),
+});
+
+/** The watchers' matrix: every watcher's view of every server that holds a public address. */
+export const watchMatrixSchema = z.object({
+	at,
+	/** This server's own watcher. */
+	self: watchServerSchema,
+	servers: z.array(watchServerRowSchema).max(32),
+});
+export type WatchMatrix = z.infer<typeof watchMatrixSchema>;
 
 /** `scaler/out/state.json`. */
 export const scalerStateSchema = z.object({
@@ -257,13 +334,15 @@ export const scalerStateSchema = z.object({
 	copies: z.array(scalerCopyStateSchema),
 	/** The alerts of the last hour, newest first. */
 	alerts: z.array(scalerAlertSchema).max(50),
+	/** The servers' health watchers (R3-E d): null on a one-server layout, or before the first round. */
+	watchers: watchMatrixSchema.nullable().optional(),
 });
 export type ScalerState = z.infer<typeof scalerStateSchema>;
 
 /** One line of `scaler/out/activity-<day>.jsonl`. */
 export const scalerActivitySchema = z.object({
 	at,
-	kind: z.enum(['scale', 'traffic', 'watch', 'result', 'alert']),
+	kind: z.enum(['scale', 'traffic', 'watch', 'result', 'alert', 'rotation']),
 	part: scalerPartSchema.nullable(),
 	copy: scalerCopyNameSchema.nullable(),
 	text: z.string().max(400),
@@ -322,6 +401,8 @@ export const agentScalerFieldsSchema = z.object({
 			copies: z.array(agentScalerCopySchema).max(200).optional(),
 			/** The jobs waiting in the queues (the Redis column of the Copies tab), when the scaler read them. */
 			queueWaiting: z.number().int().nullable().optional(),
+			/** The servers' health watchers' matrix (the Servers tab, R3-E d); null on a one-server layout. */
+			watchers: watchMatrixSchema.nullable().optional(),
 		})
 		.nullable(),
 	upstreamP95Ms: z.record(scalerPartSchema, z.number().nullable()).nullable(),
@@ -364,6 +445,7 @@ export function agentScalerFields(state: ScalerState | null, cpuPressurePct: num
 				out: out ? { kind: out.kind, by: out.by, since: out.since, reason: out.reason } : null,
 			})),
 			queueWaiting: state.server.queueWaiting,
+			watchers: state.watchers ?? null,
 		},
 		upstreamP95Ms: perPart((part) => state.parts[part].p95Ms.m2),
 		cpuPressurePct: cpuPressurePct ?? state.server.cpuPressurePct,

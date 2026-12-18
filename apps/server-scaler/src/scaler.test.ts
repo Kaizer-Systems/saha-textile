@@ -135,6 +135,7 @@ function world(files: Record<string, unknown> = {}): World {
 		system,
 		edge,
 		ops: new OpsReader('http://api:4000', TOKEN, fetchFn),
+		watch: null,
 		edgeStatusUrl: 'http://edge:8090/edge-status',
 		log: (text) => logs.push(text),
 	});

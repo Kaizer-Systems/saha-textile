@@ -153,6 +153,53 @@ describe('Scaling › Activity’s lines from the scalers', () => {
 			activity.onModuleDestroy();
 		});
 
+		it('keeps each server’s watcher alert as its own line, two in the same second included', () => {
+			const at = '2026-12-19T06:00:40.000Z';
+			const watcher = (server: string) => ({
+				at,
+				level: 'warning',
+				kind: 'server-kept',
+				part: null,
+				server,
+				text: `${server} is unwell, kept in`,
+			});
+			const current = frame();
+			current.scaler.alerts = [
+				watcher('web-1'),
+				watcher('web-2'),
+				{
+					at,
+					level: 'red',
+					kind: 'server-out',
+					part: null,
+					server: 'web-3',
+					text: 'web-3 left Cloudflare’s rotation',
+				},
+			] as never;
+			const lines = linesOf(current as never).filter(
+				(line) => line.row.by === 'scaler' && line.kind !== 'decision',
+			);
+			expect(lines.map((line) => [line.kind, line.part, line.row.part, line.row.change])).toEqual([
+				['server-kept', 'server:web-1', 'web-1', 'server kept in rotation'],
+				['server-kept', 'server:web-2', 'web-2', 'server kept in rotation'],
+				['server-out', 'server:web-3', 'web-3', 'server out of rotation'],
+			]);
+			const agents = {
+				onFrame: vi.fn(() => () => undefined),
+				view: vi.fn(() => ({ agents: [{ server: 'saha-textile-production-db-1', frame: current }] })),
+			};
+			const activity = new ScalingActivity(agents as never, store);
+			activity.now = () => Date.parse(at);
+			activity.record('production');
+			expect(
+				activity
+					.rows('production')
+					.filter((row) => row.at === at)
+					.map((row) => row.part)
+					.sort(),
+			).toEqual(['web-1', 'web-2', 'web-3']);
+		});
+
 		it('answers Activity with the scalers’ lines and the Scale workflow’s runs, newest first', async () => {
 			const { s } = service();
 			s.now = () => NOW;

@@ -29,6 +29,7 @@ describe('settings', () => {
 		expect(pathsOf({ SCALER_DIR: '/scaler', STATUS_DIR: '/host/status' })).toEqual({
 			copies: '/scaler/host/copies.json',
 			rules: '/scaler/host/layout.json',
+			self: '/scaler/host/self.json',
 			results: '/scaler/host/results',
 			requests: '/scaler/requests',
 			out: '/scaler/out',

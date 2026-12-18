@@ -5,10 +5,13 @@
 #
 #   - every 5 s it writes scaler/host/copies.json: the stack's running copies as Docker knows them (service, number,
 #     name, id, private address, cgroup folder, health, start), and whether the server is busy (its change lock held,
-#     or a release being deployed in waves);
-#   - every second it takes the scaler's requests from scaler/requests/, checks each against the two words it may
-#     carry (scale <part> <n>, traffic <copy> out|in), runs it through receive-release.sh, under the server's lock as
-#     every change, and writes the outcome to scaler/host/results/<id>.json. Nothing else is ever run.
+#     or a release being deployed in waves); and scaler/host/self.json for the scaler's watcher (R3-E d): this
+#     server's name in a layout of several servers, its private and public addresses and its public parts;
+#   - every second it takes the scaler's requests from scaler/requests/, checks each against the three words it may
+#     carry (scale <part> <n>, traffic <copy> out|in, rotation <server> out|in), runs it through receive-release.sh,
+#     under the server's lock as every change, and writes the outcome to scaler/host/results/<id>.json. Nothing else
+#     is ever run. A rotation runs the scaler image's rotate.js with the Cloudflare key only root reads
+#     (env/rotation.env): the scaler itself never holds it.
 #
 #   scaler-host.sh           runs until stopped (the unit)
 #   scaler-host.sh --once    one snapshot and one pass over the requests (the tests)
@@ -30,6 +33,59 @@ LOCK="$SAHA_TEXTILE_ROOT/change.lock"
 DEPLOYING="$SAHA_TEXTILE_ROOT/deploying"
 
 say() { printf '%s\n' "$*"; }
+
+# This server's public address (receive-release.sh `address`, from its droplet's metadata): asked once, and again at
+# most once a minute while unknown.
+PUBLIC_ADDRESS=''
+ADDRESS_ASKED=0
+public_address() {
+	local now
+	[[ -z "$PUBLIC_ADDRESS" ]] || return 0
+	now="$(date +%s)"
+	((now - ADDRESS_ASKED >= 60)) || return 0
+	ADDRESS_ASKED="$now"
+	PUBLIC_ADDRESS="$(printf 'address\n' | bash "$RECEIVE_RELEASE" 2>/dev/null | tail -n 1)"
+	[[ "$PUBLIC_ADDRESS" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || PUBLIC_ADDRESS=''
+}
+
+# scaler/host/self.json, written in one move: the live layout's LAYOUT_SERVER, PRIVATE_IP and the public parts of
+# LAYOUT_PARTS (shop, api, admin), with the public address. On a one-server layout (no LAYOUT_SERVER) the server is
+# null and nothing is asked: its watcher checks nobody.
+describe_self() {
+	local layout="$SAHA_TEXTILE_ROOT/current/layout/server.env"
+	[[ -z "$(sed -n 's/^LAYOUT_SERVER=//p' "$layout" 2>/dev/null)" ]] || public_address
+	python3 - "$HOST/self.json" "$layout" "$PUBLIC_ADDRESS" <<'PYTHON'
+import json, os, re, sys
+path, layout, public = sys.argv[1:]
+values = {}
+try:
+    with open(layout) as f:
+        for line in f:
+            name, sep, value = line.rstrip('\n').partition('=')
+            if sep:
+                values[name] = value
+except OSError:
+    pass
+OCTET = r'(?:25[0-5]|2[0-4]\d|1?\d?\d)'
+def ipv4(text):
+    return text if re.fullmatch(r'%s(?:\.%s){3}' % (OCTET, OCTET), text) else None
+server = values.get('LAYOUT_SERVER', '')
+if len(server) > 40 or not re.fullmatch(r'[a-z](?:-?[a-z0-9])*', server):
+    server = None
+named = values.get('LAYOUT_PARTS', '').split()
+out = {
+    'server': server,
+    'privateAddress': ipv4(values.get('PRIVATE_IP', '')) if server else None,
+    'publicAddress': ipv4(public) if server else None,
+    'parts': [part for part in ('shop', 'api', 'admin') if part in named] if server else [],
+}
+with open(path + '.new', 'w') as new:
+    json.dump(out, new)
+    new.write('\n')
+os.chmod(path + '.new', 0o644)
+os.replace(path + '.new', path)
+PYTHON
+}
 
 # True while the server's change lock is held by a live process, or a release received in waves is being deployed
 # (marked within the last 6 hours, as receive-release.sh reads it).
@@ -94,6 +150,7 @@ os.chmod(path + '.new', 0o644)
 os.replace(path + '.new', path)
 PYTHON
 	rm -f "$facts"
+	describe_self
 }
 
 # The receive-release.sh input for one request file, or nothing with the reason on standard error when the request is
@@ -126,8 +183,19 @@ elif r.get('word') == 'traffic':
     if not isinstance(copy, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{0,127}', copy) or direction not in ('out', 'in'):
         refuse('a traffic change names one copy and out or in')
     sys.stdout.write('traffic %s %s\nscaler\n%s\n' % (copy, direction, why))
+elif r.get('word') == 'rotation':
+    server, direction, address, parts = r.get('server'), r.get('direction'), r.get('address'), r.get('parts')
+    octet = r'(?:25[0-5]|2[0-4]\d|1?\d?\d)'
+    if (
+        not isinstance(server, str) or len(server) > 40 or not re.fullmatch(r'[a-z](?:-?[a-z0-9])*', server)
+        or direction not in ('out', 'in')
+        or not isinstance(address, str) or not re.fullmatch(r'%s(?:\.%s){3}' % (octet, octet), address)
+        or not isinstance(parts, list) or not 1 <= len(parts) <= 3 or any(part not in ('shop', 'api', 'admin') for part in parts)
+    ):
+        refuse('a rotation names a server, out or in, its public IPv4 address and its public parts')
+    sys.stdout.write('rotation %s %s\nscaler\n%s\n%s\n%s\n' % (server, direction, why, address, ' '.join(parts)))
 else:
-    refuse('only scale and traffic are carried')
+    refuse('only scale, traffic and rotation are carried')
 PYTHON
 }
 

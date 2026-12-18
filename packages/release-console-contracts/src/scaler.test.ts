@@ -10,6 +10,7 @@ import {
 	scalerRequestSchema,
 	scalerResultSchema,
 	scalerScaleRecordSchema,
+	scalerSelfSchema,
 	scalerStateSchema,
 	scalerTrafficSchema,
 	scalingRulesSchema,
@@ -196,5 +197,62 @@ describe('scaler contracts', () => {
 		// An older agent's short state (no copies, no queue) still reads.
 		const older = { ...fields, scaler: { ...fields.scaler, copies: undefined, queueWaiting: undefined } };
 		expect(agentScalerFieldsSchema.parse(older).scaler?.copies).toBeUndefined();
+	});
+});
+
+describe('the servers’ health watchers (R3-E d)', () => {
+	it('reads the host helper’s self, a rotation request, and the watchers’ matrix in the state and the agent’s fields', () => {
+		expect(
+			scalerSelfSchema.parse({ server: null, privateAddress: null, publicAddress: null, parts: [] }).server,
+		).toBeNull();
+		expect(
+			scalerSelfSchema.safeParse({ server: 'Prod 1', privateAddress: null, publicAddress: null, parts: [] })
+				.success,
+		).toBe(false);
+		const base = { id: '01jf0000000001', at: '2026-12-19T10:00:00Z', why: '2 watchers: unwell for 30 s' };
+		expect(
+			scalerRequestSchema.parse({
+				...base,
+				word: 'rotation',
+				server: 'production-3',
+				direction: 'out',
+				address: '203.0.113.3',
+				parts: ['shop'],
+			}).word,
+		).toBe('rotation');
+		expect(
+			scalerRequestSchema.safeParse({
+				...base,
+				word: 'rotation',
+				server: 'production-3',
+				direction: 'out',
+				address: '203.0.113.3',
+				parts: [],
+			}).success,
+		).toBe(false);
+		const watchers = {
+			at: '2026-12-19T10:00:00.000Z',
+			self: 'production-1',
+			servers: [
+				{
+					server: 'production-3',
+					parts: ['shop'],
+					rotation: 'out',
+					verdict: 'unwell',
+					note: 'taken out by production-1',
+					views: {
+						'production-1': {
+							ok: false,
+							since: '2026-12-19T09:59:20.000Z',
+							detail: 'no connection',
+							fresh: true,
+						},
+					},
+				},
+			],
+		};
+		const withWatchers = scalerStateSchema.parse({ ...state(), watchers });
+		expect(agentScalerFields(withWatchers, null).scaler?.watchers).toEqual(watchers);
+		expect(agentScalerFields(state(), null).scaler?.watchers).toBeNull();
 	});
 });

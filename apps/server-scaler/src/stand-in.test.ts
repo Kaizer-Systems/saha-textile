@@ -140,6 +140,7 @@ function server(): { scaler: Scaler; helper: () => string; env: NodeJS.ProcessEn
 		system: new SystemReader(join(dir, 'proc'), join(dir, 'cgroup')),
 		edge: new EdgeFigures(),
 		ops: new OpsReader('http://api:4000', undefined, answer),
+		watch: null,
 		edgeStatusUrl: 'http://edge:8090/edge-status',
 		log: () => undefined,
 	});

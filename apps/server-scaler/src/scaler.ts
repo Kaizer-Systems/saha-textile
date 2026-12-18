@@ -27,6 +27,7 @@ import { RequestDesk } from './requests.js';
 import { type LastChange, Sustained, decide } from './rules.js';
 import type { Paths } from './settings.js';
 import { type CpuSample, type SystemReader, cpuPctBetween } from './system.js';
+import { type WatchClient, Watcher } from './watch.js';
 
 const MINUTE = 60_000;
 /** Alerts kept in the state: the last hour's. */
@@ -46,6 +47,8 @@ export interface ScalerDeps {
 	system: SystemReader;
 	edge: EdgeFigures;
 	ops: OpsReader;
+	/** The servers' health watchers' routes on the operations address (R3-E d); null without the ops key. */
+	watch: WatchClient | null;
 	edgeStatusUrl: string;
 	log: (text: string) => void;
 }
@@ -54,11 +57,13 @@ export interface ScalerDeps {
  * The on-server scaler's work (droplet brief SC7 a, R2-A): every 5 s it checks every copy at its ready address and asks
  * the host helper to take a failing one out of traffic or put a healthy one back; every `every` seconds it decides each
  * part's copies within the layout's scaling block and asks for a scale (mode on) or only writes what it would do
- * (watch). It never acts itself: every change is a request the host helper runs under the server's lock.
+ * (watch). Its watcher checks the other servers every 10 s and takes an unwell one out of Cloudflare's rotation (R3-E
+ * d). It never acts itself: every change is a request the host helper runs under the server's lock.
  */
 export class Scaler {
 	private readonly book = new CheckBook();
 	private readonly desk: RequestDesk;
+	private readonly watcher: Watcher;
 	private readonly sustained = new Map<ScalerPart, Sustained>(SCALER_PARTS.map((part) => [part, new Sustained()]));
 	private readonly queueLong = new Sustained();
 	private readonly decisions = new Map<ScalerPart, ScalerDecision>();
@@ -79,6 +84,16 @@ export class Scaler {
 
 	constructor(private readonly deps: ScalerDeps) {
 		this.desk = new RequestDesk(deps.io, { requests: deps.paths.requests, results: deps.paths.results }, deps.now);
+		this.watcher = new Watcher({
+			io: deps.io,
+			selfPath: deps.paths.self,
+			client: deps.watch,
+			desk: this.desk,
+			fetch: deps.fetch,
+			now: deps.now,
+			alert: (alert) => this.alert(alert),
+			activity: (entry) => this.activity(entry),
+		});
 	}
 
 	private at(): string {
@@ -106,26 +121,33 @@ export class Scaler {
 		const day = at.slice(0, 10);
 		await this.deps.io.append(
 			join(this.deps.paths.out, `activity-${day}.jsonl`),
-			`${JSON.stringify({ at, ...entry })}\n`,
+			`${JSON.stringify({ at, ...entry, text: entry.text.slice(0, 400) })}\n`,
 		);
 	}
 
+	/** Raises an alert, unless the same one (kind, part and server) was raised within 15 minutes. */
 	private alert(alert: Omit<ScalerAlert, 'at'>): void {
 		const now = this.deps.now();
+		const text = alert.text.slice(0, 240);
 		const repeat = this.alerts.some(
 			(earlier) =>
 				earlier.kind === alert.kind &&
 				earlier.part === alert.part &&
+				earlier.server === alert.server &&
 				now - Date.parse(earlier.at) < ALERT_REPEAT_MS,
 		);
 		if (repeat) return;
-		this.alerts = [{ ...alert, at: this.at() }, ...this.alerts].slice(0, 50);
+		this.alerts = [{ ...alert, text, at: this.at() }, ...this.alerts].slice(0, 50);
 		this.deps.log(`${alert.level}: ${alert.text}`);
 	}
 
 	/** Takes in the host helper's answers to earlier requests. */
 	private async results(): Promise<void> {
 		for (const { request, result } of await this.desk.collect()) {
+			if (request.word === 'rotation') {
+				await this.watcher.outcome(request, result);
+				continue;
+			}
 			const what =
 				request.word === 'scale'
 					? `${request.part} to ${request.copies}`
@@ -151,6 +173,11 @@ export class Scaler {
 
 	private partOfCopy(name: string): ScalerPart | undefined {
 		return this.watched().find((copy) => copy.name === name)?.part;
+	}
+
+	/** One round of the servers' health watcher (every 10 s, R3-E d). */
+	async watchTick(): Promise<void> {
+		await this.watcher.tick();
 	}
 
 	/** One round of checks (every 5 s): each copy at its ready address, then the traffic changes they call for. */
@@ -392,6 +419,7 @@ export class Scaler {
 				};
 			}),
 			alerts: this.alerts,
+			watchers: this.watcher.matrix(),
 		};
 		await this.deps.io.write(join(this.deps.paths.out, 'state.json'), `${JSON.stringify(state)}\n`);
 	}

@@ -10,6 +10,7 @@ import { OpsReader } from './ops.js';
 import { Scaler } from './scaler.js';
 import { type Settings, pathsOf, readSettings } from './settings.js';
 import { SystemReader } from './system.js';
+import { WATCH_EVERY_MS, WatchClient } from './watch.js';
 
 export interface Running {
 	socket: Socket;
@@ -57,7 +58,7 @@ export async function decisionEvery(io: Io, rulesPath: string): Promise<number> 
 
 /**
  * Starts the scaler: the edge's upstream lines on UDP, the checks every 5 s, the decisions every `every` seconds (the
- * layout's, read again each round; 30 s while it cannot be read).
+ * layout's, read again each round; 30 s while it cannot be read), and the servers' health watcher every 10 s.
  */
 export async function start(settings: Settings, log: (text: string) => void = console.log): Promise<Running> {
 	const paths = pathsOf(settings);
@@ -70,6 +71,7 @@ export async function start(settings: Settings, log: (text: string) => void = co
 		system: new SystemReader(settings.HOST_PROC, settings.HOST_CGROUP),
 		edge,
 		ops: new OpsReader(settings.OPS_URL, settings.OPS_TOKEN, fetch),
+		watch: settings.OPS_TOKEN ? new WatchClient(settings.OPS_URL, settings.OPS_TOKEN, fetch) : null,
 		edgeStatusUrl: settings.EDGE_STATUS_URL,
 		log,
 	});
@@ -88,12 +90,13 @@ export async function start(settings: Settings, log: (text: string) => void = co
 		() => scaler.scaleTick(),
 		log,
 	);
+	const stopWatch = every(WATCH_EVERY_MS, () => scaler.watchTick(), log);
 	log(`Scaler started: checks every ${CHECK_EVERY_MS / 1000} s, edge lines on UDP ${settings.SYSLOG_PORT}`);
 	return {
 		socket,
 		edge,
 		stop: async () => {
-			await Promise.all([stopChecks(), stopDecisions()]);
+			await Promise.all([stopChecks(), stopDecisions(), stopWatch()]);
 			await new Promise<void>((done) => socket.close(() => done()));
 		},
 	};

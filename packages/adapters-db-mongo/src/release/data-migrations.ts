@@ -22,6 +22,7 @@ import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-location';
 import { addReceiptTdsRows } from '../migrations/receipt-tds-rows';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
+import { fitStarterTemplateSources } from '../migrations/starter-template-sources';
 import { printDocumentsAtTheirLocation } from '../migrations/documents-own-location';
 import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
@@ -241,5 +242,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Same supplier bill (MC-03, approved 12 Dec 2026; CGST rule 46(b)): each purchase entry saved before gets the first day of its bill date's financial year, by the company's financial year setting, so a supplier that numbers from 1 again each year is no longer refused as a duplicate; the database-indexes step swaps the unique key to supplier, bill number and year",
 		half: 'expand',
 		up: () => keyPurchaseBillsByYear(),
+	},
+	{
+		id: '0029-starter-template-sources-fit',
+		description:
+			"Accounts templates (19 Dec 2026): a starter version saved with a source or notes longer than a template keeps (CH-COMMON v13's first source) takes the shipped starter's own words, so the library, the chart and postings read again",
+		half: 'expand',
+		up: () => fitStarterTemplateSources(),
 	},
 ];

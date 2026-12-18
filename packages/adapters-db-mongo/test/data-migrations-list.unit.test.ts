@@ -63,6 +63,9 @@ vi.mock('../src/migrations/wallet-refund-policy', () => ({
 vi.mock('../src/migrations/variant-picture-version', () => ({
 	fillVariantPictureVersions: step('fillVariantPictureVersions'),
 }));
+vi.mock('../src/migrations/starter-template-sources', () => ({
+	fitStarterTemplateSources: step('fitStarterTemplateSources'),
+}));
 vi.mock('../src/migrations/website-stock', () => ({
 	keepStoreStockOffTheWebsite: step('keepStoreStockOffTheWebsite'),
 }));
@@ -99,6 +102,7 @@ describe('the release data migrations list', () => {
 			'addReceiptTdsRows',
 			'fillVariantPictureVersions',
 			'keyPurchaseBillsByYear',
+			'fitStarterTemplateSources',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

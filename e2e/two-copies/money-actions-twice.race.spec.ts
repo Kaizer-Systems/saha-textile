@@ -18,7 +18,6 @@ import {
 	paypalOrderOf,
 	paypalWebhookFor,
 	piece,
-	simulator,
 	simulatorState,
 } from './selling';
 
@@ -175,8 +174,6 @@ test.describe('money actions sent twice across two API copies', () => {
 		// and, finding it cancelled, undoes the save so the payment goes the cancelled order's way (to the wallet).
 		test.setTimeout(180_000);
 		const shopper = await Shopper.signIn('varun.sharma.037@example.com');
-		// PayPal's own rate, under the stored one (see the PayPal race).
-		await simulator('POST', '/simulator/settings', { rates: { USD: 80 } });
 		const outcomes: string[] = [];
 		try {
 			// The cancel goes a moment after PayPal's webhook in each round, so the rounds meet the payment at different steps.
@@ -247,7 +244,6 @@ test.describe('money actions sent twice across two API copies', () => {
 			}
 		} finally {
 			test.info().annotations.push({ type: 'rounds', description: outcomes.join('; ') });
-			await simulator('POST', '/simulator/settings', { rates: { USD: 84.1 } });
 			await shopper.dispose();
 		}
 	});

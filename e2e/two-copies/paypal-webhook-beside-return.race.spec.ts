@@ -14,7 +14,6 @@ import {
 	paypalOrderOf,
 	paypalWebhookFor,
 	piece,
-	simulator,
 	simulatorState,
 } from './selling';
 
@@ -42,10 +41,8 @@ test.describe('PayPal’s webhook beside the return across two API copies', () =
 		test.setTimeout(120_000);
 		const shopper = await Shopper.signIn('amit.sharma.019@example.com');
 		try {
-			// PayPal turns the dollars it keeps into rupees at its own rate, a little under the market's. The simulator's
-			// default rate is above the stack's stored one, which would make PayPal's charges less than nothing; the payment
-			// record refuses that (reported separately), so the simulator converts below the stored rate, as PayPal does.
-			await simulator('POST', '/simulator/settings', { rates: { USD: 80 } });
+			// At the simulator's own rate PayPal credits more rupees than the order's: the payment is saved with no charges
+			// and the extra booked as an exchange gain (424f946d5).
 			const placed = await shopper.buy([piece('prd_1287')], 'USD');
 			const paypalOrder = paypalOrderOf(placed.handoff);
 			const attemptId = attemptIdOf(placed.orderNumber);
@@ -114,7 +111,6 @@ test.describe('PayPal’s webhook beside the return across two API copies', () =
 			).toHaveLength(1);
 			expect(order?.['paymentReview'] ?? null).toBeNull();
 		} finally {
-			await simulator('POST', '/simulator/settings', { rates: { USD: 84.1 } });
 			await shopper.dispose();
 		}
 	});

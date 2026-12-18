@@ -33,7 +33,7 @@ vi.mock('@core/geo/geo.gateway', async (original) => ({
 	},
 }));
 
-const translate = { translate: (key: string) => key, getActiveLang: () => 'en' };
+const translate = { translate: (key: string) => key, getActiveLang: () => 'en', selectTranslation: () => of({}) };
 
 afterEach(() => {
 	h.code = null;

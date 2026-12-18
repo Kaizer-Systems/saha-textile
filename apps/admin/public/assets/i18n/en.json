@@ -7844,6 +7844,7 @@
 	"search_hint_setting_edocs_activity": "Every e-invoice and e-way bill call and by-hand entry.",
 	"search_hint_accounts_e_invoices": "Every IRN made, by hand or through a connection, with its signed QR.",
 	"search_hint_accounts_e_way_bills": "Every e-way bill: active, ending within a day, ended or cancelled.",
+	"search_hint_accounts_gov_corrections": "Tax, interest, late fees and penalties the government asks for on a period already filed or a year already closed, with their payments and the decision.",
 	"co_title": "Company",
 	"co_intro": "Who the business is; set once at the start, changed only by the owner.",
 	"co_kind_question": "What kind of business is it?",

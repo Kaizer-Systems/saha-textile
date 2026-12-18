@@ -158,6 +158,7 @@ test('loadInventory refuses an inventory without a project for every tier, and t
 		const inventory = loadInventory(root);
 		assert.deepEqual(inventory.requiredForRelease, ['PORT']);
 		assert.deepEqual(inventory.derivedFiles, {});
+		assert.deepEqual(inventory.carriedInfrastructure, {});
 		assert.equal(inventory.composeProvided.size, 0);
 		assert.equal(inventory.releaseWritten.size, 0);
 

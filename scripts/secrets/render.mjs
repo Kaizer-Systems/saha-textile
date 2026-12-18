@@ -372,6 +372,12 @@ export function buildRelease(
 		const value = folders.infrastructure?.get(file);
 		files.set(`secrets/${file}`, isBlank(value) ? '' : /** @type {string} */ (value));
 	}
+	// ---- named settings carried as a file (the zone's DNS token for the servers' scalers, R3-E d): always carried, empty
+	// when blank; the deploy writes it only into env/rotation.env on the servers that need it.
+	for (const [name, file] of Object.entries(inventory.carriedInfrastructure ?? {})) {
+		const value = folders.infrastructure?.get(name);
+		files.set(`secrets/${file}`, isBlank(value) ? '' : `${/** @type {string} */ (value).trim()}\n`);
+	}
 	// ---- certificates (owner, 21 Nov): optional; a release carries the ones /infrastructure holds and
 	// deploy.sh installs them into certs/, so a new or rebuilt server gets them from Infisical.
 	const certs = inventory.certificateFiles.filter((f) => !isBlank(folders.infrastructure?.get(f)));

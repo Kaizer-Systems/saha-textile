@@ -169,6 +169,7 @@ test('buildRelease: a complete project gives every file deploy.sh checks', () =>
 		'release.env',
 		'secrets/api.env',
 		'secrets/backup.env',
+		'secrets/cloudflare-dns-token',
 		'secrets/do-dns-token',
 		'secrets/meilisearch.toml',
 		'secrets/mongo-app-password',
@@ -449,12 +450,26 @@ test('buildRelease: certificates in /infrastructure ride along for deploy.sh to 
 	);
 });
 
-test('buildRelease: a workflow-only name in /infrastructure is accepted and never reaches a server', () => {
-	assert.deepEqual(inventory.workflowInfrastructure, ['CLOUDFLARE_DNS_TOKEN']);
+test('buildRelease: the zone’s DNS token is carried as secrets/cloudflare-dns-token only, and empty when blank', () => {
+	assert.deepEqual(inventory.workflowInfrastructure, []);
+	assert.deepEqual(inventory.carriedInfrastructure, { CLOUDFLARE_DNS_TOKEN: 'cloudflare-dns-token' });
 	const project = completeProject();
-	project.infrastructure.set('CLOUDFLARE_DNS_TOKEN', `${MARK}dns-edit-token`);
+	project.infrastructure.set('CLOUDFLARE_DNS_TOKEN', ` ${MARK}dns-edit-token\n`);
 	const { files, notes } = buildRelease(project, { tier: 'production', inventory, source: 's', release });
 	assert.deepEqual(notes, []);
-	assert.equal(files.has('secrets/CLOUDFLARE_DNS_TOKEN'), false);
-	for (const [name, value] of files) assert.ok(!value.includes('dns-edit-token'), `${name} carries the DNS token`);
+	assert.equal(files.get('secrets/cloudflare-dns-token'), `${MARK}dns-edit-token\n`);
+	for (const [name, value] of files) {
+		if (name !== 'secrets/cloudflare-dns-token')
+			assert.ok(!value.includes('dns-edit-token'), `${name} carries the DNS token`);
+	}
+	const blank = buildRelease(completeProject(), { tier: 'production', inventory, source: 's', release });
+	assert.equal(blank.files.get('secrets/cloudflare-dns-token'), '');
+	// An inventory from before the list carries nothing of it.
+	const before = buildRelease(completeProject(), {
+		tier: 'production',
+		inventory: { ...inventory, carriedInfrastructure: undefined },
+		source: 's',
+		release,
+	});
+	assert.equal(before.files.has('secrets/cloudflare-dns-token'), false);
 });

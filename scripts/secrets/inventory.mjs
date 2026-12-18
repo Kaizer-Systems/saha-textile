@@ -92,6 +92,8 @@ export function describeError(error) {
  * @property {string[]} optionalInfrastructureFiles  in `/infrastructure` when set; a release always carries the file, empty when blank
  * @property {string[]} certificateFiles             optional in `/infrastructure`; deploy.sh installs them into certs/
  * @property {string[]} workflowInfrastructure       in `/infrastructure` for the GitHub workflows only; a release never carries them
+ * @property {Record<string, string>} carriedInfrastructure  `/infrastructure` name → the secrets/ file a release always
+ *                                                    carries it as (empty when blank)
  * @property {Record<string, string>} derivedFiles   secret file name → the `/api` setting it is written from
  * @property {string[]} deployment
  * @property {Record<string, string>} derivedDeployment  `release.env` name → the `/api` setting it is
@@ -181,6 +183,7 @@ export function loadInventory(root = ROOT) {
 		certificateFiles: json.certificateFileNames ?? [],
 		optionalInfrastructureFiles: json.optionalInfrastructureFileNames ?? [],
 		workflowInfrastructure: json.workflowInfrastructureNames ?? [],
+		carriedInfrastructure: json.carriedInfrastructureNames ?? {},
 		derivedFiles: json.derivedSecretFiles ?? {},
 		deployment: json.deploymentVariables,
 		derivedDeployment: json.derivedDeploymentVariables ?? {},
@@ -284,6 +287,7 @@ export function folderNames(inventory) {
 			...inventory.certificateFiles,
 			...inventory.optionalInfrastructureFiles,
 			...inventory.workflowInfrastructure,
+			...Object.keys(inventory.carriedInfrastructure ?? {}),
 		]),
 		deployment: new Set(inventory.deployment),
 	};

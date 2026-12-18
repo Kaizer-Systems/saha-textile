@@ -27,6 +27,7 @@ import {
 	moveRefusal,
 	movesOf,
 	openWarnings,
+	placedOn,
 	placements,
 	serverCards,
 	createLine,
@@ -219,11 +220,46 @@ describe('Run › Layout’s words and figures', () => {
 	});
 
 	it('moves a part in the draft, letting an emptied server leave', () => {
-		const moved = movePart(DRAFT, 'search', 'db-1');
+		const moved = movePart(DRAFT, 'search', 'db-1', 'db-2');
 		expect(moved.servers['db-1']?.parts).toEqual(['mongo', 'redis', 'search']);
 		expect(moved.servers['db-2']).toBeUndefined();
 		expect(movesOf(DRAFT, LIVE)).toEqual([{ part: 'search', from: 'db-1', to: 'db-2' }]);
 		expect(movesOf(DRAFT, null)).toEqual([]);
+	});
+
+	it('holds the shop, admin, API and worker on several servers (R3-E d), keeping each server’s own keys', () => {
+		const spread = file({ 'web-1': ['shop', 'admin'], 'web-2': ['shop'], 'app-1': ['api', 'worker'] });
+		spread.servers['web-2'] = { ...spread.servers['web-2'], neverLeads: true } as LayoutFile['servers'][string];
+		expect(placedOn(spread).get('shop')).toEqual(['web-1', 'web-2']);
+		expect(placedOn(null).size).toBe(0);
+		// Dragged from web-2 to app-1: web-1 keeps its copies, web-2 leaves the layout once it is empty.
+		const moved = movePart(spread, 'shop', 'app-1', 'web-2');
+		expect(moved.servers['web-1']?.parts).toEqual(['shop', 'admin']);
+		expect(moved.servers['app-1']?.parts).toEqual(['api', 'worker', 'shop']);
+		expect(moved.servers['web-2']).toBeUndefined();
+		// Onto a server that already runs it: it only leaves the one it came from; every key a server has stays.
+		const merged = movePart(spread, 'shop', 'web-1', 'web-2');
+		expect(merged.servers['web-1']?.parts).toEqual(['shop', 'admin']);
+		const kept = movePart(spread, 'admin', 'web-2', 'web-1');
+		expect(kept.servers['web-2']).toMatchObject({ parts: ['shop', 'admin'], neverLeads: true });
+		// One more server for the shop is no move; leaving one server for another is.
+		const one = file({ 'web-1': ['shop', 'admin'], 'app-1': ['api', 'worker'] });
+		expect(movesOf(spread, one)).toEqual([]);
+		expect(movesOf(one, spread)).toEqual([]);
+		const shifted = file({ 'web-1': ['shop', 'admin'], 'web-3': ['shop'], 'app-1': ['api', 'worker'] });
+		expect(movesOf(shifted, spread)).toEqual([{ part: 'shop', from: 'web-2', to: 'web-3' }]);
+		const a = answer({ layout: shifted, previous: spread, plan: null });
+		expect(serverChips('web-3', a).map((c) => [c.text, c.kind])).toEqual([['shop ×2', 'moving']]);
+		expect(serverChips('web-1', a).map((c) => [c.text, c.kind])).toEqual([
+			['shop ×2', 'part'],
+			['admin', 'part'],
+		]);
+		expect(serverChips('web-2', a).map((c) => [c.text, c.kind])).toEqual([['shop → web-3', 'away']]);
+		expect(serverChips('web-2', answer({ layout: spread, previous: one, plan: null })).map((c) => c.kind)).toEqual([
+			'part',
+		]);
+		const stats = layoutStats(answer({ layout: spread, previous: one, plan: PLAN() }));
+		expect(stats.find((x) => x.label === 'Parts placed')?.sub).toBe('shop on 2 servers');
 	});
 
 	it('draws each server card’s chips: parts with copies, moves both ways, then what the plan adds', () => {
@@ -379,7 +415,7 @@ describe('Run › Layout’s words and figures', () => {
 		const stop = finding('acceptance-ended', 'The accepted warning no longer applies.', 'stop');
 		const rows = checkRows(answer({ plan: PLAN([stop, warn]) }), view());
 		expect(rows.map((r) => [r.what, r.result])).toEqual([
-			['Every part placed once', '✓ met'],
+			['No part placed twice', '✓ met'],
 			['db-2 has its /servers folder in Infisical', '✓ met'],
 			['Every server answers', '✓ met'],
 			['All servers in one region (blr1)', '✓ met'],
@@ -395,7 +431,7 @@ describe('Run › Layout’s words and figures', () => {
 		];
 		const unchecked = checkRows(answer({ previous: null, plan: PLAN([], notes) }));
 		expect(unchecked.map((r) => r.what)).toEqual([
-			'Every part placed once',
+			'No part placed twice',
 			'All servers in one region (blr1)',
 			"The servers' /servers folders and whether they answer.",
 			"The servers' memory against last week's peaks (no figures yet).",
@@ -444,7 +480,7 @@ describe('Run › Layout’s words and figures', () => {
 			}),
 			view(),
 		);
-		expect(missing.filter((r) => r.result === '✓ met').map((r) => r.what)).toEqual(['Every part placed once']);
+		expect(missing.filter((r) => r.result === '✓ met').map((r) => r.what)).toEqual(['No part placed twice']);
 		// A moved app part needs no room check.
 		const appMove = file({
 			'web-1': ['admin'],
@@ -453,7 +489,7 @@ describe('Run › Layout’s words and figures', () => {
 		});
 		expect(checkRows(answer({ layout: appMove }), view()).some((r) => r.what.includes('room'))).toBe(false);
 		expect(checkRows(answer({ plan: null }))).toEqual([]);
-		expect(checkRows(answer({ layout: null }))[0]?.what).toBe('Every part placed once');
+		expect(checkRows(answer({ layout: null }))[0]?.what).toBe('No part placed twice');
 	});
 
 	it('says what this release changes: each move and what follows, then the plan’s other changes', () => {

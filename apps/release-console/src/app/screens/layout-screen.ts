@@ -794,7 +794,7 @@ interface Check {
 													class="chipg c"
 													draggable="true"
 													style="cursor: grab"
-													(dragstart)="dragStart($event, chip.part)"
+													(dragstart)="dragStart($event, chip.part, c.name)"
 												>
 													<i
 														class="ic s"
@@ -807,7 +807,7 @@ interface Check {
 													class="chipg a"
 													[style]="movingStyle"
 													[attr.draggable]="chip.kind === 'moving' ? 'true' : null"
-													(dragstart)="dragStart($event, chip.part)"
+													(dragstart)="dragStart($event, chip.part, c.name)"
 												>
 													{{ chip.text }}
 												</span>
@@ -1159,7 +1159,7 @@ interface Check {
 						[part]="mt.part"
 						[from]="mt.server"
 						[servers]="serverChoices()"
-						(moved)="movingTo.set(null); place(mt.part, $event)"
+						(moved)="movingTo.set(null); place(mt.part, $event, mt.server)"
 						(closed)="movingTo.set(null)"
 					/>
 				}
@@ -1227,7 +1227,7 @@ export class LayoutScreen {
 	protected readonly moving = signal<{ server: string; part: string | null } | null>(null);
 	protected readonly movingTo = signal<{ part: string; server: string } | null>(null);
 	protected readonly check = signal<Check | null>(null);
-	private dragged = '';
+	private dragged: { part: string; from: string } | null = null;
 
 	protected readonly note = computed(() => {
 		const v = this.data();
@@ -1459,25 +1459,29 @@ export class LayoutScreen {
 		);
 		this.moving.set({ server, part: leaving?.part ?? null });
 	}
-	protected dragStart(event: DragEvent, part: string): void {
-		this.dragged = part;
+	/** A chip picked up from its server (a part on several servers leaves only that one). */
+	protected dragStart(event: DragEvent, part: string, from: string): void {
+		this.dragged = { part, from };
 		event.dataTransfer?.setData('text/plain', part);
 	}
 	protected drop(event: DragEvent, server: string): void {
 		event.preventDefault();
-		const part = event.dataTransfer?.getData('text/plain') || this.dragged;
-		this.dragged = '';
-		if (part) void this.place(part, server);
+		const dragged = this.dragged;
+		const part = event.dataTransfer?.getData('text/plain') || dragged?.part;
+		const from = dragged && dragged.part === part ? dragged.from : undefined;
+		this.dragged = null;
+		if (part) void this.place(part, server, from);
 	}
 
 	/**
-	 * A part placed on another server: a data part is refused (it moves with Move…); an app part joins the draft,
-	 * which is planned again, and a move that would stop the plan is refused with the check's own words.
+	 * A part placed on another server: a data part is refused (it moves with Move…); an app or web part leaves the
+	 * server it came from (its first, when that is not known) and joins the draft, which is planned again, and a move
+	 * that would stop the plan is refused with the check's own words. A part already on that server stays as it is.
 	 */
-	protected async place(part: string, server: string): Promise<void> {
+	protected async place(part: string, server: string, from?: string): Promise<void> {
 		const a = this.answer();
 		const layout = a?.layout;
-		if (!layout || placements(layout).get(part) === server) return;
+		if (!layout || (layout.servers[server]?.parts as string[] | undefined)?.includes(part)) return;
 		this.refused.set(null);
 		if (DATA_PARTS.includes(part)) {
 			this.refused.set(
@@ -1486,7 +1490,12 @@ export class LayoutScreen {
 			return;
 		}
 		try {
-			const next = await this.api.planLayout(this.p(), this.r(), this.env(), movePart(layout, part, server));
+			const next = await this.api.planLayout(
+				this.p(),
+				this.r(),
+				this.env(),
+				movePart(layout, part, server, from ?? (placements(layout).get(part) as string)),
+			);
 			const before = new Set(stopsOf(a).map((f) => f.wording));
 			const stop = stopsOf(next).find((f) => !before.has(f.wording));
 			if (stop || !next.layout) {

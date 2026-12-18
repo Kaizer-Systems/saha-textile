@@ -46,38 +46,51 @@ export function memoryWords(size: string): string | null {
 	return m ? `${m[1]} ${m[2] === 'gb' ? 'GB' : 'MB'}` : null;
 }
 
-/** Where each part runs in a layout. */
+/** Where each part runs in a layout (its first server, for a part that runs on several). */
 export function placements(layout: LayoutFile | null): Map<string, string> {
 	const out = new Map<string, string>();
+	for (const [part, on] of placedOn(layout)) out.set(part, on[0] as string);
+	return out;
+}
+
+/** Every server each part runs on: an app or web part may run on several (R3-E d), each with its own copies. */
+export function placedOn(layout: LayoutFile | null): Map<string, string[]> {
+	const out = new Map<string, string[]>();
 	for (const [name, server] of Object.entries(layout?.servers ?? {}))
-		for (const part of server.parts) if (!out.has(part)) out.set(part, name);
+		for (const part of server.parts) out.set(part, [...(out.get(part) ?? []), name]);
 	return out;
 }
 
 /**
- * A part dragged onto another server: it leaves its server (which leaves the layout when nothing is left on it)
- * and joins the other. Only app parts move this way; data parts move with Move….
+ * A part dragged from one server onto another: it leaves that server (which leaves the layout when nothing is left on
+ * it) and joins the other; on the part's other servers it stays. Only app and web parts move this way; data parts move
+ * with Move…. Each server keeps everything else it says (its volume, `neverLeads`).
  */
-export function movePart(layout: LayoutFile, part: string, to: string): LayoutFile {
+export function movePart(layout: LayoutFile, part: string, to: string, from: string): LayoutFile {
 	const servers: LayoutFile['servers'] = {};
 	for (const [name, server] of Object.entries(layout.servers)) {
-		const parts = server.parts.filter((p) => p !== part);
-		if (name === to) parts.push(part as (typeof parts)[number]);
+		const parts = name === from ? server.parts.filter((p) => p !== part) : [...server.parts];
+		if (name === to && !parts.includes(part as (typeof parts)[number])) parts.push(part as (typeof parts)[number]);
 		if (parts.length) servers[name] = { ...server, parts };
 	}
 	return { ...layout, servers };
 }
 
-/** The parts that run somewhere else than in the live layout. */
+/**
+ * The parts that run somewhere else than in the live layout: each server a part leaves, paired in order with a server
+ * it joins. A part that only joins another server (one more server for the shop) or only leaves one is no move.
+ */
 export function movesOf(
 	layout: LayoutFile | null,
 	previous: LayoutFile | null,
 ): { part: string; from: string; to: string }[] {
-	const now = placements(layout);
-	const before = placements(previous);
-	return [...now].flatMap(([part, to]) => {
-		const from = before.get(part);
-		return from && from !== to ? [{ part, from, to }] : [];
+	const now = placedOn(layout);
+	const before = placedOn(previous);
+	return [...now].flatMap(([part, on]) => {
+		const was = before.get(part) ?? [];
+		const left = was.filter((s) => !on.includes(s));
+		const joined = on.filter((s) => !was.includes(s));
+		return left.flatMap((from, i) => (joined[i] ? [{ part, from, to: joined[i] }] : []));
 	});
 }
 
@@ -91,21 +104,16 @@ export interface PartChip {
 /** A server card's chips in the frames' order: its parts, the parts leaving it, then the edge and the link. */
 export function serverChips(name: string, answer: LayoutPlanAnswer): PartChip[] {
 	const layout = answer.layout;
-	const before = placements(answer.previous);
-	const now = placements(layout);
+	const moves = movesOf(layout, answer.previous);
 	const chips: PartChip[] = (layout?.servers[name]?.parts ?? []).map((part) => {
 		const copies = COPIED.includes(part) ? (layout?.copies?.[part as 'api' | 'shop'] ?? 2) : 1;
-		const from = before.get(part);
 		return {
 			part,
 			text: copies > 1 ? `${part} ×${copies}` : part,
-			kind: from && from !== name ? 'moving' : 'part',
+			kind: moves.some((m) => m.part === part && m.to === name) ? 'moving' : 'part',
 		};
 	});
-	for (const part of answer.previous?.servers[name]?.parts ?? []) {
-		const to = now.get(part);
-		if (to && to !== name) chips.push({ part, text: `${part} → ${to}`, kind: 'away' });
-	}
+	for (const m of moves) if (m.from === name) chips.push({ part: m.part, text: `${m.part} → ${m.to}`, kind: 'away' });
 	const planned = answer.plan?.servers.find((s) => s.name === name);
 	if (planned?.edge) chips.push({ part: 'edge', text: 'edge', kind: 'plan' });
 	if (planned?.link) chips.push({ part: 'link', text: 'link', kind: 'plan' });
@@ -217,6 +225,7 @@ export function layoutStats(answer: LayoutPlanAnswer): LayoutStat[] {
 	const where = placements(layout);
 	const required = SHOP_ENVIRONMENTS.includes(answer.environment) ? REQUIRED_PARTS : [...where.keys()];
 	const twice = answer.plan?.findings.filter((f) => f.check === 'part-twice') ?? [];
+	const spread = [...placedOn(layout)].find(([, on]) => on.length > 1);
 	const moves = movesOf(layout, answer.previous);
 	const findings = answer.plan?.findings ?? [];
 	const stops = findings.filter((f) => f.level === 'stop').length;
@@ -233,7 +242,11 @@ export function layoutStats(answer: LayoutPlanAnswer): LayoutStat[] {
 			label: 'Parts placed',
 			value: `${required.filter((p) => where.has(p)).length} of ${required.length}`,
 			tone: 'c',
-			sub: twice.length ? 'a part is on two servers' : 'each on one server',
+			sub: twice.length
+				? 'a part is on two servers'
+				: spread
+					? `${spread[0]} on ${spread[1].length} servers`
+					: 'each on one server',
 		},
 		{
 			label: 'Moves in this release',
@@ -305,7 +318,13 @@ export function checkRows(answer: LayoutPlanAnswer, view: LayoutView | null = nu
 	const rows: CheckRow[] = [];
 	const servers = Object.entries(answer.layout?.servers ?? {});
 	const newOnes = servers.map(([n]) => n).filter((n) => !answer.previous?.servers[n]);
-	if (!found.has('part-twice')) rows.push(met('Every part placed once', 'a part runs on one server'));
+	if (!found.has('part-twice'))
+		rows.push(
+			met(
+				'No part placed twice',
+				'the shop, admin, API and worker may run on several servers, each with its own copies',
+			),
+		);
 	if (!plan.notes.includes(NOT_CHECKED.folders)) {
 		if (!found.has('server-folder') && !found.has('server-address'))
 			rows.push(

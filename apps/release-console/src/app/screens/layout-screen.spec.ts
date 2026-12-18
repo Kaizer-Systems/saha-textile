@@ -59,9 +59,9 @@ interface Screen {
 	createServer(): void;
 	tap(chip: PartChip, server: string): void;
 	openMove(server: string): void;
-	dragStart(event: DragEvent, part: string): void;
+	dragStart(event: DragEvent, part: string, from?: string): void;
 	drop(event: DragEvent, server: string): void;
-	place(part: string, server: string): Promise<void>;
+	place(part: string, server: string, from?: string): Promise<void>;
 	startSave(): void;
 	openStop(): void;
 	openCopy(part: string, remove: boolean): void;
@@ -352,6 +352,37 @@ describe('Run › Layout', () => {
 		expect([c.moveChip(), c.checksChip()]).toEqual(['1 move', { t: '1 warning', tone: 'a' }]);
 		expect(c.during()).toEqual({ words: '', alert: false });
 		expect(c.watching()).toBeNull();
+	});
+
+	it('moves one server’s copy of a part on several servers, leaving the others and every server’s keys (R3-E d)', async () => {
+		const { c, api, fixture, render } = await make();
+		const spread = file({ 'web-1': ['shop', 'admin'], 'web-2': ['shop'], 'app-1': ['api', 'worker'] });
+		spread.servers['web-1'] = { ...spread.servers['web-1'], neverLeads: true } as LayoutFile['servers'][string];
+		c.draft.set(answer({ layout: spread, previous: spread }));
+		api.planLayout.mockClear();
+		// Picked up on web-2 and dropped on app-1: web-1 keeps the shop and its own keys.
+		const event = { preventDefault: vi.fn(), dataTransfer: null } as unknown as DragEvent;
+		c.dragStart(event, 'shop', 'web-2');
+		c.drop(event, 'app-1');
+		await render();
+		const sent = api.planLayout.mock.calls.at(-1)?.[3] as LayoutFile;
+		expect(sent.servers['web-1']).toMatchObject({ parts: ['shop', 'admin'], neverLeads: true });
+		expect(sent.servers['app-1']?.parts).toEqual(['api', 'worker', 'shop']);
+		expect(sent.servers['web-2']).toBeUndefined();
+		// Onto a server that already runs it: nothing to plan.
+		c.draft.set(answer({ layout: spread, previous: spread }));
+		api.planLayout.mockClear();
+		await c.place('shop', 'web-1', 'web-2');
+		expect(api.planLayout).not.toHaveBeenCalled();
+		// Move to… on the phone leaves the server it was opened on.
+		c.movingTo.set({ part: 'shop', server: 'web-2' });
+		await render();
+		(fixture.debugElement.query(By.directive(LayoutMoveTo)).componentInstance as LayoutMoveTo).moved.emit('app-1');
+		await render();
+		expect((api.planLayout.mock.calls.at(-1)?.[3] as LayoutFile).servers['web-1']?.parts).toEqual([
+			'shop',
+			'admin',
+		]);
 	});
 
 	it('moves an app part by dragging, refuses data parts and moves that stop the plan', async () => {

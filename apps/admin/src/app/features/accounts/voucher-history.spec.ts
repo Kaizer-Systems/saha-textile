@@ -196,10 +196,7 @@ describe('the history beneath a voucher (D5)', () => {
 			words({ byDocument: true }),
 		);
 		expect(document[0]).toMatchObject({ icon: 'ri-file-text-line', what: 'vh_posted_by_document' });
-		expect(document[0]?.lines).toEqual([
-			'vh_document_posted{"kind":"Refund voucher","number":"RF/26-27/000014"}',
-			'L:a ₹1.00 · L:b ₹1.00',
-		]);
+		expect(document[0]?.lines).toEqual(['vh_document_posted{"kind":"Refund voucher","number":"RF/26-27/000014"}']);
 		const noNumber = historySteps(
 			history([entry('accounts.voucher.post', { metadata: { number: 'JV/9' } })]),
 			words({ byDocument: true }),
@@ -228,6 +225,17 @@ describe('the history beneath a voucher (D5)', () => {
 		).toEqual([
 			'vh_line_removed{"line":2,"words":"vh_line_words{\\"ledger\\":\\"L:hdfc\\",\\"amount\\":\\"₹5.00\\",\\"location\\":\\"P:kol\\"}"}',
 		]);
+	});
+
+	it('gives a hand posting’s lines with each location when they differ', () => {
+		const [step] = historySteps(
+			history(
+				[entry('accounts.voucher.post', { metadata: { number: 'JV/7' } })],
+				[version({ lines: [line('a', 100, 0, 'kol'), line('b', 0, 100, 'salt')] })],
+			),
+			words(),
+		);
+		expect(step?.lines).toEqual(['vh_posted_as{"number":"JV/7","version":1}', 'L:a ₹1.00 · L:b ₹1.00']);
 	});
 
 	it('copes with steps missing their details', () => {

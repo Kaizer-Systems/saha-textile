@@ -289,12 +289,10 @@ export function historySteps(history: VoucherHistory, w: HistoryWords): HistoryS
 					...base,
 					icon: w.byDocument ? 'ri-file-text-line' : 'ri-check-line',
 					what: t(w.byDocument ? 'vh_posted_by_document' : 'vh_posted'),
-					lines: [
-						w.byDocument
-							? t('vh_document_posted', { kind: w.documentKind, number: first.source?.number ?? number })
-							: t('vh_posted_as', { number, version: 1 }),
-						versionLines(first, w),
-					],
+					// G4c as drawn: a document's posting says which document; one typed by hand gives its lines.
+					lines: w.byDocument
+						? [t('vh_document_posted', { kind: w.documentKind, number: first.source?.number ?? number })]
+						: [t('vh_posted_as', { number, version: 1 }), versionLines(first, w)],
 				});
 				break;
 			case 'voucher.edited': {

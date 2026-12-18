@@ -335,7 +335,6 @@
 							<i [class]="icon || 'ri-hashtag'"></i>
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
-								<span class="text-muted">· sequences</span>
 								<span class="d-block">
 									{{ 'cn_effect_number' | transloco: { number: n.number ?? 'CN/…' } }}
 								</span>
@@ -346,7 +345,6 @@
 							<i [class]="icon || 'ri-stack-line'"></i>
 							<div>
 								<b>{{ 'cn_effect_stock_title' | transloco }}</b>
-								<span class="text-muted">· inventoryLedger, inventoryCostLayers</span>
 								@for (line of goods(); track line.lineId) { @let e = effectLine(line);
 								<span class="d-block">{{ e.key | transloco: e.params }}</span>
 								}
@@ -359,7 +357,6 @@
 								<div class="d-flex justify-content-between gap-2">
 									<span>
 										<b>{{ 'cn_effect_tax_title' | transloco }}</b>
-										<span class="text-muted">· gstEntries</span>
 									</span>
 									<b class="text-nowrap">−{{ inr(taxOf(n)) }}</b>
 								</div>
@@ -374,7 +371,6 @@
 							<i [class]="icon || 'ri-percent-line'"></i>
 							<div>
 								<b>{{ 'cn_effect_input_tax_title' | transloco }}</b>
-								<span class="text-muted">· journalVouchers</span>
 								<span class="d-block">
 									{{ 'cn_effect_input_tax' | transloco: { amount: inr(inputTax()) } }}
 								</span>
@@ -387,7 +383,6 @@
 								<div class="d-flex justify-content-between gap-2">
 									<span>
 										<b>{{ 'cn_effect_order_title' | transloco: { number: n.orderNumber } }}</b>
-										<span class="text-muted">· orders, returns</span>
 									</span>
 									<b class="text-nowrap">{{ inr(n.totalINR) }}</b>
 								</div>
@@ -402,7 +397,6 @@
 							<i [class]="icon || 'ri-user-line'"></i>
 							<div>
 								<b>{{ 'cn_effect_customer_title' | transloco }}</b>
-								<span class="text-muted">· ledgerEntries</span>
 								<span class="d-block">
 									{{ 'cn_effect_customer_' + (n.refund?.status ?? (n.refundTo === 'customer_account' ?
 									'kept' : 'due')) | transloco: { amount: inr(n.totalINR) } }}
@@ -415,7 +409,6 @@
 							<i [class]="icon || 'ri-wallet-3-line'"></i>
 							<div>
 								<b>{{ 'ret_refund_wallet' | transloco }}</b>
-								<span class="text-muted">· walletEntries</span>
 								<span class="d-block">
 									{{ 'cn_effect_wallet_asked' | transloco: { how: ('rf_asked_how_' + a.how |
 									transloco), words: a.words } }}
@@ -427,7 +420,6 @@
 							<i [class]="icon || 'ri-history-line'"></i>
 							<div>
 								<b>{{ 'cn_effect_log_title' | transloco }}</b>
-								<span class="text-muted">· auditLogs</span>
 								<span class="d-block">{{ 'cn_effect_log' | transloco }}</span>
 							</div>
 						</li>
@@ -520,7 +512,6 @@
 					<i class="ri-stack-line"></i>
 					<div>
 						<b>{{ 'cn_effect_stock_title' | transloco }}</b>
-						<span class="text-muted">· inventoryLedger</span>
 						@for (line of goods(); track line.lineId) { @if (line.outcome !== 'write_off') {
 						<span class="d-block">
 							{{ 'cn_cancel_stock_line' | transloco : { qty: (line.quantity | stockQty: (line.unit ===
@@ -534,7 +525,6 @@
 					<i class="ri-percent-line"></i>
 					<div>
 						<b>{{ 'cn_effect_tax_title' | transloco }}</b>
-						<span class="text-muted">· gstEntries</span>
 						<span class="d-block">
 							{{ 'cn_cancel_tax' | transloco: { amount: inr(taxOf(n)), month: month() } }} @if (inputTax()
 							> 0) { {{ 'cn_cancel_input_tax' | transloco: { amount: inr(inputTax()) } }} }
@@ -545,7 +535,6 @@
 					<i class="ri-file-list-3-line"></i>
 					<div>
 						<b>{{ 'cn_effect_order_title' | transloco: { number: n.orderNumber } }}</b>
-						<span class="text-muted">· orders, returns</span>
 						<span class="d-block">
 							@if (returnEntry.data(); as r) { {{ 'cn_cancel_order_return' | transloco: { number: r.number
 							} }} } @else { {{ 'cn_cancel_order' | transloco }} }
@@ -556,7 +545,6 @@
 					<i class="ri-history-line"></i>
 					<div>
 						<b>{{ 'cn_effect_log_title' | transloco }}</b>
-						<span class="text-muted">· auditLogs</span>
 						<span class="d-block">{{ 'cn_cancel_log' | transloco }}</span>
 					</div>
 				</li>

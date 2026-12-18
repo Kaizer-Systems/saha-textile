@@ -220,7 +220,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
-								<span class="text-muted">· sequences</span>
 								<span class="d-block">{{ v.number ?? '—' }}</span>
 							</div>
 						</li>
@@ -228,7 +227,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'si_effect_tax_title' | transloco }}</b>
-								<span class="text-muted">· gstEntries</span>
 								<span class="d-block">
 									{{ 'si_effect_tax' | transloco: { amount: inr(v.taxINR) } }}
 								</span>
@@ -238,7 +236,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'si_effect_credit_title' | transloco }}</b>
-								<span class="text-muted">· gstEntries</span>
 								<span class="d-block">
 									{{ 'si_effect_credit' | transloco: { amount: inr(v.taxINR) } }}
 								</span>
@@ -248,7 +245,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'si_effect_supplier_title' | transloco }}</b>
-								<span class="text-muted">· ledgerEntries</span>
 								<span class="d-block">
 									{{ (owed() > 0 ? 'si_effect_supplier_owed' : 'si_effect_supplier_settled') |
 									transloco: { name: v.supplierName, amount: inr(owed()), paid: inr(v.paidINR) } }}
@@ -385,7 +381,6 @@
 					<i class="ri-user-line"></i>
 					<div>
 						<b>{{ 'si_effect_supplier_title' | transloco }}</b>
-						<span class="text-muted">· ledgerEntries</span>
 						<span class="d-block">
 							{{ (settles() ? 'si_pay_settled' : 'si_pay_part') | transloco: { amount: inr(amountValue()
 							?? 0), left: inr(owed() - (amountValue() ?? 0)) } }}
@@ -396,7 +391,6 @@
 					<i class="ri-bank-line"></i>
 					<div>
 						<b>{{ 'si_pay_day_book' | transloco }}</b>
-						<span class="text-muted">· paymentVouchers</span>
 						<span class="d-block">
 							{{ 'si_pay_money_out' | transloco: { amount: inr(amountValue() ?? 0), reference:
 							reference().trim() || ('payment_mode_' + mode() | transloco) } }}

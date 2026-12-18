@@ -582,7 +582,6 @@
 							<i class="ri-stack-line"></i>
 							<div>
 								<b>{{ 'tr_effect_stock_title' | transloco }}</b>
-								<span class="text-muted">· inventoryLedger</span>
 								<span class="d-block">
 									{{ 'tr_effect_stock_' + t.status | transloco: { from: t.fromName, to: t.toName } }}
 								</span>
@@ -592,7 +591,6 @@
 							<i class="ri-book-2-line"></i>
 							<div>
 								<b>{{ 'counter_effect_books_title' | transloco }}</b>
-								<span class="text-muted">· journalLines</span>
 								<span class="d-block">
 									{{ (t.crossGstin ? 'tr_effect_books_branch' : 'tr_effect_books_same') | transloco: {
 									value: rupees(t.valueINR || t.estimatedValueINR) } }}

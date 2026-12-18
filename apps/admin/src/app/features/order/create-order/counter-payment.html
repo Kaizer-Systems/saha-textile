@@ -264,7 +264,6 @@
 			<i class="ri-file-list-3-line"></i>
 			<div>
 				<b>{{ 'counter_effect_invoice_title' | transloco }}</b>
-				<span class="text-muted">· taxInvoices</span>
 				<span class="d-block">{{ 'counter_effect_invoice' | transloco }}</span>
 			</div>
 		</li>
@@ -272,7 +271,6 @@
 			<i class="ri-stack-line"></i>
 			<div>
 				<b>{{ 'counter_effect_stock_title' | transloco }}</b>
-				<span class="text-muted">· inventoryLedger</span>
 				<span class="d-block">
 					{{ (d.pieces === 1 ? 'counter_effect_stock_one' : 'counter_effect_stock') | transloco: { count:
 					d.pieces, store: d.store.name } }}
@@ -283,7 +281,6 @@
 			<i class="ri-wallet-line"></i>
 			<div>
 				<b>{{ 'counter_effect_cash_title' | transloco }}</b>
-				<span class="text-muted">· cashSheetLines</span>
 				<span class="d-block">
 					@if (!cashINR()) { {{ 'counter_effect_no_cash' | transloco }} } @if (cashINR() && changeINR()) { {{
 					'counter_effect_cash_change' | transloco: { cash: rupees(cashINR()), change: rupees(changeINR()) }
@@ -296,7 +293,6 @@
 			<i class="ri-book-2-line"></i>
 			<div>
 				<b>{{ 'counter_effect_books_title' | transloco }}</b>
-				<span class="text-muted">· journalLines</span>
 				<span class="d-block">{{ booksWords() }}</span>
 			</div>
 		</li>

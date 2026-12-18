@@ -137,7 +137,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'sa_changed_ledger' | transloco }}</b>
-								<span class="text-muted">· inventoryLedger</span>
 								<span class="d-block">
 									{{ 'sa_changed_ledger_line' | transloco: { change: signed(r), before:
 									(ledger.onHandBefore | stockQty: r.soldBy), after: (ledger.onHandAfter | stockQty:
@@ -150,7 +149,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'sa_changed_layers' | transloco }}</b>
-								<span class="text-muted">· inventoryCostLayers</span>
 								@for (layer of d.whatChanged.layers; track $index) {
 								<span class="d-block">
 									{{ (r.action === 'remove' ? 'sa_changed_layer_taken' : 'sa_changed_layer_added') |
@@ -177,11 +175,9 @@
 							<div>
 								@if (itc.amountINR) {
 								<b>{{ 'sa_changed_itc' | transloco }}</b>
-								<span class="text-muted">· journalVouchers, gstEntries</span>
 								<span class="d-block">−{{ itc.amountINR | rupees }} · {{ itc.journalNumber }}</span>
 								} @else {
 								<b>{{ 'sa_changed_books' | transloco }}</b>
-								<span class="text-muted">· journalVouchers</span>
 								<span class="d-block">{{ itc.journalNumber }}</span>
 								}
 							</div>

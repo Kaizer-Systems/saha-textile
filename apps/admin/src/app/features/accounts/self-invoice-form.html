@@ -195,7 +195,6 @@
 							<i class="ri-hashtag"></i>
 							<div>
 								<b>{{ 'ret_number' | transloco }}</b>
-								<span class="text-muted">· sequences</span>
 								<span class="d-block">{{ 'si_effect_number' | transloco }}</span>
 							</div>
 						</li>
@@ -203,7 +202,6 @@
 							<i class="ri-percent-line"></i>
 							<div>
 								<b>{{ 'si_effect_tax_title' | transloco }}</b>
-								<span class="text-muted">· gstEntries</span>
 								<span class="d-block">
 									{{ 'si_effect_tax' | transloco: { amount: inr(tax().taxINR) } }}
 								</span>
@@ -213,7 +211,6 @@
 							<i class="ri-arrow-go-back-line"></i>
 							<div>
 								<b>{{ 'si_effect_credit_title' | transloco }}</b>
-								<span class="text-muted">· gstEntries</span>
 								<span class="d-block">
 									{{ 'si_effect_credit' | transloco: { amount: inr(tax().taxINR) } }}
 								</span>
@@ -223,7 +220,6 @@
 							<i class="ri-user-line"></i>
 							<div>
 								<b>{{ 'si_effect_supplier_title' | transloco }}</b>
-								<span class="text-muted">· ledgerEntries</span>
 								<span class="d-block">
 									{{ 'si_effect_supplier' | transloco: { name: supplier()?.name ?? '—', amount:
 									inr(taxableValue() ?? 0) } }}

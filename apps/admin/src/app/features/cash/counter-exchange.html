@@ -214,7 +214,6 @@
 							<i class="ri-file-reduce-line"></i>
 							<div>
 								<b>{{ 'counter_effect_note_title' | transloco }}</b>
-								<span class="text-muted">· creditNotes</span>
 								<span class="d-block">
 									{{ 'counter_effect_note' | transloco: { amount: rupees(backINR()), invoice:
 									b.invoiceNumber ?? b.orderNumber } }}
@@ -226,7 +225,6 @@
 							<i class="ri-file-add-line"></i>
 							<div>
 								<b>{{ 'counter_effect_invoice_title' | transloco }}</b>
-								<span class="text-muted">· taxInvoices</span>
 								<span class="d-block">
 									{{ 'counter_effect_new_invoice' | transloco: { amount: rupees(outINR()) } }}
 								</span>
@@ -237,7 +235,6 @@
 							<i class="ri-wallet-line"></i>
 							<div>
 								<b>{{ 'counter_effect_cash_title' | transloco }}</b>
-								<span class="text-muted">· cashSheetLines</span>
 								<span class="d-block">
 									{{ 'counter_effect_exchange_cash' | transloco: { out: rupees(backINR()), in:
 									rupees(differenceINR() > 0 && settle() !== 'cash' ? outINR() - differenceINR() :

@@ -174,7 +174,6 @@
 							<i [class]="icon"></i>
 							<div>
 								<b>{{ 'rf_receipt_n' | transloco: { number: v.receiptNumber ?? '—' } }}</b>
-								<span class="text-muted">· payments</span>
 								<span class="d-block">
 									{{ (v.status === 'refunded' ? 'rf_changed_refunded' : 'rf_changed_not_yet') |
 									transloco }}
@@ -185,7 +184,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'rf_change_order_title' | transloco }}</b>
-								<span class="text-muted">· orders</span>
 								<span class="d-block">
 									@if (order.data(); as o) { {{ 'ord_status_' + o.order.status | transloco }} } @else
 									{ — }
@@ -196,7 +194,6 @@
 							<i class="ri-checkbox-circle-line text-success"></i>
 							<div>
 								<b>{{ 'cn_effect_stock_title' | transloco }}</b>
-								<span class="text-muted">· inventoryLedger</span>
 								<span class="d-block">{{ 'rf_changed_stock' | transloco: { count: pieces() } }}</span>
 							</div>
 						</li>

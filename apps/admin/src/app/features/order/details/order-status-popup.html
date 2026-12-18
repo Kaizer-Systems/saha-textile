@@ -657,7 +657,6 @@
 					<i class="ri-file-list-3-line"></i>
 					<div>
 						<b>{{ 'rf_change_order_title' | transloco }}</b>
-						<span class="text-muted">· orders</span>
 						<span class="d-block">{{ 'rf_change_order' | transloco }}</span>
 					</div>
 				</li>
@@ -667,7 +666,6 @@
 					<i class="ri-file-text-line"></i>
 					<div>
 						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
-						<span class="text-muted">· refundVouchers, orderPayments</span>
 						<span class="d-block">
 							{{ (setOffPlan().restINR > 0 ? 'so_change_advance_rest' : 'so_change_advance') | transloco:
 							{ off: rupees(setOffPlan().offINR), rest: rupees(setOffPlan().restINR) } }}
@@ -685,7 +683,6 @@
 					<i class="ri-mail-line"></i>
 					<div>
 						<b>{{ 'rf_change_customer_title' | transloco }}</b>
-						<span class="text-muted">· messageOutbox</span>
 						<span class="d-block">{{ 'so_change_customer_cancel' | transloco }}</span>
 					</div>
 				</li>
@@ -694,7 +691,6 @@
 					<i class="ri-gift-line"></i>
 					<div>
 						<b>{{ 'rf_how_gift_card' | transloco }}</b>
-						<span class="text-muted">· giftCardLots, giftCardEntries</span>
 						<span class="d-block">
 							{{ 'rf_change_gift_card' | transloco: { amount: rupees(g.backINR) } }}
 						</span>
@@ -705,7 +701,6 @@
 					<i class="ri-wallet-3-line"></i>
 					<div>
 						<b>{{ 'rf_change_wallet_title' | transloco }}</b>
-						<span class="text-muted">· walletEntries</span>
 						<span class="d-block">
 							{{ (walletRefund()?.markupINR ? 'rf_change_wallet_markup' : 'rf_change_wallet') | transloco:
 							{ amount: rupees(toWalletAsked() ? toWalletAskedINR() : (walletRefund()?.backINR ?? 0)),
@@ -718,7 +713,6 @@
 					<i class="ri-bank-card-line"></i>
 					<div>
 						<b>{{ 'rf_change_payment_title' | transloco }}</b>
-						<span class="text-muted">· payments, paymentAttempts</span>
 						<span class="d-block">
 							{{ (refundHow() === 'gateway' ? 'rf_change_payment_gateway' : 'rf_change_payment_bank') |
 							transloco }}
@@ -730,7 +724,6 @@
 					<i class="ri-file-text-line"></i>
 					<div>
 						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
-						<span class="text-muted">· refundVouchers</span>
 						<span class="d-block">
 							{{ (walletRefund()?.only || toWalletAsked() ? (walletRefund()?.markupINR ?
 							'rf_change_voucher_wallet_markup' : 'rf_change_voucher_wallet') : 'rf_change_voucher') |
@@ -742,7 +735,6 @@
 					<i class="ri-mail-line"></i>
 					<div>
 						<b>{{ 'rf_change_customer_title' | transloco }}</b>
-						<span class="text-muted">· messageOutbox</span>
 						<span class="d-block">
 							{{ (walletRefund()?.only || toWalletAsked() ? 'rf_change_customer_wallet' :
 							'rf_change_customer') | transloco }}

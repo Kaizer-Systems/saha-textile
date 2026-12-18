@@ -122,6 +122,17 @@ export const JournalVoucher = z.object({
 	totalPaise: Paise,
 	createdBy: Id.nullable().default(null),
 	createdAt: IsoDateTime,
+	/**
+	 * E1 (owner, 19 Dec 2026): Edit makes the next version under the same number. Version 1 is the voucher first
+	 * posted; each later one names the first (`firstVersionId`) and why it was made (`editReason`). An earlier version
+	 * names the one that replaced it (`supersededById`) and is reversed in the books by a voucher of the same number;
+	 * both are `replaced`: kept in the books, left out of the voucher lists and ledger statements, which show the latest.
+	 */
+	version: z.number().int().min(1).default(1),
+	firstVersionId: Id.nullable().default(null),
+	supersededById: Id.nullable().default(null),
+	replaced: z.boolean().default(false),
+	editReason: z.string().nullable().default(null),
 });
 export type JournalVoucher = z.infer<typeof JournalVoucher>;
 
@@ -150,6 +161,16 @@ export const JournalVoucherWrite = z.object({
 	draftId: Id.nullable().default(null),
 });
 export type JournalVoucherWrite = z.infer<typeof JournalVoucherWrite>;
+
+/**
+ * E1, E2 (owner, 19 Dec 2026): a posted voucher edited into its next version, with why. `expectedVersion` is the
+ * version the page read: a save over an older one is refused (`voucher_changed`, someone else changed it).
+ */
+export const VoucherEdit = JournalVoucherWrite.omit({ draftId: true }).extend({
+	reason: z.string().trim().min(5).max(300),
+	expectedVersion: z.number().int().min(1),
+});
+export type VoucherEdit = z.infer<typeof VoucherEdit>;
 
 export const VoucherReverse = z.object({
 	date: IsoDate,
@@ -371,8 +392,22 @@ export const VoucherDetail = JournalVoucher.extend({
 	attachmentLinks: z.array(VoucherAttachment.extend({ url: z.string().nullable() })).default([]),
 	/** E3: a document posted it, so it changes only through that document (its Edit and Reverse are hidden). */
 	postedByDocument: z.boolean().default(false),
+	/** E1: how many versions the voucher has, and the latest one's id when a later version replaced this one. */
+	versionCount: z.number().int().min(1).default(1),
+	latestId: Id.nullable().default(null),
 });
 export type VoucherDetail = z.infer<typeof VoucherDetail>;
+
+/**
+ * D5 (owner, 19 Dec 2026): everything that happened to a voucher, read beneath it: each version as posted, and every
+ * row of the audit log written for any of them (drafted, edited before confirming, confirmed, posted, edited into a
+ * new version, reversed), oldest first, with who and their role.
+ */
+export const VoucherHistory = z.object({
+	versions: z.array(JournalVoucher),
+	entries: z.array(EditLogEntry),
+});
+export type VoucherHistory = z.infer<typeof VoucherHistory>;
 
 /**
  * T2's checks before a month is locked. Each says whether something in that month still needs doing; a lock may

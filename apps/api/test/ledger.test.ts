@@ -49,6 +49,9 @@ class MemoryBooks {
 	async getVoucher(id: string) {
 		return this.vouchers.find((v) => v.id === id) ?? null;
 	}
+	async versionsOf(id: string) {
+		return this.vouchers.filter((v) => v.id === id || v.firstVersionId === id);
+	}
 	async listVouchers() {
 		return { items: this.vouchers, total: this.vouchers.length };
 	}

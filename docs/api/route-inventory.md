@@ -1127,8 +1127,10 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | Save a draft over the copy read                                                                    |
 | `DELETE` | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | Throw a draft away (it was never posted)                                                           |
 | `GET`    | `/admin/accounts/vouchers/:id`                                  | `accounts.index`         | One voucher with its lines                                                                         |
+| `GET`    | `/admin/accounts/vouchers/:id/history`                          | `accounts.index`         | Every version and step of a voucher, oldest first                                                  |
+| `PUT`    | `/admin/accounts/vouchers/:id`                                  | `accounts.post`          | Edit a posted voucher into its next version, same number, with a reason                            |
 | `POST`   | `/admin/accounts/vouchers`                                      | `accounts.post`          | Post a journal, receipt, payment or contra typed by hand                                           |
-| `POST`   | `/admin/accounts/vouchers/:id/reverse`                          | `accounts.post`          | Undo a posted voucher on a date (super admin)                                                      |
+| `POST`   | `/admin/accounts/vouchers/:id/reverse`                          | `accounts.post`          | Undo a posted voucher on a date (super admin; an entry a document posted is changed there)         |
 | `GET`    | `/admin/accounts/periods`                                       | `accounts.index`         | Months of this year and the last, each part’s state                                                |
 | `POST`   | `/admin/accounts/gst-filings`                                   | `accounts.lock`          | Mark a GST return filed with its ARN; locks that month                                             |
 | `GET`    | `/admin/accounts/periods/checks`                                | `accounts.lock`          | What still needs doing in a month before it is locked                                              |

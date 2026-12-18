@@ -25,6 +25,8 @@ import type {
 	VoucherDetail,
 	VoucherDraft,
 	VoucherDraftWrite,
+	VoucherEdit,
+	VoucherHistory,
 	VoucherPage,
 	VoucherReverse,
 } from '@saha-textile/contracts';
@@ -37,6 +39,7 @@ export const LEDGER_KEYS = {
 	statement: (id: string) => ['accounts', 'statement', id] as const,
 	vouchers: ['accounts', 'vouchers'] as const,
 	voucher: (id: string) => ['accounts', 'voucher', id] as const,
+	history: (id: string) => ['accounts', 'voucher', id, 'history'] as const,
 	drafts: ['accounts', 'drafts'] as const,
 	draft: (id: string) => ['accounts', 'draft', id] as const,
 	periods: ['accounts', 'periods'] as const,
@@ -103,6 +106,14 @@ export class LedgerGateway {
 	}
 	post(write: JournalVoucherWrite): Observable<JournalVoucher> {
 		return this.http.post<JournalVoucher>(this.api('/vouchers'), write, QUIET);
+	}
+	/** E1: a posted voucher edited into its next version (same number, with a reason). */
+	edit(id: string, write: VoucherEdit): Observable<JournalVoucher> {
+		return this.http.put<JournalVoucher>(this.api(`/vouchers/${encodeURIComponent(id)}`), write, QUIET);
+	}
+	/** D5: every version and step of a voucher, read beneath it. */
+	history(id: string): Observable<VoucherHistory> {
+		return this.http.get<VoucherHistory>(this.api(`/vouchers/${encodeURIComponent(id)}/history`));
 	}
 	reverse(id: string, write: VoucherReverse): Observable<JournalVoucher> {
 		return this.http.post<JournalVoucher>(this.api(`/vouchers/${encodeURIComponent(id)}/reverse`), write, QUIET);

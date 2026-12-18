@@ -8,12 +8,14 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { rupees } from './ledger-helpers';
+import { historySteps } from './voucher-history';
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
@@ -34,13 +36,15 @@ export function documentLink(source: { type: string; id: string } | null): strin
 }
 
 /**
- * One voucher with its lines (accounts brief Q3, Q5). Reverse posts the opposite entry on a chosen date with a reason
- * (super admin; the API refuses anyone else). E3: an entry a document posted is changed through that document, so
- * the page hides its Reverse, says why and links to the document.
+ * One voucher with its lines (accounts brief Q3, Q5). Edit (E1) opens the same lines and saves the next version
+ * under the same number; Reverse posts the opposite entry on a chosen date with a reason (super admin; the API
+ * refuses anyone else). E3: an entry a document posted is changed through that document, so the page hides its Edit
+ * and Reverse, says why and links to the document. D5: the History beneath tells every step, with who, when and
+ * exactly what changed. On a phone the lines are cards, as drawn.
  */
 @Component({
 	selector: 'app-voucher-view',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdminDatePipe],
 	templateUrl: './voucher-view.html',
 })
 export class VoucherViewPage {
@@ -70,6 +74,26 @@ export class VoucherViewPage {
 		queryKey: LEDGER_KEYS.chart,
 		queryFn: () => firstValueFrom(this.gateway.chart()),
 	}));
+	readonly history = injectQuery(() => ({
+		queryKey: LEDGER_KEYS.history(this.id()),
+		queryFn: () => firstValueFrom(this.gateway.history(this.id())),
+		enabled: !!this.id(),
+	}));
+	/** The language, so the history's words follow a switch at once. */
+	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	readonly steps = computed(() => {
+		this.lang();
+		const history = this.history.data();
+		const voucher = this.voucher.data();
+		if (!history || !voucher) return [];
+		return historySteps(history, {
+			t: (key, params) => this.transloco.translate(key, params),
+			inr: rupees,
+			ledger: (id) => this.ledgerName(id),
+			location: (id) => this.locationName(id),
+			byDocument: voucher.postedByDocument,
+		});
+	});
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),

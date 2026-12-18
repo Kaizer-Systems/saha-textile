@@ -1,7 +1,17 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { AccountGroup, ChartOfAccounts, JournalVoucher, Ledger, PeriodLock } from '@saha-textile/contracts';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import type {
+	AccountGroup,
+	BankLine,
+	ChartOfAccounts,
+	EditLogEntry,
+	JournalVoucher,
+	Ledger,
+	PeriodLock,
+} from '@saha-textile/contracts';
+import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { ReconcileService } from '../src/banks/reconcile.service';
 import { LedgerService } from '../src/ledger/ledger.service';
 
 import { templatesFor } from './accounts-templates-memory';
@@ -38,13 +48,42 @@ class MemoryBooks {
 	async getVoucher(id: string) {
 		return this.vouchers.find((v) => v.id === id) ?? null;
 	}
+	/** What a test sets here is thrown by the next replaceVersion (two saves at once, a broken store). */
+	replaceFails: Error | null = null;
+	async replaceVersion(previousId: string, nextId: string, reversalId: string) {
+		if (this.replaceFails) throw this.replaceFails;
+		const v = this.vouchers.find((x) => x.id === previousId);
+		if (!v || v.reversedById || v.supersededById) throw new StaleRevisionError('journalVoucher', previousId);
+		Object.assign(v, { reversedById: reversalId, supersededById: nextId, replaced: true });
+	}
+	async versionsOf(firstId: string) {
+		return this.vouchers
+			.filter((v) => v.id === firstId || v.firstVersionId === firstId)
+			.sort((a, b) => a.version - b.version);
+	}
+	async dueReversals(day: string) {
+		return this.vouchers.filter((v) => v.reverseOn && v.reverseOn <= day && !v.reversedById);
+	}
 }
 
-const setup = (options: { locks?: PeriodLock[] } = {}) => {
+type Options = {
+	locks?: PeriodLock[];
+	bankLines?: BankLine[] | null;
+	bankAccounts?: Record<string, string>;
+	cash?: { boxes: { id: string; ledgerId: string }[]; sheet: { status: string } | null } | null;
+	log?: Record<string, EditLogEntry[]> | null;
+};
+const setup = (options: Options = {}) => {
 	const books = new MemoryBooks();
 	const locks: PeriodLock[] = options.locks ?? [];
 	let counter = 0;
-	const audit: { action: string; entityId: string | null; metadata: Record<string, unknown> }[] = [];
+	const audit: {
+		action: string;
+		entityId: string | null;
+		diffs: unknown[];
+		metadata: Record<string, unknown>;
+	}[] = [];
+	const saved: BankLine[] = [];
 	const company = { getProfile: async () => ({ kind: 'proprietorship' }), getRegistration: async () => null };
 	const templates = templatesFor(company);
 	const service = new LedgerService(
@@ -76,8 +115,70 @@ const setup = (options: { locks?: PeriodLock[] } = {}) => {
 					: { all: false, ids: ['loc_bar'], current: 'loc_bar' },
 		} as never,
 		templates.service,
+		(options.cash
+			? {
+					unfinishedIn: async () => [],
+					boxes: async () => options.cash?.boxes ?? [],
+					sheetOn: async () => options.cash?.sheet ?? null,
+				}
+			: null) as never,
+		null as never,
+		null as never,
+		null as never,
+		null as never,
+		(options.bankLines === null
+			? null
+			: {
+					linesHolding: async (voucherId: string) =>
+						(options.bankLines ?? []).filter(
+							(l) => l.status === 'accepted' && l.match?.voucherIds.includes(voucherId),
+						),
+					saveLine: async (line: BankLine) => {
+						saved.push(line);
+						const lines = options.bankLines ?? [];
+						lines.splice(
+							lines.findIndex((l) => l.id === line.id),
+							1,
+							line,
+						);
+					},
+					line: async (id: string) => ({ id, description: 'IMPS/RFND/ST2612000044/CHG INCL' }),
+				}) as never,
+		{
+			get: async (id: string) => (options.bankAccounts?.[id] ? { id, ledgerId: options.bankAccounts[id] } : null),
+		} as never,
+		(options.log === null
+			? null
+			: { entries: async (_type: string, id: string) => options.log?.[id] ?? [] }) as never,
 	);
-	return { service, books, audit };
+	return { service, books, audit, saved };
+};
+
+/** Reconcile's own reversal listener (copy-check fix 7), wired to the ledger as the API wires it. */
+const withReconcile = (made: ReturnType<typeof setup>, lines: BankLine[]) => {
+	const reconcile = new ReconcileService(
+		{
+			linesHolding: async (voucherId: string) =>
+				lines.filter((l) => l.status === 'accepted' && l.match?.voucherIds.includes(voucherId)),
+			saveLine: async (line: BankLine) => {
+				made.saved.push(line);
+				lines.splice(
+					lines.findIndex((l) => l.id === line.id),
+					1,
+					line,
+				);
+			},
+		} as never,
+		{} as never,
+		made.books as never,
+		{} as never,
+		{} as never,
+		{} as never,
+		{ append: async () => undefined } as never,
+		made.service,
+	);
+	reconcile.onModuleInit();
+	return made;
 };
 
 const owner = {
@@ -103,6 +204,46 @@ const rentPaid = (patch: Record<string, unknown> = {}) => ({
 	...patch,
 });
 const undo = (key: string) => ({ date: '2026-11-06', reason: 'Paid twice', idempotencyKey: key });
+const manager = { ...(owner as object), userId: 'adm_manager', permissions: ['accounts.post'] } as never;
+/** Version 2 of the November rent: booked to repairs by mistake, so moved to rent; the cash stays the same. */
+const toRepairs = (patch: Record<string, unknown> = {}) => ({
+	...rentPaid({ idempotencyKey: 'rent-nov-v2-01' }),
+	narration: 'November rent, to the right ledger',
+	lines: [
+		{ ledgerId: 'led_small_repairs', locationId: 'loc_bar', debitPaise: 1_500_000, creditPaise: 0, narration: '' },
+		{ ledgerId: 'led_cash', locationId: 'loc_bar', debitPaise: 0, creditPaise: 1_500_000, narration: '' },
+	],
+	reason: 'Booked to the wrong ledger',
+	expectedVersion: 1,
+	...patch,
+});
+const bankLine = (id: string, voucherIds: string[], bankAccountId = 'ba_hdfc'): BankLine => ({
+	id,
+	bankAccountId,
+	date: '2026-11-06',
+	description: 'IMPS/RENT',
+	reference: '',
+	outPaise: 1_500_000,
+	inPaise: 0,
+	balancePaise: null,
+	key: id,
+	importId: 'imp_1',
+	status: 'accepted',
+	match: {
+		voucherIds,
+		why: 'amount',
+		sure: true,
+		by: null,
+		at: null,
+		entry: null,
+		gstPercent: null,
+		gateway: null,
+		ruleId: null,
+	},
+	rejectedKeys: [],
+	note: null,
+	createdAt: '2026-11-06T10:00:00.000Z',
+});
 
 describe('an entry a document posted changes only through its document (E3)', () => {
 	it('refuses Reverse on its own page and says so on the voucher; a bank line’s entry and a hand entry reverse', async () => {
@@ -115,7 +256,14 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			source: { type: 'refundVoucher', id: 'rf_1', number: 'RF/26-27/000014' },
 		});
 		expect((await service.voucher(fromRefund.id)).postedByDocument).toBe(true);
-		expect((await service.voucher(fromBank.id)).postedByDocument).toBe(false);
+		expect(await service.voucher(fromBank.id)).toMatchObject({
+			postedByDocument: false,
+			// Named by its bank line's words, as drawn.
+			source: { type: 'bankLine', id: 'bl_1', number: 'IMPS/RFND/ST2612000044/CHG INCL' },
+		});
+		(books.vouchers[1] as JournalVoucher).source = { type: 'bankLine', id: 'bl_1', number: 'Kept as written' };
+		expect((await service.voucher(fromBank.id)).source?.number).toBe('Kept as written');
+		(books.vouchers[1] as JournalVoucher).source = { type: 'bankLine', id: 'bl_1', number: null };
 		expect((await service.voucher(byHand.id)).postedByDocument).toBe(false);
 		await expect(service.reverseEntry(fromRefund.id, undo('undo-rf-0001'), owner)).rejects.toThrow(
 			'voucher_posted_by_document',
@@ -130,5 +278,269 @@ describe('an entry a document posted changes only through its document (E3)', ()
 		);
 		// A document undoing its own entry (year close, an import undone) still reverses it.
 		expect((await service.reverse(fromRefund.id, undo('undo-doc-0001'), owner)).reversalOfId).toBe(fromRefund.id);
+	});
+});
+
+describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () => {
+	it('reverses the version read and posts the next one under the same number, in one go, and logs what changed', async () => {
+		const { service, books, audit } = setup();
+		const v1 = await service.postByHand(rentPaid({ reverseOn: '2026-12-01', kind: 'journal' }), owner);
+		const v2 = await service.edit(v1.id, toRepairs({ kind: 'journal', reverseOn: '2026-12-01' }), manager);
+		expect(v2).toMatchObject({
+			number: v1.number,
+			version: 2,
+			firstVersionId: v1.id,
+			editReason: 'Booked to the wrong ledger',
+			replaced: false,
+			createdBy: 'adm_manager',
+		});
+		const reversal = books.vouchers.find((v) => v.reversalOfId === v1.id) as JournalVoucher;
+		expect(reversal).toMatchObject({ number: v1.number, date: v1.date, replaced: true, version: 1 });
+		expect(reversal.narration).toBe('Version 1 replaced: Booked to the wrong ledger');
+		expect(reversal.lines[0]).toMatchObject({ ledgerId: 'led_rent', debitPaise: 0, creditPaise: 1_500_000 });
+		expect(books.vouchers.find((v) => v.id === v1.id)).toMatchObject({
+			reversedById: reversal.id,
+			supersededById: v2.id,
+			replaced: true,
+		});
+		const edited = audit.find((a) => a.action === 'voucher.edited');
+		expect(edited).toMatchObject({
+			entityId: v2.id,
+			metadata: {
+				number: v1.number,
+				version: 2,
+				previousId: v1.id,
+				reversalId: reversal.id,
+				reason: 'Booked to the wrong ledger',
+				bank: 'none',
+			},
+		});
+		expect(edited?.diffs).toEqual([
+			{ field: 'narration', before: 'November rent', after: 'November rent, to the right ledger' },
+			{ field: 'line:1:ledgerId', before: 'led_rent', after: 'led_small_repairs' },
+		]);
+		// The same save sent again returns the version it made; the page shows one entry at its latest version.
+		expect((await service.edit(v1.id, toRepairs({ kind: 'journal' }), manager)).id).toBe(v2.id);
+		expect(await service.voucher(v1.id)).toMatchObject({ versionCount: 2, latestId: v2.id });
+		expect(await service.voucher(v2.id)).toMatchObject({ versionCount: 2, latestId: null });
+		// A reversal date follows the latest version: only version 2 is undone on the day.
+		expect(await service.runDueReversals('2026-12-01')).toBe(1);
+		expect(books.vouchers.find((v) => v.reversalOfId === v2.id)?.narration).toBe(
+			`Automatic reversal of ${v1.number}`,
+		);
+		expect(audit.find((a) => a.action === 'voucher.reversed')).toMatchObject({
+			entityId: v2.id,
+			metadata: { automatic: true, date: '2026-12-01', number: 'JV/26-27/000002' },
+		});
+	});
+
+	it('refuses a missing voucher, a document’s entry, a reversal, a version someone replaced, and a reversed one', async () => {
+		const { service, books } = setup();
+		await expect(service.edit('jv_missing', toRepairs(), owner)).rejects.toBeInstanceOf(NotFoundException);
+		const v1 = await service.postByHand(rentPaid(), owner);
+		const doc = await service.postByHand(rentPaid({ idempotencyKey: 'rent-doc-0001' }), owner);
+		Object.assign(books.vouchers[1] as JournalVoucher, { source: { type: 'payroll', id: 'pr_1', number: null } });
+		await expect(service.edit(doc.id, toRepairs(), owner)).rejects.toThrow('voucher_posted_by_document');
+		await expect(service.edit(v1.id, toRepairs({ expectedVersion: 2 }), owner)).rejects.toBeInstanceOf(
+			ConflictException,
+		);
+		await service.edit(v1.id, toRepairs(), owner);
+		// Someone saving over version 1 after version 2 was made: "changed by someone else, reload".
+		await expect(service.edit(v1.id, toRepairs({ idempotencyKey: 'rent-nov-v2-02' }), manager)).rejects.toThrow(
+			'voucher_changed',
+		);
+		const reversal = books.vouchers.find((v) => v.reversalOfId === v1.id) as JournalVoucher;
+		await expect(service.edit(reversal.id, toRepairs(), owner)).rejects.toThrow('voucher_not_editable');
+		const other = await service.postByHand(rentPaid({ idempotencyKey: 'rent-other-01' }), owner);
+		await service.reverseEntry(other.id, undo('undo-other-01'), owner);
+		await expect(service.edit(other.id, toRepairs({ idempotencyKey: 'rent-other-v2' }), owner)).rejects.toThrow(
+			'voucher_problem:already_reversed',
+		);
+	});
+
+	it('lets only someone who may post there edit in a month closed for staff, nobody in a locked one, and only at their locations', async () => {
+		const closed = setup({
+			locks: [{ month: '2026-11', part: 'cash', state: 'closed_for_staff', reason: 'Nov', by: null, at: null }],
+		});
+		const v1 = await closed.service.postByHand(rentPaid(), owner);
+		await expect(closed.service.edit(v1.id, toRepairs(), manager)).rejects.toThrow(
+			'voucher_problem:period_closed_for_staff',
+		);
+		expect((await closed.service.edit(v1.id, toRepairs(), owner)).version).toBe(2);
+		const locked = setup();
+		const v = await locked.service.postByHand(rentPaid(), owner);
+		const lockedNov = setup({
+			locks: [{ month: '2026-11', part: 'cash', state: 'locked', reason: 'Nov', by: null, at: null }],
+		});
+		lockedNov.books.vouchers.push(v);
+		await expect(lockedNov.service.edit(v.id, toRepairs(), owner)).rejects.toThrow('voucher_problem:period_locked');
+		const atAgartala = await locked.service.postByHand(
+			rentPaid({
+				idempotencyKey: 'rent-aga-0001',
+				lines: rentPaid().lines.map((l) => ({ ...l, locationId: 'loc_aga' })),
+			}),
+			owner,
+		);
+		await expect(locked.service.edit(atAgartala.id, toRepairs(), manager)).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
+		await expect(
+			locked.service.edit(
+				v.id,
+				toRepairs({ lines: toRepairs().lines.map((l) => ({ ...l, locationId: 'loc_aga' })) }),
+				manager,
+			),
+		).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('turns a save that lost to another into “changed by someone else”, and lets other failures through', async () => {
+		const { service, books } = setup();
+		const v1 = await service.postByHand(rentPaid(), owner);
+		books.replaceFails = new StaleRevisionError('journalVoucher', v1.id);
+		await expect(service.edit(v1.id, toRepairs(), owner)).rejects.toThrow('voucher_changed');
+		books.replaceFails = new Error('duplicate_voucher_key');
+		await expect(service.edit(v1.id, toRepairs({ idempotencyKey: 'rent-nov-v2-03' }), owner)).rejects.toThrow(
+			'voucher_changed',
+		);
+		books.replaceFails = new Error('disk full');
+		await expect(service.edit(v1.id, toRepairs({ idempotencyKey: 'rent-nov-v2-04' }), owner)).rejects.toThrow(
+			'disk full',
+		);
+	});
+
+	it('keeps a bank line matched, on the new version, while the same money moves on the same bank; Reconcile lets it go otherwise, with a note', async () => {
+		const lines = [bankLine('bl_same', ['jv_x']), bankLine('bl_gone', ['jv_x'], 'ba_unknown')];
+		const { service, books, saved, audit } = withReconcile(
+			setup({ bankLines: lines, bankAccounts: { ba_hdfc: 'led_cash' } }),
+			lines,
+		);
+		const v1 = await service.postByHand(rentPaid(), owner);
+		lines.splice(0, 2, bankLine('bl_same', ['jv_other', v1.id]), bankLine('bl_gone', [v1.id], 'ba_unknown'));
+		const v2 = await service.edit(v1.id, toRepairs(), owner);
+		// Same money on the same bank: matched again, to version 2, in the same transaction.
+		expect(lines[0]).toMatchObject({ id: 'bl_same', status: 'accepted', note: null });
+		expect(lines[0]?.match?.voucherIds).toEqual(['jv_other', v2.id]);
+		expect(audit.find((a) => a.action === 'bank.line.follows_version')).toMatchObject({
+			entityId: 'bl_same',
+			metadata: { previousId: v1.id, nextId: v2.id },
+		});
+		// Its bank unknown here, so not the same bank: Reconcile's release stands, with its note.
+		expect(lines[1]).toMatchObject({
+			id: 'bl_gone',
+			status: 'unmatched',
+			match: null,
+			note: { kind: 'entry_reversed', voucherId: v1.id, number: v1.number },
+		});
+		expect(audit.find((a) => a.action === 'voucher.edited')?.metadata['bank']).toBe('released');
+		// Only the kept line: the bank line stays matched to the new version.
+		lines.splice(0, 2, bankLine('bl_same', [v2.id]));
+		const v3 = await service.edit(
+			v2.id,
+			toRepairs({ idempotencyKey: 'rent-nov-v3-01', expectedVersion: 2, narration: 'Again' }),
+			owner,
+		);
+		expect(lines[0]?.match?.voucherIds).toEqual([v3.id]);
+		expect(audit.filter((a) => a.action === 'voucher.edited').at(-1)?.metadata['bank']).toBe('kept');
+		// Another amount on that bank: back to Not matched, with the note.
+		const more = toRepairs({ idempotencyKey: 'rent-nov-v4-01', expectedVersion: 3 });
+		more.lines = more.lines.map((l) => ({
+			...l,
+			debitPaise: l.debitPaise && 1_600_000,
+			creditPaise: l.creditPaise && 1_600_000,
+		}));
+		await service.edit(v3.id, more, owner);
+		expect(lines[0]).toMatchObject({
+			id: 'bl_same',
+			status: 'unmatched',
+			note: { kind: 'entry_reversed', voucherId: v3.id },
+		});
+		expect(saved.length).toBeGreaterThan(0);
+		expect(books.vouchers.filter((v) => v.number === v1.number)).toHaveLength(7);
+	});
+
+	it('works without bank statements, and refuses a change to cash on a cash sheet day already closed', async () => {
+		const none = setup({ bankLines: null });
+		const v1 = await none.service.postByHand(rentPaid(), owner);
+		// Without a person (never through the route, which needs one): posted as the system, staff locations only.
+		expect(await none.service.edit(v1.id, toRepairs(), undefined)).toMatchObject({ version: 2, createdBy: null });
+		const fromLine = await none.service.postByHand(rentPaid({ idempotencyKey: 'rent-line-001' }), owner);
+		(none.books.vouchers.at(-1) as JournalVoucher).source = { type: 'bankLine', id: 'bl_9', number: null };
+		expect((await none.service.voucher(fromLine.id)).source?.number).toBeNull();
+		const boxes = [
+			{ id: 'box_other', ledgerId: 'led_petty' },
+			{ id: 'box_main', ledgerId: 'led_cash' },
+		];
+		const closed = setup({ cash: { boxes, sheet: { status: 'closed' } } });
+		const c1 = await closed.service.postByHand(rentPaid(), owner);
+		const moreCash = toRepairs();
+		moreCash.lines = [
+			{
+				ledgerId: 'led_small_repairs',
+				locationId: 'loc_bar',
+				debitPaise: 1_600_000,
+				creditPaise: 0,
+				narration: '',
+			},
+			{ ledgerId: 'led_cash', locationId: 'loc_bar', debitPaise: 0, creditPaise: 1_600_000, narration: '' },
+		];
+		await expect(closed.service.edit(c1.id, moreCash, owner)).rejects.toThrow('cash_sheet_closed');
+		// The same cash, only the other side moved: the closed sheet's figure doesn't change.
+		expect((await closed.service.edit(c1.id, toRepairs(), owner)).version).toBe(2);
+		const open = setup({ cash: { boxes, sheet: { status: 'open' } } });
+		const o1 = await open.service.postByHand(rentPaid(), owner);
+		expect((await open.service.edit(o1.id, moreCash, owner)).version).toBe(2);
+		const noSheet = setup({ cash: { boxes, sheet: null } });
+		const n1 = await noSheet.service.postByHand(rentPaid(), owner);
+		expect((await noSheet.service.edit(n1.id, moreCash, owner)).version).toBe(2);
+	});
+});
+
+describe('the history beneath every entry (D5)', () => {
+	const row = (at: string, action: string): EditLogEntry => ({
+		at,
+		who: 'Owner',
+		role: null,
+		action,
+		diffs: [],
+		metadata: {},
+	});
+
+	it('reads every version and every step written for them or their reversals, oldest first', async () => {
+		const log: Record<string, EditLogEntry[]> = {};
+		const { service, books } = setup({ log });
+		const v1 = await service.postByHand(rentPaid(), owner);
+		const v2 = await service.edit(v1.id, toRepairs(), owner);
+		await service.reverseEntry(v2.id, undo('undo-v2-0001'), owner);
+		const reversalOfV1 = books.vouchers.find((v) => v.reversalOfId === v1.id) as JournalVoucher;
+		const reversalOfV2 = books.vouchers.find((v) => v.reversalOfId === v2.id) as JournalVoucher;
+		log[v1.id] = [
+			row('2026-11-05T10:15:00.000Z', 'voucher.confirmed'),
+			row('2026-11-05T10:02:00.000Z', 'voucher.drafted'),
+		];
+		log[v2.id] = [row('2026-11-06T09:00:00.000Z', 'voucher.edited')];
+		log[reversalOfV1.id] = [row('2026-11-06T09:00:00.000Z', 'accounts.voucher.reverse')];
+		log[reversalOfV2.id] = [row('2026-11-07T09:00:00.000Z', 'accounts.voucher.reverse')];
+		const history = await service.history(v2.id);
+		expect(history.versions.map((v) => v.version)).toEqual([1, 2]);
+		expect(history.entries.map((e) => e.action)).toEqual([
+			'voucher.drafted',
+			'voucher.confirmed',
+			'voucher.edited',
+			'accounts.voucher.reverse',
+			'accounts.voucher.reverse',
+		]);
+		expect((await service.history(v1.id)).entries).toHaveLength(5);
+		await expect(service.history('jv_missing')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('logs why a voucher was reversed beneath it, and shows versions alone without an edit log', async () => {
+		const { service, audit } = setup({ log: null });
+		const v1 = await service.postByHand(rentPaid(), owner);
+		await service.reverseEntry(v1.id, undo('undo-rent-0001'), owner);
+		expect(audit.find((a) => a.action === 'voucher.reversed')).toMatchObject({
+			entityId: v1.id,
+			metadata: { reason: 'Paid twice', date: '2026-11-06', number: 'JV/26-27/000002' },
+		});
+		expect(await service.history(v1.id)).toMatchObject({ entries: [], versions: [{ id: v1.id }] });
 	});
 });

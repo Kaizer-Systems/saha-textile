@@ -13,10 +13,17 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 
 import { type JournalRow, journalChecks, rupees, toPaise } from './ledger-helpers';
 
-import type { BookPart, VoucherAttachment, VoucherDraftWrite, VoucherKind } from '@saha-textile/contracts';
+import type {
+	BookPart,
+	JournalVoucherWrite,
+	VoucherAttachment,
+	VoucherDraftWrite,
+	VoucherKind,
+} from '@saha-textile/contracts';
 
 const today = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const blankRow = (locationId = ''): JournalRow => ({ ledgerId: '', locationId, debit: '', credit: '', narration: '' });
@@ -69,10 +76,13 @@ export function contraOf(rows: readonly JournalRow[]): { from: string; to: strin
  * Accounts › Vouchers › New or a saved draft (accounts brief Q3, Q4, as drawn): date, kind, an optional reversal
  * date, attached files, the lines with ledger and location, and the checks before Post. Save draft keeps a
  * half-filled voucher with no number; posting it removes the draft. Only ledgers open to hand entries are offered.
+ * E1 (route `vouchers/:id/edit`): the same lines filled from a posted voucher, a reason, and Save makes its next
+ * version under the same number; one person holds it at a time (the document lock), and a save over a version
+ * someone else replaced is refused with "reload".
  */
 @Component({
 	selector: 'app-voucher-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, DocumentLockBanner],
 	templateUrl: './voucher-form.html',
 })
 export class VoucherFormPage {
@@ -88,6 +98,19 @@ export class VoucherFormPage {
 	readonly draftId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('draftId'))), {
 		initialValue: null,
 	});
+	/** The posted voucher being edited into its next version (route `vouchers/:id/edit`), or null. */
+	readonly editId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), {
+		initialValue: null,
+	});
+	readonly editing = injectQuery(() => ({
+		queryKey: LEDGER_KEYS.voucher(this.editId() ?? ''),
+		queryFn: () => firstValueFrom(this.gateway.voucher(this.editId() as string)),
+		enabled: !!this.editId(),
+	}));
+	/** E1: why the voucher changes, five letters or more. */
+	readonly reason = signal('');
+	/** This person holds the voucher for editing (a new voucher is always theirs). */
+	readonly lockHeld = signal(true);
 	private draftUpdatedAt: string | null = null;
 	readonly draftBy = signal('');
 	readonly attachments = signal<VoucherAttachment[]>([]);
@@ -155,6 +178,8 @@ export class VoucherFormPage {
 		const month = this.date().slice(0, 7);
 		return this.periods.data()?.locks.find((l) => l.month === month && l.part === this.part())?.state ?? 'open';
 	});
+	/** E1: Save as the next version once the lines pass, a reason is given and this person holds the voucher. */
+	readonly canSave = computed(() => this.canPost() && this.reason().trim().length >= 5 && this.lockHeld());
 	readonly canPost = computed(() => {
 		const c = this.checks();
 		return (
@@ -176,6 +201,11 @@ export class VoucherFormPage {
 			this.narration.set(start.narration);
 			this.rows.set(start.rows);
 		}
+		effect(() => {
+			const voucher = this.editing.data();
+			if (!voucher) return;
+			untracked(() => this.fill({ ...voucher, kind: voucher.kind as HandKind }));
+		});
 		effect(() => {
 			const draft = this.draft.data();
 			if (!draft) return;
@@ -199,6 +229,31 @@ export class VoucherFormPage {
 				if (draft.kind === 'contra') this.contra.set(contraOf(rows));
 			});
 		});
+	}
+
+	/** The form filled from a posted voucher's lines (E1 Edit). */
+	private fill(voucher: {
+		kind: HandKind;
+		date: string;
+		reverseOn: string | null;
+		narration: string;
+		attachments: VoucherAttachment[];
+		lines: { ledgerId: string; locationId: string; debitPaise: number; creditPaise: number; narration: string }[];
+	}): void {
+		this.kind.set(voucher.kind);
+		this.date.set(voucher.date);
+		this.reverseOn.set(voucher.reverseOn ?? '');
+		this.narration.set(voucher.narration);
+		this.attachments.set(voucher.attachments);
+		const rows = voucher.lines.map((line) => ({
+			ledgerId: line.ledgerId,
+			locationId: line.locationId,
+			debit: line.debitPaise ? String(line.debitPaise / 100) : '',
+			credit: line.creditPaise ? String(line.creditPaise / 100) : '',
+			narration: line.narration,
+		}));
+		this.rows.set(rows);
+		if (voucher.kind === 'contra') this.contra.set(contraOf(rows));
 	}
 
 	/** Q3 Attach: files from the Media Library (bills, receipts), several allowed. */
@@ -304,30 +359,75 @@ export class VoucherFormPage {
 		if (this.rows().length > 2) this.rows.update((rows) => rows.filter((_, i) => i !== index));
 	}
 
+	/** The voucher as written: its filled lines only. */
+	private written(): Omit<JournalVoucherWrite, 'draftId'> {
+		return {
+			kind: this.kind(),
+			date: this.date(),
+			narration: this.narration(),
+			reverseOn: this.reverseOn() || null,
+			attachments: this.attachments(),
+			idempotencyKey: this.key,
+			lines: this.rows()
+				.filter((row) => row.ledgerId && (toPaise(row.debit) || toPaise(row.credit)))
+				.map((row) => ({
+					ledgerId: row.ledgerId,
+					locationId: row.locationId,
+					debitPaise: toPaise(row.debit),
+					creditPaise: toPaise(row.credit),
+					narration: row.narration,
+				})),
+		};
+	}
+
+	/** E1 Save: the next version under the same number, with the reason; opens it. */
+	async save(): Promise<void> {
+		const current = this.editing.data();
+		if (!this.canSave() || !current) return;
+		this.posting.set(true);
+		try {
+			const voucher = await firstValueFrom(
+				this.gateway.edit(current.id, {
+					...this.written(),
+					reason: this.reason().trim(),
+					expectedVersion: current.version,
+				}),
+			);
+			await this.queryClient.invalidateQueries({ queryKey: ['accounts'] });
+			this.notifier.showSuccess(
+				this.transloco.translate('accounts_voucher_edited', {
+					number: voucher.number,
+					version: voucher.version,
+				}),
+			);
+			await this.router.navigate(['/accounts/vouchers', voucher.id]);
+		} catch (error) {
+			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+			const known: Record<string, string> = {
+				voucher_changed: 'accounts_voucher_changed',
+				cash_sheet_closed: 'accounts_cash_sheet_closed',
+				voucher_posted_by_document: 'accounts_refused_posted_by_document',
+				voucher_not_editable: 'accounts_voucher_not_editable',
+				location_out_of_scope: 'accounts_location_out_of_scope',
+			};
+			this.notifier.showError(
+				this.transloco.translate(
+					known[code] ??
+						(code.startsWith('voucher_problem:')
+							? `accounts_problem_${code.split(':')[1]}`
+							: 'accounts_post_failed'),
+				),
+			);
+		} finally {
+			this.posting.set(false);
+		}
+	}
+
 	async post(): Promise<void> {
 		if (!this.canPost()) return;
 		this.posting.set(true);
 		try {
-			const voucher = await firstValueFrom(
-				this.gateway.post({
-					kind: this.kind(),
-					date: this.date(),
-					narration: this.narration(),
-					reverseOn: this.reverseOn() || null,
-					attachments: this.attachments(),
-					idempotencyKey: this.key,
-					draftId: this.draftId(),
-					lines: this.rows()
-						.filter((row) => row.ledgerId && (toPaise(row.debit) || toPaise(row.credit)))
-						.map((row) => ({
-							ledgerId: row.ledgerId,
-							locationId: row.locationId,
-							debitPaise: toPaise(row.debit),
-							creditPaise: toPaise(row.credit),
-							narration: row.narration,
-						})),
-				}),
-			);
+			const voucher = await firstValueFrom(this.gateway.post({ ...this.written(), draftId: this.draftId() }));
 			await this.queryClient.invalidateQueries({ queryKey: ['accounts'] });
 			this.notifier.showSuccess(this.transloco.translate('accounts_voucher_posted', { number: voucher.number }));
 			await this.router.navigate(['/accounts/vouchers', voucher.id]);

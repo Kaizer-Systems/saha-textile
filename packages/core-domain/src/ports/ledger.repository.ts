@@ -31,6 +31,14 @@ export interface GeneralLedgerRepository {
 	/** Writes the voucher and one line row per line; a repeated idempotency key throws `duplicate_voucher_key`. */
 	insertVoucher(voucher: JournalVoucher, context?: TransactionContext): Promise<void>;
 	markReversed(voucherId: string, reversedById: string, context?: TransactionContext): Promise<void>;
+	/**
+	 * E1: the version a later one replaces, with the voucher that reverses it: both become `replaced` (they and their
+	 * line rows leave the lists and statements, never the balances), and the earlier version names its successor and
+	 * its reversal. Refused with `StaleRevisionError` when that version was replaced or reversed meanwhile.
+	 */
+	replaceVersion(previousId: string, nextId: string, reversalId: string, context?: TransactionContext): Promise<void>;
+	/** Every version of a voucher by its first version's id, version 1 first. */
+	versionsOf(firstVersionId: string): Promise<JournalVoucher[]>;
 	getVoucher(id: string): Promise<JournalVoucher | null>;
 	listVouchers(query: {
 		from: string;

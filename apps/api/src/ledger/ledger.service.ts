@@ -14,6 +14,7 @@ import {
 	type AccountGroupWrite,
 	type AccountStatement,
 	type AccountStatementQuery,
+	type BankLine,
 	type BookPart,
 	type ChartOfAccounts,
 	type DocumentLock,
@@ -33,6 +34,8 @@ import {
 	type VoucherDetail,
 	VoucherDraft,
 	type VoucherDraftWrite,
+	type VoucherEdit,
+	type VoucherHistory,
 	type VoucherKind,
 	type VoucherReverse,
 } from '@saha-textile/contracts';
@@ -41,7 +44,11 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
+	type BankRepository,
+	type BankStatementRepository,
+	bankMatchKept,
 	type CashRepository,
+	editRefusal,
 	type TransferRepository,
 	type FixedAssetRepository,
 	type PayrollRunRepository,
@@ -53,6 +60,7 @@ import {
 	istDay,
 	ledgerStatement,
 	type LocationRepository,
+	netOn,
 	type MediaAssetRepository,
 	type PeriodLockRepository,
 	reversalLines,
@@ -76,10 +84,12 @@ import {
 	resolveRole,
 	rolesOf,
 	termsOn,
+	versionDiffs,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
+import { EditLogService } from './edit-log';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { CompanyService } from '../company/company.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -88,6 +98,8 @@ import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	BANK_REPOSITORY,
+	BANK_STATEMENT_REPOSITORY,
 	CASH_REPOSITORY,
 	TRANSFER_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
@@ -167,7 +179,9 @@ export class LedgerService {
 		private readonly locations: LocationsService,
 		private readonly templates: AccountsTemplatesService,
 		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
-		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'unfinishedIn'> | null = null,
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
 		@Optional()
 		@Inject(TRANSFER_REPOSITORY)
@@ -186,6 +200,17 @@ export class LedgerService {
 		@Optional()
 		@Inject(CompanyService)
 		private readonly companies: Pick<CompanyService, 'booksStartFor'> | null = null,
+		/** E1b: bank lines matched to an entry follow its new version, or are let go (another amount or bank). */
+		@Optional()
+		@Inject(BANK_STATEMENT_REPOSITORY)
+		private readonly bankLines: Pick<BankStatementRepository, 'linesHolding' | 'saveLine' | 'line'> | null = null,
+		@Optional()
+		@Inject(BANK_REPOSITORY)
+		private readonly bankAccounts: Pick<BankRepository, 'get'> | null = null,
+		/** D5: a voucher's history, read from the audit log with who did each step. */
+		@Optional()
+		@Inject(EditLogService)
+		private readonly editLog: Pick<EditLogService, 'entries'> | null = null,
 	) {}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
@@ -456,6 +481,12 @@ export class LedgerService {
 			source?: { type: string; id: string; number?: string | null } | null;
 			reversalOfId?: string | null;
 			idempotencyKey: string;
+			/** E1: a version, and the reversal of the one it replaces, keep the voucher's number. */
+			number?: string;
+			version?: number;
+			firstVersionId?: string | null;
+			replaced?: boolean;
+			editReason?: string | null;
 		},
 		check: { byHand: boolean; mayPostWhenClosed: boolean; yearEndAdjustment?: boolean },
 		by: string | null,
@@ -503,7 +534,8 @@ export class LedgerService {
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
 		const voucher = JournalVoucher.parse({
 			id: `jv_${randomUUID()}`,
-			number: await this.numbers.issue('journal', context, new Date(`${input.date}T06:30:00.000Z`)),
+			number:
+				input.number ?? (await this.numbers.issue('journal', context, new Date(`${input.date}T06:30:00.000Z`))),
 			kind: input.kind,
 			date: input.date,
 			narration: input.narration,
@@ -516,6 +548,10 @@ export class LedgerService {
 			totalPaise: voucherTotals(input.lines).debitPaise,
 			createdBy: by,
 			createdAt: new Date().toISOString(),
+			version: input.version ?? 1,
+			firstVersionId: input.firstVersionId ?? null,
+			replaced: !!input.replaced,
+			editReason: input.editReason ?? null,
 		});
 		await this.books.insertVoucher(voucher, context);
 		await this.log(
@@ -664,6 +700,170 @@ export class LedgerService {
 	}
 
 	/**
+	 * E1, E1b, E2, E8 (owner, 19 Dec 2026): Edit makes the next version under the same number. In one transaction the
+	 * version read is reversed on its own day (same number) and the new version posted, so the books keep both while
+	 * every report reads the latest; the bank lines matched to it follow (kept on the same money on the same bank,
+	 * otherwise let go to Not matched); cash sheets and the history are written with it. Anyone who may post vouchers
+	 * edits in an open month, with a reason; in a month closed for staff only those who may post there; locked months,
+	 * filed GST periods and closed years are refused by the same checks every voucher passes. A document's entry is
+	 * changed through its document (E3); a save on a version someone has since replaced is refused (`voucher_changed`).
+	 */
+	async edit(id: string, write: VoucherEdit, principal: AuthenticatedPrincipal | undefined): Promise<JournalVoucher> {
+		const previous = await this.books.getVoucher(id);
+		if (!previous) throw new NotFoundException('voucher_not_found');
+		const first = previous.firstVersionId ?? previous.id;
+		// The same save sent again (a double click, a retry) returns the version it made.
+		const done = await this.books.findVoucherByKey(write.idempotencyKey);
+		if (done && done.firstVersionId === first) return done;
+		const refusal = editRefusal(previous, write.expectedVersion);
+		if (refusal === 'voucher_changed') throw new ConflictException(accountsRefusal(refusal));
+		if (refusal) throw new BadRequestException(accountsRefusal(refusal));
+		const scope = await this.locations.scope(principal);
+		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const lines = await this.stampLines(write.lines);
+		if (await this.cashSheetClosed(previous, lines))
+			throw new BadRequestException(accountsRefusal('cash_sheet_closed'));
+		const by = principal?.userId ?? null;
+		const mayPostWhenClosed = !!principal?.permissions.includes('accounts.lock');
+		try {
+			return await this.tx.withTransaction(async (context) => {
+				const held = (await this.bankLines?.linesHolding(previous.id, context)) ?? [];
+				const reversal = await this.insert(
+					{
+						kind: previous.kind,
+						date: previous.date,
+						narration: `Version ${previous.version} replaced: ${write.reason}`,
+						lines: reversalLines(previous),
+						source: previous.source,
+						reversalOfId: previous.id,
+						idempotencyKey: `edit-reverse:${previous.id}`,
+						number: previous.number,
+						replaced: true,
+					},
+					{ byHand: false, mayPostWhenClosed },
+					by,
+					context,
+				);
+				const next = await this.insert(
+					{
+						kind: write.kind,
+						date: write.date,
+						narration: write.narration,
+						lines,
+						reverseOn: write.reverseOn,
+						attachments: write.attachments,
+						source: previous.source,
+						idempotencyKey: write.idempotencyKey,
+						number: previous.number,
+						version: previous.version + 1,
+						firstVersionId: first,
+						editReason: write.reason,
+					},
+					{ byHand: true, mayPostWhenClosed },
+					by,
+					context,
+				);
+				await this.books.replaceVersion(previous.id, next.id, reversal.id, context);
+				const bank = await this.followBankLines(held, previous, next, by, context);
+				await this.log(
+					by,
+					'voucher.edited',
+					'journalVoucher',
+					next.id,
+					versionDiffs(previous, next),
+					{
+						number: next.number,
+						version: next.version,
+						previousId: previous.id,
+						reversalId: reversal.id,
+						reason: write.reason,
+						bank,
+					},
+					context,
+				);
+				return next;
+			});
+		} catch (error) {
+			// Someone else replaced or reversed this version while this save ran.
+			if (error instanceof StaleRevisionError || (error as Error).message === 'duplicate_voucher_key')
+				throw new ConflictException(accountsRefusal('voucher_changed'));
+			throw error;
+		}
+	}
+
+	/**
+	 * E1b: a cash line that falls on a cash sheet day already closed can't change there; the correction goes into
+	 * today's cash sheet. True when the edit changes the cash a box moved on such a day.
+	 */
+	private async cashSheetClosed(previous: JournalVoucher, lines: readonly JournalLine[]): Promise<boolean> {
+		for (const box of (await this.cash?.boxes()) ?? []) {
+			if (!previous.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+			if (netOn(previous.lines, box.ledgerId) === netOn(lines, box.ledgerId)) continue;
+			const sheet = await this.cash?.sheetOn(box.id, previous.date);
+			if (sheet && sheet.status !== 'open') return true;
+		}
+		return false;
+	}
+
+	/**
+	 * E1b: each accepted bank line matched to the version replaced stays matched, now to the new version, while the new
+	 * version moves the same money on that bank's ledger. Otherwise the line stays as Reconcile's reversal listener left
+	 * it when the old version's reversal posted: back to Not matched, with a note naming the entry (copy-check fix 7).
+	 * In the edit's transaction.
+	 */
+	private async followBankLines(
+		held: readonly BankLine[],
+		previous: JournalVoucher,
+		next: JournalVoucher,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<'none' | 'kept' | 'released'> {
+		let released = false;
+		for (const line of held) {
+			const account = await this.bankAccounts?.get(line.bankAccountId, context);
+			if (!account || !bankMatchKept(previous, next, account.ledgerId)) {
+				released = true;
+				continue;
+			}
+			// An accepted line always carries its match.
+			const match = line.match as NonNullable<BankLine['match']>;
+			const voucherIds = match.voucherIds.map((voucherId) => (voucherId === previous.id ? next.id : voucherId));
+			await this.bankLines?.saveLine({ ...line, match: { ...match, voucherIds }, note: null }, context);
+			await this.log(
+				by,
+				'bank.line.follows_version',
+				'bankLine',
+				line.id,
+				[{ field: 'voucherIds', before: match.voucherIds, after: voucherIds }],
+				{ previousId: previous.id, nextId: next.id },
+				context,
+			);
+		}
+		return !held.length ? 'none' : released ? 'released' : 'kept';
+	}
+
+	/**
+	 * D5: the history beneath a voucher: its versions as posted, and every audit row written for any of them or for
+	 * the reversals that undid them, oldest first (drafted, edited before confirming, confirmed, posted, edited into a
+	 * new version, reversed). The log can't be switched off and is kept with the books (eight years).
+	 */
+	async history(id: string): Promise<VoucherHistory> {
+		const voucher = await this.books.getVoucher(id);
+		if (!voucher) throw new NotFoundException('voucher_not_found');
+		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
+		const ids = [
+			...versions.map((v) => v.id),
+			...versions.map((v) => v.reversedById).filter((reversal): reversal is string => !!reversal),
+		];
+		const read = this.editLog
+			? (eid: string) => (this.editLog as Pick<EditLogService, 'entries'>).entries('journalVoucher', eid)
+			: null;
+		const entries = read ? (await Promise.all(ids.map(read))).flat() : [];
+		return { versions, entries: entries.sort((a, b) => a.at.localeCompare(b.at)) };
+	}
+
+	/**
 	 * Reverse on a voucher's own page (Accounts › Vouchers). E3 (owner, 19 Dec 2026): an entry a document posted is
 	 * changed only through its document, so it is refused here; documents that undo their own entries (year close,
 	 * an import undone) call `reverse` directly.
@@ -708,8 +908,28 @@ export class LedgerService {
 				context,
 			);
 			await this.books.markReversed(original.id, reversal.id, context);
+			await this.reversedStep(principal.userId, original, reversal, { reason: write.reason }, context);
 			return reversal;
 		});
+	}
+
+	/** D5: the step beneath a voucher when something reverses it: why, on what day, and by which reversal. */
+	private reversedStep(
+		by: string | null,
+		original: JournalVoucher,
+		reversal: JournalVoucher,
+		why: { reason: string } | { automatic: true },
+		context: TransactionContext,
+	): Promise<void> {
+		return this.log(
+			by,
+			'voucher.reversed',
+			'journalVoucher',
+			original.id,
+			[],
+			{ ...why, date: reversal.date, reversalId: reversal.id, number: reversal.number },
+			context,
+		);
 	}
 
 	/** Q3 reversal dates: undo every voucher due by today (run by the daily job and on demand). */
@@ -732,6 +952,7 @@ export class LedgerService {
 					context,
 				);
 				await this.books.markReversed(voucher.id, reversal.id, context);
+				await this.reversedStep(null, voucher, reversal, { automatic: true }, context);
 			});
 			done += 1;
 		}
@@ -753,10 +974,19 @@ export class LedgerService {
 	async voucher(id: string): Promise<VoucherDetail> {
 		const voucher = await this.books.getVoucher(id);
 		if (!voucher) throw new NotFoundException('voucher_not_found');
+		const versions = await this.books.versionsOf(voucher.firstVersionId ?? voucher.id);
+		// D5 as drawn: an entry made from a bank statement line is named by that line's words.
+		const fromLine =
+			voucher.source?.type === 'bankLine' && !voucher.source.number
+				? await this.bankLines?.line(voucher.source.id)
+				: null;
 		return {
 			...voucher,
+			source: fromLine && voucher.source ? { ...voucher.source, number: fromLine.description } : voucher.source,
 			attachmentLinks: await this.attachmentLinks(voucher.attachments),
 			postedByDocument: postedByDocument(voucher),
+			versionCount: Math.max(versions.length, 1),
+			latestId: versions.find((v) => !v.supersededById && v.id !== voucher.id)?.id ?? null,
 		};
 	}
 

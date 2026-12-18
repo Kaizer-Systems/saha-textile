@@ -137,7 +137,8 @@ const vouchersOfKind = (kind: string, tab: AccountsListTab, day: Source['day']):
 	day,
 	model: JournalVoucherModel as unknown as ReadModel,
 	collection: COLLECTION_NAMES.JournalVoucher,
-	match: (from, to) => ({ kind, ...between('date', from, to) }),
+	// E1: one row per voucher, at its latest version.
+	match: (from, to) => ({ kind, replaced: { $ne: true }, ...between('date', from, to) }),
 	chips: { all: {} },
 	search: ['number', 'narration'],
 	date: '$date',
@@ -282,6 +283,7 @@ const SOURCES: readonly Source[] = [
 		collection: COLLECTION_NAMES.JournalVoucher,
 		match: (from, to) => ({
 			...between('date', from, to),
+			replaced: { $ne: true },
 			$or: [{ kind: 'journal' }, { reversalOfId: { $ne: null } }, { narration: ITC }],
 		}),
 		chips: { all: {}, reversals: { reversalOfId: { $ne: null } }, itc_reversed: { narration: ITC } },

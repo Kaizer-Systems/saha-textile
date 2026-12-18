@@ -51,6 +51,8 @@ JournalVoucherSchema.index(
 JournalVoucherSchema.index({ date: -1, number: -1 });
 JournalVoucherSchema.index({ reverseOn: 1, reversedById: 1 });
 JournalVoucherSchema.index({ 'source.type': 1, 'source.id': 1 });
+// E1: a voucher's later versions, found by its first version.
+JournalVoucherSchema.index({ firstVersionId: 1 }, { partialFilterExpression: { firstVersionId: { $type: 'string' } } });
 export const JournalVoucherModel: Model<AggregateDoc> =
 	(models.JournalVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('JournalVoucher', JournalVoucherSchema);
 

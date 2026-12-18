@@ -51,7 +51,13 @@ const VOUCHER = {
 };
 
 function mount(
-	options: { id?: string | null; voucher?: unknown; permissions?: string[]; reverse?: ReturnType<typeof vi.fn> } = {},
+	options: {
+		id?: string | null;
+		voucher?: unknown;
+		permissions?: string[];
+		reverse?: ReturnType<typeof vi.fn>;
+		history?: unknown;
+	} = {},
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
@@ -61,6 +67,7 @@ function mount(
 		voucher: vi.fn(() => of(options.voucher ?? VOUCHER)),
 		chart: vi.fn(() => of({ groups: [], ledgers: [{ id: 'rent', name: 'Rent', groupId: 'g1' }] })),
 		reverse: options.reverse ?? vi.fn(() => of({ id: 'jv_2', number: 'JV/26-27/000042' })),
+		history: vi.fn(() => of(options.history ?? { versions: [], entries: [] })),
 	};
 	const id = options.id === undefined ? 'jv_1' : options.id;
 	TestBed.configureTestingModule({
@@ -174,6 +181,87 @@ describe('a voucher (Q3)', () => {
 		const none = await opened({ id: null });
 		expect(none.page.id()).toBe('');
 		expect(none.calls.voucher).not.toHaveBeenCalled();
+	});
+});
+
+describe('editing and the history beneath (E1, D5)', () => {
+	it('offers Edit beside Reverse on an entry of its own, and hides it where Reverse is hidden', async () => {
+		const { fixture } = await opened({ voucher: { ...VOUCHER, source: null } });
+		expect(el(fixture, 'a#voucher_edit')?.getAttribute('href')).toBe('/accounts/vouchers/jv_1/edit');
+		const reader = await opened({ permissions: ['accounts.index'] });
+		expect(el(reader.fixture, '#voucher_edit')).toBeNull();
+		const document = await opened({ voucher: { ...VOUCHER, postedByDocument: true } });
+		expect(el(document.fixture, '#voucher_edit')).toBeNull();
+	});
+
+	it('says which version it is, sends an earlier version to the latest, and names a bank line’s entry by its words', async () => {
+		const { fixture } = await opened({
+			voucher: {
+				...VOUCHER,
+				source: { type: 'bankLine', id: 'bl_1', number: 'IMPS/RFND/ST2612000044/CHG INCL' },
+				version: 1,
+				versionCount: 2,
+				latestId: 'jv_7',
+				reversedById: 'jv_6',
+			},
+		});
+		expect(el(fixture, '#voucher_version')?.textContent).toContain('accounts_version_of');
+		expect(el(fixture, '#voucher_replaced a')?.getAttribute('href')).toBe('/accounts/vouchers/jv_7');
+		expect(text(fixture)).not.toContain('accounts_reversed_by');
+		expect(text(fixture)).toContain('accounts_from_bank_line');
+		expect(text(fixture)).not.toContain('bankLine');
+		expect(el(fixture, '#voucher_edit')).toBeNull();
+		const plain = await opened({ voucher: { ...VOUCHER, source: { type: 'bankLine', id: 'bl_1', number: null } } });
+		expect(el(plain.fixture, '#voucher_version')).toBeNull();
+		expect(el(plain.fixture, '#voucher_replaced')).toBeNull();
+	});
+
+	it('shows the lines as cards on a phone, with the totals', async () => {
+		const { fixture } = await opened();
+		const cards = [
+			...fixture.nativeElement.querySelectorAll('#voucher_line_cards .rounded.border'),
+		] as HTMLElement[];
+		const parts = (card: HTMLElement | undefined) =>
+			[...(card?.children ?? [])].map((part) => part.textContent?.replace(/\s+/g, ' ').trim());
+		expect(parts(cards[0])).toEqual(['Rent', 'Barasat', `accounts_debit ${rupees(25_000_00)}`, 'Barasat shop']);
+		expect(parts(cards[1])).toEqual(['gone', 'loc_x', `accounts_credit ${rupees(25_000_00)}`]);
+		expect(el(fixture, '#voucher_line_cards .fw-bold')?.textContent).toContain('accounts_total');
+	});
+
+	it('lists every step beneath the voucher, and nothing before the history is read', async () => {
+		const { fixture, page } = await opened({
+			history: {
+				versions: [VOUCHER],
+				entries: [
+					{
+						at: '2026-11-20T06:00:00.000Z',
+						who: 'Accountant',
+						role: null,
+						action: 'accounts.voucher.post',
+						diffs: [],
+						metadata: { number: 'JV/26-27/000041' },
+					},
+					{
+						at: '2026-11-21T06:00:00.000Z',
+						who: null,
+						role: null,
+						action: 'voucher.reversed',
+						diffs: [],
+						metadata: { automatic: true, date: '2026-12-01', number: 'JV/26-27/000050' },
+					},
+				],
+			},
+		});
+		const steps = [...fixture.nativeElement.querySelectorAll('#voucher_history li')] as HTMLElement[];
+		expect(steps).toHaveLength(2);
+		expect(steps[0]?.querySelector('b')?.textContent).toBe('vh_posted');
+		expect(steps[0]?.classList.contains('border-bottom')).toBe(true);
+		expect(steps[1]?.classList.contains('border-bottom')).toBe(false);
+		expect(steps[1]?.textContent).toContain('vh_the_app');
+		expect(page.steps()).toHaveLength(2);
+		const none = await opened({ id: null });
+		expect(none.page.steps()).toEqual([]);
+		expect(el(none.fixture, '#voucher_history')).toBeNull();
 	});
 });
 

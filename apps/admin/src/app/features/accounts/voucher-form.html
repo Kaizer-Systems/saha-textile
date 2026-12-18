@@ -1,15 +1,44 @@
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
-	[title]="'accounts_voucher_new'"
+	[title]="editId() ? 'accounts_voucher_edit' : 'accounts_voucher_new'"
 >
+	@if (editing.data(); as current) {
+	<app-document-lock
+		documentType="journalVoucher"
+		[documentId]="current.id"
+		(editable)="lockHeld.set($event)"
+	/>
+	}
 	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+		@if (editing.data(); as current) {
+		<small
+			class="text-muted"
+			id="voucher_edit_version"
+		>
+			{{ 'accounts_edit_makes_version' | transloco: { number: current.number, version: current.version, next:
+			current.version + 1 } }}
+		</small>
+		} @else {
 		<small class="text-muted">
 			@if (draftId()) {
 			<span class="badge bg-light text-dark me-1">{{ 'accounts_draft' | transloco }}</span>
 			} {{ 'accounts_number_when_posted' | transloco }} @if (draftBy()) { · {{ 'accounts_draft_by' | transloco: {
 			name: draftBy() } }} }
 		</small>
+		}
 		<div class="d-flex gap-2">
+			@if (editing.data(); as current) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="voucher_save_version"
+				[disabled]="posting() || !canSave()"
+				(click)="save()"
+			>
+				<i class="ri-check-line"></i>
+				{{ 'accounts_save_version' | transloco: { version: current.version + 1 } }}
+			</button>
+			} @else {
 			<button
 				type="button"
 				class="btn btn-outline"
@@ -29,6 +58,7 @@
 				<i class="ri-check-line"></i>
 				{{ 'accounts_post' | transloco }}
 			</button>
+			}
 		</div>
 	</div>
 	<div class="row g-3">
@@ -107,6 +137,24 @@
 								{{ 'accounts_add_file' | transloco }}
 							</a>
 						</div>
+						@if (editId()) {
+						<div class="col-md-12">
+							<label
+								class="form-label-title"
+								for="voucher_edit_reason"
+							>
+								{{ 'accounts_reason' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="voucher_edit_reason"
+								maxlength="300"
+								[ngModel]="reason()"
+								(ngModelChange)="reason.set($event)"
+							/>
+							<small class="help-text d-block">{{ 'accounts_edit_reason_help' | transloco }}</small>
+						</div>
+						}
 					</div>
 				</div>
 			</div>

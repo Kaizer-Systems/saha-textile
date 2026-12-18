@@ -11,6 +11,7 @@ import {
 	PeriodChecksQuery,
 	PeriodLockWrite,
 	VoucherDraftWrite,
+	VoucherEdit,
 	VoucherListQuery,
 	VoucherReverse,
 } from '@saha-textile/contracts';
@@ -160,6 +161,28 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'getVoucher', summary: 'One voucher with its lines' })
 	voucher(@Param('id') id: string) {
 		return this.ledger.voucher(id);
+	}
+
+	@Get('vouchers/:id/history')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'voucherHistory', summary: 'Every version and step of a voucher, oldest first' })
+	history(@Param('id') id: string) {
+		return this.ledger.history(id);
+	}
+
+	@Put('vouchers/:id')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'editVoucher',
+		summary: 'Edit a posted voucher into its next version, same number, with a reason',
+	})
+	edit(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(VoucherEdit)) body: VoucherEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.ledger.edit(id, body, principal);
 	}
 
 	@Post('vouchers')

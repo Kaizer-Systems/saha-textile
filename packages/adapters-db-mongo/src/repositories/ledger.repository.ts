@@ -146,6 +146,8 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 				voucherNarration: voucher.narration,
 				// T3: year-closing lines show on ledger statements but never count in balances.
 				...(voucher.source?.type === 'yearClose' ? { closing: true } : {}),
+				// E1: an edit's reversal of the version it replaces stays out of the statements, as that version does.
+				...(voucher.replaced ? { replaced: true } : {}),
 				...line,
 			})),
 			{ session, ordered: true },
@@ -161,6 +163,30 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		if (result.matchedCount !== 1) throw new Error('already_reversed');
 	}
 
+	async replaceVersion(
+		previousId: string,
+		nextId: string,
+		reversalId: string,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		const result = await JournalVoucherModel.updateOne(
+			{ _id: previousId, reversedById: null, supersededById: null },
+			{ $set: { reversedById: reversalId, supersededById: nextId, replaced: true } },
+			{ session },
+		).exec();
+		if (result.matchedCount !== 1) throw new StaleRevisionError('journalVoucher', previousId);
+		await JournalLineModel.updateMany({ voucherId: previousId }, { $set: { replaced: true } }, { session }).exec();
+	}
+
+	async versionsOf(firstVersionId: string): Promise<JournalVoucher[]> {
+		const docs = await JournalVoucherModel.find({ $or: [{ _id: firstVersionId }, { firstVersionId }] })
+			.sort({ version: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(voucherOf);
+	}
+
 	async getVoucher(id: string): Promise<JournalVoucher | null> {
 		const doc = await JournalVoucherModel.findById(id).lean<AggregateDoc>().exec();
 		return doc ? voucherOf(doc) : null;
@@ -174,7 +200,8 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<{ items: JournalVoucher[]; total: number }> {
-		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to } };
+		// E1: one row per voucher, at its latest version.
+		const filter: Record<string, unknown> = { date: { $gte: query.from, $lte: query.to }, replaced: { $ne: true } };
 		if (query.kinds.length) filter['kind'] = { $in: [...query.kinds] };
 		if (query.search.trim()) {
 			const re = new RegExp(escapeRegex(query.search.trim()), 'i');
@@ -206,9 +233,11 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		to: string,
 		locationIds: readonly string[],
 	): Promise<StatementLine[]> {
+		// E1: an earlier version and its reversal cancel out on the same day; the statement shows the latest version.
 		const docs = await JournalLineModel.find({
 			ledgerId,
 			date: { $gte: from, $lte: to },
+			replaced: { $ne: true },
 			...locationFilter(locationIds),
 		})
 			.sort({ date: 1, number: 1 })

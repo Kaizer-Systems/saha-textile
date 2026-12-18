@@ -38,6 +38,8 @@ describe('Accounts routes', () => {
 		await routes.saveDraft('vd_1', body, principal);
 		await routes.deleteDraft('vd_1', principal);
 		await routes.voucher('jv_1');
+		await routes.history('jv_1');
+		await routes.edit('jv_1', body, principal);
 		await routes.post(body, principal);
 		await routes.reverse('jv_1', body, principal);
 		await routes.periods();
@@ -60,6 +62,8 @@ describe('Accounts routes', () => {
 			'saveDraft',
 			'deleteDraft',
 			'voucher',
+			'history',
+			'edit',
 			'postByHand',
 			'reverseEntry',
 			'periodGrid',
@@ -67,7 +71,7 @@ describe('Accounts routes', () => {
 			'periodChecks',
 			'lockPeriods',
 		]);
-		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[19]?.[1]]).toEqual([
+		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[21]?.[1]]).toEqual([
 			'adm_owner',
 			null,
 			'2026-11-24',

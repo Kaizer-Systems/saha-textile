@@ -56,6 +56,8 @@ export default [
 		loadComponent: () => import('./vouchers-list').then((m) => m.VouchersListPage),
 	},
 	{ path: 'vouchers/drafts/:draftId', loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage) },
+	// E1: a posted voucher edited into its next version, in the same form.
+	{ path: 'vouchers/:id/edit', loadComponent: () => import('./voucher-form').then((m) => m.VoucherFormPage) },
 	{ path: 'vouchers/:id', loadComponent: () => import('./voucher-view').then((m) => m.VoucherViewPage) },
 	{ path: 'ledgers', loadComponent: () => import('./chart-of-accounts').then((m) => m.ChartOfAccountsPage) },
 	{

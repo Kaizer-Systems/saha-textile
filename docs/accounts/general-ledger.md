@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-19'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -46,6 +46,17 @@ Ledgers with `handPosting: false` are control ledgers: only documents post to th
 Every voucher is numbered from the journal series (`JV/26-27/000001`) when it is posted. **Reverse** posts the opposite entry on a chosen date with a reason, and only a super admin (the Administrator role) may do it. A journal may carry a reversal date; it then undoes itself on that day.
 
 **An entry a document posted** (a receipt, a bill, a refund, a payroll run; E3, owner 19 Dec 2026) changes only through its document. Its voucher page hides Reverse and shows "Change this through its document.", naming the document and linking to its page where the admin has one (`documentLink` in `voucher-view.ts`). The API refuses Reverse for it on the voucher route with `voucher_posted_by_document` (`LedgerService.reverseEntry`). Every source counts as a document except `bankLine`, an entry a person made from a bank statement line (`ENTRY_SOURCES` and `postedByDocument` in `packages/core-domain/src/ledger/voucher-versions.ts`); the voucher detail carries `postedByDocument` for the page. Documents that undo their own entries (year close posting again, an import undone) call `LedgerService.reverse` directly.
+
+**Edit makes the next version** (E1, E1b, E2, E8; owner 19 Dec 2026). **Edit** on a voucher's page opens the same form (`vouchers/:id/edit`) filled with its lines, asks for a reason, and **Save as version _n_** (`PUT /admin/accounts/vouchers/:id`, `VoucherEdit`) saves the next version under the same number. In one database transaction the version read is reversed on its own day by a voucher of the same number, the new version is posted, and the earlier version is marked replaced (`replaceVersion`): it names its successor (`supersededById`) and its reversal (`reversedById`), and both carry `replaced: true`, as do their line rows. Balances keep every line, and the earlier version and its reversal cancel out on the same day, so every report reads the latest version; the voucher lists (`listVouchers`, Accounts › Vouchers tabs) and ledger statements leave replaced rows out, so the screen shows one entry. Version _n_ carries `version`, `firstVersionId` (version 1's id, from which `versionsOf` reads them all) and `editReason`. A reversal date on the voucher follows the latest version, since only a voucher not yet reversed is due. The rules (`editRefusal`, `versionDiffs`, `bankMatchKept` in `voucher-versions.ts`):
+
+- Anyone with `accounts.post` edits in an open month, with a reason of five letters or more. In a month closed for staff only those who may post there (`accounts.lock`); a locked month, a filed GST period or a closed year is refused by the checks every voucher passes (`period_locked`, `gst_filed`, `period_closed_for_staff`), for both the reversal on the old day and the new version on its own. Lines at a location the person doesn't work at are refused (`location_out_of_scope`).
+- An entry a document posted is changed through its document (`voucher_posted_by_document`); a reversal, an opening entry or a document posting is never edited (`voucher_not_editable`); an entry already reversed can't be edited (`voucher_problem:already_reversed`).
+- Two people: the form takes the document lock (`journalVoucher`), and a save made on a version someone has since replaced is refused with `voucher_changed` (409, "reload"), also when two saves meet in the store. The same save sent again returns the version it made.
+- A bank line matched to the version is kept and pointed at the new version when the new version moves the same money on that bank's ledger; otherwise it goes back to Not matched with a note naming the entry. Both happen in the edit's transaction, after any reversal listener.
+- A change to the cash a box moved on a cash sheet day already closed is refused (`cash_sheet_closed`); the correction goes into today's cash sheet. The edit's own cash lines land in the box's open sheet, as every voucher's do.
+- Undoing an edit is another version. Nothing is deleted.
+
+**History beneath every voucher** (D5). `GET /admin/accounts/vouchers/:id/history` returns the voucher's versions and every audit row written for any of them or the reversals that undid them, oldest first, with who and their role (`VoucherHistory`). The page tells them as steps (`voucher-history.ts`): drafted by the app from a bank line (`voucher.drafted`, written by Reconcile), edited before confirming (`voucher.draft_edited`), confirmed (`voucher.confirmed`) or simply posted, each later version (`voucher.edited`, with the reason, the field-by-field changes, and what happened in the books and to the bank line), and a reversal (`voucher.reversed`, with why, or "on its reversal date"). The same change on several lines is said once ("Location on all 4 lines: …"). The log is the audit log in its `books` tier: it can't be switched off and is kept eight years. On a phone the voucher's lines are cards, as drawn.
 
 The same `idempotencyKey` returns the first voucher instead of posting twice. The voucher form makes one key per form; documents use their own reference.
 
@@ -214,21 +225,22 @@ Every change to the books (vouchers posted or reversed, ledgers, groups and mont
 | Code                     | Allows                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------- |
 | `accounts.index`         | read the chart, vouchers, statements and periods                                      |
-| `accounts.post`          | post vouchers by hand (reversal also needs the Administrator role)                    |
+| `accounts.post`          | post and edit vouchers by hand (reversal also needs the Administrator role)           |
 | `accounts.edit`          | add and change groups and ledgers, and set where money lands                          |
 | `accounts.lock`          | close or lock months, post into a month closed for staff, and (super admin) Post them |
 | `accounts_template.edit` | make, publish and install accounts templates                                          |
 
 ## API
 
-| Method and path                                                                        | Purpose                        |
-| -------------------------------------------------------------------------------------- | ------------------------------ |
-| `GET /admin/accounts/chart`                                                            | groups and ledgers             |
-| `POST /admin/accounts/chart/groups`, `POST …/chart/ledgers`, `PUT …/chart/ledgers/:id` | change the chart               |
-| `GET /admin/accounts/balances?on=`                                                     | each ledger's balance on a day |
-| `GET /admin/accounts/ledgers/:id/statement?from=&to=&locationIds=`                     | a ledger's statement           |
-| `GET /admin/accounts/vouchers`, `GET …/vouchers/:id`                                   | vouchers                       |
-| `POST /admin/accounts/vouchers`, `POST …/vouchers/:id/reverse`                         | post and reverse               |
-| `GET /admin/accounts/periods`, `POST /admin/accounts/periods`                          | month states and locks         |
-| `GET /admin/accounts/money-landing`, `PUT /admin/accounts/money-landing`               | where money lands              |
-| `GET /admin/accounts/catch-up`, `POST /admin/accounts/catch-up`                        | what waits, and Post them      |
+| Method and path                                                                        | Purpose                          |
+| -------------------------------------------------------------------------------------- | -------------------------------- |
+| `GET /admin/accounts/chart`                                                            | groups and ledgers               |
+| `POST /admin/accounts/chart/groups`, `POST …/chart/ledgers`, `PUT …/chart/ledgers/:id` | change the chart                 |
+| `GET /admin/accounts/balances?on=`                                                     | each ledger's balance on a day   |
+| `GET /admin/accounts/ledgers/:id/statement?from=&to=&locationIds=`                     | a ledger's statement             |
+| `GET /admin/accounts/vouchers`, `GET …/vouchers/:id`                                   | vouchers                         |
+| `PUT /admin/accounts/vouchers/:id`, `GET …/vouchers/:id/history`                       | edit into a new version; history |
+| `POST /admin/accounts/vouchers`, `POST …/vouchers/:id/reverse`                         | post and reverse                 |
+| `GET /admin/accounts/periods`, `POST /admin/accounts/periods`                          | month states and locks           |
+| `GET /admin/accounts/money-landing`, `PUT /admin/accounts/money-landing`               | where money lands                |
+| `GET /admin/accounts/catch-up`, `POST /admin/accounts/catch-up`                        | what waits, and Post them        |

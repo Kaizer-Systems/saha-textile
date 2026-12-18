@@ -247,6 +247,31 @@
 			</tbody>
 		</table>
 	</div>
+	<!-- E10: a note under no line (contingent liabilities), below the statement with the other notes. -->
+	@if (showNotes()) { @for (note of notesUnderNoLine(s); track note.number) {
+	<div class="table-responsive datatable-wrapper border-table mt-3">
+		<table class="all-package theme-table no-footer statement-table table">
+			<thead>
+				<tr>
+					<th class="text-start">{{ note.number }}. {{ note.title }}</th>
+					<th class="text-end">{{ columnHead(s.from, s.to) }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of note.rows; track $index) {
+				<tr>
+					<td class="small text-start">{{ row.label }}</td>
+					<td class="small text-end text-nowrap">{{ amount(row.paise) }}</td>
+				</tr>
+				}
+				<tr>
+					<td class="fw-bold text-start">{{ 'stmt_total' | transloco }}</td>
+					<td class="fw-bold text-end text-nowrap">{{ amount(note.paise) }}</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	} }
 	<!-- Revision 6, C3: a firm's or an LLP's partners' capital and current accounts, a column each. -->
 	@if (s.capitalAccount; as ca) { @if (ca.style === 'columns') {
 	<div

@@ -167,4 +167,13 @@ export default [
 		path: 'payment-vouchers/:id',
 		loadComponent: () => import('./payment-voucher-page').then((m) => m.PaymentVoucherPage),
 	},
+	// Accounts › Government corrections (E7b, approved 19 Dec 2026): the register and one correction.
+	{
+		path: 'gov-corrections',
+		loadComponent: () => import('./gov-corrections/gov-corrections-list').then((m) => m.GovCorrectionsListPage),
+	},
+	{
+		path: 'gov-corrections/:id',
+		loadComponent: () => import('./gov-corrections/gov-correction-page').then((m) => m.GovCorrectionPage),
+	},
 ] satisfies Routes;

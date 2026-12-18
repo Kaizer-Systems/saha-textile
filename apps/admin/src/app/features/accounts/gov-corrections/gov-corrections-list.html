@@ -1,0 +1,151 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'govc_title'"
+>
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">{{ 'govc_list_heading' | transloco }}</h5>
+			<small class="text-muted">{{ 'govc_list_subtitle' | transloco }}</small>
+		</div>
+		@if (canRecord()) {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="govc_add"
+			(click)="add()"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'govc_add' | transloco }}
+		</button>
+		}
+	</div>
+	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+		@for (chip of chips; track chip) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[id]="'govc_chip_' + chip"
+			[class.btn-theme]="filter() === chip"
+			[class.btn-outline]="filter() !== chip"
+			(click)="setFilter(chip)"
+		>
+			{{ 'govc_chip_' + chip | transloco }}
+			<span class="ms-1">{{ list.data()?.counts?.[chip] ?? 0 }}</span>
+		</button>
+		}
+	</div>
+	<!-- Desktop and tablet: the register as a table. -->
+	<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'govc_correction' | transloco }}</th>
+					<th>{{ 'govc_belongs_to' | transloco }}</th>
+					<th>{{ 'govc_found_by' | transloco }}</th>
+					<th class="text-end">{{ 'govc_tax' | transloco }}</th>
+					<th class="text-end">{{ 'govc_interest' | transloco }}</th>
+					<th class="text-end">{{ 'govc_late_fee_or_penalty' | transloco }}</th>
+					<th>{{ 'govc_where_it_stands' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of rows(); track row.c.id) {
+				<tr>
+					<td>
+						<a
+							class="text-reset"
+							[routerLink]="['/accounts/gov-corrections', row.c.id]"
+						>
+							{{ row.c.number }}
+						</a>
+						<small class="d-block text-muted">{{ row.subtitle }}</small>
+					</td>
+					<td>{{ row.belongsTo }}</td>
+					<td>{{ row.foundBy }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.c.demand.taxPaise) }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.c.demand.interestPaise) }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.lateOrPenaltyPaise) }}</td>
+					<td>
+						<div
+							[class.status-pending]="row.tone === 'pending'"
+							[class.status-success]="row.tone === 'success'"
+						>
+							<span>{{ row.status }}</span>
+						</div>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="7"
+						class="text-muted py-4 text-center"
+					>
+						{{ 'govc_list_empty' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<!-- Phone: a bordered card per correction (as entry-check draws its lines). -->
+	<div class="d-md-none">
+		@for (row of rows(); track row.c.id) {
+		<a
+			class="d-block text-reset mb-2 rounded border p-2"
+			[routerLink]="['/accounts/gov-corrections', row.c.id]"
+		>
+			<div class="mb-2">
+				<h6 class="mb-0">
+					{{ row.c.number }} ·
+					<small class="text-muted">{{ row.subtitle }}</small>
+				</h6>
+				<small class="text-muted">
+					{{ 'govc_card_line' | transloco: { period: row.belongsTo, who: row.foundBy } }}
+				</small>
+			</div>
+			<div class="d-flex small mb-2 flex-wrap gap-3">
+				<div>
+					<span class="d-block text-muted">{{ 'govc_tax' | transloco }}</span>
+					<b>{{ figure(row.c.demand.taxPaise) }}</b>
+				</div>
+				<div>
+					<span class="d-block text-muted">{{ 'govc_interest' | transloco }}</span>
+					<b>{{ figure(row.c.demand.interestPaise) }}</b>
+				</div>
+				<div>
+					<span class="d-block text-muted">{{ 'govc_late_fee_or_penalty' | transloco }}</span>
+					<b>{{ figure(row.lateOrPenaltyPaise) }}</b>
+				</div>
+			</div>
+			<div
+				[class.status-pending]="row.tone === 'pending'"
+				[class.status-success]="row.tone === 'success'"
+			>
+				<span>{{ row.status }}</span>
+			</div>
+		</a>
+		} @empty {
+		<p class="text-muted py-4 text-center">{{ 'govc_list_empty' | transloco }}</p>
+		}
+	</div>
+	@if (pages() > 1) {
+	<nav class="custom-pagination">
+		<ul class="pagination justify-content-center">
+			@for (p of [].constructor(pages()); track $index) {
+			<li
+				class="page-item"
+				[class.active]="page() === $index + 1"
+			>
+				<a
+					class="page-link"
+					href="javascript:void(0)"
+					(click)="page.set($index + 1)"
+				>
+					{{ $index + 1 }}
+				</a>
+			</li>
+			}
+		</ul>
+	</nav>
+	}
+</app-page-wrapper>

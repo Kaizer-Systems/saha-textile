@@ -1,0 +1,548 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'govc_title'"
+>
+	@if (correction.data(); as c) { @if (words(); as w) {
+	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
+		<div>
+			<h5 class="mb-1">
+				{{ c.number }}
+				<span class="badge bg-light text-dark ms-2">{{ w.status }}</span>
+			</h5>
+			<small class="text-muted d-block">
+				{{ 'govc_header_line' | transloco: { period: w.belongsTo, who: w.foundBy } }}
+			</small>
+		</div>
+		<div class="d-flex gap-2">
+			@if (canEdit()) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="govc_edit"
+				(click)="edit(c)"
+			>
+				{{ 'edit' | transloco }}
+			</button>
+			} @if (canPay()) {
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="govc_pay"
+				(click)="openPay(payModal)"
+			>
+				{{ 'govc_add_payment' | transloco }}
+			</button>
+			} @if (canDecide()) {
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="govc_decide"
+				(click)="openDecision(decideModal)"
+			>
+				{{ 'govc_record_decision' | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	<div class="row g-2 small mb-3">
+		<div class="col-md-4">
+			<span class="text-muted d-block">{{ (w.order ? 'govc_order' : 'govc_form_label') | transloco }}</span>
+			<b>{{ w.order ?? w.form }}</b>
+		</div>
+		<div class="col-md-4">
+			<span class="text-muted d-block">
+				{{ (c.foundBy === 'department' ? 'govc_what_it_says' : 'govc_what_was_wrong') | transloco }}
+			</span>
+			<b>{{ c.whatWasWrong }}</b>
+		</div>
+		@if (w.appeal) {
+		<div class="col-md-4">
+			<span class="text-muted d-block">{{ 'govc_appeal' | transloco }}</span>
+			<b>{{ w.appeal }}</b>
+		</div>
+		}
+	</div>
+	<p class="form-label mb-1">{{ 'govc_the_demand' | transloco }}</p>
+	<div class="table-responsive datatable-wrapper border-table d-none d-md-block">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'govc_what' | transloco }}</th>
+					@for (col of w.columns; track col) {
+					<th class="text-end">{{ col | transloco }}</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of w.rows; track row.label) {
+				<tr>
+					<td>{{ row.label }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.demand) }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.second) }}</td>
+					<td class="text-end text-nowrap">{{ figure(row.third) }}</td>
+				</tr>
+				}
+				<tr>
+					<td><b>{{ 'govc_total' | transloco }}</b></td>
+					<td class="text-end text-nowrap"><b>{{ figure(w.totals.demand) }}</b></td>
+					<td class="text-end text-nowrap"><b>{{ figure(w.totals.second) }}</b></td>
+					<td class="text-end text-nowrap"><b>{{ figure(w.totals.third) }}</b></td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<div class="d-md-none">
+		@for (row of w.rows; track row.label) {
+		<div class="mb-2 rounded border p-2">
+			<div class="mb-2"><h6 class="mb-0">{{ row.label }}</h6></div>
+			<div class="d-flex small flex-wrap gap-3">
+				<div>
+					<span class="d-block text-muted">{{ w.columns[0] | transloco }}</span>
+					<b>{{ figure(row.demand) }}</b>
+				</div>
+				<div>
+					<span class="d-block text-muted">{{ w.columns[1] | transloco }}</span>
+					<b>{{ figure(row.second) }}</b>
+				</div>
+				<div>
+					<span class="d-block text-muted">{{ w.columns[2] | transloco }}</span>
+					<b>{{ figure(row.third) }}</b>
+				</div>
+			</div>
+		</div>
+		}
+	</div>
+	@if (c.entries.length || w.disputedPaise) {
+	<div class="mt-3 p-2">
+		@if (c.entries.length) {
+		<p class="form-label mb-1">{{ 'govc_entries_title' | transloco: { year: w.entriesYear } }}</p>
+		@for (e of c.entries; track e.journalVoucherId) {
+		<p class="small mb-1">
+			<a
+				class="text-reset"
+				[routerLink]="['/accounts/vouchers', e.journalVoucherId]"
+			>
+				<b>{{ e.number }}</b>
+			</a>
+			· {{ day(e.date) }} · “{{ e.narration }}”
+		</p>
+		<div class="table-responsive datatable-wrapper border-table d-none d-md-block mb-2">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'govc_ledger' | transloco }}</th>
+						<th>{{ 'location' | transloco }}</th>
+						<th class="text-end">{{ 'govc_debit' | transloco }}</th>
+						<th class="text-end">{{ 'govc_credit' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (l of e.lines; track $index) {
+					<tr>
+						<td>{{ l.ledgerName }}</td>
+						<td>{{ l.locationName }}</td>
+						<td class="text-end text-nowrap">{{ l.debitPaise ? figure(l.debitPaise) : '' }}</td>
+						<td class="text-end text-nowrap">{{ l.creditPaise ? figure(l.creditPaise) : '' }}</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<div class="d-md-none">
+			@for (l of e.lines; track $index) {
+			<div class="mb-2 rounded border p-2">
+				<div class="mb-2">
+					<h6 class="mb-0">{{ l.ledgerName }}</h6>
+					<small class="text-muted">{{ l.locationName }}</small>
+				</div>
+				<div class="small">
+					{{ (l.debitPaise ? 'govc_debit' : 'govc_credit') | transloco }}
+					<b>{{ figure(l.debitPaise || l.creditPaise) }}</b>
+				</div>
+			</div>
+			}
+		</div>
+		} } @if (w.disputedPaise) {
+		<p class="small text-muted mt-2 mb-0">
+			{{ 'govc_contingent_note' | transloco: { amount: inr(w.disputedPaise), period: w.period } }}
+		</p>
+		}
+	</div>
+	} @if (w.mode === 'appeal') {
+	<div class="mt-3 rounded border p-2">
+		<p class="form-label mb-1">{{ 'govc_when_decision' | transloco }}</p>
+		<ul class="small mb-0">
+			<li>
+				<b>{{ 'govc_when_upheld_title' | transloco }}</b>
+				{{ 'govc_when_upheld' | transloco: { period: w.period } }}
+			</li>
+			<li>
+				<b>{{ 'govc_when_won_title' | transloco }}</b>
+				{{ 'govc_when_won' | transloco: { amount: inr(w.protestPaise) } }}
+			</li>
+			<li>
+				<b>{{ 'govc_when_partly_title' | transloco }}</b>
+				{{ 'govc_when_partly' | transloco }}
+			</li>
+		</ul>
+	</div>
+	} @if (c.decision; as d) {
+	<div class="mt-3 rounded border p-2">
+		<p class="form-label mb-1">{{ 'govc_the_decision' | transloco }}</p>
+		<p class="small mb-0">
+			<b>{{ 'govc_outcome_' + d.outcome | transloco }}</b>
+			· {{ day(d.decidedOn) }}{{ d.reference ? ' · ' + d.reference : '' }} @if (c.figures.payablePaise) {
+			<span class="d-block">{{ 'govc_h_left_to_pay' | transloco: { amount: inr(c.figures.payablePaise) } }}</span>
+			} @if (c.figures.refundDuePaise) {
+			<span class="d-block">
+				{{ 'govc_h_to_come_back' | transloco: { amount: inr(c.figures.refundDuePaise) } }}
+			</span>
+			}
+		</p>
+	</div>
+	}
+	<div class="mt-3 p-2">
+		<p class="form-label mb-1">{{ 'govc_history' | transloco }}</p>
+		<ul class="list-unstyled small mb-0">
+			@for (h of w.history; track $index; let last = $last) {
+			<li
+				class="d-flex gap-2 py-2"
+				[class.border-bottom]="!last"
+			>
+				<i [class]="h.icon"></i>
+				<div>
+					<b>{{ h.title }}</b>
+					· {{ h.when }} · {{ h.who }}
+					<span class="d-block">{{ h.line }}</span>
+				</div>
+			</li>
+			}
+		</ul>
+	</div>
+
+	<ng-template
+		#payModal
+		let-modal
+	>
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'govc_pay_title' | transloco: { number: c.number } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="row g-2">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_kind"
+					>
+						{{ 'govc_pay_kind' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="govc_pay_kind"
+						[ngModel]="payKind()"
+						(ngModelChange)="setPayKind($event)"
+					>
+						@for (k of payKinds(); track k) {
+						<option [value]="k">
+							{{ 'govc_pay_kind_' + k + (c.decision ? '_after' : '') | transloco }}
+						</option>
+						}
+					</select>
+				</div>
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_on"
+					>
+						{{ (payKind() === 'refund' ? 'govc_received_on' : 'govc_paid_on') | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="govc_pay_on"
+						type="date"
+						[max]="today"
+						[ngModel]="paidOn()"
+						(ngModelChange)="paidOn.set($event)"
+					/>
+				</div>
+				@if (payOneAmount()) {
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_amount"
+					>
+						{{ 'doc_amount' | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							id="govc_pay_amount"
+							inputmode="decimal"
+							autocomplete="off"
+							[ngModel]="payAmount()"
+							(ngModelChange)="payAmount.set($event)"
+						/>
+					</div>
+				</div>
+				@if (payKind() === 'refund') {
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_interest"
+					>
+						{{ 'govc_refund_interest' | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							id="govc_pay_interest"
+							inputmode="decimal"
+							autocomplete="off"
+							[ngModel]="refundInterest()"
+							(ngModelChange)="refundInterest.set($event)"
+						/>
+					</div>
+				</div>
+				} } @else { @for (part of parts; track part) {
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						[for]="'govc_pay_' + part"
+					>
+						{{ 'govc_part_label_' + part | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							inputmode="decimal"
+							autocomplete="off"
+							[id]="'govc_pay_' + part"
+							[ngModel]="payParts()[part]"
+							(ngModelChange)="setPayPart(part, $event)"
+						/>
+					</div>
+				</div>
+				} }
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_challan"
+					>
+						{{ (payKind() === 'refund' ? 'govc_refund_reference' : 'govc_challan') | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="govc_pay_challan"
+						maxlength="80"
+						autocomplete="off"
+						[ngModel]="challan()"
+						(ngModelChange)="challan.set($event)"
+					/>
+				</div>
+				@if (choosesBank()) {
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="govc_pay_bank"
+					>
+						{{ (payKind() === 'refund' ? 'govc_received_into' : 'govc_paid_from') | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="govc_pay_bank"
+						[ngModel]="bankId()"
+						(ngModelChange)="bankId.set($event)"
+					>
+						<option value="">—</option>
+						@for (b of banks(); track b.id) {
+						<option [value]="b.id">{{ b.name }}</option>
+						}
+					</select>
+				</div>
+				}
+			</div>
+			<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-book-2-line"></i>
+					<div>
+						<b>{{ 'govc_pay_effect_books' | transloco }}</b>
+						<span class="d-block">
+							{{ 'govc_pay_effect_' + payKind() + (c.decision ? '_after' : '') | transloco: { amount:
+							inr(payTotal()), bank: bankName(), period: w.period } }}
+						</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-file-list-3-line"></i>
+					<div>
+						<b>{{ 'govc_pay_effect_register' | transloco }}</b>
+						<span class="d-block">{{ 'govc_pay_effect_history' | transloco: { number: c.number } }}</span>
+					</div>
+				</li>
+			</ul>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="govc_pay_confirm"
+				[disabled]="!canConfirmPay()"
+				(click)="pay(c)"
+			>
+				{{ 'govc_add_payment' | transloco }}
+			</button>
+		</div>
+	</ng-template>
+
+	<ng-template
+		#decideModal
+		let-modal
+	>
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'govc_decide_title' | transloco: { number: c.number } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<div class="row g-2">
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="govc_decide_outcome"
+					>
+						{{ 'govc_outcome' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="govc_decide_outcome"
+						[ngModel]="outcome()"
+						(ngModelChange)="outcome.set($event)"
+					>
+						<option value="upheld">{{ 'govc_outcome_upheld' | transloco }}</option>
+						<option value="won">{{ 'govc_outcome_won' | transloco }}</option>
+						<option value="partly">{{ 'govc_outcome_partly' | transloco }}</option>
+					</select>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="govc_decide_on"
+					>
+						{{ 'govc_decided_on' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="govc_decide_on"
+						type="date"
+						[max]="today"
+						[ngModel]="decidedOn()"
+						(ngModelChange)="decidedOn.set($event)"
+					/>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="govc_decide_reference"
+					>
+						{{ 'govc_order_reference' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="govc_decide_reference"
+						maxlength="120"
+						autocomplete="off"
+						[ngModel]="decisionReference()"
+						(ngModelChange)="decisionReference.set($event)"
+					/>
+				</div>
+				@if (outcome() === 'partly') { @for (part of parts; track part) {
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						[for]="'govc_kept_' + part"
+					>
+						{{ 'govc_part_label_' + part | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							inputmode="decimal"
+							autocomplete="off"
+							[id]="'govc_kept_' + part"
+							[ngModel]="keptParts()[part]"
+							(ngModelChange)="setKeptPart(part, $event)"
+						/>
+					</div>
+				</div>
+				} }
+			</div>
+			<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-book-2-line"></i>
+					<div>
+						<b>{{ 'govc_pay_effect_books' | transloco }}</b>
+						<span class="d-block">
+							{{ 'govc_decide_effect_kept' | transloco: { amount: inr(decisionFigures().keptPaise),
+							period: w.period, held: inr(decisionFigures().held) } }}
+						</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-scales-3-line"></i>
+					<div>
+						<b>{{ 'govc_decide_effect_after' | transloco }}</b>
+						<span class="d-block">
+							@if (decisionFigures().payable) { {{ 'govc_h_left_to_pay' | transloco: { amount:
+							inr(decisionFigures().payable) } }} } @if (!decisionFigures().payable &&
+							decisionFigures().back) { {{ 'govc_h_to_come_back' | transloco: { amount:
+							inr(decisionFigures().back) } }} } @if (!decisionFigures().payable &&
+							!decisionFigures().back) { {{ 'govc_decide_effect_settled' | transloco }} }
+						</span>
+					</div>
+				</li>
+			</ul>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="govc_decide_confirm"
+				[disabled]="!canConfirmDecision()"
+				(click)="decide(c)"
+			>
+				{{ 'govc_record_decision' | transloco }}
+			</button>
+		</div>
+	</ng-template>
+	} }
+</app-page-wrapper>

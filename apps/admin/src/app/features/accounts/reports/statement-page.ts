@@ -328,6 +328,11 @@ export class StatementPage {
 		return s.notes.find((note) => note.number === number);
 	}
 
+	/** E10: the notes under no line (contingent liabilities), shown below the statement. */
+	notesUnderNoLine(s: FinancialStatement): StatementNote[] {
+		return s.notes.filter((note) => note.kind === 'contingent');
+	}
+
 	toggle(key: string): void {
 		const next = new Set(this.opened());
 		if (!next.delete(key)) next.add(key);

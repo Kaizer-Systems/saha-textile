@@ -115,9 +115,15 @@ export function writeServerRelease({
 	const releaseEnv = readFileSync(join(release, 'release.env'), 'utf8');
 	const releaseValues = envLines(releaseEnv);
 	const scaled = SCALED_PARTS.filter((part) => server.parts.includes(part));
-	// The server's scaler (parts/scaler.yaml) on a server that runs a part that scales, once the release names its
-	// image by digest; at the last address of the private network, which nothing else may hold (scaler design §2).
-	const scaler = scaled.length > 0 && /@sha256:[0-9a-f]{64}$/.test(releaseValues.get('SCALER_IMAGE') ?? '');
+	// Several servers (including one that only forwards for this release) deploy in waves (deploy-wave.sh).
+	const several = plan.servers.length > 1;
+	// The server's scaler (parts/scaler.yaml) on a server that runs a part that scales, and on every server of several
+	// for its watcher (R3-E d: every scaler watches the servers with a public address, a data server's too), once the
+	// release names its image by digest; at the last address of the private network, which nothing else may hold
+	// (scaler design §2).
+	const scaler =
+		(scaled.length > 0 || (several && !server.leaving)) &&
+		/@sha256:[0-9a-f]{64}$/.test(releaseValues.get('SCALER_IMAGE') ?? '');
 	/** @type {Map<string, string>} */
 	const scalerSettings = new Map();
 	if (scaler) {
@@ -149,8 +155,6 @@ export function writeServerRelease({
 			.join(''),
 	);
 
-	// Several servers (including one that only forwards for this release) deploy in waves (deploy-wave.sh).
-	const several = plan.servers.length > 1;
 	/** @type {Map<string, string>} */
 	const settings = new Map();
 	if (several) {
@@ -280,10 +284,11 @@ export function writeServerRelease({
 		);
 	}
 	for (const file of readdirSync(join(out, 'secrets'))) chmodSync(join(out, 'secrets', file), 0o600);
-	// The server's scaler (scaler design §2), on a server that runs a part that scales: its one setting, the API's
-	// operations key for the read-only /ops (queue counts, sale events), from the API's own settings. The deploy makes
-	// it readable by the scaler's user (lib.sh sync_scaler); the release folder stays root's.
-	if (scaled.length > 0) {
+	// The server's scaler (scaler design §2), on a server that runs a part that scales or runs the scaler for its
+	// watcher: its one setting, the API's operations key for /ops (queue counts, sale events, the watchers' reports),
+	// from the API's own settings; it reaches the API as http://api:4000, through the link on a server with no API copy.
+	// The deploy makes it readable by the scaler's user (lib.sh sync_scaler); the release folder stays root's.
+	if (scaled.length > 0 || scaler) {
 		const api = existsSync(join(release, 'secrets', 'api.env'))
 			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))
 			: new Map();

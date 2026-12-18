@@ -173,6 +173,7 @@ test('the part files read every fitted ceiling from release.env, with production
 			'portal-tunnel': limit('portal', 'portal-tunnel'),
 			console: limit('console', 'console'),
 			'console-tunnel': limit('console', 'console-tunnel'),
+			scaler: limit('scaler', 'scaler'),
 		},
 		Object.fromEntries(Object.entries(FIXED_MB).map(([name, mb]) => [name, String(mb)])),
 	);

@@ -178,7 +178,8 @@ test('env/rotation.env: the zone’s DNS token, the zone and the hosts, root onl
 		ADMIN_HOST: 'admin.shop.test',
 	});
 	assert.equal(statSync(file).mode & 0o777, 0o600);
-	assert.ok(!existsSync(write(example('grouped'), 'db-1', 'db')), 'no scaler on a data server');
+	// A data server of several runs the scaler for its watcher, so it gets them too.
+	assert.ok(existsSync(write(example('grouped'), 'db-1', 'db')));
 	assert.ok(!existsSync(write(example('one-server'), 'saha-textile-production', 'one')), 'one server: none');
 	spawnSync('rm', [join(release, 'secrets', 'cloudflare-dns-token'), join(release, 'secrets', 'api.env')]);
 	const empty = write(example('grouped'), 'web-1', 'web-empty');
@@ -189,5 +190,61 @@ test('env/rotation.env: the zone’s DNS token, the zone and the hosts, root onl
 	assert.equal(
 		envLines(readFileSync(write(example('grouped'), 'web-1', 'web-no-hosts'), 'utf8')).get('API_HOST'),
 		'',
+	);
+});
+
+test('every server of several runs the scaler for its watcher, a data server too: its key, its rotation settings, its memory', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'watcher-everywhere-'));
+	const release = join(dir, 'release');
+	mkdirSync(join(release, 'secrets'), { recursive: true });
+	writeFileSync(
+		join(release, 'release.env'),
+		`DEPLOY_ENV=production\nSCALER_IMAGE=registry.test/scaler${DIGEST}\nSTOREFRONT_HOST=shop.test\nAPI_HOST=api.shop.test\nADMIN_HOST=admin.shop.test\n`,
+	);
+	writeFileSync(
+		join(release, 'secrets', 'api.env'),
+		'OPS_TOKEN=ops-key\nMONGODB_DB_NAME=shop\nMONGODB_USERNAME=app\n',
+	);
+	writeFileSync(join(release, 'secrets', 'meilisearch.toml'), 'master_key = "0123456789abcdef0123"\n');
+	writeFileSync(join(release, 'secrets', 'cloudflare-dns-token'), 'dns-token\n');
+	const layout = example('grouped');
+	const plan = buildPlan(layout);
+	const db = /** @type {import('./layout/plan.mjs').ServerPlan} */ (
+		plan.servers.find((item) => item.name === 'db-1')
+	);
+	const out = join(dir, 'db-1');
+	writeServerRelease({
+		release,
+		plan,
+		server: db,
+		copies: layout.copies,
+		layoutText: 'x\n',
+		out,
+		addresses: Object.fromEntries(plan.servers.map((one, index) => [one.name, `10.0.0.${index + 1}`])),
+		certificate: { ca: 'CA\n', cert: 'CERT\n', key: 'KEY\n' },
+		root: ROOT,
+	});
+	// 1. Its rotation settings, root only, as on every server of several that runs the scaler.
+	assert.equal(statSync(join(out, 'env', 'rotation.env')).mode & 0o777, 0o600);
+	// 3. The API's operations key for its scaler, which reaches http://api:4000 through its link.
+	assert.equal(envLines(readFileSync(join(out, 'env', 'scaler.env'), 'utf8')).get('OPS_TOKEN'), 'ops-key');
+	assert.match(readFileSync(join(out, 'compose.yaml'), 'utf8'), /\n {2}scaler:\n/);
+	assert.ok(
+		db.outbound.some((item) => item.part === 'api' && item.names.includes('api')),
+		'api answers here, through the link',
+	);
+	// Its 64 MB are counted beside the data parts.
+	assert.ok(db.memory?.ceilings.some((item) => item.service === 'scaler' && item.mb === 64));
+	const web = /** @type {import('./layout/plan.mjs').ServerPlan} */ (
+		plan.servers.find((item) => item.name === 'web-1')
+	);
+	assert.ok(
+		!web.memory?.ceilings.some((item) => item.service === 'scaler'),
+		'counted only where it runs for its watcher',
+	);
+	// 4. Its public parts, as the host helper's self.json takes them: the parts it runs, never the ones it forwards.
+	assert.equal(
+		envLines(readFileSync(join(out, 'layout', 'server.env'), 'utf8')).get('LAYOUT_PARTS'),
+		'mongo redis search',
 	);
 });

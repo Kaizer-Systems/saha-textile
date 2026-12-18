@@ -7,7 +7,7 @@
 import { acceptanceLines, list, runChecks, verdictOf } from './checks.mjs';
 import { isPublic, placements } from './layout.mjs';
 import { describeMemory, serverMemory } from './memory.mjs';
-import { describeScaling, peakCopies, serverScaling } from './scaling.mjs';
+import { SCALED_PARTS, describeScaling, peakCopies, serverScaling } from './scaling.mjs';
 import { LayoutError } from './yaml.mjs';
 import {
 	DATA_PARTS,
@@ -248,7 +248,13 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	// After a move's extra copy is placed, so its server's memory counts it; parts the scaler changes at their maximum.
 	const peaks = peakCopies(layout.copies, layout.scaling);
 	for (const server of servers) {
-		server.memory = serverMemory(server, { copies: peaks, edge: server.edge, link: server.link });
+		server.memory = serverMemory(server, {
+			copies: peaks,
+			edge: server.edge,
+			link: server.link,
+			// Every server of several runs the scaler, for its watcher, even with no part that scales (R3-E d).
+			watcher: multi && !server.leaving && !server.parts.some((part) => SCALED_PARTS.includes(part)),
+		});
 	}
 	for (const server of servers) {
 		for (const out of server.outbound) {

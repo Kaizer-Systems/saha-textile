@@ -22,7 +22,7 @@
  * that does not fit is refused like a count that does not fit.
  */
 import { PARTS, copiesOf, memoryOfSize } from './parts.mjs';
-import { peakCopies } from './scaling.mjs';
+import { SCALED_PARTS, peakCopies } from './scaling.mjs';
 
 /**
  * @typedef {{ gb: number, systemMb: number, perCopy: Record<'mongo' | 'redis' | 'search' | 'api' | 'worker' | 'shop', number> }}
@@ -57,6 +57,9 @@ export const FIXED_MB = {
 	'portal-tunnel': 128,
 	console: 512,
 	'console-tunnel': 128,
+	// The server's scaler (parts/scaler.yaml), counted where it runs only for its watcher (R3-E d): a server of several
+	// that runs no part that scales.
+	scaler: 64,
 };
 
 /** The fitted parts, data first. */
@@ -115,10 +118,11 @@ export function amount(mb) {
  * One server's memory: each service's ceiling, the release.env settings Compose reads them from, and whether its
  * parts fit with their copies.
  * @param {{ name: string, size: string, parts: string[] }} server
- * @param {{ copies: Record<string, number>, edge: boolean, link: boolean }} context
+ * @param {{ copies: Record<string, number>, edge: boolean, link: boolean, watcher?: boolean }} context
+ *   watcher: the server runs the scaler for its watcher only (a server of several with no part that scales)
  * @returns {ServerMemory}
  */
-export function serverMemory(server, { copies, edge, link }) {
+export function serverMemory(server, { copies, edge, link, watcher = false }) {
 	const copiesOf = (/** @type {string} */ part) => copies[part] ?? PARTS[part].copies.default;
 	const memoryMb = memoryOfSize(server.size);
 	/** @type {ServerMemory} */
@@ -151,6 +155,7 @@ export function serverMemory(server, { copies, edge, link }) {
 	}
 	if (edge) fix('edge', 'edge', 1);
 	if (link) fix('link', 'link', 1);
+	if (watcher) fix('scaler', 'scaler', 1);
 	const total = (/** @type {Ceiling[]} */ list) => list.reduce((sum, item) => sum + item.mb * item.copies, 0);
 	let left = out.usableMb - total(fixed);
 	const data = DATA_FITTED.filter((part) => server.parts.includes(part));
@@ -240,6 +245,7 @@ export function layoutMemory(layout) {
 			copies,
 			edge: server.parts.some((part) => PARTS[part].host !== null),
 			link,
+			watcher: link && !server.parts.some((part) => SCALED_PARTS.includes(part)),
 		});
 		const peaks = server.parts.filter((part) => copiesOf(copies, part) !== copiesOf(layout.copies, part));
 		if (memory.problem && memory.memoryMb !== null && peaks.length > 0) {

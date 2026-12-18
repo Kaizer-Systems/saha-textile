@@ -48,7 +48,14 @@ function render() {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: GeoGateway, useValue: geo },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => key,
+					getActiveLang: () => 'en',
+					selectTranslation: () => of({}),
+				},
+			},
 		],
 	});
 	TestBed.overrideComponent(PostalAddressForm, { set: { imports: [], template: '' } });

@@ -2,10 +2,12 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { Select2, type Select2Option } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import type { PinLookup, PostalAddressInput } from '@saha-textile/contracts';
 
@@ -81,7 +83,7 @@ const digits = (text: string): string => text.replace(/\D/g, '').replace(/^0+/, 
 @Component({
 	selector: 'app-postal-address-form',
 	templateUrl: './postal-address-form.html',
-	imports: [TranslocoModule, TitleCaseDirective],
+	imports: [TranslocoModule, TitleCaseDirective, Select2],
 })
 export class PostalAddressForm {
 	private readonly geo = inject(GeoGateway);
@@ -117,6 +119,25 @@ export class PostalAddressForm {
 			}))
 			.sort((a, b) => (a.code === 'IN' ? -1 : b.code === 'IN' ? 1 : a.name.localeCompare(b.name)));
 	});
+
+	/**
+	 * Country, the calling codes and State as theme dropdowns, each always with its search box (brief "Dropdowns,
+	 * alerts and screen polish", dd-p2b_001). A calling code's line names its country, so typing "India" finds +91.
+	 */
+	readonly countryOptions = computed<Select2Option[]>(() =>
+		this.countryRows().map((row) => ({ value: row.code, label: row.name })),
+	);
+	readonly callingOptions = computed<Select2Option[]>(() =>
+		this.countryRows().map((row) => ({
+			value: row.code,
+			label: `${row.flag} +${row.callingCode} ${row.name}`,
+			data: { flag: row.flag, callingCode: row.callingCode },
+		})),
+	);
+	readonly stateOptions = translatedOptions(() => [
+		{ value: '', key: 'ord_choose' },
+		...this.states().map((state) => ({ value: state.code, label: state.name })),
+	]);
 
 	/** Which flag each code picker shows: the chosen country when its code matches, else the first with that code. */
 	readonly mobilePick = computed(() => this.pickFor(this.draft().phoneCountry, this.draft().callingCode));

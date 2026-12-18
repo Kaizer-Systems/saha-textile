@@ -29,20 +29,16 @@
 		>
 			{{ 'addr_country' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		@if (countryOptions().length) {
+		<select2
+			class="custom-select keep-case"
 			[id]="id + '_country'"
-			(change)="setCountry($any($event.target).value)"
-		>
-			@for (row of countryRows(); track row.code) {
-			<option
-				[value]="row.code"
-				[selected]="row.code === d.countryCode"
-			>
-				{{ row.name }}
-			</option>
-			}
-		</select>
+			[data]="countryOptions()"
+			[value]="d.countryCode"
+			[minCountForSearch]="0"
+			(update)="setCountry($any($event.value) ?? '')"
+		/>
+		}
 	</div>
 	<div class="col-md-6">
 		<label
@@ -52,20 +48,18 @@
 			{{ 'addr_mobile' | transloco }}
 		</label>
 		<div class="input-group">
-			<select
-				class="form-select w-auto flex-grow-0"
+			@if (callingOptions().length) {
+			<select2
+				class="custom-select keep-case flex-grow-0"
+				[style.width.px]="130"
 				[attr.aria-label]="'addr_calling_code' | transloco"
-				(change)="setPhoneCountry('mobile', $any($event.target).value)"
-			>
-				@for (row of countryRows(); track row.code) {
-				<option
-					[value]="row.code"
-					[selected]="row.code === mobilePick()"
-				>
-					{{ row.flag }} +{{ row.callingCode }}
-				</option>
-				}
-			</select>
+				[data]="callingOptions()"
+				[value]="mobilePick()"
+				[minCountForSearch]="0"
+				[templates]="{ templateSelection: callingPicked }"
+				(update)="setPhoneCountry('mobile', $any($event.value) ?? '')"
+			/>
+			}
 			<input
 				class="form-control"
 				inputmode="tel"
@@ -90,20 +84,18 @@
 			<span class="text-muted">({{ 'optional' | transloco }})</span>
 		</label>
 		<div class="input-group">
-			<select
-				class="form-select w-auto flex-grow-0"
+			@if (callingOptions().length) {
+			<select2
+				class="custom-select keep-case flex-grow-0"
+				[style.width.px]="130"
 				[attr.aria-label]="'addr_calling_code' | transloco"
-				(change)="setPhoneCountry('alt', $any($event.target).value)"
-			>
-				@for (row of countryRows(); track row.code) {
-				<option
-					[value]="row.code"
-					[selected]="row.code === altPick()"
-				>
-					{{ row.flag }} +{{ row.callingCode }}
-				</option>
-				}
-			</select>
+				[data]="callingOptions()"
+				[value]="altPick()"
+				[minCountForSearch]="0"
+				[templates]="{ templateSelection: callingPicked }"
+				(update)="setPhoneCountry('alt', $any($event.value) ?? '')"
+			/>
+			}
 			<input
 				class="form-control"
 				inputmode="tel"
@@ -223,27 +215,22 @@
 		>
 			{{ 'addr_sub_' + subdivisionLabel() | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			[id]="id + '_state'"
-			(change)="set('subdivisionCode', $any($event.target).value)"
-		>
-			<option
-				value=""
-				[selected]="!d.subdivisionCode"
-			>
-				{{ 'ord_choose' | transloco }}
-			</option>
-			@for (state of states(); track state.code) {
-			<option
-				[value]="state.code"
-				[selected]="state.code === d.subdivisionCode"
-			>
-				{{ state.name }}
-			</option>
-			}
-		</select>
+			[data]="stateOptions()"
+			[value]="d.subdivisionCode"
+			[minCountForSearch]="0"
+			(update)="set('subdivisionCode', $any($event.value) ?? '')"
+		/>
 		<p class="help-text mb-0">{{ statesHelp() }}</p>
 	</div>
 	}
 </div>
+<!-- The calling code's closed box shows the flag and code; its list also names the country, to search by name. -->
+<ng-template
+	#callingPicked
+	let-data="data"
+>
+	{{ data?.flag }} +{{ data?.callingCode }}
+</ng-template>

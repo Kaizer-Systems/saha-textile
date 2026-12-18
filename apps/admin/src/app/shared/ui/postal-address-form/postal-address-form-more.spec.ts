@@ -45,7 +45,10 @@ function form(lang = 'en', pin: unknown = of(null)) {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: GeoGateway, useValue: geo },
-			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => lang } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: t, getActiveLang: () => lang, selectTranslation: () => of({}) },
+			},
 		],
 	});
 	TestBed.overrideComponent(PostalAddressForm, { set: { imports: [], template: '' } });
@@ -92,6 +95,17 @@ describe('the shared postal address form (ad04, ad05, ad07)', () => {
 		};
 		const { c } = form();
 		expect(c.statesHelp()).toBe('addr_states_help_in(1)');
+		// Theme dropdowns (dd-p2b_001): Country, the calling codes (their line names the country) and State.
+		expect(c.countryOptions()[0]).toEqual({ value: 'IN', label: 'India' });
+		expect(c.callingOptions()[0]).toEqual({
+			value: 'IN',
+			label: '🇮🇳 +91 India',
+			data: { flag: '🇮🇳', callingCode: '91' },
+		});
+		expect(c.stateOptions()).toEqual([
+			{ value: '', label: 'ord_choose' },
+			{ value: 'KEN', label: 'Kent' },
+		]);
 		c.setCountry('GB');
 		expect(c.statesHelp()).toBe('addr_states_help_the(United Kingdom|addr_sub_plural_county)');
 		c.setCountry('BD');
@@ -212,7 +226,7 @@ describe('the customer address popup and card words (ad04, bz02)', () => {
 			providers: [
 				{ provide: NgbActiveModal, useValue: { close } },
 				{ provide: CustomerAddressBookGateway, useValue: gateway },
-				{ provide: TranslocoService, useValue: { translate: t } },
+				{ provide: TranslocoService, useValue: { translate: t, selectTranslation: () => of({}) } },
 			],
 		});
 		TestBed.overrideComponent(CustomerAddressPopup, { set: { imports: [], template: '' } });

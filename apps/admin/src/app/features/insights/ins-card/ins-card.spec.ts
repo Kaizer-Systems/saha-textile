@@ -40,6 +40,7 @@ interface ChartFake {
 	getOption: Mock;
 	dispatchAction: Mock;
 	convertFromPixel: Mock;
+	containPixel: Mock;
 	getDataURL: Mock;
 	resize: Mock;
 	dispose: Mock;
@@ -238,6 +239,17 @@ const registry = vi.hoisted(() => {
 			table: () => ({ columns: [{ label: 'Week', kind: 'text' }], rows: [] }),
 		},
 		{
+			id: 'D6',
+			group: 'A',
+			path: 'sales/events',
+			kind: 'chart',
+			height: 280,
+			ready: 'ready',
+			params: ({ local }: DrawContext) => ({ event: local['event'] || null }),
+			option: () => ({ series: [{ type: 'line', data: [1, 2] }] }),
+			table: () => ({ columns: [{ label: 'Day', kind: 'text' }], rows: [] }),
+		},
+		{
 			id: 'D33',
 			group: 'G',
 			path: null,
@@ -265,7 +277,8 @@ function chartFake(): ChartFake {
 		setOption: vi.fn(),
 		getOption: vi.fn(() => ({})),
 		dispatchAction: vi.fn(),
-		convertFromPixel: vi.fn(() => [0]),
+		convertFromPixel: vi.fn(() => 0),
+		containPixel: vi.fn(() => true),
 		getDataURL: vi.fn(() => 'data:image/png;base64,cGljdHVyZQ=='),
 		resize: vi.fn(),
 		dispose: vi.fn(),
@@ -371,6 +384,13 @@ const ABROAD = { countries: [{ code: 'GB', sales: 900 }] };
 const SELL_THROUGH = { variant: { title: 'Red Katan Silk' } };
 
 const ANSWERS: Record<string, unknown> = {
+	'sales/events': {
+		events: [
+			{ id: 'evt_puja', name: { en: 'Puja sale' } },
+			{ id: 'evt_eid', name: 'Eid sale' },
+		],
+		selected: { id: 'evt_puja' },
+	},
 	overview: OVERVIEW,
 	series: SERIES,
 	breakdown: BREAKDOWN,
@@ -846,6 +866,7 @@ describe('InsCard', () => {
 			const {
 				card: component,
 				el,
+				text,
 				click,
 				echart,
 				gateway,
@@ -854,12 +875,18 @@ describe('InsCard', () => {
 			expect(component.canNote()).toBe(true);
 			await click('#ins_add_note');
 			expect(component.placing()).toBe(true);
-			echart().convertFromPixel.mockReturnValueOnce([new Date(2026, 10, 2).getTime()]);
+			// While waiting for the day, a hint says what to do and who will see the note (ins-note).
+			expect(text('#ins_add_note')).toBe('📌 ins_click_a_day');
+			expect(text('#ins_note_hint')).toBe('ins_note_hint_lead ins_note_hint_rest cancel');
+			echart().convertFromPixel.mockReturnValueOnce(new Date(2026, 10, 2).getTime());
 			echart().zr['click']?.({ offsetX: 100, offsetY: 50 });
 			await settle();
 			expect(component.placing()).toBe(false);
+			expect(el.querySelector('#ins_note_hint')).toBeNull();
 			expect(component.noteDay()).toBe('2026-11-02');
 			const box = el.querySelector('#ins_note_text') as HTMLInputElement;
+			// The words box takes the cursor at once.
+			expect(document.activeElement).toBe(box);
 			box.value = '   ';
 			await click('#ins_note_save');
 			expect(gateway.addNote).not.toHaveBeenCalled();
@@ -896,6 +923,11 @@ describe('InsCard', () => {
 			await click('#ins_add_note');
 			await click('#ins_add_note');
 			expect(component.placing()).toBe(false);
+			// Cancel in the hint bar stops picking a day.
+			await click('#ins_add_note');
+			await click('#ins_note_hint_cancel');
+			expect(component.placing()).toBe(false);
+			expect(el.querySelector('#ins_note_hint')).toBeNull();
 		});
 
 		it('offers notes only to someone who may add them', async () => {
@@ -1352,6 +1384,11 @@ describe('InsCard', () => {
 			expect(component.raceAt()).toBe(0);
 		});
 
+		it('says in one line what Play does, beside the button', async () => {
+			const { text } = await card({ widget: 'E3' });
+			expect(text('#ins_race_hint')).toBe('ins_race_hint');
+		});
+
 		it('has no Play button on a card that does not ask for a race', async () => {
 			const plain = await card({ widget: 'E5' });
 			expect(plain.el.querySelector('#ins_race_play')).toBeNull();
@@ -1652,5 +1689,48 @@ describe('InsCard', () => {
 				height: (document.defaultView as Window).innerHeight,
 			});
 		});
+	});
+});
+
+describe('the card’s plain line and the sale event list (brief "Dropdowns, alerts and screen polish")', () => {
+	it('puts what the report shows under its title, on a tab and on a board alike', async () => {
+		const { text, el } = await card({ widget: 'E2' });
+		expect(text('#ins_e2 .ins-what')).toBe('ins_e2_what');
+		expect(el.querySelector('#ins_e2')?.classList.contains('card-hover')).toBe(true);
+		TestBed.resetTestingModule();
+		const board = await card({ widget: 'E2', board: true });
+		expect(board.text('#ins_e2 .ins-what')).toBe('ins_e2_what');
+		expect(board.el.querySelector('#ins_race_hint')).toBeNull();
+	});
+
+	it('offers the sale events as the theme dropdown and reads another only when a new one is picked', async () => {
+		const { card: component, el, gateway, settle } = await card({ widget: 'D6' });
+		expect(el.querySelector('select2#ins_d6_event')).not.toBeNull();
+		expect(component.eventOptions().map((option) => ({ ...option, id: undefined }))).toEqual([
+			{ value: 'evt_puja', label: 'Puja sale', id: undefined },
+			{ value: 'evt_eid', label: 'Eid sale', id: undefined },
+		]);
+		expect(component.eventChosen()).toBe('evt_puja');
+		component.pickEvent('evt_puja');
+		component.pickEvent(['evt_eid']);
+		expect(component.local()['event']).toBeUndefined();
+		component.pickEvent('evt_eid');
+		await settle();
+		expect(component.local()['event']).toBe('evt_eid');
+		expect(gateway.read).toHaveBeenLastCalledWith('sales/events', expect.objectContaining({ event: 'evt_eid' }));
+	});
+
+	it('has no sale events on another card, and none chosen before the answer comes', async () => {
+		const other = await card({ widget: 'E2' });
+		expect(other.card.eventOptions()).toEqual([]);
+		expect(other.card.eventChosen()).toBeNull();
+		TestBed.resetTestingModule();
+		const waiting = await card({ widget: 'D6', answers: { 'sales/events': () => NEVER } });
+		expect(waiting.card.eventOptions()).toEqual([]);
+		expect(waiting.card.eventChosen()).toBeNull();
+		TestBed.resetTestingModule();
+		const empty = await card({ widget: 'D6', answers: { 'sales/events': { selected: null } } });
+		expect(empty.card.eventOptions()).toEqual([]);
+		expect(empty.card.eventChosen()).toBeNull();
 	});
 });

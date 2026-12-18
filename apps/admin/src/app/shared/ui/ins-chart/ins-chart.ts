@@ -165,10 +165,11 @@ export class InsChart implements OnDestroy {
 			this.zone.run(() => this.zoom.emit({ start: zoom?.startValue ?? 0, end: zoom?.endValue ?? 0 }));
 		});
 		chart.getZr().on('click', (event: { offsetX: number; offsetY: number }) => {
-			if (!this.placing()) return;
-			const value = chart.convertFromPixel({ xAxisIndex: 0 }, [event.offsetX, event.offsetY]) as unknown;
-			const x = Array.isArray(value) ? (value[0] as number) : (value as number);
-			if (Number.isFinite(x)) this.zone.run(() => this.place.emit(x));
+			if (!this.placing() || !chart.containPixel('grid', [event.offsetX, event.offsetY])) return;
+			// An axis converts one pixel position, not a point: given [x, y] it answered NaN, so no day could ever be
+			// picked for a note (brief "Dropdowns, alerts and screen polish", ins-note, 19 Dec 2026).
+			const x = chart.convertFromPixel({ xAxisIndex: 0 }, event.offsetX) as unknown;
+			if (typeof x === 'number' && Number.isFinite(x)) this.zone.run(() => this.place.emit(x));
 		});
 		this.observer = new ResizeObserver((entries) => {
 			chart.resize();

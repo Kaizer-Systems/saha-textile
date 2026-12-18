@@ -21,6 +21,25 @@
 			>
 				{{ 'ins_patterns' | transloco }}
 			</label>
+			<!-- What the switch does, on hover or focus (brief "Dropdowns, alerts and screen polish", ins-switch). -->
+			<span class="ins-help">
+				<button
+					type="button"
+					class="ins-help-q"
+					id="ins_patterns_help"
+					aria-describedby="ins_patterns_tip"
+					[attr.aria-label]="'ins_patterns_help_label' | transloco"
+				>
+					?
+				</button>
+				<span
+					class="ins-help-tip"
+					id="ins_patterns_tip"
+					role="tooltip"
+				>
+					{{ 'ins_patterns_help' | transloco }}
+				</span>
+			</span>
 		</div>
 		@if (access.data()?.create) {
 		<a

@@ -24,6 +24,7 @@ interface ChartFake {
 	getOption: Mock;
 	dispatchAction: Mock;
 	convertFromPixel: Mock;
+	containPixel: Mock;
 	getDataURL: Mock;
 	resize: Mock;
 	dispose: Mock;
@@ -57,7 +58,8 @@ function chartFake(element: HTMLElement): ChartFake {
 		setOption: vi.fn(),
 		getOption: vi.fn(() => ({})),
 		dispatchAction: vi.fn(),
-		convertFromPixel: vi.fn(() => [0]),
+		convertFromPixel: vi.fn(() => 0),
+		containPixel: vi.fn(() => true),
 		getDataURL: vi.fn(() => 'data:image/png;base64,cGljdHVyZQ=='),
 		resize: vi.fn(),
 		dispose: vi.fn(),
@@ -303,14 +305,22 @@ describe('InsChart', () => {
 		expect(echart().convertFromPixel).not.toHaveBeenCalled();
 		fixture.componentRef.setInput('placing', true);
 		fixture.detectChanges();
-		echart().convertFromPixel.mockReturnValueOnce([1_700_000_000_000, 4]);
+		echart().convertFromPixel.mockReturnValueOnce(1_700_000_000_000);
 		echart().zr['click']?.({ offsetX: 12, offsetY: 34 });
-		expect(echart().convertFromPixel).toHaveBeenCalledWith({ xAxisIndex: 0 }, [12, 34]);
+		// The axis is given the x position alone, as ECharts' axis conversion takes it.
+		expect(echart().containPixel).toHaveBeenCalledWith('grid', [12, 34]);
+		expect(echart().convertFromPixel).toHaveBeenCalledWith({ xAxisIndex: 0 }, 12);
 		echart().convertFromPixel.mockReturnValueOnce(1_700_100_000_000);
 		echart().zr['click']?.({ offsetX: 13, offsetY: 34 });
 		// Off the axis: nothing to place.
-		echart().convertFromPixel.mockReturnValueOnce([Number.NaN]);
+		echart().convertFromPixel.mockReturnValueOnce(Number.NaN);
+		echart().zr['click']?.({ offsetX: 14, offsetY: 34 });
+		echart().convertFromPixel.mockReturnValueOnce([1_700_200_000_000]);
+		echart().zr['click']?.({ offsetX: 15, offsetY: 34 });
+		// Outside the plot (the legend, the zoom bar): not a day.
+		echart().containPixel.mockReturnValueOnce(false);
 		echart().zr['click']?.({ offsetX: 0, offsetY: 0 });
+		expect(echart().convertFromPixel).toHaveBeenCalledTimes(4);
 		expect(events.place).toEqual([1_700_000_000_000, 1_700_100_000_000]);
 		expect((fixture.nativeElement as HTMLElement).querySelector('.ins-chart-placing')).not.toBeNull();
 	});

@@ -1,11 +1,12 @@
-import { DOCUMENT } from '@angular/core';
+import { DOCUMENT, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DARK_CLASS } from '@core/brand/theme-mode';
+import { AuthStore } from '@core/state/auth.store';
 
-import { ChartTokensStore, inkOn, PATTERNS_KEY, readChartTokens, withAlpha } from './chart-tokens';
+import { ChartTokensStore, inkOn, PATTERNS_KEY, patternsKey, readChartTokens, withAlpha } from './chart-tokens';
 
 /** Business Insights draws every chart in the admin's own named colours (brief "Colours"). */
 
@@ -20,7 +21,7 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 afterEach(() => {
 	vi.restoreAllMocks();
 	document.body.classList.remove(DARK_CLASS, 'sidebar-open');
-	localStorage.removeItem(PATTERNS_KEY);
+	localStorage.clear();
 	TestBed.resetTestingModule();
 });
 
@@ -120,26 +121,26 @@ describe('inkOn', () => {
 });
 
 describe('ChartTokensStore', () => {
-	it('starts from the page colours with the patterns switch kept on this device', () => {
-		localStorage.setItem(PATTERNS_KEY, 'on');
+	it('starts from the page colours with the patterns switch kept on this browser', () => {
+		localStorage.setItem(PATTERNS_KEY, 'off');
 		const store = TestBed.inject(ChartTokensStore);
-		expect(store.tokens().patterns).toBe(true);
+		expect(store.tokens().patterns).toBe(false);
 		expect(store.tokens().s).toHaveLength(8);
 	});
 
-	it('starts without patterns when nothing is kept', () => {
-		expect(TestBed.inject(ChartTokensStore).tokens().patterns).toBe(false);
+	it('starts with patterns on when nothing is kept (brief ins-switch: on unless turned off)', () => {
+		expect(TestBed.inject(ChartTokensStore).tokens().patterns).toBe(true);
 	});
 
-	it('starts without patterns when storage is refused (a private window)', () => {
+	it('starts with patterns on when storage is refused (a private window)', () => {
 		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
 			throw new Error('SecurityError');
 		});
-		expect(TestBed.inject(ChartTokensStore).tokens().patterns).toBe(false);
+		expect(TestBed.inject(ChartTokensStore).tokens().patterns).toBe(true);
 	});
 
 	it('reads the colours again only when the dark class itself changes, keeping the patterns choice', async () => {
-		localStorage.setItem(PATTERNS_KEY, 'on');
+		localStorage.setItem(PATTERNS_KEY, 'off');
 		const store = TestBed.inject(ChartTokensStore);
 		const first = store.tokens();
 
@@ -151,7 +152,7 @@ describe('ChartTokensStore', () => {
 		await settle();
 		const dark = store.tokens();
 		expect(dark).not.toBe(first);
-		expect(dark.patterns).toBe(true);
+		expect(dark.patterns).toBe(false);
 
 		document.body.classList.remove(DARK_CLASS);
 		await settle();
@@ -170,14 +171,14 @@ describe('ChartTokensStore', () => {
 		expect(disconnect).toHaveBeenCalled();
 	});
 
-	it('keeps the patterns switch on this device and redraws with it', () => {
+	it('keeps the patterns switch on this browser and redraws with it', () => {
 		const store = TestBed.inject(ChartTokensStore);
-		store.setPatterns(true);
-		expect(localStorage.getItem(PATTERNS_KEY)).toBe('on');
-		expect(store.tokens().patterns).toBe(true);
 		store.setPatterns(false);
 		expect(localStorage.getItem(PATTERNS_KEY)).toBe('off');
 		expect(store.tokens().patterns).toBe(false);
+		store.setPatterns(true);
+		expect(localStorage.getItem(PATTERNS_KEY)).toBe('on');
+		expect(store.tokens().patterns).toBe(true);
 	});
 
 	it('still switches patterns for this visit when storage is refused', () => {
@@ -185,19 +186,44 @@ describe('ChartTokensStore', () => {
 		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
 			throw new Error('QuotaExceededError');
 		});
-		store.setPatterns(true);
-		expect(store.tokens().patterns).toBe(true);
+		store.setPatterns(false);
+		expect(store.tokens().patterns).toBe(false);
 	});
 
-	it('works on a page with no window: no patterns kept, the switch still applies', () => {
+	it('works on a page with no window: nothing kept, on, and the switch still applies', () => {
 		TestBed.configureTestingModule({
 			providers: [{ provide: DOCUMENT, useValue: { body: document.body, defaultView: null } }],
 		});
 		const store = TestBed.inject(ChartTokensStore);
-		expect(store.tokens().patterns).toBe(false);
-		expect(store.tokens().ink).toBe('#1f2933');
-		store.setPatterns(true);
 		expect(store.tokens().patterns).toBe(true);
+		expect(store.tokens().ink).toBe('#1f2933');
+		store.setPatterns(false);
+		expect(store.tokens().patterns).toBe(false);
 		expect(localStorage.getItem(PATTERNS_KEY)).toBeNull();
+	});
+
+	it("keeps each signed-in person's own choice: one turning it off leaves it on for the next", () => {
+		const user = signal<{ id: string } | null>({ id: 'adm_a' });
+		TestBed.configureTestingModule({ providers: [{ provide: AuthStore, useValue: { user } }] });
+		const store = TestBed.inject(ChartTokensStore);
+		expect(store.tokens().patterns).toBe(true);
+		store.setPatterns(false);
+		expect(localStorage.getItem(patternsKey('adm_a'))).toBe('off');
+		expect(localStorage.getItem(PATTERNS_KEY)).toBeNull();
+
+		user.set({ id: 'adm_b' });
+		TestBed.tick();
+		expect(store.tokens().patterns).toBe(true);
+
+		user.set({ id: 'adm_a' });
+		TestBed.tick();
+		expect(store.tokens().patterns).toBe(false);
+
+		// Signed out: the browser's own entry, on by default.
+		user.set(null);
+		TestBed.tick();
+		expect(store.tokens().patterns).toBe(true);
+		TestBed.tick();
+		expect(store.tokens().patterns).toBe(true);
 	});
 });

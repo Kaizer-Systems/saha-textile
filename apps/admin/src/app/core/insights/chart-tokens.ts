@@ -1,6 +1,7 @@
-import { DestroyRef, DOCUMENT, inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, DOCUMENT, effect, inject, Injectable, Injector, signal, untracked } from '@angular/core';
 
 import { DARK_CLASS } from '@core/brand/theme-mode';
+import { AuthStore } from '@core/state/auth.store';
 
 /** The colours and type every Insights chart draws with, read from the admin's named colours. */
 export interface ChartTokens {
@@ -103,8 +104,9 @@ export function inkOn(fill: string): string {
 @Injectable({ providedIn: 'root' })
 export class ChartTokensStore {
 	private readonly page = inject(DOCUMENT);
+	private readonly injector = inject(Injector);
 	private dark = this.page.body.classList.contains(DARK_CLASS);
-	readonly tokens = signal<ChartTokens>(readChartTokens(this.page, readPatterns(this.page)));
+	readonly tokens = signal<ChartTokens>(readChartTokens(this.page, readPatterns(this.page, this.viewer())));
 
 	constructor() {
 		const observer = new MutationObserver(() => {
@@ -115,12 +117,34 @@ export class ChartTokensStore {
 		});
 		observer.observe(this.page.body, { attributes: true, attributeFilter: ['class'] });
 		inject(DestroyRef).onDestroy(() => observer.disconnect());
+		// Someone else signing in on this browser gets their own choice, not the last person's.
+		effect(() => {
+			const patterns = readPatterns(this.page, this.viewer());
+			untracked(() => {
+				if (patterns !== this.tokens().patterns) this.tokens.set({ ...this.tokens(), patterns });
+			});
+		});
 	}
 
-	/** Colours + patterns (X13): every chart redraws with stripes and dots, and the choice is kept. */
+	/**
+	 * The person signed in, whose own choice the switch keeps; null without a session (a test with no sign-in at
+	 * all), when the choice is kept for the browser.
+	 */
+	private viewer(): string | null {
+		try {
+			return this.injector.get(AuthStore).user()?.id ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * Colours + patterns (X13): every chart redraws with stripes and dots. On unless the person turns it off; the
+	 * choice is kept for that person on this browser (brief "Dropdowns, alerts and screen polish", ins-switch).
+	 */
 	setPatterns(on: boolean): void {
 		try {
-			this.page.defaultView?.localStorage.setItem(PATTERNS_KEY, on ? 'on' : 'off');
+			this.page.defaultView?.localStorage.setItem(patternsKey(this.viewer()), on ? 'on' : 'off');
 		} catch {
 			// A private window keeps the switch for this visit only.
 		}
@@ -128,13 +152,18 @@ export class ChartTokensStore {
 	}
 }
 
-/** Where each person's patterns switch is kept, on this device. */
+/** Where the patterns switch is kept on this browser: one entry per person, `<key>:<their id>`. */
 export const PATTERNS_KEY = 'saha-textile-insights-patterns';
 
-function readPatterns(page: Document): boolean {
+export function patternsKey(viewer: string | null): string {
+	return viewer ? `${PATTERNS_KEY}:${viewer}` : PATTERNS_KEY;
+}
+
+/** On unless this person turned it off. */
+function readPatterns(page: Document, viewer: string | null): boolean {
 	try {
-		return page.defaultView?.localStorage.getItem(PATTERNS_KEY) === 'on';
+		return page.defaultView?.localStorage.getItem(patternsKey(viewer)) !== 'off';
 	} catch {
-		return false;
+		return true;
 	}
 }

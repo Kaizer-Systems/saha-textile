@@ -47,13 +47,15 @@
 </section>
 } @else {
 <div
-	class="card ins-card h-100"
+	class="card ins-card card-hover h-100"
 	[class.ins-card-full]="full()"
 	[id]="'ins_' + key()"
 >
 	<div class="card-body">
 		<div class="ins-card-head">
 			<h5>{{ 'ins_' + key() + '_title' | transloco }}</h5>
+			<!-- What this shows (brief "Dropdowns, alerts and screen polish", ins-what): one plain line under every title. -->
+			<p class="ins-what">{{ 'ins_' + key() + '_what' | transloco }}</p>
 			@if (def().ready !== 'ready') {
 			<span class="ins-badge">{{ 'ins_ready_' + def().ready | transloco }}</span>
 			} @if (def().kind === 'list') {
@@ -90,22 +92,16 @@
 					</button>
 					}
 				</div>
-				} @if (widget() === 'D6' && data.data(); as events) {
-				<select
-					class="form-select form-select-sm ins-pick"
+				} @if (widget() === 'D6' && data.data()) {
+				<!-- The sale event as the theme dropdown (brief "Dropdowns, alerts and screen polish"). -->
+				<select2
+					class="custom-select min-w-cls ins-pick d-block"
 					id="ins_d6_event"
-					[attr.aria-label]="'ins_d6_pick' | transloco"
-					(change)="setLocal('event', $any($event.target).value)"
-				>
-					@for (event of $any(events).events; track event.id) {
-					<option
-						[value]="event.id"
-						[selected]="$any(events).selected?.id === event.id"
-					>
-						{{ name(event.name) }}
-					</option>
-					}
-				</select>
+					[data]="eventOptions()"
+					[value]="eventChosen()"
+					[title]="'ins_d6_pick' | transloco"
+					(update)="pickEvent($event.value)"
+				/>
 				} @if (canNote()) {
 				<button
 					type="button"
@@ -177,8 +173,36 @@
 				</button>
 			</div>
 		</div>
-
-		@if (problem(); as problem) {
+		@if (def().race) {
+		<p
+			class="ins-mini mb-0"
+			id="ins_race_hint"
+		>
+			{{ 'ins_race_hint' | transloco }}
+		</p>
+		} @if (placing()) {
+		<!-- While a note waits for its day: what to do and who will see it (ins-note). -->
+		<div
+			class="ins-say mb-0"
+			id="ins_note_hint"
+			role="status"
+		>
+			<span>
+				<b>{{ 'ins_note_hint_lead' | transloco }}</b>
+				{{ 'ins_note_hint_rest' | transloco }}
+			</span>
+			<span>
+				<button
+					type="button"
+					class="btn btn-link p-0 align-baseline"
+					id="ins_note_hint_cancel"
+					(click)="placing.set(false)"
+				>
+					{{ 'cancel' | transloco }}
+				</button>
+			</span>
+		</div>
+		} @if (problem(); as problem) {
 		<div class="ins-blank">
 			{{ problem | transloco }} @if (problem === 'ins_load_failed') {
 			<button

@@ -1,10 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, DOCUMENT, inject, input, output, signal, viewChild } from '@angular/core';
+import {
+	Component,
+	computed,
+	DestroyRef,
+	DOCUMENT,
+	effect,
+	ElementRef,
+	inject,
+	input,
+	output,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectMutation, injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ChartTokensStore } from '@core/insights/chart-tokens';
@@ -84,7 +97,7 @@ export function dayAt(value: number): string {
  */
 @Component({
 	selector: 'app-ins-card',
-	imports: [TranslocoModule, RouterLink, InsChart, InsMenu, ExportMenu, InsCountUpDirective],
+	imports: [TranslocoModule, RouterLink, Select2, InsChart, InsMenu, ExportMenu, InsCountUpDirective],
 	templateUrl: './ins-card.html',
 })
 export class InsCard {
@@ -114,6 +127,9 @@ export class InsCard {
 	readonly removed = output<void>();
 
 	readonly chart = viewChild<InsChart>('picture');
+	/** The note's words box, which takes the cursor as soon as a day is picked (ins-note). */
+	private readonly noteBox = viewChild<ElementRef<HTMLInputElement>>('note');
+	private readonly focusNote = effect(() => this.noteBox()?.nativeElement.focus());
 
 	readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 	readonly def = computed(() => WIDGET_BY_ID.get(this.widget()) as WidgetDef);
@@ -307,6 +323,21 @@ export class InsCard {
 				)?.notes ?? [])
 			: [],
 	);
+
+	/** D6 "Did the sale pay off?": the sale events to pick from, and the one on show. */
+	readonly eventOptions = computed<Select2Data>(() => {
+		const data = this.data.data() as { events?: Array<{ id: string; name: unknown }> } | undefined;
+		return this.widget() === 'D6'
+			? (data?.events ?? []).map((event) => ({ value: event.id, label: this.name(event.name) }))
+			: [];
+	});
+	readonly eventChosen = computed(
+		() => (this.data.data() as { selected?: { id: string } | null } | undefined)?.selected?.id ?? null,
+	);
+
+	pickEvent(value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== this.eventChosen()) this.setLocal('event', value);
+	}
 
 	readonly money = (value: number) => inr(value);
 	readonly short = (value: number) => inrShort(value);

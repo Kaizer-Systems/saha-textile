@@ -33,10 +33,13 @@ export const SURE_PILL: Record<Sureness, string> = {
 	none: 'status-danger',
 };
 
-/** How sure a line's match is, as BA7's last column says it; an entry the app would make is a draft (refunds brief D1). */
-export function sureness(row: Pick<ReconcileRow, 'match'>): Sureness {
+/**
+ * How sure a line's match is, as BA7's last column says it: an entry the app would make is a draft (refunds brief D1)
+ * until a person confirms it, and then sure.
+ */
+export function sureness(row: Pick<ReconcileRow, 'match' | 'status'>): Sureness {
 	if (!row.match) return 'none';
-	if (row.match.entry) return 'draft';
+	if (row.match.entry) return row.status === 'accepted' ? 'sure' : 'draft';
 	return row.match.sure ? 'sure' : 'unsure';
 }
 
@@ -168,12 +171,15 @@ export class ReconcilePage {
 				words: why.slice(5),
 			});
 		if (why.startsWith('split:')) {
-			// D4: "split:<how the entry was found>:<the charge's words>".
+			// D4: "split:<how the entry was found>:<the charge's words>". Once confirmed, the entry made comes first.
 			const [, found, words] = why.split(':');
-			const paid = row.entries.reduce((sum, e) => sum + e.inPaise + e.outPaise, 0);
+			const money = (e: ReconcileRow['entries'][number]) => e.inPaise + e.outPaise;
+			const [made, ...paid] = row.entries;
+			const pays = row.draft ? row.entries : paid;
+			const rest = row.draft ? row.draft.amountPaise : made ? money(made) : 0;
 			return this.transloco.translate(found === 'amount_party' ? 'bank_why_split_party' : 'bank_why_split_ref', {
-				entry: rupees(paid),
-				rest: rupees(row.draft?.amountPaise ?? 0),
+				entry: rupees(pays.reduce((sum, e) => sum + money(e), 0)),
+				rest: rupees(rest),
 				words,
 			});
 		}

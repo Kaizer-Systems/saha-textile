@@ -2,7 +2,7 @@ import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
@@ -220,7 +220,19 @@ describe('a draft entry under its line (refunds brief D1, pictures c1 and c2)', 
 			page.whyText(SPLIT),
 			page.whyText({ ...SPLIT, match: { ...SPLIT.match!, why: 'split:upi_ref:CHG' } }),
 		]).toEqual(['bank_why_split_party', 'bank_why_split_ref']);
-		expect(page.whyText({ ...SPLIT, draft: null })).toBe('bank_why_split_party');
+		// Once confirmed, the line names the entry made first, then the entries it pays; its pill says sure.
+		const made = { ...REFUND, voucherId: 'jv_new', number: 'JV/26-27/000016', outPaise: 500 };
+		const confirmed = { ...SPLIT, status: 'accepted' as const, draft: null, entries: [made, REFUND] };
+		const words = vi.spyOn(TestBed.inject(TranslocoService), 'translate');
+		expect(page.whyText(confirmed)).toBe('bank_why_split_party');
+		expect(words).toHaveBeenLastCalledWith('bank_why_split_party', {
+			entry: '₹100.00',
+			rest: '₹5.00',
+			words: 'CHG',
+		});
+		expect(page.whyText({ ...confirmed, entries: [] })).toBe('bank_why_split_party');
+		expect(words).toHaveBeenLastCalledWith('bank_why_split_party', { entry: '₹0.00', rest: '₹0.00', words: 'CHG' });
+		expect([page.sure(confirmed), page.sure(SPLIT)]).toEqual(['sure', 'draft']);
 		// L2: one location, so the draft's table has no Location column.
 		expect(page.showLocation()).toBe(false);
 		expect(fixture.nativeElement.querySelector('tbody table thead')?.textContent).not.toContain(

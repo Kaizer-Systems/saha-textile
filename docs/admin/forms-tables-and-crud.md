@@ -197,7 +197,7 @@ this.notifier.showError(text, { title, fix: { label, link: '/setting/cash-boxes'
   the pointer leaves.
 - A toast with a fix link or an action has no timer. Only its × or its action closes it. Following the fix link
   closes the toast and opens the page. A timed action, such as Undo before a mail goes, keeps its timer
-  (`payload.timed`), so the toast never offers an action that no longer works.
+  (`payload.timed`), so the toast never offers an action that has stopped working.
 - Moving to another page closes every toast already on screen. A toast raised by the step that moves you, such as
   "Saved" before the list opens, goes with you. A filter change in the address is not another page.
 - The same words are not shown twice: a repeated message restarts the clock of the one on screen. A failed read that

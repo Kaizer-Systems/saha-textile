@@ -156,7 +156,7 @@ Until you run it, the administrator's new widgets stay hidden and their routes r
 
 - The response shapes in `packages/contracts/src/dashboard.ts` serve the home page only, so nothing else should depend on them.
 - Insights has no Monthly Revenue view with the home page's measure yet; Insights › Sales over time measures sales after coupons from the daily summary.
-- `injectRevenueChartQuery` and `DashboardService.getRevenueChart` (the demo commission line's data) are no longer used by the home page; they stay until the end-of-project clean-up.
+- `injectRevenueChartQuery` and `DashboardService.getRevenueChart` (the demo commission line's data) are unused by the home page; they stay until the end-of-project clean-up.
 - The home page's charts use ApexCharts.
 
 ## Related pages

@@ -912,6 +912,8 @@ export async function runDrills(io, servers, work, drills) {
 		},
 	});
 	io.log(checked.stdout.trim());
+	// Why it could not check (no database reached, a script error): its own words.
+	if (checked.status !== 0) io.log(checked.stderr.trim());
 	record(
 		checked.status === 0,
 		'nothing done twice, and every job finished within 10 minutes (assert-no-duplicates --after-drill)',

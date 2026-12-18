@@ -88,7 +88,10 @@ function machine(overrides = {}) {
 			if (command === 'docker') return docker(args);
 			if (command === 'pnpm') return answer();
 			if (command === 'node' && args[0] === 'scripts/assert-no-duplicates.mjs') {
-				return answer('assert-no-duplicates: OK (9 checks)\n', settings.duplicates);
+				return {
+					...answer('assert-no-duplicates: OK (9 checks)\n', settings.duplicates),
+					stderr: 'could not reach',
+				};
 			}
 			const ran = spawnSync(command, args, {
 				cwd: options?.cwd ?? ROOT,
@@ -354,7 +357,10 @@ test('the drills: each holds, the other edges answer, everything comes back, the
 		assert.ok(results.some((result) => /the watchers see split-c well again/.test(result.words)));
 		assert.match(results.at(-1)?.words ?? '', /assert-no-duplicates --after-drill/);
 		const failing = machine({ duplicates: 1, pages: () => 0 });
+		const said = [];
+		failing.io.log = (line) => said.push(line);
 		const failed = await runDrills(failing.io, servers, work, [DRILLS[1]]);
+		assert.ok(said.includes('could not reach'));
 		assert.ok(
 			failed.some((result) => !result.ok && /No database member names a primary|primary/.test(result.words)),
 		);

@@ -26,6 +26,9 @@ import {
 	serverRefusal,
 	short,
 	takeOutRefusal,
+	matrixOf,
+	watchOf,
+	watchWords,
 } from './lb-model';
 import { LbOverview } from './lb-overview';
 import { LbRotation } from './lb-rotation';
@@ -267,6 +270,105 @@ const seen = (f: AgentFrame | null, server: string, silent = false): AgentSeen =
 	lastAt: f ? iso(0) : null,
 	silent,
 	frame: f,
+});
+
+type Matrix = NonNullable<NonNullable<AgentFrame['scaler']>['watchers']>;
+const view = (ok: boolean, fresh = true) => ({
+	ok,
+	since: iso(60_000),
+	detail: ok ? '4 ms' : 'no answer in 3 s',
+	fresh,
+});
+/** The servers' health watchers' matrix as every server's scaler sends it (R3-E d). */
+const matrix = (msAgo = 0): Matrix => ({
+	at: iso(msAgo),
+	self: 'saha-textile-production',
+	servers: [
+		{
+			server: 'saha-textile-production',
+			parts: ['shop', 'api', 'admin'],
+			rotation: 'in',
+			verdict: 'well',
+			note: '',
+			views: { 'saha-textile-production': view(true), 'saha-textile-production-2': view(true) },
+		},
+		{
+			server: 'saha-textile-production-2',
+			parts: ['shop', 'api'],
+			rotation: 'in',
+			verdict: 'kept',
+			note: '',
+			views: { 'saha-textile-production': view(true), 'saha-textile-production-2': view(false, false) },
+		},
+		{
+			server: 'saha-textile-production-3',
+			parts: ['shop', 'api'],
+			rotation: 'out',
+			verdict: 'unwell',
+			note: 'no answer in 3 s',
+			views: {
+				'saha-textile-production': view(false),
+				'saha-textile-production-2': view(false),
+				'saha-textile-production-3': view(true, false),
+			},
+		},
+	],
+});
+const watching = (m: Matrix | null) =>
+	frame('saha-textile-production', [['storefront-1', 'storefront']], [], {
+		scaler: { ...(frame('x', []).scaler as NonNullable<AgentFrame['scaler']>), watchers: m },
+	});
+
+describe('the servers’ health watchers (R3-E d)', () => {
+	it('reads the freshest matrix, each server’s verdict and the fresh views that agree, in the pictures’ words', () => {
+		const older = watching(matrix(60_000));
+		const newer = watching(matrix(0));
+		expect(matrixOf([null, older, newer, watching(null)])?.at).toBe(iso(0));
+		expect(matrixOf([newer, older])?.at).toBe(iso(0));
+		expect(matrixOf([oneFrame(), null])).toBeNull();
+		const m = matrix();
+		expect(watchOf(m, 'saha-textile-production')).toEqual({ verdict: 'well', agree: 2 });
+		expect(watchOf(m, 'saha-textile-production-2')).toEqual({ verdict: 'kept', agree: 1 });
+		expect(watchOf(m, 'saha-textile-production-3')).toEqual({ verdict: 'unwell', agree: 2 });
+		expect(watchOf(m, 'web-1')).toBeNull();
+		expect(watchOf(null, 'saha-textile-production')).toBeNull();
+		expect(
+			watchOf(
+				{ ...m, servers: [{ ...m.servers[0], verdict: 'unknown' } as Matrix['servers'][number]] },
+				'saha-textile-production',
+			),
+		).toEqual({
+			verdict: 'unknown',
+			agree: 0,
+		});
+		expect(watchWords({ verdict: 'well', agree: 2 })).toEqual({ ticks: '✓ ✓', tone: 'tg', words: 'healthy' });
+		expect(watchWords({ verdict: 'unwell', agree: 2 })).toEqual({ ticks: '✗ ✗', tone: 'tr', words: 'unwell' });
+		expect(watchWords({ verdict: 'kept', agree: 1 })).toEqual({ ticks: '✓', tone: 'tg', words: 'kept in' });
+		expect(watchWords({ verdict: 'unknown', agree: 0 })).toEqual({
+			ticks: '',
+			tone: 'tm',
+			words: 'not agreed yet',
+		});
+	});
+
+	it('fills the Servers tab’s watchers cell on a desktop and a phone, and keeps — without the matrix', async () => {
+		api = makeApi(three(), [seen(watching(matrix()), 'saha-textile-production')]);
+		const f = draw(BalancingScreen, false, { tab: 'servers' });
+		await settle(f, () => expect(said(f)).toContain('✓ ✓ healthy'));
+		expect(said(f)).toContain('✓ kept in');
+		expect(said(f)).toContain('✗ ✗ unwell');
+		const p = draw(BalancingScreen, true, { tab: 'servers' });
+		await settle(p, () => expect(said(p)).toContain('✗ ✗ unwell'));
+		api = makeApi(three(), [seen(watching(null), 'saha-textile-production')]);
+		const none = draw(BalancingScreen, false, { tab: 'servers' });
+		await settle(none, () => expect(said(none)).toContain('Watchers say'));
+		const table = [...el(none).querySelectorAll('table')].find((t) => t.textContent?.includes('Watchers say'));
+		const col = [...(table?.querySelectorAll('th') ?? [])].findIndex(
+			(th) => th.textContent?.trim() === 'Watchers say',
+		);
+		const cells = [...(table?.querySelectorAll('tbody tr') ?? [])].map((r) => r.children[col]?.textContent?.trim());
+		expect(cells).toEqual(['—', '—', '—']);
+	});
 });
 
 describe('the load balancing model', () => {

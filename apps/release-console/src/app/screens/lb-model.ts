@@ -9,6 +9,8 @@ import {
 	visitorPartsOf,
 } from '@saha-textile/release-console-contracts';
 
+import type { WatchMatrix } from '@saha-textile/release-console-contracts/scaler';
+
 /**
  * The model behind Run › Load balancing and Server rotation (droplet brief Part 6 and Part 7): what the console API
  * read (the layout, the servers' addresses, Cloudflare's records, the changes) joined with each server's latest agent
@@ -90,6 +92,13 @@ export interface LbServer {
 	parts: string[];
 	frame: AgentFrame | null;
 	silent: boolean;
+	/** What the servers' health watchers agree on about it (R3-E d); null before they report, on one server, here. */
+	watch: LbWatch | null;
+}
+/** The watchers' verdict on a server, and how many of their fresh views agree with it. */
+export interface LbWatch {
+	verdict: WatchMatrix['servers'][number]['verdict'];
+	agree: number;
 }
 export interface LbModel {
 	local: boolean;
@@ -197,6 +206,7 @@ export function balancingModel(
 	const neverLeads = (server: string) => view.servers.some((s) => s.name === server && s.neverLeads);
 	const holders = holdersOf(view);
 	const dnsRead = view.names.some((n) => n.addresses !== null);
+	const matrix = matrixOf(agents.map((a) => a.frame));
 	const servers: LbServer[] = view.servers.map((s) => {
 		const a = agents.find((x) => x.name === s.name);
 		const names = visitorPartsOf(s);
@@ -217,6 +227,7 @@ export function balancingModel(
 			parts: s.parts,
 			frame: a?.frame ?? null,
 			silent: a?.silent ?? false,
+			watch: watchOf(matrix, s.name),
 		};
 	});
 	const copies: LbCopy[] = [];
@@ -371,7 +382,18 @@ export function localModel(docker: DockerSnapshot | null): LbModel {
 	const names = VISITOR_PARTS.filter((p) => copies.some((c) => c.part === p));
 	return finish({
 		local: true,
-		servers: [{ name: THIS_MAC, address: null, names, rotation: null, parts: [], frame: null, silent: false }],
+		servers: [
+			{
+				name: THIS_MAC,
+				address: null,
+				names,
+				rotation: null,
+				parts: [],
+				frame: null,
+				silent: false,
+				watch: null,
+			},
+		],
 		copies,
 		behind: rolesOf(behind, () => false),
 		holders: { shop: [], api: [], admin: [] },
@@ -445,3 +467,38 @@ export function changeTime(at: string, now: number): string {
 /** A whole number in the console's Indian grouping ("2,600"); "—" when not measured. */
 export const fmt = (n: number | null, digits = 0): string =>
 	n === null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/**
+ * The freshest watchers' matrix among the servers' frames (each server's scaler sends the shared one); null on a
+ * one-server layout, without the operations key, or before the first round.
+ */
+export function matrixOf(frames: (AgentFrame | null)[]): WatchMatrix | null {
+	let best: WatchMatrix | null = null;
+	for (const f of frames) {
+		const m = f?.scaler?.watchers ?? null;
+		if (m && (!best || Date.parse(m.at) > Date.parse(best.at))) best = m;
+	}
+	return best;
+}
+
+/** A server's verdict in the matrix and the fresh views that agree: healthy or kept in (ok), unwell (not ok). */
+export function watchOf(matrix: WatchMatrix | null, server: string): LbWatch | null {
+	const row = matrix?.servers.find((r) => r.server === server);
+	if (!row) return null;
+	const fresh = Object.values(row.views).filter((v) => v.fresh);
+	const agree = row.verdict === 'unknown' ? 0 : fresh.filter((v) => v.ok === (row.verdict !== 'unwell')).length;
+	return { verdict: row.verdict, agree };
+}
+
+/**
+ * The watchers cell's words, as the approved pictures write them: a tick for each fresh view that agrees, then
+ * healthy or unwell (kept in for a server holding a name's last address, not agreed yet before two agree).
+ */
+export function watchWords(w: LbWatch): { ticks: string; tone: 'tg' | 'tr' | 'tm'; words: string } {
+	const tick = w.verdict === 'unwell' ? '✗' : '✓';
+	return {
+		ticks: Array.from({ length: w.agree }, () => tick).join(' '),
+		tone: w.verdict === 'unwell' ? 'tr' : w.verdict === 'unknown' ? 'tm' : 'tg',
+		words: { well: 'healthy', unwell: 'unwell', kept: 'kept in', unknown: 'not agreed yet' }[w.verdict],
+	};
+}

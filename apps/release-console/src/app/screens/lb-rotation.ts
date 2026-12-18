@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { VISITOR_PARTS, type VisitorPart } from '@saha-textile/release-console-contracts';
 
 import { type LbFigure, LbFigures } from './lb-figures';
-import { type LbModel, type LbServer, changeTime, lastNamesOf, serverRefusal, short } from './lb-model';
+import { type LbModel, type LbServer, changeTime, lastNamesOf, serverRefusal, short, watchWords } from './lb-model';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 
 const ROLE: Record<string, string> = {
@@ -103,7 +103,9 @@ const ROLE: Record<string, string> = {
 							}
 						</dd>
 						<dt>watchers</dt>
-						<dd>—</dd>
+						<dd>
+							<ng-container *ngTemplateOutlet="watchCell; context: { $implicit: s }" />
+						</dd>
 					</dl>
 					<div
 						class="row"
@@ -284,7 +286,9 @@ const ROLE: Record<string, string> = {
 											{{ stateWords(s) }}
 										</span>
 									</td>
-									<td class="xm">—</td>
+									<td class="xm">
+										<ng-container *ngTemplateOutlet="watchCell; context: { $implicit: s }" />
+									</td>
 									<td class="xm">
 										<ng-container
 											*ngTemplateOutlet="serverButton; context: { $implicit: s, phone: false }"
@@ -451,6 +455,22 @@ const ROLE: Record<string, string> = {
 				<span class="xm tm">No changes to Cloudflare’s addresses yet.</span>
 			}
 		</ng-template>
+		<!-- What the servers' watchers say (R3-E d): a tick for each fresh view that agrees, then the verdict; — before they
+		     report, on one server and on this Mac. -->
+		<ng-template
+			#watchCell
+			let-s
+		>
+			@if (s.watch; as w) {
+				@let words = watchWords(w);
+				@if (words.ticks) {
+					<span [class]="words.tone">{{ words.ticks }}</span>
+				}
+				{{ words.words }}
+			} @else {
+				—
+			}
+		</ng-template>
 		<ng-template
 			#serverButton
 			let-s
@@ -505,6 +525,7 @@ export class LbRotation {
 
 	protected readonly parts: readonly VisitorPart[] = VISITOR_PARTS;
 	protected readonly short = short;
+	protected readonly watchWords = watchWords;
 	protected readonly stillFailing = 'Still failing its check; it comes back by itself once healthy for a minute';
 	protected readonly pub = computed(() => this.model().servers.filter((s) => s.names.length));
 	/** Servers with no public address: not in Cloudflare. */

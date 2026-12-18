@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoService } from '@jsverse/transloco';
+import { BehaviorSubject } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { SOURCE_CONDITION_FIELDS } from '@core/insights/insights-constants';
+import { NUMBER_TESTS, SOURCE_CONDITION_FIELDS, TEXT_TESTS } from '@core/insights/insights-constants';
 
 import { InsConditions, pruneConditions, typedValues } from './conditions';
 
@@ -19,6 +21,18 @@ const group = (over: Partial<InsightConditionGroup> = {}): InsightConditionGroup
 
 function setup(value: InsightConditionGroup, depth = 1) {
 	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		providers: [
+			{
+				provide: TranslocoService,
+				useValue: {
+					translate: (key: string) => `t:${key}`,
+					langChanges$: new BehaviorSubject('en'),
+					getActiveLang: () => 'en',
+				},
+			},
+		],
+	});
 	TestBed.overrideComponent(InsConditions, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(InsConditions);
 	fixture.componentRef.setInput('fields', fields);
@@ -124,6 +138,39 @@ describe('the conditions editor', () => {
 		expect(changes.at(-1)?.filters[0]).toEqual({ field: 'city', op: 'contains', values: ['w'] });
 		editor.setField(0, 'hour');
 		expect(changes.at(-1)?.filters[0]?.op).toBe('is');
+	});
+
+	it('offers the join, the field and the test as theme dropdowns in the page’s words', () => {
+		const { editor } = setup(group());
+		expect(editor.matchOptions()).toEqual([
+			{ value: 'all', label: 't:report_match_all' },
+			{ value: 'any', label: 't:report_match_any' },
+			{ value: 'none', label: 't:report_match_none' },
+		]);
+		expect(editor.fieldOptions()).toEqual(
+			fields.map((field) => ({ value: field.key, label: `t:ins_dim_${field.key}` })),
+		);
+		expect(editor.opOptions().number.map((option) => option.value)).toEqual([...NUMBER_TESTS]);
+		expect(editor.opOptions().text.map((option) => option.value)).toEqual([...TEXT_TESTS]);
+		expect(editor.kindOf('hour')).toBe('number');
+		expect(editor.kindOf('state')).toBe('text');
+	});
+
+	it('changes the join, field or test only for a new choice', () => {
+		const { editor, changes } = setup(group());
+		editor.pickMatch('all');
+		editor.pickField(0, 'state');
+		editor.pickOp(0, 'is');
+		editor.pickMatch(['any']);
+		editor.pickField(0, null);
+		editor.pickOp(0, 7);
+		expect(changes).toEqual([]);
+		editor.pickMatch('none');
+		expect(changes.at(-1)?.match).toBe('none');
+		editor.pickField(0, 'city');
+		expect(changes.at(-1)?.filters[0]?.field).toBe('city');
+		editor.pickOp(0, 'contains');
+		expect(changes.at(-1)?.filters[0]?.op).toBe('contains');
 	});
 
 	it('adds, changes and removes groups inside', () => {

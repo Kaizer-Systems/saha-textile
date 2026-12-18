@@ -91,20 +91,13 @@
 				>
 					{{ 'ins_board_dates' | transloco }}
 				</label>
-				<select
+				<select2
 					id="ins_board_dates"
-					class="form-select"
-					(change)="save(current, { dates: $any($event.target).value })"
-				>
-					@for (choice of dateChoices; track choice) {
-					<option
-						[value]="choice"
-						[selected]="current.dates === choice"
-					>
-						{{ (choice === 'page' ? 'ins_board_follows_page' : 'ins_preset_' + choice) | transloco }}
-					</option>
-					}
-				</select>
+					class="custom-select d-block"
+					[data]="dateOptions()"
+					[value]="current.dates"
+					(update)="pickDates(current, $event.value)"
+				/>
 			</div>
 			<div class="col-md-4">
 				<div class="form-check form-switch mt-md-4">

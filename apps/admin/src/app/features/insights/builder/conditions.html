@@ -1,20 +1,12 @@
 <div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 	<span>{{ 'report_keep_rows' | transloco }}</span>
-	<select
-		class="form-select w-auto"
-		[attr.aria-label]="'report_keep_rows' | transloco"
+	<select2
+		class="custom-select"
+		[data]="matchOptions()"
 		[value]="value().match"
-		(change)="setMatch($any($event.target).value)"
-	>
-		@for (match of matches; track match) {
-		<option
-			[value]="match"
-			[selected]="value().match === match"
-		>
-			{{ 'report_match_' + match | transloco }}
-		</option>
-		}
-	</select>
+		[title]="'report_keep_rows' | transloco"
+		(update)="pickMatch($event.value)"
+	/>
 	<span>{{ 'report_of' | transloco }}</span>
 	@if (depth() > 1) {
 	<button
@@ -29,34 +21,20 @@
 </div>
 @for (condition of value().filters; track $index; let at = $index) {
 <div class="d-flex align-items-center mb-2 flex-wrap gap-2">
-	<select
-		class="form-select w-auto"
-		[attr.aria-label]="'report_filter_field' | transloco"
-		(change)="setField(at, $any($event.target).value)"
-	>
-		@for (field of fields(); track field.key) {
-		<option
-			[value]="field.key"
-			[selected]="condition.field === field.key"
-		>
-			{{ 'ins_dim_' + field.key | transloco }}
-		</option>
-		}
-	</select>
-	<select
-		class="form-select w-auto"
-		[attr.aria-label]="'report_filter_op' | transloco"
-		(change)="setCondition(at, { op: $any($event.target).value })"
-	>
-		@for (op of testsFor(condition.field); track op) {
-		<option
-			[value]="op"
-			[selected]="condition.op === op"
-		>
-			{{ 'report_op_' + op | transloco }}
-		</option>
-		}
-	</select>
+	<select2
+		class="custom-select min-w-cls"
+		[data]="fieldOptions()"
+		[value]="condition.field"
+		[title]="'report_filter_field' | transloco"
+		(update)="pickField(at, $event.value)"
+	/>
+	<select2
+		class="custom-select"
+		[data]="opOptions()[kindOf(condition.field)]"
+		[value]="condition.op"
+		[title]="'report_filter_op' | transloco"
+		(update)="pickOp(at, $event.value)"
+	/>
 	@if (!noValue(condition.op)) {
 	<input
 		class="form-control w-auto flex-grow-1"

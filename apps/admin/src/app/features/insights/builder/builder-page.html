@@ -129,26 +129,13 @@
 							>
 								{{ 'ins_shelf_split' | transloco }}
 							</label>
-							<select
+							<select2
 								id="ins_split"
-								class="form-select form-select-sm"
-								(change)="chooseSplit($any($event.target).value || null)"
-							>
-								<option
-									value=""
-									[selected]="split() === null"
-								>
-									{{ 'ins_nothing' | transloco }}
-								</option>
-								@for (item of splits(); track item) {
-								<option
-									[value]="item"
-									[selected]="split() === item"
-								>
-									{{ 'ins_dim_' + item | transloco }}
-								</option>
-								}
-							</select>
+								class="custom-select d-block"
+								[data]="splitOptions()"
+								[value]="split() ?? nothing"
+								(update)="pickSplit($event.value)"
+							/>
 						</div>
 						<div class="ins-shelf">
 							<label
@@ -157,26 +144,13 @@
 							>
 								{{ 'ins_shelf_second' | transloco }}
 							</label>
-							<select
+							<select2
 								id="ins_second"
-								class="form-select form-select-sm"
-								(change)="second.set($any($event.target).value || null)"
-							>
-								<option
-									value=""
-									[selected]="second() === null"
-								>
-									{{ 'ins_nothing' | transloco }}
-								</option>
-								@for (item of others(); track item) {
-								<option
-									[value]="item"
-									[selected]="second() === item"
-								>
-									{{ 'ins_measure_' + item | transloco }}
-								</option>
-								}
-							</select>
+								class="custom-select d-block"
+								[data]="secondOptions()"
+								[value]="second() ?? nothing"
+								(update)="pickSecond($event.value)"
+							/>
 						</div>
 					</div>
 

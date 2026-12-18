@@ -15,7 +15,7 @@ import { INSIGHT_KEYS, type InsightParams, InsightsGateway } from '@core/insight
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { InsBuilderPage } from './builder-page';
+import { InsBuilderPage, NOTHING } from './builder-page';
 import { InsSavedChart } from './saved-chart';
 
 import type { InsightChartSpec } from '@saha-textile/contracts';
@@ -752,6 +752,27 @@ describe('chart builder: every source, conditions, dragging and 100 = the first 
 		page.chooseSplit('market');
 		page.chooseSplit(null);
 		expect(page.split()).toBeNull();
+		// Split by colour and Second number as theme dropdowns, "Nothing" first.
+		expect(page.splitOptions()[0]).toEqual({ value: NOTHING, label: 'ins_nothing' });
+		expect(page.splitOptions().slice(1)).toEqual(
+			page.splits().map((dim) => ({ value: dim, label: `ins_dim_${dim}` })),
+		);
+		expect(page.secondOptions()).toEqual([
+			{ value: NOTHING, label: 'ins_nothing' },
+			...page.others().map((measure) => ({ value: measure, label: `ins_measure_${measure}` })),
+		]);
+		page.pickSplit('channel');
+		expect(page.split()).toBe('channel');
+		page.pickSplit(['market']);
+		expect(page.split()).toBe('channel');
+		page.pickSplit(NOTHING);
+		expect(page.split()).toBeNull();
+		page.pickSecond('pieces');
+		expect(page.second()).toBe('pieces');
+		page.pickSecond(null);
+		expect(page.second()).toBe('pieces');
+		page.pickSecond(NOTHING);
+		expect(page.second()).toBeNull();
 		const field = (kind: string) => ({ data: { kind } }) as never;
 		expect(page.acceptsDim(field('dim'))).toBe(true);
 		expect(page.acceptsDim(field('measure'))).toBe(false);

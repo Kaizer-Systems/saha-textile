@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { reportFromChart } from '@core/accounts/insight-reports';
@@ -65,6 +66,9 @@ const TYPE_ICONS: Readonly<Record<InsightChartType, string>> = {
 	table: 'ri-table-line',
 };
 
+/** The value of "Nothing" in the builder's dropdowns (no split, no second number). */
+export const NOTHING = 'nothing';
+
 /**
  * Insights › New chart (brief B1): pick what to count, what to group by and, if you like, what to split
  * by. The builder suggests the clearest chart (★) and greys out the ones that would mislead; every change
@@ -83,6 +87,7 @@ const TYPE_ICONS: Readonly<Record<InsightChartType, string>> = {
 		InsFilterBar,
 		InsSavedChart,
 		InsConditions,
+		Select2,
 	],
 	providers: [InsightsState],
 	templateUrl: './builder-page.html',
@@ -151,6 +156,23 @@ export class InsBuilderPage {
 	readonly dims = computed(() => SOURCE_DIMENSIONS[this.source()]);
 	readonly splits = computed(() => this.dims().filter((dim) => dim !== this.dim()));
 	readonly conditionFields = computed(() => SOURCE_CONDITION_FIELDS[this.source()]);
+	/** "Nothing" in the Split by colour and Second number dropdowns. */
+	readonly nothing = NOTHING;
+	/** Split by colour and Second number as theme dropdowns (brief "Dropdowns, alerts and screen polish"). */
+	readonly splitOptions = computed<Select2Data>(() => {
+		this.lang();
+		return [
+			{ value: NOTHING, label: this.words('ins_nothing') },
+			...this.splits().map((dim) => ({ value: dim, label: this.words(`ins_dim_${dim}`) })),
+		];
+	});
+	readonly secondOptions = computed<Select2Data>(() => {
+		this.lang();
+		return [
+			{ value: NOTHING, label: this.words('ins_nothing') },
+			...this.others().map((measure) => ({ value: measure, label: this.words(`ins_measure_${measure}`) })),
+		];
+	});
 	/**
 	 * The filter bar's fields (chosen or left out) the chosen source is not described by, by name: its figures
 	 * ignore them, and the hint line under "Group by" says which.
@@ -331,6 +353,14 @@ export class InsBuilderPage {
 
 	chooseSplit(dim: string | null): void {
 		this.split.set(dim && dim !== this.dim() ? (dim as InsightBuilderDimension) : null);
+	}
+
+	pickSplit(value: Select2UpdateValue): void {
+		if (typeof value === 'string') this.chooseSplit(value === NOTHING ? null : value);
+	}
+
+	pickSecond(value: Select2UpdateValue): void {
+		if (typeof value === 'string') this.second.set(value === NOTHING ? null : (value as InsightBuilderMeasure));
 	}
 
 	/** "＋ Filter": opens the conditions with one empty test ready to fill. */

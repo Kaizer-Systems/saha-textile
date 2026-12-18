@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 
 import { TranslocoService } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, type Observable, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
@@ -69,6 +69,8 @@ function setup(options: Options = {}) {
 		translate: vi.fn((key: string, params?: Record<string, unknown>) =>
 			params ? `${key} ${JSON.stringify(params)}` : key,
 		),
+		langChanges$: new BehaviorSubject('en'),
+		getActiveLang: () => 'en',
 	};
 	const route = { snapshot: { queryParamMap: convertToParamMap(options.query ?? {}) } };
 	TestBed.resetTestingModule();
@@ -378,6 +380,22 @@ describe('My boards', () => {
 		expect(gateway.saveBoard).toHaveBeenLastCalledWith('b1', expect.objectContaining({ roleIds: [] }));
 		page.toggleRole(board(), 'r2');
 		expect(gateway.saveBoard).toHaveBeenLastCalledWith('b1', expect.objectContaining({ roleIds: ['r1', 'r2'] }));
+	});
+
+	it('offers the board’s dates as the theme dropdown and saves only a new choice', () => {
+		const { page, gateway } = setup();
+		expect(page.dateOptions()).toEqual(
+			BOARD_DATES.map((choice) => ({
+				value: choice,
+				label: choice === 'page' ? 'ins_board_follows_page' : `ins_preset_${choice}`,
+			})),
+		);
+		const current = board({ dates: 'page' });
+		page.pickDates(current, 'page');
+		page.pickDates(current, ['this_month']);
+		expect(gateway.saveBoard).not.toHaveBeenCalled();
+		page.pickDates(current, 'this_month');
+		expect(gateway.saveBoard).toHaveBeenCalledWith('b1', expect.objectContaining({ dates: 'this_month' }));
 	});
 
 	it('renames with the name trimmed and cut, and leaves an unchanged or empty name alone', () => {

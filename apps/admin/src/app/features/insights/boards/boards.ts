@@ -11,10 +11,12 @@ import {
 	signal,
 	viewChild,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
@@ -77,7 +79,7 @@ export function boardRequest(
  */
 @Component({
 	selector: 'app-ins-boards',
-	imports: [TranslocoModule, DragDropModule, RouterLink, InsCard, InsSavedChart, InsMenu],
+	imports: [TranslocoModule, DragDropModule, RouterLink, Select2, InsCard, InsSavedChart, InsMenu],
 	templateUrl: './boards.html',
 })
 export class InsBoards {
@@ -97,6 +99,15 @@ export class InsBoards {
 	readonly screen = viewChild<ElementRef<HTMLElement>>('screen');
 	readonly sizes = CARD_SIZES;
 	readonly dateChoices = BOARD_DATES;
+	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/** "Dates" beside the board's name, as the theme dropdown (brief "Dropdowns, alerts and screen polish"). */
+	readonly dateOptions = computed<Select2Data>(() => {
+		this.lang();
+		return this.dateChoices.map((choice) => ({
+			value: choice,
+			label: this.transloco.translate(choice === 'page' ? 'ins_board_follows_page' : `ins_preset_${choice}`),
+		}));
+	});
 	readonly chosen = signal<string | null>(this.route.snapshot.queryParamMap.get('board'));
 	readonly adding = signal<{ x: number; y: number; items: InsMenuItem[] } | null>(null);
 	readonly settingsOpen = signal(false);
@@ -143,6 +154,12 @@ export class InsBoards {
 			this.page.removeEventListener('fullscreenchange', done);
 			this.stopRefreshing();
 		});
+	}
+
+	/** A new choice of dates saves the board; the dropdown showing the board's own dates again does nothing. */
+	pickDates(board: InsightBoard, value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== board.dates)
+			void this.save(board, { dates: value as InsightBoard['dates'] });
 	}
 
 	choose(id: string): void {

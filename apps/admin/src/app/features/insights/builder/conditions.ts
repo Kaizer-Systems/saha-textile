@@ -1,6 +1,8 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 
-import { TranslocoModule } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 
 import { type ConditionField, NUMBER_TESTS, TEXT_TESTS } from '@core/insights/insights-constants';
 
@@ -44,10 +46,13 @@ export function pruneConditions(group: InsightConditionGroup | null): InsightCon
  */
 @Component({
 	selector: 'app-ins-conditions',
-	imports: [TranslocoModule],
+	imports: [TranslocoModule, Select2],
 	templateUrl: './conditions.html',
 })
 export class InsConditions {
+	private readonly transloco = inject(TranslocoService);
+	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+
 	readonly fields = input.required<readonly ConditionField[]>();
 	readonly value = input.required<InsightConditionGroup>();
 	/** 1 for the group at the top. */
@@ -60,9 +65,32 @@ export class InsConditions {
 	readonly noValue = (op: InsightConditionOp) => NO_VALUE_TESTS.includes(op);
 	readonly listy = (op: InsightConditionOp) => LIST_TESTS.includes(op);
 
+	/** The three lists as theme dropdowns (brief "Dropdowns, alerts and screen polish", + Filter). */
+	readonly matchOptions = computed<Select2Data>(() => this.options(this.matches, 'report_match_'));
+	readonly fieldOptions = computed<Select2Data>(() =>
+		this.options(
+			this.fields().map((field) => field.key),
+			'ins_dim_',
+		),
+	);
+	readonly opOptions = computed<Record<'number' | 'text', Select2Data>>(() => ({
+		number: this.options(NUMBER_TESTS, 'report_op_'),
+		text: this.options(TEXT_TESTS, 'report_op_'),
+	}));
+
+	private options(values: readonly string[], prefix: string): Select2Data {
+		this.lang();
+		return values.map((value) => ({ value, label: this.transloco.translate(prefix + value) }));
+	}
+
+	/** Whether a field compares numbers or matches words. */
+	kindOf(field: string): 'number' | 'text' {
+		return this.fields().find((item) => item.key === field)?.numeric ? 'number' : 'text';
+	}
+
 	/** The tests a field offers: numbers compare, words match parts of words. */
 	testsFor(field: string): readonly InsightConditionOp[] {
-		return this.fields().find((item) => item.key === field)?.numeric ? NUMBER_TESTS : TEXT_TESTS;
+		return this.kindOf(field) === 'number' ? NUMBER_TESTS : TEXT_TESTS;
 	}
 
 	private first(): InsightCondition {
@@ -75,6 +103,21 @@ export class InsConditions {
 
 	setMatch(match: InsightConditionGroup['match']): void {
 		this.patch((group) => ({ ...group, match }));
+	}
+
+	pickMatch(value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== this.value().match)
+			this.setMatch(value as InsightConditionGroup['match']);
+	}
+
+	pickField(at: number, value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== (this.value().filters[at] as InsightCondition).field)
+			this.setField(at, value);
+	}
+
+	pickOp(at: number, value: Select2UpdateValue): void {
+		if (typeof value === 'string' && value !== (this.value().filters[at] as InsightCondition).op)
+			this.setCondition(at, { op: value as InsightConditionOp });
 	}
 
 	addCondition(): void {

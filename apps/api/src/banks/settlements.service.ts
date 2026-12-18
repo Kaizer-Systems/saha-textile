@@ -180,16 +180,17 @@ export class SettlementsService {
 		const machine =
 			machines.find((m) => !!m.terminalId && m.terminalId === row.terminalId?.trim()) ??
 			(machines.length === 1 && !row.terminalId ? machines[0] : undefined);
-		// Revision 10, R10-D7: the card type the file names sets the row's expected charges (RuPay debit, UPI: none).
+		// Revision 10, R10-D7: the card type the file names sets the way of paying its expected charges are read at. Owner,
+		// 16 Dec 2026: only the rate typed for that way in Payment methods counts; none typed, nothing is expected.
 		const way = machineWayOf(row.cardType);
 		// The way's agreed rate, and the GST the law puts on a charge with none agreed, on the batch's day.
 		let rate: GatewayCharge | null = null;
 		let feeGstRate: number | null = null;
-		if (machine && this.paymentMethods && way !== 'none') {
+		if (machine && this.paymentMethods) {
 			rate = methodChargeFor(await this.paymentMethods.rows(), machine.id, way);
 			feeGstRate = await this.paymentMethods.feeGstRate(salesDate);
 		}
-		const expected = row.cardType ? machineRowExpected(row.grossPaise, rate, way, feeGstRate) : null;
+		const expected = row.cardType ? machineRowExpected(row.grossPaise, rate, feeGstRate) : null;
 		return {
 			reference: row.reference,
 			grossPaise: row.grossPaise,

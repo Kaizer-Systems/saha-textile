@@ -1081,8 +1081,19 @@ describe('a provider’s charges by its State, its card types and its stores (br
 		expect(lines(noSuppliers.post).map((l) => l.ledger)).toContainEqual({ role: 'input_igst' });
 	});
 
-	it('expects each machine row at its card type’s rate: RuPay debit and UPI nothing, none when unnamed', async () => {
-		const { service } = build({ methods: { rows: METHOD_ROWS, clearing: {} } });
+	it('expects each machine row only at the rate typed for its card type’s way, none when nothing is typed (16 Dec 2026)', async () => {
+		const typed = METHOD_ROWS.map((r) =>
+			r.id === 'pm_pine'
+				? {
+						...r,
+						charges: {
+							creditCard: { percent: 1, flatINR: 0, gstPercent: 18 },
+							upi: { percent: 0.5, flatINR: 0, gstPercent: null },
+						},
+					}
+				: r,
+		);
+		const { service } = build({ methods: { rows: typed, clearing: {} } });
 		const preview = await service.preview(
 			write({
 				kind: 'card_machine',
@@ -1094,10 +1105,20 @@ describe('a provider’s charges by its State, its card types and its stores (br
 					row({ date: '2026-11-12', reference: 'b3', terminalId: '8812', cardType: 'Visa Debit' }),
 					row({ date: '2026-11-12', reference: 'b4', terminalId: '8812' }),
 					row({ date: '2026-11-12', reference: 'b5', terminalId: '9999', cardType: 'Visa Credit' }),
+					row({ date: '2026-11-12', reference: 'b6', terminalId: '8812', cardType: 'UPI' }),
 				],
 			}),
 		);
-		expect(preview.payouts[0]?.rows.map((r) => r.expectedChargesPaise)).toEqual([0, 1_180, null, null, null]);
+		// RuPay debit is a debit card like any other, and no debit-card rate is typed: nothing expected. UPI at its own
+		// typed rate, its GST the law's rate on the day.
+		expect(preview.payouts[0]?.rows.map((r) => r.expectedChargesPaise)).toEqual([
+			null,
+			1_180,
+			null,
+			null,
+			null,
+			590,
+		]);
 		const unwired = await build().service.preview(
 			write({
 				kind: 'card_machine',
@@ -1106,7 +1127,7 @@ describe('a provider’s charges by its State, its card types and its stores (br
 				rows: [row({ date: '2026-11-12', cardType: 'UPI' })],
 			}),
 		);
-		expect(unwired.payouts[0]?.rows[0]?.expectedChargesPaise).toBe(0);
+		expect(unwired.payouts[0]?.rows[0]?.expectedChargesPaise).toBeNull();
 	});
 
 	it('lists one store’s payouts, with each payout’s machines and their stores on its day', async () => {

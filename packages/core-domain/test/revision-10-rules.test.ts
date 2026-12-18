@@ -150,11 +150,13 @@ describe('H9 (R10-D6, R10-D7): a provider’s charges by its State and its card 
 		expect(sum(courier, 'input_igst')).toBe(181);
 	});
 
-	it('reads the card type: RuPay debit and UPI carry no MDR, credit and international their own rate', () => {
+	it('reads the card type as a way of paying in Payment methods, with no fee of its own (owner, 16 Dec 2026)', () => {
 		expect(machineWayOf(null)).toBe('debitCard');
 		expect(machineWayOf('')).toBe('debitCard');
-		expect(machineWayOf('RuPay Debit')).toBe('none');
-		expect(machineWayOf('UPI')).toBe('none');
+		// A RuPay debit card is a debit card like any other: no built-in "no MDR".
+		expect(machineWayOf('RuPay Debit')).toBe('debitCard');
+		expect(machineWayOf('UPI')).toBe('upi');
+		expect(machineWayOf('BHIM UPI QR')).toBe('upi');
 		expect(machineWayOf('RuPay credit')).toBe('creditCard');
 		expect(machineWayOf('Visa International')).toBe('internationalCard');
 		expect(machineWayOf('Foreign card')).toBe('internationalCard');
@@ -162,15 +164,14 @@ describe('H9 (R10-D6, R10-D7): a provider’s charges by its State and its card 
 		expect(machineWayOf('Visa Debit')).toBe('debitCard');
 	});
 
-	it('expects a row’s charges and GST at its way’s rate; nothing for no MDR, null for no rate', () => {
-		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: 18 }, 'debitCard', null)).toBe(590);
+	it('expects a row’s charges and GST only at the rate typed for its way; nothing typed, nothing expected', () => {
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: 18 }, null)).toBe(590);
 		// No agreed GST rate: the law's rate for the fee's service on the row's day (SAC 997158), else none.
-		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, 'debitCard', 18)).toBe(590);
-		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, 'debitCard', null)).toBe(
-			500,
-		);
-		expect(machineRowExpected(100_000, null, 'none', 18)).toBe(0);
-		expect(machineRowExpected(100_000, null, 'creditCard', 18)).toBeNull();
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, 18)).toBe(590);
+		expect(machineRowExpected(100_000, { percent: 0.4, flatINR: 1, gstPercent: null }, null)).toBe(500);
+		// A rate of nothing typed for UPI expects nothing taken off; no rate at all, no expectation.
+		expect(machineRowExpected(100_000, { percent: 0, flatINR: 0, gstPercent: null }, 18)).toBe(0);
+		expect(machineRowExpected(100_000, null, 18)).toBeNull();
 	});
 });
 

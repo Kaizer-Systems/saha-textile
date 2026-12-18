@@ -1,4 +1,10 @@
-import type { MoneyLanding, SettlementKind, SettlementRow, SettlementRowWrite } from '@saha-textile/contracts';
+import type {
+	MoneyLanding,
+	PaymentChargeWay,
+	SettlementKind,
+	SettlementRow,
+	SettlementRowWrite,
+} from '@saha-textile/contracts';
 
 import { receiptLanding, type LedgerRef, type MoneyRow } from '../ledger/money-postings';
 
@@ -156,32 +162,31 @@ export function settlementRows(
 }
 
 /**
- * Brief 26 revision 10, R10-D7: the way of paying a card machine's payout row is expected at, from the card type or
- * network the file names: RuPay debit cards and UPI on a machine carry no MDR (`none`), a credit or international card
- * its own rate, anything else the debit-card rate (R9-D7).
+ * Brief 26 revision 10, R10-D7: the way of paying in Settings › Payment methods › Charges we expect that a card machine's
+ * payout row is read as, from the card type or network the file names: UPI on the machine, a credit or international
+ * card, anything else a debit card (R9-D7). Owner, 16 Dec 2026: a payment method is only a name with ledgers, so no way
+ * carries a fee of its own here (RuPay debit is a debit card like any other); only the rate typed for the way counts.
  */
 export function machineWayOf(
 	cardType: string | null | undefined,
-): 'none' | 'debitCard' | 'creditCard' | 'internationalCard' {
+): Extract<PaymentChargeWay, 'upi' | 'debitCard' | 'creditCard' | 'internationalCard'> {
 	const type = (cardType ?? '').toLowerCase().replace(/[^a-z]/g, '');
-	if (!type) return 'debitCard';
-	if (type.includes('upi') || (type.includes('rupay') && type.includes('debit'))) return 'none';
+	if (type.includes('upi')) return 'upi';
 	if (type.includes('international') || type.includes('foreign') || type.includes('intl')) return 'internationalCard';
 	if (type.includes('credit')) return 'creditCard';
 	return 'debitCard';
 }
 
 /**
- * R10-D7: a machine row's expected charges and GST (paise) at its way's agreed rate; 0 for no MDR, null for no rate. The
- * GST is the agreed rate's when set, else `feeGstRate` (the law's rate for the fee's service on the row's day), else none.
+ * R10-D7: a machine row's expected charges and GST (paise) at its way's agreed rate; null when no rate is typed for the
+ * way (F2, 19 Dec 2026: nothing is expected then). The GST is the agreed rate's when set, else `feeGstRate` (the law's
+ * rate for the fee's service on the row's day), else none.
  */
 export function machineRowExpected(
 	grossPaise: number,
 	rate: { percent: number; flatINR: number; gstPercent: number | null } | null,
-	way: ReturnType<typeof machineWayOf>,
 	feeGstRate: number | null,
 ): number | null {
-	if (way === 'none') return 0;
 	if (!rate) return null;
 	const charges = Math.round((grossPaise * rate.percent) / 100) + Math.round(rate.flatINR * 100);
 	return charges + Math.round((charges * (rate.gstPercent ?? feeGstRate ?? 0)) / 100);

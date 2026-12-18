@@ -15,6 +15,7 @@ export const RUNTIME_CLUSTERS: Readonly<Record<string, string>> = {
 	giftCardWrongCodes: 'commerce-fulfilment',
 	previewCodes: 'content-seo-media',
 	jobLeases: 'platform-sequencing',
+	serverWatches: 'platform-sequencing',
 	jobRuns: 'platform-sequencing',
 	changeSignals: 'platform-sequencing',
 	criticalCssAnswers: 'content-seo-media',

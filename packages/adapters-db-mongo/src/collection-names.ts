@@ -75,6 +75,8 @@ export const COLLECTION_NAMES = {
 	ReleaseMigration: 'releaseMigrations',
 	/** Leases on timed jobs and release work, one copy at a time (droplet brief round 3, R3-A). */
 	JobLease: 'jobLeases',
+	/** The servers' health watchers' reports and the rotation they set (droplet brief R3-E d). */
+	ServerWatch: 'serverWatches',
 	/** Finished runs of timed jobs: who ran what, from when to when (database clock); kept 14 days. */
 	JobRun: 'jobRuns',
 	/** Change records every copy follows to drop what changed (owner pick R3-B d). */
@@ -364,6 +366,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'pendingContactChanges',
 	'releaseMigrations',
 	'jobLeases',
+	'serverWatches',
 	'jobRuns',
 	'changeSignals',
 	'criticalCssAnswers',

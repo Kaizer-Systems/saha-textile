@@ -132,6 +132,8 @@ const NOT_READ_WITH_A_CONTRACT = new Set([
 	'SearchOutbox',
 	'SearchQueryAggregate',
 	'Sequence',
+	// The servers' health watchers' reports and rotation: read only inside their repository (R3-E d).
+	'ServerWatch',
 	'ShippingProviderConfig',
 	'SiteSetting',
 	'StockAdjustment',

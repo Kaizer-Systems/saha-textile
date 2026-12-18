@@ -188,6 +188,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	seoRedirects: 'Old addresses that redirect to their new pages.',
 	seoRoutes: 'Shop addresses and the page each one serves.',
 	sequences: 'One running counter used to number documents.',
+	serverWatches:
+		'The servers’ health watchers: each watcher’s latest report of every server, and each server’s address in or out of Cloudflare’s rotation (R3-E d).',
 	settlements: 'One payout settlement from a payment provider, with its rows.',
 	shipments: 'One parcel shipped for an order, with its courier and tracking key.',
 	shippingExceptions: 'One product or category with its own domestic and international shipping charge.',

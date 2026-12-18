@@ -35,14 +35,21 @@ ops_lock_key() {
 	sed -n 's/^OPS_TOKEN=//p' "$1/secrets/ops-lock.env" | tail -n 1
 }
 
-# One call to /ops/locks/<name>/<action> with a JSON <body>: prints the answer's body, then its status on a line of
-# its own (000 when the API was not reached).
+# One call to the API's operations address: <method> <path> with a JSON <body> (none for a GET); prints the answer's
+# body, then its status on a line of its own (000 when the API was not reached). The body holds no quote or backslash
+# but the JSON's own (names, tokens, base64).
+ops_call() {
+	local release="$1" method="$2" path="$3" body="${4:-}"
+	{
+		printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' "$(ops_lock_key "$release")"
+		[[ -z "$body" ]] || printf 'data = "%s"\n' "${body//\"/\\\"}"
+	} | compose_for "$release" --profile ops run --rm --no-deps -T ops curl --silent --max-time 20 --config - \
+		--write-out '\n%{http_code}' --request "$method" "http://api:4000$path" 2>/dev/null
+}
+
+# One call to /ops/locks/<name>/<action>.
 lock_call() {
-	local release="$1" name="$2" action="$3" body="$4"
-	printf 'header = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\ndata = "%s"\n' \
-		"$(ops_lock_key "$release")" "${body//\"/\\\"}" |
-		compose_for "$release" --profile ops run --rm --no-deps -T ops curl --silent --max-time 10 --config - \
-			--write-out '\n%{http_code}' --request POST "http://api:4000/ops/locks/$name/$action" 2>/dev/null
+	ops_call "$1" POST "/ops/locks/$2/$3" "$4"
 }
 
 # One text field of a JSON answer (holder, kind, until, token), or nothing (null, or absent).

@@ -132,6 +132,13 @@ The edge has two modes, chosen by `EDGE_TLS` in the release's `release.env`. `ng
 | `cloudflare` | The default: the domain is proxied by Cloudflare             | Cloudflare Origin Certificate (`tls-cloudflare.conf`), client certificate check for Authenticated Origin Pulls, visitor address from `CF-Connecting-IP`                                                                                                                                                |
 | `public`     | A domain whose DNS is at DigitalOcean, not behind Cloudflare | A Let's Encrypt certificate that `bin/renew-certs.sh` gets by DNS-01 (when a deploy finds it missing or within 30 days of its end, and daily from the server's timer); visitor address from the connection; no Cloudflare firewall, protection or cache. The Cloud Firewall then opens 443 to everyone |
 
+In `public` mode with several edges, the certificate is renewed once per environment (F-CERT-ONCE). The API keeps
+the environment's current certificate (`GET` and `PUT /ops/certificates/public`, behind the operations key), and each
+edge takes that copy while it has more than 30 days left. When it has not, one edge renews it under the environment's
+`certificate` lock (the same `/ops/locks` route as the change lock) and hands the new one to the API; an edge that
+finds the lock held leaves it to that one and takes the copy at its next daily check. With no such address in the API,
+or no lock to take, each edge renews its own as before.
+
 The list below describes the `cloudflare` mode.
 
 - **Origin lock.** A connection from outside the Docker network must present the Authenticated Origin Pulls certificate. Without one it gets 403, and a wrong certificate fails with 400.

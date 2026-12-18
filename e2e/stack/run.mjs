@@ -82,9 +82,20 @@ const env = {
 	// Every browser in the run shares one address, so the per-address limit would refuse real
 	// test traffic. Each limited action keeps its own budget, and those are what the tests hit.
 	RATE_LIMIT_MAX: '100000',
+	// The shop's server reaches the API on the stack's own address (the private address a server uses is `api:4000`).
+	ST_API_INTERNAL_URL: API_ORIGIN,
 	// Both copies' rounds come due every minute instead of every hour, so they collide many times in one run; the
-	// operations address gets a throwaway key, so its race can count reads across both copies.
-	...(twoCopies ? { JOB_SPEED: '60', OPS_TOKEN: randomBytes(32).toString('hex') } : {}),
+	// operations address gets a throwaway key, so its race can count reads across both copies; the shop's copies share
+	// their critical CSS through the API with a throwaway server key (F-SHARED-CSS); e-invoice keys can be saved under a
+	// throwaway sealing key when the settings name none (the e-invoice settings race).
+	...(twoCopies
+		? {
+				JOB_SPEED: '60',
+				OPS_TOKEN: randomBytes(32).toString('hex'),
+				SHOP_SERVER_TOKEN: randomBytes(48).toString('hex'),
+				EDOC_KEYS_KEY: process.env.EDOC_KEYS_KEY || randomBytes(32).toString('base64'),
+			}
+		: {}),
 };
 
 const children = [];
@@ -258,11 +269,15 @@ const tests = spawnSync('pnpm', ['exec', 'playwright', 'test', ...playwrightArgs
 	stdio: 'inherit',
 });
 
+let onTheSimulator = false;
+
 /**
- * The gateway round: the API again, on the gateways' test settings and the simulator's test-only redirect (the
- * simulator's own keys, which work only against it), then the gateway specs with the simulator's address.
+ * The API again (each copy, with --two-copies), on the gateways' test settings and the simulator's test-only redirect
+ * (the simulator's own keys, which work only against it), once per run.
  */
-async function gatewayRound() {
+async function apisOnTheSimulator() {
+	if (onTheSimulator) return;
+	onTheSimulator = true;
 	const { LOCAL_TEST_KEYS, apiSettingsFor, preloadOption } =
 		await import('../../packages/gateway-simulator/src/settings.ts');
 	const port = new URL(GATEWAY_SIMULATOR).port;
@@ -279,6 +294,11 @@ async function gatewayRound() {
 	await waitFor('API', `${API_ORIGIN}/health`);
 	for (const copy of twoCopies ? API_COPIES : []) await waitFor('API copy', `${copy}/health`);
 	delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+}
+
+/** The gateway round: the gateway specs, with the API on the simulator and the simulator's address. */
+async function gatewayRound() {
+	await apisOnTheSimulator();
 	const round = spawnSync('pnpm', ['exec', 'playwright', 'test', ...GATEWAY_SPECS, '--project=admin'], {
 		cwd: ROOT,
 		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
@@ -293,10 +313,11 @@ const namesGatewaySpec = playwrightArgs.some(
 const gatewayStatus = playwrightArgs.length === 0 || namesGatewaySpec ? await gatewayRound() : 0;
 
 /**
- * With --two-copies: the races between the API copies (after the gateway round, so the copies take payments from the
- * simulator), then the database checks that nothing was done twice.
+ * With --two-copies: the races between the API copies, with the copies on the simulator (after the gateway round, or
+ * moved there now when the run named no gateway spec), then the database checks that nothing was done twice.
  */
-function twoCopiesRound() {
+async function twoCopiesRound() {
+	await apisOnTheSimulator();
 	const races = spawnSync('pnpm', ['exec', 'playwright', 'test', '--project=races'], {
 		cwd: ROOT,
 		env: { ...playwrightEnv, E2E_GATEWAY_SIMULATOR_URL: GATEWAY_SIMULATOR },
@@ -305,7 +326,7 @@ function twoCopiesRound() {
 	const duplicates = spawnSync('node', ['scripts/assert-no-duplicates.mjs'], { cwd: ROOT, env, stdio: 'inherit' });
 	return (races.status ?? 1) || (duplicates.status ?? 1);
 }
-const twoCopiesStatus = twoCopies ? twoCopiesRound() : 0;
+const twoCopiesStatus = twoCopies ? await twoCopiesRound() : 0;
 
 if (keep) {
 	process.stdout.write('Stack left running. Press Ctrl+C to stop.\n');

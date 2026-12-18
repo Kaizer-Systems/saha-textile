@@ -74,6 +74,7 @@ const stockView = (over: Partial<AdminCardStock> = {}): AdminCardStock => ({
 		{ variantId: 'v1', locationId: 'kan', free: -2, held: 0, inOrders: 0 },
 		{ variantId: 'v2', locationId: 'bar', free: 4, held: 0, inOrders: 0 },
 	],
+	onOrder: [],
 	...over,
 });
 
@@ -286,7 +287,37 @@ describe('the order card (§8)', () => {
 		expect(orders.cardStock).toHaveBeenCalledTimes(1);
 	});
 
-	it('never opens the panel for a card in stock or while its menu is open, and a failed read leaves it loading', async () => {
+	it('says when no store has a piece, what is still to come from suppliers, and where to order more (co-hover)', () => {
+		const online = mountCard({ stock: 0 }, null, '');
+		// Not read yet: no verdict.
+		expect(online.page.noneAnywhere()).toBe(false);
+		const none = [{ variantId: 'v1', locationId: 'bar', free: 0, held: 0, inOrders: 0 }];
+		online.page.cardStock.set(stockView({ at: null, stock: none }));
+		expect([online.page.noneAnywhere(), online.page.onOrder(), online.page.mayOrderMore()]).toEqual([
+			true,
+			0,
+			false,
+		]);
+		online.page.cardStock.set(
+			stockView({
+				at: null,
+				stock: none,
+				onOrder: [
+					{ variantId: 'v2', quantity: 3 },
+					{ variantId: 'v1', quantity: 12 },
+				],
+			}),
+		);
+		expect(online.page.onOrder()).toBe(12);
+		// A store with a free piece lists it instead.
+		online.page.cardStock.set(stockView({ at: null }));
+		expect(online.page.noneAnywhere()).toBe(false);
+
+		granted = ['purchase_order.create'];
+		expect(mountCard({ stock: 0 }, null, '').page.mayOrderMore()).toBe(true);
+	});
+
+	it('never opens the panel for a card in stock or while its menu is open, and a failed read says so', async () => {
 		vi.useFakeTimers();
 		const inStock = mountCard({ stock: 5 });
 		inStock.page.enter();
@@ -305,6 +336,8 @@ describe('the order card (§8)', () => {
 		await vi.advanceTimersByTimeAsync(200);
 		expect(failed.page.tipOpen()).toBe(true);
 		expect(failed.page.cardStock()).toBeNull();
+		expect(failed.page.stockFailed()).toBe(true);
+		expect(failed.page.noneAnywhere()).toBe(false);
 	});
 
 	it('opens its menu on right-click or a long press, kept on screen, and closes it on a click away or Escape', () => {

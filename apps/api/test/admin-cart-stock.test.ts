@@ -93,6 +93,8 @@ interface Setup {
 	facts?: (items: Array<{ productId: string }>) => unknown[];
 	found?: unknown;
 	items?: Map<string, { optionsLabel: string }> | null;
+	/** Pieces still to come from suppliers per variant; left out, no purchase orders to read. */
+	toCome?: Map<string, number>;
 }
 
 function setup(options: Setup = {}) {
@@ -123,6 +125,7 @@ function setup(options: Setup = {}) {
 	const onTheWayTo = vi.fn(async () => options.coming ?? {});
 	const listForProduct = vi.fn(async (id: string) => options.variants?.[id] ?? []);
 	const scope = vi.fn(async () => options.scope);
+	const stillToCome = vi.fn(async () => options.toCome ?? new Map<string, number>());
 	const service = new AdminCartService(
 		catalog as never,
 		zones as never,
@@ -136,8 +139,9 @@ function setup(options: Setup = {}) {
 		(options.variants === null ? null : { listForProduct }) as never,
 		(options.items === null ? null : { items: async () => options.items ?? new Map() }) as never,
 		(options.scope === null ? null : { scope }) as never,
+		(options.toCome ? { stillToCome } : null) as never,
 	);
-	return { service, reads, locationStock, onTheWayTo, listForProduct, scope, zones };
+	return { service, reads, locationStock, onTheWayTo, listForProduct, scope, zones, stillToCome };
 }
 
 const item = (id: string, over: Record<string, unknown> = {}, level: number | null = null) => ({
@@ -520,7 +524,15 @@ describe('Stock in every location (§8, read-only)', () => {
 				{ variantId: 'v_red', locationId: 'loc_mad', free: -1, held: 2, inOrders: 0 },
 				{ variantId: 'v_blue', locationId: 'loc_aga', free: 4, held: 0, inOrders: 0 },
 			],
+			onOrder: [],
 		});
+	});
+
+	it('says what is still to come from suppliers for each variant (co-hover)', async () => {
+		const { service, stillToCome } = setup({ found: product, split, variants, toCome: new Map([['v_red', 12]]) });
+		const view = await service.cardStock('p_k', null, undefined);
+		expect(stillToCome).toHaveBeenCalledWith(['v_red', 'v_blue']);
+		expect(view.onOrder).toEqual([{ variantId: 'v_red', quantity: 12 }]);
 	});
 
 	it('asks for stock for the header’s location when the reader works there, else the first they work at', async () => {

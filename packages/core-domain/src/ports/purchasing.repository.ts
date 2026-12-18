@@ -99,6 +99,11 @@ export interface PurchaseOrderRepository {
 	save(order: PurchaseOrder, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
 	remove(id: string): Promise<void>;
 	openForSupplier(supplierId: string): Promise<PurchaseOrder[]>;
+	/**
+	 * Pieces (tenths of a metre for fabric) still to come per variant on orders sent to suppliers and not yet fully
+	 * received (Create order's hover panel, co-hover); a variant with none is left out.
+	 */
+	stillToCome(variantIds: readonly string[]): Promise<Map<string, number>>;
 }
 
 export interface LastPurchaseFact {

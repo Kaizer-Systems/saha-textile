@@ -398,6 +398,11 @@ export const AdminCardStock = z.object({
 			inOrders: z.number().int().nonnegative(),
 		}),
 	),
+	/**
+	 * Pieces (tenths of a metre for fabric) still to come on purchase orders sent to suppliers, per variant (brief
+	 * "Dropdowns, alerts and screen polish", co-hover, 19 Dec 2026); a variant with none is left out.
+	 */
+	onOrder: z.array(z.object({ variantId: Id, quantity: z.number().int().positive() })).default([]),
 });
 export type AdminCardStock = z.infer<typeof AdminCardStock>;
 

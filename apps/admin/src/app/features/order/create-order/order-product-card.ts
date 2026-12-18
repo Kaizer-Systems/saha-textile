@@ -152,7 +152,9 @@ interface TipRow {
 					<span>{{ tipSub() }}</span>
 				</div>
 				<ul class="ord-stock-tip-list">
-					@if (!cardStock()) {
+					@if (stockFailed()) {
+						<li class="ord-stock-tip-row text-muted">{{ 'ord_tip_failed' | transloco }}</li>
+					} @else if (!cardStock()) {
 						<li class="ord-stock-tip-row text-muted">{{ 'loading' | transloco }}</li>
 					}
 					@for (row of tipRows(); track row.id) {
@@ -190,6 +192,25 @@ interface TipRow {
 									<span class="q">{{ qty(row.free) }}</span>
 									<span class="text-muted">· {{ 'ord_tip_move_first' | transloco }}</span>
 								</span>
+							}
+						</li>
+					}
+					<!-- co-hover (19 Dec 2026): when no store has a piece, say so, and what is still to come from suppliers. -->
+					@if (noneAnywhere()) {
+						<li class="px-3 py-2">
+							<b class="d-block">{{ 'ord_tip_none_anywhere' | transloco }}</b>
+							@if (onOrder() > 0) {
+								<span class="d-block text-muted mt-1">
+									{{ 'ord_tip_on_order' | transloco: { qty: qty(onOrder()) } }}
+								</span>
+							}
+							@if (mayOrderMore()) {
+								<a
+									class="d-inline-block txt-primary text-decoration-underline mt-2"
+									[routerLink]="['/purchase-orders/create']"
+								>
+									{{ 'ord_tip_order_more' | transloco }}
+								</a>
 							}
 						</li>
 					}
@@ -399,6 +420,8 @@ export class OrderProductCard implements OnDestroy {
 	readonly tipOpen = signal(false);
 	readonly tipLeft = signal(false);
 	readonly cardStock = signal<AdminCardStock | null>(null);
+	/** co-hover: the stock check failed, so the panel says so instead of loading for ever. */
+	readonly stockFailed = signal(false);
 	readonly menuAt = signal<{ x: number; y: number } | null>(null);
 	private openTimer: ReturnType<typeof setTimeout> | undefined;
 	private hideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -438,6 +461,15 @@ export class OrderProductCard implements OnDestroy {
 			.sort((a, b) => Number(b.shipsOnline) - Number(a.shipsOnline) || b.free - a.free);
 	});
 
+	/** co-hover: the stock is read and no other location has a free piece. */
+	readonly noneAnywhere = computed(() => !!this.cardStock() && !this.tipRows().some((row) => row.free > 0));
+	/** Pieces of this card's variant still to come on purchase orders sent to suppliers. */
+	readonly onOrder = computed(
+		() => this.cardStock()?.onOrder.find((row) => row.variantId === this.card().variantId)?.quantity ?? 0,
+	);
+	/** A new purchase order needs Purchases › New purchase order. */
+	readonly mayOrderMore = computed(() => this.auth.permissions().includes('purchase_order.create'));
+
 	qty(n: number): string {
 		return quantityText(n, this.card().soldBy);
 	}
@@ -475,11 +507,13 @@ export class OrderProductCard implements OnDestroy {
 
 	private async readStock(): Promise<AdminCardStock | null> {
 		if (this.cardStock()) return this.cardStock();
+		this.stockFailed.set(false);
 		try {
 			const stock = await firstValueFrom(this.gateway.cardStock(this.card().productId, this.at()));
 			this.cardStock.set(stock);
 			return stock;
 		} catch {
+			this.stockFailed.set(true);
 			return null;
 		}
 	}

@@ -42,6 +42,7 @@ import {
 	type PricedCartLine,
 	type ProductRepository,
 	type ProductVariantRepository,
+	type PurchaseOrderRepository,
 	type StockMovementPort,
 	type StockReadRepository,
 	type TransferRepository,
@@ -59,6 +60,7 @@ import {
 	PRICE_ZONE_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	PURCHASE_ORDER_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 	TRANSFER_REPOSITORY,
@@ -143,6 +145,10 @@ export class AdminCartService {
 		@Optional()
 		@Inject(LocationsService)
 		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
+		// co-hover (19 Dec 2026): the hover panel says what is still to come from suppliers.
+		@Optional()
+		@Inject(PURCHASE_ORDER_REPOSITORY)
+		private readonly purchaseOrders: Pick<PurchaseOrderRepository, 'stillToCome'> | null = null,
 	) {}
 
 	async buyerZone(buyer: AdminOrderBuyerRef | null): Promise<BuyerZone> {
@@ -560,11 +566,12 @@ export class AdminCartService {
 		const options = all.filter((row) => row.isBaseVariant === false);
 		const variants = options.length ? options : all.filter((row) => row.isBaseVariant).slice(0, 1);
 		const ids = variants.map((row) => row.id);
-		const [facts, rows, places, scope] = await Promise.all([
+		const [facts, rows, places, scope, toCome] = await Promise.all([
 			this.stockRead ? this.stockRead.items(ids) : Promise.resolve(new Map()),
 			this.stockSplit ? this.stockSplit.locationStock(ids) : Promise.resolve([] as LocationStock[]),
 			this.stockPlaces(),
 			this.reach ? this.reach.scope(principal) : Promise.resolve(null),
+			this.purchaseOrders ? this.purchaseOrders.stillToCome(ids) : Promise.resolve(new Map<string, number>()),
 		]);
 		const inReach = (id: string) => !scope || scope.all || scope.ids.includes(id);
 		const requestFor =
@@ -604,6 +611,7 @@ export class AdminCartService {
 					held: Math.max(0, row.held),
 					inOrders: Math.max(0, row.reserved),
 				})),
+			onOrder: [...toCome].map(([variantId, quantity]) => ({ variantId, quantity })),
 		};
 	}
 

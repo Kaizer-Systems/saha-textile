@@ -362,6 +362,27 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 			.exec();
 		return docs.map((doc) => fromDoc<PurchaseOrder>(doc) as PurchaseOrder);
 	}
+
+	async stillToCome(variantIds: readonly string[]): Promise<Map<string, number>> {
+		if (!variantIds.length) return new Map();
+		const rows = await PurchaseOrderModel.aggregate<{ _id: string; quantity: number }>([
+			{ $match: { status: { $in: ['sent', 'part_received'] }, 'lines.variantId': { $in: [...variantIds] } } },
+			{ $unwind: '$lines' },
+			{ $match: { 'lines.variantId': { $in: [...variantIds] } } },
+			{
+				$group: {
+					_id: '$lines.variantId',
+					quantity: {
+						$sum: {
+							$max: [0, { $subtract: ['$lines.quantity', { $ifNull: ['$lines.receivedQuantity', 0] }] }],
+						},
+					},
+				},
+			},
+			{ $match: { quantity: { $gt: 0 } } },
+		]).exec();
+		return new Map(rows.map((row) => [row._id, row.quantity]));
+	}
 }
 
 async function countEach(

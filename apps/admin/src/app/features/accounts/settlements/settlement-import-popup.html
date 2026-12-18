@@ -226,8 +226,9 @@
 			</div>
 			} }
 		</div>
-		<!-- Phones: the payout's money in one line, then each row as its own card (entry-check.html, d-md-none). -->
-		<div class="d-md-none">
+		<!-- Phones and tablets (the dialog is 500px wide below 992px): the payout's money in one line, then each row as
+			its own card (entry-check.html's phone cards). -->
+		<div class="d-lg-none">
 			<p class="small mb-2">
 				<b>{{ 'stl_col_payout' | transloco }}:</b>
 				@for (part of sumParts(p); track part.key) { {{ part.key | transloco: { amount: part.amount } }} · } {{
@@ -253,7 +254,7 @@
 			</div>
 			}
 		</div>
-		<div class="d-none d-md-block">
+		<div class="d-none d-lg-block">
 			<div class="table-responsive datatable-wrapper border-table mb-2">
 				<table class="theme-table mb-0 table">
 					<thead>

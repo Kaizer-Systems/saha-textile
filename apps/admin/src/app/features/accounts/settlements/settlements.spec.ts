@@ -920,11 +920,11 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 			'',
 		]);
 		// Phones: one card a row, the refund's card without a gross.
-		const cards = [...block.querySelectorAll('.d-md-none .rounded.border')] as HTMLElement[];
+		const cards = [...block.querySelectorAll('.d-lg-none .rounded.border')] as HTMLElement[];
 		expect(cards).toHaveLength(3);
 		expect(cards[2]?.textContent).not.toContain('stl_col_gross');
 		expect(cards[2]?.textContent).toContain('stl_col_refund');
-		expect(block.querySelector('.d-md-none p')?.textContent).toContain('stl_sum_refund');
+		expect(block.querySelector('.d-lg-none p')?.textContent).toContain('stl_sum_refund');
 		// A bank no longer listed shows a dash.
 		page.bankAccountId.set('bank_gone');
 		expect(page.bankName()).toBe('—');

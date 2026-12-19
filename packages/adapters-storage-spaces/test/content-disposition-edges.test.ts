@@ -21,6 +21,26 @@ describe('contentDisposition edges', () => {
 		expect(header).toBe(`inline; filename="${'a'.repeat(200)}"; filename*=UTF-8''${'a'.repeat(200)}`);
 	});
 
+	it('never cuts an emoji in half when the 200-character cut falls inside it', () => {
+		// 199 letters then an emoji: in UTF-16 the emoji sits on units 199 and 200, so a unit cut split it.
+		const name = `${'a'.repeat(199)}🙂${'b'.repeat(20)}.pdf`;
+
+		const header = contentDisposition(name);
+
+		expect(header).toBe(
+			`inline; filename="${'a'.repeat(199)}__"; filename*=UTF-8''${'a'.repeat(199)}${encodeURIComponent('🙂')}`,
+		);
+	});
+
+	it('counts an emoji as one character towards the 200', () => {
+		const header = contentDisposition(`${'🙂'.repeat(150)}${'c'.repeat(100)}`);
+
+		// The plain name still writes each UTF-16 unit of an emoji as an underscore, as before.
+		expect(header).toBe(
+			`inline; filename="${'_'.repeat(300)}${'c'.repeat(50)}"; filename*=UTF-8''${encodeURIComponent('🙂').repeat(150)}${'c'.repeat(50)}`,
+		);
+	});
+
 	it('cuts after removing the characters that never reach the header', () => {
 		const header = contentDisposition(`${'"'.repeat(60)}${'b'.repeat(200)}`);
 

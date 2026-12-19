@@ -480,7 +480,12 @@ function resolvePublicBaseUrl(config: SpacesStorageConfig): string {
  * and line breaks never reach the header.
  */
 export function contentDisposition(fileName: string, disposition: 'inline' | 'attachment' = 'inline'): string {
-	const clean = fileName.replace(/[\r\n"\\]/g, '').slice(0, 200) || 'file';
+	// Cut at 200 characters as people count them (code points), never through an emoji's surrogate pair: half a pair
+	// makes encodeURIComponent throw, and the download link would not be made at all.
+	const clean =
+		Array.from(fileName.replace(/[\r\n"\\]/g, ''))
+			.slice(0, 200)
+			.join('') || 'file';
 	const ascii = clean.replace(/[^\x20-\x7e]/g, '_');
 	// RFC 5987 leaves ' ( ) * out of a value, and encodeURIComponent keeps them, so encode them too.
 	const utf8 = encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

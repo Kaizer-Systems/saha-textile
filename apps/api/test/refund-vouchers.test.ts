@@ -663,6 +663,24 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(result.vouchers).toEqual([]);
 	});
 
+	it('credits a piece at its paid share to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		const made = setup({
+			lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 20_000.01 }],
+			invoices: [{ id: 'inv_1', status: 'issued', lines: [{ lineId: 'a' }] }],
+			paidAheadINR: 0,
+		});
+		await made.service.cancelWaitingPieces(
+			'ord_1',
+			waiting({ how: 'gateway' }, [{ lineId: 'a', quantity: 1 }]),
+			actor,
+			NOW,
+		);
+		// One of two pieces for ₹20,000.01 is ₹10,000.005: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		expect(made.credited.map((call) => (call as unknown[])[1])).toEqual([
+			expect.objectContaining({ lines: [{ lineId: 'a', lowerByINR: 10_000.01 }] }),
+		]);
+	});
+
 	it('shares the money between payments in the proportion they paid (wallet brief Q5 A), and gives nothing back when nothing was paid ahead', async () => {
 		const two = setup({
 			payments: [
@@ -753,6 +771,19 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 			NOW,
 		);
 		expect(voucher).toMatchObject({ amountINR: 10_600, markupINR: 0 });
+	});
+
+	it('gives the PayPal mark-up back to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		const made = setup({ payments: [paypal({ amountINR: 10_000.75 })], wallet: true, customerId: 'cus_1' });
+		const base = write() as unknown as { cancel: Record<string, unknown> };
+		const [voucher] = await made.service.cancelAndRefund(
+			'ord_1',
+			{ ...base, cancel: { ...base.cancel, reason: 'outOfStock' } } as never,
+			actor,
+			NOW,
+		);
+		// 6% of ₹10,000.75 is ₹600.045: ₹600.05 (the old rounding gave ₹600.04).
+		expect(voucher).toMatchObject({ amountINR: 10_000.75, markupINR: 600.05 });
 	});
 
 	it('cancels a PayPal order the buyer asked to cancel to the wallet at its rupee value, the mark-up kept, never asking PayPal', async () => {

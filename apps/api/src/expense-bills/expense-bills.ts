@@ -50,6 +50,7 @@ import {
 	istDay,
 	ledgerClass,
 	rolesOf,
+	roundMoney,
 	supplierCreditNotePosting,
 	supplierPaymentPosting,
 	termsOn,
@@ -260,7 +261,7 @@ export class ExpenseBillsService {
 				? {}
 				: {
 						currency,
-						foreignTotal: Math.round(lines.reduce((sum, l) => sum + (l.foreignAmount ?? 0), 0) * 100) / 100,
+						foreignTotal: roundMoney(lines.reduce((sum, l) => sum + (l.foreignAmount ?? 0), 0)),
 					}),
 			...expenseBillTotals(lines, interState, !!abroad),
 		};
@@ -336,7 +337,7 @@ export class ExpenseBillsService {
 					name: line.what,
 					categoryKey: line.asset.categoryKey,
 					locationId: line.asset.locationId ?? bill.locationId,
-					costINR: Math.round((line.taxableINR + blocked) * 100) / 100,
+					costINR: roundMoney(line.taxableINR + blocked),
 					putToUseOn: line.asset.putToUseOn,
 					inputGst: line.credit === 'blocked' ? 'blocked' : 'claimed',
 					// A posted bill has its number.
@@ -500,7 +501,7 @@ export class ExpenseBillsService {
 		const first = bill.lines[0] as ExpenseBill['lines'][number];
 		const number = await this.numbers.issue('selfInvoice', context, new Date(`${bill.billDate}T06:30:00Z`));
 		const at = now.toISOString();
-		const tax = Math.round((bill.igstINR + bill.blockedTaxINR) * 100) / 100;
+		const tax = roundMoney(bill.igstINR + bill.blockedTaxINR);
 		const invoice = SelfInvoice.parse({
 			id: `si_${randomUUID()}`,
 			number,
@@ -531,7 +532,7 @@ export class ExpenseBillsService {
 			sgstINR: 0,
 			igstINR: tax,
 			taxINR: tax,
-			totalINR: Math.round((bill.taxableINR + tax) * 100) / 100,
+			totalINR: roundMoney(bill.taxableINR + tax),
 			paidINR: 0,
 			paymentVouchers: [],
 			late: false,
@@ -592,7 +593,7 @@ export class ExpenseBillsService {
 		// F-12 (audit, 12 Dec 2026): every payment to a supplier abroad (whatever currency it is billed in) says how the
 		// remittance rules (s.195, rule 37BB) were met: Form 15CA, Form 15CB, or that neither was needed.
 		if (supplier?.abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
-		const settledINR = foreign ? Math.round(foreign.amount * Number(bill.rateINR) * 100) / 100 : write.amountINR;
+		const settledINR = foreign ? roundMoney(foreign.amount * Number(bill.rateINR)) : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment');
@@ -651,7 +652,7 @@ export class ExpenseBillsService {
 								...foreign,
 								rateINR: Math.round((write.amountINR / foreign.amount) * 10_000) / 10_000,
 							},
-							exchangeINR: Math.round((settledINR - write.amountINR) * 100) / 100,
+							exchangeINR: roundMoney(settledINR - write.amountINR),
 						}
 					: {}),
 				remittance: write.remittance ?? null,
@@ -665,7 +666,7 @@ export class ExpenseBillsService {
 			const saved = await this.saved(
 				{
 					...bill,
-					paidINR: Math.round((bill.paidINR + settledINR + tdsINR) * 100) / 100,
+					paidINR: roundMoney(bill.paidINR + settledINR + tdsINR),
 					paymentVouchers: [...bill.paymentVouchers, { id: voucher.id, number: voucher.number }],
 					updatedAt: at,
 				},
@@ -737,7 +738,7 @@ export class ExpenseBillsService {
 							journalVoucherId: posted.id,
 						},
 					],
-					creditedINR: Math.round(((bill.creditedINR ?? 0) + totals.totalINR) * 100) / 100,
+					creditedINR: roundMoney((bill.creditedINR ?? 0) + totals.totalINR),
 					updatedAt: now.toISOString(),
 				},
 				bill.version,

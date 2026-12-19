@@ -15,6 +15,7 @@ import {
 	type NumberAllocatorPort,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
+	roundMoney,
 	type SearchOutboxRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
@@ -568,7 +569,7 @@ export class PurchaseReturnsService {
 		const closed = booksClosedProblem([body.date], settings.booksClosedUpTo);
 		if (closed) throw refuse(closed.code, closed.detail, 'date');
 		const now = new Date().toISOString();
-		const settledINR = Math.round((doc.settledINR + body.amountINR) * 100) / 100;
+		const settledINR = roundMoney(doc.settledINR + body.amountINR);
 		const done = settlementOpen(doc.totalINR, settledINR) <= 0.005;
 		const settlement: PurchaseReturn['settlements'][number] = {
 			id: `prs_${randomUUID()}`,

@@ -27,6 +27,7 @@ import {
 	type CustomerRepository,
 	type LocationRepository,
 	type OrderPaymentRepository,
+	roundMoney,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -54,7 +55,8 @@ import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/pay
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /**
  * CGST rule 46: a bill carries the buyer's address when the buyer has a GSTIN, or when its value is at or above the

@@ -37,6 +37,7 @@ import {
 	paymentVoucherCancelProblems,
 	type PeriodLockRepository,
 	periodStateOf,
+	roundMoney,
 	selfInvoiceCancelProblems,
 	selfInvoiceDeadline,
 	selfInvoicePosting,
@@ -456,7 +457,7 @@ export class SelfInvoicesService {
 			});
 			await this.vouchers.insert(voucher, context);
 			if (tds) await tds.keep({ type: 'selfInvoicePayment', id: voucherId, number }, actor, context);
-			const paidINR = Math.round((invoice.paidINR + write.amountINR + tdsINR) * 100) / 100;
+			const paidINR = roundMoney(invoice.paidINR + write.amountINR + tdsINR);
 			const saved = await this.saveOrConflict(
 				{
 					...invoice,
@@ -677,7 +678,7 @@ export class SelfInvoicesService {
 						await this.saveOrConflict(
 							{
 								...invoice,
-								paidINR: Math.round((invoice.paidINR - voucher.amountINR - voucher.tdsINR) * 100) / 100,
+								paidINR: roundMoney(invoice.paidINR - voucher.amountINR - voucher.tdsINR),
 								paymentVouchers: invoice.paymentVouchers.filter((pv) => pv.id !== id),
 								updatedAt: at,
 								updatedBy: actor,
@@ -720,7 +721,7 @@ export class SelfInvoicesService {
 			await this.expenseBills.save(
 				{
 					...bill,
-					paidINR: Math.round((bill.paidINR - voucher.amountINR - voucher.tdsINR) * 100) / 100,
+					paidINR: roundMoney(bill.paidINR - voucher.amountINR - voucher.tdsINR),
 					paymentVouchers: bill.paymentVouchers.filter((pv) => pv.id !== voucher.id),
 					updatedAt: at,
 				},

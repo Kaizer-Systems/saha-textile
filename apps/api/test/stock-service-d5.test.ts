@@ -231,6 +231,10 @@ describe('All stock and one item (i01–i03)', () => {
 		const byMetre = await metre.service.detail('var_1', { page: 1, pageSize: 20 }, owner);
 		expect(byMetre.layers?.[0]?.unitCostINR).toBe(312.5);
 		expect(byMetre.costBreakdown).toBeNull();
+		// Three pieces left at ₹3,333.365 are worth ₹10,000.095: ₹10,000.10, half up (owner money rule, 19 Dec 2026).
+		const half = setup({ layers: [layer('l1', '2026-04-01', 3, { unitCostINR: 3_333.365 })] });
+		const halfDetail = await half.service.detail('var_1', { page: 1, pageSize: 20 }, owner);
+		expect(halfDetail.layers?.[0]?.valueRemainingINR).toBe(10_000.1);
 		const plain = await setup().service.detail('var_1', { page: 1, pageSize: 20 }, staff);
 		expect([plain.layers, plain.costBreakdown]).toEqual([null, null]);
 		await expect(setup().service.detail('var_x', { page: 1, pageSize: 20 }, owner)).rejects.toThrow(

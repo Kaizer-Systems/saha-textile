@@ -13,6 +13,7 @@ import type {
 import {
 	type AdjustmentRequestRepository,
 	type NumberAllocatorPort,
+	roundMoney,
 	StaleVersionError,
 	type StockCountRepository,
 	StockMovementRefusedError,
@@ -299,7 +300,7 @@ export class StockCountsService {
 					).valueINR;
 				else {
 					const latest = [...own].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
-					valueINR = Math.round(difference * (latest?.unitCostINR ?? 0) * 100) / 100;
+					valueINR = roundMoney(difference * (latest?.unitCostINR ?? 0));
 				}
 			} else if (seeCost) valueINR = 0;
 			return { ...line, soldDuring: -Math.min(0, movedSince), expected, difference, valueINR };
@@ -823,7 +824,7 @@ export function countAuditText(input: {
 		describeUnits(lines.map((line) => ({ units: Math.abs(line.diff), soldBy: line.soldBy })));
 	const priced = differing.every((line) => line.value !== null);
 	const valueOf = (lines: typeof differing) =>
-		Math.round(lines.reduce((sum, line) => sum + (line.value as number), 0) * 100) / 100;
+		roundMoney(lines.reduce((sum, line) => sum + (line.value as number), 0));
 	const cost = (lines: typeof differing) => (priced ? ` (${formatRupees(Math.abs(valueOf(lines)))} at cost)` : '');
 	let text = `${input.who} ${input.verb} count ${count.number} (${count.label}), ${istStamp(input.at)}: ${plural(counted, 'SKU', 'SKUs')} counted`;
 	if (!differing.length) text += `, no differences${input.verb === 'posted' ? '; nothing adjusted' : ''}.`;

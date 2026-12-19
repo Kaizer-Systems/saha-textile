@@ -198,7 +198,7 @@ export class OrdersService {
 		for (const entry of entries.filter((e) => e.kind === 'spent')) {
 			const key = entry.document?.id ?? orderId;
 			const row = paid.get(key) ?? { amountINR: 0, last4s: [] };
-			row.amountINR = Math.round((row.amountINR + Math.abs(entry.amountINR)) * 100) / 100;
+			row.amountINR = roundMoney(row.amountINR + Math.abs(entry.amountINR));
 			if (!row.last4s.includes(entry.last4)) row.last4s.push(entry.last4);
 			paid.set(key, row);
 		}

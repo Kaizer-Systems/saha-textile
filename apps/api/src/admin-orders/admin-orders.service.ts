@@ -79,6 +79,7 @@ import {
 	refundLeft,
 	type RefundVoucherRepository,
 	remittanceFigures,
+	roundMoney,
 	type SettlementRepository,
 	shipmentProgress,
 	type ShipmentRepository,
@@ -205,7 +206,7 @@ function blendedCost(
 ): number | null {
 	if (cost === undefined) return line.unitCostINR ?? null;
 	if (!before || line.unitCostINR == null) return cost;
-	return Math.round(((line.unitCostINR * before + cost * count) / (before + count)) * 100) / 100;
+	return roundMoney((line.unitCostINR * before + cost * count) / (before + count));
 }
 
 /**
@@ -2063,7 +2064,8 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 }
 
-const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /** The coupon shares the order's lines carry, in rupees. */
 function lineCoupons(lines: readonly OrderLine[]): number {

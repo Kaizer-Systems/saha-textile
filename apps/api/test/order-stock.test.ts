@@ -31,7 +31,13 @@ const order = Order.parse({
 	totalPaid: 6,
 });
 
-function stock(refuse = false) {
+function stock(
+	refuse = false,
+	drawn = [
+		{ layerId: 'l', quantity: 1, unitCostINR: 400 },
+		{ layerId: 'm', quantity: 1, unitCostINR: 600 },
+	],
+) {
 	const moves: Array<Record<string, unknown>> = [];
 	const draws: Array<Record<string, unknown>> = [];
 	const helper = new OrderStock(
@@ -47,10 +53,7 @@ function stock(refuse = false) {
 		{
 			consumeFifo: async (input: Record<string, unknown>) => {
 				draws.push(input);
-				return [
-					{ layerId: 'l', quantity: 1, unitCostINR: 400 },
-					{ layerId: 'm', quantity: 1, unitCostINR: 600 },
-				];
+				return drawn;
 			},
 		} as never,
 	);
@@ -100,6 +103,16 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 			[-2, -2, 'order_placed'],
 		]);
 		expect(costs.get('a')).toBe(500);
+	});
+
+	it('rounds a cost per piece that lands on half a paisa up (owner money rule, 19 Dec 2026)', async () => {
+		// Pieces at ₹10,000 and ₹10,000.01 cost ₹10,000.005 each: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		const { helper } = stock(false, [
+			{ layerId: 'l', quantity: 1, unitCostINR: 10_000 },
+			{ layerId: 'm', quantity: 1, unitCostINR: 10_000.01 },
+		]);
+		const costs = await helper.sell(order, order.lines, 'adm', {} as never, 'now');
+		expect(costs.get('a')).toBe(10_000.01);
 	});
 
 	it('dates a sale’s stock move and its layer draws by the invoice’s day when one is given (audit V-11)', async () => {

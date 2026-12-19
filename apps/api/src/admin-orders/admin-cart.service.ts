@@ -32,6 +32,7 @@ import {
 	defaultStockLocation,
 	foreignAmountFromINR,
 	priceCartLine,
+	roundMoney,
 	SHOP_LOW_STOCK_THRESHOLD,
 	stockShowsOnWebsite,
 	websiteFreeToSell,
@@ -68,7 +69,8 @@ import {
 import { LocationsService } from '../locations/locations.service';
 import { ZonePricingService, retailUnitINR } from '../orders-setup/zone-pricing.service';
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 /** The zone that prices a buyer: RETAIL for a shop customer or a business on RETAIL. */
 export interface BuyerZone {

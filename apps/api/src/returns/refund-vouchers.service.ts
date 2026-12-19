@@ -43,6 +43,7 @@ import {
 	refundWayRefusal,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
 	type RefundVoucherRepository,
+	roundMoney,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -73,7 +74,8 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 import { ReturnsService } from './returns.service';
 import { SetOffService } from './set-off.service';
 
-const round2 = (value: number): number => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 /**
  * Owner, 30 Nov (CA A2.10): a PayPal payment's price carried the order's mark-up (6%). When the shop is the reason the
  * money goes back, the wallet gets that mark-up too: what goes back × the order's mark-up percent. Nothing for a rupee

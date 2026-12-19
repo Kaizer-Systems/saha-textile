@@ -86,6 +86,19 @@ describe('zone pricing facts: the remaining cases', () => {
 		expect(cloth?.facts).toMatchObject({ purchaseCostINR: 400, mrpINR: 600, metres: 25 });
 	});
 
+	it('rounds an average cost that lands on half a paisa up (owner money rule, 19 Dec 2026)', async () => {
+		// One piece at ₹10,000 and one at ₹10,000.01 average ₹10,000.005: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		const [saree] = await service({
+			layers: {
+				v_plain: [
+					{ quantityRemaining: 1, unitCostINR: 10_000 },
+					{ quantityRemaining: 1, unitCostINR: 10_000.01 },
+				],
+			},
+		}).factsFor([{ productId: 'p_saree', variantId: 'v_plain', quantity: 1 }]);
+		expect(saree?.facts.purchaseCostINR).toBe(10_000.01);
+	});
+
 	it('prices with today’s date when none is given', () => {
 		const result = service().price({ retail: true, live: true, rules: [] }, {
 			productId: 'p',

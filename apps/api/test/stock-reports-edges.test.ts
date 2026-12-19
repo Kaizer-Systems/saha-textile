@@ -229,6 +229,19 @@ describe('stock reports: ageing (i08)', () => {
 		expect(report.total).toBe(3);
 	});
 
+	it('values pieces at cost to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		// Three pieces at ₹3,333.365 are ₹10,000.095: ₹10,000.10 (the old rounding gave ₹10,000.09).
+		const { service } = build({
+			stock: {
+				list: async () => ({ items: [fact({ variantId: 'v1', onHand: 3 })] }),
+				openLayers: async () => [layer({ quantityRemaining: 3, unitCostINR: 3_333.365 })],
+				lastSoldOn: async () => new Map(),
+			},
+		});
+		const report = await service.ageing({ page: 1, pageSize: 10 }, withCost);
+		expect(report.rows[0]?.valueAtCostINR).toBe(10_000.1);
+	});
+
 	it('filters to one band, pages, and hides value without the cost permission', async () => {
 		const { service } = ageingService();
 		const band1 = await service.ageing({ band: 1, page: 1, pageSize: 10 }, noCost);

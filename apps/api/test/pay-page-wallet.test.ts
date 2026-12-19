@@ -318,6 +318,13 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		await nothingYet.service.pay('tok', expected(150, 150), NOW);
 		expect(nothingYet.calls[0]?.[1]).toEqual({ takesINR: 150, takes: 150 });
 	});
+
+	it('records that share to the cent, half up (owner money rule, 19 Dec 2026)', async () => {
+		const pounds = setup({ saved: order({ currency: 'GBP', totalINR: 10_000, totalPaid: 315 }) });
+		await pounds.service.pay('tok', expected(150, 150), NOW);
+		// ₹150 of a £315 order worth ₹10,000 is £4.725: £4.73 (the old rounding gave £4.72).
+		expect(pounds.calls[0]?.[1]).toEqual({ takesINR: 150, takes: 4.73 });
+	});
 });
 
 describe('the pay page wallet routes', () => {

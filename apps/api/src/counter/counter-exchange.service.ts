@@ -16,6 +16,7 @@ import type {
 import {
 	istDay,
 	type AdminOrderRepository,
+	roundMoney,
 	type TaxInvoiceRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -27,7 +28,8 @@ import { LocationsService } from '../locations/locations.service';
 import { ReturnsService } from '../returns/returns.service';
 import { CounterSalesService, buyerAddressNeeded } from './counter-sales.service';
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
 /** A buyer's mobile as typed at the counter, or as a number with its country code. */

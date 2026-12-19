@@ -10,6 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	type PaymentRequestRepository,
+	roundMoney,
 	type TransactionManagerPort,
 	foreignAmountFromINR,
 	isRequestActive,
@@ -29,7 +30,8 @@ import { ShopPaymentsService } from './shop-payments.service';
 /** The pay page acts for the customer who holds the link; its history reads "System", as the checkout's does. */
 const PAY_PAGE: Actor = { id: null, name: 'System' };
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
 
 /**

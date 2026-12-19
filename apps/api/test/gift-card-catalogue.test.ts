@@ -277,6 +277,8 @@ describe('a gift card in the bag', () => {
 			(await service.price(choice({ designId: dhunuchi.id, amount: 100, currency: 'USD' }), 'en', NOW)).amountINR,
 		).toBe(inr);
 		expect(await service.rupeesOf(100, 'IDR')).toBe(0.53);
+		// 1,900,000.95 rupiah at 190 to the rupee is ₹10,000.005: ₹10,000.01, half up (owner money rule, 19 Dec 2026).
+		expect(await service.rupeesOf(1_900_000.95, 'IDR')).toBe(10_000.01);
 		await expect(service.rupeesOf(100, 'XXX')).rejects.toMatchObject(refusal('currency_unknown'));
 		expect(await service.rupeesOf(700, 'INR')).toBe(700);
 	});

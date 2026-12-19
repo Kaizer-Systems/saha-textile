@@ -18,6 +18,7 @@ import {
 	type EmployeeRepository,
 	type PayrollAdvanceRepository,
 	type PayrollRunRepository,
+	roundMoney,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -275,7 +276,7 @@ export class PayrollAdvancesService {
 			await this.employees.save(
 				{
 					...employee,
-					advanceDueINR: Math.round((employee.advanceDueINR - write.amountINR) * 100) / 100,
+					advanceDueINR: roundMoney(employee.advanceDueINR - write.amountINR),
 					updatedAt: now.toISOString(),
 				},
 				employee.version,

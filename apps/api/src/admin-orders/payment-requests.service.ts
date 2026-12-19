@@ -30,6 +30,7 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentRequestRepository,
+	roundMoney,
 	type ShopDetailsRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -305,7 +306,7 @@ export class PaymentRequestsService {
 			for (const paid of report.payments) {
 				if (await this.payments.findByGatewayReference(request.gateway, paid.gatewayReference)) continue;
 				const share = request.amount > 0 ? paid.amountMinor / 100 / request.amount : 0;
-				const amountINR = Math.round(request.amountINR * share * 100) / 100;
+				const amountINR = roundMoney(request.amountINR * share);
 				const gateway = {
 					id: request.gateway,
 					attemptId: request.gatewayRequestId as string,

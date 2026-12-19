@@ -4,6 +4,7 @@ import {
 	businessLine,
 	messageForm,
 	plannedNotices,
+	roundMoney,
 	statusNotices,
 	type NotificationListRow,
 	type NotificationPort,
@@ -256,7 +257,7 @@ export class OrderNoticesService {
 				return { ...base, ...parcelVariables(facts.parcel, 'delivered') };
 			case 'order_cancelled': {
 				// W24: money set off against unpaid invoices isn't paid back, so the line names only the rest.
-				const backINR = Math.round(((order.balance?.paidINR ?? 0) - (facts.setOffINR ?? 0)) * 100) / 100;
+				const backINR = roundMoney((order.balance?.paidINR ?? 0) - (facts.setOffINR ?? 0));
 				return {
 					...base,
 					has_refund: backINR > 0,

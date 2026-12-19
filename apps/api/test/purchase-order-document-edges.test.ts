@@ -202,6 +202,30 @@ describe('purchase order document: the page and the PDF request', () => {
 		expect(html).toContain('<h5>For Saha Textile</h5>');
 	});
 
+	it('prints a line amount that lands on half a paisa rounded up (owner money rule, 19 Dec 2026)', () => {
+		// 2.5 m at ₹1,000.03 is ₹2,500.075: ₹2,500.08 (the old rounding gave ₹2,500.07).
+		const html = new PurchaseOrderDocument().html(
+			order({
+				lines: [
+					{
+						sku: 'FAB-1',
+						title: 'Mulmul',
+						optionsLabel: '',
+						supplierItemCode: null,
+						soldBy: 'metre',
+						quantity: 25,
+						agreedPriceINR: 1_000.03,
+					},
+				],
+			}),
+			null,
+			shop,
+			{ hasLogo: false, shopName: 'Saha Textile', themeColor: null },
+		);
+		expect(html).toContain('₹2,500.08');
+		expect(html).not.toContain('₹2,500.07');
+	});
+
 	it('renders a draft with today’s details and the logo, and a sent order with the ones it went out with', async () => {
 		vi.stubGlobal(
 			'fetch',

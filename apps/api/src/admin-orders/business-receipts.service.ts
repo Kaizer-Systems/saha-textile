@@ -11,6 +11,7 @@ import {
 	allocateReceipt,
 	checkReceiptSplit,
 	type AdminOrderRepository,
+	roundMoney,
 	type TdsRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -62,7 +63,7 @@ export class BusinessReceiptsService {
 	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		const open = await this.orderRepo.listOpenOnAccount(businessId);
 		// Revision 10, H7: TDS the customer deducted settles their orders with the amount received.
-		const settles = Math.round((input.amountINR + (input.tdsDeducted?.amountINR ?? 0)) * 100) / 100;
+		const settles = roundMoney(input.amountINR + (input.tdsDeducted?.amountINR ?? 0));
 		const allocations = input.allocations.length ? input.allocations : allocateReceipt(open, settles).allocations;
 		const refusal = checkReceiptSplit(open, allocations, settles);
 		if (refusal) {

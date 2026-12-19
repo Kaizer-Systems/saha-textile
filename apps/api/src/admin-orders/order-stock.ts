@@ -6,6 +6,7 @@ import {
 	istDay,
 	type CompanyRepository,
 	type LocationRepository,
+	roundMoney,
 	routeOrder,
 	StockMovementRefusedError,
 	type InventoryCostLayerRepository,
@@ -225,7 +226,7 @@ export class OrderStock {
 			const units = drawn.reduce((sum, row) => sum + row.quantity, 0);
 			if (units > 0 && line.lineId) {
 				const value = drawn.reduce((sum, row) => sum + row.quantity * row.unitCostINR, 0);
-				costs.set(line.lineId, Math.round((value / units) * 100) / 100);
+				costs.set(line.lineId, roundMoney(value / units));
 			}
 		}
 		return costs;

@@ -20,6 +20,7 @@ import {
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
 	type PurchaseReturnRepository,
+	roundMoney,
 	type SelfInvoiceRepository,
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
@@ -78,7 +79,7 @@ export class SuppliersService {
 	private async owedBySupplier(): Promise<Map<string, number>> {
 		const owed = new Map<string, number>();
 		const add = (supplierId: string, left: number) =>
-			owed.set(supplierId, Math.round(((owed.get(supplierId) ?? 0) + left) * 100) / 100);
+			owed.set(supplierId, roundMoney((owed.get(supplierId) ?? 0) + left));
 		for (const entry of await this.entries.openPayables()) add(entry.supplierId, entryOutstanding(entry));
 		for (const bill of await this.expenseBills.list({ status: 'posted' }))
 			if (billLeft(bill) > 0.005) add(bill.supplierId, billLeft(bill));
@@ -178,9 +179,9 @@ export class SuppliersService {
 				(next, bill) => (!next || bill.dueOn < next ? bill.dueOn : next),
 				null,
 			),
-			boughtThisYearINR: Math.round(thisYear.reduce((sum, entry) => sum + entry.totals.totalINR, 0) * 100) / 100,
+			boughtThisYearINR: roundMoney(thisYear.reduce((sum, entry) => sum + entry.totals.totalINR, 0)),
 			entriesThisYear: thisYear.length,
-			returnedThisYearINR: Math.round(sentThisYear.reduce((sum, doc) => sum + doc.totalINR, 0) * 100) / 100,
+			returnedThisYearINR: roundMoney(sentThisYear.reduce((sum, doc) => sum + doc.totalINR, 0)),
 			debitNotesThisYear: sentThisYear.length,
 			oldestUnpaidDays: oldest ? Math.max(0, daysBetween(oldest, today)) : null,
 			statement: supplierStatement({

@@ -280,6 +280,20 @@ describe('paying a bill from abroad', () => {
 		expect(bill.paidINR).toBe(4_041.6);
 	});
 
+	it('settles at the bill’s rate to the paisa, half up, and a loss on exchange like a gain (owner money rule, 19 Dec 2026)', async () => {
+		const line = { ...write().lines[0], foreignAmount: 100.03 } as never;
+		const { service } = build({ stored: await posted({ rateINR: 83.5, lines: [line] }) });
+		// US$ 100.03 at ₹83.50 is ₹8,352.505: ₹8,352.51 (the old rounding gave ₹8,352.50); the bank took ₹8,352.52.
+		const { bill, voucher } = await service.pay(
+			'eb_do',
+			pay({ amountINR: 8_352.52, foreignAmount: 100.03 }),
+			{ userId: 'adm_ca' } as never,
+			now,
+		);
+		expect(voucher.exchangeINR).toBe(-0.01);
+		expect(bill.paidINR).toBe(8_352.51);
+	});
+
 	it('refuses TDS on it until the CA answers, and more than the bill', async () => {
 		const { service } = build({ stored: await posted() });
 		await expect(

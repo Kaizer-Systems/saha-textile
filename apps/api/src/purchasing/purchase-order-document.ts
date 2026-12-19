@@ -15,6 +15,7 @@ import {
 	billedUnits,
 	formatQuantity,
 	formatRupees,
+	roundMoney,
 } from '@saha-textile/core-domain';
 
 import { BrandService } from '../media/brand.service';
@@ -150,7 +151,7 @@ export class PurchaseOrderDocument {
 		].join('');
 		const rows = order.lines
 			.map((line, index) => {
-				const amount = Math.round(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR * 100) / 100;
+				const amount = roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR);
 				const detail = [
 					line.sku,
 					line.supplierItemCode ? `your code ${line.supplierItemCode}` : '',

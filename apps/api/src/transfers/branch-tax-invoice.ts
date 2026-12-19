@@ -5,7 +5,7 @@ import {
 	type TaxRuleEntry,
 	type TransferLine,
 } from '@saha-textile/contracts';
-import { branchInvoice, gstinsInOneState } from '@saha-textile/core-domain';
+import { branchInvoice, gstinsInOneState, roundMoney } from '@saha-textile/core-domain';
 
 /** Who a branch invoice is between: the sending location as the seller under its GSTIN, the receiving one as the buyer. */
 export interface BranchParties {
@@ -69,7 +69,7 @@ export function branchTaxInvoice(
 			igstINR: line.igstINR,
 			cgstINR: line.cgstINR,
 			sgstINR: line.sgstINR,
-			totalINR: Math.round((line.valueINR + line.igstINR + line.cgstINR + line.sgstINR) * 100) / 100,
+			totalINR: roundMoney(line.valueINR + line.igstINR + line.cgstINR + line.sgstINR),
 		})),
 		taxableINR: invoice.taxableINR,
 		cgstINR: invoice.cgstINR,

@@ -22,6 +22,7 @@ import {
 	type LocationUsePort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
+	roundMoney,
 	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockItemFacts,
@@ -334,7 +335,7 @@ export class StockService {
 								fact.soldBy === 'metre'
 									? Math.round(layer.unitCostINR * 10 * 10_000) / 10_000
 									: layer.unitCostINR,
-							valueRemainingINR: Math.round(layer.quantityRemaining * layer.unitCostINR * 100) / 100,
+							valueRemainingINR: roundMoney(layer.quantityRemaining * layer.unitCostINR),
 							sellsNext: open[0]?.id === layer.id,
 						}))
 				: null,

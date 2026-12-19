@@ -20,6 +20,7 @@ import {
 	daysBetween,
 	entryOutstanding,
 	reorderSuggestion,
+	toPaise,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -186,7 +187,8 @@ export class StockReportsService {
 				const days = Math.max(0, daysBetween(layer.receivedAt.slice(0, 10), today));
 				// A day count of 0 or more always falls in a band (the last one has no end).
 				const band = bands[ageingBandOf(days)] as (typeof bands)[number];
-				const paise = Math.round(units * layer.unitCostINR * 100);
+				// Cost × pieces can land on half a paisa: half away from zero (owner's money rule, 19 Dec 2026).
+				const paise = toPaise(units * layer.unitCostINR);
 				band.units += units;
 				band.valuePaise += paise;
 				valuePaise += paise;

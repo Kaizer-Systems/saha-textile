@@ -16,7 +16,16 @@ const address = (countryCode: string, over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-function harness(options: { cantShip?: boolean; policy?: string; gateways?: string[] } = {}) {
+function harness(
+	options: {
+		cantShip?: boolean;
+		policy?: string;
+		gateways?: string[];
+		/** One piece at this price instead of two at ₹10,000. */
+		pieceINR?: number;
+		rate?: { rateFromINR: number; markupPercent: number };
+	} = {},
+) {
 	const svc = new ShopCheckoutService(
 		{
 			current: async () => ({
@@ -26,10 +35,10 @@ function harness(options: { cantShip?: boolean; policy?: string; gateways?: stri
 						productId: 'p1',
 						variationId: null,
 						title: 'Kanjivaram saree',
-						quantity: 2,
+						quantity: options.pieceINR === undefined ? 2 : 1,
 						soldBy: 'piece',
-						unitPriceINR: 10_000,
-						lineTotalINR: 20_000,
+						unitPriceINR: options.pieceINR ?? 10_000,
+						lineTotalINR: options.pieceINR ?? 20_000,
 						problem: null,
 					},
 				],
@@ -54,8 +63,8 @@ function harness(options: { cantShip?: boolean; policy?: string; gateways?: stri
 		{
 			convert: async (_amount: number, code: string) => ({
 				currency: code,
-				rateFromINR: code === 'INR' ? 1 : 0.0094,
-				markupPercent: code === 'INR' ? 0 : 6,
+				rateFromINR: code === 'INR' ? 1 : (options.rate?.rateFromINR ?? 0.0094),
+				markupPercent: code === 'INR' ? 0 : (options.rate?.markupPercent ?? 6),
 				amount: 0,
 			}),
 			listForShop: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'GBP' }],
@@ -115,6 +124,13 @@ describe('shop checkout quote (S1–S10, shop01–shop09)', () => {
 			shipping: { chargeINR: 3_800, zone: 'international' },
 		});
 		expect(quote.totals.total).toBe(Math.round(23_800 * 0.0094 * 1.06 * 100) / 100);
+	});
+
+	it('converts to the cent, half up (owner money rule, 19 Dec 2026)', async () => {
+		const svc = harness({ pieceINR: 850, rate: { rateFromINR: 0.0095, markupPercent: 0 } });
+		const quote = await svc.quote(request('GB', null, 'GBP'), principal);
+		// ₹850 at 0.0095 is £8.075: £8.08 (the old rounding gave £8.07).
+		expect(quote.totals.goods).toBe(8.08);
 	});
 
 	it('S2/S4: billed in India paying in US$ gets the quiet "Pay in ₹ instead" note', async () => {

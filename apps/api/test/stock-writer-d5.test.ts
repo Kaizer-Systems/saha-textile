@@ -155,6 +155,12 @@ describe('the stock writer', () => {
 		await expect(setup().writer.apply(change({ holdId: 'hold_x' }), ctx)).rejects.toThrow('Hold not found');
 	});
 
+	it('values pieces added to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		// Three pieces at ₹3,333.365 are ₹10,000.095: ₹10,000.10 (the old rounding gave ₹10,000.09).
+		const done = await setup().writer.apply(change({ action: 'add', quantity: 3, unitCostINR: 3_333.365 }), ctx);
+		expect(done.valueINR).toBe(10_000.1);
+	});
+
 	it('adds pieces at the latest known cost, at a given cost (a reversal), or at nothing when none is known', async () => {
 		const latest = setup();
 		const found = await latest.writer.apply(

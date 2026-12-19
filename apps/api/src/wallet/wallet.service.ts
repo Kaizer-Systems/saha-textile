@@ -13,6 +13,7 @@ import {
 	type CreditNoteRepository,
 	type PaymentDisputeRepository,
 	type RefundVoucherRepository,
+	roundMoney,
 	type TransactionContext,
 	type WalletRepository,
 	walletKey,
@@ -80,7 +81,7 @@ export class WalletService {
 		const key = walletKey(input.document.type, input.document.id, input.kind);
 		const earlier = await this.wallets.findByKey(key, context);
 		if (earlier) return earlier;
-		const rupees = Math.round(Math.abs(input.amountINR) * 100) / 100;
+		const rupees = roundMoney(Math.abs(input.amountINR));
 		return this.wallets.apply(
 			{
 				id: `wal_${randomUUID()}`,
@@ -111,7 +112,7 @@ export class WalletService {
 	async available(customerId: string, context?: TransactionContext): Promise<number> {
 		const balance = await this.wallets.balance(customerId, context);
 		const held = await this.wallets.held(customerId, context);
-		return Math.max(0, Math.round((balance - held) * 100) / 100);
+		return Math.max(0, roundMoney(balance - held));
 	}
 
 	/**

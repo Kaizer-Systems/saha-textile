@@ -49,6 +49,7 @@ import {
 	orderBalance,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	roundMoney,
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -86,7 +87,8 @@ import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
 import { OrderStock } from './order-stock';
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 const istDay = (at: Date): string => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Who may do what at checkout, from the person's permissions. */

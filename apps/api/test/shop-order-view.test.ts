@@ -131,6 +131,18 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		expect(JSON.stringify(view)).not.toContain('internal note');
 	});
 
+	it('prices one of a set bought twice to the paisa, half up (owner money rule, 19 Dec 2026)', () => {
+		const twice = Order.parse({
+			...order,
+			lines: [
+				line({ lineId: 's', role: 'bundle', quantity: 2, title: { en: 'Peacock set' } }),
+				line({ lineId: 's~a', role: 'piece', parentLineId: 's', quantity: 2, lineTotalPaid: 20_000.01 }),
+			],
+		});
+		// Two sets for ₹20,000.01 are ₹10,000.005 each: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		expect(shopOrderView(twice).lines[0]?.unitPrice).toBe(10_000.01);
+	});
+
 	it('answers "not found" for someone else’s order', async () => {
 		const svc = new OrdersService(
 			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<

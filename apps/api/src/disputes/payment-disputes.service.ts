@@ -55,6 +55,7 @@ import {
 	refundLeft,
 	type RefundVoucherRepository,
 	resolveRole,
+	roundMoney,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -99,7 +100,8 @@ const currencySymbol = (code: string): string =>
 	new Intl.NumberFormat('en-IN', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
 		.format(0)
 		.replace(/[\d.,\s]/g, '');
-const round2 = (value: number): number => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 /** Wallet entries that put a payment's money into the wallet, or took it back out (signed). */
 const WALLET_IN_OUT = new Set(['refund', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 

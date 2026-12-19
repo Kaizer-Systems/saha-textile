@@ -8,6 +8,7 @@ import type {
 	ZoneTryResult,
 } from '@saha-textile/contracts';
 import {
+	roundMoney,
 	sellingPriceINR,
 	zonePriceFor,
 	type CategoryRepository,
@@ -99,7 +100,7 @@ export class ZonePricingService {
 			return { product, variant, facts };
 		});
 		const goods = lines.reduce((sum, line) => sum + retailUnitINR(line.facts) * line.facts.quantity, 0);
-		for (const line of lines) line.facts.orderGoodsINR = Math.round(goods * 100) / 100;
+		for (const line of lines) line.facts.orderGoodsINR = roundMoney(goods);
 		return lines;
 	}
 
@@ -145,7 +146,7 @@ export class ZonePricingService {
 		const units = layers.reduce((sum, layer) => sum + layer.quantityRemaining, 0);
 		if (!units) return null;
 		const value = layers.reduce((sum, layer) => sum + layer.unitCostINR * layer.quantityRemaining, 0);
-		return Math.round((value / units) * (soldBy === 'metre' ? 10 : 1) * 100) / 100;
+		return roundMoney((value / units) * (soldBy === 'metre' ? 10 : 1));
 	}
 }
 

@@ -39,6 +39,7 @@ import {
 	isCompleteIndianAddress,
 	derivePaymentStatus,
 	orderBalance,
+	roundMoney,
 	warnIndiaBillingForeignCurrency,
 	type AdminOrderRepository,
 	type BusinessBuyerDetails,
@@ -82,7 +83,8 @@ import { GiftCardCatalogueService } from '../gift-cards/gift-card-catalogue.serv
 import { type GiftCardPlan, GiftCardsService } from '../gift-cards/gift-cards.service';
 import { ShopPaymentsService } from './shop-payments.service';
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 /** Everything the quote worked out, kept for placing the order from the same figures. */
 interface Built {
@@ -720,8 +722,11 @@ export class ShopCheckoutService {
 				])
 			: [0, 0, []];
 		// The gift card balance goes first, soonest expiry first; never with a gift card in the bag (owner, 7 Dec 2026).
+		// No rate, no inverse (as on the order's own currency record): 1 ÷ 0 is not an amount to round.
 		const inrPerUnit =
-			code === 'INR' ? null : round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100)));
+			code === 'INR' || !(conversion.rateFromINR > 0)
+				? null
+				: round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100)));
 		const giftPlan: GiftCardPlan = this.giftCards
 			? await this.giftCards.plan(
 					customer.id,

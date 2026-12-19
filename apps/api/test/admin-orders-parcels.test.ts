@@ -440,6 +440,40 @@ describe('more parcels and each parcel’s status', () => {
 		expect(machineOrder(made.stored(), made.shipments).unshippedItems).toBe(0);
 	});
 
+	it('blends a split line’s cost to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		const made = build();
+		const costs = [
+			new Map([['a', 10_000.05]]),
+			new Map([
+				['a', 9_999.96],
+				['c', 400],
+			]),
+		];
+		Object.assign(made.service, {
+			stock: { release: async () => undefined, sell: async () => costs.shift() },
+		});
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		await made.service.addParcel(
+			'ord_1',
+			{
+				shipped: {
+					...shipped(),
+					pieces: [
+						{ lineId: 'a', quantity: 1 },
+						{ lineId: 'b', quantity: 1 },
+						{ lineId: 'c', quantity: 2 },
+					],
+				},
+				comment: null,
+				revision: made.stored().revision,
+			},
+			STAFF,
+			NOW,
+		);
+		// One piece at ₹10,000.05 and one at ₹9,999.96 cost ₹10,000.005 each: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		expect(made.stored().lines.find((line) => line.lineId === 'a')?.unitCostINR).toBe(10_000.01);
+	});
+
 	it('keeps a line’s cost when a later parcel draws no costed layer, and costs an uncosted line from its next sale', async () => {
 		const made = build();
 		const costs = [new Map(), new Map([['a', 500]])];

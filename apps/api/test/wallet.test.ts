@@ -79,6 +79,22 @@ describe('customer wallet service', () => {
 });
 
 describe('a balance held while a dispute is open (30 Nov 2026)', () => {
+	it('rounds half a paisa away from zero, in or out (owner money rule, 19 Dec 2026)', async () => {
+		const { service } = store();
+		// ₹10,000.005 is ₹10,000.01 going in and −₹10,000.01 going out (the old rounding gave ₹10,000.00).
+		const credit = await service.move({ ...refund, amountINR: 10_000.005 }, AT);
+		const spend = await service.move(
+			{
+				...refund,
+				kind: 'spent',
+				amountINR: 10_000.005,
+				document: { type: 'payment', id: 'pay_10', number: null },
+			},
+			AT,
+		);
+		expect([credit.amountINR, spend.amountINR]).toEqual([10_000.01, -10_000.01]);
+	});
+
 	it('holds what can be spent, never more, keeps it from a spend, and lets it go', async () => {
 		const { service } = store();
 		expect(await service.hold('cus_1', 500, AT as never)).toBe(0);

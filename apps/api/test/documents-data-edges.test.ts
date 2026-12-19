@@ -99,6 +99,36 @@ describe('purchase order print, edges', () => {
 		expect(data.values).not.toHaveProperty('noteToSupplier');
 		expect(data.rows?.[0]?.cells).toMatchObject({ item: 'Mulmul', supplierCode: '', rate: '₹310 / m' });
 	});
+
+	it('prints a line amount that lands on half a paisa rounded up (owner money rule, 19 Dec 2026)', () => {
+		// 2.5 m at ₹1,000.03 is ₹2,500.075: ₹2,500.08 (the old rounding gave ₹2,500.07).
+		const data = purchaseOrderData(
+			{
+				number: 'PO/2',
+				supplierName: 'Bishnupur Weavers',
+				expectedBy: null,
+				deliverTo: 'Main warehouse',
+				noteToSupplier: null,
+				createdAt: '2026-11-22T05:10:00.000Z',
+				orderedValueINR: 2_500.08,
+				lines: [
+					{
+						title: 'Mulmul',
+						optionsLabel: '',
+						sku: 'FAB-1',
+						supplierItemCode: null,
+						quantity: 25,
+						soldBy: 'metre',
+						agreedPriceINR: 1_000.03,
+						gstRatePct: 5,
+					},
+				],
+			} as never,
+			supplier,
+			seller,
+		);
+		expect(data.rows?.[0]?.cells).toMatchObject({ amount: '₹2,500.08' });
+	});
 });
 
 describe('purchase prints, edges', () => {

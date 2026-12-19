@@ -1,7 +1,8 @@
 import type { Order, Shipment, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
-import { itemsIn, piecesOf, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
+import { itemsIn, piecesOf, roundMoney, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /** A set's line shows what its children cost together, in the currency paid (its own line holds no money). */
 function setTotal(order: Order, lineId: string | undefined): number {

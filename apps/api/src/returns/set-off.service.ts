@@ -6,6 +6,7 @@ import {
 	type CompanyRepository,
 	type OrderPaymentRepository,
 	refundsToWallet,
+	roundMoney,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
@@ -110,6 +111,6 @@ export class SetOffService {
 				context,
 				now,
 			);
-		return Math.round((amountINR - unallocatedINR) * 100) / 100;
+		return roundMoney(amountINR - unallocatedINR);
 	}
 }

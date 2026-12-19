@@ -22,6 +22,7 @@ import {
 	type ExpenseBillRepository,
 	type LocationRepository,
 	type PaymentVoucherRepository,
+	roundMoney,
 	type SupplierRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -40,7 +41,8 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /** The ledgers revision 10 adds (CH-COMMON v10), made at first use on books set up before it. */
 export const ADVANCES_TO_SUPPLIERS = ['advances_to_suppliers', 'Advances to suppliers', 'loans_and_advances'] as const;

@@ -33,6 +33,7 @@ import {
 	type LedgerRepository,
 	type PriceZoneRepository,
 	type PurchaseEntryRepository,
+	roundMoney,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -51,7 +52,8 @@ import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 import { placeName } from '../purchasing/suppliers.service';
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 /**
  * Customers › Businesses (brief bz01–bz06, so01–so04; owner 2026-11-16 and 2026-11-20): customers

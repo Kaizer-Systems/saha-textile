@@ -5,6 +5,7 @@ import {
 	type AdminOrderRepository,
 	type CashRepository,
 	type LocationRepository,
+	roundMoney,
 	type StockReadRepository,
 	istDay,
 } from '@saha-textile/core-domain';
@@ -20,7 +21,8 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { buyerAddressLimitOn, counterLines } from './counter-sales.service';
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /** "Kolkata, West Bengal": what a counter bill without the buyer's address says (P1). */
 export function placeOf(location: { city: string; stateCode: string }): string {

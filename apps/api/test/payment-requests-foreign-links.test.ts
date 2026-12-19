@@ -236,6 +236,22 @@ describe('pound and dollar links: one price for 24 hours', () => {
 		for (const state of ['cancelled', 'expired']) expect((await link({ status: { state } })).end).toBe('expired');
 	});
 
+	it('records a part payment’s rupee share to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
+		const made = harness({
+			status: { state: 'partlyPaid', payments: [{ gatewayReference: 'PAY-7', amountMinor: 11_778 }] },
+		});
+		const request = await made.svc.create(
+			'ord_1',
+			{ amountINR: 20_000.01, currency: 'USD', revision: 0 },
+			actor,
+			SENT,
+		);
+		expect(request.amount).toBe(235.56);
+		await made.svc.closeAtEnd(request, new Date('2026-12-02T11:42:00.000Z'));
+		// Half the US$235.56 link is half its ₹20,000.01: ₹10,000.005, so ₹10,000.01 (the old rounding gave ₹10,000.00).
+		expect(made.payments[0]).toMatchObject({ reference: 'PAY-7', amountINR: 10_000.01 });
+	});
+
 	it('just ends a request the gateway holds no request of', async () => {
 		const made = harness({ noPort: true });
 		const request = { gateway: 'paypal', gatewayRequestId: 'INV2-1' } as PaymentRequest;

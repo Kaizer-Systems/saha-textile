@@ -5,6 +5,7 @@ import type { AdjustmentLayer, InventoryReasonCode } from '@saha-textile/contrac
 import {
 	type InventoryCostLayerRepository,
 	type LocationRepository,
+	roundMoney,
 	type SearchOutboxRepository,
 	type StockHoldRecord,
 	type StockHoldRepository,
@@ -228,7 +229,7 @@ export class StockWriter {
 				context,
 				change.on,
 			);
-			valueINR = Math.round(change.quantity * unitCostINR * 100) / 100;
+			valueINR = roundMoney(change.quantity * unitCostINR);
 			layers = [{ quantity: change.quantity, unitCostINR, source: change.referenceNumber }];
 		} else if (change.action === 'hold') {
 			heldDelta = change.quantity;

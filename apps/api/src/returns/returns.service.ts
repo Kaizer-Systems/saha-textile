@@ -83,6 +83,7 @@ import {
 	refundsToWallet,
 	refundWayRefusal,
 	GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
+	roundMoney,
 	rupeeShareToWallet,
 	buyerAskedRecord,
 	markupBackOnCreditNote,
@@ -143,7 +144,8 @@ import { SetOffService } from './set-off.service';
 const backInStock = (line: CreditNoteLine): boolean =>
 	!line.delivery && (line.outcome === 'restock' || line.outcome === 'damaged');
 
-const round2 = (value: number): number => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 
 /** B1 Documents card: one row; a document simply in force (issued) carries no status. */
 const row = (

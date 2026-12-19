@@ -1,5 +1,5 @@
 import type { PurchaseOrder, Supplier } from '@saha-textile/contracts';
-import { billedUnits, formatQuantity, formatRupees } from '@saha-textile/core-domain';
+import { billedUnits, formatQuantity, formatRupees, roundMoney } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -53,9 +53,7 @@ export function purchaseOrderData(
 				qty: formatQuantity(line.quantity, line.soldBy),
 				rate: `${formatRupees(line.agreedPriceINR)}${line.soldBy === 'metre' ? ' / m' : ''}`,
 				gstRate: `${line.gstRatePct}%`,
-				amount: formatRupees(
-					Math.round(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR * 100) / 100,
-				),
+				amount: formatRupees(roundMoney(billedUnits(line.quantity, line.soldBy) * line.agreedPriceINR)),
 			},
 			sku: line.sku,
 		})),

@@ -1,12 +1,13 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { CounterPaymentMethod, CounterSummary, CounterSummaryQuery, Order } from '@saha-textile/contracts';
-import type {
-	AdminOrderRepository,
-	CashRepository,
-	CreditNoteRepository,
-	LocationRepository,
-	OrderPaymentRepository,
-	TaxInvoiceRepository,
+import {
+	type AdminOrderRepository,
+	type CashRepository,
+	type CreditNoteRepository,
+	type LocationRepository,
+	type OrderPaymentRepository,
+	roundMoney,
+	type TaxInvoiceRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -21,7 +22,8 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number): number => roundMoney(value);
 const METHODS: readonly CounterPaymentMethod[] = ['cash', 'upi', 'card'];
 const PAGE = 100;
 

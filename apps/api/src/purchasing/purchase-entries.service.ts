@@ -27,6 +27,7 @@ import {
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type PurchaseReturnRepository,
+	roundMoney,
 	type SearchOutboxRepository,
 	StaleVersionError,
 	type StockMovementPort,
@@ -985,7 +986,7 @@ export class PurchaseEntriesService {
 						context,
 					);
 				await this.books.supplierPaid(payment, entry, context, actor);
-				const paidINR = Math.round((entry.paidINR + write.amountINR + tdsINR) * 100) / 100;
+				const paidINR = roundMoney(entry.paidINR + write.amountINR + tdsINR);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
 				const version = await this.entries.save(next, entry.version, context);
@@ -1032,10 +1033,7 @@ export class PurchaseEntriesService {
 				await this.payments.save(reversed, context);
 				await this.books.supplierPaymentReversed(reversed, context, actor);
 				await this.tds?.reverse('supplierPayment', payment.id, context);
-				const paidINR = Math.max(
-					0,
-					Math.round((entry.paidINR - payment.amountINR - payment.tdsINR) * 100) / 100,
-				);
+				const paidINR = Math.max(0, roundMoney(entry.paidINR - payment.amountINR - payment.tdsINR));
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
 				const version = await this.entries.save(next, entry.version, context);

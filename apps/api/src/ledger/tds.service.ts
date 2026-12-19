@@ -18,6 +18,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	LATE_PAYMENT_LEDGERS,
+	roundMoney,
 	TDS_DUE_RULE_SET,
 	kindEffects,
 	precedingFinancialYear,
@@ -191,7 +192,7 @@ export class TdsService {
 		const paid = (await this.vouchers.forSupplier(supplierId)).filter(
 			(v) => v.status === 'paid' && v.date >= from && v.date <= day,
 		);
-		const sum = (rows: typeof paid) => Math.round(rows.reduce((s, v) => s + v.amountINR + v.tdsINR, 0) * 100) / 100;
+		const sum = (rows: typeof paid) => roundMoney(rows.reduce((s, v) => s + v.amountINR + v.tdsINR, 0));
 		return { year: sum(paid), month: sum(paid.filter((v) => v.date.startsWith(day.slice(0, 7)))) };
 	}
 

@@ -354,6 +354,24 @@ describe('create order: the remaining cases', () => {
 		expect(homeQuote.methodsOff.some((row) => row.reason === 'foreignCurrency')).toBe(false);
 	});
 
+	it('converts a foreign-currency line to the cent, half up (owner money rule, 19 Dec 2026)', async () => {
+		const base = cartView('GBP', 0);
+		const line = { ...(base.lines[0] as AdminCartView['lines'][number]), quantity: 1 };
+		const view: AdminCartView = {
+			...base,
+			subtotalINR: 850,
+			subtotal: 850,
+			lines: [{ ...line, unitPriceINR: 850, unitPrice: 850, lineTotal: 850, lineTotalINR: 850 }],
+		};
+		const order = await harness({ view }).svc.create(
+			input(keepOpen, { cart: { ...input(keepOpen).cart, currency: 'GBP' } }),
+			actor,
+			rights,
+		);
+		// ₹850 at 0.0095 is £8.075: £8.08 (the old rounding gave £8.07).
+		expect(order.lines[0]?.lineTotalPaid).toBe(8.08);
+	});
+
 	it('places an on-account order with no message planned when there is no notice service', async () => {
 		const { svc } = harness({ notices: false });
 		const order = await svc.create(

@@ -199,6 +199,24 @@ describe('stock counts: reading one', () => {
 		await expect(build({ found: null }).service.get('sc_x', poster)).rejects.toThrow('Stock count not found');
 	});
 
+	it('values pieces found and short to the paisa, half away from zero (owner money rule, 19 Dec 2026)', async () => {
+		// Three pieces at ₹3,333.365 are ₹10,000.095: ₹10,000.10 found, −₹10,000.10 short (the old rounding gave .09).
+		const { service } = build({
+			found: count({
+				lines: [line({ variantId: 'v1', counted: 8 }), line({ variantId: 'v2', counted: 2 })],
+			}),
+			layers: [
+				{ id: 'l1', variantId: 'v1', receivedAt: '2026-01-01', quantityRemaining: 5, unitCostINR: 3_333.365 },
+				{ id: 'l2', variantId: 'v2', receivedAt: '2026-01-01', quantityRemaining: 5, unitCostINR: 3_333.365 },
+			],
+		});
+		const view = await service.get('sc_1', reviewer);
+		expect(view.lines.map((row) => [row.difference, row.valueINR])).toEqual([
+			[3, 10_000.1],
+			[-3, -10_000.1],
+		]);
+	});
+
 	it('values what is short at FIFO cost and what is found at the newest cost, or nothing without layers', async () => {
 		const { service } = build({
 			found: count({

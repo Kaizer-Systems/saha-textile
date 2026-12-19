@@ -21,6 +21,7 @@ import {
 	designLabel,
 	hundredsAround,
 	indianDay,
+	roundMoney,
 	shopOccasions,
 	soldCardExpiry,
 } from '@saha-textile/core-domain';
@@ -29,7 +30,8 @@ import { codedRefusal } from '../common/coded-refusal';
 import { CurrencyService } from '../currency/currency.service';
 import { GIFT_CARD_DESIGN_REPOSITORY } from '../infra/tokens';
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 /** A name in the page's language, else English. */
 const named = (name: Record<string, string>, locale: string): string => name[locale] || name['en'] || '';

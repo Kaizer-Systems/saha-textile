@@ -1,5 +1,5 @@
 import type { PaymentMode, PaymentVoucher, SelfInvoice, TdsDeduction } from '@saha-textile/contracts';
-import { gstStateName, rupeesInWords } from '@saha-textile/core-domain';
+import { gstStateName, roundMoney, rupeesInWords } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
@@ -92,7 +92,7 @@ export function paymentVoucherData(
 					? ''
 					: `${money(voucher.reverseChargeTaxINR)} paid by us under reverse charge`,
 			amountInWords: rupeesInWords(voucher.amountINR),
-			billAmount: tds ? money(Math.round((voucher.amountINR + tds.amountINR) * 100) / 100) : '',
+			billAmount: tds ? money(roundMoney(voucher.amountINR + tds.amountINR)) : '',
 			tdsDeducted: tds
 				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.baseINR)}`
 				: '',

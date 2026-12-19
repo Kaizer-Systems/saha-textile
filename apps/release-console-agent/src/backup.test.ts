@@ -34,6 +34,31 @@ describe('the nightly backup’s state (first-boot part backup)', () => {
 		expect(backupOf('', 'garbled line\nmore')).toEqual({ lastAt: null, failedAt: null, reason: null });
 	});
 
+	it.each([
+		['month 13', '2026-13-01T21-05-03Z'],
+		['month 0', '2026-00-10T21-05-03Z'],
+		['30 February', '2026-02-30T21-05-03Z'],
+		['29 February outside a leap year', '2026-02-29T21-05-03Z'],
+		['31 April', '2026-04-31T21-05-03Z'],
+		['day 0', '2026-12-00T21-05-03Z'],
+		['hour 24', '2026-12-07T24-00-00Z'],
+		['minute 60', '2026-12-07T21-60-03Z'],
+		['second 60', '2026-12-07T21-05-60Z'],
+	])('refuses a stamp of the right shape that is no real moment: %s', (_label, stamp) => {
+		expect(stampTime(stamp)).toBeNull();
+		expect(backupOf(stamp, `${stamp} FAILED: the dump stopped`)).toEqual({
+			lastAt: null,
+			failedAt: null,
+			reason: null,
+		});
+	});
+
+	it('takes the edges of real moments', () => {
+		expect(stampTime('2028-02-29T00-00-00Z')).toBe('2028-02-29T00:00:00Z');
+		expect(stampTime('2026-12-31T23-59-59Z')).toBe('2026-12-31T23:59:59Z');
+		expect(stampTime('2026-01-01T00-00-00Z')).toBe('2026-01-01T00:00:00Z');
+	});
+
 	it('sends it in each frame where the status folder is mounted, and nothing where it is not', async () => {
 		const files: Record<string, string> = {
 			'/host/status/last-backup': '2026-12-06T21-04-00Z\n',

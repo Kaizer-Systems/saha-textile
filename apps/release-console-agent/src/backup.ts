@@ -7,10 +7,15 @@ import type { AgentBackup } from '@saha-textile/release-console-contracts';
  * mount of /opt/saha-textile/status and sends what they say, nothing else.
  */
 
-/** backup.sh's stamp (`2026-12-07T21-05-03Z`) as an ISO time, or null. */
+/** backup.sh's stamp (`2026-12-07T21-05-03Z`) as an ISO time, or null when it is not one, or not a real moment. */
 export function stampTime(stamp: string): string | null {
 	const m = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z$/.exec(stamp.trim());
-	return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` : null;
+	if (!m) return null;
+	const iso = `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`;
+	// The shape alone lets month 13 or 30 February through. A month or minute out of range does not parse at all, and
+	// a day past its month's end (or hour 24) rolls into the next, so only a real moment reads back as itself.
+	const at = Date.parse(iso);
+	return !Number.isNaN(at) && new Date(at).toISOString() === iso.replace('Z', '.000Z') ? iso : null;
 }
 
 /** The backup's state from the two files' text (null for a file that is not there); none when neither is. */

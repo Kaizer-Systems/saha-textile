@@ -545,13 +545,14 @@ DATA_SECRETS="$SAHA_TEXTILE_ROOT/data-secrets"
 ROTATION_ORDER='mongo-root-password mongo-app-password mongo-monitor-password redis-password meilisearch.toml mongo-keyfile'
 
 # ---- Who may read each secret file ----------------------------------------------------------------
-# Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), so the container
-# meets the host's owner and mode. Each file belongs to the user its container runs as and is readable by that user
-# alone (0400): the API's settings to the node image's user (the API and the worker run as it), the database's files
-# to MongoDB's user (its image reads MONGO_INITDB_ROOT_*_FILE after dropping to it), a tunnel's token to cloudflared's
-# (it runs as distroless's nonroot user), and every other file to root (Redis, its Sentinels and search run as root;
-# Docker itself reads the env files). Root in a container still reads them all. secret-owners.test.mjs checks these
-# users against the images.
+# Compose mounts a secret as the file itself (outside swarm its uid and mode settings do nothing), and the scaler its
+# settings file the same way, so the container meets the host's owner and mode. Each file belongs to the user its
+# container runs as and is readable by that user alone (0400): the API's settings to the node image's user (the API and
+# the worker run as it), the scaler's settings (env/scaler.env) to the scaler's user, the database's files to MongoDB's
+# user (its image reads MONGO_INITDB_ROOT_*_FILE after dropping to it), a tunnel's token to cloudflared's (it runs as
+# distroless's nonroot user), and every other file to root (Redis, its Sentinels and search run as root; Docker itself
+# reads the env files; env/rotation.env is for root alone). Root in a container still reads them all.
+# secret-owners.test.mjs checks these users against the images.
 NODE_UID=1000
 MONGO_UID=999
 TUNNEL_UID=65532
@@ -560,22 +561,27 @@ TUNNEL_UID=65532
 secret_owner() {
 	case "$1" in
 	api.env) printf '%s' "$NODE_UID" ;;
+	scaler.env) printf '%s' "$SCALER_UID" ;;
 	mongo-*) printf '%s' "$MONGO_UID" ;;
 	*-tunnel-token) printf '%s' "$TUNNEL_UID" ;;
 	*) printf '0' ;;
 	esac
 }
 
-# Gives every file in <folder> to its owner, readable by it alone. A file rewritten in place later keeps both. Only
-# root can give a file away, and a server's deploy always runs as root; the production proof runs as the Mac's own
-# user, so it checks secret_owner against each running container's user instead (scripts/production-proof.sh).
+# Gives every file in each <folder> to its owner, readable by it alone: a release's secrets/ and env/ before any of
+# its containers starts, and data-secrets/. A file rewritten in place later keeps both. Only root can give a file away,
+# and a server's deploy always runs as root; the production proof runs as the Mac's own user, so it checks
+# secret_owner against each running container's user instead (scripts/production-proof.sh).
 own_secrets() {
-	local folder="$1" file owner
-	[[ "$(id -u)" == 0 && -d "$folder" ]] || return 0
-	for file in "$folder"/*; do
-		[[ -f "$file" ]] || continue
-		owner="$(secret_owner "${file##*/}")"
-		chown "$owner:$owner" "$file" && chmod 0400 "$file" || die "${file##*/} could not be given to its reader."
+	local folder file owner
+	[[ "$(id -u)" == 0 ]] || return 0
+	for folder in "$@"; do
+		[[ -d "$folder" ]] || continue
+		for file in "$folder"/*; do
+			[[ -f "$file" ]] || continue
+			owner="$(secret_owner "${file##*/}")"
+			chown "$owner:$owner" "$file" && chmod 0400 "$file" || die "${file##*/} could not be given to its reader."
+		done
 	done
 }
 
@@ -793,8 +799,9 @@ WantedBy=multi-user.target
 UNIT
 }
 
-# The scaler follows <release>, once it is live: its rules, its settings file readable by its own user, and the host
-# helper started again on the release's own script. Never fails a deploy: a problem is one WARNING line.
+# The scaler follows <release>, once it is live: its rules, and the host helper started again on the release's own
+# script. Its settings file was given to its user before it started (own_secrets, in deploy.sh and the stage wave).
+# Never fails a deploy: a problem is one WARNING line.
 sync_scaler() {
 	local release="$1"
 	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
@@ -808,11 +815,6 @@ sync_scaler() {
 			mv "$SCALER_ROOT/host/layout.json.new" "$SCALER_ROOT/host/layout.json"
 	else
 		rm -f "$SCALER_ROOT/host/layout.json"
-	fi
-	# Inside the release folder (root only, 0700); the scaler's own user reads it through its mount.
-	if [[ -f "$release/env/scaler.env" ]]; then
-		chgrp "$SCALER_UID" "$release/env/scaler.env" 2>/dev/null && chmod 0640 "$release/env/scaler.env" ||
-			warn 'The scaler cannot read its settings file: it runs without /ops until the next deploy.'
 	fi
 	command -v systemctl >/dev/null 2>&1 || return 0
 	if [[ -f "$release/bin/scaler-host.sh" ]] && ! cmp -s <(scaler_host_unit) "$SCALER_HOST_UNIT"; then

@@ -55,11 +55,12 @@ This page describes an environment on one server, the arrangement used when the 
 
 Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
 
-Compose mounts each secret file into its container as the file itself, so the container sees the file's owner and mode on the server. The release arrives owned by root, so the deploy gives each file in the release's `secrets/` and in `data-secrets/` to the user its container runs as, readable by that user alone (`0400`). It does this right after its checks, or in the stage wave on each server of a layout:
+Compose mounts each secret file into its container as the file itself, so the container sees the file's owner and mode on the server. The release arrives owned by root, so the deploy gives each file in the release's `secrets/` and `env/` and in `data-secrets/` to the user its container runs as, readable by that user alone (`0400`). It does this right after its checks, or in the stage wave on each server of a layout, so every file is ready before a container starts. `env/rotation.env`, the zone's DNS token for the watchers, stays root's alone:
 
 | File                                          | Owner                       | Read by                                                                                                  |
 | --------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `api.env`                                     | 1000, the node image's user | the API and the worker                                                                                   |
+| `env/scaler.env`                              | 1000, the scaler's user     | the scaler                                                                                               |
 | `mongo-*`                                     | 999, MongoDB's user         | MongoDB, which reads the administrator's name and password after dropping to that user                   |
 | `portal-tunnel-token`, `console-tunnel-token` | 65532, cloudflared's user   | the tunnels                                                                                              |
 | every other file                              | root                        | Redis, its Sentinels and search, which run as root; Docker itself, for the env files; the deploy scripts |

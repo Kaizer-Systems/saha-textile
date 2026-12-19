@@ -1,8 +1,9 @@
 /**
  * Who may read each secret file on a server (lib.sh secret_owner and own_secrets, run by deploy.sh and by a layout's
- * stage wave on the release's secrets/, and by sync_data_secrets on data-secrets/): each file belongs to the user its
- * container runs as and is readable by that user alone (0400). Compose mounts a secret as the file itself, so a
- * root-owned 0600 file stops MongoDB's first start and leaves the API with no settings.
+ * stage wave on the release's secrets/ and env/ before any container starts, and by sync_data_secrets on
+ * data-secrets/): each file belongs to the user its container runs as and is readable by that user alone (0400).
+ * Compose mounts a secret as the file itself, so a root-owned 0600 file stops MongoDB's first start, leaves the API with
+ * no settings and the scaler with no operations key.
  *
  * Each server's release is written as a layout writes it, for one server and for three, and its files are owned as a
  * server owns them: as root, on a Docker volume, so the owners and modes are Linux's also on a Mac, where Docker
@@ -34,16 +35,27 @@ const MONGO_IMAGE = imageOf('mongo');
 const REDIS_IMAGE = imageOf('redis');
 const SEARCH_IMAGE = imageOf('search');
 const TUNNEL_IMAGE = imageOf('portal');
+const SCALER_DOCKERFILE = readFileSync(join(ROOT, 'docker/server-scaler/Dockerfile'), 'utf8');
 
-/** The rule, said once more: the API's settings to node, the database's files to mongodb, a tunnel's token to nonroot. */
+/**
+ * The rule, said once more: the API's and the scaler's settings to node, the database's files to mongodb, a tunnel's
+ * token to nonroot, the rest (env/rotation.env too) to root.
+ */
 const ownerOf = (file) =>
-	file === 'api.env' ? 1000 : file.startsWith('mongo-') ? 999 : file.endsWith('-tunnel-token') ? 65532 : 0;
+	['api.env', 'scaler.env'].includes(file)
+		? 1000
+		: file.startsWith('mongo-')
+			? 999
+			: file.endsWith('-tunnel-token')
+				? 65532
+				: 0;
 
 /**
  * How each service that mounts a secret reads it: an image with the same user, and that user. The API and the worker
- * run the API image (the node image with USER node), MongoDB reads its _FILE settings after dropping to mongodb, Redis
- * and its Sentinels run as root (the part's `sh -c` keeps the image's entrypoint from dropping to redis), search runs as
- * root, and cloudflared as distroless's nonroot user (its image has no shell, so another image reads as that user).
+ * run the API image and the scaler its own (each the node image with USER node), MongoDB reads its _FILE settings
+ * after dropping to mongodb, Redis and its Sentinels run as root (the part's `sh -c` keeps the image's entrypoint from
+ * dropping to redis), search runs as root, and cloudflared as distroless's nonroot user (its image has no shell, so
+ * another image reads as that user).
  */
 const READERS = {
 	api: { image: NODE_IMAGE, user: 'node' },
@@ -54,6 +66,7 @@ const READERS = {
 	meilisearch: { image: SEARCH_IMAGE, user: 'root' },
 	'portal-tunnel': { image: NODE_IMAGE, user: '65532' },
 	'console-tunnel': { image: NODE_IMAGE, user: '65532' },
+	scaler: { image: NODE_IMAGE, user: 'node' },
 };
 
 /** Every file a release's secrets/ can carry. */
@@ -77,13 +90,15 @@ const RELEASE_FILES = {
 const sourceLib = (script, ...args) =>
 	spawnSync('bash', ['-c', `source "${join(BIN, 'lib.sh')}"; ${script}`, 'lib', ...args], { encoding: 'utf8' });
 
-test('secret_owner: the API’s settings to node, the database’s files to mongodb, a tunnel’s token to nonroot, the rest to root', () => {
+test('secret_owner: the API’s and the scaler’s settings to node, the database’s files to mongodb, a tunnel’s token to nonroot, the rest to root', () => {
 	const names = [
 		...Object.keys(RELEASE_FILES),
 		'data.env',
 		'ops-lock.env',
 		'storefront.env',
 		'redis-sentinel-password',
+		'scaler.env',
+		'rotation.env',
 	];
 	const owners = sourceLib('for name; do printf "%s %s\\n" "$name" "$(secret_owner "$name")"; done', ...names);
 	assert.equal(owners.status, 0, owners.stderr);
@@ -93,7 +108,7 @@ test('secret_owner: the API’s settings to node, the database’s files to mong
 		const dir = mkdtempSync(join(tmpdir(), 'owners-'));
 		writeFileSync(join(dir, 'api.env'), 'A=1\n');
 		chmodSync(join(dir, 'api.env'), 0o644);
-		assert.equal(sourceLib('own_secrets "$1"', dir).status, 0);
+		assert.equal(sourceLib('own_secrets "$1" "$1/env"', dir).status, 0);
 		assert.equal(statSync(join(dir, 'api.env')).mode & 0o777, 0o644);
 	}
 	assert.equal(sourceLib('own_secrets /no/such/folder').status, 0);
@@ -101,13 +116,13 @@ test('secret_owner: the API’s settings to node, the database’s files to mong
 
 test('the deploy owns the release’s files before anything reads them, and data-secrets after each copy', () => {
 	const deploy = readFileSync(join(BIN, 'deploy.sh'), 'utf8');
-	// One server: right after the checks, before the data services' copies are made.
-	assert.match(deploy, /\ncheck_inputs\n(?:#.*\n)*own_secrets "\$SECRETS"\nsync_data_secrets\n/);
+	// One server: right after the checks, before the data services' copies are made and before any container starts.
+	assert.match(deploy, /\ncheck_inputs\n(?:#.*\n)*own_secrets "\$SECRETS" "\$RELEASE\/env"\nsync_data_secrets\n/);
 	assert.match(deploy, /\tdone\n\town_secrets "\$DATA_SECRETS"\n\}\n/);
 	// A layout: every server's stage wave, after its checks and before any wave starts a container.
 	assert.match(
 		readFileSync(join(BIN, 'deploy-wave.sh'), 'utf8'),
-		/\nwave_stage\(\) \{\n\tcheck_layout_release\n(?:\t#.*\n)*\town_secrets "\$SECRETS"\n/,
+		/\nwave_stage\(\) \{\n\tcheck_layout_release\n(?:\t#.*\n)*\town_secrets "\$SECRETS" "\$RELEASE\/env"\n/,
 	);
 });
 
@@ -182,9 +197,14 @@ function serverReleases(raw) {
 	cpSync(BIN, join(release, 'bin'), { recursive: true });
 	writeFileSync(
 		join(release, 'release.env'),
-		['API', 'STOREFRONT', 'ADMIN', 'OPS', 'PORTAL', 'CONSOLE']
+		['API', 'STOREFRONT', 'ADMIN', 'OPS', 'PORTAL', 'CONSOLE', 'SCALER']
 			.map((name) => `${name}_IMAGE=registry.test/${name.toLowerCase()}${DIGEST}\n`)
-			.join('') + 'DEPLOY_ENV=production\nEDGE_PORT=443\n',
+			.join('') +
+			['STOREFRONT_HOST', 'ADMIN_HOST', 'API_HOST', 'CDN_HOST', 'SPACES_HOST', 'CCAVENUE_HOST']
+				.map((name) => `${name}=${name.toLowerCase().replace('_host', '')}.saha-textile.test\n`)
+				.join('') +
+			['SITE_URL', 'API_URL', 'ADMIN_URL'].map((name) => `${name}=https://saha-textile.test\n`).join('') +
+			'DEPLOY_ENV=production\nEDGE_PORT=443\n',
 	);
 	for (const [name, text] of Object.entries(RELEASE_FILES)) writeFileSync(join(release, 'secrets', name), text);
 	const { layout, problems } = validateLayout(raw, { fit: false });
@@ -209,8 +229,8 @@ function serverReleases(raw) {
 	});
 }
 
-/** Every secret each service mounts on that server, by the host file's name (Compose resolves the parts). */
-function mountsOf(out) {
+/** A server's compose file as Compose resolves it. */
+function composeConfig(out) {
 	const config = docker([
 		'compose',
 		'--project-directory',
@@ -224,7 +244,12 @@ function mountsOf(out) {
 		'json',
 	]);
 	assert.equal(config.status, 0, config.stderr);
-	const { services, secrets } = JSON.parse(config.stdout);
+	return JSON.parse(config.stdout);
+}
+
+/** Every secret each service mounts on that server, by the host file's name. */
+function mountsOf(out) {
+	const { services, secrets } = composeConfig(out);
 	/** @type {Record<string, string[]>} */
 	const mounts = {};
 	for (const [service, settings] of Object.entries(services)) {
@@ -233,6 +258,18 @@ function mountsOf(out) {
 	}
 	return mounts;
 }
+
+/** Three servers: the database and the apps, the shop and the portal, the console; Redis with its Sentinels. */
+const THREE_SERVERS = {
+	version: 1,
+	environment: 'production',
+	servers: {
+		'data-1': { region: 'blr1', size: 's-4vcpu-8gb', parts: ['mongo', 'redis', 'search', 'api', 'worker'] },
+		'web-1': { region: 'blr1', size: 's-4vcpu-8gb', parts: ['shop', 'admin', 'redis', 'portal'] },
+		'tools-1': { region: 'blr1', size: 's-4vcpu-8gb', parts: ['redis', 'console'] },
+	},
+	copies: { redis: 3 },
+};
 
 test(
 	'each server’s secret files on Linux: its reader’s alone (0400), read by every service that mounts them, shut to anyone else',
@@ -256,21 +293,7 @@ test(
 					},
 				},
 			}).map((server) => ({ ...server, name: 'one server' })),
-			// Three servers: the database and the apps, the shop and the portal, the console; Redis with its Sentinels.
-			...serverReleases({
-				version: 1,
-				environment: 'production',
-				servers: {
-					'data-1': {
-						region: 'blr1',
-						size: 's-4vcpu-8gb',
-						parts: ['mongo', 'redis', 'search', 'api', 'worker'],
-					},
-					'web-1': { region: 'blr1', size: 's-4vcpu-8gb', parts: ['shop', 'admin', 'redis', 'portal'] },
-					'tools-1': { region: 'blr1', size: 's-4vcpu-8gb', parts: ['redis', 'console'] },
-				},
-				copies: { redis: 3 },
-			}),
+			...serverReleases(THREE_SERVERS),
 		];
 		const seen = new Set();
 		for (const server of servers) {
@@ -331,6 +354,64 @@ test(
 			'redis-sentinel redis-sentinel-password',
 			'worker api.env',
 		]);
+	},
+);
+
+test(
+	'the stage wave: each env/ file a container mounts is its user’s before the apps wave starts it; env/rotation.env is root’s alone',
+	{ skip, timeout: 300_000 },
+	(t) => {
+		const check = `saha-textile-owners-${process.pid}-stage`;
+		t.after(() => docker(['volume', 'rm', '-f', check]));
+		// A server of three runs the scaler for its watcher, so it carries both env/ files.
+		const tools = serverReleases(THREE_SERVERS).find((server) => server.name === 'tools-1');
+		assert.ok(tools);
+		const mounted = Object.entries(composeConfig(tools.out).services).flatMap(([service, settings]) =>
+			(settings.volumes ?? [])
+				.filter((volume) => volume.type === 'bind' && /\/env\/[^/]+$/.test(volume.source))
+				.map((volume) => ({ service, file: basename(volume.source) })),
+		);
+		assert.deepEqual(mounted, [{ service: 'scaler', file: 'scaler.env' }]);
+		// The release as receive-release.sh leaves it (root's, its files 0600), then the stage wave, as root, on Linux.
+		// What the stage wave leaves is what the apps wave's scaler meets: its files are copied out with their owners.
+		const staged = docker([
+			'run',
+			'--rm',
+			'-v',
+			`${tools.out}:/src:ro`,
+			'-v',
+			`${check}:/check`,
+			'--entrypoint',
+			'bash',
+			MONGO_IMAGE,
+			'-c',
+			`set -e
+			release=/opt/saha-textile/releases/20261219-040000-0123abcd
+			mkdir -p /opt/saha-textile/releases && cp -R /src "$release" && chown -R 0:0 "$release"
+			chmod 0600 "$release"/env/* "$release"/secrets/*
+			PULL_IMAGES=0 SAHA_TEXTILE_ROOT=/opt/saha-textile bash "$release/bin/deploy-wave.sh" stage "$release" >/dev/null
+			cp -p "$release"/env/* /check/
+			cd "$release/env" && stat -c '%n %u %a' * | sort`,
+		]);
+		assert.equal(staged.status, 0, staged.stderr);
+		assert.equal(staged.stdout, 'rotation.env 0 400\nscaler.env 1000 400\n');
+		for (const { service, file } of mounted) {
+			const reader = READERS[/** @type {keyof typeof READERS} */ (service)];
+			assert.ok(
+				reader,
+				`${service} mounts an env/ file: name the user it runs as in READERS and in lib.sh secret_owner`,
+			);
+			assert.equal(readsAs(check, reader.image, reader.user, [file]).stdout, `${file} read\n`, service);
+		}
+		// The zone's DNS token is never the scaler's to read, nor anyone else's.
+		assert.equal(
+			readsAs(check, READERS.scaler.image, READERS.scaler.user, ['rotation.env']).stdout,
+			'rotation.env shut\n',
+		);
+		assert.equal(
+			readsAs(check, NODE_IMAGE, '4242:4242', ['scaler.env', 'rotation.env']).stdout,
+			'scaler.env shut\nrotation.env shut\n',
+		);
 	},
 );
 
@@ -396,6 +477,9 @@ test('the users the images run as, which secret_owner names', { skip, timeout: 3
 	assert.equal(output(['run', '--rm', '--entrypoint', 'id', NODE_IMAGE, '-u', 'node']), '1000');
 	// The API image (the API and the worker) is the node image run as node.
 	assert.match(DOCKERFILE, /FROM \$\{NODE_IMAGE\} AS api\n(?:.*\n)*?USER node\n/);
+	// So is the scaler's.
+	assert.equal(/^ARG NODE_IMAGE=(\S+)$/m.exec(SCALER_DOCKERFILE)?.[1], NODE_IMAGE);
+	assert.match(SCALER_DOCKERFILE, /FROM \$\{NODE_IMAGE\} AS scaler\n(?:.*\n)*?USER node\n/);
 	// Redis and its Sentinels start through `sh -c`, so the image's entrypoint keeps root; search runs as root.
 	for (const name of ['redis', 'sentinel']) assert.match(part(name), /command:\n\s+- sh\n\s+- -c\n/);
 	assert.equal(output(['run', '--rm', REDIS_IMAGE, 'sh', '-c', 'id -u']), '0');

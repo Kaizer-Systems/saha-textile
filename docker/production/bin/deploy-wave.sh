@@ -135,8 +135,9 @@ local_data_services() {
 
 wave_stage() {
 	check_layout_release
-	# Each secret file its reader's alone: the folder arrives root's (receive-release.sh unpacks it as root).
-	own_secrets "$SECRETS"
+	# Each secret and settings file its reader's alone before any wave starts a container: the release arrives root's
+	# (receive-release.sh unpacks it as root).
+	own_secrets "$SECRETS" "$RELEASE/env"
 	mkdir -p "$PUBLIC"
 	touch "$PUBLIC/storefront.env" "$PUBLIC/storefront.config.json" "$PUBLIC/admin.config.json"
 	if [[ "${PULL_IMAGES:-1}" == 1 ]]; then

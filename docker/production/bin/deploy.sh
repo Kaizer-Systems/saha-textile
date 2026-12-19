@@ -487,8 +487,9 @@ if [[ "$CHECK_ONLY" == 1 ]]; then
 	exit 0
 fi
 check_inputs
-# Each secret file its reader's alone: the folder arrives root's (receive-release.sh unpacks it as root).
-own_secrets "$SECRETS"
+# Each secret and settings file its reader's alone before any container starts: the release arrives root's
+# (receive-release.sh unpacks it as root).
+own_secrets "$SECRETS" "$RELEASE/env"
 sync_data_secrets
 mkdir -p "$PUBLIC"
 touch "$PUBLIC/storefront.env" "$PUBLIC/storefront.config.json" "$PUBLIC/admin.config.json"

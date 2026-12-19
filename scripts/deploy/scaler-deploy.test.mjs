@@ -123,8 +123,9 @@ function server() {
 	return { dir, root, release, unit, sync, calls };
 }
 
-test('sync_scaler: the scaler’s folder and rules, its settings readable by its own user, the host helper installed and restarted', () => {
+test('sync_scaler: the scaler’s folder and rules, the host helper installed and restarted; its settings already its own', () => {
 	const s = server();
+	const settingsMode = statSync(join(s.release, 'env', 'scaler.env')).mode;
 	const first = s.sync();
 	assert.equal(first.status, 0, first.stderr);
 	assert.equal(first.stderr, '');
@@ -132,10 +133,11 @@ test('sync_scaler: the scaler’s folder and rules, its settings readable by its
 	assert.ok(existsSync(join(s.root, 'status')), 'status, which the scaler reads');
 	assert.equal(readFileSync(join(s.root, 'scaler', 'host', 'layout.json'), 'utf8'), '{"every":30}\n');
 	assert.equal(statSync(join(s.root, 'scaler', 'host', 'layout.json')).mode & 0o777, 0o644);
-	assert.equal(statSync(join(s.release, 'env', 'scaler.env')).mode & 0o777, 0o640);
+	// The settings file was given to the scaler's user before it started (own_secrets, secret-owners.test.mjs).
+	assert.equal(statSync(join(s.release, 'env', 'scaler.env')).mode, settingsMode);
 	const calls = s.calls();
 	assert.match(calls, /chown 1000:1000 .*\/scaler\/requests .*\/scaler\/out/);
-	assert.match(calls, /chgrp 1000 .*\/env\/scaler\.env/);
+	assert.doesNotMatch(calls, /chgrp|scaler\.env/);
 	assert.match(
 		calls,
 		/systemctl daemon-reload\nsystemctl enable saha-textile-scaler-host\.service\nsystemctl try-restart saha-textile-scaler-host\.service\nsystemctl start saha-textile-scaler-host\.service\n/,
@@ -162,7 +164,6 @@ test('sync_scaler never fails a deploy: each problem is one warning, and a relea
 	const warned = s.sync();
 	assert.equal(warned.status, 0);
 	assert.match(warned.stderr, /WARNING: The scaler cannot write its requests/);
-	assert.match(warned.stderr, /WARNING: The scaler cannot read its settings file/);
 	assert.match(warned.stderr, /WARNING: The scaler host helper could not be installed/);
 	// A release from before the scaler: no rules, no settings, no helper script.
 	const old = server();

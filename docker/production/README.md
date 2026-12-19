@@ -148,10 +148,11 @@ person's `in` checks the copy's ready address twice, 5 seconds apart; a copy tha
 scaler, which puts it back once it is healthy.
 
 **The server's scaler, deploy side** (scaler design §1, §2). Each server that runs a part that scales gets
-`env/scaler.env` in its release (the API's `OPS_TOKEN` only, for the read-only `/ops`). Once a release is live (a
-deploy, a wave's `live`, a rollback), `bin/lib.sh`'s `sync_scaler` makes `/opt/saha-textile/scaler/` (`host/`, root's;
-`requests/` and `out/`, the scaler's user's, uid 1000), copies the release's `layout/scaling.json` to
-`host/layout.json`, makes `env/scaler.env` readable by the scaler's user, and installs or restarts
+`env/scaler.env` in its release (the API's `OPS_TOKEN` only, for the read-only `/ops`), given to the scaler's user
+(uid 1000, `0400`) with the release's secret files before any container starts (`own_secrets`, in `deploy.sh` and the
+stage wave). Once a release is live (a deploy, a wave's `live`, a rollback), `bin/lib.sh`'s `sync_scaler` makes
+`/opt/saha-textile/scaler/` (`host/`, root's; `requests/` and `out/`, the scaler's user's), copies the release's
+`layout/scaling.json` to `host/layout.json`, and installs or restarts
 `saha-textile-scaler-host.service`, the host helper whose script is the live release's own `bin/scaler-host.sh`
 (`first-boot.yaml` installs the same unit on a new server). None of it ever fails a deploy: a problem is one WARNING
 line. The scaler's image (`SCALER_IMAGE`) is kept with the others when old releases are pruned.

@@ -332,7 +332,8 @@ export function writeServerRelease({
 	// The server's scaler (scaler design §2), on a server that runs a part that scales or runs the scaler for its
 	// watcher: its one setting, the API's operations key for /ops (queue counts, sale events, the watchers' reports),
 	// from the API's own settings; it reaches the API as http://api:4000, through the link on a server with no API copy.
-	// The deploy makes it readable by the scaler's user (lib.sh sync_scaler); the release folder stays root's.
+	// The deploy gives it to the scaler's user before the scaler starts (lib.sh own_secrets); the release folder stays
+	// root's.
 	if (scaled.length > 0 || scaler) {
 		const api = existsSync(join(release, 'secrets', 'api.env'))
 			? envLines(readFileSync(join(release, 'secrets', 'api.env'), 'utf8'))

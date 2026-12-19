@@ -3,8 +3,8 @@ title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 4'
 description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; then the legal figures our system keeps with their dates: TDS under the 2025 Act, GST values, company limits, stock counts and labour codes. Each with options, for and against, and a recommended answer.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-12-12'
-search_keywords: 'gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund 206aa section 393 non-gst credit note 34(2) gst rates 28% e-invoice e-way bill rule 46 composition small company caro stock count bonus code on wages adolescent'
+last_verified: '2026-12-19'
+search_keywords: 'rounding round off whole rupee paypal foreign currency gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund 206aa section 393 non-gst credit note 34(2) gst rates 28% e-invoice e-way bill rule 46 composition small company caro stock count bonus code on wages adolescent'
 ---
 
 {/_
@@ -133,6 +133,31 @@ Now and then we pay a supplier abroad in a foreign currency. Example: online adv
 
 - **(a) Confirmed: take back the credit claimed, at the rate on the purchase bill (Recommended; how our system works today).** For: section 17(5)(h) takes back the credit actually availed, no more and no less. Against: none.
 - **(b) At the rate in force on the day of the loss.** For: one rate per item at any time. Against: takes back ₹55 instead of ₹132 here, less than was claimed.
+- **(c) Custom.**
+
+---
+
+## R. Rounding the amounts we collect
+
+The owner has set this rule (19 December 2026). Every amount we collect from a buyer on our own documents (the order, our tax invoice, a payment link, the amount sent to the payment gateway) is a whole rupee: under 50 paise rounds down, 50 paise and over rounds up, and it shows as ₹1,499.00. The paise gained or lost go to one "Rounding off" ledger. Example: an order works out to ₹1,499.37 (a metre-priced fabric and a percentage coupon); the buyer pays ₹1,499 and ₹0.37 is debited to Rounding off. One that works out to ₹1,499.50 is collected as ₹1,500, and ₹0.50 is credited to it. Bills we receive from suppliers are entered exactly as printed, to the paisa, and never rounded.
+
+**R1.1** Buyers abroad pay through PayPal in their own currency (US dollars, pounds, euros and others), converted from the rupee total at the day's rate plus PayPal's charge. Should the foreign amount also be rounded to a whole unit?
+
+- **(a) No: round only the rupee total; the foreign amount is converted from that whole-rupee total and charged to the cent, for example USD 16.55 (Recommended).** For: our tax invoice is in rupees, so the rounding stays within 50 paise of it; the foreign figure is only a conversion. Against: buyers abroad see cents.
+- **(b) Yes: round the foreign amount as well, to a whole unit under the same half-up rule, for example USD 17.** For: a tidy price for the buyer. Against: the rupees we receive can differ from the invoice by up to half a dollar, pound or euro (about ₹40 to ₹55), a much larger rounding entry on every foreign order, and the export invoice no longer matches the money received from abroad.
+- **(c) Only the rupee total is rounded today; rounding in foreign currencies can be added later per currency, if you advise it.** For: nothing changes for buyers abroad until there is a reason. Against: the same as (a).
+- **(d) Custom.**
+
+**R1.2** Where do the paise go?
+
+- **(a) One "Rounding off" ledger under Indirect expenses, gains credited and losses debited to it, so it shows the net for the year (Recommended; how our system works today).** For: the common practice in accounting software, and one figure to check. Against: a net gain sits under expenses as a credit balance.
+- **(b) Two ledgers: "Rounding off (gain)" under Indirect income and "Rounding off (loss)" under Indirect expenses.** For: gains and losses each show in full. Against: two small ledgers that mostly cancel out.
+- **(c) Custom.**
+
+**R1.3** Please confirm the GST side: the rounding is not part of the taxable value and carries no tax. It shows as its own "Round off" line under the tax, and the invoice value we report in GSTR-1 is the rounded total.
+
+- **(a) Confirmed (Recommended; how our tax invoices work today).** For: tax is worked out on the actual taxable value, to the paisa. Against: none.
+- **(b) Not confirmed.** Please say how the rounding should be treated.
 - **(c) Custom.**
 
 ---

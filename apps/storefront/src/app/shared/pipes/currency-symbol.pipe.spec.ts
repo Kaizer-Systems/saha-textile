@@ -60,6 +60,34 @@ describe('CurrencySymbolPipe (price shown in the chosen currency)', () => {
 		expect(pipe.transform(0)).toBe('€ 0.00');
 	});
 
+	it('still shows zero for a price that is not there yet', () => {
+		const { pipe } = pipeFor(null);
+		expect(pipe.transform(undefined)).toBe('$ 0.00');
+		expect(pipe.transform(null as unknown as number)).toBe('$ 0.00');
+	});
+
+	it.each([
+		['NaN', Number.NaN],
+		['infinity', Number.POSITIVE_INFINITY],
+		['minus infinity', Number.NEGATIVE_INFINITY],
+		['text that is not a number', 'abc' as unknown as number],
+	])('shows nothing, never "$ undefined", for %s', (_label, value) => {
+		const { pipe } = pipeFor(null);
+		expect(pipe.transform(value)).toBe('');
+		expect(pipe.transform(value, 'after_price')).toBe('');
+	});
+
+	it('shows nothing when the chosen currency carries a rate that is not a number', () => {
+		const { pipe } = pipeFor({ symbol: '€', symbol_position: 'before_price', exchange_rate: Number.NaN });
+		expect(pipe.transform(10)).toBe('');
+	});
+
+	it('shows nothing when the formatter gives nothing back', () => {
+		const { pipe } = pipeFor(null);
+		(pipe as unknown as { currencyPipe: { transform: () => null } }).currencyPipe = { transform: () => null };
+		expect(pipe.transform(10)).toBe('');
+	});
+
 	it('re-reads the chosen currency on every call (impure pipe)', () => {
 		const { pipe, selectedCurrency } = pipeFor(null);
 		expect(pipe.transform(10)).toBe('$ 10.00');

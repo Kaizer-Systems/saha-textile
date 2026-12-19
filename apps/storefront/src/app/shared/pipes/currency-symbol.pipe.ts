@@ -26,17 +26,17 @@ export class CurrencySymbolPipe implements PipeTransform {
 	): string | number {
 		const selectedCurrency = this.settingStore.selectedCurrency() as ICurrency | null;
 
-		if (!value) {
-			value = 0;
-		}
-		value = Number(value);
-		value = value * (selectedCurrency?.exchange_rate ?? 1);
+		// A price not there yet (still loading) shows as zero, as it always has.
+		const amount = Number(value ?? 0) * (selectedCurrency?.exchange_rate ?? 1);
 
 		this.symbol = selectedCurrency?.symbol || '$';
 		position = selectedCurrency?.symbol_position ?? position;
 
-		let formattedValue = this.currencyPipe.transform(value, this.symbol);
-		formattedValue = formattedValue?.replace(this.symbol, '')!;
+		// Anything that is not a real amount (text, NaN, infinity, a broken rate) shows nothing, never "$ undefined".
+		if (!Number.isFinite(amount)) return '';
+		const formatted = this.currencyPipe.transform(amount, this.symbol);
+		if (formatted === null) return '';
+		const formattedValue = formatted.replace(this.symbol, '');
 
 		if (position === 'before_price') {
 			return `${this.symbol} ${formattedValue}`;

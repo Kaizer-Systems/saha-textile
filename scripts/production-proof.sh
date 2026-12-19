@@ -338,9 +338,12 @@ echo 'Back in a moment'
 page() { curl -sk --resolve "$1:$EDGE_PORT:127.0.0.1" --cert "$PROOF/client/client.pem" --key "$PROOF/client/client.key" -w '\n%{http_code}' "${@:3}" "https://$1:$EDGE_PORT$2"; }
 shows() { local reply; reply="$(page "$2" "$3" "${@:5}")"; [[ "$(tail -n 1 <<<"$reply")" == 503 ]] && grep -qF "$4" <<<"$reply" && pass "$1" || fail "$1: $(tail -n 1 <<<"$reply")"; }
 in_release "$FIRST" stop storefront >/dev/null 2>&1
-shows 'the shop shows its English page when it cannot answer' "$SITE_HOST" /en/ "back soon"
-shows 'and its Bengali page under /bn/' "$SITE_HOST" /bn/ "একটু পরেই ফিরছি"
-HEADERS="$(page "$SITE_HOST" /en/ -o /dev/null -D -)"
+# A page drawn within the last minute is still answered from the micro-cache (that is its job: the edge cannot know the
+# copies are gone without asking one), and the deploy's own check drew /en/ moments ago. A page past its minute never is
+# (scripts/deploy/edge-config.test.mjs). So these ask for addresses the micro-cache does not hold.
+shows 'the shop shows its English page when it cannot answer' "$SITE_HOST" '/en/?outage' "back soon"
+shows 'and its Bengali page under /bn/' "$SITE_HOST" '/bn/?outage' "একটু পরেই ফিরছি"
+HEADERS="$(page "$SITE_HOST" '/en/?outage' -o /dev/null -D -)"
 grep -qi '^retry-after: 15' <<<"$HEADERS" && grep -qi '^strict-transport-security:' <<<"$HEADERS" &&
 	grep -qi '^content-security-policy:' <<<"$HEADERS" &&
 	pass 'it says when to try again and keeps its security headers' || fail 'Retry-After or a security header is missing'

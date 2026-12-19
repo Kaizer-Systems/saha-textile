@@ -158,6 +158,16 @@ describe('tax invoices at dispatch (accounts brief D1, D3)', () => {
 		expect(debit).toBe(credit);
 	});
 
+	it('invoices what the buyer paid: the line less its coupon share, tax worked out on that', async () => {
+		const discounted = order('5007');
+		discounted.lines[0] = { ...discounted.lines[0]!, couponINR: 3_650 };
+		const invoice = await setup(true).service.issueAtDispatch(dispatch(discounted), {} as never);
+		expect(invoice).toMatchObject({ taxableINR: 31_285.71, igstINR: 1_564.29, totalINR: 32_850 });
+		expect(invoice?.lines[0]).toMatchObject({ unitPriceINR: 32_850, totalINR: 32_850 });
+		const plain = await setup(true).service.issueAtDispatch(dispatch(order('5007')), {} as never);
+		expect(plain).toMatchObject({ totalINR: 36_500 });
+	});
+
 	it('adds a split’s extra delivery charge to the parcel’s invoice at the goods’ rate (Q1, 30 Nov)', async () => {
 		const plain = await setup(true).service.issueAtDispatch(dispatch(order('5007')), {} as never);
 		const extra = await setup(true).service.issueAtDispatch(

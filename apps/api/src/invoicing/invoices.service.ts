@@ -350,7 +350,9 @@ export class InvoicesService {
 				hsn,
 				quantity: line.quantity,
 				unit: product?.soldBy === 'metre' ? 'MTR' : 'PCS',
-				lineTotalINR: line.lineTotalINR,
+				// What the buyer paid for the line: its price less its coupon share (promotional gift card money included),
+				// in whole paise. The order keeps both; the invoice reads them as they are when it is issued.
+				lineTotalINR: (Math.round(line.lineTotalINR * 100) - Math.round((line.couponINR ?? 0) * 100)) / 100,
 			});
 		}
 		return inputs;

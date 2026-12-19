@@ -46,6 +46,25 @@ describe('CurrencySymbolPipe (admin, edges)', () => {
 		expect(pipeFor(undefined).transform(-5)).toBe('₹-5.00');
 	});
 
+	it('formats a zero price like any other amount', () => {
+		expect(pipeFor(undefined).transform(0)).toBe('₹0.00');
+		expect(pipeFor({ exchange_rate: 2, symbol: '€', symbol_position: 'after_price' }).transform(0)).toBe('0.00€');
+	});
+
+	it.each([
+		['NaN', Number.NaN],
+		['infinity', Number.POSITIVE_INFINITY],
+		['minus infinity', Number.NEGATIVE_INFINITY],
+		['text that is not a number', 'abc' as unknown as number],
+	])('shows nothing, never "₹NaN", for %s', (_label, value) => {
+		expect(pipeFor(undefined).transform(value)).toBe('');
+		expect(pipeFor({ symbol: '€', symbol_position: 'after_price' }).transform(value)).toBe('');
+	});
+
+	it('shows nothing when a rate turns the amount into infinity', () => {
+		expect(pipeFor({ exchange_rate: Number.POSITIVE_INFINITY }).transform(5)).toBe('');
+	});
+
 	it('puts the symbol after when the settings say so, whatever position is asked', () => {
 		expect(pipeFor({ symbol: '€', symbol_position: 'after_price' }).transform(3, 'before_price')).toBe('3.00€');
 	});

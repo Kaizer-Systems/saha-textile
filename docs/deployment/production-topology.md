@@ -76,13 +76,13 @@ Every name is one level below the domain, because Cloudflare's free edge certifi
 | ----------- | ------------------------------ | ----------------------- | ---------------- | ----------------------------------------------------------------- |
 | MongoDB     | `mongo:9.0.4`                  | 2.25 GiB, cache 1.5 GiB | about 325 MB     | Single-node replica set, password login and keyfile               |
 | Redis       | `redis:8.8.4-alpine`           | 256 MiB                 | about 15 MB      | Password from a file, saved every second, never evicts            |
-| Meilisearch | `getmeili/meilisearch:v1.16.0` | 448 MiB                 | about 95 MB      | Production mode; the API uses the admin key, never the master key |
+| Meilisearch | `getmeili/meilisearch:v1.16.0` | 416 MiB                 | about 95 MB      | Production mode; the API uses the admin key, never the master key |
 | API         | `api`                          | 512 MiB                 | about 130 MB     | Two copies, three at most. Refuses to start on unsafe settings    |
 | Worker      | `api`                          | 1 GiB                   | about 115 MB     | Half the server's CPUs, shared by its copies                      |
 | Storefront  | `storefront`                   | 640 MiB, heap 384 MiB   | about 120 MB     | Two copies, three at most. Calls the API through the edge         |
 | Admin       | `admin`                        | 64 MiB                  | about 13 MB      | Static files and a mounted `config.json`                          |
 | Nginx edge  | `nginx:1.30.7-alpine`          | 128 MiB                 | about 20 MB      | Reloads its config in place                                       |
-| Scaler      | `server-scaler`                | 64 MiB, 0.25 CPU        | not measured     | Runs where a part scales, once the release names its image        |
+| Scaler      | `server-scaler`                | 96 MiB, 0.25 CPU        | 43 to 45 MB      | Runs where a part scales, once the release names its image        |
 
 Caps and measurements are per copy. The caps are fitted to the server's size by the layout code
 (`scripts/deploy/layout/memory.mjs`): on each server they add up to its memory less what the system keeps, MongoDB's
@@ -92,8 +92,8 @@ out-of-memory error and restarts, instead of being killed silently by the contai
 lives outside the main heap: its CSS worker, code and buffers). The shop has no CPU limit on purpose: under a CPU
 quota its CSS worker's low priority would stop protecting page times.
 The figures above are production's (8 GiB). There the [server scaler](./server-scaler.md) runs beside the apps, and its
-64 MiB come out of Meilisearch's figure (448 MiB, indexing memory 224 MiB), so MongoDB keeps its cap and cache and no
-app copy changes. The shop and the API scale by themselves from 2 to 3 copies (the
+96 MiB come out of Meilisearch's figure (416 MiB, indexing memory 208 MiB), so MongoDB keeps its cap and cache and no
+app copy changes. The scaler peaks near 75 MB as it starts with its watchers and `/ops`; its heap stops at 32 MiB. The shop and the API scale by themselves from 2 to 3 copies (the
 layout's `scaling:` block), and their caps are worked out for 3 copies each, so the server keeps room for the third
 copy of each. On staging's 4 GiB server MongoDB has 1 GiB with a 0.5 GiB cache and each API and shop copy 384 MiB. A change of copies changes only the API's, worker's and shop's caps, so it never restarts
 the database; a change of the server's size does, once, on the next deploy. `docker/production/layouts/README.md`

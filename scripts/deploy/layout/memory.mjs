@@ -58,8 +58,9 @@ export const FIXED_MB = {
 	console: 512,
 	'console-tunnel': 128,
 	// The server's scaler (parts/scaler.yaml), wherever it runs: a server with a part that scales, and every server of
-	// several for its watcher (R3-E d). Its room comes out of a data part's figure (serverMemory).
-	scaler: 64,
+	// several for its watcher (R3-E d). Its room comes out of a data part's figure (serverMemory). 96 MB: with its
+	// watchers and /ops it peaks near 75 MB as it starts and holds 43 to 45 MB (lead, 19 Dec).
+	scaler: 96,
 	// One of Redis's three Sentinels (when Redis has standbys).
 	'redis-sentinel': 16,
 };
@@ -121,7 +122,7 @@ export function amount(mb) {
  * parts fit with their copies.
  * @param {{ name: string, size: string, parts: string[] }} server
  * @param {{ copies: Record<string, number>, edge: boolean, link: boolean, scaler?: boolean, sentinel?: boolean }} context
- *   scaler: the server runs the scaler (a part that scales, or a server of several); its 64 MB never come out of the
+ *   scaler: the server runs the scaler (a part that scales, or a server of several); its 96 MB never come out of the
  *   system's reserve. Beside the apps they come out of search's figure, so MongoDB keeps its load-tested figure and
  *   cache and no app copy goes below its own (lead, 19 Dec); with no search there, out of what is left for the apps. On
  *   a server of data parts only, out of the first data part's figure (MongoDB's, else Redis's, else search's)

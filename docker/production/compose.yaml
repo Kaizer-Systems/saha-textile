@@ -108,7 +108,7 @@ services:
     environment:
       MEILI_CONFIG_FILE_PATH: /run/secrets/meilisearch.toml
       # In bytes, within its ceiling: by default it would plan on two thirds of the whole machine.
-      MEILI_MAX_INDEXING_MEMORY: ${SEARCH_INDEXING_BYTES:-234881024}
+      MEILI_MAX_INDEXING_MEMORY: ${SEARCH_INDEXING_BYTES:-218103808}
       # Its port: 7700, or its place among several search copies (the layout; scripts read SEARCH_PORT here).
       MEILI_HTTP_ADDR: 0.0.0.0:${SEARCH_PORT:-7700}
       SEARCH_PORT: ${SEARCH_PORT:-7700}
@@ -116,7 +116,7 @@ services:
       - meilisearch.toml
     volumes:
       - meili_data:/meili_data
-    mem_limit: ${SEARCH_MEMORY:-448m}
+    mem_limit: ${SEARCH_MEMORY:-416m}
     # Time to finish a write on a stop.
     stop_grace_period: 30s
     healthcheck:

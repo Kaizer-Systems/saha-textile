@@ -26,7 +26,9 @@ services:
       - /tmp
     cap_drop:
       - ALL
-    mem_limit: 64m
+    # It peaks near 75 MB as it starts with its watchers and /ops, then holds 43 to 45 MB; its heap stops at 32 MB
+    # (its image's own start), well inside this.
+    mem_limit: 96m
     cpus: 0.25
     stop_grace_period: 10s
     networks:

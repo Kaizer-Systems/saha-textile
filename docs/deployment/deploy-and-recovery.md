@@ -223,7 +223,7 @@ through that edge's own list of copies). The request goes through the host helpe
 <server> out|in` with who, why, the server's public address and its public parts, under the server's lock and refused
 while a release is deployed there. It runs the scaler image's `rotate.js` with `env/rotation.env` (the zone's DNS
 token, the zone and the public hosts), which only root reads: the scaler's own user never sees the token. The release
-carries the token as `secrets/cloudflare-dns-token`; only the servers of a several-server layout get the file. Every one of them runs the scaler, a data server too, for its watcher: it holds the API's operations key in `env/scaler.env` and reaches the API as `http://api:4000` through its link, and its 64 MB are counted in the server's memory.
+carries the token as `secrets/cloudflare-dns-token`; only the servers of a several-server layout get the file. Every one of them runs the scaler, a data server too, for its watcher: it holds the API's operations key in `env/scaler.env` and reaches the API as `http://api:4000` through its link, and its 96 MB are counted in the server's memory.
 
 ### One change at a time across the environment
 

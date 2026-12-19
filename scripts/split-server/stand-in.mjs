@@ -29,6 +29,12 @@ export const MIRROR = { container: `${PREFIX}-mirror`, alias: 'mirror.split.test
 export const SERVER_IMAGE = `${PREFIX}-server:run`;
 /** The edge's port inside each server, and the first of the ports this machine reaches the edges on. */
 export const EDGE = { port: 9443, firstHostPort: 9451 };
+/**
+ * Each stand-in server's memory, the size docker/split-server/layout.yaml gives every server (s-2vcpu-4gb), with no
+ * swap beyond it: the layout fits its parts' ceilings inside that, and a server that outgrows it is killed inside its
+ * own limit instead of pressing on everything else this machine runs (a test keeps it in step with the layout).
+ */
+export const SERVER_MEMORY = '4g';
 /** Where a server keeps its releases, as a droplet does. */
 export const SERVER_ROOT = '/opt/saha-textile';
 
@@ -121,6 +127,10 @@ export function serverArgs(server) {
 		// Docker wait for a containerd that is not there ("containerd is still running" … "timeout").
 		'--tmpfs',
 		'/run',
+		'--memory',
+		SERVER_MEMORY,
+		'--memory-swap',
+		SERVER_MEMORY,
 		'--name',
 		server.container,
 		'--hostname',

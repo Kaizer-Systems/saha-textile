@@ -10,6 +10,7 @@ import {
 	PUBLIC,
 	REGISTRY,
 	SERVER_IMAGE,
+	SERVER_MEMORY,
 	inServer,
 	joinLanArgs,
 	lanArgs,
@@ -64,6 +65,8 @@ test('the network, the registry and each server are started with fixed names and
 	assert.ok(args.includes('--privileged'));
 	assert.equal(args[args.indexOf('--restart') + 1], 'on-failure:5');
 	assert.equal(args[args.indexOf('--tmpfs') + 1], '/run');
+	assert.equal(args[args.indexOf('--memory') + 1], SERVER_MEMORY);
+	assert.equal(args[args.indexOf('--memory-swap') + 1], SERVER_MEMORY);
 	assert.equal(args[args.indexOf('--network') + 1], 'saha-textile-split-public');
 	assert.ok(args.includes(`127.0.0.1:9452:${EDGE.port}`));
 	assert.ok(args.includes('saha-textile-split-b-docker:/var/lib/docker'));
@@ -139,4 +142,11 @@ test('the stand-in Infisical folder holds each private address, the authority an
 test('a database member host names its server, or none', () => {
 	assert.equal(serverOfMember('split-b.mongo.staging.internal:27018', [a, b, c]), b);
 	assert.equal(serverOfMember('other.mongo.staging.internal:27017', [a, b, c]), null);
+});
+
+test("each stand-in server's memory is the size the layout gives every server", () => {
+	const layout = readFileSync(join(import.meta.dirname, '../../docker/split-server/layout.yaml'), 'utf8');
+	const sizes = [...layout.matchAll(/size: (s-\d+vcpu-(\d+)gb)/g)];
+	assert.equal(sizes.length, 3);
+	for (const [, , gb] of sizes) assert.equal(`${gb}g`, SERVER_MEMORY);
 });

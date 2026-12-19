@@ -35,11 +35,17 @@ export const EDGE = { port: 9443, firstHostPort: 9451 };
  * own limit instead of pressing on everything else this machine runs (a test keeps it in step with the layout).
  */
 export const SERVER_MEMORY = '4g';
+/**
+ * Each stand-in server's CPUs, the layout's size again (s-2vcpu-4gb): its Docker and every part see two, as on the
+ * droplet, so what sizes itself by the CPUs it sees (Meilisearch's indexing threads, the shop's and Nginx's workers)
+ * does as it would there. Servers take neighbouring pairs of this machine's CPUs, round again when they run out.
+ */
+export const SERVER_CPUS = 2;
 /** Where a server keeps its releases, as a droplet does. */
 export const SERVER_ROOT = '/opt/saha-textile';
 
 /**
- * @typedef {{ name: string, container: string, address: string, edgePort: number, volume: string }} StandIn
+ * @typedef {{ name: string, index: number, container: string, address: string, edgePort: number, volume: string }} StandIn
  */
 
 /**
@@ -55,6 +61,7 @@ export function standIns(names) {
 		if (!/^[a-z](-?[a-z0-9])*$/.test(name)) throw new Error(`${name} is not a server name a layout takes.`);
 		return {
 			name,
+			index,
 			container: `${PREFIX}-${name.replace(/^split-/, '')}`,
 			address: `${base}.${LAN.first + index}`,
 			edgePort: EDGE.firstHostPort + index,
@@ -110,11 +117,24 @@ export function mirrorLanArgs() {
 }
 
 /**
+ * The CPUs a server is pinned to on a machine with `hostCpus` of them: its own pair, `""` when the machine has too few
+ * to pin (every server then shares them all).
+ * @param {StandIn} server
+ * @param {number} hostCpus
+ */
+export function serverCpuset(server, hostCpus) {
+	if (!Number.isInteger(hostCpus) || hostCpus < SERVER_CPUS) return '';
+	return Array.from({ length: SERVER_CPUS }, (_, n) => (server.index * SERVER_CPUS + n) % hostCpus).join(',');
+}
+
+/**
  * The docker arguments that start one stand-in server: its own Docker, its data on a named volume (a server stopped
  * and started keeps its containers, as a reboot does), its edge on this machine's loopback, the registry trusted.
  * @param {StandIn} server
+ * @param {number} [hostCpus]  this machine's CPUs (Docker's own count), for the server's pair
  */
-export function serverArgs(server) {
+export function serverArgs(server, hostCpus = 0) {
+	const cpuset = serverCpuset(server, hostCpus);
 	return [
 		'run',
 		'--detach',
@@ -131,6 +151,7 @@ export function serverArgs(server) {
 		SERVER_MEMORY,
 		'--memory-swap',
 		SERVER_MEMORY,
+		...(cpuset ? ['--cpuset-cpus', cpuset] : []),
 		'--name',
 		server.container,
 		'--hostname',

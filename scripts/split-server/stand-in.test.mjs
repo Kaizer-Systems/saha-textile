@@ -10,6 +10,7 @@ import {
 	PUBLIC,
 	REGISTRY,
 	SERVER_IMAGE,
+	SERVER_CPUS,
 	SERVER_MEMORY,
 	inServer,
 	joinLanArgs,
@@ -21,6 +22,7 @@ import {
 	registryArgs,
 	registryLanArgs,
 	serverArgs,
+	serverCpuset,
 	serverOfMember,
 	standIns,
 	waveArgs,
@@ -33,6 +35,7 @@ const [a, b, c] = standIns(['split-a', 'split-b', 'split-c']);
 test('each layout server becomes a stand-in with its own container, address, edge port and Docker volume', () => {
 	assert.deepEqual(a, {
 		name: 'split-a',
+		index: 0,
 		container: 'saha-textile-split-a',
 		address: '10.77.0.11',
 		edgePort: 9451,
@@ -149,4 +152,21 @@ test("each stand-in server's memory is the size the layout gives every server", 
 	const sizes = [...layout.matchAll(/size: (s-\d+vcpu-(\d+)gb)/g)];
 	assert.equal(sizes.length, 3);
 	for (const [, , gb] of sizes) assert.equal(`${gb}g`, SERVER_MEMORY);
+});
+
+test('each server is pinned to its own pair of CPUs, round again when they run out, or to none on a small machine', () => {
+	assert.equal(SERVER_CPUS, 2);
+	assert.deepEqual(
+		[a, b, c].map((server) => serverCpuset(server, 16)),
+		['0,1', '2,3', '4,5'],
+	);
+	assert.deepEqual(
+		[a, b, c].map((server) => serverCpuset(server, 4)),
+		['0,1', '2,3', '0,1'],
+	);
+	assert.equal(serverCpuset(a, 1), '');
+	assert.equal(serverCpuset(a, Number.NaN), '');
+	const pinned = serverArgs(c, 4);
+	assert.equal(pinned[pinned.indexOf('--cpuset-cpus') + 1], '0,1');
+	assert.ok(!serverArgs(c).includes('--cpuset-cpus'));
 });

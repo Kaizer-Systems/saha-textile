@@ -57,6 +57,7 @@ function machine(overrides = {}) {
 		mongo: ['m1'],
 		listed: 'saha-textile-api-1 Up 2 minutes\n',
 		helper: 1,
+		ncpu: 16,
 		...overrides,
 	};
 	const answer = (stdout = '', status = 0) => ({ status, stdout, stderr: status ? 'it went wrong' : '' });
@@ -65,6 +66,7 @@ function machine(overrides = {}) {
 		if (args[0] === 'network' && args[1] === 'ls') return answer(settings.networks.join('\n'));
 		if (args[0] === 'volume' && args[1] === 'ls') return answer(settings.volumes.join('\n'));
 		if (args[0] === 'inspect') return answer(`127.0.0.1:5056/x@${DIGEST}\n`);
+		if (args[0] === 'info') return answer(`${settings.ncpu}\n`);
 		if (args[0] !== 'exec') return answer();
 		const inner = args.filter((arg) => !arg.startsWith('--interactive') && !arg.startsWith('--detach')).slice(2);
 		if (inner[0] === 'docker' && inner[1] === 'info') return answer('', settings.dockerInfo);
@@ -232,6 +234,7 @@ test('the deploy starts the network, registry and servers, builds and pins the i
 		assert.equal(args.filter((item) => item[0] === 'build').length, 6);
 		const run = args.find((item) => item[0] === 'run' && item.includes('saha-textile-split-b'));
 		assert.ok(run?.includes('127.0.0.1:27112:37017'));
+		assert.equal(run?.[run.indexOf('--cpuset-cpus') + 1], '2,3');
 		assert.ok(
 			args.some(
 				(item) =>
@@ -393,7 +396,7 @@ test('main: a whole run passes, keeps the servers when asked, and fails on a fai
 		const lines = [];
 		kept.io.log = (line) => lines.push(line);
 		kept.io.run = ((run) => (command, args, options) =>
-			command === 'docker' && args[0] === 'info'
+			command === 'docker' && args[0] === 'exec' && args.at(-1) === 'info'
 				? { status: 1, stdout: '', stderr: '' }
 				: run(command, args, options))(kept.io.run);
 		kept.settings.dockerInfo = 1;

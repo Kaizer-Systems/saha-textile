@@ -448,8 +448,10 @@ export async function deployStandIns(io, servers, work, options) {
 	docker(io, registryLanArgs());
 	docker(io, mirrorArgs());
 	docker(io, mirrorLanArgs());
+	// This machine's CPUs as Docker counts them, so each server gets a pair of its own (the layout's 2 vCPU).
+	const hostCpus = Number(docker(io, ['info', '--format', '{{.NCPU}}']).trim());
 	for (const [index, server] of servers.entries()) {
-		const args = serverArgs(server);
+		const args = serverArgs(server, hostCpus);
 		args.splice(args.indexOf('--volume'), 0, '--publish', `127.0.0.1:${DOOR.firstHostPort + index}:${DOOR.port}`);
 		docker(io, args);
 		docker(io, joinLanArgs(server));

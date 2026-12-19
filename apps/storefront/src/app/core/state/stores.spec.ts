@@ -2,7 +2,7 @@ import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { of } from 'rxjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SettingService } from '@data-access/services/setting.service';
 
@@ -59,7 +59,10 @@ describe('SettingStore', () => {
 		return TestBed.inject(SettingStore);
 	};
 
-	afterEach(() => localStorage.clear());
+	afterEach(() => {
+		vi.restoreAllMocks();
+		localStorage.clear();
+	});
 
 	it('loads the settings and the default currency', () => {
 		const store = setup();
@@ -107,6 +110,41 @@ describe('SettingStore', () => {
 		store.setCurrency({ code: 'EUR', symbol: '€', exchange_rate: 0.011 } as never);
 		store.useCurrencies([inr, usd] as never);
 		expect(store.selectedCurrency()).toEqual(inr);
+	});
+
+	it.each([
+		['text that is not JSON', '{"code":'],
+		['a number', '5'],
+		['a list', '["USD"]'],
+		['a currency without a code', '{"symbol":"$"}'],
+		['nothing at all', 'null'],
+	])(
+		'starts from the default currency when the saved one is %s, and the next choice writes over it',
+		(_label, saved) => {
+			localStorage.setItem('selectedCurrency', saved);
+			const store = setup();
+			expect(store.selectedCurrency()).toBeNull();
+			store.loadSettings();
+			TestBed.tick();
+			expect(store.selectedCurrency()).toEqual({ code: 'INR' });
+			store.setCurrency({ code: 'USD' } as never);
+			expect(JSON.parse(localStorage.getItem('selectedCurrency') ?? '{}')).toEqual({ code: 'USD' });
+		},
+	);
+
+	it('still loads the settings when the browser blocks storage, and keeps a choice for the visit', () => {
+		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			throw new DOMException('The operation is insecure.', 'SecurityError');
+		});
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new DOMException('The operation is insecure.', 'SecurityError');
+		});
+		const store = setup();
+		store.loadSettings();
+		TestBed.tick();
+		expect(store.selectedCurrency()).toEqual({ code: 'INR' });
+		store.setCurrency({ code: 'USD' } as never);
+		expect(store.selectedCurrency()).toEqual({ code: 'USD' });
 	});
 
 	it('touches no storage on the server', () => {

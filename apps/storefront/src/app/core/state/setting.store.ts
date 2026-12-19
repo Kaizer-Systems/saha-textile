@@ -28,6 +28,22 @@ interface SettingStateModel {
 
 const CURRENCY_KEY = 'selectedCurrency';
 
+/**
+ * The currency saved on an earlier visit, or null. Storage the browser blocks, a value that is not JSON, or JSON that
+ * is not a currency all read as nothing saved, so the shop falls back to the settings' default currency; the next
+ * choice the shopper makes writes over the bad value.
+ */
+function savedCurrency(): ICurrency | null {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(CURRENCY_KEY) ?? 'null');
+		return typeof saved === 'object' && saved !== null && typeof (saved as { code?: unknown }).code === 'string'
+			? (saved as ICurrency)
+			: null;
+	} catch {
+		return null;
+	}
+}
+
 export const SettingStore = signalStore(
 	{ providedIn: 'root' },
 	withState<SettingStateModel>({ setting: null, selectedCurrency: null }),
@@ -35,7 +51,11 @@ export const SettingStore = signalStore(
 		const setCurrency = (currency: ICurrency): void => {
 			patchState(store, { selectedCurrency: currency });
 			if (isPlatformBrowser(platformId)) {
-				localStorage.setItem(CURRENCY_KEY, JSON.stringify(currency));
+				try {
+					localStorage.setItem(CURRENCY_KEY, JSON.stringify(currency));
+				} catch {
+					// Storage the browser blocks (or a full one) keeps the choice for this visit only.
+				}
 			}
 		};
 		return {
@@ -81,8 +101,8 @@ export const SettingStore = signalStore(
 			// Restore the persisted currency before settings load, so it isn't
 			// overwritten by the default_currency fallback.
 			if (isPlatformBrowser(inject(PLATFORM_ID))) {
-				const saved = localStorage.getItem(CURRENCY_KEY);
-				if (saved) patchState(store, { selectedCurrency: JSON.parse(saved) });
+				const saved = savedCurrency();
+				if (saved) patchState(store, { selectedCurrency: saved });
 			}
 		},
 	}),

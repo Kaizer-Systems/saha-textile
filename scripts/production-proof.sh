@@ -182,13 +182,14 @@ VARS
 
 # Visits the shop and the API without pause, from changing client addresses so the API's own rate
 # limit stays out of the count, until load_stop. Every answer that is not 200 is a visible gap.
+# load_start [API path]: /health/live, or another path where the client address cannot change (below).
 load_start() {
 	rm -f "$PROOF/load.stop" "$PROOF/load.result"
-	python3 - "$PROOF" "$EDGE_PORT" "$SITE_HOST" "$API_HOST" <<'PYTHON' &
+	python3 - "$PROOF" "$EDGE_PORT" "$SITE_HOST" "$API_HOST" "${1:-/health/live}" <<'PYTHON' &
 import os, random, subprocess, sys
-proof, port, site, api = sys.argv[1:]
+proof, port, site, api, api_path = sys.argv[1:]
 cert = ["--cert", f"{proof}/client/client.pem", "--key", f"{proof}/client/client.key"]
-targets = [(site, "/en/"), (api, "/health/live")]
+targets = [(site, "/en/"), (api, api_path)]
 total = failed = 0
 while not os.path.exists(f"{proof}/load.stop"):
     host, path = targets[total % 2]
@@ -655,7 +656,11 @@ if [[ ! -r /proc/meminfo ]]; then
 fi
 scale() { bash "$1/bin/scale.sh" "$2" "$3" "$1" proof "$4" >>"$PROOF/scale.log" 2>&1 || { tail -n 5 "$PROOF/scale.log" | sed 's/^/       /'; fail "scaling $2 to $3 failed"; }; }
 copies_of() { in_release "$LIVE" ps --quiet "$1" | wc -l | tr -d ' '; }
-load_start
+# Not behind Cloudflare, every request comes from this machine's one address, and the API's per-address limit (100 a
+# minute, counted once across its copies since N-06) would refuse most of them. So the API side of the load is a
+# shopper's public read, which that limit leaves out (apps/api/src/common/public-read.ts).
+PUBLIC_READ=/storefront/languages
+load_start "$PUBLIC_READ"
 scale "$LIVE" shop 3 'The proof scales the shop up'
 expect 'the shop runs three copies' "$(copies_of storefront)" 3
 scale "$LIVE" api 3 'The proof scales the API up'
@@ -670,14 +675,14 @@ grep -q '"why": "The proof scales the shop down"' "$SAHA_TEXTILE_ROOT/status/sca
 KEPT="$(write_release kept)"
 cp "$LIVE/release.env" "$KEPT/release.env"
 cp "$LIVE/secrets/"* "$KEPT/secrets/"
-load_start
+load_start "$PUBLIC_READ"
 "$KEPT/bin/deploy.sh" "$KEPT" >"$PROOF/kept.log" 2>&1 || { tail -n 15 "$PROOF/kept.log" | sed 's/^/       /'; fail 'the deploy after a scale failed'; }
 load_stop
 no_visible_gap 'no request failed during a deploy with three API copies'
 LIVE="$KEPT"
 expect 'the deploy kept the three API copies a scale had set' "$(copies_of api)" 3
 expect 'the deploy kept the shop at its two' "$(copies_of storefront)" 2
-load_start
+load_start "$PUBLIC_READ"
 scale "$LIVE" api 2 'The proof scales the API back'
 load_stop
 no_visible_gap 'no request failed while the API scaled down'

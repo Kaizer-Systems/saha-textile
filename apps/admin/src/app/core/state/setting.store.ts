@@ -14,6 +14,31 @@ interface SettingStateModel {
 
 const initialState: SettingStateModel = { setting: null };
 
+/**
+ * The settings saved on an earlier visit, or null. No storage, storage the browser blocks, text that is not JSON, or
+ * JSON without a settings object all read as nothing saved, so the screen starts from the defaults until the fetch
+ * lands; the store's next save writes over the bad copy.
+ */
+function savedSettings(): SettingStateModel | null {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+		const setting =
+			typeof saved === 'object' && saved !== null ? (saved as { setting?: unknown }).setting : undefined;
+		return typeof setting === 'object' ? { setting: setting as IValues | null } : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Saves the settings for the next visit; storage that is missing, blocked or full only means they load fresh then. */
+function saveSettings(state: SettingStateModel): void {
+	try {
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+	} catch {
+		// Nothing to keep: the next visit fetches the settings again.
+	}
+}
+
 export const SettingStore = signalStore(
 	{ providedIn: 'root' },
 	withState(initialState),
@@ -31,19 +56,9 @@ export const SettingStore = signalStore(
 		onInit(store) {
 			// Persist the app-wide settings (logo/title/mode/direction) so they render instantly on reload
 			// instead of flashing until the fetch completes — this is what the NGXS 'setting' storage key did.
-			if (typeof localStorage !== 'undefined') {
-				const raw = localStorage.getItem(STORAGE_KEY);
-				if (raw) {
-					try {
-						patchState(store, JSON.parse(raw));
-					} catch {
-						// ignore malformed persisted state
-					}
-				}
-				effect(() => {
-					localStorage.setItem(STORAGE_KEY, JSON.stringify(getState(store)));
-				});
-			}
+			const saved = savedSettings();
+			if (saved) patchState(store, saved);
+			effect(() => saveSettings(getState(store)));
 		},
 	}),
 );

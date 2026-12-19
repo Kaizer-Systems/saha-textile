@@ -112,7 +112,10 @@ describe('SettingStore', () => {
 		return TestBed.inject(SettingStore);
 	};
 
-	afterEach(() => localStorage.clear());
+	afterEach(() => {
+		vi.restoreAllMocks();
+		localStorage.clear();
+	});
 
 	it('loads the settings and keeps them across visits', async () => {
 		const settings = store();
@@ -132,6 +135,40 @@ describe('SettingStore', () => {
 	it('ignores a broken saved copy', () => {
 		localStorage.setItem('setting_store', '{broken');
 		expect(store().setting()).toBeNull();
+	});
+
+	it.each([
+		['text that is not JSON', '{broken'],
+		['a number', '5'],
+		['text', '"general"'],
+		['an object without settings', '{"other":1}'],
+		['settings that are not an object', '{"setting":5}'],
+	])('starts from the defaults when the saved copy is %s, and the next save writes over it', (_label, saved) => {
+		localStorage.setItem('setting_store', saved);
+		const settings = store();
+		expect(settings.setting()).toBeNull();
+		TestBed.tick();
+		expect(JSON.parse(localStorage.getItem('setting_store') ?? '')).toEqual({ setting: null });
+	});
+
+	it('restores settings saved on an earlier visit before the fetch lands', () => {
+		localStorage.setItem('setting_store', '{"setting":{"general":{"site_title":"Saha Textile"}}}');
+		expect(store().setting()).toEqual({ general: { site_title: 'Saha Textile' } });
+	});
+
+	it('still starts, and still loads the settings, when the browser blocks storage', async () => {
+		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			throw new DOMException('The operation is insecure.', 'SecurityError');
+		});
+		const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new DOMException('The operation is insecure.', 'SecurityError');
+		});
+		const settings = store();
+		expect(settings.setting()).toBeNull();
+		await firstValueFrom(settings.loadSetting());
+		expect(() => TestBed.tick()).not.toThrow();
+		expect(setItem).toHaveBeenCalled();
+		expect(settings.setting()).toEqual({ general: {} });
 	});
 
 	it('has a no-op update hook', () => {

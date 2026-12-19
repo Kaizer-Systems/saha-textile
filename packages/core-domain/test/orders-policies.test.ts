@@ -479,6 +479,11 @@ describe('zones: "Also apply to stitching and add-ons" (owner, 20 Nov: "Rule dec
 		expect(zoneAddOnPrice(300, { kind: 'amountOff', amountINR: 500 })).toBe(0);
 		expect(zoneAddOnPrice(0, { kind: 'percentOff', percent: 10 })).toBe(0);
 	});
+
+	it('rounds an add-on that lands on half a paisa up, at any size (owner money rule, 19 Dec 2026)', () => {
+		// ₹10,000.10 less 5% is ₹9,500.095: the old rounding read the float just under the half and gave ₹9,500.09.
+		expect(zoneAddOnPrice(10_000.1, { kind: 'percentOff', percent: 5 })).toBe(9_500.1);
+	});
 });
 
 describe('zones (DEC-B2B-ZONES): rules from the builder', () => {
@@ -788,6 +793,22 @@ const lines: CouponLine[] = [
 const contexts = (...ids: string[]) => new Map(ids.map((id) => [id, ctx]));
 
 describe('coupon engine (OD4 + stacking)', () => {
+	it('rounds a % off that lands on half a paisa up, and the lines still add up (owner money rule, 19 Dec 2026)', () => {
+		// 50% of ₹10,000.05 is ₹5,000.025: half a paisa, so ₹5,000.03 (the old rounding gave ₹5,000.02).
+		const one: CouponLine[] = [{ ...(lines[0] as CouponLine), amountINR: 10_000.05 }];
+		const run = applyCoupons([coupon({ value: 50 })], one, contexts('c1'));
+		expect(run.applied[0]?.amountINR).toBe(5_000.03);
+		expect(run.remainingByLine).toEqual({ l1: 5_000.02 });
+		// Spread over two lines, each share is rounded the same way and the last takes what is left.
+		const two: CouponLine[] = [
+			{ ...(lines[0] as CouponLine), amountINR: 10_000.05 },
+			{ ...(lines[1] as CouponLine), amountINR: 10_000.05, onSale: false },
+		];
+		const split = applyCoupons([coupon({ value: 25 })], two, contexts('c1'));
+		expect(split.applied[0]?.amountINR).toBe(5_000.03);
+		expect(split.applied[0]?.lines.map((line) => line.amountINR)).toEqual([2_500.02, 2_500.01]);
+	});
+
 	it('leaves sale pieces out unless the coupon includes them (shop12, shop13)', () => {
 		const run = applyCoupons([coupon()], lines, contexts('c1'));
 		expect(run.applied[0]?.amountINR).toBe(1_000);

@@ -210,6 +210,14 @@ describe('bundle quotes: the remaining cases', () => {
 		expect(quote.setPriceINR).toBe(900);
 	});
 
+	it('rounds a cloth line that lands on half a paisa up (owner money rule, 19 Dec 2026)', () => {
+		// 2.5 m at ₹1,000.03 a metre is ₹2,500.075: ₹2,500.08 (the old rounding gave ₹2,500.07).
+		const cloth = item('cloth', 1_000.03, { quantity: 25, perTenth: true });
+		const quote = quoteBundle(bundle({ levels: [level('cloth', [cloth])] }), {}, NOW);
+		expect(quote.pieces[0]).toMatchObject({ priceInSetINR: 2_500.08, todayINR: 2_500.08 });
+		expect(quote.setPriceINR).toBe(2_500.08);
+	});
+
 	it('hides and limits what a level offers, and skips offer rules for a level that is not there', () => {
 		const quote = quoteBundle(
 			bundle({

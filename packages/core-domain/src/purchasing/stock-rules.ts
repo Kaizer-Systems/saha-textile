@@ -1,5 +1,6 @@
+import { roundMoney } from '../pricing/money';
 import { daysBetween } from './fiscal-year';
-import { formatQuantity, formatRupees, roundUnitCost, type SoldBy } from './money';
+import { formatQuantity, formatRupees, roundUnitCost, toPaise, type SoldBy } from './money';
 
 /**
  * Stock rules: what may be taken out, held or released; who needs approval (P2); what a
@@ -122,7 +123,7 @@ export function fifoDraw(
 		});
 		left -= take;
 	}
-	const valuePaise = parts.reduce((sum, part) => sum + Math.round(part.quantity * part.unitCostINR * 100), 0);
+	const valuePaise = parts.reduce((sum, part) => sum + toPaise(part.quantity * part.unitCostINR), 0);
 	const perUnit = soldBy === 'metre' ? 10 : 1;
 	const breakdown = parts
 		.map(
@@ -133,9 +134,9 @@ export function fifoDraw(
 	return { valueINR: valuePaise / 100, uncosted: Math.max(left, 0), parts, breakdown };
 }
 
-/** Value of what is left in a set of layers. */
+/** Value of what is left in a set of layers, to the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 export function layersValue(layers: readonly CostLayerFact[]): number {
-	return Math.round(layers.reduce((sum, layer) => sum + layer.quantityRemaining * layer.unitCostINR * 100, 0)) / 100;
+	return roundMoney(layers.reduce((sum, layer) => sum + layer.quantityRemaining * layer.unitCostINR, 0));
 }
 
 /**
@@ -152,7 +153,7 @@ export function onHandValue(layers: readonly CostLayerFact[], onHand: number): {
 	for (const layer of newestFirst) {
 		if (left <= 0) break;
 		const take = Math.min(left, layer.quantityRemaining);
-		paise += Math.round(take * layer.unitCostINR * 100);
+		paise += toPaise(take * layer.unitCostINR);
 		left -= take;
 	}
 	return { valueINR: paise / 100, uncosted: left };

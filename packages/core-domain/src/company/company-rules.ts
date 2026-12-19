@@ -7,6 +7,8 @@ import type {
 	GstRegistrationTerms,
 } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * Company setup rules (accounts brief J, CT1–CT7 and G1–G2; owner-approved 2026-11-23).
  * Pure functions: the API checks a save with them, the admin shows the same problems inline.
@@ -35,7 +37,8 @@ export const BUSINESS_KIND_LIST: readonly BusinessKind[] = [
 	'private_limited',
 ];
 
-const twoDecimals = (value: number): number => Math.round(value * 100) / 100;
+/** To two places, half away from zero (owner's money rule, 19 Dec 2026); a loss rounds like a profit. */
+const twoDecimals = (value: number): number => roundMoney(value);
 
 /** What a save must have for its kind of business (CT2–CT5). */
 export function companyProblems(profile: CompanyProfile): CompanyProblem[] {

@@ -1,6 +1,7 @@
 import type { AdjustmentOutcome, InventoryReasonCode, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { istDay } from '../purchasing/fiscal-year';
+import { toPaise } from '../purchasing/money';
 import { hsnRateOn } from '../templates/law-values';
 
 /**
@@ -10,7 +11,8 @@ import { hsnRateOn } from '../templates/law-values';
  * reasons reverse the tax is to be confirmed by the CA (B7.6, B8.3).
  */
 
-const paise = (inr: number): number => Math.round(inr * 100);
+/** Rupees to whole paise, half away from zero (owner's money rule, 19 Dec 2026): a cost × pieces can land on a half paisa. */
+const paise = (inr: number): number => toPaise(inr);
 
 /** A posting line by role, as the credit-note rules write them. */
 type PostingRow = { role: string; debitPaise?: number; creditPaise?: number };

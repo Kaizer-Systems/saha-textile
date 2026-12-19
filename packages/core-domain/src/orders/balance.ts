@@ -1,11 +1,14 @@
 import type { OrderBalance, OrderPaymentStatus, PaymentRecordState } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * The money on an order, in rupees (open orders keep their balance in ₹, concern K10), and the
  * payment status worked out from the payment records (brief "Payment has its own status").
  */
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 export interface BalanceInput {
 	/** Each line's total in rupees before coupons. */

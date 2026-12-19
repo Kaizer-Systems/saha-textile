@@ -11,6 +11,7 @@ import type {
 	ShippingZone,
 } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
 import { groupHolds } from './conditions';
 import { cartFacts, chargeFor, factValue, type ShippingCartFacts, type ShippingEvalScope } from './facts';
 
@@ -20,8 +21,8 @@ import { cartFacts, chargeFor, factValue, type ShippingCartFacts, type ShippingE
  * function on the server, so what staff test is what shoppers pay.
  */
 
-/** Rupees to the paisa. */
-export const roundINR = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** Rupees to the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+export const roundINR = (amount: number): number => roundMoney(amount);
 
 /** Started kilograms: couriers charge 1 kg for 300 g and 2 kg for 1.2 kg. */
 const startedKg = (grams: number): number => (grams <= 0 ? 0 : Math.ceil(grams / 1000 - 1e-9));

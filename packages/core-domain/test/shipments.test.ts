@@ -212,6 +212,16 @@ describe('cancelling pieces still waiting (OD11 Q2)', () => {
 		});
 	});
 
+	it('rounds a shrunk share that lands on half a paisa up (owner money rule, 19 Dec 2026)', () => {
+		// One of two pieces of ₹20,000.01 taxable is ₹10,000.005: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		const two = {
+			...line,
+			quantity: 2,
+			tax: { hsn: '5007', ratePercent: 5, taxableINR: 20_000.01, taxINR: 1_000.01 },
+		};
+		expect(shrinkLine(two, 1)?.tax).toMatchObject({ taxableINR: 10_000.01, taxINR: 500.01 });
+	});
+
 	it('drops a line with nothing left, and leaves tax unknown when it was', () => {
 		expect(shrinkLine(line, 0)).toBeNull();
 		const unknown = shrinkLine(

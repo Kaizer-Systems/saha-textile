@@ -7,6 +7,7 @@ import type {
 } from '@saha-textile/contracts';
 
 import { addDays } from '../purchasing/fiscal-year';
+import { toPaise } from '../purchasing/money';
 import { splitTax } from './tax-invoice-rules';
 
 /**
@@ -14,7 +15,8 @@ import { splitTax } from './tax-invoice-rules';
  * every return, credit note and debit note with them. A note's lines and tax always come from its invoice's lines.
  */
 
-const paise = (inr: number): number => Math.round(inr * 100);
+/** Rupees to whole paise, half away from zero (owner's money rule, 19 Dec 2026): a cost × pieces can land on a half paisa. */
+const paise = (inr: number): number => toPaise(inr);
 const rupees = (p: number): number => p / 100;
 
 /** The services code for delivery on a note's delivery share line. */

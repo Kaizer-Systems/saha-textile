@@ -1,6 +1,7 @@
 import type { ChartTemplateLedger, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { rateCameInAt } from '../invoicing/stock-adjustment-rules';
+import { toPaise } from '../purchasing/money';
 import { hsnRateOn } from '../templates/law-values';
 
 /**
@@ -10,7 +11,8 @@ import { hsnRateOn } from '../templates/law-values';
  * branch accounts cancelling out across the company.
  */
 
-const paise = (inr: number): number => Math.round(inr * 100);
+/** Rupees to whole paise, half away from zero (owner's money rule, 19 Dec 2026): a cost × pieces can land on a half paisa. */
+const paise = (inr: number): number => toPaise(inr);
 const rupees = (p: number): number => p / 100;
 
 /** Shared chart v4: where a piece lost on the way goes, or the claim on the carrier for it (N6). */

@@ -1,4 +1,5 @@
 import { splitShares } from '../bundle/shares';
+import { roundMoney } from '../pricing/money';
 
 /**
  * A set or a product with free items, as order lines (bundle builder brief E05–E08, approved 2026-11-22). The set's
@@ -23,7 +24,8 @@ export interface OrderChildMoney {
 	couponINR: number;
 }
 
-const round2 = (value: number) => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (value: number) => roundMoney(value);
 
 /**
  * The children's money for `lineQuantity` sets or products. `spreadCouponINR` is the coupon on a set's line (0 for a

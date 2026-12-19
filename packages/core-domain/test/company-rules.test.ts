@@ -203,6 +203,17 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 		expect(result.remunerationDisallowedINR).toBe(0);
 	});
 
+	it('rounds a share of a loss like a share of a profit, half away from zero (owner money rule, 19 Dec 2026)', () => {
+		// Half of a ₹10,000.01 loss is −₹5,000.005: −₹5,000.01 each (the old rounding gave −₹5,000.00).
+		const loss = appropriate({ partners: [partner('first'), partner('second')] }, -10_000.01);
+		expect(loss.partners.map((row) => [row.shareINR, row.toCurrentINR])).toEqual([
+			[-5_000.01, -5_000.01],
+			[-5_000.01, -5_000.01],
+		]);
+		const profit = appropriate({ partners: [partner('first'), partner('second')] }, 10_000.01);
+		expect(profit.partners.map((row) => row.shareINR)).toEqual([5_000.01, 5_000.01]);
+	});
+
 	it('sets GST checks from turnover, with the lower composition limit in Tripura (G1, G2)', () => {
 		expect(turnoverChecks(24_860_000, '19')).toEqual({
 			eInvoice: false,

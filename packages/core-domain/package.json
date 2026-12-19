@@ -61,12 +61,12 @@
     },
     "./shipping": {
       "types": "./dist/shipping/index.d.ts",
-      "import": "./dist/esm/shipping/index.js",
+      "import": "./dist/esm/shipping/shipping/index.js",
       "default": "./dist/shipping/index.js"
     },
     "./company": {
       "types": "./dist/company/index.d.ts",
-      "import": "./dist/esm/company/index.js",
+      "import": "./dist/esm/company/company/index.js",
       "default": "./dist/company/index.js"
     },
     "./bank-statement": {
@@ -86,7 +86,7 @@
     },
     "./bundle": {
       "types": "./dist/bundle/index.d.ts",
-      "import": "./dist/esm/bundle/index.js",
+      "import": "./dist/esm/bundle/bundle/index.js",
       "default": "./dist/bundle/index.js"
     },
     "./payroll-rules": {

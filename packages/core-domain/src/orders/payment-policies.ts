@@ -1,10 +1,13 @@
 import type { OrderBalance, PaymentRequestStatus } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * Payment policies for admin orders (brief K1–K3, K7, K9, K10; ck01–ck08, oo03–oo07, pl01–pl05).
  */
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 /* ---------------------------------------------------------------------------------------------- */
 /* Manual payments (K3)                                                                            */

@@ -1,3 +1,4 @@
+import { roundMoney } from '../pricing/money';
 import { fromPaise, roundPaise, type SoldBy } from './money';
 import type { PurchaseTaxType } from './purchase-entry-math';
 import { formatQuantity } from './money';
@@ -111,5 +112,5 @@ export function computeReturnTotals(taxType: PurchaseTaxType, lines: readonly Re
 
 /** A part settlement leaves the rest open on the supplier's statement (r04). */
 export function settlementOpen(totalINR: number, settledINR: number): number {
-	return Math.max(0, Math.round((totalINR - settledINR) * 100) / 100);
+	return Math.max(0, roundMoney(totalINR - settledINR));
 }

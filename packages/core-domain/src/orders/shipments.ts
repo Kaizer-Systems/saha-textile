@@ -1,5 +1,7 @@
 import type { OrderLine, ParcelPiece, Shipment, ShipmentStatus } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * Split shipments (owner OD11, 27 Nov). An order ships as one parcel by default; staff may split it into several,
  * each with its own status. The order keeps one status as a whole; it becomes Delivered only when every piece has
@@ -157,7 +159,8 @@ export function parcelCanMove(from: ShipmentStatus, to: ShipmentStatus): boolean
 	return PARCEL_RANK[to] > PARCEL_RANK[from];
 }
 
-const share = (amount: number, part: number, whole: number): number => Math.round((amount * part * 100) / whole) / 100;
+/** A share of an amount, to the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const share = (amount: number, part: number, whole: number): number => roundMoney((amount * part) / whole);
 
 /**
  * OD11 Q2: a line keeps `quantity` of its pieces after the rest, still waiting for a parcel, were cancelled. Its money,

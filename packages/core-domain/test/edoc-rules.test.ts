@@ -124,6 +124,12 @@ describe('e-invoice JSON (INV-01 v1.1)', () => {
 			EwbDtls: { Distance: 1967, TransMode: '1', VehNo: 'WB02AK4410', VehType: 'R' },
 		});
 	});
+	it('sends a unit price that lands on half a paisa rounded up (owner money rule, 19 Dec 2026)', () => {
+		const [first, second] = sale().lines as [EDocSale['lines'][number], EDocSale['lines'][number]];
+		// Two pieces for ₹20,000.01 are ₹10,000.005 each: ₹10,000.01 (the old rounding gave ₹10,000.00).
+		const json = buildEInvoiceJson({ ...sale(), lines: [{ ...first, qty: 2, unitPriceINR: 10_000.005 }, second] });
+		expect(json).toMatchObject({ ItemList: [{ UnitPrice: 10_000.01 }, {}] });
+	});
 	it('sends an export to the IRP with URP, state 96 and PIN 999999', () => {
 		const json = buildEInvoiceJson({
 			...sale(),

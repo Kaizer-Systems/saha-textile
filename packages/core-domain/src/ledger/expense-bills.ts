@@ -1,5 +1,7 @@
 import type { ExpenseBillLine } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * Expense bills (brief 25 EB1; approved 2026-11-25). Pure: a bill's totals from its lines, and the voucher it posts.
  * Tax on each line is worked to the paisa; in-State bills split it half CGST and half SGST, other States IGST. A blocked
@@ -24,13 +26,13 @@ const lineTax = (line: Pick<ExpenseBillLine, 'taxableINR' | 'gstRatePct'>) =>
 
 /**
  * Brief 26 revision 10, H2: a bill in another currency: each line's taxable value in rupees at the bill's rate (₹ per
- * unit), to the paisa, from its amount in that currency.
+ * unit), to the paisa (half away from zero, owner's money rule, 19 Dec 2026), from its amount in that currency.
  */
 export function inRupees<T extends Pick<ExpenseBillLine, 'taxableINR' | 'foreignAmount'>>(
 	lines: readonly T[],
 	rateINR: number,
 ): T[] {
-	return lines.map((line) => ({ ...line, taxableINR: Math.round((line.foreignAmount ?? 0) * rateINR * 100) / 100 }));
+	return lines.map((line) => ({ ...line, taxableINR: roundMoney((line.foreignAmount ?? 0) * rateINR) }));
 }
 
 /**

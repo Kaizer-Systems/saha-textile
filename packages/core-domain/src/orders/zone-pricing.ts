@@ -8,6 +8,8 @@ import type {
 	ZoneRuleProblem,
 } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * Zone pricing for business orders (`DEC-B2B-ZONES`; owner's answers 2026-11-20).
  *
@@ -48,7 +50,8 @@ export interface ZonePricingResult {
 }
 
 const TIERS = ['product', 'category', 'allProducts'] as const;
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 function fieldValue(field: ZoneCondition['field'], facts: ZoneLineFacts): number | string | boolean | string[] | null {
 	switch (field) {

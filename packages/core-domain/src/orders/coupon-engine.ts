@@ -6,6 +6,8 @@ import type {
 	CouponRefusal,
 } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
+
 /**
  * The coupon engine (`DEC-PROMO-STACK`, OD4 option A with the stacking switch; brief cp02–cp07,
  * shop12–shop13). Pure: the server hands it priced lines and the buyer's facts.
@@ -20,7 +22,8 @@ import type {
  *   off by default).
  */
 
-const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const round2 = (amount: number): number => roundMoney(amount);
 
 export interface CouponLine {
 	lineId: string;

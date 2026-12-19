@@ -7,6 +7,7 @@ import type {
 	SaleRule,
 } from '@saha-textile/contracts';
 
+import { roundMoney } from '../pricing/money';
 import { applySaleRule } from './sale-rule';
 import { OFFER_ACTIONS, actionsFor, amountOf, type BundleFacts } from './rules';
 
@@ -118,7 +119,7 @@ export interface BundleQuote {
 }
 
 const lineOf = (item: QuoteItem, unit: number): number =>
-	item.perTenth ? Math.round(unit * item.quantity * 10) / 100 : unit * item.quantity;
+	item.perTenth ? roundMoney((unit * item.quantity) / 10) : unit * item.quantity;
 
 /** A record built from the bundle's levels has an entry for every level's code. */
 const ofLevel = <T>(record: Readonly<Record<string, T>>, level: Pick<QuoteLevel, 'code'>): T => record[level.code] as T;
@@ -144,7 +145,7 @@ export function istToday(now: Date = new Date()): string {
 function round(value: number, to: QuoteBundle['roundTo']): number {
 	if (to === 'one') return Math.round(value);
 	if (to === 'ten') return Math.round(value / 10) * 10;
-	return Math.round(value * 100) / 100;
+	return roundMoney(value);
 }
 
 /** The picks a level takes for a choice: fixed levels take all; choice levels take the asked ones, else the included. */

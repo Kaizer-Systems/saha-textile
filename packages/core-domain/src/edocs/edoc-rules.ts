@@ -1,6 +1,7 @@
 import type { EDocDocumentType, EWayBillPartB, TaxRuleEntry } from '@saha-textile/contracts';
 
 import { turnoverChecks } from '../company/registration-limits';
+import { roundMoney } from '../pricing/money';
 import { entriesInForce, entryInForce } from '../templates/rule-lookup';
 import { gstYearOf } from '../templates/law-values';
 
@@ -73,7 +74,8 @@ export interface EDocSale {
 	};
 }
 
-const r2 = (value: number): number => Math.round(value * 100) / 100;
+/** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
+const r2 = (value: number): number => roundMoney(value);
 
 /** 2026-11-22 → 22/11/2026 (the government's date format). */
 export function toGovDate(isoDate: string): string {

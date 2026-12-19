@@ -40,6 +40,18 @@ describe('roundMoney follows the owner’s half-up rule', () => {
 		expect(roundMoney(amount, 0)).toBe(expected);
 	});
 
+	it('rounds a calculated half paisa up even when the float lands just under it', () => {
+		expect((10000.3 * 95) / 100).toBe(9500.284999999998);
+		expect(roundMoney((10000.3 * 95) / 100)).toBe(9500.29);
+		expect(roundMoney((150 * 95) / 10000)).toBe(1.43);
+		expect(roundMoney((-150 * 95) / 10000)).toBe(-1.43);
+	});
+
+	it('keeps very large amounts, which carry no fraction to round, as they are', () => {
+		expect(roundMoney(1234567890123456)).toBe(1234567890123456);
+		expect(roundMoney(5e15 + 2)).toBe(5e15 + 2);
+	});
+
 	it('reads amounts small enough to print with an exponent', () => {
 		expect(roundMoney(5e-7, 6)).toBe(0.000001);
 		expect(roundMoney(1e-7)).toBe(0);

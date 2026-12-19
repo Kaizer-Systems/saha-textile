@@ -2,8 +2,9 @@
  * Round a monetary amount to a fixed number of decimals (default 2), half away from zero, on the amount as written.
  *
  * Owner's money rule (19 Dec 2026): under half rounds down, half and over rounds up, and a negative amount rounds the
- * same way as its positive (−2.345 → −2.35). The rounding reads the shortest decimal text of the number, so an amount
- * that reads 10000.005 rounds to 10000.01 even though its binary value sits a hair below the half.
+ * same way as its positive (−2.345 → −2.35). The rounding reads the number's decimal text to 15 significant digits,
+ * which drops the binary noise of a calculation: 10000.005 rounds to 10000.01, and 10000.30 × 95 / 100 (exactly
+ * 9500.285, held as 9500.284999999998) rounds to 9500.29.
  */
 export function roundMoney(amount: number, decimals = 2): number {
 	if (!Number.isFinite(amount)) throw new RangeError('amount must be finite');
@@ -13,8 +14,9 @@ export function roundMoney(amount: number, decimals = 2): number {
 	const size = Math.abs(amount);
 	// From 1e21 up a number is already whole and prints with an exponent.
 	if (size >= 1e21) return amount;
-	// Below 1e-6 a number prints with an exponent; fixed text keeps the digits the rounding needs.
-	const text = String(size).includes('e') ? size.toFixed(20) : String(size);
+	// 15 significant digits is as far as a double is exact. From 1e15 the shortest text holds no fraction to drop, and
+	// below 1e-6 fixed text keeps the digits the rounding needs; both avoid exponent text.
+	const text = size >= 1e15 ? String(size) : size < 1e-6 ? size.toFixed(20) : size.toPrecision(15);
 	const [whole = '0', fraction = ''] = text.split('.');
 	const kept = BigInt(whole + fraction.slice(0, decimals).padEnd(decimals, '0'));
 	const up = (fraction[decimals] ?? '0') >= '5' ? 1n : 0n;

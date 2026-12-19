@@ -7,8 +7,11 @@ import type { Promotion } from '@saha-textile/contracts';
  * always resolved on INR first, then the final total is converted.
  */
 export function discountAmountINR(priceINR: number, promo: Pick<Promotion, 'type' | 'value'>): number {
-	if (priceINR < 0) throw new RangeError('priceINR must be non-negative');
-	if (promo.value < 0) throw new RangeError('promotion value must be non-negative');
+	// Written as "not a finite non-negative number" so that NaN, which fails every comparison, is refused too.
+	if (!Number.isFinite(priceINR) || priceINR < 0) throw new RangeError('priceINR must be non-negative');
+	if (!Number.isFinite(promo.value) || promo.value < 0) {
+		throw new RangeError('promotion value must be non-negative');
+	}
 
 	if (promo.type === 'percentage') {
 		const pct = Math.min(promo.value, 100);

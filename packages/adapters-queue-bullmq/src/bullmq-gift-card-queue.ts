@@ -11,12 +11,13 @@ interface SendJobData {
 	cardId: string;
 }
 
-/** One job per card: its id names the card, so adding it again (a changed moment) replaces the one waiting. */
+/** One job per card: its id names the card, so a changed moment moves the job already waiting. */
 export const giftCardJobId = (cardId: string): string => `send-${cardId}`;
 
 /**
  * The API's side of the scheduled sends: a delayed job, kept in Redis (so it survives restarts), tried a few times
- * with a back-off, removed when done. Changing the moment removes the waiting job and adds it again.
+ * with a back-off, removed when done. Changing the moment moves the waiting job in one step, so a failure leaves the
+ * old moment in place rather than no send at all.
  */
 export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 	private queue: Queue<SendJobData> | null = null;
@@ -39,12 +40,19 @@ export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 
 	async schedule(cardId: string, at: Date): Promise<void> {
 		const queue = this.connect();
-		await queue.remove(giftCardJobId(cardId));
-		await queue.add(
-			'send',
-			{ cardId },
-			{ jobId: giftCardJobId(cardId), delay: Math.max(0, at.getTime() - Date.now()) },
-		);
+		const jobId = giftCardJobId(cardId);
+		const delay = Math.max(0, at.getTime() - Date.now());
+		const current = await queue.getJob(jobId);
+		if (current && (await current.isDelayed())) {
+			// BullMQ moves a waiting job's moment in one Redis script: it either moves or stays as it was. (Removing it
+			// and adding it again was two steps, and a failed add left the card with no scheduled send.)
+			await current.changeDelay(delay);
+			return;
+		}
+		// Any other job under this id is due, running or failed: it can no longer send the card at a future moment
+		// (the job's work re-reads the card's own moment), so clearing it loses no schedule. A new id is free.
+		if (current) await queue.remove(jobId);
+		await queue.add('send', { cardId }, { jobId, delay });
 	}
 
 	async cancel(cardId: string): Promise<void> {

@@ -12,6 +12,7 @@ const queue = vi.hoisted(() => ({
 	opened: vi.fn(),
 	add: vi.fn(async () => undefined),
 	remove: vi.fn(async () => 1),
+	getJob: vi.fn(async (_jobId: string): Promise<unknown> => undefined),
 	close: vi.fn(async () => undefined),
 }));
 
@@ -19,6 +20,7 @@ vi.mock('bullmq', () => ({
 	Queue: class {
 		add = queue.add;
 		remove = queue.remove;
+		getJob = queue.getJob;
 		close = queue.close;
 		constructor(...args: unknown[]) {
 			queue.opened(...args);
@@ -129,15 +131,17 @@ describe('gift card send retries and job ids', () => {
 		expect(queue.add).toHaveBeenCalledWith('send', { cardId: 'card-1' }, { jobId: 'send-card-1', delay: 0 });
 	});
 
-	it('removes the waiting job before adding it again, under the same id', async () => {
+	it('moves the waiting job to the new moment under the same id, never removing it first', async () => {
 		const sends = new BullMqGiftCardSendQueue(one);
 		await sends.schedule('card-2', new Date(Date.now() + 1000));
+		const waiting = { isDelayed: vi.fn(async () => true), changeDelay: vi.fn(async (_delay: number) => undefined) };
+		queue.getJob.mockResolvedValueOnce(waiting);
 		await sends.schedule('card-2', new Date(Date.now() + 2000));
-		expect(queue.remove).toHaveBeenNthCalledWith(1, giftCardJobId('card-2'));
-		expect(queue.remove).toHaveBeenNthCalledWith(2, giftCardJobId('card-2'));
-		const removeOrder = queue.remove.mock.invocationCallOrder[0] ?? 0;
-		const addOrder = queue.add.mock.invocationCallOrder[0] ?? 0;
-		expect(removeOrder).toBeLessThan(addOrder);
+		expect(queue.getJob).toHaveBeenNthCalledWith(1, giftCardJobId('card-2'));
+		expect(queue.getJob).toHaveBeenNthCalledWith(2, giftCardJobId('card-2'));
+		expect(queue.add).toHaveBeenCalledTimes(1);
+		expect(waiting.changeDelay).toHaveBeenCalledTimes(1);
+		expect(queue.remove).not.toHaveBeenCalled();
 		expect(queue.opened).toHaveBeenCalledTimes(1);
 	});
 

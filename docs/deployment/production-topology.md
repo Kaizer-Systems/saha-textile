@@ -173,15 +173,23 @@ The edge is the load balancer for the copies on its server. It is configuration 
 | Status page         | `stub_status` at `http://<edge>:8090/edge-status`, on the private network and inside the container only; the port is never published                                                                                                                                                                                                                                                                                                                       |
 | Taking a copy out   | A deploy or a restart rewrites the part's file with one line per copy, the leaving ones `down`, and reloads Nginx gracefully; afterwards the file goes back to the service name. `snippets/upstreams/<service>-backup.conf` lists the other servers' copies of the part as `backup`, used only when none of this server's own copies can answer; it is empty for a part that only this server runs                                                         |
 
+**A read asked again.** Nginx drops a request's remaining tries when the part's list of copies changes while one of
+them waits, and the list changes exactly when a copy dies: its address leaves Docker's DNS within a second. So a GET or
+HEAD whose last try never connected is asked once more, from the list as it is then (`$read_never_connected`,
+`@storefront_again`, `@api_again`, `@auth_again`). A request that reached a copy, and anything that saves, is never
+asked again this way.
+
 **Page cache.** Shop pages for visitors who are not signed in are kept for 60 seconds (404s for 10), so a crowd on
 one page is drawn once a minute. The key is the address with its language path and query, the colour mode
 (`st_theme`, which the page is drawn in) and the currency cookie (`selectedCurrency`; today the shop keeps the currency
 in the browser's storage, so every page is drawn in the default currency and this part of the key stays empty). It is
 bypassed for the API's session cookies and a Page Builder preview, never used for anything but GET and HEAD, and never
 keeps an answer the app marks private or no-store or sends with a cookie. One copy draws a missing page while the others
-wait, and a page that has just run out is served while it is drawn again or while no copy can draw it. The
-`X-Edge-Cache` header says `HIT`, `MISS`, `BYPASS`, `EXPIRED`, `STALE` or `UPDATING`, and the log's `edge_cache` the
-same.
+wait, and a page that has just run out is served to others while one request draws it again. It is never served while
+no copy can answer: a page past its minute may hold old prices and stock, so an outage shows the back-in-a-moment page
+(owner, 19 Dec 2026). There is no background update either, since that would hand every visitor the old page and redraw
+it out of sight, outage or not. The `X-Edge-Cache` header says `HIT`, `MISS`, `BYPASS`, `EXPIRED` or `UPDATING`, and
+the log's `edge_cache` the same.
 
 **Compression.** gzip for text, JSON, scripts, styles, SVG and fonts above 1 KB. The official image has no Brotli
 module, which would need our own Nginx build; Cloudflare gives browsers Brotli itself. The shop's pages come to the edge

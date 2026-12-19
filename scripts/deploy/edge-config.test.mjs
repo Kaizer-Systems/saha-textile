@@ -71,7 +71,7 @@ function edgeFolder(lists = []) {
 }
 
 /** `docker run` arguments for the edge with these folders, as parts/edge.yaml mounts them. */
-function edgeArgs(folder, { tls, subnet = '172.30.0.0/24', gateway = '172.30.0.1' }) {
+function edgeArgs(folder, { tls, subnet = '172.30.0.0/24', gateway = '172.30.0.1', fallback = '' }) {
 	const env = {
 		EDGE_PORT: '443',
 		EDGE_TLS: tls,
@@ -95,8 +95,44 @@ function edgeArgs(folder, { tls, subnet = '172.30.0.0/24', gateway = '172.30.0.1
 			'-v',
 			`${join(folder.dir, 'certs', name)}:/etc/nginx/certs/${name}:ro`,
 		]),
+		...(fallback ? ['-v', `${fallback}:/etc/nginx/fallback:ro`] : []),
 	];
 }
+
+/** A stand-in copy: logs each request, drops the connection on /crash, answers its own 503 on /busy when BUSY. */
+const STUB = `const http = require('http'); const os = require('os');
+http.createServer((req, res) => {
+	req.resume();
+	req.on('end', () => {
+		console.log(JSON.stringify({ method: req.method, url: req.url, connection: req.headers.connection || '' }));
+		if (req.url.startsWith('/crash')) return req.socket.destroy();
+		// A copy whose page queue is full (the shop's own 503, no-store).
+		if (process.env.BUSY && req.url.startsWith('/busy')) { res.statusCode = 503; res.setHeader('cache-control', 'no-store'); return res.end('busy'); }
+		res.setHeader('content-type', 'application/json');
+		res.end(JSON.stringify({ host: os.hostname(), cookie: req.headers.cookie || '' }));
+	});
+}).listen(Number(process.env.PORT));
+`;
+
+/** A client on the edge's network: each step [host, method, path, cookie] in turn, or all at once with `together`. */
+const CLIENT = `const https = require('https');
+const ask = ([host, method, path, cookie]) => new Promise((done) => {
+	const req = https.request({ host: 'edge', port: 443, method, path, servername: host, rejectUnauthorized: false,
+		agent: false, headers: { host, ...(cookie ? { cookie } : {}) } }, (res) => {
+		let body = ''; res.on('data', (chunk) => (body += chunk));
+		res.on('end', () => done({ status: res.statusCode, cache: res.headers['x-edge-cache'] || '', body }));
+	});
+	req.on('error', (error) => done({ error: error.message }));
+	req.end();
+});
+const steps = JSON.parse(process.argv[2]);
+(async () => {
+	const out = [];
+	if (process.argv[3] === 'together') out.push(...(await Promise.all(steps.map(ask))));
+	else for (const step of steps) out.push(await ask(step));
+	console.log(JSON.stringify(out));
+})();
+`;
 
 test('the edge file: an upstream per part from its lists, least busy first, kept connections, per-copy log', () => {
 	for (const part of ['storefront', 'api', 'admin']) {
@@ -130,6 +166,30 @@ test('the edge file: an upstream per part from its lists, least busy first, kept
 		assert.match(block, /proxy_next_upstream off;/, name);
 	}
 	assert.match(new RegExp('location @auth_once \\{([^}]*)\\}').exec(TEMPLATE)?.[1] ?? '', /limit_req zone=sign_in/);
+	// A read whose last try never connected is asked once more, from the list as it is then; nothing else ever is.
+	const readMap = /map "\$request_method:\$upstream_connect_time" \$read_never_connected \{\n([^}]*)\}/.exec(
+		TEMPLATE,
+	)?.[1];
+	assert.equal(readMap, '\tvolatile;\n\tdefault                    0;\n\t"~^(GET|HEAD):(.*[,:] )?-$" 1;\n');
+	const never = new RegExp('^(GET|HEAD):(.*[,:] )?-$');
+	assert.ok(never.test('GET:-') && never.test('HEAD:-, -') && never.test('GET:0.001, - : -'));
+	assert.ok(!never.test('POST:-') && !never.test('GET:0.002') && !never.test('DELETE:-'));
+	for (const [failed, again, otherwise] of [
+		['storefront_failed', '@storefront_again', '@storefront_unavailable'],
+		['api_failed', '@api_again', '@api_unavailable'],
+		['auth_failed', '@auth_again', '@api_unavailable'],
+	]) {
+		const choice = new RegExp(`map \\$read_never_connected \\$${failed} \\{\\n([^}]*)\\}`).exec(TEMPLATE)?.[1];
+		assert.equal(choice, `\t1       ${again};\n\tdefault ${otherwise};\n`, failed);
+		assert.ok(TEMPLATE.includes(`error_page 502 503 504 = $${failed};`), failed);
+		const block = new RegExp(`location ${again} \\{([^}]*)\\}`).exec(TEMPLATE)?.[1] ?? '';
+		// Asked once only: its own failure is the back-in-a-moment page or the JSON 503, never another ask.
+		assert.match(block, /error_page 502 503 504 =503 (?:@api_unavailable|\/__fallback\/)/, again);
+		assert.doesNotMatch(block, /_failed/, again);
+	}
+	assert.doesNotMatch(/location @auth_again \{([^}]*)\}/.exec(TEMPLATE)?.[1] ?? 'limit_req', /limit_req/);
+	// Every save still goes to @api_once, @auth_once or @storefront_send_once, none of which asks again.
+	assert.doesNotMatch(/location @storefront_send_once \{([^}]*)\}/.exec(TEMPLATE)?.[1] ?? '_failed', /_failed/);
 	// The status page listens on a port the edge never publishes.
 	assert.match(TEMPLATE, /listen 8090;[\s\S]*?deny all;[\s\S]*?stub_status;/);
 	assert.doesNotMatch(readFileSync(join(ROOT, 'docker/production/parts/edge.yaml'), 'utf8'), /8090/);
@@ -145,7 +205,11 @@ test('the micro-cache: anonymous shop pages for a minute, keyed by address, colo
 	assert.match(shop, /proxy_cache_bypass \$page_cache_skip;/);
 	assert.match(shop, /proxy_no_cache \$page_cache_skip;/);
 	assert.match(shop, /proxy_cache_lock on;/);
-	assert.match(shop, /proxy_cache_use_stale updating /);
+	// An old page only while one request draws it again, never while no copy can answer (owner, 2026-12-19): nothing
+	// stale on an error, and no background update, which would hand out the old page whatever the copies do.
+	assert.match(shop, /proxy_cache_use_stale updating;/);
+	assert.doesNotMatch(TEMPLATE, /proxy_cache_use_stale [^;]*(?:error|timeout|http_)/);
+	assert.doesNotMatch(TEMPLATE, /proxy_cache_background_update/);
 	// Nginx's own rules stay on: what the app marks private, no-store or answers with a cookie is never kept.
 	assert.doesNotMatch(TEMPLATE, /proxy_ignore_headers/);
 	assert.match(TEMPLATE, /map "\$cookie_st_access\$cookie_st_refresh\$cookie_st_preview" \$page_signed_in/);
@@ -253,38 +317,9 @@ test(
 		const tag = `saha-textile-edge-test-${process.pid}`;
 		const folder = edgeFolder();
 		const stub = join(folder.dir, 'stub.js');
-		writeFileSync(
-			stub,
-			`const http = require('http'); const os = require('os');
-http.createServer((req, res) => {
-	req.resume();
-	req.on('end', () => {
-		console.log(JSON.stringify({ method: req.method, url: req.url, connection: req.headers.connection || '' }));
-		if (req.url.startsWith('/crash')) return req.socket.destroy();
-		// A copy whose page queue is full (the shop's own 503, no-store).
-		if (process.env.BUSY && req.url.startsWith('/busy')) { res.statusCode = 503; res.setHeader('cache-control', 'no-store'); return res.end('busy'); }
-		res.setHeader('content-type', 'application/json');
-		res.end(JSON.stringify({ host: os.hostname(), cookie: req.headers.cookie || '' }));
-	});
-}).listen(Number(process.env.PORT));
-`,
-		);
+		writeFileSync(stub, STUB);
 		const client = join(folder.dir, 'client.js');
-		writeFileSync(
-			client,
-			`const https = require('https');
-const ask = ([host, method, path, cookie]) => new Promise((done) => {
-	const req = https.request({ host: 'edge', port: 443, method, path, servername: host, rejectUnauthorized: false,
-		agent: false, headers: { host, ...(cookie ? { cookie } : {}) } }, (res) => {
-		let body = ''; res.on('data', (chunk) => (body += chunk));
-		res.on('end', () => done({ status: res.statusCode, cache: res.headers['x-edge-cache'] || '', body }));
-	});
-	req.on('error', (error) => done({ error: error.message }));
-	req.end();
-});
-(async () => { const out = []; for (const step of JSON.parse(process.argv[2])) out.push(await ask(step)); console.log(JSON.stringify(out)); })();
-`,
-		);
+		writeFileSync(client, CLIENT);
 		const names = [];
 		try {
 			assert.equal(run('docker', ['network', 'create', tag]).status, 0);
@@ -485,6 +520,194 @@ const ask = ([host, method, path, cookie]) => new Promise((done) => {
 			// The status page answers on the private network.
 			const status = run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status']);
 			assert.match(status.stdout, /Active connections: \d+/);
+		} finally {
+			if (names.length) run('docker', ['rm', '-f', ...names]);
+			run('docker', ['network', 'rm', tag]);
+		}
+	},
+);
+
+test(
+	'when copies fail: with none left the back-soon page, never an old page; a read whose try met a list that changed is asked again, a save never',
+	{ skip: !docker && 'Docker is not installed', timeout: 240_000 },
+	() => {
+		assert.ok(IMAGE && NODE_IMAGE);
+		const tag = `saha-textile-edge-fail-${process.pid}`;
+		const folder = edgeFolder();
+		// Timing only, so each step lands inside its window on every run: a page runs out of the micro-cache after 2 s
+		// instead of a minute, and a try to a copy that does not answer waits 5 s instead of 2.
+		const template = join(folder.dir, 'templates', 'default.conf.template');
+		writeFileSync(
+			template,
+			readFileSync(template, 'utf8').replace(
+				'proxy_cache_valid 200 301 302 60s;',
+				'proxy_cache_valid 200 301 302 2s;',
+			),
+		);
+		writeFileSync(
+			join(folder.snippets, 'proxy.conf'),
+			PROXY.replace(/proxy_connect_timeout\s+2s;/, 'proxy_connect_timeout 5s;'),
+		);
+		const fallback = join(folder.dir, 'fallback');
+		mkdirSync(join(fallback, 'storefront'), { recursive: true });
+		mkdirSync(join(fallback, 'admin'));
+		for (const name of ['en', 'bn', 'payment-en', 'payment-bn'])
+			writeFileSync(join(fallback, 'storefront', `${name}.html`), `<p>Back soon (${name})</p>\n`);
+		writeFileSync(join(fallback, 'admin', 'en.html'), '<p>Admin is restarting</p>\n');
+		writeFileSync(join(folder.dir, 'stub.js'), STUB);
+		writeFileSync(join(folder.dir, 'client.js'), CLIENT);
+		const names = [];
+		const copy = (service, number, port, { alias = true, link = false } = {}) => {
+			const name = `${tag}-${service}-${number}`;
+			names.push(name);
+			const started = run('docker', [
+				'run',
+				'-d',
+				'--name',
+				name,
+				// A copy still to come waits on Docker's default network, out of the edge's sight.
+				...(alias ? ['--network', tag, '--network-alias', service] : []),
+				// So the test can take its link down: the copy stops answering, and its address stays in the list.
+				...(link ? ['--cap-add', 'NET_ADMIN'] : []),
+				'-e',
+				`PORT=${port}`,
+				'-v',
+				`${join(folder.dir, 'stub.js')}:/stub.js:ro`,
+				NODE_IMAGE,
+				'node',
+				'/stub.js',
+			]);
+			assert.equal(started.status, 0, started.stderr);
+			return name;
+		};
+		const clientArgs = (steps, mode = '') => [
+			'--network',
+			tag,
+			'-v',
+			`${join(folder.dir, 'client.js')}:/client.js:ro`,
+			NODE_IMAGE,
+			'node',
+			'/client.js',
+			JSON.stringify(steps),
+			...(mode ? [mode] : []),
+		];
+		const ask = (steps) => {
+			for (let i = 0; i < 20; i += 1) {
+				const answers = JSON.parse(run('docker', ['run', '--rm', ...clientArgs(steps)]).stdout || '[]');
+				if (answers.length && !answers.some((answer) => answer.error)) return answers;
+				run('sleep', ['0.5']);
+			}
+			assert.fail('The edge did not answer.');
+		};
+		const hostOf = (name) => run('docker', ['inspect', '--format', '{{.Config.Hostname}}', name]).stdout.trim();
+		const edgeLines = () =>
+			run('docker', ['logs', `${tag}-edge`])
+				.stdout.split('\n')
+				.filter((line) => line.includes('"kind":"edge"'))
+				.map((line) => JSON.parse(line));
+		try {
+			assert.equal(run('docker', ['network', 'create', tag]).status, 0);
+			const subnet = JSON.parse(run('docker', ['network', 'inspect', tag]).stdout)[0].IPAM.Config[0];
+			const shop1 = copy('storefront', 1, 4200, { link: true });
+			const shop2 = copy('storefront', 2, 4200, { alias: false });
+			const api1 = copy('api', 1, 4000, { link: true });
+			const api2 = copy('api', 2, 4000, { alias: false });
+			copy('admin', 1, 8080);
+			names.push(`${tag}-edge`);
+			const edge = run('docker', [
+				'run',
+				'-d',
+				'--name',
+				`${tag}-edge`,
+				'--network',
+				tag,
+				'--network-alias',
+				'edge',
+				...edgeArgs(folder, { tls: 'public', subnet: subnet.Subnet, gateway: subnet.Gateway, fallback }),
+				IMAGE,
+			]);
+			assert.equal(edge.status, 0, edge.stderr);
+
+			// No copy left to draw a page: the back-soon page (503), never the page the micro-cache held once it ran out.
+			assert.deepEqual(
+				ask([
+					['shop.test', 'GET', '/en/p/1'],
+					['shop.test', 'GET', '/en/p/1'],
+				]).map((answer) => answer.cache),
+				['MISS', 'HIT'],
+			);
+			run('sleep', ['2.5']);
+			assert.equal(run('docker', ['stop', '--time', '1', shop1]).status, 0);
+			const [outage] = ask([['shop.test', 'GET', '/en/p/1']]);
+			assert.equal(outage.status, 503);
+			assert.equal(outage.body, '<p>Back soon (en)</p>\n');
+			assert.notEqual(outage.cache, 'STALE');
+			assert.equal(run('docker', ['start', shop1]).status, 0);
+			for (let i = 0; i < 20 && ask([['shop.test', 'GET', '/en/p/2']])[0].status !== 200; i += 1)
+				run('sleep', ['0.5']);
+
+			// The only copy of the shop and of the API stops answering while a page read, an API read and an API save wait
+			// on it; meanwhile its address leaves the list and another copy's joins (a copy that died, and one that came).
+			// Nginx gives up a request's other tries when its list changes under it: each read is asked once more, from
+			// the list as it is now; the save never.
+			assert.equal(ask([['api.test', 'GET', '/a']])[0].status, 200);
+			for (const name of [shop1, api1])
+				assert.equal(run('docker', ['exec', name, 'ip', 'link', 'set', 'eth0', 'down']).status, 0);
+			names.push(`${tag}-client`);
+			const waiting = run('docker', [
+				'run',
+				'-d',
+				'--name',
+				`${tag}-client`,
+				...clientArgs(
+					[
+						['shop.test', 'GET', '/en/q/1'],
+						['api.test', 'GET', '/after'],
+						['api.test', 'POST', '/after'],
+					],
+					'together',
+				),
+			]);
+			assert.equal(waiting.status, 0, waiting.stderr);
+			// The three tries are waiting once the edge holds their connections (and the status page's own).
+			const waitingNow = () =>
+				Number(
+					/Active connections: (\d+)/.exec(
+						run('docker', ['exec', `${tag}-edge`, 'wget', '-qO-', 'http://127.0.0.1:8090/edge-status'])
+							.stdout,
+					)?.[1] ?? 0,
+				);
+			for (let i = 0; i < 50 && waitingNow() < 4; i += 1) run('sleep', ['0.1']);
+			assert.ok(waitingNow() >= 4, 'the three requests reached the edge');
+			// The new copies first, so neither takes an address a waiting try is knocking on; then the old ones leave.
+			for (const [come, service] of [
+				[shop2, 'storefront'],
+				[api2, 'api'],
+			]) {
+				const joined = run('docker', ['network', 'connect', '--alias', service, tag, come]);
+				assert.equal(joined.status, 0, joined.stderr);
+			}
+			for (const gone of [shop1, api1]) {
+				const left = run('docker', ['network', 'disconnect', '--force', tag, gone]);
+				assert.equal(left.status, 0, left.stderr);
+			}
+			assert.equal(run('docker', ['wait', `${tag}-client`]).stdout.trim(), '0');
+			const [page, read, save] = JSON.parse(run('docker', ['logs', `${tag}-client`]).stdout);
+			assert.equal(page.status, 200);
+			assert.equal(JSON.parse(page.body).host, hostOf(shop2));
+			assert.equal(read.status, 200);
+			assert.equal(JSON.parse(read.body).host, hostOf(api2));
+			assert.equal(save.status, 503);
+			assert.equal(save.body, '{"error":"temporarily_unavailable"}');
+			const lines = edgeLines();
+			const line = (method, uri) => lines.find((one) => one.method === method && one.uri === uri);
+			// Asked again in a second group (`:` in the list of copies); the save reached no other copy.
+			assert.equal(line('GET', '/en/q/1').upstream.split(' : ').length, 2);
+			assert.equal(line('GET', '/after').upstream.split(' : ').length, 2);
+			assert.match(line('POST', '/after').upstream, /^\d+\.\d+\.\d+\.\d+:4000$/);
+			const later = run('docker', ['logs', api2]).stdout;
+			assert.match(later, /"method":"GET","url":"\/after"/);
+			assert.doesNotMatch(later, /"method":"POST"/);
 		} finally {
 			if (names.length) run('docker', ['rm', '-f', ...names]);
 			run('docker', ['network', 'rm', tag]);

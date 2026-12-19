@@ -71,6 +71,28 @@ map $request_method $api_send_once {
 	DELETE  1;
 }
 
+# A read (GET or HEAD) whose last try never connected is asked once more, from the list as it is then. Nginx gives up
+# a request's other tries when a part's list changes while one of them waits, and a list changes exactly when a copy
+# dies (its address leaves within a second), so without this the read that met the dead copy got the error. Nothing
+# that saves is ever asked again here, and a read that reached a copy is not either (proxy_next_upstream has it).
+map "$request_method:$upstream_connect_time" $read_never_connected {
+	volatile;
+	default                    0;
+	"~^(GET|HEAD):(.*[,:] )?-$" 1;
+}
+map $read_never_connected $storefront_failed {
+	1       @storefront_again;
+	default @storefront_unavailable;
+}
+map $read_never_connected $api_failed {
+	1       @api_again;
+	default @api_unavailable;
+}
+map $read_never_connected $auth_failed {
+	1       @auth_again;
+	default @api_unavailable;
+}
+
 # --- The anonymous-page micro-cache (droplet brief SC2) --------------------------------------
 # Shop pages for visitors who are not signed in, kept for a minute, so a crowd on one page is
 # drawn once a minute instead of once per visitor. Only GET and HEAD are ever answered from it.
@@ -210,7 +232,7 @@ map $log_uri_4 $log_uri {
 # Which copy answered: `upstream` is the copy's address on the private network (one per try,
 # comma-separated, when a refused copy was skipped), with `upstream_status` and
 # `upstream_connect_seconds` per try. `edge_cache` is the micro-cache's answer (HIT, MISS,
-# BYPASS, EXPIRED, STALE, UPDATING; empty where there is no cache); `cache` stays Cloudflare's.
+# BYPASS, EXPIRED, UPDATING; empty where there is no cache); `cache` stays Cloudflare's.
 log_format edge escape=json '{"time":"$time_iso8601","kind":"edge","request_id":"$request_id",'
 	'"ip":"$client_ip","method":"$request_method","uri":"$log_uri","status":$status,'
 	'"bytes":$body_bytes_sent,"seconds":$request_time,"upstream_seconds":"$upstream_response_time",'
@@ -279,9 +301,10 @@ server {
 	}
 
 	location / {
-		# An error_page here replaces the server's, so the back-in-a-moment page is named again.
+		# An error_page here replaces the server's: a read whose try never connected is asked once more
+		# (@storefront_again), and anything else that fails shows the back-in-a-moment page.
 		error_page 418 = @storefront_send_once;
-		error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+		error_page 502 503 504 = $storefront_failed;
 		if ($request_method !~ ^(GET|HEAD)$) { return 418; }
 		include /etc/nginx/snippets/proxy.conf;
 		# A page read only: a copy whose page queue is full answers 503 (no-store, never cached), and the next copy is
@@ -297,13 +320,28 @@ server {
 		proxy_cache_valid 404 10s;
 		proxy_cache_bypass $page_cache_skip;
 		proxy_no_cache $page_cache_skip;
-		# One copy draws a missing page while the others wait for it, and a page that has just run out
-		# is served while it is drawn again, or while no copy can draw it (a crash, a full page queue).
+		# One copy draws a missing page while the others wait for it, and a page that has just run out is
+		# served to others while one request draws it again. Never while no copy can answer: a page past its
+		# minute may hold old prices and stock, so an outage shows the back-in-a-moment page (owner,
+		# 2026-12-19). So no background update either: it would hand every visitor the old page at once and
+		# redraw it out of sight, outage or not.
 		proxy_cache_lock on;
 		proxy_cache_lock_timeout 5s;
-		proxy_cache_background_update on;
-		proxy_cache_use_stale updating error timeout http_500 http_502 http_503 http_504;
+		proxy_cache_use_stale updating;
 		proxy_pass http://storefront;
+	}
+	# A page read asked once more, from the list as it is now ($read_never_connected); never cached.
+	location @storefront_again {
+		error_page 502 503 504 =503 /__fallback/$storefront_fallback_language.html;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_next_upstream error timeout http_503;
+		proxy_read_timeout 30s;
+		proxy_set_header Accept-Encoding "";
+		proxy_pass http://storefront;
+	}
+	location @storefront_unavailable {
+		error_page 503 /__fallback/$storefront_fallback_language.html;
+		return 503;
 	}
 	# Anything but GET and HEAD: never asked of a second copy for an answer the first one gave.
 	location @storefront_send_once {
@@ -396,9 +434,16 @@ server {
 	# An error_page in a location replaces the server's, so each one below names the JSON 503 again.
 	location /auth/ {
 		error_page 418 = @auth_once;
-		error_page 502 503 504 =503 @api_unavailable;
+		error_page 502 503 504 = $auth_failed;
 		if ($api_send_once) { return 418; }
 		limit_req zone=sign_in burst=20 nodelay;
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 30s;
+		proxy_pass http://api;
+	}
+	# A read asked once more, from the list as it is now ($read_never_connected); already counted by sign_in.
+	location @auth_again {
+		error_page 502 503 504 =503 @api_unavailable;
 		include /etc/nginx/snippets/proxy.conf;
 		proxy_read_timeout 30s;
 		proxy_pass http://api;
@@ -413,8 +458,15 @@ server {
 
 	location / {
 		error_page 418 = @api_once;
-		error_page 502 503 504 =503 @api_unavailable;
+		error_page 502 503 504 = $api_failed;
 		if ($api_send_once) { return 418; }
+		include /etc/nginx/snippets/proxy.conf;
+		proxy_read_timeout 60s;
+		proxy_pass http://api;
+	}
+	# A read asked once more, from the list as it is now ($read_never_connected).
+	location @api_again {
+		error_page 502 503 504 =503 @api_unavailable;
 		include /etc/nginx/snippets/proxy.conf;
 		proxy_read_timeout 60s;
 		proxy_pass http://api;

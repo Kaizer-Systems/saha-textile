@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id } from './common';
+import { Id, isCalendarDate } from './common';
 import { Customer } from './customer';
 import { SessionInfo } from './session';
 
@@ -175,6 +175,7 @@ export const SessionNoticeResponse = z.object({
 	signedOutAt: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
 		.nullable(),
 });
 export type SessionNoticeResponse = z.infer<typeof SessionNoticeResponse>;

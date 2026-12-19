@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { Id, isCalendarDate, IsoDateTime } from './common';
 import { Gstin, GstStateCode } from './gst';
 import { IsoDate } from './purchasing';
 
@@ -117,10 +117,12 @@ export const EDocListQuery = z.object({
 	from: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
 		.optional(),
 	to: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
 		.optional(),
 	q: z.string().trim().max(80).optional(),
 	page: z.coerce.number().int().min(1).default(1),

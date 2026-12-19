@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { PhoneNumber, PostalAddressFields } from './address-book';
 import { AppliedCoupon } from './coupon';
-import { I18nString, Id, IsoDateTime, LocaleCode, PriceINR } from './common';
+import { I18nString, Id, isCalendarDate, IsoDateTime, LocaleCode, PriceINR } from './common';
 import { GiftCardDraw, OrderGiftCard } from './gift-cards';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
 
@@ -410,6 +410,7 @@ export const Order = z.object({
 	onAccountDueOn: z
 		.string()
 		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.refine(isCalendarDate, 'must be a calendar date')
 		.nullable()
 		.optional(),
 	/**

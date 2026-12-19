@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
 import { VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
 import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
@@ -24,7 +24,7 @@ export const ExpenseBillLine = z
 			.trim()
 			.regex(/^(\d{4}|\d{6}|\d{8})?$/, { message: 'sac_shape' })
 			.default(''),
-		taxableINR: z.number().nonnegative().max(1e10),
+		taxableINR: EnteredINR.max(1e10),
 		/** Up to 40%, the rate the GST Council's September 2025 change added; 12% and 28% stay for earlier bills. */
 		gstRatePct: z.number().min(0).max(40),
 		credit: ExpenseCredit.default('claim'),
@@ -34,7 +34,13 @@ export const ExpenseBillLine = z
 		 * Brief 26 revision 10, H2: on a bill in another currency, the line's amount in that currency; its taxable value in
 		 * rupees is then worked out on the server at the bill's rate.
 		 */
-		foreignAmount: z.number().nonnegative().max(1e10).nullable().optional(),
+		foreignAmount: z
+			.number()
+			.nonnegative()
+			.max(1e10)
+			.refine(hasAtMostTwoDecimals, { message: 'two_decimals' })
+			.nullable()
+			.optional(),
 		/**
 		 * Brief 26 revision 10, H5: equipment on the bill: the line is a fixed asset of this kind (Accounts › Fixed assets'
 		 * categories), put to use on a day at a location (null: the billed location). Its ledger is the kind's, under Fixed

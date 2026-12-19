@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { Id, IsoDateTime, isCalendarDate } from './common';
 
 /**
  * Manual stock-adjustment reason codes (owner lock — the list is fixed, not free text).
@@ -210,7 +210,10 @@ export type LocationStock = z.infer<typeof LocationStock>;
  * product's unit: pieces, or tenths of a metre for a product sold by the metre (P11).
  * ===================================================================================== */
 
-const IsoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' });
+const IsoDay = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
+	.refine(isCalendarDate, { message: 'date_shape' });
 const NoteText = z.string().trim().max(1000);
 
 /** One row of All stock (i01). Cost fields are null for anyone without `stock.cost` (P8). */

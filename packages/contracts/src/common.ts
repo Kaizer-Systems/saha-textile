@@ -119,6 +119,24 @@ export const PriceINR = z.number().finite().nonnegative();
 export type PriceINR = z.infer<typeof PriceINR>;
 
 /**
+ * True when an amount carries no more than two decimals. Read on the number's shortest decimal text, so a typed 1499.99
+ * passes and 1499.999 does not, at any size.
+ */
+export function hasAtMostTwoDecimals(amount: number): boolean {
+	if (!Number.isFinite(amount)) return false;
+	const text = String(Math.abs(amount));
+	// Exponent text appears only for amounts under a millionth (never two decimals unless zero) or from 1e21 (whole).
+	if (text.includes('e')) return Number.isInteger(amount);
+	return (text.split('.')[1] ?? '').length <= 2;
+}
+
+/**
+ * A rupee amount typed from a document someone else issued (a supplier's bill, an expense bill): kept exactly as
+ * entered, with at most two decimals, and never rounded up or down (owner's money rule, 19 Dec 2026).
+ */
+export const EnteredINR = PriceINR.refine(hasAtMostTwoDecimals, { message: 'two_decimals' });
+
+/**
  * A catalog price in whole rupees. Paise are not a saree price. Foreign
  * currencies may still show decimals; that conversion is never written back here.
  */
@@ -144,8 +162,24 @@ export const Money = z.object({
 });
 export type Money = z.infer<typeof Money>;
 
-/** ISO-8601 datetime string (transport representation of dates). */
-export const IsoDateTime = z.string().min(1).describe('ISO 8601 datetime string');
+/** True when `YYYY-MM-DD` at the start of the text names a day the calendar has (no 30 February, no month 13). */
+export function isCalendarDate(text: string): boolean {
+	const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+	if (!match) return false;
+	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * ISO-8601 datetime string (transport representation of dates): a real calendar day, `T`, hours and minutes, optional
+ * seconds and fraction, and `Z` or an offset, as `Date.prototype.toISOString` and other systems write it.
+ */
+export const IsoDateTime = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/, 'must be an ISO 8601 datetime')
+	.refine((text) => isCalendarDate(text) && !Number.isNaN(Date.parse(text)), 'must be an ISO 8601 datetime')
+	.describe('ISO 8601 datetime string');
 export type IsoDateTime = z.infer<typeof IsoDateTime>;
 
 /** SEO metadata block (localized title/description, optional). */

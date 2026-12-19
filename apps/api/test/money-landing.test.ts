@@ -72,7 +72,7 @@ describe('where money lands', () => {
 
 	it('refuses a save over a newer one, and serves the setting', async () => {
 		const { service, store } = setup();
-		const raced = { ...store, get: async () => MoneyLanding.parse({ updatedAt: 'stale' }) };
+		const raced = { ...store, get: async () => MoneyLanding.parse({ updatedAt: '2026-01-01T00:00:00.000Z' }) };
 		const stale = new MoneyLandingService(raced, { chart: async () => chart } as never);
 		await expect(stale.save(write(), null)).rejects.toThrow('money_landing_changed');
 		const routes = new MoneyLandingController(service);

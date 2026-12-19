@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, PriceINR } from './common';
+import { EnteredINR, hasAtMostTwoDecimals, Id, IsoDateTime, isCalendarDate, PriceINR } from './common';
 import { Gstin, GstStateCode, HsnCode, Pan } from './gst';
 import { ShopOnDocument } from './shop-details';
 
@@ -14,7 +14,10 @@ import { ShopOnDocument } from './shop-details';
  */
 
 /** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
-export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' });
+export const IsoDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
+	.refine(isCalendarDate, { message: 'date_shape' });
 export type IsoDate = z.infer<typeof IsoDate>;
 
 /** A stock quantity in the product's unit (pieces, or tenths of a metre). */
@@ -651,7 +654,7 @@ export const PurchaseEntryLineWrite = z.object({
 	lineId: Id.optional(),
 	variantId: Id,
 	quantity: PositiveUnits,
-	unitPriceINR: PriceINR,
+	unitPriceINR: EnteredINR,
 	freeOnBill: z.boolean().default(false),
 	hsnOnBill: z
 		.string()
@@ -699,11 +702,11 @@ export const PurchaseEntryWrite = z.object({
 	/** §1 Received at: required to save; left out, the purchase order's Deliver to is taken. */
 	locationId: Id.nullable().default(null),
 	pricesIncludeGst: z.boolean().default(false),
-	freightINR: PriceINR.default(0),
+	freightINR: EnteredINR.default(0),
 	/** Owner lock (12 Dec 2026): a technical bound only; the API checks the rate against RS-GST’s dated `gst_rate` list. */
 	freightGstRatePct: z.number().min(0).max(100).default(0),
-	roundOffINR: z.number().min(-10).max(10).default(0),
-	printedTotalINR: PriceINR.nullable().default(null),
+	roundOffINR: z.number().min(-10).max(10).refine(hasAtMostTwoDecimals, { message: 'two_decimals' }).default(0),
+	printedTotalINR: EnteredINR.nullable().default(null),
 	billAttachmentAssetId: Id.nullable().default(null),
 	lines: z.array(PurchaseEntryLineWrite).max(500),
 	version: z.number().int().optional(),

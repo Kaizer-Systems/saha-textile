@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { IsoDateTime } from './common';
+import { CurrencyCode, IsoDateTime } from './common';
 
 /**
  * Currency configuration (admin-editable). INR is canonical (rateFromINR = 1).
@@ -8,7 +8,7 @@ import { IsoDateTime } from './common';
  */
 export const Currency = z.object({
 	/** ISO 4217 code, e.g. `INR`, `USD`. */
-	code: z.string().length(3),
+	code: CurrencyCode,
 	symbol: z.string().min(1),
 	enabled: z.boolean(),
 	/** Multiplier applied to the canonical INR price. INR itself = 1. */

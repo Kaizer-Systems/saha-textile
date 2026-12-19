@@ -54,7 +54,11 @@ describe('the API sandbox shapes', () => {
 
 	it('checks the saved demo copy file', () => {
 		expect(
-			SandboxSnapshotFile.safeParse({ database: 'x_sandbox', takenAt: 't', collections: { a: [{}] } }).success,
+			SandboxSnapshotFile.safeParse({
+				database: 'x_sandbox',
+				takenAt: '2026-12-19T04:30:00.000Z',
+				collections: { a: [{}] },
+			}).success,
 		).toBe(true);
 		expect(SandboxSnapshotFile.safeParse({ database: '', takenAt: 't', collections: {} }).success).toBe(false);
 	});

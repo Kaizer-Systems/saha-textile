@@ -8,9 +8,17 @@ describe('CCAvenue merchant reference edge cases', () => {
 		expect(ccavenueMerchantReference('PR-2026_0001')).toBe('PR-2026_0001');
 	});
 
-	it('cuts a long reference to exactly 25 characters', () => {
-		expect(ccavenueMerchantReference('A'.repeat(40))).toBe('A'.repeat(25));
-		expect(ccavenueMerchantReference('A'.repeat(25))).toHaveLength(25);
+	it('cuts a long reference to exactly 25 characters: its first 16, a hyphen and 8 from its hash', () => {
+		expect(ccavenueMerchantReference('A'.repeat(40))).toMatch(/^A{16}-[A-Za-z0-9_-]{8}$/);
+		expect(ccavenueMerchantReference('A'.repeat(25))).toBe('A'.repeat(25));
+	});
+
+	it('keeps two long references that start alike apart, and the same reference the same every time', () => {
+		const first = ccavenueMerchantReference('PAYREQ-2026-27-000123-attempt-1');
+		const second = ccavenueMerchantReference('PAYREQ-2026-27-000123-attempt-2');
+		expect(first).not.toBe(second);
+		expect(first).toHaveLength(25);
+		expect(ccavenueMerchantReference('PAYREQ-2026-27-000123-attempt-1')).toBe(first);
 	});
 
 	it('turns spaces, slashes and non-Latin letters into hyphens, one per code unit', () => {

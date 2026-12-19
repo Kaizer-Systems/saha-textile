@@ -39,9 +39,9 @@ const REFUND_STATES = new Map<string, RefundState>([
 
 export const hostedState = (status: string): PaymentState => HOSTED_STATES.get(status) ?? 'review';
 
-/** A high fraud rating holds the attempt for an operator, whatever the order status says. */
+/** A high fraud rating, however CCAvenue spells its case or spaces it, holds the attempt for an operator. */
 export function merchantApiState(status: string, fraudStatus: string | null | undefined): PaymentState {
-	if (fraudStatus === 'High') return 'review';
+	if (fraudStatus?.trim().toLowerCase() === 'high') return 'review';
 	return MERCHANT_API_STATES.get(status) ?? 'review';
 }
 

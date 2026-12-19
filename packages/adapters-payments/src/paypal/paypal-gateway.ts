@@ -69,7 +69,16 @@ export interface PayPalGatewayOptions {
 
 /** Minor units to PayPal's decimal string (launch currencies all have two decimals). */
 export const paypalValue = (minor: number): string => (minor / 100).toFixed(2);
-const minorOf = (value: string | undefined): number => Math.round(Number(value ?? '0') * 100);
+/**
+ * PayPal's decimal string to minor units, read without float arithmetic. A missing amount is 0; one we cannot read, such
+ * as "1,499.00" or "abc", is refused, so it never becomes NaN or 0 on a payment that counts as paid.
+ */
+function minorOf(value: string | undefined): number {
+	if (value === undefined) return 0;
+	const match = /^(\d{1,13})(?:\.(\d{1,2}))?$/.exec(value.trim());
+	if (!match) throw new PaymentGatewayError('unreadable', 'PayPal sent an amount we cannot read');
+	return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}
 const numberOrNull = (value: string | undefined): number | null => (value === undefined ? null : Number(value));
 
 function captureState(status: string | undefined): PaymentState {

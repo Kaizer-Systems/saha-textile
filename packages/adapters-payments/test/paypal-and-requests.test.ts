@@ -784,7 +784,7 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 						order_currncy: 'INR',
 						order_option_type: 'OPTCRDC',
 					},
-					{ order_status: 'Delivered', reference_no: '2', order_curr: 'INR' },
+					{ order_status: 'Delivered', reference_no: '2', order_curr: 'INR', order_amt: 120 },
 					{ order_status: 'Successful' },
 					{ reference_no: '3' },
 				],
@@ -795,11 +795,23 @@ describe('CCAvenue quick invoice (HDFC API § 13, § 15)', () => {
 			state: 'paid',
 			payments: [
 				{ gatewayReference: '1', amountMinor: 4995, currency: 'INR', at: '', method: 'OPTCRDC' },
-				{ gatewayReference: '2', amountMinor: 0, currency: 'INR', at: '', method: null },
+				{ gatewayReference: '2', amountMinor: 12000, currency: 'INR', at: '', method: null },
 			],
 			auditRecord: { invoice_id: '9876543', records: '4' },
 		});
 	});
+
+	it.each([['1,499.00'], ['abc'], [undefined]])(
+		'refuses a paid record whose amount reads %j, never taking it as 0',
+		async (amount) => {
+			const { fetch } = answering(
+				apiSuccess({ order_Status_List: [{ order_status: 'Success', reference_no: '1', order_amt: amount }] }),
+			);
+			await expect(testGateway(fetch).fetchPaymentRequestStatus('9876543')).rejects.toThrow(
+				'CCAvenue sent a paid amount we cannot read',
+			);
+		},
+	);
 
 	it('reports a known invoice with no payments as open', async () => {
 		const { fetch } = answering(apiSuccess({}));

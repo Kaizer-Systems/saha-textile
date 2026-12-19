@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+
 import {
 	PaymentGatewayError,
 	type CreatedPaymentRequest,
 	type CreatePaymentRequestInput,
 	type PaymentRequestStatusReport,
 } from '@saha-textile/core-domain';
+
+import { parseAmount } from './ccavenue-wire';
 
 import type { CcavenueMerchantApi } from './ccavenue-merchant-api';
 
@@ -15,9 +19,23 @@ import type { CcavenueMerchantApi } from './ccavenue-merchant-api';
  * validity.
  */
 
-/** Our reference as CCAvenue takes it: letters, digits, hyphen and underscore, 25 at most. */
+/**
+ * Our reference as CCAvenue takes it: letters, digits, hyphen and underscore, 25 at most. A longer one keeps its first 16
+ * characters and adds 8 from a hash of the whole reference, so two long references that start alike never clash.
+ */
 export function ccavenueMerchantReference(reference: string): string {
-	return reference.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 25);
+	const clean = reference.replace(/[^A-Za-z0-9_-]/g, '-');
+	if (clean.length <= 25) return clean;
+	// base64url uses only letters, digits, hyphen and underscore: what CCAvenue takes.
+	const tail = createHash('sha256').update(reference).digest('base64url').slice(0, 8);
+	return `${clean.slice(0, 16)}-${tail}`;
+}
+
+/** A paid record's amount in paise, read without float arithmetic; one we cannot read is refused, never taken as 0. */
+function paidMinor(value: unknown): number {
+	const minor = parseAmount(String(value ?? ''));
+	if (minor === null) throw new PaymentGatewayError('unreadable', 'CCAvenue sent a paid amount we cannot read');
+	return minor;
 }
 
 /** Two decimals, from minor units. */
@@ -97,16 +115,16 @@ export async function quickInvoiceStatus(
 				? body.order_Status_List
 				: []
 	) as Array<Record<string, unknown>>;
+	// Rows without a payment reference are left out before their amounts are read: only real payments must be readable.
 	const payments = records
-		.filter((record) => PAID_STATUSES.has(String(record.order_status ?? '')))
+		.filter((record) => PAID_STATUSES.has(String(record.order_status ?? '')) && String(record.reference_no ?? ''))
 		.map((record) => ({
-			gatewayReference: String(record.reference_no ?? ''),
-			amountMinor: Math.round(Number(record.order_amt ?? 0) * 100),
+			gatewayReference: String(record.reference_no),
+			amountMinor: paidMinor(record.order_amt),
 			currency: String(record.order_currncy ?? record.order_curr ?? 'INR'),
 			at: String(record.order_date_time ?? ''),
 			method: record.order_option_type ? String(record.order_option_type) : null,
-		}))
-		.filter((payment) => payment.gatewayReference);
+		}));
 	return {
 		gatewayRequestId: invoiceId,
 		state: payments.length ? 'paid' : 'open',

@@ -50,7 +50,7 @@ export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 			return;
 		}
 		// Any other job under this id is due, running or failed: it can no longer send the card at a future moment
-		// (the job's work re-reads the card's own moment), so clearing it loses no schedule. A new id is free.
+		// (the job's work re-reads the card's own moment), so clearing it first loses no schedule and frees the id.
 		if (current) await queue.remove(jobId);
 		await queue.add('send', { cardId }, { jobId, delay });
 	}

@@ -1,6 +1,6 @@
 ---
 title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 4'
-description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; then the legal figures our system keeps with their dates: TDS under the 2025 Act, GST values, company limits, stock counts and labour codes. Each with options, for and against, and a recommended answer.'
+description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; then the legal figures our system keeps with their dates: TDS under the 2025 Act, GST values, company limits, stock counts and labour codes. Each with options, for and against, and a recommended answer; and sections V and W, from the owner''s decisions of 19 and 21 December 2026 on rounding what we collect and on one invoice once an order is paid and checked.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
 last_verified: '2026-12-21'
@@ -16,7 +16,8 @@ Source: the FY 2025-26 trial-year audit (.claude/fy2526-audit/RECHECK.md: V-09, 
 6–7 Dec decisions on wallet refunds. Sections N, Q, S and U: the law values held as dated rule data, each marked
 pending CA review (.claude/audit-findings-brief/builds/K/STATUS.md, "CA questions" 1–11; added 12 Dec at the request of
 the "Audit findings brief and critique" chat). Follow-ups from the round 2 and 3 answers go in section P below once those answers
-arrive. Word form: node scripts/ca-questionnaire/build-word.mjs
+arrive. Sections V and W: the owner's decisions of 19 and 21 December 2026 on rounding and invoicing (decisions log
+e48f54bc5; .claude/money-and-bug-fixes/REQUEST.md), added at the request of the droplet scaling chat. Word form: node scripts/ca-questionnaire/build-word.mjs
 docs/engineering-live-context/tax-compliance-questionnaire-round-4.mdx ".claude/Saha Textile - CA questions round 4.docx"
 "Saha Textile: questions for the CA, round 4"
 _/}
@@ -25,7 +26,7 @@ _/}
 
 **How to answer.** Tick the option you choose for each question, or write your own answer in the box under it. The option marked **(Recommended)** is our preference; it is not binding on you. An option that says "the owner's choice" or "how our system works today" shows what has already been chosen or set up; you can still choose a different one. Please mark each answer FINAL, PROVISIONAL (with a date) or OUT OF SCOPE (with who should answer).
 
-**Why this round.** We ran a full trial year (April 2025 to March 2026) through our system for K.R. Marketing: purchases, sales, returns, stock write-offs, payroll, monthly GST returns and the year close. These questions are the points it raised that need your view. They are separate from rounds 2 and 3, which you already have. Unless a question says otherwise, "we" means K.R. Marketing, the proprietorship that runs the website, GST-registered in West Bengal only.
+**Why this round.** We ran a full trial year (April 2025 to March 2026) through our system for K.R. Marketing: purchases, sales, returns, stock write-offs, payroll, monthly GST returns and the year close. These questions are the points it raised that need your view. They are separate from rounds 2 and 3, which you already have. Unless a question says otherwise, "we" means K.R. Marketing, the proprietorship that runs the website, GST-registered in West Bengal only. Sections V and W come from the owner's decisions of 19 and 21 December 2026 on rounding what we collect and on invoicing once an order is paid and checked; W changes several answers we proposed in round 2, and names each one.
 
 Sections N, Q, S and U are different: they check legal figures our system keeps. Every rate, limit, time limit and age is kept with the dates it applies, so a bill or payslip from any date uses the figure in force on that date. Each figure shows "to be confirmed by our CA" until you confirm it (round 2, R1). These are the ones we are least sure of.
 
@@ -275,19 +276,19 @@ The owner has changed how a sale is invoiced (21 December 2026). This replaces w
 
 Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one saree is found torn. The invoice is made for the other two, ₹4,200, on 6 January, and ₹2,100 goes back to the buyer's card. The two sarees leave in two parcels on 7 and 9 January.
 
-**W1.1** Is it correct to issue the invoice once the order is paid and checked, before dispatch, with the time of supply on the invoice date (Section 31(1)(a): "before or at the time of" removal)? This replaces our recommended answers to round 2 B5.3 (invoice date is the dispatch date) and B5.5 (the rate on the dispatch date): the rate is now the one in force on the invoice date.
+**W1.1** Is it correct to issue the invoice once the order is paid and checked, before dispatch, with the time of supply on the invoice date (Section 31(1)(a): "before or at the time of" removal)? This replaces our recommended answers to round 2 B5.3 (invoice date is the dispatch date) and B5.5 (the rate on the dispatch date): the rate is now the one in force on the invoice date. Round 2 D7.4 (held as an advance until the invoice at dispatch) and B7.8 (a parcel returned undelivered is reversed by credit note because the invoice was raised at dispatch) still stand, read with "the invoice" in place of "dispatch".
 
 - **(a) Correct (Recommended; the owner's choice).** For: the invoice covers only pieces checked and packed, so nothing is invoiced that cannot ship. Against: GST falls in the month of the invoice, a day or two before dispatch, which can be the month before.
 - **(b) Not correct: invoice at dispatch, as round 2 described.** Please say why.
 - **(c) Custom.**
 
-**W1.2** An order that ships in several parcels. We read Rule 55(5) ("in batches or lots") as covering it. The complete invoice is issued before the first parcel leaves. Each parcel carries a delivery challan that refers to the invoice and shows that parcel's pieces, with their HSN, quantity, taxable value and tax to the paisa, never rounded. Each parcel also carries a certified copy of the invoice, and the original goes with the last parcel. The challans add up to the invoice before its round off. This replaces round 2 B5.6 (one invoice per dispatch) and B6.6 (no delivery challan for courier sales).
+**W1.2** An order that ships in several parcels. We read Rule 55(5) ("in batches or lots") as covering it. The complete invoice is issued before the first parcel leaves. Each parcel carries a delivery challan that refers to the invoice and shows that parcel's pieces, with their HSN, quantity, taxable value and tax to the paisa, never rounded. Each earlier parcel carries a copy of the invoice we certify, and the paper invoice marked "Original for recipient" goes in the last parcel (Rule 55(5)(d)); for a split order the emailed PDF is then marked as a copy. This also changes B6.5 for split orders; an order sent in one parcel keeps B6.5 as it is. The challans add up to the invoice before its round off. This replaces round 2 B5.6 (one invoice per dispatch) and B6.6 (no delivery challan for courier sales).
 
 - **(a) Confirmed (Recommended; the owner's choice).** For: one invoice per order, which the buyer can match to their payment. Against: a delivery challan for every parcel when an order is split.
 - **(b) Rule 55(5) does not fit split orders: one invoice per parcel instead.** Please say why.
 - **(c) Custom.**
 
-**W1.3** The e-way bill for an order sent in parcels. Each parcel's e-way bill would be made from its delivery challan, with the portal's "lots" choice. Example: the invoice is for ₹62,000 and goes as a ₹41,000 parcel and a ₹21,000 parcel; the invoice is over the ₹50,000 limit, and each parcel is under it.
+**W1.3** The e-way bill for an order sent in parcels. The ₹50,000 limit for courier parcels and our making the e-way bill stay as round 2 D5.1–D5.2, and each State's own limit is Q1.5 above; this asks only about one invoice sent in lots. Each parcel's e-way bill would be made from its delivery challan, with the portal's "lots" choice. Example: the invoice is for ₹62,000 and goes as a ₹41,000 parcel and a ₹21,000 parcel; the invoice is over the ₹50,000 limit, and each parcel is under it.
 
 - **(a) Every parcel of an invoice over the limit needs an e-way bill, whatever its own value (Recommended: the safer reading).** For: no parcel is ever on the road without one. Against: e-way bills for small parcels.
 - **(b) Only a parcel whose own value is over the limit needs one.** For: fewer e-way bills. Against: please confirm that the parcel's value, not the invoice's, decides it.
@@ -295,14 +296,14 @@ Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one s
 
 **W1.4** An order the buyer cancels.
 
-- **(a) Before the invoice: a refund voucher against the receipt voucher (Section 31(3)(e)). After the invoice, even before dispatch: always a credit note for the lines cancelled, never cancelling the invoice itself, even while that month's GSTR-1 is unfiled (Recommended; the owner's choice).** For: one path after the invoice, and every invoice stays in the records. Against: a credit note even when the cancel comes an hour after the invoice. This settles round 2 B6.4 as option (b).
+- **(a) Before the invoice: a refund voucher against the receipt voucher (Section 31(3)(e)), as B5.4. After the invoice, even before dispatch: always a credit note for the lines cancelled, never cancelling the invoice itself, even while that month's GSTR-1 is unfiled (Recommended; the owner's choice).** For: one path after the invoice, and every invoice stays in the records. Against: a credit note even when the cancel comes an hour after the invoice. This settles round 2 B6.4 as option (b).
 - **(b) After the invoice and before GSTR-1 is filed: cancel the invoice and report it as cancelled; a credit note only after filing.** For: fewer documents. Against: two paths.
 - **(c) Custom.**
 
-**W1.5** When an order is split into parcels after it is invoiced, an extra delivery charge for the second parcel is billed on its own small tax invoice, because it is decided after the goods' invoice. Example: ₹80 for the second parcel above. At what rate?
+**W1.5** When an order is split into parcels after its invoice, staff may bill an extra delivery charge for a later parcel. Under the new flow every piece is already on the order's one invoice, so round 2's D20.2 case (pieces already invoiced) now covers every split. Its rate stays as you answer D20.1, and taking it back stays as D20.3: a credit note against the document that billed it. Example: ₹80 for the second parcel above. Which document carries the charge? This replaces round 2 D20.2.
 
-- **(a) The rate of the goods it delivers, as part of the same composite supply (Recommended; how our system taxes extra delivery today).** For: one rule whether delivery is on the goods' invoice or its own. Against: please confirm it still counts as part of the same supply when billed on a later invoice.
-- **(b) The rate for a separate delivery service.** Please give the rate and the SAC.
+- **(a) Its own small tax invoice for the delivery line alone (Recommended; the owner's choice of 21 December 2026).** For: the order's invoice is never touched again, and the buyer gets a plain bill for the charge. Against: round 2 D20.2 called a new invoice the wrong document for extra consideration on a supply already invoiced; please say whether that holds.
+- **(b) A debit note under Section 34(3) against the order's invoice, as round 2 D20.2 (a) proposed.** For: extra consideration on goods already invoiced is what a debit note is for, and it is reported with the other notes. Against: a second kind of document for one charge.
 - **(c) Custom.**
 
 **W1.6** Our books. When the invoice is issued, the sale is booked and the pieces' cost moves out of stock in hand to cost of goods sold. Until they ship, the packed pieces are kept apart as "sold, waiting to ship": they are no longer our stock, and a stock count lists them on their own against the open invoices. Example: three sarees invoiced on 31 March and shipped on 2 April are a March sale and are not in our 31 March closing stock.
@@ -311,9 +312,9 @@ Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one s
 - **(b) Keep them in stock until they ship, and adjust the sale at year end.** For: closing stock matches what is on our premises. Against: an adjustment every year end.
 - **(c) Custom.**
 
-**W1.7** A parcel lost in transit, after its invoice. We send the buyer a replacement piece and claim from the courier.
+**W1.7** A parcel lost in transit, after its invoice, when the buyer takes a replacement instead of a refund. This adds a second path beside round 2 D14's row "Parcel lost in transit, we refund", which stands for a buyer who wants the money back. The courier's compensation and the input tax on the lost pieces stay as you answer D14.2 and D15.2.
 
-- **(a) The replacement goes on a delivery challan that refers to the original invoice, with no new invoice and no new tax. The lost piece is written off, and the courier's compensation is booked as other income (Recommended: our reading).** Please confirm whether the input tax on the lost piece must be reversed under Section 17(5)(h).
+- **(a) The replacement goes on a delivery challan that refers to the original invoice, as D14's row "Parcel damaged in transit, we replace"; no new invoice and no new tax, and the lost piece is written off (Recommended: our reading).** For: the buyer is not billed twice for one sale. Against: please confirm a replacement for a lost piece is treated like one for a damaged piece.
 - **(b) The replacement needs its own tax invoice.** Please say at what value.
 - **(c) Custom.**
 

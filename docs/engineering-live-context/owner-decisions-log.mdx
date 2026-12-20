@@ -3332,3 +3332,24 @@ properly functional. and whatever questions you have asked in it, going with you
 - **R1 A, R2 A, R3 A:** the R2 families keep their pictures' title row; Droplets, Analytics and Pipelines get phone
   versions; Networking keeps "N open" until the agent times each link. **Part I:** everything built differently from
   the approved pictures is accepted as built.
+
+## Owner decision (2026-12-19 to 2026-12-21) — money rounding, and one invoice once an order is paid and checked
+
+Owner's words are kept in `.claude/money-and-bug-fixes/REQUEST.md`; CA questions in round 4, sections V and W.
+
+- **Money (19 Dec):** every amount stored after a calculation has at most two decimals, half a paisa and over rounding
+  up, a negative like its positive (`roundMoney`). Bills from outside are entered exactly as printed, never rounded.
+  What we collect on our own documents (order, tax invoice, payment link, gateway amount) is a whole rupee, half up,
+  shown as .00, with the paise in the one Rounding off ledger. Rounding to the rupee happens only on the final,
+  tax-included total, never on a line or a pre-tax figure. Whether foreign currencies round too waits for CA V1.1.
+- **One tax invoice per order, made before dispatch (21 Dec):** "upon payment, tax invoice is always one, not decided
+  by the number of shipments". The flow for online and shop orders: full payment (a business buyer on credit terms is
+  the exception), then a **stock-out note**: pick, check and pack each piece, crossing out a missing or damaged piece
+  with a reason from a list and a comment; then the note is turned into **one tax invoice** for what is really sold.
+  Money paid for a piece left out goes back by the buyer's choice: original method, shop wallet or bank transfer.
+  This replaces "tax invoices at dispatch, one per parcel" and "sales booked at dispatch" (accounts brief D1, D3).
+- **Parcels:** an order sent in several parcels carries a delivery challan per parcel (Rule 55(5)), with that parcel's
+  share of the invoice to the paisa, never rounded. A split's extra delivery charge is billed on its own small invoice.
+- **Cancelling:** before the invoice, a refund voucher; after it, even before dispatch, a credit note ("the invoice
+  gets cancelled in a proper methodical manner"); no shortcuts.
+- Picture brief to come before any screen or flow changes; nothing of this is built yet.

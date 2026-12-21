@@ -1,5 +1,5 @@
 {
-	"about": "Known single-copy shapes (scripts/check-single-copy.mjs, NCOPY-DESIGN §3.1), 16 Dec 2026. An entry with `mover` is being fixed by that builder (B2–B6, or wave 2): delete it when the fix lands. An entry with `reason` may stay; `acceptedBy` names who accepted it. Matching uses file, rule and symbol; the line and text are for reading. `ncopy` lists every problem of NCOPY-DESIGN §1, with why the check cannot see the ones that are not in code.",
+	"about": "Known single-copy shapes (scripts/check-single-copy.mjs, NCOPY-DESIGN §3.1), 16 Dec 2026. An entry with `mover` is being fixed by that builder (B2–B6, or wave 2): delete it when the fix lands. An entry with `reason` may stay; `acceptedBy` names who accepted it; the check refuses anything not listed here (R3-F a). Matching uses file, rule and symbol; the line and text are for reading. `ncopy` lists every problem of NCOPY-DESIGN §1, with why the check cannot see the ones that are not in code.",
 	"ncopy": {
 		"N-01": {
 			"title": "Contact-form messages imported twice into Gmail (no claim)",
@@ -162,7 +162,7 @@
 			"text": "private seeding: Promise<void> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "single-flight of this copy’s library seeding; the writes are keyed by a unique code (NCOPY §1.4)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/accounts-templates/rule-use-registry.ts",
@@ -172,7 +172,7 @@
 			"text": "private readonly sources: RuleUseSource[] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "filled at start by code registrations; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/auth/auth.service.ts",
@@ -182,7 +182,7 @@
 			"text": "private tokenHasher?: TokenHasher;",
 			"fix": "F-SIGNAL",
 			"reason": "built once from config on first use; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/auth/session.service.ts",
@@ -192,7 +192,7 @@
 			"text": "private tokenHasher?: TokenHasher;",
 			"fix": "F-SIGNAL",
 			"reason": "built once from config on first use; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/bootstrap.ts",
@@ -202,7 +202,7 @@
 			"text": "const document = createOpenApiDocument(app, `http://127.0.0.1:${config.port}`);",
 			"fix": "P8",
 			"reason": "the API’s own docs page names the address it is served on by this copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/cart/cart.service.ts",
@@ -212,7 +212,7 @@
 			"text": "private tokenHasher?: TokenHasher;",
 			"fix": "F-SIGNAL",
 			"reason": "built once from config on first use; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/catalog/catalog-etag.interceptor.ts",
@@ -233,7 +233,7 @@
 			"text": "pending: Promise<void> = Promise.resolve();",
 			"fix": "F-SIGNAL",
 			"reason": "the latest background re-index of this copy, kept so the next save in the same copy can wait for it; the re-index itself reads MongoDB",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/disputes/dispute-check.ts",
@@ -253,8 +253,8 @@
 			"symbol": "DocumentSignaturesService.images",
 			"text": "private readonly images = new Map<string, string>();",
 			"fix": "F-SIGNAL",
-			"reason": "signature images by signature id, whose file never changes (NCOPY §1.4)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "signature images by signature id; every upload gets a new id, so a file never changes (NCOPY §1.4)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/edocs/edocs-order-bridge.ts",
@@ -275,7 +275,7 @@
 			"text": "private readonly ewbListeners: EWayBillChangeListener[] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "in-process listeners other services register at start; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/events/sale-price-book.ts",
@@ -296,7 +296,7 @@
 			"text": "await mkdir(dirname(outputPath), { recursive: true });",
 			"fix": "P7",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/generate-openapi.ts",
@@ -306,7 +306,7 @@
 			"text": "await writeFile(outputPath, `${JSON.stringify(document, null, 2)}\\n`, 'utf8');",
 			"fix": "P7",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/geo/geo.module.ts",
@@ -316,7 +316,7 @@
 			"text": "void this.geo.countries().catch((error: unknown) => {",
 			"fix": "F-LEASE",
 			"reason": "reads the country list once so a missing upload shows in the log at start; read-only, safe at any count",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/gift-cards/gift-card-sweep.ts",
@@ -359,7 +359,7 @@
 			"text": "await connectMongo();",
 			"fix": "F-LEASE",
 			"reason": "opens this copy’s own MongoDB connection: every copy needs one, and it changes no data",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/infra/structured-logger.ts",
@@ -369,7 +369,7 @@
 			"text": "private readonly enabled: Set<LogLevel>;",
 			"fix": "F-SIGNAL",
 			"reason": "log levels set at start; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/insights/insights-context.ts",
@@ -401,7 +401,7 @@
 			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -411,7 +411,7 @@
 			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -421,7 +421,7 @@
 			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -431,7 +431,7 @@
 			"text": "if (!new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']).has(host)) {",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -441,7 +441,7 @@
 			"text": "public captured: NotificationMessage | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/invite-local-admin.ts",
@@ -451,7 +451,7 @@
 			"text": "const adminUrl = new URL(readArgument('--admin-url') ?? 'https://localhost:4300');",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/languages/language-store.ts",
@@ -504,7 +504,7 @@
 			"text": "private manifest: LanguageManifest | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "the language manifest shipped with this release, read once; it cannot change while the copy runs",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/ledger/ledger.service.ts",
@@ -514,7 +514,7 @@
 			"text": "private seeding: Promise<void> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "single-flight of this copy’s chart of accounts seeding; fixed ids, a duplicate is ignored (NCOPY §1.4)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/ledger/ledger.service.ts",
@@ -524,7 +524,7 @@
 			"text": "private readonly listeners: ((voucher: JournalVoucher, context: TransactionContext) => Promise<void>)[] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "in-process listeners other services register at start; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/locations/locations.service.ts",
@@ -533,8 +533,8 @@
 			"symbol": "LocationsService.seeding",
 			"text": "private seeding: Promise<void> | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "single-flight of this copy’s first-location seeding; the unique short code refuses a duplicate (NCOPY §1.5 note 7)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "single-flight of this copy’s first-location seeding; the unique short code refuses a second one, and the copy that loses keeps the first (NCOPY §1.5 note 7)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/main.ts",
@@ -544,7 +544,7 @@
 			"text": "`API listening on http://localhost:${config.port} (OpenAPI at /openapi.json, health at /health/live and /health/ready)`,",
 			"fix": "P8",
 			"reason": "words of a log line",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/openapi-shapes.ts",
@@ -554,7 +554,7 @@
 			"text": "private readonly names = new Map<ZodType, string>();",
 			"fix": "F-SIGNAL",
 			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/openapi-shapes.ts",
@@ -564,7 +564,7 @@
 			"text": "private readonly converted = new Map<Io, Record<string, JsonSchema>>();",
 			"fix": "F-SIGNAL",
 			"reason": "one schema book per OpenAPI document build; nothing outlives the build",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/openapi.ts",
@@ -574,7 +574,7 @@
 			"text": "const DEFAULT_DOCUMENTATION_SERVER = 'https://localhost:4000';",
 			"fix": "P8",
 			"reason": "documentation default when no server address is given",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/ops/jobs-paused.service.ts",
@@ -585,7 +585,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
 			"maxStaleness": "5 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/ops/jobs-paused.service.ts",
@@ -596,7 +596,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
 			"maxStaleness": "5 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/ops/jobs-paused.service.ts",
@@ -607,7 +607,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "built for two copies: re-read from MongoDB every 5 s (NCOPY §1.1)",
 			"maxStaleness": "5 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/purchasing/purchase-order-document.ts",
@@ -617,7 +617,7 @@
 			"text": "private staticAssets: Promise<DocumentAsset[]> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "static files shipped in the image, loaded once; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/reset-local-customer.ts",
@@ -627,7 +627,7 @@
 			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/reset-local-customer.ts",
@@ -637,7 +637,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/reset-local-customer.ts",
@@ -647,7 +647,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/reset-local-customer.ts",
@@ -657,7 +657,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -667,7 +667,7 @@
 			"text": "private readonly ids = new Map<number, string>();",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -677,7 +677,7 @@
 			"text": "private readonly broken = new Set<number>();",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -687,7 +687,7 @@
 			"text": "private readonly failures: DemoRunResult['failures'] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -697,7 +697,7 @@
 			"text": "private bankLedgerId = '';",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -707,7 +707,7 @@
 			"text": "private openingValueINR = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -717,7 +717,7 @@
 			"text": "private businessIds: string[] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -727,7 +727,7 @@
 			"text": "private customers: Array<{ id: string; name: string; phone: string | null }> = [];",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-run.ts",
@@ -737,7 +737,7 @@
 			"text": "private cards: Shelf[] = [];",
 			"fix": "F-SIGNAL",
 			"reason": "one object per sandbox demo-orders run; nothing outlives the run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/demo-orders-tool.ts",
@@ -747,7 +747,7 @@
 			"text": "timer = setTimeout(",
 			"fix": "F-LEASE",
 			"reason": "time limit of one in-process request’s answer inside the demo-orders tool",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/paypal-test-requests.ts",
@@ -757,7 +757,7 @@
 			"text": "private readonly made = new Map<string, CreatePaymentRequestInput>();",
 			"fix": "F-SIGNAL",
 			"reason": "the sandbox demo tool’s own record of its PayPal test requests, for one run of the tool",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/sandbox-snapshot-file.ts",
@@ -766,8 +766,8 @@
 			"symbol": "writeSnapshotFile",
 			"text": "await writeFile(path, gzipped(path) ? gzipSync(text) : text);",
 			"fix": "P7",
-			"reason": "the sandbox snapshot file (NCOPY §1.4); the sandbox runs one API copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "the sandbox snapshot file on its own volume (NCOPY §1.4); docker/production/sandbox.compose.yaml runs one API copy",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/sandbox/sandbox.service.ts",
@@ -799,7 +799,7 @@
 			"text": "await new Promise((done) => setTimeout(done, pause));",
 			"fix": "F-LEASE",
 			"reason": "pause between polls of one Meilisearch task inside one call",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/set-local-test-credentials.ts",
@@ -809,7 +809,7 @@
 			"text": "const host = (process.env.MONGODB_HOST || '127.0.0.1').toLowerCase();",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/set-local-test-credentials.ts",
@@ -819,7 +819,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/set-local-test-credentials.ts",
@@ -829,7 +829,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/set-local-test-credentials.ts",
@@ -839,7 +839,7 @@
 			"text": "const localHosts = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);",
 			"fix": "P8",
 			"reason": "local-only tool: refuses any database but this Mac’s; never runs in a deployed copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/api/src/worker/media-worker.ts",
@@ -869,7 +869,7 @@
 			"text": "writeFileSync(join(__dirname, MANIFEST_FILE), `${JSON.stringify(manifest)}\\n`);",
 			"fix": "P7",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
@@ -879,7 +879,7 @@
 			"text": "export const runtimeConfig: RuntimeConfig = { ...DEFAULTS };",
 			"fix": "F-SIGNAL",
 			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/config/runtime-config.ts",
@@ -889,7 +889,7 @@
 			"text": "let markReady: () => void;",
 			"fix": "F-SIGNAL",
 			"reason": "set once at start from this copy’s runtime config (/config.json); the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/legacy-address.ts",
@@ -1007,7 +1007,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
 			"maxStaleness": "60 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/locale.ts",
@@ -1018,7 +1018,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
 			"maxStaleness": "60 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/locale.ts",
@@ -1029,7 +1029,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
 			"maxStaleness": "60 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/locale.ts",
@@ -1040,7 +1040,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
 			"maxStaleness": "60 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/core/i18n/locale.ts",
@@ -1051,7 +1051,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the shop’s language list, re-read every 60 s from the API (NCOPY §1.1 bounded caches); the shop has no database to hear a change signal from",
 			"maxStaleness": "60 s",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/app/shared/ui/search-suggest/search-suggest.ts",
@@ -1061,7 +1061,7 @@
 			"text": "let instances = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "counts the search boxes mounted in this browser page; nothing is shared between copies",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/admin-origin.ts",
@@ -1071,7 +1071,7 @@
 			"text": "export const LOCAL_ADMIN_ORIGIN = 'https://localhost:4300';",
 			"fix": "P8",
 			"reason": "local-run default only: a deployment sets ADMIN_ORIGIN, and one without a valid value gets none",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/critical-css-store.ts",
@@ -1092,7 +1092,7 @@
 			"text": "place.timer = setTimeout(() => {",
 			"fix": "F-LEASE",
 			"reason": "how long one request may wait in this copy’s page queue (SC2): per request, per copy by design",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
@@ -1102,7 +1102,7 @@
 			"text": "let shared: PageQueue | null | undefined;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s page queue (SC2): each copy guards its own memory, so the queue is per copy by design",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
@@ -1112,7 +1112,7 @@
 			"text": "let lastLog = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "when this copy last logged that it turned pages away; per copy by design",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/page-queue.ts",
@@ -1122,7 +1122,7 @@
 			"text": "let lastTurnedAway = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "how many pages this copy had turned away at its last log line; per copy by design",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1132,7 +1132,7 @@
 			"text": "const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));",
 			"fix": "F-LEASE",
 			"reason": "pause between warm-up page opens inside one warm-up run",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "apps/storefront/src/server/plugins/critical-css.ts",
@@ -1228,7 +1228,7 @@
 			"text": "let connection: typeof mongoose | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own MongoDB connection handle",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-db-mongo/src/release/coupon-counts.ts",
@@ -1237,8 +1237,8 @@
 			"symbol": "pause",
 			"text": "const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));",
 			"fix": "F-LEASE",
-			"reason": "pause inside one release step run; release steps run once per deploy (S-07 adds their lease)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "pause inside one release step run; the steps run once per deploy, under the release lease (withReleaseLease)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-fx/src/exchangerate-api.ts",
@@ -1248,7 +1248,7 @@
 			"text": "const timer = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);",
 			"fix": "F-LEASE",
 			"reason": "abort timeout of one outbound request",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
@@ -1259,7 +1259,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
 			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
@@ -1270,7 +1270,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
 			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
@@ -1281,7 +1281,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
 			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-geo/src/geo-data.adapter.ts",
@@ -1292,7 +1292,7 @@
 			"fix": "F-SIGNAL",
 			"reason": "the geo data manifest, re-read every few hours and swapped whole; files are named by their version, so two copies never mix data",
 			"maxStaleness": "GEO_MANIFEST_REFRESH_MS",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-gst-edocs/src/http.ts",
@@ -1302,7 +1302,7 @@
 			"text": "const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);",
 			"fix": "F-LEASE",
 			"reason": "abort timeout of one outbound request",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-gst-edocs/src/sign-ins.ts",
@@ -1323,7 +1323,7 @@
 			"text": "let jxlDecoder: Promise<JxlDecode> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
@@ -1333,7 +1333,7 @@
 			"text": "let openJpeg: Promise<OpenJpeg> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-image-sharp/src/extra-decoders.ts",
@@ -1343,7 +1343,7 @@
 			"text": "let psdReady = false;",
 			"fix": "F-SIGNAL",
 			"reason": "decoder modules loaded on first use (code, not data); the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-image-sharp/src/sharp-image-codec.ts",
@@ -1353,7 +1353,7 @@
 			"text": "private readonly readables = new WeakMap<Uint8Array, Promise<Readable>>();",
 			"fix": "F-SIGNAL",
 			"reason": "which image formats this copy’s sharp build reads, found once; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
@@ -1363,7 +1363,7 @@
 			"text": "private readonly entries = new Map<string, V>();",
 			"fix": "F-SIGNAL",
 			"reason": "Gmail page cache, checked against Gmail’s history id before use (NCOPY §1.4)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
@@ -1395,7 +1395,7 @@
 			"text": "private readonly tokens = new Map<string, { token: string; expiresAt: number }>();",
 			"fix": "F-SIGNAL",
 			"reason": "short-lived access tokens from a stored refresh token; each copy may hold its own and Google accepts several",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-mail-gmail/src/gmail-mailbox.ts",
@@ -1405,7 +1405,7 @@
 			"text": "this.sleep = config.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));",
 			"fix": "F-LEASE",
 			"reason": "back-off wait between retries inside one Gmail call",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-notifications-msg91/src/client.ts",
@@ -1415,7 +1415,7 @@
 			"text": "const timer = setTimeout(() => controller.abort(), this.timeoutMs);",
 			"fix": "F-LEASE",
 			"reason": "abort timeout of one outbound request",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-payments/src/paypal/paypal-gateway.ts",
@@ -1425,7 +1425,7 @@
 			"text": "#token: { value: string; expiresAt: number } | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "PayPal OAuth access token of this copy; PayPal accepts several at once",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1435,7 +1435,7 @@
 			"text": "private browser: Promise<Browser> | null = null;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1445,7 +1445,7 @@
 			"text": "private running = 0;",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1455,7 +1455,7 @@
 			"text": "private readonly waiting: Array<() => void> = [];",
 			"fix": "F-SIGNAL",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-pdf-chromium/src/chromium-document-renderer.ts",
@@ -1465,7 +1465,7 @@
 			"text": "this.idleTimer = setTimeout(() => void this.close(), this.config.idleCloseMs);",
 			"fix": "F-LEASE",
 			"reason": "this copy’s own Chromium, its render slots and its idle close; per copy by nature",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
@@ -1474,8 +1474,8 @@
 			"symbol": "BullMqDocumentRenderer.queue",
 			"text": "private queue: Queue<RenderJobData, RenderJobResult> | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
@@ -1484,8 +1484,8 @@
 			"symbol": "BullMqDocumentRenderer.events",
 			"text": "private events: QueueEvents | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-gift-card-queue.ts",
@@ -1494,8 +1494,8 @@
 			"symbol": "BullMqGiftCardSendQueue.queue",
 			"text": "private queue: Queue<SendJobData> | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
@@ -1504,8 +1504,8 @@
 			"symbol": "BullMqMediaJobQueue.instance",
 			"text": "private instance: Queue<MediaQueueJob> | null = null;",
 			"fix": "F-SIGNAL",
-			"reason": "this copy’s own lazily opened queue connection handle; B4’s one Redis connection builder (S-05) changes how it is built, not that each copy holds one",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"reason": "this copy’s own lazily opened queue connection handle; every copy holds one, built by the one Redis connection builder (createRedisClient)",
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
@@ -1515,7 +1515,7 @@
 			"text": "timer = setTimeout(() => done(false), timeoutMs);",
 			"fix": "F-LEASE",
 			"reason": "time limit of one reachability probe",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-media-queue.ts",
@@ -1547,7 +1547,7 @@
 			"text": "const REGISTRY = new Map<string, PageTypeRules>([[HOME.key, HOME]]);",
 			"fix": "F-SIGNAL",
 			"reason": "filled at import with the page types the code defines; the same in every copy",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/email-templates/src/build.mjs",
@@ -1557,7 +1557,7 @@
 			"text": "await mkdir(out, { recursive: true });",
 			"fix": "P7",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/email-templates/src/build.mjs",
@@ -1567,7 +1567,7 @@
 			"text": "const problems = [];",
 			"fix": "F-SIGNAL",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
 			"file": "packages/email-templates/src/build.mjs",
@@ -1577,7 +1577,7 @@
 			"text": "await writeFile(join(out, `${template.name}_v1.html`), source);",
 			"fix": "P7",
 			"reason": "build-time tool (runs in the build, never in a running copy)",
-			"acceptedBy": "pending: B1 proposal (16 Dec 2026), for the lead to confirm"
+			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		}
 	]
 }

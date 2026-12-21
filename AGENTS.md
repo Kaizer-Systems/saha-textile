@@ -84,6 +84,19 @@ project-context/   nextjs-context/ (superseded — ignore)
   source: in the **same transaction**, by a **queued refresh** (the search change queue, a job), or **kept as issued on
   purpose** (a posted document keeps the name, GSTIN and address of its day). A copy with none of the three is a bug.
   Reviewers check it on every change.
+- **Right with any number of copies, on any number of servers (owner, 2026-12-14, droplet brief round 3 §5 and R3-F).**
+  Every part runs as 1, 2 or N copies, so new code never assumes it is the only one running:
+    - a timed job goes through the lease registry (`apps/api/src/infra/cluster`), never its own `setInterval`;
+    - whatever sends, posts, charges, refunds or imports first claims the item or carries a key, so a second run does nothing;
+    - each "once per" rule is a unique index listed in `packages/adapters-db-mongo/src/once-per.ts`;
+    - start-up work is registered with how it is `safeTwice`;
+    - memory a copy changes and keeps is a cache that hears about changes, or something that never changes;
+    - request limits are counted in one shared place;
+    - nothing is kept on a server's own disk, and every part is reached by a configured name, never a fixed address.
+
+  `pnpm check:single-copy` (in `pnpm lint` and CI) refuses anything else. An exception goes in
+  `scripts/single-copy-allowlist.json` with its reason and who accepted it. The rules, the race-test helper and the
+  two-copies test run are in `docs/maintenance/any-number-of-copies.md`.
 - **No `mock` in shipping names (owner lock 2026-08-16).** No class, service, function, variable, file, route or CSS class that ships may contain `mock`, `fake`, `dummy` or `stub`. Those words belong only inside `*.test.ts` / `*.spec.ts` and test helpers, where something is genuinely being mocked. Everything written here goes to production; a name that is only defensible because the code is temporary is an argument for **deleting the code**, not labelling it. Name the thing for what it IS — an SSR interceptor returning an empty 200 is `emptyResponse`, not `mockResponse` — and when the honest name would need "mock", delete instead of renaming. Vendor demo JSON under `public/assets/data/` is data, not a name, and is out of scope.
 - **Brand naming law (owner lock 2026-07-24): never bare `saha`.** Every identifier — containers, volumes, DB names, env values, service names, paths, mock-data strings — and all prose uses the full brand: `saha-textile` / `saha_textile` / "Saha Textile". Enforced by `scripts/check-naming.sh` in `pnpm lint`. Exceptions: geography data (Sahara/Saharsa/the town "Saha"), the 6-char TRAI DLT sender `SAHATX`, and compact `st_*` cookie names. See owner-decisions-log §2026-07-24. <!-- naming-law:allow -->
 

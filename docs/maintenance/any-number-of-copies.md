@@ -33,7 +33,7 @@ caught in four places:
 
 | Guard rail                | Where                                                                           | When                                  |
 | ------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
-| `pnpm check:single-copy`  | `scripts/check-single-copy.mjs`, allowlist `scripts/single-copy-allowlist.json` | `pnpm lint`, `pnpm lint:shop`         |
+| `pnpm check:single-copy`  | `scripts/check-single-copy.mjs`, allowlist `scripts/single-copy-allowlist.json` | `pnpm lint`, `pnpm lint:shop`, CI     |
 | "Once per" unique indexes | `packages/adapters-db-mongo/src/once-per.ts` and its two tests                  | adapter tests                         |
 | Race tests per claim      | `scripts/test-support/race.mjs`                                                 | the API and adapter tests that use it |
 | Two of every part in CI   | `docker/two-copies/` and `scripts/assert-no-duplicates.mjs`                     | the two-copy job                      |
@@ -66,13 +66,14 @@ component state live in each visitor's browser. The cluster helpers' own folder 
 service-state rules: their timers, registries and drain flag are the mechanism, held per copy by design.
 
 ```sh
-pnpm check:single-copy                          # report mode: prints every finding, writes the report, exits 0
-node scripts/check-single-copy.mjs --strict     # exits 1 on any finding the allowlist does not hold
+pnpm check:single-copy                          # exits 1 on any finding the allowlist does not hold
+pnpm report:single-copy                         # prints every finding, writes the report, exits 0
 node scripts/check-single-copy.mjs --list       # every finding, as JSON
 node scripts/check-single-copy.mjs --prune      # allowlist entries nothing matches any more
 ```
 
-Report mode writes `.claude/droplet-build/single-copy-report.md`: totals by rule and by builder, where each problem of
+`pnpm lint` and CI run the check, so a new finding stops the change until it uses the cluster helpers or is allowlisted
+with its reason. The report writes `.claude/droplet-build/single-copy-report.md`: totals by rule and by builder, where each problem of
 NCOPY-DESIGN §1 is found (or why the check cannot see it), and every finding with its file, line, symbol and fix.
 
 ### The allowlist
@@ -161,17 +162,17 @@ directly, at the same moment where the race needs it. `docker/two-copies/race-sp
 must leave and the commit whose fix it checks; a race whose fix or stand-in is missing is marked `fixme` with what it
 waits for, so it still shows in every run.
 
-| Race                           | Checks                                                                                                                            |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count (N-06)                                                             |
-| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                               |
-| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round (N-02)                                                          |
-| `search-word-across-copies`    | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write)     |
-| `contact-message-rounds`       | One Contact Us message is imported once (needs a stand-in Gmail)                                                                  |
-| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed (N-07, N-08)    |
-| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment (N-08)                              |
-| `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies |
-| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s (N-09, N-11, N-12)                      |
+| Race                           | Checks                                                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `limits-across-copies`         | One caller's requests to each copy in turn draw down one count (N-06)                                                                                              |
+| `bundle-preview-across-copies` | A preview code made on one copy swaps on the other; one code swapped twice opens one preview (N-04)                                                                |
+| `recurring-entry-rounds`       | An entry due today gets one draft while both copies run the round (N-02)                                                                                           |
+| `search-word-across-copies`    | A search word saved on one copy works on the other (N-10); the other copy's product documents carry it (N-05, still to write)                                      |
+| `contact-message-rounds`       | One Contact Us message is imported once while both copies run the round, and once when Gmail's answer is lost (the gateway simulator's stand-in Gmail counts them) |
+| `ccavenue-return-and-notice`   | CCAvenue's return to one copy and its notice to the other: one payment, coupon use, gift card and Order confirmed (N-07, N-08)                                     |
+| `paypal-webhook-beside-return` | PayPal's webhook to one copy beside the buyer's return to the other: one capture, one payment (N-08)                                                               |
+| `money-actions-twice`          | A refund to the card or the wallet, a payment request's cancel, and a payment landing on a staff cancel, each sent to both copies                                  |
+| `settings-seen-by-both`        | E-invoice status, sale prices and the online warehouse seen by the other copy within 25 s (N-09, N-11, N-12)                                                       |
 
 The money races pay at the gateway simulator and post the gateway's answer to the copy they choose, since the
 simulator itself knows only the front. `e2e/two-copies/selling.ts` holds what they share: the shop set up to sell,

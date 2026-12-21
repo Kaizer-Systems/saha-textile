@@ -20,8 +20,9 @@
  *
  * The fix ids are NCOPY-DESIGN §2.3's (P7 and P8 are §2.1's principles 7 and 8, which have no fix row of their own).
  *
- *   pnpm check:single-copy                 report mode: prints every finding, writes REPORT, exits 0
- *   node scripts/check-single-copy.mjs --strict   exits 1 on any finding the allowlist does not hold
+ *   pnpm check:single-copy                 `--strict`: exits 1 on any finding the allowlist does not hold (in
+ *                                          `pnpm lint` and CI; the owner's pick R3-F a, "the check refuses")
+ *   pnpm report:single-copy                report mode: prints every finding, writes REPORT, exits 0
  *   node scripts/check-single-copy.mjs --list     every finding, as JSON
  *   node scripts/check-single-copy.mjs --prune    allowlist entries nothing matches any more
  *
@@ -809,7 +810,7 @@ export function renderReport({ matched, stale }, ncopy, now) {
 	const out = [
 		'# Single-copy check report',
 		'',
-		`Written by \`pnpm check:single-copy\` (\`scripts/check-single-copy.mjs\`) at ${now.toISOString()}. Rules: ` +
+		`Written by \`pnpm report:single-copy\` (\`scripts/check-single-copy.mjs\`) at ${now.toISOString()}. Rules: ` +
 			'NCOPY-DESIGN.md §3.1; fix ids: §2.3 (P7, P8: §2.1 principles). Allowlist: `scripts/single-copy-allowlist.json`.',
 		'',
 		'| | Count |',

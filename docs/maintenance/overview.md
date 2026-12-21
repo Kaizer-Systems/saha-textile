@@ -67,7 +67,7 @@ Tests, the dated rule data itself (`packages/core-domain/src/templates`, the tur
 
 ## Any number of copies
 
-Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint`) lists timers
+Code must stay right with any number of copies of each part. `pnpm check:single-copy` (part of `pnpm lint`) refuses timers
 outside the lease registry, start-up work, state held in one copy, local disk, fixed hosts, per-copy limits and
 unclaimed effects in timed jobs; see [Any number of copies](/maintenance/any-number-of-copies) for its rules, the "once
 per" index list, the race helper and the two-copy CI job.

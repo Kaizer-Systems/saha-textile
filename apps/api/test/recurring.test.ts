@@ -108,7 +108,11 @@ describe('the hourly job', () => {
 		service.onModuleInit();
 		const { jobs, runs, leases } = cluster();
 		expect(jobs.registered()).toEqual(['recurring-entries']);
-		const sweep = vi.spyOn(service, 'makeDue').mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+		const sweep = vi
+			.spyOn(service, 'makeDue')
+			.mockResolvedValueOnce(3)
+			.mockResolvedValueOnce(0)
+			.mockResolvedValueOnce(1);
 		expect(await jobs.poll('recurring-entries')).toBe('ran');
 		expect(sweep).toHaveBeenCalledWith(expect.any(Date), expect.any(AbortSignal));
 		expect(runs.rows.at(-1)).toMatchObject({ job: 'recurring-entries', detail: '3 drafts made' });
@@ -117,6 +121,9 @@ describe('the hourly job', () => {
 		cluster().due('recurring-entries');
 		expect(await jobs.poll('recurring-entries')).toBe('ran');
 		expect(runs.rows.at(-1)).toMatchObject({ detail: '' });
+		cluster().due('recurring-entries');
+		expect(await jobs.poll('recurring-entries')).toBe('ran');
+		expect(runs.rows.at(-1)).toMatchObject({ detail: '1 draft made' });
 	});
 
 	it('stops between entries when the job is told to stop', async () => {

@@ -62,6 +62,88 @@ export const OpsSwitches = z.object({
 });
 export type OpsSwitches = z.infer<typeof OpsSwitches>;
 
+/** How a timed job stands: running, how its last run ended, or not run yet. */
+export const OpsTimedJobState = z.enum([
+	'never',
+	'running',
+	/** Its last run finished. */
+	'done',
+	/** Its last run looked and found no work. */
+	'nothing',
+	'failed',
+	/** Its last run's copy stopped part-way, and no copy has run it again yet. */
+	'cut-short',
+]);
+export type OpsTimedJobState = z.infer<typeof OpsTimedJobState>;
+
+/**
+ * A timed job for the console's Run › Data › Schedules (brief "Timed jobs", approved 22 Dec 2026): what it is in plain
+ * words, and its last run. What a run said has emails, phone numbers and keys masked.
+ */
+export const OpsTimedJob = z.object({
+	/** The job's stable name: its lease and its run records carry it. */
+	job: z.string(),
+	title: z.string(),
+	/** What it does, in a sentence. */
+	about: z.string(),
+	/** The list's heading it is shown under. */
+	group: z.string(),
+	/** When and where it runs, in words. */
+	runs: z.string(),
+	/** It keeps a record only of a run that did something, failed or was cut short. */
+	quiet: z.boolean(),
+	state: OpsTimedJobState,
+	startedAt: z.iso.datetime().nullable(),
+	/** How long the last run took; null while it runs, and when its copy stopped part-way. */
+	ms: z.number().int().nonnegative().nullable(),
+	/** The copy that ran it last, such as `api-2`. */
+	by: z.string().nullable(),
+	said: z.string(),
+	/** The run just before the last one was cut short on this copy. */
+	cutShortBy: z.string().nullable(),
+	nextAt: z.iso.datetime().nullable(),
+	/** Not started two minutes after its time. */
+	late: z.boolean(),
+});
+export type OpsTimedJob = z.infer<typeof OpsTimedJob>;
+
+/** `GET /ops/timed-jobs`. */
+export const OpsTimedJobs = z.object({
+	at: z.iso.datetime(),
+	/** Runs of any job that failed in the last 24 hours. */
+	failedLastDay: z.number().int().nonnegative(),
+	jobs: z.array(OpsTimedJob),
+});
+export type OpsTimedJobs = z.infer<typeof OpsTimedJobs>;
+
+/** One kept run: `lost` when its copy stopped part-way or another copy took the job over. */
+export const OpsTimedJobRun = z.object({
+	startedAt: z.iso.datetime(),
+	ms: z.number().int().nonnegative().nullable(),
+	by: z.string(),
+	outcome: z.enum(['done', 'failed', 'lost']),
+	said: z.string(),
+});
+export type OpsTimedJobRun = z.infer<typeof OpsTimedJobRun>;
+
+/** `GET /ops/timed-jobs/:job`: one job and its kept runs, newest first. */
+export const OpsTimedJobRuns = z.object({
+	at: z.iso.datetime(),
+	job: OpsTimedJob,
+	keptDays: z.number().int().positive(),
+	totals: z.object({
+		runs: z.number().int().nonnegative(),
+		failed: z.number().int().nonnegative(),
+		cutShort: z.number().int().nonnegative(),
+		/** The middle length of the runs that finished. */
+		usualMs: z.number().nonnegative().nullable(),
+		longestMs: z.number().nonnegative().nullable(),
+	}),
+	wrong: z.array(OpsTimedJobRun),
+	latest: z.array(OpsTimedJobRun),
+});
+export type OpsTimedJobRuns = z.infer<typeof OpsTimedJobRuns>;
+
 /**
  * The "background jobs paused" notice (round-7 brief part F, Q4 A). While a Redis move holds the worker's queues,
  * the console puts it up on the operations address for a bounded time and takes it down when they resume; the admin

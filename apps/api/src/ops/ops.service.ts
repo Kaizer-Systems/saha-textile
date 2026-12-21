@@ -11,7 +11,7 @@ type Status = MessageOutboxEntry['status'];
 @Injectable()
 export class OpsService {
 	constructor(
-		@Inject(QUEUE_STATS) private readonly queues: QueueStatsPort,
+		@Inject(QUEUE_STATS) private readonly queues: Pick<QueueStatsPort, 'counts'>,
 		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outbox: MessageOutboxRepository,
 		@Inject(SHOP_EVENT_REPOSITORY) private readonly events: Pick<ShopEventRepository, 'listPublished'>,
 	) {}

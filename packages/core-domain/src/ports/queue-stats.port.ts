@@ -11,6 +11,14 @@ export interface QueueCounts {
 	completed: number;
 }
 
+/** When one of the worker's recurring jobs is next due, as the queue has it. */
+export interface QueueSchedule {
+	scheduler: string;
+	nextAt: Date;
+}
+
 export interface QueueStatsPort {
 	counts(): Promise<QueueCounts[]>;
+	/** The recurring jobs the queue holds; none while the queue store does not answer. */
+	schedules(): Promise<QueueSchedule[]>;
 }

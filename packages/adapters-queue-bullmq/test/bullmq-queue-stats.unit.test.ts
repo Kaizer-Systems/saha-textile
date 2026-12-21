@@ -1,18 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { BullMqQueueStats } from '../src/bullmq-queue-stats.js';
+import { BullMqQueueStats, SCHEDULES_WAIT_MS } from '../src/bullmq-queue-stats.js';
 
 const redis = { host: 'localhost', port: 6379, db: 0 };
 
 const queue = vi.hoisted(() => ({
 	open: vi.fn(),
 	getJobCounts: vi.fn<() => Promise<Record<string, number>>>(),
+	getJobSchedulers: vi.fn<() => Promise<Array<{ key: string; next?: number }>>>(),
 	close: vi.fn(async () => undefined),
 }));
 
 vi.mock('bullmq', () => ({
 	Queue: class {
 		getJobCounts = queue.getJobCounts;
+		getJobSchedulers = queue.getJobSchedulers;
 		close = queue.close;
 		constructor(...args: unknown[]) {
 			queue.open(...args);
@@ -56,4 +58,32 @@ describe('BullMqQueueStats', () => {
 			expect(queue.close).toHaveBeenCalledTimes(2);
 		},
 	);
+
+	it('reads when each recurring job of the worker is next due, and closes the connection', async () => {
+		vi.clearAllMocks();
+		queue.getJobSchedulers.mockResolvedValueOnce([
+			{ key: 'media-gc', next: Date.UTC(2026, 11, 22, 22) },
+			{ key: 'never-planned' },
+		]);
+		expect(await new BullMqQueueStats(redis).schedules()).toEqual([
+			{ scheduler: 'media-gc', nextAt: new Date('2026-12-22T22:00:00.000Z') },
+		]);
+		expect(queue.open).toHaveBeenCalledWith('saha-textile-media', expect.anything());
+		expect(queue.getJobSchedulers).toHaveBeenCalledWith(0, -1);
+		expect(queue.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('answers no schedules when Redis refuses, or does not answer in time', async () => {
+		queue.getJobSchedulers.mockRejectedValueOnce(new Error('refused'));
+		expect(await new BullMqQueueStats(redis).schedules()).toEqual([]);
+		vi.useFakeTimers();
+		try {
+			queue.getJobSchedulers.mockReturnValueOnce(new Promise(() => undefined));
+			const waiting = new BullMqQueueStats(redis).schedules();
+			await vi.advanceTimersByTimeAsync(SCHEDULES_WAIT_MS);
+			expect(await waiting).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

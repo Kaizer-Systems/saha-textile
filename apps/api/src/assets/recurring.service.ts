@@ -59,7 +59,7 @@ export class RecurringService implements OnModuleInit {
 				leaseMs: RECURRING_LEASE_MS,
 				run: async ({ signal }) => {
 					const made = await this.makeDue(new Date(), signal);
-					return made ? `${made} drafts made` : undefined;
+					return made ? `${made} ${made === 1 ? 'draft' : 'drafts'} made` : undefined;
 				},
 			}),
 		);

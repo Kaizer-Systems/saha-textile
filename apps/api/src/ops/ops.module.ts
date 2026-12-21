@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { APP_CONFIG } from '../config/app-config';
-import { MongoServerWatchRepository } from '@saha-textile/adapters-db-mongo';
+import { MongoServerWatchRepository, MongoTimedJobHistoryRepository } from '@saha-textile/adapters-db-mongo';
 
 import { AdminJobsPausedController } from './admin-jobs-paused.controller';
 import { OpsJobsPausedController } from './jobs-paused.controller';
@@ -14,11 +14,13 @@ import {
 } from './ops-certificates.controller';
 import { OpsLocksController } from './ops-locks.controller';
 import { OpsLocksService } from './ops-locks.service';
+import { OpsTimedJobsController } from './ops-timed-jobs.controller';
 import { OpsWatchController } from './ops-watch.controller';
 import { OpsWatchService, SERVER_WATCH } from './ops-watch.service';
 import { OpsTokenGuard } from './ops-token.guard';
 import { OpsController } from './ops.controller';
 import { OpsService } from './ops.service';
+import { TIMED_JOB_HISTORY, TimedJobsService } from './timed-jobs.service';
 
 /**
  * The operations address (`/ops`) for the Release Console: its reads, and the "background jobs paused" notice it sets
@@ -35,6 +37,7 @@ import { OpsService } from './ops.service';
 		OpsLocksController,
 		OpsWatchController,
 		OpsCertificatesController,
+		OpsTimedJobsController,
 	],
 	providers: [
 		OpsService,
@@ -43,6 +46,8 @@ import { OpsService } from './ops.service';
 		OpsLocksService,
 		OpsWatchService,
 		{ provide: SERVER_WATCH, useClass: MongoServerWatchRepository },
+		TimedJobsService,
+		{ provide: TIMED_JOB_HISTORY, useClass: MongoTimedJobHistoryRepository },
 		{ provide: OPS_CERTIFICATE_STORE, inject: [APP_CONFIG], useFactory: opsCertificateStoreFor },
 	],
 })

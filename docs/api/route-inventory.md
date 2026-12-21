@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-19'
+last_verified: '2026-12-22'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -81,7 +81,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1223 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1225 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -125,6 +125,8 @@ The `/internal/critical-css` routes are the shop's server only, over the private
 | `POST`   | `/ops/locks/:name/renew`                     | Ops key         | Keep an environment-wide lock for longer                                          |
 | `POST`   | `/ops/locks/:name/release`                   | Ops key         | Give an environment-wide lock back                                                |
 | `GET`    | `/ops/switches`                              | Ops key         | The message kill switches per channel and kind                                    |
+| `GET`    | `/ops/timed-jobs`                            | Ops key         | Every timed job: its last run, its copy and its next run                          |
+| `GET`    | `/ops/timed-jobs/:job`                       | Ops key         | One timed job and its runs of the last 14 days                                    |
 | `GET`    | `/ops/watch`                                 | Ops key         | Every watcher’s last report, and the rotation                                     |
 | `PUT`    | `/ops/watch/:watcher`                        | Ops key         | A watcher’s report of every server                                                |
 | `POST`   | `/ops/watch/:server/claim`                   | Ops key         | Take a server’s rotation change, for two minutes                                  |

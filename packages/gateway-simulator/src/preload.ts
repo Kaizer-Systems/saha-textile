@@ -4,7 +4,7 @@
  *   node --import "file:///…/packages/gateway-simulator/src/preload.ts?to=http://127.0.0.1:4734" dist/main.js
  *
  * or the same `--import=…` in NODE_OPTIONS (the simulator prints the exact value: `preloadOption`). From then on the
- * process reaches every PayPal and CCAvenue host at the simulator; see `redirect.ts`.
+ * process reaches every PayPal, CCAvenue and Gmail host at the simulator; see `redirect.ts`.
  */
 import { redirectFromImport } from './redirect.ts';
 

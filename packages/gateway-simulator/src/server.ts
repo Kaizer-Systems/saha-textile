@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import { CcavenueSimulator } from './ccavenue.ts';
 import { Faults, readFault, wait } from './faults.ts';
+import { GmailSimulator } from './gmail.ts';
 import { type Answer, type Incoming, json, objectOf, page, text } from './http.ts';
 import { choicePage, messagePage } from './pages.ts';
 import { PayPalSimulator, readPending } from './paypal.ts';
@@ -120,6 +121,8 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 		webhookUrl: () => settings.paypalWebhookUrl,
 		post: postTo,
 	});
+
+	const gmail = new GmailSimulator({ store, faults });
 
 	const control = async (request: Incoming): Promise<Answer> => {
 		const { method, path } = request;
@@ -319,6 +322,8 @@ export async function startGatewaySimulator(given: Partial<SimulatorSettings> = 
 		if (path === '/transaction/transaction.do') return ccavenue.paymentPage(request);
 		if (method === 'POST' && path === '/apis/servlet/DoWebTrans') return ccavenue.merchantApi(request);
 		if (method === 'GET' && path === '/checkoutnow') return paypal.approvalPage(request);
+		const mailAnswer = await gmail.handle(request);
+		if (mailAnswer) return mailAnswer;
 		const answer = await paypal.handle(request);
 		if (answer) return answer;
 		store.log('simulator', 'unknown', `${method} ${path}`);

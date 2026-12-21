@@ -1609,6 +1609,9 @@ importers:
 
   packages/gateway-simulator:
     devDependencies:
+      '@saha-textile/adapters-mail-gmail':
+        specifier: workspace:*
+        version: link:../adapters-mail-gmail
       '@saha-textile/adapters-payments':
         specifier: workspace:*
         version: link:../adapters-payments

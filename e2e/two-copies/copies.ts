@@ -12,9 +12,8 @@ export function needTwoCopies(): void {
 	test.skip(COPIES.length < 2, 'needs two API copies: pnpm e2e:stack -- --two-copies');
 }
 
-/** A race whose fix has not landed yet, or whose stand-in the stack lacks: listed, with who or what it waits for. */
+/** A race whose fix has not landed yet: listed, with who or what it waits for. */
 export const WAITS_FOR = {
-	gmail: 'needs a stand-in Gmail in the e2e stack (the import count is the stand-in mailbox’s)',
 	toWrite: (commits: string) => `B1: to write; the fix it checks landed in ${commits}`,
 };
 
@@ -32,13 +31,14 @@ export class CopyApi {
 	async call(
 		method: 'GET' | 'POST' | 'PUT' | 'DELETE',
 		path: string,
-		options: { data?: unknown; headers?: Record<string, string> } = {},
+		options: { data?: unknown; headers?: Record<string, string>; maxRedirects?: number } = {},
 	): Promise<{ status: number; headers: Record<string, string>; body: unknown }> {
 		const csrf: Record<string, string> = method === 'GET' ? {} : { 'x-csrf-token': await this.csrfToken() };
 		const response = await this.context.fetch(`${this.base}${path}`, {
 			method,
 			headers: { ...csrf, ...options.headers },
 			data: options.data,
+			maxRedirects: options.maxRedirects,
 		});
 		const text = await response.text();
 		let body: unknown = text;

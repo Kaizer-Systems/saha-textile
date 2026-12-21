@@ -47,11 +47,11 @@
 		{
 			"id": "contact-message-rounds",
 			"what": "a Contact Us message sent while both copies' rounds run every 5 s (JOB_SPEED=60)",
-			"expect": "one import at the fake mailbox; gmailMessageId unique",
+			"expect": "one import at the stand-in Gmail’s mailbox, also when Gmail’s answer is lost; gmailMessageId unique",
 			"ncopy": ["N-01"],
 			"spec": "e2e/two-copies/contact-message-rounds.race.spec.ts",
-			"status": "fixme",
-			"landedIn": "needs a stand-in Gmail (fix landed in 0d298f1e8, 57ac5a1c9)"
+			"status": "written",
+			"landedIn": "0d298f1e8, 57ac5a1c9"
 		},
 		{
 			"id": "recurring-entry-rounds",

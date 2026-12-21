@@ -1,10 +1,10 @@
 ---
 title: Gateway simulator
-description: A test-only stand-in for CCAvenue and PayPal on this computer. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
+description: A test-only stand-in for CCAvenue, PayPal and the Contact Us mailbox's Gmail on this computer. The API keeps its real gateway settings; a test-only redirect and browser routing bring the gateways' hosts to the simulator.
 status: implemented
 audience: [backend, qa]
-last_verified: '2026-12-12'
-search_keywords: gateway simulator CCAvenue PayPal test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
+last_verified: '2026-12-22'
+search_keywords: gateway simulator CCAvenue PayPal Gmail mailbox Contact Us test e2e local payment outcome refund payout webhook fault latency redirect preload playwright e-cheque quick invoice
 source_of_truth:
     - packages/gateway-simulator
     - packages/gateway-simulator/src/redirect.ts
@@ -19,7 +19,7 @@ source_of_truth:
 
 The API and the payment adapters know nothing about it. The API runs with the gateways' own test settings (CCAvenue's `test.` and `apitest.ccavenue.com`, PayPal's sandbox), so the code a test runs is the code a server runs, PayPal's server SDK included. Two test-only pieces of the simulator package bring those hosts here:
 
-- **The redirect** (`src/redirect.ts`, loaded by `src/preload.ts`): inside the API's process, every connection to a PayPal or CCAvenue host goes to the simulator.
+- **The redirect** (`src/redirect.ts`, loaded by `src/preload.ts`): inside the API's process, every connection to a PayPal, CCAvenue, Gmail (`gmail.googleapis.com`) or Google token (`oauth2.googleapis.com`) host goes to the simulator.
 - **The browser routing** (`routeGatewaysToSimulator` in `src/gateway-hosts.ts`): in a Playwright browser, CCAvenue's billing page and PayPal's payer pages are answered by the simulator.
 
 ## Starting it
@@ -183,6 +183,15 @@ Refunds follow the gateways' rules: never more than is left to refund, CCAvenue 
 PayPal's orders, captures and refunds go through `@paypal/paypal-server-sdk`, which signs in on its own; webhooks checks, disputes and invoices use the adapter's own sign-in. Both reach the simulator, and its log names which (`client`). A fault with `client: 'sdk'` on `token` fails or hangs the SDK's own sign-in only.
 
 `test/paypal-sdk.test.ts` shows L-12 as it stands: after one refused SDK sign-in, the next payment fails at once without PayPal being asked, and only a new SDK client (a restarted server) signs in again. Its `it.fails` case states what must hold once L-12 is fixed (the next payment signs in again and works); the fix turns it into a plain test.
+
+## The Contact Us mailbox (Gmail)
+
+For the race between two API copies' Contact Us rounds (`e2e/two-copies/contact-message-rounds.race.spec.ts`), `src/gmail.ts` answers the few Google calls that round makes: the token and revoke endpoints, the mailbox's profile and aliases, `messages.import`, and the search by Message-ID. Any other Gmail call is answered 404.
+
+- `mailSettingsFor(apiOrigin, adminOrigin)` gives the API's `GOOGLE_MAIL_*`, `MAILBOX_TOKEN_KEY`, `MAILBOX_DOMAIN` (`saha-textile.test`) and `ADMIN_APP_URL`: local test values that open nothing at Google.
+- A mailbox is connected through the API's own routes: `POST /admin/mailboxes/connect`, then `GET /admin/mailboxes/oauth/callback` with the mailbox's address as the `code`.
+- It places a message every time it is asked, as Gmail does, so `mail` in `GET /simulator/state` holds one row for each import.
+- Faults take the gateway `gmail` and the operations `token`, `revoke`, `profile`, `sendAs`, `importMessage` and `findMessage`.
 
 ## What it cannot show
 

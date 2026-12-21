@@ -3,8 +3,8 @@
  * refunded but timed out on the way back). Each rule fires `times` times (0: until cleared), first match first.
  */
 export interface Fault {
-	gateway: 'ccavenue' | 'paypal';
-	/** The call: a CCAvenue command (orderStatusTracker, refundOrder…), `paymentPage`, or a PayPal operation. */
+	gateway: 'ccavenue' | 'paypal' | 'gmail';
+	/** The call: a CCAvenue command (orderStatusTracker, refundOrder…), `paymentPage`, or a PayPal or Gmail operation. */
 	operation: string;
 	delayMs: number;
 	/** Answer this HTTP status instead of doing the work. */
@@ -46,12 +46,22 @@ export const CCAVENUE_OPERATIONS = [
 	'invoiceList',
 ] as const;
 
+export const GMAIL_OPERATIONS = ['token', 'revoke', 'profile', 'sendAs', 'importMessage', 'findMessage'] as const;
+export type GmailOperation = (typeof GMAIL_OPERATIONS)[number];
+
+const KNOWN: Readonly<Record<Fault['gateway'], readonly string[]>> = {
+	ccavenue: CCAVENUE_OPERATIONS,
+	paypal: PAYPAL_OPERATIONS,
+	gmail: GMAIL_OPERATIONS,
+};
+
 export function readFault(input: unknown): Fault | string {
 	if (typeof input !== 'object' || input === null) return 'a fault is an object';
 	const value = input as Record<string, unknown>;
 	const gateway = value['gateway'];
-	if (gateway !== 'ccavenue' && gateway !== 'paypal') return 'gateway must be ccavenue or paypal';
-	const known: readonly string[] = gateway === 'paypal' ? PAYPAL_OPERATIONS : CCAVENUE_OPERATIONS;
+	if (gateway !== 'ccavenue' && gateway !== 'paypal' && gateway !== 'gmail')
+		return 'gateway must be ccavenue, paypal or gmail';
+	const known = KNOWN[gateway];
 	const operation = value['operation'];
 	if (typeof operation !== 'string' || (operation !== '*' && !known.includes(operation)))
 		return `operation must be * or one of ${known.join(', ')}`;

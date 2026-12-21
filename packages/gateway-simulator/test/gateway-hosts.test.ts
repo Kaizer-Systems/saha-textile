@@ -10,7 +10,7 @@ import {
 import { linkBases } from '../src/http.ts';
 
 describe('the gateways’ hosts', () => {
-	it('are every PayPal and CCAvenue address, and nothing else', () => {
+	it('are every PayPal and CCAvenue address, Gmail’s and Google’s token host, and nothing else', () => {
 		for (const host of [
 			'paypal.com',
 			'api-m.sandbox.paypal.com',
@@ -19,9 +19,19 @@ describe('the gateways’ hosts', () => {
 			'ccavenue.com',
 			'test.ccavenue.com',
 			'apitest.ccavenue.com',
+			'gmail.googleapis.com',
+			'oauth2.googleapis.com:443',
 		])
 			expect(isGatewayHost(host), host).toBe(true);
-		for (const host of ['notpaypal.com', 'paypal.com.example.test', 'localhost:4000', '127.0.0.1', 'ccavenue.co'])
+		for (const host of [
+			'www.googleapis.com',
+			'accounts.google.com',
+			'notpaypal.com',
+			'paypal.com.example.test',
+			'localhost:4000',
+			'127.0.0.1',
+			'ccavenue.co',
+		])
 			expect(isGatewayHost(host), host).toBe(false);
 	});
 

@@ -103,6 +103,8 @@ export interface SimulatorState {
 	paypal: Record<string, { id: string; requestId: string | null; captureId: string | null; status: string }>;
 	ccavenue: Record<string, { orderId: string; tracking: string; apiStatus: string }>;
 	transmissions: Record<string, string>;
+	/** Messages the stand-in Gmail was handed, one row each time. */
+	mail: Array<{ id: string; mailbox: string; messageId: string }>;
 	log: Array<{ gateway: string; operation: string; detail: string }>;
 }
 

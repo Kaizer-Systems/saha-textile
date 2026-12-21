@@ -106,6 +106,24 @@ export function apiSettingsFor(
 	};
 }
 
+/** The Google Workspace domain a test API's mailboxes belong to; a sign-in code is an address on it. */
+export const TEST_MAIL_DOMAIN = 'saha-textile.test';
+
+/**
+ * The Gmail settings a local or test API runs with beside the simulator, so an admin can connect a mailbox and Contact
+ * Us messages reach it. Local test values again: they open nothing at Google, whose hosts the redirect brings here.
+ */
+export function mailSettingsFor(apiOrigin: string, adminOrigin: string): Record<string, string> {
+	return {
+		GOOGLE_MAIL_CLIENT_ID: 'local-gateway-simulator-mail',
+		GOOGLE_MAIL_CLIENT_SECRET: 'local-gateway-simulator-mail-secret',
+		GOOGLE_MAIL_REDIRECT_URI: `${apiOrigin}/admin/mailboxes/oauth/callback`,
+		MAILBOX_TOKEN_KEY: Buffer.from('localgatewaysimulatormailboxkey1').toString('base64'),
+		MAILBOX_DOMAIN: TEST_MAIL_DOMAIN,
+		ADMIN_APP_URL: adminOrigin,
+	};
+}
+
 /**
  * The Node option that loads the test-only redirect to the simulator at `address` into a local or test API:
  * `--import=file:///…/preload.ts?to=…` (no spaces, so it fits NODE_OPTIONS beside other options as it is).

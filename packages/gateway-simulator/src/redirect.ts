@@ -6,14 +6,14 @@ import { isGatewayHost } from './gateway-hosts.ts';
 import { DEFAULT_SETTINGS, isLoopbackHost } from './settings.ts';
 
 /**
- * The test-only redirect: inside one Node process (a local or test API), every connection to a PayPal or CCAvenue host
- * goes to the gateway simulator on this computer instead. The API keeps its real gateway settings and runs the code a
+ * The test-only redirect: inside one Node process (a local or test API), every connection to a PayPal, CCAvenue or
+ * Gmail host goes to the gateway simulator on this computer instead. The API keeps its real gateway settings and runs the code a
  * server runs, PayPal's server SDK included; only where the bytes go changes.
  *
  * - Node's `http`/`https` agents (PayPal's server SDK talks through axios on them): a gateway host's connection is a
  *   plain TCP connection to the simulator. The request is unchanged (its path, headers, `Host` and time-outs); the
  *   TLS layer is the one thing left out, and only here.
- * - `fetch` (the adapters' own REST calls, CCAvenue's merchant API): a gateway URL is fetched from the simulator at the
+ * - `fetch` (the adapters' own REST calls, CCAvenue's merchant API, Gmail): a gateway URL is fetched from the simulator at the
  *   same path, with the same method, headers, body, time-out signal and redirect rule, and the gateway's host in
  *   `x-forwarded-host`.
  *
@@ -118,6 +118,6 @@ export function redirectFromImport(
 		throw new Error(`The gateway redirect runs only on a local or test stack, not DEPLOY_ENV=${deployment}`);
 	const to = new URL(importUrl).searchParams.get('to') ?? `http://${DEFAULT_SETTINGS.host}:${DEFAULT_SETTINGS.port}`;
 	const redirect = installGatewayRedirect(to);
-	print(`Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at ${redirect.target}`);
+	print(`Gateway redirect (test only): PayPal, CCAvenue and Gmail hosts go to the simulator at ${redirect.target}`);
 	return redirect;
 }

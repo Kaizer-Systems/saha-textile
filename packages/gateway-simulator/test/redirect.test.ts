@@ -206,8 +206,8 @@ describe('the preload', () => {
 		expect(plain.target).toBe('http://127.0.0.1:4734');
 		plain.uninstall();
 		expect(lines).toEqual([
-			'Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at http://127.0.0.1:4799',
-			'Gateway redirect (test only): PayPal and CCAvenue hosts go to the simulator at http://127.0.0.1:4734',
+			'Gateway redirect (test only): PayPal, CCAvenue and Gmail hosts go to the simulator at http://127.0.0.1:4799',
+			'Gateway redirect (test only): PayPal, CCAvenue and Gmail hosts go to the simulator at http://127.0.0.1:4734',
 		]);
 	});
 

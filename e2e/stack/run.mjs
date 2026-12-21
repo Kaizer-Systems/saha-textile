@@ -26,7 +26,8 @@
  * by hand; it dies with that throwaway database.
  *
  * The specs that pay at a gateway (GATEWAY_SPECS) run once more at the end, in the gateway round: the API restarts on
- * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator), so
+ * CCAvenue's and PayPal's test settings with the gateway simulator's test-only redirect (packages/gateway-simulator),
+ * whose stand-in Gmail also gives the Contact Us race its mailbox, so
  * every other spec keeps a stack with no gateway keys. A whole run has the round; a named run has it when it names one
  * of those specs.
  */
@@ -337,7 +338,7 @@ let onTheSimulator = false;
 async function apisOnTheSimulator() {
 	if (onTheSimulator) return;
 	onTheSimulator = true;
-	const { LOCAL_TEST_KEYS, apiSettingsFor, preloadOption } =
+	const { LOCAL_TEST_KEYS, apiSettingsFor, mailSettingsFor, preloadOption } =
 		await import('../../packages/gateway-simulator/src/settings.ts');
 	const port = new URL(GATEWAY_SIMULATOR).port;
 	start('Gateway simulator', 'node', ['packages/gateway-simulator/src/cli.ts', '--port', port, '--api', API_ORIGIN]);
@@ -348,6 +349,8 @@ async function apisOnTheSimulator() {
 	await stopped;
 	apis = startApis('API on the gateway simulator', {
 		...apiSettingsFor(LOCAL_TEST_KEYS, `${API_ORIGIN}/payments/ccavenue/return`),
+		// Its Gmail too, so the Contact Us race has a mailbox to count in.
+		...mailSettingsFor(API_ORIGIN, 'https://localhost:4300'),
 		NODE_OPTIONS: `${env.NODE_OPTIONS} ${preloadOption(GATEWAY_SIMULATOR)}`,
 	});
 	process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';

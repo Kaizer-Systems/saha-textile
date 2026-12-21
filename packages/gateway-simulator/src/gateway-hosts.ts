@@ -4,14 +4,15 @@
  * Every PayPal and CCAvenue address is a gateway host: the API hosts the adapters call (`api-m.sandbox.paypal.com`,
  * `apitest.ccavenue.com`…) and the pages a payer's browser opens (`www.sandbox.paypal.com`, `test.ccavenue.com`…). The
  * API keeps its real gateway settings; only a test reaches the simulator instead, through the server-side redirect
- * (`preload.ts`) and this browser routing. Nothing here is imported by an app.
+ * (`preload.ts`) and this browser routing. Nothing here is imported by an app. Google's token and Gmail API hosts count
+ * too, so a test API's mailboxes are the simulator's (`gmail.ts`); Google's own sign-in page does not.
  *
  * This file imports nothing of its own, so a Playwright spec can import it as it is.
  */
 
-const GATEWAY_DOMAINS = ['paypal.com', 'ccavenue.com'] as const;
+const GATEWAY_DOMAINS = ['paypal.com', 'ccavenue.com', 'gmail.googleapis.com', 'oauth2.googleapis.com'] as const;
 
-/** A PayPal or CCAvenue host (`host` may carry a port). */
+/** A PayPal, CCAvenue, Gmail or Google token host (`host` may carry a port). */
 export function isGatewayHost(host: string): boolean {
 	const name = host.toLowerCase().replace(/:\d+$/, '');
 	return GATEWAY_DOMAINS.some((domain) => name === domain || name.endsWith(`.${domain}`));

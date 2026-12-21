@@ -132,9 +132,19 @@ export interface Dispute {
 	createdAt: string;
 }
 
+/** A message placed in a Gmail mailbox (`messages.import`): one row each time the API placed it. */
+export interface PlacedMail {
+	id: string;
+	/** The mailbox's address. */
+	mailbox: string;
+	/** Its Message-ID header, as sent. */
+	messageId: string;
+	at: string;
+}
+
 export interface LogEntry {
 	at: string;
-	gateway: 'ccavenue' | 'paypal' | 'simulator';
+	gateway: 'ccavenue' | 'paypal' | 'gmail' | 'simulator';
 	operation: string;
 	detail: string;
 	/** Who called, for PayPal's API: its server SDK or a plain REST client (`faults.ts` `clientOf`). */
@@ -149,6 +159,7 @@ export interface SimulatorState {
 	refunds: Refund[];
 	invoices: Record<string, QuickInvoice>;
 	disputes: Dispute[];
+	mail: PlacedMail[];
 	/** Webhook transmissions the simulator signed, so it can vouch for them when the API asks. */
 	transmissions: Record<string, string>;
 	/** Access tokens handed out to PayPal clients. */
@@ -167,6 +178,7 @@ export function emptyState(): SimulatorState {
 		refunds: [],
 		invoices: {},
 		disputes: [],
+		mail: [],
 		transmissions: {},
 		tokens: [],
 		ccavenueRefundStatus: 'TS-REFC',

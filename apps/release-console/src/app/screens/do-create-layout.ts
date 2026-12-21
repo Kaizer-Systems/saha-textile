@@ -2,6 +2,7 @@ import {
 	type DropletDraft,
 	type LayoutView,
 	type VendorAnswer,
+	createSizeOf,
 	layoutServerDraftOf,
 } from '@saha-textile/release-console-contracts';
 
@@ -111,9 +112,14 @@ export function layoutStop(d: DropletDraft, c: LayoutChoice | null): string {
 	return `${c.server}'s layout puts it in ${there}: the other servers reach it on the private network there. Pick ${there}, or change the region on Run › Layout first.`;
 }
 
-/** LS2 A: another plan or volume size is allowed; the layout keeps its own until it is changed there. */
+/**
+ * LS2 A: another plan or volume size is allowed; the layout keeps its own until it is changed there. A server the
+ * layout runs at production's size starts smaller, so its disk stays small, and is resized to it (SC1).
+ */
 export function layoutNote(d: DropletDraft, c: LayoutChoice | null): string {
 	if (!c || (d.size === c.size && d.volumeGb === c.volume)) return '';
+	if (d.size === createSizeOf(c.target, c.size) && d.volumeGb === c.volume)
+		return `Made at ${d.size}, then resized to the layout's ${c.size}, CPU and RAM only, before the deploy. Its disk stays small enough to go back.`;
 	const volume = c.volume ? `a ${c.volume} GB volume` : 'no volume';
 	return `The layout still names ${c.size} and ${volume} for ${c.server} until you change it on Run › Layout.`;
 }

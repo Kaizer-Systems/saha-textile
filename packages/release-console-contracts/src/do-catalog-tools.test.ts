@@ -141,6 +141,14 @@ describe('one of a layout’s servers', () => {
 		expect(dropletRequestOf(d)['volumes']).toEqual(['(the volume created just before)']);
 	});
 
+	it('is made small when the layout runs it at production’s size, so its disk stays small (SC1)', () => {
+		const made = (environment: string, size: string) =>
+			layoutServerDraftOf('saha-textile', environment, 'one-1', { region: 'blr1', size }).size;
+		expect(made('production', 's-4vcpu-8gb')).toBe('s-2vcpu-4gb');
+		expect(made('production', 's-8vcpu-16gb')).toBe('s-8vcpu-16gb');
+		expect(made('staging', 's-4vcpu-8gb')).toBe('s-4vcpu-8gb');
+	});
+
 	it('marks its create job with the server’s name; other jobs carry none', () => {
 		const job = {
 			id: 'j1',

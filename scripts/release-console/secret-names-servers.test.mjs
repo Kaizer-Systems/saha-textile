@@ -129,7 +129,7 @@ test('a layout file with more than one server names its servers; one server or n
 			);
 		write(
 			'staging',
-			'  web-1: { region: blr1, size: s-1vcpu-1gb, parts: [shop, admin] }\n  core-1: { region: blr1, size: s-2vcpu-4gb, parts: [api, worker, mongo, redis, search] }\n',
+			'  web-1: { region: blr1, size: s-1vcpu-2gb, parts: [shop, admin] }\n  core-1: { region: blr1, size: s-2vcpu-4gb, parts: [api, worker, mongo, redis, search] }\n',
 		);
 		write(
 			'production',

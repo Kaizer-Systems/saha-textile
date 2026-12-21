@@ -154,4 +154,17 @@ describe('Create droplet › one of a layout’s servers', () => {
 			'The layout still names s-1vcpu-2gb and no volume for db-2 until you change it on Run › Layout.',
 		);
 	});
+
+	it('starts a server the layout runs at production’s size on the small plan, and says it is resized (SC1)', () => {
+		const one = { ...DB2, server: 'one-1', size: 's-4vcpu-8gb', volume: 0 };
+		const d = layoutDraft('saha-textile', one);
+		expect(d.size).toBe('s-2vcpu-4gb');
+		expect(layoutNote(d, one)).toBe(
+			"Made at s-2vcpu-4gb, then resized to the layout's s-4vcpu-8gb, CPU and RAM only, before the deploy. Its disk stays small enough to go back.",
+		);
+		expect(layoutNote({ ...d, size: 's-4vcpu-8gb' }, one)).toBe('');
+		expect(layoutNote({ ...d, volumeGb: 40 }, one)).toBe(
+			'The layout still names s-4vcpu-8gb and no volume for one-1 until you change it on Run › Layout.',
+		);
+	});
 });

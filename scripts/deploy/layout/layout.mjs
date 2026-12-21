@@ -305,7 +305,9 @@ export function defaultLayout(environment) {
 		throw new LayoutError(`${environment} is not an environment. Use one of ${ENVIRONMENTS.join(', ')}.`);
 	}
 	const tools = environment === 'tools';
-	const size = tools ? TOOLS_SERVER.size : SERVERS[/** @type {keyof typeof SERVERS} */ (environment)].size;
+	const server = tools ? TOOLS_SERVER : SERVERS[/** @type {keyof typeof SERVERS} */ (environment)];
+	// The size it runs at: production is made smaller and resized before it takes visitors (droplet brief SC1).
+	const size = ('runsAt' in server && server.runsAt) || server.size;
 	const copies = { ...DEFAULT_COPIES };
 	return {
 		version: 1,

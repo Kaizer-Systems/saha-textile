@@ -243,6 +243,11 @@ export const SERVER_SIZES: Record<string, string> = {
 /** What a server made at SERVER_SIZES is resized to before it takes visitors, CPU and RAM only (SC1). */
 export const RUN_SIZES: Record<string, string> = { production: 's-4vcpu-8gb' };
 
+/** The plan a server that runs at `size` is made at: the size itself, or the smaller one SC1 starts production from. */
+export function createSizeOf(environment: string, size: string): string {
+	return size === RUN_SIZES[environment] ? (SERVER_SIZES[environment] as string) : size;
+}
+
 /** The agreed setup for a project's environment server; every step starts from it. */
 export function serverDraftOf(projectId: string, environment: string): DropletDraft {
 	const name = `${projectId}-${environment}`;
@@ -284,7 +289,8 @@ export interface LayoutServerEntry {
 
 /**
  * One of a layout's servers, preset from the layout: `<project>-<environment>-<server>`, its region and size, its
- * volume (`<name>-data`, the layout's GB) and the tags the layout finds it by (Run › Layout's droplet check).
+ * volume (`<name>-data`, the layout's GB) and the tags the layout finds it by (Run › Layout's droplet check). A server
+ * the layout runs at production's size is made at the smaller one and resized, so its disk stays small too (SC1).
  */
 export function layoutServerDraftOf(
 	projectId: string,
@@ -293,11 +299,12 @@ export function layoutServerDraftOf(
 	entry: LayoutServerEntry,
 ): DropletDraft {
 	const name = `${projectId}-${environment}-${server}`;
+	const size = createSizeOf(environment, entry.size);
 	return {
 		...serverDraftOf(projectId, environment),
 		region: entry.region,
-		size: entry.size,
-		sizeFamily: sizeFamily(entry.size),
+		size,
+		sizeFamily: sizeFamily(size),
 		volumeGb: entry.volume ?? 0,
 		layoutServer: server,
 		names: [name],

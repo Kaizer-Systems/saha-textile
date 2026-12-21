@@ -109,7 +109,7 @@ Meilisearch. Product photos live in Spaces, not on the droplet.
 | Production | Basic, 4 vCPU, 8 GiB, 80 GiB SSD | $48 a month                                    |
 | Staging    | Basic, 2 vCPU, 4 GiB, 80 GiB SSD | Billed only while it exists, up to $24 a month |
 
-Production is created at the 2 vCPU, 4 GiB size and then resized, CPU and RAM only, to 4 vCPU and 8 GiB. DigitalOcean can undo a resize that leaves the disk alone, but a disk never shrinks, so the 80 GiB disk keeps both plans open.
+Production is created at the 2 vCPU, 4 GiB size and then resized, CPU and RAM only, to 4 vCPU and 8 GiB. DigitalOcean can undo a resize that leaves the disk alone, but a disk never shrinks, so the 80 GiB disk keeps both plans open. A server that a layout file runs at that size starts the same way: Create droplet offers the smaller plan and says it is resized before the deploy.
 
 The Release Console's create screen reads the sizes and prices live from DigitalOcean.
 

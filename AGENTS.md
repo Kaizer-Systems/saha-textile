@@ -124,6 +124,24 @@ Then **wait for approval.** If custom work proves unavoidable mid-build, stop ag
 in the browser pane before it lands. A silently added class, element or component is the failure
 this rule exists to prevent. Full text: `owner-decisions-log.mdx` § `DEC-UI-REUSE`.
 
+**How every brief shows its pictures and its revisions (owner, 2026-12-16 and 2026-12-22).** It applies to every
+brief and every round of one, whichever chat or tool writes it:
+
+- **Every screen in three sizes, in one carousel.** Each new or changed screen is shown at desktop (1440 wide),
+  tablet (820) and phone (390), full size, as neighbouring slides of one carousel with previous and next, keys and
+  swipe, never as small stacked shots. A picture or screenshot shows the whole page: set the viewport to the page's
+  full height before capturing, so no fixed footer or menu is painted across the middle.
+- **Each revision has its own colour.** Every block a revision adds or changes wears that revision's colour and a
+  bar with its name and date ("Round 6 · 22 Dec") and "change n of N". The bar links to the previous and next marked
+  block of the same revision, in page order, so the owner can move up or down through only that revision's changes.
+  It also links to the list of all of them at the top of the page. Older revisions keep their own colours.
+- **Built beside approved: the same data on both sides.** When a built screen is shown beside its approved picture,
+  both show the same record (the same voucher, order or amounts). Each real difference is marked with a number on
+  the built screen and listed by that number. Say plainly when there is none. A "today" or "before" strip is labelled
+  as not the proposal.
+- **Real screens when asked.** When the owner asks to see a screen as built, show a screenshot of the running app,
+  not a drawing.
+
 **Icon-only actions name themselves (owner lock 2026-11-10, `DEC-ICON-TITLES`).** Any admin button,
 link or click target that shows only an icon carries a translated hover name,
 `[title]="'edit' | transloco"`, with keys in both `en.json` and `bn.json`. No popover or tooltip

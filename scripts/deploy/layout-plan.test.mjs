@@ -179,6 +179,16 @@ test('a plan that stops says so, with the lines to accept its warnings', () => {
 	assert.ok(!defaults.some((line) => line.includes('To go ahead anyway')));
 });
 
+test('a server that cannot hold its parts stops the plan, also where no layout file was read', () => {
+	const layout = defaultLayout('production');
+	assert.equal(buildPlan(layout).verdict, 'go');
+	const plan = buildPlan({ ...layout, servers: [{ ...layout.servers[0], size: 's-2vcpu-4gb' }] });
+	assert.equal(plan.verdict, 'stop');
+	const words = describePlan(plan, { today: 'x' });
+	assert.ok(words.some((line) => line.includes('(s-2vcpu-4gb) cannot hold its parts')));
+	assert.equal(words.at(-1), 'Plan: stopped. Nothing was deployed.');
+});
+
 test('a move: the joining copy, then the staying copy, reached by member names', () => {
 	const join = buildPlan(example('grouped'), { moving: { part: 'mongo', from: 'db-1', to: 'app-1', phase: 'join' } });
 	const app = serverOf(join, 'app-1');

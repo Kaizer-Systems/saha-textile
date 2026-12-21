@@ -401,6 +401,8 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 	}
 
 	const { findings, notes } = runChecks(layout, { facts, previous });
+	// A layout file that does not fit is refused as it is read. Today's own arrangement is not read, so it is stopped here.
+	const fits = servers.every((server) => server.services.length === 0 || server.memory?.fits !== false);
 	return {
 		environment: env,
 		source: layout.source,
@@ -411,7 +413,7 @@ export function buildPlan(layout, { facts = {}, previous = null, moving = null }
 		dns,
 		findings,
 		notes,
-		verdict: verdictOf(findings, layout),
+		verdict: fits ? verdictOf(findings, layout) : 'stop',
 		// The API's search key has a fixed id wherever search runs, so every copy with the same master key accepts it.
 		searchKeyUid: where.has('search') ? searchKeyUid(env) : null,
 		moving,

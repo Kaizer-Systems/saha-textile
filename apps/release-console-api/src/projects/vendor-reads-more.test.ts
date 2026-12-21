@@ -108,6 +108,32 @@ describe('operations reads', () => {
 		expect(said(await s.ops('p', 'r', 'staging', 'jobs'))).toBe('The operations address did not answer.');
 	});
 
+	it('reads the timed jobs, and one job’s runs by its name (brief "Timed jobs", 22 Dec 2026)', async () => {
+		const { s, call } = make();
+		const LIST = { at: 'now', failedLastDay: 0, jobs: [] };
+		call.mockResolvedValueOnce(LIST);
+		expect(await s.ops('p', 'r', 'local', 'timed-jobs')).toMatchObject({ state: 'ok', data: LIST });
+		expect(call).toHaveBeenLastCalledWith('POST', '/ops', { kind: 'timed-jobs', token: 'example-ops', hours: 24 });
+		call.mockResolvedValueOnce(LIST);
+		// One job's answer has another shape: the list is not taken for it.
+		expect((await s.ops('p', 'r', 'local', 'timed-jobs', 24, 'undo-send')).state).toBe('error');
+		expect(call).toHaveBeenLastCalledWith('POST', '/ops', {
+			kind: 'timed-jobs',
+			token: 'example-ops',
+			hours: 24,
+			job: 'undo-send',
+		});
+		const fetchStub = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) }));
+		vi.stubGlobal('fetch', fetchStub);
+		expect(said(await s.ops('p', 'r', 'staging', 'timed-jobs', 24, 'undo-send'))).toBe(
+			'api-staging.example.com answered 404 to /ops/timed-jobs/undo-send.',
+		);
+		expect(fetchStub).toHaveBeenCalledWith(
+			'https://api-staging.example.com/ops/timed-jobs/undo-send',
+			expect.anything(),
+		);
+	});
+
 	it('reads messages of the hours asked for, and the message switches (round 7 Dec, G-11 and G-19)', async () => {
 		const { s, call } = make();
 		call.mockResolvedValueOnce({ at: 'now', since: 'then', channels: [], recent: [] });

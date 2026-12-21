@@ -105,7 +105,7 @@ export class JobsScreen {
 					},
 					{
 						k: 'note',
-						t: "Counts only, never a job's data. Scheduled jobs (search changes, exchange rates, mail sync) keep their runs elsewhere and come later.",
+						t: "Counts only, never a job's data. The jobs that run by the clock, and their runs, are on Schedules.",
 					},
 				],
 			},

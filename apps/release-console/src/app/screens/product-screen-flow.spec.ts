@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ProductScreen, injectPlanFeatures } from './product-screen';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ConsoleState } from '../data/console-state';
 import { PageAction } from '../kit/page-action';
 
 import type { ProductAction, ProductRow } from '@saha-textile/release-console-contracts';
@@ -50,6 +51,7 @@ function make(options: {
 				vendor: 'digitalocean',
 			},
 			plain: { tabs: ['list'], forms: [], vendor: 'cloudflare' },
+			cron: { tabs: ['list', 'detail'], forms: [], vendor: 'shop', byEnvironment: true, refreshMs: 200 },
 		})),
 		productTab: vi.fn(options.tabAnswer ?? (async () => view('first'))),
 		productForm: vi.fn(async (_p: string, _r: string, _s: string, form: string) =>
@@ -113,12 +115,38 @@ describe('a product screen', () => {
 	it('reads a Monitor tab again for each time range, and keeps one read for other tabs', async () => {
 		const { c, api, params, fixture } = make({ tab: 'monitor' });
 		await vi.waitFor(() => expect(c.data()).toEqual(view('first').data));
-		expect(api.productTab).toHaveBeenLastCalledWith('proj_1', 'shop', 'droplets', 'monitor', null, '24h');
+		expect(api.productTab).toHaveBeenLastCalledWith('proj_1', 'shop', 'droplets', 'monitor', null, '24h', null);
 		params.next(convertToParamMap({ range: '7d' }));
 		fixture.detectChanges();
 		await vi.waitFor(() =>
-			expect(api.productTab).toHaveBeenLastCalledWith('proj_1', 'shop', 'droplets', 'monitor', null, '7d'),
+			expect(api.productTab).toHaveBeenLastCalledWith('proj_1', 'shop', 'droplets', 'monitor', null, '7d', null),
 		);
+	});
+
+	it('reads a screen about one environment for the switch’s, afresh for another one, and again every so often', async () => {
+		let release: () => void = () => undefined;
+		const answers = { production: Promise.resolve(view('production')) } as Record<string, Promise<unknown>>;
+		answers['staging'] = new Promise((resolve) => (release = () => resolve(view('staging'))));
+		const state = () => TestBed.inject(ConsoleState);
+		const { c, api, fixture } = make({
+			screen: 'cron',
+			tab: 'list',
+			vendor: 'shop',
+			tabAnswer: () => answers[state().environment()] ?? Promise.resolve(view('other')),
+		});
+		state().setEnvironment('production');
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(c.data()).toEqual(view('production').data));
+		expect(api.productTab).toHaveBeenLastCalledWith('proj_1', 'shop', 'cron', 'list', null, '24h', 'production');
+		expect(c.vendorName()).toBe('the shop');
+		state().setEnvironment('staging');
+		fixture.detectChanges();
+		// Production's jobs are never shown under Staging's name while its own are read.
+		await vi.waitFor(() => expect(c.data()).toBeNull());
+		release();
+		await vi.waitFor(() => expect(c.data()).toEqual(view('staging').data));
+		const reads = api.productTab.mock.calls.length;
+		await vi.waitFor(() => expect(api.productTab.mock.calls.length).toBeGreaterThan(reads));
 	});
 
 	it('shows nothing for an answer that is not ok', async () => {

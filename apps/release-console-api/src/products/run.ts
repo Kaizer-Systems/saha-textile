@@ -1,7 +1,7 @@
 /**
  * Run screens on this Mac's stack (brief console.js and v5), read through the Mac helper's fixed,
  * read-only tools: processes, patches and the helper link, the fixed-command terminal, older log
- * lines, the network, MongoDB with its migrations, Meilisearch, the photo queue, schedules and
+ * lines, the network, MongoDB with its migrations, Meilisearch, the photo queue and
  * switches. Staging and production read the same way through their server agent once it exists.
  */
 import type { ProductCtx, ProductScreen } from './kit.js';
@@ -117,13 +117,13 @@ export const processesScreen: ProductScreen = {
 						{
 							...table(
 								'Processes inside',
-							[
-								col('pid', 'PID', true),
-								col('cmd', 'Command'),
-								col('cpu', 'CPU %', true),
-								col('mem', 'Memory', true),
-								col('up', 'Running for', true),
-							],
+								[
+									col('pid', 'PID', true),
+									col('cmd', 'Command'),
+									col('cpu', 'CPU %', true),
+									col('mem', 'Memory', true),
+									col('up', 'Running for', true),
+								],
 								top.map((p) =>
 									row(String(num(p['pid'])), str(p['command']), {
 										pid: num(p['pid']),
@@ -1029,7 +1029,7 @@ export const searchScreen: ProductScreen = {
 	},
 };
 
-/* ===== Photos, schedules (Redis / BullMQ) ===== */
+/* ===== Photos (Redis / BullMQ) ===== */
 
 interface Redis {
 	version: string;
@@ -1045,7 +1045,6 @@ interface Redis {
 		repeat: number;
 	}>;
 	failedJobs: Array<{ queue: string; id: string; name: string; reason: string; at: number; attempts: number }>;
-	schedules: Array<{ queue: string; key: string; next: number }>;
 }
 async function redis(ctx: ProductCtx) {
 	const c = (await named(ctx, /redis/))[0];
@@ -1139,44 +1138,6 @@ export const mediaScreen: ProductScreen = {
 					note(
 						'A failed job waits for its retries; when storage is unreachable, jobs wait and retry instead of failing the upload.',
 						'muted',
-					),
-				],
-			});
-		},
-	},
-};
-
-export const cronScreen: ProductScreen = {
-	vendor: 'local',
-	tabs: {
-		list: async (ctx) => {
-			const r = await redis(ctx);
-			if (!r) return noRedis;
-			const now = Date.now();
-			return view({
-				stats: [
-					stat('Schedules', r.schedules.length),
-					stat('Missed', r.schedules.filter((s) => s.next < now - 120_000).length),
-				],
-				tables: [
-					table(
-						'Every scheduled task',
-						[col('name', 'Task'), col('q', 'Queue', true), col('next', 'Next run', true)],
-						[...r.schedules]
-							.sort((a, b) => a.next - b.next)
-							.map((s) =>
-								row(
-									`${s.queue}:${s.key}`,
-									s.key,
-									{
-										name: s.key.split(':')[0] as string,
-										q: s.queue,
-										next: `${when(new Date(s.next).toISOString())} (${s.next < now ? 'overdue' : `in ${Math.round((s.next - now) / 60000)} min`})`,
-									},
-									s.next < now - 120_000 ? 'red' : null,
-								),
-							),
-						'No scheduled tasks: the worker registers them when it starts.',
 					),
 				],
 			});

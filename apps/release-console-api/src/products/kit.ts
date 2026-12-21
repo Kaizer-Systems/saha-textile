@@ -23,6 +23,7 @@ import type {
 } from '@saha-textile/release-console-contracts';
 
 import type { CheckHistory } from '../families/check-history.js';
+import type { OpsKind } from '../projects/vendor-reads.service.js';
 import { ACCOUNT_REFUSAL } from '../vendors/digitalocean.adapter.js';
 import { VendorError, getJson, sendJson } from '../vendors/http.js';
 
@@ -63,6 +64,11 @@ export interface ProductCtx {
 	helper<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>;
 	/** This console's audit log for the project, newest first. */
 	auditLog(limit: number): Array<{ at: string; action: string; detail: string }>;
+	/**
+	 * The shop API's operations address of the environment the screen is open on (a `byEnvironment` screen). Throws
+	 * NotConnectedError when that environment has no key or address yet, and VendorError when it does not answer.
+	 */
+	shopOps(kind: OpsKind, job?: string): Promise<unknown>;
 	/** The console's own history of its checks (Uptime's beats, round 7 Dec G-07); none in a bare context. */
 	history?: CheckHistory;
 }
@@ -93,8 +99,20 @@ export interface ProductFormSpec {
 export type Send = ProductFormSpec['send'];
 export type Write = ProductWrite;
 
+/** The read has no key or address to use yet: the tab shows the console's "Not connected" words. */
+export class NotConnectedError extends VendorError {
+	constructor(message: string) {
+		super(message, 503);
+	}
+}
+
 export interface ProductScreen {
-	vendor: 'digitalocean' | 'cloudflare' | 'github' | 'local';
+	/** `shop`: the shop API's operations address, with the environment's own key. */
+	vendor: 'digitalocean' | 'cloudflare' | 'github' | 'local' | 'shop';
+	/** The screen is about the environment the console's switch is on. */
+	byEnvironment?: boolean;
+	/** The open tab reads again this often. */
+	refreshMs?: number;
 	tabs: Record<string, (ctx: ProductCtx) => Promise<ProductTab>>;
 	forms?: Record<string, ProductFormSpec>;
 }

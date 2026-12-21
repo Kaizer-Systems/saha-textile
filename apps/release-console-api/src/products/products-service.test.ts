@@ -70,6 +70,18 @@ const GH_SCREEN: ProductScreen = {
 	tabs: { key: async (ctx) => view({ notes: [{ text: await ctx.writeKey(), tone: 'cy' }] }) },
 };
 
+const SHOP_SCREEN: ProductScreen = {
+	vendor: 'shop',
+	byEnvironment: true,
+	refreshMs: 60_000,
+	tabs: {
+		jobs: async (ctx) =>
+			view({
+				notes: [{ text: JSON.stringify(await ctx.shopOps('timed-jobs', ctx.id ?? undefined)), tone: 'cy' }],
+			}),
+	},
+};
+
 const ref = (id: string, kind: string): KeyRef =>
 	({ id, kind, label: id, envNames: [`ENV_${id}`] }) as unknown as KeyRef;
 const REPO = {
@@ -101,9 +113,10 @@ function make(options: { repo?: unknown; keys?: KeyRef[]; values?: Record<string
 	} as unknown as ConsoleStore & { audit: ReturnType<typeof vi.fn> };
 	const keyFile = { get: (name: string) => (name === 'CONSOLE_X' ? 'x' : null) } as unknown as KeySourceService;
 	const requests = { view: () => ({ series: [[1, 2, 0, 3]] }) } as unknown as RequestLog;
-	const service = new ProductsService(projects, store, keyFile, requests);
+	const reads = { ops: vi.fn(async (): Promise<unknown> => ({ state: 'ok', data: { read: true } })) };
+	const service = new ProductsService(projects, store, keyFile, requests, reads as never);
 	Object.assign(service, { helper: { call: vi.fn(async () => ({ ok: true })) } });
-	return { service, store };
+	return { service, store, reads };
 }
 const write = (confirm = '', id: string | null = 'web-1') => ({ pin: '123456', confirm, id, values: {} });
 
@@ -111,6 +124,7 @@ beforeEach(() => {
 	PRODUCT_SCREENS['test-screen'] = TEST_SCREEN;
 	PRODUCT_SCREENS['test-local'] = LOCAL_SCREEN;
 	PRODUCT_SCREENS['test-github'] = GH_SCREEN;
+	PRODUCT_SCREENS['test-shop'] = SHOP_SCREEN;
 	follow = [];
 	for (const k of Object.keys(seen)) delete seen[k];
 });
@@ -118,7 +132,27 @@ afterEach(() => {
 	delete PRODUCT_SCREENS['test-screen'];
 	delete PRODUCT_SCREENS['test-local'];
 	delete PRODUCT_SCREENS['test-github'];
+	delete PRODUCT_SCREENS['test-shop'];
 	vi.useRealTimers();
+});
+
+describe('a screen read from the shop’s operations address', () => {
+	it('reads the environment asked for, or the first one, and says why when it cannot', async () => {
+		const { service, reads } = make({ repo: { ...REPO, environments: [{ name: 'production' }] } });
+		const read = (env?: string, id: string | null = null) =>
+			service.tab('p', 'r', 'test-shop', 'jobs', id, undefined, env);
+		expect(await read('staging', 'undo-send')).toMatchObject({ state: 'ok' });
+		expect(reads.ops).toHaveBeenLastCalledWith('p', 'r', 'staging', 'timed-jobs', undefined, 'undo-send');
+		await read();
+		expect(reads.ops).toHaveBeenLastCalledWith('p', 'r', 'production', 'timed-jobs', undefined, undefined);
+		reads.ops.mockResolvedValueOnce({ state: 'not-connected', message: 'Add the key.' });
+		expect(await read()).toEqual({ state: 'not-connected', message: 'Add the key.' });
+		reads.ops.mockResolvedValueOnce({ state: 'error', message: 'api.example.com answered 502.' });
+		expect(await read()).toEqual({ state: 'error', message: 'api.example.com answered 502.' });
+		const none = make({ repo: { ...REPO, environments: [] } });
+		await none.service.tab('p', 'r', 'test-shop', 'jobs', null, undefined);
+		expect(none.reads.ops).toHaveBeenLastCalledWith('p', 'r', '', 'timed-jobs', undefined, undefined);
+	});
 });
 
 describe('where a screen’s keys are linked', () => {
@@ -141,6 +175,13 @@ describe('the products service: reading', () => {
 			tabs: ['all', 'refused', 'broken'],
 			forms: ['make'],
 			vendor: 'digitalocean',
+			byEnvironment: false,
+			refreshMs: null,
+		});
+		expect(service.catalogue()['test-shop']).toMatchObject({
+			vendor: 'shop',
+			byEnvironment: true,
+			refreshMs: 60_000,
 		});
 		await expect(service.tab('p', 'r', 'nope', 'all', null, undefined)).rejects.toThrow('No live screen nope.');
 		await expect(service.tab('p', 'r', 'test-screen', 'nope', null, undefined)).rejects.toThrow(

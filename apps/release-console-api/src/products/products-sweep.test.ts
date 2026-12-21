@@ -121,6 +121,7 @@ function ctx(id: string | null): ProductCtx {
 		localRequests: () => [[Date.now(), 120, 0.01, 10]],
 		localView: () => anything() as never,
 		helper: async () => anything() as never,
+		shopOps: async () => anything(),
 		auditLog: () => [{ at: '2026-11-20T10:00:00.000Z', action: 'action-1', detail: 'detail-1' }],
 	};
 }

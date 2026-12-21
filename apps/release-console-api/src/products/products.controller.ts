@@ -38,8 +38,9 @@ export class ProductsController {
 		@Param('tab') tab: string,
 		@Query('id') id?: string,
 		@Query('range') range?: string,
+		@Query('env') env?: string,
 	): Promise<VendorAnswer<ProductTab>> {
-		return this.products.tab(p, r, screen, tab, id || null, range);
+		return this.products.tab(p, r, screen, tab, id || null, range, env || undefined);
 	}
 
 	@Get('projects/:p/repos/:r/products/:screen/form/:form')

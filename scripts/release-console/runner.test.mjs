@@ -225,6 +225,14 @@ test('the operations read takes only jobs or messages, with a 64-hex key', async
 	await assert.rejects(localOps({ kind: 'jobs', token: 'short' }), /No operations key/);
 	// The message switches are an operations read too (round 7 Dec, G-11): past the kind check to the key's.
 	await assert.rejects(localOps({ kind: 'switches', token: 'short' }), /No operations key/);
+	// The timed jobs, and one job's runs by its name only.
+	await assert.rejects(localOps({ kind: 'timed-jobs', token: 'short' }), /No operations key/);
+	await assert.rejects(localOps({ kind: 'timed-jobs', job: 'undo-send', token: 'short' }), /No operations key/);
+	await assert.rejects(localOps({ kind: 'timed-jobs', job: '../jobs', token: 'a'.repeat(64) }), /not a timed job/);
+	await assert.rejects(
+		localOps({ kind: 'jobs', job: 'undo-send', token: 'a'.repeat(64) }),
+		/Unknown operations read/,
+	);
 });
 
 test('a payment link token is masked anywhere in a line, plain or URL-encoded', () => {

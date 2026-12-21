@@ -26,6 +26,8 @@ import {
 	opsKeyName,
 	opsMessagesSchema,
 	opsSwitchesSchema,
+	opsTimedJobRunsSchema,
+	opsTimedJobsSchema,
 } from '@saha-textile/release-console-contracts';
 
 import { ProjectsService, githubCliToken } from './projects.service.js';
@@ -36,6 +38,15 @@ import { cloudflareAdapter } from '../vendors/cloudflare.adapter.js';
 import { digitalOceanAdapter } from '../vendors/digitalocean.adapter.js';
 import { githubAdapter } from '../vendors/github.adapter.js';
 import { VendorError } from '../vendors/http.js';
+
+/** What the console reads of a shop's operations address. */
+export type OpsKind = 'jobs' | 'messages' | 'switches' | 'timed-jobs';
+const OPS_SCHEMAS = {
+	jobs: opsJobsSchema,
+	messages: opsMessagesSchema,
+	switches: opsSwitchesSchema,
+	'timed-jobs': opsTimedJobsSchema,
+} as const;
 
 const notConnected = <T>(message: string): VendorAnswer<T> => ({ state: 'not-connected', message });
 
@@ -50,17 +61,18 @@ export class VendorReadsService {
 	) {}
 
 	/**
-	 * One environment's operations address (`/ops/jobs`, `/ops/messages` or `/ops/switches`), read with that
-	 * environment's console key: this computer's stack through the Mac helper, a server over https on
+	 * One environment's operations address (`/ops/jobs`, `/ops/messages`, `/ops/switches` or `/ops/timed-jobs`),
+	 * read with that environment's console key: this computer's stack through the Mac helper, a server over https on
 	 * its API domain. The key never leaves this process except to the helper on 127.0.0.1. Messages cover the last
-	 * `hours` (1 to 168).
+	 * `hours` (1 to 168); timed jobs with a `job` name answer that one job's runs.
 	 */
 	async ops(
 		p: string,
 		r: string,
 		envName: string,
-		kind: 'jobs' | 'messages' | 'switches',
+		kind: OpsKind,
 		hours = 24,
+		job: string | null = null,
 	): Promise<VendorAnswer<unknown>> {
 		const { repo } = this.projects.repository(p, r);
 		const env = repo.environments.find((e) => e.name === envName);
@@ -73,18 +85,20 @@ export class VendorReadsService {
 				state: 'not-connected',
 				message: `Add ${name} in Infisical (saha-textile-local · dev · /release-console) with the same value as this environment's OPS_TOKEN, then run pnpm console:env.`,
 			};
-		const schema = kind === 'jobs' ? opsJobsSchema : kind === 'messages' ? opsMessagesSchema : opsSwitchesSchema;
+		const schema = job ? opsTimedJobRunsSchema : OPS_SCHEMAS[kind];
+		const path = `${kind}${job ? `/${encodeURIComponent(job)}` : ''}`;
 		try {
 			let raw: unknown;
-			if (env.cloudId === null) raw = await this.helper.call('POST', '/ops', { kind, token, hours });
+			if (env.cloudId === null)
+				raw = await this.helper.call('POST', '/ops', { kind, token, hours, ...(job ? { job } : {}) });
 			else {
 				const host = env.domains.find((d) => /^api[.-]/.test(d));
 				if (!host) return { state: 'not-connected', message: `${env.label} names no api… domain to read.` };
-				const res = await fetch(`https://${host}/ops/${kind}${kind === 'messages' ? `?hours=${hours}` : ''}`, {
+				const res = await fetch(`https://${host}/ops/${path}${kind === 'messages' ? `?hours=${hours}` : ''}`, {
 					headers: { authorization: `Bearer ${token}` },
 					signal: AbortSignal.timeout(10_000),
 				});
-				if (!res.ok) return { state: 'error', message: `${host} answered ${res.status} to /ops/${kind}.` };
+				if (!res.ok) return { state: 'error', message: `${host} answered ${res.status} to /ops/${path}.` };
 				raw = await res.json();
 			}
 			return { state: 'ok', readAt: new Date().toISOString(), data: schema.parse(raw) };

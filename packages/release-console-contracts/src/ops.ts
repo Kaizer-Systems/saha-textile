@@ -23,6 +23,55 @@ export const opsJobsSchema = z.object({
 export type OpsJobsView = z.infer<typeof opsJobsSchema>;
 export const opsJobsAnswerSchema = vendorAnswer(opsJobsSchema);
 
+/**
+ * The shop's timed jobs for Run › Data › Schedules (brief "Timed jobs", approved 22 Dec 2026), as
+ * `GET /ops/timed-jobs` and `GET /ops/timed-jobs/<job>` answer them. The words are the shop's own.
+ */
+export const opsTimedJobSchema = z.object({
+	job: z.string(),
+	title: z.string(),
+	about: z.string(),
+	group: z.string(),
+	runs: z.string(),
+	quiet: z.boolean(),
+	state: z.enum(['never', 'running', 'done', 'nothing', 'failed', 'cut-short']),
+	startedAt: z.string().nullable(),
+	ms: z.number().nullable(),
+	by: z.string().nullable(),
+	said: z.string(),
+	cutShortBy: z.string().nullable(),
+	nextAt: z.string().nullable(),
+	late: z.boolean(),
+});
+export type OpsTimedJobView = z.infer<typeof opsTimedJobSchema>;
+export const opsTimedJobsSchema = z.object({
+	at: z.string(),
+	failedLastDay: z.number().int(),
+	jobs: z.array(opsTimedJobSchema),
+});
+export const opsTimedJobRunSchema = z.object({
+	startedAt: z.string(),
+	ms: z.number().nullable(),
+	by: z.string(),
+	outcome: z.enum(['done', 'failed', 'lost']),
+	said: z.string(),
+});
+export type OpsTimedJobRunView = z.infer<typeof opsTimedJobRunSchema>;
+export const opsTimedJobRunsSchema = z.object({
+	at: z.string(),
+	job: opsTimedJobSchema,
+	keptDays: z.number().int(),
+	totals: z.object({
+		runs: z.number().int(),
+		failed: z.number().int(),
+		cutShort: z.number().int(),
+		usualMs: z.number().nullable(),
+		longestMs: z.number().nullable(),
+	}),
+	wrong: z.array(opsTimedJobRunSchema),
+	latest: z.array(opsTimedJobRunSchema),
+});
+
 export const opsMessagesSchema = z.object({
 	at: z.string(),
 	since: z.string(),

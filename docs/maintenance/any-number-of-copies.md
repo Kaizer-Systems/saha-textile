@@ -40,7 +40,8 @@ caught in four places:
 
 The mechanisms the guard rails point to live in `apps/api/src/infra/cluster`: timed jobs under a lease held in MongoDB,
 start-up tasks that declare how they are safe twice, caches that hear about changes, shared request limits and a
-readiness drain.
+readiness drain. Which copy ran each timed job, when and how it ended is on the Release Console's **Run › Data ›
+Schedules**; a run whose copy was killed shows there as cut short, written by the copy that took it over.
 
 ## `pnpm check:single-copy`
 

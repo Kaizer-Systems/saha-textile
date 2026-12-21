@@ -603,6 +603,9 @@ describe('the loader of each screen', () => {
 		expect(c.load().source).toBe('GitHub');
 		ctx.page.set('c');
 		expect(c.load().source).toBe('the shop');
+		// Schedules, in Run, reads the shop's API of the environment the switch is on.
+		ctx.page.set('cron');
+		expect(c.load().source).toBe('the shop');
 		expect(c.screen('a')).toBeTruthy();
 		ctx.environments.set([]);
 		state.setEnvironment('production');

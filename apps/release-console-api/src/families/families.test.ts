@@ -449,6 +449,7 @@ describe('the read context the families use', () => {
 			{} as unknown as ConsoleStore,
 			{ get: () => null } as unknown as KeySourceService,
 			{} as unknown as RequestLog,
+			{} as never,
 		);
 		const c = await service.readContext('p', 'r', 'digitalocean');
 		expect(c.state === 'ok' && [c.data.key, c.data.range]).toEqual(['read-key', '1h']);

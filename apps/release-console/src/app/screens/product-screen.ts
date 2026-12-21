@@ -9,6 +9,7 @@ import { ProductFormPart, ProductJobsPart, ProductMonitorPart, ProductViewPart }
 import { VendorState } from './vendor-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ConsoleState } from '../data/console-state';
 import { type KitButton } from '../kit/blocks';
 import { KitDialog } from '../kit/dialog';
 import { usePageActions, usePagePick } from '../kit/page-action';
@@ -125,12 +126,13 @@ export function injectPlanFeatures(project: () => string | null, repo: () => str
 export class ProductScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
+	private readonly state = inject(ConsoleState);
 	private readonly router = inject(Router);
 	private readonly route = inject(ActivatedRoute);
 	private readonly screens = injectProductScreens();
 	readonly screen = input.required<string>();
 	readonly tab = input.required<string>();
-	readonly vendor = input<'digitalocean' | 'cloudflare' | 'github' | 'local'>('digitalocean');
+	readonly vendor = input<'digitalocean' | 'cloudflare' | 'github' | 'local' | 'shop'>('digitalocean');
 	readonly noun = input('');
 
 	private readonly query = toSignal(
@@ -143,13 +145,21 @@ export class ProductScreen {
 	protected readonly range = computed(() => this.query().range ?? '24h');
 	protected readonly vendorName = computed(
 		() =>
-			({ cloudflare: 'Cloudflare', github: 'GitHub', digitalocean: 'DigitalOcean', local: 'this Mac’s stack' })[
-				this.vendor()
-			],
+			({
+				cloudflare: 'Cloudflare',
+				github: 'GitHub',
+				digitalocean: 'DigitalOcean',
+				local: 'this Mac’s stack',
+				shop: 'the shop',
+			})[this.vendor()],
 	);
 	protected readonly kind = computed(() =>
 		this.tab() === 'creating' || this.tab() === 'restoring' ? 'jobs' : 'tab',
 	);
+
+	private readonly live = computed(() => this.screens.data()?.[this.screen()]);
+	/** The switch's environment, for a screen that is about one (Schedules); null for the others. */
+	private readonly environment = computed(() => (this.live()?.byEnvironment ? this.state.environment() : null));
 
 	protected readonly q = injectQuery(() => ({
 		queryKey: [
@@ -160,6 +170,7 @@ export class ProductScreen {
 			this.tab(),
 			this.id(),
 			this.tab() === 'monitor' ? this.range() : '',
+			this.environment(),
 		],
 		queryFn: () =>
 			this.api.productTab(
@@ -169,14 +180,19 @@ export class ProductScreen {
 				this.tab(),
 				this.id(),
 				this.range(),
+				this.environment(),
 			),
 		enabled: !!this.ctx.repoId() && this.kind() === 'tab',
 		staleTime: 20_000,
 		// A running job's steps and a waiting approval keep moving; read them again every few seconds.
-		refetchInterval: this.tab() === 'running' || this.screen() === 'approvals' ? 5000 : false,
+		refetchInterval:
+			this.tab() === 'running' || this.screen() === 'approvals' ? 5000 : (this.live()?.refreshMs ?? false),
 		// Another product or range of the same tab keeps the last answer on screen while it reads.
 		placeholderData: (prev: unknown, prevQuery?: { queryKey: readonly unknown[] }) =>
-			prevQuery?.queryKey[3] === this.screen() && prevQuery?.queryKey[4] === this.tab()
+			prevQuery?.queryKey[3] === this.screen() &&
+			prevQuery?.queryKey[4] === this.tab() &&
+			// Never one environment's answer under another's name.
+			prevQuery?.queryKey[7] === this.environment()
 				? (prev as never)
 				: undefined,
 	}));
@@ -211,7 +227,7 @@ export class ProductScreen {
 		return a?.state === 'ok' && a.data.type === 'form' ? a.data.form : null;
 	});
 
-	private readonly tabs = computed(() => this.screens.data()?.[this.screen()]?.tabs ?? []);
+	private readonly tabs = computed(() => this.live()?.tabs ?? []);
 
 	constructor() {
 		// The tab's actions that are not already tabs, and its links, sit at the right of the title.

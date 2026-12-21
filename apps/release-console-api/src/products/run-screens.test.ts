@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	databaseScreen,
 	driftScreen,
-	cronScreen,
 	flagsScreen,
 	mediaScreen,
 	networkScreen,
@@ -31,7 +30,6 @@ const SCREENS: Record<string, ProductScreen> = {
 	databaseScreen,
 	searchScreen,
 	mediaScreen,
-	cronScreen,
 	flagsScreen,
 	driftScreen,
 };
@@ -194,11 +192,6 @@ const BUSY: Record<string, unknown> = {
 			{ queue: 'media', id: '1', name: 'resize', reason: 'boom', at: NOW, attempts: 3 },
 			{ queue: 'media', id: '2', name: 'resize', reason: 'boom', at: 0, attempts: 1 },
 		],
-		schedules: [
-			{ queue: 'search', key: 'sweep:abc', next: NOW + 60_000 },
-			{ queue: 'search', key: 'plain', next: NOW + 120_000 },
-			{ queue: 'media', key: 'late:1', next: NOW - 300_000 },
-		],
 	},
 };
 
@@ -227,7 +220,7 @@ const QUIET: Record<string, unknown> = {
 	},
 	'/inspect/migration-files': ['0001-first.ts'],
 	'/inspect/meili': { health: 'down', version: '1.12', stats: {}, indexes: [], failed: [] },
-	'/inspect/redis': { version: '7.4', memory: '1M', clients: 0, queues: [], failedJobs: [], schedules: [] },
+	'/inspect/redis': { version: '7.4', memory: '1M', clients: 0, queues: [], failedJobs: [] },
 };
 
 /** The stack with only the database and search containers up, and a calm media queue. */

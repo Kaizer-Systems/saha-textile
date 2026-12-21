@@ -322,7 +322,11 @@ const productScreensSchema = z.record(
 	z.object({
 		tabs: z.array(z.string()),
 		forms: z.array(z.string()),
-		vendor: z.enum(['digitalocean', 'cloudflare', 'github', 'local']),
+		vendor: z.enum(['digitalocean', 'cloudflare', 'github', 'local', 'shop']),
+		/** The screen reads the environment the console's switch is on. */
+		byEnvironment: z.boolean().default(false),
+		/** Its open tab reads again this often. */
+		refreshMs: z.number().nullable().default(null),
 	}),
 );
 
@@ -744,8 +748,9 @@ export class ConsoleApi {
 		tab: string,
 		id: string | null,
 		range: string,
+		environment: string | null = null,
 	): Promise<VendorAnswer<ProductTab>> {
-		const q = new URLSearchParams({ range, ...(id ? { id } : {}) });
+		const q = new URLSearchParams({ range, ...(id ? { id } : {}), ...(environment ? { env: environment } : {}) });
 		return this.call(
 			'GET',
 			`/api/projects/${p}/repos/${r}/products/${screen}/tab/${tab}?${q.toString()}`,

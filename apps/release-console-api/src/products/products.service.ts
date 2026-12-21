@@ -14,13 +14,14 @@ import {
 	monitorRangeSchema,
 } from '@saha-textile/release-console-contracts';
 
-import type { Follow, ProductCtx, ProductScreen } from './kit.js';
+import { type Follow, NotConnectedError, type ProductCtx, type ProductScreen } from './kit.js';
 import { PRODUCT_SCREENS } from './registry.js';
 import { KeySourceService } from '../keys/key-source.js';
 import { CHECKS } from '../families/check-history.js';
 import { RequestLog } from '../local/request-log.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { ProjectsService } from '../projects/projects.service.js';
+import { type OpsKind, VendorReadsService } from '../projects/vendor-reads.service.js';
 import { ConsoleStore } from '../store/console-store.js';
 import { VendorError } from '../vendors/http.js';
 
@@ -37,6 +38,7 @@ const KEYS: Record<ProductScreen['vendor'], { read: KeyKind; change: KeyKind; na
 	cloudflare: { read: 'cf-read', change: 'cf-change', name: 'Cloudflare' },
 	github: { read: 'github-token', change: 'github-token', name: 'GitHub' },
 	local: { read: 'github-cli', change: 'github-cli', name: 'this Mac' },
+	shop: { read: 'github-cli', change: 'github-cli', name: 'the shop' },
 };
 const STEP_EVERY_MS = 3000;
 const GIVE_UP_MS = 30 * 60_000;
@@ -74,14 +76,30 @@ export class ProductsService {
 		private readonly store: ConsoleStore,
 		private readonly keyFile: KeySourceService,
 		private readonly requests: RequestLog,
+		private readonly reads: VendorReadsService,
 	) {}
 
 	/** Screens this console draws from live product reads, with their tabs and forms. */
-	catalogue(): Record<string, { tabs: string[]; forms: string[]; vendor: ProductScreen['vendor'] }> {
+	catalogue(): Record<
+		string,
+		{
+			tabs: string[];
+			forms: string[];
+			vendor: ProductScreen['vendor'];
+			byEnvironment: boolean;
+			refreshMs: number | null;
+		}
+	> {
 		return Object.fromEntries(
 			Object.entries(PRODUCT_SCREENS).map(([k, s]) => [
 				k,
-				{ tabs: Object.keys(s.tabs), forms: Object.keys(s.forms ?? {}), vendor: s.vendor },
+				{
+					tabs: Object.keys(s.tabs),
+					forms: Object.keys(s.forms ?? {}),
+					vendor: s.vendor,
+					byEnvironment: s.byEnvironment ?? false,
+					refreshMs: s.refreshMs ?? null,
+				},
 			]),
 		);
 	}
@@ -98,6 +116,7 @@ export class ProductsService {
 		s: ProductScreen,
 		id: string | null,
 		range: MonitorRange,
+		environment?: string,
 	): Promise<VendorAnswer<ProductCtx>> {
 		const { project, repo } = this.projects.repository(p, r);
 		const want = KEYS[s.vendor];
@@ -120,8 +139,15 @@ export class ProductsService {
 				this.helper.call<T>(method, path, body, 60_000),
 			auditLog: (limit: number) => this.store.auditEntries(p, limit),
 			history: CHECKS,
+			shopOps: async (kind: OpsKind, job?: string) => {
+				const env = environment ?? repo.environments[0]?.name ?? '';
+				const a = await this.reads.ops(p, r, env, kind, undefined, job);
+				if (a.state === 'not-connected') throw new NotConnectedError(a.message);
+				if (a.state === 'error') throw new VendorError(a.message, 502);
+				return a.data;
+			},
 		};
-		if (s.vendor === 'local') {
+		if (s.vendor === 'local' || s.vendor === 'shop') {
 			const cf = repo.edge.find((e) => e.vendor === 'cloudflare');
 			return {
 				state: 'ok',
@@ -182,6 +208,7 @@ export class ProductsService {
 		try {
 			return { state: 'ok', readAt: new Date().toISOString(), data: await run() };
 		} catch (err) {
+			if (err instanceof NotConnectedError) return { state: 'not-connected', message: err.message };
 			return {
 				state: 'error',
 				message:
@@ -199,11 +226,12 @@ export class ProductsService {
 		tab: string,
 		id: string | null,
 		range: string | undefined,
+		environment?: string,
 	): Promise<VendorAnswer<ProductTab>> {
 		const s = this.screen(name);
 		const read = s.tabs[tab];
 		if (!read) throw new NotFoundException(`${name} has no live tab ${tab}.`);
-		const ctx = await this.context(p, r, s, id, monitorRangeSchema.catch('24h').parse(range));
+		const ctx = await this.context(p, r, s, id, monitorRangeSchema.catch('24h').parse(range), environment);
 		if (ctx.state !== 'ok') return ctx;
 		return this.answer(() => read(ctx.data));
 	}

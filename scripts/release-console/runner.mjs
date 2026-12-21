@@ -547,20 +547,24 @@ export async function devServers() {
 }
 
 /**
- * Reads this computer's stack API's operations address (`/ops/jobs`, `/ops/messages` or `/ops/switches`) with the key
- * the console API hands over for this one call (brief 26gq3NbcbBESea6abRtsa3, Q1 A). Local only, so the
+ * Reads this computer's stack API's operations address (`/ops/jobs`, `/ops/messages`, `/ops/switches`,
+ * `/ops/timed-jobs` or one timed job's runs under it) with the key the console API hands over for this one call (brief 26gq3NbcbBESea6abRtsa3, Q1 A). Local only, so the
  * stack's own certificate is accepted; the key is never logged or kept.
  */
 export async function localOps(body, root = ROOT) {
 	const kind = String(body.kind ?? '');
 	const token = String(body.token ?? '');
 	const hours = Math.min(Math.max(Number(body.hours) || 24, 1), 168);
-	if (kind !== 'jobs' && kind !== 'messages' && kind !== 'switches')
+	const job = String(body.job ?? '');
+	if (!['jobs', 'messages', 'switches', 'timed-jobs'].includes(kind) || (job && kind !== 'timed-jobs'))
 		throw Object.assign(new Error('Unknown operations read.'), { status: 400 });
+	if (job && !/^[a-z][a-z0-9-]{0,99}$/.test(job))
+		throw Object.assign(new Error('That is not a timed job.'), { status: 400 });
 	if (!/^[a-f0-9]{64}$/.test(token)) throw Object.assign(new Error('No operations key.'), { status: 400 });
+	const path = job ? `${kind}/${job}` : kind;
 	const file = join(root, 'docker/stack/env/stack.env');
 	const port = /STACK_HTTPS_PORT=(\d+)/.exec(existsSync(file) ? readFileSync(file, 'utf8') : '')?.[1] ?? '443';
-	const url = `https://api-local.saha-textile.localhost:${port}/ops/${kind}${kind === 'messages' ? `?hours=${hours}` : ''}`;
+	const url = `https://api-local.saha-textile.localhost:${port}/ops/${path}${kind === 'messages' ? `?hours=${hours}` : ''}`;
 	return new Promise((resolve, reject) => {
 		const req = httpsRequest(
 			url,
@@ -571,7 +575,7 @@ export async function localOps(body, root = ROOT) {
 				res.on('end', () => {
 					if (res.statusCode !== 200)
 						return reject(
-							Object.assign(new Error(`The stack's API answered ${res.statusCode} to /ops/${kind}.`), {
+							Object.assign(new Error(`The stack's API answered ${res.statusCode} to /ops/${path}.`), {
 								status: 502,
 							}),
 						);

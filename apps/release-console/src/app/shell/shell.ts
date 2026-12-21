@@ -316,7 +316,7 @@ export class Shell {
 							? repo
 								? VENDOR_NAMES[repo.sourceCode.vendor]
 								: 'GitHub'
-							: label.startsWith('Shop')
+							: label.startsWith('Shop') || page === 'cron'
 								? 'the shop'
 								: label.startsWith('Governance') || page === 'settings'
 									? 'the console'

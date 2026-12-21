@@ -98,7 +98,6 @@ import {
 } from './ship.js';
 
 import {
-	cronScreen,
 	databaseScreen,
 	driftScreen,
 	flagsScreen,
@@ -128,6 +127,7 @@ import {
 } from './watch.js';
 
 import { addExtras } from './extras.js';
+import { cronScreen } from './timed-jobs.js';
 
 /** Screen key (from the approved menu) → its live tabs and forms. */
 export const PRODUCT_SCREENS: Record<string, ProductScreen> = {

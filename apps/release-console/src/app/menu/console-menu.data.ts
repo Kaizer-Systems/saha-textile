@@ -1054,7 +1054,8 @@ export const CONSOLE_MENU: ConsoleMenu = {
 		cron: {
 			label: 'Schedules',
 			states: {
-				list: 'Scheduled tasks',
+				list: 'All jobs',
+				detail: 'One job',
 			},
 			off: false,
 			tip: null,
@@ -1062,7 +1063,8 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			offStates: null,
 			partStates: null,
 			captions: {
-				list: 'Every scheduled task: last run, next run, and the ones that missed',
+				list: 'Every timed job: who ran it last, when, how long it took, and what went wrong',
+				detail: 'One job’s runs of the last 14 days',
 			},
 		},
 		flags: {

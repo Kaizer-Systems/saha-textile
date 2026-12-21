@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { BullMqMediaJobQueue, startMediaWorker, type MediaJobHandlers, type MediaQueueJob } from '../src/index.js';
+import {
+	BullMqMediaJobQueue,
+	BullMqQueueStats,
+	MEDIA_SCHEDULES,
+	startMediaWorker,
+	type MediaJobHandlers,
+	type MediaQueueJob,
+} from '../src/index.js';
 
 /**
  * Runs against a real Redis when `RUN_REDIS_IT=1` (the mode-3 stack or `pnpm redis:up`; the local Redis asks for
@@ -127,6 +134,41 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 		expect(runs).toBe(2);
 		await queue.close();
 	});
+
+	it(
+		'tells when each recurring job is next due (the Release Console’s Schedules page)',
+		{ timeout: 20_000 },
+		async () => {
+			const queue = new BullMqMediaJobQueue(connection);
+			await queue.registerSchedules();
+			const asked = Date.now();
+			const due = new Map(
+				(await new BullMqQueueStats(connection).schedules()).map(({ scheduler, nextAt }) => [
+					scheduler,
+					nextAt,
+				]),
+			);
+			expect([...due.keys()].sort()).toEqual(MEDIA_SCHEDULES.map(({ scheduler }) => scheduler).sort());
+			for (const { scheduler, when } of MEDIA_SCHEDULES) {
+				const wait = (due.get(scheduler) as Date).getTime() - asked;
+				expect(wait, scheduler).toBeGreaterThan(-1_000);
+				expect(wait, scheduler).toBeLessThanOrEqual(
+					'every' in when ? when.every + 1_000 : 7 * 24 * 60 * 60_000,
+				);
+				if ('every' in when) continue;
+				const [minute, hour] = when.pattern.split(' ');
+				const india = new Intl.DateTimeFormat('en-GB', {
+					timeZone: 'Asia/Kolkata',
+					hour: '2-digit',
+					minute: '2-digit',
+				});
+				expect(india.format(due.get(scheduler)), scheduler).toBe(
+					`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+				);
+			}
+			await queue.close();
+		},
+	);
 
 	it(
 		'queues a lost job again once, under its key, and again after it ran (safety net)',

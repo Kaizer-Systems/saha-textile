@@ -105,6 +105,24 @@ describe('locations: the remaining cases', () => {
 		expect(rows[0]?.gstRegistrationId).toBeNull();
 	});
 
+	it('keeps the first location another API copy made at the same moment, and passes any other failure on', async () => {
+		const details = shopWith({
+			legalName: 'X',
+			tradeName: 'Y',
+			gstin: '19DBYPS6736R1ZZ',
+			address: 'A road',
+			city: 'Barasat',
+			pin: '700124',
+		});
+		// Both copies read an empty list; the other one saves first, so this one's short code is refused.
+		const repo = new MemoryLocations();
+		repo.saveError = new Error('short_code_taken');
+		await expect(service(repo, details).list(undefined)).resolves.toEqual([]);
+		const broken = new MemoryLocations();
+		broken.saveError = new Error('database down');
+		await expect(service(broken, details).list(undefined)).rejects.toThrow('database down');
+	});
+
 	it('updates a location over the copy read, or the stored one, and switches it off; unknown ones are refused', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);

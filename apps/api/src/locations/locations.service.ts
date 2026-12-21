@@ -304,7 +304,11 @@ export class LocationsService {
 					}),
 				);
 			}
-			for (const location of made) await this.repo.save(location, null);
+			// Another API copy may make it at the same moment: its short code is unique, so theirs stands.
+			for (const location of made)
+				await this.repo.save(location, null).catch((error: unknown) => {
+					if ((error as Error).message !== 'short_code_taken') throw error;
+				});
 			if (made.length) await this.saved();
 		})().catch((error: unknown) => {
 			this.seeding = null;

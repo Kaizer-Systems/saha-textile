@@ -3,8 +3,10 @@
 	[title]="'gst_returns_title'"
 >
 	@if (draft.data(); as d) {
+	<!-- On desktop (xl) the title block takes the room the buttons leave, so the buttons stay at the top right and a
+	long "prepared by" line wraps beside them; narrower screens put the buttons under the title (brief round 4 G4a). -->
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
-		<div>
+		<div class="col-xl">
 			<h5 class="mb-1">
 				{{ d.returnType }} · {{ monthName() }}
 				<div [class]="'d-inline-block ms-2 ' + pill[d.status]">

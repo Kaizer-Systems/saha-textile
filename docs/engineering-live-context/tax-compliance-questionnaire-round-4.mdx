@@ -270,8 +270,8 @@ The owner has set this rule (19 December 2026). Every amount we collect from a b
 The owner has changed how a sale is invoiced (21 December 2026). This replaces what rounds 2 and 3 described as "we invoice at dispatch". The steps for an online or shop order are now:
 
 1. The order is placed and the buyer pays in full. A business buyer on credit terms is the one exception: their order goes on without payment.
-2. Staff print a stock-out note. They take the pieces off the shelf, check each one, and pack them. A piece that is missing or damaged is crossed out on the note, with the reason chosen from a list and a comment. A missing piece is either swapped for another piece of the same item or left out.
-3. Once every piece is checked, the note is turned into one tax invoice for what is actually being sold. Anything the buyer paid for a piece that was left out goes back by the buyer's choice: to the card or UPI it was paid from, to their wallet on our shop, or by bank transfer.
+2. Staff print a stock-out note. They take the pieces off the shelf, check each one, and pack them. A piece that is missing or damaged is crossed out on the note, with the reason chosen from a list and a comment. A missing piece is either swapped for another piece of the same item or left out. If the buyer wants a different item in its place, that item is a new order with its own invoice (W1.9).
+3. Once every piece is checked, the note is turned into one tax invoice for what is actually being sold (one for each place the order ships from, W1.8). Anything the buyer paid for a piece that was left out goes back by the buyer's choice: to the card or UPI it was paid from, to their wallet on our shop, or by bank transfer.
 4. The order ships in one parcel or several. Each parcel leaves after the invoice is issued.
 
 Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one saree is found torn. The invoice is made for the other two, ₹4,200, on 6 January, and ₹2,100 goes back to the buyer's card. The two sarees leave in two parcels on 7 and 9 January.
@@ -302,9 +302,10 @@ Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one s
 
 **W1.5** When an order is split into parcels after its invoice, staff may bill an extra delivery charge for a later parcel. Under the new flow every piece is already on the order's one invoice, so round 2's D20.2 case (pieces already invoiced) now covers every split. Its rate stays as you answer D20.1, and taking it back stays as D20.3: a credit note against the document that billed it. Example: ₹80 for the second parcel above. Which document carries the charge? This replaces round 2 D20.2.
 
-- **(a) Its own small tax invoice for the delivery line alone (Recommended; the owner's choice of 21 December 2026).** For: the order's invoice is never touched again, and the buyer gets a plain bill for the charge. Against: round 2 D20.2 called a new invoice the wrong document for extra consideration on a supply already invoiced; please say whether that holds.
-- **(b) A debit note under Section 34(3) against the order's invoice, as round 2 D20.2 (a) proposed.** For: extra consideration on goods already invoiced is what a debit note is for, and it is reported with the other notes. Against: a second kind of document for one charge.
-- **(c) Custom.**
+- **(a) A small supplementary invoice for the delivery line alone, naming the order's invoice (Recommended; the owner's choice).** What it means for us: the buyer gets a plain bill for the charge. The Explanation to Section 34 says a debit note includes a supplementary invoice, so it is numbered and reported with our debit notes, as D20.2 (a) proposed. For: the order's invoice is never touched again, and the charge is still tied to it. Against: please confirm that "Supplementary invoice" is the right title to print on it.
+- **(b) The same document, titled "Debit note" (what our system prints today).** For: the title matches the return it is reported in. Against: a buyer may not recognise a debit note as a bill to pay.
+- **(c) An ordinary tax invoice that does not refer to the order's invoice.** For: one kind of document for staff. Against: round 2 D20.2 called it the wrong document for extra consideration on a supply already invoiced.
+- **(d) Custom.**
 
 **W1.6** Our books. When the invoice is issued, the sale is booked and the pieces' cost moves out of stock in hand to cost of goods sold. Until they ship, the packed pieces are kept apart as "sold, waiting to ship": they are no longer our stock, and a stock count lists them on their own against the open invoices. Example: three sarees invoiced on 31 March and shipped on 2 April are a March sale and are not in our 31 March closing stock.
 
@@ -316,6 +317,18 @@ Example: a buyer pays ₹6,300 for three sarees on 5 January. On 6 January one s
 
 - **(a) The replacement goes on a delivery challan that refers to the original invoice, as D14's row "Parcel damaged in transit, we replace"; no new invoice and no new tax, and the lost piece is written off (Recommended: our reading).** For: the buyer is not billed twice for one sale. Against: please confirm a replacement for a lost piece is treated like one for a damaged piece.
 - **(b) The replacement needs its own tax invoice.** Please say at what value.
+- **(c) Custom.**
+
+**W1.8** One order whose pieces leave from two of our own places. We ship from one place today; this is for when a second one is added. Two places with different GST numbers each issue their own invoice, so this asks only about two places under the same GST number. The buyer pays once. Example: a buyer pays ₹4,200 for two sarees at ₹2,100 each; one is on the shelf at our first place and the other at our second.
+
+- **(a) One tax invoice for each place that ships, for its own pieces and with its own address, both naming the same order (Recommended; the owner's choice).** What it means for us: two invoice numbers for one order. Each total is a whole rupee, and the second one's round off takes up any difference (always under ₹1), so the two add up to what the buyer paid. For: each invoice shows where its goods left from and matches that place's stock and records. Against: the buyer gets two invoices for one order.
+- **(b) One tax invoice for the whole order from the main place, with each parcel's delivery challan and e-way bill showing the place it left from.** For: one invoice the buyer can match to the payment. Against: one place's stock goes out on an invoice that carries another place's address.
+- **(c) Custom.**
+
+**W1.9** A piece fails the check, and the buyer wants a different item instead of the money back. The order's invoice leaves the piece out. The different item becomes a new order with its own invoice, paid first from the money left on the first order. Continuing the example above: ₹2,100 is left after the ₹4,200 invoice. The buyer picks a ₹2,500 saree, so they pay ₹400 more; for an ₹1,800 saree, ₹300 would go back to them on a refund voucher. Which paper covers the money that moves to the new order?
+
+- **(a) No refund voucher: the money never goes back to the buyer, so it stays an advance, and the new order's receipt voucher names the first one (Recommended).** For: papers only for money that really moves. Against: the first receipt voucher was given for a different item.
+- **(b) A refund voucher against the first receipt voucher and a new receipt voucher on the new order, for the same amount on the same day.** For: each order's papers are complete on their own. Against: two more papers for money that never left us.
 - **(c) Custom.**
 
 ---

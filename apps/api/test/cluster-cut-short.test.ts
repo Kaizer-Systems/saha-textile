@@ -13,9 +13,11 @@ describe('a copy’s name', () => {
 	const named = (names: Record<string, string[]>) => ({
 		inContainer: () => true,
 		addresses: () => Object.keys(names),
-		lookup: async (address: string) => {
-			const found = names[address] as string[];
-			if (!found.length) throw new Error('ENOTFOUND');
+		// Docker's name server knows an address only by its record, `7.0.30.172.in-addr.arpa`.
+		ask: async (record: string) => {
+			const address = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\.in-addr\.arpa$/.exec(record)?.slice(1).reverse().join('.');
+			const found = names[address ?? ''];
+			if (!found?.length) throw new Error('ENOTFOUND');
 			return found;
 		},
 	});
@@ -34,12 +36,12 @@ describe('a copy’s name', () => {
 		expect(await ownCopyName({ inContainer: () => false })).toBeNull();
 		expect(await ownCopyName()).toBeNull();
 		// This computer's own addresses, asked of a name server that knows none of them.
-		expect(await ownCopyName({ inContainer: () => true, lookup: async () => [] })).toBeNull();
+		expect(await ownCopyName({ inContainer: () => true, ask: async () => [] })).toBeNull();
 		vi.useFakeTimers();
 		const asked = ownCopyName({
 			inContainer: () => true,
 			addresses: () => ['172.30.0.7'],
-			lookup: () => new Promise(() => undefined),
+			ask: () => new Promise(() => undefined),
 		});
 		await vi.advanceTimersByTimeAsync(COPY_NAME_WAIT_MS);
 		expect(await asked).toBeNull();

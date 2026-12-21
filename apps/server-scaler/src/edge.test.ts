@@ -46,17 +46,18 @@ describe('EdgeFigures', () => {
 		const figures = new EdgeFigures();
 		expect(figures.p95('api', 60_000, now)).toBeNull();
 		expect(figures.errorsPct('api', 60_000, now)).toBeNull();
-		expect(figures.shares('api', 60_000, now).size).toBe(0);
+		expect(figures.copies('api', 60_000, now).size).toBe(0);
 		for (let i = 0; i < 19; i++) figures.add({ part: 'api', copy: 'a:4000', ms: 40, error: false }, now);
 		figures.add({ part: 'api', copy: 'b:4000', ms: 3000, error: true }, now);
 		expect(figures.p95('api', 60_000, now)).toBeGreaterThan(40);
 		expect(figures.errorsPct('api', 60_000, now)).toBe(5);
-		expect(figures.shares('api', 60_000, now)).toEqual(
-			new Map([
-				['a:4000', 95],
-				['b:4000', 5],
-			]),
-		);
+		const copies = figures.copies('api', 60_000, now);
+		expect([...copies].map(([copy, own]) => [copy, own.sharePct, own.errorsPct])).toEqual([
+			['a:4000', 95, 0],
+			['b:4000', 5, 100],
+		]);
+		expect(copies.get('a:4000')?.p95Ms).toBeLessThan(60);
+		expect(copies.get('b:4000')?.p95Ms).toBeGreaterThan(2000);
 		expect(figures.p95('shop', 60_000, now)).toBeNull();
 	});
 
@@ -69,6 +70,33 @@ describe('EdgeFigures', () => {
 		figures.add({ part: 'shop', copy: 'a:4200', ms: 10, error: false }, now + KEPT_MS + SLOT_MS);
 		expect(figures.errorsPct('shop', KEPT_MS, now + KEPT_MS + SLOT_MS)).toBe(0);
 		figures.add({ part: 'shop', copy: 'a:4200', ms: 10, error: false }, now + KEPT_MS + SLOT_MS + 1);
-		expect(figures.shares('shop', 60_000, now + KEPT_MS + SLOT_MS + 1)).toEqual(new Map([['a:4200', 100]]));
+		expect(figures.copies('shop', 60_000, now + KEPT_MS + SLOT_MS + 1).get('a:4200')?.sharePct).toBe(100);
+	});
+
+	it('counts the requests a copy had open at once, second by second', () => {
+		const figures = new EdgeFigures();
+		const add = (copy: string, ms: number, at: number) => figures.add({ part: 'shop', copy, ms, error: false }, at);
+		const of = (copy: string, at: number) => figures.copies('shop', 5 * 60_000, at).get(copy);
+		// Three open together for 6 whole seconds, one for the 30 seconds before them, and one too short to be seen.
+		add('a:4200', 30_000, now - 6_000);
+		for (let i = 0; i < 3; i++) add('a:4200', 6_000, now);
+		add('b:4200', 40, now + 500);
+		expect(of('a:4200', now)).toMatchObject({ open: 0.8, openPeak: 3 });
+		expect(of('b:4200', now + 500)).toMatchObject({ open: 0, openPeak: 0 });
+		// A minute later nothing is open; the most of the last 5 minutes stays until they pass.
+		expect(of('a:4200', now + 61_000)).toMatchObject({ open: 0, openPeak: 3 });
+		expect(of('a:4200', now + 301_000)?.openPeak).toBe(0);
+		// A request open for longer than 5 minutes counts for those 5 minutes only.
+		add('c:4200', 900_000, now + 400_000);
+		expect(of('c:4200', now + 400_000)).toMatchObject({ open: 1, openPeak: 1 });
+	});
+
+	it('forgets a replaced copy once its last request is 15 minutes old', () => {
+		const figures = new EdgeFigures();
+		figures.add({ part: 'shop', copy: 'old:4200', ms: 5_000, error: false }, now);
+		figures.add({ part: 'shop', copy: 'new:4200', ms: 5_000, error: false }, now + KEPT_MS + SLOT_MS);
+		// The old address comes back on another copy: it starts from nothing.
+		figures.add({ part: 'shop', copy: 'old:4200', ms: 1_000, error: false }, now + KEPT_MS + SLOT_MS);
+		expect(figures.copies('shop', 60_000, now + KEPT_MS + SLOT_MS).get('old:4200')?.openPeak).toBe(1);
 	});
 });

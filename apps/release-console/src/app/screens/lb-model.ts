@@ -63,6 +63,11 @@ export interface LbCopy {
 	share: number | null;
 	check: { ok: boolean; ms: number | null; at: string; detail: string } | null;
 	reqPerS: number | null;
+	/** What its server's edge measured of it over 5 minutes: p95 in ms, 5xx in %, and requests open at once. */
+	p95: number | null;
+	errPct: number | null;
+	open: number | null;
+	openPeak: number | null;
 }
 /** One copy of a part behind Nginx (MongoDB, Redis, Meilisearch, the worker). */
 export interface LbBehind {
@@ -156,7 +161,10 @@ export function placementOf(servers: Pick<LbServer, 'names'>[], copies: Pick<LbC
 }
 
 /** The copies' state from the scaler's short state (a person's hold, the scaler's failing checks), else in. */
-function copyState(frame: AgentFrame, full: string): Pick<LbCopy, 'state' | 'by' | 'since' | 'share' | 'check'> {
+function copyState(
+	frame: AgentFrame,
+	full: string,
+): Pick<LbCopy, 'state' | 'by' | 'since' | 'share' | 'check' | 'p95' | 'errPct' | 'open' | 'openPeak'> {
 	const s = frame.scaler;
 	const mine = s?.copies?.find((c) => c.name === full) ?? null;
 	const out = mine?.out ?? null;
@@ -167,6 +175,10 @@ function copyState(frame: AgentFrame, full: string): Pick<LbCopy, 'state' | 'by'
 		by: out?.by ?? listed?.by ?? null,
 		since: out?.since ?? null,
 		share: mine?.sharePct ?? null,
+		p95: mine?.p95Ms ?? null,
+		errPct: mine?.errorsPct ?? null,
+		open: mine?.open ?? null,
+		openPeak: mine?.openPeak ?? null,
 		check: mine?.check
 			? {
 					ok: mine.check.ok,
@@ -303,6 +315,10 @@ export function balancingModel(
 						share: null,
 						check: null,
 						reqPerS: null,
+						p95: null,
+						errPct: null,
+						open: null,
+						openPeak: null,
 					});
 			for (const lp of s.parts) {
 				const b = BEHIND_OF_LAYOUT[lp];
@@ -377,6 +393,10 @@ export function localModel(docker: DockerSnapshot | null): LbModel {
 				share: null,
 				check: null,
 				reqPerS: null,
+				p95: null,
+				errPct: null,
+				open: null,
+				openPeak: null,
 			});
 		const b = BEHIND_OF_SERVICE[service];
 		if (b)
@@ -481,6 +501,28 @@ export function changeTime(at: string, now: number): string {
 /** A whole number in the console's Indian grouping ("2,600"); "—" when not measured. */
 export const fmt = (n: number | null, digits = 0): string =>
 	n === null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/**
+ * A copy's own figures as the Copies tab writes them (picture 7): "6 · 14" open now and at the most, "1,230 ms", "0.4%".
+ * "—" without requests in the last 5 minutes; a copy out of traffic has none open.
+ */
+export function copyFigureWords(c: Pick<LbCopy, 'state' | 'p95' | 'errPct' | 'open' | 'openPeak'>): {
+	open: string;
+	p95: string;
+	errors: string;
+} {
+	const upTo = (n: number, digits: number) => n.toLocaleString('en-IN', { maximumFractionDigits: digits });
+	return {
+		open:
+			c.open === null || c.openPeak === null
+				? c.state === 'in'
+					? '—'
+					: '0 · 0'
+				: `${upTo(c.open, c.open < 10 ? 1 : 0)} · ${upTo(c.openPeak, 0)}`,
+		p95: c.p95 === null ? '—' : `${upTo(c.p95, 0)} ms`,
+		errors: c.errPct === null ? '—' : c.errPct === 0 ? '0' : `${upTo(c.errPct, 2)}%`,
+	};
+}
 
 /**
  * The freshest watchers' matrix among the servers' frames (each server's scaler sends the shared one); null on a

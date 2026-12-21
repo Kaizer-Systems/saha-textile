@@ -128,7 +128,8 @@ export function rotationFigures(
 		{
 			label: 'Cloudflare retries',
 			value: '—',
-			sub: 'next address tried · last hour',
+			// Cloudflare tries the next address by itself (521–526) and reports no figure for it.
+			sub: 'not measured · Cloudflare’s docs list no count',
 			tone: 'v',
 			line: [],
 			phone: { label: 'retries/h', value: '—' },

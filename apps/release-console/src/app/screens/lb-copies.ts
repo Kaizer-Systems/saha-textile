@@ -13,6 +13,7 @@ import {
 	behindRefusal,
 	changeTime,
 	copiesWords,
+	copyFigureWords,
 	fmt,
 	putBackRefusal,
 	short,
@@ -368,7 +369,7 @@ const HEAD = ['Copy', 'Server', 'State', 'Share · 5 min', 'Open · peak', 'Req 
 												</span>
 											</div>
 										</td>
-										<td class="xm">—</td>
+										<td class="xm">{{ figure(c).open }}</td>
 										<td class="xm">
 											{{
 												c.state === 'in' && c.reqPerS !== null
@@ -378,8 +379,8 @@ const HEAD = ['Copy', 'Server', 'State', 'Share · 5 min', 'Open · peak', 'Req 
 														: '0'
 											}}
 										</td>
-										<td class="xm">—</td>
-										<td class="xm">—</td>
+										<td class="xm">{{ figure(c).p95 }}</td>
+										<td class="xm">{{ figure(c).errors }}</td>
 										<td class="xm">
 											@if (c.check; as k) {
 												<span [class]="k.ok ? 'tg' : 'tr'">{{ k.detail }}</span>
@@ -647,6 +648,7 @@ export class LbCopies {
 	protected readonly roles = ROLE;
 	protected readonly short = short;
 	protected readonly fmt = fmt;
+	protected readonly figure = copyFigureWords;
 	protected readonly copiesWords = copiesWords;
 	protected readonly round = Math.round;
 	/** The phone's selected chip, as Fleet's phone draws it. */

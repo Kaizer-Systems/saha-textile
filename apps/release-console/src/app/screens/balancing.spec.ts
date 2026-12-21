@@ -18,6 +18,7 @@ import {
 	changeTime,
 	copyOf,
 	copiesWords,
+	copyFigureWords,
 	fmt,
 	lastNamesOf,
 	localModel,
@@ -480,6 +481,35 @@ describe('the servers’ health watchers (R3-E d)', () => {
 		);
 		const cells = [...(table?.querySelectorAll('tbody tr') ?? [])].map((r) => r.children[col]?.textContent?.trim());
 		expect(cells).toEqual(['—', '—', '—']);
+	});
+});
+
+describe('a copy’s own figures (R2-B)', () => {
+	const figures = { p95Ms: 1230, errorsPct: 0.4, open: 0.4, openPeak: 14 };
+
+	it('writes open and most open, p95 and errors, and — only without requests in the last 5 minutes', () => {
+		const of = (over: Partial<Parameters<typeof copyFigureWords>[0]>) =>
+			copyFigureWords({ state: 'in', p95: 1230, errPct: 0.4, open: 0.4, openPeak: 14, ...over });
+		expect(of({})).toEqual({ open: '0.4 · 14', p95: '1,230 ms', errors: '0.4%' });
+		expect(of({ open: 12.4, errPct: 0 })).toMatchObject({ open: '12 · 14', errors: '0' });
+		const none = { p95: null, errPct: null, open: null, openPeak: null };
+		expect(of(none)).toEqual({ open: '—', p95: '—', errors: '—' });
+		expect(of({ ...none, state: 'out-you' }).open).toBe('0 · 0');
+		expect(of({ openPeak: null }).open).toBe('—');
+	});
+
+	it('fills a copy’s row on the Copies tab from its server’s frame', async () => {
+		const f = frame(
+			'saha-textile-production',
+			[['storefront-1', 'storefront']],
+			[copy('storefront-1', 'shop', 100, figures)],
+		);
+		api = makeApi(one(), [seen(f, 'saha-textile-production')]);
+		const screen = draw(BalancingScreen, false, { tab: 'copies' });
+		await settle(screen, () => expect(said(screen)).toContain('0.4 · 14'));
+		const table = [...el(screen).querySelectorAll('table')].find((t) => t.textContent?.includes('Open · peak'));
+		const cells = [...(table?.querySelector('tbody tr')?.children ?? [])].map((c) => c.textContent?.trim());
+		expect([cells[4], cells[6], cells[7]]).toEqual(['0.4 · 14', '1,230 ms', '0.4%']);
 	});
 });
 

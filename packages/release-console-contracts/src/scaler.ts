@@ -252,6 +252,19 @@ export const scalerPartStateSchema = z.object({
 });
 export type ScalerPartState = z.infer<typeof scalerPartStateSchema>;
 
+/**
+ * What the edge measured of one copy over the last 5 minutes (R2-B, the Copies tab): its p95 in ms, the share of its
+ * answers that were server errors in %, and the requests it had open at once (the last minute's average, the most in 5
+ * minutes). Null without requests; optional, as they came after the first copies list, so an older scaler or agent
+ * sends none.
+ */
+const copyFigures = {
+	p95Ms: z.number().nullable().optional(),
+	errorsPct: z.number().nullable().optional(),
+	open: z.number().nullable().optional(),
+	openPeak: z.number().nullable().optional(),
+};
+
 export const scalerCopyStateSchema = z.object({
 	name: scalerCopyNameSchema,
 	part: scalerPartSchema,
@@ -263,6 +276,7 @@ export const scalerCopyStateSchema = z.object({
 	out: scalerTrafficEntrySchema.nullable(),
 	/** Its share of the part's requests over the last 5 minutes, in %; null without requests. */
 	sharePct: z.number().nullable(),
+	...copyFigures,
 });
 export type ScalerCopyState = z.infer<typeof scalerCopyStateSchema>;
 
@@ -378,6 +392,7 @@ export const agentScalerCopySchema = z.object({
 	passes: z.number().int(),
 	fails: z.number().int(),
 	sharePct: z.number().nullable(),
+	...copyFigures,
 	/** Since when it is out of traffic, and why, when it is (optional, as above). */
 	out: z
 		.object({ kind: z.enum(['failing', 'held']), by: z.string().max(80), since: at, reason: z.string().max(240) })
@@ -447,15 +462,9 @@ export function agentScalerFields(state: ScalerState | null, cpuPressurePct: num
 				copy.out ? [{ name: copy.name, kind: copy.out.kind, by: copy.out.by }] : [],
 			),
 			alerts: state.alerts,
-			copies: state.copies.map(({ name, part, number, traffic, check, passes, fails, sharePct, out }) => ({
-				name,
-				part,
-				number,
-				traffic,
+			copies: state.copies.map(({ check, out, ...copy }) => ({
+				...copy,
 				check: check ? { at: check.at, ok: check.ok, ms: check.ms, detail: check.detail } : null,
-				passes,
-				fails,
-				sharePct,
 				out: out ? { kind: out.kind, by: out.by, since: out.since, reason: out.reason } : null,
 			})),
 			queueWaiting: state.server.queueWaiting,

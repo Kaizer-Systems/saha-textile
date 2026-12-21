@@ -218,7 +218,14 @@ describe('Scaler checks', () => {
 			'saha-textile-api-1',
 		]);
 		expect(state.copies[1]).toMatchObject({ fails: 4, traffic: 'in', check: { ok: false, detail: '503' } });
-		expect(state.copies[3]).toMatchObject({ check: null, sharePct: null });
+		expect(state.copies[3]).toMatchObject({
+			check: null,
+			sharePct: null,
+			p95Ms: null,
+			errorsPct: null,
+			open: null,
+			openPeak: null,
+		});
 		expect(state.alerts[0]).toMatchObject({ level: 'red', kind: 'copy-failing', part: 'shop' });
 		expect(w.activity()).toEqual(['out: 3 failed checks in a row (3 so far)']);
 	});
@@ -292,12 +299,15 @@ describe('Scaler checks', () => {
 		).toEqual([null, 'shop']);
 	});
 
-	it('shows each copy’s share of requests from the edge’s lines', async () => {
+	it('shows each copy’s share, p95, errors and open requests from the edge’s lines', async () => {
 		const w = world({ [paths.copies]: shopCopies() });
 		for (let i = 0; i < 3; i++) w.edge.add({ part: 'shop', copy: '10.0.0.1:4200', ms: 20, error: false }, NOON);
-		w.edge.add({ part: 'shop', copy: '10.0.0.2:4200', ms: 20, error: false }, NOON);
+		w.edge.add({ part: 'shop', copy: '10.0.0.2:4200', ms: 4_000, error: true }, NOON);
 		await tick(w);
 		expect(w.state().copies.map((copy) => copy.sharePct)).toEqual([75, 25]);
+		expect(w.state().copies[1]).toMatchObject({ errorsPct: 100, open: 0.1, openPeak: 1 });
+		expect(w.state().copies[0]).toMatchObject({ errorsPct: 0, open: 0.1, openPeak: 3 });
+		expect(w.state().copies[0]?.p95Ms).toBeLessThan(w.state().copies[1]?.p95Ms ?? 0);
 		expect(w.state().parts.shop.p95Ms.m1).not.toBeNull();
 	});
 });

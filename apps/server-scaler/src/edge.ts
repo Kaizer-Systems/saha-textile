@@ -47,24 +47,104 @@ export function parseEdgeDatagram(text: string): EdgeHit | null {
 	};
 }
 
+/** What the edge measured of one copy over a window. */
+export interface CopyFigures {
+	/** Its share of the part's requests, in %. */
+	sharePct: number;
+	/** p95 of its upstream time, in ms. */
+	p95Ms: number | null;
+	/** Share of its answers that were server errors, in %. */
+	errorsPct: number;
+	/** Requests it had open at once: the average over the last minute, and the most in the last 5 minutes. */
+	open: number;
+	openPeak: number;
+}
+
 /** Slots of 10 s, 15 minutes of them. */
 export const SLOT_MS = 10_000;
 export const KEPT_MS = 15 * 60_000;
 
-interface Slot {
-	start: number;
+interface Counts {
 	buckets: number[];
 	total: number;
 	errors: number;
-	copies: Map<string, number>;
+}
+interface Slot extends Counts {
+	start: number;
+	copies: Map<string, Counts>;
+}
+const noCounts = (): Counts => ({
+	buckets: new Array<number>(LATENCY_BUCKETS_MS.length + 1).fill(0),
+	total: 0,
+	errors: 0,
+});
+const count = (counts: Counts, hit: EdgeHit): void => {
+	const bucket = latencyBucketOf(hit.ms);
+	counts.buckets[bucket] = (counts.buckets[bucket] as number) + 1;
+	counts.total += 1;
+	if (hit.error) counts.errors += 1;
+};
+const together = (all: readonly Counts[]): Counts => {
+	const sum = noCounts();
+	for (const one of all) {
+		one.buckets.forEach((n, i) => (sum.buckets[i] = (sum.buckets[i] as number) + n));
+		sum.total += one.total;
+		sum.errors += one.errors;
+	}
+	return sum;
+};
+
+/** The seconds a copy's open requests are kept for: 5 minutes. */
+const OPEN_SECONDS = 300;
+
+/**
+ * How many requests a copy had open, second by second, over the last 5 minutes. The edge names a request once it is
+ * answered, with the time it took, so each one counts for every whole second it was open at. A request still open
+ * counts when it ends.
+ */
+class OpenBySecond {
+	private readonly second = new Array<number>(OPEN_SECONDS).fill(-1);
+	private readonly open = new Array<number>(OPEN_SECONDS).fill(0);
+
+	add(ms: number, now: number): void {
+		const last = Math.floor(now / 1000);
+		for (let at = Math.max(Math.floor((now - ms) / 1000) + 1, last - OPEN_SECONDS + 1); at <= last; at++) {
+			const i = at % OPEN_SECONDS;
+			if (this.second[i] !== at) {
+				this.second[i] = at;
+				this.open[i] = 0;
+			}
+			this.open[i] = (this.open[i] as number) + 1;
+		}
+	}
+
+	/** Open requests at each of the last `seconds` whole seconds that had any. */
+	private during(seconds: number, now: number): number[] {
+		const last = Math.floor(now / 1000);
+		return this.open.filter((_, i) => {
+			const at = this.second[i] as number;
+			return at > last - seconds && at <= last;
+		});
+	}
+
+	average(seconds: number, now: number): number {
+		return Math.round((10 * this.during(seconds, now).reduce((sum, n) => sum + n, 0)) / seconds) / 10;
+	}
+
+	peak(now: number): number {
+		return Math.max(0, ...this.during(OPEN_SECONDS, now));
+	}
 }
 
 /**
  * The edge's upstream figures per part over the last 15 minutes, in 10-second slots: p95 (the agent's latency
- * buckets, so the console and the scaler agree), server-error share, and each copy's share of requests.
+ * buckets, so the console and the scaler agree), server-error share, and each copy's own share, p95, errors and open
+ * requests.
  */
 export class EdgeFigures {
 	private readonly slots = new Map<ScalerPart, Slot[]>();
+	/** Each copy's open requests, by its address; one that left the 15 minutes is forgotten with its last slot. */
+	private readonly opened = new Map<string, OpenBySecond>();
 
 	add(hit: EdgeHit, now: number): void {
 		const start = now - (now % SLOT_MS);
@@ -72,21 +152,25 @@ export class EdgeFigures {
 		this.slots.set(hit.part, slots);
 		let slot = slots.at(-1);
 		if (!slot || slot.start !== start) {
-			slot = {
-				start,
-				buckets: new Array<number>(LATENCY_BUCKETS_MS.length + 1).fill(0),
-				total: 0,
-				errors: 0,
-				copies: new Map(),
-			};
+			slot = { start, copies: new Map(), ...noCounts() };
 			slots.push(slot);
 			// The slot just added is always newer than the 15 minutes, so the loop stops before it.
 			while ((slots[0] as Slot).start <= now - KEPT_MS) slots.shift();
+			this.forgetGoneCopies();
 		}
-		slot.buckets[latencyBucketOf(hit.ms)] = (slot.buckets[latencyBucketOf(hit.ms)] as number) + 1;
-		slot.total += 1;
-		if (hit.error) slot.errors += 1;
-		slot.copies.set(hit.copy, (slot.copies.get(hit.copy) ?? 0) + 1);
+		const own = slot.copies.get(hit.copy) ?? noCounts();
+		slot.copies.set(hit.copy, own);
+		count(slot, hit);
+		count(own, hit);
+		const open = this.opened.get(hit.copy) ?? new OpenBySecond();
+		this.opened.set(hit.copy, open);
+		open.add(hit.ms, now);
+	}
+
+	/** A replaced copy's address never comes back: its seconds go once no slot names it. */
+	private forgetGoneCopies(): void {
+		const named = new Set([...this.slots.values()].flatMap((slots) => slots.flatMap((s) => [...s.copies.keys()])));
+		for (const copy of this.opened.keys()) if (!named.has(copy)) this.opened.delete(copy);
 	}
 
 	private within(part: ScalerPart, windowMs: number, now: number): Slot[] {
@@ -97,27 +181,34 @@ export class EdgeFigures {
 
 	/** p95 of upstream time over the last `windowMs`; null without requests. */
 	p95(part: ScalerPart, windowMs: number, now: number): number | null {
-		const merged = new Array<number>(LATENCY_BUCKETS_MS.length + 1).fill(0);
-		for (const slot of this.within(part, windowMs, now))
-			slot.buckets.forEach((count, i) => (merged[i] = (merged[i] as number) + count));
-		return bucketPercentile(merged, 0.95);
+		return bucketPercentile(together(this.within(part, windowMs, now)).buckets, 0.95);
 	}
 
 	/** Share of server errors over the last `windowMs`, in %; null without requests. */
 	errorsPct(part: ScalerPart, windowMs: number, now: number): number | null {
-		const slots = this.within(part, windowMs, now);
-		const total = slots.reduce((sum, slot) => sum + slot.total, 0);
-		return total ? (100 * slots.reduce((sum, slot) => sum + slot.errors, 0)) / total : null;
+		const { total, errors } = together(this.within(part, windowMs, now));
+		return total ? (100 * errors) / total : null;
 	}
 
-	/** Each copy's share of the part's requests over the last `windowMs`, in %, by its address. */
-	shares(part: ScalerPart, windowMs: number, now: number): Map<string, number> {
-		const counts = new Map<string, number>();
-		let total = 0;
-		for (const slot of this.within(part, windowMs, now)) {
-			for (const [copy, count] of slot.copies) counts.set(copy, (counts.get(copy) ?? 0) + count);
-			total += slot.total;
-		}
-		return new Map([...counts].map(([copy, count]) => [copy, Math.round((1000 * count) / total) / 10]));
+	/** Each copy's own figures over the last `windowMs`, by its address; a copy without requests is not in the map. */
+	copies(part: ScalerPart, windowMs: number, now: number): Map<string, CopyFigures> {
+		const slots = this.within(part, windowMs, now);
+		const { total } = together(slots);
+		return new Map(
+			[...new Set(slots.flatMap((slot) => [...slot.copies.keys()]))].map((copy): [string, CopyFigures] => {
+				const own = together(slots.flatMap((slot) => slot.copies.get(copy) ?? []));
+				const open = this.opened.get(copy) as OpenBySecond;
+				return [
+					copy,
+					{
+						sharePct: Math.round((1000 * own.total) / total) / 10,
+						p95Ms: bucketPercentile(own.buckets, 0.95),
+						errorsPct: Math.round((10_000 * own.errors) / own.total) / 100,
+						open: open.average(60, now),
+						openPeak: open.peak(now),
+					},
+				];
+			}),
+		);
 	}
 }

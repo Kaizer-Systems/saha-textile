@@ -63,6 +63,10 @@ const state = (): ScalerState =>
 				traffic: 'in',
 				out: null,
 				sharePct: 51,
+				p95Ms: 640,
+				errorsPct: 0.4,
+				open: 2.5,
+				openPeak: 9,
 			},
 			{
 				name: 'saha-textile-storefront-2',
@@ -170,7 +174,7 @@ describe('scaler contracts', () => {
 		expect(agentScalerFields(state(), 7).cpuPressurePct).toBe(7);
 	});
 
-	it('passes on each copy’s check, traffic and share, and the jobs waiting, for the Copies tab', () => {
+	it('passes on each copy’s check, traffic, share and figures, and the jobs waiting, for the Copies tab', () => {
 		const fields = agentScalerFields(state(), null);
 		expect(fields.scaler?.copies).toEqual([
 			{
@@ -182,6 +186,10 @@ describe('scaler contracts', () => {
 				passes: 9,
 				fails: 0,
 				sharePct: 51,
+				p95Ms: 640,
+				errorsPct: 0.4,
+				open: 2.5,
+				openPeak: 9,
 				out: null,
 			},
 			{

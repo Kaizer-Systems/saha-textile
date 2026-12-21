@@ -402,8 +402,8 @@ export class Scaler {
 			copies: this.watched().map((copy) => {
 				const streak = this.book.get(copy.name);
 				const out = this.traffic.copies[copy.name] ?? null;
-				const shares = this.deps.edge.shares(copy.part, 5 * MINUTE, now);
-				const route = READY_ROUTE[copy.part];
+				const edge = this.deps.edge.copies(copy.part, 5 * MINUTE, now);
+				const mine = edge.get(`${copy.address}:${READY_ROUTE[copy.part].port}`) ?? null;
 				return {
 					name: copy.name,
 					part: copy.part,
@@ -415,7 +415,11 @@ export class Scaler {
 					fails: streak.fails,
 					traffic: out ? 'out' : 'in',
 					out,
-					sharePct: copy.address === null ? null : (shares.get(`${copy.address}:${route.port}`) ?? null),
+					sharePct: mine?.sharePct ?? null,
+					p95Ms: mine?.p95Ms ?? null,
+					errorsPct: mine?.errorsPct ?? null,
+					open: mine?.open ?? null,
+					openPeak: mine?.openPeak ?? null,
 				};
 			}),
 			alerts: this.alerts,

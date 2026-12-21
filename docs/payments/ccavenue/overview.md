@@ -5,7 +5,7 @@ description: "The INR gateway role: HDFC's documentation and the calls this proj
 status: implemented
 audience: [backend, operator]
 last_verified: '2026-12-05'
-search_keywords: CCAvenue HDFC VAS K R MARKETING ONLINE integration kit non-seamless initiateTransaction encResp orderStatusTracker refundOrder DoWebTrans working key access code
+search_keywords: CCAvenue HDFC VAS integration kit non-seamless initiateTransaction encResp orderStatusTracker refundOrder DoWebTrans working key access code
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
     - packages/core-domain/src/payments/decide-payment-result.ts
@@ -20,7 +20,7 @@ source_of_truth:
 
 # CCAvenue
 
-CCAvenue is the INR online gateway, provided through HDFC Bank for merchant **K R MARKETING ONLINE**.
+CCAvenue is the INR online gateway, provided through HDFC Bank.
 
 This page has two sections. **Section 1** is what HDFC and CCAvenue provided, transcribed in full on the pages it links to. **Section 2** is the calls this project makes, in the project's API-documentation format, with the adapter method behind each one. The shop checkout, the gateway's callback routes and the admin's payment requests call the adapter.
 

@@ -13,7 +13,7 @@ source_of_truth:
 
 # CCAvenue merchant API
 
-Source: **HDFC API Doc v1.3.pdf**, cover title "Merchant's API Implementation Guide", 172 pages, created 2023-05-12. It is the PDF inside `API_Document_Sample_Code-New.zip`, the API sample kit from HDFC for merchant **K R MARKETING ONLINE**.
+Source: **HDFC API Doc v1.3.pdf**, cover title "Merchant's API Implementation Guide", 172 pages, created 2023-05-12. It is the PDF inside `API_Document_Sample_Code-New.zip`, the API sample kit from HDFC.
 
 This revision replaces an earlier copy with the same file name. The two copies differ; [Differences from the earlier copy](#differences-from-the-earlier-copy) records every difference found, so nothing from the earlier transcription is lost.
 

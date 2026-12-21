@@ -13,7 +13,7 @@ source_of_truth:
 
 # CCAvenue web integration kit (non-seamless)
 
-Source: `Web_Integration_Non_Seamless.zip`, the integration kit from HDFC for merchant **K R MARKETING ONLINE**.
+Source: `Web_Integration_Non_Seamless.zip`, the integration kit from HDFC.
 
 The archive holds one PDF, **CCAvenue Integration Document, Version 3.1** (47 pages, created 2023-04-10), and seven sample kits: ASP.NET, JSP, Node JS, Perl (folder printed "Pearl"), PHP, Python (folder printed "Phyton"), and Ruby on Rails. Sections 1 to 8 below transcribe the PDF. Section 9 records what the kit source code does, because the PDF never states the cipher mode, IV, padding, or key derivation.
 

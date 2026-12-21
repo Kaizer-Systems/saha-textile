@@ -3366,4 +3366,15 @@ Owner's words are kept in `.claude/money-and-bug-fixes/REQUEST.md`; CA questions
   different invoices, even if it's same GST". One stock-out note and one invoice per place that ships, each with that
   place's address, all under the same order number; the last one's round off takes up any difference, so they add up to
   what was paid. Most orders leave from one place and keep one invoice. CA W1.8.
-- Picture brief to come before any screen or flow changes; nothing of this is built yet.
+- **Which stock an order uses (22 Dec):** a website order and a normal admin order use every place with "Ships online
+  orders" on ("splitting ... will not be possible" from a place without it); only a counter sale is tied to one shop. An
+  online order whose pieces sit in several such places splits by itself. A piece only in a shop that doesn't ship online
+  reaches an online order by Request stock.
+- **A buyer on credit (22 Dec):** "the invoice would be created, but the invoice would be as an unpaid tax invoice and
+  sent". It is made on the day the goods are ready, travels with them, and shows when payment is due; e-invoice and e-way
+  bill follow the invoice, not the payment. Reminders go once the terms are over.
+- **Money left after a cheaper different item (22 Dec)** stays the buyer's until they choose: how they paid, their
+  wallet, or bank transfer.
+- **Picture brief** "Order to Invoice Flow", https://claude.ai/artifact/7jSyWYRWYb9dt9bzqG5XdE (22 pictures, desktop,
+  tablet and phone), waits for approval; it also holds the Round off rows of the Whole-Rupee brief, which it replaces.
+  Nothing of this is built yet.

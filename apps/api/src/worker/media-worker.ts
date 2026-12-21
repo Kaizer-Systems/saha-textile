@@ -83,6 +83,7 @@ import {
 	clusterOptionsFrom,
 	defineJob,
 	defineStartupTask,
+	ownCopyName,
 } from '../infra/cluster';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
@@ -95,14 +96,10 @@ import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
 import { leaseScheduledHandlers } from './leased-schedules';
+import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
 const STALE_BATCH = 50;
-/**
- * The Redis safety net runs this often in one worker copy (owner pick R3-D a: a lost job is made again within 10
- * minutes): every 5 minutes, looking at records unchanged for 2, so a lost job is queued again within about 7.
- */
-export const SAFETY_NET_EVERY_MS = 5 * 60_000;
 /**
  * On a stop the worker takes no new job and gives the ones running this long to finish; a job still running then goes
  * back to the queue for another worker (every job is keyed and safe to run again). The container's stop grace must be
@@ -164,7 +161,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	// One schedule, any copy (droplet brief R3-A): leases and run records in MongoDB, on the database's clock.
 	const leases = new MongoJobLeaseRepository();
 	const runs = new MongoJobRunRepository();
-	const holder = clusterHolder('worker');
+	const holder = clusterHolder('worker', await ownCopyName());
 	const cluster = clusterOptionsFrom(config);
 	const draining = new Draining(cluster);
 	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);
@@ -516,7 +513,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	// is waiting but Redis no longer holds is queued again under its own key. One worker copy at a time runs it.
 	scheduled.register(
 		defineJob({
-			name: 'worker-safety-net',
+			name: SAFETY_NET,
 			every: SAFETY_NET_EVERY_MS,
 			leaseMs: 4 * 60_000,
 			record: 'work-only',

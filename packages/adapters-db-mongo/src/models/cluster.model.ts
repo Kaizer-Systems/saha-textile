@@ -1,3 +1,4 @@
+import { JOB_RUN_KEEP_DAYS } from '@saha-textile/core-domain';
 import { type Model, Schema, model, models } from 'mongoose';
 
 /**
@@ -14,6 +15,10 @@ export interface JobLeaseDoc {
 	nextRunAt: Date | null;
 	/** What the last holder finished (a start-up task: the release it ran for). */
 	mark: string | null;
+	/** The copy that took the lease last, kept after it is given back (the Release Console's "Ran on"). */
+	ranBy: string | null;
+	/** Set as the lease is taken over from a run that never gave it back: that run, for its `lost` row. */
+	interrupted: { holder: string; token: string; startedAt: Date; until: Date } | null;
 }
 
 const JobLeaseSchema = new Schema<JobLeaseDoc>(
@@ -25,6 +30,8 @@ const JobLeaseSchema = new Schema<JobLeaseDoc>(
 		until: { type: Date, required: true },
 		nextRunAt: { type: Date, default: null },
 		mark: { type: String, default: null },
+		ranBy: { type: String, default: null },
+		interrupted: { type: Schema.Types.Mixed, default: null },
 	},
 	{ collection: 'jobLeases', timestamps: false, versionKey: false },
 );
@@ -32,10 +39,14 @@ const JobLeaseSchema = new Schema<JobLeaseDoc>(
 export const JobLeaseModel: Model<JobLeaseDoc> =
 	(models.JobLease as Model<JobLeaseDoc>) ?? model<JobLeaseDoc>('JobLease', JobLeaseSchema);
 
-/** How long a finished run's row is kept for the Release Console's Timed jobs list and the overlap checks. */
-export const JOB_RUN_KEEP_SECONDS = 14 * 24 * 60 * 60;
+/** How long a finished run's row is kept for the Release Console's Schedules page and the overlap checks. */
+export const JOB_RUN_KEEP_SECONDS = JOB_RUN_KEEP_DAYS * 24 * 60 * 60;
 
-/** One finished run of a timed job (`jobRuns`): who ran it, from when to when (database clock), and how it ended. */
+/**
+ * One finished run of a timed job (`jobRuns`): who ran it, from when to when (database clock), and how it ended. A run
+ * whose copy was killed is written as `lost` by the copy that took its lease over: `finishedAt` is then when the lease
+ * lapsed, and `ms` is null because nobody saw it end.
+ */
 export interface JobRunDoc {
 	_id: string;
 	job: string;
@@ -43,7 +54,7 @@ export interface JobRunDoc {
 	token: string;
 	startedAt: Date;
 	finishedAt: Date;
-	ms: number;
+	ms: number | null;
 	outcome: 'done' | 'failed' | 'lost';
 	detail: string;
 }
@@ -56,7 +67,7 @@ const JobRunSchema = new Schema<JobRunDoc>(
 		token: { type: String, required: true },
 		startedAt: { type: Date, required: true },
 		finishedAt: { type: Date, required: true },
-		ms: { type: Number, required: true },
+		ms: { type: Number, default: null },
 		outcome: { type: String, enum: ['done', 'failed', 'lost'], required: true },
 		detail: { type: String, default: '' },
 	},

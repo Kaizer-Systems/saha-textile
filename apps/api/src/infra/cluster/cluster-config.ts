@@ -43,9 +43,12 @@ export function clusterOptionsFrom(
 	};
 }
 
-/** This process's holder name: the container's host name, the process id and a random part for restarts. */
-export function clusterHolder(prefix?: string): string {
-	return [prefix, hostname(), process.pid, randomBytes(4).toString('hex')].filter(Boolean).join(':');
+/**
+ * This process's holder name: its copy's name (`api-2`, or the host name when none is known), the process id and a
+ * random part for restarts.
+ */
+export function clusterHolder(prefix?: string, copy?: string | null): string {
+	return [prefix, copy || hostname(), process.pid, randomBytes(4).toString('hex')].filter(Boolean).join(':');
 }
 
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));

@@ -16,6 +16,7 @@ import {
 	JOB_RUNS,
 	SHARED_COUNTER_STORE,
 } from './cluster-tokens';
+import { ownCopyName } from './copy-name';
 import { Draining } from './draining';
 import { ScheduledJobs } from './scheduled-jobs';
 import { RedisCounterStore, SharedLimit } from './shared-limit';
@@ -30,7 +31,7 @@ export interface ClusterModuleOptions {
 }
 
 const PROVIDERS = [
-	{ provide: CLUSTER_HOLDER, useFactory: () => clusterHolder() },
+	{ provide: CLUSTER_HOLDER, useFactory: async () => clusterHolder(undefined, await ownCopyName()) },
 	{ provide: JOB_LEASES, useFactory: () => new MongoJobLeaseRepository() },
 	{ provide: JOB_RUNS, useFactory: () => new MongoJobRunRepository() },
 	{ provide: CHANGE_SIGNAL_PORT, useFactory: () => new MongoChangeSignalRepository() },

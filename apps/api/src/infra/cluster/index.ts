@@ -2,6 +2,8 @@ export * from './change-signals';
 export * from './cluster-config';
 export * from './cluster-tokens';
 export * from './cluster.module';
+export * from './copy-name';
+export * from './cut-short';
 export * from './draining';
 export * from './lease-keeper';
 export * from './release-lease';

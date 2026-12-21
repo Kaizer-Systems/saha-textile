@@ -1,6 +1,7 @@
 import { MEDIA_SCHEDULES, type MediaJobHandlers, type MediaSchedule } from '@saha-textile/adapters-queue-bullmq';
 import type { JobLeasePort, JobRunOutcome, JobRunRepository } from '@saha-textile/core-domain';
 
+import { recordCutShort } from '../infra/cluster';
 import { runUnderLease } from './lease-run';
 
 /** A scheduled run's lease: lapses this long after a worker stops, renewed every third of it while the run lasts. */
@@ -12,6 +13,10 @@ const DETAIL_LIMIT = 500;
 
 /** The worker's lease on one recurring job (CONTRACTS.md: the BullMQ scheduler name prefixed `worker-`). */
 export const scheduleLeaseName = (schedule: Pick<MediaSchedule, 'scheduler'>): string => `worker-${schedule.scheduler}`;
+
+/** Whether each run leaves a row, or only one that failed or was cut short. */
+export const recordsEveryRun = (schedule: Pick<MediaSchedule, 'when'>): boolean =>
+	!('every' in schedule.when) || schedule.when.every > FREQUENT_MS;
 
 export interface LeasedSchedulesDeps {
 	readonly leases: JobLeasePort;
@@ -39,7 +44,7 @@ export function leaseScheduledHandlers(handlers: MediaJobHandlers, deps: LeasedS
 	const leased: MediaJobHandlers = { ...handlers };
 	for (const schedule of MEDIA_SCHEDULES) {
 		const name = scheduleLeaseName(schedule);
-		const recordEveryRun = !('every' in schedule.when) || schedule.when.every > FREQUENT_MS;
+		const recordEveryRun = recordsEveryRun(schedule);
 		const run = handlers[schedule.type] as (job: { type: typeof schedule.type }) => Promise<unknown>;
 		const guarded = async (job: { type: typeof schedule.type }): Promise<unknown> => {
 			const settled = await runUnderLease(
@@ -47,7 +52,10 @@ export function leaseScheduledHandlers(handlers: MediaJobHandlers, deps: LeasedS
 				name,
 				deps.holder,
 				SCHEDULED_RUN_LEASE_MS,
-				() => run(job),
+				async (lease) => {
+					await recordCutShort(deps.runs, name, lease, deps.holder, deps.warn);
+					return run(job);
+				},
 				{
 					onTrouble: deps.warn,
 				},

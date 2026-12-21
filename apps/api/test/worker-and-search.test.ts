@@ -11,7 +11,8 @@ import { UnavailableYouTubeAdapter } from '../src/infra/unavailable-youtube.adap
 import { UnconfiguredStorageAdapter } from '../src/infra/unconfigured-storage.adapter';
 import { MeilisearchSearch } from '../src/search/meilisearch-search';
 import { ScheduledJobs, type JobDefinition } from '../src/infra/cluster';
-import { SAFETY_NET_EVERY_MS, WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker';
+import { WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker';
+import { SAFETY_NET_EVERY_MS } from '../src/worker/timed-jobs';
 
 const hoisted = vi.hoisted(() => ({
 	bump: vi.fn(async (_topic: string) => 1),

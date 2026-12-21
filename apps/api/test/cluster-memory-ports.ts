@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type {
 	ChangeSignalPort,
+	InterruptedRun,
 	JobLease,
 	JobLeaseAcquireOptions,
 	JobLeasePort,
@@ -25,6 +26,7 @@ export class MemoryLeases implements JobLeasePort {
 			until: number;
 			nextRunAt: Date | null;
 			mark: string | null;
+			interrupted?: InterruptedRun | null;
 		}
 	>();
 	constructor(readonly clock: () => number = Date.now) {}
@@ -40,6 +42,7 @@ export class MemoryLeases implements JobLeasePort {
 			until: new Date(row.until),
 			nextRunAt: row.nextRunAt,
 			mark: row.mark,
+			interrupted: row.interrupted ?? null,
 		};
 	}
 
@@ -60,7 +63,11 @@ export class MemoryLeases implements JobLeasePort {
 		const free = row.holder === holder || row.until <= now;
 		const due = !options.dueOnly || (row.nextRunAt?.getTime() ?? 0) <= now;
 		if (!free || !due) return null;
-		Object.assign(row, { holder, token: randomUUID(), acquiredAt: new Date(now), until: now + ms });
+		const interrupted =
+			row.token && row.holder && row.acquiredAt
+				? { holder: row.holder, token: row.token, startedAt: row.acquiredAt, until: new Date(row.until) }
+				: null;
+		Object.assign(row, { interrupted, holder, token: randomUUID(), acquiredAt: new Date(now), until: now + ms });
 		return this.view(name);
 	}
 
@@ -95,6 +102,12 @@ export class MemoryRuns implements JobRunRepository {
 			finishedAt,
 			ms: finishedAt.getTime() - run.startedAt.getTime(),
 		});
+	}
+	async cutShort(job: string, run: InterruptedRun, detail: string) {
+		const id = `${job}:${run.token}`;
+		if (this.rows.some((row) => row.id === id)) return;
+		const { holder, token, startedAt, until } = run;
+		this.rows.push({ id, job, holder, token, startedAt, finishedAt: until, ms: null, outcome: 'lost', detail });
 	}
 	async recent(job: string, limit: number) {
 		return this.rows

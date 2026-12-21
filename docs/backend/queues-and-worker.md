@@ -54,6 +54,7 @@ BullMQ queues a scheduler's next run the moment the current one starts, and a wo
 - the lease is renewed every third of its 120 s while the run lasts, and given back at the end; a worker that stops lets it lapse;
 - each run holds the lease as `<holder>:<run>`, because a lease is re-entrant for its holder and two runs in one process must not share it;
 - each run leaves a row in `jobRuns` (job, holder, start, outcome `done`, `failed` or `lost`, what it said); the jobs every 30 s, 1 minute and 2 minutes leave one only when they fail or lose their lease;
+- a run whose worker was killed is recorded as `lost` by the worker that takes its lease over ([Many copies of the API](./many-copies.md#timed-jobs-one-schedule-any-copy));
 - a failed run still fails its BullMQ job, so the queue's retries work as before.
 
 `JOB_SPEED` (development-only, the two-copy test stack) divides every interval; clock times stay as they are, as the API's timed jobs do.

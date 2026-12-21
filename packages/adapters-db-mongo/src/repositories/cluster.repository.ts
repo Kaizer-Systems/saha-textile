@@ -4,6 +4,7 @@ import type {
 	ChangeSignalPort,
 	ChangeSignalWatch,
 	ChangeVersions,
+	InterruptedRun,
 	JobLease,
 	JobLeaseAcquireOptions,
 	JobLeasePort,
@@ -11,6 +12,9 @@ import type {
 	JobRun,
 	JobRunRecord,
 	JobRunRepository,
+	TimedJobHistoryPort,
+	TimedJobState,
+	TimedJobTotals,
 } from '@saha-textile/core-domain';
 
 import {
@@ -37,6 +41,7 @@ const toLease = (row: JobLeaseDoc): JobLease => ({
 	until: row.until,
 	nextRunAt: row.nextRunAt ?? null,
 	mark: row.mark ?? null,
+	interrupted: row.interrupted ?? null,
 });
 
 /**
@@ -60,6 +65,15 @@ export class MongoJobLeaseRepository implements JobLeasePort {
 					until: { $add: ['$$NOW', ms] },
 					nextRunAt: { $ifNull: ['$nextRunAt', null] },
 					mark: { $ifNull: ['$mark', null] },
+					ranBy: { $literal: holder },
+					// Read before this write changes them: a token still there was never given back.
+					interrupted: {
+						$cond: [
+							{ $ne: [{ $ifNull: ['$token', null] }, null] },
+							{ holder: '$holder', token: '$token', startedAt: '$acquiredAt', until: '$until' },
+							null,
+						],
+					},
 				},
 			},
 		];
@@ -85,6 +99,8 @@ export class MongoJobLeaseRepository implements JobLeasePort {
 				until: new Date(0),
 				nextRunAt: options.dueOnly ? (options.firstRunAt ?? new Date(0)) : null,
 				mark: null,
+				ranBy: null,
+				interrupted: null,
 			});
 		} catch (error) {
 			// Another copy made it at the same moment: the row is there either way.
@@ -141,6 +157,12 @@ const toRun = (row: JobRunDoc): JobRun => ({
 	detail: row.detail ?? '',
 });
 
+/** The longest run detail kept. */
+const LONGEST_DETAIL = 1_000;
+
+const newestRuns = async (match: Record<string, unknown>, limit: number): Promise<JobRun[]> =>
+	(await JobRunModel.find(match).sort({ startedAt: -1 }).limit(limit).lean<JobRunDoc[]>().exec()).map(toRun);
+
 /** Finished runs in `jobRuns`: the finish time and the length come from the database's clock. Kept 14 days. */
 export class MongoJobRunRepository implements JobRunRepository {
 	async record(run: JobRunRecord): Promise<void> {
@@ -154,7 +176,7 @@ export class MongoJobRunRepository implements JobRunRepository {
 						token: { $literal: run.token },
 						startedAt: { $literal: run.startedAt },
 						outcome: { $literal: run.outcome },
-						detail: { $literal: run.detail.slice(0, 1_000) },
+						detail: { $literal: run.detail.slice(0, LONGEST_DETAIL) },
 						finishedAt: '$$NOW',
 						ms: { $max: [0, { $subtract: ['$$NOW', { $literal: run.startedAt }] }] },
 					},
@@ -164,9 +186,85 @@ export class MongoJobRunRepository implements JobRunRepository {
 		).exec();
 	}
 
+	async cutShort(job: string, run: InterruptedRun, detail: string): Promise<void> {
+		const _id = `${job}:${run.token}`;
+		try {
+			await JobRunModel.updateOne(
+				{ _id },
+				{
+					$setOnInsert: {
+						job,
+						holder: run.holder,
+						token: run.token,
+						startedAt: run.startedAt,
+						finishedAt: run.until,
+						ms: null,
+						outcome: 'lost',
+						detail: detail.slice(0, LONGEST_DETAIL),
+					},
+				},
+				{ upsert: true },
+			).exec();
+		} catch (error) {
+			// The slow run wrote its own row at the same moment: that one stands.
+			if (!isDuplicateKey(error)) throw error;
+		}
+	}
+
 	async recent(job: string, limit: number): Promise<JobRun[]> {
-		const rows = await JobRunModel.find({ job }).sort({ startedAt: -1 }).limit(limit).lean<JobRunDoc[]>().exec();
-		return rows.map(toRun);
+		return newestRuns({ job }, limit);
+	}
+}
+
+/** The timed jobs' states and kept runs, for the operations address (`GET /ops/timed-jobs`). Reads only. */
+export class MongoTimedJobHistoryRepository implements TimedJobHistoryPort {
+	async states(jobs: readonly string[]): Promise<TimedJobState[]> {
+		const rows = await JobLeaseModel.find({ _id: { $in: [...jobs] } })
+			.lean<JobLeaseDoc[]>()
+			.exec();
+		return rows.map((row) => {
+			const held = !!row.token;
+			return {
+				job: row._id,
+				ranBy: row.ranBy ?? null,
+				startedAt: row.acquiredAt ?? null,
+				endedAt: held || !row.acquiredAt ? null : row.until,
+				heldUntil: held ? row.until : null,
+				nextRunAt: row.nextRunAt ?? null,
+			};
+		});
+	}
+
+	async runs(job: string, limit: number, wrongOnly = false): Promise<JobRun[]> {
+		return newestRuns({ job, ...(wrongOnly ? { outcome: { $in: ['failed', 'lost'] } } : {}) }, limit);
+	}
+
+	async totals(job: string): Promise<TimedJobTotals> {
+		const count = (outcome: JobRunDoc['outcome']) => ({ $sum: { $cond: [{ $eq: ['$outcome', outcome] }, 1, 0] } });
+		const [sum] = await JobRunModel.aggregate<TimedJobTotals>([
+			{ $match: { job } },
+			{
+				$group: {
+					_id: null,
+					runs: { $sum: 1 },
+					failed: count('failed'),
+					cutShort: count('lost'),
+					usualMs: {
+						$median: {
+							input: { $cond: [{ $eq: ['$outcome', 'done'] }, '$ms', null] },
+							method: 'approximate',
+						},
+					},
+					longestMs: { $max: '$ms' },
+				},
+			},
+			{ $project: { _id: 0 } },
+		]).exec();
+		return sum ?? { runs: 0, failed: 0, cutShort: 0, usualMs: null, longestMs: null };
+	}
+
+	async failedSince(since: Date): Promise<number> {
+		return JobRunModel.countDocuments({ finishedAt: { $gte: since }, outcome: 'failed' }).exec();
 	}
 }
 

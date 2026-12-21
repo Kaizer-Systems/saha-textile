@@ -183,6 +183,7 @@ describe('leaseScheduledHandlers', () => {
 			record: vi.fn(async (row: JobRunRecord) => {
 				rows.push(row);
 			}),
+			cutShort: vi.fn(async () => undefined),
 			recent: vi.fn(async () => []),
 		} satisfies JobRunRepository;
 		return { rows, runs };

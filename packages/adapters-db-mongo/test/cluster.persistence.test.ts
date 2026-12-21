@@ -9,6 +9,7 @@ import {
 	MongoChangeSignalRepository,
 	MongoJobLeaseRepository,
 	MongoJobRunRepository,
+	MongoTimedJobHistoryRepository,
 	signalOf,
 } from '../src/repositories/cluster.repository';
 import { hasMongoEnv } from './mongo-test-env';
@@ -191,6 +192,132 @@ describe.skipIf(!hasMongoEnv())('job leases, runs and change signals (integratio
 		await expect(runs.recent(job, 2).then((rows) => rows[1]?.detail)).resolves.toBe('');
 	});
 
+	it('names the run a lapsed lease was taken over from, and no run for one given back', async () => {
+		const job = name('taken-over');
+		const first = (await leases.acquire(job, 'copy-a', 5)) as NonNullable<
+			Awaited<ReturnType<typeof leases.acquire>>
+		>;
+		expect(first.interrupted).toBeNull();
+		await new Promise((done) => setTimeout(done, 20));
+		const second = (await leases.acquire(job, 'copy-b', 60_000)) as typeof first;
+		expect(second.interrupted).toEqual({
+			holder: 'copy-a',
+			token: first.token,
+			startedAt: first.acquiredAt,
+			until: first.until,
+		});
+		await leases.release(second);
+		expect((await leases.acquire(job, 'copy-a', 60_000))?.interrupted).toBeNull();
+	});
+
+	it('writes a cut-short run once, never over a row the run itself wrote', async () => {
+		const job = name('cut-short');
+		const startedAt = new Date('2026-12-18T21:11:00.000Z');
+		const until = new Date('2026-12-18T21:12:00.000Z');
+		const run = { holder: 'copy-a', token: 't1', startedAt, until };
+		await Promise.all([
+			runs.cutShort(job, run, 'copy-a stopped part-way'),
+			runs.cutShort(job, run, 'copy-a stopped part-way'),
+		]);
+		expect(await runs.recent(job, 5)).toEqual([
+			{
+				id: `${job}:t1`,
+				job,
+				holder: 'copy-a',
+				token: 't1',
+				startedAt,
+				finishedAt: until,
+				ms: null,
+				outcome: 'lost',
+				detail: 'copy-a stopped part-way',
+			},
+		]);
+		await runs.record({ job, holder: 'copy-a', token: 't2', startedAt: until, outcome: 'done', detail: 'fine' });
+		await runs.cutShort(job, { ...run, token: 't2' }, 'x'.repeat(2_000));
+		expect((await runs.recent(job, 5))[0]).toMatchObject({ outcome: 'done', detail: 'fine' });
+		await runs.cutShort(job, { ...run, token: 't3' }, 'x'.repeat(2_000));
+		expect((await runs.recent(job, 5)).find((row) => row.token === 't3')?.detail).toHaveLength(1_000);
+	});
+
+	it('leaves a row another copy inserted at the same moment, and passes on any other refusal', async () => {
+		const run = { holder: 'copy-a', token: 't', startedAt: new Date(0), until: new Date(0) };
+		const update = vi.spyOn(JobRunModel, 'updateOne');
+		const refuse = (error: unknown) =>
+			update.mockReturnValueOnce({ exec: async () => Promise.reject(error) } as never);
+		refuse(Object.assign(new Error('duplicate'), { code: 11000 }));
+		await expect(runs.cutShort(name('refused'), run, '')).resolves.toBeUndefined();
+		refuse(new Error('no database'));
+		await expect(runs.cutShort(name('refused'), run, '')).rejects.toThrow('no database');
+		update.mockRestore();
+	});
+
+	it('reads the timed jobs’ states and kept runs for the Schedules page', async () => {
+		const history = new MongoTimedJobHistoryRepository();
+		const [held, ended, fresh] = [name('held'), name('ended'), name('unrun')];
+		const running = await leases.acquire(held, 'api-2:1:aaaa', 60_000, { dueOnly: true });
+		const done = await leases.acquire(ended, 'api-1:1:bbbb', 60_000, { dueOnly: true });
+		const nextRunAt = new Date('2026-12-22T05:11:00.000Z');
+		await leases.release(done as NonNullable<typeof done>, { nextRunAt });
+		await JobLeaseModel.collection.insertOne({ _id: fresh, until: new Date(0) } as never);
+		const states = new Map((await history.states([held, ended, fresh, name('unknown')])).map((s) => [s.job, s]));
+		expect(states.size).toBe(3);
+		expect(states.get(held)).toMatchObject({
+			ranBy: 'api-2:1:aaaa',
+			startedAt: running?.acquiredAt,
+			endedAt: null,
+			heldUntil: running?.until,
+		});
+		expect(states.get(ended)).toMatchObject({ ranBy: 'api-1:1:bbbb', heldUntil: null, nextRunAt });
+		expect(states.get(ended)?.endedAt?.getTime()).toBeGreaterThanOrEqual(done?.acquiredAt.getTime() ?? 0);
+		expect(states.get(fresh)).toEqual({
+			job: fresh,
+			ranBy: null,
+			startedAt: null,
+			endedAt: null,
+			heldUntil: null,
+			nextRunAt: null,
+		});
+
+		const job = name('history');
+		expect(await history.totals(job)).toEqual({
+			runs: 0,
+			failed: 0,
+			cutShort: 0,
+			usualMs: null,
+			longestMs: null,
+		});
+		const since = new Date();
+		const row = (token: string, minutes: number, outcome: string, ms: number | null) => ({
+			_id: `${job}:${token}`,
+			job,
+			holder: 'api-1:1:bbbb',
+			token,
+			startedAt: new Date(since.getTime() + minutes * 60_000),
+			finishedAt: new Date(since.getTime() + minutes * 60_000 + 1),
+			ms,
+			outcome,
+			detail: '',
+		});
+		await JobRunModel.collection.insertMany([
+			row('a', 1, 'done', 1_000),
+			row('b', 2, 'done', 1_100),
+			row('c', 3, 'done', 1_300),
+			row('d', 4, 'failed', 10_200),
+			row('e', 5, 'lost', null),
+		] as never[]);
+		expect(await history.totals(job)).toEqual({
+			runs: 5,
+			failed: 1,
+			cutShort: 1,
+			usualMs: 1_100,
+			longestMs: 10_200,
+		});
+		expect((await history.runs(job, 2)).map((run) => run.token)).toEqual(['e', 'd']);
+		expect((await history.runs(job, 5, true)).map((run) => run.outcome)).toEqual(['lost', 'failed']);
+		expect(await history.failedSince(since)).toBeGreaterThanOrEqual(1);
+		expect(await history.failedSince(new Date(since.getTime() + 24 * 60 * 60_000))).toBe(0);
+	});
+
 	it('raises versions, reads them in one go, and streams each raise to a watcher', async () => {
 		const topic = name('topic');
 		await expect(signals.versions([])).resolves.toEqual({});
@@ -265,6 +392,7 @@ describe.skipIf(!hasMongoEnv())('job leases, runs and change signals (integratio
 			until: new Date(0),
 			nextRunAt: null,
 			mark: null,
+			interrupted: null,
 		});
 	});
 });

@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { type ClusterOptions, errorText, pause } from './cluster-config';
 import { CLUSTER_HOLDER, CLUSTER_OPTIONS, JOB_LEASES, JOB_RUNS } from './cluster-tokens';
+import { recordCutShort } from './cut-short';
 import { Draining } from './draining';
 import { keepLease } from './lease-keeper';
 
@@ -102,6 +103,11 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 		return [...this.jobs.keys()];
 	}
 
+	/** Every registered job as it was defined, for the Release Console's Schedules page. */
+	definitions(): readonly JobDefinition[] {
+		return [...this.jobs.values()].map(({ job }) => job);
+	}
+
 	onApplicationBootstrap(): void {
 		if (this.options.timers) this.start();
 	}
@@ -183,6 +189,7 @@ export class ScheduledJobs implements OnApplicationBootstrap, OnApplicationShutd
 			return 'failed';
 		}
 		if (!lease) return 'not-taken';
+		await recordCutShort(this.runs, job.name, lease, this.holder, (message) => this.logger.warn(message));
 		const keeper = keepLease(this.leases, lease, job.leaseMs, {
 			onLost: (reason) => this.logger.warn(`${job.name}: its lease was lost while running (${reason}).`),
 		});

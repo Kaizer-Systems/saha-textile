@@ -96,7 +96,16 @@ export class ShopPaymentSweep implements OnModuleInit {
 
 Every run writes one row to `jobRuns`: the job, the copy, its start and finish (database clock), how long it took and
 how it ended (`done`, `failed`, or `lost` when another copy took the lease over meanwhile). Rows are kept 14 days. They
-feed the Release Console's timed jobs list and the overlap checks.
+feed the Release Console's Schedules page (`GET /ops/timed-jobs`) and the overlap checks.
+
+- **The copy's name.** In a container a copy asks Docker's name server for its own address's name when it starts, so its
+  rows say `api-2` or `worker-1` (`ownCopyName`). Elsewhere, or when no name comes within 2 seconds, they carry the host
+  name. Two servers of one environment can each have an `api-1`: the process id and random part after the name tell them
+  apart in the database, the page does not.
+- **A copy killed part-way** cannot write its row. The lease it never gave back names its run, so the copy that takes the
+  lease over writes that row as `lost`, once per run (`recordCutShort`): it finished when the lease lapsed, and its length
+  is null because nobody saw it end.
+- **Words.** Each job has a title and a sentence in `apps/api/src/ops/timed-job-words.ts`; a test finds a job without.
 
 The lease spaces runs out; it does not make an effect safe on its own. A lease can lapse under a slow run, so every item
 a job touches is still claimed with a conditional write, and every outside call still carries a key derived from the

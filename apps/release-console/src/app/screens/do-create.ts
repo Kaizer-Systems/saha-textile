@@ -23,6 +23,7 @@ import {
 	BACKUP_WEEKDAYS,
 	IMAGE_KIND_NAMES,
 	SERVER_REGION,
+	RUN_SIZES,
 	SERVER_SIZES,
 	TOOLS_ENVIRONMENT,
 	VOLUME_PRICE_PER_GB,
@@ -214,7 +215,7 @@ export class DropletDrafts {
 						} @else {
 							New droplet for {{ d.environment }} · DigitalOcean's own Create Droplet page, in the same
 							order, read live {{ when(readAt()) }}. The console starts from the agreed
-							{{ d.environment }} server; change anything before you create.
+							{{ d.environment }} server; change anything before you create.{{ resizeNote() }}
 						}
 						@for (e of envs(); track e) {
 							<span
@@ -2131,6 +2132,14 @@ export class DoCreateScreen {
 	protected readonly toolsAgreed = computed(() => {
 		const price = this.catalog()?.sizes.find((s) => s.slug === SERVER_SIZES[TOOLS_ENVIRONMENT])?.priceMonthly;
 		return `${price === undefined ? '' : `${dollars(price)}, `}${SERVER_REGION.toUpperCase()}`;
+	});
+	/** SC1: production is created small and resized, CPU and RAM only, before launch; empty for the other environments. */
+	protected readonly resizeNote = computed(() => {
+		const slug = RUN_SIZES[this.draft().environment];
+		if (!slug) return '';
+		const to = this.catalog()?.sizes.find((s) => s.slug === slug);
+		const words = to ? `${to.vcpus} vCPU · ${to.memoryMb / 1024} GB` : slug;
+		return ` It is then resized, CPU and RAM only, to ${words} before launch, so its disk stays small enough to go back.`;
 	});
 	/** Where the console's volume stands in the chosen region: found, to be made, or unusable (with why). */
 	protected readonly toolsVolume = computed(() => {

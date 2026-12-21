@@ -79,13 +79,14 @@ One script creates staging and production, with `doctl` and a first-boot file. I
 
 | Item         | Production                                                      | Staging                                 |
 | ------------ | --------------------------------------------------------------- | --------------------------------------- |
-| Size         | Basic, 4 vCPU, 8 GiB, 160 GiB SSD                               | Basic, 2 vCPU, 4 GiB, 80 GiB SSD        |
+| Size         | Created at 2 vCPU, 4 GiB, 80 GiB SSD; runs at 4 vCPU, 8 GiB     | Basic, 2 vCPU, 4 GiB, 80 GiB SSD        |
 | Region       | Bangalore                                                       | Bangalore                               |
 | Price        | $48 a month                                                     | About $0.036 an hour, capped at $24     |
 | OS           | Ubuntu 26.04 LTS                                                | Same                                    |
 | Data storage | Docker volumes on the droplet's own disk, no extra block volume | Same                                    |
 | Lifetime     | Permanent                                                       | Until the owner runs the destroy script |
 
+- **Production's size (owner, 12 Dec 2026):** the droplet is created at the $24 size and then resized, CPU and RAM only, to 4 vCPU and 8 GiB before launch. A resize that leaves the disk alone can be undone; a bigger disk can't, so this keeps the way back to the $24 plan open for quiet months. Whether to use it is decided after the 30-minute load run on the real droplet. `pnpm server:plan -- production` prints the resize step.
 - **Users:** root login and password SSH are off. One admin user with sudo. One `deploy` user whose key can run only the deploy script.
 - **Files:** `/opt/saha-textile` is owned by root. The secrets folder is root-only, and each file is readable only by the user inside its container. The MongoDB keyfile is mode 400 and owned by MongoDB's user.
 - **Firewall:** the DigitalOcean Cloud Firewall allows inbound 443 from Cloudflare's ranges only. Docker's published ports bypass UFW, so UFW is a second layer, not the gate.

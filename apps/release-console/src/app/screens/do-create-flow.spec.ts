@@ -455,6 +455,21 @@ describe('Create droplet: the page', () => {
 		expect(c.draft().sshKeyIds).toEqual([1]);
 		expect(c.isProduction()).toBe(true);
 	});
+
+	it('makes production small and says it is resized before launch, with its disk left alone (SC1)', async () => {
+		const { c, loaded, fixture } = make({ render: true });
+		// Before DigitalOcean's sizes are read, the plan is named by its code.
+		c.useEnvironment('production');
+		expect(c.resizeNote()).toContain('CPU and RAM only, to s-4vcpu-8gb before launch');
+		await loaded();
+		expect(c.draft().size).toBe('s-2vcpu-4gb');
+		expect(c.resizeNote()).toContain('CPU and RAM only, to 4 vCPU · 8 GB before launch');
+		fixture.detectChanges();
+		const words = (fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ');
+		expect(words).toContain('It is then resized, CPU and RAM only, to 4 vCPU · 8 GB before launch');
+		c.useEnvironment('staging');
+		expect(c.resizeNote()).toBe('');
+	});
 });
 
 describe('Create droplet: region', () => {
@@ -974,7 +989,7 @@ describe('Create droplet: one of a layout’s servers (layout-server brief)', ()
 				.view()
 				?.rows.filter((r) => r.envPlan)
 				.map((r) => r.plan.slug),
-		).toEqual(['s-4vcpu-8gb']);
+		).toEqual(['s-2vcpu-4gb']);
 	});
 
 	it('names a layout server after the project even before the console knows which project is open', () => {

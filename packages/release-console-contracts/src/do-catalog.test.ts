@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	FIRST_BOOT_MARK,
+	RUN_SIZES,
 	type DoCatalog,
 	draftProblems,
 	dropletCost,
@@ -71,7 +72,9 @@ describe('DigitalOcean create steps', () => {
 		expect(d).toMatchObject({ region: 'blr1', image: 'ubuntu-26-04-x64', size: 's-2vcpu-4gb', firstBoot: true });
 		expect(d.names).toEqual(['saha-textile-staging']);
 		expect(d.tags).toEqual(['saha-textile', 'saha-textile-staging']);
-		expect(serverDraftOf('saha-textile', 'production').size).toBe('s-4vcpu-8gb');
+		// SC1: production is created with the 80 GB disk and resized, CPU and RAM only, before launch.
+		expect(serverDraftOf('saha-textile', 'production').size).toBe('s-2vcpu-4gb');
+		expect(RUN_SIZES).toEqual({ production: 's-4vcpu-8gb' });
 	});
 
 	it('builds the exact request, with the first-boot file only as a mark', () => {

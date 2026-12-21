@@ -229,12 +229,19 @@ export const TOOLS_INFISICAL = { project: 'saha-textile-tools', environment: 'pr
 export const TOOLS_VOLUME_GB = 10;
 /** Staging's size, which any other environment not listed below starts from too. */
 const STAGING_SIZE = 's-2vcpu-4gb';
+/**
+ * The size each environment's server is created at. Production is made small and then resized (droplet brief SC1, owner
+ * 12 Dec 2026): a disk can grow but never shrink, so its 80 GB disk keeps the way back to the smaller plan open.
+ */
 export const SERVER_SIZES: Record<string, string> = {
-	production: 's-4vcpu-8gb',
+	production: STAGING_SIZE,
 	staging: STAGING_SIZE,
 	development: STAGING_SIZE,
 	[TOOLS_ENVIRONMENT]: 's-1vcpu-1gb',
 };
+
+/** What a server made at SERVER_SIZES is resized to before it takes visitors, CPU and RAM only (SC1). */
+export const RUN_SIZES: Record<string, string> = { production: 's-4vcpu-8gb' };
 
 /** The agreed setup for a project's environment server; every step starts from it. */
 export function serverDraftOf(projectId: string, environment: string): DropletDraft {

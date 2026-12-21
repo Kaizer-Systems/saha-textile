@@ -26,9 +26,13 @@ import { promisify } from 'node:util';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const run = promisify(execFile);
 
-/** One server per environment; sizes from the plan (§5). A development server is sized like staging. */
+/**
+ * One server per environment; sizes from the plan (§5). A development server is sized like staging. Production is
+ * created small and then resized, CPU and RAM only, to `runsAt` (droplet brief SC1, owner 12 Dec 2026): a disk can grow
+ * but never shrink, so the 80 GB disk keeps the way back to the smaller plan open.
+ */
 export const SERVERS = {
-	production: { size: 's-4vcpu-8gb', removable: false },
+	production: { size: 's-2vcpu-4gb', runsAt: 's-4vcpu-8gb', removable: false },
 	staging: { size: 's-2vcpu-4gb', removable: true },
 	development: { size: 's-2vcpu-4gb', removable: true },
 };
@@ -180,6 +184,11 @@ export function describePlan(environment) {
 		`Server for ${environment}: droplet ${s.name}, ${s.size}, ${s.region}, ${s.image}, tags ${s.tags.join(', ')}, DigitalOcean metrics agent on.`,
 		`Cloud Firewall ${s.name}: inbound 443 from Cloudflare's address ranges only (read at create time), nothing else inbound; all outbound.`,
 		"First boot (docker/production/first-boot.yaml): admin user with sudo and the Recovery Console password, deploy user forced to receive-release.sh, SSH on 127.0.0.1 only behind the Cloudflare tunnel, Docker with local logs and live-restore, cloudflared service, UFW, 4 GiB swap, UTC, security patches with the 7-day reboot rule, MongoDB's host settings (Transparent Huge Pages on, swappiness 1, readahead 16 KiB), the nightly encrypted backup at 02:30 IST (production), /opt/saha-textile.",
+		...(s.runsAt
+			? [
+					`Once the first boot has finished, and before launch: resize it to ${s.runsAt}, CPU and RAM only. Its disk stays as created, so it can go back to the smaller plan (a disk never shrinks). In the Release Console: Droplets, the droplet, Edit, with "Grow the disk too" off. Or, with it powered off: doctl compute droplet-action resize <id> --size ${s.runsAt} --wait`,
+				]
+			: []),
 		'Not done here: the tunnel itself, Cloudflare Access, DNS, the Origin Certificate and Authenticated Origin Pulls (docker/production/README.md, "A new server").',
 		s.removable
 			? `Can be removed with: pnpm server:destroy -- ${environment} --yes`

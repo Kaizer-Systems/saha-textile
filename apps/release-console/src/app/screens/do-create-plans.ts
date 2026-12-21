@@ -1,4 +1,10 @@
-import { type DoCatalog, type DoRegion, SERVER_SIZES, sizeFamily } from '@saha-textile/release-console-contracts';
+import {
+	type DoCatalog,
+	type DoRegion,
+	RUN_SIZES,
+	SERVER_SIZES,
+	sizeFamily,
+} from '@saha-textile/release-console-contracts';
 
 /**
  * DigitalOcean's plan picker, read live (DO plans brief, laptop + phone, approved 7 Dec 2026, D1–D4 all A).
@@ -45,7 +51,8 @@ export const PLAN_FITS: Record<string, PlanFit> = {
 	[CONSOLE_SIZES.minimum]: { tone: 'm', chip: 'console · minimum', words: 'the console (minimum)' },
 	[CONSOLE_SIZES.recommended]: { tone: 'g', chip: 'console · recommended', words: 'the console (recommended)' },
 	[SERVER_SIZES['staging'] as string]: { tone: 'v', chip: 'shop · staging', words: "the shop's staging" },
-	[SERVER_SIZES['production'] as string]: { tone: 'v', chip: 'shop · production', words: "the shop's production" },
+	// SC1: production is made at staging's size and runs at this one, resized CPU and RAM only.
+	[RUN_SIZES['production'] as string]: { tone: 'v', chip: 'shop · production', words: "the shop's production" },
 };
 
 /** A size code read apart: `g6_5-2vcpu-8gb-intel` is family `g`, 6.5× disk, 2 vCPU, 8 GB, Intel. */

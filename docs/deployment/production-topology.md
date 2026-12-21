@@ -104,10 +104,12 @@ or hanging stops nothing. The measurements come from `pnpm production:proof` wit
 Meilisearch grow with the catalogue: 1,000 products with 1,918 variants take about 13 MB in MongoDB and 38 MB in
 Meilisearch. Product photos live in Spaces, not on the droplet.
 
-| Droplet    | Size                              | Price                                          |
-| ---------- | --------------------------------- | ---------------------------------------------- |
-| Production | Basic, 4 vCPU, 8 GiB, 160 GiB SSD | $48 a month                                    |
-| Staging    | Basic, 2 vCPU, 4 GiB, 80 GiB SSD  | Billed only while it exists, up to $24 a month |
+| Droplet    | Size                             | Price                                          |
+| ---------- | -------------------------------- | ---------------------------------------------- |
+| Production | Basic, 4 vCPU, 8 GiB, 80 GiB SSD | $48 a month                                    |
+| Staging    | Basic, 2 vCPU, 4 GiB, 80 GiB SSD | Billed only while it exists, up to $24 a month |
+
+Production is created at the 2 vCPU, 4 GiB size and then resized, CPU and RAM only, to 4 vCPU and 8 GiB. DigitalOcean can undo a resize that leaves the disk alone, but a disk never shrinks, so the 80 GiB disk keeps both plans open.
 
 The Release Console's create screen reads the sizes and prices live from DigitalOcean.
 

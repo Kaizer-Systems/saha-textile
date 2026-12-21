@@ -66,7 +66,8 @@ function doctl(answers = {}) {
 
 test('one server per environment, production never removable', () => {
 	assert.equal(serverOf('staging').name, 'saha-textile-staging');
-	assert.equal(serverOf('production').size, 's-4vcpu-8gb');
+	assert.equal(serverOf('production').size, 's-2vcpu-4gb', 'created with the 80 GB disk (SC1)');
+	assert.equal(serverOf('production').runsAt, 's-4vcpu-8gb');
 	assert.equal(serverOf('production').removable, false);
 	assert.throws(() => serverOf('qa'), /No server is planned for qa/);
 });
@@ -126,6 +127,15 @@ test('the plan touches nothing and holds no value', () => {
 	assert.match(text, /saha-textile-staging/);
 	assert.match(text, /443 from Cloudflare/);
 	assert.ok(!text.includes(values.TUNNEL_TOKEN));
+	assert.ok(!text.includes('resize'), 'only production is resized');
+});
+
+test('production is created small, and the plan says how to resize it without growing its disk', () => {
+	const text = describePlan('production').join('\n');
+	assert.match(text, /droplet saha-textile-production, s-2vcpu-4gb/);
+	assert.match(text, /resize it to s-4vcpu-8gb, CPU and RAM only/);
+	assert.match(text, /doctl compute droplet-action resize <id> --size s-4vcpu-8gb --wait/);
+	assert.ok(!text.includes('--resize-disk '), 'the disk is never grown');
 });
 
 test('create sets up the droplet and its firewall, and refuses an existing droplet', async () => {

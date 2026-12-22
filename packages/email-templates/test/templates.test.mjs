@@ -1,13 +1,37 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
-import { TEMPLATES, checkTemplate, fillTokens, render, renderSample } from '../src/index.mjs';
+import {
+	TAP_TO_SELECT,
+	TEMPLATES,
+	checkTemplate,
+	fillTokens,
+	registeredName,
+	registrable,
+	render,
+	renderSample,
+	storeList,
+	tokenValues,
+} from '../src/index.mjs';
 import { layout, totals } from '../src/layout.mjs';
+
+/** The production values file, exactly as the build reads it. */
+const PRODUCTION = JSON.parse(readFileSync(new URL('../values/production.json', import.meta.url), 'utf8'));
+const OTP = ['otp_register', 'otp_login', 'otp_step_up', 'otp_change_contact'];
 
 const PROD = {
 	shop_origin: 'https://sahatextile.com',
 	admin_origin: 'https://admin.sahatextile.com',
 	legal_name: 'Saha Textile Private Limited',
 	shop_address: '00 Example Street, Kolkata, West Bengal 700000, India',
+	gstin: '19AAAAA0000A1Z5',
+	logo_url: 'https://cdn.example.com/email/saha-textile-logo-960.png',
+	seal_url: 'https://cdn.example.com/email/saha-textile-seal-192.png',
+	store_list: storeList([
+		{ name: 'Barasat', address: 'No. 29, Example Road, Barasat, Kolkata, West Bengal 700124' },
+		{ name: 'Agartala', address: 'Example Para, Agartala, Tripura 799001' },
+	]),
 	preview_assets: 'https://sahatextile.com/media',
 };
 
@@ -131,11 +155,162 @@ describe('template validation and previews', () => {
 	});
 });
 
+describe('the footer', () => {
+	it('names who runs the online shop and lists the stores as run separately', () => {
+		const html = fillTokens(layout({ title: 'Receipt', preheader: 'Your receipt', body: '<p>Paid.</p>' }), PROD);
+		expect(html).toContain(
+			'is run by <span style="white-space:nowrap">Saha Textile Private Limited (GSTIN 19AAAAA0000A1Z5).</span>',
+		);
+		expect(html).toContain('Saha Textile stores (run separately from the online shop):');
+		expect(html).toContain('Agartala,&nbsp;Tripura&nbsp;799001');
+		expect(html).not.toMatch(/\[\[[a-z_]+\]\]/);
+	});
+
+	it('leaves the store heading out when there are no stores, and escapes store data', () => {
+		expect(storeList([])).toBe('');
+		expect(storeList([{ name: 'A & B', address: '1 <Road>, Town 700001' }])).toContain(
+			'A &amp; B</span> · 1 &lt;Road>,&nbsp;Town&nbsp;700001',
+		);
+	});
+});
+
 describe('order_confirmed: the business row (OD7 B5)', () => {
 	it('shows the business in the payment panel only for an order bought as a business', () => {
 		const t = TEMPLATES.find((x) => x.name === 'order_confirmed');
 		const line = 'Rang Mahal Textiles · GSTIN 29AAKFR1234M1ZU';
 		expect(renderSample(render(t), { ...t.sample, business_line: line })).toContain(line);
 		expect(renderSample(render(t), t.sample)).not.toContain('>Business<');
+	});
+});
+
+describe('codes: first in the subject and tap-to-select (owner, 22 Dec 2026)', () => {
+	it('starts each one-time code subject with the code, and keeps the code out of the page title', () => {
+		for (const name of OTP) {
+			const template = TEMPLATES.find((t) => t.name === name);
+			expect(template.subject, name).toMatch(/^\{\{code\}\} is your Saha Textile /);
+			const title = render(template).match(/<title>(.*)<\/title>/)[1];
+			expect(title, name).not.toContain('{{');
+			expect(title, name).toMatch(/^(Your Saha Textile|Confirm) /);
+		}
+	});
+
+	it('draws every code as one tap-to-select text node: one-time codes and gift card codes', () => {
+		const withCode = TEMPLATES.filter((t) => render(t).includes('{{code}}'));
+		expect(withCode.map((t) => t.name)).toEqual([...OTP, 'gift_card_received', 'gift_card_to_give']);
+		for (const template of withCode) {
+			expect(render(template), template.name).toContain(`;${TAP_TO_SELECT}">{{code}}</`);
+			expect(render(template).split('{{code}}'), template.name).toHaveLength(2);
+		}
+		expect(TAP_TO_SELECT).toContain('-webkit-user-select:all');
+	});
+
+	it('never puts a gift card code, or any other variable but a one-time code, first in a subject', () => {
+		for (const template of TEMPLATES.filter((t) => !OTP.includes(t.name)))
+			expect(template.subject, template.name).not.toContain('{{code}}');
+	});
+
+	it('stops iOS from turning a code into a phone link', () => {
+		expect(layout({ title: 'Code', preheader: 'Code', body: '' })).toContain(
+			'<meta name="format-detection" content="telephone=no">',
+		);
+	});
+});
+
+describe('registering with MSG91', () => {
+	it('names every template email_<key>, with no version suffix', () => {
+		expect(registeredName('otp_login')).toBe('email_otp_login');
+	});
+
+	it('lists the templates in the brief’s order, C1 to C28', () => {
+		expect(TEMPLATES.map((t) => t.c).sort((a, b) => a - b)).toEqual(Array.from({ length: 28 }, (_, n) => n + 1));
+		const { index } = registrable();
+		expect(index.map((entry) => entry.c)).toEqual(Array.from({ length: 28 }, (_, n) => `C${n + 1}`));
+		expect(index.slice(0, 2).map((entry) => entry.key)).toEqual(['otp_register', 'otp_login']);
+		expect(index.at(-1).key).toBe('gift_card_reminder');
+	});
+
+	it('keeps the environment marks without values, and lists each file once with index.json last', () => {
+		const { files, problems } = registrable();
+		expect(problems).toEqual([]);
+		expect(files).toHaveLength(29);
+		expect(files.at(-1)[0]).toBe('index.json');
+		expect(files[0]).toEqual(['email_otp_register.html', render(TEMPLATES[0])]);
+		expect(files[0][1]).toContain('[[logo_url]]');
+	});
+
+	it('fills every mark from the production values, ready to paste into MSG91', () => {
+		const { files, index, problems } = registrable(PRODUCTION);
+		expect(problems).toEqual([]);
+		for (const [file, html] of files.slice(0, -1)) {
+			expect(html, file).not.toMatch(/\[\[[a-z_]+\]\]/);
+			expect(html, file).toContain(`src="${PRODUCTION.logo_url}"`);
+			expect(html, file).toContain(`src="${PRODUCTION.seal_url}"`);
+			expect(html, file).toContain(`${PRODUCTION.legal_name} (GSTIN ${PRODUCTION.gstin}).`);
+			expect(html, file).toContain(PRODUCTION.shop_address);
+			for (const store of PRODUCTION.stores) expect(html, file).toContain(`>${store.name}</span>`);
+		}
+		expect(JSON.parse(files.at(-1)[1])).toEqual(index);
+		const login = index.find((entry) => entry.key === 'otp_login');
+		expect(login).toEqual({
+			key: 'otp_login',
+			name: 'email_otp_login',
+			c: 'C2',
+			subject: '{{code}} is your Saha Textile sign-in code',
+			variables: ['code'],
+			file: 'email_otp_login.html',
+			bytes: Buffer.byteLength(files.find(([file]) => file === 'email_otp_login.html')[1]),
+		});
+		expect(index.every((entry) => entry.name.startsWith('email_') && entry.file === `${entry.name}.html`)).toBe(
+			true,
+		);
+	});
+
+	it('lists the variables each template uses, as MSG91 finds them', () => {
+		const { index } = registrable(PRODUCTION);
+		const of = (key) => index.find((entry) => entry.key === key).variables;
+		expect(of('order_confirmed')).toEqual(expect.arrayContaining(['items', 'business_line', 'has_cancel_note']));
+		expect(of('gift_card_received')).toEqual(expect.arrayContaining(['has_message', 'message', 'card_image_url']));
+		expect(of('gift_card_to_give')).not.toContain('add_url');
+		expect(of('newsletter_issue')).toEqual(['subject', 'preheader', 'content', 'unsubscribe_url']);
+	});
+
+	it('declares every variable a template uses outside its lists', () => {
+		for (const template of TEMPLATES) {
+			let source = `${template.subject} ${template.preheader} ${render(template)}`;
+			for (let before = ''; before !== source;) {
+				before = source;
+				source = source.replace(/\{\{#each ([a-z_]+)\}\}((?!\{\{#each)[\s\S])*?\{\{\/each\}\}/g, '{{$1}}');
+			}
+			const used = [...source.matchAll(/\{\{\{?(?:#(?:if|unless|each) )?([a-z][a-z0-9_]*)\}/g)]
+				.map((m) => m[1])
+				.filter((name) => name !== 'else');
+			for (const name of used)
+				expect(Object.keys(template.variables), `${template.name} ${name}`).toContain(name);
+		}
+	});
+
+	it('escapes the trade name and address, and leaves the store list out when there are no stores', () => {
+		const { tokens, problems } = tokenValues({ ...PRODUCTION, legal_name: 'A & B <Traders>', stores: [] });
+		expect(problems).toEqual([]);
+		expect(tokens.legal_name).toBe('A &amp; B &lt;Traders>');
+		expect(tokens.store_list).toBe('');
+		expect(tokens.logo_url).toBe(PRODUCTION.logo_url);
+	});
+
+	it.each([
+		[null, 8],
+		['production', 8],
+		[{ ...PRODUCTION, logo_url: 'http://example.com/logo.png' }, ['logo_url must be an https address']],
+		[{ ...PRODUCTION, seal_url: ['https://example.com/seal.png'] }, ['seal_url must be an https address']],
+		[{ ...PRODUCTION, gstin: '  ' }, ['gstin must be text']],
+		[{ ...PRODUCTION, stores: undefined }, ['stores must be a list of { name, address }']],
+		[{ ...PRODUCTION, stores: [null] }, ['stores must be a list of { name, address }']],
+		[{ ...PRODUCTION, stores: [{ name: 'Barasat' }] }, ['stores must be a list of { name, address }']],
+	])('refuses a values file that lacks a value %#', (values, expected) => {
+		const { tokens, problems } = tokenValues(values);
+		expect(tokens).toBeNull();
+		if (typeof expected === 'number') expect(problems).toHaveLength(expected);
+		else expect(problems).toEqual(expected.map((problem) => `values: ${problem}`));
+		expect(registrable(values)).toEqual({ files: [], index: [], problems });
 	});
 });

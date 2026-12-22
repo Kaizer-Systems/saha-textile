@@ -1,7 +1,8 @@
 // The 28 Saha Textile email templates (22 from the message-templates document + 6 new: order_payment_link,
-// payment_receipt, order_extra_delivery and the gift card's three). Each has: name (registered as <name>_v1), subject, preheader, group, the
-// variables our server sends, the body, and sample values used only for the brief's previews.
-import { layout, h1, p, small, code, panel, rows, items, totals, button, C } from './layout.mjs';
+// payment_receipt, order_extra_delivery and the gift card's three). Each has: name (registered in MSG91 as
+// email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C28, the order it is registered in),
+// subject, preheader, group, the variables our server sends, the body, and sample values used only for previews.
+import { layout, h1, p, small, code, panel, rows, items, totals, button, C, TAP_TO_SELECT } from './layout.mjs';
 
 /** A rows() table whose last row shows only when the variable is set. */
 const lastRowIf = (table, variable) => {
@@ -32,10 +33,17 @@ const ITEMS = [
 ];
 const ORDER = { order_number: 'ST-2611-503377', order_url: '[[shop_origin]]/account/orders/ST-2611-503377' };
 
-const otp = (name, subject, heading, lead) => ({
+/**
+ * A one-time code email. The subject starts with the code, so the inbox line and the phone's notification show it
+ * without opening the email (and mail apps that offer their own "copy code" find it); in the body it is tap-to-select
+ * (owner, 22 Dec 2026: "Code first in subject + tap-to-select"). `title` is the page title, which never shows the code.
+ */
+const otp = (name, c, subject, title, heading, lead) => ({
 	name,
+	c,
 	group: 'Account',
 	subject,
+	title,
 	preheader: 'Your code is inside. It works for 10 minutes.',
 	variables: { code: '6-digit code' },
 	body:
@@ -47,33 +55,45 @@ const otp = (name, subject, heading, lead) => ({
 	sample: { code: '482913' },
 });
 
+/** A gift card's code as text: kept on one line and tap-to-select, like a one-time code (owner, 22 Dec 2026). */
+const giftCode = `<b style="font-family:'SFMono-Regular', Menlo, Consolas, monospace;letter-spacing:1px;white-space:nowrap;${TAP_TO_SELECT}">{{code}}</b>`;
+
 export const TEMPLATES = [
 	otp(
 		'otp_register',
+		1,
+		'{{code}} is your Saha Textile sign-up code',
 		'Your Saha Textile sign-up code',
 		'Finish signing up',
 		'Use this code to finish creating your Saha Textile account:',
 	),
 	otp(
 		'otp_login',
+		2,
+		'{{code}} is your Saha Textile sign-in code',
 		'Your Saha Textile sign-in code',
 		'Your sign-in code',
 		'Use this code to sign in to Saha Textile:',
 	),
 	otp(
 		'otp_step_up',
+		3,
+		'{{code}} is your Saha Textile code to confirm it is you',
 		'Confirm it is you: your Saha Textile code',
 		'Confirm it’s you',
 		'You’re changing something important on your account. Use this code to confirm it’s you:',
 	),
 	otp(
 		'otp_change_contact',
+		4,
+		'{{code}} is your Saha Textile code to confirm your new email address',
 		'Confirm your new email address',
 		'Confirm your new email address',
 		'This address was added to a Saha Textile account. Use this code to confirm it:',
 	),
 	{
 		name: 'contact_change_requested',
+		c: 5,
 		group: 'Account',
 		subject: 'A change was requested on your Saha Textile account',
 		preheader: 'If this wasn’t you, tell us straight away.',
@@ -90,6 +110,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'customer_activation',
+		c: 6,
 		group: 'Account',
 		subject: 'Activate your Saha Textile account',
 		preheader: 'Our team created an account for you. Set your password to start.',
@@ -107,6 +128,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'password_reset',
+		c: 7,
 		group: 'Account',
 		subject: 'Reset your Saha Textile password',
 		preheader: 'The link works for 30 minutes.',
@@ -122,6 +144,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'verify_email',
+		c: 8,
 		group: 'Account',
 		subject: 'Verify your email address for Saha Textile',
 		preheader: 'One click and you’re done.',
@@ -135,6 +158,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'admin_invite',
+		c: 9,
 		group: 'Account',
 		subject: 'You are invited to the Saha Textile admin',
 		preheader: 'Accept within 7 days.',
@@ -148,6 +172,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'order_confirmed',
+		c: 10,
 		group: 'Orders',
 		subject: 'Your Saha Textile order {{order_number}} is confirmed',
 		preheader: 'Thank you! Here’s everything you ordered.',
@@ -172,7 +197,7 @@ export const TEMPLATES = [
 			items() +
 			totals([
 				['Subtotal', '{{subtotal}}'],
-				['Shipping<br><span style="font-size:12px;color:#5f6b76">{{shipping_note}}</span>', '{{shipping}}'],
+				[`Shipping<br><span style="font-size:12px;color:${C.muted}">{{shipping_note}}</span>`, '{{shipping}}'],
 				['GST', '{{gst_note}}'],
 				['Total', '{{total}}', true],
 			]) +
@@ -209,6 +234,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'order_payment_link',
+		c: 23,
 		group: 'Orders',
 		isNew: true,
 		subject: 'Pay for your Saha Textile order {{order_number}}',
@@ -272,6 +298,7 @@ export const TEMPLATES = [
 		// Delivery charges brief SC3 (approved 30 Nov; owner: add it to the templates to register): a split's extra
 		// delivery charge, asked with our pay link. Until MSG91 approves it, order_payment_link goes instead.
 		name: 'order_extra_delivery',
+		c: 25,
 		group: 'Orders',
 		isNew: true,
 		// As registered in the message-templates document (email 25, 30 Nov).
@@ -316,6 +343,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'payment_not_completed',
+		c: 11,
 		group: 'Orders',
 		subject: 'Your payment for order {{order_number}} did not go through',
 		preheader: 'Your order isn’t confirmed yet. You can try again.',
@@ -331,6 +359,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'order_on_backorder',
+		c: 12,
 		group: 'Orders',
 		subject: 'An item in your order {{order_number}} is on backorder',
 		preheader: 'Here’s when it will be sent, and how to cancel it free.',
@@ -355,6 +384,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'order_refunded_sold_out',
+		c: 13,
 		group: 'Orders',
 		subject: 'Sorry, an item in your order {{order_number}} sold out',
 		preheader: 'We’ve refunded you in full.',
@@ -378,6 +408,7 @@ export const TEMPLATES = [
 		// OD11 (split shipments, brief approved 28 Nov, M1–M3): one parcel reads as before with its counts; each
 		// parcel of a split order says how many of the order's items it holds, and the last says the rest has left.
 		name: 'order_shipped',
+		c: 14,
 		group: 'Orders',
 		subject:
 			'{{#if is_split}}{{parcel_items}} of {{order_items}} items from order {{order_number}} have shipped{{else}}Your Saha Textile order {{order_number}} has shipped{{/if}}',
@@ -441,6 +472,7 @@ export const TEMPLATES = [
 	{
 		// OD11 (M4–M5): a parcel of a split order says how many items have arrived; the last says the whole order has.
 		name: 'order_delivered',
+		c: 15,
 		group: 'Orders',
 		subject:
 			'{{#if all_done}}Your Saha Textile order {{order_number}} was delivered{{else}}{{done_items}} of {{order_items}} items from order {{order_number}} delivered{{/if}}',
@@ -479,6 +511,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'order_cancelled',
+		c: 16,
 		group: 'Orders',
 		subject: 'Your Saha Textile order {{order_number}} was cancelled',
 		preheader: 'Here’s what happens to your payment.',
@@ -499,6 +532,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'refund_processed',
+		c: 17,
 		group: 'Orders',
 		subject: 'Your refund for order {{order_number}} has been processed',
 		preheader: 'Your bank may take a few working days to show it.',
@@ -517,6 +551,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'tax_invoice',
+		c: 18,
 		group: 'Orders',
 		subject: 'Tax invoice for your Saha Textile order {{order_number}}',
 		preheader: 'Your GST invoice is attached as a PDF.',
@@ -542,6 +577,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'payment_receipt',
+		c: 24,
 		group: 'Orders',
 		isNew: true,
 		subject: 'Payment received: {{amount}}, thank you',
@@ -582,6 +618,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'product_question_answered',
+		c: 19,
 		group: 'Shop',
 		subject: 'Your question about a Saha Textile product was answered',
 		preheader: 'See our answer on the product page.',
@@ -599,6 +636,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'back_in_stock',
+		c: 20,
 		group: 'Shop',
 		subject: '{{product_name}} is back in stock at Saha Textile',
 		preheader: 'The piece you asked about is available again.',
@@ -615,6 +653,7 @@ export const TEMPLATES = [
 	// newcomer in with a code), the code as text too, three facts, and a note to keep the code private until it is added.
 	{
 		name: 'gift_card_received',
+		c: 26,
 		group: 'Shop',
 		isNew: true,
 		subject: '{{from_name}} sent you a Saha Textile gift card',
@@ -635,14 +674,11 @@ export const TEMPLATES = [
 			'{{#if has_message}}' +
 			p('“{{message}}”', { color: C.muted }) +
 			'{{/if}}' +
-			`<img src="{{card_image_url}}" width="520" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:520px;height:auto;border-radius:16px;margin:8px 0 6px">` +
+			`<img src="{{card_image_url}}" width="536" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:14px;margin:10px 0 4px">` +
 			button('{{add_url}}', 'Add {{amount}} to my account') +
-			p(
-				'Or type the code at checkout: <b style="font-family:\'SFMono-Regular\', Menlo, Consolas, monospace;letter-spacing:1px">{{code}}</b>',
-				{ size: 14 },
-			) +
+			p(`Or type the code at checkout: ${giftCode}`, { size: 14 }) +
 			panel(
-				'✓ For anything on sahatextile.com &nbsp;&nbsp; ✓ Use it in parts &nbsp;&nbsp; ✓ Valid until <b>{{valid_until}}</b>',
+				'<span style="white-space:nowrap">✓ For anything on sahatextile.com</span> &nbsp;&nbsp; <span style="white-space:nowrap">✓ Use it in parts</span> &nbsp;&nbsp; <span style="white-space:nowrap">✓ Valid until <b>{{valid_until}}</b></span>',
 			) +
 			small(
 				'This code works once. Keep it private until you add it. New to Saha Textile? The button signs you in with a code sent to this email; no password needed.',
@@ -662,6 +698,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'gift_card_to_give',
+		c: 27,
 		group: 'Shop',
 		isNew: true,
 		subject: 'Your Saha Textile gift card to give, {{amount}}',
@@ -680,14 +717,11 @@ export const TEMPLATES = [
 			p(
 				'Here is the {{amount}} card you bought, ready to print or forward. Whoever has the code can add it once.',
 			) +
-			`<img src="{{card_image_url}}" width="520" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:520px;height:auto;border-radius:16px;margin:8px 0 6px">` +
+			`<img src="{{card_image_url}}" width="536" alt="Saha Textile gift card, {{amount}}" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:14px;margin:10px 0 4px">` +
 			button('{{pdf_url}}', 'Print the card (PDF)') +
-			p(
-				'Code: <b style="font-family:\'SFMono-Regular\', Menlo, Consolas, monospace;letter-spacing:1px">{{code}}</b>',
-				{ size: 14 },
-			) +
+			p(`Code: ${giftCode}`, { size: 14 }) +
 			panel(
-				'✓ For anything on sahatextile.com &nbsp;&nbsp; ✓ Use it in parts &nbsp;&nbsp; ✓ Valid until <b>{{valid_until}}</b>',
+				'<span style="white-space:nowrap">✓ For anything on sahatextile.com</span> &nbsp;&nbsp; <span style="white-space:nowrap">✓ Use it in parts</span> &nbsp;&nbsp; <span style="white-space:nowrap">✓ Valid until <b>{{valid_until}}</b></span>',
 			) +
 			small(
 				'Keep the code private until it is handed over. You can have the money back within 7 days, while nobody has added it.',
@@ -704,6 +738,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'gift_card_reminder',
+		c: 28,
 		group: 'Shop',
 		isNew: true,
 		subject: '{{amount}} on your Saha Textile gift card ends on {{until}}',
@@ -727,6 +762,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'shop_event_announcement',
+		c: 21,
 		group: 'Marketing',
 		kind: 'marketing',
 		subject: '{{title}} at Saha Textile',
@@ -749,6 +785,7 @@ export const TEMPLATES = [
 	},
 	{
 		name: 'newsletter_issue',
+		c: 22,
 		group: 'Marketing',
 		kind: 'marketing',
 		subject: '{{subject}}',
@@ -774,7 +811,7 @@ export const TEMPLATES = [
 
 export const render = (t) =>
 	layout({
-		title: t.subject.replace(/\{\{[^}]+\}\}/g, '').trim(),
+		title: t.title ?? t.subject.replace(/\{\{[^}]+\}\}/g, '').trim(),
 		preheader: t.preheader,
 		body: t.body,
 		kind: t.kind ?? 'transactional',

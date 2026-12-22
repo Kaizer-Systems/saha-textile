@@ -86,6 +86,11 @@ export function renderSample(src, data) {
 	return block(data, data).out;
 }
 
-/** Fills the per-environment marks (`[[shop_origin]]`, `[[admin_origin]]`, `[[legal_name]]`, `[[shop_address]]`). */
+/**
+ * Fills the per-environment marks: `[[shop_origin]]`, `[[admin_origin]]`, `[[logo_url]]` (the full logo, PNG),
+ * `[[seal_url]]` (the round seal, PNG), `[[legal_name]]`, `[[gstin]]` and `[[shop_address]]` (the online shop's trade name,
+ * GSTIN and principal place of business, as on its GST certificate) and `[[store_list]]` (made by `storeList` from the
+ * stores' own data). `tokenValues` in register.mjs makes these values from an environment's values file.
+ */
 export const fillTokens = (source, values) =>
 	source.replace(/\[\[([a-z_]+)\]\]/g, (_, key) => values[key] ?? `[[${key}]]`);

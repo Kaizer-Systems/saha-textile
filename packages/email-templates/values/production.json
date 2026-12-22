@@ -1,0 +1,42 @@
+{
+	"$sources": {
+		"shop_origin": "the shop's address in production (STOREFRONT_HOST)",
+		"admin_origin": "the admin's address in production (ADMIN_HOST)",
+		"logo_url": "the permanent full logo in the production bucket's email/ folder (uploaded 22 Dec 2026)",
+		"seal_url": "the permanent round seal in the production bucket's email/ folder (uploaded 22 Dec 2026)",
+		"legal_name": "the online shop's trade name on its GST certificate (REG-06)",
+		"gstin": "the online shop's GSTIN on its GST certificate (REG-06)",
+		"shop_address": "the principal place of business on the GST certificate (REG-06)",
+		"stores": "Settings › Stores (storeLocations, English), in display order, as approved in the email design (22 Dec 2026)",
+		"follows": "kept as registered on purpose: a change here means building again and saving each changed template in MSG91 as an edit of the same template"
+	},
+	"shop_origin": "https://sahatextile.com",
+	"admin_origin": "https://admin.sahatextile.com",
+	"logo_url": "https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/email/saha-textile-logo-960.png",
+	"seal_url": "https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/email/saha-textile-seal-192.png",
+	"legal_name": "K.R. Marketing",
+	"gstin": "19DBYPS6736R1ZZ",
+	"shop_address": "11/1A, K.B. Bose Road, Barasat, North 24 Parganas, West Bengal 700124, India",
+	"stores": [
+		{
+			"name": "Barasat",
+			"address": "No. 29, KB Basu Rd, Champadali, Haritala, Barasat, Kolkata, West Bengal 700124"
+		},
+		{
+			"name": "Madhyamgram",
+			"address": "Madhyamgram Station Rd, Subhashpalli, Madhyamgram, Kolkata, West Bengal 700129"
+		},
+		{
+			"name": "Hindustan Park",
+			"address": "51/2, Golpark, Hindustan Park, Gariahat, Kolkata, West Bengal 700029"
+		},
+		{
+			"name": "Kanchrapara",
+			"address": "59, 65/127, KGR Path, Bidhanpally, Halisahar, Kanchrapara, West Bengal 743145"
+		},
+		{
+			"name": "Agartala",
+			"address": "Colonel Chowmuhani, Banerjee Para, Krishna Nagar, Agartala, Tripura 799001"
+		}
+	]
+}

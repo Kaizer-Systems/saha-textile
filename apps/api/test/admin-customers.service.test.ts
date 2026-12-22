@@ -140,9 +140,8 @@ describe('AdminCustomersService', () => {
 				}),
 			);
 			// Every channel gets the shop's activation page on this deployment (owner, 23 Dec 2026) and the token alone.
-			const [[first], [second]] = notifications.send.mock.calls as unknown as Array<
-				[{ variables: Record<string, string> }]
-			>;
+			type Sent = [{ variables: Record<string, string> }];
+			const [[first], [second]] = notifications.send.mock.calls as unknown as [Sent, Sent];
 			expect(first.variables.activate_url).toBe(
 				`https://shop.example/auth/activate?token=${first.variables.token}`,
 			);

@@ -26,6 +26,7 @@ import {
 	type AdminOrderRepository,
 	type CustomerRepository,
 	DuplicateIdentifierError,
+	greetingName,
 	type NotificationPort,
 	type OrderRepository,
 	type PasswordResetTokenRepository,
@@ -291,7 +292,8 @@ export class AdminCustomersService {
 
 		// The shop's activation page on this deployment, with the token. `token` alone is for the MSG91 version that built
 		// the link itself, until the one with `activate_url` is approved. `name` is what the email's "Welcome, {{name}}"
-		// reads (it was sent as `displayName`, which no template reads, so the greeting came out empty).
+		// reads (it was sent as `displayName`, which no template reads, so the greeting came out empty): the first name, as
+		// the template's note asks. Copied value, kept as issued on purpose: a sent email keeps the name of its day.
 		const activateUrl = accountLink(this.config, 'storefront', '/auth/activate', token);
 		for (const channel of channels) {
 			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
@@ -301,7 +303,7 @@ export class AdminCustomersService {
 				templateKey: ACTIVATION_TEMPLATE,
 				destination,
 				userId: customer.id,
-				variables: { activate_url: activateUrl, token, name: customer.displayName ?? '' },
+				variables: { activate_url: activateUrl, token, name: greetingName(customer.displayName) },
 			});
 		}
 

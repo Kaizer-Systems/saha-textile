@@ -145,8 +145,8 @@ describe('AdminCustomersService', () => {
 			expect(first.variables.activate_url).toBe(
 				`https://shop.example/auth/activate?token=${first.variables.token}`,
 			);
-			// The email's greeting reads {{name}} ("Welcome, {{name}}").
-			expect(first.variables.name).toBe('New Shopper');
+			// The email's greeting reads {{name}} ("Welcome, {{name}}"): the first name, as the template's note asks.
+			expect(first.variables.name).toBe('New');
 			expect(first.variables).not.toHaveProperty('displayName');
 			expect(second.variables).toEqual(first.variables);
 		});

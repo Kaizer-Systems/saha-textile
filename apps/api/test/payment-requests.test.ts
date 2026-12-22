@@ -299,7 +299,8 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				templateKey: 'order_payment_link',
 				destination: 'ananya@example.test',
 				variables: {
-					name: 'Ananya Das',
+					// "Hello Ananya": the first name, as the template's note asks.
+					name: 'Ananya',
 					order_number: 'ST-2611-482190',
 					items: [
 						{

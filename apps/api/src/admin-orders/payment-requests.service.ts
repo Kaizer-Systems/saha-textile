@@ -19,6 +19,7 @@ import {
 	expectedSettlement,
 	foreignAmountFromINR,
 	foreignLinkNote,
+	greetingName,
 	indiaDateTime,
 	isIndianMobile,
 	isRequestActive,
@@ -576,7 +577,8 @@ export class PaymentRequestsService {
 			templateKey: 'order_payment_link',
 			destination,
 			variables: {
-				name: order.buyer?.name ?? '',
+				// "Hello Ananya": the first name, as the template's note asks.
+				name: greetingName(order.buyer?.name),
 				order_number: channel === 'sms' ? messageForm(order.orderNumber) : order.orderNumber,
 				// What the link asks, in its own currency, and its end in India time, named (as the pay page writes it).
 				total: noticeMoney(request.amount, request.currency),

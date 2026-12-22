@@ -58,7 +58,7 @@ same rule on 23 Dec 2026 (owner: "Code sends the link"); before, their buttons w
 the MSG91 versions that built the link from it stay active until the versions with the link variable are approved;
 once they are, `token` can stop. A staff member's password reset opened the shop's page, which does not take a staff
 token; with the new versions it opens the admin's. The shop has no `/auth/verify-email` page yet, so a `verify_email` link has nowhere to land
-until one is built. `customer_activation` also sends `name`, the customer's display name, for the email's
+until one is built. `customer_activation` also sends `name`, the first word of the customer's display name (`greetingName`), for the email's
 `Welcome, {{name}}` (until 23 Dec 2026 it went as `displayName`, which the template does not read, so the greeting
 came out empty).
 
@@ -82,6 +82,9 @@ with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty
   in the customer's language: Bengali month names with English digits, and `পর্যন্ত` / `থেকে` for until and from.
 - **Pictures.** The back-in-stock picture is the photo's largest email picture (a JPEG kept for good, so an email
   already sent keeps it), else its card picture, else none.
+- **First names.** `customer_activation` and `order_payment_link` greet by the first word of the stored name
+  (`greetingName`, core `communications/greeting-name.ts`), as their notes ask; `payment_receipt` keeps the whole name
+  or business name, and `gift_card_reminder` the holder's name.
 - **A product deleted since the question** gets no answer email: there is no page to read the answer on.
 - **Kept as issued.** Each email keeps the names, words, amounts and links of its send; renaming a product or editing
   an event later never changes an email already sent.

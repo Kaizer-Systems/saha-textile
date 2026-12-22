@@ -3424,3 +3424,18 @@ and "Users and Roles brief approved" (words in `.claude/roles-permissions-brief/
 - **R4, payroll employee codes (EMP-0001) stay separate** from the staff ID.
 - The round 1 answers stand (one role + extras; extras only add; places stay on the person; the level follows the role;
   unused permissions greyed). The invite permission gap is fixed in this build. Nothing built yet.
+
+## Owner decision (2026-12-22) — staff with two or more locations: switch on by default, Home at add and edit, look-only places drawn as round 3
+
+Owner, 22 Dec, on the Users and Roles build (words in `.claude/roles-permissions-brief/REQUEST.md`, last section), after
+being told how the Locations card works today (Works at; Home; May switch off = always at Home, the other places hidden;
+May switch on = one place at a time from the header pill, seen and acted at; May see all = every place and "All
+locations"):
+
+- **May switch turns on by itself** when two or more places are ticked on Add user or Edit user; it can still be turned off.
+- **Home** is picked on Add user and Edit user (already a field; the server falls back to the first place ticked).
+- **Look-only places** are wanted: each place a person has is marked "works here" or "can only look"; they see a look-only
+  place's lists, and every action there is refused. Drawn first as round 3 of the Users and Roles brief for the owner's
+  approval (every screen and server check that acts at a place has to learn it).
+- Found and fixed in the roles build either way: with May switch off, assigning an order still offers the person's second
+  place (OrderShipsFromService uses scope.ids) while that place's lists stay hidden.

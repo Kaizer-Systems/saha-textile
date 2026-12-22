@@ -135,6 +135,12 @@ brief and every round of one, whichever chat or tool writes it:
   bar with its name and date ("Round 6 · 22 Dec") and "change n of N". The bar links to the previous and next marked
   block of the same revision, in page order, so the owner can move up or down through only that revision's changes.
   It also links to the list of all of them at the top of the page. Older revisions keep their own colours.
+- **A point changed again wears the newest colour, and keeps every revision's links (owner, 2026-12-22).** When a
+  newer revision changes a point an older revision already marked, that point is marked once (never two stacked
+  boxes) in the newest revision's colour. Its bar has one row for each revision that touched it, newest first
+  ("Round 7 · change 3 of 9" with Previous, Next and All, then "Round 6 · change 5 of 17" with its own), each row in
+  its own revision's colour. The point stays in every one of those revisions' chains and lists, so either chain can
+  still be walked through it both ways. It keeps its old anchor, so older links still land on it.
 - **Built beside approved: the same data on both sides.** When a built screen is shown beside its approved picture,
   both show the same record (the same voucher, order or amounts). Each real difference is marked with a number on
   the built screen and listed by that number. Say plainly when there is none. A "today" or "before" strip is labelled

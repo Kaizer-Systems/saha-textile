@@ -47,6 +47,8 @@ if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: 
 const SEARCH_INDEX = 'products_e2e';
 const ADMIN_EMAIL = 'e2e-admin@example.test';
 const API_ORIGIN = 'https://localhost:4000';
+/** The shop's own address in the stack: the TLS proxy in front of the storefront (or its copies' front). */
+const SHOP_ORIGIN = 'https://localhost:4200';
 const STOREFRONT_PORT = '4210';
 const GATEWAY_SPECS = ['e2e/gift-cards.admin.spec.ts'];
 /** The gateway simulator for the gateway round (4734, its default, is often taken by a local audit stack). */
@@ -92,6 +94,9 @@ const env = {
 	RATE_LIMIT_MAX: '100000',
 	// The shop's server reaches the API on the stack's own address (the private address a server uses is `api:4000`).
 	ST_API_INTERNAL_URL: API_ORIGIN,
+	// The API sends PayPal's buyers back to the shop's payment page and the worker warms pages there (FX-8), as Compose
+	// sets it on a server. `.env.example` leaves it blank, so without this every PayPal checkout answered 503.
+	SHOP_ORIGIN,
 	// Both copies' rounds come due every minute instead of every hour, so they collide many times in one run; the
 	// operations address gets a throwaway key, so its race can count reads across both copies; the shop's copies share
 	// their critical CSS through the API with a throwaway server key (F-SHARED-CSS); e-invoice keys can be saved under a
@@ -272,7 +277,7 @@ start('Admin', 'pnpm', ['exec', 'vite', 'preview', '--host', 'localhost', '--por
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 await waitFor('API', `${API_ORIGIN}/health`);
 for (const copy of twoCopies ? API_COPIES : []) await waitFor('API copy', `${copy}/health`);
-await waitFor('Storefront', 'https://localhost:4200/en');
+await waitFor('Storefront', `${SHOP_ORIGIN}/en`);
 await waitFor('Admin', 'https://localhost:4300/');
 delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 
@@ -293,11 +298,7 @@ if (serveOnly) {
 if (speed) {
 	const gate = spawnSync(
 		'node',
-		[
-			'scripts/speed-gate.mjs',
-			'https://localhost:4200',
-			...(env.SPEED_GATE_ENFORCE === 'true' ? ['--enforce'] : []),
-		],
+		['scripts/speed-gate.mjs', SHOP_ORIGIN, ...(env.SPEED_GATE_ENFORCE === 'true' ? ['--enforce'] : [])],
 		{ cwd: ROOT, env, stdio: 'inherit' },
 	);
 	stopAll();

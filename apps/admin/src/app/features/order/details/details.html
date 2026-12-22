@@ -1338,6 +1338,12 @@
 									{{ 'ord_coupons' | transloco }}
 									<span>− {{ rupees(o.balance?.couponINR) }}</span>
 								</li>
+								} @if (leftOut() > 0) {
+								<!-- Order to Invoice brief, picture 3: pieces a stock-out note left out are not on the invoice. -->
+								<li>
+									{{ 'ord_left_out' | transloco }}
+									<span>− {{ rupees(leftOut()) }}</span>
+								</li>
 								}
 								<li>
 									@if (o.shipping?.zone; as zone) { {{ 'ord_shipping_zone' | transloco: { zone:
@@ -1354,10 +1360,17 @@
 									{{ 'ord_gst_label_included' | transloco }}
 									<span>{{ 'ord_gst_amount_waits' | transloco }}</span>
 								</li>
+								@if (leftOut() > 0) {
+								<li class="fw-bold">
+									{{ 'ord_on_invoice' | transloco }}
+									<span>{{ rupees(o.totalINR - leftOut()) }}</span>
+								</li>
+								} @else {
 								<li class="fw-bold">
 									{{ totalWords() }}
 									<span>{{ summaryTotal() }}</span>
 								</li>
+								}
 							</ul>
 						</div>
 						@if (o.balance; as balance) {
@@ -1378,7 +1391,13 @@
 								<span class="text-muted">{{ 'ord_refund_still_due_label' | transloco }}</span>
 								<b class="text-danger">{{ refundStillDue() | rupees }}</b>
 							</li>
-							}
+							} @if (o.moneyLeft; as left) { @if (!left.settledAt && left.amountINR > 0) {
+							<!-- Picture 3: the buyer's money left from the pieces that couldn't go, until it goes back or is used. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'ord_held_for_buyer' | transloco }}</span>
+								<b>{{ left.amountINR | rupees }}</b>
+							</li>
+							} }
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_due_now' | transloco }}</span>
 								<b>{{ balance.dueINR | rupees }}</b>

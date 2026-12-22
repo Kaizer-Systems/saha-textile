@@ -874,6 +874,14 @@ describe('the order page: actions', () => {
 		expect(line(null as never, {}).lead).toBeNull();
 	});
 
+	it('works out what left-out pieces were worth for the Summary (picture 3)', () => {
+		data.set(detail({ lines: [line({ quantity: 3, lineTotalINR: 6_300, leftOut: [{ quantity: 1 }] } as never)] }));
+		const { page } = render();
+		expect(page.leftOut()).toBe(2_100);
+		data.set(detail());
+		expect(page.leftOut()).toBe(0);
+	});
+
 	it('after the invoice, the way chosen for the money left opens at once (pictures 2 to 4)', async () => {
 		data.set(detail());
 		// Refund the way they paid, the wallet or a bank transfer: "Give back" opens on that way.

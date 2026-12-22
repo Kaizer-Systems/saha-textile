@@ -26,6 +26,7 @@ import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
+import { leftOutINR } from './order-left-out';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -138,6 +139,8 @@ export class Details {
 		return t('ord_total_paid_via', { via });
 	});
 	readonly order = computed<Order | null>(() => this.detail()?.order ?? null);
+	/** Order to Invoice brief, picture 3: what the pieces a stock-out note left out were worth; 0 for most orders. */
+	readonly leftOut = computed(() => leftOutINR(this.order()));
 	readonly busy = signal<string | null>(null);
 
 	readonly steps = STEPS;

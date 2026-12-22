@@ -16,7 +16,9 @@ source_of_truth:
     - apps/api/src/admin-orders/order-notices.service.ts
     - packages/adapters-notifications-msg91/src/tools/email.tool.ts
     - packages/adapters-notifications-msg91/src/attachments.ts
+    - packages/adapters-notifications-msg91/src/tools/sms-flow.tool.ts
     - apps/api/src/auth/account-links.ts
+    - apps/api/src/storefront/contact-change.service.ts
 ---
 
 # Email templates for MSG91
@@ -51,7 +53,25 @@ same rule on 23 Dec 2026 (owner: "Code sends the link"); before, their buttons w
 the MSG91 versions that built the link from it stay active until the versions with the link variable are approved;
 once they are, `token` can stop. A staff member's password reset opened the shop's page, which does not take a staff
 token; with the new versions it opens the admin's. The shop has no `/auth/verify-email` page yet, so a `verify_email` link has nowhere to land
-until one is built.
+until one is built. `customer_activation` also sends `name`, the customer's display name, for the email's
+`Welcome, {{name}}` (until 23 Dec 2026 it went as `displayName`, which the template does not read, so the greeting
+came out empty).
+
+## The warning when a contact changes
+
+`contact_change_requested` warns the person an attacker would be trying to displace, at the start of a change, before
+the code to the new value goes out (`ContactChangeService`). It never carries the new value whole:
+
+| Change        | Who is warned                                                                                           | What they see of the new value                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Email address | the old email address                                                                                   | its first 2 letters and its domain: `{{field}}` = "email address", `{{masked_value}}` = "ne•••@example.com"                         |
+| Mobile number | the old number by SMS, and the account's email address (owner, 22 Dec 2026, templates brief question d) | the last 4 digits only: the SMS's `var` = "4417"; the email's `{{field}}` = "mobile number", `{{masked_value}}` = "one ending 4417" |
+
+So the email reads "Someone asked to change the mobile number on your Saha Textile account to one ending 4417", in
+the words of the SMS approved on DLT (`mobile_change_alert`: "…change the mobile number on your account to one ending
+`{#num#}`…"). Its MSG91 template reads that number as `##var##`, and DLT's `{#num#}` takes digits only. A customer whose
+old number is lost or abroad is still warned by email. Each message is sent from its own channel's template row; see
+the note on rows below.
 
 ## Rules every template passes
 
@@ -169,3 +189,31 @@ await notifications.send({
 - **Who attaches today.** No sender does yet. The tax invoice email (`tax_invoice`) has no sender; when it is built,
   it renders the invoice PDF through `DocumentRendererPort` and passes the bytes as above, with a file name made from
   the invoice number (a `/` is not allowed in a file name).
+
+### Text messages (SMS)
+
+The same adapter sends an SMS with MSG91's v5 Send SMS API (`POST https://control.msg91.com/api/v5/flow`,
+docs.msg91.com/sms/send-sms): the SMS template's ID, the sender and the variables, which DLT allows as text and
+numbers only.
+
+- **Sender `SAHAT`.** The header approved on DLT on 26 Nov 2026 (`SAHATX` was taken). `MSG91_SENDER_ID` carries it in
+  every environment and is not a secret; blank means `SAHAT`.
+- **Short links.** A DLT variable holds about 30 characters and our page addresses run to 60–114, so an SMS with a
+  variable that is a whole web address (`https://…`, such as `order_url`, `pay_url` or `activate_url`) is sent with
+  `short_url: "1"`: MSG91 puts a short link in its place, `https://m.9m.io/SAHAT/<code>`, which DLT has whitelisted
+  (CTA Active since 22 Dec 2026), and the customer lands on our page. Every other SMS is sent with `short_url: "0"`, so
+  a code is never rewritten. The decision is made for each send. No `short_url_expiry` is sent, so MSG91's own expiry
+  applies (it allows up to a year). Emails keep the full address. MSG91 never shortens an address on localhost.
+- **To switch on at MSG91.** When the SMS templates are added to MSG91 after their DLT approval, switch on MSG91's
+  short links: **URL Shortener › Enable Service**, and **Sender mapping** for `SAHAT`, so links carry `/SAHAT/`. Until
+  then MSG91's settings decide what a short link looks like.
+- **The admin's SMS preview** (Send as SMS on an order's payment request) shows the full address; the customer gets
+  the short one.
+
+### One row per message today
+
+`notificationTemplates` keeps one row per key, and the adapter refuses a message whose row is for another channel
+(`Notification template missing or channel mismatch`). So a message sent on two channels, such as
+`contact_change_requested` on a mobile change, reaches only the channel its row is for until the store keeps one row
+per key and channel (templates brief question f, approved 23 Dec 2026). The senders already send each channel's
+message with its own variables, so nothing changes in them when that lands.

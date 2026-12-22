@@ -3484,3 +3484,9 @@ Brief: https://claude.ai/artifact/QqUTEVPhKg7Uzvmxj7Vqiz (rounds 1–5). Consent
   `[[admin_origin]]`, which always opened the live shop, so those flows could not be tested on staging). The API sends
   the whole link as `activate_url`, `reset_url`, `verify_url` and `invite_url` from the deployment's own `SHOP_ORIGIN`
   or `ADMIN_ORIGIN`, like `order_url` and `pay_url`, and keeps sending `token` until the new MSG91 versions are active.
+- **Three things for the developer (23 Dec, templates brief question d, "Approve to build"):** the SMS sender is
+  `SAHAT` in every environment (`MSG91_SENDER_ID`, blank = `SAHAT`); each SMS whose variables carry a web address asks
+  MSG91 for a short link (`short_url`), so the customer sees `https://m.9m.io/SAHAT/<code>`, while emails keep the full
+  address (MSG91's URL Shortener and its Sender mapping for SAHAT are switched on when the SMS templates are added to
+  MSG91); a mobile number change warns the old number by SMS and the account's email address by email
+  (`saha_textile_email_contact_change_requested`), both showing only the new number's last 4 digits.

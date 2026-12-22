@@ -4,7 +4,7 @@ description: 'A plan-mode prompt for a browser-driving agent to take the MSG91 a
 audience: [engineering, operator, agent]
 document_role: canonical
 last_verified: '2026-11-23'
-search_keywords: 'msg91 dlt trai smartping pe-tm chain binding walkover sender id header SAHATX entity pe id auth key template flow_id template_id otp delivery codex chrome browser agent'
+search_keywords: 'msg91 dlt trai smartping pe-tm chain binding walkover sender id header SAHAT SAHATX entity pe id auth key template flow_id template_id otp delivery codex chrome browser agent'
 ---
 
 # MSG91 console + DLT setup — plan prompt for a browser agent
@@ -69,7 +69,7 @@ Settled in writing; treat as decided:
 - **Variable limit: keep every value ≤ 30 characters** (MSG91 says 40, Vishant's email said 30).
 - **Sale and launch SMS are Promotional. Back-in-stock is Service Implicit.**
 - **Two variables maximum** per template.
-- **Whitelist both** `https://m.9m.io/SAHATX/` and `https://sahatextile.com/`.
+- **Whitelist both** `https://m.9m.io/SAHAT/` and `https://sahatextile.com/` (done 22 Dec 2026, CTA Active).
 - **Our own codes are billed at the transactional rate** — SendOTP is not used, by owner lock.
 - **DLT consent has no API and no bulk upload.** Promotions 10 am–9 pm.
 - **WhatsApp is on hold** (owner, 19 Nov). Leave it out entirely — no templates, no registration,
@@ -86,7 +86,8 @@ Settled in writing; treat as decided:
    **Walkover Web Solutions Pvt. Ltd, TM ID `1302157225275643280`**, fill MSG91's PE-TM form, then
    approve the chain on our side. _"Pending at TM"_ means MSG91 must act; _"Pending at PE"_ means
    we must.
-5. **Header:** register `SAHATX`, then add it in the MSG91 panel with the Entity ID. ~24 h to sync.
+5. **Header:** registered as `SAHAT` on 26 Nov 2026 (`SAHATX` was taken), then added in the MSG91 panel with the
+   Entity ID. ~24 h to sync. The shop sends it as `MSG91_SENDER_ID` (blank = `SAHAT`).
 6. **Templates:** register on DLT (2–4 working days), then add each in the MSG91 panel with its
    DLT Template ID.
 
@@ -171,7 +172,7 @@ under the same id. Gmail clips HTML over 102 KB.
 ### Phase E — DLT phase 1 (SmartPing)
 
 Walk §3 steps 1–4. **Fill nothing** on the entity form — report the document list and stop. After
-entity approval, apply for `SAHATX` (ask the owner whether Q11 came back: once, or once as "Other"
+entity approval, apply for the header (registered as `SAHAT` on 26 Nov 2026; ask the owner whether Q11 came back: once, or once as "Other"
 and once as "Promotional"). After header approval, submit the **18 SMS content templates from the
 20 Nov document** — but only once the owner confirms MSG91's review has arrived (§4).
 
@@ -202,7 +203,8 @@ truth, and the one thing DLT punishes hardest is text that does not match charac
 Two rules from the code that will silently break delivery if broken:
 
 1. **Variable names are fixed by the sender.** The API sends `variables: { code }` for OTPs — the
-   placeholder must be `code`, not `otp`. Likewise `token`, `field`, `maskedNewValue`, `role`.
+   placeholder must be `code`, not `otp`. Likewise `activate_url`, `field`, `masked_value`, `role`. The mobile change
+   SMS sends the new number's last 4 digits as `var`, the name MSG91 gave the onboarded `mobile_change_alert`.
 2. **Email `template_id` resolution.** `resolveProviderTemplateId` returns the template's own key
    for email and `dltTemplateId` for SMS. Q35 (is `template_id` the slug returned at creation?) is
    still unanswered — confirm before the first send.

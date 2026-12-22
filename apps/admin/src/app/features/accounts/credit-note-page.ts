@@ -123,14 +123,16 @@ export class CreditNotePage {
 		queryFn: () => firstValueFrom(this.ledgers.voucher(this.refundVoucherId())),
 		enabled: !!this.refundVoucherId(),
 	}));
-	/** "HDFC current": the cash or bank ledger the refund's entry paid from; empty when it went another way. */
-	readonly refundFrom = computed(() => {
+	/** The cash or bank ledger the refund's entry paid from; none when it went another way. */
+	private readonly refundFromLedger = computed(() => {
 		const money = cashAndBankLedgers(this.chart.data());
 		const line = this.refundVoucher
 			.data()
 			?.lines.find((l) => l.creditPaise > 0 && money.some((m) => m.id === l.ledgerId));
-		return money.find((m) => m.id === line?.ledgerId)?.name ?? '';
+		return money.find((m) => m.id === line?.ledgerId) ?? null;
 	});
+	/** "HDFC current": that ledger's name; empty when it went another way. */
+	readonly refundFrom = computed(() => this.refundFromLedger()?.name ?? '');
 	/**
 	 * B7-ED5 (as drawn): What it changed names the refund itself: paid on its day, how, from where, its reference and
 	 * entry; or due again after it was reversed or the money came back, with the entry that did it.
@@ -450,10 +452,12 @@ export class CreditNotePage {
 	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
 	async openReverse(note: CreditNote): Promise<void> {
 		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
+		// Round 10: "The buyer returned the money" records it into the ledger the refund was paid from unless changed.
 		await (popup.componentInstance as RefundUndoPopup).start(
 			note,
 			this.refundFrom(),
 			cashAndBankLedgers(this.chart.data()),
+			this.refundFromLedger()?.id ?? null,
 		);
 		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
 		if (!saved) return;

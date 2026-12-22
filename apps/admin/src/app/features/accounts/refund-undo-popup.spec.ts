@@ -55,6 +55,7 @@ const checks = (patch: Record<string, unknown> = {}) => ({
 	...patch,
 });
 const HDFC = { id: 'led_hdfc', name: 'HDFC current' } as Ledger;
+const CASH = { id: 'led_cash', name: 'Cash' } as Ledger;
 
 function mount(gateway: Record<string, unknown>) {
 	const active = { close: vi.fn(), dismiss: vi.fn() };
@@ -87,6 +88,8 @@ describe('Reverse this refund (B7-ED5)', () => {
 		const { fixture, page, active } = mount(gateway);
 		await page.start(note(), 'HDFC current', [HDFC]);
 		fixture.detectChanges();
+		// The refund's own ledger not known: Into waits to be picked, never quietly on the first ledger.
+		expect(page.into()).toBeNull();
 		const text = fixture.nativeElement.textContent as string;
 		for (const word of [
 			'cn_undo_title',
@@ -133,7 +136,9 @@ describe('Reverse this refund (B7-ED5)', () => {
 	it('"The buyer returned the money" asks the day on the theme’s picker, the ledger and the UTR', async () => {
 		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn(() => of(note())) };
 		const { fixture, page } = mount(gateway);
-		await page.start(note({ lines: [{ quantity: 2 }] }), '', [HDFC]);
+		// Round 10: Into opens on the ledger the refund was paid from (HDFC current), not the first in the list (Cash).
+		await page.start(note({ lines: [{ quantity: 2 }] }), '', [CASH, HDFC], 'led_hdfc');
+		expect(page.into()).toBe('led_hdfc');
 		fixture.detectChanges();
 		(fixture.nativeElement.querySelector('#cn_undo_came_back') as HTMLInputElement).dispatchEvent(
 			new Event('change'),
@@ -237,6 +242,36 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(fixture.nativeElement.textContent).toContain('cn_undo_check_set_off');
 		expect(fixture.nativeElement.textContent).toContain('cn_undo_not_here');
 		expect(page.how()).toBe('came_back');
+	});
+
+	it('says "piece" for a one-piece note with a delivery charge share line: that line is not a piece (round 10)', async () => {
+		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn() };
+		const { fixture, page } = mount(gateway);
+		await page.start(
+			note({
+				lines: [
+					{ lineId: 'l1', quantity: 1 },
+					{ lineId: 'l2', quantity: 1, delivery: true },
+				],
+			}),
+			'Cash',
+			[CASH, HDFC],
+			'led_cash',
+		);
+		fixture.detectChanges();
+		expect([page.onePiece(), page.into()]).toEqual([true, 'led_cash']);
+		expect(fixture.nativeElement.textContent).toContain('cn_undo_stock_tax_one');
+		await page.start(
+			note({
+				lines: [
+					{ lineId: 'l1', quantity: 2 },
+					{ lineId: 'l2', quantity: 1, delivery: true },
+				],
+			}),
+			'',
+			[CASH],
+		);
+		expect(page.onePiece()).toBe(false);
 	});
 
 	it('does nothing before it knows the note', async () => {

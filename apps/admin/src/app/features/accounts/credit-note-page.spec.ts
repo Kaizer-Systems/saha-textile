@@ -109,6 +109,7 @@ function setup(
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const opened: unknown[] = [];
+	const started: unknown[][] = [];
 	const fail = () => throwError(() => ({ error: { error: { message: 'credit_note_problem:past_deadline' } } }));
 	const gateway = {
 		creditNote: () => of(options.current ?? note()),
@@ -223,7 +224,9 @@ function setup(
 						opened.push(template),
 						{
 							close: () => undefined,
-							componentInstance: { start: vi.fn(async () => undefined) },
+							componentInstance: {
+								start: vi.fn(async (...args: unknown[]) => void started.push(args)),
+							},
 							get result() {
 								return options.undone
 									? Promise.resolve(options.undone)
@@ -250,7 +253,7 @@ function setup(
 	});
 	const fixture = TestBed.createComponent(CreditNotePage);
 	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-	return { fixture, page: fixture.componentInstance, gateway, notifier, navigate, opened, refunds };
+	return { fixture, page: fixture.componentInstance, gateway, notifier, navigate, opened, refunds, started };
 }
 
 describe('a credit note’s page (B4, B5, B8, B9)', () => {
@@ -812,7 +815,7 @@ describe('Reverse this refund (B7-ED5)', () => {
 
 	it('offers it in Refund now’s place while paid, names the refund in What it changed, and opens its pop-up', async () => {
 		const undone = issued({ status: 'due', undone: [{ how: 'never_left' }] });
-		const { fixture, page, opened, notifier } = setup({ current: issued(paidRefund), voucher, undone });
+		const { fixture, page, opened, notifier, started } = setup({ current: issued(paidRefund), voucher, undone });
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.refundVoucher.data()).toBeTruthy());
 		fixture.detectChanges();
@@ -823,6 +826,9 @@ describe('Reverse this refund (B7-ED5)', () => {
 		(fixture.nativeElement.querySelector('#cn_refund_reverse') as HTMLButtonElement).click();
 		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalledWith('cn_undo_done'));
 		expect(opened).toHaveLength(1);
+		// Round 10: the pop-up is told the ledger the refund was paid from, so Into opens on it.
+		expect(started[0]?.slice(1, 2)).toEqual(['HDFC']);
+		expect(started[0]?.[3]).toBe('led_hdfc');
 		const back = setup({
 			current: issued(paidRefund),
 			voucher,
@@ -833,6 +839,8 @@ describe('Reverse this refund (B7-ED5)', () => {
 		const closed = setup({ current: issued(paidRefund) });
 		await closed.page.openReverse(issued(paidRefund));
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		// Its entry not read: no ledger to open on.
+		expect(closed.started[0]?.[3]).toBeNull();
 		// Without refund.action, or before its entry is read: no button, and the row waits for its entry.
 		const looker = setup({ current: issued(paidRefund), permissions: [] });
 		looker.fixture.detectChanges();

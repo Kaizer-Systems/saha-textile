@@ -82,7 +82,10 @@ export class RefundUndoPopup {
 				)
 			: '';
 	});
-	readonly onePiece = computed(() => (this.note()?.lines ?? []).reduce((sum, l) => sum + l.quantity, 0) === 1);
+	/** One piece of goods: the delivery charge share line is not a piece (round 10: it made a one-piece note "pieces"). */
+	readonly onePiece = computed(
+		() => (this.note()?.lines ?? []).reduce((sum, l) => sum + (l.delivery ? 0 : l.quantity), 0) === 1,
+	);
 	readonly entries = computed(() => this.checks()?.entries.join(', ') || '—');
 	readonly intoName = computed(() => this.ledgers().find((l) => l.id === this.into())?.name ?? '');
 	/** "bank transfer", "UPI", "cash"…: how it went, in the sentence's words. */
@@ -96,11 +99,15 @@ export class RefundUndoPopup {
 			(this.how() === 'never_left' || !!this.into()),
 	);
 
-	start(note: CreditNote, fromName: string, ledgers: readonly Ledger[]): Promise<void> {
+	/**
+	 * Into opens on the ledger the refund was paid from, as drawn (the bank account, or cash when it went in cash). When
+	 * that ledger is not known it opens empty, to be picked: never quietly on the first ledger in the list.
+	 */
+	start(note: CreditNote, fromName: string, ledgers: readonly Ledger[], fromId: string | null = null): Promise<void> {
 		this.note.set(note);
 		this.fromName.set(fromName);
 		this.ledgers.set(ledgers);
-		this.into.set(ledgers[0]?.id ?? null);
+		this.into.set(ledgers.find((l) => l.id === fromId)?.id ?? null);
 		return this.check();
 	}
 

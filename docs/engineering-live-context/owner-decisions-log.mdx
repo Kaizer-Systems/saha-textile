@@ -3439,3 +3439,14 @@ locations"):
   approval (every screen and server check that acts at a place has to learn it).
 - Found and fixed in the roles build either way: with May switch off, assigning an order still offers the person's second
   place (OrderShipsFromService uses scope.ids) while that place's lists stay hidden.
+
+## Correction (2026-12-22) — how two-location staff work today
+
+The entry above described today's "May switch off" as "always at Home, the other places hidden". That was wrong (found
+while drawing round 3 of the Users and Roles brief, checked in the code): every place-bound list and action uses all the
+places a person works at (`listReach` → `scope.ids`, apps/api/src/locations/location-reach.guard.ts), whatever the pill
+says; the pill only sets where new work starts (counter, receiving goods, transfers, the payment's place). Nothing uses
+the core `inScope` pill filter. The pill is also hidden below desktop width (header.html: `d-none d-lg-flex`). Round 3
+(artifact version 1797910732-a9ea) states today's behaviour plainly and draws "Works here / Can only look / No access";
+it waits for the owner's approval with two questions (R3-1 "May see all" becomes "Works at every place"; R3-2 the
+switch stays on while any place is look-only).

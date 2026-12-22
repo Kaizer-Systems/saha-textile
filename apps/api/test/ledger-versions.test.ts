@@ -688,4 +688,75 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 			'voucher_problem:tax_lines_untied',
 		);
 	});
+
+	/**
+	 * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the
+	 * way Reconcile drafted it".
+	 */
+	it('takes the charge and tax worked back from a ₹10.00 bank line, as Reconcile drafts it, and keeps them', async () => {
+		const { service } = setup();
+		const v1 = await posted(service);
+		// ₹10.00 at 18% can't be reached from the charge (₹8.47 makes ₹9.99): worked back, ₹8.47 + ₹0.76 + ₹0.77.
+		const v2 = await service.edit(v1.id, edit(fee([847, 76, 77, 1000]), { reason: 'The bank took ₹10' }), owner);
+		expect(v2.lines.map((l) => [l.ledgerId, l.debitPaise, l.creditPaise])).toEqual([
+			['led_bank_charges', 847, 0],
+			['led_input_cgst', 76, 0],
+			['led_input_sgst', 77, 0],
+			['led_cash', 0, 1000],
+		]);
+		// Re-worded with the same total on the same rate: the posted paise stay.
+		const v3 = await service.edit(v2.id, edit(fee([847, 76, 77, 1000]), { n: 2, expectedVersion: 2 }), owner);
+		expect(v3.lines.map((l) => l.debitPaise)).toEqual([847, 76, 77, 0]);
+		// A charge that is not the total's, and tax that is neither the charge's nor the total's, are refused.
+		for (const [n, lines] of [
+			[3, fee([900, 76, 77, 1000])],
+			[4, fee([850, 75, 75, 1000])],
+		] as const)
+			await expect(service.edit(v3.id, edit(lines, { n, expectedVersion: 3 }), owner)).rejects.toThrow(
+				'voucher_problem:tax_lines_differ',
+			);
+		// The posted charge and tax with a bank line that doesn't add up to them: refused as ever, unbalanced.
+		await expect(
+			service.edit(v3.id, edit(fee([847, 76, 77, 1001]), { n: 5, expectedVersion: 3 }), owner),
+		).rejects.toThrow('voucher_problem:unbalanced');
+	});
+
+	it('works IGST back from the bank line’s total whole', async () => {
+		const { service } = setup();
+		const igst = (lines: [number, number, number]) => [
+			{
+				ledgerId: 'led_bank_charges',
+				locationId: 'loc_bar',
+				debitPaise: lines[0],
+				creditPaise: 0,
+				narration: '',
+			},
+			{ ledgerId: 'led_input_igst', locationId: 'loc_bar', debitPaise: lines[1], creditPaise: 0, narration: '' },
+			{ ledgerId: 'led_cash', locationId: 'loc_bar', debitPaise: 0, creditPaise: lines[2], narration: '' },
+		];
+		const v1 = await service.post(
+			{
+				kind: 'payment',
+				date: '2026-05-14',
+				narration: 'IMPS CHG (bank statement)',
+				source: { type: 'bankLine', id: 'bl_imps' },
+				idempotencyKey: 'bankLine:bl_imps',
+				lines: igst([1000, 180, 1180]).map(({ ledgerId, ...line }) => ({ ...line, ledger: { id: ledgerId } })),
+			},
+			{} as never,
+		);
+		const v2 = await service.edit(v1.id, edit(igst([847, 153, 1000]), { n: 7 }), owner);
+		expect(v2.lines.map((l) => [l.ledgerId, l.debitPaise, l.creditPaise])).toEqual([
+			['led_bank_charges', 847, 0],
+			['led_input_igst', 153, 0],
+			['led_cash', 0, 1000],
+		]);
+		// ₹1.54 is neither ₹8.47's tax (₹1.52) nor ₹10.01's split (₹8.48 + ₹1.53).
+		await expect(
+			service.edit(v2.id, edit(igst([847, 154, 1001]), { n: 8, expectedVersion: 2 }), owner),
+		).rejects.toThrow('voucher_problem:tax_lines_differ');
+		// Typed forward from a ₹20 charge, the bank line following to ₹23.60: still taken.
+		const v3 = await service.edit(v2.id, edit(igst([2000, 360, 2360]), { n: 9, expectedVersion: 2 }), owner);
+		expect(v3).toMatchObject({ version: 3, totalPaise: 2360 });
+	});
 });

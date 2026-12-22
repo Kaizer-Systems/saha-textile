@@ -50,8 +50,8 @@ import {
 	type BankStatementRepository,
 	bankMatchKept,
 	type CashRepository,
+	checkEditTax,
 	editRefusal,
-	editTaxLines,
 	hsnRateOn,
 	type TransferRepository,
 	type FixedAssetRepository,
@@ -87,7 +87,6 @@ import {
 	postedByDocument,
 	resolveRole,
 	rolesOf,
-	taxLinesMatch,
 	taxRatedService,
 	termsOn,
 	versionDiffs,
@@ -815,18 +814,21 @@ export class LedgerService {
 	 * charge line at that day's GST rate (no tax typed by hand)". The tax lines are worked out here from the edit's
 	 * charge line at the rate in force on the edit's date, and an edit carrying any other figure, or tax lines that
 	 * can't be tied to one charge line, is refused. The tax ledgers they post to, for the voucher checks.
+	 *
+	 * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the
+	 * way Reconcile drafted it". The lines may instead carry the charge and the tax worked back from the bank (or cash)
+	 * line's total with Reconcile's split; whichever of the two shapes they carry is worked out again here
+	 * (`checkEditTax`), and anything else is refused (`tax_lines_differ`).
 	 */
 	private async editTax(previous: JournalVoucher, write: VoucherEdit): Promise<ReadonlySet<string>> {
 		const chart = await this.chart();
-		const { plan, refusal } = editTaxLines({
+		const { plan, refusal } = checkEditTax({
 			previous: previous.lines,
 			lines: write.lines,
 			ledgers: chart.ledgers,
 			...(await this.taxRateOn(previous, write.date)),
 		});
 		if (refusal) throw new BadRequestException(accountsRefusal(`voucher_problem:${refusal}`));
-		if (plan && !taxLinesMatch(write.lines, plan))
-			throw new BadRequestException(accountsRefusal('voucher_problem:tax_lines_differ'));
 		return new Set(plan?.lines.map((line) => line.ledgerId));
 	}
 

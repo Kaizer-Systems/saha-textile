@@ -12,6 +12,12 @@ import { rolesOf } from './roles';
  * A journal line keeps no link to the charge its tax is on, nor the rate it was worked out at, so the tie is read from
  * the entry's shape and never guessed: one set of tax lines (CGST and SGST, or IGST) on one side, and exactly one other
  * line on that side, its charge. Anything else is refused.
+ *
+ * B7-ED3T (owner, 22 Dec 2026, round 7): "Yes: typing the bank line's total works the charge and the tax back from it,
+ * the way Reconcile drafted it". The bank (or cash) line is the one line on the other side, when there is exactly one;
+ * its figure is the charge and the tax together. Either the charge or that total is typed, and the rest follows: from
+ * the charge forward (the charge times the rate), from the total back with Reconcile's own split (`taxIncluded`, then
+ * `taxHalves`, as `ruleEntryRows` drafts a bank's charge). Still no tax typed by hand.
  */
 
 export type TaxHead = 'cgst' | 'sgst' | 'igst';
@@ -47,6 +53,9 @@ export function taxRatedService(source: JournalVoucher['source']): string | null
 
 type Line = Pick<JournalLine, 'ledgerId' | 'locationId' | 'debitPaise' | 'creditPaise'>;
 
+/** B7-ED3T: the figure an edit's tax lines are worked from: the charge line, or the bank (or cash) line's total. */
+export type EditTaxFrom = 'charge' | 'total';
+
 /**
  * Why an entry's tax lines can't be worked out on an edit: its tax came as a figure, not from a rate; tax lines were
  * added, taken out or moved to another ledger; they can't be tied to one charge line; no rate is in force that day.
@@ -62,6 +71,16 @@ export interface WorkedTaxLine extends Line {
 export interface EditTaxPlan {
 	/** The charge line's place in the lines given. */
 	charge: number;
+	/** The side the charge and its tax lines sit on; the total line sits on the other. */
+	side: 'debit' | 'credit';
+	/** B7-ED3T: what the charge line carries: as given when worked from it, worked back from the total otherwise. */
+	chargePaise: number;
+	/** B7-ED3T: the total line's place in the lines given (the one line on the other side), or null when there is none. */
+	total: number | null;
+	/** B7-ED3T: the charge and its tax together, what the total line carries. */
+	totalPaise: number;
+	/** B7-ED3T: the figure the plan was worked from (the charge when there is no total line to work from). */
+	from: EditTaxFrom;
 	ratePercent: number;
 	/** The tax lines, in the order of the lines given. */
 	lines: WorkedTaxLine[];
@@ -76,6 +95,8 @@ export interface EditTaxInput {
 	/** Whether the entry's tax is worked out from a rate (`taxRatedService`), and that rate on the edit's day. */
 	rated: boolean;
 	ratePercent: number | null;
+	/** B7-ED3T: the figure being changed, so the one to work from (the form: the one typed last). Default: the charge. */
+	from?: EditTaxFrom;
 }
 
 export interface EditTaxResult {
@@ -110,12 +131,23 @@ function chargeOf(lines: readonly Line[], side: Side, isTax: (line: Line) => boo
 	return charges.length === 1 ? (charges[0] as number) : null;
 }
 
+/** B7-ED3T: the one line on the side across from the tax, the bank (or cash) line; null when there is none or more. */
+function totalOf(lines: readonly Line[], side: Side): number | null {
+	const across: Side = side === 'debit' ? 'credit' : 'debit';
+	const totals = lines.flatMap((line, index) => (onSide(line, across) > 0 ? [index] : []));
+	return totals.length === 1 ? (totals[0] as number) : null;
+}
+
 /**
  * B6-ED3: the tax lines of an edit, worked out from its charge line at the rate in force on the edit's day, with the
  * split the entry already has (CGST and SGST, or IGST; never a State decided here), each at the charge line's location.
  * The tax is the charge times the rate, rounded to the paisa half up (the money rule). When nothing it hangs on changed
  * (the same charge, and a rate the posted tax still fits as worked out from what was paid), the figures stay as posted:
  * Reconcile took them out of what the bank took, which can differ from the charge times the rate by a paisa.
+ *
+ * B7-ED3T: worked `from` the total instead, the charge and the tax come back out of the total line's figure exactly as
+ * Reconcile drafts a bank's charge (₹10.00 at 18% = ₹8.47 + CGST ₹0.76 + SGST ₹0.77; IGST takes the tax whole), and
+ * the figures stay as posted while the total and the rate stay as they were. With no single total line, the charge.
  *
  * Worked out on every edit and kept as posted: a version keeps its tax as worked out on its day, and a later change
  * to the rate data changes only versions made after it.
@@ -147,12 +179,22 @@ export function editTaxLines(input: EditTaxInput): EditTaxResult {
 	if (input.ratePercent === null) return { plan: null, refusal: 'tax_rate_unknown' };
 	const rate = input.ratePercent;
 	const chargeLine = input.lines[charge] as Line;
-	const chargePaise = onSide(chargeLine, side);
+	const across: Side = side === 'debit' ? 'credit' : 'debit';
+	const total = totalOf(input.lines, side);
+	const totalLine = total === null ? null : (input.lines[total] as Line);
+	// Worked from the total only when asked and there is one total line; otherwise from the charge.
+	const byTotal = input.from === 'total' ? totalLine : null;
+	const postedCharge = onSide(input.previous[wasCharge] as Line, side);
 	const postedTax = before.reduce((sum, t) => sum + onSide(t.line, side), 0);
-	const keep =
-		chargePaise === onSide(input.previous[wasCharge] as Line, side) &&
-		taxIncluded(chargePaise + postedTax, rate).taxable === chargePaise;
-	const tax = roundMoney((chargePaise * rate) / 100, 0);
+	// The figure worked from, as given and as posted (a total line the posted version did not have was never posted).
+	const wasTotal = totalOf(input.previous, side);
+	const given = byTotal ? onSide(byTotal, across) : onSide(chargeLine, side);
+	const postedTotal = wasTotal === null ? null : onSide(input.previous[wasTotal] as Line, across);
+	const posted = byTotal ? postedTotal : postedCharge;
+	const keep = given === posted && taxIncluded(postedCharge + postedTax, rate).taxable === postedCharge;
+	const worked = byTotal ? taxIncluded(given, rate) : { taxable: given, tax: roundMoney((given * rate) / 100, 0) };
+	const chargePaise = keep ? postedCharge : worked.taxable;
+	const tax = keep ? postedTax : worked.tax;
 	const halves = taxHalves(tax);
 	const figure = (t: TaxAt): number => {
 		if (keep) return onSide((before.find((b) => b.line.ledgerId === t.line.ledgerId) as TaxAt).line, side);
@@ -161,6 +203,11 @@ export function editTaxLines(input: EditTaxInput): EditTaxResult {
 	return {
 		plan: {
 			charge,
+			side,
+			chargePaise,
+			total,
+			totalPaise: chargePaise + tax,
+			from: byTotal ? 'total' : 'charge',
 			ratePercent: rate,
 			lines: after.map((t) => {
 				const paise = figure(t);
@@ -178,16 +225,44 @@ export function editTaxLines(input: EditTaxInput): EditTaxResult {
 	};
 }
 
-/** Whether the lines sent carry each tax line exactly as worked out (ledger, location and figures). */
+/**
+ * Whether the lines sent carry each tax line exactly as worked out (ledger, location and figures), and the charge line
+ * the charge as worked out (B7-ED3T: worked back from the total, it is not the figure typed).
+ */
 export function taxLinesMatch(lines: readonly Line[], plan: EditTaxPlan): boolean {
-	return plan.lines.every((worked) => {
-		const sent = lines[worked.index];
-		return (
-			!!sent &&
-			sent.ledgerId === worked.ledgerId &&
-			sent.locationId === worked.locationId &&
-			sent.debitPaise === worked.debitPaise &&
-			sent.creditPaise === worked.creditPaise
-		);
-	});
+	const charge = lines[plan.charge];
+	return (
+		!!charge &&
+		onSide(charge, plan.side) === plan.chargePaise &&
+		plan.lines.every((worked) => {
+			const sent = lines[worked.index];
+			return (
+				!!sent &&
+				sent.ledgerId === worked.ledgerId &&
+				sent.locationId === worked.locationId &&
+				sent.debitPaise === worked.debitPaise &&
+				sent.creditPaise === worked.creditPaise
+			);
+		})
+	);
+}
+
+/** Why the API refuses an edit's tax lines: they can't be worked out, or the lines sent carry other figures. */
+export type EditTaxCheckRefusal = EditTaxRefusal | 'tax_lines_differ';
+
+/**
+ * B7-ED3T: the API's check of an edit's tax lines. The lines sent may carry either shape: worked forward from the charge
+ * line, or worked back from the bank (or cash) line's total; whichever of the two they carry is the plan, and anything
+ * else is refused (`tax_lines_differ`). A total the charge was typed for follows forward and works back to the same
+ * figures (the charge plus its tax, split back, gives that charge again), so the form's two ways meet the same check.
+ */
+export function checkEditTax(input: Omit<EditTaxInput, 'from'>): {
+	plan: EditTaxPlan | null;
+	refusal: EditTaxCheckRefusal | null;
+} {
+	const fromCharge = editTaxLines(input);
+	if (!fromCharge.plan) return fromCharge;
+	const fromTotal = fromCharge.plan.total === null ? null : editTaxLines({ ...input, from: 'total' }).plan;
+	const plan = [fromCharge.plan, fromTotal].find((p) => !!p && taxLinesMatch(input.lines, p));
+	return plan ? { plan, refusal: null } : { plan: null, refusal: 'tax_lines_differ' };
 }

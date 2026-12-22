@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BANK_CHARGE_SAC, ruleEntryRows, taxHalves, taxIncluded } from '../src/bank/reconcile-rules';
 import {
+	checkEditTax,
 	editTaxLines,
 	taxHeadOf,
 	taxLinesMatch,
@@ -181,6 +182,7 @@ describe('the tax lines of an edit, worked out from the charge line (B6-ED3)', (
 		const plan = editTaxLines(input()).plan!;
 		expect(taxLinesMatch(smsFee, plan)).toBe(true);
 		expect(taxLinesMatch(smsFee.slice(0, 2), plan)).toBe(false);
+		expect(taxLinesMatch([], plan)).toBe(false);
 		for (const patch of [
 			{ ledgerId: 'led_rent' },
 			{ locationId: 'loc_gariahat' },
@@ -198,5 +200,169 @@ describe('the tax lines of an edit, worked out from the charge line (B6-ED3)', (
 	it('takes the tax out of what the bank took, and splits it in halves', () => {
 		expect(taxIncluded(500, 18)).toEqual({ taxable: 424, tax: 76 });
 		expect(taxHalves(77)).toEqual({ cgst: 38, sgst: 39 });
+	});
+});
+
+/**
+ * B7-ED3T (owner, 22 Dec 2026): "Yes: typing the bank line's total works the charge and the tax back from it, the way
+ * Reconcile drafted it".
+ */
+describe('the charge and the tax worked back from the bank line’s total (B7-ED3T)', () => {
+	const worked = (result: ReturnType<typeof editTaxLines>) => {
+		const plan = result.plan!;
+		return { from: plan.from, charge: plan.chargePaise, total: plan.totalPaise, tax: figures(result) };
+	};
+
+	it('splits ₹10.00 at 18% as Reconcile drafts it, a total working forward from the charge can’t reach', () => {
+		// The bank in fact took ₹10.00 for the ₹5 SMS fee: the total is typed, the charge and tax lines as they were.
+		const typedTotal = [dr('led_sms', 424), dr('led_in_cgst', 38), dr('led_in_sgst', 38), cr('led_hdfc', 1000)];
+		const back = editTaxLines(input({ lines: typedTotal, from: 'total' }));
+		expect(back.refusal).toBeNull();
+		expect(back.plan).toMatchObject({ charge: 0, total: 3, side: 'debit', ratePercent: 18 });
+		expect(worked(back)).toEqual({
+			from: 'total',
+			charge: 847,
+			total: 1000,
+			tax: [
+				[1, 'cgst', 76, 0, 'loc_salt_lake'],
+				[2, 'sgst', 77, 0, 'loc_salt_lake'],
+			],
+		});
+		// The very figures Reconcile's bank-charges draft makes of ₹10.00 taken.
+		expect(ruleEntryRows('bank_charge', 1000, 18).map((r) => r.debitPaise)).toEqual([847, 76, 77]);
+		// Worked forward, ₹8.47 makes ₹9.99 and ₹8.48 makes ₹10.01.
+		const forward = (paise: number) =>
+			worked(editTaxLines(input({ lines: [dr('led_sms', paise), ...typedTotal.slice(1)] }))).total;
+		expect([forward(847), forward(848)]).toEqual([999, 1001]);
+	});
+
+	it('lets the API take either shape, and refuses anything else', () => {
+		const sent = (lines: EditTaxInput['lines']) => checkEditTax(input({ lines }));
+		// Worked back from the total typed (₹10.00) …
+		const back = sent([dr('led_sms', 847), dr('led_in_cgst', 76), dr('led_in_sgst', 77), cr('led_hdfc', 1000)]);
+		expect(back.refusal).toBeNull();
+		expect(back.plan).toMatchObject({ from: 'total', chargePaise: 847, totalPaise: 1000 });
+		// … or forward from the charge typed (₹10 charge, the bank line following to ₹11.80).
+		const forward = sent([dr('led_sms', 1000), dr('led_in_cgst', 90), dr('led_in_sgst', 90), cr('led_hdfc', 1180)]);
+		expect(forward.refusal).toBeNull();
+		expect(forward.plan).toMatchObject({ from: 'charge', chargePaise: 1000, totalPaise: 1180 });
+		// A re-worded entry keeps its posted paise.
+		expect(sent(smsFee).plan).toMatchObject({ from: 'charge', chargePaise: 424, totalPaise: 500 });
+		// Neither shape: a charge that isn't the total's, or tax that is neither the charge's nor the total's.
+		const differ = { plan: null, refusal: 'tax_lines_differ' };
+		expect(sent([dr('led_sms', 900), dr('led_in_cgst', 76), dr('led_in_sgst', 77), cr('led_hdfc', 1000)])).toEqual(
+			differ,
+		);
+		expect(sent([dr('led_sms', 847), dr('led_in_cgst', 76), dr('led_in_sgst', 77), cr('led_hdfc', 1001)])).toEqual(
+			differ,
+		);
+		// With two lines on the other side there is no total to work from: only the charge's shape passes.
+		const twoBanks = (cgst: number) => [
+			dr('led_sms', 1000),
+			dr('led_in_cgst', cgst),
+			dr('led_in_sgst', 90),
+			cr('led_hdfc', 1000),
+			cr('led_rent', 180),
+		];
+		expect(sent(twoBanks(90)).plan).toMatchObject({ from: 'charge', total: null, totalPaise: 1180 });
+		expect(sent(twoBanks(89))).toEqual(differ);
+	});
+
+	it('passes the refusals already built through unchanged', () => {
+		const rent = [dr('led_rent', 1_500_000), cr('led_hdfc', 1_500_000)];
+		expect(checkEditTax(input({ previous: rent, lines: rent, rated: false }))).toEqual({
+			plan: null,
+			refusal: null,
+		});
+		expect(checkEditTax(input({ rated: false }))).toEqual({ plan: null, refusal: 'tax_not_worked_out' });
+		const dropped = [dr('led_sms', 462), dr('led_in_cgst', 38), cr('led_hdfc', 500)];
+		expect(checkEditTax(input({ lines: dropped }))).toEqual({ plan: null, refusal: 'tax_lines_changed' });
+		const cgstOnly = [dr('led_sms', 424), dr('led_in_cgst', 76), cr('led_hdfc', 500)];
+		expect(checkEditTax(input({ previous: cgstOnly, lines: cgstOnly }))).toEqual({
+			plan: null,
+			refusal: 'tax_lines_untied',
+		});
+		expect(checkEditTax(input({ ratePercent: null }))).toEqual({ plan: null, refusal: 'tax_rate_unknown' });
+	});
+
+	it('works IGST back from the total whole, and output tax back from the money received', () => {
+		const igst = [dr('led_sms', 1000), dr('led_in_igst', 180), cr('led_hdfc', 1180)];
+		const tenRupees = [dr('led_sms', 1000), dr('led_in_igst', 180), cr('led_hdfc', 1000)];
+		expect(worked(editTaxLines(input({ previous: igst, lines: tenRupees, from: 'total' })))).toEqual({
+			from: 'total',
+			charge: 847,
+			total: 1000,
+			tax: [[1, 'igst', 153, 0, 'loc_salt_lake']],
+		});
+		const sentBack = [dr('led_sms', 847), dr('led_in_igst', 153), cr('led_hdfc', 1000)];
+		expect(checkEditTax(input({ previous: igst, lines: sentBack })).plan).toMatchObject({
+			from: 'total',
+			chargePaise: 847,
+		});
+		// ₹1.54 of IGST is neither ₹8.47's tax (₹1.52) nor ₹10.00's (₹1.53).
+		const neither = [dr('led_sms', 847), dr('led_in_igst', 154), cr('led_hdfc', 1000)];
+		expect(checkEditTax(input({ previous: igst, lines: neither })).refusal).toBe('tax_lines_differ');
+		const sale = [dr('led_hdfc', 1180), cr('led_rent', 1000), cr('led_out_cgst', 90), cr('led_out_sgst', 90)];
+		const received = [dr('led_hdfc', 2000), ...sale.slice(1)];
+		expect(worked(editTaxLines(input({ previous: sale, lines: received, from: 'total' })))).toEqual({
+			from: 'total',
+			charge: 1695,
+			total: 2000,
+			tax: [
+				[2, 'cgst', 0, 152, 'loc_salt_lake'],
+				[3, 'sgst', 0, 153, 'loc_salt_lake'],
+			],
+		});
+	});
+
+	it('keeps the posted paise while the total and the rate stay as they were', () => {
+		// Reconcile's ₹10.00, with only the narration changed and the total as typed again: kept.
+		const posted = [dr('led_sms', 847), dr('led_in_cgst', 76), dr('led_in_sgst', 77), cr('led_hdfc', 1000)];
+		expect(worked(editTaxLines(input({ previous: posted, lines: posted, from: 'total' })))).toMatchObject({
+			charge: 847,
+			total: 1000,
+		});
+		// A day with another rate splits the same total again (12%: ₹8.93 + ₹0.53 + ₹0.54).
+		expect(
+			worked(editTaxLines(input({ previous: posted, lines: posted, from: 'total', ratePercent: 12 }))),
+		).toEqual({
+			from: 'total',
+			charge: 893,
+			total: 1000,
+			tax: [
+				[1, 'cgst', 53, 0, 'loc_salt_lake'],
+				[2, 'sgst', 54, 0, 'loc_salt_lake'],
+			],
+		});
+		// A total line the posted version did not have was never posted: worked back, nothing kept.
+		const twoBanks = [...posted.slice(0, 3), cr('led_hdfc', 900), cr('led_rent', 100)];
+		expect(worked(editTaxLines(input({ previous: twoBanks, lines: posted, from: 'total' })))).toMatchObject({
+			from: 'total',
+			charge: 847,
+		});
+	});
+
+	it('works from the charge when there is no single total line to work back from', () => {
+		const twoBanks = [...smsFee.slice(0, 3), cr('led_hdfc', 300), cr('led_rent', 200)];
+		expect(editTaxLines(input({ previous: twoBanks, lines: twoBanks, from: 'total' })).plan).toMatchObject({
+			from: 'charge',
+			total: null,
+			chargePaise: 424,
+			totalPaise: 500,
+		});
+	});
+
+	it('meets the same figures either way: a charge plus its tax, split back, gives that charge again', () => {
+		for (const rate of [5, 12, 18, 28, 0.25])
+			for (let charge = 1; charge <= 3000; charge += 1) {
+				const tax = editTaxLines(
+					input({
+						lines: [dr('led_sms', charge), ...smsFee.slice(1, 3), cr('led_hdfc', 1)],
+						ratePercent: rate,
+					}),
+				);
+				const total = tax.plan!.totalPaise;
+				expect(taxIncluded(total, rate)).toEqual({ taxable: charge, tax: total - charge });
+			}
 	});
 });

@@ -13,5 +13,8 @@
 	// components untransformed ("you need plugins to import files that are not
 	// JavaScript"). The default Analog template can rely on the import graph;
 	// file routing cannot.
-	"include": ["src/**/*.d.ts", "src/app/**/*.ts", "src/service-worker/*.ts"]
+	// The page server's own files too: development loads its middleware through Vite, and a file outside this program
+	// keeps its type declarations ("export type", "interface") and does not load. Their tests stay out.
+	"include": ["src/**/*.d.ts", "src/app/**/*.ts", "src/service-worker/*.ts", "src/server/**/*.ts"],
+	"exclude": ["src/server/**/*.spec.ts"]
 }

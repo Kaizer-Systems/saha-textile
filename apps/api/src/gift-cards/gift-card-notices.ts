@@ -11,22 +11,22 @@ const DAY = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', y
 /** 7 Dec 2027: a day as the card and the emails print it. */
 export const cardDay = (day: string): string => DAY.format(new Date(`${day}T00:00:00Z`));
 
-/** Where a card goes and what it carries, worked out by the service. */
+/** Where a card goes and what it carries, worked out by the service. Gift cards go by email only. */
 export interface CardDelivery {
 	code: string;
 	link: string;
 	email: string | null;
-	mobile: string | null;
 	/** "Give it yourself": the printable card to the buyer. */
 	self: boolean;
 }
 
 /**
- * The gift card's messages (brief "What the recipient gets"), through the NotificationPort as transactional messages:
- * the recipient's email (the card, one big button that adds it, the code as text, three facts) and a text message with a
- * short link to the same card; "give it yourself" sends the buyer the printable card; reminders 30 and 7 days before a
- * lot lapses, by email and text message. The card's picture and PDF are served behind the card's own signed link, never
- * at a public address.
+ * The gift card's messages (brief "What the recipient gets"), through the NotificationPort as transactional emails: the
+ * recipient's email (the card in the design chosen in the admin, one big button that adds it, the code as text, three
+ * facts); "give it yourself" sends the buyer the printable card; reminders 30 and 7 days before a lot lapses. Gift cards
+ * go by email only (owner, 22 Dec 2026; templates brief question c, approved 23 Dec): no text message is sent, and the
+ * gift card SMS were never registered with DLT. The card's picture and PDF are served behind the card's own signed link,
+ * never at a public address.
  */
 @Injectable()
 export class GiftCardNotices {
@@ -46,7 +46,7 @@ export class GiftCardNotices {
 		return this.shop(`en/gift-cards/add/${encodeURIComponent(link)}`);
 	}
 
-	/** Sends a card; true when at least one message went (or was knowingly held by a switch). */
+	/** Sends a card by email; true when it went (or was knowingly held by a switch). No email address, nothing goes. */
 	async sendCard(card: GiftCard, to: CardDelivery): Promise<boolean> {
 		const amount = noticeMoney(card.amountINR, 'INR');
 		const common = {
@@ -72,24 +72,10 @@ export class GiftCardNotices {
 				variables: common,
 				idempotencyKey: `giftCard:${card.id}:email:${card.sentAt ?? 'first'}`,
 			});
-		if (to.mobile)
-			messages.push({
-				channel: 'sms',
-				category: 'transactional',
-				templateKey: 'gift_card_received',
-				destination: to.mobile,
-				// SMS amounts are whole rupees (DLT's #numeric#).
-				variables: {
-					from_name: card.fromName,
-					amount: String(Math.round(card.amountINR)),
-					link: common.add_url,
-				},
-				idempotencyKey: `giftCard:${card.id}:sms:${card.sentAt ?? 'first'}`,
-			});
 		return this.deliver(messages, card.last4);
 	}
 
-	/** "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before, to the holder. */
+	/** "₹2,000 on your gift card ••••7Q4R lapses on 10 Jan 2027": 30 and 7 days before, to the holder's email. */
 	async remind(card: GiftCard, lot: GiftCardLot, holder: Customer, days: number): Promise<boolean> {
 		const variables = {
 			name: holder.displayName ?? '',
@@ -109,20 +95,6 @@ export class GiftCardNotices {
 				variables,
 				userId: holder.id,
 				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:email`,
-			});
-		if (holder.phone)
-			messages.push({
-				channel: 'sms',
-				category: 'transactional',
-				templateKey: 'gift_card_reminder',
-				destination: holder.phone,
-				variables: {
-					amount: String(Math.round(lot.leftINR)),
-					until: variables.until,
-					link: variables.account_url,
-				},
-				userId: holder.id,
-				idempotencyKey: `giftCardLot:${lot.id}:remind:${days}:sms`,
 			});
 		return this.deliver(messages, card.last4);
 	}

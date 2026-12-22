@@ -2,7 +2,7 @@ import type { GiftCardChoice, GiftCardDesign, GiftCardOccasion, GiftCardSettings
 import type { GiftCardDesignRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { GiftCardCatalogueService, mobileOf } from '../src/gift-cards/gift-card-catalogue.service';
+import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.service';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { CODE_CONFIG } from './gift-card-store';
 
@@ -283,7 +283,7 @@ describe('a gift card in the bag', () => {
 		expect(await service.rupeesOf(700, 'INR')).toBe(700);
 	});
 
-	it('freezes the card an order line becomes: the art version, names in every language, email or mobile', async () => {
+	it('freezes the card an order line becomes: the art version, names in every language, the email', async () => {
 		const { service, dhunuchi, bare } = await setup();
 		// A send time a month ahead of the real clock (orderCard reads it): a fixed date went stale on 20 Dec 2026.
 		const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
@@ -297,10 +297,13 @@ describe('a gift card in the bag', () => {
 			sendAt: later,
 			cardId: null,
 		});
-		const sms = await service.orderCard('line_2', choice({ designId: bare.id, recipientContact: '90000 00001' }));
-		expect(sms).toMatchObject({
-			recipientEmail: null,
-			recipientMobile: '+919000000001',
+		const plain = await service.orderCard(
+			'line_2',
+			choice({ designId: bare.id, recipientContact: ' riya@example.com ' }),
+		);
+		expect(plain).toMatchObject({
+			recipientEmail: 'riya@example.com',
+			recipientMobile: null,
 			designName: { en: 'Plain' },
 		});
 		const self = await service.orderCard(
@@ -308,14 +311,17 @@ describe('a gift card in the bag', () => {
 			choice({ designId: bare.id, delivery: 'self', recipientContact: '', sendAt: '2030-01-01T00:00:00.000Z' }),
 		);
 		expect(self).toMatchObject({ recipientEmail: null, recipientMobile: null, sendAt: null });
-		const blank = await service.orderCard('line_4', choice({ designId: bare.id, recipientContact: ' ' }));
-		expect(blank).toMatchObject({ recipientEmail: null, recipientMobile: null });
 	});
 
-	it('writes a mobile number with its country code', () => {
-		expect(mobileOf('+44 7700 900123')).toBe('+447700900123');
-		expect(mobileOf('98300-12345')).toBe('+919830012345');
-		expect(mobileOf('4477009001234')).toBe('+4477009001234');
+	it('goes by email only: a bag line kept with a mobile number, or nothing, is refused and never becomes a card', async () => {
+		const { service, bare } = await setup();
+		const needed = refusal('gift_card_recipient_contact_needed');
+		await expect(
+			service.orderCard('line_5', choice({ designId: bare.id, recipientContact: '90000 00001' })),
+		).rejects.toMatchObject(needed);
+		await expect(service.price(choice({ designId: bare.id, recipientContact: ' ' }), 'en')).rejects.toMatchObject(
+			needed,
+		);
 	});
 });
 

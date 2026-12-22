@@ -96,9 +96,12 @@ describe('a gift card in the bag', () => {
 		recipientContact: 'riya.sen@example.com',
 	};
 
-	it('sends to someone by email or mobile number, or is given by the buyer themselves', () => {
+	it('sends to someone by email only, or is given by the buyer themselves', () => {
 		expect(GiftCardChoice.parse(send)).toMatchObject({ currency: 'INR', message: '', fromName: '', sendAt: null });
-		expect(GiftCardChoice.safeParse({ ...send, recipientContact: '+91 90000 00001' }).success).toBe(true);
+		// Gift cards go by email only (owner, 22 Dec 2026): a mobile number is refused.
+		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientContact: '+91 90000 00001' }))).toBe(
+			'gift_card_recipient_contact_needed',
+		);
 		expect(GiftCardChoice.safeParse({ designId: 'gd', amount: 500, delivery: 'self' }).success).toBe(true);
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, amount: 2_550 }))).toBe('gift_card_hundreds');
 		expect(issueOf(GiftCardChoice.safeParse({ ...send, recipientName: '' }))).toBe(

@@ -236,13 +236,12 @@ describe('the card’s messages', () => {
 		return { send, notices };
 	};
 
-	it('sends the recipient an email and a text message with the card’s link, picture and code', async () => {
+	it('sends the recipient an email with the card’s link, picture and code, and no text message', async () => {
 		const { send, notices } = setup();
 		const ok = await notices.sendCard(card(), {
 			code: 'K9TM4WQ2HX7B3PRS',
 			link: 'gc_1.sig',
 			email: 'riya@example.com',
-			mobile: '+919000000001',
 			self: false,
 		});
 		expect(ok).toBe(true);
@@ -263,17 +262,8 @@ describe('the card’s messages', () => {
 			}),
 			idempotencyKey: 'giftCard:gc_1:email:first',
 		});
-		expect(send).toHaveBeenNthCalledWith(
-			2,
-			expect.objectContaining({
-				channel: 'sms',
-				variables: {
-					from_name: 'Ananya',
-					amount: '5000',
-					link: 'https://shop.example/en/gift-cards/add/gc_1.sig',
-				},
-			}),
-		);
+		// Gift cards go by email only (owner, 22 Dec 2026): the email is the one message.
+		expect(send).toHaveBeenCalledTimes(1);
 		expect(notices.addUrl('a b')).toBe('https://shop.example/en/gift-cards/add/a%20b');
 	});
 
@@ -283,7 +273,6 @@ describe('the card’s messages', () => {
 			code: 'X',
 			link: 'l',
 			email: 'buyer@example.com',
-			mobile: null,
 			self: true,
 		});
 		expect(send).toHaveBeenCalledWith(
@@ -298,25 +287,17 @@ describe('the card’s messages', () => {
 			}),
 		);
 		send.mockClear();
-		expect(await notices.sendCard(card(), { code: 'X', link: 'l', email: null, mobile: null, self: false })).toBe(
-			false,
-		);
+		expect(await notices.sendCard(card(), { code: 'X', link: 'l', email: null, self: false })).toBe(false);
 		expect(send).not.toHaveBeenCalled();
 		send.mockResolvedValueOnce(sent('failed'));
-		expect(
-			await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', mobile: null, self: false }),
-		).toBe(false);
+		expect(await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', self: false })).toBe(false);
 		send.mockRejectedValueOnce(new Error('provider down'));
-		expect(
-			await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', mobile: null, self: false }),
-		).toBe(false);
+		expect(await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', self: false })).toBe(false);
 		send.mockRejectedValueOnce('not an error');
-		expect(
-			await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', mobile: null, self: false }),
-		).toBe(false);
+		expect(await notices.sendCard(card(), { code: 'X', link: 'l', email: 'a@b.c', self: false })).toBe(false);
 	});
 
-	it('reminds the holder 30 and 7 days before a lot lapses, by email and text message', async () => {
+	it('reminds the holder 30 and 7 days before a lot lapses, by email only', async () => {
 		const { send, notices } = setup();
 		const holder = { id: 'cus_1', displayName: 'Priya', email: 'priya@example.com', phone: '+919000000002' };
 		const lot = { id: 'lot_1', leftINR: 2_000, expiresOn: '2027-01-10' };
@@ -335,13 +316,8 @@ describe('the card’s messages', () => {
 				idempotencyKey: 'giftCardLot:lot_1:remind:30:email',
 			}),
 		);
-		expect(send).toHaveBeenNthCalledWith(
-			2,
-			expect.objectContaining({
-				channel: 'sms',
-				variables: { amount: '2000', until: '10 Jan 2027', link: 'https://shop.example/en/account/gift-cards' },
-			}),
-		);
+		// The holder has a phone too: no text message goes.
+		expect(send).toHaveBeenCalledTimes(1);
 		send.mockClear();
 		expect(
 			await notices.remind(

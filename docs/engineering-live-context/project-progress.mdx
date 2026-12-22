@@ -1253,6 +1253,7 @@ optionSelectionHash)`, globally unique variant SKU per `DEC-SKU`, unique bundle 
   `Customer Support` parent. Final browser audit found no `orders@` reference across Gmail Accounts,
   Filters, Labels, General, or Forwarding settings; historical message headers were not
   altered. No credentials or message contents recorded. Tool: codex.
+- 2026-12-23 — [DONE] **Gift cards go by email only (templates brief question c, approved 23 Dec).** Shop gift card page asks for "Their email address" (email only), "By email, now or on a date", step 2 "From the email."; error, search description, Account › Gift cards hint and the incomplete-line refusal reworded (en + bn). `GiftCardChoice.recipientContact` takes an email only; the API no longer sends the gift card SMS (card received, lapse reminder), `orderCard` writes `recipientMobile: null`, and a bag line kept with a mobile is refused by `price()` (shows unavailable, Pay off). Old cards and orders with `recipientMobile` still read; nothing is sent to it. Coverage 100% on every changed file (contracts, api, storefront). Pictures: `.claude/msg91-templates-brief/built/gift-card-email-only-*.png`. Tool: claude.
 - _(append)_
 
 ---

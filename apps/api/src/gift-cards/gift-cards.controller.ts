@@ -72,7 +72,7 @@ export class ShopGiftCardPageController {
 		return this.catalogue.shopPage(catalogLocale());
 	}
 
-	/** The page a card's own link opens (email button, text message): the card, never its code. */
+	/** The page a card's own link opens (the email's button): the card, never its code. */
 	@Get('link/:link')
 	@Public()
 	@Header('Cache-Control', 'private, no-store')

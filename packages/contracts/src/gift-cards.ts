@@ -263,13 +263,15 @@ export type ShopGiftCardPage = z.infer<typeof ShopGiftCardPage>;
 
 /* ------------------------------------------------------------------ buying: the bag line */
 
-/** Send it to someone (by email or text message, now or on a date), or give it yourself (a printable card to you). */
+/**
+ * Send it to someone (by email, now or on a date), or give it yourself (a printable card to you). Gift cards go by email
+ * only (owner, 22 Dec 2026, templates brief question c approved 23 Dec): never by text message.
+ */
 export const GiftCardDelivery = z.enum(['send', 'self']);
 export type GiftCardDelivery = z.infer<typeof GiftCardDelivery>;
 
 const PersonName = z.string().trim().max(80);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MOBILE = /^\+?[0-9][0-9 -]{7,16}$/;
 
 /**
  * What the buyer chose on the gift card page, kept on the bag line. The amount is in the shop's currency, any multiple
@@ -282,7 +284,7 @@ export const GiftCardChoice = z
 		currency: z.string().length(3).default('INR'),
 		delivery: GiftCardDelivery,
 		recipientName: PersonName.default(''),
-		/** An email address or a mobile number. */
+		/** Their email address (a mobile number is refused: gift cards go by email only). */
 		recipientContact: z.string().trim().max(120).default(''),
 		message: z.string().trim().max(200).default(''),
 		fromName: PersonName.default(''),
@@ -294,14 +296,13 @@ export const GiftCardChoice = z
 		message: 'gift_card_recipient_name_needed',
 		path: ['recipientName'],
 	})
-	.refine(
-		(choice) =>
-			choice.delivery === 'self' || EMAIL.test(choice.recipientContact) || MOBILE.test(choice.recipientContact),
-		{ message: 'gift_card_recipient_contact_needed', path: ['recipientContact'] },
-	);
+	.refine((choice) => choice.delivery === 'self' || EMAIL.test(choice.recipientContact), {
+		message: 'gift_card_recipient_contact_needed',
+		path: ['recipientContact'],
+	});
 export type GiftCardChoice = z.infer<typeof GiftCardChoice>;
 
-/** Whether a typed contact is an email address (else a mobile number). */
+/** Whether a typed contact is an email address (a bag line kept before 23 Dec 2026 may hold a mobile number). */
 export function isEmailContact(contact: string): boolean {
 	return EMAIL.test(contact.trim());
 }
@@ -319,7 +320,7 @@ export const CartGiftCard = z.object({
 	amountINR: z.number().nonnegative(),
 	delivery: GiftCardDelivery,
 	recipientName: z.string(),
-	/** The email address or mobile number the buyer typed, shown back to them. */
+	/** The email address the buyer typed, shown back to them (a line kept before 23 Dec 2026 may hold a mobile number). */
 	recipientContact: z.string().default(''),
 	fromName: z.string(),
 	message: z.string(),
@@ -348,6 +349,10 @@ export const OrderGiftCard = z.object({
 	delivery: GiftCardDelivery,
 	recipientName: z.string(),
 	recipientEmail: z.string().nullable(),
+	/**
+	 * Read only: a card bought before 23 Dec 2026 may hold the mobile number typed then. Gift cards go by email only since,
+	 * so a new card writes null and nothing is ever sent to it; the field stays so older orders still read.
+	 */
 	recipientMobile: z.string().nullable(),
 	message: z.string(),
 	fromName: z.string(),
@@ -399,6 +404,7 @@ export const GiftCard = z.object({
 	delivery: GiftCardDelivery,
 	recipientName: z.string().default(''),
 	recipientEmail: z.string().nullable().default(null),
+	/** Read only, as on the order's card: null on every card bought since 23 Dec 2026; never sent to. */
 	recipientMobile: z.string().nullable().default(null),
 	message: z.string().default(''),
 	fromName: z.string().default(''),

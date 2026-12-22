@@ -164,7 +164,7 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.picked()).toBe('other');
 	});
 
-	it('asks for the name, the email or mobile number and a time to come before the card goes in the bag', () => {
+	it('asks for the name, their email address and a time to come before the card goes in the bag', () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-12-07T06:00:00Z'));
 		const { page } = render();
@@ -173,7 +173,10 @@ describe('the gift card page (brief S1)', () => {
 		page.tried.set(true);
 		expect(page.shownProblems()).toMatchObject({ name: 'gc_name_needed', contact: 'gc_contact_needed' });
 		page.recipientName.set('Riya');
+		// Gift cards go by email only (owner, 22 Dec 2026): a mobile number is not enough.
 		page.contact.set('+91 98300 00000');
+		expect(page.problems()).toEqual({ contact: 'gc_contact_needed' });
+		page.contact.set(' riya.sen@example.com ');
 		expect(page.problems()).toEqual({});
 		page.pickWhen('date');
 		expect(page.day()).toBe('2026-12-08');
@@ -187,7 +190,7 @@ describe('the gift card page (brief S1)', () => {
 		expect(page.day()).toBe('2026-12-20');
 		expect(page.choice()).toMatchObject({
 			sendAt: '2026-12-20T02:30:00.000Z',
-			recipientContact: '+91 98300 00000',
+			recipientContact: 'riya.sen@example.com',
 		});
 		page.pickWhen('now');
 		expect(page.choice()?.sendAt).toBeNull();

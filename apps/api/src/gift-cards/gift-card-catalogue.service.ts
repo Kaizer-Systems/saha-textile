@@ -36,13 +36,6 @@ const round2 = (amount: number): number => roundMoney(amount);
 /** A name in the page's language, else English. */
 const named = (name: Record<string, string>, locale: string): string => name[locale] || name['en'] || '';
 
-/** A mobile number as the message service takes it: digits with the country code (+91 for a ten-digit Indian number). */
-export function mobileOf(contact: string): string {
-	const digits = contact.replace(/[^\d+]/g, '');
-	if (digits.startsWith('+')) return digits;
-	return digits.length === 10 ? `+91${digits}` : `+${digits}`;
-}
-
 /** A gift card on the bag line, priced: what the shop shows and the rupees the card will hold. */
 export interface PricedGiftCard {
 	view: CartGiftCard;
@@ -198,11 +191,17 @@ export class GiftCardCatalogueService {
 	}
 
 	/**
-	 * A gift card in the bag, checked and priced: on sale, a live design with its art under a live occasion, a multiple
-	 * of 100 in its currency, and the rupees it holds within the settings' range. Refused with the shop's own words'
-	 * codes; `gift_card_hundreds` carries the hundreds either side.
+	 * A gift card in the bag, checked and priced: sent to an email address, on sale, a live design with its art under a
+	 * live occasion, a multiple of 100 in its currency, and the rupees it holds within the settings' range. Refused with
+	 * the shop's own words' codes; `gift_card_hundreds` carries the hundreds either side.
 	 */
 	async price(choice: GiftCardChoice, locale: string, now = new Date()): Promise<PricedGiftCard> {
+		// Gift cards go by email only (owner, 22 Dec 2026). The bag line's contract refuses a mobile number already; a bag
+		// line kept before then may still hold one, and is refused here so it can't be paid for and never arrive.
+		if (choice.delivery === 'send' && !isEmailContact(choice.recipientContact))
+			throw new BadRequestException(
+				codedRefusal('gift_card_recipient_contact_needed', 'Type their email address', 'recipientContact'),
+			);
 		const settings = await this.settings();
 		// "On a date": a day and time to come (India time, chosen in the shop); a moment gone is refused.
 		if (choice.delivery === 'send' && choice.sendAt && Date.parse(choice.sendAt) <= now.getTime())
@@ -256,13 +255,12 @@ export class GiftCardCatalogueService {
 
 	/**
 	 * The card an order line becomes at checkout: what the buyer chose, frozen with the design's current art version and
-	 * its name in every language, the rupees it holds, and the contact split into an email or a mobile number.
+	 * its name in every language, the rupees it holds, and the recipient's email address (gift cards go by email only).
 	 */
 	async orderCard(lineId: string, choice: GiftCardChoice): Promise<OrderGiftCard> {
+		// `price` refuses a card sent to anything but an email address.
 		const priced = await this.price(choice, 'en');
-		const contact = choice.recipientContact.trim();
-		const email = choice.delivery === 'send' && isEmailContact(contact) ? contact : null;
-		const mobile = choice.delivery === 'send' && !email && contact ? mobileOf(contact) : null;
+		const email = choice.delivery === 'send' ? choice.recipientContact.trim() : null;
 		const languages = new Set([...Object.keys(priced.occasion.name), ...Object.keys(priced.design.name)]);
 		return {
 			lineId,
@@ -283,7 +281,8 @@ export class GiftCardCatalogueService {
 			delivery: choice.delivery,
 			recipientName: choice.recipientName,
 			recipientEmail: email,
-			recipientMobile: mobile,
+			// Gift cards go by email only since 23 Dec 2026; the field stays (null) so cards bought before still read.
+			recipientMobile: null,
 			message: choice.message,
 			fromName: choice.fromName,
 			sendAt: choice.delivery === 'send' ? choice.sendAt : null,

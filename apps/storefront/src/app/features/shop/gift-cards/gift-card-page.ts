@@ -188,10 +188,9 @@ export class GiftCardPage {
 		if (this.amountProblem()) out['amount'] = this.amountWords();
 		if (this.delivery() === 'send') {
 			if (!this.recipientName().trim()) out['name'] = this.transloco.translate('gc_name_needed');
-			const contact = this.contact().trim();
-			const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact);
-			const mobile = /^\+?[0-9][0-9 -]{7,16}$/.test(contact);
-			if (!email && !mobile) out['contact'] = this.transloco.translate('gc_contact_needed');
+			// Gift cards go by email only (owner, 22 Dec 2026): their email address, never a mobile number.
+			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.contact().trim()))
+				out['contact'] = this.transloco.translate('gc_contact_needed');
 			if (this.when() === 'date') {
 				const at = sendAtOf(this.day(), this.time());
 				if (!at) out['when'] = this.transloco.translate('gc_when_needed');

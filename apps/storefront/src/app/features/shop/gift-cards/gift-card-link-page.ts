@@ -16,7 +16,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 
 /**
- * The page a card's email button and text message open (brief "What the recipient gets"): the card as it was sent, who
+ * The page a card's email button opens (brief "What the recipient gets"; gift cards go by email only): the card as sent, who
  * it is from, until when, and one big button that adds it to the account. Someone not signed in signs in first (new to
  * us: a code, no password) and comes back here, where the card is then added without a second press. The page never
  * shows the code, and search engines are asked not to keep it.

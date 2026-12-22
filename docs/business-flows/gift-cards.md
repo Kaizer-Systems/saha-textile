@@ -57,7 +57,8 @@ A gift card is money the shop owes until it is spent. Each customer has one gift
 - **An expired lot's money stays in income.** It is never revived.
 - **Promotional cards** are issued only by people with **Issue promotional gift cards** (`gift_card.promo`), each with a reason in the edit log. When used they are a discount on the goods, never a payment, and they get no grace.
 - **A buyer may have the money back** on a card they bought within 7 days, only while nobody has added it. The gift card page says so before paying.
-- **Reminders** go to the holder by email and text message 30 and 7 days before a lot lapses.
+- **Reminders** go to the holder by email 30 and 7 days before a lot lapses.
+- **Gift cards go by email only** (owner, 22 Dec 2026): never by text message. The card, the printable card and the reminders are emails; the gift card text messages were never registered with DLT, so the shop sends none.
 
 ## Codes
 
@@ -65,11 +66,13 @@ A code has 16 characters in four groups of four (`K9TM-4WQ2-HX7B-3PRS`), from `2
 
 A code works once: once added, the card and its lots belong to that account. After 5 wrong codes in an hour, adding waits 15 minutes for that account (`gift_card_adding_paused`, with the time).
 
-Each card also has its own link, `<card id>.<signature>`, signed with the token key. The email's button and the text message open `/<lang>/gift-cards/add/<link>`, which shows the card and adds it after sign-in. The link never shows the code.
+Each card also has its own link, `<card id>.<signature>`, signed with the token key. The email's button opens `/<lang>/gift-cards/add/<link>`, which shows the card and adds it after sign-in. The link never shows the code.
 
 ## Buying a card
 
-The gift card page is `/<lang>/gift-cards`. The buyer chooses an **occasion**, then one of its **designs**, an amount, and either **Send it to someone** (a name, an email address or mobile number, a message, From, now or on a date and time) or **Give it yourself** (a printable card emailed to the buyer). The page shows a live preview of the card: the design's art with the words laid over it in the page.
+The gift card page is `/<lang>/gift-cards`. The buyer chooses an **occasion**, then one of its **designs**, an amount, and either **Send it to someone** (a name, their email address, a message, From, now or on a date and time) or **Give it yourself** (a printable card emailed to the buyer). The page shows a live preview of the card: the design's art with the words laid over it in the page.
+
+**Their email address only.** The page asks for "Their email address" and the bag line's contract refuses anything else, a mobile number included (`gift_card_recipient_contact_needed`). Cards bought before 23 Dec 2026 may hold a mobile number (`recipientMobile` on the order's card and the card): those records still read as they were, and nothing is ever sent to the mobile. A bag line kept from before then with a mobile number shows as unavailable and blocks Pay until it is removed and chosen again, so no card is paid for that could never arrive.
 
 The amount is any multiple of 100 in the shop's currency. Its rupee value must lie within Settings › Gift cards' **Other amount** range (₹500 to ₹50,000 by default). In another currency the card holds the rupee value at the day's rate, as every price does: the smallest rupee figure that converts back to the typed amount exactly. A typed amount that isn't a multiple of 100 is refused with the hundreds on either side.
 
@@ -83,14 +86,15 @@ When the order is paid, each bought card is issued: its code, its loaded lot dat
 
 A card to send now goes at once. A card set for a moment goes by a delayed BullMQ job, one per card. The job is kept in Redis, so it survives restarts. Changing the moment replaces the job, and blocking or refunding the card cancels it. The round sends any card a job missed, and a card is never sent twice.
 
-The messages go through the `NotificationPort` as transactional messages:
+The messages go through the `NotificationPort` as transactional emails, the only way a gift card goes:
 
-| Template                                      | To                     | What it carries                                                      |
-| --------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
-| `gift_card_received` (email)                  | the recipient          | the card's picture, Add to my account, the code as text, three facts |
-| `gift_card_received` (text message)           | the recipient's mobile | who sent it, the amount, the card's link                             |
-| `gift_card_to_give` (email)                   | the buyer              | the card's picture, the printable A5 PDF, the code                   |
-| `gift_card_reminder` (email and text message) | the holder             | the amount, the last four, the day it ends                           |
+| Template                     | To            | What it carries                                                      |
+| ---------------------------- | ------------- | -------------------------------------------------------------------- |
+| `gift_card_received` (email) | the recipient | the card's picture, Add to my account, the code as text, three facts |
+| `gift_card_to_give` (email)  | the buyer     | the card's picture, the printable A5 PDF, the code                   |
+| `gift_card_reminder` (email) | the holder    | the amount, the last four, the day it ends                           |
+
+A card with no email address to go to is not sent: Resend says it could not be sent.
 
 ### The card face
 

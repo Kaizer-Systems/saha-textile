@@ -172,7 +172,56 @@
 			<i class="ri-information-line me-1"></i>
 			{{ 'ret_start_info' | transloco }}
 		</div>
-		<div class="table-responsive datatable-wrapper border-table mb-3">
+		<!-- B6-RF2: phones and tablets (the dialog is 500px wide below 992px) show each piece as its own card, as the
+			payout check does (settlement-import-popup.html, d-lg-none), with every field and box the table has. -->
+		<div class="d-lg-none mb-3">
+			@for (row of returnRows(); track row.lineId) {
+			<div class="mb-2 rounded border p-2">
+				<div class="mb-2">
+					<h6 class="mb-0">{{ row.title }}</h6>
+					<small class="text-muted">
+						{{ (row.returnable ? 'ret_can_return' : 'ret_cannot_return') | transloco }}
+					</small>
+				</div>
+				<div class="d-flex small flex-wrap gap-3">
+					<div>
+						<span class="d-block text-muted">
+							{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}
+						</span>
+						<b>{{ row.bought | stockQty: (row.unit === 'MTR' ? 'metre' : 'piece') }}</b>
+					</div>
+					<div>
+						<span class="d-block text-muted">{{ 'ret_returned_before' | transloco }}</span>
+						<b>{{ row.returnedBefore | stockQty: (row.unit === 'MTR' ? 'metre' : 'piece') }}</b>
+					</div>
+					<div>
+						<span class="d-block text-muted">{{ 'ret_price' | transloco }}</span>
+						<b>{{ rupees(row.unitPriceINR * perShown(row)) }}</b>
+					</div>
+					<div>
+						<label
+							class="d-block text-muted"
+							[for]="'ret_now_card_' + row.lineId"
+						>
+							{{ 'ret_return_now' | transloco }}
+						</label>
+						<input
+							class="form-control form-control-sm"
+							type="number"
+							min="0"
+							[id]="'ret_now_card_' + row.lineId"
+							[max]="(row.bought - row.returnedBefore) / perShown(row)"
+							[step]="1 / perShown(row)"
+							[disabled]="!row.returnable || row.bought <= row.returnedBefore"
+							[ngModel]="(quantities()[row.lineId] ?? 0) / perShown(row)"
+							(ngModelChange)="setQuantity(row.lineId, $event, row.unit)"
+						/>
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+		<div class="table-responsive datatable-wrapper border-table d-none d-lg-block mb-3">
 			<table class="all-package theme-table no-footer table">
 				<thead>
 					<tr>

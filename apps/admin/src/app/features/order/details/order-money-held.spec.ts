@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { OrderGiveBack } from './order-give-back';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
 
+import type { RefundRowChoice } from '@core/accounts/refund-choice';
 import type { AdminOrderDetail, ChartOfAccounts } from '@saha-textile/contracts';
 
 const t = (key: string, params?: Record<string, unknown>) =>
@@ -204,7 +205,7 @@ describe('the "Give back" pop-up', () => {
 		expect(c.cashLedgers().map((l) => l.id)).toEqual(['l_cash']);
 		expect(c.rowChoices()['p1']).toMatchObject({ open: true, how: 'bank_transfer' });
 		expect([c.amount(), c.walletAskable(), c.ready()]).toEqual([2100, true, false]);
-		c.rowChoices.update((all) => ({ ...all, p1: { ...(all['p1'] as never), reference: 'UTR123456' } }));
+		c.rowChoices.update((all) => ({ ...all, p1: { ...(all['p1'] as RefundRowChoice), reference: 'UTR123456' } }));
 		expect(c.ready()).toBe(true);
 		// A gift card's share has no way to choose; with nothing paid there is no table at all.
 		await c.start(detail({ payments: [pay('g1', 'giftCard', 300), pay('p1', 'upi', 6000)] }), 'wallet');
@@ -237,7 +238,7 @@ describe('the "Give back" pop-up', () => {
 		expect(http.post).not.toHaveBeenCalled();
 		c.rowChoices.update((all) => ({
 			...all,
-			p1: { ...(all['p1'] as never), askedHow: 'phone', askedWords: 'Keep it in my wallet' },
+			p1: { ...(all['p1'] as RefundRowChoice), askedHow: 'phone', askedWords: 'Keep it in my wallet' },
 		}));
 		await c.give();
 		expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/admin/orders/ord_1/money-left/refund'), {
@@ -260,11 +261,14 @@ describe('the "Give back" pop-up', () => {
 		const cards = popup();
 		await cards.c.start(detail({ payments: [pay('g1', 'giftCard', 6300)] }), 'own');
 		await cards.c.give();
-		expect(cards.http.post.mock.calls[0]?.[1]).toEqual({ revision: 7, refund: { how: 'gift_card' } });
+		expect((cards.http.post.mock.calls[0] as unknown[] | undefined)?.[1]).toEqual({
+			revision: 7,
+			refund: { how: 'gift_card' },
+		});
 		const wallet = popup();
 		await wallet.c.start(detail({ payments: [pay('w1', 'wallet', 6300)] }), 'own');
 		await wallet.c.give();
-		expect(wallet.http.post.mock.calls[0]?.[1]).toEqual({
+		expect((wallet.http.post.mock.calls[0] as unknown[] | undefined)?.[1]).toEqual({
 			revision: 7,
 			refund: { how: 'wallet', buyerAsked: null },
 		});

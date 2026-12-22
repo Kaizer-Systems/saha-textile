@@ -134,8 +134,6 @@ describe('the Customer money we hold page', () => {
 				['total', 3_150, 2_600, 750, 6_500],
 			],
 		);
-		const saved = vi.fn();
-		page.exportSource(r)()?.write?.(saved as never);
 		expect(page.exportSource(r)()).toBeTruthy();
 	});
 });

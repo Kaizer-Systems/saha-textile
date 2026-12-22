@@ -305,7 +305,7 @@ describe('the "Make the tax invoice" pop-up (picture 2)', () => {
 		expect(modal.close).toHaveBeenCalledWith('wallet');
 		c.start(detail(), note({ preview: { ...checked.preview, leftINR: null } }));
 		await c.make();
-		expect(http.post.mock.calls.at(-1)?.[1]).toEqual({ revision: 2, moneyLeft: 'hold' });
+		expect((http.post.mock.calls.at(-1) as unknown[] | undefined)?.[1]).toEqual({ revision: 2, moneyLeft: 'hold' });
 	});
 
 	it('says why the invoice was refused', async () => {

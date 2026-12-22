@@ -36,6 +36,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../src/infra/tokens';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
+import { MoneyHeldModule } from '../src/admin-orders/money-held.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -170,6 +171,7 @@ describe('the payroll module', () => {
 			// Audit fixes V-20, F-19 (12 Dec 2026): the GST calendar joins the statutory dues; the TDS due-date rules.
 			GstModule,
 			AccountsTemplatesModule,
+			MoneyHeldModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,

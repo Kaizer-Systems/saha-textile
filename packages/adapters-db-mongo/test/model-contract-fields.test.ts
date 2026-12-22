@@ -209,6 +209,7 @@ const KNOWN_FREE_FORM: Readonly<Record<string, readonly string[]>> = {
 		'buyer',
 		'giftCards',
 		'lines',
+		'moneyLeft',
 		'parcelState',
 		'promotionsApplied',
 		'shipping',

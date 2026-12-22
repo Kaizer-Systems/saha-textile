@@ -41,6 +41,19 @@ describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)'
 		await disconnectMongo();
 	});
 
+	it('lists every wallet holding a balance (picture 20)', async () => {
+		await wipe();
+		await repo.apply(move({ customerId: 'cus_a', key: 'k_a' }));
+		await repo.apply(move({ customerId: 'cus_b', key: 'k_b', amountINR: 750 }));
+		await repo.apply(move({ customerId: 'cus_c', key: 'k_c', amountINR: 500 }));
+		await repo.apply(move({ customerId: 'cus_c', key: 'k_c2', kind: 'spent', amountINR: -500 }));
+		expect(await repo.positiveBalances()).toEqual([
+			{ customerId: 'cus_a', balanceINR: 9_400 },
+			{ customerId: 'cus_b', balanceINR: 750 },
+		]);
+		await wipe();
+	});
+
 	it('credits, spends and lists, newest first, with the balance after each entry', async () => {
 		expect(await repo.balance('cus_1')).toBe(0);
 		const credit = await repo.apply(move({}));

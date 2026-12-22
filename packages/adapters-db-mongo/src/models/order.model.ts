@@ -37,6 +37,8 @@ export interface OrderDoc {
 	placedEffectsAt?: string | null;
 	/** MC-11: the gift card round's claim, until then. */
 	giftCardIssueClaimUntil?: string | null;
+	/** Order to Invoice brief: money left from pieces a stock-out note left out. */
+	moneyLeft?: Record<string, unknown> | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -98,6 +100,11 @@ const OrderSchema = new Schema<OrderDoc>(
 		placedEffectsAt: { type: String },
 		/** MC-11: the gift card round's claim on the order until then, so two API copies never issue its cards at once. */
 		giftCardIssueClaimUntil: { type: String },
+		/**
+		 * Order to Invoice brief: money left from pieces a stock-out note left out (amount, since, choice, settled);
+		 * declared so "Customer money we hold" (picture 20) can filter on it.
+		 */
+		moneyLeft: { type: Schema.Types.Mixed, default: undefined },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );

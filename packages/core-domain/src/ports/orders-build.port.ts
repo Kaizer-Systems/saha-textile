@@ -114,6 +114,12 @@ export interface AdminOrderRepository {
 	/** Paid orders with a bought gift card not yet issued (brief "Gift cards", 7 Dec 2026), oldest first. */
 	listGiftCardsToIssue?(limit: number): Promise<Order[]>;
 	/**
+	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money, oldest
+	 * first: money left from pieces a stock-out note left out and not settled yet, or something paid on an order not shipped,
+	 * delivered, cancelled or returned (the report then leaves out the ones already invoiced).
+	 */
+	listHoldingCustomerMoney?(): Promise<Order[]>;
+	/**
 	 * MC-11: the gift card round's claim on one order until `until`, so two API copies never issue its cards at the same
 	 * moment. True for the one caller that took it; false while another copy's claim runs (an ended claim is taken over).
 	 */

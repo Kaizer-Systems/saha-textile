@@ -194,6 +194,37 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect((await orders.counts({ ...query, kindId: `${P}kind` } as never))['all']).toBe(2);
 	});
 
+	it('lists the orders that may still hold the customer’s money (picture 20), oldest first', async () => {
+		const balance = (paidINR: number) => ({
+			goodsINR: 6_300,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 6_300,
+			paidINR,
+			dueINR: 0,
+			paidAheadINR: 0,
+			refundedINR: 0,
+		});
+		const left = (over: Record<string, unknown> = {}) => ({
+			amountINR: 2_100,
+			since: now,
+			choice: 'hold',
+			settledAt: null,
+			...over,
+		});
+		await orders.create(order('cm_held', { status: 'shipped', balance: balance(6_300), moneyLeft: left() }), null);
+		await orders.create(
+			order('cm_settled', { status: 'shipped', balance: balance(6_300), moneyLeft: left({ settledAt: now }) }),
+			null,
+		);
+		await orders.create(order('cm_paid', { status: 'placed', balance: balance(6_300) }), null);
+		await orders.create(order('cm_unpaid', { status: 'placed', balance: balance(0) }), null);
+		await orders.create(order('cm_sent', { status: 'delivered', balance: balance(6_300) }), null);
+		const mine = (await orders.listHoldingCustomerMoney()).filter((o) => o.id.startsWith(P));
+		expect(mine.map((o) => o.id)).toEqual([`${P}cm_held`, `${P}cm_paid`]);
+		expect(mine[0]?.moneyLeft).toMatchObject({ amountINR: 2_100, settledAt: null });
+	});
+
 	it('finds nothing for unknown ids, numbers and keys', async () => {
 		expect(await orders.findById(`${P}none`)).toBeNull();
 		expect(await orders.findByNumber(`${TAG}-none`)).toBeNull();

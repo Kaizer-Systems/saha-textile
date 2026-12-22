@@ -232,6 +232,10 @@ export function toOrder(doc: OrderDoc): Order {
 		history: (row.history ?? []) as Order['history'],
 		packTicks: (row.packTicks ?? []) as Order['packTicks'],
 		parcelState: (row.parcelState ?? null) as Order['parcelState'],
+		// Order to Invoice brief: money left from pieces a stock-out note left out, and the parcel a new order made with
+		// it travels in; older orders have neither.
+		...(row.moneyLeft ? { moneyLeft: row.moneyLeft as Order['moneyLeft'] } : {}),
+		...(row.sameParcelAs ? { sameParcelAs: row.sameParcelAs as Order['sameParcelAs'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),

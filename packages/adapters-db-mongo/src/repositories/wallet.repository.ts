@@ -119,4 +119,13 @@ export class MongoWalletRepository implements WalletRepository {
 		const docs = await WalletEntryModel.find({ orderId }).sort({ at: 1, _id: 1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(entryOf);
 	}
+
+	/** Every wallet holding a balance ("Customer money we hold", picture 20). */
+	async positiveBalances(): Promise<Array<{ customerId: string; balanceINR: number }>> {
+		const docs = await CustomerWalletModel.find({ balancePaise: { $gt: 0 } })
+			.sort({ _id: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => ({ customerId: String(doc['_id']), balanceINR: Number(doc['balancePaise']) / 100 }));
+	}
 }

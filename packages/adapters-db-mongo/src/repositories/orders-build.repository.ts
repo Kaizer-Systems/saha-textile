@@ -441,6 +441,26 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
+	/**
+	 * "Customer money we hold" (Order to Invoice brief, picture 20): orders that may still hold the customer's money,
+	 * oldest first: money left that isn't settled yet, or something paid on an order not shipped yet.
+	 */
+	async listHoldingCustomerMoney(): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			$or: [
+				{ 'moneyLeft.amountINR': { $gt: 0 }, 'moneyLeft.settledAt': null },
+				{
+					status: { $in: ['open', 'awaiting_payment', 'placed', 'processing', 'packed'] },
+					'balance.paidINR': { $gt: 0 },
+				},
+			],
+		})
+			.sort({ createdAt: 1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	/** MC-11: a conditional write, so of two rounds reaching one order at once only one gets it. */
 	async claimGiftCardIssue(orderId: string, until: string, now: string): Promise<boolean> {
 		const result = await OrderModel.updateOne(

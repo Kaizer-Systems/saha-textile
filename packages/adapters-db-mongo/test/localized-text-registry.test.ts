@@ -67,6 +67,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'Order.balance': 'amounts in rupees',
 	'Order.addresses': 'delivery, billing and invoice addresses, frozen as written',
 	'Order.parcelState': 'counts of pieces waiting and delivered',
+	'Order.moneyLeft': 'an amount in rupees, dates, a choice and the orders it was used on',
 	'Order.giftCards':
 		'gift cards bought on the order: the design name in each language and the message, frozen as written',
 	'Supplier.roles': 'flags, a zone id, credit amounts and standing',

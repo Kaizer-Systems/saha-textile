@@ -258,6 +258,15 @@ describe('mappers fill the gaps in an old row', () => {
 			promotionsApplied: [],
 			statusTimeline: [],
 		});
+		// Order to Invoice brief: money left and the shared parcel read back; an older order has neither.
+		const plain = toOrder({ _id: 'o', orderNumber: 'n' } as never);
+		expect(['moneyLeft' in plain, 'sameParcelAs' in plain]).toEqual([false, false]);
+		const left = { amountINR: 2_100, since: '2026-12-22T00:44:00.000Z', choice: 'hold', settledAt: null };
+		const parcel = { orderId: 'ord_a', orderNumber: 'ST-2612-257560' };
+		expect(toOrder({ _id: 'o', orderNumber: 'n', moneyLeft: left, sameParcelAs: parcel } as never)).toMatchObject({
+			moneyLeft: left,
+			sameParcelAs: parcel,
+		});
 	});
 
 	it('customer and admin user', () => {

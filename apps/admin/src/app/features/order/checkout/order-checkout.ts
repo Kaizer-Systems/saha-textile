@@ -324,6 +324,8 @@ export class OrderCheckout {
 			comment: this.method() === 'cashOnDelivery' && this.note().trim() ? this.note().trim() : null,
 			idempotencyKey: this.key,
 			useWallet: this.useWallet(),
+			// Order to Invoice brief, picture 4: money held on another order of this buyer (set by "Use it for another item").
+			heldFrom: null,
 			// The figures to check again are added at Place order, from the quote this body asks for.
 			expected: null,
 		};
@@ -341,7 +343,7 @@ export class OrderCheckout {
 		return {
 			...body,
 			comment: null,
-			expected: body.useWallet ? { total: 0, walletTakes: 0 } : null,
+			expected: body.useWallet || body.heldFrom ? { total: 0, walletTakes: 0, heldTakes: 0 } : null,
 			payment: LISTED_KINDS.includes(method)
 				? ({
 						method: 'manual',
@@ -697,7 +699,11 @@ export class OrderCheckout {
 			// W2: the wallet pays it all, so no payment is typed and no request is sent.
 			...(this.walletCovers() ? { payment: { method: 'paymentLink' } as AdminCheckoutPayment } : {}),
 			// Wallet brief Q7: the server checks these again and stops if the total or the wallet's share moved.
-			expected: { total: quote.totals.total, walletTakes: quote.wallet?.takes ?? 0 },
+			expected: {
+				total: quote.totals.total,
+				walletTakes: quote.wallet?.takes ?? 0,
+				heldTakes: quote.held?.takesINR ?? 0,
+			},
 		};
 		try {
 			const detail = await firstValueFrom(this.gateway.create(send));

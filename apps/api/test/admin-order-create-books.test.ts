@@ -6,7 +6,7 @@ import {
 	type Order,
 	type OrderPayment,
 } from '@saha-textile/contracts';
-import { DuplicateOrderKeyError } from '@saha-textile/core-domain';
+import { DuplicateOrderKeyError, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
@@ -188,6 +188,9 @@ interface Options {
 	/** The customer's wallet (owner, 29 Nov): its balance, and how a spend answers. */
 	walletBalance?: number;
 	walletMove?: () => Promise<unknown>;
+	/** Order to Invoice brief, picture 4: the order whose held money is used, and how saving it answers. */
+	held?: Order | null;
+	updateFails?: Error;
 }
 
 function harness(options: Options = {}) {
@@ -202,6 +205,7 @@ function harness(options: Options = {}) {
 	const books = { paymentReceived: vi.fn(async () => null) };
 	const moves: unknown[] = [];
 	const walletOwners: string[] = [];
+	const updates: Order[] = [];
 	const svc = new AdminOrderCreateService(
 		{
 			price: async () => options.cart ?? cart(),
@@ -245,6 +249,12 @@ function harness(options: Options = {}) {
 				return order;
 			},
 			countPlacedByCustomer: async () => options.firstOrders ?? 0,
+			findById: async (id: string) => (options.held?.id === id ? options.held : null),
+			update: async (next: Order) => {
+				if (options.updateFails) throw options.updateFails;
+				updates.push(next);
+				return next;
+			},
 		} as never,
 		{ save: async (row: OrderPayment) => void payments.push(row) } as never,
 		{ get: async () => OrderSettings.parse(options.orderSettings ?? {}) } as never,
@@ -288,7 +298,7 @@ function harness(options: Options = {}) {
 				}) as never,
 		(options.walletBalance === undefined ? null : { ensureRoleLedger: async () => 'led_wallet' }) as never,
 	);
-	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners };
+	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners, updates };
 }
 
 const toBusiness = { kind: 'business' as const, businessId: 'biz_1' };
@@ -878,5 +888,204 @@ describe('admin checkout: the customer’s wallet (owner, 29 Nov)', () => {
 				rights,
 			),
 		).rejects.toThrow('db down');
+	});
+});
+
+describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
+	const heldOrder = (
+		left: Partial<NonNullable<Order['moneyLeft']>> | null = {},
+		over: Record<string, unknown> = {},
+	): Order =>
+		({
+			id: 'ord_a',
+			orderNumber: 'ST-2612-257560',
+			revision: 4,
+			currency: 'INR',
+			buyer: { kind: 'person', customerId: 'cus_1', businessId: null },
+			history: [],
+			moneyLeft:
+				left === null
+					? null
+					: { amountINR: 2_100, since: '2026-12-22T00:44:00.000Z', choice: 'hold', settledAt: null, ...left },
+			...over,
+		}) as unknown as Order;
+	const fromHeld = (over: Record<string, unknown> = {}) =>
+		input(link, {
+			buyer: toPerson,
+			heldFrom: { orderId: 'ord_a', sameParcel: true },
+			...over,
+		} as never);
+	const refused = (code: string) => ({ response: { issues: [expect.objectContaining({ code })] } });
+
+	it('uses the held money first, in the first order’s parcel, then the wallet on the rest', async () => {
+		const quote = await harness({ held: heldOrder(), walletBalance: 1_000 }).svc.quote(
+			fromHeld({ useWallet: true }),
+			rights,
+		);
+		// Same parcel: no second delivery charge.
+		expect([quote.shipping.chargeINR, quote.totals.totalINR]).toEqual([0, 40_000]);
+		expect(quote.held).toEqual({
+			orderId: 'ord_a',
+			orderNumber: 'ST-2612-257560',
+			availableINR: 2_100,
+			takesINR: 2_100,
+			toPayINR: 36_900,
+			sameParcel: true,
+		});
+		expect(quote.wallet).toMatchObject({ takesINR: 1_000, toPay: 36_900 });
+		// Unticked: delivery is charged as usual.
+		const own = await harness({ held: heldOrder() }).svc.quote(
+			fromHeld({ heldFrom: { orderId: 'ord_a', sameParcel: false } }),
+			rights,
+		);
+		expect([own.shipping.chargeINR, own.held?.sameParcel, own.held?.toPayINR]).toEqual([200, false, 38_100]);
+		// More held than the new order costs: it takes only the total, and nothing is left to pay.
+		const big = await harness({ held: heldOrder({ amountINR: 100_000 }) }).svc.quote(fromHeld(), rights);
+		expect(big.held).toMatchObject({ takesINR: 40_000, toPayINR: 0 });
+		expect((await harness().svc.quote(input(link), rights)).held).toBeNull();
+	});
+
+	it('refuses money no longer held, another buyer’s, or for an order not in rupees', async () => {
+		const quote = (held: Order | null, over: Record<string, unknown> = {}, more: Options = {}) =>
+			harness({ held, ...more }).svc.quote(fromHeld(over), rights);
+		await expect(quote(null)).rejects.toMatchObject(refused('held_money_none'));
+		await expect(quote(heldOrder(null))).rejects.toMatchObject(refused('held_money_none'));
+		await expect(quote(heldOrder({ settledAt: '2026-12-22T01:00:00.000Z' }))).rejects.toMatchObject(
+			refused('held_money_none'),
+		);
+		await expect(quote(heldOrder({ amountINR: 0 }))).rejects.toMatchObject(refused('held_money_none'));
+		await expect(
+			quote(heldOrder({}, { buyer: { kind: 'person', customerId: 'cus_9', businessId: null } })),
+		).rejects.toMatchObject(refused('held_money_other_buyer'));
+		await expect(quote(heldOrder({}, { buyer: null }))).rejects.toMatchObject(refused('held_money_other_buyer'));
+		await expect(quote(heldOrder(), { buyer: toBusiness })).rejects.toMatchObject(
+			refused('held_money_other_buyer'),
+		);
+		await expect(
+			quote(
+				heldOrder(),
+				{},
+				{ cart: cart([cartLine()], { currency: 'USD', markupPercent: 5 }), rateFromINR: 0.012 },
+			),
+		).rejects.toMatchObject(refused('held_money_rupees_only'));
+	});
+
+	it('pays with the held money on the new order and takes it off the first, settled once nothing is left', async () => {
+		const h = harness({ held: heldOrder(), books: true });
+		const order = await h.svc.create(
+			fromHeld({ expected: { total: 40_000, walletTakes: 0, heldTakes: 2_100 } }),
+			actor,
+			rights,
+			NOW,
+		);
+		const payment = h.payments[0] as OrderPayment;
+		expect(h.payments).toEqual([
+			expect.objectContaining({
+				method: 'heldMoney',
+				amountINR: 2_100,
+				from: { orderId: 'ord_a', orderNumber: 'ST-2612-257560' },
+				receiptNumber: 'RC/26-27/000001',
+				recordedBy: 'adm_1',
+			}),
+		]);
+		expect(h.books.paymentReceived).toHaveBeenCalledOnce();
+		expect(order.sameParcelAs).toEqual({ orderId: 'ord_a', orderNumber: 'ST-2612-257560' });
+		expect(order.history[0]?.detail).toMatchObject({ heldFrom: 'ST-2612-257560' });
+		expect(order.status).toBe('awaiting_payment');
+		expect(h.updates).toHaveLength(1);
+		expect(h.updates[0]?.moneyLeft).toEqual({
+			amountINR: 0,
+			since: '2026-12-22T00:44:00.000Z',
+			choice: 'different_item',
+			settledAt: NOW.toISOString(),
+			usedOn: [
+				{
+					orderId: order.id,
+					orderNumber: 'ST-2611-482190',
+					paymentId: payment.id,
+					amountINR: 2_100,
+					at: NOW.toISOString(),
+				},
+			],
+		});
+		expect(h.updates[0]?.history.at(-1)).toMatchObject({
+			kind: 'moneyLeft',
+			detail: { amountINR: 2_100, how: 'different_item', order: 'ST-2611-482190' },
+		});
+	});
+
+	it('leaves the rest held when the new item costs less, and a business uses its own', async () => {
+		const earlier = {
+			orderId: 'ord_b',
+			orderNumber: 'ST-2612-100001',
+			paymentId: 'pay_b',
+			amountINR: 500,
+			at: '2026-12-22T00:50:00.000Z',
+		};
+		const h = harness({
+			held: heldOrder(
+				{ amountINR: 100_000, usedOn: [earlier] },
+				{ buyer: { kind: 'business', customerId: null, businessId: 'biz_1' } },
+			),
+		});
+		const order = await h.svc.create(
+			fromHeld({ buyer: toBusiness, expected: { total: 40_000, walletTakes: 0, heldTakes: 40_000 } }),
+			actor,
+			rights,
+			NOW,
+		);
+		expect(h.updates[0]?.moneyLeft).toMatchObject({ amountINR: 60_000, choice: 'hold', settledAt: null });
+		expect(h.updates[0]?.moneyLeft?.usedOn).toEqual([earlier, expect.objectContaining({ orderId: order.id })]);
+		// Paid in full by the held money.
+		expect(order.status).toBe('placed');
+	});
+
+	it('stops Place order when the held money’s share moved, a typed payment covers more than the rest, or the first order changed', async () => {
+		await expect(
+			harness({ held: heldOrder() }).svc.create(
+				fromHeld({ expected: { total: 40_000, walletTakes: 0, heldTakes: 1_000 } }),
+				actor,
+				rights,
+			),
+		).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({
+						code: 'checkout_amount_changed',
+						params: expect.objectContaining({ heldTakesBefore: 1_000, heldTakesAfter: 2_100 }),
+					}),
+				],
+			},
+		});
+		await expect(
+			harness({ held: heldOrder() }).svc.create(
+				fromHeld({ payment: typed(true), expected: { total: 40_000, walletTakes: 0, heldTakes: 2_100 } }),
+				actor,
+				rights,
+			),
+		).rejects.toMatchObject(refused('payment_over_balance'));
+		await expect(
+			harness({ held: heldOrder(), updateFails: new StaleRevisionError('order', 'ord_a') }).svc.create(
+				fromHeld({ expected: { total: 40_000, walletTakes: 0, heldTakes: 2_100 } }),
+				actor,
+				rights,
+			),
+		).rejects.toBeInstanceOf(ConflictException);
+	});
+
+	it('makes no held-money payment for an order that costs nothing', async () => {
+		const free = cartLine({ unitPriceINR: 0, unitPrice: 0, lineTotal: 0, lineTotalINR: 0 });
+		const h = harness({ held: heldOrder(), cart: cart([free]) });
+		const order = await h.svc.create(
+			fromHeld({ expected: { total: 0, walletTakes: 0, heldTakes: 0 } }),
+			actor,
+			rights,
+			NOW,
+		);
+		expect([h.payments, h.updates, order.sameParcelAs]).toEqual([
+			[],
+			[],
+			{ orderId: 'ord_a', orderNumber: 'ST-2612-257560' },
+		]);
 	});
 });

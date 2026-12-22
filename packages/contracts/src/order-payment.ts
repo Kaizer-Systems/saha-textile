@@ -36,6 +36,12 @@ export const PaymentMethod = z.enum([
 	'wallet',
 	// The gift card balance's share of an order (brief "Gift cards", 7 Dec 2026): a payment, drawn from dated lots.
 	'giftCard',
+	/**
+	 * Money held on another order of the same buyer, used on this one (Order to Invoice brief, picture 4; owner, 21 Dec:
+	 * "paid first from the money left on the first order", no refund voucher). It is the buyer's real money, so a later
+	 * refund pays it out like any rupee payment (unlike `setOff`, which never came in).
+	 */
+	'heldMoney',
 ]);
 export type PaymentMethod = z.infer<typeof PaymentMethod>;
 
@@ -188,6 +194,14 @@ export const OrderPayment = z.object({
 	abroad: ForeignRemittance.nullable().optional(),
 	/** A gift card payment: the lots it drew from, soonest expiry first. Absent on every other payment. */
 	giftCardDraws: z.array(GiftCardDraw).optional(),
+	/**
+	 * A `heldMoney` payment: the order its money was held on. Kept as issued on purpose (the order number of its day).
+	 * Absent on every other payment.
+	 */
+	from: z
+		.object({ orderId: Id, orderNumber: z.string().min(1).max(40) })
+		.nullable()
+		.optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });

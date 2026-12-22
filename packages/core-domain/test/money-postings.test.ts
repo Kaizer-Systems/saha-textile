@@ -49,6 +49,11 @@ describe('where money lands (P2)', () => {
 		).toEqual([{ id: 'led_gw' }, { id: 'led_hdfc' }, { id: 'led_cod' }, { id: 'led_hdfc' }]);
 		expect(() => receiptLanding('bankTransfer', none)).toThrow('money_lands_not_set:received_by_bank');
 		expect([receiptLanding('onAccount', set), receiptLanding('setOff', set)]).toEqual([null, null]);
+		// Order to Invoice brief, picture 4: held money is already in Customer advances, set or not.
+		expect([receiptLanding('heldMoney', set), receiptLanding('heldMoney', none)]).toEqual([
+			{ role: 'customer_advances' },
+			{ role: 'customer_advances' },
+		]);
 		expect([
 			supplierPaymentFrom('cash', none),
 			supplierPaymentFrom('cash', set),

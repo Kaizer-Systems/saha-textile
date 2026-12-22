@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	cantGoStock,
+	heldMoneyPayment,
 	noteCounts,
 	noteLines,
 	noteOutcomes,
@@ -117,5 +118,34 @@ describe('the stock-out note (Order to Invoice brief, approved 22 Dec 2026)', ()
 		expect(partOfLine(three, 2)).toBe(3533.33);
 		expect(partOfLine(three, 3)).toBe(5299.99);
 		expect(partOfLine(line('x', { couponINR: undefined }), 1)).toBe(2100);
+	});
+});
+
+describe('held money used on a new order (picture 4)', () => {
+	it('is a received rupee payment naming the order it came from', () => {
+		expect(
+			heldMoneyPayment({
+				id: 'pay_2',
+				order: { id: 'ord_b' },
+				from: { id: 'ord_a', orderNumber: 'ST-2612-257560' },
+				amountINR: 2100,
+				receiptNumber: 'RC/26-27/000009',
+				receivedOn: '2026-12-22',
+				recordedBy: 'adm_1',
+				at: '2026-12-22T01:00:00.000Z',
+			}),
+		).toEqual(
+			expect.objectContaining({
+				orderId: 'ord_b',
+				method: 'heldMoney',
+				state: 'received',
+				amountINR: 2100,
+				currency: 'INR',
+				amount: 2100,
+				reference: 'ST-2612-257560',
+				receiptNumber: 'RC/26-27/000009',
+				from: { orderId: 'ord_a', orderNumber: 'ST-2612-257560' },
+			}),
+		);
 	});
 });

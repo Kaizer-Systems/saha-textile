@@ -492,7 +492,30 @@ export const Order = z.object({
 			/** What staff chose at the invoice; `hold` until the buyer decides. */
 			choice: z.enum(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item']),
 			settledAt: IsoDateTime.nullable().default(null),
+			/**
+			 * Picture 4: what new orders of the same buyer used of it, each with its `heldMoney` payment there. The amount
+			 * above is what is still held; it is settled only when nothing is left. Kept as issued on purpose.
+			 */
+			usedOn: z
+				.array(
+					z.object({
+						orderId: Id,
+						orderNumber: z.string().min(1).max(40),
+						paymentId: Id,
+						amountINR: PriceINR,
+						at: IsoDateTime,
+					}),
+				)
+				.optional(),
 		})
+		.nullable()
+		.optional(),
+	/**
+	 * Picture 4: a new order made with money held on another order goes in that order's parcel, so no second delivery
+	 * charge. Kept as issued on purpose (the order number of its day).
+	 */
+	sameParcelAs: z
+		.object({ orderId: Id, orderNumber: z.string().min(1).max(40) })
 		.nullable()
 		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */

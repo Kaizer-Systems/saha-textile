@@ -319,6 +319,11 @@ describe('admin order actions', () => {
 			AdminOrderCreate.safeParse({ ...create, useWallet: true, expected: { total: 100, walletTakes: 50 } })
 				.success,
 		).toBe(true);
+		// Order to Invoice brief, picture 4: so does using money held on another order; it goes in that order's parcel.
+		const held = { ...create, heldFrom: { orderId: 'ord_a' } };
+		expect(AdminOrderCreate.safeParse(held).error?.issues[0]?.message).toBe('checkout_expected_needed');
+		const parsed = AdminOrderCreate.parse({ ...held, expected: { total: 100, walletTakes: 0, heldTakes: 50 } });
+		expect([parsed.heldFrom, parsed.expected?.heldTakes]).toEqual([{ orderId: 'ord_a', sameParcel: true }, 50]);
 	});
 
 	it('turns the e-documents gate on by default (DEC-EDOCS-GATE: IRN switch on; Rule 138’s limit is law data)', () => {

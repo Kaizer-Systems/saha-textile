@@ -158,7 +158,7 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		const quoteBody = () =>
 			(page as unknown as { quoteBody: () => { useWallet: boolean; expected: unknown } }).quoteBody();
 		expect(page.body()?.useWallet).toBe(true);
-		expect(quoteBody().expected).toEqual({ total: 0, walletTakes: 0 });
+		expect(quoteBody().expected).toEqual({ total: 0, walletTakes: 0, heldTakes: 0 });
 		page.useWallet.set(false);
 		expect(page.body()?.useWallet).toBe(false);
 		expect(quoteBody().expected).toBeNull();
@@ -191,7 +191,7 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 			expect.objectContaining({
 				useWallet: true,
 				payment: { method: 'paymentLink' },
-				expected: { total: 6_800, walletTakes: 6_800 },
+				expected: { total: 6_800, walletTakes: 6_800, heldTakes: 0 },
 			}),
 		);
 		expect(gateway.requestPayment).not.toHaveBeenCalled();
@@ -203,7 +203,18 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		const { page, gateway } = render();
 		await page.place();
 		expect(gateway.create).toHaveBeenCalledWith(
-			expect.objectContaining({ payment: { method: 'paymentLink' }, expected: { total: 6_800, walletTakes: 0 } }),
+			expect.objectContaining({
+				payment: { method: 'paymentLink' },
+				expected: { total: 6_800, walletTakes: 0, heldTakes: 0 },
+			}),
+		);
+		// Order to Invoice brief, picture 4: with held money used, its share goes too.
+		const held = { orderId: 'ord_a', orderNumber: 'ST-2612-257560', availableINR: 2_100, takesINR: 2_100 };
+		quote.set({ ...priced(null), held: { ...held, toPayINR: 4_700, sameParcel: true } });
+		const second = render();
+		await second.page.place();
+		expect(second.gateway.create).toHaveBeenLastCalledWith(
+			expect.objectContaining({ expected: { total: 6_800, walletTakes: 0, heldTakes: 2_100 } }),
 		);
 	});
 

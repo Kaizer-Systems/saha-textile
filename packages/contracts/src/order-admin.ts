@@ -461,11 +461,27 @@ export const AdminOrderCreate = z
 		idempotencyKey: z.string().min(16).max(80),
 		/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */
 		useWallet: z.boolean().default(false),
+		/**
+		 * Order to Invoice brief, picture 4 ("Use it for another item"): money held on another order of the same buyer is
+		 * used first, and the new order goes in that order's parcel unless staff untick it.
+		 */
+		heldFrom: z
+			.object({ orderId: Id, sameParcel: z.boolean().default(true) })
+			.nullable()
+			.optional(),
 		/** What the screen showed at Place order (wallet brief Q7); a different answer stops it with the new figures. */
-		expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
+		expected: z
+			.object({
+				total: z.number(),
+				walletTakes: z.number().nonnegative(),
+				heldTakes: z.number().nonnegative().optional(),
+			})
+			.nullable()
+			.default(null),
 	})
-	.refine((create) => !create.useWallet || create.expected !== null, {
-		// Paying with the wallet needs the figures the screen showed, so Place order can check them again (review B11).
+	.refine((create) => (!create.useWallet && !create.heldFrom) || create.expected !== null, {
+		// Paying with the wallet or held money needs the figures the screen showed, so Place order can check them again
+		// (review B11).
 		message: 'checkout_expected_needed',
 		path: ['expected'],
 	});
@@ -518,6 +534,21 @@ export const AdminCheckoutQuote = z.object({
 	linkValidHours: z.number().int().min(1).max(72).nullable().default(null),
 	/** The customer's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
 	wallet: CheckoutWallet.nullable().default(null),
+	/**
+	 * Picture 4: money held on another order, used first (rupees only); null without `heldFrom`. `toPayINR` is what is
+	 * left after it and the wallet.
+	 */
+	held: z
+		.object({
+			orderId: Id,
+			orderNumber: z.string(),
+			availableINR: PriceINR,
+			takesINR: PriceINR,
+			toPayINR: PriceINR,
+			sameParcel: z.boolean(),
+		})
+		.nullable()
+		.default(null),
 });
 export type AdminCheckoutQuote = z.infer<typeof AdminCheckoutQuote>;
 

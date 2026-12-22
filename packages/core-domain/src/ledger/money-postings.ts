@@ -31,6 +31,10 @@ export function receiptLanding(method: PaymentMethod, landing: MoneyLanding): Le
 			return either(landing.cashOnDelivery, 'cod_receivable');
 		case 'bankTransfer':
 			return bankLanding(landing);
+		// Order to Invoice brief, picture 4: money held on another order of the buyer is already in Customer advances, and
+		// stays there; only the order it counts for changes.
+		case 'heldMoney':
+			return { role: 'customer_advances' };
 		default:
 			return null;
 	}

@@ -55,6 +55,7 @@ import {
 	type TransactionManagerPort,
 	walletOwner,
 	walletPayment,
+	heldMoneyPayment,
 	walletTake,
 	warnIndiaBillingForeignCurrency,
 } from '@saha-textile/core-domain';
@@ -83,6 +84,7 @@ import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { AdminCartService } from './admin-cart.service';
 import { historyEntry, linesSummary, metaOf, type Actor } from './admin-orders.service';
+import { refuseStale } from '../orders-setup/orders-audit';
 import { OrderNoticesService } from './order-notices.service';
 import { childLines, keepsStock, parcelUnits, setLine, type TreeLine } from '../orders/order-tree';
 import { OrderStock } from './order-stock';
@@ -113,6 +115,8 @@ interface Built {
 	couponByLine: Map<string, number>;
 	invoice: NonNullable<Order['addresses']>['invoice'];
 	addressInIndia: CheckedPostalAddress | null;
+	/** Picture 4: the order whose held money this one uses first, and how much of it. */
+	held: { order: Order; takesINR: number; sameParcel: boolean } | null;
 }
 
 /**
@@ -377,10 +381,13 @@ export class AdminOrderCreateService {
 		}
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
+		const heldTakes = quote.held?.takesINR ?? 0;
 		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
 		if (
 			input.expected &&
-			(moved(input.expected.total, quote.totals.total) || moved(input.expected.walletTakes, walletTakes))
+			(moved(input.expected.total, quote.totals.total) ||
+				moved(input.expected.walletTakes, walletTakes) ||
+				moved(input.expected.heldTakes ?? 0, heldTakes))
 		)
 			throw new ConflictException(
 				codedRefusal(
@@ -393,6 +400,8 @@ export class AdminOrderCreateService {
 						walletTakesBefore: input.expected.walletTakes,
 						walletTakesAfter: walletTakes,
 						inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+						heldTakesBefore: input.expected.heldTakes ?? 0,
+						heldTakesAfter: heldTakes,
 					},
 				),
 			);
@@ -408,11 +417,12 @@ export class AdminOrderCreateService {
 				: null;
 		// With the wallet's share taken, a typed payment may cover only the rest (review B10): more would overpay the
 		// order and spend the wallet for nothing.
+		// Picture 4: so may it after the held money.
+		const takenINR = (walletShare?.takesINR ?? 0) + heldTakes;
 		if (
-			walletShare &&
+			takenINR > 0 &&
 			input.payment.method === 'manual' &&
-			Math.round(input.payment.payment.amountINR * 100) >
-				Math.round((quote.totals.totalINR - walletShare.takesINR) * 100)
+			Math.round(input.payment.payment.amountINR * 100) > Math.round((quote.totals.totalINR - takenINR) * 100)
 		)
 			throw new BadRequestException(
 				codedRefusal('payment_over_balance', 'That is more than is due after the wallet', 'amountINR'),
@@ -480,7 +490,11 @@ export class AdminOrderCreateService {
 			history: [
 				historyEntry(actor, at, 'created', {
 					comment: input.comment,
-					detail: { method, items: linesSummary(lines) },
+					detail: {
+						method,
+						items: linesSummary(lines),
+						...(built.held ? { heldFrom: built.held.order.orderNumber } : {}),
+					},
 				}),
 			],
 			revision: 0,
@@ -578,6 +592,21 @@ export class AdminOrderCreateService {
 								at,
 							}),
 						);
+					// Picture 4: the held money's share, a payment of its own (it stays in Customer advances, now for this order).
+					const heldPayment =
+						built.held && built.held.takesINR > 0
+							? heldMoneyPayment({
+									id: `pay_${randomUUID()}`,
+									order,
+									from: built.held.order,
+									amountINR: built.held.takesINR,
+									receiptNumber: await this.numbers.issue('receipt', context, now),
+									receivedOn: istDay(now),
+									recordedBy: actor.id,
+									at,
+								})
+							: null;
+					if (heldPayment) payments.push(heldPayment);
 					const balance = orderBalance({
 						lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
 						couponINR: quote.totals.couponINR,
@@ -611,6 +640,14 @@ export class AdminOrderCreateService {
 								: order.history,
 						lines: order.lines.map((line) => ({ ...line, held: keepsStock(line) })),
 						onAccountDueOn: onAccount?.dueOn ?? null,
+						...(built.held?.sameParcel
+							? {
+									sameParcelAs: {
+										orderId: built.held.order.id,
+										orderNumber: built.held.order.orderNumber,
+									},
+								}
+							: {}),
 					};
 					const saved = await this.orders.create(order, input.idempotencyKey, context, metaOf(order));
 					for (const payment of payments) {
@@ -621,6 +658,8 @@ export class AdminOrderCreateService {
 					for (const coupon of built.coupons) {
 						await this.couponRepo.recordUse(coupon.id, this.buyerKey(built), saved.id, context);
 					}
+					if (built.held && heldPayment)
+						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
 					if (onAccount) {
 						await this.ledgers.append(
 							{
@@ -656,6 +695,82 @@ export class AdminOrderCreateService {
 				throw error;
 			}
 		}
+	}
+
+	/**
+	 * Picture 4: the order whose held money a new order of the same buyer uses. Refused when nothing is held there any
+	 * more, when it is another buyer's money, or for an order not in rupees (held money is rupees).
+	 */
+	private async heldOrder(
+		orderId: string,
+		buyer: Built['buyer'],
+		currency: string,
+	): Promise<{ order: Order; availableINR: number }> {
+		const order = await this.orders.findById(orderId);
+		const left = order?.moneyLeft;
+		if (!order || !left || left.settledAt || left.amountINR <= 0)
+			throw new ConflictException(
+				codedRefusal('held_money_none', 'Nothing is held on that order any more', 'heldFrom'),
+			);
+		const same =
+			buyer.kind === 'person'
+				? order.buyer?.customerId === buyer.customer.id
+				: order.buyer?.businessId === buyer.business.id;
+		if (!same)
+			throw new ConflictException(
+				codedRefusal('held_money_other_buyer', 'That money is another buyer’s', 'heldFrom'),
+			);
+		if (currency !== 'INR')
+			throw new ConflictException(
+				codedRefusal('held_money_rupees_only', 'Held money can be used on a rupee order only', 'heldFrom'),
+			);
+		return { order, availableINR: left.amountINR };
+	}
+
+	/**
+	 * Picture 4: what the new order used comes off what the first order holds, in the same transaction; it is settled once
+	 * nothing is left, and a remainder stays held for the buyer to decide. Someone changing the first order meanwhile stops
+	 * the new one.
+	 */
+	private async useHeld(
+		first: Order,
+		used: Order,
+		payment: OrderPayment,
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		const left = first.moneyLeft as NonNullable<Order['moneyLeft']>;
+		const remaining = round2(left.amountINR - payment.amountINR);
+		const next: Order = {
+			...first,
+			moneyLeft: {
+				...left,
+				amountINR: remaining,
+				choice: remaining > 0 ? left.choice : 'different_item',
+				settledAt: remaining > 0 ? null : at,
+				usedOn: [
+					...(left.usedOn ?? []),
+					{
+						orderId: used.id,
+						orderNumber: used.orderNumber,
+						paymentId: payment.id,
+						amountINR: payment.amountINR,
+						at,
+					},
+				],
+			},
+			history: [
+				...first.history,
+				historyEntry(actor, at, 'moneyLeft', {
+					detail: { amountINR: payment.amountINR, how: 'different_item', order: used.orderNumber },
+				}),
+			],
+		};
+		await refuseStale(
+			() => this.orders.update(next, first.revision, context, metaOf(next)),
+			'Someone else changed the first order meanwhile',
+		);
 	}
 
 	/** The wallet's share comes off the customer's balance in the order's transaction; a balance spent meanwhile stops it. */
@@ -844,8 +959,13 @@ export class AdminOrderCreateService {
 		const goodsINR = view.subtotalINR;
 		const couponINR = round2(applied.reduce((sum, row) => sum + row.amountINR, 0));
 		const deliveryOffINR = round2(applied.reduce((sum, row) => sum + row.deliveryAmountINR, 0));
-		const shippingINR = round2(Math.max(0, (shippingResult.amountINR ?? 0) - deliveryOffINR));
+		// Order to Invoice brief, picture 4: money held on another order of this buyer is used first (rupees only), and the
+		// new order goes in that order's parcel unless staff untick it, so delivery isn't charged twice.
+		const heldOrder = input.heldFrom ? await this.heldOrder(input.heldFrom.orderId, buyer, view.currency) : null;
+		const sameParcel = !!heldOrder && input.heldFrom?.sameParcel === true;
+		const shippingINR = sameParcel ? 0 : round2(Math.max(0, (shippingResult.amountINR ?? 0) - deliveryOffINR));
 		const totalINR = round2(goodsINR - couponINR + shippingINR);
+		const heldTakesINR = heldOrder ? Math.min(heldOrder.availableINR, totalINR) : 0;
 
 		// Payment methods this order can't use, with the reason.
 		const methodsOff: AdminCheckoutQuote['methodsOff'] = [];
@@ -903,7 +1023,7 @@ export class AdminOrderCreateService {
 		// off when staff leave it ticked.
 		const owner = buyer.kind === 'person' ? buyer.customer.id : buyer.business.id;
 		const balanceINR = this.wallet ? await this.wallet.available(owner) : 0;
-		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
+		const takesINR = input.useWallet ? walletTake(balanceINR, round2(totalINR - heldTakesINR)) : 0;
 		const wallet: AdminCheckoutQuote['wallet'] =
 			balanceINR > 0
 				? {
@@ -914,7 +1034,7 @@ export class AdminOrderCreateService {
 							view.currency === 'INR'
 								? null
 								: round2(1 / (rate.rateFromINR * (1 + rate.markupPercent / 100))),
-						toPay: round2(convert(totalINR) - convert(takesINR)),
+						toPay: round2(convert(totalINR) - convert(takesINR) - convert(heldTakesINR)),
 						// Wallet brief W23 is the shop's checkout; staff see a held balance on the customer's own page.
 						heldINR: 0,
 						holds: [],
@@ -923,6 +1043,16 @@ export class AdminOrderCreateService {
 
 		const quote: AdminCheckoutQuote = {
 			wallet,
+			held: heldOrder
+				? {
+						orderId: heldOrder.order.id,
+						orderNumber: heldOrder.order.orderNumber,
+						availableINR: heldOrder.availableINR,
+						takesINR: heldTakesINR,
+						toPayINR: round2(totalINR - heldTakesINR - takesINR),
+						sameParcel,
+					}
+				: null,
 			currency: view.currency,
 			lines: view.lines,
 			coupons: applied,
@@ -977,6 +1107,7 @@ export class AdminOrderCreateService {
 			couponByLine,
 			invoice,
 			addressInIndia,
+			held: heldOrder ? { order: heldOrder.order, takesINR: heldTakesINR, sameParcel } : null,
 		};
 	}
 

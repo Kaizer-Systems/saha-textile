@@ -1,4 +1,4 @@
-import type { Order, OrderLine, StockOutReason, StockOutRow } from '@saha-textile/contracts';
+import type { Order, OrderLine, OrderPayment, StockOutReason, StockOutRow } from '@saha-textile/contracts';
 
 import { lineFrom } from './places';
 
@@ -86,4 +86,42 @@ export function partOfLine(line: Pick<OrderLine, 'lineTotalINR' | 'couponINR' | 
 	const total = Math.round((line.lineTotalINR - (line.couponINR ?? 0)) * 100);
 	if (quantity >= line.quantity) return total / 100;
 	return Math.round((total * quantity) / line.quantity) / 100;
+}
+
+/**
+ * Order to Invoice brief, picture 4: money held on another order of the buyer, used first on a new order, as a payment of
+ * its own there: received at once, in rupees, with its receipt and the order it came from. A tender, never a discount; it
+ * stays in Customer advances (no refund voucher, owner 21 Dec), now counted for the new order.
+ */
+export function heldMoneyPayment(input: {
+	id: string;
+	order: Pick<Order, 'id'>;
+	from: Pick<Order, 'id' | 'orderNumber'>;
+	amountINR: number;
+	receiptNumber: string;
+	receivedOn: string;
+	recordedBy: string | null;
+	at: string;
+}): OrderPayment {
+	return {
+		id: input.id,
+		orderId: input.order.id,
+		method: 'heldMoney',
+		state: 'received',
+		amountINR: input.amountINR,
+		currency: 'INR',
+		amount: input.amountINR,
+		reference: input.from.orderNumber,
+		gateway: null,
+		paypal: null,
+		collector: null,
+		collectedBy: null,
+		receivedOn: input.receivedOn,
+		receiptNumber: input.receiptNumber,
+		note: null,
+		proofMediaId: null,
+		from: { orderId: input.from.id, orderNumber: input.from.orderNumber },
+		recordedBy: input.recordedBy,
+		recordedAt: input.at,
+	};
 }

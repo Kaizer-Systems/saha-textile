@@ -97,6 +97,8 @@ describe('customer money we hold', () => {
 					balance: balance(800),
 				}),
 				order('j', { buyer: null, balance: balance(300) }),
+				// Cancelled: its held money went back with the cancel; a refund still owed shows as paid, not invoiced.
+				order('k', { status: 'cancelled', balance: balance(6_300, 6_300), moneyLeft: held(2_100) }),
 			],
 			wallets: [
 				{ customerId: 'cus_ananya', balanceINR: 500 },

@@ -954,6 +954,7 @@ describe('Use it for another item (Order to Invoice brief, picture 4)', () => {
 			refused('held_money_none'),
 		);
 		await expect(quote(heldOrder({ amountINR: 0 }))).rejects.toMatchObject(refused('held_money_none'));
+		await expect(quote(heldOrder({}, { status: 'cancelled' }))).rejects.toMatchObject(refused('held_money_none'));
 		await expect(
 			quote(heldOrder({}, { buyer: { kind: 'person', customerId: 'cus_9', businessId: null } })),
 		).rejects.toMatchObject(refused('held_money_other_buyer'));

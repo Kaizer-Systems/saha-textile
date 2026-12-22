@@ -1391,7 +1391,8 @@
 								<span class="text-muted">{{ 'ord_refund_still_due_label' | transloco }}</span>
 								<b class="text-danger">{{ refundStillDue() | rupees }}</b>
 							</li>
-							} @if (o.moneyLeft; as left) { @if (!left.settledAt && left.amountINR > 0) {
+							} @if (o.moneyLeft; as left) { @if (o.status !== 'cancelled' && !left.settledAt &&
+							left.amountINR > 0) {
 							<!-- Picture 3: the buyer's money left from the pieces that couldn't go, until it goes back or is used. -->
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_held_for_buyer' | transloco }}</span>

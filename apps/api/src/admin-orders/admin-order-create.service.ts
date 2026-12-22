@@ -707,7 +707,8 @@ export class AdminOrderCreateService {
 		currency: string,
 	): Promise<{ order: Order; availableINR: number }> {
 		const order = await this.orders.findById(orderId);
-		const left = order?.moneyLeft;
+		// A cancelled order's money went back with its cancel.
+		const left = order?.status === 'cancelled' ? null : order?.moneyLeft;
 		if (!order || !left || left.settledAt || left.amountINR <= 0)
 			throw new ConflictException(
 				codedRefusal('held_money_none', 'Nothing is held on that order any more', 'heldFrom'),

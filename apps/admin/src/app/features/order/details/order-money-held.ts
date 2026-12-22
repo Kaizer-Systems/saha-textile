@@ -48,9 +48,11 @@ export class OrderMoneyHeld {
 	/** Money went back: the page reads the order again. */
 	readonly changed = output<void>();
 
+	/** Unsettled money left; a cancelled order's money goes back with its cancel, so none is held there. */
 	readonly held = computed(() => {
-		const left = this.detail().order.moneyLeft;
-		return left && !left.settledAt && left.amountINR > 0 ? left : null;
+		const order = this.detail().order;
+		const left = order.moneyLeft;
+		return left && order.status !== 'cancelled' && !left.settledAt && left.amountINR > 0 ? left : null;
 	});
 	readonly name = computed(() => {
 		const order = this.detail().order;

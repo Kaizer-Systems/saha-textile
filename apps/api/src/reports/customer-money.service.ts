@@ -68,7 +68,8 @@ export class CustomerMoneyService {
 				orderNumber: order.orderNumber,
 				since,
 			});
-			const left = order.moneyLeft;
+			// A cancelled order's money goes back with its cancel (anything refused shows as paid, not invoiced).
+			const left = order.status === 'cancelled' ? null : order.moneyLeft;
 			if (left && !left.settledAt && left.amountINR > 0) {
 				row.held += paise(left.amountINR);
 				row.heldOrders.push(mark(left.since));

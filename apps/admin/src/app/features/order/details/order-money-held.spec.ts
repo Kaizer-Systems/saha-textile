@@ -89,6 +89,9 @@ describe('the Held card (Order to Invoice brief, picture 3)', () => {
 			fixture.componentRef.setInput('detail', detail({}, { moneyLeft: left }));
 			expect(c.held()).toBeNull();
 		}
+		// A cancelled order's money goes back with its cancel.
+		fixture.componentRef.setInput('detail', detail({}, { status: 'cancelled' }));
+		expect(c.held()).toBeNull();
 	});
 
 	it('names the buyer from the delivery address and the way they paid', () => {

@@ -192,6 +192,20 @@ export class OrdersGateway {
 		});
 	}
 
+	/** Order to Invoice brief, picture 23: a parcel's delivery challan, on its document format. */
+	deliveryChallanPdf(id: string, challanId: string): Observable<Blob> {
+		return this.http.get(this.api(`/${this.id(id)}/delivery-challans/${this.id(challanId)}`), {
+			responseType: 'blob',
+		});
+	}
+
+	/** Picture 21: a place's stock-out note (its first print starts it). */
+	stockOutNotePdf(id: string, noteId: string): Observable<Blob> {
+		return this.http.get(this.api(`/${this.id(id)}/stock-out-notes/${this.id(noteId)}/pdf`), {
+			responseType: 'blob',
+		});
+	}
+
 	/** One Pack list tick (bundle builder brief E08). */
 	packTick(id: string, body: PackTickWrite): Observable<Order> {
 		return this.http.put<Order>(this.api(`/${this.id(id)}/pack-ticks`), body, PAGE_EXPLAINS_ERRORS);

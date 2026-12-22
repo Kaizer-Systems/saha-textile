@@ -29,6 +29,7 @@ import { OrderInvoicesCard } from './order-invoices';
 import { leftOutINR } from './order-left-out';
 import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderMoneyHeld, openGiveBack } from './order-money-held';
+import { OrderParcelChallans } from './order-parcel-challans';
 import { OrderPaymentPopup } from './order-payment-popup';
 import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
 import { OrderRequestPopup } from './order-request-popup';
@@ -103,6 +104,7 @@ function firstName(name: string): string {
 		OrderShipsFromCard,
 		OrderStockOutNotes,
 		OrderMoneyHeld,
+		OrderParcelChallans,
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
@@ -261,11 +263,21 @@ export class Details {
 							by: this.staffName(shipment.createdBy),
 							due,
 							billed: !!shipment.extraBilledBy,
+							// Picture 17: a charge on a supplementary invoice names it and the tax invoice it is for.
+							supplementary:
+								shipment.extraBilledBy?.kind === 'debitNote' && shipment.extraBilledBy.number
+									? {
+											number: shipment.extraBilledBy.number,
+											invoice: shipment.extraBilledBy.invoiceNumber ?? '',
+										}
+									: null,
 						},
 					]
 				: [],
 		);
 	});
+	/** Picture 17: the Shipments card shows its Delivery challan column once a parcel has one. */
+	readonly challanColumn = computed(() => !!this.detail()?.shipments.some((shipment) => shipment.challans.length));
 	/** The Summary's total with the extra delivery added: in rupees, or beside a foreign total in rupees. */
 	readonly summaryTotal = computed(() => {
 		const order = this.order();

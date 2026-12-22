@@ -29,7 +29,12 @@ const doc = (kind: OrderDocumentRow['kind'], patch: Partial<OrderDocumentRow> = 
 function setup(fail = false) {
 	const pdf = () => (fail ? throwError(() => new Error('down')) : of(new Blob(['%PDF'])));
 	const invoices = { pdf: vi.fn(pdf) };
-	const orders = { receiptPdf: vi.fn(pdf), packingSlip: vi.fn(pdf) };
+	const orders = {
+		receiptPdf: vi.fn(pdf),
+		packingSlip: vi.fn(pdf),
+		deliveryChallanPdf: vi.fn(pdf),
+		stockOutNotePdf: vi.fn(pdf),
+	};
 	const returns = { returnNotePdf: vi.fn(pdf), creditNotePdf: vi.fn(pdf), debitNotePdf: vi.fn(pdf) };
 	const refunds = { pdf: vi.fn(pdf) };
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -106,6 +111,9 @@ describe('the order’s Documents card (B1)', () => {
 			'creditNote',
 			'debitNote',
 			'refundVoucher',
+			'deliveryChallan',
+			'supplementaryInvoice',
+			'stockOutNote',
 		] as const)
 			await card.print(doc(kind));
 		expect(invoices.pdf).toHaveBeenCalledWith('ord_1', 'taxInvoice_1', 'original');
@@ -115,7 +123,31 @@ describe('the order’s Documents card (B1)', () => {
 		expect(returns.creditNotePdf).toHaveBeenCalledWith('creditNote_1');
 		expect(returns.debitNotePdf).toHaveBeenCalledWith('debitNote_1');
 		expect(refunds.pdf).toHaveBeenCalledWith('refundVoucher_1');
+		// Picture 17: a parcel's delivery challan, the supplementary invoice (a debit note) and the stock-out note.
+		expect(orders.deliveryChallanPdf).toHaveBeenCalledWith('ord_1', 'deliveryChallan_1');
+		expect(returns.debitNotePdf).toHaveBeenCalledWith('supplementaryInvoice_1');
+		expect(orders.stockOutNotePdf).toHaveBeenCalledWith('ord_1', 'stockOutNote_1');
 		expect(card.busy()).toBe(false);
+	});
+
+	it('opens a document with no page as its print, and shows each as a small card on a phone (picture 17)', () => {
+		const { card, fixture } = setup();
+		expect(
+			(['receipt', 'deliveryChallan', 'supplementaryInvoice', 'stockOutNote', 'taxInvoice'] as const).map(
+				(kind) => card.opensAsPdf(doc(kind)),
+			),
+		).toEqual([true, true, true, true, false]);
+		fixture.componentRef.setInput('documents', [
+			doc('deliveryChallan', { number: 'DC/26-27/000001', amountINR: 2_500 }),
+			doc('stockOutNote', { number: 'SN/26-27/000004', amountINR: null }),
+		]);
+		fixture.detectChanges();
+		const cards = [...(fixture.nativeElement as HTMLElement).querySelectorAll('.d-md-none > div')];
+		expect(cards.map((c) => c.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'en.doc_kind_deliveryChallanen.doc_number DC/26-27/000001 en.date 18 Nov 2026 en.doc_amount ₹2,500.00',
+			'en.doc_kind_stockOutNoteen.doc_number SN/26-27/000004 en.date 18 Nov 2026 en.doc_amount —',
+		]);
+		expect(cards[0]?.querySelectorAll('a i.ri-eye-line')).toHaveLength(1);
 	});
 
 	it('says when a print failed', async () => {

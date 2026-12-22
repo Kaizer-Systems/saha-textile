@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
@@ -15,12 +16,13 @@ import { NotificationService } from '@data-access/services/notification.service'
 import type { OrderDocumentRow } from '@saha-textile/contracts';
 
 /**
- * B1 Documents: every document of the order (tax invoices, receipt vouchers, packing slips, returns, credit and debit
- * notes, refund vouchers) with its number, date and amount; the eye opens it, the printer prints it.
+ * B1 Documents: every document of the order (tax invoices, delivery challans, receipt vouchers, packing slips, returns,
+ * credit and debit notes, the supplementary invoice, refund vouchers, stock-out notes) with its number, date and amount;
+ * the eye opens it, the printer prints it. On a phone each document is a small card (Order to Invoice brief, picture 17).
  */
 @Component({
 	selector: 'app-order-documents',
-	imports: [TranslocoModule, RouterLink],
+	imports: [TranslocoModule, RouterLink, NgTemplateOutlet],
 	templateUrl: './order-documents.html',
 })
 export class OrderDocuments {
@@ -79,6 +81,11 @@ export class OrderDocuments {
 		return doc.kind === 'refundVoucher' && doc.status === 'failed';
 	}
 
+	/** A document with no page of its own: the eye opens its print. */
+	opensAsPdf(doc: OrderDocumentRow): boolean {
+		return ['receipt', 'deliveryChallan', 'supplementaryInvoice', 'stockOutNote'].includes(doc.kind);
+	}
+
 	/** A draft credit note has no print yet. */
 	printable(doc: OrderDocumentRow): boolean {
 		return doc.status !== 'draft';
@@ -97,9 +104,14 @@ export class OrderDocuments {
 			case 'creditNote':
 				return this.returns.creditNotePdf(doc.id);
 			case 'debitNote':
+			case 'supplementaryInvoice':
 				return this.returns.debitNotePdf(doc.id);
 			case 'refundVoucher':
 				return this.refunds.pdf(doc.id);
+			case 'deliveryChallan':
+				return this.orders.deliveryChallanPdf(this.orderId(), doc.id);
+			case 'stockOutNote':
+				return this.orders.stockOutNotePdf(this.orderId(), doc.id);
 		}
 	}
 

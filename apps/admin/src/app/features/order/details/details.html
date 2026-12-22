@@ -379,6 +379,12 @@
 					</ul>
 					@for (extra of extraCharges(); track extra.parcel) { @if (!extra.billed) {
 					<p class="help-text mt-2 mb-0">{{ 'ord_extra_help' | transloco: { parcel: extra.parcel } }}</p>
+					} @else if (extra.supplementary; as note) {
+					<!-- Picture 17: the supplementary invoice that billed it, and the tax invoice it is for. -->
+					<p
+						class="small mt-2 mb-0"
+						[innerHTML]="'ord_extra_billed_note' | transloco: { number: note.number, invoice: note.invoice }"
+					></p>
 					} } }
 				</div>
 			</div>
@@ -1130,7 +1136,7 @@
 						shipped: p.shippedItems, delivered: p.deliveredItems, total: p.orderItems } }}
 					</p>
 					}
-					<div class="table-responsive datatable-wrapper border-table">
+					<div class="d-none d-md-block table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
@@ -1139,6 +1145,9 @@
 									<th>{{ 'ord_col_courier_tracking' | transloco }}</th>
 									<th>{{ 'ord_col_shipped' | transloco }}</th>
 									<th>{{ 'ord_col_delivered' | transloco }}</th>
+									@if (challanColumn()) {
+									<th class="text-start">{{ 'ord_col_challan' | transloco }}</th>
+									}
 									<th><span class="visually-hidden">{{ 'ord_parcel_update' | transloco }}</span></th>
 								</tr>
 							</thead>
@@ -1177,6 +1186,15 @@
 										</div>
 										} @else { — }
 									</td>
+									@if (challanColumn()) {
+									<!-- Picture 17: the parcel's delivery challan, with its share of the invoice. -->
+									<td class="text-start">
+										<app-order-parcel-challans
+											[orderId]="d.order.id"
+											[challans]="shipment.challans"
+										/>
+									</td>
+									}
 									<td>
 										@if (at !== 'delivered') {
 										<button
@@ -1195,6 +1213,48 @@
 								}
 							</tbody>
 						</table>
+					</div>
+					<!-- Picture 17: on a phone each parcel is a small card. -->
+					<div class="d-md-none">
+						@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
+						<div class="small mb-2 rounded border p-2">
+							<div class="d-flex justify-content-between align-items-start gap-2">
+								<b>{{ shipment.number }}</b>
+								<div class="d-flex align-items-center gap-2">
+									<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+										<span>{{ 'ord_status_' + at | transloco }}</span>
+									</div>
+									@if (at !== 'delivered') {
+									<button
+										*hasPermission="'order.update'"
+										type="button"
+										class="btn btn-link p-0"
+										[title]="'ord_parcel_update' | transloco"
+										[attr.aria-label]="'ord_parcel_update' | transloco"
+										(click)="parcelPopup(shipment)"
+									>
+										<i class="ri-truck-line"></i>
+									</button>
+									}
+								</div>
+							</div>
+							<div class="text-muted">{{ parcelPieces(shipment) }}</div>
+							<div>
+								{{ 'ord_parcel_card_line' | transloco: { courier: shipment.courierName, tracking:
+								shipment.trackingNumber, date: day(shipment.shippedOn) } }}
+							</div>
+							@if (shipment.deliveredOn) {
+							<div>
+								{{ 'ord_parcel_card_delivered' | transloco: { date: day(shipment.deliveredOn) } }}
+							</div>
+							}
+							<app-order-parcel-challans
+								[orderId]="d.order.id"
+								[challans]="shipment.challans"
+								layout="card"
+							/>
+						</div>
+						}
 					</div>
 					@if (waitingPieces(); as waiting) {
 					<p class="help-text mt-2 mb-0">{{ 'ord_parcel_waiting' | transloco: { pieces: waiting } }}</p>

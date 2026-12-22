@@ -344,8 +344,17 @@ describe('the order page: words', () => {
 				by: 'Meera',
 				due: true,
 				billed: false,
+				supplementary: null,
 			},
-			{ parcel: 3, amountINR: 90, asked: page.day('2026-11-30T05:00:00.000Z'), by: '—', due: true, billed: true },
+			{
+				parcel: 3,
+				amountINR: 90,
+				asked: page.day('2026-11-30T05:00:00.000Z'),
+				by: '—',
+				due: true,
+				billed: true,
+				supplementary: null,
+			},
 		]);
 		expect(page.summaryTotal()).toBe(page.money(10_420));
 		// Paid: nothing due; a foreign order keeps its own total with the rupees beside it.
@@ -354,6 +363,47 @@ describe('the order page: words', () => {
 		expect(page.summaryTotal()).toBe(`${page.money(96.04)} + ${page.rupees(150)}`);
 		data.set(detail({ totalPaid: 2_000 }));
 		expect(page.summaryTotal()).toBe(page.money(2_000));
+	});
+
+	it('names the supplementary invoice that billed an extra charge, and shows the challan column (picture 17)', () => {
+		const { page } = render();
+		expect(page.challanColumn()).toBe(false);
+		const shipment = (over: Record<string, unknown>) => ({
+			createdAt: '2026-12-23T05:00:00.000Z',
+			createdBy: null,
+			extraDeliveryINR: 80,
+			challans: [],
+			...over,
+		});
+		data.set(
+			detail(
+				{},
+				{
+					shipments: [
+						shipment({
+							extraBilledBy: {
+								kind: 'debitNote',
+								id: 'dn_1',
+								number: 'DN/26-27/000001',
+								invoiceNumber: 'TI/26-27/000005',
+							},
+							challans: [{ id: 'dc_1' }],
+						}),
+						shipment({ extraBilledBy: { kind: 'debitNote', id: 'dn_2', number: 'DN/26-27/000002' } }),
+						// Billed before numbers were kept: nothing to name.
+						shipment({ extraBilledBy: { kind: 'debitNote', id: 'dn_0' } }),
+						shipment({ extraBilledBy: { kind: 'taxInvoice', id: 'ti_1', number: 'TI/26-27/000006' } }),
+					],
+				},
+			),
+		);
+		expect(page.extraCharges().map((extra) => extra.supplementary)).toEqual([
+			{ number: 'DN/26-27/000001', invoice: 'TI/26-27/000005' },
+			{ number: 'DN/26-27/000002', invoice: '' },
+			null,
+			null,
+		]);
+		expect(page.challanColumn()).toBe(true);
 	});
 
 	it('words the shipping reason in each language, and none while it is still being worked out', () => {

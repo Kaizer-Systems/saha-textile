@@ -96,7 +96,7 @@ const modals = {
 	}),
 };
 
-function make<T>(type: Type<T>, options: { addTo?: string; lang?: string } = {}) {
+function make<T>(type: Type<T>, options: { addTo?: string; heldFrom?: string; lang?: string } = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -111,14 +111,19 @@ function make<T>(type: Type<T>, options: { addTo?: string; lang?: string } = {})
 			{
 				provide: ActivatedRoute,
 				useValue: {
-					snapshot: { queryParamMap: convertToParamMap(options.addTo ? { addTo: options.addTo } : {}) },
+					snapshot: {
+						queryParamMap: convertToParamMap({
+							...(options.addTo ? { addTo: options.addTo } : {}),
+							...(options.heldFrom ? { heldFrom: options.heldFrom } : {}),
+						}),
+					},
 				},
 			},
 		],
 	});
 	TestBed.overrideComponent(type, { set: { imports: [], template: '' } });
 	const draft = TestBed.inject(OrderDraftStore);
-	if (!options.addTo) draft.clear();
+	if (!options.addTo && !options.heldFrom) draft.clear();
 	const fixture = TestBed.createComponent(type);
 	fixture.detectChanges();
 	return { c: fixture.componentInstance, fixture, draft };
@@ -401,6 +406,42 @@ describe('Create order: the cart (oc01–oc04, oo02)', () => {
 		make(CreateOrder, { addTo: 'ord_9' });
 		await settle();
 		expect(notifier.showError).toHaveBeenCalledWith('ord_action_failed');
+	});
+
+	it('starts a new order for the buyer whose money is held (picture 4), and not when nothing is held', async () => {
+		const order = (
+			moneyLeft: unknown,
+			buyer: unknown = { kind: 'person', customerId: 'cus_1', email: 'a@x.test', name: 'Asha Roy' },
+		) => of({ order: { id: 'ord_9', orderNumber: 'ST-9', status: 'packed', revision: 3, buyer, moneyLeft } });
+		const left = { amountINR: 2_100, since: '2026-12-22T00:44:00.000Z', choice: 'hold', settledAt: null };
+		gateway.detail.mockReturnValueOnce(order(left) as never);
+		const started = make(CreateOrder, { heldFrom: 'ord_9' });
+		await settle();
+		expect(started.draft.heldFrom()).toEqual({ orderId: 'ord_9', orderNumber: 'ST-9' });
+		expect(started.draft.buyer()).toMatchObject({ kind: 'person', customer: { id: 'cus_1' } });
+		// Already started for that order: it isn't read again.
+		gateway.detail.mockClear();
+		make(CreateOrder, { heldFrom: 'ord_9' });
+		await settle();
+		expect(gateway.detail).not.toHaveBeenCalled();
+		for (const none of [null, { ...left, settledAt: '2026-12-22T01:00:00.000Z' }, { ...left, amountINR: 0 }]) {
+			started.draft.clear();
+			gateway.detail.mockReturnValueOnce(order(none) as never);
+			const quiet = make(CreateOrder, { heldFrom: 'ord_9' });
+			await settle();
+			expect(quiet.draft.heldFrom()).toBeNull();
+		}
+		started.draft.clear();
+		gateway.detail.mockReturnValueOnce(
+			order(left, { kind: 'person', customerId: 'cus_gone', email: null, name: 'Ghost' }) as never,
+		);
+		const gone = make(CreateOrder, { heldFrom: 'ord_9' });
+		await settle();
+		expect(gone.draft.heldFrom()).toBeNull();
+		gateway.detail.mockReturnValueOnce(throwError(() => new Error('down')) as never);
+		make(CreateOrder, { heldFrom: 'ord_10' });
+		await settle();
+		expect(notifier.showError).toHaveBeenLastCalledWith('ord_action_failed');
 	});
 
 	it('adds the cart to the open order only when it can, and shows a refusal', async () => {

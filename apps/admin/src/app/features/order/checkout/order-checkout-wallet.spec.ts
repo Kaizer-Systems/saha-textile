@@ -259,3 +259,57 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 		expect(amountChanged({ error: { error: { issues: [{ code: 'checkout_amount_changed' }] } } })).toBeNull();
 	});
 });
+
+describe('admin checkout: using money held on another order (Order to Invoice brief, picture 4)', () => {
+	const kavita = {
+		kind: 'person',
+		customer: { id: 'cus_1', name: 'Kavita Iyer', email: 'k@x.test', phone: null },
+	} as never;
+	const held = (toPayINR: number) => ({
+		orderId: 'ord_a',
+		orderNumber: 'ST-2612-257560',
+		availableINR: 2_100,
+		takesINR: 6_800 - toPayINR,
+		toPayINR,
+		sameParcel: true,
+	});
+	const usingHeld = () => {
+		const view = render();
+		view.draft.startUsingHeld({ orderId: 'ord_a', orderNumber: 'ST-2612-257560' }, kavita);
+		view.draft.add({ productId: 'p1', variationId: null, quantity: 1, soldBy: 'piece' });
+		return view;
+	};
+
+	it('sends the held money’s order and the same-parcel tick, and asks for the figures again', () => {
+		addresses.set([home]);
+		quote.set({ ...priced(null), held: held(4_700) });
+		const { page } = usingHeld();
+		const quoteBody = () => (page as unknown as { quoteBody: () => { expected: unknown } }).quoteBody();
+		expect(page.body()?.heldFrom).toEqual({ orderId: 'ord_a', sameParcel: true });
+		expect(quoteBody().expected).toEqual({ total: 0, walletTakes: 0, heldTakes: 0 });
+		page.sameParcel.set(false);
+		expect(page.body()?.heldFrom).toEqual({ orderId: 'ord_a', sameParcel: false });
+		expect(page.held()?.toPayINR).toBe(4_700);
+		// "Place order and request ₹4,700" with the link; another way keeps its own words.
+		expect([page.paidAhead(), page.placeWords()]).toEqual([false, 'ord_place_request_amount(₹4,700)']);
+		page.method.set('cashOnDelivery');
+		expect(page.placeWords()).toBe('ord_place_cashOnDelivery');
+	});
+
+	it('places an order the held money pays in full with no payment typed and no request', async () => {
+		addresses.set([home]);
+		quote.set({ ...priced(null), held: held(0) });
+		const { page, gateway } = usingHeld();
+		page.method.set('upi');
+		expect([page.paidAhead(), page.canPlace(), page.placeWords()]).toEqual([true, true, 'ord_place_wallet']);
+		await page.place();
+		expect(gateway.create).toHaveBeenCalledWith(
+			expect.objectContaining({
+				heldFrom: { orderId: 'ord_a', sameParcel: true },
+				payment: { method: 'paymentLink' },
+				expected: { total: 6_800, walletTakes: 0, heldTakes: 6_800 },
+			}),
+		);
+		expect(gateway.requestPayment).not.toHaveBeenCalled();
+	});
+});

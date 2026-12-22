@@ -10,7 +10,7 @@ import { CarouselModule, OwlOptions } from 'ngx-owl-carousel-o';
 import { firstValueFrom, Observable } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
-import { OrderDraftStore } from '@core/orders/order-draft.store';
+import { type DraftBuyer, OrderDraftStore } from '@core/orders/order-draft.store';
 import { money } from '@core/orders/order-format';
 import { injectAdminCardsQuery, injectAdminCartQuery, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
@@ -33,7 +33,7 @@ import { OrderProductCard } from './order-product-card';
 import { OrderSetPopup } from './order-set-popup';
 import { OrderVariantPopup } from './order-variant-popup';
 
-import type { AdminCartLine, AdminProductCard, AdminVariantChoice, BundleChoice } from '@saha-textile/contracts';
+import type { AdminCartLine, AdminProductCard, AdminVariantChoice, BundleChoice, Order } from '@saha-textile/contracts';
 
 const PAGE_SIZE = 24;
 
@@ -150,36 +150,61 @@ export class CreateOrder {
 			this.search.set((value ?? '').trim());
 			this.page.set(1);
 		});
-		const addTo = this.route.snapshot?.queryParamMap?.get('addTo');
+		const params = this.route.snapshot?.queryParamMap;
+		const addTo = params?.get('addTo');
 		if (addTo && this.draft.addingTo()?.orderId !== addTo) void this.startAddingTo(addTo);
+		const heldFrom = params?.get('heldFrom');
+		if (heldFrom && this.draft.heldFrom()?.orderId !== heldFrom) void this.startUsingHeld(heldFrom);
 	}
 
 	/** oo02 "Add pieces": the open order's buyer (found by the picker's own search), in ₹, an empty cart. */
 	async startAddingTo(orderId: string): Promise<void> {
 		try {
 			const { order } = await firstValueFrom(this.gateway.detail(orderId));
-			const buyer = order.buyer;
-			if (order.status !== 'open' || !buyer) return;
-			if (buyer.kind === 'business' && buyer.businessId) {
-				const found = await firstValueFrom(this.gateway.searchBusinesses(buyer.gstin ?? buyer.name));
-				const business = found.find((row) => row.id === buyer.businessId);
-				if (!business) return;
-				this.draft.startAddingTo(
-					{ orderId, orderNumber: order.orderNumber, buyerName: buyer.name },
-					{ kind: 'business', business },
-				);
-				return;
-			}
-			const found = await firstValueFrom(this.gateway.searchCustomers(buyer.email ?? buyer.name));
-			const customer = found.find((row) => row.id === buyer.customerId);
-			if (!customer) return;
+			if (order.status !== 'open') return;
+			const buyer = await this.buyerOf(order);
+			if (!buyer) return;
 			this.draft.startAddingTo(
-				{ orderId, orderNumber: order.orderNumber, buyerName: buyer.name },
-				{ kind: 'person', customer },
+				{
+					orderId,
+					orderNumber: order.orderNumber,
+					buyerName: (order.buyer as NonNullable<Order['buyer']>).name,
+				},
+				buyer,
 			);
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		}
+	}
+
+	/**
+	 * Order to Invoice brief, picture 4 ("Use it for another item"): a new order for the buyer whose money is still held
+	 * on that order, in ₹, an empty cart; checkout uses the held money first.
+	 */
+	async startUsingHeld(orderId: string): Promise<void> {
+		try {
+			const { order } = await firstValueFrom(this.gateway.detail(orderId));
+			const left = order.moneyLeft;
+			if (!left || left.settledAt || left.amountINR <= 0) return;
+			const buyer = await this.buyerOf(order);
+			if (buyer) this.draft.startUsingHeld({ orderId, orderNumber: order.orderNumber }, buyer);
+		} catch (error) {
+			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+		}
+	}
+
+	/** An order's buyer as the picker finds them (by GSTIN or name, email or name); none when not found. */
+	private async buyerOf(order: Order): Promise<DraftBuyer | null> {
+		const buyer = order.buyer;
+		if (!buyer) return null;
+		if (buyer.kind === 'business' && buyer.businessId) {
+			const found = await firstValueFrom(this.gateway.searchBusinesses(buyer.gstin ?? buyer.name));
+			const business = found.find((row) => row.id === buyer.businessId);
+			return business ? { kind: 'business', business } : null;
+		}
+		const found = await firstValueFrom(this.gateway.searchCustomers(buyer.email ?? buyer.name));
+		const customer = found.find((row) => row.id === buyer.customerId);
+		return customer ? { kind: 'person', customer } : null;
 	}
 
 	stopAdding(): void {

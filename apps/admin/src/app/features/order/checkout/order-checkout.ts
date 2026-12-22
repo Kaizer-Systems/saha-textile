@@ -193,6 +193,10 @@ export class OrderCheckout {
 	readonly useWallet = signal(true);
 	/** What the wallet holds and takes off, from the quote; null when it holds nothing. */
 	readonly wallet = computed(() => this.quote.data()?.wallet ?? null);
+	/** Order to Invoice brief, picture 4: the new order goes in the first order's parcel unless unticked. */
+	readonly sameParcel = signal(true);
+	/** Picture 4: the money held on another order of this buyer, used first, as the server works it out. */
+	readonly held = computed(() => this.quote.data()?.held ?? null);
 	/** The wallet's share when it takes something off: the summary's Wallet and "To pay" lines. */
 	readonly walletUsed = computed(() => {
 		const wallet = this.wallet();
@@ -208,6 +212,11 @@ export class OrderCheckout {
 	readonly walletCovers = computed(() => {
 		const used = this.walletUsed();
 		return !!used && used.toPay <= 0;
+	});
+	/** The wallet or held money (picture 4) pays the whole order, so no payment is typed and no request is sent. */
+	readonly paidAhead = computed(() => {
+		const held = this.held();
+		return this.walletCovers() || (!!held && held.toPayINR <= 0);
 	});
 	/** Set once the order is saved, so clearing the draft doesn't send the page back to Create order. */
 	private placed = false;
@@ -313,6 +322,7 @@ export class OrderCheckout {
 		const delivery = this.deliveryChoice();
 		if (!write.buyer || !write.lines.length || !delivery) return null;
 		if (!this.billingSame() && !this.billingChoice()) return null;
+		const held = this.draft.heldFrom();
 		return {
 			cart: { ...write, buyer: write.buyer },
 			delivery,
@@ -325,7 +335,7 @@ export class OrderCheckout {
 			idempotencyKey: this.key,
 			useWallet: this.useWallet(),
 			// Order to Invoice brief, picture 4: money held on another order of this buyer (set by "Use it for another item").
-			heldFrom: null,
+			heldFrom: held ? { orderId: held.orderId, sameParcel: this.sameParcel() } : null,
 			// The figures to check again are added at Place order, from the quote this body asks for.
 			expected: null,
 		};
@@ -419,8 +429,12 @@ export class OrderCheckout {
 	readonly overLimit = computed(() => this.methodOff().get('onAccount') === 'overLimit');
 
 	readonly placeWords = computed(() => {
-		if (this.walletCovers()) return this.t('ord_place_wallet');
+		if (this.paidAhead()) return this.t('ord_place_wallet');
 		const method = this.method();
+		const held = this.held();
+		// Picture 4: "Place order and request ₹400", what is left after the held money.
+		if (held && method === 'paymentLink')
+			return this.t('ord_place_request_amount', { amount: rupees(held.toPayINR) });
 		if (method === 'bankTransfer')
 			return this.received()
 				? this.t('ord_place_bank_received', { type: this.transferType() })
@@ -549,7 +563,7 @@ export class OrderCheckout {
 		const method = this.method();
 		if (this.busy() || !this.body() || !quote || this.quote.isFetching()) return false;
 		if (quote.shipping.cannotShip.length) return false;
-		if (this.walletCovers()) return true;
+		if (this.paidAhead()) return true;
 		const off = this.methodOff().get(method);
 		if (off && !(method === 'onAccount' && off === 'overLimit' && this.overrideAllowed())) return false;
 		if (LISTED_KINDS.includes(method)) {
@@ -696,8 +710,8 @@ export class OrderCheckout {
 		const quote = this.quote.data() as AdminCheckoutQuote;
 		const send: AdminOrderCreate = {
 			...body,
-			// W2: the wallet pays it all, so no payment is typed and no request is sent.
-			...(this.walletCovers() ? { payment: { method: 'paymentLink' } as AdminCheckoutPayment } : {}),
+			// W2: the wallet (or held money, picture 4) pays it all, so no payment is typed and no request is sent.
+			...(this.paidAhead() ? { payment: { method: 'paymentLink' } as AdminCheckoutPayment } : {}),
 			// Wallet brief Q7: the server checks these again and stops if the total or the wallet's share moved.
 			expected: {
 				total: quote.totals.total,

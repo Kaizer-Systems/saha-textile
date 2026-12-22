@@ -34,16 +34,33 @@ export interface DraftAddingTo {
 	buyerName: string;
 }
 
+/**
+ * Order to Invoice brief, picture 4 ("Use it for another item"): the order whose held money this new order uses first.
+ * Kept as read when the draft started (its number of the day); checkout asks the server for what is still held.
+ */
+export interface DraftHeldFrom {
+	orderId: string;
+	orderNumber: string;
+}
+
 interface OrderDraftState {
 	buyerKind: 'person' | 'business';
 	buyer: DraftBuyer | null;
 	currency: string;
 	lines: DraftLine[];
 	addingTo: DraftAddingTo | null;
+	heldFrom: DraftHeldFrom | null;
 }
 
 const STORAGE_KEY = 'st_admin_order_draft';
-const EMPTY: OrderDraftState = { buyerKind: 'person', buyer: null, currency: 'INR', lines: [], addingTo: null };
+const EMPTY: OrderDraftState = {
+	buyerKind: 'person',
+	buyer: null,
+	currency: 'INR',
+	lines: [],
+	addingTo: null,
+	heldFrom: null,
+};
 
 const keyOf = (productId: string, variationId: string | null, choice?: Pick<DraftLine, 'bundle' | 'free'>): string =>
 	// Two sets with different picks are two lines, as in the shop cart.
@@ -63,6 +80,7 @@ function load(): OrderDraftState {
 			currency: typeof parsed.currency === 'string' ? parsed.currency : 'INR',
 			lines: Array.isArray(parsed.lines) ? parsed.lines : [],
 			addingTo: parsed.addingTo ?? null,
+			heldFrom: parsed.heldFrom ?? null,
 		};
 	} catch {
 		return EMPTY;
@@ -120,18 +138,20 @@ export const OrderDraftStore = signalStore(
 				currency: store.currency(),
 				lines: store.lines(),
 				addingTo: store.addingTo(),
+				heldFrom: store.heldFrom(),
 			});
 		};
 		return {
+			// Picture 4: held money is the first buyer's and in rupees, so another buyer or currency lets it go.
 			setBuyerKind(kind: 'person' | 'business'): void {
 				if (store.buyerKind() === kind) return;
-				commit({ buyerKind: kind, buyer: null });
+				commit({ buyerKind: kind, buyer: null, heldFrom: null });
 			},
 			setBuyer(buyer: DraftBuyer | null): void {
-				commit({ buyer, buyerKind: buyer?.kind ?? store.buyerKind() });
+				commit({ buyer, buyerKind: buyer?.kind ?? store.buyerKind(), heldFrom: null });
 			},
 			setCurrency(currency: string): void {
-				commit({ currency });
+				commit({ currency, ...(currency === 'INR' ? {} : { heldFrom: null }) });
 			},
 			/** Adds pieces (or tenths of a metre); the same piece again adds to its line. */
 			add(line: Omit<DraftLine, 'key'>): void {
@@ -165,6 +185,10 @@ export const OrderDraftStore = signalStore(
 			/** Starts adding pieces to an open order (oo02): its buyer, in ₹, with an empty cart. */
 			startAddingTo(addingTo: DraftAddingTo, buyer: DraftBuyer): void {
 				commit({ ...EMPTY, buyer, buyerKind: buyer.kind, currency: 'INR', addingTo });
+			},
+			/** Picture 4: a new order for the buyer whose money is held on another order, in ₹, with an empty cart. */
+			startUsingHeld(heldFrom: DraftHeldFrom, buyer: DraftBuyer): void {
+				commit({ ...EMPTY, buyer, buyerKind: buyer.kind, currency: 'INR', heldFrom });
 			},
 		};
 	}),

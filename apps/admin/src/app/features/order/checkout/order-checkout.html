@@ -2,6 +2,20 @@
 	<div class="container-fluid">
 		<div class="row g-sm-4 g-3">
 			<div class="col-xxl-8 col-xl-7">
+				@if (held(); as h) {
+				<!-- Order to Invoice brief, picture 4: the money held on the first order is used first. -->
+				<div
+					class="alert alert-info d-flex align-items-center gap-2"
+					role="status"
+					id="ml_a"
+				>
+					<i class="ri-wallet-3-line"></i>
+					<div>
+						<b>{{ 'ord_held_paid' | transloco: { amount: (h.availableINR | rupees) } }}</b>
+						{{ 'ord_held_from' | transloco: { number: h.orderNumber } }}
+					</div>
+				</div>
+				}
 				<div class="left-sidebar-checkout">
 					<div class="checkout-detail-box">
 						<ul>
@@ -465,6 +479,24 @@
 											<b>{{ money(q.shipping.charge) }}</b>
 											}
 										</p>
+										@if (held(); as h) {
+										<!-- Picture 4: in the first order's parcel, so no second delivery charge. -->
+										<label
+											class="d-flex align-items-center mt-3 mb-0 gap-2"
+											for="ml_same_box"
+										>
+											<span id="ml_same">
+												<input
+													type="checkbox"
+													class="form-check-input me-2 mt-0"
+													id="ml_same_box"
+													[checked]="sameParcel()"
+													(change)="sameParcel.set($any($event.target).checked)"
+												/>
+												{{ 'ord_held_same_parcel' | transloco: { number: h.orderNumber } }}
+											</span>
+										</label>
+										}
 										<p class="small text-muted mb-0">
 											@if (shipWhy()?.reason; as reason) { {{ reason }}. } @for (set of
 											q.shipping.ruleSets; track set.id) { {{ 'ord_priced_by_version' | transloco:
@@ -1131,11 +1163,23 @@
 								<h4>{{ 'ord_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'ord_gst_included' | transloco }}</h4>
 							</li>
-							@if (walletUsed(); as used) {
+							@if (held(); as h) {
+							<!-- Picture 4: the held money, then what is left to pay now. -->
+							<li id="ml_left">
+								<h4>{{ 'ord_already_paid' | transloco }}</h4>
+								<h4 class="price">−{{ h.takesINR | rupees }}</h4>
+							</li>
+							} @if (walletUsed(); as used) {
 							<li>
 								<h4>{{ 'ord_wallet' | transloco }}</h4>
 								<h4 class="price">−{{ money(used.takes) }}</h4>
 							</li>
+							} @if (held(); as h) {
+							<li class="list-total">
+								<h4>{{ 'ord_to_pay_now' | transloco }}</h4>
+								<h4 class="price">{{ h.toPayINR | rupees }}</h4>
+							</li>
+							} @else { @if (walletUsed(); as used) {
 							<li class="list-total">
 								<h4>{{ 'ord_to_pay' | transloco }}</h4>
 								<h4 class="price">{{ money(used.toPay) }}</h4>
@@ -1145,7 +1189,7 @@
 								<h4>{{ 'total' | transloco }}</h4>
 								<h4 class="price">{{ money(q.totals.total) }}</h4>
 							</li>
-							}
+							} }
 						</ul>
 						<!-- cp06–cp07: coupons are applied from the coupon popup; a refused one says what to do instead. -->
 						<div class="small mt-2">

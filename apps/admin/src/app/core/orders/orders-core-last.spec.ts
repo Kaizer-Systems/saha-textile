@@ -231,4 +231,24 @@ describe('the order being put together: the last cases', () => {
 		draft.remove(key);
 		expect(draft.lines()).toEqual([]);
 	});
+
+	it('keeps the order whose held money a new order uses, until the buyer or the currency changes (picture 4)', () => {
+		const draft = store();
+		const asha = { kind: 'person', customer: { id: 'cus_1', name: 'Asha' } } as never;
+		const held = { orderId: 'ord_a', orderNumber: 'ST-2612-257560' };
+		draft.startUsingHeld(held, asha);
+		expect([draft.heldFrom(), draft.currency(), draft.buyerKind()]).toEqual([held, 'INR', 'person']);
+		// Kept across a reload of the tab.
+		expect(store().heldFrom()).toEqual(held);
+		draft.setCurrency('INR');
+		expect(draft.heldFrom()).toEqual(held);
+		draft.setCurrency('USD');
+		expect(draft.heldFrom()).toBeNull();
+		draft.startUsingHeld(held, asha);
+		draft.setBuyer(asha);
+		expect(draft.heldFrom()).toBeNull();
+		draft.startUsingHeld(held, asha);
+		draft.setBuyerKind('business');
+		expect(draft.heldFrom()).toBeNull();
+	});
 });

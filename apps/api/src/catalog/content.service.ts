@@ -18,6 +18,8 @@ import type {
 	ProductRepository,
 } from '@saha-textile/core-domain';
 
+import { shopLink } from '../common/shop-link';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	AUDIT_LOG_REPOSITORY,
 	FAQ_REPOSITORY,
@@ -36,6 +38,8 @@ export class ContentService {
 		private readonly questions: ProductQuestionRepository | null = null,
 		@Optional() @Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort | null = null,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** The shop's address, for the answer email's link to the product page; last, as it is optional. */
+		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
 	) {}
 
 	async publicFaq(input: { productId?: string; categoryId?: string }) {
@@ -174,25 +178,33 @@ export class ContentService {
 		let emailStatus: 'sent' | 'not_sent' = 'not_sent';
 		if (this.notifications && firstAnswer) {
 			try {
-				await this.notifications.send({
-					channel: 'email',
-					category: 'transactional',
-					templateKey: 'product_question_answered',
-					destination: saved.askerEmail,
-					userId: saved.userId ?? undefined,
-					idempotencyKey: `question-answer:${saved.id}`,
-					variables: { questionId: saved.id, productSlug: await this.slugOf(saved.productId) },
-				});
-				emailStatus = 'sent';
+				// A product deleted since the question was asked has no page to read the answer on, so no email goes.
+				const product = await this.products.findById(saved.productId, 'admin');
+				if (product) {
+					await this.notifications.send({
+						channel: 'email',
+						category: 'transactional',
+						templateKey: 'product_question_answered',
+						destination: saved.askerEmail,
+						userId: saved.userId ?? undefined,
+						idempotencyKey: `question-answer:${saved.id}`,
+						// What the template reads. Copied values, kept as issued on purpose: the product's name (in
+						// English, as the email's own words are), the question as asked and the page's address at the
+						// answer; a later rename never changes an email already sent. The asker's language is not kept,
+						// so the page opens in English, where the shop's language switch is.
+						variables: {
+							product_name: product.title.en,
+							question: saved.question,
+							product_url: shopLink(this.config?.media.shopOrigin, 'en', `/product/${product.slug}`),
+						},
+					});
+					emailStatus = 'sent';
+				}
 			} catch {
 				emailStatus = 'not_sent';
 			}
 		}
 		return { id: saved.id, status: saved.status, emailStatus };
-	}
-
-	private async slugOf(productId: string): Promise<string> {
-		return (await this.products.findById(productId, 'admin'))?.slug ?? '';
 	}
 
 	private async record(

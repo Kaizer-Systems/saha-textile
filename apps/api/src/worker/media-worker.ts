@@ -73,6 +73,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TRENDING_TOPIC } from '../common/change-topics';
+import { shopLink } from '../common/shop-link';
 import { storedSynonyms } from '../search/stored-synonyms';
 import type { AppConfig } from '../config/app-config';
 import {
@@ -493,6 +494,15 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				products: new MongoProductRepository(),
 				variants: new MongoProductVariantRepository(),
 				customers: new MongoCustomerRepository(),
+				media: assets,
+				storage,
+				// The product page in the customer's language when the shop shows it, else English.
+				productUrl: (slug, locale) =>
+					shopLink(
+						config.media.shopOrigin,
+						locale && languages.shop().includes(locale) ? locale : 'en',
+						`/product/${slug}`,
+					),
 				notifications,
 				now,
 			});

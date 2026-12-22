@@ -18,7 +18,12 @@ source_of_truth:
     - packages/adapters-notifications-msg91/src/attachments.ts
     - packages/adapters-notifications-msg91/src/tools/sms-flow.tool.ts
     - apps/api/src/auth/account-links.ts
+    - apps/api/src/common/shop-link.ts
     - apps/api/src/storefront/contact-change.service.ts
+    - apps/api/src/catalog/content.service.ts
+    - apps/api/src/events/event-messenger.ts
+    - apps/api/src/admin-orders/payment-requests.service.ts
+    - packages/core-domain/src/catalog/stock-alerts.ts
 ---
 
 # Email templates for MSG91
@@ -56,6 +61,34 @@ token; with the new versions it opens the admin's. The shop has no `/auth/verify
 until one is built. `customer_activation` also sends `name`, the customer's display name, for the email's
 `Welcome, {{name}}` (until 23 Dec 2026 it went as `displayName`, which the template does not read, so the greeting
 came out empty).
+
+## What each sender fills
+
+Each sender fills the variables its registered template reads (the list in each template's `variables`, as registered
+with MSG91). Four did not until 23 Dec 2026, so their emails came out with empty lines or a broken button:
+
+| Template                    | Sent before                                               | Sent now                                                                                                                                                                 | Sent by                                          |
+| --------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| `product_question_answered` | `questionId`, `productSlug`                               | `product_name`, `question` (as asked), `product_url` (the product page)                                                                                                  | `ContentService.answer`                          |
+| `shop_event_announcement`   | `when`, `ends`, `link` as a shop path (`/sale`)           | `title`, `message` as plain words (the editor's markup taken out), `when_line` (`25–30 Nov 2026`, `Until 30 Nov 2026`, `From 25 Nov 2026`), `link` as a whole address    | `EventMessenger`                                 |
+| `order_payment_link` email  | `name`, `order_number`, `total`, `pay_url`, `valid_until` | the same, plus `items`, `subtotal` and `shipping` as the order holds them (the order's currency) and `pays_by` (`card, UPI or net banking`, or `PayPal balance or card`) | `PaymentRequestsService.sendMessage`             |
+| `back_in_stock`             | `productSlug`, `productName`, `variantSku`                | `product_name`, `image` (the variant's own photo, else the product's main one, as its email picture), `product_url`                                                      | `deliverStockAlerts` (worker job `stock-alerts`) |
+
+- **Links.** `shopLink` (`apps/api/src/common/shop-link.ts`) builds every shop page link these send from the
+  deployment's own `SHOP_ORIGIN`, as the order and account links are: `https://sahatextile.com/bn/product/red-saree`.
+  A sale or launch link and a back-in-stock link open in the customer's language; the answer email opens the product
+  in English, because a question does not keep the asker's language.
+- **Days.** `istDayRange` (core `catalog/ist-time.ts`) writes the days in India time, naming the month and year once,
+  in the customer's language: Bengali month names with English digits, and `পর্যন্ত` / `থেকে` for until and from.
+- **Pictures.** The back-in-stock picture is the photo's largest email picture (a JPEG kept for good, so an email
+  already sent keeps it), else its card picture, else none.
+- **A product deleted since the question** gets no answer email: there is no page to read the answer on.
+- **Kept as issued.** Each email keeps the names, words, amounts and links of its send; renaming a product or editing
+  an event later never changes an email already sent.
+- **Not sent yet: `unsubscribe_url`.** The sale and launch email's footer link has no page to open until the shop's
+  unsubscribe page is built (consent brief), so the sender leaves it out.
+- **No sender yet** for `order_on_backorder`, `order_extra_delivery`, `tax_invoice` and `newsletter_issue`: nothing in
+  the API sends them today.
 
 ## The warning when a contact changes
 

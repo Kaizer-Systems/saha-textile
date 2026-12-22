@@ -4,9 +4,12 @@ import {
 	type ConsentRepository,
 	type CustomerRepository,
 	type NotificationPort,
-	formatIst,
+	articleText,
+	istDayRange,
 } from '@saha-textile/core-domain';
 
+import { shopLink } from '../common/shop-link';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { LanguageStore } from '../languages/language-store';
 import { CONSENT_REPOSITORY, CUSTOMER_REPOSITORY, NOTIFICATION_PORT } from '../infra/tokens';
 
@@ -30,6 +33,8 @@ export class EventMessenger {
 		private readonly languages: LanguageStore,
 		@Optional() @Inject(CONSENT_REPOSITORY) private readonly consents: ConsentRepository | null = null,
 		@Optional() @Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort | null = null,
+		/** The shop's address, for the email's button; last, as it is optional. */
+		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
 	) {}
 
 	/** Active customers with an email whose saved consent includes marketing. */
@@ -52,15 +57,23 @@ export class EventMessenger {
 		return total;
 	}
 
+	/**
+	 * What `shop_event_announcement` reads, in the customer's language. Copied values, kept as issued on purpose: a sent
+	 * email keeps the title, words, days and link of its send; editing the event afterwards never changes it.
+	 *
+	 * `unsubscribe_url` is not sent: the shop has no unsubscribe page yet (the consent brief's one-click unsubscribe), so
+	 * the footer's Unsubscribe link has nowhere to go until it is built.
+	 */
 	private variables(event: ShopEvent, locale: string): Record<string, string> {
 		const pick = (values: Readonly<Record<string, string>>) => values[locale]?.trim() || values['en']?.trim() || '';
 		return {
 			title: pick(event.title),
-			message: pick(event.message),
-			when: event.startsAt ? formatIst(event.startsAt, locale) : '',
-			ends: event.endsAt ? formatIst(event.endsAt, locale) : '',
-			// A shop path: the MSG91 template puts the site's address in front of it.
-			link: `${locale === 'en' ? '' : `/${locale}`}${event.linkHref ?? '/'}`,
+			// The rich editor's markup as plain words: the template prints {{message}} as text, and as the inbox preview.
+			message: articleText(pick(event.message)),
+			// The days it runs, in India time, as the template's sample writes them: "25–30 Nov 2026".
+			when_line: istDayRange(event.startsAt, event.endsAt, locale),
+			// The whole address: the template's button opens {{link}} as it is.
+			link: shopLink(this.config?.media.shopOrigin, locale, event.linkHref ?? '/'),
 		};
 	}
 

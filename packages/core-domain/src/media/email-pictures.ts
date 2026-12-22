@@ -1,6 +1,7 @@
 import type { EmailPicture, MediaAsset } from '@saha-textile/contracts';
 
-import { isEmailPictureKey } from './storage-keys';
+import { resolveImage } from './resolve-image';
+import { EMAIL_PICTURE_ROLE, isEmailPictureKey } from './storage-keys';
 
 /**
  * The email pictures leaving a photo (R6-1): those it holds that the photo's new set no longer does, when the photo
@@ -34,4 +35,24 @@ export function emailPictureCutoff(sent: 'over_1y' | 'over_2y', now: Date): stri
 	const at = new Date(now);
 	at.setUTCFullYear(at.getUTCFullYear() - (sent === 'over_1y' ? 1 : 2));
 	return at.toISOString();
+}
+
+/**
+ * The address an email shows a photo at: its largest email picture (a JPEG kept for good, so an email already sent keeps
+ * its picture), else its smallest card picture, else nothing while the photo has none ready or is not public.
+ */
+export function emailPictureUrl(
+	asset: MediaAsset,
+	getUrl: (key: string) => string,
+	versionId: string | null = null,
+): string {
+	const resolved = resolveImage({
+		asset,
+		getUrl,
+		locale: 'en',
+		fallbackLocale: 'en',
+		roles: [EMAIL_PICTURE_ROLE, 'card'],
+		versionId,
+	});
+	return resolved?.roles[EMAIL_PICTURE_ROLE]?.at(-1)?.url ?? resolved?.roles['card']?.[0]?.url ?? '';
 }

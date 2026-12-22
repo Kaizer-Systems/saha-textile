@@ -509,6 +509,7 @@ describe('the event message', () => {
 			config,
 			withConsents ? (consents as never) : null,
 			withNotifications ? (notifications as never) : null,
+			{ media: { shopOrigin: 'https://shop.example/' } } as never,
 		);
 		return { sender, customers, consents, notifications };
 	}
@@ -531,11 +532,13 @@ describe('the event message', () => {
 				category: 'marketing',
 				destination: 'a@example.com',
 				idempotencyKey: 'event:evt_1:c1',
-				variables: expect.objectContaining({
+				// What the registered template reads: plain words, the days in the customer's language, a whole address.
+				variables: {
 					title: 'পুজোর সেল',
-					message: '<p>Up to 30% off</p>',
-					link: '/bn/collections/sarees',
-				}),
+					message: 'Up to 30% off',
+					when_line: '20–27 সেপ্টেম্বর 2027',
+					link: 'https://shop.example/bn/collections/sarees',
+				},
 			}),
 		);
 		// A language the shop doesn't have falls back to English.
@@ -543,7 +546,12 @@ describe('the event message', () => {
 			2,
 			expect.objectContaining({
 				destination: 'c@example.com',
-				variables: expect.objectContaining({ title: 'Puja Sale', link: '/collections/sarees' }),
+				variables: {
+					title: 'Puja Sale',
+					message: 'Up to 30% off',
+					when_line: '20–27 Sep 2027',
+					link: 'https://shop.example/en/collections/sarees',
+				},
 			}),
 		);
 		expect(await messenger(true, false).sender.announce(event())).toBe(0);
@@ -559,7 +567,7 @@ describe('the event message', () => {
 		expect(notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				category: 'transactional',
-				variables: { title: '', message: '', when: '', ends: '', link: '/bn/' },
+				variables: { title: '', message: '', when_line: '', link: 'https://shop.example/bn/' },
 			}),
 		);
 		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');

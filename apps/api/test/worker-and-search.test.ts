@@ -374,6 +374,13 @@ describe('composeMediaWorker', () => {
 		expect(await entry.handlers['stock-alerts']?.({} as never)).toMatchObject({ sent: 1 });
 		const now = (hoisted.weekly.mock.calls[0] as unknown as [{ now: () => Date }])[0].now;
 		expect(now()).toBeInstanceOf(Date);
+		// The email's button: the product page in the customer's language when the shop shows it, else English.
+		const { productUrl } = (
+			hoisted.alerts.mock.calls[0] as unknown as [{ productUrl: (slug: string, locale: string | null) => string }]
+		)[0];
+		expect(productUrl('silk', 'en')).toBe('/en/product/silk');
+		expect(productUrl('silk', 'bn')).toBe('/en/product/silk');
+		expect(productUrl('silk', null)).toBe('/en/product/silk');
 	});
 });
 

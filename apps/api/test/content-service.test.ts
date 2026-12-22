@@ -32,7 +32,14 @@ const build = (
 	};
 	const saved =
 		overrides.saved === undefined
-			? { id: 'q1', productId: 'prd_1', askerEmail: 'a@example.test', userId: 'u1', status: 'answered' }
+			? {
+					id: 'q1',
+					productId: 'prd_1',
+					question: 'Does it come with a blouse piece?',
+					askerEmail: 'a@example.test',
+					userId: 'u1',
+					status: 'answered',
+				}
 			: overrides.saved;
 	const questions = {
 		listAnsweredForProduct: vi.fn(async () => ({
@@ -79,6 +86,7 @@ const build = (
 					questions as never,
 					notifications as never,
 					audit as never,
+					{ media: { shopOrigin: 'https://shop.example/' } } as never,
 				);
 	return { service, products, faqs, questions, notifications, audit };
 };
@@ -213,7 +221,12 @@ describe('product questions', () => {
 				templateKey: 'product_question_answered',
 				userId: 'u1',
 				idempotencyKey: 'question-answer:q1',
-				variables: { questionId: 'q1', productSlug: 'red-saree' },
+				// What the registered template reads: the product's name, the question, and the whole page address.
+				variables: {
+					product_name: 'Red saree',
+					question: 'Does it come with a blouse piece?',
+					product_url: 'https://shop.example/en/product/red-saree',
+				},
 			}),
 		);
 		expect(audit.append).toHaveBeenCalledTimes(1);
@@ -224,12 +237,27 @@ describe('product questions', () => {
 		failing.notifications.send.mockRejectedValue(new Error('no template'));
 		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
 		const guest = build({
-			found: null,
-			saved: { id: 'q1', productId: 'prd_1', askerEmail: 'a@example.test', userId: null, status: 'answered' },
+			saved: { id: 'q1', productId: 'prd_1', question: 'Q?', askerEmail: 'a@example.test', userId: null },
 		});
 		await guest.service.answer('q1', 'Yes', 'a');
-		expect(guest.notifications.send).toHaveBeenCalledWith(
-			expect.objectContaining({ userId: undefined, variables: { questionId: 'q1', productSlug: '' } }),
+		expect(guest.notifications.send).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined }));
+		// A product deleted since: no page to read the answer on, so no email.
+		const gone = build({ found: null });
+		expect((await gone.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+		expect(gone.notifications.send).not.toHaveBeenCalled();
+	});
+
+	it('links to the page alone on a computer with no shop address', async () => {
+		const questions = {
+			answer: vi.fn(async () => ({ id: 'q1', productId: 'prd_1', question: 'Q?', askerEmail: 'a@example.test' })),
+			findById: vi.fn(async () => null),
+		};
+		const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
+		const products = { findById: vi.fn(async () => product) };
+		const service = new ContentService(products as never, null, questions as never, notifications as never);
+		expect((await service.answer('q1', 'Yes', 'a')).emailStatus).toBe('sent');
+		expect(notifications.send).toHaveBeenCalledWith(
+			expect.objectContaining({ variables: expect.objectContaining({ product_url: '/en/product/red-saree' }) }),
 		);
 	});
 

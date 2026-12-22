@@ -285,5 +285,41 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		expect(out.request.sends).toMatchObject([{ channel: 'sms', by: 'adm_1' }]);
 		expect(settled).toContain('message');
 		expect(isIndianMobile('+44 20 7946 0000')).toBe(false);
+		// The SMS has no room for the order's lines.
+		expect((sent[0] as unknown as { variables: Record<string, unknown> }).variables).not.toHaveProperty('items');
+	});
+
+	it('sends the email with everything its template reads: the order’s lines, its totals and how to pay', async () => {
+		const { svc, sent } = harness();
+		const request = await svc.create('ord_1', { amountINR: 30_000, currency: 'INR', revision: 0 }, actor, NOW);
+		expect((await svc.sendMessage('ord_1', request.id, 'email', actor, NOW)).status).toBe('sent');
+		expect(sent).toMatchObject([
+			{
+				channel: 'email',
+				templateKey: 'order_payment_link',
+				destination: 'ananya@example.test',
+				variables: {
+					name: 'Ananya Das',
+					order_number: 'ST-2611-482190',
+					items: [
+						{
+							image: '',
+							name: 'Kanjivaram saree',
+							options: '',
+							quantity: '1',
+							price: '₹30,000',
+							total: '₹30,000',
+							note: '',
+						},
+					],
+					subtotal: '₹30,000',
+					shipping: '₹0',
+					total: '₹30,000',
+					pays_by: 'card, UPI or net banking',
+					pay_url: request.ourUrl,
+					valid_until: '27 Nov 2026, 11:30 India time',
+				},
+			},
+		]);
 	});
 });

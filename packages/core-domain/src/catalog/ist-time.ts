@@ -47,6 +47,42 @@ export function formatIst(iso: string, locale: string): string {
 	return `${day} ${MONTHS_EN[shifted.getUTCMonth()]} ${year}, ${twelve}:${minute} ${hour < 12 ? 'AM' : 'PM'} IST`;
 }
 
+interface IstDay {
+	day: number;
+	month: number;
+	year: number;
+}
+
+/** The India-time calendar day a moment falls on. */
+function istDay(iso: string): IstDay {
+	const shifted = new Date(new Date(iso).getTime() + IST_OFFSET_MS);
+	return { day: shifted.getUTCDate(), month: shifted.getUTCMonth(), year: shifted.getUTCFullYear() };
+}
+
+/** From one India-time day to another, naming the month and year once where they are shared. */
+function dayRange(from: IstDay, to: IstDay, months: readonly string[]): string {
+	const end = `${to.day} ${months[to.month]} ${to.year}`;
+	if (from.year !== to.year) return `${from.day} ${months[from.month]} ${from.year} – ${end}`;
+	if (from.month !== to.month) return `${from.day} ${months[from.month]} – ${end}`;
+	return from.day === to.day ? end : `${from.day}–${end}`;
+}
+
+/**
+ * The days a sale or launch runs, in India time, as its email's `when_line` shows them (template sample
+ * `25–30 Nov 2026`): one day `25 Nov 2026`; across months `28 Nov – 3 Dec 2026`; across years
+ * `28 Dec 2026 – 3 Jan 2027`. Only an end: `Until 30 Nov 2026`; only a start: `From 25 Nov 2026`; neither: nothing.
+ * Bengali writes its month names with English digits, and `পর্যন্ত` (until) or `থেকে` (from) after the day.
+ */
+export function istDayRange(startsAt: string | null, endsAt: string | null, locale: string): string {
+	const bn = locale === 'bn';
+	const months = bn ? MONTHS_BN : MONTHS_EN;
+	const day = (iso: string) => dayRange(istDay(iso), istDay(iso), months);
+	if (startsAt && endsAt) return dayRange(istDay(startsAt), istDay(endsAt), months);
+	if (endsAt) return bn ? `${day(endsAt)} পর্যন্ত` : `Until ${day(endsAt)}`;
+	if (startsAt) return bn ? `${day(startsAt)} থেকে` : `From ${day(startsAt)}`;
+	return '';
+}
+
 /** Days, hours, minutes and seconds left. Long waits stay in days: months differ in length. */
 export function countdownParts(remainingMs: number): { days: number; hours: number; minutes: number; seconds: number } {
 	const total = Math.max(0, Math.floor(remainingMs / 1000));

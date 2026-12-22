@@ -53,10 +53,15 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
-import { noticeMoney, OrderNoticesService } from './order-notices.service';
+import { noticeItems, noticeMoney, OrderNoticesService } from './order-notices.service';
 
 export const hashPayToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 const minor = (amount: number): number => Math.round(amount * 100);
+/** How the link's gateway takes the money, in the shop checkout's own words, for the email's "Pay with …". */
+const PAYS_BY: Readonly<Record<PaymentRequest['gateway'], string>> = {
+	ccavenue: 'card, UPI or net banking',
+	paypal: 'PayPal balance or card',
+};
 /** Who acts when the expiry job records or ends a link. */
 const SYSTEM: Actor = { id: null, name: 'System' };
 /**
@@ -577,6 +582,20 @@ export class PaymentRequestsService {
 				total: noticeMoney(request.amount, request.currency),
 				pay_url: request.ourUrl ?? '',
 				valid_until: `${indiaDateTime(request.expiresAt)} India time`,
+				// The email also lists the order (template order_payment_link): its items, subtotal and shipping as the
+				// order holds them, in the order's currency, and how the link's gateway takes the money. The SMS has no
+				// room for them. Copied values, kept as issued on purpose: a sent email keeps the order as it was then.
+				...(channel === 'email'
+					? {
+							items: noticeItems(order),
+							subtotal: noticeMoney(order.subtotalPaid, order.currency),
+							shipping: noticeMoney(
+								order.shipping?.value ?? 0,
+								order.shipping?.currency ?? order.currency,
+							),
+							pays_by: PAYS_BY[request.gateway],
+						}
+					: {}),
 			},
 			...(order.userId ? { userId: order.userId } : {}),
 			idempotencyKey: `${request.id}:${channel}:${request.sends.length + 1}`,

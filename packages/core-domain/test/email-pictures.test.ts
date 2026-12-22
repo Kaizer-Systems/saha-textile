@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	derivativeStorageKey,
 	emailPictureCutoff,
+	emailPictureUrl,
 	emailPicturesLeaving,
 	isEmailPictureKey,
 	keptAfterReplace,
@@ -111,5 +112,28 @@ describe('email pictures (media step 3f)', () => {
 		const now = new Date('2026-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_2y', now)).toBe('2024-11-16T10:00:00.000Z');
 		expect(emailPictureCutoff('over_1y', now)).toBe('2025-11-16T10:00:00.000Z');
+	});
+
+	it('give an email its photo: the largest email picture, else a card picture, else nothing', () => {
+		const url = (key: string) => `https://cdn.example/${key}`;
+		const shown = {
+			...photo,
+			width: 1200,
+			height: 1600,
+			text: { alt: {} },
+			derivatives: [
+				{ ...file('email/med_e/red-150w-aaaaaaaa.jpg', 'email_thumb'), width: 150 },
+				file(EMAIL_NEW, 'email_thumb'),
+				file(CARD, 'card'),
+			],
+		} as unknown as MediaAsset;
+		expect(emailPictureUrl(shown, url)).toBe(`https://cdn.example/${EMAIL_NEW}`);
+		const cardOnly = { ...shown, derivatives: [file(CARD, 'card')] } as MediaAsset;
+		expect(emailPictureUrl(cardOnly, url, null)).toBe(`https://cdn.example/${CARD}`);
+		expect(emailPictureUrl({ ...shown, derivatives: [file('media/x/zoom.webp', 'zoom')] } as MediaAsset, url)).toBe(
+			'',
+		);
+		// Not public, or not processed yet: nothing to show.
+		expect(emailPictureUrl({ ...shown, visibility: 'private' } as MediaAsset, url)).toBe('');
 	});
 });

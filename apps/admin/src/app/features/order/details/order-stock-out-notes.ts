@@ -9,8 +9,8 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { ORDERS_KEY } from '@core/orders/orders.gateway';
 import { openPdf, RupeesPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';

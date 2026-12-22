@@ -130,7 +130,11 @@ function setup(o: Options = {}) {
 			findById: async (id: string) => docs.get(id) ?? null,
 			save: async (doc: Row, version: number) => {
 				if (o.stale)
-					throw new StaleVersionError('purchase_return', 'pr_1', { updatedBy: 'adm_x', updatedAt: SENT });
+					throw new StaleVersionError('purchase_return', 'pr_1', {
+						version: 5,
+						updatedBy: 'adm_x',
+						updatedAt: SENT,
+					});
 				saves.push(doc);
 				docs.set(doc['id'] as string, doc);
 				return version + 1;

@@ -54,7 +54,9 @@ export const DOCUMENT_SOURCES: readonly string[] = [
  * are hidden there and the server refuses both. A stock count's own adjustment rows (`<countId>:<variantId>`) have no
  * reverse of their own, so they stay the voucher page's to change.
  */
-export function postedByDocument(voucher: Pick<JournalVoucher, 'source'> & { idempotencyKey?: string }): boolean {
+export function postedByDocument(
+	voucher: Pick<JournalVoucher, 'source'> & { idempotencyKey?: string | null },
+): boolean {
 	const source = voucher.source;
 	if (!source || !DOCUMENT_SOURCES.includes(source.type)) return false;
 	// A supplier's refund on a debit note (`purchaseReturn:<id>:refund:<settlement>`) has no undo of its own.
@@ -67,7 +69,7 @@ export type EditRefusal =
 	'voucher_posted_by_document' | 'voucher_not_editable' | 'voucher_changed' | 'voucher_problem:already_reversed';
 
 type Editable = Pick<JournalVoucher, 'source' | 'reversalOfId' | 'reversedById' | 'supersededById' | 'version'> & {
-	idempotencyKey?: string;
+	idempotencyKey?: string | null;
 };
 
 /**

@@ -156,6 +156,10 @@ describe('the ageing and audit routes', () => {
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/reports/`;
 		gateway.ageing('customers').subscribe();
 		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}ageing/customers`).flush({});
+		// Order to Invoice brief, picture 20.
+		expect(REPORT_KEYS.customerMoney).toEqual(['reports', 'customer-money']);
+		gateway.customerMoney().subscribe();
+		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}customer-money`).flush({});
 		gateway.audit(query).subscribe();
 		http.expectOne(
 			(req) =>
@@ -237,6 +241,7 @@ describe('the reports library (U1)', () => {
 		]);
 		expect(REPORT_LIBRARY.find((g) => g.group === 'receivables')?.items.map((i) => i.key)).toEqual([
 			'customer_ageing',
+			'customer_money',
 			'supplier_ageing',
 			'business_statements',
 			'supplier_outstanding',

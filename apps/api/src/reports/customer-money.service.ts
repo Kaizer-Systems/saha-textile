@@ -43,11 +43,12 @@ export class CustomerMoneyService {
 	async report(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<CustomerMoneyReport> {
 		const asAt = istDay(now);
 		const rows = new Map<string, CustomerMoneyRow>();
-		const rowOf = (partyId: string, name: string): CustomerMoneyRow => {
+		const rowOf = (partyId: string, kind: CustomerMoneyRow['kind'], name: string): CustomerMoneyRow => {
 			const known = rows.get(partyId);
 			if (known) return known;
 			const made = {
 				partyId,
+				kind,
 				name,
 				paidNotInvoiced: 0,
 				paidOrders: [],
@@ -62,7 +63,11 @@ export class CustomerMoneyService {
 		for (const order of (await this.orders.listHoldingCustomerMoney?.()) ?? []) {
 			const buyer = order.buyer;
 			// A buyer with no account (a guest) is their own row, named as on the order.
-			const row = rowOf(buyer?.customerId ?? buyer?.businessId ?? order.id, buyer?.name ?? order.orderNumber);
+			const row = buyer?.customerId
+				? rowOf(buyer.customerId, 'customer', buyer.name)
+				: buyer?.businessId
+					? rowOf(buyer.businessId, 'business', buyer.name)
+					: rowOf(order.id, 'guest', buyer?.name ?? order.orderNumber);
 			const mark = (since: string | null): CustomerMoneyOrder => ({
 				orderId: order.id,
 				orderNumber: order.orderNumber,
@@ -82,7 +87,8 @@ export class CustomerMoneyService {
 			}
 		}
 		for (const wallet of (await this.wallets.positiveBalances?.()) ?? []) {
-			const row = rows.get(wallet.customerId) ?? rowOf(wallet.customerId, await this.nameOf(wallet.customerId));
+			const owner = rows.has(wallet.customerId) ? null : await this.ownerOf(wallet.customerId);
+			const row = rowOf(wallet.customerId, owner?.kind ?? 'customer', owner?.name ?? '');
 			row.wallet += paise(wallet.balanceINR);
 		}
 		const list = [...rows.values()]
@@ -113,12 +119,14 @@ export class CustomerMoneyService {
 		return (await this.invoices.listForOrder(orderId)).some((invoice) => invoice.status === 'issued');
 	}
 
-	/** A wallet's owner: a shop customer, else a business account; its id when neither is found. */
-	private async nameOf(id: string): Promise<string> {
+	/** A wallet's owner: a shop customer, else a business account; a customer named by its id when neither is found. */
+	private async ownerOf(id: string): Promise<{ kind: CustomerMoneyRow['kind']; name: string }> {
 		const customer = await this.customers.findById(id);
-		if (customer) return customer.displayName || customer.email || id;
+		if (customer) return { kind: 'customer', name: customer.displayName || customer.email || id };
 		const business = await this.businesses.findById(id);
-		return business ? business.tradeName || business.legalName : id;
+		return business
+			? { kind: 'business', name: business.tradeName || business.legalName }
+			: { kind: 'customer', name: id };
 	}
 
 	/**

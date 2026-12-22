@@ -117,6 +117,7 @@ describe('customer money we hold', () => {
 		const ananya = report.rows.find((row) => row.partyId === 'cus_ananya');
 		expect(ananya).toEqual({
 			partyId: 'cus_ananya',
+			kind: 'customer',
 			name: 'Ananya Sen',
 			paidNotInvoiced: 315_000,
 			paidOrders: [{ orderId: 'b', orderNumber: 'ST-b', since: null }],
@@ -137,6 +138,15 @@ describe('customer money we hold', () => {
 			'only@x.test',
 			'ST-j',
 		]);
+		// Whose page each name opens.
+		expect(Object.fromEntries(report.rows.map((row) => [row.name, row.kind]))).toMatchObject({
+			'Boutique Ruchi': 'business',
+			'Kaberi Textiles': 'business',
+			'Guest Buyer': 'guest',
+			'ST-j': 'guest',
+			cus_gone: 'customer',
+			'Mitali Ghosh': 'customer',
+		});
 		expect(report.totals).toEqual({ paidNotInvoiced: 545_000, held: 210_000, wallet: 140_000, total: 895_000 });
 		expect(report.books).toEqual({ advances: 847_000, wallet: 140_000 });
 		expect(asked).toEqual([['2026-12-22', undefined]]);

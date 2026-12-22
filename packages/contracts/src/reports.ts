@@ -476,6 +476,8 @@ export type CustomerMoneyOrder = z.infer<typeof CustomerMoneyOrder>;
 /** One customer's money we hold, in paise: paid for orders not invoiced yet, held and not decided, in their wallet. */
 export const CustomerMoneyRow = z.object({
 	partyId: Id,
+	/** Whose page the name opens: a shop customer's, a business account's, or a guest's order. */
+	kind: z.enum(['customer', 'business', 'guest']),
 	name: z.string(),
 	paidNotInvoiced: z.number().int(),
 	paidOrders: z.array(CustomerMoneyOrder),

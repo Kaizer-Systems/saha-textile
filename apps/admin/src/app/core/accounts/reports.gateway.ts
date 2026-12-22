@@ -5,6 +5,7 @@ import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
 	AgeingSide,
+	CustomerMoneyReport,
 	AuditReport,
 	AuditReportQuery,
 	CaroStockReport,
@@ -37,6 +38,7 @@ export const REPORT_KEYS = {
 	one: (id: string) => ['reports', 'saved', id] as const,
 	run: (run: ReportRunInput) => ['reports', 'run', run] as const,
 	ageing: (side: AgeingSide) => ['reports', 'ageing', side] as const,
+	customerMoney: ['reports', 'customer-money'] as const,
 	cashFlow: (query: PeriodQuery) => ['reports', 'cash-flow', query] as const,
 	ratios: (query: PeriodQuery) => ['reports', 'ratios', query] as const,
 	caroStock: (query: PeriodQuery & { locationId?: string }) => ['reports', 'caro-stock', query] as const,
@@ -80,6 +82,11 @@ export class ReportsGateway {
 
 	ageing(side: AgeingSide): Observable<OutstandingAgeing> {
 		return this.http.get<OutstandingAgeing>(this.api(`ageing/${side}`));
+	}
+
+	/** Order to Invoice brief, picture 20: every customer's money we hold, tied to the books. */
+	customerMoney(): Observable<CustomerMoneyReport> {
+		return this.http.get<CustomerMoneyReport>(this.api('customer-money'));
 	}
 
 	audit(query: Partial<AuditReportQuery>): Observable<AuditReport> {

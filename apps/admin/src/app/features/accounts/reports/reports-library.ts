@@ -46,6 +46,7 @@ export const REPORT_LIBRARY: readonly { group: string; items: readonly LibraryIt
 		group: 'receivables',
 		items: [
 			{ key: 'customer_ageing', link: '/accounts/reports/ageing/customers' },
+			{ key: 'customer_money', link: '/accounts/reports/customer-money' },
 			{ key: 'supplier_ageing', link: '/accounts/reports/ageing/suppliers' },
 			{ key: 'business_statements', link: '/businesses' },
 			{ key: 'supplier_outstanding', link: '/stock/reports', query: { tab: 'unpaid' } },

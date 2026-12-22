@@ -1,6 +1,6 @@
 // The 28 Saha Textile email templates (22 from the message-templates document + 6 new: order_payment_link,
 // payment_receipt, order_extra_delivery and the gift card's three). Each has: name (registered in MSG91 as
-// email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C28, the order it is registered in),
+// saha_textile_email_<name>, see register.mjs), c (its row in the MSG91 templates brief, C1–C28, the order it is registered in),
 // subject, preheader, group, the variables our server sends, the body, and sample values used only for previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C, TAP_TO_SELECT } from './layout.mjs';
 
@@ -788,7 +788,8 @@ export const TEMPLATES = [
 		c: 22,
 		group: 'Marketing',
 		kind: 'marketing',
-		subject: '{{subject}}',
+		// MSG91 refuses a subject made only of variables (owner chose this form, 22 Dec 2026).
+		subject: '{{subject}} | Saha Textile',
 		preheader: '{{preheader}}',
 		variables: {
 			subject: 'issue subject',

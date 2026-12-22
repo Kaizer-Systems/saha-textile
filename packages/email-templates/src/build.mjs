@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Writes every template's registrable HTML as `email_<key>.html`, plus `index.json` (name, subject, variables, file and
+ * Writes every template's registrable HTML as `saha_textile_email_<key>.html`, plus `index.json` (name, subject, variables, file and
  * size of each, in the brief's order), after checking each template and subject against MSG91's Handlebars subset and
  * our email rules. When one fails, every problem is listed and nothing is written.
  *

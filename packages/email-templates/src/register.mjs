@@ -15,11 +15,12 @@ import { storeList } from './layout.mjs';
 import { TEMPLATES, render } from './templates.mjs';
 
 /**
- * The name a template is registered under in MSG91, which is also its MSG91 id. It starts with "email_" so it never mixes
- * with the SMS templates onboarded into MSG91 after their DLT approval (owner, 22 Dec 2026). It has no version suffix:
+ * The name a template is registered under in MSG91, which is also its MSG91 id. It says "email" so it never mixes with
+ * the SMS templates onboarded into MSG91 after their DLT approval, and starts with the brand because MSG91 template IDs
+ * are unique across all its customers (owner, 22 Dec 2026). It has no version suffix:
  * a later change is an edit of the same MSG91 template, not a new one (owner, 22 Dec 2026).
  */
-export const registeredName = (key) => `email_${key}`;
+export const registeredName = (key) => `saha_textile_email_${key}`;
 
 /** The marks filled with an address, and those filled with text (escaped for HTML). */
 const ADDRESSES = ['shop_origin', 'admin_origin', 'logo_url', 'seal_url'];
@@ -51,14 +52,14 @@ export function tokenValues(values) {
 		tokens: {
 			...Object.fromEntries(ADDRESSES.map((key) => [key, given[key]])),
 			...Object.fromEntries(TEXTS.map((key) => [key, escape(given[key])])),
-			store_list: storeList(given.stores),
+			store_list: storeList(given.stores, given.shop_origin),
 		},
 		problems: [],
 	};
 }
 
 /**
- * Every template, in the brief's order (C1–C28): `files` (`email_<key>.html` each, then `index.json`), `index` (what
+ * Every template, in the brief's order (C1–C28): `files` (`saha_textile_email_<key>.html` each, then `index.json`), `index` (what
  * MSG91 is given for each: key, name, brief row, subject, the variables it uses, file and size) and `problems` (empty
  * when all pass).
  * Pass an environment's values to fill the marks; a mark left without a value is a problem.

@@ -54,7 +54,7 @@ const receipt = (html, subject = 'Receipt {{order_number}}') => ({
 });
 const written = () => Object.fromEntries(build.writeFile.mock.calls.map(([path, content]) => [path, content]));
 
-it('writes each template as email_<key>.html with the environment tokens kept, and an index', async () => {
+it('writes each template as saha_textile_email_<key>.html with the environment tokens kept, and an index', async () => {
 	const html = '<a href="[[shop_origin]]">Order details</a>';
 	build.templates.push(receipt(html));
 	await expect(runBuild()).resolves.toBeUndefined();
@@ -62,17 +62,17 @@ it('writes each template as email_<key>.html with the environment tokens kept, a
 	const files = written();
 	const paths = Object.keys(files);
 	expect(paths).toHaveLength(2);
-	expect(paths[0]).toMatch(/[/\\]dist[/\\]email_receipt\.html$/);
+	expect(paths[0]).toMatch(/[/\\]dist[/\\]saha_textile_email_receipt\.html$/);
 	expect(files[paths[0]]).toBe(html);
 	expect(paths[1]).toMatch(/[/\\]dist[/\\]index\.json$/);
 	expect(JSON.parse(files[paths[1]])).toEqual([
 		{
 			key: 'receipt',
-			name: 'email_receipt',
+			name: 'saha_textile_email_receipt',
 			c: 'C1',
 			subject: 'Receipt {{order_number}}',
 			variables: ['order_number'],
-			file: 'email_receipt.html',
+			file: 'saha_textile_email_receipt.html',
 			bytes: Buffer.byteLength(html),
 		},
 	]);
@@ -83,9 +83,11 @@ it('fills the tokens from an environment’s values file into dist/<env>', async
 	build.templates.push(receipt('<p>[[legal_name]] (GSTIN [[gstin]])</p>[[store_list]]'));
 	await expect(runBuild(['--env', 'production'])).resolves.toBeUndefined();
 	const [path, html] = build.writeFile.mock.calls[0];
-	expect(path).toMatch(/[/\\]dist[/\\]production[/\\]email_receipt\.html$/);
+	expect(path).toMatch(/[/\\]dist[/\\]production[/\\]saha_textile_email_receipt\.html$/);
 	expect(html).toContain('<p>K.R. Marketing (GSTIN 19DBYPS6736R1ZZ)</p>');
-	expect(html).toContain('Saha Textile stores (run separately from the online shop):');
+	expect(html).toContain(
+		'(run separately from the online shop) · <a href="https://sahatextile.com/en/contact-us#stores"',
+	);
 	expect(build.log).toHaveBeenCalledWith(expect.stringMatching(/^1 templates written to dist[/\\]production$/));
 });
 

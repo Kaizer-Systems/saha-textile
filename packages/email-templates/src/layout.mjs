@@ -92,19 +92,19 @@ export const totals = (list) =>
 		.join('')}</table>`;
 
 /**
- * The `[[store_list]]` mark's value: the brand's stores, one short line each, under a heading that says they are run
- * separately from the online shop (they are a separate business, so the footer never says the online shop's company
- * runs them). Built at fill time from the values file's `stores` (copied from Settings › Stores), never typed here; ''
- * when there are none, so the heading goes too. Each store's State and PIN are kept on one line.
+ * The `[[store_list]]` mark's value (owner, 22 Dec 2026: the full addresses cluttered the footer): one line naming the
+ * brand's stores, said to be run separately from the online shop (they are a separate business, so the footer never
+ * says the online shop's company runs them), and a "Store addresses" link to the Contact page's stores section on the
+ * shop. Built at fill time from the values file's `stores` and `shop_origin`, never typed here; '' when there are no
+ * stores, so the line goes too.
  */
-export const storeList = (stores) =>
+export const storeList = (stores, shopOrigin = '') =>
 	stores.length
-		? `<p style="margin:14px 0 0;font-family:${FONT};font-size:11px;line-height:17px;color:${C.muted}">Saha Textile stores (run separately from the online shop):${stores
-				.map(
-					(s) =>
-						`<br><span style="color:${C.ink};font-weight:600">${esc(s.name)}</span> · ${esc(s.address).replace(/ (\S+) (\d{6})$/, '&nbsp;$1&nbsp;$2')}`,
-				)
-				.join('')}</p>`
+		? `<p style="margin:12px 0 0;font-family:${FONT};font-size:11px;line-height:17px;color:${C.muted}">Visit a Saha Textile store in ${stores
+				.map((s) => `<span style="color:${C.ink};font-weight:600">${esc(s.name)}</span>`)
+				.join(
+					' · ',
+				)}<br>(run separately from the online shop) · <a href="${esc(shopOrigin)}/en/contact-us#stores" target="_blank" style="color:${C.muted};text-decoration:underline">Store addresses</a></p>`
 		: '';
 
 /**

@@ -28,10 +28,13 @@ const PROD = {
 	gstin: '19AAAAA0000A1Z5',
 	logo_url: 'https://cdn.example.com/email/saha-textile-logo-960.png',
 	seal_url: 'https://cdn.example.com/email/saha-textile-seal-192.png',
-	store_list: storeList([
-		{ name: 'Barasat', address: 'No. 29, Example Road, Barasat, Kolkata, West Bengal 700124' },
-		{ name: 'Agartala', address: 'Example Para, Agartala, Tripura 799001' },
-	]),
+	store_list: storeList(
+		[
+			{ name: 'Barasat', address: 'No. 29, Example Road, Barasat, Kolkata, West Bengal 700124' },
+			{ name: 'Agartala', address: 'Example Para, Agartala, Tripura 799001' },
+		],
+		'https://sahatextile.com',
+	),
 	preview_assets: 'https://sahatextile.com/media',
 };
 
@@ -161,16 +164,21 @@ describe('the footer', () => {
 		expect(html).toContain(
 			'is run by <span style="white-space:nowrap">Saha Textile Private Limited (GSTIN 19AAAAA0000A1Z5).</span>',
 		);
-		expect(html).toContain('Saha Textile stores (run separately from the online shop):');
-		expect(html).toContain('Agartala,&nbsp;Tripura&nbsp;799001');
+		expect(html).toContain('Visit a Saha Textile store in <span');
+		expect(html).toContain('Barasat</span> · <span');
+		expect(html).toContain(
+			'(run separately from the online shop) · <a href="https://sahatextile.com/en/contact-us#stores"',
+		);
+		expect(html).not.toContain('Tripura 799001');
 		expect(html).not.toMatch(/\[\[[a-z_]+\]\]/);
 	});
 
 	it('leaves the store heading out when there are no stores, and escapes store data', () => {
 		expect(storeList([])).toBe('');
-		expect(storeList([{ name: 'A & B', address: '1 <Road>, Town 700001' }])).toContain(
-			'A &amp; B</span> · 1 &lt;Road>,&nbsp;Town&nbsp;700001',
-		);
+		const one = storeList([{ name: 'A & B', address: '1 <Road>, Town 700001' }], 'https://shop.example');
+		expect(one).toContain('A &amp; B</span><br>');
+		expect(one).toContain('href="https://shop.example/en/contact-us#stores"');
+		expect(storeList([{ name: 'C', address: 'D' }])).toContain('href="/en/contact-us#stores"');
 	});
 });
 
@@ -217,8 +225,8 @@ describe('codes: first in the subject and tap-to-select (owner, 22 Dec 2026)', (
 });
 
 describe('registering with MSG91', () => {
-	it('names every template email_<key>, with no version suffix', () => {
-		expect(registeredName('otp_login')).toBe('email_otp_login');
+	it('names every template saha_textile_email_<key>, with no version suffix', () => {
+		expect(registeredName('otp_login')).toBe('saha_textile_email_otp_login');
 	});
 
 	it('lists the templates in the brief’s order, C1 to C28', () => {
@@ -234,7 +242,7 @@ describe('registering with MSG91', () => {
 		expect(problems).toEqual([]);
 		expect(files).toHaveLength(29);
 		expect(files.at(-1)[0]).toBe('index.json');
-		expect(files[0]).toEqual(['email_otp_register.html', render(TEMPLATES[0])]);
+		expect(files[0]).toEqual(['saha_textile_email_otp_register.html', render(TEMPLATES[0])]);
 		expect(files[0][1]).toContain('[[logo_url]]');
 	});
 
@@ -253,16 +261,16 @@ describe('registering with MSG91', () => {
 		const login = index.find((entry) => entry.key === 'otp_login');
 		expect(login).toEqual({
 			key: 'otp_login',
-			name: 'email_otp_login',
+			name: 'saha_textile_email_otp_login',
 			c: 'C2',
 			subject: '{{code}} is your Saha Textile sign-in code',
 			variables: ['code'],
-			file: 'email_otp_login.html',
-			bytes: Buffer.byteLength(files.find(([file]) => file === 'email_otp_login.html')[1]),
+			file: 'saha_textile_email_otp_login.html',
+			bytes: Buffer.byteLength(files.find(([file]) => file === 'saha_textile_email_otp_login.html')[1]),
 		});
-		expect(index.every((entry) => entry.name.startsWith('email_') && entry.file === `${entry.name}.html`)).toBe(
-			true,
-		);
+		expect(
+			index.every((entry) => entry.name.startsWith('saha_textile_email_') && entry.file === `${entry.name}.html`),
+		).toBe(true);
 	});
 
 	it('lists the variables each template uses, as MSG91 finds them', () => {

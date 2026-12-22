@@ -1,7 +1,6 @@
 {
 	"$sources": {
 		"shop_origin": "the shop's address in production (STOREFRONT_HOST)",
-		"admin_origin": "the admin's address in production (ADMIN_HOST)",
 		"logo_url": "the permanent full logo in the production bucket's email/ folder (uploaded 22 Dec 2026)",
 		"seal_url": "the permanent round seal in the production bucket's email/ folder (uploaded 22 Dec 2026)",
 		"legal_name": "the online shop's trade name on its GST certificate (REG-06)",
@@ -11,7 +10,6 @@
 		"follows": "kept as registered on purpose: a change here means building again and saving each changed template in MSG91 as an edit of the same template"
 	},
 	"shop_origin": "https://sahatextile.com",
-	"admin_origin": "https://admin.sahatextile.com",
 	"logo_url": "https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/email/saha-textile-logo-960.png",
 	"seal_url": "https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/email/saha-textile-seal-192.png",
 	"legal_name": "K.R. Marketing",

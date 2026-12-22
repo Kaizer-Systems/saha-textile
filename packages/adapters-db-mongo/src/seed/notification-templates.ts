@@ -3,7 +3,8 @@ import type { NotificationTemplate } from '@saha-textile/contracts';
 /**
  * Transactional email templates the catalogue sends. Each names the MSG91 email template it is sent as in
  * `emailTemplateId`: `saha_textile_email_<key>` (owner, 22 Dec 2026), the name the template is registered under at MSG91. The
- * sender passes ids and words only; the template builds its own links, so the API never holds a hostname.
+ * sender passes the words and every link whole, built from its own shop address (`product_url`), so an email sent from
+ * staging opens staging (owner, 23 Dec 2026: "Code sends the link").
  */
 export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 	{

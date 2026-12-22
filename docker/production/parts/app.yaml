@@ -7,6 +7,8 @@ x-app: &app
     DOTENV_CONFIG_PATH: /run/secrets/api.env
     # Page Builder FX-8: just after each switch the worker asks the shop for the page in every shop language.
     SHOP_ORIGIN: https://${STOREFRONT_HOST}
+    # The account emails' buttons open this deployment's own pages: the code sends the link (owner, 23 Dec 2026).
+    ADMIN_ORIGIN: https://${ADMIN_HOST}
   secrets:
     - source: api_env
       target: api.env

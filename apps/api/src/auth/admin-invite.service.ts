@@ -111,7 +111,12 @@ export class AdminInviteService {
 			category: 'transactional',
 			templateKey: 'admin_invite',
 			destination: emailNormalized,
-			variables: { token, role: invite.role },
+			// `token` alone is for the MSG91 version that built the link itself, until the one with `invite_url` is approved.
+			variables: {
+				invite_url: this.auth.accountLink('admin', '/auth/accept-invite', token),
+				token,
+				role: invite.role,
+			},
 		});
 
 		return invite;

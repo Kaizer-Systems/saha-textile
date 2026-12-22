@@ -31,6 +31,7 @@ import {
 	type PasswordResetTokenRepository,
 } from '@saha-textile/core-domain';
 
+import { accountLink } from '../auth/account-links';
 import { domainRefusal } from '../auth/domain-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { TokenHasher } from '../auth/token-hasher';
@@ -288,6 +289,9 @@ export class AdminCustomersService {
 			consumedAt: null,
 		});
 
+		// The shop's activation page on this deployment, with the token. `token` alone is for the MSG91 version that built
+		// the link itself, until the one with `activate_url` is approved.
+		const activateUrl = accountLink(this.config, 'storefront', '/auth/activate', token);
 		for (const channel of channels) {
 			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
 			await this.notifications.send({
@@ -296,7 +300,7 @@ export class AdminCustomersService {
 				templateKey: ACTIVATION_TEMPLATE,
 				destination,
 				userId: customer.id,
-				variables: { token, displayName: customer.displayName ?? '' },
+				variables: { activate_url: activateUrl, token, displayName: customer.displayName ?? '' },
 			});
 		}
 

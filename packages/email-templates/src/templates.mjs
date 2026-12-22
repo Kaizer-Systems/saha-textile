@@ -114,17 +114,21 @@ export const TEMPLATES = [
 		group: 'Account',
 		subject: 'Activate your Saha Textile account',
 		preheader: 'Our team created an account for you. Set your password to start.',
-		variables: { name: 'first name', token: 'activation token' },
+		variables: {
+			name: 'first name',
+			activate_url: 'the shop’s activation page, with the token (sent by our server)',
+			token: 'the token alone, for the version that built the link itself, until it is retired',
+		},
 		body:
 			h1('Welcome, {{name}}') +
 			p(
 				'Our team created a Saha Textile account for you, so you can follow your orders and shop faster. Set a password to activate it.',
 			) +
-			button('[[shop_origin]]/auth/activate?token={{token}}', 'Activate my account') +
+			button('{{activate_url}}', 'Activate my account') +
 			small(
 				'The link works for 48 hours. If you weren’t expecting this, ignore it and the account stays inactive.',
 			),
-		sample: { name: 'Kavita', token: 'x' },
+		sample: { name: 'Kavita', activate_url: '#' },
 	},
 	{
 		name: 'password_reset',
@@ -132,15 +136,18 @@ export const TEMPLATES = [
 		group: 'Account',
 		subject: 'Reset your Saha Textile password',
 		preheader: 'The link works for 30 minutes.',
-		variables: { token: 'reset token' },
+		variables: {
+			reset_url: 'the page to choose a new password, with the token: the shop’s, or the admin’s for staff',
+			token: 'the token alone, for the version that built the link itself, until it is retired',
+		},
 		body:
 			h1('Reset your password') +
 			p('We got a request to reset the password on your Saha Textile account.') +
-			button('[[shop_origin]]/auth/update-password?token={{token}}', 'Choose a new password') +
+			button('{{reset_url}}', 'Choose a new password') +
 			small(
 				'The link works for 30 minutes. If you didn’t ask for this, ignore this email; your password stays the same.',
 			),
-		sample: { token: 'x' },
+		sample: { reset_url: '#' },
 	},
 	{
 		name: 'verify_email',
@@ -148,13 +155,16 @@ export const TEMPLATES = [
 		group: 'Account',
 		subject: 'Verify your email address for Saha Textile',
 		preheader: 'One click and you’re done.',
-		variables: { token: 'verification token' },
+		variables: {
+			verify_url: 'the shop’s email check page, with the token (sent by our server)',
+			token: 'the token alone, for the version that built the link itself, until it is retired',
+		},
 		body:
 			h1('Verify your email address') +
 			p('Please confirm this is your email address, so order updates reach you.') +
-			button('[[shop_origin]]/auth/verify-email?token={{token}}', 'Verify my email') +
+			button('{{verify_url}}', 'Verify my email') +
 			small('The link works for 24 hours.'),
-		sample: { token: 'x' },
+		sample: { verify_url: '#' },
 	},
 	{
 		name: 'admin_invite',
@@ -162,13 +172,17 @@ export const TEMPLATES = [
 		group: 'Account',
 		subject: 'You are invited to the Saha Textile admin',
 		preheader: 'Accept within 7 days.',
-		variables: { token: 'invitation token', role: 'role name' },
+		variables: {
+			invite_url: 'the admin’s accept page, with the token (sent by our server)',
+			token: 'the token alone, for the version that built the link itself, until it is retired',
+			role: 'role name',
+		},
 		body:
 			h1('You’re invited to the Saha Textile admin') +
 			p('You’ve been invited to join the Saha Textile team as <b>{{role}}</b>.') +
-			button('[[admin_origin]]/auth/accept-invite?token={{token}}', 'Accept the invitation') +
+			button('{{invite_url}}', 'Accept the invitation') +
 			small('The invitation works for 7 days. If you weren’t expecting it, ignore this email.'),
-		sample: { token: 'x', role: 'Store manager' },
+		sample: { invite_url: '#', role: 'Store manager' },
 	},
 	{
 		name: 'order_confirmed',

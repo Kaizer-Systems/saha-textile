@@ -16,6 +16,7 @@ source_of_truth:
     - apps/api/src/admin-orders/order-notices.service.ts
     - packages/adapters-notifications-msg91/src/tools/email.tool.ts
     - packages/adapters-notifications-msg91/src/attachments.ts
+    - apps/api/src/auth/account-links.ts
 ---
 
 # Email templates for MSG91
@@ -30,6 +31,27 @@ source_of_truth:
 | Marketing | `shop_event_announcement`, `newsletter_issue`                                                                                                                                                                                                          |
 
 The three gift card templates are described in [Gift cards](/business-flows/gift-cards#issuing-and-sending); Gift cards go by email only (owner, 22 Dec 2026): their text-message forms are not registered, and the shop no longer sends gift card SMS (removed in 23f3fbed4). `order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` serves a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Each template is registered with MSG91 as `saha_textile_email_<name>` (for example `saha_textile_email_otp_login`; `registeredName` in `register.mjs`), which is also its MSG91 id. MSG91 template IDs are unique across all its customers, so the name starts with the brand (owner, 22 Dec 2026, after MSG91 offered `email_password_reset_2`), and it says `email` so it never mixes with the SMS templates, which are onboarded into MSG91 after their DLT approval, and it has no version suffix: a later change is saved in MSG91 as an edit of the same template, which MSG91 approves again, so a change made in development never reaches customers before that. When a template is registered, its MSG91 id goes in the notification templates collection, and which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
+
+## Links come from our server
+
+Every button that opens a page for one person or one order takes its whole address from a variable our server fills,
+such as `{{order_url}}`, `{{pay_url}}` or `{{add_url}}`, built from the deployment's own `SHOP_ORIGIN` or `ADMIN_ORIGIN`.
+So an email sent from staging opens staging, and every flow can be tested there. The four account emails followed the
+same rule on 23 Dec 2026 (owner: "Code sends the link"); before, their buttons were built into the template with
+`[[shop_origin]]` or `[[admin_origin]]` and always opened the live shop:
+
+| Template              | Button variable    | Page                                                                                    | Sent by                                                           |
+| --------------------- | ------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `customer_activation` | `{{activate_url}}` | the shop's `/auth/activate?token=…`                                                     | `AdminCustomersService` (a customer staff created), every channel |
+| `password_reset`      | `{{reset_url}}`    | `/auth/update-password?token=…` on the shop, or on the admin for a staff member's reset | `AuthService.issueResetToken`                                     |
+| `verify_email`        | `{{verify_url}}`   | the shop's `/auth/verify-email?token=…`                                                 | `AuthService.issueEmailVerification`                              |
+| `admin_invite`        | `{{invite_url}}`   | the admin's `/auth/accept-invite?token=…`                                               | `AdminInviteService.create`                                       |
+
+`accountLink` (`apps/api/src/auth/account-links.ts`) builds each one. The senders also send `token` on its own, because
+the MSG91 versions that built the link from it stay active until the versions with the link variable are approved;
+once they are, `token` can stop. A staff member's password reset opened the shop's page, which does not take a staff
+token; with the new versions it opens the admin's. The shop has no `/auth/verify-email` page yet, so a `verify_email` link has nowhere to land
+until one is built.
 
 ## Rules every template passes
 
@@ -67,7 +89,7 @@ The marks and where their values come from:
 
 | Mark                                              | Value                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[[shop_origin]]`, `[[admin_origin]]`             | the shop's and the admin's address                                                                                                                                                                                                                                                                                                |
+| `[[shop_origin]]`                                 | the shop's address, for the header's and footer's links to the shop (no button: buttons open links our server sends, below)                                                                                                                                                                                                       |
 | `[[logo_url]]`, `[[seal_url]]`                    | the permanent logo and seal files (below)                                                                                                                                                                                                                                                                                         |
 | `[[legal_name]]`, `[[gstin]]`, `[[shop_address]]` | the online shop's trade name, GSTIN and principal place of business, as on its GST certificate (REG-06)                                                                                                                                                                                                                           |
 | `[[store_list]]`                                  | made by `storeList(stores, shop_origin)` from the values file's `stores`: one line of store names and a “Store addresses” link to the Contact page's stores section (owner, 22 Dec 2026: full addresses cluttered the footer), copied from Settings › Stores in display order; empty when there are none, so its heading goes too |

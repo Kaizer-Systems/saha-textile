@@ -22,7 +22,6 @@ const OTP = ['otp_register', 'otp_login', 'otp_step_up', 'otp_change_contact'];
 
 const PROD = {
 	shop_origin: 'https://sahatextile.com',
-	admin_origin: 'https://admin.sahatextile.com',
 	legal_name: 'Saha Textile Private Limited',
 	shop_address: '00 Example Street, Kolkata, West Bengal 700000, India',
 	gstin: '19AAAAA0000A1Z5',
@@ -224,6 +223,36 @@ describe('codes: first in the subject and tap-to-select (owner, 22 Dec 2026)', (
 	});
 });
 
+describe('account links sent by our server (owner, 23 Dec 2026: “Code sends the link”)', () => {
+	const LINKS = {
+		customer_activation: 'activate_url',
+		password_reset: 'reset_url',
+		verify_email: 'verify_url',
+		admin_invite: 'invite_url',
+	};
+
+	it.each(Object.entries(LINKS))('%s’s button opens the link our server sends, %s', (key, variable) => {
+		const template = TEMPLATES.find((one) => one.name === key);
+		const html = render(template);
+		expect(html).toContain(`href="{{${variable}}}"`);
+		// The page header and footer still link to the shop's home; only the button's page comes from our server.
+		expect(html).not.toMatch(/\[\[shop_origin\]\]\/auth|\[\[admin_origin\]\]/);
+		expect(html).not.toContain('{{token}}');
+		// The token is still sent on its own while the version that built the link from it is active at MSG91.
+		expect(Object.keys(template.variables)).toEqual(expect.arrayContaining([variable, 'token']));
+		const { index } = registrable(PRODUCTION);
+		const entry = index.find((one) => one.key === key);
+		expect(entry.variables).toContain(variable);
+		expect(entry.variables).not.toContain('token');
+	});
+
+	it('leaves no template linking to the admin, so no values file needs its address', () => {
+		expect(TEMPLATES.some((template) => render(template).includes('[[admin_origin]]'))).toBe(false);
+		const { problems } = tokenValues({ ...PRODUCTION, admin_origin: undefined });
+		expect(problems).toEqual([]);
+	});
+});
+
 describe('registering with MSG91', () => {
 	it('names every template saha_textile_email_<key>, with no version suffix', () => {
 		expect(registeredName('otp_login')).toBe('saha_textile_email_otp_login');
@@ -306,8 +335,8 @@ describe('registering with MSG91', () => {
 	});
 
 	it.each([
-		[null, 8],
-		['production', 8],
+		[null, 7],
+		['production', 7],
 		[{ ...PRODUCTION, logo_url: 'http://example.com/logo.png' }, ['logo_url must be an https address']],
 		[{ ...PRODUCTION, seal_url: ['https://example.com/seal.png'] }, ['seal_url must be an https address']],
 		[{ ...PRODUCTION, gstin: '  ' }, ['gstin must be text']],

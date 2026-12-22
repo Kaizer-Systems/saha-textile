@@ -34,6 +34,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 			jwt: { refreshSecret: 'test-pepper' },
 			cookies: { csrfSecret: 'test-pepper' },
 			otp: { ttlSeconds: 600, maxAttempts: 5 },
+			media: { shopOrigin: 'https://shop.example', adminOrigin: 'https://admin.example' },
 		} as never,
 		authPort as never,
 		customerAuth as never,
@@ -67,6 +68,10 @@ describe('AuthService.startAdminPasswordReset', () => {
 		expect(String(stored.tokenHash)).not.toBe(sent.variables.token);
 		expect(stored.audience).toBe('admin');
 		expect(stored.consumedAt).toBeNull();
+		// A staff member's reset link opens the admin's own page, never the shop's (owner, 23 Dec 2026: the code sends it).
+		expect(sent.variables.reset_url).toBe(
+			`https://admin.example/auth/update-password?token=${sent.variables.token}`,
+		);
 		// Address is normalized, so a mixed-case identifier still reaches the same mailbox.
 		expect(sent.destination).toBe('operator@example.com');
 	});

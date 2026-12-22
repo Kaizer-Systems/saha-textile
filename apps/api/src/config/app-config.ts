@@ -558,8 +558,16 @@ const ConfigSchema = z.object({
 			cloudflareZoneId: z.string().min(1).optional(),
 			cloudflarePurgeToken: z.string().min(1).optional(),
 			youtubeApiKey: z.string().min(1).optional(),
-			/** The shop's own address (`SHOP_ORIGIN`), which the worker asks for pages just after a Page Builder switch (FX-8). */
+			/**
+			 * The shop's own address (`SHOP_ORIGIN`), which the worker asks for pages just after a Page Builder switch (FX-8),
+			 * and which the links in customer emails open.
+			 */
 			shopOrigin: AbsoluteUrl.optional(),
+			/**
+			 * The admin's own address (`ADMIN_ORIGIN`, set by Compose from `ADMIN_HOST` like `SHOP_ORIGIN`), which the staff
+			 * emails' links open (a staff invitation, a staff password reset).
+			 */
+			adminOrigin: AbsoluteUrl.optional(),
 		})
 		.superRefine((media, ctx) => {
 			if (!media.cloudflareZoneId !== !media.cloudflarePurgeToken) {
@@ -756,6 +764,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 			cloudflarePurgeToken: env.CLOUDFLARE_PURGE_TOKEN || undefined,
 			youtubeApiKey: env.YOUTUBE_API_KEY || undefined,
 			shopOrigin: env.SHOP_ORIGIN || undefined,
+			adminOrigin: env.ADMIN_ORIGIN || undefined,
 		},
 	});
 }

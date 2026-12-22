@@ -41,7 +41,8 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 	const notifications = { send: vi.fn(async () => ({})) };
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
 	const service = new AdminCustomersService(
-		{ cookies: config, jwt: { refreshSecret: 'refresh' } } as never,
+		// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
+		{ cookies: config, jwt: { refreshSecret: 'refresh' }, media: {} } as never,
 		customers as never,
 		resets as never,
 		notifications as never,
@@ -215,6 +216,8 @@ describe('AdminCustomersService', () => {
 		it('resends activation unless already active', async () => {
 			await h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never);
 			expect(h.notifications.send).toHaveBeenCalledTimes(1);
+			const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
+			expect(sent.variables.activate_url).toBe(`/auth/activate?token=${sent.variables.token}`);
 			h.customers.findById.mockResolvedValue(customer({ status: 'active' }));
 			await expect(
 				h.service.resendActivation('cus_1', { activationChannels: ['email'] } as never),

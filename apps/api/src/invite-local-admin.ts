@@ -40,8 +40,9 @@ import { Argon2JwtAuth } from './infra/argon2-jwt.auth';
  * REAL `AdminInviteService.create` — same token shape, same HMAC, same audit row — and swaps
  * only the delivery: the notification port here hands the token back instead of sending it.
  *
- * In staging and production the link is built by the `admin_invite` MSG91 email template
- * (`<admin host>/auth/accept-invite?token=##token##`), so the API never holds a hostname.
+ * In staging and production the API sends the whole link in the `admin_invite` email as `invite_url`, built from
+ * `ADMIN_ORIGIN` (`<admin host>/auth/accept-invite?token=…`, owner 23 Dec 2026: "Code sends the link"); this tool
+ * builds the same link from `--admin-url` and the token, which the email also carries on its own.
  *
  * Refuses production, non-loopback Mongo and non-`_local` databases, like the other local
  * tools. Excluded from `nest build`.

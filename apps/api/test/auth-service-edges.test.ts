@@ -44,8 +44,7 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 			cookies: { csrfSecret: overrides.csrfSecret },
 			otp: { ttlSeconds: 600, maxAttempts: 2, localFixedCode: overrides.fixedCode },
 			auth: {},
-			storefrontOrigin: 'https://shop.test',
-			adminOrigin: 'https://admin.test',
+			media: { shopOrigin: 'https://shop.test/', adminOrigin: 'https://admin.test' },
 		} as never,
 		authPort as never,
 		customerAuth as never,
@@ -212,6 +211,11 @@ describe('password reset', () => {
 		});
 		await h.service.startPasswordReset(' a ', 'storefront');
 		expect(h.resets.create).toHaveBeenCalledTimes(1);
+		// The code sends the whole link on this deployment's shop (owner, 23 Dec 2026), and the token alone for the
+		// MSG91 version that still builds the link itself.
+		const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
+		expect(sent.variables.reset_url).toBe(`https://shop.test/auth/update-password?token=${sent.variables.token}`);
+		expect(sent.variables.token).toMatch(/^[0-9a-f]{64}$/);
 	});
 
 	it('refuses a token it cannot use', async () => {
@@ -266,6 +270,17 @@ describe('email verification', () => {
 			(h.verifications.create.mock.calls[0] as unknown as [{ emailNormalized: string }])[0].emailNormalized,
 		).toBe('a@example.test');
 		expect(h.notifications.send).toHaveBeenCalledTimes(1);
+		const sent = (h.notifications.send.mock.calls[0] as unknown as [{ variables: Record<string, string> }])[0];
+		expect(sent.variables.verify_url).toBe(`https://shop.test/auth/verify-email?token=${sent.variables.token}`);
+	});
+
+	it('names the admin or the shop page on this deployment', () => {
+		expect(h.service.accountLink('admin', '/auth/accept-invite', 'a b')).toBe(
+			'https://admin.test/auth/accept-invite?token=a%20b',
+		);
+		expect(h.service.accountLink('storefront', '/auth/activate', 't')).toBe(
+			'https://shop.test/auth/activate?token=t',
+		);
 	});
 
 	it('refuses a bad token and an admin token', async () => {

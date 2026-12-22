@@ -21,8 +21,8 @@ const PIN_LENGTH = 6;
 /**
  * Accepts a back-office invitation: the invitee sets a password and, optionally, a PIN.
  *
- * The token arrives in `?token=` from the `admin_invite` email, whose MSG91 template builds
- * the link for its own environment. Like the recovery token it is the entire authorization
+ * The token arrives in `?token=` from the `admin_invite` email, whose link the API builds from
+ * this deployment's own admin address (`invite_url`). Like the recovery token it is the entire authorization
  * here: single-use, stored server-side only as a hash, read from the URL once and never
  * copied into the store or browser storage.
  *

@@ -23,7 +23,8 @@ import { TEMPLATES, render } from './templates.mjs';
 export const registeredName = (key) => `saha_textile_email_${key}`;
 
 /** The marks filled with an address, and those filled with text (escaped for HTML). */
-const ADDRESSES = ['shop_origin', 'admin_origin', 'logo_url', 'seal_url'];
+// No template links to the admin any more: the staff invitation's link is sent by our server (owner, 23 Dec 2026).
+const ADDRESSES = ['shop_origin', 'logo_url', 'seal_url'];
 const TEXTS = ['legal_name', 'gstin', 'shop_address'];
 const HTTPS = /^https:\/\/[^\s"'<>]+$/;
 const isText = (value) => typeof value === 'string' && value.trim() !== '';

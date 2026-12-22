@@ -29,6 +29,8 @@ function buildService(overrides: Partial<Record<string, unknown>> = {}) {
 		findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`hash(${value})`),
 		hashMatches: (value: string, stored: string | null) => `hash(${value})` === stored,
 		hashPassword: async (value: string) => `argon2(${value})`,
+		accountLink: (audience: string, page: string, token: string) =>
+			`https://${audience}.example${page}?token=${token}`,
 	} as unknown as AuthService;
 
 	const invites = {
@@ -96,6 +98,11 @@ describe('AdminInviteService.create', () => {
 		expect(captured.notifications).toHaveLength(1);
 		expect(captured.notifications[0]?.templateKey).toBe('admin_invite');
 		expect(String(captured.notifications[0]?.variables?.token)).not.toBe(invite.tokenHash);
+		// The code sends the admin's accept page on this deployment (owner, 23 Dec 2026), and the token alone as well.
+		expect(captured.notifications[0]?.variables?.invite_url).toBe(
+			`https://admin.example/auth/accept-invite?token=${captured.notifications[0]?.variables?.token}`,
+		);
+		expect(captured.notifications[0]?.variables?.role).toBe('staff');
 	});
 
 	it('audits the grant under the seven-year tier', async () => {

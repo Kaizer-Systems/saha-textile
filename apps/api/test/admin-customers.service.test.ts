@@ -28,6 +28,7 @@ describe('AdminCustomersService', () => {
 	const config = {
 		cookies: { csrfSecret: 'test-csrf-secret' },
 		jwt: { refreshSecret: 'test-refresh-secret' },
+		media: { shopOrigin: 'https://shop.example' },
 	};
 	const customers = {
 		list: vi.fn(),
@@ -138,6 +139,14 @@ describe('AdminCustomersService', () => {
 					destination: '+919876543210',
 				}),
 			);
+			// Every channel gets the shop's activation page on this deployment (owner, 23 Dec 2026) and the token alone.
+			const [[first], [second]] = notifications.send.mock.calls as unknown as Array<
+				[{ variables: Record<string, string> }]
+			>;
+			expect(first.variables.activate_url).toBe(
+				`https://shop.example/auth/activate?token=${first.variables.token}`,
+			);
+			expect(second.variables).toEqual(first.variables);
 		});
 
 		it('refuses a duplicate live email', async () => {

@@ -74,7 +74,7 @@ Keep these rules in mind:
 
 ### Invitation acceptance
 
-An administrator creates an invite with `POST /auth/admin/invites` (permission `admin_user.create`, audited). The API never returns the link. It sends the token once, through the `admin_invite` MSG91 email template, and the template builds `<admin host>/auth/accept-invite?token=…` for its own environment. The API holds no hostname.
+An administrator creates an invite with `POST /auth/admin/invites` (permission `admin_user.create`, audited). The API never returns the link. It sends the token once, inside the `admin_invite` MSG91 email: the API builds the whole link, `<admin host>/auth/accept-invite?token=…`, from its own `ADMIN_ORIGIN` and sends it as `invite_url` (owner, 23 Dec 2026: "Code sends the link"), so an invitation sent from staging opens the staging admin. The token also goes on its own while the older template version, which built the link from it, is still active at MSG91.
 
 `/auth/accept-invite` reads the token from the URL once and never copies it into the store or browser storage. The invitee sets a password of at least 12 characters and may set a six-digit PIN. "Prefer PIN" is offered only once a PIN exists. The page posts to `POST /auth/admin/invites/accept`. The token is single-use, stored server-side only as a hash, and expires after seven days.
 

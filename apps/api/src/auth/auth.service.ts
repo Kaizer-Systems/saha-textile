@@ -30,6 +30,7 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { accountLink, type AccountPage } from './account-links';
 import { TokenHasher } from './token-hasher';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
@@ -321,13 +322,20 @@ export class AuthService {
 			consumedAt: null,
 		});
 
+		// The staff's reset page is the admin's; a customer's is the shop's. `token` alone is for the MSG91 version that
+		// built the link itself, until the one with `reset_url` is approved.
 		await this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'password_reset',
 			destination,
-			variables: { token },
+			variables: { reset_url: this.accountLink(audience, '/auth/update-password', token), token },
 		});
+	}
+
+	/** The whole link an account email opens, on this deployment's shop or admin (see `accountLink`). */
+	accountLink(audience: SessionAudience, page: AccountPage, token: string): string {
+		return accountLink(this.config, audience, page, token);
 	}
 
 	/**
@@ -421,7 +429,8 @@ export class AuthService {
 			category: 'transactional',
 			templateKey: 'verify_email',
 			destination: normalized,
-			variables: { token },
+			// `token` alone is for the MSG91 version that built the link itself, until the one with `verify_url` is approved.
+			variables: { verify_url: this.accountLink('storefront', '/auth/verify-email', token), token },
 		});
 	}
 

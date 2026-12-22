@@ -81,7 +81,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1225 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1226 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1130,6 +1130,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `DELETE` | `/admin/accounts/vouchers/drafts/:id`                           | `accounts.post`          | Throw a draft away (it was never posted)                                                           |
 | `GET`    | `/admin/accounts/vouchers/:id`                                  | `accounts.index`         | One voucher with its lines                                                                         |
 | `GET`    | `/admin/accounts/vouchers/:id/history`                          | `accounts.index`         | Every version and step of a voucher, oldest first                                                  |
+| `GET`    | `/admin/accounts/vouchers/:id/tax-rate`                         | `accounts.post`          | The GST rate an entry’s tax lines are worked out at on Edit, for a date                            |
 | `PUT`    | `/admin/accounts/vouchers/:id`                                  | `accounts.post`          | Edit a posted voucher into its next version, same number, with a reason                            |
 | `POST`   | `/admin/accounts/vouchers`                                      | `accounts.post`          | Post a journal, receipt, payment or contra typed by hand                                           |
 | `POST`   | `/admin/accounts/vouchers/:id/reverse`                          | `accounts.post`          | Undo a posted voucher on a date (super admin; an entry a document posted is changed there)         |

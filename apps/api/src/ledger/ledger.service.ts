@@ -38,6 +38,7 @@ import {
 	type VoucherEdit,
 	type VoucherHistory,
 	type VoucherKind,
+	type VoucherTaxRate,
 	type VoucherReverse,
 } from '@saha-textile/contracts';
 import {
@@ -50,6 +51,8 @@ import {
 	bankMatchKept,
 	type CashRepository,
 	editRefusal,
+	editTaxLines,
+	hsnRateOn,
 	type TransferRepository,
 	type FixedAssetRepository,
 	type PayrollRunRepository,
@@ -84,6 +87,8 @@ import {
 	postedByDocument,
 	resolveRole,
 	rolesOf,
+	taxLinesMatch,
+	taxRatedService,
 	termsOn,
 	versionDiffs,
 } from '@saha-textile/core-domain';
@@ -93,6 +98,7 @@ import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { CompanyService } from '../company/company.service';
+import { hsnRates } from '../gst/gst-law-entries';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -489,7 +495,13 @@ export class LedgerService {
 			replaced?: boolean;
 			editReason?: string | null;
 		},
-		check: { byHand: boolean; mayPostWhenClosed: boolean; yearEndAdjustment?: boolean },
+		check: {
+			byHand: boolean;
+			mayPostWhenClosed: boolean;
+			yearEndAdjustment?: boolean;
+			/** B6-ED3: tax ledgers an edit's worked-out tax lines post to. */
+			workedOutLedgers?: ReadonlySet<string>;
+		},
 		by: string | null,
 		context: TransactionContext,
 	): Promise<JournalVoucher> {
@@ -516,6 +528,7 @@ export class LedgerService {
 				locationIds: new Set(locationList.filter((l) => l.active).map((l) => l.id)),
 				locks,
 				byHand: check.byHand,
+				workedOutLedgers: check.workedOutLedgers,
 				mayPostWhenClosed: check.mayPostWhenClosed,
 				sourceType: input.source?.type,
 				// Nothing is dated before the books start but the opening on its eve; a posting is never refused for want
@@ -722,6 +735,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		const workedOutLedgers = await this.editTax(previous, write);
 		const lines = await this.stampLines(write.lines);
 		if (await this.cashSheetClosed(previous, lines))
 			throw new BadRequestException(accountsRefusal('cash_sheet_closed'));
@@ -764,7 +778,7 @@ export class LedgerService {
 						firstVersionId: first,
 						editReason: write.reason,
 					},
-					{ byHand: true, mayPostWhenClosed },
+					{ byHand: true, mayPostWhenClosed, workedOutLedgers },
 					by,
 					context,
 				);
@@ -794,6 +808,47 @@ export class LedgerService {
 				throw new ConflictException(accountsRefusal('voucher_changed'));
 			throw error;
 		}
+	}
+
+	/**
+	 * B6-ED3 (owner, 22 Dec 2026): "Edit keeps the tax lines the entry already has and works them out again from its
+	 * charge line at that day's GST rate (no tax typed by hand)". The tax lines are worked out here from the edit's
+	 * charge line at the rate in force on the edit's date, and an edit carrying any other figure, or tax lines that
+	 * can't be tied to one charge line, is refused. The tax ledgers they post to, for the voucher checks.
+	 */
+	private async editTax(previous: JournalVoucher, write: VoucherEdit): Promise<ReadonlySet<string>> {
+		const chart = await this.chart();
+		const { plan, refusal } = editTaxLines({
+			previous: previous.lines,
+			lines: write.lines,
+			ledgers: chart.ledgers,
+			...(await this.taxRateOn(previous, write.date)),
+		});
+		if (refusal) throw new BadRequestException(accountsRefusal(`voucher_problem:${refusal}`));
+		if (plan && !taxLinesMatch(write.lines, plan))
+			throw new BadRequestException(accountsRefusal('voucher_problem:tax_lines_differ'));
+		return new Set(plan?.lines.map((line) => line.ledgerId));
+	}
+
+	/**
+	 * B6-ED3: the GST rate an entry's tax lines are worked out at on a day: the one RS-HSN-RATES gives the service its
+	 * charge is for on that day, the same look-up Reconcile drafted it with (a bank's charges, SAC heading 9971). An
+	 * entry whose tax came as a figure is not rated.
+	 */
+	private async taxRateOn(
+		voucher: Pick<JournalVoucher, 'source'>,
+		day: string,
+	): Promise<{ rated: boolean; ratePercent: number | null }> {
+		const service = taxRatedService(voucher.source);
+		if (!service) return { rated: false, ratePercent: null };
+		return { rated: true, ratePercent: hsnRateOn(await hsnRates(this.templates), service, 0, day) };
+	}
+
+	/** B6-ED3: the rate the voucher form works an entry's tax lines out at, for the date typed. */
+	async taxRate(id: string, date: string): Promise<VoucherTaxRate> {
+		const voucher = await this.books.getVoucher(id);
+		if (!voucher) throw new NotFoundException('voucher_not_found');
+		return { date, ...(await this.taxRateOn(voucher, date)) };
 	}
 
 	/**

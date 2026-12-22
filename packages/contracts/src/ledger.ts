@@ -172,6 +172,22 @@ export const VoucherEdit = JournalVoucherWrite.omit({ draftId: true }).extend({
 });
 export type VoucherEdit = z.infer<typeof VoucherEdit>;
 
+/**
+ * B6-ED3 (owner, 22 Dec 2026): the GST rate an entry's tax lines are worked out at on Edit, the one in force on the day
+ * asked for the service its charge is for (a bank line's charge: RS-HSN-RATES on SAC heading 9971). `rated` false: the
+ * entry's tax came as a figure (a payout file, a bill), so its tax lines can't be worked out again and the edit is
+ * refused; `ratePercent` null: no rate is in force that day.
+ */
+export const VoucherTaxRate = z.object({
+	date: IsoDate,
+	rated: z.boolean(),
+	ratePercent: z.number().min(0).max(100).nullable(),
+});
+export type VoucherTaxRate = z.infer<typeof VoucherTaxRate>;
+
+export const VoucherTaxRateQuery = z.object({ date: IsoDate });
+export type VoucherTaxRateQuery = z.infer<typeof VoucherTaxRateQuery>;
+
 export const VoucherReverse = z.object({
 	date: IsoDate,
 	reason: z.string().trim().min(5).max(300),

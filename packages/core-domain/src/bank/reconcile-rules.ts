@@ -315,15 +315,25 @@ export function ruleEntryRows(
 	if (entry === 'gateway_topup') return [{ ledger: gatewayClearing, debitPaise: amountPaise }];
 	if (entry === 'interest') return [{ ledger: { role: 'interest_received' }, creditPaise: amountPaise }];
 	if (entry === 'upi_settlement') return [{ ledger: { role: 'upi_card_clearing' }, creditPaise: amountPaise }];
-	const rate = gstPercent ?? 0;
-	const taxable = Math.round((amountPaise * 100) / (100 + rate));
-	const tax = amountPaise - taxable;
-	const cgst = Math.floor(tax / 2);
+	const { taxable, tax } = taxIncluded(amountPaise, gstPercent ?? 0);
+	const { cgst, sgst } = taxHalves(tax);
 	return [
 		{ ledger: { role: 'bank_charges' }, debitPaise: taxable },
 		{ ledger: { role: 'input_cgst' }, debitPaise: cgst },
-		{ ledger: { role: 'input_sgst' }, debitPaise: tax - cgst },
+		{ ledger: { role: 'input_sgst' }, debitPaise: sgst },
 	].filter((row) => row.debitPaise > 0);
+}
+
+/** A bank's charge with its GST in it (what the bank took), as the charge before tax and the tax (paise). */
+export function taxIncluded(amountPaise: number, ratePercent: number): { taxable: number; tax: number } {
+	const taxable = Math.round((amountPaise * 100) / (100 + ratePercent));
+	return { taxable, tax: amountPaise - taxable };
+}
+
+/** A bank charge's GST within the State in two halves: CGST the lower half, SGST the rest (the odd paisa). */
+export function taxHalves(taxPaise: number): { cgst: number; sgst: number } {
+	const cgst = Math.floor(taxPaise / 2);
+	return { cgst, sgst: taxPaise - cgst };
 }
 
 /** A rule as a person may write it (BA10 Add rule): words need words; references and amounts match or suggest. */

@@ -593,3 +593,99 @@ describe('the history beneath every entry (D5)', () => {
 		expect(await service.history(v1.id)).toMatchObject({ entries: [], versions: [{ id: v1.id }] });
 	});
 });
+
+describe('an entry with tax lines, edited (B6-ED3)', () => {
+	/** The bank's SMS alert fee as Reconcile drafted it on 14 May: ₹5 out = ₹4.24 + CGST ₹0.38 + SGST ₹0.38. */
+	const fee = (lines: [number, number, number, number], location = 'loc_bar') => [
+		{ ledgerId: 'led_bank_charges', locationId: location, debitPaise: lines[0], creditPaise: 0, narration: '' },
+		{ ledgerId: 'led_input_cgst', locationId: location, debitPaise: lines[1], creditPaise: 0, narration: '' },
+		{ ledgerId: 'led_input_sgst', locationId: location, debitPaise: lines[2], creditPaise: 0, narration: '' },
+		{ ledgerId: 'led_cash', locationId: 'loc_bar', debitPaise: 0, creditPaise: lines[3], narration: '' },
+	];
+	const posted = async (service: LedgerService, type = 'bankLine', key = 'bankLine:bl_sms') =>
+		service.post(
+			{
+				kind: 'payment',
+				date: '2026-05-14',
+				narration: 'SMS ALERT CHG (bank statement)',
+				source: { type, id: 'bl_sms' },
+				idempotencyKey: key,
+				lines: fee([424, 38, 38, 500]).map(({ ledgerId, ...line }) => ({ ...line, ledger: { id: ledgerId } })),
+			},
+			{} as never,
+		);
+	const edit = (lines: ReturnType<typeof fee>, patch: Record<string, unknown> = {}) => ({
+		kind: 'payment' as const,
+		date: '2026-05-14',
+		narration: 'SMS alert charges for May',
+		lines,
+		reverseOn: null,
+		attachments: [],
+		idempotencyKey: `sms-edit-${String(patch.n ?? 1).padStart(4, '0')}`,
+		reason: 'Narration made clearer',
+		expectedVersion: 1,
+		...patch,
+	});
+
+	it('keeps the tax lines, worked out from the charge line at the day’s rate, and refuses any other figure', async () => {
+		const { service, books } = setup();
+		const v1 = await posted(service);
+		expect(await service.taxRate(v1.id, '2026-05-14')).toEqual({
+			date: '2026-05-14',
+			rated: true,
+			ratePercent: 18,
+		});
+		// The same charge on the same rate: the tax lines stay as posted, and the system ledgers pass as worked out.
+		const v2 = await service.edit(v1.id, edit(fee([424, 38, 38, 500])), owner);
+		expect(v2.lines.map((l) => [l.ledgerId, l.debitPaise, l.creditPaise])).toEqual([
+			['led_bank_charges', 424, 0],
+			['led_input_cgst', 38, 0],
+			['led_input_sgst', 38, 0],
+			['led_cash', 0, 500],
+		]);
+		// The bank in fact took ₹11.80: ₹10 charge, its tax worked out again at 18%, at the charge's location.
+		const wrong = edit(fee([1000, 38, 38, 1076], 'loc_bar'), { n: 2, expectedVersion: 2 });
+		await expect(service.edit(v2.id, wrong, owner)).rejects.toThrow('voucher_problem:tax_lines_differ');
+		const v3 = await service.edit(v2.id, edit(fee([1000, 90, 90, 1180]), { n: 3, expectedVersion: 2 }), owner);
+		expect(v3).toMatchObject({ version: 3, totalPaise: 1180 });
+		expect(books.vouchers.find((v) => v.id === v3.id)?.lines[1]).toMatchObject({
+			ledgerId: 'led_input_cgst',
+			debitPaise: 90,
+			gstRegistrationId: 'reg_wb',
+		});
+		// A day with no rate in force for a bank's charges (before GST began) is refused, as is a tax line taken out.
+		const before = edit(fee([1000, 90, 90, 1180]), { n: 4, expectedVersion: 3, date: '2017-06-30' });
+		await expect(service.edit(v3.id, before, owner)).rejects.toThrow('voucher_problem:tax_rate_unknown');
+		expect((await service.taxRate(v3.id, '2017-06-30')).ratePercent).toBeNull();
+		const dropped = edit(
+			fee([1090, 90, 0, 1180]).filter((l) => l.debitPaise || l.creditPaise),
+			{
+				n: 5,
+				expectedVersion: 3,
+			},
+		);
+		await expect(service.edit(v3.id, dropped, owner)).rejects.toThrow('voucher_problem:tax_lines_changed');
+		await expect(service.taxRate('jv_missing', '2026-05-14')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('refuses an entry whose tax came as a figure, and tax lines it can’t tie to one charge line', async () => {
+		const { service } = setup();
+		const payout = await posted(service, 'settlement', 'settlement:stl_1');
+		expect(await service.taxRate(payout.id, '2026-05-14')).toEqual({
+			date: '2026-05-14',
+			rated: false,
+			ratePercent: null,
+		});
+		await expect(service.edit(payout.id, edit(fee([424, 38, 38, 500])), owner)).rejects.toThrow(
+			'voucher_problem:tax_not_worked_out',
+		);
+		const v1 = await posted(service);
+		const twoCharges = [
+			...fee([212, 38, 38, 500]),
+			{ ledgerId: 'led_rent', locationId: 'loc_bar', debitPaise: 212, creditPaise: 0, narration: '' },
+		];
+		await expect(service.edit(v1.id, edit(twoCharges, { n: 6 }), owner)).rejects.toThrow(
+			'voucher_problem:tax_lines_untied',
+		);
+	});
+});

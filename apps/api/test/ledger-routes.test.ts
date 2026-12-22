@@ -39,6 +39,7 @@ describe('Accounts routes', () => {
 		await routes.deleteDraft('vd_1', principal);
 		await routes.voucher('jv_1');
 		await routes.history('jv_1');
+		await routes.taxRate('jv_1', { date: '2026-05-14' });
 		await routes.edit('jv_1', body, principal);
 		await routes.post(body, principal);
 		await routes.reverse('jv_1', body, principal);
@@ -63,6 +64,7 @@ describe('Accounts routes', () => {
 			'deleteDraft',
 			'voucher',
 			'history',
+			'taxRate',
 			'edit',
 			'postByHand',
 			'reverseEntry',
@@ -71,13 +73,14 @@ describe('Accounts routes', () => {
 			'periodChecks',
 			'lockPeriods',
 		]);
-		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[21]?.[1]]).toEqual([
+		expect([calls[1]?.[1], calls[2]?.[1], calls[6]?.[1], calls[11]?.[1], calls[22]?.[1]]).toEqual([
 			'adm_owner',
 			null,
 			'2026-11-24',
 			null,
 			'2026-11',
 		]);
+		expect(calls[16]).toEqual(['taxRate', 'jv_1', '2026-05-14']);
 	});
 
 	it('pass document locks to the ledger', async () => {

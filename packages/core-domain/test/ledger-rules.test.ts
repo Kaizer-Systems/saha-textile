@@ -121,6 +121,16 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 				context({ byHand: false }),
 			),
 		).toEqual([]);
+		// B6-ED3: an edit's tax lines, worked out by the API, post to their tax ledger; any other system ledger is refused.
+		const edited = {
+			kind: 'journal' as const,
+			date: '2026-11-23',
+			lines: [line('cash', 105, 0), line('output_cgst', 0, 105)],
+		};
+		expect(voucherProblems(edited, { ...context(), workedOutLedgers: new Set(['output_cgst']) })).toEqual([]);
+		expect(voucherProblems(edited, { ...context(), workedOutLedgers: new Set(['input_cgst']) })).toEqual([
+			'ledger_not_by_hand',
+		]);
 	});
 
 	it('needs cash or bank on the right side of receipts, payments and contras', () => {

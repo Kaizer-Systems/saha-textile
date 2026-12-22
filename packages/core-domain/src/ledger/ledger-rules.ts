@@ -75,6 +75,11 @@ export interface VoucherCheckContext {
 	locks: readonly PeriodLock[];
 	/** A person typing the voucher (control ledgers refused) rather than a document posting it. */
 	byHand: boolean;
+	/**
+	 * B6-ED3: tax ledgers an edit's tax lines post to, worked out by the API from the entry's charge line (never typed),
+	 * so typed by hand is no refusal for them.
+	 */
+	workedOutLedgers?: ReadonlySet<string>;
 	/** May post into a month closed for staff (holds accounts.lock); nobody posts into a locked month. */
 	mayPostWhenClosed: boolean;
 	sourceType?: string;
@@ -148,7 +153,8 @@ export function voucherProblems(
 			continue;
 		}
 		if (!ledger.active) problems.add('ledger_inactive');
-		if (context.byHand && !ledger.handPosting) problems.add('ledger_not_by_hand');
+		if (context.byHand && !ledger.handPosting && !context.workedOutLedgers?.has(line.ledgerId))
+			problems.add('ledger_not_by_hand');
 		if (!context.locationIds.has(line.locationId)) problems.add('location_unknown');
 		classes.push(ledgerClass(ledger, context.groups));
 	}

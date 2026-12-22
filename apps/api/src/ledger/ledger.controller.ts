@@ -14,6 +14,7 @@ import {
 	VoucherEdit,
 	VoucherListQuery,
 	VoucherReverse,
+	VoucherTaxRateQuery,
 } from '@saha-textile/contracts';
 import type { z } from 'zod';
 
@@ -169,6 +170,17 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'voucherHistory', summary: 'Every version and step of a voucher, oldest first' })
 	history(@Param('id') id: string) {
 		return this.ledger.history(id);
+	}
+
+	@Get('vouchers/:id/tax-rate')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'voucherTaxRate',
+		summary: 'The GST rate an entry’s tax lines are worked out at on Edit, for a date',
+	})
+	taxRate(@Param('id') id: string, @Query(new ZodValidationPipe(VoucherTaxRateQuery)) query: VoucherTaxRateQuery) {
+		return this.ledger.taxRate(id, query.date);
 	}
 
 	@Put('vouchers/:id')

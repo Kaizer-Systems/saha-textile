@@ -214,7 +214,8 @@ test.describe('Product builder', () => {
 		});
 		await page.reload();
 		await page.waitForLoadState('networkidle');
-		await page.locator('app-table input').first().fill(sku);
+		// The table's own search box: every table also has the "Show N" dropdown, whose hidden search box comes first.
+		await page.locator('app-table #role-search').fill(sku);
 		const row = page.locator('tr', { hasText: sku });
 		await expect(row).toBeVisible();
 		await row.locator('.ri-rocket-line').click();

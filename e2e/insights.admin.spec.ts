@@ -31,6 +31,13 @@ async function cardsSettle(page: Page): Promise<number> {
 	return page.locator('app-ins-card').count();
 }
 
+/** The chart builder's Split by colour: a theme dropdown (select2), opened and chosen from like the other specs do. */
+async function splitBy(page: Page, label: string): Promise<void> {
+	await page.locator('#ins_split .select2-selection').click();
+	await page.locator('.select2-results__option', { hasText: new RegExp(`^\\s*${label}\\s*$`) }).click();
+	await expect(page.locator('#ins_split .select2-selection')).toContainText(label);
+}
+
 test.describe('Business Insights', () => {
 	test.beforeEach(async ({ page }) => {
 		await signIn(page);
@@ -96,12 +103,12 @@ test.describe('Business Insights', () => {
 		await page.goto(`${ADMIN}/insights/builder`);
 		await expect(page.locator('#ins_type_area')).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.locator('#ins_type_donut')).toBeDisabled();
-		await page.locator('#ins_split').selectOption('kind');
+		await splitBy(page, 'Kind of saree');
 		await expect(page.locator('#ins_type_stacked')).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.locator('#ins_type_stacked .ins-star')).toBeVisible();
 		await expect(page.locator('#ins_sentence')).toContainText('split by kind of saree');
 		await page.locator('#ins_dim_kind').click();
-		await page.locator('#ins_split').selectOption('');
+		await splitBy(page, 'Nothing');
 		await expect(page.locator('#ins_type_bar')).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.locator('#ins_type_donut')).toBeEnabled();
 	});

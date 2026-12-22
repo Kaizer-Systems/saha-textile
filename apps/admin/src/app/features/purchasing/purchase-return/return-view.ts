@@ -17,10 +17,12 @@ import {
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { inSentence } from '@features/accounts/voucher-view';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { ReturnSend } from './return-send';
+import { ReturnUndoPopup } from './return-undo-popup';
 import { SettlePopup } from './settle-popup';
 import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnStatus, returnWhy } from '../shared/purchasing-labels';
@@ -34,8 +36,9 @@ export const RETURN_STEPS: ReadonlyArray<{ svg: string; label: string }> = [
 	{ svg: 'delivered', label: 'pr_status_settled' },
 ];
 
+/** B7-ED5: a cancelled return stays on the step it reached, Sent. */
 export const returnStep = (doc: Pick<PurchaseReturn, 'status'>): number =>
-	doc.status === 'draft' ? 0 : doc.status === 'sent' ? 1 : 2;
+	doc.status === 'draft' ? 0 : doc.status === 'settled' ? 2 : 1;
 
 /** A purchase return or claim (r04): sent, then settled, with its debit note and challan. */
 @Component({
@@ -83,8 +86,11 @@ export class ReturnView {
 	});
 	readonly open = computed(() => {
 		const doc = this.doc();
-		return doc ? settlementOpen(doc.totalINR, doc.settledINR) : 0;
+		// B7-ED5: a cancelled debit note leaves nothing open.
+		return doc && doc.status !== 'cancelled' ? settlementOpen(doc.totalINR, doc.settledINR) : 0;
 	});
+	/** B7-ED5: the reason inside the cancelled line's sentence, its first letter small as the sentence goes on. */
+	readonly inSentence = inSentence;
 
 	t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 	returnStatus = returnStatus;
@@ -128,6 +134,28 @@ export class ReturnView {
 			this.notifier.showSuccess(this.t('pr_settled_saved'));
 			this.refresh();
 		}
+	}
+
+	/** B7-ED5: the pieces a cancelled return put back in stock (a length of fabric counts as one); 0 when none moved. */
+	stockBack(doc: PurchaseReturn): number {
+		if (doc.kind !== 'return_goods' || doc.origin === 'goods_check') return 0;
+		return doc.lines.reduce((sum, line) => sum + (line.soldBy === 'metre' ? 1 : line.quantity), 0);
+	}
+
+	/** B7-ED5: Cancel this return, while it is sent and nothing is settled. */
+	async undo(): Promise<void> {
+		const doc = this.doc();
+		if (!doc) return;
+		const popup = this.modals.open(ReturnUndoPopup, { centered: true, size: 'lg' });
+		await (popup.componentInstance as ReturnUndoPopup).start(doc);
+		const saved = (await popup.result.catch(() => null)) as PurchaseReturn | null;
+		if (!saved) return;
+		this.notifier.showSuccess(
+			this.t(saved.cancellation?.how === 'came_back' ? 'pr_done_came_back' : 'pr_done_cancelled', {
+				number: saved.number ?? '',
+			}),
+		);
+		this.refresh();
 	}
 
 	async remove(): Promise<void> {

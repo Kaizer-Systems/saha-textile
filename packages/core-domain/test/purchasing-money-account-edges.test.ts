@@ -60,6 +60,8 @@ describe('supplier account: the remaining cases', () => {
 	it('owes a bill without credits, and counts returns without settlements', () => {
 		expect(entryOutstanding({ totals: { totalINR: 1000 }, paidINR: 250 } as never)).toBe(750);
 		expect(returnsCredit([ret({ status: 'draft' }), ret()])).toBe(200);
+		// B7-ED5: a cancelled return takes nothing off.
+		expect(returnsCredit([ret({ status: 'cancelled' }), ret()])).toBe(200);
 		expect(
 			returnsCredit([
 				ret({ settlements: [{ how: 'credit_note', amountINR: 200, date: '2026-11-04' }] } as never),
@@ -90,6 +92,40 @@ describe('supplier account: the remaining cases', () => {
 			['bill', 'B-7', 'Bill B-7'],
 			['credit_note', 'PE-2', 'Voided: Duplicate'],
 			['credit_note', 'B-7', 'Voided:'],
+		]);
+	});
+
+	it('lists a cancelled debit note on the day it was sent and gives its total back on the day of the undo (B7-ED5)', () => {
+		const rows = supplierStatement({
+			entries: [],
+			payments: [],
+			returns: [
+				ret({
+					number: 'DN/26-27/000001',
+					status: 'cancelled',
+					cancellation: { on: '2026-11-06', reason: 'The pickup never came.' },
+				} as never),
+				// Cancelled with no record kept (never so today): its debit note alone.
+				ret({ id: 'pr2', status: 'cancelled' }),
+				// No number kept (never so today): the rows carry none.
+				ret({ id: 'pr3', status: 'cancelled', cancellation: { on: '2026-11-07', reason: 'Twice.' } } as never),
+			],
+		});
+		expect(
+			rows.map((row) => [
+				row.date,
+				row.kind,
+				row.documentNumber,
+				row.details,
+				row.billINR,
+				row.paidOrCreditedINR,
+			]),
+		).toEqual([
+			['2026-11-03', 'debit_note', 'DN/26-27/000001', '', 0, 200],
+			['2026-11-03', 'debit_note', '', '', 0, 200],
+			['2026-11-03', 'debit_note', '', '', 0, 200],
+			['2026-11-06', 'debit_note_cancelled', 'DN/26-27/000001', 'The pickup never came.', 200, 0],
+			['2026-11-07', 'debit_note_cancelled', '', 'Twice.', 200, 0],
 		]);
 	});
 

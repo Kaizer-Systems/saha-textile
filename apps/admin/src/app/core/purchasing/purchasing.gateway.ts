@@ -32,6 +32,8 @@ import type {
 	PurchaseReturnListResponse,
 	PurchaseReturnSend,
 	PurchaseReturnSettle,
+	PurchaseReturnUndoChecks,
+	PurchaseReturnUndoWrite,
 	PurchaseReturnWrite,
 	PurchaseWarning,
 	ReturnableLine,
@@ -332,6 +334,16 @@ export class PurchasingGateway {
 	}
 	settleReturn(id: string, body: PurchaseReturnSettle): Observable<PurchaseReturn> {
 		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/settle`), body, QUIET);
+	}
+	/** B7-ED5: what cancelling a sent return checks, for the day the books would date it. */
+	returnUndoChecks(id: string, on: string): Observable<PurchaseReturnUndoChecks> {
+		return this.http.get<PurchaseReturnUndoChecks>(this.api(`purchase-returns/${this.id(id)}/undo`), {
+			params: { on },
+		});
+	}
+	/** B7-ED5: cancel a sent return with nothing settled; the pop-up words its own refusals. */
+	undoReturn(id: string, body: PurchaseReturnUndoWrite): Observable<PurchaseReturn> {
+		return this.http.post<PurchaseReturn>(this.api(`purchase-returns/${this.id(id)}/undo`), body, QUIET);
 	}
 	/** The debit note or the delivery challan of a sent return (r04). */
 	returnPdf(id: string, document: 'debit-note' | 'challan'): Observable<Blob> {

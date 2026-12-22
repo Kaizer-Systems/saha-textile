@@ -93,6 +93,8 @@ function setup(
 	const returns: Record<string, Row[]> = {
 		pe_1: [
 			{ id: 'prt_0', status: 'draft', settlements: [] },
+			// B7-ED5: a cancelled return is never posted late.
+			{ id: 'prt_9', status: 'cancelled', settlements: [] },
 			{
 				id: 'prt_1',
 				number: 'DN/1',

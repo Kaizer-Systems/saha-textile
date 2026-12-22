@@ -130,6 +130,15 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 				id: 'r0',
 			},
 			{ status: 'draft', sentAt: null, totalINR: 9, settlements: [], number: null, id: 'r2' },
+			// B7-ED5: sent this year and cancelled: no return this year.
+			{
+				status: 'cancelled',
+				sentAt: '2026-11-12T00:00:00.000Z',
+				totalINR: 70,
+				settlements: [],
+				number: 'DN/2',
+				id: 'r3',
+			},
 		],
 	};
 	const support = {

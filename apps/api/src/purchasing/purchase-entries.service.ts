@@ -767,7 +767,9 @@ export class PurchaseEntriesService {
 		]);
 		const goneBack = new Map<string, number>();
 		for (const doc of returns) {
-			if (doc.status === 'draft' || doc.kind !== 'return_goods' || doc.origin === 'goods_check') continue;
+			// B7-ED5: a cancelled return's pieces are back, so they count as never gone.
+			if (doc.status === 'draft' || doc.status === 'cancelled') continue;
+			if (doc.kind !== 'return_goods' || doc.origin === 'goods_check') continue;
 			for (const line of doc.lines)
 				goneBack.set(line.entryLineId, (goneBack.get(line.entryLineId) ?? 0) + line.quantity);
 		}
@@ -787,7 +789,7 @@ export class PurchaseEntriesService {
 			}),
 			reservedBySku: {},
 			activePayments: payments.filter((payment) => !payment.reversedAt).length,
-			sentReturns: returns.filter((doc) => doc.status !== 'draft').length,
+			sentReturns: returns.filter((doc) => doc.status !== 'draft' && doc.status !== 'cancelled').length,
 		});
 		// A reason means blocked (voidBlockers gives none only when the entry can be voided).
 		if (verdict.reason) {

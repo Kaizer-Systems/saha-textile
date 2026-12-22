@@ -42,7 +42,8 @@ export function entryPaymentStatus(
 export function returnsCredit(returns: readonly PurchaseReturn[]): number {
 	let paise = 0;
 	for (const doc of returns) {
-		if (doc.status === 'draft') continue;
+		// B7-ED5: a cancelled return takes nothing off any more.
+		if (doc.status === 'draft' || doc.status === 'cancelled') continue;
 		paise += toPaise(doc.totalINR);
 		for (const settlement of doc.settlements ?? []) {
 			if (settlement.how === 'refund' || settlement.how === 'written_off') paise -= toPaise(settlement.amountINR);
@@ -113,6 +114,18 @@ export function supplierStatement(input: {
 			billPaise: 0,
 			creditPaise: toPaise(doc.totalINR),
 		});
+		// B7-ED5: cancelled with nothing settled, what the debit note took off comes back on the day of the undo.
+		if (doc.status === 'cancelled' && doc.cancellation)
+			push({
+				date: doc.cancellation.on,
+				kind: 'debit_note_cancelled',
+				documentId: doc.id,
+				documentNumber: doc.number ?? '',
+				details: doc.cancellation.reason,
+				order: 2,
+				billPaise: toPaise(doc.totalINR),
+				creditPaise: 0,
+			});
 		for (const settlement of doc.settlements ?? []) {
 			const amount = toPaise(settlement.amountINR);
 			if (settlement.how === 'refund' || settlement.how === 'written_off') {

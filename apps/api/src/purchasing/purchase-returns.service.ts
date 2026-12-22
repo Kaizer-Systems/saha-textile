@@ -135,7 +135,8 @@ export class PurchaseReturnsService {
 		const entry = await this.postedEntry(entryId);
 		const variantIds = entry.lines.map((line) => line.variantId);
 		const [others, layers, facts, hold, split, home] = await Promise.all([
-			this.returns.forEntry(entryId),
+			// B7-ED5: a cancelled return's pieces are back, so they count as never returned or claimed.
+			this.returns.forEntry(entryId).then((docs) => docs.filter((doc) => doc.status !== 'cancelled')),
 			this.stock.layersForEntry(entryId),
 			this.stock.items(variantIds),
 			holdId ? this.holds.findById(holdId) : Promise.resolve(null),
@@ -549,7 +550,11 @@ export class PurchaseReturnsService {
 		if (doc.status !== 'sent')
 			throw refuse(
 				'wrong_status',
-				doc.status === 'draft' ? 'Send the return first.' : 'This return is already settled.',
+				doc.status === 'draft'
+					? 'Send the return first.'
+					: doc.status === 'cancelled'
+						? 'This return is cancelled.'
+						: 'This return is already settled.',
 			);
 		const open = settlementOpen(doc.totalINR, doc.settledINR);
 		if (body.amountINR > open + 0.005) {

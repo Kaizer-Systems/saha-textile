@@ -82,7 +82,13 @@ describe('the supplier page', () => {
 		expect(statementLink(row('self_invoice_payment_cancelled'))).toEqual(['/accounts/payment-vouchers', 'doc_1']);
 		for (const kind of ['bill', 'payment', 'payment_reversed'])
 			expect(statementLink(row(kind))).toEqual(['/purchase-entries', 'doc_1']);
-		for (const kind of ['debit_note', 'credit_note', 'refund_received', 'claim_written_off'])
+		for (const kind of [
+			'debit_note',
+			'debit_note_cancelled',
+			'credit_note',
+			'refund_received',
+			'claim_written_off',
+		])
 			expect(statementLink(row(kind))).toEqual(['/purchase-returns', 'doc_1']);
 		expect(statementLink(row('something_else'))).toBeNull();
 	});

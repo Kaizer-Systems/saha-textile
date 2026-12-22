@@ -163,7 +163,10 @@ export class SuppliersService {
 			(first, bill) => (!first || bill.billDate < first ? bill.billDate : first),
 			null,
 		);
-		const sentThisYear = returns.filter((doc) => doc.sentAt && doc.sentAt.slice(0, 10) >= yearStart);
+		// B7-ED5: a cancelled return is no return.
+		const sentThisYear = returns.filter(
+			(doc) => doc.status !== 'cancelled' && doc.sentAt && doc.sentAt.slice(0, 10) >= yearStart,
+		);
 		const thisYear = posted.filter((entry) => entry.billDate >= yearStart);
 		return {
 			supplier,

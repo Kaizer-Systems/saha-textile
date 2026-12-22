@@ -306,7 +306,7 @@ describe('an entry a document posted changes only through its document (E3)', ()
 			);
 			expect(reversal.reversalOfId).toBe(voucher.id);
 		}
-		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'stockTransfer']) {
+		for (const kind of ['taxInvoice', 'creditNote', 'refundVoucher', 'stockTransfer', 'purchaseReturn']) {
 			const voucher = await posted(kind, (n += 1));
 			expect((await service.voucher(voucher.id)).postedByDocument).toBe(true);
 			await expect(

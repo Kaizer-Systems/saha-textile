@@ -166,6 +166,20 @@ describe('what a supplier was owed as at a day, every document the Suppliers led
 		expect(supplierRowsAsAt(held, '2026-04-30').map((r) => r.dueOn)).toEqual(['2026-04-09', '2026-05-02']);
 	});
 
+	it('takes a cancelled debit note off a bill only before the day it was cancelled (B7-ED5)', () => {
+		const sent = { purchaseEntryId: 'pe_1', sentAt: '2026-03-25T05:00:00.000Z', totalINR: 105, settlements: [] };
+		const held = books({
+			entries: [entry({})],
+			returns: [
+				{ ...sent, status: 'cancelled', cancellation: { on: '2026-04-02' } },
+				// Cancelled with no day kept (never so today): taken off nowhere.
+				{ ...sent, status: 'cancelled', totalINR: 7 },
+			] as unknown as PurchaseReturn[],
+		});
+		expect(supplierRowsAsAt(held, '2026-03-31')).toEqual([{ dueOn: '2026-04-09', amountPaise: 105_000 - 10_500 }]);
+		expect(supplierRowsAsAt(held, '2026-04-02')).toEqual([{ dueOn: '2026-04-09', amountPaise: 105_000 }]);
+	});
+
 	it('holds an expense bill until it was cancelled, less its vouchers (TDS and the rate abroad), credit notes and advances set against it', () => {
 		const held = books({
 			expenseBills: [

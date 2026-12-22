@@ -190,7 +190,8 @@ export class BooksCatchUpService implements OnModuleInit {
 						post: (context, by) => this.books.supplierPaid(payment, entry, context, by),
 					});
 			for (const doc of await this.returns.forEntry(entry.id)) {
-				if (doc.status === 'draft') continue;
+				// B7-ED5: a cancelled return's entry, if it was ever posted, is reversed with it; never posted late.
+				if (doc.status === 'draft' || doc.status === 'cancelled') continue;
 				waiting.push({
 					kind: 'purchaseReturns',
 					key: `purchaseReturn:${doc.id}`,

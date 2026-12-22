@@ -51,6 +51,12 @@ export function piecesOf(lines: ReadonlyArray<{ quantity: number; soldBy: 'piece
 /** A return's pill: Draft, Sent · waiting for credit note, Settled · how (r01). */
 export function returnStatus(ret: PurchaseReturn, t: Translate): { pill: string; label: string } {
 	if (ret.status === 'draft') return { pill: 'draft', label: t('pr_status_draft') };
+	// B7-ED5: cancelled, or marked as the goods the supplier sent back.
+	if (ret.status === 'cancelled')
+		return {
+			pill: 'danger',
+			label: t(ret.cancellation?.how === 'came_back' ? 'pr_status_came_back' : 'pr_status_cancelled'),
+		};
 	if (ret.status === 'sent') {
 		return ret.settledINR > 0
 			? { pill: 'pending', label: t('pr_status_part_settled') }

@@ -26,6 +26,8 @@ import { StockAdjustmentPages, StockAdjustmentPagesController } from './stock-ad
 import { PurchaseOrderDocument } from './purchase-order-document';
 import { PurchaseOrdersController } from './purchase-orders.controller';
 import { PurchaseOrdersService } from './purchase-orders.service';
+import { PurchaseReturnUndoController } from './purchase-return-undo.controller';
+import { PurchaseReturnUndoService } from './purchase-return-undo.service';
 import { PurchaseReturnsController } from './purchase-returns.controller';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { PurchasingPrints } from './purchasing-prints';
@@ -73,6 +75,7 @@ import { SuppliersService } from './suppliers.service';
 		PurchaseEntriesController,
 		PurchaseOrdersController,
 		PurchaseReturnsController,
+		PurchaseReturnUndoController,
 		PurchasingPrintsController,
 		StockController,
 		StockAdjustmentPagesController,
@@ -95,6 +98,7 @@ import { SuppliersService } from './suppliers.service';
 		PurchaseOrderDocument,
 		PurchaseOrdersService,
 		PurchaseReturnsService,
+		PurchaseReturnUndoService,
 		PurchasingPrints,
 		StockPrints,
 		StockWriter,

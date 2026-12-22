@@ -84,6 +84,18 @@
 					<i class="ri-download-2-line me-1"></i>
 					{{ 'challan_pdf' | transloco }}
 				</button>
+				} @if (current.status === 'sent' && current.settledINR === 0 && !current.settlements.length) {
+				<!-- B7-ED5: a sent return with nothing settled can be cancelled. -->
+				<button
+					*hasPermission="'purchase_return.send'"
+					type="button"
+					class="btn btn-outline btn-sm text-danger"
+					id="pr_undo_open"
+					(click)="undo()"
+				>
+					<i class="ri-close-circle-line me-1"></i>
+					{{ 'pr_undo_cancel' | transloco }}
+				</button>
 				} }
 			</div>
 			<ul class="nav nav-tabs mb-3">
@@ -166,7 +178,20 @@
 				(current.challanNumber) { · {{ 'challan_no' | transloco: { number: current.challanNumber } }} } @if
 				(current.courier) { · {{ current.courier }}@if (current.docket) { {{ current.docket }} } } }
 			</p>
-			} @else {
+			@if (current.cancellation; as c) {
+			<!-- B7-ED5: what the undo did, under the lines. -->
+			<p
+				class="small text-danger mt-1 mb-0"
+				id="pr_cancelled_line"
+			>
+				{{ (c.how === 'came_back' ? 'pr_came_back_line' : 'pr_cancelled_line') | transloco: { when: (c.at |
+				shortDateTime), who: c.byName, reason: inSentence(c.reason), day: (c.on | shortDate), place:
+				places.nameOf(c.locationId) } }} @let back = stockBack(current); @if (back && c.voucherNumber) { {{
+				'pr_cancelled_stock_entry' | transloco: { pieces: back, number: c.voucherNumber } }} } @if (back &&
+				!c.voucherNumber) { {{ 'pr_cancelled_stock' | transloco: { pieces: back } }} } @if (!back &&
+				c.voucherNumber) { {{ 'pr_cancelled_entry' | transloco: { number: c.voucherNumber } }} }
+			</p>
+			} } @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>

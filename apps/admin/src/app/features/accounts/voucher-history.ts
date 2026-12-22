@@ -27,7 +27,7 @@ export interface HistoryWords {
 }
 
 /** Documents whose posting step says what the document did, in its own words (B7-ED5, as drawn). */
-const OWN_POSTED_WORDS: readonly string[] = ['stockTransfer'];
+const OWN_POSTED_WORDS: readonly string[] = ['stockTransfer', 'purchaseReturn'];
 
 /** "18 Dec 2026, 10:02", as drawn; Bengali month words in Bengali (BN-3). */
 export function historyWhen(iso: string): string {

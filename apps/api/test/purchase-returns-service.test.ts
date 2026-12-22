@@ -379,6 +379,8 @@ describe('what can go back', () => {
 				}),
 				returnOf({ id: 'pr_c', kind: 'short_supply', lines: [{ entryLineId: 'l1', quantity: 1 }] }),
 				returnOf({ id: 'pr_me', lines: [{ entryLineId: 'l1', quantity: 4 }] }),
+				// B7-ED5: a cancelled return's pieces are back, never counted as gone.
+				returnOf({ id: 'pr_x', status: 'cancelled', lines: [{ entryLineId: 'l1', quantity: 6 }] }),
 			],
 		});
 		const goods = await service.returnable('pe_1', 'return_goods', null, 'pr_me');
@@ -670,6 +672,7 @@ describe('settling a debit note', () => {
 			)[0];
 		expect((await words(returnOf(), settle()))?.message).toBe('Send the return first.');
 		expect((await words(sent({ status: 'settled' }), settle()))?.message).toBe('This return is already settled.');
+		expect((await words(sent({ status: 'cancelled' }), settle()))?.message).toBe('This return is cancelled.');
 		expect((await words(sent(), settle({ amountINR: 300 })))?.code).toBe('settle_too_much');
 		expect((await words(sent(), settle({ amountINR: 0 })))?.code).toBe('amount_positive');
 		expect((await words(sent(), settle({ date: '2026-11-30' })))?.code).toBe('date_in_future');

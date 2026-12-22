@@ -23,8 +23,14 @@ describe('editing posted entries (brief §4, E3)', () => {
 			'stockAdjustment',
 			// B7-ED5: each landed with its own undo.
 			'stockTransfer',
+			'purchaseReturn',
 		])
 			expect(postedByDocument(source(kind))).toBe(true);
+		// A supplier's refund on a debit note has no undo of its own: its entry stays the voucher page's.
+		expect(
+			postedByDocument({ ...source('purchaseReturn'), idempotencyKey: 'purchaseReturn:pr_1:refund:prs_1' }),
+		).toBe(false);
+		expect(postedByDocument({ ...source('purchaseReturn'), idempotencyKey: 'purchaseReturn:pr_1' })).toBe(true);
 		// No undo of their own: their entries stay the voucher page's to change.
 		for (const kind of ['bankLine', 'bankTransfer', 'cashMove', 'bankDeposit', 'depreciation', 'pettyRefill'])
 			expect(postedByDocument(source(kind))).toBe(false);

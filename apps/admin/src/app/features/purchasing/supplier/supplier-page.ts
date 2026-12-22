@@ -44,6 +44,7 @@ export function statementLink(row: SupplierStatementRow): string[] | null {
 	}
 	if (
 		row.kind === 'debit_note' ||
+		row.kind === 'debit_note_cancelled' ||
 		row.kind === 'credit_note' ||
 		row.kind === 'refund_received' ||
 		row.kind === 'claim_written_off'

@@ -145,6 +145,14 @@ describe('purchasing words', () => {
 			'pr_status_settled_how:{"how":"settled_how_credit_note"}',
 		);
 		expect(returnWhy(ret({}), t)).toBe('pr_reason_damaged');
+		// B7-ED5: cancelled, or marked as the goods the supplier sent back.
+		expect(returnStatus(ret({ status: 'cancelled' } as never), t)).toEqual({
+			pill: 'danger',
+			label: 'pr_status_cancelled',
+		});
+		expect(returnStatus(ret({ status: 'cancelled', cancellation: { how: 'came_back' } } as never), t).label).toBe(
+			'pr_status_came_back',
+		);
 	});
 });
 

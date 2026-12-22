@@ -164,7 +164,13 @@ export function supplierRowsAsAt(books: SupplierBooks, asAt: string): { dueOn: s
 						reversedOn: dayOf(p.reversedAt),
 					})),
 				books.returns
-					.filter((r) => r.purchaseEntryId === entry.id && r.status !== 'draft')
+					// B7-ED5: a cancelled return stands only before the day it was cancelled.
+					.filter(
+						(r) =>
+							r.purchaseEntryId === entry.id &&
+							r.status !== 'draft' &&
+							(r.status !== 'cancelled' || (r.cancellation?.on ?? asAt) > asAt),
+					)
 					.map((r) => ({
 						sentOn: dayOf(r.sentAt),
 						totalPaise: toPaise(r.totalINR),

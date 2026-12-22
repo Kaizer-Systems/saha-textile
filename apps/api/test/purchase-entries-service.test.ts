@@ -843,6 +843,13 @@ describe('voiding', () => {
 				{ status: 'draft', kind: 'return_goods', origin: 'manual', lines: [] },
 				{ status: 'sent', kind: 'short_supply', origin: 'manual', lines: [] },
 				{ status: 'sent', kind: 'return_goods', origin: 'goods_check', lines: [] },
+				// B7-ED5: a cancelled return's pieces are back: never counted as returned.
+				{
+					status: 'cancelled',
+					kind: 'return_goods',
+					origin: 'manual',
+					lines: [{ entryLineId: 'l1', quantity: 5 }],
+				},
 			],
 		})
 			.service.void('pe_1', reason, null)
@@ -891,7 +898,11 @@ describe('voiding', () => {
 				layer({ id: 'lay_2', variantId: 'v2', sourceLineId: 'l2', quantityRemaining: 0, quantityReceived: 0 }),
 				layer({ id: 'lay_3', variantId: 'v3', sourceLineId: null, quantityRemaining: 2, quantityReceived: 2 }),
 			],
-			returns: [{ id: 'pr_d', status: 'draft', kind: 'return_goods', origin: 'goods_check', lines: [] }],
+			returns: [
+				{ id: 'pr_d', status: 'draft', kind: 'return_goods', origin: 'goods_check', lines: [] },
+				// B7-ED5: a cancelled return never blocks a void.
+				{ id: 'pr_x', status: 'cancelled', kind: 'short_supply', origin: 'manual', lines: [] },
+			],
 		});
 		expect(await service.void('pe_1', reason, 'adm_b')).toMatchObject({
 			status: 'void',

@@ -241,6 +241,8 @@ export const SupplierStatementRow = z.object({
 		'refund_received',
 		/** The supplier refused a debit note and it was written off. */
 		'claim_written_off',
+		/** B7-ED5: a debit note cancelled (the goods never left, or came back): what it took off comes back. */
+		'debit_note_cancelled',
 		/** Reverse charge (accounts brief D): a self-invoice we made for their supply, and its payment vouchers. */
 		'self_invoice',
 		'self_invoice_cancelled',
@@ -918,7 +920,8 @@ export type PurchaseReturnReason = z.infer<typeof PurchaseReturnReason>;
 export const PurchaseReturnKind = z.enum(['return_goods', 'short_supply']);
 export type PurchaseReturnKind = z.infer<typeof PurchaseReturnKind>;
 
-export const PurchaseReturnStatus = z.enum(['draft', 'sent', 'settled']);
+/** B7-ED5: a sent return with nothing settled can be cancelled; its number stays in the series, marked cancelled. */
+export const PurchaseReturnStatus = z.enum(['draft', 'sent', 'settled', 'cancelled']);
 export type PurchaseReturnStatus = z.infer<typeof PurchaseReturnStatus>;
 
 export const SettlementHow = z.enum(['credit_note', 'refund', 'later_bill', 'written_off']);
@@ -986,6 +989,27 @@ export const PurchaseReturn = z.object({
 	settledINR: PriceINR,
 	settledAt: IsoDateTime.nullable(),
 	settledBy: Id.nullable(),
+	/**
+	 * B7-ED5 (owner, 22 Dec 2026): a sent return with nothing settled, cancelled. `never_left`: sent by mistake or the
+	 * pickup never came, the pieces back on the cost layer they left from; `came_back`: the supplier sent them back,
+	 * arriving at `locationId` on `on`. Its entry is reversed (`voucherId`, `voucherNumber`); the name of who did it is a
+	 * copy kept as on that day on purpose, as a posted document keeps the names of its day.
+	 */
+	cancellation: z
+		.object({
+			how: z.enum(['never_left', 'came_back']),
+			on: IsoDate,
+			locationId: Id.nullable(),
+			courier: z.string().default(''),
+			reason: z.string(),
+			at: IsoDateTime,
+			by: Id.nullable(),
+			byName: z.string().default(''),
+			voucherId: Id.nullable(),
+			voucherNumber: z.string().nullable(),
+		})
+		.nullable()
+		.optional(),
 	holdId: Id.nullable(),
 	createdBy: Id.nullable(),
 	createdAt: IsoDateTime,
@@ -994,6 +1018,40 @@ export const PurchaseReturn = z.object({
 	version: z.number().int(),
 });
 export type PurchaseReturn = z.infer<typeof PurchaseReturn>;
+
+/**
+ * B7-ED5: cancel a sent return with nothing settled. `never_left` is dated today; `came_back` the day the goods arrived
+ * back (from the day they were sent to today), at a location, with the courier and docket they came by.
+ */
+export const PurchaseReturnUndoWrite = z.object({
+	how: z.enum(['never_left', 'came_back']),
+	on: IsoDate.nullable().default(null),
+	locationId: Id.nullable().default(null),
+	courier: z.string().trim().max(80).default(''),
+	reason: z.string().trim().min(3).max(300),
+	version: z.number().int(),
+});
+export type PurchaseReturnUndoWrite = z.infer<typeof PurchaseReturnUndoWrite>;
+
+export const PurchaseReturnUndoQuery = z.object({ on: IsoDate.optional() });
+export type PurchaseReturnUndoQuery = z.infer<typeof PurchaseReturnUndoQuery>;
+
+/**
+ * B7-ED5: what cancelling a return checks for the day the books would date it: nothing settled with the supplier, the
+ * books open (purchases that month, no GSTR-3B or CMP-08 filed for it, stock books not closed), and for goods that
+ * never left, the cost layer they left from still there. `entry` names the entry it reverses.
+ */
+export const PurchaseReturnUndoChecks = z.object({
+	on: IsoDate,
+	sentOn: IsoDate,
+	settled: z.boolean(),
+	booksOpen: z.boolean(),
+	layerFound: z.boolean(),
+	entry: z.string().nullable(),
+	itcClaimable: z.boolean(),
+	allowed: z.boolean(),
+});
+export type PurchaseReturnUndoChecks = z.infer<typeof PurchaseReturnUndoChecks>;
 
 export const PurchaseReturnWrite = z.object({
 	purchaseEntryId: Id,

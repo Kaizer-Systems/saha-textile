@@ -211,6 +211,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	stockCounts: 'One physical stock count, with its status and start time.',
 	stockHolds: 'One quantity of a variant set aside, with the reason and its status.',
 	stockTransfers: 'One transfer of stock between two locations.',
+	stockOutNotes: 'One order’s pieces checked off the shelf at one place before its tax invoice.',
 	storageReservations: 'One short-lived claim on storage space made while an upload is under way.',
 	storeLocations: 'Physical stores shown on Contact Us, with address, hours and map.',
 	supplierItemCodes: 'The code a supplier uses for an item, mapped to a variant.',

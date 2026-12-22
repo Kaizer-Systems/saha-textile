@@ -64,9 +64,30 @@ export interface DispatchInput {
 }
 
 /**
+ * Part of a line, for an invoice of only its good pieces: its quantity, and its money shared by quantity to the paisa.
+ * The whole line comes back as it is.
+ */
+export function partOf<T extends Pick<OrderLine, 'quantity' | 'lineTotalINR' | 'lineTotalPaid' | 'couponINR'>>(
+	line: T,
+	quantity: number,
+): T {
+	if (quantity >= line.quantity) return line;
+	const share = (value: number) => Math.round((value * 100 * quantity) / line.quantity) / 100;
+	return {
+		...line,
+		quantity,
+		lineTotalINR: share(line.lineTotalINR),
+		lineTotalPaid: share(line.lineTotalPaid),
+		couponINR: share(line.couponINR),
+	};
+}
+
+/**
  * Tax invoices issued when goods leave (accounts brief D1, D3; owner-approved 2026-11-23). With Settings ›
  * Features › Tax invoices at dispatch on, Shipped issues the parcel's invoice in its own transaction: numbered per
  * GSTIN, HSN and GST on every line at today's rates (marked "rates wait for the CA"), and posted to the books.
+ * Since the Order to Invoice brief (approved 2026-12-22) a place's stock-out note makes its invoice before dispatch
+ * (`issueFromNote`), and Shipped ties the parcel to it.
  */
 @Injectable()
 export class InvoicesService {
@@ -103,6 +124,12 @@ export class InvoicesService {
 	private async registrationAt(locationId: string): Promise<GstRegistration | null> {
 		const id = (await this.gst.registrationOf(locationId)) ?? (await this.gst.home())?.id ?? null;
 		return id ? this.company.getRegistration(id) : null;
+	}
+
+	/** The number a place's next tax invoice would get, without taking it (the "Make the tax invoice" pop-up). */
+	async nextNumber(locationId: string): Promise<string | null> {
+		const registration = await this.registrationAt(locationId);
+		return registration ? this.numbers.preview('taxInvoice', new Date(), registration.id) : null;
 	}
 
 	/**
@@ -246,7 +273,11 @@ export class InvoicesService {
 		const existing = await this.invoices.findByShipment(input.shipmentId, context);
 		if (existing) return existing;
 		const issued = (await this.invoices.listForOrder(input.order.id)).filter((i) => i.status === 'issued');
-		const pending = issued.find((i) => !i.shipmentId) ?? null;
+		// A stock-out note's invoice waits for its own place's parcel (Order to Invoice brief): the one holding its lines.
+		const pending =
+			issued.find((i) => !i.shipmentId && i.lines.some((l) => input.lineIds.includes(l.lineId))) ??
+			issued.find((i) => !i.shipmentId) ??
+			null;
 		if (pending) await this.invoices.linkShipment(pending.id, input.shipmentId, context);
 		const invoiced = new Set(issued.flatMap((i) => i.lines.map((l) => l.lineId)));
 		const lineIds = input.lineIds.filter((lineId) => !invoiced.has(lineId));
@@ -278,6 +309,22 @@ export class InvoicesService {
 		);
 		if (!lineIds.length) return null;
 		return this.tx.withTransaction((context) => this.issue(order, lineIds, null, actorId, at, context));
+	}
+
+	/**
+	 * A place's stock-out note becomes its tax invoice (Order to Invoice brief, picture 2, approved 2026-12-22): that
+	 * place's lines at their checked quantities (good pieces only), from that place's GSTIN, dated the day it is made,
+	 * before the parcel leaves. Refused while the tax invoices switch is off.
+	 */
+	async issueFromNote(
+		order: Order,
+		place: { locationId: string; quantities: ReadonlyMap<string, number> },
+		actorId: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<TaxInvoice> {
+		if (!(await this.enabled())) throw new BadRequestException(accountsRefusal('tax_invoices_off'));
+		return this.issue(order, [...place.quantities.keys()], null, actorId, at, context, 0, place);
 	}
 
 	/**
@@ -372,10 +419,11 @@ export class InvoicesService {
 		at: string,
 		context: TransactionContext,
 		extraDeliveryINR = 0,
+		place: { locationId?: string; quantities?: ReadonlyMap<string, number> } = {},
 	): Promise<TaxInvoice> {
 		const shipped = order.lines.flatMap((line) =>
 			line.lineId && lineIds.includes(line.lineId) && line.role !== 'bundle'
-				? [{ ...line, lineId: line.lineId }]
+				? [partOf({ ...line, lineId: line.lineId }, place.quantities?.get(line.lineId) ?? line.quantity)]
 				: [],
 		);
 		const [allLocations, earlier, shop] = await Promise.all([
@@ -383,7 +431,7 @@ export class InvoicesService {
 			this.invoices.listForOrder(order.id).then((all) => all.filter((i) => i.status === 'issued')),
 			this.shop.get(),
 		]);
-		const locationId = order.shipsFromLocationId ?? defaultStockLocation(allLocations);
+		const locationId = place.locationId ?? order.shipsFromLocationId ?? defaultStockLocation(allLocations);
 		const location = allLocations.find((l) => l.id === locationId);
 		if (!location) throw new BadRequestException(accountsRefusal('invoice_problem:no_location'));
 		const registration = await this.registrationAt(location.id);

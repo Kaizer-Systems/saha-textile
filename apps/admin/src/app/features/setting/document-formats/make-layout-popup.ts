@@ -19,7 +19,7 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 		},
 	],
 	[
-		{ group: 'parcels', docs: ['packingSlip', 'returnNote'] },
+		{ group: 'parcels', docs: ['stockOutNote', 'packingSlip', 'returnNote'] },
 		{ group: 'stock', docs: ['stockAdjustment', 'stockCount', 'openingStock', 'journal'] },
 		// Payroll documents (payroll documents brief PD1, approved 2 Dec 2026): made in the builder like the rest.
 		{ group: 'payroll', docs: ['payslip', 'revisionLetter', 'form16'] },

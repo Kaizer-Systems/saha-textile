@@ -16,14 +16,15 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
-import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
+import { OrderMakeInvoice } from './order-make-invoice';
 import { OrderPaymentPopup } from './order-payment-popup';
 import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
 import { OrderRequestPopup } from './order-request-popup';
@@ -31,6 +32,7 @@ import { OrderReturnsCard } from './order-returns';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
 import { OrderStatusPopup, indiaToday, parcelShort, parcelStatusOf } from './order-status-popup';
+import { OrderStockOutNotes } from './order-stock-out-notes';
 
 import type {
 	AdminOrderDetail,
@@ -42,6 +44,7 @@ import type {
 	PaymentDispute,
 	PaymentRequest,
 	Shipment,
+	StockOutNoteView,
 } from '@saha-textile/contracts';
 
 /** The steps across the top of the order (od05): the theme's tracking icons, in the status machine's order. */
@@ -86,6 +89,7 @@ function firstName(name: string): string {
 		RupeesPipe,
 		TranslocoModule,
 		OrderShipsFromCard,
+		OrderStockOutNotes,
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
@@ -678,6 +682,20 @@ export class Details {
 		});
 		(popup.componentInstance as OrderStatusPopup).start(detail);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_status_saved');
+	}
+
+	/** "Make the tax invoice" on a checked stock-out note (Order to Invoice brief, picture 2). */
+	async openInvoice(note: StockOutNoteView): Promise<void> {
+		const detail = this.detail();
+		if (!detail) return;
+		const popup = this.modals.open(OrderMakeInvoice, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'mi_title',
+		});
+		(popup.componentInstance as OrderMakeInvoice).start(detail, note);
+		if (await popup.result.catch(() => null)) await this.refresh('mi_made');
 	}
 
 	/** OD11 A8: where a line's pieces are, one chip per parcel holding some and one for those still waiting. */

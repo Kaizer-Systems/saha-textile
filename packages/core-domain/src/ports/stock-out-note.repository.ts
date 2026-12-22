@@ -11,6 +11,6 @@ export interface StockOutNoteRepository {
 	forOrder(orderId: string, context?: TransactionContext): Promise<StockOutNote[]>;
 	/** Saves over the revision the screen read; a change made meanwhile throws `stock_out_note_changed`. */
 	save(note: StockOutNote, expectedRevision: number, context?: TransactionContext): Promise<StockOutNote>;
-	/** Pieces on open notes per variant and place, all places or one ("Being checked" on the stock list). */
+	/** Pieces on started open notes (printed or a piece marked) per variant and place ("Being checked"). */
 	openPieces(locationId: string | null): Promise<{ variantId: string; locationId: string; quantity: number }[]>;
 }

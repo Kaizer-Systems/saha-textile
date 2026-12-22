@@ -77,6 +77,12 @@ The order page's **Ships from** card shows each item's free pieces at each shipp
 
 Choosing or changing where an order goes from comes with the **Order › Edit** permission, among the places the person works at (set on their page in Users); the Administrator can use any place. There is no fixed role table: whoever's role has Order › Edit can do it. "After a transfer" also needs Transfers › Create.
 
+## The stock-out note and the tax invoice
+
+A paid order is checked before it is invoiced (Order to Invoice brief, pictures 1, 2, 7 and 21). The order page shows one **stock-out note** per place the order goes from (`SN/26-27/000001`, its own series, not a GST document), in place of the old Pack list. Staff print it or mark the first piece, which moves a Placed order to Processing; then they take each piece off the shelf and mark it **Good** or **Can't go**, with what is wrong (damaged or torn, stained, missing from the shelf, not the item ordered, other with a note), a note and photos, and whether **another one of the same** goes instead when the place has a spare. The note follows the order: a place it no longer goes from has its note cancelled, and lines added later get their rows; marks already made stay.
+
+**Make the tax invoice** opens once every piece is marked. It shows the pieces with their money ("Left out" for a piece that can't go), the invoice total against what the buyer paid, and the money left. In one transaction the good pieces leave stock (sold, waiting to ship, costed from the oldest layers), a left-out piece is let go of by the order and held where it is (damaged, missing, or for a quality check), a swapped piece's bad twin is held, the place's tax invoice is issued, and the line records what became of its pieces. Once every place is invoiced the order is Packed, and money paid for left-out pieces is held for the buyer; in the books it stays their advance. Shipped neither sells nor invoices those pieces again, and a parcel never expects a left-out piece.
+
 ## Creating an order
 
 The cart on Create order is priced exactly as the shop prices it; for a business on a live zone the zone prices the piece itself and add-ons such as stitching keep their listed price. The currency can be switched at any time: amounts convert at the stored rate plus the PayPal markup, while payments taken by hand stay in rupees at rupee prices.

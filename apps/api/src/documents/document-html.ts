@@ -36,6 +36,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	purpose: 'Purpose',
 	transport: 'Transport',
 	parcelNo: 'Parcel',
+	takeFrom: 'Take from',
+	pieces: 'Pieces',
 	courier: 'Courier',
 	awb: 'AWB',
 	returnNo: 'Return no.',
@@ -132,6 +134,9 @@ export const COLUMN_LABELS: Record<string, string> = {
 	amount: 'Amount',
 	value: 'Value',
 	check: '✓',
+	good: 'Good',
+	cantGo: 'Can’t go',
+	wrong: 'If it can’t go: what is wrong',
 	cameWith: 'Came with',
 	condition: 'Condition',
 	supplierCode: 'Your code',
@@ -154,6 +159,7 @@ const SIGNATURE_LABELS: Record<string, string> = {
 	signature: 'Authorised signatory',
 	signatory: 'Authorised signatory',
 	packedBy: 'Packed by',
+	checkedPackedBy: 'Checked and packed by',
 	receivedBy: 'Received by',
 	approvedBy: 'Approved by',
 	countedBy: 'Counted by',
@@ -338,6 +344,11 @@ function rowHtml(row: DocumentRow, columns: readonly string[], block: DocumentBl
 				return `<td class="dz-item dz-depth-${row.depth}">${elbow}<span>${e(row.cells['item'] ?? '')}${tag}${sku}</span></td>`;
 			}
 			if (column === 'check') return '<td class="dz-check"><span class="dz-tick"></span></td>';
+			// The stock-out note's boxes: empty to tick by hand, ticked once the piece was marked on screen.
+			if (column === 'good' || column === 'cantGo')
+				return `<td class="dz-check"><span class="dz-tick">${row.cells[column] ? '✓' : ''}</span></td>`;
+			// "What is wrong": a line to write on, or what the screen recorded.
+			if (column === 'wrong' && !row.cells[column]) return '<td><div class="dz-write"></div></td>';
 			// A set's heading row carries no amount or tax (owner, brief F): only its name and number.
 			if (row.kind === 'set' && column !== 'index') return '<td></td>';
 			const value = e(row.cells[column] ?? '');
@@ -659,6 +670,7 @@ body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-heig
 .dz-tag{display:inline-block;margin-left:5px;padding:0 4px;border-radius:2px;font-size:.66em;font-style:normal;font-weight:700;letter-spacing:.05em;vertical-align:1px}
 .dz-tag-set{background:#fde8ec;color:#b42343}.dz-tag-free{background:#e3f6ec;color:#1e7b4a}.dz-tag-extra{background:#e6f0fb;color:#1d5fa8}
 .dz-check{width:22px}.dz-tick{display:inline-block;width:11px;height:11px;border:1.2px solid #52606d;border-radius:2px}
+.dz-tick{font-size:9px;line-height:10px;text-align:center;vertical-align:middle}.dz-write{border-bottom:1px dotted #9aa5b1;height:22px}
 .dz-hsn{width:55%;font-size:.88em}
 .dz-totals{margin:0 0 8px auto;width:45%;border:1px solid #e4e7eb;border-radius:4px;padding:6px 8px}
 .dz-strip{display:flex;flex-wrap:wrap;gap:4px 18px;background:#f6f8f7;border-radius:4px;padding:6px 10px;margin:0 0 8px}

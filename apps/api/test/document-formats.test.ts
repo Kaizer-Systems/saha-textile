@@ -139,8 +139,9 @@ describe('document formats (bundle builder brief F)', () => {
 			'statements',
 		]);
 		// Payroll holds the payslip, the revision letter and Form 16 Part B (revision 6, C6); the statements group the
-		// profit and loss, the balance sheet and P&L by location (locations brief §9).
-		expect(view.groups.map((g) => g.documents.length)).toEqual([6, 2, 5, 4, 3, 3]);
+		// profit and loss, the balance sheet and P&L by location (locations brief §9). Parcels holds the stock-out note
+		// (Order to Invoice brief), the packing slip and the return note.
+		expect(view.groups.map((g) => g.documents.length)).toEqual([6, 3, 5, 4, 3, 3]);
 	});
 
 	it('previews unsaved blocks as HTML, refusing blocks the document can’t have', async () => {

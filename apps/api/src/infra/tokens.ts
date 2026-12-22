@@ -172,6 +172,8 @@ export const CASH_MOVE_REPOSITORY = Symbol('CashMoveRepository');
 /** Brief 26 B2, B3: TDS deducted on payments and its challans. */
 export const TDS_REPOSITORY = Symbol('TdsRepository');
 export const TRANSFER_REPOSITORY = Symbol('TransferRepository');
+/** Order to Invoice brief: stock-out notes. */
+export const STOCK_OUT_NOTE_REPOSITORY = Symbol('StockOutNoteRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 /** Brief 26 revision 9: Settings › Payment methods. */
 export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');

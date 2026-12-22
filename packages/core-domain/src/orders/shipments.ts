@@ -14,6 +14,8 @@ export interface ParcelLine {
 	lineId?: string | undefined;
 	quantity: number;
 	role?: string | undefined;
+	/** Pieces left out on a stock-out note (Order to Invoice brief): they never ship. */
+	leftOut?: readonly { quantity: number }[] | undefined;
 }
 
 type ParcelShipment = Pick<Shipment, 'lineIds' | 'status' | 'deliveredOn'> & { pieces?: readonly ParcelPiece[] };
@@ -23,9 +25,15 @@ export function shipmentStatusOf(shipment: Pick<Shipment, 'status' | 'deliveredO
 	return shipment.status ?? (shipment.deliveredOn ? 'delivered' : 'shipped');
 }
 
-/** The order's lines a parcel can hold. */
+/** The order's lines a parcel can hold, each counted without its left-out pieces (a line left out whole holds none). */
 export function parcelLines<T extends ParcelLine>(lines: readonly T[]): (T & { lineId: string })[] {
-	return lines.filter((line): line is T & { lineId: string } => !!line.lineId && line.role !== 'bundle');
+	return lines
+		.filter((line): line is T & { lineId: string } => !!line.lineId && line.role !== 'bundle')
+		.map((line) => {
+			const out = (line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
+			return out ? { ...line, quantity: line.quantity - out } : line;
+		})
+		.filter((line) => line.quantity > 0);
 }
 
 /**

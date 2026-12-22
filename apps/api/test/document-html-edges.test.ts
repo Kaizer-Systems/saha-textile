@@ -169,3 +169,51 @@ describe('document blocks, edges', () => {
 		expect(one).toContain('<!doctype html>');
 	});
 });
+
+describe('the stock-out note’s boxes (Order to Invoice brief, picture 21)', () => {
+	it('prints empty boxes to tick and a line to write on, and the marks once made on screen', () => {
+		const html = documentHtml(
+			{ name: 'Standard A4', paper: 'a4', blocks: ourBlocks('stockOutNote') },
+			{
+				...base,
+				doc: 'stockOutNote',
+				title: 'Stock-out note',
+				values: { noteNo: 'SN/26-27/000001', takeFrom: 'Barasat warehouse', pieces: '2 pieces' },
+				rows: [
+					{
+						kind: 'line',
+						depth: 0,
+						cells: {
+							good: '',
+							cantGo: '',
+							index: '1',
+							item: 'Maroon Handloom Tant Saree',
+							qty: '1',
+							wrong: '',
+						},
+					},
+					{
+						kind: 'line',
+						depth: 0,
+						cells: {
+							good: '',
+							cantGo: 'yes',
+							index: '2',
+							item: 'Cream Kalamkari Print Saree',
+							qty: '1',
+							wrong: 'Damaged or torn',
+						},
+					},
+				],
+				signatures: { checkedPackedBy: '' },
+			},
+			brand,
+		);
+		expect(html).toContain('Take from');
+		expect(html).toContain('If it can’t go: what is wrong');
+		expect(html).toContain('<div class="dz-write"></div>');
+		expect(html).toContain('<span class="dz-tick">✓</span>');
+		expect(html).toContain('Damaged or torn');
+		expect(html).toContain('Checked and packed by');
+	});
+});

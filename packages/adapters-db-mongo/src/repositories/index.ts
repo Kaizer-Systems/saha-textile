@@ -91,3 +91,4 @@ export * from './bill-parcels.repository';
 export * from './sandbox-store';
 export * from './gift-card.repository';
 export * from './stock-events.repository';
+export * from './stock-out-note.repository';

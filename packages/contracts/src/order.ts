@@ -5,6 +5,7 @@ import { AppliedCoupon } from './coupon';
 import { I18nString, Id, isCalendarDate, IsoDateTime, LocaleCode, PriceINR } from './common';
 import { GiftCardDraw, OrderGiftCard } from './gift-cards';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
+import { StockOutReason } from './stock-out-notes';
 
 /**
  * Orders (orders and checkout brief v2.1, approved 2026-11-20; `DEC-ORDER-SNAPSHOT` A, 2026-11-15).
@@ -120,6 +121,23 @@ export const OrderLineTax = z.object({
 });
 export type OrderLineTax = z.infer<typeof OrderLineTax>;
 
+/**
+ * A piece that couldn't go, from its place's stock-out note (Order to Invoice brief): left out of the invoice, or
+ * swapped for another one of the same. The line keeps its row and quantity; these say what became of its pieces.
+ */
+export const OrderLinePieceOutcome = z.object({
+	quantity: z.number().int().positive(),
+	reason: StockOutReason,
+	comment: z.string().max(300).default(''),
+	photoAssetIds: z.array(Id).max(6).default([]),
+	noteNumber: z.string(),
+	at: IsoDateTime,
+	by: Id.nullable(),
+	/** A different item agreed instead, as a new order (owner 21 Dec): its number. */
+	replacedByOrderNumber: z.string().nullable().default(null),
+});
+export type OrderLinePieceOutcome = z.infer<typeof OrderLinePieceOutcome>;
+
 /** A snapshot of a sold line — prices in INR and in the order's currency. */
 export const OrderLine = z.object({
 	/** Stable id within the order (payments, coupons, shipments and returns name lines by it). */
@@ -170,6 +188,10 @@ export const OrderLine = z.object({
 	 * each change written to the order's history.
 	 */
 	fromLocationId: Id.nullable().optional(),
+	/** Pieces left out of the invoice on the stock-out note; they don't ship (Order to Invoice brief). */
+	leftOut: z.array(OrderLinePieceOutcome).optional(),
+	/** Bad pieces sent as another one of the same (the line keeps its quantity). */
+	swapped: z.array(OrderLinePieceOutcome).optional(),
 	/** A set's line only: its heading on the shop, its price and what its pieces cost separately ("You save"). */
 	set: z
 		.object({
@@ -318,6 +340,10 @@ export const OrderHistoryEntry = z.object({
 		'dispute',
 		/** Order to Invoice brief: where the order or a line goes from was set or changed (from → to place names). */
 		'shipsFrom',
+		/** A piece on a stock-out note couldn't go: left out, or another one of the same sent. */
+		'pieceCheck',
+		/** A place's stock-out note became its tax invoice. */
+		'invoice',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
@@ -453,6 +479,20 @@ export const Order = z.object({
 		.object({ waiting: z.number().int().nonnegative(), delivered: z.number().int().nonnegative() })
 		.nullable()
 		.default(null),
+	/**
+	 * Money paid for pieces left out, once every place's invoice is made (Order to Invoice brief): it stays the buyer's,
+	 * held until someone gives it back the way they choose or uses it on a different item. Null: nothing left.
+	 */
+	moneyLeft: z
+		.object({
+			amountINR: PriceINR,
+			since: IsoDateTime,
+			/** What staff chose at the invoice; `hold` until the buyer decides. */
+			choice: z.enum(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item']),
+			settledAt: IsoDateTime.nullable().default(null),
+		})
+		.nullable()
+		.optional(),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),

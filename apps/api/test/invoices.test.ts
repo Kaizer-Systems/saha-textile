@@ -94,7 +94,10 @@ const setup = (on: boolean, product: Record<string, unknown> = { hsnCode: null }
 			get: async () => ({ tradeName: 'K.R. Marketing', legalName: 'Proprietor', gstin: '19DBYPS6736R1ZZ' }),
 		} as never,
 		{ findById: async () => product } as never,
-		{ issue: async (_t: string, _c: unknown, _at: Date, scope?: string) => `TI/26-27/000001@${scope}` } as never,
+		{
+			issue: async (_t: string, _c: unknown, _at: Date, scope?: string) => `TI/26-27/000001@${scope}`,
+			preview: async (_t: string, _at: Date, scope?: string) => `TI/26-27/000002@${scope}`,
+		} as never,
 		{
 			post: async (request: { lines: { debitPaise?: number; creditPaise?: number }[] }) => (
 				posted.push(request),
@@ -294,5 +297,60 @@ describe('what a counter invoice will say, before it is made (accounts brief P1)
 		expect((await service.counterPreview(order(null).lines as never)).problems).toEqual([
 			{ sku: 'ST-KAT-0901', problem: 'hsn_missing' },
 		]);
+	});
+});
+
+describe('the tax invoice made from a stock-out note (Order to Invoice brief, approved 22 Dec 2026)', () => {
+	const three = (): Order => {
+		const base = order('5007');
+		return {
+			...base,
+			lines: [
+				{ ...base.lines[0], quantity: 3, lineTotalINR: 5_400, lineTotalPaid: 5_400, couponINR: 100.01 },
+				{ ...base.lines[0], lineId: 'b', sku: 'ST-B', quantity: 1, lineTotalINR: 2_100, lineTotalPaid: 2_100 },
+			],
+		} as Order;
+	};
+
+	it('invoices only the good pieces, from the note’s place, and refuses while invoices are off', async () => {
+		const { service, inserted } = setup(true);
+		const invoice = await service.issueFromNote(
+			three(),
+			{ locationId: 'loc_bar', quantities: new Map([['a', 2]]) },
+			'adm_owner',
+			'2026-12-22T00:52:00.000Z',
+			{} as never,
+		);
+		expect(invoice).toMatchObject({ locationId: 'loc_bar', shipmentId: null });
+		expect(invoice.lines.map((l) => [l.lineId, l.quantity])).toEqual([['a', 2]]);
+		// ₹5,400 less ₹100.01 coupon, two of three: ₹3,533.33 (each share to the paisa).
+		expect(invoice.lines[0]?.totalINR).toBe(3533.33);
+		expect(inserted).toHaveLength(1);
+		await expect(
+			setup(false).service.issueFromNote(
+				three(),
+				{ locationId: 'loc_bar', quantities: new Map([['a', 1]]) },
+				null,
+				'x',
+				{} as never,
+			),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'tax_invoices_off' }] } });
+	});
+
+	it('previews the number a place’s next invoice would get', async () => {
+		expect(await setup(true).service.nextNumber('loc_bar')).toBe('TI/26-27/000002@reg_wb');
+		// A place under no GST registration has no invoice number to show.
+		expect(await setup(true).service.nextNumber('loc_none')).toBeNull();
+	});
+
+	it('ties a parcel to the waiting invoice that holds its own lines', async () => {
+		const { service, inserted } = setup(true);
+		inserted.push(
+			{ id: 'ti_mad', shipmentId: null, status: 'issued', lines: [{ lineId: 'b' }] },
+			{ id: 'ti_bar', shipmentId: null, status: 'issued', lines: [{ lineId: 'a' }] },
+		);
+		const linked = await service.issueAtDispatch(dispatch(order('5007')), {} as never);
+		expect(linked?.id).toBe('ti_bar');
+		expect(inserted.find((i) => i.id === 'ti_bar')?.shipmentId).toBe('shp_1');
 	});
 });

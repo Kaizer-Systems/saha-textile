@@ -233,3 +233,18 @@ describe('cancelling pieces still waiting (OD11 Q2)', () => {
 		expect(shrinkLine(untaxed, 2)).not.toHaveProperty('tax');
 	});
 });
+
+describe('parcels and pieces left out on a stock-out note (Order to Invoice brief)', () => {
+	it('never expects a left-out piece in a parcel, and drops a line left out whole', () => {
+		const lines = [
+			{ lineId: 'a', quantity: 3, leftOut: [{ quantity: 1 }] },
+			{ lineId: 'b', quantity: 1, leftOut: [{ quantity: 1 }] },
+			{ lineId: 'c', quantity: 1, leftOut: [] },
+		];
+		expect(parcelLines(lines).map((l) => [l.lineId, l.quantity])).toEqual([
+			['a', 2],
+			['c', 1],
+		]);
+		expect(shipmentProgress(lines, [])).toMatchObject({ orderItems: 3, leftByLine: { a: 2, c: 1 } });
+	});
+});

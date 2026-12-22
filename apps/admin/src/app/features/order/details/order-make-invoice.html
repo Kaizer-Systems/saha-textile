@@ -1,0 +1,168 @@
+@if (note(); as n) {
+<div class="modal-header">
+	<h5
+		class="mb-0"
+		id="mi_title"
+	>
+		{{ 'mi_title' | transloco: { number: detail()?.order?.orderNumber } }}
+	</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body">
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'mi_col_piece' | transloco }}</th>
+					<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
+					<th class="text-end">{{ 'mi_col_amount' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of n.rows; track row.rowId) { @let out = row.check === 'cant_go' && row.outcome !== 'swap';
+				<tr [class.table-warning]="out">
+					<td>
+						<div class="d-flex align-items-center gap-2 text-start">
+							<img
+								[src]="row.imageUrl ?? 'assets/images/product.png'"
+								alt=""
+								width="32"
+								height="42"
+								class="object-fit-cover rounded"
+							/>
+							<div>
+								<h6 class="mb-0">{{ row.title }}</h6>
+								<small class="text-muted">
+									{{ row.sku }} @if (row.check === 'cant_go' && row.reason) { · {{ (row.outcome ===
+									'swap' ? 'mi_swapped' : 'mi_why') | transloco: { why: ('mi_why_' + row.reason |
+									transloco) } }} }
+								</small>
+							</div>
+						</div>
+					</td>
+					<td class="text-end">{{ row.quantity }}</td>
+					<td class="text-end">
+						@if (out) {
+						<span class="text-danger">{{ 'mi_left_out' | transloco }}</span>
+						} @else { {{ row.amountINR | rupees }} }
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<div
+		class="mt-4"
+		id="mi_sums"
+	>
+		<div class="tracking-total tracking-wrapper">
+			<ul>
+				<li>
+					{{ 'mi_pieces' | transloco }}
+					<span>{{ n.preview.piecesINR | rupees }}</span>
+				</li>
+				<li>
+					{{ 'mi_delivery' | transloco }}
+					<span>{{ n.preview.deliveryINR | rupees }}</span>
+				</li>
+				<li class="fw-bold">
+					{{ 'mi_total' | transloco }}
+					<span>{{ n.preview.totalINR | rupees }}</span>
+				</li>
+				@if (n.preview.leftINR !== null) {
+				<li>
+					{{ 'mi_paid' | transloco }}
+					<span>{{ n.preview.paidINR | rupees }}</span>
+				</li>
+				<li class="fw-bold">
+					{{ 'mi_left' | transloco }}
+					<span>{{ (left() ?? 0) | rupees }}</span>
+				</li>
+				}
+			</ul>
+		</div>
+	</div>
+	@if (left(); as amount) {
+	<div
+		class="mt-4"
+		id="mi_choices"
+	>
+		<b class="d-block mb-2">{{ 'mi_what_happens' | transloco: { amount: (amount | rupees) } }}</b>
+		@for (c of CHOICES; track c) {
+		<label class="form-check d-block">
+			<input
+				class="form-check-input"
+				type="radio"
+				name="mi_choice"
+				[disabled]="c !== 'hold'"
+				[checked]="choice() === c"
+				(change)="choice.set(c)"
+			/>
+			@if (c === 'hold') {
+			<b>{{ 'mi_hold' | transloco: { name: name() } }}</b>
+			<small class="help-text d-block mb-1">{{ 'mi_hold_help' | transloco: { first: first() } }}</small>
+			} @else if (c === 'refund_own') { {{ 'mi_refund_own' | transloco: { via: via() } }} } @else if (c ===
+			'different_item') { {{ 'mi_different' | transloco }}
+			<small class="help-text d-block mb-1">
+				{{ 'mi_different_help' | transloco: { name: name(), amount: (amount | rupees) } }}
+			</small>
+			} @else { {{ 'mi_' + c | transloco }} }
+		</label>
+		}
+	</div>
+	}
+	<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
+	<ul class="list-unstyled small mb-0">
+		<li class="border-bottom py-2">
+			<i class="ri-file-text-line me-1"></i>
+			<b>{{ 'mi_change_invoice' | transloco }}</b>
+			<div class="text-muted">
+				{{ 'mi_change_invoice_body' | transloco: { number: n.preview.invoiceNumber ?? '', count: goodPieces() }
+				}}
+			</div>
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-stack-line me-1"></i>
+			<b>{{ 'ships_from_change_stock' | transloco }}</b>
+			<div class="text-muted">
+				{{ 'mi_change_stock_body' | transloco: { count: goodPieces() } }} @for (h of held(); track h.way) { {{
+				'mi_held_' + h.way | transloco: { count: h.count, place: n.locationName } }} }
+			</div>
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-book-2-line me-1"></i>
+			<b>{{ 'mi_change_books' | transloco }}</b>
+			<div class="text-muted">
+				@if (left(); as amount) { {{ 'mi_change_books_left' | transloco: { amount: (amount | rupees) } }} }
+				@else { {{ 'mi_change_books_body' | transloco }} }
+			</div>
+		</li>
+	</ul>
+	@if (error(); as message) {
+	<p class="text-danger small mt-2 mb-0">{{ message }}</p>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'back' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="mi_go"
+		[disabled]="saving()"
+		(click)="make()"
+	>
+		{{ 'sn_make_invoice' | transloco }}
+	</button>
+</div>
+}

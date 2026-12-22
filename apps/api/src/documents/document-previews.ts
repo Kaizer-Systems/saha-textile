@@ -407,6 +407,26 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 				],
 				signatures: { packedBy: '' },
 			};
+		case 'stockOutNote':
+			return {
+				...base,
+				title: 'Stock-out note',
+				number: 'SN/26-27/000001',
+				values: {
+					noteNo: 'SN/26-27/000001',
+					orderNo: 'ST-2612-257560',
+					date: TODAY,
+					takeFrom: 'Barasat warehouse',
+					pieces: '3 pieces',
+				},
+				parties: { shipTo: { heading: 'Ship to', lines: BUYER } },
+				rows: simpleRows([
+					{ item: 'Maroon Handloom Tant Saree', qty: '1' },
+					{ item: 'Teal Paithani Weave Saree', qty: '1' },
+					{ item: 'Cream Kalamkari Print Saree', qty: '1' },
+				]),
+				signatures: { checkedPackedBy: '' },
+			};
 		case 'returnNote':
 			return {
 				...base,

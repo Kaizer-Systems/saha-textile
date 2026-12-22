@@ -152,7 +152,8 @@ Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) 
 | Refund voucher                                      | Accounts › Vouchers, refund vouchers tab                                     | `GET /admin/accounts/refund-vouchers/:id/pdf`                            |
 | Self-invoice                                        | Accounts › Vouchers                                                          | `GET /admin/accounts/self-invoices/:id/pdf`                              |
 | Payment voucher                                     | Accounts › Vouchers                                                          | `GET /admin/accounts/payment-vouchers/:id/pdf`                           |
-| Packing slip                                        | Orders › Order › Pack list › **Print pack list**                             | `GET /admin/orders/:id/packing-slip`                                     |
+| Stock-out note                                      | Orders › Order › Stock-out note › **Print**                                  | `GET /admin/orders/:id/stock-out-notes/:noteId/pdf`                      |
+| Packing slip                                        | Orders that still have a Pack list (packed before the stock-out note)        | `GET /admin/orders/:id/packing-slip`                                     |
 | Purchase order                                      | Purchases › Purchase order PDF                                               | `GET /admin/purchase-orders/:id/pdf`                                     |
 | Goods receipt                                       | Purchase entry PDF                                                           | purchasing prints                                                        |
 | Debit note, delivery challan                        | Purchase return PDFs, and a debit note on the Accounts lists                 | purchasing prints, `GET /admin/accounts/debit-notes/:id/pdf`             |
@@ -166,6 +167,8 @@ Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) 
 | Form 16 Part B                                      | The employee's Form 16 for a year                                            | `GET /admin/payroll/employees/:id/form16/:year`                          |
 
 The accounts lists' picks bar prints the picked documents of one tab in one PDF, each from a new page, on that tab's format. A salary revision letter is kept as issued: it prints on the format it was issued with, which `activeFormat` and `renderWith` keep with the letter.
+
+The stock-out note (Parcels group) prints a place's pieces one per row, with a Good box, a Can't go box and a line to write what is wrong; its header prints that place's name, address and GSTIN, and "Take from" names it. A note printed after pieces were marked on screen shows those marks.
 
 The packing slip prints the Pack list flat: every piece with a tick box and where it came from ("Peacock Blue set, piece 1", "Free with piece 1 of …", "Line 2"), and no prices.
 

@@ -19,17 +19,18 @@ source_of_truth:
 
 # Tax invoices
 
-A tax invoice is issued when goods leave. Each parcel of an order gets one invoice, and a line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
+A tax invoice is issued once an order's pieces have been checked, before they leave: each place the order goes from checks its pieces on a stock-out note, and that note becomes the place's one tax invoice, for the good pieces only (Order to Invoice brief, approved 22 Dec 2026). A line is never invoiced twice. The invoice is its own document (`taxInvoices`), never edited: a credit note corrects it.
 
 Issuing is switched by **Settings › Features › Tax invoices at dispatch** (`tax_invoices`, off by default). While it is off, Shipped works without invoices.
 
 ## When an invoice is issued
 
-| Moment                                             | What happens                                                                                                                                               |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mark shipped                                       | The parcel's invoice is issued inside the Shipped transaction (`InvoicesService.issueAtDispatch`). A repeat for the same parcel returns the first invoice. |
-| Generate e-way bill or e-invoice on a packed order | The portal needs the invoice's number, so the invoice is issued first (`issueBeforeDispatch`), with no parcel yet. Pressing Generate again reuses it.      |
-| Mark shipped after that                            | The waiting invoice is tied to the parcel (`linkShipment`) instead of a second one being issued.                                                           |
+| Moment                                             | What happens                                                                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Make the tax invoice on a checked stock-out note   | The place's invoice is issued for its good pieces (`InvoicesService.issueFromNote`), with no parcel yet; the pieces leave stock then. The order is Packed once every place is invoiced. |
+| Mark shipped                                       | The parcel's invoice is issued inside the Shipped transaction (`InvoicesService.issueAtDispatch`). A repeat for the same parcel returns the first invoice.                              |
+| Generate e-way bill or e-invoice on a packed order | The portal needs the invoice's number, so the invoice is issued first (`issueBeforeDispatch`), with no parcel yet. Pressing Generate again reuses it.                                   |
+| Mark shipped after that                            | The waiting invoice is tied to the parcel (`linkShipment`) instead of a second one being issued.                                                                                        |
 
 An order that isn't packed yet gets no invoice from Generate; its e-document is recorded against the order.
 

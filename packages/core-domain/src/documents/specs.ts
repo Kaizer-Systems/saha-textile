@@ -384,6 +384,24 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			footer,
 		],
 	},
+	stockOutNote: {
+		doc: 'stockOutNote',
+		group: 'parcels',
+		gst: false,
+		blocks: [
+			sellerBlock('party'),
+			block('title', []),
+			block('facts', ['noteNo', 'orderNo', 'date', 'takeFrom', 'pieces'], { required: true }),
+			block('parties', ['shipTo']),
+			block('table', ['good', 'cantGo', 'index', 'item', 'qty', 'wrong'], {
+				locked: ['good', 'cantGo', 'item', 'qty'],
+				required: true,
+			}),
+			text,
+			block('signature', ['checkedPackedBy']),
+			footer,
+		],
+	},
 	packingSlip: {
 		doc: 'packingSlip',
 		group: 'parcels',

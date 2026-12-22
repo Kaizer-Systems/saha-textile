@@ -266,11 +266,12 @@ The bell's two routes need only an admin session: each operator reads and clears
 ## Admin order routes
 
 <!-- routes
-file ^(admin-orders/admin-orders|documents/order-documents|routing/order-ships|invoicing/)
+file ^(admin-orders/admin-orders|documents/order-documents|routing/order-ships|invoicing/|stock-out-notes/)
 not path ^/admin/(coupons|businesses)
 -->
 
-Orders placed in the admin, payments and payment requests, shipments, invoices and order documents.
+Orders placed in the admin, payments and payment requests, stock-out notes and the tax invoice made from each, shipments,
+invoices and order documents.
 
 ## Order routing settings routes
 

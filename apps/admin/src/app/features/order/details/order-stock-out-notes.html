@@ -1,0 +1,229 @@
+@for (note of open(); track note.id) {
+<div
+	class="card"
+	[id]="'sn_' + note.id"
+>
+	<div class="card-body">
+		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+			<h5>{{ 'sn_title' | transloco: { number: note.number } }}</h5>
+			<div class="d-flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="btn btn-outline btn-sm"
+					[disabled]="busy() === 'print:' + note.id || !canCheck()"
+					(click)="print(note)"
+				>
+					<i class="ri-printer-line me-1"></i>
+					{{ 'sn_print' | transloco }}
+				</button>
+				<button
+					type="button"
+					class="btn btn-theme btn-sm"
+					[disabled]="!note.ready || !canCheck()"
+					(click)="makeInvoice.emit(note)"
+				>
+					{{ 'sn_make_invoice' | transloco }}
+				</button>
+			</div>
+		</div>
+		<p class="mb-1">
+			<i class="ri-map-pin-2-line me-1"></i>
+			<b>{{ note.locationName }}</b>
+			· {{ (pieces(note) === 1 ? 'sn_piece' : 'sn_pieces') | transloco: { count: pieces(note) } }}
+		</p>
+		<p class="help-text">{{ 'sn_help' | transloco }}</p>
+		<!-- Wide screens: one table, as picture 1 draws it. -->
+		<div class="d-none d-xl-block table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th>{{ 'sn_col_checked' | transloco }}</th>
+						<th>{{ 'sn_col_piece' | transloco }}</th>
+						<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
+						<th>{{ 'sn_col_wrong' | transloco }}</th>
+						<th>{{ 'sn_col_happens' | transloco }}</th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of note.rows; track row.rowId) {
+					<tr [class.table-warning]="row.check === 'cant_go' || !!drafts()[row.rowId]">
+						<td>
+							<ng-container
+								*ngTemplateOutlet="either; context: { note, row, cls: 'd-flex flex-column gap-1 align-items-start' }"
+							/>
+						</td>
+						<td>
+							<ng-container *ngTemplateOutlet="piece; context: { row }" />
+						</td>
+						<td class="text-end">{{ row.quantity }}</td>
+						<td>
+							@if (row.check === 'cant_go' || drafts()[row.rowId]) {
+							<ng-container *ngTemplateOutlet="wrong; context: { note, row }" />
+							} @else {
+							<span class="text-muted">—</span>
+							}
+						</td>
+						<td>
+							@if (row.check === 'cant_go' || drafts()[row.rowId]) {
+							<ng-container *ngTemplateOutlet="happens; context: { note, row }" />
+							} @else if (row.check === 'good') {
+							<div class="status-success"><span>{{ 'sn_on_invoice' | transloco }}</span></div>
+							} @else {
+							<span class="text-muted">—</span>
+							}
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<!-- Tablet and phone: each piece is a small card. -->
+		<div class="d-xl-none">
+			@for (row of note.rows; track row.rowId) {
+			<div
+				class="mb-3 rounded border p-2"
+				[class.border-warning]="row.check === 'cant_go' || !!drafts()[row.rowId]"
+			>
+				<ng-container *ngTemplateOutlet="piece; context: { row }" />
+				<div class="mt-2">
+					<ng-container *ngTemplateOutlet="either; context: { note, row, cls: 'd-flex gap-4' }" />
+				</div>
+				@if (row.check === 'cant_go' || drafts()[row.rowId]) {
+				<div class="mt-2">
+					<ng-container *ngTemplateOutlet="wrong; context: { note, row }" />
+					<div class="mt-2">
+						<ng-container *ngTemplateOutlet="happens; context: { note, row }" />
+					</div>
+				</div>
+				}
+			</div>
+			}
+		</div>
+		<p class="help-text mt-2 mb-0">
+			{{ (note.counts.checked ? 'sn_counts' : 'sn_counts_zero') | transloco: { checked: note.counts.checked, of:
+			note.counts.of, good: note.counts.good, cantGo: note.counts.cantGo } }} @if (several()) { {{
+			'sn_own_invoice' | transloco: { place: note.locationName } }} }
+		</p>
+	</div>
+</div>
+}
+
+<ng-template
+	#either
+	let-note="note"
+	let-row="row"
+	let-cls="cls"
+>
+	<div [class]="cls">
+		<label class="form-check mb-0 text-nowrap">
+			<input
+				class="form-check-input"
+				type="radio"
+				[name]="'sn_' + row.rowId"
+				[checked]="row.check === 'good' && !drafts()[row.rowId]"
+				[disabled]="!canCheck() || busy() === row.rowId"
+				(change)="mark(note, row, { check: 'good' })"
+			/>
+			{{ 'sn_good' | transloco }}
+		</label>
+		<label class="form-check mb-0 text-nowrap">
+			<input
+				class="form-check-input"
+				type="radio"
+				[name]="'sn_' + row.rowId"
+				[checked]="row.check === 'cant_go' || !!drafts()[row.rowId]"
+				[disabled]="!canCheck() || busy() === row.rowId"
+				(change)="mark(note, row, { check: 'cant_go' })"
+			/>
+			{{ 'sn_cant_go' | transloco }}
+		</label>
+	</div>
+</ng-template>
+
+<ng-template
+	#piece
+	let-row="row"
+>
+	<div class="d-flex align-items-center gap-2 text-start">
+		<img
+			[src]="row.imageUrl ?? 'assets/images/product.png'"
+			alt=""
+			width="32"
+			height="42"
+			class="object-fit-cover rounded"
+		/>
+		<div>
+			<h6 class="mb-0">{{ row.title }}</h6>
+			<small class="text-muted">{{ row.sku }}</small>
+		</div>
+	</div>
+</ng-template>
+
+<ng-template
+	#wrong
+	let-note="note"
+	let-row="row"
+>
+	<select
+		class="form-select form-select-sm"
+		[attr.aria-label]="'sn_col_wrong' | transloco"
+		[disabled]="!canCheck()"
+		(change)="mark(note, row, { check: 'cant_go', reason: $any($event.target).value })"
+	>
+		@for (reason of REASONS; track reason) {
+		<option
+			[value]="reason"
+			[selected]="reasonOf(row) === reason"
+		>
+			{{ 'sn_reason_' + reason | transloco }}
+		</option>
+		}
+	</select>
+	<input
+		class="form-control form-control-sm mt-1"
+		[attr.aria-label]="'sn_comment' | transloco"
+		[placeholder]="'sn_comment' | transloco"
+		[disabled]="!canCheck()"
+		[ngModel]="drafts()[row.rowId]?.comment ?? row.comment"
+		(change)="mark(note, row, { check: 'cant_go', reason: reasonOf(row), comment: $any($event.target).value })"
+	/>
+	<a
+		href="javascript:void(0)"
+		class="small text-decoration-underline d-inline-block mt-1"
+		(click)="addPhotos(note, row)"
+	>
+		<i class="ri-camera-line"></i>
+		{{ (row.photoAssetIds.length ? 'photos_count' : 'add_photos') | transloco: { count: row.photoAssetIds.length }
+		}}
+	</a>
+</ng-template>
+
+<ng-template
+	#happens
+	let-note="note"
+	let-row="row"
+>
+	<select
+		class="form-select form-select-sm"
+		[attr.aria-label]="'sn_col_happens' | transloco"
+		[disabled]="!canCheck() || (!row.spare && row.outcome !== 'swap')"
+		(change)="mark(note, row, { check: 'cant_go', outcome: $any($event.target).value })"
+	>
+		<option
+			value="leave_out"
+			[selected]="row.outcome !== 'swap'"
+		>
+			{{ 'sn_leave_out' | transloco }}
+		</option>
+		<option
+			value="swap"
+			[selected]="row.outcome === 'swap'"
+		>
+			{{ 'sn_swap' | transloco }}
+		</option>
+	</select>
+	<small class="help-text d-block mt-1">
+		{{ row.outcome === 'swap' ? ('sn_swapped' | transloco) : row.spare ? ('sn_spare' | transloco: { count: row.spare
+		}) : ('sn_no_spare' | transloco: { amount: (row.amountINR | rupees) }) }}
+	</small>
+</ng-template>

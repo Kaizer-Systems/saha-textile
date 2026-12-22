@@ -1,5 +1,6 @@
 import type {
 	AdjustmentRequest,
+	HoldReason,
 	InventorySettings,
 	ShopDetails,
 	PurchaseEntry,
@@ -175,7 +176,7 @@ export interface StockHoldRecord {
 	variantId: string;
 	productId: string;
 	quantity: number;
-	reason: 'waiting_for_supplier' | 'photoshoot' | 'store_display' | 'quality_check' | 'damaged';
+	reason: HoldReason;
 	note: string;
 	since: string;
 	byId: string | null;

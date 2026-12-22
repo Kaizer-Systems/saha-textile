@@ -46,6 +46,8 @@ export const NumberedDocumentType = z.enum([
 	'expenseBill',
 	/** Corrections filed with, or demanded by, the government (brief "Refunds, fees and draft entries", E7). */
 	'govCorrection',
+	/** The stock-out note an order's pieces are checked on before its tax invoice (Order to Invoice brief). Not GST. */
+	'stockOutNote',
 ]);
 export type NumberedDocumentType = z.infer<typeof NumberedDocumentType>;
 
@@ -158,6 +160,7 @@ export const DEFAULT_SERIES: Record<NumberedDocumentType, z.infer<typeof SeriesF
 	payslip: { prefix: 'PS', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	expenseBill: { prefix: 'EB', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 	govCorrection: { prefix: 'GC', separator: '/', includeFinancialYear: true, digits: 4, reset: 'fy' },
+	stockOutNote: { prefix: 'SN', separator: '/', includeFinancialYear: true, digits: 6, reset: 'fy' },
 };
 
 export const DocumentNumberingSettings = z.object({

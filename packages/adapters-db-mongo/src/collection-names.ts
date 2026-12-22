@@ -204,6 +204,8 @@ export const COLLECTION_NAMES = {
 	ExpenseClaim: 'expenseClaims',
 	/** Stock transfers between locations (accounts brief N). */
 	StockTransfer: 'stockTransfers',
+	/** Order to Invoice brief: an order's stock-out notes, one open per order and place. */
+	StockOutNote: 'stockOutNotes',
 	/** Bank accounts beside their ledgers (accounts brief BA). */
 	BankAccount: 'bankAccounts',
 	PaymentMethod: 'paymentMethods',

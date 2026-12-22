@@ -31,8 +31,8 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 215,
-		"existingModelCount": 198,
+		"nodeCount": 216,
+		"existingModelCount": 199,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations, mailboxOutbox and giftCardWrongCodes are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1942,6 +1942,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/transfer.model.ts",
 			"references": ["locations", "productVariants", "gstRegistrations"]
+		},
+		{
+			"id": "stockOutNotes",
+			"label": "stockOutNotes",
+			"cluster": "commerce-fulfilment",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["G"],
+			"blockingDecisions": [],
+			"purpose": "An order's pieces checked off the shelf at one place before its tax invoice; one open note per order and place.",
+			"source": "decisions § order to invoice (22 Dec 2026)",
+			"currentModel": "packages/adapters-db-mongo/src/models/stock-out-note.model.ts",
+			"references": ["orders", "locations", "productVariants", "taxInvoices"]
 		},
 		{
 			"id": "accountGroups",

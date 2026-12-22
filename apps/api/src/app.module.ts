@@ -29,6 +29,7 @@ import { GstSetOffModule } from './gst/gst-set-off.module';
 import { GstModule } from './gst/gst.module';
 import { OrderRoutingModule } from './routing/order-routing.module';
 import { OrderShipsFromModule } from './routing/order-ships-from.module';
+import { StockOutNotesModule } from './stock-out-notes/stock-out-notes.module';
 import { LocationReachGuard } from './locations/location-reach.guard';
 import { LocationsModule } from './locations/locations.module';
 import { DocumentsModule } from './documents/documents.module';
@@ -141,6 +142,7 @@ export class AppModule {
 				ExpenseBillsModule,
 				OrderRoutingModule,
 				OrderShipsFromModule,
+				StockOutNotesModule,
 				DocumentsModule,
 				WishlistModule,
 				WalletModule,

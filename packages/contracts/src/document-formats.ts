@@ -17,6 +17,8 @@ export const DocumentKind = z.enum([
 	'refundVoucher',
 	'deliveryChallan',
 	'packingSlip',
+	/** Order to Invoice brief, picture 21: a place's pieces checked off the shelf before the tax invoice. */
+	'stockOutNote',
 	'returnNote',
 	'purchaseOrder',
 	'purchaseEntry',

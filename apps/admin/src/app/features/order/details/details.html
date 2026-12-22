@@ -330,101 +330,13 @@
 				</div>
 			</div>
 
-			<!-- The Pack list (bundle builder brief E08): every physical piece in the parcel, flat, ticked as it goes
-				 in; Mark packed opens once all are ticked (the server checks it again). -->
-			@if (packing() && packRows().length) {
-			<div class="card">
-				<div class="card-body">
-					<div class="title-header">
-						<div class="d-flex align-items-center">
-							<h5>{{ 'ord_pack_title' | transloco: { count: packPieces() } }}</h5>
-						</div>
-						<div class="d-flex gap-2">
-							<button
-								type="button"
-								class="btn btn-outline btn-sm"
-								id="ord_print_pack"
-								[disabled]="busy() === 'print-pack'"
-								(click)="printPackList()"
-							>
-								<i class="ri-printer-line"></i>
-								{{ 'ord_pack_print' | transloco }}
-							</button>
-							<button
-								*hasPermission="'order.update'"
-								type="button"
-								class="btn btn-theme btn-sm"
-								[disabled]="!packDone() || busy() === 'packed'"
-								(click)="markPacked()"
-							>
-								{{ 'ord_pack_mark' | transloco }}
-							</button>
-						</div>
-					</div>
-					<p class="help-text">{{ 'ord_pack_help' | transloco }}</p>
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
-							<thead>
-								<tr>
-									<th><span class="visually-hidden">{{ 'ord_pack_col_tick' | transloco }}</span></th>
-									<th>{{ 'ord_pack_col_piece' | transloco }}</th>
-									<th>{{ 'sku' | transloco }}</th>
-									<th>{{ 'ord_pack_col_options' | transloco }}</th>
-									<th class="text-end">{{ 'ord_col_qty' | transloco }}</th>
-									<th>{{ 'ord_pack_col_from' | transloco }}</th>
-									<th>{{ 'ord_pack_col_stock' | transloco }}</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (row of packRows(); track row.line.lineId) {
-								<tr>
-									<td>
-										<input
-											class="checkbox_animated check-it"
-											type="checkbox"
-											[checked]="row.ticked"
-											[disabled]="busy() === 'pack:' + row.line.lineId"
-											[attr.aria-label]="'ord_pack_tick' | transloco: { name: row.line.title.en }"
-											(change)="tick(row.line, $any($event.target).checked)"
-										/>
-									</td>
-									<td>
-										<div class="d-flex align-items-center gap-2 text-start">
-											<img
-												[src]="row.line.imageUrl ?? 'assets/images/product.png'"
-												alt=""
-												width="32"
-												height="42"
-												class="object-fit-cover rounded"
-											/>
-											<span>{{ row.line.title.en }}</span>
-										</div>
-									</td>
-									<td>{{ row.line.sku }}</td>
-									<td>{{ row.options || '—' }}</td>
-									<td class="text-end">{{ row.line.quantity }}</td>
-									<td class="text-start">
-										<small>{{ row.from.key | transloco: row.from.params }}</small>
-									</td>
-									<td>
-										@if (row.line.held) {
-										<div class="status-in_stock">
-											<span>{{ 'ord_line_held' | transloco }}</span>
-										</div>
-										} @else if (row.line.madeToOrder) {
-										<small class="text-muted">{{ 'made_to_order' | transloco }}</small>
-										} @else { — }
-									</td>
-								</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="help-text mt-2 mb-0">
-						{{ 'ord_pack_ticked' | transloco: { ticked: packTicked(), count: packRows().length } }}
-					</p>
-				</div>
-			</div>
+			<!-- Order to Invoice brief (pictures 1 and 7): a stock-out note per place, in place of the Pack list and its
+				 Mark packed and Print pack list buttons; "Make the tax invoice" opens the invoice pop-up. -->
+			@if (packing()) {
+			<app-order-stock-out-notes
+				[orderId]="o.id"
+				(makeInvoice)="openInvoice($event)"
+			/>
 			} @if (o.shipping; as ship) {
 			<div class="card">
 				<div class="card-body">

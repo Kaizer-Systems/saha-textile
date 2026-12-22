@@ -78,6 +78,13 @@ export const StockOutRowWrite = z
 	});
 export type StockOutRowWrite = z.infer<typeof StockOutRowWrite>;
 
+/** "Make the tax invoice" (picture 2): over the note as read, with what happens to money left over. */
+export const StockOutInvoiceWrite = z.object({
+	revision: z.number().int().nonnegative(),
+	moneyLeft: z.enum(['hold', 'refund_own', 'wallet', 'bank_transfer', 'different_item']).default('hold'),
+});
+export type StockOutInvoiceWrite = z.infer<typeof StockOutInvoiceWrite>;
+
 /** A note as the order page shows it: each row with its item and what the place still holds for a swap. */
 export const StockOutNoteView = StockOutNote.extend({
 	locationName: z.string(),
@@ -87,12 +94,26 @@ export const StockOutNoteView = StockOutNote.extend({
 			sku: z.string(),
 			imageUrl: z.string().nullable(),
 			unitPriceINR: z.number().nonnegative(),
+			/** This row's share of its line after coupons, to the paisa ("₹2,100 will be left"). */
+			amountINR: z.number().nonnegative(),
 			/** Free pieces of the same item at this place, for "Send another one of the same". */
 			spare: z.number().int().nonnegative(),
 		}),
 	),
 	/** Every row is Good or Can't go: the note may become the invoice. */
 	ready: z.boolean(),
+	/**
+	 * What its invoice would say (picture 2): the good pieces' money, delivery on the order's first invoice, the total in
+	 * whole rupees, what the buyer paid, and the money left once this is the last place to invoice (null before then).
+	 */
+	preview: z.object({
+		piecesINR: z.number().nonnegative(),
+		deliveryINR: z.number().nonnegative(),
+		totalINR: z.number().nonnegative(),
+		paidINR: z.number().nonnegative(),
+		leftINR: z.number().nullable(),
+		invoiceNumber: z.string().nullable(),
+	}),
 	counts: z.object({
 		checked: z.number().int(),
 		good: z.number().int(),

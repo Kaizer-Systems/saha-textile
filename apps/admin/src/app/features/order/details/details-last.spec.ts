@@ -209,6 +209,7 @@ describe('the order page before its order loads', () => {
 		expect(page.staffNames().size).toBe(0);
 		for (const action of [
 			() => page.updateStatus(),
+			() => page.openInvoice({} as never),
 			() => page.addComment(),
 			() => page.recordPayment(),
 			() => page.requestPayment(),
@@ -831,11 +832,15 @@ describe('the order page: actions', () => {
 		data.set(detail());
 		const closed = render({ popups: [new Error('closed')] });
 		await closed.page.updateStatus();
+		await closed.page.openInvoice({ id: 'sn_1' } as never);
 		await closed.page.recordPayment();
 		await closed.page.requestPayment();
 		await closed.page.addInvoiceAddress();
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
 		const { page, notifier, gateway, modals } = render({ popups: [true] });
+		// Order to Invoice brief, picture 2: "Make the tax invoice" opens its pop-up with the order and the note.
+		await page.openInvoice({ id: 'sn_1' } as never);
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('mi_made');
 		await page.updateStatus();
 		await page.recordPayment();
 		// Wallet brief V3.3: Record payment opens at the large size.
@@ -848,6 +853,7 @@ describe('the order page: actions', () => {
 		await page.addComment();
 		expect(gateway.comment).toHaveBeenCalledWith('ord_1', { comment: 'Called', revision: 4 });
 		expect(notifier.showSuccess.mock.calls.map(([key]) => key)).toEqual([
+			'mi_made',
 			'ord_status_saved',
 			'ord_payment_saved',
 			'ord_request_sent_toast',

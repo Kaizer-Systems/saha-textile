@@ -1,5 +1,6 @@
 import { COLLECTION_NAMES } from './collection-names';
 import { SOLD_CARD_LINE_KEY } from './models/guarded-indexes';
+import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
 
 /**
  * "Once per" rules (NCOPY-DESIGN §3.2): every rule of the form "one card per order line", "one coupon use per order",
@@ -31,6 +32,12 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		key: SOLD_CARD_LINE_KEY.key,
 		partialFilterExpression: SOLD_CARD_LINE_KEY.partialFilterExpression,
 		guarded: true,
+	},
+	{
+		rule: 'one open stock-out note per order and place (Order to Invoice brief)',
+		collection: COLLECTION_NAMES.StockOutNote,
+		key: OPEN_NOTE_KEY.key,
+		partialFilterExpression: OPEN_NOTE_KEY.partialFilterExpression,
 	},
 	{
 		rule: 'one coupon use per coupon and order (MC-12, N-08)',

@@ -77,6 +77,7 @@ export const HOLD_WORDS: Record<StockHoldRecord['reason'], string> = {
 	store_display: 'Store display',
 	quality_check: 'Quality check',
 	damaged: 'Damaged (returned)',
+	missing: 'Missing from the shelf',
 };
 
 /** Where a ledger row's document lives, for the history link (i02). */

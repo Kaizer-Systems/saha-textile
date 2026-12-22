@@ -36,6 +36,8 @@ export interface DocumentData {
 	issuedAt?: string;
 	/** Field → text, for the title (`copyLabel`), facts, e-invoice, e-way bill, payment and note blocks. */
 	values: Record<string, string>;
+	/** A fact's printed name on this document only (a supplementary invoice's "For tax invoice"); else its usual one. */
+	labels?: Record<string, string>;
 	/** Field → a box of lines with its heading, for the parties block. */
 	parties: Record<string, { heading: string; lines: string[] }>;
 	/** The tax split's own heading ("CGST + SGST" or "IGST"), for the table's `tax` column. */

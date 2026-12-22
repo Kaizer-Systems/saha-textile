@@ -142,12 +142,29 @@ describe('note prints (Rule 53)', () => {
 		).toContain('00 (00)');
 	});
 
-	it('says which invoice an extra charge is on (orders Q1 case B, 30 Nov)', () => {
-		const extra = debitNoteData(
-			{ ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null, reason: 'Extra delivery' },
-			seller,
-		);
-		expect(extra.values['reason']).toBe(`Extra delivery (extra charge on invoice ${debit.invoiceNumber})`);
+	it('prints an extra charge as a supplementary invoice for its tax invoice (orders Q1 case B; picture 24)', () => {
+		const charge = {
+			...debit,
+			kind: 'extra_charge' as const,
+			creditNoteId: null,
+			creditNoteNumber: null,
+			reason: 'Extra delivery for parcel ST-2612-531483/P2',
+			invoiceDate: '2026-12-22',
+		};
+		const extra = debitNoteData(charge, seller);
+		expect(extra).toMatchObject({ doc: 'debitNote', title: 'Supplementary invoice', number: debit.number });
+		expect(extra.values['originalInvoiceNo']).toBe(`${debit.invoiceNumber} of 22 Dec 2026`);
+		expect(extra.values).not.toHaveProperty('reason');
+		expect(extra.labels).toEqual({
+			noteNo: 'Invoice no.',
+			noteDate: 'Invoice date',
+			originalInvoiceNo: 'For tax invoice',
+		});
+		expect(extra.parties['party']?.heading).toBe('Billed to');
+		expect([extra.rows?.[0]?.cells['item'], extra.rows?.[0]?.cells['qty']]).toEqual([charge.reason, '1']);
+		// A note made before the invoice's date was kept names the invoice by its number alone.
+		const older = debitNoteData({ ...charge, invoiceDate: undefined }, seller);
+		expect(older.values['originalInvoiceNo']).toBe(debit.invoiceNumber);
 	});
 });
 

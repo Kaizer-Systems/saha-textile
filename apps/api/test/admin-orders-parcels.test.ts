@@ -79,9 +79,18 @@ function build(
 		/** Line c carries a ₹400 coupon share (₹200 a piece), the order ₹400 off and ₹4,600 paid. */
 		withCoupon?: boolean;
 		/** Q1: the invoice the dispatch step answers with (left out: no invoice service). */
-		invoice?: { id: string; extraDeliveryINR: number };
+		invoice?: { id: string; number?: string; extraDeliveryINR: number };
 		/** Q1 case B: the order's tax invoices, and a debit note service. */
-		heldInvoices?: { id: string; status: string; lines: { lineId: string; ratePercent: number }[] }[];
+		heldInvoices?: {
+			id: string;
+			number?: string;
+			status: string;
+			lines: { lineId: string; ratePercent: number }[];
+		}[];
+		/** Order to Invoice brief, picture 17: the parcel challans service. */
+		challans?: { issue: (...args: unknown[]) => Promise<unknown[]> };
+		/** What the debit note service answers with (its id, and number). */
+		debitNote?: { id: string; number?: string };
 	} = {},
 ) {
 	const dispatched: { extraDeliveryINR?: number }[] = [];
@@ -169,9 +178,23 @@ function build(
 		null,
 		null,
 		(options.heldInvoices
-			? { extraChargeDebitNote: async (...args: unknown[]) => (debitNotes.push(args), { id: 'dn_1' }) }
+			? {
+					extraChargeDebitNote: async (...args: unknown[]) => (
+						debitNotes.push(args),
+						options.debitNote ?? { id: 'dn_1' }
+					),
+				}
 			: null) as never,
 		(options.heldInvoices ? { listForOrder: async () => options.heldInvoices } : null) as never,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		null,
+		(options.challans ?? null) as never,
 	);
 	return { service, shipments, sold, soldOn, notices, dispatched, debitNotes, stored: () => stored };
 }
@@ -1105,6 +1128,70 @@ describe('the Shipped history row names its parcel (OD11 A8)', () => {
 			courier: 'DTDC',
 			parcel: 'ST-2611-482190/P1',
 			items: 1,
+		});
+	});
+});
+
+describe('delivery challans and the supplementary invoice (Order to Invoice brief, picture 17)', () => {
+	it('keeps the challans the parcel leaves with, issued in its own transaction', async () => {
+		const challan = { id: 'dc_1', number: 'DC/26-27/000001' };
+		const issue = vi.fn(async () => [challan]);
+		const made = build({
+			invoice: { id: 'ti_5', number: 'TI/26-27/000005', extraDeliveryINR: 0 },
+			challans: { issue },
+		});
+		await toShipped(made.service, { lineIds: ['a'], shippedOn: '2026-11-27' });
+		expect(issue).toHaveBeenCalledWith(
+			{
+				order: expect.objectContaining({ id: 'ord_1' }),
+				shipment: expect.objectContaining({ number: 'ST-2611-482190/P1', challans: [] }),
+				earlier: [],
+				invoice: expect.objectContaining({ id: 'ti_5' }),
+				at: expect.any(Date),
+			},
+			{ tx: 1 },
+		);
+		expect(made.shipments[0]?.challans).toEqual([challan]);
+		// A parcel that needs none is kept as it was; with no invoice service the challans see no invoice.
+		const none = build({ challans: { issue: vi.fn(async () => []) } });
+		await toShipped(none.service, { lineIds: ['a'] });
+		expect(none.shipments[0]?.challans).toEqual([]);
+		expect(vi.mocked(none.service['challans']!.issue).mock.calls[0]?.[0]).toMatchObject({ invoice: null });
+	});
+
+	it('names the document that billed the extra delivery, and the tax invoice a supplementary invoice is for', async () => {
+		const onInvoice = build({ invoice: { id: 'ti_9', number: 'TI/26-27/000009', extraDeliveryINR: 150 } });
+		await toShipped(onInvoice.service, { lineIds: ['a'], extraDeliveryINR: 150 });
+		await onInvoice.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: onInvoice.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(onInvoice.shipments[0]?.extraBilledBy).toEqual({
+			kind: 'taxInvoice',
+			id: 'ti_9',
+			number: 'TI/26-27/000009',
+		});
+		const onNote = build({
+			invoice: { id: 'ti_8', extraDeliveryINR: 0 },
+			heldInvoices: [
+				{ id: 'ti_1', number: 'TI/26-27/000005', status: 'issued', lines: [{ lineId: 'b', ratePercent: 5 }] },
+			],
+			debitNote: { id: 'dn_1', number: 'DN/26-27/000001' },
+		});
+		await toShipped(onNote.service, { lineIds: ['a'], extraDeliveryINR: 80 });
+		await onNote.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: onNote.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(onNote.shipments[0]?.extraBilledBy).toEqual({
+			kind: 'debitNote',
+			id: 'dn_1',
+			number: 'DN/26-27/000001',
+			invoiceNumber: 'TI/26-27/000005',
 		});
 	});
 });

@@ -82,7 +82,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1242 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1243 routes in 52 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -867,6 +867,7 @@ invoices and order documents.
 | `PUT`  | `/admin/orders/:id/e-invoice`                           | `order.edit`     | Type the e-invoice IRN, Ack No and date by hand                                                               |
 | `POST` | `/admin/orders/:id/e-way-bill/raise`                    | `order.edit`     | Raise the e-way bill (not connected: type it by hand)                                                         |
 | `PUT`  | `/admin/orders/:id/e-way-bill`                          | `order.edit`     | Type the e-way bill details by hand                                                                           |
+| `GET`  | `/admin/orders/:id/delivery-challans/:challanId`        | `order.index`    | A parcel’s delivery challan: its share of the tax invoice it is part of, parcel n of N (PDF)                  |
 | `GET`  | `/admin/orders/:id/payments/:paymentId/receipt`         | `order.index`    | The receipt voucher (RC) of money received against an order (PDF)                                             |
 | `GET`  | `/admin/orders/:id/packing-slip`                        | `order.index`    | Print pack list: every piece flat with a tick box and where it came from, no prices (PDF)                     |
 | `GET`  | `/admin/orders/:id/invoices`                            | `order.index`    | The tax invoices issued for an order                                                                          |

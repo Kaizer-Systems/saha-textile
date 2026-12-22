@@ -106,6 +106,8 @@ export class BooksDocumentsService {
 				orderNumber: invoice.orderNumber,
 				invoiceId: invoice.id,
 				invoiceNumber: invoice.number,
+				// Picture 24's "For tax invoice TI/… of 22 Dec 2026": kept as issued on purpose (an invoice's date never changes).
+				invoiceDate: invoice.date,
 				creditNoteId: null,
 				creditNoteNumber: null,
 				shipmentId: write.shipmentId,

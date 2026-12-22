@@ -133,6 +133,7 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 
 /** A debit note undoing a credit note (B5, B9): the same lines, quoting the invoice and the note it undoes. */
 export function debitNoteData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
+	if (note.kind === 'extra_charge') return supplementaryInvoiceData(note, seller);
 	return {
 		doc: 'debitNote',
 		title: 'Debit note',
@@ -143,14 +144,40 @@ export function debitNoteData(note: DebitNote, seller: { name: string; lines: st
 			noteNo: note.number,
 			noteDate: longDate(note.date),
 			originalInvoiceNo: note.invoiceNumber,
-			reason:
-				note.kind === 'extra_charge'
-					? `${note.reason} (extra charge on invoice ${note.invoiceNumber})`
-					: `${note.reason} (undoes credit note ${note.creditNoteNumber})`,
+			reason: `${note.reason} (undoes credit note ${note.creditNoteNumber})`,
 			amountInWords: rupeesInWords(note.totalINR),
 		},
 		parties: { party: { heading: 'To', lines: buyerLines(note.buyer) } },
 		...noteBody(note, 'Total'),
+	};
+}
+
+/**
+ * An extra charge on an invoice already issued (a split's extra delivery, s.34(3)) prints as a supplementary invoice
+ * (Order to Invoice brief, picture 24, approved 2026-12-22): the debit note's own format and DN number (the law counts
+ * it as a debit note), titled "Supplementary invoice" and naming the tax invoice it is for, with its date. Its one
+ * line reads as the charge it is: "Extra delivery for parcel ST-…/P2".
+ */
+function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
+	const body = noteBody(note, 'Total');
+	return {
+		doc: 'debitNote',
+		title: 'Supplementary invoice',
+		number: note.number,
+		date: longDate(note.date),
+		seller,
+		values: {
+			noteNo: note.number,
+			noteDate: longDate(note.date),
+			originalInvoiceNo: note.invoiceDate
+				? `${note.invoiceNumber} of ${longDate(note.invoiceDate)}`
+				: note.invoiceNumber,
+			amountInWords: rupeesInWords(note.totalINR),
+		},
+		labels: { noteNo: 'Invoice no.', noteDate: 'Invoice date', originalInvoiceNo: 'For tax invoice' },
+		parties: { party: { heading: 'Billed to', lines: buyerLines(note.buyer) } },
+		...body,
+		rows: body.rows.map((row) => ({ ...row, cells: { ...row.cells, item: note.reason, qty: '1' } })),
 	};
 }
 

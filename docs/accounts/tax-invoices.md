@@ -3,7 +3,7 @@ title: Tax invoices
 description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, and registered as e-invoices.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-23'
 search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
@@ -12,6 +12,9 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/ledger.repository.ts
     - apps/api/src/invoicing
     - apps/api/src/documents/tax-invoice-print.ts
+    - apps/api/src/documents/delivery-challan-print.ts
+    - apps/api/src/admin-orders/parcel-challans.service.ts
+    - packages/core-domain/src/orders/parcel-challans.ts
     - apps/api/src/edocs/edocs-order-bridge.ts
     - apps/admin/src/app/features/order/details/order-invoices.ts
     - apps/admin/src/app/features/accounts/invoice-view.ts
@@ -94,6 +97,18 @@ The invoice posts one voucher in the same transaction (`invoicePosting`, idempot
 | Cost of goods sold (the pieces' cost, oldest layers first) | Output CGST and SGST, or Output IGST        |
 |                                                            | Rounding off (when the total is rounded up) |
 |                                                            | Stock in hand (the same cost)               |
+
+## One invoice in several parcels: delivery challans
+
+When the pieces of one tax invoice leave in more than one parcel (staff split the order into parcels, or a piece follows later), each parcel travels with a **delivery challan** (Rule 55) that names the invoice (Order to Invoice brief, pictures 17 and 23, approved 22 Dec 2026). One invoice in one parcel gets none; a two-place order has one invoice per place, and parcels are counted per invoice.
+
+- **When**: in the parcel's own Shipped transaction (`AdminOrdersService.shipParcel`, from Mark shipped or Add another parcel), after its invoice is issued or tied to it. A parcel needs a challan for an invoice when it carries some of the invoice's pieces and either an earlier parcel already carried some, or pieces of the invoice remain after it (`ParcelChallansService.issue`).
+- **Number**: from the `deliveryChallan` series (`DC/26-27/000001`) of the invoice's GSTIN, the place the parcel leaves from (counter `DC@<gstRegistrationId>`), dated the day the parcel left.
+- **"Parcel n of N"**: n is the parcel's place among the invoice's parcels; N is the parcels gone, this one, and one more when pieces of the invoice remain. It is worked out when the challan is issued and kept as issued.
+- **Its share, to the paisa** (core `parcelChallanPlan`): each figure of each invoice line (taxable value, CGST, SGST, IGST) is shared by pieces, cumulatively: the pieces sent so far get the figure × pieces sent ÷ the line's quantity, rounded, and the parcel takes what its own pieces add. So the challans of a line add up exactly to the line, and the parcel with the last pieces takes any paisa left. The invoice's delivery charge goes with its first parcel. All the challans of an invoice add up to the invoice before its round off.
+- **Kept on the parcel** (`Shipment.challans`): the invoice's number and date, the place and GSTIN, the courier and AWB, the consignee (the buyer's delivery address) and the rows. All of it is kept as issued on purpose.
+- **Print**: `GET /admin/orders/:id/delivery-challans/:challanId` (`order.index`) on the Delivery challan format, headed by the place the parcel left from; Purpose "Part of tax invoice TI/… · parcel n of N", Transport "Courier · AWB", Sent to, the rows (item, HSN, quantity, value), then Taxable value, CGST and SGST at half each rate (IGST at the rate to another State), the delivery charge when the challan carries it, and "This parcel’s share of the invoice".
+- **On the order page**: the Shipments card's Delivery challan column (shown once a parcel has a challan) gives each challan's number, a print icon and "its share ₹…"; the Documents card lists each challan. On a phone each parcel and each document is a small card.
 
 ## Prints
 

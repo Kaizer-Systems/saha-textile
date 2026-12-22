@@ -136,6 +136,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
+import { ParcelChallansService } from './parcel-challans.service';
 import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 
 export interface Actor {
@@ -409,6 +410,10 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(STOCK_OUT_NOTE_REPOSITORY)
 		private readonly stockOutNotes: Pick<StockOutNoteRepository, 'forOrder' | 'save'> | null = null,
+		/** Order to Invoice brief, picture 17: a parcel of an invoice that leaves in several parcels gets a challan. */
+		@Optional()
+		@Inject(ParcelChallansService)
+		private readonly challans: Pick<ParcelChallansService, 'issue'> | null = null,
 	) {}
 
 	/**
@@ -1638,6 +1643,7 @@ export class AdminOrdersService implements OnModuleInit {
 			extraDeliveryINR: shipped.extraDeliveryINR,
 			extraBilledBy: null,
 			...(exporting ? { export: shipped.export } : {}),
+			challans: [],
 			createdBy: actor.id,
 			createdAt: at,
 		};
@@ -1663,13 +1669,28 @@ export class AdminOrdersService implements OnModuleInit {
 		// Billed once: the parcels whose charge that invoice carries say so.
 		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
 		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
-			? { kind: 'taxInvoice', id: invoice.id }
+			? { kind: 'taxInvoice', id: invoice.id, number: invoice.number }
 			: null;
 		if (!billedBy && extraINR > 0)
 			billedBy = await this.extraOnDebitNote(order, shipment, extraINR, actor, shipped, at, context);
 		if (billedBy)
 			for (const parcel of unbilled) await this.shipments.save({ ...parcel, extraBilledBy: billedBy }, context);
-		return { shipment, lines: next };
+		// Order to Invoice brief, picture 17: the delivery challans this parcel travels with, in this same transaction.
+		const challans =
+			(await this.challans?.issue(
+				{
+					order,
+					shipment,
+					earlier: existing,
+					invoice: invoice ?? null,
+					at: new Date(dispatchedAt(shipped.shippedOn, at)),
+				},
+				context,
+			)) ?? [];
+		if (!challans.length) return { shipment, lines: next };
+		const sent: Shipment = { ...shipment, challans };
+		await this.shipments.save(sent, context);
+		return { shipment: sent, lines: next };
 	}
 
 	/**
@@ -1709,7 +1730,8 @@ export class AdminOrdersService implements OnModuleInit {
 			context,
 			new Date(dispatchedAt(shipped.shippedOn, at)),
 		);
-		return { kind: 'debitNote', id: note.id };
+		// Picture 17: "Billed on supplementary invoice DN/…, for tax invoice TI/…" (numbers kept as issued on purpose).
+		return { kind: 'debitNote', id: note.id, number: note.number, invoiceNumber: holding.number };
 	}
 
 	/** OD11: the extra delivery charge for a split goes on the order's delivery, and the balance is worked out again. */

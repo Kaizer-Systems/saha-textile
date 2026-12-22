@@ -99,6 +99,7 @@ import {
 	type SiteSettingsRepository,
 	type StockHoldRepository,
 	type StockMovementPort,
+	type StockOutNoteRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -131,6 +132,7 @@ import {
 	SITE_SETTINGS_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
+	STOCK_OUT_NOTE_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -263,6 +265,10 @@ export class ReturnsService {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
+		/** Order to Invoice brief, picture 17: the order's stock-out notes in its Documents card. */
+		@Optional()
+		@Inject(STOCK_OUT_NOTE_REPOSITORY)
+		private readonly stockOutNotes: Pick<StockOutNoteRepository, 'forOrder'> | null = null,
 	) {}
 
 	/**
@@ -303,6 +309,7 @@ export class ReturnsService {
 		const settings = await this.returnSettings();
 		const payments = await this.payments.listByOrder(orderId);
 		const refunds = await this.refunds.listForOrder(orderId);
+		const notes = (await this.stockOutNotes?.forOrder(orderId)) ?? [];
 		const invoices = allInvoices.filter((i) => i.status === 'issued');
 		const invoice = invoices[0] ?? null;
 		// A counter sale has no parcel: it is handed over at the counter, so it counts as delivered on the day of its bill
@@ -357,10 +364,17 @@ export class ReturnsService {
 			debitNotes,
 			documents: [
 				...allInvoices.map((i) => row('taxInvoice', i.id, i.number, i.date, i.totalINR, i.status)),
+				// Picture 17: each parcel's delivery challan, with its share of the invoice.
+				...shipments.flatMap((s) =>
+					s.challans.map((c) => row('deliveryChallan', c.id, c.number, c.date, c.totalINR, null)),
+				),
 				...payments
 					.filter((p) => !!p.receiptNumber)
 					.map((p) => row('receipt', p.id, p.receiptNumber, p.receivedOn, p.amountINR, null)),
-				...shipments.map((s) => row('packingSlip', s.id, s.number, s.shippedOn, null, null)),
+				// A packing slip is the paper of orders packed before stock-out notes; picture 17 lists the note instead.
+				...(notes.length
+					? []
+					: shipments.map((s) => row('packingSlip', s.id, s.number, s.shippedOn, null, null))),
 				...returns.map((r) =>
 					row(
 						'return',
@@ -372,10 +386,15 @@ export class ReturnsService {
 					),
 				),
 				...creditNotes.map((n) => row('creditNote', n.id, n.number, n.date, n.totalINR, n.status)),
-				...debitNotes.map((d) => ({
-					...row('debitNote', d.id, d.number, d.date, d.totalINR, null),
-					creditNoteId: d.creditNoteId,
-				})),
+				// Picture 17: an extra charge's debit note prints as the supplementary invoice it is.
+				...debitNotes.map((d) =>
+					d.kind === 'extra_charge'
+						? row('supplementaryInvoice', d.id, d.number, d.date, d.totalINR, null)
+						: {
+								...row('debitNote', d.id, d.number, d.date, d.totalINR, null),
+								creditNoteId: d.creditNoteId,
+							},
+				),
 				...refunds.map((r) =>
 					row(
 						'refundVoucher',
@@ -386,6 +405,9 @@ export class ReturnsService {
 						r.status === 'refunded' ? null : r.status,
 					),
 				),
+				...notes
+					.filter((n) => n.status !== 'cancelled')
+					.map((n) => row('stockOutNote', n.id, n.number, istDay(new Date(n.createdAt)), null, null)),
 			],
 		};
 	}

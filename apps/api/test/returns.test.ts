@@ -100,6 +100,8 @@ interface Options {
 	law?: null;
 	/** The credit note store is down (A-37: an insert error that is not a duplicate is passed on). */
 	insertFails?: boolean;
+	/** Order to Invoice brief, picture 17: the order's stock-out notes (no note store when left out). */
+	stockOutNotes?: unknown[];
 }
 
 function setup(options: Options = {}) {
@@ -156,6 +158,7 @@ function setup(options: Options = {}) {
 								courierName: 'DTDC',
 								trackingNumber: '',
 								deliveredOn: null,
+								challans: [],
 							},
 						]
 					: [
@@ -166,6 +169,7 @@ function setup(options: Options = {}) {
 								courierName: 'DTDC',
 								trackingNumber: 'D475',
 								deliveredOn: options.delivered ?? '2026-11-21',
+								challans: [],
 							},
 							{
 								id: 'shp_2',
@@ -174,6 +178,7 @@ function setup(options: Options = {}) {
 								courierName: '',
 								trackingNumber: '',
 								deliveredOn: null,
+								challans: [],
 							},
 						]),
 		} as never,
@@ -290,6 +295,8 @@ function setup(options: Options = {}) {
 		options.law === null
 			? null
 			: ({ ruleSetEntries: async () => [...GST_LAW.entries, ...LAW_YEARS.entries] } as never),
+		undefined,
+		options.stockOutNotes ? ({ forOrder: async () => options.stockOutNotes } as never) : null,
 	);
 	return {
 		service,
@@ -428,6 +435,7 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 			courierName: 'DTDC',
 			trackingNumber: id,
 			deliveredOn,
+			challans: [],
 		});
 		const made = setup({
 			shipments: [
@@ -2368,6 +2376,54 @@ describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () =>
 		]);
 		expect(view.documents.find((d) => d.kind === 'debitNote')?.creditNoteId).toBe(draft.id);
 		expect(made.logged.find((r) => r.action === 'debitNote.issue')).toMatchObject({ entityType: 'creditNote' });
+	});
+
+	it('lists each parcel’s delivery challan, the supplementary invoice and the stock-out notes (picture 17)', async () => {
+		const challan = (id: string, number: string, totalINR: number) => ({
+			id,
+			number,
+			date: '2026-12-22',
+			totalINR,
+		});
+		const made = setup({
+			shipments: [
+				{
+					id: 'shp_1',
+					number: 'P1',
+					lineIds: ['a'],
+					deliveredOn: null,
+					challans: [challan('dc_1', 'DC/1', 2_500)],
+				},
+				{
+					id: 'shp_2',
+					number: 'P2',
+					lineIds: ['b'],
+					deliveredOn: null,
+					challans: [challan('dc_2', 'DC/2', 2_100)],
+				},
+			],
+			stockOutNotes: [
+				{ id: 'sn_1', number: 'SN/26-27/000004', status: 'invoiced', createdAt: '2026-12-21T19:00:00.000Z' },
+				{ id: 'sn_0', number: 'SN/26-27/000003', status: 'cancelled', createdAt: '2026-12-21T05:00:00.000Z' },
+			],
+		});
+		made.debits.push({
+			id: 'dn_9',
+			kind: 'extra_charge',
+			number: 'DN/26-27/000001',
+			date: '2026-12-23',
+			totalINR: 80,
+			creditNoteId: null,
+		} as never);
+		const view = await made.service.view('ord_1', '2026-12-23');
+		expect(view.documents.map((d) => [d.kind, d.id, d.number, d.date, d.amountINR])).toEqual([
+			['taxInvoice', 'ti_1', 'TI/26-27/000145', '2026-11-18', 14_040],
+			['deliveryChallan', 'dc_1', 'DC/1', '2026-12-22', 2_500],
+			['deliveryChallan', 'dc_2', 'DC/2', '2026-12-22', 2_100],
+			['supplementaryInvoice', 'dn_9', 'DN/26-27/000001', '2026-12-23', 80],
+			// The note's day in India; a cancelled note isn't listed, and packing slips give way to the notes.
+			['stockOutNote', 'sn_1', 'SN/26-27/000004', '2026-12-22', null],
+		]);
 	});
 });
 

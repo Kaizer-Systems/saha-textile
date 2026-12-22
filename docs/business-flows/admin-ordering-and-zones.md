@@ -3,7 +3,7 @@ title: Admin Ordering, Zones and Payments
 description: How staff create and run orders for shop customers and businesses, how business zones price a piece, how pieces are kept in stock for orders, and how payments, payment requests, open orders and the shop checkout quote work.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-11'
+last_verified: '2026-12-23'
 source_of_truth:
     - packages/contracts/src/order.ts
     - packages/contracts/src/order-admin.ts
@@ -156,6 +156,8 @@ On the order page, ✕ on a held line says what the goods and the amount due bec
 ## Split shipments
 
 An order ships as one parcel by default. Staff can send another parcel with pieces still at the shop (`POST /admin/orders/:id/parcels`, `order.update`), each parcel holding a quantity of each line, and move one parcel through its own statuses (`POST /admin/orders/:id/parcels/:shipmentId/status`). The order keeps one status; it becomes Delivered only when every piece has shipped and every parcel is delivered. The orders list has **Part shipped** and **Part delivered** filters. A parcel can carry an extra delivery charge (`extraDeliveryINR`), billed on the tax invoice of the parcel sent separately, or on a debit note when that parcel's pieces were invoiced before; the shopper's order page shows what is still to pay with a **Pay** button. Pieces still waiting for a parcel can be cancelled once one has left (`POST /admin/orders/:id/cancel-waiting-pieces`); the money goes back as in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Each parcel has its own return window.
+
+When the pieces of one tax invoice leave in more than one parcel, each of those parcels gets a **delivery challan** in its own Shipped transaction: a `DC/…` number from the invoice's GSTIN, "Part of tax invoice TI/… · parcel n of N", and the parcel's share of the invoice to the paisa, kept on the parcel (`challans`). One invoice in one parcel gets none. The Shipments card shows each parcel's challan with a print icon and "its share ₹…"; when the extra delivery charge was billed on a debit note, the Shipping charge card reads "Billed on supplementary invoice DN/…, for tax invoice TI/…". The Documents card lists the tax invoices, each delivery challan, the supplementary invoice and the stock-out notes (the packing slip shows only for orders packed before stock-out notes). On a phone, parcels and documents are small cards. See [Tax invoices](/accounts/tax-invoices#one-invoice-in-several-parcels-delivery-challans).
 
 ## Paying with the customer's wallet
 

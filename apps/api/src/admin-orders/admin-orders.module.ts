@@ -38,6 +38,7 @@ import { OrderRoutingModule } from '../routing/order-routing.module';
 import { FxModule } from '../fx/fx.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrderStock } from './order-stock';
+import { ParcelChallansService } from './parcel-challans.service';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
 import { PaymentRequestSweep } from './payment-request-sweep';
@@ -78,6 +79,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		BusinessAddressesService,
 		AdminOrderCreateService,
 		OrderStock,
+		// Order to Invoice brief, picture 17: a parcel's delivery challans.
+		ParcelChallansService,
 		PaymentRequestsService,
 		PaymentRequestSweep,
 		OpenOrdersService,

@@ -4,15 +4,22 @@ import {
 	type DocumentNumberingRepository,
 	type OrderPaymentRepository,
 	type OrderRepository,
+	type ShipmentRepository,
 	istDay,
 	renderChildNumber,
 } from '@saha-textile/core-domain';
 import type { FastifyReply } from 'fastify';
 
 import { Audience, RequirePermissions } from '../auth/session.guard';
-import { DOCUMENT_NUMBERING_REPOSITORY, ORDER_PAYMENT_REPOSITORY, ORDER_REPOSITORY } from '../infra/tokens';
+import {
+	DOCUMENT_NUMBERING_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
+	ORDER_REPOSITORY,
+	SHIPMENT_REPOSITORY,
+} from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { longDate } from '../purchasing/purchase-order-document';
+import { deliveryChallanData } from './delivery-challan-print';
 import { DocumentFormatsService } from './document-formats.service';
 import { packingSlipData } from './packing-slip';
 import { orderReceiptData } from './record-prints';
@@ -27,7 +34,41 @@ export class OrderDocumentsController {
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
 		@Inject(DOCUMENT_NUMBERING_REPOSITORY) private readonly numbering: DocumentNumberingRepository,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
+		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: Pick<ShipmentRepository, 'listByOrder'>,
 	) {}
+
+	@Get(':id/delivery-challans/:challanId')
+	@RequirePermissions('order.index')
+	@ApiOperation({
+		operationId: 'orderDeliveryChallan',
+		summary: 'A parcel’s delivery challan: its share of the tax invoice it is part of, parcel n of N (PDF)',
+	})
+	async deliveryChallan(@Param('id') id: string, @Param('challanId') challanId: string, @Res() reply: FastifyReply) {
+		const order = await this.orders.findById(id);
+		if (!order) throw new NotFoundException({ code: 'order_not_found' });
+		const shipment = (await this.shipments.listByOrder(order.id)).find((parcel) =>
+			parcel.challans.some((challan) => challan.id === challanId),
+		);
+		const challan = shipment?.challans.find((row) => row.id === challanId);
+		if (!shipment || !challan) throw new NotFoundException({ code: 'delivery_challan_not_found' });
+		// Order to Invoice brief, papers note 23: the place the parcel left from heads it, never the printer's.
+		const seller = await this.formats.sellerOf({
+			doc: 'deliveryChallan',
+			id: challan.id,
+			locationId: challan.locationId,
+			registrationId: challan.gstRegistrationId,
+			issuedAt: shipment.createdAt,
+		});
+		const pdf = await this.formats.renderActive('deliveryChallan', deliveryChallanData(shipment, challan, seller));
+		void reply
+			.header('Content-Type', 'application/pdf')
+			.header(
+				'Content-Disposition',
+				`inline; filename="${challan.number.replace(/\//g, '-')} delivery challan.pdf"`,
+			)
+			.header('Cache-Control', 'no-store')
+			.send(Buffer.from(pdf));
+	}
 
 	@Get(':id/payments/:paymentId/receipt')
 	@RequirePermissions('order.index')

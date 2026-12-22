@@ -19,6 +19,7 @@ const parcel = (id: string, deliveredOn: string | null) => ({
 	trackingNumber: '',
 	shippedOn: '2026-08-15',
 	deliveredOn,
+	challans: [],
 });
 
 function view(

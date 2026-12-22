@@ -520,6 +520,66 @@ export const ShipmentExport = z.object({
 });
 export type ShipmentExport = z.infer<typeof ShipmentExport>;
 
+/**
+ * One row of a parcel's delivery challan (Order to Invoice brief, picture 23): this parcel's share of one invoice line,
+ * split by pieces from the invoice's own figures to the paisa. `delivery` is the invoice's delivery charge, which goes
+ * with its first parcel.
+ */
+export const ParcelChallanRow = z.object({
+	kind: z.enum(['goods', 'delivery']).default('goods'),
+	/** The order line; '' for the delivery charge. */
+	lineId: z.string(),
+	sku: z.string(),
+	title: z.string(),
+	hsn: z.string(),
+	quantity: z.number().nonnegative(),
+	unit: z.enum(['PCS', 'MTR']).default('PCS'),
+	ratePercent: z.number().nonnegative(),
+	taxableINR: z.number().nonnegative(),
+	cgstINR: z.number().nonnegative(),
+	sgstINR: z.number().nonnegative(),
+	igstINR: z.number().nonnegative(),
+	totalINR: z.number().nonnegative(),
+});
+export type ParcelChallanRow = z.infer<typeof ParcelChallanRow>;
+
+/**
+ * A delivery challan (Rule 55) travelling with one parcel of a tax invoice whose pieces leave in several parcels
+ * (Order to Invoice brief, pictures 17 and 23, approved 2026-12-22). Issued in the parcel's own transaction from the
+ * `deliveryChallan` series of the invoice's GSTIN; everything on it is kept as issued on purpose (the invoice, its
+ * parcel count, courier, address and share as they were the day the parcel left).
+ */
+export const ParcelChallan = z.object({
+	id: Id,
+	/** `DC/26-27/000001`. */
+	number: z.string().min(1),
+	/** The day the parcel left (India). */
+	date: IsoDate,
+	invoiceId: Id,
+	invoiceNumber: z.string(),
+	invoiceDate: IsoDate,
+	/** The place the parcel left from: its name, address and GSTIN head the print. */
+	locationId: Id,
+	gstRegistrationId: Id,
+	/** "parcel 1 of 2": this parcel's place among the invoice's parcels, and how many there were known to be. */
+	parcelNo: z.number().int().positive(),
+	parcelsOf: z.number().int().positive(),
+	courierName: z.string(),
+	trackingNumber: z.string(),
+	/** The consignee: the buyer's delivery address. */
+	sentTo: z.array(z.string()),
+	interState: z.boolean(),
+	billOfSupply: z.boolean().default(false),
+	rows: z.array(ParcelChallanRow).min(1),
+	taxableINR: z.number().nonnegative(),
+	cgstINR: z.number().nonnegative(),
+	sgstINR: z.number().nonnegative(),
+	igstINR: z.number().nonnegative(),
+	/** This parcel's share of the invoice, before its round off. */
+	totalINR: z.number().nonnegative(),
+});
+export type ParcelChallan = z.infer<typeof ParcelChallan>;
+
 export const Shipment = z.object({
 	id: Id,
 	orderId: Id,
@@ -548,11 +608,25 @@ export const Shipment = z.object({
 	 * or a debit note against the invoice that already billed its pieces (s.34(3)); null until a later parcel leaves.
 	 */
 	extraBilledBy: z
-		.object({ kind: z.enum(['taxInvoice', 'debitNote']), id: z.string() })
+		.object({
+			kind: z.enum(['taxInvoice', 'debitNote']),
+			id: z.string(),
+			/**
+			 * Order to Invoice brief, picture 17: the document's number and, for a debit note (the supplementary invoice),
+			 * the tax invoice it is for; absent on parcels billed before. Kept as issued on purpose: a number never changes.
+			 */
+			number: z.string().nullable().optional(),
+			invoiceNumber: z.string().nullable().optional(),
+		})
 		.nullable()
 		.default(null),
 	/** Export details (decision 7): only on a parcel sent abroad while export is on; absent on every other one. */
 	export: ShipmentExport.nullable().optional(),
+	/**
+	 * Order to Invoice brief, picture 17: the delivery challans this parcel travels with, one for each invoice whose
+	 * pieces leave in several parcels; empty when it carries whole invoices (and on parcels saved before).
+	 */
+	challans: z.array(ParcelChallan).default([]),
 	createdBy: z.string().nullable(),
 	createdAt: IsoDateTime,
 });

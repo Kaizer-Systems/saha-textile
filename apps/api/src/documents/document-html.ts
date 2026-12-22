@@ -301,7 +301,8 @@ function factsGrid(fields: readonly string[], data: DocumentData, cls = 'dz-fact
 	const cells = fields
 		.filter((field) => data.values[field])
 		.map(
-			(field) => `<div class="dz-fact"><span>${e(fieldLabel(field))}</span><b>${e(data.values[field])}</b></div>`,
+			(field) =>
+				`<div class="dz-fact"><span>${e(data.labels?.[field] ?? fieldLabel(field))}</span><b>${e(data.values[field])}</b></div>`,
 		)
 		.join('');
 	return cells ? `<section class="${cls}">${cells}</section>` : '';

@@ -567,6 +567,11 @@ export const DebitNote = z
 		orderNumber: z.string(),
 		invoiceId: Id,
 		invoiceNumber: z.string(),
+		/**
+		 * The invoice's date, for "For tax invoice TI/… of 22 Dec 2026" on a supplementary invoice (Order to Invoice brief,
+		 * picture 24). Kept as issued on purpose (an invoice's date never changes); absent on notes made before.
+		 */
+		invoiceDate: IsoDate.nullable().optional(),
 		/** The credit note it undoes; null for an extra charge. */
 		creditNoteId: Id.nullable(),
 		creditNoteNumber: z.string().nullable(),
@@ -623,6 +628,11 @@ export const OrderDocumentKind = z.enum([
 	'creditNote',
 	'debitNote',
 	'refundVoucher',
+	// Order to Invoice brief, picture 17: a parcel's delivery challan, an extra-charge debit note (printed as a
+	// supplementary invoice) and a place's stock-out note.
+	'deliveryChallan',
+	'supplementaryInvoice',
+	'stockOutNote',
 ]);
 export type OrderDocumentKind = z.infer<typeof OrderDocumentKind>;
 

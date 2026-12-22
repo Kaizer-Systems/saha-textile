@@ -15,6 +15,8 @@ import type {
 	SettlementListQuery,
 	SettlementPreview,
 	SettlementRefundDocument,
+	CreditNote,
+	CreditNoteRefund,
 	SettlementRow,
 	SettlementRowWrite,
 } from '@saha-textile/contracts';
@@ -96,7 +98,33 @@ const REFUNDED_BY: Record<'gateway' | 'card_machine', ReadonlySet<string>> = {
 	card_machine: new Set(['card_machine']),
 };
 
-/** F1: the books entry a refund posted, by its document. */
+/**
+ * B7-ED5: a credit note's refunds through a gateway or machine that went out, newest round first: the one paid now
+ * (when it went that way, for that payment), then each earlier one undone because its money came back (its entry
+ * stays; one reversed never went out). After the first round, the document's id carries its round (`<id>~<n>`), which
+ * names the entry's key and keeps each round apart when payouts take them.
+ */
+export function refundRounds(
+	note: Pick<CreditNote, 'id' | 'number' | 'refund'>,
+	ways: ReadonlySet<string>,
+	ofPayment: (paymentId: string | null) => boolean,
+): SettlementRefundDocument[] {
+	const refund = note.refund;
+	if (!note.number || !refund) return [];
+	const undone = refund.undone ?? [];
+	const roundId = (round: number) => (round ? `${note.id}~${round}` : note.id);
+	const out: SettlementRefundDocument[] = [];
+	if (refund.status === 'paid' && ways.has(refund.method ?? '') && ofPayment(refund.paymentId))
+		out.push({ type: 'creditNote', id: roundId(undone.length), number: note.number });
+	for (let round = undone.length - 1; round >= 0; round -= 1) {
+		const undo = undone[round] as NonNullable<CreditNoteRefund['undone']>[number];
+		if (undo.how === 'came_back' && ways.has(undo.method ?? ''))
+			out.push({ type: 'creditNote', id: roundId(round), number: note.number });
+	}
+	return out;
+}
+
+/** F1: the books entry a refund posted, by its document (a credit note's round in its id, `creditNoteRefund:<id>~<n>`). */
 const refundKey = (document: SettlementRefundDocument): string =>
 	document.type === 'refundVoucher' ? `refundVoucher:${document.id}` : `creditNoteRefund:${document.id}`;
 
@@ -297,15 +325,7 @@ export class SettlementsService {
 			...vouchers
 				.filter((v) => v.status === 'refunded' && ways.has(v.how) && ofPayment(v.paymentId))
 				.map((v): SettlementRefundDocument => ({ type: 'refundVoucher', id: v.id, number: v.number })),
-			...notes
-				.filter(
-					(n) =>
-						!!n.number &&
-						n.refund?.status === 'paid' &&
-						ways.has(n.refund.method ?? '') &&
-						ofPayment(n.refund.paymentId),
-				)
-				.map((n): SettlementRefundDocument => ({ type: 'creditNote', id: n.id, number: n.number as string })),
+			...notes.flatMap((n) => refundRounds(n, ways, ofPayment)),
 		];
 	}
 

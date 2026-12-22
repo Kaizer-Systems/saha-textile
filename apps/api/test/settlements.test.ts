@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { BanksModule } from '../src/banks/banks.module';
 import { SettlementsController } from '../src/banks/settlements.controller';
-import { SettlementsService } from '../src/banks/settlements.service';
+import { refundRounds, SettlementsService } from '../src/banks/settlements.service';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10, D27). */
 
@@ -1259,6 +1259,58 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 		// Gross ₹1,000; ₹480 + ₹200 + ₹480 refunds taken; charges ₹20 + 3 × ₹2.80 and GST ₹3.60 + 3 × ₹0.50.
 		expect(payout).toMatchObject({ grossPaise: 100_000, refundPaise: 116_000, netPaise: -19_350, matched: 3 });
 		expect(repo.refundDocumentsTaken).toHaveBeenCalledWith(['rf_14']);
+	});
+
+	it('finds a credit note’s refund paid in a later round, newest first, and one whose money came back (B7-ED5)', async () => {
+		const undo = (how: string, method: string | null = 'gateway') => ({ how, method });
+		const rounds = note('cn_7', {
+			refund: {
+				status: 'paid',
+				method: 'gateway',
+				paymentId: 'pay_x',
+				undone: [undo('came_back'), undo('never_left'), undo('came_back', 'bank_transfer')],
+			},
+		});
+		const { service, repo } = build({
+			refunds: {
+				notes: [rounds],
+				posted: {
+					'creditNoteRefund:cn_7~3': { ledgerId: 'led_ccav', paise: 30_000 },
+					'creditNoteRefund:cn_7': { ledgerId: 'led_ccav', paise: 20_000 },
+				},
+			},
+		});
+		const preview = await service.preview(
+			write({
+				rows: [
+					refundRow({ reference: 'ST-2', refundPaise: 30_000 }),
+					refundRow({ reference: 'ST-2', refundPaise: 20_000 }),
+				],
+			}),
+		);
+		expect(preview.payouts[0]?.rows.map((r) => r.refundDocument)).toEqual([
+			{ type: 'creditNote', id: 'cn_7~3', number: 'CN/26-27/cn_7' },
+			{ type: 'creditNote', id: 'cn_7', number: 'CN/26-27/cn_7' },
+		]);
+		// Round 3 paid now, then round 0 whose money came back; round 1 never went out, round 2 went by hand.
+		expect(repo.refundDocumentsTaken).toHaveBeenCalledWith(['cn_7~3', 'cn_7']);
+		expect(
+			refundRounds({ id: 'cn_8', number: null, refund: null } as never, new Set(['gateway']), () => true),
+		).toEqual([]);
+		expect(
+			refundRounds({ id: 'cn_8', number: 'CN/8', refund: null } as never, new Set(['gateway']), () => true),
+		).toEqual([]);
+		expect(
+			refundRounds(
+				{
+					id: 'cn_8',
+					number: 'CN/8',
+					refund: { status: 'due', method: null, undone: [undo('came_back', null)] },
+				} as never,
+				new Set(['gateway']),
+				() => true,
+			),
+		).toEqual([]);
 	});
 
 	it('takes only a refund made through the same gateway, refunded, of the same payment and amount, once', async () => {

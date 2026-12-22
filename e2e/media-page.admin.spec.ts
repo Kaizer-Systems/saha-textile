@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { type APIRequestContext, type Page, type Route, expect, test } from '@playwright/test';
 
+import { withDatabase } from './database';
 import { ADMIN, API_URL } from './support';
 
 /**
@@ -54,6 +55,26 @@ async function spacesAcceptsThisRun(page: Page) {
 		if (request.method() !== 'PUT') return route.continue();
 		const answer = await route.fetch();
 		return route.fulfill({ response: answer, headers: { ...answer.headers(), ...cors } });
+	});
+}
+
+/**
+ * Holds a photo in the open folder as having a version still being made, as it stays in the one-copy stack, which runs
+ * no image worker (Reprocess asked for one). The two-copies stack runs workers, which make it within moments: a
+ * version still being made is waited for first, so its worker cannot mark it made after the hold.
+ */
+async function holdVersionBeingMade(page: Page, name: string): Promise<void> {
+	if (!process.env['E2E_API_COPIES']) return;
+	const filter = { folderId: new URL(page.url()).searchParams.get('folder'), displayName: name };
+	await withDatabase(async (db) => {
+		const assets = db.collection('mediaAssets');
+		const making = async () => {
+			const asset = await assets.findOne(filter);
+			expect(asset, `${name} in the open folder`).not.toBeNull();
+			return ((asset?.['versions'] ?? []) as { state?: string }[]).some((version) => version.state === 'making');
+		};
+		await expect.poll(making, { timeout: 60_000 }).toBe(false);
+		await assets.updateOne(filter, { $set: { 'versions.0.state': 'making' } });
 	});
 }
 
@@ -295,9 +316,10 @@ test.describe('Media page (step 1)', () => {
 		await expect(popup).toContainText('product-reshoot.png');
 		await expect(popup.locator('.fm-good')).toBeVisible();
 		await shot(page, 'c05-replace');
+		await holdVersionBeingMade(page, 'product-sample.png');
 		await page.locator('#fm_rpl_go').click();
-		// No image worker runs in this stack, so the photo's versions are still being made: Replace waits, and the
-		// progress popup and the tray say why; the old photo stays.
+		// A version of the photo is still being made (no image worker runs in the one-copy stack; the two-copies stack's
+		// is held off above): Replace waits, and the progress popup and the tray say why; the old photo stays.
 		await expect(page.locator('#fm_replace_progress')).toContainText('versions are made');
 		await expect(page.locator('.fm-tray')).toContainText('versions are made');
 		await shot(page, 'c08-refused');
@@ -327,8 +349,8 @@ test.describe('Media page (step 1)', () => {
 		await shot(page, 'b12-keep-or-replace');
 		await page.locator('#fm_anyway_replace').check();
 		await page.locator('#fm_anyway_go').click();
-		// Not used on the website here, so no B13; the Replace starts. No image worker runs in this stack, so the
-		// photo's versions are still being made and the tray says the Replace waits; nothing new is uploaded.
+		// Not used on the website here, so no B13; the Replace starts. A version of the photo is still being made (as in
+		// the test before), so the tray says the Replace waits; nothing new is uploaded.
 		await expect(page.locator('.fm-tray')).toContainText('versions are made');
 		await expect(row(page, 'product-sample (1).png')).toHaveCount(0);
 	});
@@ -616,8 +638,10 @@ test.describe('Media page (step 1)', () => {
 		await expect(page.locator('#fm_email_note')).toContainText('Email pictures are kept for good');
 		// The file list asks for nothing while Clean up shows.
 		await expect(page.locator('section.fm-main.d-none')).toHaveCount(1);
-		await page.locator('#fm_email_sent').selectOption('over_2y');
-		await expect(page.locator('#fm_email_sent')).toHaveValue('over_2y');
+		// "Sent" is a theme dropdown (select2) since the dropdowns brief (dd-b2_fm_email): opened and chosen from.
+		await page.locator('#fm_email_sent .select2-selection').click();
+		await page.locator('.select2-results__option', { hasText: /^\s*more than 2 years ago/ }).click();
+		await expect(page.locator('#fm_email_sent .select2-selection')).toContainText('more than 2 years ago');
 		await expect(page.locator('#fm_email_empty')).toBeVisible();
 		await shot(page, 'a50-email-pictures');
 	});

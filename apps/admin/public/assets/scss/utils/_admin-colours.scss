@@ -22,6 +22,12 @@ $sidebar-gradient: linear-gradient(
 	--theme-ink: var(--theme-strong);
 	// The theme colour as text on its own pale tints (the dashboard tiles).
 	--theme-ink-on-tint: color-mix(in srgb, var(--theme-color) 66%, #000);
+	// The theme colour deep enough for white words at every strength, down to a toast's 80% "Who can fix it" line
+	// (owner, 22 Dec 2026, BD-TOAST): the success toast's fill, and its links on the white dark-mode card. The app sets
+	// it beside `--theme-color` whenever the colour is set (core/brand/theme-shades.ts: the lightest mix with black
+	// that passes), so any Brand Kit colour gets a passing shade. Until then, the rule's answer for the default colour:
+	// 67% (#0da487 → #096e5a). shared/ui/toast/toast-colours.spec.ts checks both and every toast line.
+	--theme-deep: color-mix(in srgb, var(--theme-color) 67%, #000);
 	// Secondary text: dates, sub-headings, tile labels.
 	--admin-ink-2: #4a5568;
 	// Muted text: help lines, placeholders, empty states, the breadcrumb's last step.

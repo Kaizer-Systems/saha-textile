@@ -202,9 +202,13 @@ this.notifier.showError(text, { title, fix: { label, link: '/setting/cash-boxes'
   "Saved" before the list opens, goes with you. A filter change in the address is not another page.
 - The same words are not shown twice: a repeated message restarts the clock of the one on screen. A failed read that
   is retried three times shows one toast.
-- Light mode draws a filled box per kind (theme colour, amber with dark text, red; info in the admin's blue) with its
-  icon. Dark mode draws a white card with a coloured left edge. The styles live in `base/_reset.scss`. The dark
-  twins change colours only, so both modes keep the same box.
+- Light mode draws a filled box per kind with its icon: the theme colour's deep shade (`--theme-deep`, `#096e5a` for
+  the default theme), amber with dark text, red `#b92323`, and info in the admin's blue made 2% deeper. Dark mode draws
+  a white card with a coloured left edge, and its links use `--theme-deep`. The styles live in `base/_reset.scss`. The
+  dark twins change colours only, so both modes keep the same box.
+- Every line of every kind reaches 4.5 : 1 in both modes: the title, the words, the fix link or action, the 80% "Who
+  can fix it" line and the ×. `shared/ui/toast/toast-colours.spec.ts` reads the colours from the stylesheet and
+  measures each line, for the default theme colour and for a sweep of Brand Kit colours.
 
 ## Things that open out of sight
 

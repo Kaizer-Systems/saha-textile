@@ -44,6 +44,7 @@ Every admin text reaches WCAG AA against what is behind it (4.5 : 1, or 3 : 1 fo
 | `--theme-strong-hover` | 65% theme colour + 35% black | same                         | Their hover, the second stop of the active tab                 |
 | `--theme-ink`          | `--theme-strong`             | the theme colour             | The theme colour as text: links, outline buttons, active tabs  |
 | `--theme-ink-on-tint`  | 66% theme colour + 34% black | 70% theme colour + 30% white | Theme-coloured text on the dashboard tiles' pale tints         |
+| `--theme-deep`         | see below                    | same                         | The success toast's fill; toast links on the dark-mode card    |
 | `--admin-ink-2`        | `#4a5568`                    | `#c3cad1`                    | Secondary text: dates, tile labels, the breadcrumb's last step |
 | `--admin-muted`        | `#5f6b7a`                    | `#98a6ad`                    | Help lines, `.text-muted`, placeholders, empty states          |
 | `--admin-ok`           | `#15803d`                    | `#4cc38a`                    | Done, in stock, approved; `.text-success`                      |
@@ -54,6 +55,8 @@ Every admin text reaches WCAG AA against what is behind it (4.5 : 1, or 3 : 1 fo
 | `--admin-alert`        | `#d92d20`                    | same                         | The bell's unread count                                        |
 
 Light values are in `utils/_admin-colours.scss`, part of the main stylesheet. Dark values are in `themes/_dark-colours.scss` under `body.dark-only`, so they ship in the dark file. The theme colour ones are worked out from `--theme-color`, so a Brand Kit colour change keeps them right. The bright theme colour itself stays for icons, lines and progress bars, which need only 3 : 1.
+
+`--theme-deep` is the theme colour deep enough for white words at every strength the admin draws them, down to a toast's 80% "Who can fix it" line. The rule is in `core/brand/theme-shades.ts` (`deepShade`): the lightest mix of the theme colour with black, in whole-percent steps, on which white words at 80% strength still reach 4.5 : 1. A fixed ratio cannot promise that for every Brand Kit colour, so the app works the shade out and sets it beside `--theme-color` whenever the colour is set (`applyThemeColor`, `restoreThemeColor`). Until then the stylesheet's own value applies: 67% theme colour + 33% black, the rule's answer for the default `#0da487` (`#096e5a`).
 
 In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, beside `tc()`) return `var(--theme-strong)` and `var(--theme-ink)` for the theme colour and leave any other colour as it is; the theme's button loop uses them.
 

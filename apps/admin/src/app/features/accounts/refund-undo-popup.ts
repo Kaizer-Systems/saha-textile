@@ -20,7 +20,7 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
 /** Refusals the pop-up words itself: why the server refused, or what was wrong with what was sent. */
 const UNDO_PROBLEMS = new Set([
 	'debit_note',
-	'gift_card',
+	'gift_card_spent',
 	'set_off',
 	'books_locked',
 	'bank_matched',

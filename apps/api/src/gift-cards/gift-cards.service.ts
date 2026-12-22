@@ -93,7 +93,7 @@ const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
 const PURCHASED: ReadonlySet<string> = new Set(PURCHASED_ORDER_STATUSES);
 /** Money in or out of a card, by the kind of move. */
-const OUT: ReadonlySet<GiftCardEntryKind> = new Set(['spent', 'expired', 'refunded_to_buyer']);
+const OUT: ReadonlySet<GiftCardEntryKind> = new Set(['spent', 'expired', 'refunded_to_buyer', 'refund_undone']);
 
 /** An order's bought gift cards (none on an older order). */
 const giftCardLines = (order: Pick<Order, 'giftCards'>): OrderGiftCard[] => order.giftCards ?? [];
@@ -787,6 +787,110 @@ export class GiftCardsService {
 
 	/* ------------------------------------------------------------------ refunds */
 
+	/** B7-ED5: the card lot a refund made for one of its lots, still whole (nothing spent from it); null when none is. */
+	private async wholeRefundLot(
+		document: { type: string; id: string },
+		lot: GiftCardRefundLot,
+		context?: TransactionContext,
+	): Promise<GiftCardLot | null> {
+		const lots = await this.cards.lotsOfCard(lot.cardId, context);
+		return (
+			lots.find(
+				(row) =>
+					row.kind === 'refund' &&
+					row.source.document?.type === document.type &&
+					row.source.document.id === document.id &&
+					row.expiresOn === lot.until &&
+					paise(row.amountINR) === paise(lot.backINR) &&
+					paise(row.leftINR) === paise(row.amountINR),
+			) ?? null
+		);
+	}
+
+	/**
+	 * B7-ED5 (the approved rule "Gift card: only while the new lot is unspent"): whether every lot a refund put back on
+	 * its gift cards is still whole, so Reverse this refund may take them back.
+	 */
+	async refundLotsWhole(
+		document: { type: string; id: string },
+		lots: readonly GiftCardRefundLot[],
+		context?: TransactionContext,
+	): Promise<boolean> {
+		for (const lot of lots) if (!(await this.wholeRefundLot(document, lot, context))) return false;
+		return true;
+	}
+
+	/**
+	 * B7-ED5: a refund reversed takes its new lots back off the cards while they are whole, in the undo's own
+	 * transaction: each lot emptied (refused, `gift_card_spent`, when any of it went meanwhile), its card refreshed, a
+	 * `refund_undone` entry once per key, and the draws it came back to lowered again (latest expiry first, as they
+	 * rose). The caller reverses the refund's entry and saves the payments returned here.
+	 */
+	async takeBackRefund(
+		payments: readonly OrderPayment[],
+		lots: readonly GiftCardRefundLot[],
+		input: {
+			orderId: string;
+			orderNumber: string;
+			document: { type: string; id: string; number: string | null };
+			by: string | null;
+			round: number;
+		},
+		context: TransactionContext,
+		now: Date,
+	): Promise<OrderPayment[]> {
+		const today = indianDay(now);
+		const at = now.toISOString();
+		const changed = payments.map((payment) => ({
+			...payment,
+			giftCardDraws: (payment.giftCardDraws ?? []).map((draw) => ({ ...draw })),
+		}));
+		for (const [index, lot] of lots.entries()) {
+			// A card can take two lots to the same day (the once and the grace parts): each is its own move.
+			const key = `${input.document.type}:${input.document.id}:refund_undone~${input.round}:${lot.cardId}:${lot.until}:${index}`;
+			if (await this.cards.findEntryByKey(key, context)) continue;
+			const row = await this.wholeRefundLot(input.document, lot, context);
+			if (!row || !(await this.cards.takeFromLot(row.id, paise(row.amountINR), context)))
+				throw new ConflictException({
+					code: 'gift_card_spent',
+					message: 'credit_note_refund_undo_refused:gift_card_spent',
+				});
+			const card = (await this.cards.getCard(lot.cardId, context)) as GiftCard;
+			const holder = card.heldBy?.customerId ?? null;
+			const saved = await this.refresh(card.id, today, context);
+			await this.entry(
+				{
+					cardId: card.id,
+					last4: card.last4,
+					lotId: row.id,
+					customerId: holder,
+					kind: 'refund_undone',
+					amountINR: row.amountINR,
+					cardBalanceINR: saved.leftINR,
+					balanceINR: holder ? await this.balanceOf(holder, today, context) : 0,
+					orderId: input.orderId,
+					orderNumber: input.orderNumber,
+					document: input.document,
+					voucherNumber: input.document.number,
+					by: input.by,
+					key,
+					at,
+				},
+				context,
+			);
+			let left = paise(row.amountINR);
+			for (const draw of changed
+				.flatMap((payment) => payment.giftCardDraws)
+				.filter((d) => d.cardId === lot.cardId)
+				.sort((a, b) => b.expiresOn.localeCompare(a.expiresOn))) {
+				const take = Math.min(paise(draw.refundedINR), left);
+				draw.refundedINR = rupees(paise(draw.refundedINR) - take);
+				left -= take;
+			}
+		}
+		return changed;
+	}
+
 	/**
 	 * Where a gift card payment's refund of `amountINR` goes, before it is made: new lots, the latest expiry first, each
 	 * dated max(its lot's date, the refund day + 90 days), or a refund lot's own date (once per amount).
@@ -812,6 +916,8 @@ export class GiftCardsService {
 			orderNumber: string;
 			document: { type: string; id: string; number: string | null };
 			by: string | null;
+			/** B7-ED5: the refund's round after undos (left out: the first), so its entries are never taken for earlier ones. */
+			round?: number;
 		},
 		context: TransactionContext,
 		now: Date,
@@ -860,7 +966,7 @@ export class GiftCardsService {
 					voucherNumber: input.document.number,
 					until: lot.until,
 					by: input.by,
-					key: `${input.document.type}:${input.document.id}:refund:${card.id}:${lot.until}`,
+					key: `${input.document.type}:${input.document.id}:refund${input.round ? `~${input.round}` : ''}:${card.id}:${lot.until}`,
 					at,
 				},
 				context,

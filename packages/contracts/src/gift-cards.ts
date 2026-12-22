@@ -496,6 +496,8 @@ export const GiftCardEntryKind = z.enum([
 	'expired',
 	'blocked',
 	'refunded_to_buyer',
+	/** B7-ED5: a credit note's refund reversed: its new lot, still whole, taken back off the card. */
+	'refund_undone',
 ]);
 export type GiftCardEntryKind = z.infer<typeof GiftCardEntryKind>;
 

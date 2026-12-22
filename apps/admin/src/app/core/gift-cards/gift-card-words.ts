@@ -83,6 +83,9 @@ export function entryText(
 			return t('gc_entry_blocked', { reason: entry.note });
 		case 'promo_issued':
 			return t('gc_entry_promo', { reason: entry.note });
+		// B7-ED5: a credit note's refund reversed took its new lot back off the card.
+		case 'refund_undone':
+			return t('gc_entry_refund_undone', { number: entry.document?.number ?? '' });
 		default:
 			return t('gc_entry_refunded_to_buyer');
 	}

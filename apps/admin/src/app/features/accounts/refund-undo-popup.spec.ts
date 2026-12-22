@@ -186,6 +186,7 @@ describe('Reverse this refund (B7-ED5)', () => {
 						cashSheetClosed: true,
 						walletShortINR: 420,
 						giftCard: true,
+						giftCardSpent: true,
 						booksOpen: false,
 						debitNote: true,
 						offered: ['came_back'],
@@ -217,7 +218,7 @@ describe('Reverse this refund (B7-ED5)', () => {
 			'cn_undo_check_wallet',
 			'cn_undo_wallet_short',
 			'cn_undo_check_gift',
-			'cn_undo_not_here',
+			'cn_undo_gift_spent',
 		])
 			expect(text).toContain(word);
 		expect(fixture.nativeElement.querySelectorAll('.status-danger').length).toBe(6);
@@ -234,6 +235,7 @@ describe('Reverse this refund (B7-ED5)', () => {
 		await page.check();
 		fixture.detectChanges();
 		expect(fixture.nativeElement.textContent).toContain('cn_undo_check_set_off');
+		expect(fixture.nativeElement.textContent).toContain('cn_undo_not_here');
 		expect(page.how()).toBe('came_back');
 	});
 

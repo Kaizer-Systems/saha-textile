@@ -1280,6 +1280,8 @@ describe('Refund now (B5)', () => {
 				orderNumber: note.orderNumber,
 				document: { type: 'creditNote', id: note.id, number: note.number },
 				by: 'adm_1',
+				// B7-ED5: the first round.
+				round: 0,
 			},
 			{},
 			NOW,

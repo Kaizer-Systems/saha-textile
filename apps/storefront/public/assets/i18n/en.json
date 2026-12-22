@@ -1468,5 +1468,6 @@
 	"my_order_gc_paid": "Gift card balance · cards ending {{cards}}",
 	"my_order_gc_back": "{{amount}} back to your gift card balance, usable until {{day}}",
 	"my_order_gc_bought": "Gift cards on this order",
-	"my_order_gc_refunded": "Refunded"
+	"my_order_gc_refunded": "Refunded",
+	"gc_entry_refund_undone": "Refund taken back, order {{order}}"
 }

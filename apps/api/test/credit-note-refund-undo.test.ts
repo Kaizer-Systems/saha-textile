@@ -85,6 +85,8 @@ interface Options {
 	customerId?: string | null;
 	available?: number;
 	noWallet?: boolean;
+	/** The gift card service: whether the refund's new lots are still whole (none wired when left out). */
+	gift?: { whole: boolean };
 	noReturn?: boolean;
 }
 
@@ -95,6 +97,8 @@ function setup(o: Options = {}) {
 	const accounts: Record<string, unknown>[] = [];
 	const audit: Record<string, unknown>[] = [];
 	const walletMoves: Record<string, unknown>[] = [];
+	const takenBack: Record<string, unknown>[] = [];
+	const savedPayments: Record<string, unknown>[] = [];
 	const service = new ReturnsService(
 		{
 			findById: async () => ({
@@ -156,7 +160,14 @@ function setup(o: Options = {}) {
 			}),
 			nameOf: async (id: string) => (id === 'adm_owner' ? 'Owner' : id),
 		} as never,
-		{ listByOrder: async () => [] } as never,
+		{
+			listByOrder: async () => [
+				{ id: 'pay_gc', giftCardDraws: [{ cardId: 'gc_1' }] },
+				{ id: 'pay_card', giftCardDraws: [] },
+				{ id: 'pay_old' },
+			],
+			save: async (payment: Record<string, unknown>) => void savedPayments.push(payment),
+		} as never,
 		{ append: async (row: Record<string, unknown>) => (accounts.push(row), row) } as never,
 		{} as never,
 		null,
@@ -166,11 +177,22 @@ function setup(o: Options = {}) {
 					move: async (input: Record<string, unknown>) => (walletMoves.push(input), input),
 					available: async () => o.available ?? 0,
 				} as never),
+		null,
+		(o.gift
+			? {
+					refundLotsWhole: async () => o.gift?.whole,
+					takeBackRefund: async (
+						pays: Record<string, unknown>[],
+						lots: unknown[],
+						input: Record<string, unknown>,
+					) => (takenBack.push({ pays, lots, input }), pays.map((p) => ({ ...p, taken: true }))),
+				}
+			: null) as never,
 	);
 	const saveReturn = vi
 		.spyOn(service as unknown as { saveReturn: () => Promise<unknown> }, 'saveReturn')
 		.mockImplementation(async () => ({}));
-	return { service, notes, reversed, posted, accounts, audit, walletMoves, saveReturn };
+	return { service, notes, reversed, posted, accounts, audit, walletMoves, saveReturn, takenBack, savedPayments };
 }
 
 const write = (patch: Record<string, unknown> = {}) =>
@@ -195,6 +217,7 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 			ways: ['bank_transfer'],
 			walletShortINR: 0,
 			giftCard: false,
+			giftCardSpent: false,
 			setOff: false,
 			booksOpen: true,
 			offered: ['never_left', 'came_back'],
@@ -420,7 +443,10 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		const gift = paid({
 			giftCard: { amountINR: 500, voucherId: 'jv_64', reference: 'GCN-CN/25-26/000002', lots: [] },
 		});
-		await refused({ note: noteOf({ refund: gift }) }, 'never_left', 'gift_card');
+		await refused({ note: noteOf({ refund: gift }) }, 'never_left', 'gift_card_spent');
+		await refused({ note: noteOf({ refund: gift }), gift: { whole: false } }, 'never_left', 'gift_card_spent');
+		// A gift card share is never money back.
+		await refused({ note: noteOf({ refund: gift }), gift: { whole: true } }, 'came_back', 'not_money');
 		await refused({ note: noteOf({ refund: paid({ setOffINR: 300 }) }) }, 'came_back', 'set_off');
 		await refused({ note: noteOf({ refund: paid({ method: 'set_off' }) }) }, 'never_left', 'set_off');
 		await refused({ booksOpen: false }, 'never_left', 'books_locked');
@@ -437,6 +463,45 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		// Matched to a bank line: it did leave, so only the money coming back is recorded.
 		const matched = setup({ held: { bankMatched: true } });
 		expect((await matched.service.refundUndoChecks('cn_2', TODAY)).offered).toEqual(['came_back']);
+	});
+
+	it('takes a gift card share back off its cards while its new lots are whole, in the undo (the approved B1 rule)', async () => {
+		const lots = [
+			{
+				cardId: 'gc_1',
+				last4: '7Q4R',
+				paidINR: 500,
+				backINR: 500,
+				until: '2027-04-05',
+				why: { rule: 'once', lotExpiresOn: '2027-04-05' },
+			},
+		];
+		const gift = paid({
+			giftCard: { amountINR: 500, voucherId: 'jv_64', reference: 'GCN-CN/25-26/000002', lots } as never,
+		});
+		const s = setup({ note: noteOf({ refund: gift }), gift: { whole: true } });
+		expect(await s.service.refundUndoChecks('cn_2', TODAY)).toMatchObject({
+			ways: ['bank_transfer', 'gift_card'],
+			giftCard: true,
+			giftCardSpent: false,
+			offered: ['never_left'],
+		});
+		await s.service.undoRefund('cn_2', write(), 'adm_owner', NOW);
+		expect(s.reversed.map(([id]) => id)).toEqual(['jv_62', 'jv_64']);
+		expect(s.takenBack).toEqual([
+			{
+				pays: [{ id: 'pay_gc', giftCardDraws: [{ cardId: 'gc_1' }] }],
+				lots,
+				input: {
+					orderId: 'ord_1',
+					orderNumber: 'ST-2506-493414',
+					document: { type: 'creditNote', id: 'cn_2', number: 'CN/25-26/000002' },
+					by: 'adm_owner',
+					round: 1,
+				},
+			},
+		]);
+		expect(s.savedPayments).toEqual([{ id: 'pay_gc', giftCardDraws: [{ cardId: 'gc_1' }], taken: true }]);
 	});
 
 	it('reverses every part of a refund paid one way per payment', async () => {

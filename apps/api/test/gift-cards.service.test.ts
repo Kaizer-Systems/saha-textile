@@ -662,6 +662,93 @@ describe('refunds back to the gift card balance', () => {
 	});
 });
 
+describe('a credit note’s refund reversed: its gift card lots taken back (B7-ED5)', () => {
+	const document = { type: 'creditNote', id: 'cn_1', number: 'CN/1' };
+	const input = { orderId: 'ord_buy', orderNumber: 'SO/26-27/000142', document, by: 'adm_1' };
+	const AT = new Date('2027-01-05T05:00:00.000Z');
+	const draws = (cardId: string): OrderPayment['giftCardDraws'] => [
+		{
+			lotId: 'a',
+			cardId,
+			last4: '7Q4R',
+			lotKind: 'loaded',
+			amountINR: 2_000,
+			expiresOn: '2027-01-10',
+			refundedINR: 0,
+		},
+		{
+			lotId: 'b',
+			cardId,
+			last4: '7Q4R',
+			lotKind: 'refund',
+			amountINR: 1_000,
+			expiresOn: '2027-04-05',
+			refundedINR: 0,
+		},
+	];
+
+	it('takes the new lots back while whole, lowers the draws again, once per key; a later round keys its own', async () => {
+		const { made, card } = await holding();
+		const payment = { id: 'pay_1', giftCardDraws: draws(card.id) } as OrderPayment;
+		const back = await made.service.refundToCards(payment, 1_100, input, tx, AT);
+		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(true);
+		const changed = await made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT);
+		expect(changed[0]?.giftCardDraws?.map((d) => d.refundedINR)).toEqual([0, 0]);
+		const undone = made.store.entries.filter((e) => e.kind === 'refund_undone');
+		expect(undone.map((e) => [e.amountINR, e.customerId, e.key])).toEqual([
+			[-1_000, 'cus_1', `creditNote:cn_1:refund_undone~1:${card.id}:2027-04-05:0`],
+			[-100, 'cus_1', `creditNote:cn_1:refund_undone~1:${card.id}:2027-04-05:1`],
+		]);
+		expect(
+			[...made.store.lots.values()].filter((l) => l.source.document?.id === 'cn_1').map((l) => l.leftINR),
+		).toEqual([0, 0]);
+		// The same undo again changes nothing; the lots are no longer whole for another one.
+		await made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT);
+		expect(made.store.entries.filter((e) => e.kind === 'refund_undone')).toHaveLength(2);
+		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
+		// Refunded again in round 1: its entries key their round.
+		await made.service.refundToCards(back.payment, 100, { ...input, round: 1 }, tx, AT);
+		expect(made.store.entries.at(-1)?.key).toBe(`creditNote:cn_1:refund~1:${card.id}:2027-04-05`);
+	});
+
+	it('refuses while any of a new lot was spent, and takes nothing from a card nobody holds but its own', async () => {
+		const { made, card } = await holding();
+		const back = await made.service.refundToCards(
+			{ id: 'pay_1', giftCardDraws: draws(card.id) } as OrderPayment,
+			1_000,
+			input,
+			tx,
+			AT,
+		);
+		const lot = [...made.store.lots.values()].find((l) => l.source.document?.id === 'cn_1') as GiftCardLot;
+		made.store.lots.set(lot.id, { ...lot, leftINR: 400 });
+		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
+		await expect(
+			made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT),
+		).rejects.toMatchObject({ response: { code: 'gift_card_spent' } });
+		// A card nobody holds: the account's balance reads nothing.
+		const unheld = giftCardHarness();
+		const { card: loose } = await issued(unheld);
+		const free = await unheld.service.refundToCards(
+			{ id: 'pay_2', giftCardDraws: draws(loose.id) } as OrderPayment,
+			50,
+			input,
+			tx,
+			NOW,
+		);
+		// A payment with no draws kept (never so today) is left as it is.
+		const untouched = await unheld.service.takeBackRefund(
+			[{ id: 'pay_x' } as OrderPayment],
+			free.lots,
+			{ ...input, round: 1 },
+			tx,
+			NOW,
+		);
+		expect(untouched).toEqual([{ id: 'pay_x', giftCardDraws: [] }]);
+		expect(unheld.store.entries.at(-1)).toMatchObject({ kind: 'refund_undone', customerId: null, balanceINR: 0 });
+	});
+});
+
 describe('the shopper’s account', () => {
 	it('lists the balance, the next lapse, every lot with its state, the cards and the statement', async () => {
 		const { made, card, promo } = await holding();

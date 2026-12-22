@@ -16070,7 +16070,6 @@
 	"cn_undo_done_back": "Money back recorded; the refund is due again.",
 	"cn_undo_failed": "That didn’t work. Please try again.",
 	"cn_undo_problem_debit_note": "A debit note undid this credit note, so its refund can’t be reversed.",
-	"cn_undo_problem_gift_card": "Part of it went back to a gift card, which can’t be taken back here.",
 	"cn_undo_problem_set_off": "It was set off against the buyer’s invoices, which can’t be undone here.",
 	"cn_undo_problem_books_locked": "The books for that day are locked.",
 	"cn_undo_problem_bank_matched": "A bank statement line shows it left, so it did go out: record the money coming back instead.",
@@ -16100,5 +16099,8 @@
 	"log_refund_reversed": "Refund reversed",
 	"log_refund_came_back": "Refund money came back",
 	"log_refund_paid": "Paid",
-	"log_refund_due": "Due"
+	"log_refund_due": "Due",
+	"gc_entry_refund_undone": "Refund taken back, credit note {{number}}",
+	"cn_undo_gift_spent": "Partly or fully spent",
+	"cn_undo_problem_gift_card_spent": "The gift card refund is already partly or fully spent, so it can’t be taken back."
 }

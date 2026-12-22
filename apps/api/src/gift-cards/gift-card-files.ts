@@ -177,6 +177,8 @@ export function entryWords(entry: Pick<GiftCardEntry, 'kind' | 'orderNumber' | '
 			return 'Promotional gift card';
 		case 'refunded_to_buyer':
 			return 'Refunded to its buyer';
+		case 'refund_undone':
+			return `Refund taken back from order ${order}`;
 		default:
 			return entry.party ? `Sold to ${entry.party}` : 'Sold';
 	}

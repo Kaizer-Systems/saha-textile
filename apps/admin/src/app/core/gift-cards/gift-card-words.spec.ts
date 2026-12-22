@@ -112,6 +112,15 @@ describe('gift card words', () => {
 		expect(entryText(entry('blocked', { note: 'Lost' }), held, t)).toBe('gc_entry_blocked {"reason":"Lost"}');
 		expect(entryText(entry('promo_issued', { note: 'Puja' }), held, t)).toBe('gc_entry_promo {"reason":"Puja"}');
 		expect(entryText(entry('refunded_to_buyer'), held, t)).toBe('gc_entry_refunded_to_buyer');
+		// B7-ED5: a credit note's refund reversed took its new lot back.
+		expect(
+			entryText(
+				entry('refund_undone', { document: { type: 'creditNote', id: 'cn_1', number: 'CN/1' } }),
+				held,
+				t,
+			),
+		).toBe('gc_entry_refund_undone {"number":"CN/1"}');
+		expect(entryText(entry('refund_undone'), held, t)).toBe('gc_entry_refund_undone {"number":""}');
 	});
 
 	it('writes table amounts with two places, the Indian way', () => {

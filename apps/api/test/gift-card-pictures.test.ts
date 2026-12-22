@@ -177,6 +177,7 @@ describe('the words a sent card and the statement carry', () => {
 			entryWords(entry({ kind: 'blocked' })),
 			entryWords(entry({ kind: 'promo_issued' })),
 			entryWords(entry({ kind: 'refunded_to_buyer' })),
+			entryWords(entry({ kind: 'refund_undone' })),
 			entryWords(entry({ kind: 'sold', party: 'Ananya Das' })),
 			entryWords(entry({ kind: 'sold', orderNumber: null })),
 		]).toEqual([
@@ -189,6 +190,7 @@ describe('the words a sent card and the statement carry', () => {
 			'Card stopped',
 			'Promotional gift card',
 			'Refunded to its buyer',
+			'Refund taken back from order SO/26-27/000142',
 			'Sold to Ananya Das',
 			'Sold',
 		]);

@@ -526,6 +526,8 @@ export const CreditNoteRefundUndoChecks = z.object({
 	ways: z.array(z.string()),
 	walletShortINR: z.number().nonnegative(),
 	giftCard: z.boolean(),
+	/** The approved rule: a gift card share is taken back only while its new lots are unspent. */
+	giftCardSpent: z.boolean(),
 	setOff: z.boolean(),
 	booksOpen: z.boolean(),
 	offered: z.array(z.enum(['never_left', 'came_back'])),

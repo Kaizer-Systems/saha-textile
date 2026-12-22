@@ -251,7 +251,10 @@ export class ReturnsService {
 		// Gift cards (7 Dec 2026): a gift card payment's share of a refund comes back to the gift card balance as new lots.
 		@Optional()
 		@Inject(GiftCardsService)
-		private readonly giftCards: Pick<GiftCardsService, 'refundToCards' | 'refundPreview'> | null = null,
+		private readonly giftCards: Pick<
+			GiftCardsService,
+			'refundToCards' | 'refundPreview' | 'refundLotsWhole' | 'takeBackRefund'
+		> | null = null,
 		// Owner lock 12 Dec 2026: the s.34(2) credit-note limit is RS-GST rule data, read by the original invoice's date.
 		@Optional()
 		@Inject(AccountsTemplatesService)
@@ -1397,17 +1400,26 @@ export class ReturnsService {
 			walletShortINR = Math.max(0, roundMoney(made.walletINR - available));
 		}
 		const giftCard = !!refund?.giftCard;
+		// The approved rule: a gift card share only while its new lots are unspent.
+		const giftCardSpent =
+			!!refund?.giftCard &&
+			!(
+				this.giftCards &&
+				(await this.giftCards.refundLotsWhole({ type: 'creditNote', id: note.id }, refund.giftCard.lots))
+			);
 		const setOff = refund?.method === 'set_off' || (refund?.setOffINR ?? 0) > 0;
 		const debitNote = !!note.debitNoteId || note.status !== 'issued';
-		const open = paid && !debitNote && !giftCard && !setOff && booksOpen;
+		const open = paid && !debitNote && !setOff && booksOpen;
 		const neverLeft =
 			open &&
+			!giftCardSpent &&
 			made.ways.every((way) => BY_HAND.has(way)) &&
 			!holds.bankMatched &&
 			!holds.cashSheetClosed &&
 			walletShortINR === 0;
 		const cameBack =
 			open &&
+			!giftCard &&
 			made.walletINR === 0 &&
 			made.ways.length > 0 &&
 			made.ways.every((way) => BY_HAND.has(way) || OUTSIDE.has(way));
@@ -1420,6 +1432,7 @@ export class ReturnsService {
 			ways: [...made.ways, ...(made.walletINR > 0 ? ['wallet'] : []), ...(giftCard ? ['gift_card'] : [])],
 			walletShortINR,
 			giftCard,
+			giftCardSpent,
 			setOff,
 			booksOpen,
 			offered: [...(neverLeft ? (['never_left'] as const) : []), ...(cameBack ? (['came_back'] as const) : [])],
@@ -1455,8 +1468,8 @@ export class ReturnsService {
 		if (!checks.offered.includes(write.how)) {
 			const why = checks.debitNote
 				? 'debit_note'
-				: checks.giftCard
-					? 'gift_card'
+				: checks.giftCardSpent && write.how === 'never_left'
+					? 'gift_card_spent'
 					: checks.setOff
 						? 'set_off'
 						: !checks.booksOpen
@@ -1516,6 +1529,26 @@ export class ReturnsService {
 						now,
 						context,
 					);
+				}
+				// The approved rule: a gift card share comes back off its cards while its new lots are whole.
+				if (refund.giftCard) {
+					const pays = (await this.payments.listByOrder(note.orderId)).filter(
+						(p) => !!p.giftCardDraws?.length,
+					);
+					const changed = await (this.giftCards as Pick<GiftCardsService, 'takeBackRefund'>).takeBackRefund(
+						pays,
+						refund.giftCard.lots,
+						{
+							orderId: note.orderId,
+							orderNumber: note.orderNumber,
+							document: { type: 'creditNote', id: note.id, number: note.number },
+							by: actorId,
+							round,
+						},
+						context,
+						now,
+					);
+					for (const payment of changed) await this.payments.save(payment, context);
 				}
 			} else {
 				const voucher = await this.ledger.post(
@@ -1807,6 +1840,7 @@ export class ReturnsService {
 		context: TransactionContext,
 	): Promise<NonNullable<CreditNoteRefund['giftCard']>> {
 		const giftCards = this.giftCards as Pick<GiftCardsService, 'refundToCards'>;
+		const round = refundUndos(note);
 		const ledgerId = await this.ledger.ensureRoleLedger(
 			'gift_cards_outstanding',
 			GIFT_CARDS_OUTSTANDING_LEDGER_NAME,
@@ -1838,6 +1872,7 @@ export class ReturnsService {
 					orderNumber: note.orderNumber,
 					document: { type: 'creditNote', id: note.id, number: note.number },
 					by: actorId,
+					round,
 				},
 				context,
 				now,

@@ -50,14 +50,14 @@
 						</div>
 					</td>
 				</tr>
-				} @if (c.giftCard || c.setOff) {
+				} @if (c.giftCardSpent || c.setOff) {
 				<tr>
 					<td class="text-start">
-						{{ (c.giftCard ? 'cn_undo_check_gift' : 'cn_undo_check_set_off') | transloco }}
+						{{ (c.giftCardSpent ? 'cn_undo_check_gift' : 'cn_undo_check_set_off') | transloco }}
 					</td>
 					<td>
 						<div class="status-danger">
-							<span>{{ 'cn_undo_not_here' | transloco }}</span>
+							<span>{{ (c.giftCardSpent ? 'cn_undo_gift_spent' : 'cn_undo_not_here') | transloco }}</span>
 						</div>
 					</td>
 				</tr>

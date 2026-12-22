@@ -146,6 +146,41 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 - **Old records.** Release migration `0022-purchases-at-a-location` gives orders, entries and returns made before the default stock location, where their stock was already counted, and sets the default delivery place to it when none is set.
 - **Supplier payments** still post at the default stock location.
 
+## Cancelling a sent purchase return
+
+Brief "Refunds, fees and draft entries", round 7 (B7-ED5, approved as drawn on 22 Dec 2026). **Cancel this return** (`purchase_return.send`) sits beside Debit note PDF and Challan PDF while a return is sent and nothing is settled on it.
+
+Its pop-up's checks come from `GET /admin/purchase-returns/:id/undo?on=<day>` (`PurchaseReturnUndoService.checks`):
+
+- **Settled with the supplier?** Any settlement refuses it: their credit note, a refund, a later bill or a write-off (`purchase_return_undo_settled`).
+- **Books for the day.** The purchases part of that month must be open, with no GSTR-3B or CMP-08 filed for the registration the debit note posted under (`LedgerService.dayOpenFor`), and the stock books not closed up to the day (`booksClosedUpTo`). Refused with `purchase_return_undo_books_locked`.
+- **The cost layer they left from** must still be there for goods that never left (`purchase_return_undo_layer_gone`).
+
+`POST /admin/purchase-returns/:id/undo` makes the same refusals, and refuses a return that isn't sent (`purchase_return_undo_not_sent`).
+
+- **The goods never left** (today): each line goes back onto the entry layer it left from (`releaseFifo`) at the place it left, held again when it came from a hold (the hold reopened, or its quantity restored).
+- **Goods sent back by the supplier** (the day they arrived, from the day sent to today, on the admin's date picker; Arrived at, one of the reader's stock locations; courier and docket): an inward move and a `return_restock` layer at the same cost, dated the day they arrived. A claim for goods that never came, or the goods check's own pieces, moves no stock, so this answer is greyed for them.
+
+Either way, in one transaction:
+
+1. The debit note's entry (`purchaseReturn:<id>`) is reversed under `purchaseReturn:<id>:cancel` by `LedgerService.reverseForDocument`, so the input tax taken back is claimed again.
+2. The entry's `creditedINR` is worked out again without it.
+3. The return becomes `cancelled`, with `cancellation`: how, the day, where it arrived, the courier, the reason, who (their name as on that day, kept on purpose) and the reversing entry.
+4. The debit note and challan keep their numbers.
+
+The page then reads Open ₹0, Cancelled, with a red line under the lines saying what was done.
+
+A cancelled return no longer counts:
+
+- as returned or claimed in what can go back;
+- in a purchase entry's void or its "sent returns";
+- in the books catch-up;
+- in the supplier's year.
+
+The supplier statement keeps its debit note on the day it was sent and gives the total back on the day of the undo (`debit_note_cancelled`).
+
+`purchaseReturn` is in `DOCUMENT_SOURCES`, so its entries show "Change this through its document.". A supplier's refund on a debit note (`purchaseReturn:<id>:refund:<settlement>`) has no undo, so its entry stays editable.
+
 ## Who sees which purchase, count and adjustment
 
 A user sees and acts on the documents of the locations in their reach (`LocationsService.scope`: the super admin and anyone who may see all reach every location; others where they work). Records with no location (a count of every location, an adjustment made before locations) stay visible to everyone.

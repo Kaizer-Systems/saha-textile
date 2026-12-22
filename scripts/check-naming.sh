@@ -7,8 +7,11 @@
 # Allowed (stripped before matching):
 #   - saha-textile / saha_textile / "Saha Textile" / sahatextile (domain)
 #   - SAHATX — TRAI DLT caps SMS sender headers at 6 chars (documented exception)
+#   - SAHAT — the DLT header actually registered on 26 Nov 2026 (SAHATX was taken); owner agreed
+#     the same exception on 22 Dec 2026
 #   - Geography in vendor-derived datasets: Sahara, Sahalin, Sahari, Saharsa,
-#     Saharanpur, and the town "Saha" (Haryana) in country/state/city data files
+#     Saharanpur, and the town "Saha" (Haryana) in country/state/city data files; Halisahar (the
+#     Kanchrapara store's address, West Bengal)
 #   - Lines carrying the literal marker `naming-law:allow` — for rule text that
 #     must quote the forbidden token (AGENTS.md, owner-decisions-log)
 #
@@ -42,6 +45,8 @@ violations="$(
 			s/[Ss][Aa][Hh][Aa][Rr][Ss][Aa]//g
 			s/[Ss][Aa][Hh][Aa][Rr][Aa][Nn][Pp][Uu][Rr]//g
 			s/SAHATX//g
+			s/SAHAT//g
+			s/[Hh][Aa][Ll][Ii][Ss][Aa][Hh][Aa][Rr]//g
 		' |
 		grep -i 'saha' || true
 )"

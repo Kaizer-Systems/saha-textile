@@ -55,6 +55,7 @@ const row = (patch: Partial<RefundTableRow>): RefundTableRow => ({
 	help: '',
 	openHelp: '',
 	notes: [],
+	kept: null,
 	...patch,
 });
 
@@ -189,7 +190,7 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 		]);
 		const rows = happenedRows(
 			[
-				voucher({ giftCardLots: [{ last4: 'AB12' }] }),
+				voucher({ giftCardLots: [{ last4: 'AB12', backINR: 1_750 }] }),
 				voucher({ id: 'rf_c', paymentId: 'pay_none' }),
 				voucher({ id: 'rf_w', how: 'wallet', status: 'kept' }),
 				voucher({ id: 'rf_b', how: 'bank_transfer' }),
@@ -212,6 +213,100 @@ describe('Cancel and refund’s answer (B7-RF3)', () => {
 		expect(rows.at(-1)?.text).toContain('rf_res_voucher_kept');
 		expect(rows.at(-1)?.text).toContain('"receipt":"—"');
 		expect(happenedRows([voucher()], [], t, money).at(-1)?.done).toBe(true);
+	});
+
+	describe('a promotional gift card share, which the server puts back on no card (round 10)', () => {
+		// ST-2612-000064: the gift card money was a promotional card (CZQP); its voucher reads Refunded with no lot made.
+		const promo = voucher({ giftCardLots: [] });
+		const payments = [
+			{
+				id: 'pay_gc',
+				giftCardDraws: [
+					{ last4: 'AB12', lotKind: 'loaded' },
+					{ last4: 'CZQP', lotKind: 'promotional' },
+				],
+			},
+		] as never;
+
+		it('never says Refunded or "back to the card" for it, in its row or the table’s line', () => {
+			const table: RefundTable = {
+				share: '',
+				rows: [
+					row({ kind: 'card', paidINR: 1_750, kept: { amountINR: 1_750, cards: 'CZQP' } }),
+					row({ kind: 'rupee', paymentId: 'pay_on', paidINR: 3_250, backINR: 3_250 }),
+				],
+			};
+			const results = rowResults(table, [promo, refused], [], t, money);
+			expect(results.map((r) => r.backINR)).toEqual([0, 0]);
+			const kept = {
+				id: 'rf_17',
+				number: 'RF/26-27/000017',
+				through: true,
+				pill: 'pending',
+				status: 'rf_res_pill_kept',
+				line: 'rf_res_row_gift_card_kept{"number":"RF/26-27/000017"}',
+				due: null,
+			};
+			expect(results[0]?.items).toEqual([kept]);
+			// On an ordinary card row too, and a voucher with nothing kept never shows on a kept row.
+			const plain = rowResults(
+				{ share: '', rows: [row({ kind: 'card', backINR: 1_750 }), table.rows[0]!] },
+				[promo, voucher({ id: 'rf_old' })],
+				[],
+				t,
+				money,
+			);
+			expect(plain[0]?.items.map((i) => i.status)).toEqual(['rf_res_pill_kept', 'rf_status_refunded']);
+			expect(plain[1]?.items.map((i) => i.id)).toEqual(['rf_17']);
+			expect(goneBack([promo, refused], 5_000, t, money)).toBe(
+				'rf_res_gone_back_kept{"back":"₹0","paid":"₹5000","kept":"₹1750","due":"₹3250"}',
+			);
+		});
+
+		it('words the alert, what happened and the toast as it is: not given back, naming the card', () => {
+			const alert = refundAlert([promo, refused], 'Priya Sharma', t, money);
+			expect(alert.title).toBe(
+				'rf_res_title{"done":"rf_res_done_none","open":"rf_res_refused_one{\\"count\\":1}"}',
+			);
+			expect(alert.detail.split(' rf_')[0]).toBe('rf_res_kept_gift_card{"amount":"₹1750"}');
+			expect(alert.detail).not.toContain('rf_res_went_gift_card');
+			expect(happenedRows([promo, refused], payments, t, money).map((r) => r.text)).toEqual([
+				'rf_res_gift_card_kept{"amount":"₹1750","cards":"CZQP"}',
+				'rf_res_payment_refused{"amount":"₹3250","reason":"Invalid reference number"}',
+				[
+					'rf_res_voucher_not_given_back{"number":"RF/26-27/000017"}',
+					'rf_res_voucher_open{"number":"RF/26-27/000018","receipt":"RC/26-27/000082","status":"rf_status_failed"}',
+				].join(' '),
+			]);
+			// Without the payment's draws it still says so, without a card to name.
+			expect(happenedRows([promo], [], t, money)[0]?.text).toBe('rf_res_kept_gift_card{"amount":"₹1750"}');
+			expect(refundToast([promo, refused], t, money)?.message).toBe(
+				'rf_res_kept_gift_card{"amount":"₹1750"} rf_toast_refused_line{"amount":"₹3250","reason":"Invalid reference number"}',
+			);
+		});
+
+		it('splits a refund that put part back: that part back to its card, the promotional rest not given back', () => {
+			const part = voucher({ giftCardLots: [{ last4: 'AB12', backINR: 1_000 }] });
+			expect(
+				rowResults({ share: '', rows: [row({ kind: 'card', backINR: 1_000 })] }, [part], [], t, money)[0]
+					?.items[0]?.status,
+			).toBe('rf_status_refunded');
+			expect(happenedRows([part], payments, t, money).map((r) => r.text)).toEqual([
+				'rf_res_gift_card{"amount":"₹1000","cards":"AB12"}',
+				'rf_res_gift_card_kept{"amount":"₹750","cards":"CZQP"}',
+				'rf_res_voucher_refunded{"number":"RF/26-27/000017"}',
+			]);
+			expect(refundAlert([part], 'Priya', t, money).detail.split(' rf_res_due_to')[0]).toBe(
+				'rf_res_went_gift_card{"amount":"₹1000"} rf_res_kept_gift_card{"amount":"₹750"}',
+			);
+			expect(goneBack([part], 1_750, t, money)).toBe(
+				'rf_res_gone_back_kept{"back":"₹1000","paid":"₹1750","kept":"₹750","due":"₹0"}',
+			);
+			// Lots that hold more than the voucher never read as a negative share kept.
+			expect(goneBack([voucher({ giftCardLots: [{ backINR: 2_000 }] })], 1_750, t, money)).toContain(
+				'rf_res_gone_back{',
+			);
+		});
 	});
 
 	it('words the order page’s amber toast with the first refused voucher to open, and none when all went through', () => {

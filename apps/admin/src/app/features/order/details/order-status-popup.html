@@ -593,7 +593,7 @@
 						<span class="d-block">{{ 'so_change_customer_cancel' | transloco }}</span>
 					</div>
 				</li>
-				} @else { @if (giftCardRefund(); as g) {
+				} @else { @if (giftCardRefund(); as g) { @if (g.backINR > 0 || !g.keptINR) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-gift-line"></i>
 					<div>
@@ -603,7 +603,18 @@
 						</span>
 					</div>
 				</li>
-				} @if (toWalletLine()) {
+				} @if (g.keptINR > 0) {
+				<!-- Round 10: promotional gift card money makes no new lot; this says so instead of promising one. -->
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-gift-line"></i>
+					<div>
+						<b>{{ 'rf_how_gift_card' | transloco }}</b>
+						<span class="d-block">
+							{{ 'rf_change_gift_card_kept' | transloco: { amount: rupees(g.keptINR), cards: g.cards } }}
+						</span>
+					</div>
+				</li>
+				} } @if (toWalletLine()) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-wallet-3-line"></i>
 					<div>

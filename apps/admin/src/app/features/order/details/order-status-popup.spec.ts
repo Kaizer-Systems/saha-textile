@@ -1099,7 +1099,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		expect(popup.giftCardRefund()).toBeNull();
 		popup.start(paid([card]));
 		popup.to.set('cancelled');
-		expect(popup.giftCardRefund()).toEqual({ backINR: 750 });
+		expect(popup.giftCardRefund()).toEqual({ backINR: 750, keptINR: 0, cards: '' });
 		// Option B (owner, 12 Dec 2026): a one-row table, the card's row with its date and why.
 		expect(popup.refundTable()).toEqual({
 			rows: [
@@ -1117,6 +1117,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 					help: '',
 					openHelp: '',
 					notes: [],
+					kept: null,
 				},
 			],
 			share: 'en.gc_split_share',
@@ -1166,7 +1167,7 @@ describe('Cancel and refund an order paid with gift card balance (brief "Gift ca
 		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 250, gateway: null };
 		popup.start(detail({ payments: [card, wallet] }));
 		popup.to.set('cancelled');
-		expect(popup.giftCardRefund()).toEqual({ backINR: 750 });
+		expect(popup.giftCardRefund()).toEqual({ backINR: 750, keptINR: 0, cards: '' });
 		// No dates from the server: the card's row without one, and the wallet's own row.
 		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.by, r.backINR, r.until])).toEqual([
 			['card', 'en.ord_method_giftCard', 750, ''],

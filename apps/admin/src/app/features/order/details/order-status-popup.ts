@@ -396,17 +396,27 @@ export class OrderStatusPopup {
 	/** Some rupee money whose way back is chosen below; none when gift cards, PayPal or the wallet paid all of it. */
 	readonly rupeeShown = computed(() => this.paidWithReceipt().some(rupeeChosen));
 	/**
-	 * Brief "Gift cards" A3 (approved 7 Dec 2026): a gift card payment's share always comes back to the cards it was drawn
-	 * from, as new lots, each usable until the card's own expiry or 90 days after the refund, whichever is later. What the
-	 * gift cards get back: all they paid, or, cancelling pieces, their share of the pieces' value as the order was paid.
+	 * Brief "Gift cards" A3 (approved 7 Dec 2026): a gift card payment's share comes back to the cards it was drawn from,
+	 * as new lots, each usable until the card's own expiry or 90 days after the refund, whichever is later. What the gift
+	 * cards get back: all they paid, or, cancelling pieces, their share of the pieces' value as the order was paid. Round
+	 * 10: less any promotional money, which makes no lot (the refund table's kept rows); `keptINR` and the cards it was
+	 * on say what does not go back.
 	 */
 	readonly giftCardRefund = computed(() => {
 		const paid = this.paidWithReceipt();
 		const cards = paid.filter(giftCardBound);
-		if (!cards.length) return null;
+		const table = this.refundTable();
+		if (!table || !cards.length) return null;
 		const all = sumINR(paid);
 		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
-		return { backINR: Math.round((base * sumINR(cards) * 100) / all) / 100 };
+		const share = Math.round((base * sumINR(cards) * 100) / all);
+		const kept = table.rows.flatMap((row) => (row.kept ? [row.kept] : []));
+		const keptPaise = kept.reduce((sum, k) => sum + Math.round(k.amountINR * 100), 0);
+		return {
+			backINR: (share - keptPaise) / 100,
+			keptINR: keptPaise / 100,
+			cards: kept.map((k) => k.cards).join(', '),
+		};
 	});
 	/**
 	 * Owner, 12 Dec 2026 (option B, the table of brief "Gift cards" A3): the refund split the way the order was paid, one row

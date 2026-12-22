@@ -35,12 +35,34 @@ const reached = (voucher: Pick<RefundVoucher, 'amountINR' | 'markupINR'>): numbe
 const sum = (vouchers: readonly Voucher[], of: (voucher: Voucher) => number): number =>
 	vouchers.reduce((total, voucher) => total + Math.round(of(voucher) * 100), 0) / 100;
 
+/**
+ * Round 10: what a refund put back. A gift card refund puts back only what its new lots hold: promotional money makes
+ * none (core-domain `refundShares`; what should happen to it waits for the owner), so the voucher reads Refunded with
+ * nothing on the card. All of it when the server named no lots, and for every other way.
+ */
+const putBack = (voucher: Voucher): number =>
+	voucher.how === 'gift_card' && voucher.giftCardLots
+		? voucher.giftCardLots.reduce((total, lot) => total + Math.round(lot.backINR * 100), 0) / 100
+		: reached(voucher);
+
+/** What a gift card refund that went through did not put back on a card: its promotional money; 0 for the others. */
+const keptBack = (voucher: Voucher): number =>
+	wentThrough(voucher)
+		? Math.max(0, Math.round(reached(voucher) * 100) - Math.round(putBack(voucher) * 100)) / 100
+		: 0;
+
+/** A refund that went through with nothing put back: all of it was promotional gift card money. */
+const nothingBack = (voucher: Voucher): boolean => keptBack(voucher) > 0 && putBack(voucher) <= 0;
+
 /** One voucher in a row's Result cell: its pill, what happened, and what is still due when it did not go through. */
 export interface RefundResultItem {
 	id: string;
 	number: string;
 	through: boolean;
-	/** The pill's class: `status-success`, `status-danger` (refused) or `status-pending` (no answer yet). */
+	/**
+	 * The pill's class: `status-success`, `status-danger` (refused) or `status-pending` (no answer yet, or round 10:
+	 * promotional money not given back).
+	 */
 	pill: 'success' | 'danger' | 'pending';
 	/** The pill's word key: the refund voucher's own status words. */
 	status: string;
@@ -71,8 +93,25 @@ function vouchersOf(
 	});
 }
 
+/**
+ * Round 10: a gift card refund that put nothing back, as its Result cell words it: never "Refunded", but the promotional
+ * money not given back.
+ */
+function keptItem(voucher: Voucher, t: Translate): RefundResultItem {
+	return {
+		id: voucher.id,
+		number: voucher.number,
+		through: true,
+		pill: 'pending',
+		status: 'rf_res_pill_kept',
+		line: t('rf_res_row_gift_card_kept', { number: voucher.number }),
+		due: null,
+	};
+}
+
 /** One voucher as its Result cell words it (picture r7-rf3-result: "RF/26-27/000017 · back to the card"). */
 function itemOf(voucher: Voucher, t: Translate, money: Money): RefundResultItem {
+	if (nothingBack(voucher)) return keptItem(voucher, t);
 	const through = wentThrough(voucher);
 	const line = through
 		? t(`rf_res_row_${voucher.how}`, { number: voucher.number })
@@ -105,6 +144,8 @@ export function rowResults(
 ): RefundRowResult[] {
 	return table.rows.map((row) => {
 		const own = vouchersOf(row, vouchers, payments);
+		// Round 10: the row of a promotional share gives back nothing; its vouchers say so.
+		if (row.kept) return { backINR: 0, items: own.filter((v) => keptBack(v) > 0).map((v) => keptItem(v, t)) };
 		const done = own.filter(wentThrough);
 		const backINR =
 			row.kind === 'rupee' ? sum(done, reached) : own.length && done.length === own.length ? row.backINR : 0;
@@ -118,9 +159,17 @@ export const stillOpen = <V extends Voucher>(vouchers: readonly V[]): V[] => [
 	...vouchers.filter((v) => v.status === 'waiting_for_gateway'),
 ];
 
-/** "₹1,750 went back to the gift card." for each voucher that went through. */
+/**
+ * "₹1,750 went back to the gift card." for each voucher that went through; round 10: only what was put back, and the
+ * promotional money not given back on its own line.
+ */
 const wentLines = (vouchers: readonly Voucher[], t: Translate, money: Money): string[] =>
-	vouchers.filter(wentThrough).map((v) => t(`rf_res_went_${v.how}`, { amount: money(reached(v)) }));
+	vouchers
+		.filter(wentThrough)
+		.flatMap((v) => [
+			...(nothingBack(v) ? [] : [t(`rf_res_went_${v.how}`, { amount: money(putBack(v)) })]),
+			...(keptBack(v) > 0 ? [t('rf_res_kept_gift_card', { amount: money(keptBack(v)) })] : []),
+		]);
 
 const counted = (key: string, count: number): [string, Record<string, unknown>] => [
 	count === 1 ? `${key}_one` : `${key}_other`,
@@ -137,7 +186,8 @@ export function refundAlert(
 	t: Translate,
 	money: Money,
 ): { title: string; detail: string; next: string } {
-	const done = vouchers.filter(wentThrough).length;
+	// A refund that put nothing back (promotional gift card money) did not go through to the buyer.
+	const done = vouchers.filter((v) => wentThrough(v) && !nothingBack(v)).length;
 	const refused = vouchers.filter((v) => v.status === 'failed');
 	const waiting = vouchers.filter((v) => v.status === 'waiting_for_gateway');
 	const open = [
@@ -164,11 +214,17 @@ export function refundAlert(
 	};
 }
 
-/** Under the table: "Gone back: ₹1,750 of ₹5,000. Still due: ₹3,250." */
+/**
+ * Under the table: "Gone back: ₹1,750 of ₹5,000. Still due: ₹3,250."; round 10: only what was put back, and the
+ * promotional money not given back when there is some.
+ */
 export function goneBack(vouchers: readonly Voucher[], paidINR: number, t: Translate, money: Money): string {
-	const back = sum(vouchers.filter(wentThrough), reached);
+	const back = sum(vouchers.filter(wentThrough), putBack);
+	const kept = sum(vouchers, keptBack);
 	const due = sum(stillOpen(vouchers), reached);
-	return t('rf_res_gone_back', { back: money(back), paid: money(paidINR), due: money(due) });
+	return kept > 0
+		? t('rf_res_gone_back_kept', { back: money(back), paid: money(paidINR), kept: money(kept), due: money(due) })
+		: t('rf_res_gone_back', { back: money(back), paid: money(paidINR), due: money(due) });
 }
 
 /** One row of "What happened": done (a tick) or still waiting (a clock), its title and its words. */
@@ -188,22 +244,41 @@ export function happenedRows(
 	t: Translate,
 	money: Money,
 ): HappenedRow[] {
-	const rows: HappenedRow[] = vouchers.filter(wentThrough).map((v) => {
-		const amount = money(reached(v));
+	const rows: HappenedRow[] = vouchers.filter(wentThrough).flatMap((v): HappenedRow[] => {
+		const amount = money(putBack(v));
 		if (v.how === 'gift_card') {
 			const draws = payments.find((p) => p.id === v.paymentId)?.giftCardDraws ?? [];
-			const cards = [...new Set((v.giftCardLots ?? draws).map((card) => card.last4))].join(', ');
-			return {
-				done: true,
-				title: t('rf_how_gift_card'),
-				text: cards ? t('rf_res_gift_card', { amount, cards }) : t('rf_res_gift_card_plain', { amount }),
-			};
+			// The cards it went back to: its new lots, else (round 10: an empty list counts as none) what the payment drew.
+			const lots = v.giftCardLots?.length ? v.giftCardLots : draws;
+			const cards = [...new Set(lots.map((card) => card.last4))].join(', ');
+			const kept = keptBack(v);
+			// Round 10: promotional money is not put back on a card; it says so, naming the card, never "back to the card".
+			const promo = [...new Set(draws.filter((d) => d.lotKind === 'promotional').map((d) => d.last4))].join(', ');
+			const keptText = promo
+				? t('rf_res_gift_card_kept', { amount: money(kept), cards: promo })
+				: t('rf_res_kept_gift_card', { amount: money(kept) });
+			return [
+				...(nothingBack(v)
+					? []
+					: [
+							{
+								done: true,
+								title: t('rf_how_gift_card'),
+								text: cards
+									? t('rf_res_gift_card', { amount, cards })
+									: t('rf_res_gift_card_plain', { amount }),
+							},
+						]),
+				...(kept > 0 ? [{ done: true, title: t('rf_how_gift_card'), text: keptText }] : []),
+			];
 		}
-		return {
-			done: true,
-			title: t(v.how === 'wallet' ? 'rf_change_wallet_title' : 'rf_change_payment_title'),
-			text: t(`rf_res_went_${v.how}`, { amount }),
-		};
+		return [
+			{
+				done: true,
+				title: t(v.how === 'wallet' ? 'rf_change_wallet_title' : 'rf_change_payment_title'),
+				text: t(`rf_res_went_${v.how}`, { amount }),
+			},
+		];
 	});
 	for (const v of stillOpen(vouchers)) {
 		const amount = money(reached(v));
@@ -224,7 +299,9 @@ export function happenedRows(
 		text: vouchers
 			.map((v) =>
 				wentThrough(v)
-					? t(`rf_res_voucher_${v.status}`, { number: v.number })
+					? t(nothingBack(v) ? 'rf_res_voucher_not_given_back' : `rf_res_voucher_${v.status}`, {
+							number: v.number,
+						})
 					: t('rf_res_voucher_open', {
 							number: v.number,
 							receipt: v.receiptNumber ?? '—',

@@ -275,6 +275,62 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(close).toHaveBeenCalledTimes(2);
 	});
 
+	it('says a promotional gift card share is not given back, before the press and after it (round 10)', async () => {
+		const draw = (last4: string, lotKind: string, amountINR: number) => ({
+			lotId: `lot_${last4}`,
+			cardId: `gc_${last4}`,
+			last4,
+			lotKind,
+			amountINR,
+			expiresOn: '2027-06-30',
+			refundedINR: 0,
+		});
+		// ST-2612-000064 as it is: its gift card money was the promotional card CZQP, which the server puts on no card.
+		const { fixture, popup } = setup({ answer: [voucher({ giftCardLots: [] }), refused] });
+		popup.start({
+			...detail,
+			payments: [{ ...giftCard, giftCardDraws: [draw('CZQP', 'promotional', 1_750)] }, online],
+		} as never);
+		popup.to.set('cancelled');
+		expect(popup.giftCardRefund()).toEqual({ backINR: 0, keptINR: 1_750, cards: 'CZQP' });
+		expect(popup.refundTable()?.rows.map((r) => [r.kind, r.backINR, r.kept?.amountINR ?? null])).toEqual([
+			['card', 0, 1_750],
+			['rupee', 3_250, null],
+		]);
+		fixture.detectChanges();
+		const before = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		for (const word of ['rf_change_gift_card_kept', 'rf_gift_card_kept', 'rf_gift_card_kept_why'])
+			expect(before).toContain(word);
+		// No promise of a new lot, nor "Back to the card".
+		expect(before).not.toMatch(/rf_change_gift_card(?!_kept)/);
+		expect(before).not.toContain('rf_gift_card_back');
+		await popup.save();
+		expect(popup.resultRows()?.map((row) => row.backINR)).toEqual([0, 0]);
+		expect(popup.alert()?.detail).toContain('rf_res_kept_gift_card');
+		expect(popup.alert()?.detail).not.toContain('rf_res_went_gift_card');
+		expect(popup.resultTable()?.share).toContain('rf_res_gone_back_kept');
+		expect(popup.happened()[1]?.text).toContain('rf_res_gift_card_kept');
+		fixture.detectChanges();
+		const after = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		expect(after).toContain('rf_res_pill_kept');
+		expect(after).not.toContain('rf_status_refunded');
+		// A card of its own beside the promotional one: its share back as a new lot, the promotional share named apart.
+		const mixed = setup();
+		mixed.popup.start({
+			...detail,
+			payments: [
+				{ ...giftCard, giftCardDraws: [draw('AB12', 'loaded', 1_000), draw('CZQP', 'promotional', 750)] },
+				online,
+			],
+		} as never);
+		mixed.popup.to.set('cancelled');
+		expect(mixed.popup.giftCardRefund()).toEqual({ backINR: 1_000, keptINR: 750, cards: 'CZQP' });
+		mixed.fixture.detectChanges();
+		const both = (mixed.fixture.nativeElement as HTMLElement).textContent ?? '';
+		expect(both).toMatch(/rf_change_gift_card(?!_kept)/);
+		expect(both).toContain('rf_change_gift_card_kept');
+	});
+
 	it('closes at once with the green toast’s answer when every refund went through', async () => {
 		const { popup, close } = setup({ answer: [voucher(), voucher({ id: 'rf_k', status: 'kept' })] });
 		await popup.save();

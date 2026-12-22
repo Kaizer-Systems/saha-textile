@@ -85,12 +85,16 @@
 	let-row
 	let-layout="layout"
 >
-	@switch (row.kind) { @case ('card') { @if (row.until) { {{ 'rf_gift_card_back' | transloco }}
+	@switch (row.kind) { @case ('card') { @if (row.kept) {
+	<!-- Round 10: a promotional gift card share does not go back: no screen promises it a new lot. -->
+	{{ 'rf_gift_card_kept' | transloco }}
+	<small class="d-block text-muted">{{ row.why }}</small>
+	} @else { @if (row.until) { {{ 'rf_gift_card_back' | transloco }}
 	<b>{{ row.until }}</b>
 	<small class="d-block text-muted">{{ row.why }}</small>
 	} @else { {{ 'rf_gift_card_back_plain' | transloco }} @if (row.why) {
 	<small class="d-block text-muted">{{ row.why }}</small>
-	} } } @case ('rupee') { @let c = choiceOf(row); @if (!c.open) {
+	} } } } @case ('rupee') { @let c = choiceOf(row); @if (!c.open) {
 	<!-- Its own way, the default, in plain words; "Change" is the purchase bill form's underlined small link. -->
 	{{ row.label }}
 	<small class="help-text d-block">{{ row.help }}</small>

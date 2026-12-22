@@ -51,6 +51,12 @@ export interface RefundTableRow {
 	openHelp: string;
 	/** More small lines under a PayPal row: never through PayPal, its rupee value, its mark-up. */
 	notes: string[];
+	/**
+	 * Round 10: a gift card share that does not go back, and the cards it was on: promotional money, which a refund never
+	 * puts back on a card (core-domain `refundShares`; what should happen to it waits for the owner). Its row gives back
+	 * nothing. Null on every other row.
+	 */
+	kept: { amountINR: number; cards: string } | null;
 }
 
 /** The table and its last line: each way of paying gets back the share it paid. */
@@ -93,8 +99,27 @@ const row = (patch: Partial<RefundTableRow> & Pick<RefundTableRow, 'kind' | 'by'
 	help: '',
 	openHelp: '',
 	notes: [],
+	kept: null,
 	...patch,
 });
+
+type Draw = NonNullable<OrderPayment['giftCardDraws']>[number];
+const promotional = (draw: Pick<Draw, 'lotKind'>): boolean => draw.lotKind === 'promotional';
+const cardsOf = (list: readonly { last4: string }[]): string => [...new Set(list.map((item) => item.last4))].join(', ');
+
+/**
+ * Round 10: the row of a gift card share that does not go back. It names the cards, gives back nothing and says why, so
+ * no screen promises a new lot that is never made.
+ */
+const keptRow = (by: string, paidINR: number, keptINR: number, cards: string, t: Translate): RefundTableRow =>
+	row({
+		kind: 'card',
+		by,
+		paidINR,
+		backINR: 0,
+		why: t('rf_gift_card_kept_why'),
+		kept: { amountINR: keptINR, cards },
+	});
 
 /** Under "Paid by" (pictures a3, a4): a card machine's payment and UPI straight to our account say so. */
 const SUB: Partial<Record<PaymentMethod, string>> = { card: 'rf_sub_card_machine', upi: 'rf_sub_upi' };
@@ -181,16 +206,27 @@ export function refundTableOf(input: {
 	const rows: RefundTableRow[] = [];
 	for (const p of payments.filter(giftCardBound)) {
 		const lines = giftCardBackLines(input.lots?.[p.id] ?? [], p.backINR, t);
+		const draws = p.giftCardDraws ?? [];
+		const promo = draws.filter(promotional);
+		const own = draws.filter((draw) => !promotional(draw));
+		// Round 10: what the cards take back, as the server spreads it (core-domain refundShares): the lots it named, else
+		// what the payment's own draws paid less what came back before. Promotional draws never come back, so the rest of
+		// the share is kept, on a row of its own. A payment with no promotional draw gives all of its share back.
+		const room = own.reduce((sum, draw) => sum + paise(draw.amountINR) - paise(draw.refundedINR), 0);
+		const carried = lines.length
+			? lines.reduce((sum, line) => sum + paise(line.amountINR), 0)
+			: Math.min(paise(p.backINR), promo.length ? room : paise(p.backINR));
+		const promoPaid = promo.reduce((sum, draw) => sum + paise(draw.amountINR), 0);
 		// No dates from the server (Start a return: they are set when the credit note is refunded): one row, named by the
 		// cards it drew from when the payment says.
-		const cards = [...new Set((p.giftCardDraws ?? []).map((draw) => draw.last4))].join(', ');
-		if (!lines.length)
+		const cards = cardsOf(own);
+		if (!lines.length && (carried > 0 || !promo.length))
 			rows.push(
 				row({
 					kind: 'card',
 					by: cards ? t('gc_split_by_card', { last4: cards }) : t('ord_method_giftCard'),
-					paidINR: p.amountINR,
-					backINR: p.backINR,
+					paidINR: (paise(p.amountINR) - promoPaid) / 100,
+					backINR: carried / 100,
 					why: input.undatedWhy ?? '',
 				}),
 			);
@@ -205,6 +241,11 @@ export function refundTableOf(input: {
 					why: line.why,
 				}),
 			);
+		const keptINR = (paise(p.backINR) - carried) / 100;
+		if (promo.length && keptINR > 0) {
+			const named = cardsOf(promo);
+			rows.push(keptRow(t('gc_split_by_card', { last4: named }), promoPaid / 100, keptINR, named, t));
+		}
 	}
 	for (const p of payments.filter(rupeeChosen))
 		if (p.backINR > 0)
@@ -262,7 +303,8 @@ export function creditNoteTableOf(
 	money: (value: number) => string,
 ): RefundTable | null {
 	if (!split?.paidINR) return null;
-	const rows: RefundTableRow[] = (split.giftCardLots ?? []).map((lot) =>
+	const lots = split.giftCardLots ?? [];
+	const rows: RefundTableRow[] = lots.map((lot) =>
 		row({
 			kind: 'card',
 			by: t('gc_split_by_card', { last4: lot.last4 }),
@@ -272,16 +314,20 @@ export function creditNoteTableOf(
 			why: whyText(lot.why, t),
 		}),
 	);
-	// A gift card share the server gave no lots for (its dates are set when it is refunded): one row for it.
-	if (!rows.length && (split.giftCardINR ?? 0) > 0)
+	const giftINR = split.giftCardINR ?? 0;
+	// A server that names no lots (older ones leave the list out): one row for the share, as it was.
+	if (!split.giftCardLots && giftINR > 0)
 		rows.push(
-			row({
-				kind: 'card',
-				by: t('ord_method_giftCard'),
-				paidINR: split.paidINR.giftCard,
-				backINR: split.giftCardINR as number,
-			}),
+			row({ kind: 'card', by: t('ord_method_giftCard'), paidINR: split.paidINR.giftCard, backINR: giftINR }),
 		);
+	// Round 10: the lots the server names are all that come back. The rest of the share is promotional money, which a
+	// refund never puts back on a card (core-domain refundShares), so it has its own row giving back nothing.
+	const carried = split.giftCardLots ? sumINR(lots.map((lot) => lot.backINR)) : giftINR;
+	const keptINR = (paise(giftINR) - paise(carried)) / 100;
+	if (keptINR > 0) {
+		const paid = (paise(split.paidINR.giftCard) - paise(sumINR(lots.map((lot) => lot.paidINR)))) / 100;
+		rows.push(keptRow(t('ord_method_giftCard'), Math.max(0, paid), keptINR, '', t));
+	}
 	for (const p of split.rest ?? [])
 		rows.push(
 			row({
@@ -317,7 +363,7 @@ export function creditNoteTableOf(
 		);
 	if (!rows.length) return null;
 	const paid = sumINR([split.paidINR.giftCard, split.paidINR.wallet, split.paidINR.rest]);
-	const back = sumINR([split.giftCardINR ?? 0, split.walletINR, split.restINR]);
+	const back = sumINR([carried, split.walletINR, split.restINR]);
 	const percent = paid > 0 ? Math.round((back / paid) * 100) : 0;
 	return { rows, share: t('gc_split_share', { back: money(back), paid: money(paid), percent }) };
 }

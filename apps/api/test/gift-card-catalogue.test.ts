@@ -285,17 +285,16 @@ describe('a gift card in the bag', () => {
 
 	it('freezes the card an order line becomes: the art version, names in every language, email or mobile', async () => {
 		const { service, dhunuchi, bare } = await setup();
-		const card = await service.orderCard(
-			'line_1',
-			choice({ designId: dhunuchi.id, sendAt: '2026-12-20T02:30:00.000Z' }),
-		);
+		// A send time a month ahead of the real clock (orderCard reads it): a fixed date went stale on 20 Dec 2026.
+		const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+		const card = await service.orderCard('line_1', choice({ designId: dhunuchi.id, sendAt: later }));
 		expect(card).toMatchObject({
 			lineId: 'line_1',
 			designVersion: 3,
 			designName: { en: 'Durga Puja · Dhunuchi', bn: 'দুর্গাপূজা · ধুনুচি' },
 			recipientEmail: 'riya@example.com',
 			recipientMobile: null,
-			sendAt: '2026-12-20T02:30:00.000Z',
+			sendAt: later,
 			cardId: null,
 		});
 		const sms = await service.orderCard('line_2', choice({ designId: bare.id, recipientContact: '90000 00001' }));

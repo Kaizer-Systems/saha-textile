@@ -1,4 +1,34 @@
-@for (note of open(); track note.id) {
+@for (note of shown(); track note.id) { @if (note.status === 'invoiced') {
+<!-- Picture 3: a checked note folds to one line once its invoice is made. -->
+<div
+	class="card"
+	[id]="'sn_' + note.id"
+>
+	<div class="card-body">
+		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+			<h5>{{ 'sn_title' | transloco: { number: note.number } }}</h5>
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				[disabled]="busy() === 'print:' + note.id"
+				(click)="print(note)"
+			>
+				<i class="ri-printer-line me-1"></i>
+				{{ 'sn_print' | transloco }}
+			</button>
+		</div>
+		<p class="mb-0">
+			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at |
+			date: 'd MMM y'), time: (last.at | date: 'h:mm a') } }} }
+			<b>
+				{{ (note.counts.cantGo ? 'sn_summary_counts' : 'sn_summary_good') | transloco: { good: note.counts.good,
+				cantGo: note.counts.cantGo } }}
+			</b>
+			@if (leftWords(note); as words) { ({{ words }}) }.
+		</p>
+	</div>
+</div>
+} @else {
 <div
 	class="card"
 	[id]="'sn_' + note.id"
@@ -106,7 +136,7 @@
 		</p>
 	</div>
 </div>
-}
+} }
 
 <ng-template
 	#either

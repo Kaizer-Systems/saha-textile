@@ -110,8 +110,18 @@ describe('the stock-out note card (Order to Invoice brief, pictures 1 and 7)', (
 	it('lists the open notes and says when several places each make their own invoice', async () => {
 		const { c } = card({ notes: [note(), note({ id: 'sn_2', status: 'invoiced' })] });
 		// Before the notes arrive: none, and not several.
-		expect([c.open(), c.several()]).toEqual([[], false]);
-		await vi.waitFor(() => expect(c.open()).toHaveLength(1));
+		expect([c.shown(), c.several()]).toEqual([[], false]);
+		await vi.waitFor(() => expect(c.shown()).toHaveLength(2));
+		// Picture 3: an invoiced note folds to one line naming what couldn't go.
+		const folded = note({
+			status: 'invoiced',
+			rows: [
+				row('a~1', { check: 'good' }),
+				row('c~1', { check: 'cant_go', comment: 'Tear near border', title: 'Cream Kalamkari Print Saree' }),
+				row('d~1', { check: 'cant_go', title: 'Teal' }),
+			],
+		});
+		expect(c.leftWords(folded)).toBe('Cream Kalamkari Print Saree, “Tear near border”; Teal');
 		expect(c.several()).toBe(true);
 		expect(c.canCheck()).toBe(true);
 		expect(c.pieces(note())).toBe(26);

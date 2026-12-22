@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { ORDERS_KEY } from '@core/orders/orders.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { openPdf, RupeesPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -37,7 +38,7 @@ const ERRORS: Record<string, string> = {
  */
 @Component({
 	selector: 'app-order-stock-out-notes',
-	imports: [TranslocoModule, FormsModule, RupeesPipe, NgTemplateOutlet],
+	imports: [TranslocoModule, FormsModule, RupeesPipe, NgTemplateOutlet, AdminDatePipe],
 	templateUrl: './order-stock-out-notes.html',
 })
 export class OrderStockOutNotes {
@@ -62,8 +63,8 @@ export class OrderStockOutNotes {
 		queryFn: () => firstValueFrom(this.http.get<StockOutNoteView[]>(this.url())),
 		enabled: !!this.orderId(),
 	}));
-	/** Open notes only: an invoiced note's pieces are on its invoice. */
-	readonly open = computed(() => (this.notes.data() ?? []).filter((note) => note.status === 'open'));
+	/** Open notes to check, and invoiced ones folded to one line (picture 3); a cancelled note isn't shown. */
+	readonly shown = computed(() => (this.notes.data() ?? []).filter((note) => note.status !== 'cancelled'));
 	/** More than one place: each note says its place makes its own tax invoice (picture 7). */
 	readonly several = computed(() => (this.notes.data() ?? []).length > 1);
 	readonly busy = signal<string | null>(null);
@@ -155,6 +156,14 @@ export class OrderStockOutNotes {
 		} finally {
 			this.busy.set(null);
 		}
+	}
+
+	/** An invoiced note's pieces that couldn't go: "Cream Kalamkari Print Saree, “Tear near border”". */
+	leftWords(note: StockOutNoteView): string {
+		return note.rows
+			.filter((row) => row.check === 'cant_go')
+			.map((row) => (row.comment ? `${row.title}, “${row.comment}”` : row.title))
+			.join('; ');
 	}
 
 	/** "3 pieces", "1 piece". */

@@ -102,6 +102,8 @@ export const StockOutNoteView = StockOutNote.extend({
 	),
 	/** Every row is Good or Can't go: the note may become the invoice. */
 	ready: z.boolean(),
+	/** Who marked its latest piece, and when ("Checked by Shop Owner on 22 Dec 2026 at 12:40 am", picture 3). */
+	lastCheck: z.object({ byName: z.string().nullable(), at: IsoDateTime }).nullable(),
 	/**
 	 * What its invoice would say (picture 2): the good pieces' money, delivery on the order's first invoice, the total in
 	 * whole rupees, what the buyer paid, and the money left once this is the last place to invoice (null before then).

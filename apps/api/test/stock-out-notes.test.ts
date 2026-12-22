@@ -47,6 +47,8 @@ type Setup = {
 	notes?: StockOutNote[];
 	scope?: { all: boolean; ids: string[] };
 	metre?: string[];
+	earlier?: { status: string; totalINR: number }[];
+	users?: Record<string, unknown>;
 };
 function setup(options: Setup = {}) {
 	let order = options.order === undefined ? makeOrder() : options.order;
@@ -110,6 +112,14 @@ function setup(options: Setup = {}) {
 			listForOrder: async () => options.earlier ?? [],
 			nextNumber: async (locationId: string) => (locationId === 'loc_gone' ? null : 'TI/26-27/000002'),
 		} as never,
+		options.users
+			? ({
+					findById: async (id: string) =>
+						id === 'adm_down'
+							? Promise.reject(new Error('down'))
+							: ((options.users as Record<string, unknown>)[id] ?? null),
+				} as never)
+			: null,
 	);
 	return { service, notes, insert, save, changeStatus, renderActive, order: () => order };
 }
@@ -381,6 +391,52 @@ describe('the stock-out note', () => {
 		await expect(
 			other.service.check('ord_1', other.notes[0]?.id as string, 'a~1', mark({ check: 'good' }), OWNER),
 		).rejects.toThrow('mail down');
+	});
+
+	it('says who marked the latest piece and when, by their name, username or email', async () => {
+		const users = {
+			adm_1: { displayName: 'Shop Owner' },
+			adm_2: { displayName: ' ', username: 'rahul' },
+			adm_3: { email: 'mita@saha-textile.test' },
+			adm_4: {},
+		};
+		const { service, notes } = setup({ users });
+		expect((await service.list('ord_1', OWNER))[0]?.lastCheck).toBeNull();
+		const id = notes[0]?.id as string;
+		const who = async (userId: string, revision: number, at: string) => {
+			await service.check(
+				'ord_1',
+				id,
+				'a~1',
+				mark({ check: 'good', revision }),
+				{ userId } as never,
+				new Date(at),
+			);
+			return (await service.list('ord_1', OWNER))[0]?.lastCheck;
+		};
+		expect(await who('adm_1', 0, '2026-12-22T00:40:00Z')).toEqual({
+			byName: 'Shop Owner',
+			at: '2026-12-22T00:40:00.000Z',
+		});
+		expect((await who('adm_2', 1, '2026-12-22T00:41:00Z'))?.byName).toBe('rahul');
+		expect((await who('adm_3', 2, '2026-12-22T00:42:00Z'))?.byName).toBe('mita');
+		expect((await who('adm_4', 3, '2026-12-22T00:43:00Z'))?.byName).toBeNull();
+		expect((await who('adm_down', 4, '2026-12-22T00:44:00Z'))?.byName).toBeNull();
+		// Two marked pieces: the later one names the checker.
+		await service.check(
+			'ord_1',
+			id,
+			'b~1',
+			mark({ check: 'good', revision: 5 }),
+			{ userId: 'adm_1' } as never,
+			new Date('2026-12-22T00:39:00Z'),
+		);
+		expect((await service.list('ord_1', OWNER))[0]?.lastCheck?.at).toBe('2026-12-22T00:44:00.000Z');
+		// Without the staff store, no name.
+		const plain = setup();
+		await plain.service.sync('ord_1', null);
+		await plain.service.check('ord_1', plain.notes[0]?.id as string, 'a~1', mark({ check: 'good' }), OWNER);
+		expect((await plain.service.list('ord_1', OWNER))[0]?.lastCheck?.byName).toBeNull();
 	});
 
 	it('sends another one of the same when asked, and starts nothing on an order already under way', async () => {

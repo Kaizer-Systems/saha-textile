@@ -7,6 +7,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 } from '@nestjs/common';
 import {
 	type Order,
@@ -18,6 +19,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	type AdminUserRepository,
 	type LocationRepository,
 	noteCounts,
 	noteLines,
@@ -38,6 +40,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import {
 	ADMIN_ORDER_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	STOCK_MOVEMENT,
@@ -77,7 +80,17 @@ export class StockOutNotesService {
 		private readonly formats: DocumentFormatsService,
 		private readonly adminOrders: AdminOrdersService,
 		private readonly invoices: InvoicesService,
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly adminUsers: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
+
+	/** A staff member's name as the order page shows it; an unknown or removed account has none. */
+	private async nameOf(id: string | null): Promise<string | null> {
+		if (!id || !this.adminUsers) return null;
+		const user = await this.adminUsers.findById(id).catch(() => null);
+		return user?.displayName?.trim() || user?.username?.trim() || user?.email?.split('@')[0] || null;
+	}
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
@@ -217,9 +230,20 @@ export class StockOutNotesService {
 			});
 		}
 		const closed = { piecesINR: 0, deliveryINR: 0, totalINR: 0, paidINR, leftINR: null, invoiceNumber: null };
+		const lastChecks = new Map<string, StockOutNoteView['lastCheck']>();
+		for (const note of notes) {
+			const latest = [...note.rows]
+				.filter((row) => row.checkedAt)
+				.sort((a, b) => (b.checkedAt as string).localeCompare(a.checkedAt as string))[0];
+			lastChecks.set(
+				note.id,
+				latest ? { byName: await this.nameOf(latest.checkedBy), at: latest.checkedAt as string } : null,
+			);
+		}
 		return notes.map((note) => ({
 			...note,
 			preview: previews.get(note.id) ?? closed,
+			lastCheck: lastChecks.get(note.id) ?? null,
 			locationName: all.find((l) => l.id === note.locationId)?.name ?? note.locationId,
 			rows: note.rows.map((row) => {
 				const line = order.lines.find((l) => l.lineId === row.lineId);

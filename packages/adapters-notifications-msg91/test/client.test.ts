@@ -28,6 +28,58 @@ describe('Msg91HttpClient', () => {
 		expect(result.providerMessageId).toBe('p1');
 	});
 
+	it('reads MSG91 email’s queued message id, data.unique_id', async () => {
+		const body =
+			'{"data":{"unique_id":"a1d2e4b8"},"status":"success","hasError":false,"errors":{},"message":"Thank you. Your request has been queued."}';
+		expect(await answering(200, body).postJson(url, {})).toEqual({
+			ok: true,
+			providerMessageId: 'a1d2e4b8',
+			errorMessage: null,
+			httpStatus: 200,
+		});
+	});
+
+	it.each([
+		[
+			'hasError',
+			'{"hasError":true,"status":"success","errors":{"template_id":["The template is not approved."]}}',
+			'MSG91 HTTP 200: The template is not approved.',
+		],
+		[
+			'a status other than success',
+			'{"status":"fail","message":"Domain not verified"}',
+			'MSG91 HTTP 200: Domain not verified',
+		],
+		['type error', '{"type":"error","message":"Invalid flow"}', 'MSG91 HTTP 200: Invalid flow'],
+		['an error list', '{"hasError":true,"errors":["", "Recipient missing"]}', 'MSG91 HTTP 200: Recipient missing'],
+		['errors as text', '{"hasError":true,"errors":"Bad request"}', 'MSG91 HTTP 200: Bad request'],
+		[
+			'an empty error map',
+			'{"hasError":true,"errors":{"to":[]},"message":"Validation failed"}',
+			'MSG91 HTTP 200: Validation failed',
+		],
+		[
+			'errors that hold no text',
+			'{"hasError":true,"errors":[7, null],"message":"Rejected"}',
+			'MSG91 HTTP 200: Rejected',
+		],
+		['only a status', '{"status":"fail"}', 'MSG91 HTTP 200: fail'],
+		['nothing else to say', '{"hasError":true}', 'MSG91 HTTP 200'],
+	])('fails an HTTP 200 answer that refuses by %s, with its message', async (_label, body, expected) => {
+		const result = await answering(200, body).postJson(url, {});
+		expect(result).toMatchObject({ ok: false, errorMessage: expected, httpStatus: 200 });
+	});
+
+	it('keeps the message id of a refused send', async () => {
+		const result = await answering(200, '{"hasError":true,"data":{"unique_id":"u9"}}').postJson(url, {});
+		expect(result).toMatchObject({ ok: false, providerMessageId: 'u9' });
+	});
+
+	it('counts a status that is not text, and hasError false, as no refusal', async () => {
+		expect((await answering(200, '{"status":200,"hasError":false}').postJson(url, {})).ok).toBe(true);
+		expect((await answering(200, '{"type":"success","message":"3763646c"}').postJson(url, {})).ok).toBe(true);
+	});
+
 	it('reads a provider id nested under data', async () => {
 		const result = await answering(200, '{"data":{"id":"nested"}}').postJson(url, {});
 		expect(result.providerMessageId).toBe('nested');

@@ -29,6 +29,15 @@ export interface Msg91ToolDispatch {
 	destination: string;
 	/** Text and numbers for SMS and WhatsApp; email templates may also take lists and yes/no flags. */
 	variables: Record<string, Msg91Variable>;
+	/** Files for an email, already checked against `MSG91_EMAIL_ATTACHMENTS`; only the email tool sends them. */
+	attachments?: ReadonlyArray<Msg91Attachment>;
+}
+
+/** Mirrors core's `NotificationAttachment`: a file sent with an email, never stored or logged. */
+export interface Msg91Attachment {
+	fileName: string;
+	contentType: string;
+	bytes: Uint8Array;
 }
 
 /** Mirrors core's `NotificationVariable`, which this package doesn't import. */

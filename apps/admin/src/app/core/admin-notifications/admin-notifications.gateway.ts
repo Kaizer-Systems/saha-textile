@@ -41,6 +41,8 @@ export interface NotificationTemplate {
 	dltHeaderId: string | null;
 	dltTemplateId: string | null;
 	whatsappTemplateId: string | null;
+	/** The MSG91 email template ID (`saha_textile_email_<key>`); null until registered. */
+	emailTemplateId: string | null;
 	status: 'draft' | 'pending_approval' | 'approved' | 'disabled';
 }
 
@@ -53,6 +55,8 @@ export interface NotificationTemplateUpsertInput {
 	dltHeaderId?: string | null;
 	dltTemplateId?: string | null;
 	whatsappTemplateId?: string | null;
+	/** Left out = the stored MSG91 email template ID stays. */
+	emailTemplateId?: string | null;
 	status?: 'draft' | 'pending_approval' | 'approved' | 'disabled';
 }
 

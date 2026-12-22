@@ -159,6 +159,7 @@ describe('Msg91NotificationAdapter', () => {
 					dltHeaderId: null,
 					dltTemplateId: null,
 					whatsappTemplateId: null,
+					emailTemplateId: 'saha_textile_email_otp_login',
 					status: 'approved',
 				}) as never,
 			list: async () => [],
@@ -205,7 +206,7 @@ describe('Msg91NotificationAdapter', () => {
 			template_id: string;
 			recipients: Array<{ variables: Record<string, string> }>;
 		};
-		expect(body.template_id).toBe('otp_login');
+		expect(body.template_id).toBe('saha_textile_email_otp_login');
 		expect(body.recipients[0]?.variables.code).toBe('654321');
 
 		const replay = await adapter.send({

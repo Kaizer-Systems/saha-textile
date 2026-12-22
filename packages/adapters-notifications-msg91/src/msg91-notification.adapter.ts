@@ -17,6 +17,7 @@ import type {
 	NotificationTemplateRepository,
 } from '@saha-textile/core-domain';
 
+import { attachmentProblem } from './attachments.js';
 import { Msg91HttpClient } from './client.js';
 import { CHANNEL_TOOL, dispatchMsg91Tool } from './tools/registry.js';
 import type { Msg91AdapterConfig, Msg91Fetch } from './types.js';
@@ -111,6 +112,13 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			>[0]);
 		}
 
+		// A message whose files cannot go (not email, too many, too large) is the caller's mistake: it fails before any
+		// switch or plan is consulted, so it is never mistaken for a suppressed send.
+		const problem = attachmentProblem(message.channel, message.attachments ?? []);
+		if (problem) {
+			return this.finish(outboxEntryId, 'failed', null, problem);
+		}
+
 		const enabled = await this.isChannelEnabled(message.channel, message.category);
 		if (!enabled) {
 			return this.finish(outboxEntryId, 'suppressed_channel_disabled', null, null);
@@ -176,6 +184,7 @@ export class Msg91NotificationAdapter implements NotificationPort {
 			providerTemplateId,
 			destination: message.destination,
 			variables: message.variables ?? {},
+			attachments: message.attachments,
 		});
 
 		if (!toolResult.ok) {
@@ -214,14 +223,15 @@ function hashDestination(destination: string): string {
 }
 
 /**
- * Email: MSG91 `template_id` — prefer template key (stable), matching MSG91 template name.
+ * Email: the MSG91 email template ID stored in `emailTemplateId` (`saha_textile_email_<key>`, owner 22 Dec 2026), never worked out
+ * from the key, so a template not yet registered fails as "Provider template id missing" instead of reaching MSG91.
  * SMS: Flow id stored in `dltTemplateId`.
  * WhatsApp: approved template name/id in `whatsappTemplateId`.
  */
 export function resolveProviderTemplateId(template: NotificationTemplate): string | null {
 	switch (template.channel) {
 		case 'email':
-			return template.key;
+			return template.emailTemplateId;
 		case 'sms':
 			return template.dltTemplateId;
 		case 'whatsapp':

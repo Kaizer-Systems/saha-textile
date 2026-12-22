@@ -10,6 +10,18 @@ export type NotificationListRow = Readonly<Record<string, string | number>>;
 export type NotificationVariable = string | number | boolean | ReadonlyArray<NotificationListRow>;
 
 /**
+ * A file sent with an email, such as a tax invoice PDF. The bytes go with the send itself, as the file (never a public
+ * link: owner rule for invoices). Nothing stores or logs them, nor their names.
+ */
+export interface NotificationAttachment {
+	/** The name the recipient sees, such as `INV-25-26-000123.pdf`. */
+	fileName: string;
+	/** MIME type, such as `application/pdf`. */
+	contentType: string;
+	bytes: Uint8Array;
+}
+
+/**
  * One outbound message request.
  *
  * The destination is the RAW address/number because the adapter has to hand it to the
@@ -29,6 +41,12 @@ export interface NotificationMessage {
 	userId?: string;
 	/** Caller-supplied key making a retry safe (OTP resend, order-confirmation replay). */
 	idempotencyKey?: string;
+	/**
+	 * Files for an email, sent as the files themselves. Email only: a provider adapter refuses (`failed`) a message on
+	 * another channel that carries any, and files its provider cannot carry (too many, too large, no name or type).
+	 * Adapters that send nothing (console, sandbox) ignore them.
+	 */
+	attachments?: ReadonlyArray<NotificationAttachment>;
 }
 
 /**
@@ -57,7 +75,7 @@ export interface NotificationResult {
  *     `suppressed_no_consent`;
  *   - a reached plan limit returns `suppressed_plan_limit` rather than spending;
  *   - every attempt writes an outbox row with a hashed destination;
- *   - OTP codes are never logged.
+ *   - OTP codes are never logged, and neither are attachments.
  *
  * OTP generation/verification is NOT here: Saha Textile generates, stores, and verifies
  * its own OTPs (no provider OTP widget). This port only delivers the message.

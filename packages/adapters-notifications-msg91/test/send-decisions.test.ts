@@ -18,6 +18,7 @@ const template = (overrides: Record<string, unknown> = {}) =>
 		status: 'approved',
 		dltTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: 'email_order_paid',
 		...overrides,
 	}) as unknown as NotificationTemplate;
 
@@ -141,6 +142,16 @@ describe('send decisions', () => {
 		expect(updates[0]).toMatchObject({ status: 'failed', errorMessage: 'Notification template is disabled' });
 	});
 
+	it('fails an email whose template has no MSG91 email template id, never sending the bare key', async () => {
+		const { adapter, updates, fetchImpl } = build({ found: template({ emailTemplateId: null }) });
+		await adapter.send(message());
+		expect(updates[0]).toMatchObject({
+			status: 'failed',
+			errorMessage: 'Provider template id missing for email/order_paid',
+		});
+		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
 	it('fails when the provider id is missing', async () => {
 		const { adapter, updates } = build({ found: template({ channel: 'sms', dltTemplateId: null }) });
 		await adapter.send(message({ channel: 'sms', destination: '+919830012345' }));
@@ -163,7 +174,7 @@ describe('send decisions', () => {
 
 describe('resolveProviderTemplateId', () => {
 	it('picks the id for each channel', () => {
-		expect(resolveProviderTemplateId(template())).toBe('order_paid');
+		expect(resolveProviderTemplateId(template())).toBe('email_order_paid');
 		expect(resolveProviderTemplateId(template({ channel: 'sms', dltTemplateId: 'flow_1' }))).toBe('flow_1');
 		expect(resolveProviderTemplateId(template({ channel: 'whatsapp', whatsappTemplateId: 'wa_1' }))).toBe('wa_1');
 	});

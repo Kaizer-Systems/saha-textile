@@ -1,9 +1,9 @@
 import type { NotificationTemplate } from '@saha-textile/contracts';
 
 /**
- * Transactional email templates the catalogue sends. An MSG91 email template's name must equal
- * its key exactly. The sender passes ids and words only; the template builds its own links, so
- * the API never holds a hostname.
+ * Transactional email templates the catalogue sends. Each names the MSG91 email template it is sent as in
+ * `emailTemplateId`: `saha_textile_email_<key>` (owner, 22 Dec 2026), the name the template is registered under at MSG91. The
+ * sender passes ids and words only; the template builds its own links, so the API never holds a hostname.
  */
 export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 	{
@@ -16,6 +16,7 @@ export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 		dltHeaderId: null,
 		dltTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: 'saha_textile_email_back_in_stock',
 		emailSubject: { en: '##productName## is back in stock', bn: '##productName## আবার স্টকে এসেছে' },
 		emailBody: {
 			en: 'Good news: ##productName## can be bought again.',
@@ -33,6 +34,7 @@ export const CATALOG_NOTIFICATION_TEMPLATES: readonly NotificationTemplate[] = [
 		dltHeaderId: null,
 		dltTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: 'saha_textile_email_product_question_answered',
 		emailSubject: { en: 'Your question has an answer', bn: 'আপনার প্রশ্নের উত্তর দেওয়া হয়েছে' },
 		emailBody: {
 			en: 'We have answered the question you asked about a product.',

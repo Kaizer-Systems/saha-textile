@@ -135,6 +135,9 @@ export class AdminNotificationsService {
 				body.whatsappTemplateId !== undefined
 					? body.whatsappTemplateId
 					: (existing?.whatsappTemplateId ?? null),
+			// Left out (the admin form has no field for it yet) = the stored MSG91 email template ID stays.
+			emailTemplateId:
+				body.emailTemplateId !== undefined ? body.emailTemplateId : (existing?.emailTemplateId ?? null),
 			emailSubject: body.emailSubject ?? existing?.emailSubject,
 			emailBody: body.emailBody ?? existing?.emailBody,
 			status: body.status ?? existing?.status ?? 'draft',
@@ -153,6 +156,7 @@ export class AdminNotificationsService {
 					before: existing?.whatsappTemplateId,
 					after: saved.whatsappTemplateId,
 				},
+				{ field: 'emailTemplateId', before: existing?.emailTemplateId, after: saved.emailTemplateId },
 			]),
 		);
 		return saved;

@@ -69,6 +69,12 @@ export const NotificationTemplate = z.object({
 	dltTemplateId: z.string().nullable().default(null),
 	/** Approved WhatsApp template name/id. */
 	whatsappTemplateId: z.string().nullable().default(null),
+	/**
+	 * Email: the MSG91 email template's ID, sent as `template_id` (owner, 22 Dec 2026: `saha_textile_email_<key>`, such as
+	 * `saha_textile_email_otp_login`, so an email template's name always says it is an email). Null until the template is
+	 * registered; a send never derives it from the key.
+	 */
+	emailTemplateId: z.string().nullable().default(null),
 	/** Email-only: localized subject/body keyed by locale code. */
 	emailSubject: z.record(z.string(), z.string()).optional(),
 	emailBody: z.record(z.string(), z.string()).optional(),
@@ -150,6 +156,8 @@ export const NotificationTemplateUpsertRequest = z.object({
 	/** SMS: MSG91 Flow id (DLT content lives in the Flow). */
 	dltTemplateId: z.string().nullable().optional(),
 	whatsappTemplateId: z.string().nullable().optional(),
+	/** Email: the MSG91 email template ID (`saha_textile_email_<key>`). Left out = the stored one stays. */
+	emailTemplateId: z.string().nullable().optional(),
 	emailSubject: z.record(z.string(), z.string()).optional(),
 	emailBody: z.record(z.string(), z.string()).optional(),
 	status: NotificationTemplateStatus.optional(),

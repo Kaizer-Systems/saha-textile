@@ -111,6 +111,8 @@ export interface NotificationTemplateDoc {
 	dltHeaderId: string | null;
 	dltTemplateId: string | null;
 	whatsappTemplateId: string | null;
+	/** The MSG91 email template ID (`saha_textile_email_<key>`); null until registered. */
+	emailTemplateId: string | null;
 	emailSubject?: Record<string, string>;
 	emailBody?: Record<string, string>;
 	status: string;
@@ -129,6 +131,7 @@ const NotificationTemplateSchema = new Schema<NotificationTemplateDoc>(
 		dltHeaderId: { type: String, default: null },
 		dltTemplateId: { type: String, default: null },
 		whatsappTemplateId: { type: String, default: null },
+		emailTemplateId: { type: String, default: null },
 		emailSubject: { type: Schema.Types.Mixed },
 		emailBody: { type: Schema.Types.Mixed },
 		status: { type: String, enum: NotificationTemplateStatus.options, default: 'draft' },

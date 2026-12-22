@@ -1,7 +1,11 @@
+import { toMsg91Attachment } from '../attachments.js';
 import type { Msg91HttpClient } from '../client.js';
 import type { Msg91AdapterConfig, Msg91ToolDispatch, Msg91ToolResult, Msg91Variable } from '../types.js';
 
-/** `POST https://control.msg91.com/api/v5/email/send` — template_id + variables. */
+/**
+ * `POST https://control.msg91.com/api/v5/email/send` — template_id + variables, and any files as base64 data URIs.
+ * Attachments need nothing set up at MSG91: they travel with each send, and a template has no attachment setting.
+ */
 export async function sendEmailViaMsg91(
 	client: Msg91HttpClient,
 	config: Msg91AdapterConfig,
@@ -22,6 +26,10 @@ export async function sendEmailViaMsg91(
 	};
 	if (config.emailDomain) {
 		body['domain'] = config.emailDomain;
+	}
+	const files = dispatch.attachments ?? [];
+	if (files.length) {
+		body['attachments'] = files.map(toMsg91Attachment);
 	}
 	return client.postJson('https://control.msg91.com/api/v5/email/send', body);
 }

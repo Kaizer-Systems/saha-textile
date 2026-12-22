@@ -218,6 +218,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				dltHeaderId: 'h',
 				dltTemplateId: 't',
 				whatsappTemplateId: 'w',
+				emailTemplateId: 'email_k',
 				emailSubject: 's',
 				emailBody: 'b',
 				status: 'approved',
@@ -226,6 +227,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				dltHeaderId: 'h',
 				dltTemplateId: 't',
 				whatsappTemplateId: 'w',
+				emailTemplateId: 'email_k',
 			});
 			expect(await repo.findByKey(`${P}none`)).toBeNull();
 			expect((await repo.list()).map((row) => row.key)).toContain(key);
@@ -237,6 +239,9 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				createdAt: undefined,
 				updatedAt: undefined,
 			});
+			// An SMS row, so migration 0030 running in a parallel suite never names it first.
+			await insertRaw(NotificationTemplateModel, { _id: `${P}t4`, key: `${P}sparse_sms`, channel: 'sms' });
+			expect(await repo.findByKey(`${P}sparse_sms`)).toMatchObject({ emailTemplateId: null });
 			await insertRaw(NotificationTemplateModel, {
 				_id: `${P}t3`,
 				key: `${P}dated`,

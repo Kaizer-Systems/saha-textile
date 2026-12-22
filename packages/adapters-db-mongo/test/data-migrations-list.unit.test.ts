@@ -14,6 +14,7 @@ vi.mock('../src/migrations/bundles-v2', () => ({
 	showProductsOnShop: step('showProductsOnShop'),
 }));
 vi.mock('../src/migrations/document-formats', () => ({ seedDocumentFormatsStep: step('seedDocumentFormatsStep') }));
+vi.mock('../src/migrations/email-template-ids', () => ({ fillEmailTemplateIds: step('fillEmailTemplateIds') }));
 vi.mock('../src/migrations/fx-launch-symbols', () => ({
 	writeLaunchCurrencySymbols: step('writeLaunchCurrencySymbols'),
 }));
@@ -103,6 +104,7 @@ describe('the release data migrations list', () => {
 			'fillVariantPictureVersions',
 			'keyPurchaseBillsByYear',
 			'fitStarterTemplateSources',
+			'fillEmailTemplateIds',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

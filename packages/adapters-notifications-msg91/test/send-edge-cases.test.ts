@@ -21,6 +21,7 @@ const template = (overrides: Record<string, unknown> = {}) =>
 		status: 'approved',
 		dltTemplateId: null,
 		whatsappTemplateId: null,
+		emailTemplateId: 'email_order_paid',
 		...overrides,
 	}) as unknown as NotificationTemplate;
 
@@ -357,11 +358,11 @@ describe('WhatsApp and email through the adapter', () => {
 		expect(settings.releaseUsage).toHaveBeenCalledWith({ channel: 'whatsapp', category: 'transactional', by: 1 });
 	});
 
-	it('an email goes to the template key as its MSG91 template id, with the address untouched', async () => {
+	it('an email goes to its stored MSG91 email template id, with the address untouched', async () => {
 		const { adapter, fetchImpl } = build({});
 		await adapter.send(message({ destination: 'Buyer+Order@Example.test', variables: { total: 0 } }));
 		const body = sentBody(fetchImpl);
-		expect(body['template_id']).toBe('order_paid');
+		expect(body['template_id']).toBe('email_order_paid');
 		expect(body['recipients']).toEqual([
 			{ to: [{ email: 'Buyer+Order@Example.test' }], variables: { total: '0' } },
 		]);

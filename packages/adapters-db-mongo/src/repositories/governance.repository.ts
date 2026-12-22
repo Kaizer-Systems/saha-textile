@@ -215,6 +215,7 @@ const toTemplate = (doc: NotificationTemplateDoc): NotificationTemplate =>
 		dltHeaderId: doc.dltHeaderId ?? null,
 		dltTemplateId: doc.dltTemplateId ?? null,
 		whatsappTemplateId: doc.whatsappTemplateId ?? null,
+		emailTemplateId: doc.emailTemplateId ?? null,
 		emailSubject: doc.emailSubject,
 		emailBody: doc.emailBody,
 		status: doc.status,

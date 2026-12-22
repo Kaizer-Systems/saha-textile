@@ -76,6 +76,31 @@ describe('email tool', () => {
 		expect(bodyOf(postJson)).toMatchObject({ from: { email: 'notifications@sahatextile.com' } });
 	});
 
+	it('sends files as base64 data URIs, the files themselves', async () => {
+		const { client, postJson } = recorder();
+		const bytes = new TextEncoder().encode('%PDF-1.7');
+		await sendEmailViaMsg91(
+			client,
+			config,
+			dispatch({
+				templateKey: 'tax_invoice',
+				attachments: [{ fileName: 'INV-25-26-000123.pdf', contentType: 'application/pdf', bytes }],
+			}),
+		);
+		expect(bodyOf(postJson)['attachments']).toEqual([
+			{
+				fileName: 'INV-25-26-000123.pdf',
+				file: `data:application/pdf;base64,${Buffer.from(bytes).toString('base64')}`,
+			},
+		]);
+	});
+
+	it('leaves attachments out when the list is empty', async () => {
+		const { client, postJson } = recorder();
+		await sendEmailViaMsg91(client, config, dispatch({ attachments: [] }));
+		expect(bodyOf(postJson)).not.toHaveProperty('attachments');
+	});
+
 	it('adds the sender name and domain when configured', async () => {
 		const { client, postJson } = recorder();
 		await sendEmailViaMsg91(

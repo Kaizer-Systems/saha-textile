@@ -378,6 +378,7 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: null,
 			dltTemplateId: null,
 			whatsappTemplateId: null,
+			emailTemplateId: null,
 		});
 		expect(saved.id).toMatch(/^ntpl_/);
 	});
@@ -390,6 +391,7 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: 'h',
 			dltTemplateId: 't',
 			whatsappTemplateId: 'w',
+			emailTemplateId: 'email_k',
 			emailSubject: 'S',
 			emailBody: 'B',
 			status: 'approved',
@@ -405,6 +407,7 @@ describe('AdminNotificationsService', () => {
 				dltHeaderId: null,
 				dltTemplateId: 'x',
 				whatsappTemplateId: null,
+				emailTemplateId: 'email_k_renamed',
 				emailSubject: 'S2',
 				emailBody: 'B2',
 				status: 'disabled',
@@ -416,6 +419,7 @@ describe('AdminNotificationsService', () => {
 			dltHeaderId: null,
 			dltTemplateId: 'x',
 			whatsappTemplateId: null,
+			emailTemplateId: 'email_k_renamed',
 			status: 'disabled',
 		});
 	});

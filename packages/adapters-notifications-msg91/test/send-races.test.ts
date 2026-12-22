@@ -79,7 +79,12 @@ function memoryPlan(planLimit: number | null) {
 	return { plan, settings };
 }
 
-const template = { key: 'order_paid', channel: 'email', status: 'approved' } as unknown as NotificationTemplate;
+const template = {
+	key: 'order_paid',
+	channel: 'email',
+	status: 'approved',
+	emailTemplateId: 'email_order_paid',
+} as unknown as NotificationTemplate;
 
 /** MSG91 answering each send when told to, so several sends are in flight together. */
 function provider() {

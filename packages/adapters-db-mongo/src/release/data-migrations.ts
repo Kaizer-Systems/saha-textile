@@ -2,6 +2,7 @@ import type { DataMigration } from '@saha-textile/core-domain';
 
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
 import { seedDocumentFormatsStep } from '../migrations/document-formats';
+import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { writeLaunchCurrencySymbols } from '../migrations/fx-launch-symbols';
 import { seedLegalPages } from '../migrations/legal-pages';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
@@ -249,5 +250,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Accounts templates (19 Dec 2026): a starter version saved with a source or notes longer than a template keeps (CH-COMMON v13's first source) takes the shipped starter's own words, so the library, the chart and postings read again",
 		half: 'expand',
 		up: () => fitStarterTemplateSources(),
+	},
+	{
+		id: '0030-email-template-ids',
+		description:
+			'MSG91 email template IDs (owner, 22 Dec 2026): each email message template with no ID yet is sent as `saha_textile_email_<key>`, the name its template is registered under at MSG91; an ID already set is kept',
+		half: 'expand',
+		up: () => fillEmailTemplateIds(),
 	},
 ];
